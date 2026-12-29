@@ -96,7 +96,13 @@ test('white to transparent changes on the darker checker square', () => {
 })
 
 test('a continuous one-pixel stripe beside an existing boundary is real', () => {
-  assert.deepEqual(areas(9, 12, (x) => x < 4 ? [0, 0] : x === 4 ? [255, 110] : [255, 255]), [{ x: 4, y: 0, width: 1, height: 12 }])
+  assert.deepEqual(areas(9, 12, (x) => x < 4 ? [0, 0] : x === 4 ? [255, 0] : [255, 255]), [{ x: 4, y: 0, width: 1, height: 12 }])
+})
+
+test('a smoothed edge on either side alone is ignored', () => {
+  for (const [before, after] of [[255, 120], [120, 255]] as const) {
+    assert.deepEqual(areas(9, 12, (x) => x < 4 ? [0, 0] : x === 4 ? [before, after] : [255, 255]), [])
+  }
 })
 
 test('the same blended edge is ignored on either side of the strip cut', () => {

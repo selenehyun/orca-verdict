@@ -145,31 +145,92 @@ export function changedAreas(
     const chromaQ = .21147017 * r - .52261711 * g + .31114694 * bDiff
     return .5053 * y * y + .299 * chromaI * chromaI + .1957 * chromaQ * chromaQ
   }
-  const sameNeighbours = (values: Uint32Array, x: number, y: number, end: number) => {
-    const value = values[y * commonWidth + x]
-    let matches = 0
-    for (let ny = Math.max(0, y - 1); ny <= Math.min(end - 1, y + 1); ny++)
-      for (let nx = Math.max(0, x - 1); nx <= Math.min(commonWidth - 1, x + 1); nx++)
-        if ((nx !== x || ny !== y) && values[ny * commonWidth + nx] === value && ++matches === 3) return true
-    return false
-  }
-  const smoothed = (source: Uint8ClampedArray, a: Uint32Array, b: Uint32Array, x: number, y: number, end: number) => {
-    // A blended edge sits between two shades and touches a solid shade present on both sides.
-    if (sameNeighbours(a, x, y, end)) return false
-    let low = 0, high = 0, lowAt = 0, highAt = 0
-    const i = y * commonWidth + x
-    const line = (along: number, across: number) => a[i - along] === a[i] && a[i + along] === a[i] && b[i - along] === b[i] && b[i + along] === b[i] &&
-      (b[i - across] === b[i] || b[i + across] === b[i])
-    if (x > 0 && x + 1 < commonWidth && y > 0 && y + 1 < end && (line(1, commonWidth) || line(commonWidth, 1))) return false
-    for (let ny = Math.max(0, y - 1); ny <= Math.min(end - 1, y + 1); ny++) for (let nx = Math.max(0, x - 1); nx <= Math.min(commonWidth - 1, x + 1); nx++) {
-      const j = ny * commonWidth + nx
-      if (a[i] === a[j]) continue
-      const yDiff = distance(source, source, i * 4, j * 4, true)
-      if (yDiff < low) (low = yDiff, lowAt = j)
-      if (yDiff > high) (high = yDiff, highAt = j)
+  /* Anti-aliasing detector from pixelmatch v7.1.0 (https://github.com/mapbox/pixelmatch/blob/v7.1.0/index.js).
+   * ISC License
+   *
+   * Copyright (c) 2025, Mapbox
+   *
+   * Permission to use, copy, modify, and/or distribute this software for any purpose
+   * with or without fee is hereby granted, provided that the above copyright notice
+   * and this permission notice appear in all copies.
+   *
+   * THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH
+   * REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND
+   * FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT,
+   * INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS
+   * OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER
+   * TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
+   * THIS SOFTWARE.
+   */
+  function antialiased(img: Uint8ClampedArray, x1: number, y1: number, width: number, height: number, a32: Uint32Array, b32: Uint32Array) {
+    const x0 = Math.max(x1 - 1, 0)
+    const y0 = Math.max(y1 - 1, 0)
+    const x2 = Math.min(x1 + 1, width - 1)
+    const y2 = Math.min(y1 + 1, height - 1)
+    const pos = y1 * width + x1
+    let zeroes = x1 === x0 || x1 === x2 || y1 === y0 || y1 === y2 ? 1 : 0
+    let min = 0
+    let max = 0
+    let minX = 0
+    let minY = 0
+    let maxX = 0
+    let maxY = 0
+
+    // go through 8 adjacent pixels
+    for (let x = x0; x <= x2; x++) {
+      for (let y = y0; y <= y2; y++) {
+        if (x === x1 && y === y1) continue
+
+        // brightness delta between the center pixel and adjacent one
+        const delta = distance(img, img, pos * 4, (y * width + x) * 4, true)
+
+        // count the number of equal, darker and brighter adjacent pixels
+        if (delta === 0) {
+          zeroes++
+          // if found more than 2 equal siblings, it's definitely not anti-aliasing
+          if (zeroes > 2) return false
+
+        // remember the darkest pixel
+        } else if (delta < min) {
+          min = delta
+          minX = x
+          minY = y
+
+        // remember the brightest pixel
+        } else if (delta > max) {
+          max = delta
+          maxX = x
+          maxY = y
+        }
+      }
     }
-    const solid = (at: number) => a[at] === b[at] && sameNeighbours(a, at % commonWidth, Math.floor(at / commonWidth), end) && sameNeighbours(b, at % commonWidth, Math.floor(at / commonWidth), end)
-    return low < 0 && high > 0 && (solid(lowAt) || solid(highAt))
+
+    // if there are no both darker and brighter pixels among siblings, it's not anti-aliasing
+    if (min === 0 || max === 0) return false
+
+    // if either the darkest or the brightest pixel has 3+ equal siblings in both images
+    // (definitely not anti-aliased), this pixel is anti-aliased
+    return (hasManySiblings(a32, minX, minY, width, height) && hasManySiblings(b32, minX, minY, width, height)) ||
+       (hasManySiblings(a32, maxX, maxY, width, height) && hasManySiblings(b32, maxX, maxY, width, height))
+  }
+
+  function hasManySiblings(img: Uint32Array, x1: number, y1: number, width: number, height: number) {
+    const x0 = Math.max(x1 - 1, 0)
+    const y0 = Math.max(y1 - 1, 0)
+    const x2 = Math.min(x1 + 1, width - 1)
+    const y2 = Math.min(y1 + 1, height - 1)
+    const val = img[y1 * width + x1]
+    let zeroes = x1 === x0 || x1 === x2 || y1 === y0 || y1 === y2 ? 1 : 0
+
+    // go through 8 adjacent pixels
+    for (let x = x0; x <= x2; x++) {
+      for (let y = y0; y <= y2; y++) {
+        if (x === x1 && y === y1) continue
+        zeroes += +(val === img[y * width + x])
+        if (zeroes > 2) return true
+      }
+    }
+    return false
   }
   let cell = 8
   while (Math.ceil(width / cell) * Math.ceil(height / cell) > 1_000_000) cell *= 2
@@ -195,7 +256,7 @@ export function changedAreas(
         if (aWords[i] === bWords[i]) continue
         const at = i * 4, opaque = a[at + 3] === 255 && b[at + 3] === 255
         if (distance(a, b, at, at) <= threshold && (opaque || distance(a, b, at, at, false, true) <= threshold)) continue
-        if (opaque && smoothed(a, aWords, bWords, x, row, lastCommon) && smoothed(b, bWords, aWords, x, row, lastCommon)) continue
+        if (antialiased(a, x, row, commonWidth, lastCommon, aWords, bWords) || antialiased(b, x, row, commonWidth, lastCommon, bWords, aWords)) continue
       }
       const at = Math.floor(y / cell) * cols + Math.floor(x / cell)
       if (!marked[at]) (marked[at] = 1, loX[at] = hiX[at] = x, loY[at] = hiY[at] = y)

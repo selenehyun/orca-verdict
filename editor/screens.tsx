@@ -61,10 +61,11 @@ function weigh(path: string, keys: (string | undefined)[]) {
   changes.set(path, { pair: keys.join(), ...(lost ? {} : { change: pictureChange(before, after) }) })
 }
 /** What changed between two of them. */
-type Compared = { n: number; areas?: Area[]; first?: number; frames?: boolean }
+type Compared = { n: number; areas?: (Area & { thin?: boolean })[]; first?: number; frames?: boolean }
 type Painted = Compared & { paint?: Blob; shade?: Blob; size?: [number, number]; ms: number }
 const compared = new Map<string, Compared | 'failed'>()
 const masks = new Map<string, { paint: string; shade: string; size: [number, number] }>()
+const failedMasks = new Set<string>()
 const jobs = new Map<string, { pair: string; stop: AbortController; r: Review }>()
 const orders = new Map<string, { key: string; list: Screen[]; first: string; sorted?: true }>()
 let turn = Promise.resolve()
@@ -182,7 +183,7 @@ function serve(find: typeof changedAreas, sizeOf: typeof maskSize) {
       if (image.width * image.height > 50_000_000) throw new Error('image too large')
       return image
     }
-    let areas: Area[], first: number | undefined
+    let areas: (Area & { thin?: boolean })[], first: number | undefined
     let mw = 0, mh = 0, width = 0, height = 0
     let flags: Uint8Array | undefined
     try {
@@ -196,9 +197,11 @@ function serve(find: typeof changedAreas, sizeOf: typeof maskSize) {
         return (y: number, n: number) => (pen.clearRect(0, 0, common, strip), pen.drawImage(image, 0, -y), pen.getImageData(0, 0, common, n).data)
       }
       const [before, after] = [rows(a), rows(b)]
-      if (layout) {
+      if (layout) try {
         ;[mw, mh] = sizeOf(width, height, layout)
         flags = new Uint8Array(mw * mh)
+      } catch {
+        // The comparison can still run without paint.
       }
       areas = find([a.width, a.height], [b.width, b.height], (y, n) => [before(y, n), after(y, n)], (x, y) => {
         first ??= y
@@ -211,7 +214,7 @@ function serve(find: typeof changedAreas, sizeOf: typeof maskSize) {
       opened.forEach((image) => image.close())
     }
     let paint: Blob | undefined, shade: Blob | undefined
-    if (flags && areas.length) {
+    if (flags && areas.length) try {
       const canvas = new OffscreenCanvas(mw, mh)
       const pen = canvas.getContext('2d')!
       // The before image keeps its colors inside whole changed regions.
@@ -223,7 +226,19 @@ function serve(find: typeof changedAreas, sizeOf: typeof maskSize) {
         const x1 = Math.floor(area.x * mw / width), x2 = Math.ceil((area.x + area.width) * mw / width)
         const y1 = Math.floor(area.y * mh / height), y2 = Math.ceil((area.y + area.height) * mh / height)
         pen.clearRect(x1, y1, x2 - x1, y2 - y1)
-        const thin = Math.min(area.width, area.height) <= 2
+        const columns = new Uint32Array(x2 - x1)
+        let widest = 0, tallest = 0
+        for (let y = y1; y < y2; y++) {
+          let across = 0
+          for (let x = x1; x < x2; x++) if (flags[y * mw + x]) {
+            across++
+            const column = x - x1
+            columns[column] = columns[column]! + 1
+            tallest = Math.max(tallest, columns[column]!)
+          }
+          widest = Math.max(widest, across)
+        }
+        const thin = area.thin = Math.min(widest, tallest) <= 2
         for (let y = y1; y < y2; y++) for (let x = x1; x < x2; x++) {
           const p = y * mw + x, i = p * 4
           if (flags[p]) {
@@ -234,14 +249,11 @@ function serve(find: typeof changedAreas, sizeOf: typeof maskSize) {
           } else if (!thin) pixels.data[i + 3] = 24
         }
       }
-      try {
-        shade = await canvas.convertToBlob()
-        pen.putImageData(pixels, 0, 0)
-        paint = await canvas.convertToBlob()
-      } catch {
-        ;(self as unknown as Worker).postMessage(null)
-        return
-      }
+      shade = await canvas.convertToBlob()
+      pen.putImageData(pixels, 0, 0)
+      paint = await canvas.convertToBlob()
+    } catch {
+      shade = undefined
     }
     ;(self as unknown as Worker).postMessage({ n: areas.length, ...(layout ? { areas, first, size: [mw, mh] } : {}), paint, shade, ms: performance.now() - start } satisfies Painted)
   }
@@ -252,6 +264,9 @@ function releaseMask(pair: string) {
   URL.revokeObjectURL(mask.paint)
   URL.revokeObjectURL(mask.shade)
   masks.delete(pair)
+  for (const { el, pair: current } of boxes.values()) if (current === pair)
+    for (const node of el.querySelectorAll<HTMLElement>('.screens-paint')) node.style.removeProperty('--paint')
+  drawSoon()
 }
 async function compare(keys: (string | undefined)[], layout: [number, number] | undefined, signal: AbortSignal) {
   if (keys.some((key) => !key) || signal.aborted) return
@@ -260,7 +275,7 @@ async function compare(keys: (string | undefined)[], layout: [number, number] | 
   const known = compared.get(pair)
   const have = masks.get(pair)
   const want = layout && a?.img && b?.img && maskSize(Math.max(a.img.naturalWidth, b.img.naturalWidth), Math.max(a.img.naturalHeight, b.img.naturalHeight), layout)
-  if (known === 'failed' || (known && (!known.n || !layout || (have && want?.every((n, i) => n === have.size[i]))))) return
+  if (known === 'failed' || (known && (!known.n || !layout || failedMasks.has(pair) || (have && want?.every((n, i) => n === have.size[i]))))) return
   const [left, right] = [a && dataOf(a), b && dataOf(b)]
   let result: Compared | 'failed' = 'failed'
   if (a?.state === 'shown' && b?.state === 'shown' && left?.startsWith('data:image/') && right?.startsWith('data:image/')) {
@@ -287,7 +302,7 @@ async function compare(keys: (string | undefined)[], layout: [number, number] | 
           if (paint && shade && size) {
             releaseMask(pair)
             masks.set(pair, { paint: URL.createObjectURL(paint), shade: URL.createObjectURL(shade), size })
-          }
+          } else if (layout && n) (releaseMask(pair), failedMasks.add(pair))
         }
       } catch (e) {
         console.warn('pictures not compared', e)
@@ -374,6 +389,7 @@ export function syncScreens() {
     for (const [path, job] of jobs) if (active.get(path)?.pair !== job.pair || job.r !== review) stopReading(path)
     const showing = new Set([...active].flatMap(([path, box]) => prefs.screens?.[path]?.view !== 'swipe' ? [box.pair] : []))
     for (const pair of masks.keys()) if (!showing.has(pair)) releaseMask(pair)
+    for (const pair of failedMasks) if (!showing.has(pair)) failedMasks.delete(pair)
     for (const [path, { el }] of active) void near(path, el)
   })
 }
@@ -433,6 +449,7 @@ function Screens({ r, path, list, at, ranks, title, keys, wide, scroll }: NonNul
   }
   const go = (to: number) => {
     stopReading(path)
+    failedMasks.delete(keys.join())
     put({ shot: list[to]!.path })
     announce([now(r, path)!.title, position(to), areasText(compared.get(keysOf(r, list[to]!.path).join())), count].filter(Boolean).join(', '))
   }
@@ -448,8 +465,10 @@ function Screens({ r, path, list, at, ranks, title, keys, wide, scroll }: NonNul
     if (bad) return <p role="alert">{t('screens.failed')}{' '}<Btn className="btn sm" data-anchor={id('retry')} onClick={() => {
       for (const key of keys) if (key && pictures.get(key)?.state === 'failed') pictures.delete(key)
       compared.delete(keys.join())
+      const order = orders.get(path)
+      if (order) delete order.sorted
       stopReading(path)
-      put({})
+      put({ shot: list[at]!.path })
     }}>{t('gh.retry')}</Btn></p>
     if (all.some((x) => x?.state === 'reading')) return <p className="gh-hint">{late(all) && t('screens.reading')}</p>
   }
@@ -466,7 +485,7 @@ function Screens({ r, path, list, at, ranks, title, keys, wide, scroll }: NonNul
     return <div className="screens-frame" data-emphasis={String(on(side))} style={frame}>
       {image(x, side)}
       {mask && <span className="screens-paint" aria-hidden="true" style={{ '--paint': `url(${mask})` } as CSSProperties} />}
-      {mask && side === 'head' && typeof areas === 'object' && areas.areas?.filter((area) => Math.min(area.height, area.width) <= 2).map((area) => <i key={area.y * W + area.x} className="screens-pixel-guide" aria-hidden="true" style={{ top: `${area.y / H * 100}%` }} />)}
+      {mask && side === 'head' && typeof areas === 'object' && areas.areas?.filter((area) => area.thin).map((area) => <i key={area.y * W + area.x} className="screens-pixel-guide" aria-hidden="true" style={{ top: `${area.y / H * 100}%` }} />)}
     </div>
   }
   const one = (x: Got | undefined, side: Side) => x && <figure data-picture-side={side}>

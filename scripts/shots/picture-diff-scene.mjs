@@ -101,7 +101,7 @@ function seed() {
     }
     if (id === 2 && head) {
       g.drawImage(make(2, false), 0, 0)
-      box(72, 3570, 1056, 1, '#17261f')
+      for (let x = 72; x < 1128; x++) box(x, 3570 + Math.floor((x - 72) / 352) * 8, 1, 1, '#17261f')
       row(4880, '보관함 안내 개선', '운영 작업 · 37', 1)
       return canvas
     }
@@ -123,12 +123,22 @@ function seed() {
   }
   window.__pictureReads = []
   window.__pictureLayouts = []
+  window.__pictureReplies = []
+  const objectURL = URL.createObjectURL.bind(URL)
+  URL.createObjectURL = (blob) => {
+    if (window.__failNextMask && blob.type === 'text/javascript') {
+      window.__failNextMask = false
+      return objectURL(new Blob(['OffscreenCanvas.prototype.convertToBlob = () => Promise.reject(new Error("seeded mask failure"));', blob], { type: blob.type }))
+    }
+    return objectURL(blob)
+  }
   const NativeWorker = window.Worker
   window.Worker = class extends NativeWorker {
     postMessage(payload, transfers) {
       if (Array.isArray(payload) && String(payload[0]).startsWith('data:image/') && payload.length === 3) {
         window.__pictureWorker ??= fetch(this.url).then((r) => r.blob())
         window.__pictureLayouts.push(payload[2] ?? null)
+        this.addEventListener('message', (e) => window.__pictureReplies.push({ layout: !!payload[2], paint: !!e.data?.paint, n: e.data?.n }), { once: true })
       }
       return super.postMessage(payload, transfers)
     }
@@ -165,7 +175,9 @@ function seed() {
       'screens.find': async () => ({ projects: [{ key: 'k'.repeat(40), project: '', files: { [path]: [...new Set(screens.map((shot) => shot.path))] }, making: { state: 'made', screens } }] }),
       'screens.picture': async ({ name }) => {
         window.__pictureReads.push(name)
-        if (sessionStorage.getItem('broken-picture') && name === '12.head.png') return {}
+        if (sessionStorage.getItem('broken-picture') && name === '12.head.png') {
+          return window.__retryPicture ? { data: make(1, true).toDataURL() } : {}
+        }
         if (window.__pictureGate && name === '1.base.png') await window.__pictureGate
         const [id, side] = name.split('.')
         return { data: make(Number(id), Number(id) <= 3 && side === 'head').toDataURL() }
@@ -243,7 +255,15 @@ export async function scene({ ev, cdp, sleep, logs, OUT }) {
   assert.equal(await ev(`getComputedStyle(document.querySelector(${JSON.stringify(mask)})).display`), 'none')
   assert.ok(await ev(`window.__originalPictures.every((img, i) => img === document.querySelectorAll(${JSON.stringify(box + ' .screens-frame img')})[i])`))
   if (exportPictures) await shot('e-after-off')
+  await ev(`window.__failNextMask = true; true`)
   await space(control('next'))
+  await at('Dialog')
+  await wait(`window.__pictureReplies.some((reply) => reply.layout && !reply.paint && reply.n > 0)`)
+  assert.equal(await ev(`!!document.querySelector(${JSON.stringify(mask)})`), false)
+  assert.match(await ev(`document.querySelector(${JSON.stringify(box)}).ariaLabel`), /바뀐 곳/)
+  await press(control('previous'))
+  await at('Toolbar')
+  await press(control('next'))
   await at('Dialog')
   await painted()
   assert.equal(await ev(`getComputedStyle(document.querySelector(${JSON.stringify(mask)})).display`), 'none')
@@ -258,9 +278,9 @@ export async function scene({ ev, cdp, sleep, logs, OUT }) {
   const wide = '.wide .screens'
   await at('Task list', wide)
   await wait(`document.querySelector('.wide .screens-crop')?.scrollTop > 500`)
-  assert.ok(await ev(`!!document.querySelector('.wide .screens-pixel-guide')`))
+  await wait(`!!document.querySelector('.wide .screens-pixel-guide')`)
   await sleep(250)
-  assert.deepEqual(await maskPixels([[600, 3570], [600, 3560]], '.wide [data-picture-side="head"] .screens-paint', 1200, 5000), [[60, 255, 110, 255], [0, 0, 0, 166]])
+  assert.deepEqual(await maskPixels([[600, 3578], [600, 3560]], '.wide [data-picture-side="head"] .screens-paint', 1200, 5000), [[60, 255, 110, 255], [0, 0, 0, 166]])
   await header(wide)
   if (!exportPictures) await shot('product-long')
   const scroll = () => ev(`document.querySelector('.wide .screens-crop').scrollTop`)
@@ -327,4 +347,15 @@ export async function scene({ ev, cdp, sleep, logs, OUT }) {
   }
   await wait(`document.querySelector(${JSON.stringify(box)})?.ariaLabel.includes('비교하지 못했어요')`)
   assert.equal(await ev(`document.querySelectorAll(${JSON.stringify(box + ' [role="switch"], ' + box + ' [role="radio"]')}).length`), 0)
+  await ev(`window.__retryPicture = true; true`)
+  await press(control('retry'))
+  await wait(`document.querySelector('.screens-position')?.title === '변경 4개 · 변경 없음 10개'`)
+  await at('Selected')
+  assert.equal(await ev(`document.querySelector('.screens-position')?.textContent`), '4 / 15')
+  await painted()
+  await wheel(2200)
+  await wait(`document.querySelector(${JSON.stringify(box)})?.getBoundingClientRect().bottom < -400 && !document.querySelector(${JSON.stringify(mask)})`)
+  await wheel(-10000)
+  await at('Selected')
+  await painted()
 }
