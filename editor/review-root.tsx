@@ -1,5 +1,5 @@
 /** @jsxImportSource ../vendor/react */
-import { Component, createRef, type ReactNode, type ReactPortal, type RefObject } from '../vendor/react/react.js'
+import { Component, createRef, Fragment, type ReactNode, type ReactPortal, type RefObject } from '../vendor/react/react.js'
 import { createPortal, createRoot, flushSync } from '../vendor/react/react-dom.js'
 
 const slots = new Map<Element, { ref: RefObject<Slot | null>; portal: ReactPortal }>()
@@ -45,10 +45,15 @@ export function drawTogether(draw: () => void) {
   }
 }
 
+/** The same with new elements at each draw, as `drawIn` (ui.tsx): what gives back the focus, the text and the selection (main.ts) counts on that. */
+export const drawAnew = (target: Element, node: ReactNode) => drawSlot(target, node ? <Fragment key={made++}>{node}</Fragment> : null)
+
 /** For a target that does not come back, such as the element of a dialog that closed. */
 export function dropSlot(target: Element) {
   if (slots.delete(target)) drawPortals()
 }
 
-/** Several over each other in one slot, the last on top. One that throws leaves the others. */
-export const drawLayers = (target: Element, nodes: ReactNode[]) => drawSlot(target, nodes.map((node, i) => <Slot key={i} node={node} />))
+/** Each on its own: one that throws leaves the others. */
+export const apart = (nodes: ReactNode[]) => nodes.map((node, i) => <Slot key={i} node={node} />)
+/** Several over each other in one slot, the last on top. */
+export const drawLayers = (target: Element, nodes: ReactNode[]) => drawSlot(target, apart(nodes))
