@@ -200,6 +200,7 @@ declare module 'orca' {
      *  `symbols.live` while they are confirmed; aborting the request ends the search. `resume` goes on with one a limit cut. `type`: what a hover
      *  shows of it, from a process of its own. */
     'symbols.find': { input: { id: string; want: 'definition' | 'usages' | 'type'; where: SymbolWhere; spot: SymbolSpot; resume?: number; /** Only when the service has this commit loaded already (a pointer resting on a name); otherwise `gone`. */ loaded?: true; /** Nobody asked: it ends as `cancelled` when somebody asks for anything. */ quiet?: true }; output: SymbolAnswer }
+    'symbols.server': { input: { action: import('./shared-server-release').SharedServerAction }; output: import('./shared-server-release').SharedServerStatus }
     'symbols.close': { input: Record<string, never>; output: void }
     /** `changes`: null when the usages of a review's exports cannot be looked for, none when a search came first. */
     'symbols.changed': { input: { was: SymbolWhere & { path: string }; now: SymbolWhere & { path: string } }; output: { changes?: SymbolChange[] | null; missing?: true } }

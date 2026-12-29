@@ -24,6 +24,32 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
   }
   // The page asks; the engine here answers, its rows first. `__hold`: the end waits, as in a big repository.
   await wait('!!window.__handlers')
+  if (process.argv[6] === 'server-beta') {
+    await ev("window.__asked = []; window.__serverState = { state: 'off' }; window.__handlers['symbols.server'] = async () => __serverState; true")
+    await ev("document.querySelector('[data-anchor=\"header.settings\"]').click(), true")
+    await wait("!!document.querySelector('[data-anchor=\"cursorSet.open\"]')")
+    await ev("document.querySelector('[data-anchor=\"cursorSet.open\"]').click(), true")
+    const row = '[data-key="symbolServerBeta"]'
+    await wait(`!!document.querySelector('${row}')`)
+    await ev(`document.querySelector('${row}').focus(), true`)
+    await sleep(350)
+    await capture('server-off')
+    for (const [shot, state, text] of [
+      ['confirmation', { state: 'confirm', version: '1.2.3', size: 15728640 }, '다운로드할까요'],
+      ['progress', { state: 'download', version: '1.2.3', size: 15728640, received: 5242880 }, '33%'],
+      ['downloaded', { state: 'ready', version: '1.2.3', installed: false }, 'Verdict에서 다운로드'],
+      ['installed', { state: 'ready', version: '1.2.3', installed: true }, '이 컴퓨터에 설치'],
+      ['failed', { state: 'failed' }, '다시 시도하세요'],
+      ['incompatible', { state: 'incompatible' }, '프로토콜이 맞지'],
+      ['unavailable', { state: 'unavailable' }, '사용할 수 없어요']
+    ]) {
+      await ev(`window.__serverState = ${JSON.stringify(state)}, true`)
+      await wait(`document.querySelector('.cur-set')?.innerText.includes(${JSON.stringify(text)})`)
+      await sleep(200)
+      await capture('server-' + shot)
+    }
+    return
+  }
   await ev(`(() => {
     const files = ${JSON.stringify({ a: process.argv[6] === 'package-beta' ? { ...head,
       'src/checkout.ts': head['src/checkout.ts'].replace("from './coupon'", "from 'fixture-coupon'") } : head, b: base })}

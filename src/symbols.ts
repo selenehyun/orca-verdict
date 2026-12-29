@@ -14,6 +14,7 @@ import { execProgram, findPrograms, gitTop, isSafeRef, pathOr, run, usable } fro
 import { fileAt, githubAccount, githubCom, ghExec, GhError, GitHub, mergeBaseOf, viewerNow, type PrRef } from './github'
 import { coded } from './i18n'
 import { objectStores, storeEnv, type FetchResult, type ObjectStore } from './symbol-objects'
+import { sharedServerRelease } from './shared-server-release'
 import { sharedTypeScript } from './shared-tsserver'
 import type { SymbolAnswer, SymbolChange, SymbolRows, SymbolSpot, SymbolWhere } from './protocol'
 
@@ -485,7 +486,26 @@ function engine(orca: OrcaWorkerApi, sources: Map<string, Source>, life: AbortSi
 /** Orca's worker context (an aborted request ends its search there). */
 export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSignal) {
   const sources = new Map<string, Source>()
-  const shared = sharedTypeScript(life, (reason) => orca.log(`symbols shared fallback: ${reason}`))
+  const release = sharedServerRelease({ onEnabled: async () => {
+    if (await orca.settings.get('symbolServerBeta') !== true) await orca.settings.set('symbolServerBeta', true)
+  } })
+  const shared = sharedTypeScript(life, (reason) => orca.log(`symbols shared fallback: ${reason}`), release)
+  void orca.settings?.get('symbolServerBeta').then((enabled) => { if (enabled === true) void release.action('enable') }, () => {})
+  const checkServer = setInterval(() => void release.tick().catch(() => {}), 60 * 60 * 1000)
+  life.addEventListener('abort', () => clearInterval(checkServer), { once: true })
+  orca.panels.handle('symbols.server', async ({ action }, { panel }) => {
+    if (action === 'enable' || action === 'accept') {
+      const workspace = await deps.tabWs(panel, false).catch(() => undefined)
+      if (workspace) release.exclude(workspace.path)
+    }
+    if (action === 'off') shared?.disable()
+    try {
+      const state = await release.action(action)
+      return { ...state, enabled: release.enabled() }
+    } finally {
+      if (action === 'off' || action === 'cancel') await orca.settings.set('symbolServerBeta', false)
+    }
+  })
   let sharedQuiet = new AbortController()
   orca.panels.handle('symbols.close', (_, { panel }) => { shared?.close(panel.id) })
   const larger: Larger = { ended: new Set() }
@@ -612,17 +632,19 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
       retry = new AbortController()
     }
     const waiting = explicit && retry ? AbortSignal.any([stop, retry.signal]) : stop
-    if (shared && !quiet && !loaded && want !== 'type') {
+    if (shared?.enabled() && !quiet && !loaded && want !== 'type') {
       sharedQuiet.abort()
       sharedQuiet = new AbortController()
     }
     const answered = (engine: 'shared' | 'existing', answer: SymbolAnswer): SymbolAnswer => {
-      if (shared && answer.state !== 'cancelled' && answer.state !== 'gone')
+      if (shared?.enabled() && answer.state !== 'cancelled' && answer.state !== 'gone')
         orca.log(`symbols engine: ${engine} ${want} (${answer.state})`)
       return answer
     }
     const share = async (source: Source) => {
-      if (!shared || (resume ?? 0) > 0) return
+      if (!shared?.enabled() || (resume ?? 0) > 0) return
+      if (source.top) release.exclude(source.top)
+      if (source.disk) release.exclude(source.disk)
       const result = await shared.find(panel.id, commit, source, want, spot, (where.files ?? []).filter(isTreePath), quiet ? AbortSignal.any([stop, sharedQuiet.signal]) : stop, loaded, resume, await orca.settings?.get('symbolPackageBeta').catch(() => false) === true)
       if (!result) return
       const { answer, rows } = result

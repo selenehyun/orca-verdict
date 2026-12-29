@@ -40,6 +40,7 @@ On first use, Verdict opens a tab where you can open a GitHub pull request or as
 <!-- /generated:requirements -->
 
 - Node.js on `PATH` for the Verdict MCP server; types, definitions and usages of names, and folding changes that are only formatting, need Node.js 22 or later.
+- The shared type server beta is optional on macOS and Linux. Enable it in the review’s cursor settings to use a compatible installed server or confirm a download.
 - Optional [agent CLIs](docs/reference.md#agent-clis) for live explanations and checks, and to change the sidebar's filters in words.
 
 ## Review a pull request
@@ -210,6 +211,8 @@ Find these under Settings → Plugins → Verdict. The [reference](docs/referenc
 | Agent cursor: guidance level | `active` | `off`, `quiet`, `normal`, `active` |
 | Agent cursor: selection explanations | on | on, off |
 | Agent cursor: usages and definition | on | on, off |
+| Shared type server (beta) | off | on, off |
+| Symbol lookup with mismatched packages (beta) | off | on, off |
 | Agent cursor: answer bubbles | on | on, off |
 | Agent cursor: evidence location | on | on, off |
 | Agent cursor: change summaries | on | on, off |

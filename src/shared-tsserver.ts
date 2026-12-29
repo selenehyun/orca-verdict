@@ -1,5 +1,5 @@
+import type { SharedServerChoice, sharedServerRelease } from './shared-server-release'
 import { spawn } from 'node:child_process'
-import { accessSync, constants, statSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { connect, type Socket } from 'node:net'
 import { homedir } from 'node:os'
@@ -8,7 +8,6 @@ import { isTreePath } from './format'
 import type { SymbolAnswer, SymbolPackageNotice, SymbolPlace, SymbolSpot } from './protocol'
 import type { Source } from './symbols'
 import { run } from './git'
-import { MCP_NAME } from './build.mjs'
 import { lockedPackageVersion, uniqueYarnPackageVersion } from './libraries'
 import { committedProject } from './symbol-project.mjs'
 
@@ -108,31 +107,29 @@ function location(at: Location) {
   return { path, range, library: library && (library.replace(/^@types\//, '').match(/^(@[^/]+\/)?[^/]+/)?.[0] ?? library) }
 }
 
-export function sharedTypeScript(life: AbortSignal, log: (text: string) => void) {
-  let binary = process.env.VERDICT_SHARED_TSSERVER
-  if (binary === undefined && String(MCP_NAME) === 'verdict-dev') {
-    const trial = join(homedir(), '.verdict-dev', 'shared-tsserver', 'verdict-tsserver')
-    try {
-      if (!statSync(trial).isFile()) return
-      accessSync(trial, constants.X_OK)
-      binary = trial
-    } catch {
-      return
-    }
-  }
-  if (!binary || !isAbsolute(binary) || !['darwin', 'linux'].includes(process.platform)) return
-  const path = join(homedir(), '.shared-tsserver', 'run', 'server.sock')
-  let launched = false
-  async function client(stop: AbortSignal) {
+export function sharedTypeScript(life: AbortSignal, log: (text: string) => void, release?: ReturnType<typeof sharedServerRelease>) {
+  const binary = process.env.VERDICT_SHARED_TSSERVER
+  if (binary && !isAbsolute(binary)) return
+  if (!binary && !release || !['darwin', 'linux'].includes(process.platform)) return
+  const override = binary
+  let active: SharedServerChoice | undefined
+  const launching = new Set<string>()
+  async function connectServer(stop: AbortSignal, executable: string, home: string, existingOnly = false) {
+    const path = join(home, '.shared-tsserver', 'run', 'server.sock')
     const signal = AbortSignal.any([stop, AbortSignal.timeout(WAIT)])
     let conn = await dial(path, signal).catch(() => undefined)
     if (!conn) {
+      if (existingOnly) throw new ServerError('NOT_READY')
       signal.throwIfAborted()
-      if (!launched) {
-        launched = true
-        const child = spawn(binary!, ['serve'], { cwd: homedir(), detached: true, stdio: 'ignore' })
-        child.on('error', () => { launched = false })
-        child.on('exit', () => { launched = false })
+      if (!launching.has(path)) {
+        launching.add(path)
+        const child = spawn(executable, ['serve'], { cwd: homedir(), env: { ...process.env, HOME: home }, detached: true, stdio: 'ignore' })
+        const closed = () => {
+          launching.delete(path)
+          if (active?.path === executable) active = undefined
+        }
+        child.on('error', closed)
+        child.on('exit', closed)
         child.unref()
       }
       while (!conn && !signal.aborted) {
@@ -148,6 +145,34 @@ export function sharedTypeScript(life: AbortSignal, log: (text: string) => void)
       conn.close()
       throw error
     }
+  }
+
+  async function client(stop: AbortSignal) {
+    if (override) return connectServer(stop, override, homedir())
+    if (!release?.enabled()) throw new ServerError('NOT_READY')
+    if (active) {
+      const previous = active
+      const connected = await connectServer(stop, previous.path, previous.home, true).catch(() => undefined)
+      if (connected) return connected
+      if (active === previous) active = undefined
+    }
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const choice = await release.choose()
+      if (!choice) throw new ServerError('NOT_READY')
+      let conn
+      try { conn = await connectServer(stop, choice.path, choice.home) }
+      catch (error) {
+        active = undefined
+        if (stop.aborted) throw error
+        await release.failed(choice).catch(() => {})
+        if (choice.installed || attempt) throw error
+        continue
+      }
+      active = choice
+      void release.started(choice).catch(() => {})
+      return conn
+    }
+    throw new ServerError('NOT_READY')
   }
 
   const configs = new WeakMap<Source, { tree: Promise<Set<string>>; selected: Map<string, Promise<string | null | undefined>> }>()
@@ -187,9 +212,11 @@ export function sharedTypeScript(life: AbortSignal, log: (text: string) => void)
 
   return {
     close,
+    disable() { active = undefined; for (const panel of panels.keys()) close(panel) },
+    enabled: () => !!override || release?.enabled() === true,
     loaded: (panel: string, key: string) => panels.get(panel)?.views.has(key),
     async find(panel: string, key: string, source: Source, want: 'type' | 'definition' | 'usages', spot: SymbolSpot, files: string[], stop: AbortSignal, loaded?: true, resume?: number, allowPackagesDiffer = false): Promise<{ answer: SymbolAnswer; rows?: SymbolPlace[] } | undefined> {
-      if (!/\.(?:[jt]sx?|[cm][jt]s)$/.test(spot.path)) return
+      if (!override && !release?.enabled() || !/\.(?:[jt]sx?|[cm][jt]s)$/.test(spot.path)) return
       if (!source.sha || !/^[0-9a-f]{40}$/.test(source.sha) || !source.gitRoot || !source.disk) {
         if (source.sha) log('NOT_READY')
         return
