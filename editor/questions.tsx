@@ -35,15 +35,17 @@ export function AskBox({ id, placeholder, about, onEscape, cancel }: { id: strin
     if (!sent) return void (drop(card), on === desk && !askBoxes(id).length && on.askOpen.add(id), keepView(), host.render())
     if (draftOf(key, on) === text) (dropSent(key, on), host.render()) // the draw saves the view without it
   }
+  const hint = sessionReady() ? t('agent.askHint', { agent: session.agent!.agent }) : t('agent.askHintNone')
   return (
     <div className="gh-ask">
       <NotSent box={key} />
+      {cancel && <div className="composer-label"><Own el={askMark()} />{t('agent.askTitle')}</div>}
       <TextBox box={key} placeholder={placeholder} onSubmit={() => void send()} onEscape={onEscape} leave={cancel} />
       <div className="gh-row">
-        <span className="gh-hint"><Own el={askMark()} />{sessionReady() ? t('agent.askHint', { agent: session.agent!.agent }) : t('agent.askHintNone')}</span>
+        {!cancel && <span className="gh-hint"><Own el={askMark()} />{hint}</span>}
         <span className="spacer" />
         {cancel && <Btn className="btn sm" onClick={cancel}>{t('action.cancel')}</Btn>}
-        <Btn className="btn sm primary" data-send={key} onClick={() => void send()}>{t('agent.send')}<kbd>{keyLabel('⌘↵')}</kbd></Btn>
+        <Btn className="btn sm primary" data-send={key} title={cancel ? hint : undefined} aria-description={cancel ? hint : undefined} onClick={() => void send()}>{t('agent.send')}<kbd>{keyLabel('⌘↵')}</kbd></Btn>
       </div>
     </div>
   )
@@ -139,23 +141,27 @@ function Compose({ c }: { c: Composer }) {
     host.render()
   }
   const off = !!busy || !!blocked
+  const alternate = gh && !pending && c.anchor && <Btn className="btn sm" disabled={off} data-send={`${key}:single`} title={t('gh.singleHint')} aria-description={t('gh.singleHint')} onClick={() => post(true)}>{t('gh.addSingle')}</Btn>
+  const hint = gh ? t(pending ? 'gh.pendingHint' : 'gh.singleHint') : t(whole ? 'gh.askFileHint' : 'gh.askHint')
   const send = <kbd>{keyLabel('⌘↵')}</kbd>
   return (
-    <section className="gh gh-compose" data-now="compose" data-anchor={canAsk ? 'ask.box' : undefined} aria-label={gh ? t('gh.composeAria', { where }) : title}>
+    <section className="gh gh-compose" data-destination={gh ? 'github' : 'agent'} data-now="compose" data-anchor={canAsk ? 'ask.box' : undefined} aria-label={gh ? t('gh.composeAria', { where }) : title}>
       <header className="gh-th-head">
-        <Own el={gh ? ghMark() : askMark(c.finding && draftOf(key))} /><span className="gh-where">{title}</span>
+        <Own el={gh ? ghMark() : askMark(c.finding && draftOf(key))} /><span className="gh-where" title={title}>{title}</span>
+        <Btn orca="ghost-muted" className="icon-btn composer-close" title={t('action.cancel')} aria-label={t('action.cancel')} aria-keyshortcuts="Escape" onClick={close}><Icon name="close" size={12} /></Btn>
         {gh && (c.finding || c.suggestedFinding) && <kbd className="gh-suggestion-key" aria-hidden="true">Tab</kbd>}
       </header>
       {blocked && <p className="gh-banner warn" data-say="">{blocked}</p>}
       <NotSent box={key} />
       <TextBox box={key} placeholder={t(gh ? 'gh.composePlaceholder' : whole ? 'gh.askFilePlaceholder' : 'gh.askPlaceholder')} operation={JSON.stringify([gh ? 'post' : 'ask', c.finding, c.quote])} composer={c} onSubmit={gh ? () => post(false) : ask} onEscape={close} />
       <div className="gh-row">
-        <span className="gh-hint">{gh ? t(pending ? 'gh.pendingHint' : 'gh.singleHint') : t(whole ? 'gh.askFileHint' : 'gh.askHint')}</span>
+        <span className="gh-hint composer-hint">{hint}</span>
         <span className="spacer" />
-        <Btn className="btn sm" onClick={close}>{t('action.cancel')}<kbd>Esc</kbd></Btn>
-        {canAsk && <BusyBtn className={gh ? 'btn sm' : 'btn primary sm'} data-send={`${key}:ask`} busy={isAsking(key, on.drafts)} onClick={ask}>{t('agent.ask')}{!gh && send}</BusyBtn>}
-        {gh && !pending && c.anchor && <Btn className="btn sm" disabled={off} data-send={`${key}:single`} onClick={() => post(true)}>{t('gh.addSingle')}</Btn>}
-        {gh && <Btn className="btn primary sm" disabled={off} data-send={`${key}:post`} onClick={() => post(false)}>{t(pending ? 'gh.addReviewComment' : 'gh.startReview')}{send}</Btn>}
+        {canAsk && <BusyBtn className={gh ? 'btn sm' : 'btn primary sm'} data-send={`${key}:ask`} title={hint} aria-description={hint} busy={isAsking(key, on.drafts)} onClick={ask}>{t('agent.ask')}{!gh && send}</BusyBtn>}
+        {alternate}
+        {gh && (
+          <Btn className="btn primary sm" disabled={off} data-send={`${key}:post`} title={hint + ' (' + keyLabel('⌘↵') + ')'} aria-keyshortcuts={keyLabel('⌘↵').startsWith('⌘') ? 'Meta+Enter' : 'Control+Enter'} aria-description={hint} onClick={() => post(false)}>{t(pending ? 'gh.addReviewComment' : 'gh.startReview')}{send}</Btn>
+        )}
       </div>
     </section>
   )
@@ -320,6 +326,7 @@ function AskedCard({ a }: { a: Asked }) {
     const own = `ask:${a.thread}`
     if (!on.drafts.get(key) && on.drafts.get(own) && !isAsking(own, on.drafts)) (on.drafts.set(key, on.drafts.get(own)!), on.drafts.delete(own))
     showBox(a.thread!, box, key)
+    document.querySelector(`.wide [data-key="${CSS.escape(key)}"], .conv-item [data-key="${CSS.escape(key)}"]`)?.closest('.gh-ask')?.scrollIntoView({ block: 'nearest' })
   }
   const back = () => (showBox(a.thread!), focusAnchor(box))
   // Only in a thread is there a reply box beside it.
@@ -328,9 +335,10 @@ function AskedCard({ a }: { a: Asked }) {
     : (
       <div className="gh-ask">
         <NotSent box={key} />
+        {!a.behavior && <div className="composer-label"><Own el={askMark()} />{t('ask.followUp')}</div>}
         <TextBox box={key} placeholder={t(earlier(a.turns).length <= EARLIER_ROOM ? 'ask.more' : 'ask.button')} onSubmit={() => void more()} leave={a.thread ? back : undefined} />
         <div className="gh-row">
-          <Own el={askMark()} /><span className="spacer" />
+          {a.behavior && <><Own el={askMark()} /><span className="spacer" /></>}
           {a.thread && <Btn className="btn sm" onClick={back}>{t('action.cancel')}</Btn>}
           <Btn className="btn sm primary" data-send={key} onClick={() => void more()}>{t('agent.ask')}<kbd>{keyLabel('⌘↵')}</kbd></Btn>
         </div>
@@ -362,13 +370,16 @@ function AskedCard({ a }: { a: Asked }) {
     const id = a.behavior && noteId({ ...a, text: a.behavior })
     if (id) focusAnchor(`ask:${id}`, id, `row:${id}`)
   }
+  const actions = <>
+    {terminalId && (work || !(last?.late && last.answer === undefined)) && toSession()}
+    <Btn orca={a.behavior ? undefined : 'ghost-muted'} className={a.behavior ? 'btn sm icon' : 'icon-btn composer-close'} aria-label={t('action.close')} title={t('action.close')} data-anchor={`close.${a.turns[0]?.id}`} onClick={close}><Icon name="close" size={12} /></Btn>
+  </>
   return (
     <section className={`gh gh-asked${a.behavior ? ' about-behavior' : ''}`} data-now={a.thread ? undefined : a.behavior ? noteId({ ...a, text: a.behavior }) : `ask:${a.turns[0]?.id}`} aria-label={a.thread || a.behavior ? a.title : t('ask.cardAria')}>
       <header className="gh-th-head">
-        <span className="gh-where">{a.title}</span>
+        <span className="gh-where">{a.thread ? t('agent.askTitle') : a.title}</span>
         <span className="spacer" />
-        {terminalId && (work || !(last?.late && last.answer === undefined)) && toSession()}
-        <Btn className="btn sm icon" aria-label={t('action.close')} title={t('action.close')} data-anchor={`close.${a.turns[0]?.id}`} onClick={close}><Icon name="close" size={12} /></Btn>
+        {a.thread ? <div className="thread-answer-actions">{actions}</div> : actions}
       </header>
       {a.behavior && <p className="gh-behavior">{a.behavior}</p>}
       {a.turns.map(turnRow)}

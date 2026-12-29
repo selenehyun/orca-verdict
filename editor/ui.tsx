@@ -4,6 +4,7 @@
 import type { ComponentProps, MouseEvent, ReactElement, ReactNode } from '../vendor/react/react.js'
 import { createElement, Fragment } from '../vendor/react/react.js'
 import { createRoot, flushSync, type Root } from '../vendor/react/react-dom.js'
+import { Button as OrcaButton } from '../vendor/orca-ui/orca-ui.js'
 import { desk, focusKey, refused, startReason, waitsFor, wireBox } from './github'
 
 const roots = new WeakMap<Element, Root>()
@@ -74,9 +75,10 @@ type Button = Omit<ComponentProps<'button'>, 'onClick' | 'ref'> & {
 }
 /** github.ts `btn`: its press is its own, never one on the card around it.
  *  `disabled` is the element's alone: conversation.tsx switches it in place, and React would hold back presses by the prop it remembers. */
-export function Btn({ onClick, needs, disabled, ref, ...attrs }: Button) {
+export function Btn({ onClick, needs, disabled, ref, orca, ...attrs }: Button & { orca?: 'ghost-muted' }) {
   const held = needs && waitsFor(needs) ? startReason(needs) : undefined
-  return <button type="button" {...attrs} {...held} ref={(b) => { if (b) b.disabled = !!disabled; ref?.(b) }} onClick={(e) => {
+  const Control = orca ? OrcaButton : 'button'
+  return <Control type="button" {...(orca && { variant: orca, size: 'xs' as const })} {...attrs} {...held} ref={(b) => { if (b) b.disabled = !!disabled; ref?.(b) }} onClick={(e) => {
     e.stopPropagation()
     if (held && refused(needs!)) return e.preventDefault()
     onClick(e)
