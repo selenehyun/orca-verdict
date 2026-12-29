@@ -94,11 +94,13 @@ async function press(path: string, k: number, byKey: boolean) {
   editor.focus()
 }
 
-/** Where a line of the new side starts on screen, or where the code ends. */
-function yOf(s: Section, line: number) {
-  const editor = s.editor!.getModifiedEditor()
+/** A boundary past the last line includes the view zones below it. */
+function boundaryY(editor: monaco.editor.ICodeEditor, line: number) {
   const last = editor.getModel()!.getLineCount()
-  return s.track.getBoundingClientRect().top + (line > last ? editor.getBottomForLineNumber(last) : editor.getTopForLineNumber(line))
+  return line > last ? editor.getBottomForLineNumber(last, true) : editor.getTopForLineNumber(line)
+}
+function yOf(s: Section, line: number) {
+  return s.track.getBoundingClientRect().top + boundaryY(s.editor!.getModifiedEditor(), line)
 }
 /** The hunk that an edge opens from: where the one above ends, or the one below starts. */
 function hunkAt(s: Section, k: number, edge: Edge, size: number) {
@@ -342,10 +344,12 @@ function slide(e: KeyboardEvent, path: string, k: number, edge: Edge) {
   if (!on) return
   const n = on.fits(on.from + (Number.isFinite(by) ? by * -outward(edge) : by))
   if (n === on.from || !on.show(n)) return
-  // The edge can have left the view with its lines.
-  const y = yOf(on.s, on.s.sides.headers[k]!)
+  // End can move focus to the row button, and an extended handle can be far from its row.
+  const active = document.activeElement
+  if (!active || !on.s.gapRows?.rows.get(k)?.box.contains(active)) return
+  const rect = active.getBoundingClientRect()
   const { top, height } = roomIn(on.s, true)
-  scrollBy(on.s, Math.min(0, y - top) || Math.max(0, y + lineHeight() - top - height))
+  scrollBy(on.s, Math.min(0, rect.top - top) || Math.max(0, rect.bottom - top - height))
 }
 
 /** Lucide unfold-vertical and fold-vertical (ISC). */
@@ -430,7 +434,7 @@ function follow(s: Section, rows: GapRows['rows']): NonNullable<GapRows['on']> {
       for (const edge of ['top', 'bottom'] as const) {
         const bar = bars[edge]
         const n = Number(bar.ariaValueNow)
-        const delta = bar.classList.contains('extended') && !bar.hidden ? now.getTopForLineNumber(edge === 'top' ? line - n : line + n + 1) - (edge === 'top' ? top : bottom) : 0
+        const delta = bar.classList.contains('extended') && !bar.hidden ? boundaryY(now, edge === 'top' ? line - n : line + n + 1) - (edge === 'top' ? top : bottom) : 0
         bar.style.setProperty('--rest', `${delta}px`)
       }
     }
