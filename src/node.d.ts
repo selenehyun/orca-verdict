@@ -75,6 +75,7 @@ declare module 'node:fs' {
   export const constants: { R_OK: number; X_OK: number }
   export function mkdtempSync(prefix: string): string
   export function mkdirSync(path: string, options?: { recursive?: boolean }): void
+  export function renameSync(from: string, to: string): void
   export function existsSync(path: string): boolean
   export function writeFileSync(path: string, data: string): void
   export function rmSync(path: string, options?: { force?: boolean }): void

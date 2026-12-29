@@ -11,6 +11,7 @@ import { useLayoutEffect, useRef } from '../vendor/react/react.js'
 import { Radios } from './cursor/settings'
 import { editorOptions, h, newId, repaintDeleted } from './diff'
 import { announce, avatarEl } from './github'
+import { Icon } from './icons'
 import { CommitHead, type Lines, readLines, rowsOf, subjectOf } from './line-history'
 import { frameRequest, onFrame, whole, why } from './pending'
 import { Btn, drawOver, Own } from './ui'
@@ -391,7 +392,7 @@ function Commit({ w }: { w: Win }) {
     const name = t(by > 0 ? 'history.older' : 'history.newer')
     const key = by > 0 ? OLDER : NEWER
     return <Btn className="btn" title={off && reason ? reason : `${name} (${key})`} aria-label={name} aria-disabled={off || undefined} aria-keyshortcuts={key} data-key={by > 0 ? 'commit.older' : 'commit.newer'} onClick={() => off || step(w, by)}>
-      {by > 0 && <span aria-hidden="true">‹</span>}<span className="hw-name">{name}</span>{by < 0 && <span aria-hidden="true">›</span>}
+      {by > 0 && <Icon name="left" size={14} />}<span className="hw-name">{name}</span>{by < 0 && <Icon name="right" size={14} />}
     </Btn>
   }
   const known = order === 'file' ? list.answer?.older : o.end && 'older' in o.end && o.end.older

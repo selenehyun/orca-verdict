@@ -11,6 +11,7 @@ import { isUsageLimit } from '../src/usage-limit'
 import { keyLabel } from '../src/cursor/geometry'
 import { earlierOpen, openSuggestions, resizeFindingCard, startComment } from './cards'
 import { agentWho, answerMarkdown, answerPlaces, askMark, elapsed } from './github'
+import { FoldArrow, Icon } from './icons'
 import { accept, boxKey, cancel, choose, currentId, dismiss, draft, focusBox, focusFinding, hub, lvl, mode, openInOrca, openMode, openTexts, render, review, send, setDraft, setMode, targets } from './main'
 import { Btn, drawIn, keepScroll, Own, type ReactNode } from './ui'
 import { AnswerAgent, limitNoticeText } from './agent-limit'
@@ -67,7 +68,7 @@ function Claim({ f }: { f: Finding }) {
     <p className={`claim${open ? '' : ' clamp'}`} data-anchor="card.claim">{lead}</p>
     {open && more.map((x, i) => <p key={i} className="claim-more">{x}</p>)}
     {(lead.length > 200 || more.length > 0) && (
-      <button type="button" className="more" aria-expanded={open} onClick={() => {
+      <button type="button" className="link more" aria-expanded={open} onClick={() => {
         open ? openTexts.delete(f.id) : openTexts.add(f.id)
         render()
       }}>{open ? t('card.less') : t('card.more')}</button>
@@ -75,7 +76,7 @@ function Claim({ f }: { f: Finding }) {
     <ExplainParts f={f} />
     {f.suggestion && (
       <details className="sugg" open={openSuggestions.has(f.id)} data-anchor="card.suggestion" onToggle={(e) => { e.currentTarget.open ? openSuggestions.add(f.id) : openSuggestions.delete(f.id) }}>
-        <summary>{t('card.suggestion', { n: f.suggestion.split('\n').length })}</summary><MiniDiff text={f.suggestion} />
+        <summary><FoldArrow />{t('card.suggestion', { n: f.suggestion.split('\n').length })}</summary><MiniDiff text={f.suggestion} />
       </details>
     )}
   </>
@@ -221,8 +222,8 @@ function FindingThread({ f, at, liveRequest, walkThread }: { f: Finding; at?: st
         <Own el={agentWho(waiting ? q.recipientId : reply ? reply.agentId : q.agentId)} />
         {unreadReply(f.id, q) && <span className="badge answered">{t('row.answered')}</span>}
         {body || (waiting
-          ? <span className="question-progress">{t(sending ? 'handoff.sending' : 'ask.waitingReply')}{' · '}<span className="question-elapsed" data-since={since}>{elapsed(since)}</span>{' · '}<button type="button" className="link" onClick={() => cancelAgentQuestion(f.id, q.id)}>{t('action.cancel')}</button></span>
-          : <span className="question-progress">{error ? textOf(error) : t('answer.missing')}{' · '}<button type="button" className="link" onClick={retry}>{t('action.retry')}</button></span>)}
+          ? <span className="question-progress">{t(sending ? 'handoff.sending' : 'ask.waitingReply')}{' · '}<span className="question-elapsed" data-since={since}>{elapsed(since)}</span>{' · '}<button type="button" className="link inline" onClick={() => cancelAgentQuestion(f.id, q.id)}>{t('action.cancel')}</button></span>
+          : <span className="question-progress">{error ? textOf(error) : t('answer.missing')}{' · '}<button type="button" className="link inline" onClick={retry}>{t('action.retry')}</button></span>)}
         {(followAt >= 0 || cited.length >= 2) && <button type="button" className="btn sm" onClick={() => {
           lookAt({ kind: 'finding', id: f.id })
           if (followAt >= 0) openWalk(f.id, followAt)
@@ -358,7 +359,7 @@ function LiveRow({ l }: { l: Live }) {
   return (
     <div className="answer-row live" data-question={l.request.id} data-retry-of={l.request.retryOf}>
       <div className="answer-head">{questionOf(l) ? `“${questionOf(l)}”` : l.choice === 'more' ? t('answer.more') : choiceLabel(l.choice)}</div>
-      <div className="progress" data-say={doing}><span className="spin" aria-hidden="true" />{' '}{doing}<button type="button" className="link" onClick={cancelLive}>{t('action.cancel')}</button></div>
+      <div className="progress" data-say={doing}><span className="spin" aria-hidden="true" />{' '}{doing}<button type="button" className="link inline" onClick={cancelLive}>{t('action.cancel')}</button></div>
     </div>
   )
 }
@@ -395,7 +396,7 @@ function AnswerRow({ f, a }: { f: Finding; a: Answer }) {
         <ul className="evidence" aria-label={t('evidence.aria')}>
           {a.evidence.map((e, i) => (
             <li key={i}>
-              {e.url ? <button type="button" className="link" title={t('evidence.open')} onClick={() => void orca.shell?.openExternal(e.url!).catch(() => null)}>{e.url}</button> : <code>{e.text}</code>}
+              {e.url ? <button type="button" className="link inline" title={t('evidence.open')} onClick={() => void orca.shell?.openExternal(e.url!).catch(() => null)}>{e.url}</button> : <code>{e.text}</code>}
               {e.url && e.text !== e.url && <span>{e.text}</span>}
             </li>
           ))}
@@ -423,7 +424,7 @@ function AnswerRows({ f }: { f: Finding }) {
     <AnswerRow f={f} a={answers[answers.length - 1]} />
     {earlier.length > 0 && (
       <div className="answer-earlier">
-        <button type="button" className="link" aria-expanded={open} onClick={() => { open ? earlierOpen.delete(f.id) : earlierOpen.add(f.id); render() }}>{`${open ? '▾' : '▸'} ${t('answer.earlier', { n: earlier.length })}`}</button>
+        <button type="button" className="link" aria-expanded={open} onClick={() => { open ? earlierOpen.delete(f.id) : earlierOpen.add(f.id); render() }}><FoldArrow />{t('answer.earlier', { n: earlier.length })}</button>
         {open && earlier.map((a) => <AnswerRow key={a.id} f={f} a={a} />)}
       </div>
     )}
@@ -446,7 +447,7 @@ export function AskMore({ atStep = false }: { atStep?: boolean }) {
   }
   return (
     <div className="ask-more" role="group" aria-label={say} data-anchor="ask.box">
-      {q && <figure className="ask-quote"><figcaption>{q.where ?? t('ask.quoted')}<button type="button" className="link" aria-label={t('ask.dropQuote')} title={t('ask.dropQuote')} onClick={dropQuote}>×</button></figcaption><pre>{q.text}</pre></figure>}
+      {q && <figure className="ask-quote"><figcaption>{q.where ?? t('ask.quoted')}<button type="button" className="link" aria-label={t('ask.dropQuote')} title={t('ask.dropQuote')} onClick={dropQuote}><Icon name="close" size={12} /></button></figcaption><pre>{q.text}</pre></figure>}
       <textarea rows={1} aria-label={say} placeholder={say} aria-describedby="ask-keys" data-autofocus="" data-box={boxKey()}
         ref={(input) => {
           if (!input) return

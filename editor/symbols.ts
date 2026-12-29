@@ -2,9 +2,10 @@
 // the type of a name the pointer rests on. The link, its preview, the hover, the peek and the message at the cursor are Monaco's
 // own, the parts VSCode uses. The meaning comes from the worker (src/symbols.ts): nothing here starts its TypeScript service before
 // a click, a key or a pointer that rests on a name; the usages of a changed export are counted by themselves (reach.ts).
-import { type CodeRef, type Review } from '../src/format'
+import { type CodeRef, type Review, sidesOf } from '../src/format'
 import { stillness } from '../src/diff-model'
 import { anchorLine } from '../src/gh-model'
+import { PACKAGE_JSON } from '../src/changed-packages.mjs'
 import type { CodeView } from './cursor/anchors'
 import { SPEAKS } from './cursor/renderer'
 import { historyKey, inPopup, modKey } from '../src/cursor/geometry'
@@ -16,6 +17,7 @@ import { shownFile } from './forms'
 import { cancelAnswerJump, cancelFarTravel, codeViews, diffEl, flash, glideTo, hub, type LineAt, mode, refusal, review, showInDiff, shows, travelToLine } from './main'
 import { focusedLabel, lightMove } from './moved'
 import { frameRequest, onFrame, tab, whole, why } from './pending'
+import { seekReach } from './reach'
 import { diffText, onceWalkShown, openTrail, resumeWalk, walk, walkEditor, whereOf } from './walk'
 
 const LANGUAGE = /\.[cm]?[jt]sx?$/
@@ -493,13 +495,14 @@ function endSearch() {
   search = undefined
   document.documentElement.classList.remove('symbols-busy')
 }
+export let searchReads = 0
 async function runSearch(l: Listing, signal: AbortSignal, { resume, quiet }: { resume?: number; quiet?: true } = {}): Promise<Listing['end']> {
   const { source, spot } = l
   const where = whereFor(source, spot)
   if (!where) return { state: 'failed', error: t('error.noSource') }
   const had = l.places.length
-  // By itself the review's files are not looked at first: a limit would leave the others out.
-  const end = await tab('symbols.find', { id: l.id, want: l.want, where: quiet ? { ...where, files: [] } : where, spot: { ...spot, path: gitPath(source, spot) }, ...(resume ? { resume } : {}), ...(quiet ? { quiet } : {}) }, { signal, timeoutMs: 110_000 })
+  // By itself the review's files are not looked at first: a limit would leave the others out. For a package they come last.
+  const end = await tab('symbols.find', { id: l.id, want: l.want, where: quiet && !PACKAGE_JSON.test(spot.path) ? { ...where, files: [] } : where, spot: { ...spot, path: gitPath(source, spot) }, ...(resume ? { resume } : {}), ...(quiet ? { quiet } : {}) }, { signal, timeoutMs: 110_000 })
     .catch((e: unknown) => ({ state: 'failed' as const, error: textOf(why(e)) }))
   // The answer can overtake the rows, and "nothing found" must not be said of rows on their way.
   const sent = end.state === 'found' ? end.sent ?? 0 : 0
@@ -530,7 +533,7 @@ export function openUsages(l: Listing, anchor: Spot) {
   last = l.spot
   settle({ ...l, id: newId(), source: review, anchor, places: [...l.places] })
 }
-async function ask(spot: Spot, want: Listing['want'], { list, peek, anchor = spot }: { list?: Listing; peek?: boolean; anchor?: Spot } = {}) {
+async function ask(spot: Spot, want: Listing['want'], { list, peek, apart = list?.apart, anchor = spot }: { list?: Listing; peek?: boolean; apart?: true; anchor?: Spot } = {}) {
   const source = review
   if (!source) return
   cancelAnswerJump()
@@ -538,10 +541,11 @@ async function ask(spot: Spot, want: Listing['want'], { list, peek, anchor = spo
   endSearch()
   last = spot
   const resume = list?.end && 'resume' in list.end ? list.end.resume : undefined
-  if (!list) (shown?.close(), (list = { id: newId(), want, spot, anchor, peek, source, places: [], at: 0, unsure: 0 }))
+  if (!list) (shown?.close(), (list = { id: newId(), want, spot, anchor, peek, apart, source, places: [], at: 0, unsure: 0 }))
   const l = list
   l.end = undefined
-  if (!LANGUAGE.test(spot.path)) return (l.end = { state: 'language' }), settle(l)
+  // What was counted may be of a package.json.
+  if (!apart && !LANGUAGE.test(spot.path)) return (l.end = { state: 'language' }), settle(l)
   const stop = new AbortController()
   search = { list: l, stop }
   shown?.draw()
@@ -568,6 +572,14 @@ async function ask(spot: Spot, want: Listing['want'], { list, peek, anchor = spo
   if (stop.signal.aborted || search?.stop !== stop) return
   endSearch()
   if (!shows(source)) return shown?.close()
+  const complete = end?.state === 'found' || end?.state === 'unknown'
+    ? !end.stopped && (end.state === 'found' || end.limit)
+    : end?.state === 'none' || end?.state === 'library'
+  const open = review && sidesOf(review), searched = sidesOf(l.source)
+  if (complete && open && searched && open.base === searched.base && open.head === searched.head) {
+    searchReads++
+    seekReach()
+  }
   l.end = end
   if (end?.state === 'found' && l.want === 'definition') {
     l.places = end.places ?? []
@@ -623,7 +635,7 @@ function noteOf({ want, end, spot, places, progress, unsure }: Listing): string 
   if (!end) return progress ? t('symbols.progress', { done: progress.searched, files: progress.files }) : t('symbols.searchingUsages', { name })
   if (end.state === 'language') return t('symbols.language', { file: spot.path.slice(spot.path.lastIndexOf('/') + 1) })
   if (end.state === 'failed') return t('symbols.failed', { error: end.error })
-  if (end.state === 'stopped') return t('symbols.stopped')
+  if (end.state === 'stopped' || ('stopped' in end && end.stopped)) return t('symbols.stopped')
   if (end.state === 'library') return t('symbols.library', { name, library: end.name })
   if (end.state === 'unknown') return end.cause ? t('symbols.unknownWhy', { name, why: reason(end.cause) }) : t('symbols.unknown', { name })
   if (end.state !== 'found') return t('symbols.none', { name })
@@ -670,7 +682,7 @@ function open(l: Listing) {
       const warning = packageNote(l.end && 'packagesDiffer' in l.end ? l.end : undefined)
       foot.replaceChildren(h('span', {}, noteOf(l)), ...(warning ? [h('span', { class: 'symbol-package-note' }, warning)] : []), ...(again ? [button(again, { class: 'btn sm' }, () => {
         const whole = l.end?.state === 'found'
-        void ask(l.spot, l.want, { anchor: l.anchor, ...(whole ? { list: l } : {}) })
+        void ask(l.spot, l.want, { anchor: l.anchor, apart: l.apart, ...(whole ? { list: l } : {}) })
       })] : []))
       foot.hidden = !noteOf(l) && !warning
       // Closed meanwhile, the tree gives up what it was drawing.

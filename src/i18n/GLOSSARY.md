@@ -47,6 +47,7 @@ Severity names are not here: each review declares its own scale (`scale[].label`
 | moved code, at each end | Moved to {place} / Moved from {place} | 이동한 위치: {place} / 원래 위치: {place} | 移動先: {place} / 移動元: {place} | 移至 {place} / 移自 {place} | Movido a {place} / Movido desde {place} | Déplacé vers {place} / Déplacé depuis {place} | Movido para {place} / Movido de {place} |
 | what changed in moved code on the way | {n} removed / {n} added / {n} edited / Unchanged | {n}줄 삭제됨 / {n}줄 추가됨 / {n}줄 수정됨 / 변경 없음 | {n} 行削除 / {n} 行追加 / {n} 行変更 / 変更なし | 删除 {n} 行 / 新增 {n} 行 / 修改 {n} 行 / 无变化 | Eliminadas: {n} / Añadidas: {n} / Editadas: {n} / Sin cambios | Supprimées : {n} / Ajoutées : {n} / Modifiées : {n} / Inchangé | Removidas: {n} / Adicionadas: {n} / Editadas: {n} / Sem alterações |
 | where a changed export is used outside the pull request | Used in {n} places outside this PR | 이 PR 밖 {n}곳에서 사용 | この PR の外の {n}か所で使用 | 在此 PR 之外有 {n} 处使用 | Se usa en {n} lugares fuera de este PR | Utilisé à {n} endroits hors de cette PR | Usado em {n} lugares fora deste PR |
+| where a package with another version is imported outside the pull request | Imported in {n} places outside this PR | 이 PR 밖 {n}곳에서 import | この PR の外の {n}か所で import | 在此 PR 之外有 {n} 处 import | Se importa en {n} lugares fuera de este PR | Importé à {n} endroits hors de cette PR | Importado em {n} lugares fora deste PR |
 | cursor guide level | Off / Minimal / Normal / Detailed | 끔 / 최소 / 보통 / 자세히 | オフ / 最小 / 標準 / 詳しく | 关闭 / 最少 / 标准 / 详细 | Apagada / Mínima / Normal / Detallada | Désactivé / Minimal / Normal / Détaillé | Desligado / Mínimo / Normal / Detalhado |
 | what became of a cue (usage record) | Shown / Used / Closed / Ignored | 표시 / 사용 / 닫기 / 무시 | 表示 / 利用 / 閉じる / 無視 | 显示 / 使用 / 关闭 / 忽略 | Mostradas / Usadas / Cerradas / Ignoradas | Affichées / Utilisées / Fermées / Ignorées | Exibidas / Usadas / Fechadas / Ignoradas |
 | usage record of the cursor | Usage record | 사용 기록 | 使用記録 | 使用记录 | Registro de uso | Relevé d'utilisation | Registro de uso |
@@ -68,11 +69,13 @@ Severity names are not here: each review declares its own scale (`scale[].label`
 | review header | What this change does / Verdict / Not checked | 변경 내용 요약 / 판정 / 확인하지 못한 항목 | この変更がすること / 判定 / 確認できなかったこと | 此变更做了什么 / 结论 / 未能核实 | Qué hace este cambio / Veredicto / Sin comprobar | Ce que fait ce changement / Verdict / Non vérifié | O que esta mudança faz / Veredito / Não verificado |
 | GitHub review thread | GitHub thread | GitHub 스레드 | GitHub スレッド | GitHub 讨论 | hilo de GitHub | fil GitHub | thread do GitHub |
 | the PR's comments, review summaries and threads (GitHub's Conversation) | Conversation | 대화 | 会話 | 对话 | Conversación | Conversation | Conversa |
+| the title of a fold in Markdown that has none | Details | 세부정보 | 詳細 | 详情 | Detalles | Détails | Detalhes |
 | pending review (comments only you see until submitted) | Pending | 보류 중 | 保留中 | 待提交 | Pendiente | En attente | Pendente |
 | submit a GitHub review | Submit review | 리뷰 제출 | レビューを送信 | 提交评审 | Enviar revisión | Envoyer la revue | Enviar revisão |
 | resolve / unresolve a thread | Resolve / Reopen | 해결 / 해결 취소 | 解決 / 解決を取り消す | 解决 / 取消解决 | Resolver / Reabrir | Résoudre / Rouvrir | Resolver / Reabrir |
 | outdated thread (its line is gone) | Outdated | 이전 코드 | 古いコード | 已过时 | Desactualizados | Obsolètes | Desatualizadas |
 | GitHub Viewed (the "seen file" check when a PR is linked) / changed since | Viewed / Changed since | 확인 / 확인 후 변경됨 | 確認済み / 確認後に変更あり | 已查看 / 查看后有改动 | Visto / Cambió tras verlo | Vu / Modifié depuis | Visto / Mudou desde então |
+| open the tab listing changed files | Open the Files tab | 파일 탭 열기 | ファイルタブを開く | 打开“文件”选项卡 | Abrir la pestaña Archivos | Ouvrir l’onglet Fichiers | Abrir a aba Arquivos |
 | agent session (the one questions go to) | Open agent | 에이전트 열기 | エージェントを開く | 打开智能体 | Abrir agente | Ouvrir l'agent | Abrir agente |
 | closed PR group | Closed PRs | 닫힌 PR | 閉じたPR | 已关闭的 PR | PR cerradas | PR fermées | PRs fechadas |
 | merged PR state | Merged | 머지 | マージ済み | 已合并 | Fusionada | Fusionnée | Mesclada |

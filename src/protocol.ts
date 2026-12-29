@@ -97,23 +97,22 @@ export type SymbolWhere = { ref: string; github?: Pick<GithubSource, 'owner' | '
 /** A name where the person sees it, 1-based. */
 export type SymbolSpot = { path: string; line: number; col: number; word: string }
 export type SymbolPlace = { path: string; line: number; col: number; /** What is written there. */ name: string; /** The line, trimmed. */ text: string }
-/** An export that is another one now for the code that uses it (src/changed-exports.mjs). The spot is on the `side` where its name stands: the old one when it is gone. `old`, `new`: the first
+/** An export that is another one now for the code that uses it (src/changed-exports.mjs), or a package of a package.json (src/changed-packages.mjs). The spot is on the `side` where its name stands: the old one when it is gone. `old`, `new`: the first
  *  and last line of what differs. `what`: only where the syntax proves it. */
-export type SymbolChange = Omit<SymbolSpot, 'path'> & { side: 'old' | 'new'; what?: 'renamed' | 'gone' | 'added' | 'dropped' | 'params' | 'type'; old?: [number, number]; new?: [number, number] }
+export type SymbolChange = Omit<SymbolSpot, 'path'> & { side: 'old' | 'new'; what?: 'renamed' | 'gone' | 'added' | 'dropped' | 'params' | 'type' | 'version' | 'unlisted'; old?: [number, number]; new?: [number, number] }
 export type SymbolRows = { rows: SymbolPlace[]; searched: number; files: number; /** Places with that name whose meaning could not be told. */ unsure: number }
 /** `found`: the definitions (`self`: the name asked about is one), or the end of a usages search, `more` when a limit stopped it
  *  and it can go on. `library`: defined in that package. `unknown`: no certain answer. `none`: no name there. `gone`: a stopped
  *  search the worker no longer holds. `limit`: memory or file limits ended it. */
 export type SymbolPackageNotice = true | { name: string; installed: string; expected: string }
 export type SymbolAnswer = { packagesDiffer?: SymbolPackageNotice } & (
-  | { state: 'found'; places?: SymbolPlace[]; self?: true; more?: true; resume?: number; limit?: true; scope?: 'pr'; /** No usages, and the name stands in a file of a kind that is not searched. */ elsewhere?: true; unsure?: number; searched?: number; files?: number; /** Rows this search sent as `symbols.live`, which may arrive after the answer. */ sent?: number }
+  | { state: 'found'; places?: SymbolPlace[]; self?: true; more?: true; resume?: number; limit?: true; stopped?: true; scope?: 'pr'; /** No usages, and the name stands in a file of a kind that is not searched. */ elsewhere?: true; unsure?: number; searched?: number; files?: number; /** Rows this search sent as `symbols.live`, which may arrive after the answer. */ sent?: number }
   | { state: 'library'; name: string }
   /** `cause`: why, where that is certain. */
-  | { state: 'unknown'; limit?: true; cause?: 'packages' | 'remote' | 'limit' | 'fetch' | 'fetchLimit' }
+  | { state: 'unknown'; limit?: true; stopped?: true; cause?: 'packages' | 'remote' | 'limit' | 'fetch' | 'fetchLimit' }
   | { state: 'none' | 'gone' | 'cancelled' }
   /** What a hover shows: the signature as TypeScript writes it, and its JSDoc as Markdown. It is text of the reviewed code. */
   | { state: 'type'; signature: string; docs: string }
-
 )
 
 /** Lines whose history is asked for, as `path` has them at `ref`. `since`: only the commits after that one. `skip`: those shown already. */
@@ -203,7 +202,7 @@ declare module 'orca' {
     'symbols.find': { input: { id: string; want: 'definition' | 'usages' | 'type'; where: SymbolWhere; spot: SymbolSpot; resume?: number; /** Only when the service has this commit loaded already (a pointer resting on a name); otherwise `gone`. */ loaded?: true; /** Nobody asked: it ends as `cancelled` when somebody asks for anything. */ quiet?: true }; output: SymbolAnswer }
     'symbols.close': { input: Record<string, never>; output: void }
     /** `changes`: null when the usages of a review's exports cannot be looked for, none when a search came first. */
-    'symbols.changed': { input: { was: SymbolWhere & { path: string }; now: SymbolWhere & { path: string } }; output: { changes?: SymbolChange[] | null } }
+    'symbols.changed': { input: { was: SymbolWhere & { path: string }; now: SymbolWhere & { path: string } }; output: { changes?: SymbolChange[] | null; missing?: true } }
     /** Whether the changed lines `spans` of a file differ only in form, one answer for each (src/forms.mjs): all no when its texts are not the ones the review shows (`shown`). `was`, `now`: where each side is, as for `symbols.find`. */
     'forms.prove': { input: { was: SymbolWhere & { path: string }; now: SymbolWhere & { path: string }; spans: Pick<FormSpan, 'old' | 'new'>[]; shown: Shown }; output: { same: boolean[] } }
     /** A file as the review shows it, uncommitted lines included. */
