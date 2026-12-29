@@ -71,7 +71,7 @@ export type HubHost = {
   /** The person went to this box (`data-now`): the outline is its. */
   chooseBox(box: string): void
   /** Scrolls the diff by the least that shows all of a box that just opened. */
-  showOpened(find: () => Element | null, wait?: number): void
+  showOpened(find: () => Element | null, wait?: number, shown?: (box: Element) => void): void
   scrollIntoDiffView(el: Element, options: ScrollIntoViewOptions): void
   revealZone(path: string, target: () => HTMLElement | null, height: (target: HTMLElement, top: number) => number, arrived?: () => void): void
   /** Opens the conversation tab, also from a folded list. */
@@ -2379,11 +2379,17 @@ function compose(path: string, anchor?: LineAnchor, source?: Finding, quote?: Co
     desk.drafts.set(key, before)
     if (was && was !== key) desk.drafts.delete(was) // moved, not copied: one text is posted once
   }
-  focusKey = key
   host.openFiles([path], 'inPlace', !!anchor)
   host.render()
-  // After the zone has taken the composer's measured height (a ResizeObserver frame later), or its buttons stay cut off.
-  host.showOpened(() => document.querySelector('.gh-compose'), 150)
+  const from = document.activeElement, epoch = focusEpoch
+  // Wait for the measured height, or the buttons stay cut off.
+  host.showOpened(() => desk.composer === next ? document.querySelector('.gh-compose') : null, 150, (box) => {
+    if (epoch !== focusEpoch || !document.hasFocus() || document.activeElement !== from) return
+    const ta = box.querySelector('textarea')
+    if (!ta || document.activeElement === ta) return
+    ta.focus({ preventScroll: true })
+    ta.setSelectionRange(...(carets.get(key) ?? [ta.value === example ? 0 : ta.value.length, ta.value.length]))
+  })
 }
 
 function findingAnchor(file: ReviewFile, f: Finding): LineAnchor | undefined {

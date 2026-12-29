@@ -360,6 +360,29 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name, narro
   await real('Escape', 27)
   await closed()
 
+  // Scrolling while the answer is on its way leaves the keyboard on the original control.
+  await ev('window.__late = true; window.__go = undefined')
+  await key('t', 'KeyT')
+  await wait('!!window.__go')
+  assert.equal(await ev(`(() => {
+    const pane = document.querySelector('.diff'), spacer = document.createElement('div');
+    spacer.style.height = '1600px';
+    pane.append(spacer);
+    window.__historyPlace = { from: document.activeElement, top: pane.scrollTop, spacer };
+    pane.scrollTop += 300;
+    __go();
+    return pane.scrollTop - __historyPlace.top;
+  })()`), 300)
+  await wait(`!!document.querySelector('${box}')`)
+  await ev(`new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))`)
+  assert.equal(await ev('document.activeElement === __historyPlace.from'), true, 'scrolling alone keeps the original focus')
+  await ev(`document.querySelector('${box} .icon-btn').click();
+    const pane = document.querySelector('.diff');
+    pane.scrollTop = __historyPlace.top;
+    __historyPlace.spacer.remove();
+    window.__go = undefined`)
+  await closed()
+
   // An answer that comes late leaves the keyboard where they write by then.
   await ev('window.__late = true')
   await key('t', 'KeyT')

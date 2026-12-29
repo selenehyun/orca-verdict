@@ -15,7 +15,7 @@ import { shownFile } from './forms'
 import { openedFile } from './gaps'
 import { announce, avatarEl, copyText, fullTime } from './github'
 import { ExtIcon } from './header'
-import { codeViews, keepHistory, movesBegun, prefersSplit, render, review } from './main'
+import { codeViews, keepHistory, readingPlace, prefersSplit, render, review } from './main'
 import { onFrame, tab, whole, why } from './pending'
 import { commentCard } from './thread'
 import { Btn, drawOver, dropDraw, Own, type ReactElement, type ReactNode } from './ui'
@@ -131,33 +131,31 @@ export function openHistory(path: string, anchor: LineAnchor, back: () => void, 
   }
   waiting = of.ref === 'head' && !left
   if (left) return void comeBack(o, left)
-  const from = document.activeElement
+  const from = document.activeElement, still = readingPlace()
+  const here = () => open === o && document.activeElement === from && still()
   const slow = waiting && setTimeout(() => {
     if (open !== o) return
     document.documentElement.classList.add('symbols-busy')
     announce(t('history.reading'))
   }, 150)
-  if (!waiting) show(o)
+  if (!waiting) show(o, here)
   void read(o).then(() => {
     if (slow) clearTimeout(slow), document.documentElement.classList.remove('symbols-busy')
     if (open !== o || !waiting) return
     waiting = false
     // They went on to something else, such as a comment: it keeps the keyboard and its place.
-    if (document.activeElement === from) return show(o)
+    if (here()) return show(o, here)
     draw()
     render()
     announce(noteOf(o))
   })
 }
-function show(o: Open) {
-  const since = movesBegun
+function show(o: Open, here: () => boolean) {
   draw()
   render()
-  requestAnimationFrame(() => {
-    if (open !== o || since !== movesBegun) return // they went on: the keyboard stays with them too
+  requestAnimationFrame(() => showOpened(() => here() ? o.el : null, 0, () => {
     ;(commitsOf(o)[0] ?? o.el.querySelector<HTMLElement>('[role="feed"]') ?? o.el.querySelector<HTMLElement>('button'))?.focus({ preventScroll: true })
-    showOpened(() => o.el)
-  })
+  }, here))
 }
 /** The box as it was left for a commit's tab, before the review is drawn again (main.ts). False: these lines are another version's, or not on the page. */
 export function reopenHistory(left: LeftHistory): boolean {
