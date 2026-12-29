@@ -1,8 +1,11 @@
+import { mock } from 'node:test'
 import { settings, storage, type PrFilterChange, type PrListKey, type PrOrder, type PrProject, type PrRead, type PrResult, type PrView } from 'orca'
 import { assert, mockHost, mount, mountWorker, test, type MockHost, type TreeSnapshot } from 'orca/testing'
 import * as sidebar from './sidebar-prs'
 import scenarios, { answer, asked, filtersOn, keys, listRequests, samples, searchSample, seeded, type Seeded } from './sidebar-prs.check.ts'
 import { searchOf } from '../src/pr-filters'
+import { githubCom } from '../src/github'
+import { sidebarRequests } from '../src/pr-local'
 
 type Drawn = { type: string; props: { title?: string; label?: string; description?: string; value?: string; checked?: boolean; children?: unknown; onChange(value: string | boolean): void } }
 function drawn(node: unknown, type: string, title: string): Drawn | undefined {
@@ -314,23 +317,98 @@ test('a late sidebar search cannot replace the newer search results', async () =
   }
 })
 
-test('ten quick edits ask for the scope and search once', async () => {
-  const asked = gate()
-  const queries: string[] = []
+for (const gap of [150, 250]) {
+  test(`ten letters ${gap} ms apart run one search without replacing the rows while typing`, async () => {
+    const asked = gate()
+    const scopes: string[] = []
+    const remotes: string[] = []
+    const searches: string[] = []
+    const workerHost = mockHost({ capabilities: ['workspace:read'], results: {
+      'project.list': { projects: ['billing', 'web'].map(name => ({
+        id: name, name, path: `/seed/${name}`, hostId: 'local', kind: 'git'
+      })), truncated: false }
+    } })
+    const worker = await mountWorker({ default: orca => {
+      sidebarRequests(orca, async () => {}, {
+        localAccount: async () => 'dev',
+        remotes: async path => {
+          remotes.push(path)
+          return `origin https://github.com/example/${path.split('/').at(-1)} (fetch)`
+        },
+        gh: githubCom(async (_, stdin) => {
+          const { variables } = JSON.parse(stdin!)
+          searches.push(variables.qopen0)
+          const empty = { issueCount: 0, nodes: [], pageInfo: { hasNextPage: false } }
+          const data = { viewer: { login: 'dev' }, repo0: { id: 'billing' }, repo1: { id: 'web' }, open0: empty, closed0: empty }
+          return { code: 0, stdout: `HTTP/2.0 200 OK\nContent-Type: application/json\n\n${JSON.stringify({ data })}`, stderr: '' }
+        })
+      })
+    } }, { host: workerHost })
+    const { mounting, change } = mountPending(mockHost({
+      requests: { ...listRequests, 'prs.search': async input => {
+        scopes.push(input.query)
+        const answer = await worker.request('prs.search', input)
+        asked.open()
+        return answer
+      } }
+    }))
+    const view = await mounting
+    const titles = () => view.findAll({ type: 'ListItem' }).map(row => row.text)
+    const before = titles()
+    mock.timers.enable({ apis: ['setTimeout'] })
+    try {
+      for (let n = 1; n <= 10; n++) {
+        change('Input', 'abcdefghij'.slice(0, n))
+        if (n < 10) mock.timers.tick(gap)
+        await turn()
+        assert.deepEqual(scopes, [])
+        assert.deepEqual(titles(), before)
+      }
+      mock.timers.tick(299)
+      assert.deepEqual(scopes, [])
+      mock.timers.tick(1)
+      await asked.wait
+      await view.settled()
+      assert.deepEqual(scopes, ['abcdefghij'])
+      assert.equal(workerHost.callsOf('project.list').length, 1)
+      assert.deepEqual(remotes.sort(), ['/seed/billing', '/seed/web'])
+      assert.equal(searches.length, 1)
+      assert.match(searches[0]!, /"abcdefghij" in:title/)
+    } finally {
+      mock.timers.reset()
+      view.unmount()
+      worker.deactivate()
+    }
+  })
+}
+
+test('Enter, more and retry run immediately while clearing cancels the wait', async () => {
+  const requests: string[] = []
   const { mounting, change } = mountPending(mockHost({
-    requests: { ...listRequests, 'prs.search': ({ query }) => {
-      queries.push(query)
-      asked.open()
-      return searchSample('')
+    requests: { ...listRequests, 'prs.search': ({ query, page }) => {
+      requests.push(page ? `more ${query}` : query)
+      return searchSample(query)
     } }
   }))
   const view = await mounting
+  const input = { type: 'Input' }
+  mock.timers.enable({ apis: ['setTimeout'] })
   try {
-    for (let n = 1; n <= 10; n++) change('Input', 'abcdefghij'.slice(0, n))
-    await asked.wait
+    change('Input', 'invoice')
+    await view.submit(input)
+    assert.deepEqual(requests, ['invoice'])
+    await view.press({ type: 'Button', text: 'Load more closed PRs' })
+    assert.deepEqual(requests, ['invoice', 'more invoice'])
+    await view.press({ type: 'IconButton', label: 'Refresh' })
+    assert.deepEqual(requests, ['invoice', 'more invoice', 'invoice'])
+    change('Input', 'unsubmitted')
+    change('Input', '')
+    mock.timers.tick(300)
     await view.settled()
-    assert.deepEqual(queries, ['abcdefghij'])
+    assert.deepEqual(requests, ['invoice', 'more invoice', 'invoice'])
+    assert.ok(view.find({ type: 'ListItem', text: /Retry only failed uploads/ }))
   } finally {
+    mock.timers.reset()
     view.unmount()
   }
 })
@@ -2020,7 +2098,7 @@ test('projects show in their place while loading, arrived rows open meanwhile, a
     change('Input', 'nothing like it')
     for (let i = 0; i < 5; i++) await turn()
     assert.equal(nodes(now(), 'EmptyState').length, 0)
-    assert.equal(nodes(now(), 'Spinner').some(row => row.props.label === 'Searching GitHub…'), true)
+    assert.deepEqual(shownRows(), ['c/three row 1'])
     change('Input', '')
     searching.open()
     reads[0]!.answer([partProject('a/one', 0), partProject('b/two', 2), partProject('c/three', 1)])

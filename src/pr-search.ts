@@ -3,7 +3,7 @@ import { parsePrUrl } from './gh-model'
 
 export const SEARCH_PAGE = 20
 export const SEARCH_LIMIT = 1_000
-export const SEARCH_PAUSE = 100
+export const SEARCH_PAUSE = 300
 
 export function searchInput(input: string) {
   const query = input.trim()

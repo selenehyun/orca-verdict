@@ -55,19 +55,35 @@ const found = atom<{ query: string; account: string; result: PrSearchPage } | nu
 const searchError = atom('')
 const searchPending = atom(false)
 const searchKeys = atom<string[] | null>(null)
+const displayedSearch = atom('')
 let searchRead = 0
 const searchOffsets = atom({ exact: 0, open: 0, closed: 0 })
 type SearchRequest = { account: string; query: string; page?: { section: 'open' | 'closed'; after: string } }
 let wantedSearch = ''
 const hitId = (pr: PrSearchHit) => `${pr.key}#${pr.number}`
 const requestSearch = currentSearch(async ({ account, query, page }: SearchRequest, signal) => {
+  let shown = !!page
+  const show = () => {
+    if (shown) return
+    shown = true
+    set(displayedSearch, query)
+    set(searchKeys, null)
+    set(found, null)
+    set(searchOffsets, { exact: 0, open: 0, closed: 0 })
+    set(searchError, '')
+    set(searchPending, true)
+  }
   const readId = ++searchRead
   const scope = plugin.on('prs.searchScope', part => {
-    if (!signal.aborted && part.read === readId) set(searchKeys, part.keys)
+    if (!signal.aborted && part.read === readId) {
+      show()
+      set(searchKeys, part.keys)
+    }
   })
   try {
     const result = await plugin.request('prs.search', { account, query, read: readId, hidden: hidden.value() ?? [], ...(page && { page }) }, { signal, timeoutMs: 35_000 })
     if (signal.aborted || account !== read(state).account || query !== read(view).search.trim()) return
+    show()
     if (!result.ok) {
       if (accountFailure(result.error)) fail(result.error)
       else set(searchError, result.error)
@@ -105,23 +121,25 @@ const requestSearch = currentSearch(async ({ account, query, page }: SearchReque
       set(found, { account, query, result: next })
     }
   } catch (e) {
-    if (!signal.aborted) set(searchError, String(e))
+    if (!signal.aborted) {
+      show()
+      set(searchError, String(e))
+    }
   } finally {
     scope.dispose()
     if (!signal.aborted) set(searchPending, false)
   }
 })
 
-function syncSearch(query: string, account: string) {
+function syncSearch(query: string, account: string, immediate = false) {
   const next = JSON.stringify([query, account, hidden.value()])
-  if (next === wantedSearch) return
+  if (next === wantedSearch && !immediate) return
   wantedSearch = next
-  set(searchKeys, null)
-  set(found, null)
-  set(searchOffsets, { exact: 0, open: 0, closed: 0 })
-  set(searchError, '')
-  set(searchPending, !!(account && query))
-  requestSearch(account && query ? { account, query } : undefined)
+  if (!query || !account) {
+    set(displayedSearch, '')
+    set(searchPending, false)
+  }
+  requestSearch(account && query ? { account, query } : undefined, immediate ? 0 : undefined)
 }
 
 const moreError = atom<{ id: string; message: string } | null>(null)
@@ -1157,7 +1175,7 @@ function searchContent(value: PrRead, query: string) {
         {!!offset && <Button size="sm" variant="ghost" onPress={() => move(offset - size)}>{t(section === 'closed' ? 'prs.previousClosed' : section === 'open' ? 'prs.previousOpen' : 'prs.previous')}</Button>}
         {hits.length > offset + size && <Button size="sm" variant="ghost" onPress={() => move(offset + size)}>{t(section === 'closed' ? 'prs.nextClosed' : section === 'open' ? 'prs.nextOpen' : 'prs.next')}</Button>}
         {after && <Button size="sm" variant="ghost" onPress={() => {
-          if (pending) return
+          if (pending || query !== read(view).search.trim()) return
           set(searchError, '')
           set(searchPending, true)
           requestSearch({ account, query, page: { section, after } }, 0)
@@ -1267,6 +1285,7 @@ export default function Sidebar() {
   const value = read(state)
   const { search, groups } = read(view)
   const query = search.trim()
+  const displayed = read(displayedSearch)
   const target = JSON.stringify([query, value.account, hidden.value()])
   if (shown && target !== wantedSearch) queueMicrotask(() => { if (visible) syncSearch(read(view).search.trim(), read(state).account) })
   const list = keyNow()
@@ -1282,10 +1301,7 @@ export default function Sidebar() {
           {/* Clipped to nothing, not removed or disabled: either would drop the keyboard focus. */}
           <Box width={spinning ? 0 : 32} height={spinning ? 0 : 32} shrink={false} scroll={spinning ? 'both' : undefined}>
             <IconButton icon="refresh" variant="outline" label={t('prs.refresh')} onPress={() => { if (refreshing()) return
-              if (query) {
-                wantedSearch = ''
-                syncSearch(query, value.account)
-              }
+              if (query) syncSearch(query, value.account, true)
               return refresh(true, groups[list]) }} />
           </Box>
           {spinning && <Spinner label={t('prs.loading')} labelHidden />}
@@ -1295,10 +1311,13 @@ export default function Sidebar() {
     <Input label={t('prs.search')} labelHidden placeholder={t('prs.search')} type="search" maxLength={2_048} value={search} onChange={search => {
       editView({ search })
       syncSearch(search.trim(), read(state).account)
+    }} onSubmit={() => {
+      const submitted = read(view).search.trim()
+      if (submitted && submitted !== read(displayedSearch)) syncSearch(submitted, read(state).account, true)
     }} />
     {filterButtons(value)}
     {read(choosing) && filterList(value)}
-    {shown && (query ? searchContent(value, query) : content(list, value))}
+    {shown && (query && displayed ? searchContent(value, displayed) : content(list, value))}
     {failure && <Callout tone="warning" title={when ? t('prs.refreshFailed') : undefined}>{text(failure)}</Callout>}
     {hiddenList()}
   </Box>
