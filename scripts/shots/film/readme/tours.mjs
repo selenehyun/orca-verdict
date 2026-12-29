@@ -140,10 +140,11 @@ export const tours = {
           const line = ${el('.swipe-ornament')}, b = line.getBoundingClientRect()
           const style = getComputedStyle(line, '::before'), at = parseFloat(style.left) + parseFloat(style.width) / 2
           if (!(Math.abs(at / b.width - ${end}) < .08)) return false
-          const [before, after] = line.parentElement.children
-          const sides = (dx) => document.elementsFromPoint(b.x + at + dx, ${y})
-          const left = sides(-2), right = sides(2)
-          return left.includes(before) && !left.includes(after) && right.includes(after) && !right.includes(before)
+          const images = line.parentElement.children
+          return [2, b.height / 2, b.height - 2].every((y) => [-2, 2].every((dx, i) => {
+            const hits = document.elementsFromPoint(b.x + at + dx, b.y + y)
+            return hits.includes(images[i]) && !hits.includes(images[1 - i])
+          }))
         })()`, `Image split line and clipped edges differ at ${end * 100}%`))
       }
       await t.mouse('mouseReleased', [x + w * .8, y])
@@ -205,7 +206,6 @@ export const tours = {
       r.look(undefined, undefined, 650)
     } },
 
-  // A double-click marks the uses of the selected name in the diff.
   usages: { ...SCREEN, as: 'usages', title: ['Follow a name through the code.', 'Its definition and its usages, without leaving the diff.'], level: 'active', director: 'on',
     review: () => review('Charge tax by region', [change('src/tax.ts', '', short.tax), change('src/total.ts', short.was, short.now, 40)]),
     init: `window.__extra = () => ({ 'director.plan': async (i) => ({ cues: i.selectionId ? [{ form: 'label', text: 'The share of tax for a region. A region it does not know pays none.' }] : [], dropped: [], source: 'director', ms: 1 }) });`,
