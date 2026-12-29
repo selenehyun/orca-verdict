@@ -516,7 +516,7 @@ export const zh: Catalog = {
   'cursorSet.first': "自动引导",
   'cursorSet.ai': "使用 AI",
   'cursorSet.often': "可在视图设置的“光标引导”中更改显示频率。",
-  'cursorSet.guideOff': "光标引导已关闭，目前只有“回答气泡”有效。要使用其他功能，请在视图设置中开启光标引导。",
+  'cursorSet.guideOff': "光标引导已关闭。要使用引导功能，请在视图设置中开启光标引导。",
   'cursorSet.notSaved': "未能保存设置，已恢复原状。请重试。",
   'cursorSet.sample': "将重试次数从 3 次增加到 5 次",
   'cursorSet.drag': "所选代码的解释",

@@ -46,7 +46,7 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
   const sharedScene = beta || process.argv[6] === 'shared-worker'
   const workerLog = []
   const config = { 'tsconfig.json': JSON.stringify({ include: ['src/**/*.ts'] }) }
-  const worker = sharedScene ? (await import('./symbol-worker.mjs')).symbolWorker({ ...base, ...config }, { ...head, ...config }, (message) => workerLog.push(message), beta) : undefined
+  const worker = sharedScene ? (await import('./symbol-worker.mjs')).symbolWorker({ ...base, ...config }, { ...head, ...config }, (message) => workerLog.push(message), beta, () => ev(`orca.settings.get('symbolPackageBeta')`)) : undefined
   if (worker) await ev(`__handlers['symbols.close'] = async () => { window.__symbolsClosed = true }`)
   let answered = 0
   let started = false
@@ -137,9 +137,24 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
   if (worker) {
     try {
       if (beta) {
+        assert.equal(await ev("orca.settings.get('cursorLevel')"), 'off')
+        await ev(`document.querySelector('[data-anchor="header.settings"]').click(), true`)
+        await wait(`!!document.querySelector('[data-anchor="cursorSet.open"]')`)
+        await ev(`document.querySelector('[data-anchor="cursorSet.open"]').click(), true`)
+        const toggle = 'button[data-key="symbolPackageBeta"]'
+        await wait(`document.querySelector('${toggle}')?.getAttribute('aria-checked') === 'false'`)
+        await ev(`document.querySelector('${toggle}').focus(), true`)
+        await wait(`!document.querySelector('#cur-about-packageBeta').parentElement.hidden`)
+        await sleep(350)
+        await capture('beta-settings')
+        await ev(`document.querySelector('${toggle}').click(), true`)
+        await wait("orca.settings.get('symbolPackageBeta')")
+        await key('Escape', 'Escape')
+        await sleep(250)
         const tax = await at('taxFor(cart.region)', 'taxFor')
         await press('mouseMoved', tax)
         await wait(`document.querySelector('.monaco-hover:not(.hidden)')?.innerText.includes('설치된 패키지가 이 PR과 달라')`)
+        await sleep(350)
         await capture('beta-general')
         await press('mouseMoved', [5, 5])
         const coupon = await at('coupon.apply(cart.total)', 'coupon')
@@ -148,21 +163,13 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
         const method = await at('coupon.apply(cart.total)', 'apply')
         await press('mouseMoved', method)
         await wait(`document.querySelector('.monaco-hover:not(.hidden)')?.innerText.includes('fixture-coupon 1.0.0')`)
+        await sleep(350)
         await capture('beta-package')
         await press('mouseMoved', [5, 5])
         await click(...tax)
         await key('F12', 'F12', 8)
         await wait(`document.querySelector('.peek-note')?.innerText.includes('설치된 패키지가 이 PR과 달라')`)
         await capture('beta-usages')
-        await key('Escape', 'Escape')
-        await ev(`document.querySelector('[data-anchor="header.settings"]').click(), true`)
-        await wait(`!!document.querySelector('[data-anchor="cursorSet.open"]')`)
-        await ev(`document.querySelector('[data-anchor="cursorSet.open"]').click(), true`)
-        const toggle = 'button[data-key="symbolPackageBeta"]'
-        await wait(`document.querySelector('${toggle}')?.getAttribute('aria-checked') === 'false'`)
-        await ev(`document.querySelector('${toggle}').scrollIntoView({block:'nearest'}), true`)
-        await sleep(350)
-        await capture('beta-settings')
         worker.close()
         assert.deepEqual(workerLog.filter((line) => line.startsWith('symbols shared fallback:')), [])
         return

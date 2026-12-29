@@ -516,7 +516,7 @@ export const ko: Catalog = {
   'cursorSet.first': "자동 안내",
   'cursorSet.ai': "AI 사용",
   'cursorSet.often': "표시 빈도는 보기 설정의 ‘커서 안내’에서 바꿀 수 있어요.",
-  'cursorSet.guideOff': "커서 안내가 꺼져 있어 ‘답변 말풍선’만 작동해요. 다른 기능을 사용하려면 보기 설정에서 커서 안내를 켜세요.",
+  'cursorSet.guideOff': "커서 안내가 꺼져 있어요. 안내 기능을 사용하려면 보기 설정에서 커서 안내를 켜세요.",
   'cursorSet.notSaved': "설정을 저장하지 못해 이전 상태로 되돌렸어요. 다시 시도하세요.",
   'cursorSet.sample': "재시도 횟수를 3회에서 5회로 늘려요",
   'cursorSet.drag': "선택한 코드 설명",

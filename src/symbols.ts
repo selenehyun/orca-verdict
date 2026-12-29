@@ -616,6 +616,11 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
       sharedQuiet.abort()
       sharedQuiet = new AbortController()
     }
+    const answered = (engine: 'shared' | 'existing', answer: SymbolAnswer): SymbolAnswer => {
+      if (shared && answer.state !== 'cancelled' && answer.state !== 'gone')
+        orca.log(`symbols engine: ${engine} ${want} (${answer.state})`)
+      return answer
+    }
     const share = async (source: Source) => {
       if (!shared || (resume ?? 0) > 0) return
       const result = await shared.find(panel.id, commit, source, want, spot, (where.files ?? []).filter(isTreePath), quiet ? AbortSignal.any([stop, sharedQuiet.signal]) : stop, loaded, resume, await orca.settings?.get('symbolPackageBeta').catch(() => false) === true)
@@ -625,7 +630,7 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
         const files = new Set(rows.map((row) => row.path)).size
         for (let i = 0; i < rows.length; i += 40) orca.panels.post('symbols.live', { id, rows: rows.slice(i, i + 40), searched: files, files, unsure: 0 }, { panel: panel.id })
       }
-      return answer
+      return answered('shared', answer)
     }
     if (want === 'type') {
       const at = JSON.stringify([where?.ref, where?.github])
@@ -637,7 +642,7 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
         if (left <= 0 && source.scope) return { state: 'unknown', limit: true, cause: 'remote' }
         await hovers.ready(source)
         const room = source.scope ? { left: most } : undefined
-        return hovers.find(commit, source, { want, spot }, stop, room).finally(() => { if (room) hovered.set(at, (hovered.get(at) ?? 0) + most - room.left) })
+        return hovers.find(commit, source, { want, spot }, stop, room).then((answer) => answered('existing', answer)).finally(() => { if (room) hovered.set(at, (hovered.get(at) ?? 0) + most - room.left) })
       }
       const source = await kept(panel.id, where, { follow: explicit ? follow : undefined, noLazy: !!quiet })
       return afterFetch(read(source), pending, waiting, read)
@@ -657,7 +662,7 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
       }
       await searches.ready(source)
       return searches.find(commit, source, { want, spot, first: (where.files ?? []).filter(isTreePath), resume, loaded }, stop,
-        source.scope ? { left: MAX_REMOTE_FILES } : undefined, (x) => orca.panels.post('symbols.live', { id, ...x }, { panel: panel.id }), quiet && new AbortController())
+        source.scope ? { left: MAX_REMOTE_FILES } : undefined, (x) => orca.panels.post('symbols.live', { id, ...x }, { panel: panel.id }), quiet && new AbortController()).then((answer) => answered('existing', answer))
     }
     const source = loaded ? ready! : await kept(panel.id, where, { follow: explicit ? follow : undefined, noLazy: !!quiet })
     if (quiet && searches.leaves(source)) return { state: 'gone' as const }

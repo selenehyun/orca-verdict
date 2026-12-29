@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { symbolRequests } from '../../src/symbols.ts'
 
-export function symbolWorker(base, head = base, log = () => {}, beta = false) {
+export function symbolWorker(base, head = base, log = () => {}, beta = false, betaEnabled = async () => beta) {
   const dir = mkdtempSync(join(tmpdir(), 'verdict-symbols-'))
   const life = new AbortController()
   const git = (...args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' }).trim()
@@ -39,7 +39,7 @@ export function symbolWorker(base, head = base, log = () => {}, beta = false) {
   const handlers = new Map()
   const calls = new Map()
   const review = { version: 3, title: 'Sample', summary: '', status: 'open', files: [], findings: [], notes: [], repo: { base: before, head: after, mergeBase: before, headSha: after } }
-  symbolRequests({ log, settings: { get: async () => beta }, panels: {
+  symbolRequests({ log, settings: { get: betaEnabled }, panels: {
     handle: (method, fn) => handlers.set(method, fn),
     post: (method, { id, ...batch }) => { if (method === 'symbols.live') calls.get(id)?.push(batch) }
   } }, { tabWs: async () => ({ path: dir }), tabText: async () => JSON.stringify(review) }, life.signal)

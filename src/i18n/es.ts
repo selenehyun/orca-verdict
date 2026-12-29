@@ -516,7 +516,7 @@ export const es: Catalog = {
   'cursorSet.first': "Guía automática",
   'cursorSet.ai': "Usa IA",
   'cursorSet.often': "Para cambiar la frecuencia, usa Guía del cursor en los ajustes de vista.",
-  'cursorSet.guideOff': "La Guía del cursor está apagada, así que solo funcionan los globos de respuesta. Para usar las demás funciones, enciéndela en los ajustes de vista.",
+  'cursorSet.guideOff': "La Guía del cursor está apagada. Enciéndela en los ajustes de vista para usar las funciones de guía.",
   'cursorSet.notSaved': "No se pudo guardar el ajuste y se ha restablecido. Inténtalo de nuevo.",
   'cursorSet.sample': "Sube los reintentos de 3 a 5",
   'cursorSet.drag': "Explicación de la selección",

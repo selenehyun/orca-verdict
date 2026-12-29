@@ -294,7 +294,11 @@ html.symbols-caret .monaco-editor .cursors-layer { display: block; }
 .peekview-widget .peekview-actions .action-label { border-radius: var(--ctl-radius); color: var(--orca-muted-foreground); }
 .peekview-widget .peekview-actions .action-label:hover { background: var(--orca-accent); color: var(--orca-accent-foreground); }
 html .monaco-editor .monaco-editor-overlaymessage .message { border-radius: var(--ctl-radius); box-shadow: var(--shadow); }
-.symbol-package-note { display: block; color: var(--orca-muted-foreground); }
+.symbol-package-note, .monaco-hover span[style*="--vscode-verdict-symbol-note"] {
+  --vscode-verdict-symbol-note: var(--orca-muted-foreground);
+  color: var(--orca-muted-foreground); font-size: 12px; font-style: normal;
+}
+.symbol-package-note { flex-basis: 100%; }
 /* Monaco's hover: the type of a name, and the definition behind the link. It goes while the agent cursor speaks. */
 html .monaco-editor .monaco-resizable-hover, html .monaco-editor .monaco-hover { border-radius: var(--ctl-radius); }
 html .monaco-editor .monaco-resizable-hover { box-shadow: var(--shadow); }

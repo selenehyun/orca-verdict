@@ -523,7 +523,7 @@ export const en = {
   'cursorSet.first': "Automatic guidance",
   'cursorSet.ai': "Uses AI",
   'cursorSet.often': "To change how often these appear, use Cursor guide in View settings.",
-  'cursorSet.guideOff': "Cursor guide is off, so only answer bubbles work. To use the other features, turn on Cursor guide in View settings.",
+  'cursorSet.guideOff': "Cursor guide is off. Turn it on in View settings to use its guidance features.",
   'cursorSet.notSaved': "Couldn’t save the setting, so it was switched back. Try again.",
   'cursorSet.sample': "Raises retries from 3 to 5",
   'cursorSet.drag': "Selection explanations",

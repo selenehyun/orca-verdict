@@ -516,7 +516,7 @@ export const fr: Catalog = {
   'cursorSet.first': "Guidage automatique",
   'cursorSet.ai': "Utilise l’IA",
   'cursorSet.often': "Pour changer la fréquence d’affichage, utilisez Guide du curseur dans les paramètres d’affichage.",
-  'cursorSet.guideOff': "Le Guide du curseur est désactivé : seules les bulles de réponse fonctionnent. Pour utiliser les autres fonctions, activez-le dans les paramètres d’affichage.",
+  'cursorSet.guideOff': "Le Guide du curseur est désactivé. Activez-le dans les paramètres d’affichage pour utiliser ses fonctions de guidage.",
   'cursorSet.notSaved': "Impossible d’enregistrer le réglage : il a été rétabli. Réessayez.",
   'cursorSet.sample': "Passe les tentatives de 3 à 5",
   'cursorSet.drag': "Explication de la sélection",

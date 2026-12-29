@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process'
+import { accessSync, constants, statSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { connect, type Socket } from 'node:net'
 import { homedir } from 'node:os'
@@ -7,6 +8,7 @@ import { isTreePath } from './format'
 import type { SymbolAnswer, SymbolPackageNotice, SymbolPlace, SymbolSpot } from './protocol'
 import type { Source } from './symbols'
 import { run } from './git'
+import { MCP_NAME } from './build.mjs'
 import { lockedPackageVersion, uniqueYarnPackageVersion } from './libraries'
 import { committedProject } from './symbol-project.mjs'
 
@@ -107,7 +109,17 @@ function location(at: Location) {
 }
 
 export function sharedTypeScript(life: AbortSignal, log: (text: string) => void) {
-  const binary = process.env.VERDICT_SHARED_TSSERVER
+  let binary = process.env.VERDICT_SHARED_TSSERVER
+  if (binary === undefined && String(MCP_NAME) === 'verdict-dev') {
+    const trial = join(homedir(), '.verdict-dev', 'shared-tsserver', 'verdict-tsserver')
+    try {
+      if (!statSync(trial).isFile()) return
+      accessSync(trial, constants.X_OK)
+      binary = trial
+    } catch {
+      return
+    }
+  }
   if (!binary || !isAbsolute(binary) || !['darwin', 'linux'].includes(process.platform)) return
   const path = join(homedir(), '.shared-tsserver', 'run', 'server.sock')
   let launched = false

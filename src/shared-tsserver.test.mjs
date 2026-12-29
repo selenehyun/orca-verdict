@@ -98,5 +98,7 @@ test('a review uses committed TS and JS over the shared socket and recovers with
     id: 'nested', want: 'type', where: { ref: nested.after }, spot: { path: 'pkg/nested.ts', line: 1, col: 14, word: 'label' }
   })).answer, { state: 'type', signature: '(alias) label(): "committed"\nimport label', docs: 'A label.' })
   assert.equal(opened.length, viewCount + 1)
-  assert.deepEqual(fallback, ['PAGE_SCOPE', 'PACKAGES_DIFFER', 'NOT_READY', 'MEMORY_LIMIT', 'STOPPED'].map((value) => 'symbols shared fallback: ' + value))
+  assert.ok(fallback.includes('symbols engine: shared usages (found)'))
+  assert.ok(fallback.includes('symbols engine: existing type (type)'))
+  assert.deepEqual(fallback.filter((line) => line.startsWith('symbols shared fallback:')), ['PAGE_SCOPE', 'PACKAGES_DIFFER', 'NOT_READY', 'MEMORY_LIMIT', 'STOPPED'].map((value) => 'symbols shared fallback: ' + value))
 })

@@ -516,7 +516,7 @@ export const pt: Catalog = {
   'cursorSet.first': "Orientação automática",
   'cursorSet.ai': "Usa IA",
   'cursorSet.often': "Para mudar a frequência, use Guia do cursor nas configurações de visualização.",
-  'cursorSet.guideOff': "O Guia do cursor está desligado, então só os balões de resposta funcionam. Para usar os outros recursos, ligue-o nas configurações de visualização.",
+  'cursorSet.guideOff': "O Guia do cursor está desligado. Para usar os recursos de orientação, ligue-o nas configurações de visualização.",
   'cursorSet.notSaved': "Não foi possível salvar a configuração, e ela foi restaurada. Tente de novo.",
   'cursorSet.sample': "Aumenta as tentativas de 3 para 5",
   'cursorSet.drag': "Explicação da seleção",

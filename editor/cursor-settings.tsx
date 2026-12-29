@@ -4,7 +4,7 @@ import { AI_FEATURES, type Feature } from '../src/cursor/cue'
 import type { Level } from '../src/cursor/screen'
 import { asUse, OUTCOMES, USE_KEY, USE_SETTING, useOf, type Use } from '../src/cursor/use'
 import { locale, t } from '../src/i18n'
-import { useEffect, useState } from '../vendor/react/react.js'
+import { Fragment, useEffect, useState } from '../vendor/react/react.js'
 import { Preview } from './cursor-preview'
 import { SettingsPreviewMark } from './settings-preview-mark'
 import { openWindow, Window } from './window'
@@ -71,7 +71,7 @@ function Numbers({ use, of }: { use: Use; of: Feature }) {
 }
 
 function Features({ settings }: { settings: CursorSettings }) {
-  const [at, setAt] = useState<Feature>('drag')
+  const [at, setAt] = useState<Feature | 'packageBeta'>('drag')
   const [packageBeta, setPackageBeta] = useState<boolean>()
   useEffect(() => {
     const read = () => void orca.settings.get('symbolPackageBeta').then((value) => setPackageBeta(value === true), () => {})
@@ -91,29 +91,35 @@ function Features({ settings }: { settings: CursorSettings }) {
               <h3 id={`cur-${group}`}>{t(`cursorSet.${group}`)}</h3>
               {/* At the key's release: its press ends at the frame (window.tsx). */}
               {features.map((f) => (
-                <button key={f} type="button" role="switch" className="ac-row" data-key={`cursor.${f}`} data-preview-setting={f === at || undefined} aria-checked={!off.has(f)} aria-describedby={`cur-about-${f}`}
-                  onFocus={() => setAt(f)} onKeyUp={() => setAt(f)} onPointerMove={() => setAt(f)} onClick={() => settings.set(f, off.has(f))}>
-                  <span>{t(`cursorSet.${f}`)}{AI_FEATURES.includes(f) && <> <span className="gh-badge">{t('cursorSet.ai')}</span></>}</span>
-                  <i />
-                </button>
+                <Fragment key={f}>
+                  <button type="button" role="switch" className="ac-row" data-key={`cursor.${f}`} data-preview-setting={f === at || undefined} aria-checked={!off.has(f)} aria-describedby={`cur-about-${f}`}
+                    onFocus={() => setAt(f)} onKeyUp={() => setAt(f)} onPointerMove={() => setAt(f)} onClick={() => settings.set(f, off.has(f))}>
+                    <span>{t(`cursorSet.${f}`)}{AI_FEATURES.includes(f) && <> <span className="gh-badge">{t('cursorSet.ai')}</span></>}</span>
+                    <i />
+                  </button>
+                  {f === 'names' && (
+                    <button type="button" role="switch" className="ac-row" data-key="symbolPackageBeta"
+                      data-preview-setting={at === 'packageBeta' || undefined} disabled={packageBeta === undefined} aria-checked={packageBeta ?? false}
+                      aria-describedby="cur-about-packageBeta" onFocus={() => setAt('packageBeta')} onKeyUp={() => setAt('packageBeta')}
+                      onPointerMove={() => setAt('packageBeta')} onClick={() => void orca.settings.set('symbolPackageBeta', !packageBeta).then(() => setPackageBeta(!packageBeta), () => {})}>
+                      <span>{t('symbols.packageBeta')}</span><i />
+                    </button>
+                  )}
+                </Fragment>
               ))}
             </section>
           ))}
-          <button type="button" role="switch" className="ac-row" data-key="symbolPackageBeta" disabled={packageBeta === undefined} aria-checked={packageBeta ?? false}
-            aria-describedby="symbol-package-beta-about" onClick={() => void orca.settings.set('symbolPackageBeta', !packageBeta).then(() => setPackageBeta(!packageBeta), () => {})}>
-            <span>{t('symbols.packageBeta')}</span><i />
-          </button>
-          <p id="symbol-package-beta-about" className="gh-hint">{t('symbols.packageBeta.about')}</p>
           <p className={settings.unsaved() ? 'gh-hint bad' : 'gh-hint'} role="status">{t(settings.unsaved() ? 'cursorSet.notSaved' : settings.level() === 'off' ? 'cursorSet.guideOff' : 'cursorSet.often')}</p>
         </div>
         <div className="cur-show">
-          <Preview key={at} of={at} />
+          <Preview key={at} of={at === 'packageBeta' ? 'names' : at} />
           {/* All six share one place, as tall as the longest: the list under it never moves. */}
           <div className="cur-about">
             {all.map((f) => <div key={f} hidden={f !== at}><b id={`cur-name-${f}`}>{t(`cursorSet.${f}`)}</b><p id={`cur-about-${f}`}>{t(`cursorSet.${f}.about`)}</p></div>)}
+            <div hidden={at !== 'packageBeta'}><b id="cur-name-packageBeta">{t('symbols.packageBeta')}</b><p id="cur-about-packageBeta">{t('symbols.packageBeta.about')}</p></div>
           </div>
         </div>
-        <section className="cur-use" aria-labelledby={`cur-use cur-name-${at}`}>
+        <section className="cur-use" style={{ visibility: at === 'packageBeta' ? 'hidden' : undefined }} aria-labelledby={`cur-use cur-name-${at}`}>
           <h3 id="cur-use">{t('cursorSet.use')}</h3>
           <div className="cur-about">{all.map((f) => <div key={f} hidden={f !== at}><Numbers use={record?.use ?? asUse(null)} of={f} /></div>)}</div>
         </section>

@@ -346,7 +346,14 @@ function contentsOf(type: NameType) {
   if (type.state === 'unknown') return [{ value: whyType(type) }]
   const { signature, docs } = type
   const fence = '~'.repeat(Math.max(3, ...[...signature.matchAll(/~+/g)].map((m) => m[0].length + 1)))
-  return [`${fence}typescript\n${signature}\n${fence}`, docs.replaceAll('![', '! ['), packageNote(type) && `_${packageNote(type)}_`].filter(Boolean).map((value) => ({ value }))
+  const contents: { value: string; supportHtml?: true }[] = [{ value: `${fence}typescript\n${signature}\n${fence}` }]
+  if (docs) contents.push({ value: docs.replaceAll('![', '! [') })
+  const note = packageNote(type)
+  if (note) {
+    const escaped = note.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+    contents.push({ value: `<span style="color:var(--vscode-verdict-symbol-note);">${escaped}</span>`, supportHtml: true })
+  }
+  return contents
 }
 function packageNote(answer?: { packagesDiffer?: SymbolAnswer['packagesDiffer'] }) {
   const warning = answer?.packagesDiffer

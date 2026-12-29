@@ -516,7 +516,7 @@ export const ja: Catalog = {
   'cursorSet.first': "自動の案内",
   'cursorSet.ai': "AIを使用",
   'cursorSet.often': "表示する頻度は、表示設定の「カーソル案内」で変更できます。",
-  'cursorSet.guideOff': "カーソル案内がオフのため、「回答の吹き出し」だけが動作します。ほかの機能を使うには、表示設定でカーソル案内をオンにしてください。",
+  'cursorSet.guideOff': "カーソル案内はオフです。案内機能を使うには、表示設定でカーソル案内をオンにしてください。",
   'cursorSet.notSaved': "設定を保存できなかったため、元に戻しました。もう一度試してください。",
   'cursorSet.sample': "再試行を3回から5回に増やします",
   'cursorSet.drag': "選択したコードの説明",
