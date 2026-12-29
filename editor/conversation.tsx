@@ -12,7 +12,7 @@ import { FoldArrow, Icon } from './icons'
 import { screensEl } from './screens'
 import { commentCard, threadCard, threadStart } from './thread'
 import { drawAnew, drawTogether, dropSlot } from './review-root'
-import { Btn, drawIn, dropDraw, elementOf, Own, type ReactNode } from './ui'
+import { Btn, elementOf, Own, type ReactNode } from './ui'
 
 /** What the person opened: a comment (by id), a thread's whole code (`code:<id>`), the resolved threads. */
 export const shownWhole = new Set<string>()
@@ -25,9 +25,8 @@ export const redrawEntries = () => { for (const entry of entries.values()) entry
 
 function dropEntry({ el }: Entry) {
   const old = el.querySelector('.wide-old')
-  if (old) dropDraw(old)
-  dropDraw(el) // at full width
-  dropSlot(el) // in the list
+  if (old) dropSlot(old)
+  dropSlot(el)
   el.remove()
 }
 let obsolete = false
@@ -131,7 +130,7 @@ function fill(box: HTMLElement, next: HTMLElement[]) {
   next.forEach((el, i) => box.children[i] !== el && box.insertBefore(el, box.children[i] ?? null))
 }
 
-function entry(x: GhThread | GhComment, o: Draw): HTMLElement {
+function entry(x: GhThread | GhComment, o: Draw, gone: Entry[]): HTMLElement {
   const isThread = 'comments' in x
   const old = entries.get(x.id)
   const apart = isThread && placementOf(x).kind === 'apart'
@@ -143,7 +142,7 @@ function entry(x: GhThread | GhComment, o: Draw): HTMLElement {
     return old.el
   }
   const el = item(x)
-  if (old) dropEntry(old)
+  if (old) gone.push(old)
   entries.set(x.id, { el, sig })
   return el
 }
@@ -191,14 +190,17 @@ export function conversationEl(rows: ReturnType<typeof conversationOf>, failed: 
   done!.setAttribute('aria-label', t('gh.state.resolved'))
   const shown = showDone ? rows.resolved : []
   const live = new Set([...rows.open, ...shown].map((x) => x.id))
-  drawTogether(() => {
-    for (const [id, entry] of entries) if (!live.has(id)) {
-      dropEntry(entry)
-      entries.delete(id)
-    }
-    fill(open!, rows.open.map((x) => entry(x, o)))
-    fill(done!, shown.map((x) => entry(x, o)))
-  })
+  const gone: Entry[] = []
+  for (const [id, entry] of entries) if (!live.has(id)) {
+    gone.push(entry)
+    entries.delete(id)
+  }
+  let lists: HTMLElement[][] = []
+  drawTogether(() => { lists = [rows.open, shown].map((xs) => xs.map((x) => entry(x, o, gone))) })
+  // Only now: a text box that leaves the page blurs and clears `focusKey`, by which the new ones know that it is being written in.
+  drawTogether(() => gone.forEach(dropEntry))
+  fill(open!, lists[0]!)
+  fill(done!, lists[1]!)
   const label = `${t('gh.state.resolved')} ${rows.resolved.length}`
   const toggle = fold!.querySelector('button')
   if (!rows.resolved.length) drawAnew(fold!, null)
@@ -296,7 +298,7 @@ export function closeWide(back = false) {
   takeOut?.(back)
   wideEl.hidden = true
   delete wideEl.dataset.now
-  for (const entry of wides.values()) dropEntry(entry)
+  drawTogether(() => wides.forEach(dropEntry))
   wides.clear()
   wideEl.replaceChildren()
   markEntry(picked)
@@ -323,23 +325,27 @@ export function drawWide(rows: ReturnType<typeof conversationOf>, busy: boolean,
   const within = !!was && wideEl.contains(was)
   const sig = JSON.stringify([isThread ? threadSig(x) : x, by, locale()])
   let kept = wides.get(id)
-  if (kept?.sig !== sig) {
+  if (kept?.sig !== sig || !kept.el.firstChild) { // empty: it threw, and is tried again
     if (isThread && x.isResolved) void checkCheckout() // as when it is unfolded: whether it can be written in
     // A thread as on the diff or in the list, with all its boxes and buttons. A comment has its id in the list.
-    const el = elementOf(isThread
-      ? threadCard(x, { reason: placed && placed.kind === 'apart' ? placed.reason : undefined, code: <div className="wide-old" />, close })
-      : commentCard(x, true, { twice: true, wide: true, end: close }))
-    if (kept) dropEntry(kept)
-    wides.set(id, kept = { el, sig })
+    try {
+      const el = elementOf(isThread
+        ? threadCard(x, { reason: placed && placed.kind === 'apart' ? placed.reason : undefined, code: <div className="wide-old" />, close })
+        : commentCard(x, true, { twice: true, wide: true, end: close }))
+      if (kept) dropEntry(kept)
+      wides.set(id, kept = { el, sig })
+    } catch (e) {
+      reportError(e) // Called outside React: what was here stays, the rest of the page is still drawn, and this is tried again.
+    }
   }
-  fill(wideEl, [kept.el])
-  for (const b of kept.el.querySelectorAll<HTMLButtonElement>('[data-write]')) b.disabled = busy
+  fill(wideEl, kept ? [kept.el] : [])
+  for (const b of wideEl.querySelectorAll<HTMLButtonElement>('[data-write]')) b.disabled = busy
   // Its code is kept beside it: a new comment does not draw that again.
-  const old = kept.el.querySelector<HTMLElement>('.wide-old')
-  if (old) {
+  const old = kept?.el.querySelector<HTMLElement>('.wide-old')
+  if (kept && old) {
     const sig = JSON.stringify([whole, code?.more, locale()])
     if (kept.more !== sig) {
-      drawIn(old, code?.more && <Btn className="link" aria-expanded={whole} data-anchor="wide.more" onClick={() => (whole ? shownWhole.delete(key) : shownWhole.add(key), draw())}>{t(whole ? 'gh.lessCode' : 'gh.moreCode')}</Btn>)
+      drawAnew(old, code?.more && <Btn className="link" aria-expanded={whole} data-anchor="wide.more" onClick={() => (whole ? shownWhole.delete(key) : shownWhole.add(key), draw())}>{t(whole ? 'gh.lessCode' : 'gh.moreCode')}</Btn>)
       kept.more = sig
     }
     // Before the button, and moved only when it is another.
