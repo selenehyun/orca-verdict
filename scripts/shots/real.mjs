@@ -9124,18 +9124,36 @@ if (process.argv[5] === 'answer-place') {
     const slot = `document.querySelector('#card-${finding}').closest('.layer-zone')`
     const undrawn = `parseFloat(${slot}?.style.top) < -10000`
 
+    await ev(`(() => {
+      let timer
+      const moved = () => {
+        window.__answerPlaceSettled = false
+        clearTimeout(timer)
+        // The cursor declines selections during its 800 ms scroll-settling window.
+        timer = setTimeout(() => { window.__answerPlaceSettled = true }, 800)
+      }
+      document.addEventListener('scroll', moved, true)
+      moved()
+    })()`)
+    const settled = () => until('window.__answerPlaceSettled', 'the scroll settles before selecting code')
+    await until(`document.querySelector('.diff').style.overflowAnchor !== 'none'`, 'the jump to the finding finishes')
+
     // The guide to a card far below points down, and goes there.
     await ev(`orca.settings.set('cursorDrag', false)`)
     const line = `[...document.querySelectorAll('.editor.modified .view-line')].find((x) => x.textContent.replaceAll('\\u00a0', ' ') === '// line 67')`
-    await until(`(() => {
-      const diff = document.querySelector('.diff'), row = ${line}
-      const by = row ? row.getBoundingClientRect().bottom - diff.getBoundingClientRect().bottom - 8 : 300
-      if (Math.abs(by) > 2) diff.scrollTop += by
-      return row && Math.abs(by) <= 2
-    })()`, 'the line of the finding is the last on screen, and its card is below')
-    await sleep(400)
-    const at = await ev(`${line}.querySelector('span').getBoundingClientRect().toJSON()`)
-    await drag([at.left + 2, at.top + 9], [at.right - 2, at.top + 9], false)
+    const selectLine = async () => {
+      await until(`(() => {
+        const diff = document.querySelector('.diff'), row = ${line}
+        const by = row ? row.getBoundingClientRect().bottom - diff.getBoundingClientRect().bottom - 8 : 300
+        if (Math.abs(by) > 2) diff.scrollTop += by
+        return row && Math.abs(by) <= 2
+      })()`, 'the line of the finding is the last on screen, and its card is below')
+      await settled()
+      const at = await ev(`${line}.querySelector('span').getBoundingClientRect().toJSON()`)
+      await drag([at.left + 2, at.top + 9], [at.right - 2, at.top + 9], false)
+      return at
+    }
+    const at = await selectLine()
     const guide = `document.querySelector('.ac.go')?.innerText ?? ''`
     // A click on the guide glides to the card at the first go: one that is drawn as the browser does it, one that is not to the middle.
     const glide = async (what) => {
@@ -9163,9 +9181,10 @@ if (process.argv[5] === 'answer-place') {
     const start = await ev(`document.querySelector('.diff').scrollTop`)
     await glide('a drawn card')
     await ev(`document.querySelector('.diff').scrollTop = ${start}`)
-    await sleep(400)
-    await click(at.left + 60, at.top - 31)
-    await drag([at.left + 2, at.top + 9], [at.right - 2, at.top + 9], false)
+    await settled()
+    const again = await ev(`${line}.querySelector('span').getBoundingClientRect().toJSON()`)
+    await click(again.left + 60, again.top - 31)
+    await selectLine()
     await led()
     await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: at.left, y: 300, deltaX: 0, deltaY: -900 })
     await until(undrawn, 'the card is on the layer, and not drawn')
