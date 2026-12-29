@@ -895,6 +895,7 @@ export const ja: Catalog = {
   'screens.emphasis': "強調",
   'screens.highlight.base': "変更前の画像の変更箇所を強調",
   'screens.highlight.head': "変更後の画像の変更箇所を強調",
+  'screens.countWithFailed': "{changed}（{failed}）",
   'screens.countFailed': "比較できなかった画像 {n} 件",
   'screens.position': "画像 {total} 件中 {n} 件目",
   'screens.countChanged': "変更あり {n} 件",

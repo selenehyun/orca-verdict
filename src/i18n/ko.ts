@@ -895,6 +895,7 @@ export const ko: Catalog = {
   'screens.emphasis': "강조",
   'screens.highlight.base': "이전 이미지의 바뀐 곳 강조",
   'screens.highlight.head': "이후 이미지의 바뀐 곳 강조",
+  'screens.countWithFailed': "{changed} ({failed})",
   'screens.countFailed': "비교하지 못한 이미지 {n}개",
   'screens.position': "이미지 {total}개 중 {n}번째",
   'screens.countChanged': "변경 {n}개",

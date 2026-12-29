@@ -386,6 +386,7 @@ async function compare(keys: (string | undefined)[], layout: [number, number] | 
     }
   }
   if (signal.aborted) return
+  if (result === 'failed') result = compared.get(pair) ?? result // the one for the counts can have ended meanwhile
   if (layout && typeof result === 'object' && result.n && masks.get(pair) === have) {
     releaseMask(pair)
     failedMasks.add(pair)
@@ -416,8 +417,8 @@ function screenCount(found: Found[]) {
   const count = (...some: Found[]) => found.filter((x) => some.includes(x)).length
   const failed = count('failed')
   // The same number as beside the choice, which holds them too.
-  const changed = t('screens.countChanged', { n: count('changed', 'alone', 'failed') }) + (failed ? ` (${t('screens.countFailed', { n: failed })})` : '')
-  return [changed, t('screens.countSame', { n: count('same') }), count('unstable') && t('screens.countUnstable', { n: count('unstable') })].filter(Boolean).join(' · ')
+  const changed = t('screens.countChanged', { n: count('changed', 'alone', 'failed') })
+  return [failed ? t('screens.countWithFailed', { changed, failed: t('screens.countFailed', { n: failed }) }) : changed, t('screens.countSame', { n: count('same') }), count('unstable') && t('screens.countUnstable', { n: count('unstable') })].filter(Boolean).join(' · ')
 }
 /** What a screen reader hears of it. */
 function said(x: Shown) {

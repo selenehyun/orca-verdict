@@ -895,6 +895,7 @@ export const zh: Catalog = {
   'screens.emphasis': "突出显示",
   'screens.highlight.base': "突出显示更改前图片中的改动",
   'screens.highlight.head': "突出显示更改后图片中的改动",
+  'screens.countWithFailed': "{changed}（{failed}）",
   'screens.countFailed': "{n} 张图片未比较",
   'screens.position': "第 {n} 张，共 {total} 张",
   'screens.countChanged': "{n} 张有改动",

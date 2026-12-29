@@ -907,6 +907,7 @@ export const en = {
   'screens.emphasis': "Highlight",
   'screens.highlight.base': "Highlight changes in the before image",
   'screens.highlight.head': "Highlight changes in the after image",
+  'screens.countWithFailed': "{changed} ({failed})",
   'screens.countFailed': "{n} not compared",
   'screens.position': "Image {n} of {total}",
   'screens.countChanged': "{n, plural, one {# changed} other {# changed}}",

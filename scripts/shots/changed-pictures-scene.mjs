@@ -6,7 +6,8 @@ import { join } from 'node:path'
 
 /** Runs in the page before anything else. `__hold(name)`: answers for that story wait until `__letGo(name)`. `__reads`: what was read.
  *  In sessionStorage: `many` stories of ProductCard, with `every` all changed, `tall` px high; `gif`: the picture file is animated, with the same
- *  first frame; `slow`: a comparison for the counts alone answers 1.5 s late; `silent`: the one for ProductCard / sale never does. */
+ *  first frame; `slow`: a comparison for the counts alone answers 1.5 s late; `silent`: the one for ProductCard / sale never does, with 2 only
+ *  while it is shown. */
 function seed() {
   const set = (name) => Number(sessionStorage.getItem(name))
   const kinds = {
@@ -43,7 +44,7 @@ function seed() {
   // How many pairs are open at once, and the most there were.
   window.__at = window.__most = 0
   const Real = window.Worker, later = window.setTimeout
-  window.setTimeout = (fn, ms, ...args) => later(fn, set('silent') && ms === 30_000 ? 1500 : ms, ...args)
+  window.setTimeout = (fn, ms, ...args) => later(fn, set('silent') && ms === 30_000 ? 3000 : ms, ...args)
   if (many || set('silent')) window.Worker = class {
     constructor(...args) {
       this.real = new Real(...args)
@@ -54,10 +55,11 @@ function seed() {
     postMessage(message) {
       if (!Array.isArray(message) || !message[0]?.startsWith?.('data:')) return this.real.postMessage(message) // the code editor's
       this.late = set('slow') && !message[2]
-      if (this.late) window.__late = true
+      if (this.late) window.__late = message[1]
       this.on = true
       window.__most = Math.max(window.__most, ++window.__at)
-      if (!set('silent') || message[1] !== window.__silent) this.real.postMessage(message)
+      if (message[1] === window.__silent && (set('silent') === 1 || set('silent') === 2 && message[2])) window.__unanswered = (window.__unanswered ?? 0) + 1
+      else this.real.postMessage(message)
     }
     terminate() { this.done(); this.real.terminate() }
   }
@@ -332,6 +334,23 @@ export async function scene({ ev, cdp, key, sleep, logs, OUT, name }) {
   await wait(`document.activeElement === document.querySelector('${cart} .file-head .name')`, 'the name of the folded file has the focus')
   await press(`${cart} .file-head .name`)
 
+  // Compared for the counts and as the one shown at once, and only the latter never answers: what the other found stays.
+  await sleep(500)
+  await seeded({ silent: 2 })
+  await load(['ProductCard/sale'])
+  await open('OrderSummary')
+  await press(at(order, 'wide'))
+  await wait(`document.querySelector('${wide} .screens-position')?.textContent === '비교 중 20 / 21'`)
+  await ev(`sessionStorage.setItem('slow', '1'); window.__letGo('ProductCard/sale'); true`)
+  await wait('window.__silent && window.__late === window.__silent', 'it is compared for the counts')
+  for (let i = 0; i < 5 && (await state(wide))[0] !== 'ProductCard / sale'; i++) await press(at(wide, 'next'))
+  await wait('window.__unanswered === 1', 'and as the one shown')
+  await sleep(3500)
+  await is(wide, 'ProductCard / sale', 'PR 전체에서 4 / 5', '변경 5 | 전체 21')
+  assert.doesNotMatch(await about(wide), /비교하지 못한/)
+  assert.equal(await ev('window.__unanswered'), 1, 'it is not asked again and again')
+  await key('Escape', 'Escape')
+
   // More pictures than are kept come in while one side of a pair is awaited: its other side is not dropped.
   await sleep(500)
   await seeded({ many: 40, every: 1 })
@@ -348,8 +367,8 @@ export async function scene({ ev, cdp, key, sleep, logs, OUT, name }) {
   // Long pictures. One comparison for the counts ends after the one of the picture shown: that one keeps the place of its first change.
   await sleep(500)
   await seeded({ many: 6, every: 1, tall: 6000 })
-  const others = [1, 2, 4, 5, 6].map((n) => `ProductCard/story ${n}`)
-  await load(others) // the third one was seen last
+  const others = [1, 3, 4, 5, 6].map((n) => `ProductCard/story ${n}`)
+  await load(others) // the second one was seen last
   await key('Escape', 'Escape') // the person is here: the place read before is held no more
   await open('ProductCard')
   const card = box('ProductCard')
@@ -357,7 +376,7 @@ export async function scene({ ev, cdp, key, sleep, logs, OUT, name }) {
   const cropped = `(document.querySelector('${card}').scrollIntoView({ block: 'center' }), document.querySelector('${card} .screens-crop')?.scrollTop > 0)`
   await wait(cropped)
   await press(at(card, 'wide'))
-  await ev(`sessionStorage.setItem('slow', '1'); window.__letGo('ProductCard/story 4'); true`)
+  await ev(`sessionStorage.setItem('slow', '1'); window.__letGo('ProductCard/story 3'); true`)
   await wait('window.__late', 'the next one is compared for the counts')
   await press(at(wide, 'next'))
   await wait(`document.querySelector('${wide} .screens-crop')?.scrollTop > 0`)

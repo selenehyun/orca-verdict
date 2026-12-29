@@ -895,6 +895,7 @@ export const fr: Catalog = {
   'screens.emphasis': "Surligner",
   'screens.highlight.base': "Surligner les changements dans l’image avant",
   'screens.highlight.head': "Surligner les changements dans l’image après",
+  'screens.countWithFailed': "{changed} ({failed})",
   'screens.countFailed': "{n} sans comparaison",
   'screens.position': "Image {n} sur {total}",
   'screens.countChanged': "{n} avec modification",

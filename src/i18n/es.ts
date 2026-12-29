@@ -895,6 +895,7 @@ export const es: Catalog = {
   'screens.emphasis': "Resaltar",
   'screens.highlight.base': "Resaltar cambios en la imagen anterior",
   'screens.highlight.head': "Resaltar cambios en la imagen posterior",
+  'screens.countWithFailed': "{changed} ({failed})",
   'screens.countFailed': "{n} sin comparar",
   'screens.position': "Imagen {n} de {total}",
   'screens.countChanged': "{n} con cambios",
