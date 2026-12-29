@@ -820,8 +820,8 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
     try {
       const stack = await readStack(gh, e.ref, viewer)
       const origin = stack?.entries.find((part) => part.number === known?.ref.number)
-      if (known && ((result?.status === 'unknown' && refresh && stack !== undefined) ||
-          (following && (stack === null || (origin && origin.state !== 'OPEN'))))) {
+      if (known && ((result?.status === 'unknown' && refresh) ||
+          (following && (!stack || (origin && origin.state !== 'OPEN'))))) {
         stackWrites.delete(known)
         result = undefined
       }
