@@ -4,14 +4,64 @@ import { writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { changedExports } from '../../src/changed-exports.mjs'
+import { changedPackages } from '../../src/changed-packages.mjs'
 import { Finder, take } from '../../src/symbols-thread.mjs'
 import { base, head } from './reach.js'
 
+const NEXT_BASE = '6'
 const ts = createRequire(import.meta.url)('../../vendor/typescript/typescript.cjs')
 const finder = (files) => new Finder({
   tree: async () => Object.keys(files), read: async (paths) => paths.map((p) => files[p]),
   grep: async (names, within) => Object.keys(files).filter((p) => /\.[cm]?[jt]sx?$/.test(p) === (within !== false) && names.some((n) => files[p].includes(n)) && (!within || (Array.isArray(within) ? within.includes(p) : p.startsWith(within + '/'))))
 })
+/** Also for packages-scene.mjs. */
+export async function answering({ ev, sleep, wait, logs, head, base }) {
+  const files = { a: head, b: base, [NEXT_BASE]: base }
+  // The page asks; the engine here answers one after the other, as the worker does. `__hold`: answers wait.
+  await wait('!!window.__handlers')
+  await ev(`(() => {
+    const files = ${JSON.stringify(files)}
+    window.__asked = []
+    window.__hold = () => true
+    window.__handlers['file.read'] = async ({ ref, path }) => ({ text: (files[ref[0]] ?? files.a)[path] })
+    const request = orca.plugin.request
+    orca.plugin.request = (name, input, options) => {
+      if (name !== 'symbols.find' && name !== 'symbols.changed') return request(name, input, options)
+      const ask = { name, input, at: performance.now(), open: true }
+      __asked.push(ask)
+      options?.signal?.addEventListener('abort', () => { ask.aborted = true })
+      return new Promise((done, fail) => {
+        options?.signal?.addEventListener('abort', () => (ask.open = false, fail(new Error('aborted'))))
+        ask.answer = async ({ answer, rows = [] }) => {
+          while (ask.open && (((input.quiet || name === 'symbols.changed') && window.__hold?.(input)) || window.__holdReader?.(input))) await new Promise((go) => setTimeout(go, 20))
+          if (!ask.open) return
+          ask.open = false
+          for (const batch of rows) for (const tell of __pon['symbols.live']) tell({ id: input.id, ...batch })
+          try { done(window.__answer?.(input, answer) ?? answer) } catch (e) { fail(e) }
+        }
+      })
+    }
+  })()`)
+  const engine = Object.fromEntries(Object.entries(files).map(([ref, source]) => [ref, finder(source)]))
+  let answered = 0
+  const serve = (async () => {
+    for (;;) {
+      const ask = await ev(`(({ name, input } = {}) => name && { name, input })(__asked[${answered}])`)
+      if (!ask) { await sleep(30); continue }
+      const n = answered++
+      const { was, now, where, want, spot } = ask.input
+      const rows = []
+      const at = engine[where?.ref[0]] ?? engine.a // the later heads reuse the head tree
+      const compare = now?.path.endsWith('package.json') ? changedPackages : changedExports
+      const answer = ask.name === 'symbols.changed' ? { changes: compare(ts, [was.path, base[was.path]], [now.path, head[now.path]]) }
+        : ask.input.resume ? { state: 'found' }
+        : want === 'usages' ? await take(at.usages(spot, where.files), (x) => rows.push(x)) : want === 'type' ? await at.type(spot) : await at.definition(spot)
+      if (rows.length) answer.sent = rows.flatMap((x) => x.rows).length
+      await ev(`__asked[${n}].answer(${JSON.stringify({ answer, rows })}), true`)
+    }
+  })()
+  void serve.catch((e) => logs.push(`engine: ${e.stack}`))
+}
 export async function scene({ ev, cdp, key, sleep, OUT, logs, mode, name }) {
   const wait = async (expr) => {
     for (let i = 0; i < 100; i++) {
@@ -23,49 +73,11 @@ export async function scene({ ev, cdp, key, sleep, OUT, logs, mode, name }) {
     throw new Error(`Timed out: ${expr}\nasked: ${await ev(`__asked.map((x) => (x.input.want ?? 'changed') + ' ' + (x.input.spot?.word ?? x.input.now.path)).join()`)}\n${await ev('document.body.innerText.slice(0, 1500)')}\n${logs.join('\n')}`)
   }
   const capture = async (stage) => writeFileSync(join(OUT, `reach-${name}-${stage}.png`), Buffer.from((await cdp('Page.captureScreenshot', { format: 'png' })).data, 'base64'))
-  // The page asks; the engine here answers one after the other, as the worker does. `__hold`: answers wait.
-  await wait('!!window.__handlers')
   await ev(`(() => {
-    const files = ${JSON.stringify({ a: head, b: base })}
-    window.__asked = []
     const look = () => [...document.querySelectorAll('.view-line')].some((x) => x.textContent.includes('taxFor(region:')) ? (window.__drawn = performance.now()) : requestAnimationFrame(look)
     look()
-    window.__hold = () => true
-    window.__handlers['file.read'] = async ({ ref, path }) => ({ text: files[ref[0]][path] })
-    const request = orca.plugin.request
-    orca.plugin.request = (name, input, options) => {
-      if (name !== 'symbols.find' && name !== 'symbols.changed') return request(name, input, options)
-      const ask = { name, input, at: performance.now(), open: true }
-      __asked.push(ask)
-      options?.signal?.addEventListener('abort', () => { ask.aborted = true })
-      return new Promise((done, fail) => {
-        options?.signal?.addEventListener('abort', () => (ask.open = false, fail(new Error('aborted'))))
-        ask.answer = async ({ answer, rows = [] }) => {
-          while ((input.quiet || name === 'symbols.changed') && window.__hold?.(input) && ask.open) await new Promise((go) => setTimeout(go, 20))
-          if (!ask.open) return
-          ask.open = false
-          for (const batch of rows) for (const tell of __pon['symbols.live']) tell({ id: input.id, ...batch })
-          try { done(window.__answer?.(input) ?? answer) } catch (e) { fail(e) }
-        }
-      })
-    }
   })()`)
-  const engine = { a: finder(head), b: finder(base) }
-  let answered = 0
-  const serve = (async () => {
-    for (;;) {
-      const ask = await ev(`(({ name, input } = {}) => name && { name, input })(__asked[${answered}])`)
-      if (!ask) { await sleep(30); continue }
-      const n = answered++
-      const { was, now, where, want, spot } = ask.input
-      const rows = []
-      const answer = ask.name === 'symbols.changed' ? { changes: changedExports(ts, [was.path, base[was.path]], [now.path, head[now.path]]) }
-        : want === 'usages' ? await take(engine[where.ref[0]].usages(spot, where.files), (x) => rows.push(x)) : await engine[where.ref[0]].definition(spot)
-      if (rows.length) answer.sent = rows.flatMap((x) => x.rows).length
-      await ev(`__asked[${n}].answer(${JSON.stringify({ answer, rows })}), true`)
-    }
-  })()
-  void serve.catch((e) => logs.push(`engine: ${e.stack}`))
+  await answering({ ev, sleep, wait, logs, head, base })
   await cdp('Emulation.setFocusEmulationEnabled', { enabled: true })
 
   const split = mode === 'split'
@@ -222,8 +234,82 @@ export async function scene({ ev, cdp, key, sleep, OUT, logs, mode, name }) {
   assert.deepEqual(cut, [false, true, false])
   assert.equal(await ev(`[...document.querySelectorAll('.reach-note')].find((x) => x.textContent.startsWith('매개변수')).title`), 'taxFor: 매개변수 추가 · 이 PR 밖 4곳에서 사용')
 
-  // Another head: what was on its way for the last one ends. A failure is not the end of it for the session, only for a while.
   const to = (sha) => ev(`(() => { const r = JSON.parse(__text); r.github.headSha = '${sha}'.repeat(40); __replace(JSON.stringify(r)); return __asked.length })()`)
+  // A definition can lead to usages as part of the same F12 search.
+  for (const [sha, outcome] of [['7', 'base'], ['3', 'stopped'], ['2', 'head'], ['e', 'complete'], ['4', 'limit'], ['f', 'cancel'], ['1', 'fail']]) {
+    await ev(`window.__missing = true; window.__waitForUsages = true; window.__hold = undefined
+      window.__holdReader = input => __waitForUsages && !input.quiet && input.want === 'usages' && input.spot.word === 'taxFor'
+      window.__answer = (input, answer) => {
+        if (input.now?.path === 'src/tax.ts' && __missing) return { missing: true }
+        if (input.spot?.word !== 'taxFor' || input.quiet) return
+        if (input.want === 'type') return { state: 'unknown' }
+        if (input.want === 'definition') return { state: 'found', self: true }
+        if ('${outcome}' === 'fail') throw new Error('the usages search failed')
+        if (['base', 'head'].includes('${outcome}')) return
+        if ('${outcome}' === 'stopped') return { ...answer, limit: true, stopped: true }
+        __missing = false
+        if ('${outcome}' === 'limit') return { ...answer, limit: true }
+      }`)
+    const missing = await to(sha)
+    await wait(`document.querySelector('.msg-line').textContent === '파일을 읽을 수 없어요.'`)
+    await down()
+    await wait(`__asked.slice(${missing}).some(x => x.input.spot?.word === 'total' && !x.open)`)
+    await ev(`document.querySelector('.diff').scrollTop = 0`)
+    await sleep(400)
+    await press(await ev(`(() => {
+      const row = [...document.querySelectorAll('.editor.modified .view-line')].find((x) => x.checkVisibility() && x.textContent.replaceAll('\\u00a0', ' ').includes('taxFor(region: string, date'))
+      const b = row.querySelector('span').getBoundingClientRect()
+      return [b.left + 130, b.top + b.height / 2]
+    })()`))
+    const comparisons = () => ev(`__asked.slice(${missing}).filter(x => x.input.now?.path === 'src/tax.ts').length`)
+    if (outcome === 'complete') {
+      for (let i = 0; i < 2; i++) {
+        const from = await ev('__asked.length')
+        await ev(`import('/vendor/monaco/monaco.js').then(({ editor }) => {
+          editor.getEditors().find((ed) => ed.hasTextFocus()).trigger('keyboard', 'editor.action.showHover', null)
+          return true
+        })`)
+        await wait(`__asked.slice(${from}).some(x => x.input.want === 'type' && !x.open)`)
+        await key('Escape', 'Escape')
+        await sleep(1300)
+      }
+      assert.equal(await comparisons(), 1, 'type lookups leave the comparison alone')
+    }
+    await key('F12', 'F12')
+    const search = `__asked.findLast(x => x.input.want === 'usages' && !x.input.quiet)`
+    await wait(`${search}?.open`)
+    await sleep(1300)
+    assert.equal(await comparisons(), 1, 'the definition answer does not restart comparison while usages are pending')
+    const completes = outcome === 'complete' || outcome === 'limit'
+    const changedSide = outcome === 'base' || outcome === 'head'
+    if (changedSide) {
+      const from = outcome === 'head' ? await to('5') : await ev(`(() => {
+        const r = JSON.parse(__text)
+        r.github.mergeBase = '${NEXT_BASE}'.repeat(40)
+        __replace(JSON.stringify(r))
+        return __asked.length
+      })()`)
+      await wait(`__asked.slice(${from}).some(x => x.input.now?.path === 'src/tax.ts' && !x.open)`)
+    }
+    if (outcome === 'cancel') {
+      await key('Escape', 'Escape')
+      await wait(`${search}?.aborted`)
+    } else {
+      await ev('window.__waitForUsages = false; true')
+      await wait(`!${search}?.open`)
+      if (completes || outcome === 'stopped') {
+        await wait(`${files}.length === 3`)
+        await key('Escape', 'Escape')
+        if (completes) await wait(`${texts}.length === 6`)
+      }
+    }
+    await sleep(1300)
+    assert.equal(await comparisons(), completes || changedSide ? 2 : 1, `comparison count after a ${outcome} search`)
+    await key('Escape', 'Escape')
+  }
+  await ev('window.__answer = window.__holdReader = undefined, true')
+
+  // Another head: what was on its way for the last one ends. A failure is not the end of it for the session, only for a while.
   await ev('window.__hold = () => true, true')
   const first = await to('c')
   await wait(`__asked.length === ${first + 1}`)
