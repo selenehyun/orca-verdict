@@ -35,19 +35,28 @@ export async function scene({ ev, cdp, sleep, OUT, logs, mode }) {
   const all = `[document.querySelectorAll('${above} .gh-thread').length, document.querySelectorAll('${instead} :is(.card, .chip)').length, document.querySelectorAll('${instead} .note').length, document.querySelectorAll('${list} .conv-item').length]`
   await until(`String(${all}) === '2,2,1,3'`)
   await sleep(1200)
+  const picture = async (name) => {
+    await sleep(500)
+    const file = join(OUT, `review-cards-${name}-${process.env.THEME ?? 'dark'}-${process.env.W ?? 1400}`)
+    writeFileSync(`${file}.png`, Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
+    const ax = (await cdp('Accessibility.getFullAXTree')).nodes.filter((n) => !n.ignored && (n.name?.value || n.description?.value)).map((n) => [n.role.value, n.name?.value, n.description?.value])
+    writeFileSync(`${file}.json`, JSON.stringify(ax, null, 2))
+  }
   for (const [name, at] of [['above', above], ['instead', instead]]) {
     await ev(`document.querySelector('${at}').scrollIntoView({ block: 'center' }); true`)
-    await sleep(500)
-    writeFileSync(join(OUT, `review-cards-${name}-${process.env.THEME ?? 'dark'}-${process.env.W ?? 1400}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
+    await picture(name)
   }
-  const ax = (await cdp('Accessibility.getFullAXTree')).nodes.filter((n) => !n.ignored && (n.name?.value || n.description?.value)).map((n) => [n.role.value, n.name?.value, n.description?.value])
-  writeFileSync(join(OUT, `review-cards-${process.env.THEME ?? 'dark'}-${process.env.W ?? 1400}.json`), JSON.stringify(ax, null, 2))
+  if (mode === 'picture') {
+    await press(`${list} .conv-item:has(.gh-thread) .conv-wide`)
+    await picture('wide')
+  }
   if (mode === 'picture') return console.log('PASS review-cards picture')
 
   const theme = `window.__on.theme.forEach((fn) => fn())`
   const flip = `const page = document.documentElement; const dark = page.classList.toggle('dark'); page.style.setProperty('--orca-background', dark ? '#1e1e1e' : '#ffffff'); ${theme}`
   const compose = (text) => cdp('Input.imeSetComposition', { text, selectionStart: 1, selectionEnd: 1 })
-  for (const [what, at, other] of [['a thread on a whole file', `${above} .gh-thread`, 'two'], ['an entry of the conversation', `${list} .conv-item:has(.gh-thread)`, 'one']]) {
+  for (const [what, at, other] of [['a thread on a whole file', `${above} .gh-thread`, 'two'], ['an entry of the conversation', `${list} .conv-item:has(.gh-thread)`, 'one'], ['an entry at full width', '.wide .gh-thread', 'apart']]) {
+    if (at.startsWith('.wide')) await press(`${list} .conv-item:has(.gh-thread) .conv-wide`)
     const box = `document.querySelector('${at} .gh-reply textarea')`
     await ev(`${box}.scrollIntoView({ block: 'center' }); ${box}.focus(); true`)
     await cdp('Input.insertText', { text: 'Sample reply' })
@@ -82,9 +91,37 @@ export async function scene({ ev, cdp, sleep, OUT, logs, mode }) {
     assert.deepEqual(now.slice(0, 3), was.slice(0, 3))
     assert.ok(Math.abs(now[3] - was[3]) <= 1, `${what}: it stands where it stood: ${was[3]} ${now[3]}`)
     await ev(`document.activeElement.select(); document.execCommand('delete'); document.activeElement.blur(); true`)
-    await refresh(`one.comments[0].body = 'Whole file 0'; two.comments[0].body = 'Whole file 1'`)
+    await refresh(`one.comments[0].body = 'Whole file 0'; two.comments[0].body = 'Whole file 1'; apart.comments[0].body = 'Earlier code'`)
     await sleep(500)
   }
+
+  // At full width a press and the pointer are heard, and what throws there leaves the page in use.
+  await press('.wide .gh-thread [data-anchor^="ask:"]')
+  await until(`!!document.querySelector('.wide .gh-ask textarea')`)
+  await press('.wide .gh-thread [data-anchor^="ask:"]')
+  await until(`!document.querySelector('.wide .gh-ask')`)
+  const marked = (at) => ev(`document.querySelector('${at}').dispatchEvent(new MouseEvent('mouseenter')); [...document.querySelectorAll('style')].find((el) => el.textContent.startsWith('.host .monaco-editor .gh-range.')).textContent`)
+  assert.notEqual(await marked(`${above} .gh-thread`), await marked('.wide .gh-thread'), 'its lines are the ones marked under the pointer')
+  const wide = `document.querySelector('.wide .gh-thread')`
+  for (const [how, seed, left] of [
+    ['in React', `const make = document.createTextNode; document.createTextNode = function (x) { if (String(x).includes('Seeded')) throw new Error('seeded card failure'); return make.call(this, x) }
+      const text = Object.getOwnPropertyDescriptor(Node.prototype, 'textContent'); Object.defineProperty(Node.prototype, 'textContent', { ...text, set(x) { if (String(x).includes('Seeded')) throw new Error('seeded card failure'); text.set.call(this, x) } })
+      window.__mend = () => { document.createTextNode = make; Object.defineProperty(Node.prototype, 'textContent', text) }`, 0],
+    ['outside React', `const { split } = String.prototype; String.prototype.split = function (...args) { if (String(this).includes('Seeded') && new Error().stack.includes('elementOf')) throw new Error('seeded early failure'); return split.apply(this, args) }
+      window.__mend = () => { String.prototype.split = split }`, 1]
+  ]) {
+    await ev(`(() => { ${seed} })()`)
+    await refresh(`one.comments[0].body = 'Drawn after it'; apart.comments[0].body = 'Seeded: ${how}'`)
+    await until(`document.querySelector('${above}').textContent.includes('Drawn after it')`)
+    assert.equal(await ev(`Math.sign(${wide}.childElementCount)`), left, how)
+    await ev(`window.__mend(); ${theme}`)
+    await until(`${wide}.textContent.includes('Seeded: ${how}')`)
+    await refresh(`one.comments[0].body = 'Whole file 0'; apart.comments[0].body = 'Earlier code'`)
+    await until(`${wide}.textContent.includes('Earlier code')`)
+  }
+  await ev(`window.__left = [${wide}]; true`)
+  await press('[data-anchor="wide.close"]')
+  await until(`document.querySelector('.wide').hidden && window.__left.every((x) => !x.isConnected && !x.childElementCount)`)
 
   // One card of each place throws.
   const broken = 'Seeded failure'
