@@ -795,13 +795,13 @@ div.revisit b { color: color-mix(in srgb, var(--tone-caution) 80%, var(--orca-fo
 .bar { position: relative; display: flex; align-items: center; gap: 12px; height: 48px; padding: 0 16px 0 20px; min-width: 0; }
 .bar .keys { color: var(--orca-muted-foreground); font-size: var(--ctl-font); line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .bar .msg-line { font-size: 12px; color: var(--focus); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-/* The keys give way to a message. One that goes by itself lies over the bar, so it is readable at any width and moves nothing. */
-.bar .keys:has(+ .msg-line:not(:empty)) { visibility: hidden; }
-.bar .keys:has(+ .msg-line:not(.passing, :empty)) { flex-basis: 0; }
-.bar .msg-line.passing:not(:empty) { position: absolute; z-index: 1; inset: 0 auto 0 20px; max-width: calc(100% - 36px); padding-right: 8px; background: var(--orca-background); line-height: 48px; }
-.bar .msg-line.passing:not(:empty) + .spacer { margin-left: 12px; } /* the gap it left */
+/* The keys give way to a message. A timed message takes the space beside the controls. */
+.bar .keys:has(+ .msg-line:not(:empty)) { flex-basis: 0; visibility: hidden; }
+.bar .keys:has(+ .msg-line.passing:not(:empty)) { display: none; }
+.bar:has(.msg-line.passing:not(:empty)) { height: auto; min-height: 48px; }
+.bar .msg-line.passing:not(:empty) { flex: 1; line-height: 16px; white-space: normal; overflow-wrap: anywhere; }
+.bar .msg-line.passing:not(:empty) + .spacer { display: none; }
 body:has(.gh :is(textarea, input):focus) .bar .msg-line.next { visibility: hidden; } /* ⌘↵ sends that text */
-.bar .send:not(:disabled) { position: relative; z-index: 2; } /* a long message may ask for it */
 .bar .spacer { flex: 1; }
 .bar .starting { min-width: 11px; font-size: var(--ctl-font); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bar .starting .spin { margin-right: 6px; }
@@ -836,10 +836,6 @@ body:has(.gh :is(textarea, input):focus) .bar .msg-line.next { visibility: hidde
   .summary { padding: 16px; }
   .bar { flex-wrap: wrap; justify-content: flex-end; height: auto; min-height: 48px; }
   .bar .keys { display: none; }
-}
-@media (max-width: 360px) {
-  .bar .msg-line.passing:not(:empty) { position: relative; inset: auto; flex: 1; max-width: none; margin-inline-end: -12px; padding: 0 8px 0 0; line-height: 16px; white-space: normal; overflow-wrap: anywhere; }
-  .bar .msg-line.passing:not(:empty) + .spacer { display: none; }
 }
 .summary [role="alert"] { overflow-wrap: anywhere; }
 /* A hand-off on its way: the spinner, the text, then the way to the terminal of an agent that asks for input at the right. */

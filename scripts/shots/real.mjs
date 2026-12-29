@@ -19454,23 +19454,30 @@ if (process.argv[5] === 'view-settings') {
   await sleep(300)
   assert.equal(await message(), `변경 내용: ${before === '통합' ? '분할' : '통합'}`, 'S says its state in a review of added files')
 
-  // A long timed message may ask for Finish review (handoff.recalled): it is on screen up to the button, which still works.
-  for (const w of [480, 320]) {
-    await width(w)
-    await key('f', 'KeyF')
-    const [x, y, read] = await ev(`(() => {
-      const m = document.querySelector('.msg-line')
-      m.textContent = 'The tab closed during a hand-off. Your decisions are back, unsaved: send them again.'
-      const b = m.getBoundingClientRect(), x = document.querySelector('.bar .send').getBoundingClientRect().left, y = b.top + b.height / 2
-      return [x, y, [b.left + 1, x - 2].every((at) => document.elementFromPoint(at, y) === m)]
-    })()`)
-    await shot('message-long', w)
-    assert.ok(read, `the long message shows up to Finish review at ${w} px`)
-    await click(x + 10, y)
-    await sleep(300)
-    assert.ok(await ev(`!!document.querySelector('.overlay .summary')`), `a click on Finish review beside a long message opens the dialog at ${w} px`)
-    await key('Escape', 'Escape')
-    await sleep(300)
+  // The full hand-off message fits beside Finish review in each language, and the button still works.
+  for (const locale of ['ko', 'en', 'es', 'fr', 'ja', 'pt', 'zh']) {
+    const strings = (await import(`../../src/i18n/${locale}.ts`))[locale]
+    await ev(`orca.locale = '${locale}'; dispatchEvent(new Event('focus'))`)
+    for (const w of [320, 361, 400, 480]) {
+      await width(w)
+      await key('f', 'KeyF')
+      const [x, y, read] = await ev(`(() => {
+        const m = document.querySelector('.msg-line.passing')
+        m.textContent = ${JSON.stringify(strings['handoff.recalled'])}
+        const b = m.getBoundingClientRect(), button = document.querySelector('.bar .send').getBoundingClientRect()
+        const range = document.createRange()
+        range.selectNodeContents(m)
+        const rows = [...range.getClientRects()]
+        const whole = rows.length && b.top >= 0 && b.bottom <= innerHeight && b.left >= 0 && b.right <= button.left &&
+          rows.every(rect => rect.left >= b.left && rect.right <= b.right + 0.5 && rect.top >= b.top && rect.bottom <= b.bottom)
+        return [button.left + button.width / 2, button.top + button.height / 2, whole]
+      })()`)
+      assert.ok(read, `${locale} ${w}px: the whole hand-off message is visible beside Finish review`)
+      await click(x, y)
+      await sleep(100)
+      assert.ok(await ev(`!!document.querySelector('.overlay .summary')`), `${locale} ${w}px: clicking Finish review opens the dialog`)
+      await key('Escape', 'Escape')
+    }
   }
   console.log('PASS view-settings')
   process.exit(0)
