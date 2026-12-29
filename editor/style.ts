@@ -837,6 +837,10 @@ body:has(.gh :is(textarea, input):focus) .bar .msg-line.next { visibility: hidde
   .bar { flex-wrap: wrap; justify-content: flex-end; height: auto; min-height: 48px; }
   .bar .keys { display: none; }
 }
+@media (max-width: 360px) {
+  .bar .msg-line.passing:not(:empty) { position: relative; inset: auto; flex: 1; max-width: none; margin-inline-end: -12px; padding: 0 8px 0 0; line-height: 16px; white-space: normal; overflow-wrap: anywhere; }
+  .bar .msg-line.passing:not(:empty) + .spacer { display: none; }
+}
 .summary [role="alert"] { overflow-wrap: anywhere; }
 /* A hand-off on its way: the spinner, the text, then the way to the terminal of an agent that asks for input at the right. */
 .summary .hint { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--orca-muted-foreground); } .summary .hint .spin { flex: none; } .summary .hint .btn { margin-left: auto; }
