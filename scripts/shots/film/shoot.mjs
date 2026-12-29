@@ -4,6 +4,7 @@ import { registerHooks } from 'node:module'
 import { join } from 'node:path'
 import { open, root, virtual, sleep } from '../../../design/marketing/src/browser.mjs'
 import { heldFrames } from './times.mjs'
+import { REVIEW_EXT } from '../../../src/build.mjs'
 import { Finder, take } from '../../../src/symbols-thread.mjs'
 
 const work = join(root, '.shots/film'), out = join(work, 'pics'), SCALE = 3.2
@@ -59,7 +60,7 @@ async function pictures() {
   return all
 }
 async function screen(data, run, { w = 700, h = 1500, list = false, rec, extra = '', query = '&home=1', ready } = {}) {
-  virtual.set(`/scripts/shots/d-${job}.orcareview`, JSON.stringify(data)); if (rec) virtual.set(`/scripts/shots/d-${job}.rec.json`, JSON.stringify(rec))
+  virtual.set(`/scripts/shots/d-${job}${REVIEW_EXT}`, JSON.stringify(data)); if (rec) virtual.set(`/scripts/shots/d-${job}.rec.json`, JSON.stringify(rec))
   const p = await browser.page({ width: w, height: h, scale: SCALE, init: INIT(extra, { history: D.history, threads: D.threads, code: D.code, pictures: job === 'tour' ? await pictures() : [] }) })
   const mouse = (type, xy) => p.cdp('Input.dispatchMouseEvent', { type, x: xy[0], y: xy[1], button: type === 'mouseMoved' ? 'none' : 'left', buttons: type === 'mousePressed' ? 1 : 0, clickCount: type === 'mouseMoved' ? 0 : 1 })
   let scene = job
@@ -95,13 +96,14 @@ async function screen(data, run, { w = 700, h = 1500, list = false, rec, extra =
     const rows = await p.ev(`(() => { const all = []; for (const s of document.querySelectorAll('section.file')) { if (!s.checkVisibility()) continue; const path = s.ariaLabel, seen = {}, b = s.getBoundingClientRect(); all.push([path, b.y, b.height, b.x])
       for (const e of s.querySelectorAll('.view-line')) { if (!e.checkVisibility() || e.closest('.peekview-widget, .line-history, .line-card')) continue; const r = e.getBoundingClientRect(), t = path + '|' + e.textContent.replaceAll('\\u00a0', ' '); if (!r.height) continue; seen[t] = (seen[t] ?? 0) + 1; all.push([t + '|' + seen[t], r.y, r.height, r.x]) } } return all.sort((a, b) => a[1] - b[1]) })()`)
     const m = { w, h, scale: SCALE, diff: await box(`document.querySelector('.diff')`), spots: {}, rows }
+    if (!m.diff) throw new Error(`${name}: missing diff pane`)
     for (const [k, e] of Object.entries(spots)) { m.spots[k] = typeof e === 'string' ? await box(e) : e; if (!m.spots[k]) throw new Error(`${name}: missing ${k} (${e})`)
       const [x, y, width, height] = m.spots[k]
       if (x + width / 2 < 0 || x + width / 2 >= w || y + height / 2 < 0 || y + height / 2 >= h) throw new Error(`${name}: ${k} is outside the shot`) }
     writeFileSync(join(out, `${name}.json`), JSON.stringify(m)); console.log(name, m.w, m.h, JSON.stringify(m.spots), rows.length)
   }
   try {
-    await p.go(`/scripts/shots/index.html?file=d-${job}.orcareview&level=off&mode=unified&theme=dark&locale=en&color=purple&director=off&gh=${rec ? 'remote' : ''}&rec=d-${job}.rec.json${query}`)
+    await p.go(`/scripts/shots/index.html?file=d-${job}${REVIEW_EXT}&level=off&mode=unified&theme=dark&locale=en&color=purple&director=off&gh=${rec ? 'remote' : ''}&rec=d-${job}.rec.json${query}`)
     await p.until(ready ?? `document.querySelector('.view-line, .card, .chip, .file')`, job)
     await p.ev(`Promise.all(['400 13px "Verdict Sans"', '600 13px "Verdict Sans"', '400 12px "Verdict Mono"'].map((x) => document.fonts.load(x)))`)
     if (!list) await p.ev(`(() => { const b = document.querySelector('[data-anchor="header.list"]'); if (b.ariaExpanded === 'true') b.click() })()`)
@@ -160,7 +162,7 @@ const jobs = {
     // The hand-off as the worker writes it into the file, then the agent's review_attach_fix.
     await press(anchor('finish.send')); await until('!!window.__submitted'); const sent = JSON.parse(await p.ev('window.__submitted')), at = '2026-12-18T09:05:10Z', key = submissionKey(sent)
     const handoff = { at, path: 'live', agent: 'claude', terminalId: 't1', workspace: 'shop', key }
-    await p.ev(`window.__replace(${JSON.stringify(JSON.stringify({ ...sent, status: 'submitted', handoff }))}); window.__pon['handoff.done'].forEach((f) => f({ result: ${JSON.stringify({ ...handoff, file: 'shop.orcareview' })} })), 1`)
+    await p.ev(`window.__replace(${JSON.stringify(JSON.stringify({ ...sent, status: 'submitted', handoff }))}); window.__pon['handoff.done'].forEach((f) => f({ result: ${JSON.stringify({ ...handoff, file: 'shop' + REVIEW_EXT })} })), 1`)
     await until(`!document.querySelector('.summary') && document.querySelector('[data-anchor="header.status"]')?.textContent.startsWith('Sent')`); await press(`[...document.querySelectorAll('button, [role=tab]')].find((b) => b.innerText.trim().startsWith('Findings'))`); await top(); await snap('e0')
     await p.ev(`globalThis.__at += 6 * 60000; window.__edit((r) => { r.status = 'done'; r.checks = { at: '2026-12-18T09:11:00Z', items: [{ name: 'tests', status: 'pass' }] }; r.findings.find((f) => f.id === 'twice').fix = ${JSON.stringify(D.fix('2026-12-18T09:11:00Z', newestSent(sent) ?? at))} }), 1`)
     await until(anchor('btn.deltaNext')); await top(); await snap('e1', { next: anchor('btn.deltaNext'), bar: anchor('delta') }, { text: ['Since you last looked', '1 new fix', 'Next new'] })
@@ -169,7 +171,7 @@ const jobs = {
   github: async () => {
     const read = (name) => JSON.parse(readFileSync(join(root, 'scripts/shots', name), 'utf8'))
     // A short file, so that the way to its thread is short too.
-    const data = read('readme-pr.orcareview'), rec = read('readme-pr.rec.json'), file = 'src/coupon.ts'
+    const data = read('readme-pr' + REVIEW_EXT), rec = read('readme-pr.rec.json'), file = 'src/coupon.ts'
     const was = (ten) => `export function discount(total: number, code?: string): number {\n  if (code === 'TEN') return ${ten}\n`
     data.files = [D.change(file, was('total - 10') + '  return total\n}\n', was('Math.max(0, total - 10)') + "  if (code === 'VIP') return total * 0.8\n  return total\n}\n")]
     const talk = rec.threads.find((t) => t.comments.some((c) => /combinable/.test(c.body))); rec.threads = [{ ...talk, path: file, line: 3, startLine: 2, originalLine: 3, originalStartLine: 2 }]
