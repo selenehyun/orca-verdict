@@ -8,7 +8,7 @@ import { asMode, asScroll, type DiffMode, isSplit as splitIn, modelLine, type Pl
 import type { Candidate } from '../src/protocol'
 import * as monaco from '../vendor/monaco/monaco.js'
 import { behaviorAnchor, FORMS, MARKS, type PrCheck, type CursorApi, mountCursor } from './cursor/index'
-import { type Quote, withQuote } from '../src/cursor/interact'
+import { type Quote, selectionHead, withQuote } from '../src/cursor/interact'
 import type { CodeView } from './cursor/anchors'
 import type { AnchorRef } from '../src/cursor/cue'
 import { invite } from './invite'
@@ -33,7 +33,7 @@ import { anchorLine, diffKey, type DiffSide, diffSource, fitted, jsonSize, oldAn
 import { ledgerKey } from '../src/cost'
 import { NOTED_MS } from '../src/storage'
 import { type ReviewOrder, latestAgentAnswer } from '../src/panel-model'
-import { refreshBehaviorWidgets, applyTheme, backToBox, colour, DIFF_PAD, fileFolded, filesShown, fitHeight, focusUnseen, h, inView, layOut, newId, now, offPlace, outOfView, renderDiff, scrollDiffTo, scrollFor, scrollIntoDiffView, scrollToZone, showFirst, showOpened, type Section, sections, snippet, snipsShown, sweepSnips, syncScroll, wireDiff, zoneIsDrawn } from './diff'
+import { refreshBehaviorWidgets, applyTheme, backToBox, colour, DIFF_PAD, DIFF_ZONE_WAIT, fileFolded, filesShown, fitHeight, focusUnseen, h, inView, layOut, newId, now, offPlace, outOfView, renderDiff, scrollDiffTo, scrollFor, scrollIntoDiffView, scrollToZone, showFirst, showOpened, type Section, sections, snippet, snipsShown, sweepSnips, syncScroll, wireDiff, zoneIsDrawn } from './diff'
 import { type FormKind, KINDS } from '../src/form-spans'
 import { foldAgain, hiddenLines, openForm, rowsIn, shownFile, standIns } from './forms'
 import { addLive, askLive, cachedFileText, fixPending, focusCurrent, costKey, keepRemovedAgentQuestions, hasStop, layoutWalk, leaveReview, leaveWalk, delta, pendingAgentRequests, questionOf, dropFailedChecks, gh, listenExplain, live, type Live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, stopKey, stopNow, trailFile, walk, openAnswerWalk, readCitation, walkAtShownStop, walkFinding, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
@@ -174,8 +174,10 @@ function saveOnHide() {
   if (finishFarTravel?.() || prefsTimer) flushPrefs()
 }
 addEventListener('pagehide', saveOnHide)
+export let visibilityChanged = 0
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'hidden') saveOnHide()
+  visibilityChanged = performance.now()
+  if (document.hidden) saveOnHide()
 })
 async function loadPrefs(r: Review, still: () => boolean) {
   const key = viewKey(r)
@@ -340,10 +342,8 @@ const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)')
 /** When and where the last smooth jump started. */
 let jumpedAt = -Infinity
 let jumpedFrom = 0
-/** How many moves of the diff were begun, by the review or by the person's own scroll: what waits to scroll for an earlier one looks here first (showOpened). */
-export let movesBegun = 0
 export const scrollBehavior = (): ScrollBehavior => {
-  movesBegun++
+  leaveReadingPlace()
   cancelFarTravel()
   if (reduceMotion.matches) return 'auto'
   jumpedAt = performance.now()
@@ -362,7 +362,7 @@ const TRAVEL_MS = 420
  *  place holds still, as a file just opened has not its heights yet. Input takes over at once, except that a key that does not scroll
  *  the diff finishes a far jump. `arriving`: the page is near, or there with reduced motion. */
 export function glideTo(place: () => number | undefined, arriving: () => void, done?: () => void, far = false) {
-  movesBegun++
+  leaveReadingPlace()
   travelling?.()
   if (!far || restore) endRestore()
   const taken = new AbortController()
@@ -496,6 +496,8 @@ let keysAsked = 0
 let keysRead: Record<string, unknown> | undefined
 /** On their way to Orca: over what was read until it answers, so two quick changes never undo each other. */
 const keysSaving: Record<string, string> = {}
+// A refused first settings read can render before the module finishes loading.
+let showing: ((own?: boolean) => boolean) | undefined, correcting = false
 function applyKeys() {
   if (setKeys(keysRead && { ...keysRead, ...keysSaving })) (cursor?.keysChanged(), refreshWelcomeKeys(), render())
 }
@@ -1225,19 +1227,21 @@ export function openMode(next: Mode) {
   // Asking or noting counts as acting on the card (the tutorial's "press one now" step passes).
   if (next.kind === 'comment') cursor?.user('decision')
   render()
-  if (next.kind !== 'finish') focusBox()
+  if (next.kind !== 'finish') focusBox(true)
 }
 /** The keyboard goes to the open box, also to one that is back because the box over it closed. */
-export function focusBox() {
+export function focusBox(opening = false) {
   const box = [...document.querySelectorAll<HTMLElement>('[data-autofocus]')].find((x) => x.offsetParent)
   if (!box) return
   const of = review
-  focusSoon(() => {
+  const focus = () => {
     if (review !== of || !box.isConnected) return
     const was = cameBack // this is not the person going to it
     box.focus()
     cameBack = was
-  })
+  }
+  if (opening && box.matches('textarea') && document.hasFocus()) focus()
+  if (document.activeElement !== box) focusSoon(focus)
 }
 /** `handoff`: hand the finding to the agent (it waits on the agent's reply); else the comment is left for the agent to read. */
 export function send(handoff = false) {
@@ -1608,11 +1612,11 @@ function yOf({ file, line, no }: Omit<Place, 'y'>) {
   return placeTop(s, placeLine(s.sides, { line, no })) - diffEl.getBoundingClientRect().top + edgeNow()
 }
 const placeTop = (s: Section, line?: number) => line && s.editor && !s.host.hidden ? s.track.getBoundingClientRect().top + s.editor.getModifiedEditor().getTopForLineNumber(line) : s.section.getBoundingClientRect().top
-function placeRead(): Place | undefined {
+function placeRead(readCode = false): Place | undefined {
   const file = diffEl.scrollTop > 0 && readingOrder.reading()?.getAttribute('aria-label') // the top of the page stays the top
   const s = file && sections.get(file)
   if (!s) return
-  if (s.section.getBoundingClientRect().top >= diffEl.getBoundingClientRect().top || !s.editor || s.host.hidden) return { file, y: yOf({ file })! }
+  if (!s.editor || s.host.hidden || (!readCode && s.section.getBoundingClientRect().top >= diffEl.getBoundingClientRect().top)) return { file, y: yOf({ file })! }
   syncScroll(s)
   // The line before the first whole one: above a card at the top, so the card stays too.
   let first = Math.max(1, (s.editor.getModifiedEditor().getVisibleRanges()[0]?.startLineNumber ?? 1) - 1)
@@ -1623,21 +1627,52 @@ function placeRead(): Place | undefined {
   const no = s.sides.newNos[line - 1]
   return { file, y: yOf({ file, line, no })!, line, ...(no ? { no } : {}) }
 }
-diffEl.addEventListener('scroll', () => ((lineLate = false), undrawn.size && drawSeen(), keepScroll()), { passive: true })
+export function leaveReadingPlace() { showing = undefined }
+/** A show request cannot take back a move, even after the reader returns. */
+export function readingPlace(target?: () => HTMLElement | null | undefined) {
+  const source = review, from = document.activeElement
+  const sha = source && selectionHead(source)
+  const expires = Date.now() + 30_000 // A slow file or quick tab switch can finish without keeping an old request alive.
+  let top = diffEl.scrollTop, at = placeRead(true), edge = edgeNow()
+  const here = (own = false) => {
+    if (showing !== here) return false
+    const now = diffEl.scrollTop, max = diffEl.scrollHeight - diffEl.clientHeight
+    const y = at && yOf(at), focused = document.activeElement
+    if (Date.now() >= expires || travelling || !source || !review || !sameReview(source, review)
+      || sha !== selectionHead(review) || (!target && from?.matches(BOX))
+      || (focused !== document.body && focused !== from && focused !== target?.())
+      || (!own && !correcting && now !== top && !(top > max && Math.abs(now - max) <= 1)
+        && !(at && y !== undefined && Math.abs(y - edgeNow() - (at.y - edge)) <= 0.5))) {
+      showing = undefined
+      return false
+    }
+    if (own || (!correcting && now !== top)) (top = now, at = placeRead(true), edge = edgeNow())
+    return true
+  }
+  return { here: showing = here, done: () => { if (showing === here) showing = undefined } }
+}
+export function keepReadingScroll(change: () => void) {
+  if (!showing || correcting) return change()
+  showing()
+  correcting = true
+  try { change() } finally { correcting = false; showing?.(true) }
+}
+addEventListener('focusin', () => showing?.())
+diffEl.addEventListener('scroll', () => (showing?.(), (lineLate = false), undrawn.size && drawSeen(), keepScroll()), { passive: true })
 slots.list.addEventListener('scroll', keepScroll, { capture: true, passive: true })
 export function putBack(at: ScrollRestore | undefined = restore) {
   if (!at) return
   const anchor = at.anchor?.()
-  if (anchor) {
+  if (anchor) keepReadingScroll(() => {
     const was = anchor.scroller.scrollTop
     anchor.scroller.scrollTop = anchor.top
     if (anchor.scroller.scrollTop !== was) anchor.draw?.()
-  }
+  })
   else if (!at.placed) {
     const now = at.read && yOf(at.read)
     const top = now === undefined ? at.diff : Math.max(0, diffEl.scrollTop + now - at.read!.y)
     if (now !== undefined) roomBelow(top)
-    diffEl.scrollTop = top
+    keepReadingScroll(() => { diffEl.scrollTop = top })
   }
   const l = plist()
   if (l) l.scrollTop = at.list && at.list + inviteRoom()
@@ -1688,14 +1723,16 @@ function drawLine(from?: ReturnType<typeof readFrom>) {
 }
 /** For what changes the height of something in the diff outside a redraw: the code being read stays where it is on screen. */
 export function keepRead(change: () => void) {
-  const from = readFrom()
-  change()
-  drawLine(from)()
+  keepReadingScroll(() => {
+    const from = readFrom()
+    change()
+    drawLine(from)()
+  })
 }
 /** The last file drawn after a return is in (diff.ts). */
 export function allDrawn() {
   if (diffEl.hidden || undrawn.size || !awayDue() || waitsForText(allDrawn)) return
-  drawLine()()
+  keepReadingScroll(() => drawLine()())
 }
 let mapArrival: (() => void) | undefined
 diffEl.addEventListener('scrollend', () => {
@@ -1710,46 +1747,16 @@ function scrollsDiff(e: WheelEvent | PointerEvent | KeyboardEvent) {
   if (e instanceof KeyboardEvent) return SCROLL_KEYS.includes(e.key) && (at === document.body || (diffEl.contains(at) && !(at as Element).matches(BOX)))
   return diffEl.contains(at) && (e.type === 'wheel' || at === diffEl || e.button === 1 || !!(at as Element).closest?.('.gap-edge') || (e as PointerEvent).pointerType === 'touch')
 }
-/** The person's newest input that can scroll the diff, until it does: from where, and which way (1 down, -1 up, 0 either). Input alone is no
- *  move, and neither is a scroll without it (a hold, a height that changes): only both raise movesBegun. */
-let push: { from: number; way: number } | undefined
-let wheeled = { at: -Infinity, y: 0 }
-function countPush() {
-  const by = push ? diffEl.scrollTop - push.from : 0
-  if (!by || by * push!.way < 0) return
-  push = undefined
-  movesBegun++
-}
-diffEl.addEventListener('scroll', countPush, { passive: true })
-function takePush(e: WheelEvent | PointerEvent | KeyboardEvent) {
-  countPush() // the scroll event of the one before may still be to come
-  let way = 0
-  if (e instanceof WheelEvent) {
-    if (!e.deltaY) return
-    // The rest of an earlier wheel comes without a pause, the same way and no stronger.
-    const rest = e.timeStamp - wheeled.at < 150 && e.deltaY * wheeled.y > 0 && Math.abs(e.deltaY) <= Math.abs(wheeled.y)
-    wheeled = { at: e.timeStamp, y: e.deltaY }
-    if (rest) return
-    way = Math.sign(e.deltaY)
-  } else if (e instanceof KeyboardEvent) way = ['PageUp', 'Home', 'ArrowUp'].includes(e.key) || e.shiftKey && e.key === ' ' ? -1 : 1
-  push = undefined
-  // A finger scrolls once it is dragged (below), and Space on a button presses it.
-  if (!scrollsDiff(e) || (e as PointerEvent).pointerType === 'touch' || ((e as KeyboardEvent).key === ' ' && (e.target as Element).closest('button, a, summary, input'))) return
-  const from = diffEl.scrollTop
-  const room = way < 0 ? from : diffEl.scrollHeight - diffEl.clientHeight - from
-  if (!way || room >= 1) push = { from, way }
-}
-addEventListener('touchmove', (e) => { if (diffEl.contains(e.target as Node)) push ??= { from: diffEl.scrollTop, way: 0 } }, { capture: true, passive: true })
 /** The newest key or press ended a hold: lines may still be on their way in. */
 export let endedHold = false
 for (const type of ['wheel', 'pointerdown', 'keydown'] as const) addEventListener(type, (e) => {
   endedHold = !!restore?.anchor
   if (endedHold && e.type === 'keydown') putBack() // lines may have come in since the last frame
+  if (e.isTrusted && e.type === 'pointerdown' && diffEl.contains(e.target as Node)) leaveReadingPlace()
   cancelAnswerJump() // here, before the key handler below can stop the event
   mapArrival = undefined
   // An opening's settling goes on without a restore too, and any other input leaves it alone: B while the lines are read still opens at the finding.
   if (restore || scrollsDiff(e)) endRestore()
-  takePush(e)
 }, { capture: true, passive: true })
 // A key or a click (a screen reader sends only the click) can go to any file, so all of them are there first.
 for (const type of ['keydown', 'click'] as const) addEventListener(type, () => drawRest(true), { capture: true, passive: true })
@@ -1790,7 +1797,7 @@ function keepTopFile(r: Review) {
       const now = (turned ? x.head : x.section).getBoundingClientRect().top - edge()
       const top = Math.max(0, diffEl.scrollTop + now - want)
       roomBelow(top)
-      diffEl.scrollTop = top
+      keepReadingScroll(() => { diffEl.scrollTop = top })
       at = diffEl.scrollTop
     }
     const hold = (was: number) => { if (was === at) place() }
@@ -1995,9 +2002,11 @@ export const hub = mountGithub({
     render()
   },
   hasSection,
+  keepReadingScroll,
   chooseBox,
   revealZone: revealDiffZone,
   showOpened,
+  focusUnseen,
   scrollIntoDiffView,
   zoneIsDrawn,
   keepZonePosition: (target, y) => (cancelFarTravel(), cancelAnswerJump(), restoreScroll({
@@ -2473,7 +2482,8 @@ export function drawBar() {
 function coverPage(on: boolean) {
   for (const el of document.body.children) if (el !== slots.overlay && !el.matches('.question-status')) (el as HTMLElement).inert = on
 }
-export function render() {
+export function render() { keepReadingScroll(renderReview) }
+function renderReview() {
   drawTab()
   if (!review || !drawn || waitsForText(render)) return
   // Keys act on the current finding, so a walkthrough is always that one's: whatever moved on (a decision, J/K, N, a row) leaves it. So does one whose
@@ -3299,15 +3309,13 @@ export function markLine(ed: monaco.editor.ICodeEditor, m: number, size = 1) {
   setTimeout(() => line.clear(), 3000) // a far file takes over a second to scroll to
 }
 function revealDiffZone(path: string, target: () => HTMLElement | null, height: (target: HTMLElement, top: number) => number, then?: () => void) {
-  movesBegun++
+  leaveReadingPlace()
   cancelFarTravel()
   cancelAnswerJump()
   const jump = answerJump
   const source = review
   if (!source) return
-  const head = (r?: Review) => r?.github?.headSha ?? readHead(r?.repo)
-  // Monaco allows up to five seconds to compute a split diff before laying out its zones.
-  const deadline = performance.now() + 6000
+  const deadline = performance.now() + DIFF_ZONE_WAIT
   const still = stillness(80, 1000)
   endRestore()
   // While we aim, the browser's scroll anchoring would correct for the same growth a second time.
@@ -3318,7 +3326,7 @@ function revealDiffZone(path: string, target: () => HTMLElement | null, height: 
   let y: number | undefined
   let top = 0
   let placing = false
-  const here = () => jump === answerJump && shows(source) && head(review) === head(source) && !walk
+  const here = () => jump === answerJump && shows(source) && !!review && selectionHead(review) === selectionHead(source) && !walk
   const place = () => {
     if (placing || !here()) return
     const section = sections.get(path)
@@ -3404,14 +3412,14 @@ cursor = mountCursor({
     render() // also an unsent question to one of them
     refreshBehaviorWidgets() // render leaves the diff alone under a walkthrough
   },
-  hideChangedBehavior: () => {
+  hideChangedBehavior: () => keepReadingScroll(() => {
     if (!review || !behavior) return
     const scroll = diffEl.scrollTop
     behavior = pickedBehavior = undefined
     render()
     refreshBehaviorWidgets()
     diffEl.scrollTop = scroll
-  },
+  }),
   orderPoint: readingOrder.point,
   orderModeChanged: render,
   review: () => review,
