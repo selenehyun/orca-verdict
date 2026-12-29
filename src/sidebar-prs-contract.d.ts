@@ -3,7 +3,7 @@ import 'orca'
 declare module 'orca' {
   /** One qualifier of a GitHub search, checked in src/pr-filters.ts. Several values: any of them. `@me` is the person. */
   export type PrTerm = {
-    field: 'review-requested' | 'author' | 'reviewed-by' | 'commenter' | 'mentions' | 'assignee' | 'draft' | 'review' | 'status' | 'label' | 'title' | 'base' | 'comments' | 'created' | 'updated'
+    field: 'review-requested' | 'author' | 'reviewed-by' | 'commenter' | 'mentions' | 'assignee' | 'draft' | 'review' | 'status' | 'label' | 'title' | 'base' | 'comments' | 'created' | 'updated' | 'state' | 'merged' | 'closed'
     not?: true
     values: string[]
   }
@@ -21,6 +21,8 @@ declare module 'orca' {
     author: string
     created?: number
     updated?: number
+    state?: 'merged' | 'closed'
+    ended?: number
     review?: 'required' | 'changes' | 'approved' | 'draft'
     newCommits?: true
     checks?: 'passed' | 'failed' | 'running'
@@ -42,10 +44,25 @@ declare module 'orca' {
   export type PrPart = { read: number; projects: PrProject[]; start?: { more: boolean } }
   export type PrResult<T> = { ok: true; value: T } | { ok: false; error: string }
 
+  export type PrSearchHit = SidebarPr & { key: string; project: string }
+  export type PrSearchSection = { rows: PrSearchHit[]; count: number; next: string | null }
+  export type PrSearchPage = {
+    open: PrSearchSection
+    closed: PrSearchSection
+    exact: PrSearchHit[]
+    projectKeys?: string[]
+    failed: HiddenRepo[]
+    limited: boolean
+    truncated?: true
+    restarted?: true
+    missing?: { section: 'open' | 'closed'; projects: HiddenRepo[] }[]
+  }
+
   interface PluginPanelEvents {
     'prs.active': string | null
     'prs.opened': null
     'prs.part': PrPart
+    'prs.searchScope': { read: number; keys: string[] }
     /** A review was sent in this repository, or its PR `merged` was merged. */
     'prs.reviewed': { account: string; key: string; merged?: number }
   }
@@ -62,8 +79,12 @@ declare module 'orca' {
     'prs.counts': { input: { account: string; lists: PrFilterSet[]; hidden?: HiddenRepo[] }; output: PrResult<number[]> }
     /** The person's words for what to add, change or delete, turned into changes by their agent. The filters carry the names on screen. */
     'prs.ask': { input: { text: string; filters: PrFilter[] }; output: PrResult<{ changes: PrFilterChange[] } | { refusal: string }> }
+    'prs.search': {
+      input: { account: string; query: string; read?: number; hidden?: HiddenRepo[]; page?: { section: 'open' | 'closed'; after: string } }
+      output: PrResult<PrSearchPage>
+    }
     'prs.more': { input: { account: string; filters: PrFilterSet; key: string; after: string }; output: PrResult<PrProject> }
-    'prs.open': { input: { account: string; key: string; number: number }; output: PrResult<string> }
+    'prs.open': { input: { account: string; key: string; number: number; address?: true }; output: PrResult<string> }
     'prs.order': { input: {}; output: PrOrder }
     'prs.current': { input: {}; output: string | null }
   }

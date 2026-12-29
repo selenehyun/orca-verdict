@@ -1,6 +1,6 @@
 import type { PrFilter, PrFilterSet, PrTerm } from 'orca'
 import { assert, test } from 'orca/testing'
-import { applied, builtIns, savedFilters, searchOf, setOf, undone, validSet } from './pr-filters'
+import { applied, builtIns, githubSearchOf, savedFilters, searchOf, setOf, undone, validSet } from './pr-filters'
 
 const requested: PrTerm[] = [{ field: 'review-requested', values: ['@me'] }]
 const mine: PrTerm[] = [{ field: 'author', values: ['@me'] }]
@@ -136,4 +136,20 @@ test('Undo takes back everything one request did and nothing the person did sinc
   assert.deepEqual(undone(after.filter(({ id }) => id !== 'b'), before, after).map(({ id }) => id), ['a', 'c'])
   // So does an order of theirs.
   assert.deepEqual(undone([own('later'), ...[...after].reverse()], before, after).map(({ id }) => id), ['later', 'b', 'c', 'a'])
+})
+
+test('a saved open filter can share a list with a merged filter and both honor the narrow filters', () => {
+  const merged: PrTerm[] = [{ field: 'state', values: ['merged'] }]
+  const filters = { show: [requested, merged], narrow: [wip] }
+  assert.ok(validSet(filters))
+  assert.equal(githubSearchOf(filters, 'dev'), '((is:open review-requested:dev) OR (is:merged)) -label:"WIP","DMG"')
+  assert.equal(githubSearchOf({ show: [requested], narrow: [] }, 'dev'), 'is:open review-requested:dev')
+  assert.equal(githubSearchOf({ show: [], narrow: [[{ field: 'state', values: ['unmerged'] }]] }, 'dev'), '(is:closed is:unmerged)')
+  assert.equal(validSet({ show: [[{ field: 'state', values: ['closed repo:other/project'] }]], narrow: [] }), false)
+})
+
+test('moving a state condition between show and narrow cannot reuse the list with the other meaning', () => {
+  const state: PrTerm[] = [{ field: 'state', values: ['merged'] }]
+  assert.equal(searchOf({ show: [[...mine, ...state]], narrow: [] }), '((author:@me is:merged))')
+  assert.equal(searchOf({ show: [mine], narrow: [state] }), '((is:open author:@me)) is:merged')
 })
