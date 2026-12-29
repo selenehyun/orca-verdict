@@ -930,7 +930,7 @@ test('a missing wildcard asset leaves the package declaration in use', async () 
 test('baseUrl does not take over a workspace package import', async () => {
   const { definition } = engine({
     'tsconfig.json': '{"compilerOptions":{"baseUrl":"./src"}}',
-    'package.json': '{"workspaces":["packages/*"]}',
+    'package.json': '{"workspaces":["packages/*"],"dependencies":{"pkg":"workspace:*"}}',
     'packages/pkg/package.json': '{"name":"pkg","exports":{"./style.css":"./style.css"}}',
     'packages/pkg/style.css': '.package {}',
     'src/pkg/style.css': '.local {}', 'src/local.css': '.local {}',
@@ -997,6 +997,87 @@ test('a relative import keeps its literal backslash', async () => {
     'icons/small.svg': '<svg/>', 'icons\\small.svg': '<svg/>'
   })
   assert.equal(await definition('a.ts', 'small.svg', 'small'), 'icons\\small.svg:1')
+})
+
+for (const paths of [undefined, { 'icons/*': ['./*'] }]) test('another app’s dependency leaves the ' + (paths ? 'paths alias' : 'baseUrl file') + ' in use', async () => {
+  const { definition } = engine({
+    'tsconfig.json': JSON.stringify({ compilerOptions: { baseUrl: './assets', paths } }),
+    'other/package.json': '{"devDependencies":{"icons":"1"}}',
+    'app/a.ts': "import 'icons/logo.svg'",
+    'assets/logo.svg': '<svg/>', 'assets/icons/logo.svg': '<svg/>'
+  })
+  assert.equal(await definition('app/a.ts', 'logo.svg', 'logo'), paths ? 'assets/logo.svg:1' : 'assets/icons/logo.svg:1')
+})
+
+test('a package name without exports leaves the plain baseUrl file in use', async () => {
+  const { definition } = engine({
+    'tsconfig.json': '{"compilerOptions":{"baseUrl":"./assets"}}',
+    'app/package.json': '{"name":"icons"}',
+    'app/a.ts': "import 'icons/logo.svg'",
+    'assets/icons/logo.svg': '<svg/>'
+  })
+  assert.equal(await definition('app/a.ts', 'logo.svg', 'logo'), 'assets/icons/logo.svg:1')
+})
+
+test('an unrelated workspace leaves the plain baseUrl file in use', async () => {
+  const { definition } = engine({
+    'tsconfig.json': '{"compilerOptions":{"baseUrl":"./assets"}}',
+    'package.json': '{"workspaces":["packages/*"]}',
+    'packages/icons/package.json': '{"name":"icons"}',
+    'app/a.ts': "import 'icons/logo.svg'",
+    'assets/icons/logo.svg': '<svg/>'
+  })
+  assert.equal(await definition('app/a.ts', 'logo.svg', 'logo'), 'assets/icons/logo.svg:1')
+})
+
+test('a paths target takes precedence over a declared dependency', async () => {
+  const { definition } = engine({
+    'tsconfig.json': '{"compilerOptions":{"paths":{"icons/*":["./assets/*"]}}}',
+    'package.json': '{"workspaces":["packages/*"]}',
+    'app/package.json': '{"dependencies":{"icons":"workspace:*"}}',
+    'packages/icons/package.json': '{"name":"icons","exports":{"./logo.svg":"./logo.ts"}}',
+    'packages/icons/logo.ts': 'export default "package"',
+    'app/a.ts': "import 'icons/logo.svg'",
+    'assets/logo.svg': '<svg/>'
+  })
+  assert.equal(await definition('app/a.ts', 'logo.svg', 'logo'), 'assets/logo.svg:1')
+})
+
+for (const owner of [1, 39]) test('a wide project graph stops at ' + (owner === 1 ? 'its owner' : 'the settings budget'), async () => {
+  const references = Array.from({ length: 40 }, (_, i) => ({ path: './p' + i + '.json' }))
+  const files = Object.fromEntries(references.map(({ path }, i) => [path.slice(2), JSON.stringify({
+    files: [i === owner ? 'a.ts' : 'other.ts'], compilerOptions: { paths: { '@/*': ['./*'] } }
+  })]))
+  const { definition, finder } = engine({
+    ...files, 'tsconfig.json': JSON.stringify({ files: [], references }),
+    'a.ts': "import '@/logo.svg'", 'other.ts': '', 'logo.svg': '<svg/>'
+  })
+  const reads: string[] = []
+  const read = finder.io.read
+  finder.io.read = async (names: string[]) => {
+    reads.push(...names.filter((name) => name.endsWith('.json')))
+    return read(names)
+  }
+  assert.equal(await definition('a.ts', 'logo.svg', 'logo'), owner === 1 ? 'logo.svg:1' : 'unknown')
+  assert.deepEqual(reads, ['tsconfig.json', ...references.slice(0, owner === 1 ? 2 : 31).map(({ path }) => path.slice(2))])
+})
+
+test('a cycle with no owner visits each project once before returning unknown', async () => {
+  const { definition, finder } = engine({
+    'tsconfig.json': '{"files":[],"references":[{"path":"./a.json"},{"path":"./other.json"}]}',
+    'a.json': '{"files":[],"references":[{"path":"./b.json"}]}',
+    'b.json': '{"files":[],"references":[{"path":"./tsconfig.json"}]}',
+    'other.json': '{"files":[]}',
+    'a.ts': "import '@/logo.svg'", 'logo.svg': '<svg/>'
+  })
+  const reads: string[] = []
+  const read = finder.io.read
+  finder.io.read = async (names: string[]) => {
+    reads.push(...names.filter((name) => name.endsWith('.json')))
+    return read(names)
+  }
+  assert.equal(await definition('a.ts', 'logo.svg', 'logo'), 'unknown')
+  assert.deepEqual(reads, ['tsconfig.json', 'a.json', 'b.json', 'other.json'])
 })
 
 test('a class of a CSS module leads to its rules, all of them, or nowhere', async () => {

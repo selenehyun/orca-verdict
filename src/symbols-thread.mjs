@@ -35,6 +35,8 @@ const AMBIENT = /\.d\.[cm]?ts$/
  *  them), and what a batch of usages may add to follow types. */
 const MAX_FILES = 600
 const MAX_IMPORTED = 200
+// shortcut: read up to 32 settings per project lookup, raise it if real project graphs need more.
+const MAX_CONFIG_FILES = 32
 const MAX_ADDED = 250
 /** How often TypeScript is asked again after reading what it missed: a tenth of a second each in a large project. */
 const MAX_ROUNDS = 24
@@ -418,10 +420,9 @@ export class Finder {
     // npm puts a package's own under `.` where it also says some for what that one takes.
     const pairs = (x) => (x && typeof x === 'object' ? Object.entries(x).flatMap(([k, v]) => (v && typeof v === 'object' ? [...(v['.'] ? [[k, v['.']]] : []), ...pairs(v)] : [[k, v]])) : [])
     const names = new Map()
-    this.packageNames = names
     for (const dir of dirs) {
       const json = manifest(dir)
-      if (typeof json.name === 'string') names.set(dir, json.name)
+      if (typeof json.name === 'string' && dir !== '.') names.set(dir, json.name)
       const block = /^overrides:[^\S\n]*\n((?:[^\S\n]+.*\n?)*)/m.exec(this.texts.get(posix.join(dir, 'pnpm-workspace.yaml')) ?? '')?.[1] ?? ''
       this.overridden.push(...pairs(json.resolutions), ...pairs(json.overrides), ...pairs(json.pnpm?.overrides), ...[...block.matchAll(/^\s*(['"]?)(.+?)\1:[^\S\n]+(['"]?)([^'"#\n]*)/gm)].map((m) => [m[2], m[4].trim()]))
       // Peers first: what is installed here is what the others say.
@@ -435,8 +436,7 @@ export class Finder {
     this.partial = all.length > dirs.length
     // Only a workspace's own packages stand for their name, and only below it: a fixture or a copy may have the name of a real one.
     this.packages.clear()
-    const named = [...names.keys()].filter((dir) => dir !== '.')
-    for (const root of dirs) for (const dir of members(root, globsOf(root), named)) this.packages.set(posix.join('/r', root, 'node_modules', names.get(dir)), dir)
+    for (const root of dirs) for (const dir of members(root, globsOf(root), [...names.keys()])) this.packages.set(posix.join('/r', root, 'node_modules', names.get(dir)), dir)
     // Declarations of globals are in no import: read with every file of the project that includes them. As folders, for its patterns.
     this.declared = new Map()
     // Code that declares globals or adds to a package does so for its whole project too, imported or not.
@@ -669,13 +669,7 @@ export class Finder {
   /** The project that holds the file: the options of its tsconfig (or jsconfig) and the declaration files that includes. */
   async project(path) {
     if (!this.projects.has(path)) {
-      let found
-      for (let i = 0; i < 8; i++) {
-        this.missing.clear()
-        found = this.projectOf(path)
-        if (!this.missing.size) break
-        await this.load([...this.missing])
-      }
+      const found = await this.projectOf(path)
       const { options } = found
       const { NodeNext, Bundler, Classic } = ts.ModuleResolutionKind
       if (this.types && this.folder) for (const d of options.typeRoots ?? []) if (d.startsWith(ROOT) && !d.includes('/node_modules') && !this.dirs.has(d)) this.typings.add(d)
@@ -713,8 +707,17 @@ export class Finder {
   }
 
   /** As VSCode looks for it: the nearest config above the file that holds it, by itself or by a reference. Read as data. */
-  projectOf(path) {
+  async projectOf(path) {
     const file = ROOT + path
+    const read = new Set()
+    const withinBudget = (name) => {
+      if (read.has(name)) return true
+      if (read.size >= MAX_CONFIG_FILES) return false
+      read.add(name)
+      return true
+    }
+    const unconfirmed = { options: {}, guess: true, unread: true, ambient: [] }
+    let limited = false
     // What a config includes of this one file and the declaration files, without listing the repository.
     const only = (dir) => {
       const at = dir.endsWith('/') ? dir : dir + '/'
@@ -726,6 +729,10 @@ export class Finder {
     const host = {
       ...this.fs,
       readFile: (name) => {
+        if (!withinBudget(name)) {
+          limited = true
+          return
+        }
         const path = name.slice(ROOT.length)
         if (name.startsWith(ROOT) && (this.big.has(path) || this.unreadable.has(path) || this.links.has(path))) return
         return this.fs.readFile(name)
@@ -755,9 +762,19 @@ export class Finder {
       const pending = [name]
       while (pending.length) {
         const at = pending.pop()
-        if (seen.has(at) || !this.fs.fileExists(at)) continue
+        if (seen.has(at)) continue
+        if (!withinBudget(at)) return unconfirmed
         seen.add(at)
-        const config = parse(at)
+        if (!this.fs.fileExists(at)) continue
+        let config
+        for (;;) {
+          this.missing.clear()
+          config = parse(at)
+          if (limited || !this.missing.size) break
+          await this.load([...this.missing])
+          if ([...this.missing].some((name) => !this.texts.has(name))) break
+        }
+        if (limited || this.missing.size) return unconfirmed
         if (!config) continue
         if (config.fileNames.includes(file)) return as(config)
         if (at === name) nearest ??= as(config, true)
@@ -1454,17 +1471,23 @@ export class Finder {
     const { parent } = node
     if (!parent) return // in a comment it is the whole file
     const suffix = /\?.*|(?<=.)#.*/
-    const inCommit = (spec) => {
+    const at = (spec) => {
       const relative = /^\.\.?\//.test(spec)
       const bare = spec.replace(suffix, '')
       const names = [spec, bare]
-      if (relative) return names.map((name) => posix.join(posix.dirname(path), name)).find((to) => this.tree.has(to))
+      if (relative) {
+        const to = names.map((name) => posix.join(posix.dirname(path), name)).find((to) => this.tree.has(to))
+        if (to && !this.resolve(spec, ROOT + path)) return to
+        return
+      }
       const { paths, baseUrl, pathsBasePath } = this.options
-      if (!this.assetOptions || (!paths && !baseUrl) || this.library(bare)) return
-      const pkg = packageOf(bare)
-      for (let dir = posix.dirname(path); ; dir = posix.dirname(dir)) {
-        if (this.packageNames.get(dir) === pkg || this.packages.has(posix.join('/r', dir, 'node_modules', pkg))) return
-        if (dir === '.') break
+      if (!this.assetOptions || (!paths && !baseUrl)) return
+      const localBase = () => {
+        const pkg = packageOf(bare)
+        for (let dir = posix.dirname(ROOT + path); dir === '/r' || dir.startsWith(ROOT); dir = posix.dirname(dir)) {
+          if (Object.hasOwn(this.ranges.get(dir) ?? {}, pkg)) return
+        }
+        return baseUrl
       }
       const inTree = (base, target) => {
         if (base !== '/r' && !base.startsWith(ROOT)) return
@@ -1488,13 +1511,11 @@ export class Finder {
             if (to) break
           }
         }
-        to ??= baseUrl && inTree(baseUrl, name)
         if (to && TEXT.test(to)) return to
+        const base = to === undefined && baseUrl && localBase()
+        const local = base && inTree(base, name)
+        if (local && TEXT.test(local) && !this.resolve(spec, ROOT + path)) return local
       }
-    }
-    const at = (spec) => {
-      const to = inCommit(spec)
-      if (to !== undefined && !this.resolve(spec, ROOT + path)) return to
     }
     /** The places `startsOf` finds in the text of a file that is no code, all of them or none. TypeScript only counts its lines: to
      *  parse it as code takes seconds for a large one. */
