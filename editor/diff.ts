@@ -641,6 +641,7 @@ function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>
         if (s.editor !== ed || s.stale) return
         ed.getOriginalEditor().render(true)
         mod.render(true)
+        if (restore?.anchor) putBack() // The comparison can move the held row before the next frame.
         formDiff(s, 'shown')
       })
       requestAnimationFrame(() => { if (s.editor === ed) revealAnchors(s, file.path) })

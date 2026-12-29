@@ -210,9 +210,21 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
   assert.equal(await ev(`document.activeElement.matches(${JSON.stringify(body)})`), true)
   const keyboardTop = (await box(body)).top
   for (const [key, keyCode, state] of [["Enter", 13, true], [" ", 32, false]]) {
+    await ev(`(() => {
+      const selector = ${JSON.stringify(body)}
+      const host = document.querySelector(selector).closest('.host')
+      window.__formReady = undefined
+      const drawn = new MutationObserver((changes) => {
+        if (host.classList.contains('rediffing-forms') || !changes.some((change) => change.oldValue?.split(' ').includes('rediffing-forms'))) return
+        drawn.disconnect()
+        window.__formReady = { top: document.querySelector(selector).getBoundingClientRect().top }
+      })
+      drawn.observe(host, { attributeFilter: ['class'], attributeOldValue: true })
+    })()`)
     for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key, code: keyCode === 13 ? 'Enter' : 'Space', windowsVirtualKeyCode: keyCode, ...(type === 'keyDown' ? { text: keyCode === 13 ? '\r' : ' ' } : {}) })
     await expanded(body, state)
     await wait("!document.querySelector('.rediffing-forms')")
+    assert.equal((await wait('window.__formReady')).top, keyboardTop, 'the row is in place when comparison markers return')
     assert.equal((await box(body)).top, keyboardTop)
     assert.equal(await ev(`document.activeElement.matches(${JSON.stringify(body)})`), true)
   }
