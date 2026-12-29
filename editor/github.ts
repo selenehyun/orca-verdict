@@ -1281,8 +1281,9 @@ async function readPr(full: boolean, mode: 'restore' | 'force') {
     const retryViewed = reconcileViewed(next, got, no)
     const waited = (desk.submitOpen || !!mergeHere()) && settling()
     if (applyLoad(next, got, r()!, all) || wasProvisional || waited) host.render()
-    void readStackHere()
+    const stackReading = readStackHere()
     mergeReading = readMergeInfo()
+    if (busy === 'mergeStack') await stackReading
     if (stale || retryViewed) void refresh(!!stale, 'force')
   } catch (e) {
     const ended = first()
@@ -2755,10 +2756,8 @@ async function readStackHere(again = false) {
   const prKey = load.key
   const followed = on.stackMerge?.key === prKey ? on.stackMerge : undefined
   const uuid = document.hidden ? undefined : followed?.result.uuid
-  const [got, polled] = await Promise.all([
-    frameRequest('gh.stack', { key: prKey, ...(again ? { refresh: true } : {}) }).catch(() => undefined),
-    uuid ? frameRequest('gh.stackPoll', { key: prKey, uuid }).catch(() => undefined) : undefined
-  ])
+  const polled = uuid ? await frameRequest('gh.stackPoll', { key: prKey, uuid }).catch(() => undefined) : undefined
+  const got = await frameRequest('gh.stack', { key: prKey, ...(again ? { refresh: true } : {}) }).catch(() => undefined)
   if (run !== stackLoad || key !== stackKey() || on !== desk) return
   const previous = stackRead
   const same = previous?.key === key ? previous : undefined
@@ -2788,6 +2787,7 @@ document.addEventListener('visibilitychange', () => {
   clearTimeout(stackTimer)
   if (!document.hidden && stackHere()) void readStackHere()
 })
+const stackAwaitingOutcome = (result?: StackMergeResult) => result?.status === 'pending' || result?.status === 'unknown'
 function stackMergeView() {
   const current = stackHere()
   const stack = current?.stack
@@ -2805,7 +2805,7 @@ function stackMergeView() {
     : !headMatches() ? t('gh.merge.why.moved')
     : stack?.readOnly ? t('gh.stack.readOnly') : '')
   const method = stack?.methods?.find((m) => m === desk.mergeMethod) ?? stack?.method
-  const off = !stack || !!current?.error || stack.readOnly || !!stack.block || stack.queued || (!stack.queue && !method) || !headMatches() || !!busy || settling() || (!!status && status !== 'failed')
+  const off = !stack || !!current?.error || stack.readOnly || !!stack.block || stack.queued || (!stack.queue && !method) || !headMatches() || !!busy || settling() || stackAwaitingOutcome(result)
   const on = desk
   return { stack, entries, note, off, method, current: pr.number,
     retry: status === 'unknown' || current?.error ? () => void readStackHere(true) : undefined,
@@ -2882,7 +2882,8 @@ export const mergedHere = (url: string) => { if (load?.pr.url === url) load = { 
 /** The header's merge action (header.tsx); `main`: it is the PR's main action now, and submitting a review an ordinary one. `note`: why it cannot be merged. */
 function mergeAction() {
   if (stackHere()?.error && !stackHere()?.stack) return { main: false, note: stackHere()!.error, role: 'status' }
-  if (!stackHere() || stackHere()?.stack || stackHere()?.result) return
+  const stack = stackHere()
+  if (!stack || stack.stack || stackAwaitingOutcome(stack.result)) return
   const { info, unapproved, error } = mergeHere() ?? {}
   if (mergeKey() && desk.mergeLost) return { main: false, note: t('gh.merge.why.unknown'), role: 'status' }
   if (error || unapproved) return { main: false, note: error ? textOf(error) : t('gh.merge.unapproved') }
