@@ -14192,6 +14192,15 @@ if (process.argv[5] === 'gh') {
       }
       check('the key of the ask button', [await named('Q'), await named('none'), await named('')], [['Q', '(Q)'], [null, null], ['?', '(?)']])
       await key('Escape', 'Escape')
+      assert.deepEqual(await ev(`import('/vendor/monaco/monaco.js').then(({ editor }) => {
+        const tools = '.editor.original .gh-sel'
+        const ed = editor.getEditors().find(ed => ed.getDomNode()?.closest('.editor.original')?.querySelector('.gh-sel'))
+        const sel = ed?.getSelection()
+        if (!sel) return null
+        ed.setSelection({ startLineNumber: sel.startLineNumber, startColumn: sel.startColumn + 1,
+          endLineNumber: sel.endLineNumber, endColumn: sel.endColumn }, 'api')
+        return [ed.getSelection()?.isEmpty() === false, !document.querySelector(tools)]
+      })`), [true, true], 'the original selection remains after its tools are hidden')
       await pick("(code === 'VIP')", "'VIP'")
       await pick('export type Item', 'type', 'original')
       await until(answered)
