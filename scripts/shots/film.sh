@@ -12,32 +12,39 @@ work=.shots/film
 mkdir -p "$work"
 lock=$work.lock
 mkdir "$lock" 2>/dev/null || { echo "Remove $lock only after checking that no filming in this checkout is still running." >&2; exit 1; }
-trap 'rmdir "$lock"' EXIT
-child= stopped=
+dest=
+child= starting= stopped=
 stop() {
-  stopped=1
-  [ -n "$child" ] || return 0
+  if [ -n "$starting" ] && [ -z "$child" ]; then stopped=1; return; fi
   trap '' HUP INT TERM
-  kill -TERM "$child" 2>/dev/null || :
-  wait "$child" || :
+  if [ -n "$child" ]; then
+    kill -TERM "$child" 2>/dev/null || :
+    wait "$child" || :
+  fi
   exit 143
 }
 trap stop HUP INT TERM
 run() {
-  [ -z "$stopped" ] || exit 143
+  starting=1
   "$@" & child=$!
+  starting=
   [ -z "$stopped" ] || stop
   wait "$child"
   child=
 }
 publish() {
-  [ -z "$stopped" ] || exit 143
-  if [ -d "$2" ]; then mv "$2" "$work/old"; fi
-  if [ -z "$stopped" ] && mv "$1" "$2"; then rm -rf "$work/old"; return; fi
-  if [ -d "$work/old" ]; then mv "$work/old" "$2"; fi
-  [ -z "$stopped" ] || exit 143
-  return 1
+  dest=$2
+  if [ -d "$dest" ]; then mv "$dest" "$work/old"; fi
+  mv "$1" "$dest"
+  settle
+  dest=
 }
+settle() {
+  if [ -n "$dest" ] && [ -d "$work/old" ]; then
+    if [ -e "$dest" ]; then rm -rf "$work/old"; else mv "$work/old" "$dest"; fi
+  fi
+}
+trap 'settle; rmdir "$lock"' EXIT
 if [ -e "$work/old" ]; then echo "Recover $work/old before filming again." >&2; exit 1; fi
 (cd "$work"; rm -rf main.js pics composition stage commit.txt chrome.txt stream.json frames.log; mkdir pics stage)
 git rev-parse HEAD > "$work/commit.txt"
