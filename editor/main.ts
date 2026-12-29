@@ -354,7 +354,7 @@ export const scrollBehavior = (): ScrollBehavior => {
 /** Ends the travel that is under way. */
 let travelling: (() => void) | undefined
 let reviewMoved: (() => void) | undefined
-let pendingMoved: { path: string; side: 'old' | 'new'; line: number; label: string; expires: number } | undefined
+let pendingMoved: { path: string; side: 'old' | 'new'; line: number; label: string; expires: number; origin: MovedTravel['origin'] } | undefined
 let finishFarTravel: (() => boolean) | undefined
 let resumeFarTravel: (() => void) | undefined
 export const farTravelActive = () => !!finishFarTravel
@@ -364,6 +364,7 @@ const TRAVEL_MS = 420
 export type MovedTravel = {
   label: string
   pressed: number
+  origin: { diffTop: number; label: string }
   picture?(): {
     screenTop: number
     cover(): void
@@ -3178,7 +3179,7 @@ function resumeMoved() {
   if (!innerWidth || !diffEl.clientWidth || !diffEl.clientHeight || resizeFrame
     || laidOutWidth !== innerWidth || laidOutDiffWidth !== diffEl.clientWidth) return
   pendingMoved = undefined
-  jumpToMoved(pending.path, pending.side, pending.line, pending.label, undefined, { pressed: pending.expires - 6000 })
+  jumpToMoved(pending.path, pending.side, pending.line, pending.label, undefined, { pressed: pending.expires - 6000, origin: pending.origin })
 }
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) reviewMoved?.()
@@ -3405,7 +3406,7 @@ export function travelToLine(path: string, side: 'old' | 'new', line: number, ar
   const waitToLand = () => {
     if (!innerWidth || !diffEl.clientWidth || !diffEl.clientHeight || document.hidden) {
       cancel()
-      pendingMoved = { path, side, line, label: moved.label, expires: landUntil }
+      pendingMoved = { path, side, line, label: moved.label, expires: landUntil, origin: moved.origin }
     } else later(() => finish())
   }
   const finish = (prepared?: NonNullable<ReturnType<typeof target>>) => {

@@ -108,6 +108,8 @@ export async function scene({ ev, cdp, click, key, sleep, mode, logs }) {
         }
       })()`)
       const { left, top } = await ev(`${pane}.getBoundingClientRect().toJSON()`)
+      if (action === 'hidden-wait') await ev(`${from}.focus({ preventScroll: true })`)
+      const departed = action === 'hidden-wait' ? await ev(`${pane}.scrollTop`) : undefined
       await press(from)
       if (action !== 'error') await wait(started)
       if (action === 'wheel') await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: left + 20, y: top + 200, deltaX: 0, deltaY: -100 })
@@ -134,7 +136,8 @@ export async function scene({ ev, cdp, click, key, sleep, mode, logs }) {
         if (action === 'hidden-focus') assert.equal(await ev('document.activeElement.id'), 'other-focus')
         await ev(`${pane}.style.display = ''; delete document.hidden; document.dispatchEvent(new Event('visibilitychange'))`)
         if (action === 'hidden-focus') {
-          await ev('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(resolve))))')
+          await wait(`${pane}.clientHeight && ${to}?.getBoundingClientRect().height`)
+          await ev('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))')
           assert.equal(await ev('document.activeElement.id'), 'other-focus', 'a parked move leaves newer focus alone')
           await ev('document.querySelector("#other-focus").remove()')
           await place(from)
@@ -156,7 +159,12 @@ export async function scene({ ev, cdp, click, key, sleep, mode, logs }) {
       }
       if (action === 'error') assert.equal(await ev('window.__travelError'), true)
       if (action === 'hidden') await ev("delete document.hidden; document.dispatchEvent(new Event('visibilitychange'))")
-      if (action !== 'again') {
+      if (action === 'hidden-wait') {
+        if (process.platform === 'darwin') await key('-', 'Minus', 2)
+        else await key('ArrowLeft', 'ArrowLeft', 1)
+        await clean(from)
+        assert.equal(await ev(`${pane}.scrollTop`), departed, 'Back restores the scroll before the interrupted move')
+      } else if (action !== 'again') {
         await press(to)
         await clean(from)
       }

@@ -396,7 +396,7 @@ function goToEnd(end: End, pressed: HTMLElement, time: number) {
   const back = side === 'old' ? 'new' : 'old'
   const label = labelId(back, other)
   const source = pressed.closest<HTMLElement>('.moved-title')!
-  jumpToMoved(other.path, back, other.start, label, undefined, { pressed: time, picture: () => morph(source, label, end) })
+  jumpToMoved(other.path, back, other.start, label, undefined, { pressed: time, origin: { diffTop: diffEl.scrollTop, label: labelId(side, end.at) }, picture: () => morph(source, label, end) })
 }
 
 /** What stands above a block. For the keyboard and a screen reader the place is one stop, and what changed on the way another, only where something

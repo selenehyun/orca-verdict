@@ -934,7 +934,7 @@ async function go(place: SymbolPlace, from: Listing, keep = false) {
  *  The keyboard goes to the label, and the way back is the same. */
 export function jumpToMoved(path: string, side: 'old' | 'new', line: number, label: string, change?: (at: LineAt) => void, moved?: Omit<MovedTravel, 'done' | 'label'>) {
   if (!review) return
-  const from = here(undefined)
+  const from = { ...here(undefined), ...moved?.origin }
   cancelAnswerJump()
   endSearch()
   shown?.close()
