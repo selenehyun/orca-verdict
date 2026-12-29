@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **The shared type server (beta) no longer updates itself.** Each Verdict version names the exact server version it downloads. When a later Verdict names a newer one, **Update** in **Cursor features** fetches it. If an automatic update left you with another version, Verdict asks before it downloads the named one. A server you installed with npm works as before.
+
 ## 0.18.1
 
 - **Comments and findings appear as you drag over them.** When you drag an edge of skipped lines past one, it is uncovered as far as you drag, instead of leaving an empty space. When you let go, it opens if at least half of it shows, and closes if not. One taller than the view opens once it fills half of the view.

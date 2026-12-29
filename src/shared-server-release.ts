@@ -11,9 +11,7 @@ import { execProgram, findPrograms, pathOr, programEnv } from './git'
 
 const ROOT = 'https://github.com/selenehyun/shared-tsserver/releases'
 const PROTOCOL = 1
-const DAY = 86_400_000
 const MAX = 64 * 1024 * 1024
-class Unavailable extends Error {}
 class InvalidInstall extends Error {
   constructor(message: string, readonly refusedPath?: string) { super(message) }
 }
@@ -22,11 +20,21 @@ const VERSION = /^(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})$/
 export function sharedServerEnv(path: string) {
   return { ...process.env, PATH: dirname(path) + ':' + pathOr(process.env.PATH) }
 }
-type File = { name: string; size: number; sha256: string }
-type Release = File & { version: string }
+type Release = { version: string; name: string; size: number; sha256: string }
+type Pin = { version: string; files: Record<string, Omit<Release, 'version'>> }
+/** The only files Verdict downloads and starts, newest first; SHA-256 of the compressed file. How to add one: docs/reference.md, "Shared type server beta". */
+const PINNED: Pin[] = [{
+  version: '0.1.0', files: {
+    'darwin-arm64': { name: 'shared-tsserver-darwin-arm64.gz', size: 19471578, sha256: 'c85b3f1cd7d5ca15d732c2c18d899ef71cd5b10144f856e55997c34e2e12ce60' },
+    'darwin-x64': { name: 'shared-tsserver-darwin-x64.gz', size: 20867310, sha256: '61d7bce17b754673b7af520d2a0525e24db2a567c23a318f1d7e97ff8ed8f53a' },
+    'linux-arm64': { name: 'shared-tsserver-linux-arm64.gz', size: 18539806, sha256: 'eff7103b7af3e8aee5632a94976937f7405425384804eb1db9d6fcf8c5390617' },
+    'linux-x64': { name: 'shared-tsserver-linux-x64.gz', size: 20036380, sha256: '161e197a1672c355657269abe0289fb70a4729e864ac3c50884340808028959a' }
+  }
+}]
 type Install = { folder: string; version: string; hash: string; asset: string }
-type State = { current?: Install; pending?: Install; checked?: number; consent?: boolean; epoch?: number }
-export type SharedServerStatus = { enabled?: boolean } & (
+type State = { current?: Install; pending?: Install; consent?: boolean; epoch?: number }
+/** `update`: the downloaded copy goes on while a newer pinned one is offered, on its way or failed. */
+export type SharedServerStatus = { enabled?: boolean; update?: true } & (
   | { state: 'off' | 'checking' | 'unavailable' | 'incompatible' }
   | { state: 'failed'; reason: 'download' | 'start' | 'enable' }
   | { state: 'download'; version: string; size: number; received: number }
@@ -35,7 +43,7 @@ export type SharedServerStatus = { enabled?: boolean } & (
   | { state: 'ready'; version: string; installed: boolean }
 )
 export type SharedServerChoice = { path: string; version: string; installed: boolean; home: string }
-export type SharedServerAction = 'open' | 'status' | 'restore' | 'enable' | 'accept' | 'cancel' | 'off'
+export type SharedServerAction = 'open' | 'status' | 'restore' | 'enable' | 'accept' | 'cancel' | 'off' | 'update' | 'cancel-update'
 
 async function bytes(address: string, max: number, signal: AbortSignal, request: typeof fetch, progress?: (n: number) => void) {
   for (let i = 0; i < 5; i++) {
@@ -69,7 +77,7 @@ async function bytes(address: string, max: number, signal: AbortSignal, request:
 
 export function sharedServerRelease(options: {
   directory?: string; linuxAccounts?: () => Promise<{ passwd: string; group: string; nsswitch: string }>; platform?: string; arch?: string; request?: typeof fetch;
-  log?: (message: string) => void; onEnabled?: () => Promise<unknown>; onDisabled?: () => Promise<unknown>; workspaces?: () => Promise<string[]>; global?: () => string | undefined; version?: (path: string) => Promise<unknown>; clock?: () => number; steadyClock?: () => number
+  log?: (message: string) => void; onEnabled?: () => Promise<unknown>; onDisabled?: () => Promise<unknown>; workspaces?: () => Promise<string[]>; global?: () => string | undefined; version?: (path: string) => Promise<unknown>; pins?: Pin[]; steadyClock?: () => number
 } = {}) {
   const directory = options.directory ?? join(homedir(), DATA_DIR, 'tsd')
   const linux = process.platform === 'linux' || !!options.linuxAccounts
@@ -106,9 +114,9 @@ export function sharedServerRelease(options: {
   const platform = options.platform ?? process.platform
   const arch = options.arch ?? process.arch
   const request = options.request ?? fetch
-  const clock = options.clock ?? Date.now
-  const file = 'shared-tsserver-' + platform + '-' + arch + '.gz'
-  const available = ['darwin', 'linux'].includes(platform) && ['arm64', 'x64'].includes(arch)
+  const pinned = (options.pins ?? PINNED).flatMap(({ version, files }): Release[] => files[platform + '-' + arch] ? [{ version, ...files[platform + '-' + arch]! }] : [])
+  const newest = pinned[0]!
+  const available = pinned.length > 0
   const logFailure = (step: string, error: unknown) => {
     const reported = (error as { code?: unknown } | undefined)?.code
     const code = error instanceof InvalidInstall ? 'PATH_REFUSED' :
@@ -151,14 +159,12 @@ export function sharedServerRelease(options: {
     })
   }))
   let status: SharedServerStatus = { state: available ? 'off' : 'unavailable' }
-  let plan: Release | undefined
   let localPlan: SharedServerChoice | undefined
   let planEpoch = 0
   let running: Promise<void> | undefined
-  let checking: Promise<void> | undefined
+  let updating: AbortController | undefined
   let enabled = false
   let controller = new AbortController()
-  let updateAt = 0
   const location = (install: Install) => join(directory, install.folder, 'shared-tsserver')
   const locationOf = (install?: Install) => install && location(install)
   const digest = (data: Uint8Array) => createHash('sha256').update(data).digest('hex')
@@ -256,9 +262,9 @@ export function sharedServerRelease(options: {
       const saved = JSON.parse(await readFile(path, 'utf8'))
       const install = (value: Install | undefined) => value &&
         /^server-[A-Za-z0-9]+$/.test(value.folder) && VERSION.test(value.version) &&
-        /^[a-f0-9]{64}$/.test(value.hash) && /^[a-f0-9]{64}$/.test(value.asset) ? value : undefined
+        /^[a-f0-9]{64}$/.test(value.hash) && pinned.some((pin) => pin.version === value.version && pin.sha256 === value.asset) ? value : undefined
       return { current: install(saved.current), pending: install(saved.pending),
-        epoch: typeof saved.epoch === 'number' ? saved.epoch : 0, consent: saved.consent === true, checked: typeof saved.checked === 'number' ? saved.checked : undefined }
+        epoch: typeof saved.epoch === 'number' ? saved.epoch : 0, consent: saved.consent === true }
     } catch (error) {
       if ((error as { code?: string }).code !== 'ENOENT') throw error
       return {}
@@ -317,17 +323,6 @@ export function sharedServerRelease(options: {
       throw new Error('Incompatible server')
     return { path, version: info.version, installed, home: installed ? homedir() : dirname(path) }
   }
-  async function latest(signal: AbortSignal): Promise<Release> {
-    const data = await bytes(ROOT + '/latest/download/latest.json', 64 * 1024, signal, request)
-    const manifest = JSON.parse(new TextDecoder().decode(data))
-    if (typeof manifest.version !== 'string' || !VERSION.test(manifest.version) || manifest.protocol !== PROTOCOL)
-      throw new Error('Incompatible release')
-    const asset = manifest.files?.[platform + '-' + arch]
-    if (!asset) throw new Unavailable('Release asset unavailable')
-    if (asset.name !== file || !Number.isSafeInteger(asset.size) || asset.size <= 0 || asset.size > MAX || typeof asset.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(asset.sha256))
-      throw new Error('Release asset unavailable')
-    return { name: file, size: asset.size, sha256: asset.sha256, version: manifest.version }
-  }
   async function download(release: Release, signal: AbortSignal, progress?: (n: number) => void) {
     const contents = await bytes(ROOT + '/download/v' + release.version + '/' + release.name, release.size, signal, request, progress)
     if (contents.length !== release.size || digest(contents) !== release.sha256)
@@ -378,53 +373,15 @@ export function sharedServerRelease(options: {
       if (await validate(state, install)) return install
     }
   }
-  function background() {
-    if (checking || updateAt + DAY > clock()) return checking
-    updateAt = clock()
-    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(120_000)])
-    checking = (async () => {
-      const epoch = await locked(async () => {
-        const state = await read()
-        if (!state.consent || (state.checked ?? 0) + DAY > updateAt) return
-        signal.throwIfAborted()
-        state.checked = updateAt
-        await save(state)
-        return state.epoch ?? 0
-      })
-      if (epoch === undefined) return
-      const release = await latest(signal)
-      const state = await read()
-      const wanted = selected(state)
-      if (wanted && !newer(release.version, wanted.version) && await locked(async () => {
-        const newest = await validSelection(await read())
-        return newest && !newer(release.version, newest.version)
-      })) return
-      if (await global()) return
-      const staged = await install(release, await download(release, signal), signal)
-      await locked(async () => {
-        const state = await read()
-        if (!state.consent || (state.epoch ?? 0) !== epoch || await global()) return
-        const newest = await validSelection(state)
-        if (newest && !newer(release.version, newest.version)) return
-        state.pending = await publish(staged)
-        await save(state)
-        await clean(state)
-      })
-    })().catch(() => {}).finally(() => { checking = undefined })
-    return checking
-  }
+  const ready = ({ version, installed }: { version: string; installed: boolean }): SharedServerStatus =>
+    ({ state: 'ready', version, installed, ...(!installed && version !== newest.version ? { update: true } : {}) })
   return {
     enabled: () => enabled,
     exclude(checkout: string) { if (checkouts.size < 64) checkouts.add(checkout) },
     launchEnv(path: string) { return programEnv(excluded(), sharedServerEnv(path)) },
     async tick() {
       if (!available || !await lstat(directory).then(() => true, () => false)) return
-      const state = await locked(async () => {
-        const state = await read()
-        await clean(state)
-        return state
-      })
-      if (state.consent && enabled && !await global()) await background()
+      await locked(async () => clean(await read()))
     },
     async choose(failed?: SharedServerChoice): Promise<SharedServerChoice | undefined> {
       if (!available || !enabled) return
@@ -482,8 +439,7 @@ export function sharedServerRelease(options: {
           await save(state).catch(() => {})
         })
         on()
-        status = { state: 'ready', version: choice.version, installed: choice.installed }
-        if (!choice.installed) background()
+        if (!updating) status = ready(choice)
         return connection
       } catch (error) {
         connection?.close()
@@ -492,11 +448,10 @@ export function sharedServerRelease(options: {
       }
     },
     failed() {
-      if (enabled) status = { state: 'failed', reason: 'start' }
+      if (enabled && !updating) status = { state: 'failed', reason: 'start' }
     },
     stop() {
       enabled = false
-      plan = undefined
       localPlan = undefined
       status = { state: available ? 'off' : 'unavailable' }
       controller.abort()
@@ -506,7 +461,6 @@ export function sharedServerRelease(options: {
       if (!available || action === 'status') return status
       if (action === 'off' || action === 'cancel') {
         enabled = false
-        plan = undefined
         localPlan = undefined
         controller.abort()
         if (action === 'cancel') await Promise.allSettled([running])
@@ -520,9 +474,16 @@ export function sharedServerRelease(options: {
         controller = new AbortController()
         return status = { state: 'off' }
       }
-      if (running) return status
-      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(120_000)])
-      const accepted = plan
+      if (action === 'cancel-update') {
+        updating?.abort()
+        if (updating) await running
+        return status
+      }
+      if (running || action === 'update' && !enabled) return status
+      const before = status
+      const update = action === 'update' ? { update: true } as const : {}
+      if (action === 'update') updating = new AbortController()
+      const signal = AbortSignal.any([controller.signal, ...(updating ? [updating.signal] : []), AbortSignal.timeout(120_000)])
       let step = 'setup'
       let refusalLogged = false
       const reportRefusal = (error: InvalidInstall) => {
@@ -531,24 +492,23 @@ export function sharedServerRelease(options: {
         logFailure('setup', error)
       }
       let reason: 'download' | 'enable' = 'download'
-      status = { state: 'checking' }
+      status = { state: 'checking', ...update }
       running = (async () => {
         const snapshot = await read()
         let staged: Install | undefined
-        const apply = () => locked(async (): Promise<'confirm' | 'download' | void> => {
+        const apply = () => locked(async (): Promise<'download' | void> => {
           const state = await read()
           signal.throwIfAborted()
           const confirm = () => {
             localPlan = undefined
             planEpoch = state.epoch ?? 0
-            return 'confirm' as const
+            status = { state: 'confirm', version: newest.version, size: newest.size, sha256: newest.sha256 }
           }
-          const ready = async (choice: { version: string; installed: boolean }) => {
+          const start = (choice: { version: string; installed: boolean }) => {
             signal.throwIfAborted()
             enabled = true
-            plan = undefined
             localPlan = undefined
-            status = { state: 'ready', version: choice.version, installed: choice.installed }
+            status = ready(choice)
           }
           const current = state.consent ? await validSelection(state) : undefined
           let installed = await global(reportRefusal)
@@ -562,7 +522,6 @@ export function sharedServerRelease(options: {
             ? { path: location(current), version: current.version, installed: false, home: dirname(location(current)) }
             : undefined)
           const confirmLocal = (choice: SharedServerChoice) => {
-            plan = undefined
             localPlan = choice
             planEpoch = state.epoch ?? 0
             status = { state: 'confirm-local', version: choice.version, installed: choice.installed }
@@ -572,7 +531,7 @@ export function sharedServerRelease(options: {
             reason = 'enable'
             try { await options.onEnabled?.() }
             catch (error) { if (previous) await save(previous); throw error }
-            return ready(choice)
+            return start(choice)
           }
           if (action === 'accept') {
             if (localPlan) {
@@ -580,11 +539,10 @@ export function sharedServerRelease(options: {
                   agreement.sha256 !== '' || planEpoch !== (state.epoch ?? 0)) return local ? confirmLocal(local) : confirm()
               return accept(local)
             }
-            if (!accepted || agreement?.version !== accepted.version || agreement.sha256 !== accepted.sha256 ||
+            if (agreement?.version !== newest.version || agreement.sha256 !== newest.sha256 ||
                 planEpoch !== (state.epoch ?? 0)) return confirm()
             let chosen = current
-            if (!current || newer(accepted.version, current.version) ||
-                current.version === accepted.version && current.asset !== accepted.sha256) {
+            if (current?.asset !== newest.sha256) {
               if (!staged) return 'download'
               state.current = chosen = await publish(staged)
               delete state.pending
@@ -592,7 +550,6 @@ export function sharedServerRelease(options: {
             signal.throwIfAborted()
             const previous = await read()
             state.consent = true
-            state.checked = clock()
             reason = 'enable'
             await save(state)
             return accept({ version: chosen!.version, installed: false }, previous)
@@ -603,37 +560,38 @@ export function sharedServerRelease(options: {
           }
           if (installed && !local) { status = { state: 'incompatible' }; return }
           if (local) {
-            if (action !== 'restore') return confirmLocal(local)
-            if (!local.installed) background()
-            return ready(local)
+            if (action === 'update' && !local.installed && current?.asset !== newest.sha256) {
+              if (!staged) return 'download'
+              // The copy in use stays the current one until this one has answered (connect).
+              state.pending = await publish(staged)
+              await save(state)
+              return start({ version: newest.version, installed: false })
+            }
+            if (action !== 'restore' && action !== 'update') return confirmLocal(local)
+            return start(local)
           }
           return confirm()
         })
-        let next = await apply()
-        if (next === 'download' && accepted) {
+        if (await apply() === 'download') {
           step = 'download'
-          const binary = await download(accepted, signal, (received) => { status = { state: 'download', ...accepted, received } })
+          const binary = await download(newest, signal, (received) => { status = { state: 'download', version: newest.version, size: newest.size, received, ...update } })
           step = 'verify'
-          staged = await install(accepted, binary, signal)
+          staged = await install(newest, binary, signal)
           step = 'setup'
-          next = await apply()
-        }
-        if (next === 'confirm') {
-          step = 'manifest'
-          plan = await latest(signal)
-          signal.throwIfAborted()
-          status = { state: 'confirm', version: plan.version, size: plan.size, sha256: plan.sha256 }
+          await apply()
         }
       })().catch((error) => {
-        enabled = false
-        if (!signal.aborted && !(error instanceof Unavailable)) {
-          logFailure(reason === 'enable' ? 'enable' : step, error)
+        if (!signal.aborted) logFailure(reason === 'enable' ? 'enable' : step, error)
+        if (updating) {
+          if (enabled) status = updating.signal.aborted ? before : { state: 'failed', reason: 'download', ...update }
+          return
         }
+        enabled = false
         if (error instanceof InvalidInstall) reason = 'enable'
-        status = error instanceof Unavailable ? { state: 'unavailable' } : { state: 'failed', reason }
+        status = { state: 'failed', reason }
       })
-        .finally(() => { running = undefined })
-      if (action !== 'accept') await running
+        .finally(() => { running = updating = undefined })
+      if (action !== 'accept' && action !== 'update') await running
       return status
     },
   }
