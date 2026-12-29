@@ -131,7 +131,7 @@ function fill(box: HTMLElement, next: HTMLElement[]) {
   next.forEach((el, i) => box.children[i] !== el && box.insertBefore(el, box.children[i] ?? null))
 }
 
-function entry(x: GhThread | GhComment, o: Draw): HTMLElement {
+function entry(x: GhThread | GhComment, o: Draw, gone: Entry[]): HTMLElement {
   const isThread = 'comments' in x
   const old = entries.get(x.id)
   const apart = isThread && placementOf(x).kind === 'apart'
@@ -143,7 +143,7 @@ function entry(x: GhThread | GhComment, o: Draw): HTMLElement {
     return old.el
   }
   const el = item(x)
-  if (old) dropEntry(old)
+  if (old) gone.push(old)
   entries.set(x.id, { el, sig })
   return el
 }
@@ -191,14 +191,17 @@ export function conversationEl(rows: ReturnType<typeof conversationOf>, failed: 
   done!.setAttribute('aria-label', t('gh.state.resolved'))
   const shown = showDone ? rows.resolved : []
   const live = new Set([...rows.open, ...shown].map((x) => x.id))
-  drawTogether(() => {
-    for (const [id, entry] of entries) if (!live.has(id)) {
-      dropEntry(entry)
-      entries.delete(id)
-    }
-    fill(open!, rows.open.map((x) => entry(x, o)))
-    fill(done!, shown.map((x) => entry(x, o)))
-  })
+  const gone: Entry[] = []
+  for (const [id, entry] of entries) if (!live.has(id)) {
+    gone.push(entry)
+    entries.delete(id)
+  }
+  let lists: HTMLElement[][] = []
+  drawTogether(() => { lists = [rows.open, shown].map((xs) => xs.map((x) => entry(x, o, gone))) })
+  // Only now: a text box that leaves the page blurs and clears `focusKey`, by which the new ones know that it is being written in.
+  drawTogether(() => gone.forEach(dropEntry))
+  fill(open!, lists[0]!)
+  fill(done!, lists[1]!)
   const label = `${t('gh.state.resolved')} ${rows.resolved.length}`
   const toggle = fold!.querySelector('button')
   if (!rows.resolved.length) drawAnew(fold!, null)
