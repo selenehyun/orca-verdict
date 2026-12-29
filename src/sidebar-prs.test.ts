@@ -51,7 +51,7 @@ const node = (number: number) => ({
 })
 const connection = (n: number, more = true) => ({ totalCount: 6537, issueCount: 1, nodes: [node(n)], pageInfo: { hasNextPage: more, endCursor: more ? 'seed-next' : null } })
 
-async function seed(options: { pause?: () => Promise<void>; focus?: string | null; many?: number; limited?: boolean; metadata?: boolean; readableDenied?: boolean; moreSignal?: AbortSignal; count?: number; onViewer?: () => Promise<void>; onRemote?: (path: string) => Promise<void>; storage?: Record<string, JsonValue>; localAccount?: string | null; onBatch?: (repos: string[]) => Promise<void>; /** What GitHub lists as open for Org/App, a page each. */ open?: () => number[][] } = {}) {
+async function seed(options: { onScope?: (part: { read: number; keys: string[] }) => void; filtered?: (query: string) => ReturnType<typeof node>[]; search?: (query: string, variables: Record<string, unknown>) => unknown; pause?: () => Promise<void>; focus?: string | null; many?: number; limited?: boolean; metadata?: boolean; readableDenied?: boolean; moreSignal?: AbortSignal; count?: number; onViewer?: () => Promise<void>; onRemote?: (path: string) => Promise<void>; storage?: Record<string, JsonValue>; localAccount?: string | null; onBatch?: (repos: string[]) => Promise<void>; /** What GitHub lists as open for Org/App, a page each. */ open?: () => number[][] } = {}) {
   const host = mockHost({ capabilities: ['workspace:read', 'storage:own', 'settings:own'], storage: options.storage, results: {
     'project.list': { projects: options.many ? Array.from({ length: options.many }, (_, i) => project(`p${i}`, `${"🧪".repeat(160)} ${i}`)) : projects, truncated: false },
     'workspace.list': { workspaces, truncated: false },
@@ -75,10 +75,14 @@ async function seed(options: { pause?: () => Promise<void>; focus?: string | nul
     assert.equal(args.at(-1), 'graphql')
     const { variables, query } = JSON.parse(stdin!)
     const login = account
+    if (variables.qopen0 || variables.qclosed0) {
+      const response = await options.search?.(query, variables)
+      return typeof response === 'string' ? { code: 1, stdout: response, stderr: '' } : answer(response)
+    }
     const data: Record<string, unknown> = { viewer: { login } }
     if (variables.q0 && !variables.repo0) {
       counted.push(...Object.values(variables) as string[])
-      Object.keys(variables).forEach((_, i) => { data[`c${i}`] = { issueCount: 10 + i } })
+      Object.keys(variables).forEach((_, i) => { data[`c${i}`] = { issueCount: options.filtered?.(variables[`q${i}`]).length ?? 10 + i } })
       return answer({ data })
     }
     if (!variables.repo0) {
@@ -113,6 +117,10 @@ async function seed(options: { pause?: () => Promise<void>; focus?: string | nul
       const page = { totalCount: pages.flat().length, issueCount: pages.flat().length, nodes: pages[at]!.map(node), pageInfo: { hasNextPage: at + 1 < pages.length, endCursor: String(at + 1) } }
       if (all) data.r0 = { pullRequests: page }
       else data.p0 = page
+    }
+    if (options.filtered && !all) {
+      const nodes = options.filtered(variables.q0)
+      data.p0 = { ...connection(n, false), totalCount: undefined, issueCount: nodes.length, nodes }
     }
     if (options.metadata) {
       assert.match(query, /createdAt updatedAt/)
@@ -152,7 +160,12 @@ async function seed(options: { pause?: () => Promise<void>; focus?: string | nul
       if (!value) throw new Error('unreadable seed')
       return value
     } }
-    const panels: typeof orca.panels = { ...orca.panels, handle(...[name, handler]: Parameters<typeof orca.panels.handle>) {
+    const panels: typeof orca.panels = { ...orca.panels,
+      post(...args: Parameters<typeof orca.panels.post>) {
+        if (args[0] === 'prs.searchScope') options.onScope?.(args[1] as { read: number; keys: string[] })
+        return orca.panels.post(...args)
+      },
+      handle(...[name, handler]: Parameters<typeof orca.panels.handle>) {
       return orca.panels.handle(name, (input, ctx) =>
         // The kit gives every caller one id; Orca gives each open panel its own.
         handler(input, { panel: { ...ctx.panel, id: ctx.panel.contributionId },
@@ -497,8 +510,41 @@ test('renders GitHub metadata and omits absent fields in the sidebar', async () 
   }
 })
 
+async function searchFrames(view: Awaited<ReturnType<typeof mount>>, settled: Promise<unknown>, onMatch?: () => void) {
+  const contains = (node: TreeSnapshot | string | null, match: (node: TreeSnapshot | string) => boolean): boolean =>
+    node !== null && (match(node) || (typeof node !== 'string' && !!node.children?.some(child => contains(child, match))))
+  const frames: ('match' | 'pending' | 'empty')[] = []
+  let done = false
+  void settled.then(() => { done = true }, () => { done = true })
+  do {
+    const tree = view.tree()
+    if (contains(tree, node => typeof node !== 'string' && node.type === 'Input' && node.props?.value === 'Seed PR 1')) {
+      frames.push(contains(tree, node => node === 'Seed PR 1') ? 'match' :
+        contains(tree, node => typeof node !== 'string' && node.props?.label === 'Searching GitHub…') ? 'pending' : 'empty')
+      if (frames.at(-1) === 'match') onMatch?.()
+    }
+    if (done) break
+    await turn()
+  } while (true)
+  return frames
+}
+
 test('an inaccessible repository does not invalidate fresh sidebar lists on return or tab switch', async () => {
-  const { worker, host, switchTo } = await seed()
+  const started = [gate(), gate()]
+  const release = [gate(), gate()]
+  let remotes = 0
+  let phase = 0
+  let login = 'dev'
+  let relayScope: ((part: { read: number; keys: string[] }) => void) | undefined
+  const { worker, host, switchTo } = await seed({ onRemote: async () => { remotes++ }, onScope: part => relayScope?.(part), search: async () => {
+    const i = phase
+    started[i]?.open()
+    await release[i]?.wait
+    return { data: {
+      viewer: { login }, repo0: { id: 'app' }, repo1: { id: 'denied' },
+      open0: { ...connection(1, false), nodes: [] }, closed0: { ...connection(1, false), nodes: [] }
+    } }
+  } })
   const reads = () => host.callsOf('plugin.request').filter(call => (call as { name: string }).name === 'prs.read')
   const row = { type: 'ListItem', text: /Seed PR 1/ }
   let view = await mount(sidebar, { host, locale: 'en' })
@@ -514,20 +560,46 @@ test('an inaccessible repository does not invalidate fresh sidebar lists on retu
     await storage.set('prs.filters', filtersOn('requested', 'wip'))
     await view.settled()
     assert.equal(reads().length, 2)
-    await view.type({ type: 'Input' }, 'Seed PR 1')
-    assert.ok(view.find(row))
+    // This kit records worker posts. Deliver the early event to the mounted panel as the host does.
+    relayScope = part => { void view.post('prs.searchScope', part) }
+    const projectReads = host.callsOf('project.list').length
+    const remoteReads = remotes
+    const startedAt = performance.now()
+    let firstMatch: number | undefined
+    const typing = view.type({ type: 'Input' }, 'Seed PR 1')
+    const settled = Promise.all([typing, started[0]!.wait]).then(() => view.settled())
+    const watching = searchFrames(view, settled, () => { firstMatch ??= performance.now() })
+    await started[0]!.wait
+    await until(() => !!view.find(row)) // The remote answer is still held.
+    release[0]!.open()
+    const frames = await watching
+    assert.equal(host.callsOf('project.list').length - projectReads, 1)
+    assert.equal(remotes - remoteReads, projects.filter(p => p.hostId === 'local').length)
+    assert.ok(!frames.includes('empty'), frames.join(', '))
+    assert.ok(frames.includes('match') && firstMatch !== undefined)
+    console.log(`Seeded search: local row observed ${Math.round(firstMatch - startedAt)} ms after typing started`)
+    assert.ok(frames.slice(frames.indexOf('match')).every(frame => frame === 'match'))
+    relayScope = undefined
     await view.unmount()
-    view = await mount(sidebar, { host, locale: 'en' })
+    phase = 1
+    const restoring = mount(sidebar, { host, locale: 'en' })
+    await started[1]!.wait
+    release[1]!.open()
+    view = await restoring
+    const restoredFrames = await searchFrames(view, view.settled())
     assert.equal(reads().length, 2)
     assert.equal(view.valueOf({ type: 'Input' }), 'Seed PR 1')
-    assert.ok(view.find(row))
+    assert.ok(!restoredFrames.includes('empty'), restoredFrames.join(', '))
+    assert.equal(restoredFrames.at(-1), 'match')
     await view.setVisible(false)
-    switchTo('another')
+    phase = 2
+    switchTo(login = 'another')
     await view.setVisible(true)
     assert.equal(view.find(row), null)
     assert.equal(reads().length, 3)
     assert.deepEqual(Object.entries(host.data().storage).filter(([key]) => key.startsWith('prs.list')).map(([, list]) => (list as { account: string }).account), ['another'])
   } finally {
+    release.forEach(g => g.open())
     await view.unmount()
     await worker.deactivate()
   }
@@ -796,6 +868,11 @@ test('six lists are kept, the one read longest ago makes room, and a restart kee
   const second = await seed({ storage })
   try {
     assert.deepEqual(await list(second.worker), of('a', 'c', 'd', 'e', 'f', 'g'))
+    assert.ok((await second.worker.request('prs.read', {
+      filters: { show: [[{ field: 'state', values: ['merged'] }]], narrow: [] }
+    })).ok)
+    assert.deepEqual(await list(second.worker), of('a', 'c', 'd', 'e', 'f', 'g'))
+    assert.deepEqual(stored(second.host).sort(), of('a', 'c', 'd', 'e', 'f', 'g'))
     await read(second.worker, 'h')
     assert.deepEqual(await list(second.worker), of('a', 'd', 'e', 'f', 'g', 'h'))
   } finally {
@@ -1415,5 +1492,140 @@ test('after a worker restart a merge still reaches the open panel, and only the 
   } finally {
     await view.unmount()
     await worker.deactivate()
+  }
+})
+
+test('a mixed state list shows the union and counts each filter separately', async () => {
+  const rows = [
+    { ...node(1), state: 'OPEN' }, { ...node(2), state: 'MERGED' }, { ...node(3), state: 'CLOSED' }
+  ]
+  const { worker } = await seed({ filtered: query => rows.filter(row =>
+    (row.state === 'OPEN' && query.includes('is:open author:dev')) ||
+    (row.state === 'MERGED' && query.includes('is:merged'))) })
+  const merged: PrTerm[] = [{ field: 'state', values: ['merged'] }]
+  const filters = [...filtersOn('mine'), { id: 'merged', name: 'Merged', group: 'show' as const, on: true, kept: true, terms: merged }]
+  const view = await mount(sidebar, { locale: 'en', host: mockHost({
+    storage: { 'prs.filters': filters },
+    requests: {
+      'prs.account': () => worker.request('prs.account', {}),
+      'prs.read': input => worker.request('prs.read', input),
+      'prs.counts': input => worker.request('prs.counts', input)
+    }
+  }) })
+  try {
+    assert.deepEqual(view.findAll({ type: 'ListItem' }).map(row => /Seed PR \d/.exec(row.text)?.[0]), ['Seed PR 1', 'Seed PR 2'])
+    assert.deepEqual(view.findAll({ type: 'Badge' }).map(badge => badge.text), ['2'])
+    assert.ok(view.find({ type: 'Button', text: 'Mine 1' }))
+    assert.ok(view.find({ type: 'Button', text: 'Merged 1' }))
+  } finally {
+    view.unmount()
+    worker.deactivate()
+  }
+})
+
+test('an exact project name searches only that project and never reads the next page by itself', async () => {
+  const requests: { query: string; variables: Record<string, unknown> }[] = []
+  const { worker, host } = await seed({ search: (query, variables) => {
+    requests.push({ query, variables })
+    const closed0 = {
+      issueCount: 3_000,
+      nodes: [{ ...node(55), state: 'MERGED', repository: { nameWithOwner: 'Org/App' } }],
+      pageInfo: { hasNextPage: true, endCursor: 'closed-next' }
+    }
+    return { data: { viewer: { login: 'dev' }, repo0: { id: 'app' }, closed0,
+      open0: { issueCount: 0, nodes: [], pageInfo: { hasNextPage: false } } } }
+  } })
+  try {
+    const found = await worker.request('prs.search', { account: 'dev', query: 'App' })
+    assert.ok(found.ok)
+    assert.deepEqual(found.value.projectKeys, ['org/app'])
+    assert.deepEqual(found.value.closed.rows.map(({ key, number }) => [key, number]), [['org/app', 55]])
+    assert.equal(found.value.closed.count, 3_000)
+    assert.equal(found.value.limited, true)
+    assert.equal(requests.length, 1)
+    assert.equal(/pullRequests\(|repo1:/.test(requests[0]!.query), false)
+    assert.match(requests[0]!.query, /closed0: search\(type: ISSUE_ADVANCED, query: \$qclosed0, first: 20,/)
+    assert.deepEqual(requests[0]!.variables, {
+      owner0: 'org', name0: 'app', qopen0: '(repo:org/app) is:pr is:open sort:updated-desc', afteropen0: null,
+      qclosed0: '(repo:org/app) is:pr is:closed sort:updated-desc', afterclosed0: null
+    })
+    assert.ok(found.value.closed.next)
+    const next = await worker.request('prs.search', { account: 'dev', query: 'App', page: { section: 'closed', after: found.value.closed.next } })
+    assert.ok(next.ok)
+    assert.equal(requests.length, 2)
+    assert.deepEqual(requests[1]!.variables, {
+      qclosed0: '(repo:org/app) is:pr is:closed sort:updated-desc', afterclosed0: 'closed-next'
+    })
+    host.respond('project.list', { projects: [], truncated: false })
+    const restarted = await worker.request('prs.search', {
+      account: 'dev', query: 'App', page: { section: 'closed', after: found.value.closed.next }
+    })
+    assert.ok(restarted.ok)
+    assert.equal(restarted.value.restarted, true)
+    assert.deepEqual(restarted.value.closed.rows, [])
+    assert.equal(requests.length, 2)
+  } finally {
+    worker.deactivate()
+  }
+})
+
+test('a failed search part leaves the number result and the other section', async () => {
+  const { worker } = await seed({ search: (_, variables) => {
+    assert.equal(variables.name1, undefined)
+    if (!variables.qopen0) {
+      assert.equal(variables.afterclosed0, null)
+      return { data: { viewer: { login: 'dev' }, closed0: { ...connection(21, false), issueCount: 5, nodes: [] } } }
+    }
+    return {
+      data: {
+        viewer: { login: 'dev' }, repo0: { pullRequest: { ...node(12), state: 'MERGED' } },
+        open0: { ...connection(19, false), nodes: [{ ...node(19), repository: { nameWithOwner: 'org/app' } }] }
+      },
+      errors: [{ path: ['closed0'], message: 'timeout' }]
+    }
+  } })
+  try {
+    const reply = await worker.request('prs.search', { account: 'dev', query: '#12', hidden: hide('org/denied') })
+    assert.ok(reply.ok)
+    assert.deepEqual(reply.value.exact.map(pr => pr.number), [12])
+    assert.deepEqual(reply.value.open.rows.map(pr => pr.number), [19])
+    assert.equal(reply.value.missing?.[0]?.section, 'closed')
+    assert.ok(reply.value.closed.next)
+    const retry = await worker.request('prs.search', { account: 'dev', query: '#12', hidden: hide('org/denied'),
+      page: { section: 'closed', after: reply.value.closed.next } })
+    assert.ok(retry.ok)
+    assert.equal(retry.value.closed.count, 5)
+    assert.equal(retry.value.closed.next, null)
+    assert.equal(retry.value.missing, undefined)
+  } finally {
+    worker.deactivate()
+  }
+})
+
+test('HTTP rate limits pause both new and paged searches until the retry time', async () => {
+  let now = 1_800_000_000_000
+  const clock = mock.method(Date, 'now', () => now)
+  let calls = 0
+  const { worker } = await seed({ search: () => {
+    calls++
+    if (calls > 1) return 'HTTP/2.0 429 Too Many Requests\nRetry-After: 60\n\n{"message":"rate limited"}'
+    return { data: { viewer: { login: 'dev' }, repo0: { id: 'app' }, open0: connection(1), closed0: connection(2, false) } }
+  } })
+  try {
+    const input = { account: 'dev', query: 'App' }
+    const first = await worker.request('prs.search', input)
+    assert.ok(first.ok && first.value.open.next)
+    const page = { ...input, page: { section: 'open' as const, after: first.value.open.next } }
+    for (const search of [page, { ...input, query: 'App cart' }, page]) {
+      const reply = await worker.request('prs.search', search)
+      assert.ok(!reply.ok && reply.error.includes('gh.err.rateLimited'))
+    }
+    assert.equal(calls, 2)
+    now += 60_000
+    await worker.request('prs.search', page)
+    assert.equal(calls, 3)
+  } finally {
+    worker.deactivate()
+    clock.mock.restore()
   }
 })
