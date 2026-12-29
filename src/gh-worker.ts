@@ -166,8 +166,9 @@ const refreshing = new Set<string>()
 
 /** Builds the PR's review file from GitHub (no checkout) in the workspace's .orca/reviews and opens it. `as`: pressed in the sidebar
  *  by that account; the review kept for it opens at once and GitHub is read behind it. */
-export async function openPullRequest(orca: OrcaWorkerApi, deps: Deps, ref: PrRef, workspacePath: string, as?: { account: string; verify: () => Promise<void> }): Promise<string> {
-  const [ws, account] = await Promise.all([deps.resolveWorkspace(workspacePath), githubAccount(ghExec([workspacePath]))])
+export async function openPullRequest(orca: OrcaWorkerApi, deps: Deps, ref: PrRef, workspacePath?: string, as?: { account: string; verify: () => Promise<void> }): Promise<string> {
+  const ws = await deps.resolveWorkspace(workspacePath)
+  const account = await githubAccount(ghExec([ws.path]))
   // Opens of one PR in one folder (a URL, a local worktree, the auto-open) overlap: a build started earlier that lands after a later
   // one was written is older GitHub, so the later one's file is opened instead of being refreshed back.
   const slot = `${ws.path}\0${`${ref.owner}/${ref.repo}`.toLowerCase()}#${ref.number}`
