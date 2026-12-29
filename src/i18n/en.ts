@@ -1028,7 +1028,6 @@ export const en = {
   'gh.pendingBadge': "Pending",
   'gh.edit': "Edit",
   'gh.delete': "Delete",
-  'gh.deleteConfirm': "Delete this comment?",
   'gh.save': "Save",
   'gh.editPlaceholder': "Edit the comment (Markdown)",
   'gh.expand': "Show",

@@ -7864,6 +7864,18 @@ if (process.argv[5] === 'new-card') {
 // A text sent while its last syllable is composed, or while the next one is (GH=remote HOME_WS=1 node real.mjs off sandbox-pr1-finding unified
 // sent-composing [boxes, by comma]): it goes once and whole, and never comes back into its box.
 // Not a real input method: Chrome's own composition commands. `late` plays an input method that writes its text after the key (229), as Chromium has it on macOS.
+const composerBounds = (frame, footer = ':scope > .gh-row') => ev(`(() => {
+  const box = document.querySelector(${JSON.stringify(frame)}), row = box.querySelector(${JSON.stringify(footer)});
+  const bounds = box.getBoundingClientRect();
+  const buttons = [...row.querySelectorAll('button')].filter(button => button.checkVisibility());
+  return {
+    padding: getComputedStyle(box).padding,
+    bottom: buttons.length > 0 && buttons.every(button => {
+      const b = button.getBoundingClientRect();
+      return b.top >= bounds.top + 7 && b.left >= bounds.left + 7 && b.right <= bounds.right - 7 && b.bottom <= bounds.bottom - 7;
+    })
+  };
+})()`)
 if (process.argv[5] === 'sent-composing') {
   const assert = (await import('node:assert/strict')).default
   const until = async (expr) => {
@@ -7940,6 +7952,9 @@ if (process.argv[5] === 'sent-composing') {
       await ready()
       await open()
       await until(`document.activeElement.matches('textarea:not(.inputarea)')`)
+      if (how === 'key' && name === 'findingQuestion') {
+        assert.deepEqual(await composerBounds('.card .ask-more'), { padding: '8px 12px', bottom: true }, 'finding composer')
+      }
       await sleep(150)
       await ev('document.activeElement.select()')
       await cdp('Input.insertText', { text: 'ok' })
@@ -12118,6 +12133,7 @@ if (process.argv[5] === 'gh') {
       await sleep(300)
       assert.deepEqual([await open(), await focused()], [true, `ask:${id}`], `${name}: Esc in the empty box leaves the box alone`)
       await press(`${wide} .gh-foot button`, '질문')
+      assert.deepEqual(await composerBounds(`${wide} .gh-ask`), { padding: '8px 12px', bottom: true })
       await type('Which one is needed?')
       await press(`${wide} button[data-send^="ask:"]`)
       await ev(`window.__suggest[/review_reply \\{ id: "([^"]+)"/.exec(window.__asked.at(-1))[1]] = { text: '\\\`loading\\\` is enough. ' + 'It follows the request. '.repeat(30), at: '', agentId: 'claude' }`)
@@ -12381,10 +12397,10 @@ if (process.argv[5] === 'gh') {
         said: said.map((e) => e.querySelector('.md').textContent), rules: said.map((e) => getComputedStyle(e).borderTopWidth),
         line: line.width === '1px' && x > pictures[0].left && x < pictures[0].right && parseFloat(line.height) > 0 && getComputedStyle(said[1], '::before').content === 'none',
         beside: said.every((e, i) => e.querySelector('.md').getBoundingClientRect().left >= pictures[i].right),
-        last: foot === foot.parentElement.lastElementChild && [...foot.querySelectorAll('textarea, .gh-foot > .gh-row > button')].map((e) => e.dataset.key ?? e.textContent)
+        last: foot === foot.parentElement.lastElementChild && [...foot.querySelectorAll('textarea, .gh-foot > .gh-row > button')].filter(e => e.checkVisibility()).map((e) => e.dataset.key ?? e.textContent)
       }
     })()`)
-    assert.deepEqual(thread, { said: ['This one repeats the label above.', 'It is: the header uses it.'], rules: ['0px', '0px'], line: true, beside: true, last: ['reply:apart-1', '질문', '해결'] })
+    assert.deepEqual(thread, { said: ['This one repeats the label above.', 'It is: the header uses it.'], rules: ['0px', '0px'], line: false, beside: false, last: ['reply:apart-1', '질문', '해결'] })
 
     // Tab goes on as the eye does, and the place is heard whole.
     const stops = await ev(`[...document.querySelectorAll('${item('apart-1')} :is(button, a, textarea)')].filter((e) => e.checkVisibility()).map((e) => { const b = e.getBoundingClientRect(); return [Math.round(b.top + b.height / 2), b.left] })`)
@@ -12404,6 +12420,7 @@ if (process.argv[5] === 'gh') {
     // The empty reply box is open: one press on Ask below it is enough.
     await press(`${item('apart-1')} .gh-reply textarea`)
     await press(`${item('apart-1')} .gh-foot button`, '질문')
+    assert.deepEqual(await composerBounds(`${item('apart-1')} .gh-ask`), { padding: '8px 12px', bottom: true })
     assert.equal(await ev('document.activeElement.dataset.key'), 'ask:apart-1')
     await key('Escape', 'Escape')
 
@@ -12489,7 +12506,7 @@ if (process.argv[5] === 'gh') {
     await ev(`document.querySelector('[data-anchor="convwide.apart-2"]').click()`)
     await sleep(800)
     const at = () => ev(`(() => {
-      const wide = document.querySelector('.wide'), w = wide.getBoundingClientRect(), foot = wide.querySelector('.gh-foot'), b = [...foot.querySelectorAll('button')].at(-1), r = b.getBoundingClientRect()
+      const wide = document.querySelector('.wide'), w = wide.getBoundingClientRect(), foot = wide.querySelector('.gh-foot'), b = [...foot.querySelectorAll('button')].filter(e => e.checkVisibility()).at(-1), r = b.getBoundingClientRect()
       return { scrolls: wide.scrollHeight > wide.clientHeight * 2, last: foot === wide.querySelector('.gh-thread').lastElementChild, away: foot.getBoundingClientRect().top > w.bottom, reach: document.elementFromPoint(r.left + r.width / 2, r.bottom - 3) === b }
     })()`)
     const start = await at()
@@ -15425,17 +15442,66 @@ if (process.argv[5] === 'gh') {
           const bounds = frame.getBoundingClientRect();
           const inside = [...frame.querySelectorAll('button')].filter(e => e.checkVisibility()).every(e => {
             const b = e.getBoundingClientRect();
-            return b.left >= bounds.left + 7 && b.right <= bounds.right - 7 && b.bottom <= bounds.bottom - 7;
+            return b.top >= bounds.top + 7 && b.left >= bounds.left + 7 && b.right <= bounds.right - 7 && b.bottom <= bounds.bottom - 7;
           });
           return { padding, borderLeftWidth, outlineStyle, inside };
         })()`)
         return measure
       }
+      const trash = `${thread} [data-anchor^="delete."]`
+      const deleteRow = async (width) => {
+        const row = () => ev(`document.querySelector('${trash}').closest('.gh-meta').getBoundingClientRect().height`)
+        await ev(`document.querySelector('${trash}').scrollIntoView({ block: 'center' })`)
+        await sleep(450)
+        const height = await row()
+        await ev(`document.querySelector('${trash}').focus(); document.activeElement.click()`)
+        await until("document.activeElement.matches('[data-cancel-delete]')")
+        assert.equal(await row(), height, 'confirming deletion keeps the comment row height')
+        await shot(`delete-${width}`)
+        await key('Escape', 'Escape')
+        await until(`document.activeElement.matches('${trash}')`)
+        assert.equal(await ev('window.__gh.writes.length'), 0)
+      }
+      const viewport = width => cdp('Emulation.setDeviceMetricsOverride', { width, height: 1080, deviceScaleFactor: 1, mobile: false })
+      await deleteRow(1200)
+      await viewport(320)
+      await sleep(450)
+      await deleteRow(320)
+      await viewport(1200)
+      await sleep(450)
+      for (const action of ['comment', 'ask']) {
+        await press(`[data-anchor="${action}-file:src/cart.ts"]`)
+        await until("document.activeElement.matches('.gh-compose textarea')")
+        assert.deepEqual(await composerBounds('.gh-compose'), { padding: '8px 12px', bottom: true }, action)
+        await key('Escape', 'Escape')
+        await until("!document.querySelector('.gh-compose')")
+      }
+      await toBox()
+      await focus()
+      assert.deepEqual(await composerBounds(thread, '.composer-thread-actions'), { padding: '8px 12px', bottom: true }, 'reply footer')
       await toHead()
-      await press(`${thread} [data-anchor^="ask:"]`)
+      const lineY = () => ev(`(() => {
+        const line = [...document.querySelectorAll('.file[aria-label="src/cart.ts"] .editor.modified .view-line')]
+          .find(line => line.textContent.replaceAll('\u00a0', ' ').includes("if (code === 'VIP')"));
+        return line ? Math.round(line.getBoundingClientRect().top) : null;
+      })()`)
+      const held = await lineY()
+      assert.notEqual(held, null, 'the code above the question is visible')
+      await ev(`document.querySelector('${thread} [data-anchor^="ask:"]').click()`)
       await until(`document.activeElement.matches('${thread} .gh-ask textarea')`)
       await type('할인 한도를 적용하는 이유가 뭔가요?')
       const writing = `${thread} .gh-foot > .gh-ask`
+      assert.equal(await lineY(), held, 'opening the question preserves the code above it')
+      await ev(`document.querySelector('${writing} textarea').style.height = '180px'`)
+      await sleep(300)
+      assert.equal(await lineY(), held, 'growing the question preserves the code above it')
+      await ev(`document.querySelector('${writing} textarea').style.removeProperty('height')`)
+      await ev(`document.querySelector('${writing} button:not(.primary)').click()`)
+      await until(`!document.querySelector('${writing}')`)
+      await sleep(300)
+      assert.equal(await lineY(), held, 'closing the question preserves the code above it')
+      await ev(`document.querySelector('${thread} [data-anchor^="ask:"]').click()`)
+      await until(`document.activeElement.matches('${writing} textarea')`)
       const wide = [await fit(thread), await fit(writing)]
       await shot('writing-1200')
       if (process.env.COMPOSER_LAYOUT === 'contrast') {
@@ -15443,10 +15509,11 @@ if (process.argv[5] === 'gh') {
         await sleep(150)
         const ring = await ev(`(() => {
           const style = getComputedStyle(document.querySelector('${writing}'));
-          return [style.outlineStyle, style.outlineWidth, style.outlineColor];
+          return [style.outlineStyle, style.outlineWidth, style.outlineColor, getComputedStyle(document.querySelector('${writing} textarea')).outlineStyle];
         })()`)
         assert.deepEqual(ring.slice(0, 2), ['solid', '1px'])
         assert.notEqual(ring[2], 'rgba(0, 0, 0, 0)')
+        assert.equal(ring[3], 'none', 'the textarea does not get a second forced-color outline')
         await ev("document.documentElement.style.setProperty('zoom', '2')")
         await sleep(300)
         assert.ok((await fit(writing)).inside, 'the question controls stay inside at 200% zoom')
@@ -15483,12 +15550,26 @@ if (process.argv[5] === 'gh') {
       assert.deepEqual(narrow.map(m => m.outlineStyle), ['none', 'solid'])
       assert.ok([...wide, ...narrow].every(m => m.inside), 'the controls leave space inside the card')
       assert.deepEqual(waiting, ['1px', '1px', '1px', '1px', '0px'], 'waiting keeps the reply frame without a second divider')
-      const trash = `${thread} [data-anchor^="delete."]`
+      const moreBox = `${thread} .gh-asked .gh-ask`
+      assert.deepEqual(await composerBounds(moreBox), { padding: '8px 12px', bottom: true }, 'follow-up')
+      if (process.env.COMPOSER_LAYOUT === 'contrast') {
+        assert.deepEqual(await ev(`[getComputedStyle(document.querySelector('${moreBox}')).outlineWidth, getComputedStyle(document.querySelector('${moreBox} textarea')).outlineStyle, getComputedStyle(document.querySelector('${thread} .gh-asked')).outlineStyle]`), ['1px', 'none', 'none'])
+      }
       await ev(`document.querySelector('${trash}').focus(); document.activeElement.click()`)
-      assert.equal(await ev("document.activeElement === document.querySelector('.gh-merge-menu:popover-open button')"), true, 'confirmation focuses Cancel')
-      await key('Escape', 'Escape')
+      await until("document.activeElement.matches('[data-cancel-delete]')")
+      await ev(`document.querySelector('[data-cancel-delete]:not([inert] *)').click()`)
       await until(`document.activeElement.matches('${trash}')`)
-      assert.equal(await ev('window.__gh.writes.length'), 0)
+      await ev(`document.querySelector('${trash}').click()`)
+      await until("document.activeElement.matches('[data-cancel-delete]')")
+      await ev(`(() => {
+        const button = document.activeElement.previousElementSibling;
+        button.click();
+        button.click();
+      })()`)
+      await until("window.__gh.writes.length === 1")
+      assert.equal(await ev('window.__gh.writes[0].op'), 'delete')
+      await until(`!document.querySelector('${trash}')`)
+      assert.equal(await ev('window.__gh.writes.length'), 1, 'two activations send one delete')
       process.exit(0)
     }
 

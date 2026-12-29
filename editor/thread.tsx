@@ -1,14 +1,15 @@
 /** @jsxImportSource ../vendor/react */
 // A GitHub thread and a GitHub comment: on the diff, in the conversation tab and at full width. What they show and do is github.ts's
 // (desk, threads, write); they keep nothing of their own.
+import { useLayoutEffect, useRef, useState } from '../vendor/react/react.js'
 import { commentTime, type GhComment, type GhThread, threadState } from '../src/gh-model'
 import { textTag } from '../src/format'
 import { nameOf } from '../src/merge'
 import { t, text as textOf } from '../src/i18n'
 import { Cut, markEntry, wideId } from './conversation'
-import { active, askBoxes, avatarEl, busy, cards, checkCheckout, checkoutFailure, choose, desk, draftOf, dropDown, editComment, focusAnchor, focusKey, fullTime, ghMark, hasCheckout, host, hover, keepFolded, lineLabel, load, loadSource, markdown, markdownSummary, nowAt, openResolved, picked, placementOf, r, remote, replyTurn, reveal, showBox, stateLabel, takesMore, threadContext, threads, write } from './github'
+import { active, askBoxes, avatarEl, busy, cards, checkCheckout, checkoutFailure, choose, desk, draftOf, editComment, focusAnchor, focusKey, fullTime, ghMark, hasCheckout, host, hover, keepFolded, lineLabel, load, loadSource, markdown, markdownSummary, nowAt, openResolved, picked, placementOf, r, remote, replyTurn, reveal, showBox, stateLabel, takesMore, threadContext, threads, write } from './github'
 import { FoldArrow, Icon } from './icons'
-import { Btn, BusyBtn, drawOver, Own, type ReactElement, type ReactNode, TextBox } from './ui'
+import { Btn, BusyBtn, Own, type ReactElement, type ReactNode, TextBox } from './ui'
 import { AskBox, askedCard } from './questions'
 
 /** How the conversation tab shows a comment, in its list or at full width. */
@@ -37,20 +38,12 @@ function Comment({ c, readOnly, short, names, twice, end, wide }: { c: GhComment
     const text = draftOf(key)
     if (text) void write(on, 'edit', { op: 'edit', commentId: c.id, body: text, was }, key, () => (on.editing = undefined))
   }
-  const confirmDelete = (button: HTMLButtonElement) => {
-    if (button.getAttribute('aria-expanded') === 'true') return document.querySelector<HTMLElement>('.gh-merge-menu:popover-open')?.hidePopover()
-    const menu = document.createElement('div')
-    const title = t('gh.deleteConfirm')
-    drawOver(menu, <>
-      <div className="gh-hint" aria-hidden="true">{title}</div>
-      <Btn orca="ghost-muted" role="menuitem" className="agent-picker-row" tabIndex={-1} onClick={() => menu.hidePopover()}>{t('action.cancel')}</Btn>
-      <Btn needs="pr" orca="ghost-muted" role="menuitem" className="agent-picker-row danger" tabIndex={-1} onClick={() => {
-        menu.hidePopover()
-        void write(on, 'delete', { op: 'delete', commentId: c.id, was })
-      }}>{t('gh.delete')}</Btn>
-    </>)
-    dropDown(button, title, menu, 0, () => drawOver(menu, null))
-  }
+  const [deleting, setDeleting] = useState<boolean | null>(null)
+  const actions = useRef<HTMLSpanElement>(null)
+  useLayoutEffect(() => {
+    if (deleting === null) return
+    actions.current?.querySelector<HTMLButtonElement>(deleting ? '[data-cancel-delete]' : '[data-anchor^="delete."]')?.focus({ preventScroll: true })
+  }, [deleting])
   return (
     <div className="gh-c" id={twice ? undefined : `ghc-${c.id}`}>
       <div className={`gh-meta${wide ? ' wide-head' : ''}`}>
@@ -62,10 +55,27 @@ function Comment({ c, readOnly, short, names, twice, end, wide }: { c: GhComment
         {c.review && <span className={`gh-badge${c.review === 'APPROVED' ? ' ok' : c.review === 'CHANGES_REQUESTED' ? ' warn' : ''}`}>{t(`gh.review.${c.review}`)}</span>}
         {c.state === 'PENDING' && <span className="gh-badge pending">{t('gh.pendingBadge')}</span>}
         <span className="spacer" />
-        {own && !isEditing && <span className="composer-own-actions">
+        {own && !isEditing && <span className="composer-own-actions" ref={actions}
+          onBlur={(e) => { if (deleting && (e.target as HTMLElement).matches('[data-cancel-delete], [data-confirm-delete]') && !e.currentTarget.contains(e.relatedTarget)) setDeleting(false) }}
+          onKeyDown={(e) => {
+            if (!deleting || e.key !== 'Escape') return
+            e.preventDefault()
+            e.stopPropagation()
+            setDeleting(false)
+          }}>
+          <span className="comment-actions" inert={!!deleting}>
             {c.viewerCanUpdate && <Btn orca="ghost-muted" title={t('gh.edit')} aria-label={t('gh.edit')} data-anchor={`edit.${c.id}`} disabled={!!busy} data-write="" onClick={() => editComment(c)}><Icon name="edit" size={12} /></Btn>}
-            {c.viewerCanDelete && <Btn orca="ghost-muted" title={t('gh.delete')} aria-label={t('gh.delete')} needs="pr" data-anchor={`delete.${c.id}`} disabled={!!busy} data-write="" aria-haspopup="menu" aria-expanded={false} onClick={(e) => confirmDelete(e.currentTarget)}><Icon name="trash" size={12} /></Btn>}
+            {c.viewerCanDelete && <Btn orca="ghost-muted" title={t('gh.delete')} aria-label={t('gh.delete')} needs="pr" data-anchor={`delete.${c.id}`} disabled={!!busy} data-write="" onClick={() => setDeleting(true)}><Icon name="trash" size={12} /></Btn>}
+          </span>
+          {c.viewerCanDelete && <span className="comment-delete" inert={!deleting}>
+            <Btn needs="pr" className="btn sm danger" data-confirm-delete="" disabled={!!busy} data-write="" onClick={() => {
+              if (!deleting) return
+              setDeleting(false)
+              void write(on, 'delete', { op: 'delete', commentId: c.id, was })
+            }}>{t('gh.delete')}</Btn>
+            <Btn className="btn sm" data-cancel-delete="" onClick={() => setDeleting(false)}>{t('action.cancel')}</Btn>
           </span>}
+        </span>}
         {end}
       </div>
       {/* Edited on GitHub while its box is open here: that text too, as saving replaces it. */}

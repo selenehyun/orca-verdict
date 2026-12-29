@@ -2259,7 +2259,11 @@ export function beforePress(event?: Event, replay?: (same: boolean, text?: strin
   if (!opening) flash(t('toast.pressAgain'), 4000)
   return true
 }
-const sendBox = (el: Element) => el.closest('.ask-more, .compose.in-card, .gh-reply, .gh-ask, .gh-compose, .gh-edit')?.querySelector('textarea')
+const sendBox = (el: HTMLElement) => {
+  const key = el.dataset.send
+  if (key?.startsWith('reply:')) return el.closest('.gh-foot')?.querySelector<HTMLTextAreaElement>(`.gh-reply textarea[data-key="${CSS.escape(key)}"]`)
+  return el.closest('.ask-more, .compose.in-card, .gh-ask, .gh-compose, .gh-edit')?.querySelector('textarea')
+}
 /** The comment an edit box replaces, as its Save names it. */
 const editOf = (box: Element) => box.closest('.gh-edit')?.querySelector<HTMLElement>('[data-send]')?.dataset.send
 /** The send button of the last click. */

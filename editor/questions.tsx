@@ -39,12 +39,13 @@ export function AskBox({ id, placeholder, about, onEscape, cancel }: { id: strin
   return (
     <div className="gh-ask">
       <NotSent box={key} />
-      <div className="composer-label"><Own el={askMark()} />{t(cancel ? 'agent.askTitle' : 'agent.ask')}</div>
+      {cancel && <div className="composer-label"><Own el={askMark()} />{t('agent.askTitle')}</div>}
       <TextBox box={key} placeholder={placeholder} onSubmit={() => void send()} onEscape={onEscape} leave={cancel} />
       <div className="gh-row">
+        {!cancel && <span className="gh-hint"><Own el={askMark()} />{hint}</span>}
         <span className="spacer" />
         {cancel && <Btn className="btn sm" onClick={cancel}>{t('action.cancel')}</Btn>}
-        <Btn className="btn sm primary" data-send={key} title={hint} aria-description={hint} onClick={() => void send()}>{t('agent.send')}<kbd>{keyLabel('⌘↵')}</kbd></Btn>
+        <Btn className="btn sm primary" data-send={key} title={cancel ? hint : undefined} aria-description={cancel ? hint : undefined} onClick={() => void send()}>{t('agent.send')}<kbd>{keyLabel('⌘↵')}</kbd></Btn>
       </div>
     </div>
   )
@@ -333,9 +334,10 @@ function AskedCard({ a }: { a: Asked }) {
     : (
       <div className="gh-ask">
         <NotSent box={key} />
-        <div className="composer-label"><Own el={askMark()} />{t('ask.followUp')}</div>
+        {!a.behavior && <div className="composer-label"><Own el={askMark()} />{t('ask.followUp')}</div>}
         <TextBox box={key} placeholder={t(earlier(a.turns).length <= EARLIER_ROOM ? 'ask.more' : 'ask.button')} onSubmit={() => void more()} leave={a.thread ? back : undefined} />
         <div className="gh-row">
+          {a.behavior && <><Own el={askMark()} /><span className="spacer" /></>}
           {a.thread && <Btn className="btn sm" onClick={back}>{t('action.cancel')}</Btn>}
           <Btn className="btn sm primary" data-send={key} onClick={() => void more()}>{t('agent.ask')}<kbd>{keyLabel('⌘↵')}</kbd></Btn>
         </div>
@@ -369,7 +371,7 @@ function AskedCard({ a }: { a: Asked }) {
   }
   const actions = <>
     {terminalId && (work || !(last?.late && last.answer === undefined)) && toSession()}
-    <Btn orca="ghost-muted" className="icon-btn composer-close" aria-label={t('action.close')} title={t('action.close')} data-anchor={`close.${a.turns[0]?.id}`} onClick={close}><Icon name="close" size={12} /></Btn>
+    <Btn orca={a.behavior ? undefined : 'ghost-muted'} className={a.behavior ? 'btn sm icon' : 'icon-btn composer-close'} aria-label={t('action.close')} title={t('action.close')} data-anchor={`close.${a.turns[0]?.id}`} onClick={close}><Icon name="close" size={12} /></Btn>
   </>
   return (
     <section className={`gh gh-asked${a.behavior ? ' about-behavior' : ''}`} data-now={a.thread ? undefined : a.behavior ? noteId({ ...a, text: a.behavior }) : `ask:${a.turns[0]?.id}`} aria-label={a.thread || a.behavior ? a.title : t('ask.cardAria')}>
