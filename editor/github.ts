@@ -71,7 +71,7 @@ export type HubHost = {
   /** The person went to this box (`data-now`): the outline is its. */
   chooseBox(box: string): void
   /** Scrolls the diff by the least that shows all of a box that just opened. */
-  showOpened(find: () => Element | null, wait?: number, shown?: (box: Element) => void): void
+  showOpened(find: () => HTMLElement | null, wait?: number): void
   scrollIntoDiffView(el: Element, options: ScrollIntoViewOptions): void
   revealZone(path: string, target: () => HTMLElement | null, height: (target: HTMLElement, top: number) => number, arrived?: () => void): void
   /** Opens the conversation tab, also from a folded list. */
@@ -1984,6 +1984,7 @@ export function wireBox(ta: HTMLTextAreaElement, key: string, placeholder: strin
   const example = on.drafts.has(key) ? undefined : composer?.example
   ta.value = on.drafts.get(key) ?? example ?? ''
   if (carets.has(key)) ta.setSelectionRange(...carets.get(key)!)
+  else if (example) ta.setSelectionRange(0, 0)
   /** What a dismissed suggestion is remembered by. */
   const offer = () => composer ?? replyTurn(key)
   const ghost = () => {
@@ -2381,15 +2382,8 @@ function compose(path: string, anchor?: LineAnchor, source?: Finding, quote?: Co
   }
   host.openFiles([path], 'inPlace', !!anchor)
   host.render()
-  const from = document.activeElement, epoch = focusEpoch
   // Wait for the measured height, or the buttons stay cut off.
-  host.showOpened(() => desk.composer === next ? document.querySelector('.gh-compose') : null, 150, (box) => {
-    if (epoch !== focusEpoch || !document.hasFocus() || document.activeElement !== from) return
-    const ta = box.querySelector('textarea')
-    if (!ta || document.activeElement === ta) return
-    ta.focus({ preventScroll: true })
-    ta.setSelectionRange(...(carets.get(key) ?? [ta.value === example ? 0 : ta.value.length, ta.value.length]))
-  })
+  host.showOpened(() => desk.composer === next ? document.querySelector('.gh-compose textarea') : null, 150)
 }
 
 function findingAnchor(file: ReviewFile, f: Finding): LineAnchor | undefined {

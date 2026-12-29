@@ -131,8 +131,7 @@ export function openHistory(path: string, anchor: LineAnchor, back: () => void, 
   }
   waiting = of.ref === 'head' && !left
   if (left) return void comeBack(o, left)
-  const from = document.activeElement, still = readingPlace()
-  const here = () => open === o && document.activeElement === from && still()
+  const here = readingPlace()
   const slow = waiting && setTimeout(() => {
     if (open !== o) return
     document.documentElement.classList.add('symbols-busy')
@@ -153,9 +152,7 @@ export function openHistory(path: string, anchor: LineAnchor, back: () => void, 
 function show(o: Open, here: () => boolean) {
   draw()
   render()
-  requestAnimationFrame(() => showOpened(() => here() ? o.el : null, 0, () => {
-    ;(commitsOf(o)[0] ?? o.el.querySelector<HTMLElement>('[role="feed"]') ?? o.el.querySelector<HTMLElement>('button'))?.focus({ preventScroll: true })
-  }, here))
+  showOpened(() => open === o ? commitsOf(o)[0] ?? o.el.querySelector<HTMLElement>('[role="feed"]') ?? o.el.querySelector('button') : null, 0, here)
 }
 /** The box as it was left for a commit's tab, before the review is drawn again (main.ts). False: these lines are another version's, or not on the page. */
 export function reopenHistory(left: LeftHistory): boolean {

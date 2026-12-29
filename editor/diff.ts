@@ -9,7 +9,7 @@ import { behaviorId, composerReturns, failNote, focusAnchor, focusSoon, type Com
 import { anchorLine, type DiffSide, dragLines, type LineAnchor, oldAnchor, rangeAnchor, showsAnchor } from '../src/gh-model'
 import { type Action, ariaKey, keyOf, keyStamp, locale, mac, t, withKey } from '../src/i18n'
 import { quoteOf, selectionBase, selectionChanged, selectionHead } from '../src/cursor/interact'
-import { allDrawn, cancelAnswerJump, endRestore, foldFile, openFileSection, readingPlace, render, foldForms, formKindsOff, hideForms, changedPlaces, fileSizes, focusBehavior, pickedBehavior, autoOpen, beforePress, cancelFarTravel, counts, cursor, explanationMarks, current, currentId, currentLine, diffEl, endedHold, farTravelActive, diffLoad, loadDiff, expanded, flash, focusFinding, focusMode, foldKept, holdDiff, holdZone, hub, isSplit, prefersSplit, lvl, mode, openInOrca, openSelectionAnswer, openTexts, putBack, readingOrder, restore, review, setCurrentLine, settleUntil, sevVar, splitRoom, typography } from './main'
+import { allDrawn, cancelAnswerJump, endRestore, foldFile, openFileSection, readingPlace, keepReadingScroll, render, foldForms, formKindsOff, hideForms, changedPlaces, fileSizes, focusBehavior, pickedBehavior, autoOpen, beforePress, cancelFarTravel, counts, cursor, explanationMarks, current, currentId, currentLine, diffEl, endedHold, farTravelActive, diffLoad, loadDiff, expanded, flash, focusFinding, focusMode, foldKept, holdDiff, holdZone, hub, isSplit, prefersSplit, lvl, mode, openInOrca, openSelectionAnswer, openTexts, putBack, readingOrder, restore, review, setCurrentLine, settleUntil, sevVar, splitRoom, typography } from './main'
 import { checksOf, delta, diffText, live, pendingAgentRequests, scrollToCurrent, walk } from './walk'
 import { deferFindingCardRedraw, earlierOpen, openSuggestions } from './cards'
 import { findingCard } from './finding-card'
@@ -1636,7 +1636,7 @@ export function addZone(
     if (!s) return
     fitHeight(s, true)
     if (restore || diffEl.scrollTop !== top) return // held in place there
-    diffEl.scrollTop = top + zone.heightInPx! - was
+    keepReadingScroll(() => { diffEl.scrollTop = top + zone.heightInPx! - was })
     zoneIsDrawn(inner.firstElementChild!)
   })
   let retired = false
@@ -1673,15 +1673,20 @@ export function showInZone(el: Element) {
   return true
 }
 
-/** A hold takes back other scrolls, so wait until it lets go. */
-export function showOpened(find: () => Element | null, wait = 0, shown?: (box: Element) => void, still = readingPlace()) {
-  if (wait) return void setTimeout(() => showOpened(find, 0, shown, still), wait)
-  if (restore?.anchor) return void requestAnimationFrame(() => showOpened(find, 0, shown, still))
-  const box = find()
-  if (!box) return
-  // When the reading place moved, leave it there and give the keyboard only to a box already in view.
-  if (still() && !showInZone(box)) scrollIntoDiffView(box, { block: 'nearest' })
-  if (shown && !farTravelActive() && box.getClientRects().length && !outOfView(box) && !scrolledAway(box)) shown(box)
+/** Wait for the target to be laid out while the same request still owns the view and keyboard. */
+export function showOpened(find: () => HTMLElement | null, wait = 0, here = readingPlace()) {
+  const show = (frames: number) => {
+    if (!here()) return
+    const field = find()
+    if (field && !restore?.anchor) {
+      const box = field.closest('.gh-compose, .line-history') ?? field
+      keepReadingScroll(() => { if (!showInZone(box)) scrollIntoDiffView(box, { block: 'nearest' }) })
+      if (here() && field.checkVisibility({ visibilityProperty: true }) && !outOfView(field) && !scrolledAway(field)) field.focus({ preventScroll: true })
+    }
+    if (frames && document.activeElement !== field) requestAnimationFrame(() => show(restore?.anchor ? frames : frames - 1))
+  }
+  if (wait) setTimeout(() => show(30), wait)
+  else requestAnimationFrame(() => show(30))
 }
 
 /** No text of the box is in view: Monaco hid its zone, only another part of its card is on screen, or the card's own scroll covers it. */

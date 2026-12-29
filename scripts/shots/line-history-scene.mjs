@@ -364,18 +364,25 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name, narro
   await ev('window.__late = true; window.__go = undefined')
   await key('t', 'KeyT')
   await wait('!!window.__go')
-  assert.equal(await ev(`(() => {
+  assert.equal(await ev(`(async () => {
     const pane = document.querySelector('.diff'), spacer = document.createElement('div');
     spacer.style.height = '1600px';
     pane.append(spacer);
     window.__historyPlace = { from: document.activeElement, top: pane.scrollTop, spacer };
+    const scrolled = () => new Promise(done => pane.addEventListener('scroll', done, { once: true }));
+    let moved = scrolled();
     pane.scrollTop += 300;
+    const by = pane.scrollTop - __historyPlace.top;
+    await moved;
+    moved = scrolled();
+    pane.scrollTop = __historyPlace.top;
+    await moved;
     __go();
-    return pane.scrollTop - __historyPlace.top;
+    return by;
   })()`), 300)
   await wait(`!!document.querySelector('${box}')`)
   await ev(`new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))`)
-  assert.equal(await ev('document.activeElement === __historyPlace.from'), true, 'scrolling alone keeps the original focus')
+  assert.equal(await ev('document.activeElement === __historyPlace.from'), true, 'going away and back keeps the original focus')
   await ev(`document.querySelector('${box} .icon-btn').click();
     const pane = document.querySelector('.diff');
     pane.scrollTop = __historyPlace.top;

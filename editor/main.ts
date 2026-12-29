@@ -1601,11 +1601,11 @@ function yOf({ file, line, no }: Omit<Place, 'y'>) {
   return placeTop(s, placeLine(s.sides, { line, no })) - diffEl.getBoundingClientRect().top + edgeNow()
 }
 const placeTop = (s: Section, line?: number) => line && s.editor && !s.host.hidden ? s.track.getBoundingClientRect().top + s.editor.getModifiedEditor().getTopForLineNumber(line) : s.section.getBoundingClientRect().top
-function placeRead(): Place | undefined {
+function placeRead(readCode = false): Place | undefined {
   const file = diffEl.scrollTop > 0 && readingOrder.reading()?.getAttribute('aria-label') // the top of the page stays the top
   const s = file && sections.get(file)
   if (!s) return
-  if (s.section.getBoundingClientRect().top >= diffEl.getBoundingClientRect().top || !s.editor || s.host.hidden) return { file, y: yOf({ file })! }
+  if (!s.editor || s.host.hidden || (!readCode && s.section.getBoundingClientRect().top >= diffEl.getBoundingClientRect().top)) return { file, y: yOf({ file })! }
   syncScroll(s)
   // The line before the first whole one: above a card at the top, so the card stays too.
   let first = Math.max(1, (s.editor.getModifiedEditor().getVisibleRanges()[0]?.startLineNumber ?? 1) - 1)
@@ -1616,31 +1616,47 @@ function placeRead(): Place | undefined {
   const no = s.sides.newNos[line - 1]
   return { file, y: yOf({ file, line, no })!, line, ...(no ? { no } : {}) }
 }
-/** Whether the content under the reader is still in the same place in the diff. */
+let showing: ((own?: boolean) => boolean) | undefined
+/** A show request cannot take back a move, even after the reader returns. */
 export function readingPlace() {
-  const nav = destination, source = review, head = review?.github?.headSha ?? readHead(review?.repo)
-  const at = placeRead(), top = diffEl.scrollTop, edge = edgeNow()
-  return () => {
-    if (nav !== destination || travelling || diffEl.hidden || !source || !review || !sameReview(source, review)
-      || head !== (review.github?.headSha ?? readHead(review.repo))) return false
-    if (!at) return Math.abs(diffEl.scrollTop - top) <= 3
-    const s = sections.get(at.file)
-    if (!s?.section.isConnected || (at.line && (!s.editor || s.host.hidden || (at.no && !s.sides.newNos.includes(at.no))))) return false
-    const now = yOf(at)
-    return now !== undefined && Math.abs(now - edgeNow() - (at.y - edge)) <= 3
+  const nav = destination, source = review, from = document.activeElement
+  const head = () => review?.github?.headSha ?? readHead(review?.repo)
+  const sha = head()
+  let top = diffEl.scrollTop, at = placeRead(true), edge = edgeNow()
+  const here = (own = false) => {
+    if (showing !== here) return false
+    const now = diffEl.scrollTop, max = diffEl.scrollHeight - diffEl.clientHeight
+    const y = at && yOf(at)
+    if (travelling || nav !== destination || diffEl.hidden || !source || !review || !sameReview(source, review)
+      || sha !== head() || !document.hasFocus() || from?.matches(BOX)
+      || (document.activeElement !== document.body && document.activeElement !== from)
+      || (!own && now !== top && !(top > max && Math.abs(now - max) <= 1)
+        && !(at && y !== undefined && Math.abs(y - edgeNow() - (at.y - edge)) <= 0.5))) {
+      showing = undefined
+      return false
+    }
+    if (own || now !== top) (top = now, at = placeRead(true), edge = edgeNow())
+    return true
   }
+  return showing = here
 }
-diffEl.addEventListener('scroll', () => ((lineLate = false), undrawn.size && drawSeen(), keepScroll()), { passive: true })
+export function keepReadingScroll(change: () => void) {
+  showing?.()
+  change()
+  showing?.(true)
+}
+addEventListener('focusin', () => showing?.())
+diffEl.addEventListener('scroll', () => (showing?.(), (lineLate = false), undrawn.size && drawSeen(), keepScroll()), { passive: true })
 slots.list.addEventListener('scroll', keepScroll, { capture: true, passive: true })
 export function putBack(at: ScrollRestore | undefined = restore) {
   if (!at) return
   const anchor = at.anchor?.()
-  if (anchor) anchor.scroller.scrollTop = anchor.top
+  if (anchor) keepReadingScroll(() => { anchor.scroller.scrollTop = anchor.top })
   else if (!at.placed) {
     const now = at.read && yOf(at.read)
     const top = now === undefined ? at.diff : Math.max(0, diffEl.scrollTop + now - at.read!.y)
     if (now !== undefined) roomBelow(top)
-    diffEl.scrollTop = top
+    keepReadingScroll(() => { diffEl.scrollTop = top })
   }
   const l = plist()
   if (l) l.scrollTop = at.list && at.list + inviteRoom()
@@ -1686,7 +1702,7 @@ function drawLine(from?: ReturnType<typeof readFrom>) {
       if (now !== at || diffEl.scrollTop !== now) return // held on screen there
     }
     const by = moved + (from?.grown() ?? 0)
-    if (by) diffEl.scrollTop = at + by
+    if (by) keepReadingScroll(() => { diffEl.scrollTop = at + by })
   }
 }
 /** For what changes the height of something in the diff outside a redraw: the code being read stays where it is on screen. */
@@ -1762,7 +1778,7 @@ function keepTopFile(r: Review) {
       const now = (turned ? x.head : x.section).getBoundingClientRect().top - edge()
       const top = Math.max(0, diffEl.scrollTop + now - want)
       roomBelow(top)
-      diffEl.scrollTop = top
+      keepReadingScroll(() => { diffEl.scrollTop = top })
       at = diffEl.scrollTop
     }
     const hold = (was: number) => { if (was === at) place() }
@@ -3382,7 +3398,7 @@ cursor = mountCursor({
     behavior = pickedBehavior = undefined
     render()
     refreshBehaviorWidgets()
-    diffEl.scrollTop = scroll
+    keepReadingScroll(() => { diffEl.scrollTop = scroll })
   },
   orderPoint: readingOrder.point,
   orderModeChanged: render,

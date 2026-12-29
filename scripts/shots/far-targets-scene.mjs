@@ -278,6 +278,7 @@ export async function scene({ ev, cdp, key, sleep, OUT }) {
   ]) {
     await ev(`(() => {
       const ask = document.querySelector('[data-anchor="ask-file:src/widget-${n}.tsx"]'), head = ask.closest('.file-head');
+      ask.focus({ preventScroll: true });
       ask.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
       ${input};
       return true;
@@ -289,7 +290,9 @@ export async function scene({ ev, cdp, key, sleep, OUT }) {
   for (const n of ['24', '01']) {
     const focused = await ev(`${diff}.classList.contains('focus')`)
     await ev(`(() => {
-      document.querySelector('[data-anchor="ask-file:src/widget-${n}.tsx"]').click();
+      const ask = document.querySelector('[data-anchor="ask-file:src/widget-${n}.tsx"]');
+      ask.focus({ preventScroll: true });
+      ask.click();
       document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); // leaves the box, so F is no text
       document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', code: 'KeyF', bubbles: true }));
       return true;
@@ -301,7 +304,8 @@ export async function scene({ ev, cdp, key, sleep, OUT }) {
 
   const failures = []
   const last = '.file[aria-label="src/widget-24.tsx"] .gh-compose'
-  const openLast = `document.querySelector('[data-anchor="ask-file:src/widget-24.tsx"]').click()`
+  const askLast = `document.querySelector('[data-anchor="ask-file:src/widget-24.tsx"]')`
+  const openLast = `${askLast}.focus({ preventScroll: true }); ${askLast}.click()`
   await start(1200)
   const layout = await ev(`(async () => {
     const pane = ${diff}, above = document.createElement('div'), inner = document.createElement('div');
@@ -366,6 +370,85 @@ export async function scene({ ev, cdp, key, sleep, OUT }) {
     assert.ok(await ev(`!!document.querySelector('${last}')`), name)
     if (Math.abs(await top() - moved[1]) > 3 || await ev(withinDiff(last))) failures.push(name + ': scroll')
     if (await ev(`document.activeElement.matches('${last} textarea')`)) failures.push(name + ': focus')
+  }
+  const field = `document.querySelector('${last} textarea')`
+  const closeLast = async () => {
+    await ev(`document.querySelector('${last} .gh-row button')?.click()`)
+    await wait(`!${field}`)
+  }
+  const nearLast = async () => {
+    await closeLast()
+    await start(0)
+    await pressGlide(farFile)
+  }
+  await nearLast()
+  const small = await ev(`(() => {
+    const pane = ${diff};
+    ${openLast};
+    pane.dispatchEvent(new WheelEvent('wheel', { bubbles: true, deltaY: 4 }));
+    return pane.scrollTop += 4;
+  })()`)
+  await sleep(400)
+  assert.ok(await ev(`(() => {
+    const box = ${field}.getBoundingClientRect(), pane = ${diff}.getBoundingClientRect();
+    return box.bottom > pane.top && box.top < pane.bottom;
+  })()`), 'the small wheel leaves the textarea on screen')
+  if (await top() !== small || await ev(`document.activeElement === ${field}`)) failures.push('a small wheel with the box still in view')
+
+  await closeLast()
+  await start(0)
+  await ev(`(() => {
+    const controls = document.createElement('div');
+    controls.id = 'other-fields';
+    controls.style.cssText = 'position:fixed;top:200px;left:500px';
+    controls.innerHTML = '<button tabindex="1">Other</button><input tabindex="2">';
+    document.body.append(controls);
+    controls.firstElementChild.focus({ preventScroll: true });
+    ${askLast}.click();
+  })()`)
+  await key('Tab', 'Tab')
+  await wait(`document.activeElement === document.querySelector('#other-fields input')`)
+  const other = await top()
+  await sleep(400)
+  if (await top() !== other || !await ev(`document.activeElement === document.querySelector('#other-fields input')`)) failures.push('Tab kept the other input and its place')
+  await ev(`document.querySelector('#other-fields').remove()`)
+
+  await closeLast()
+  const clamped = await ev(`(async () => {
+    const pane = ${diff}, tail = document.createElement('div');
+    tail.style.height = '1000px';
+    pane.append(tail);
+    pane.scrollTop = pane.scrollHeight;
+    await new Promise(requestAnimationFrame);
+    document.querySelector('[data-anchor="ask-file:src/widget-01.tsx"]').click();
+    const before = pane.scrollTop;
+    tail.remove();
+    return before - pane.scrollTop;
+  })()`)
+  assert.ok(clamped >= 500, 'the browser clamps the bottom after only layout changes')
+  await sleep(400)
+  if (!await ev(withinDiff('.file[aria-label="src/widget-01.tsx"] .gh-compose'))) failures.push('a bottom clamp kept the show request')
+
+  await ev(`document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    document.querySelector('.gh-compose .gh-row button').click()`)
+  await wait(`!document.querySelector('.gh-compose')`)
+  await key('s', 'KeyS')
+  await wait(`!!document.querySelector('.monaco-diff-editor.side-by-side')`)
+  for (const left of [false, true]) {
+    await nearLast()
+    await ev(`(() => {
+      ${openLast};
+      const pane = ${diff}, box = ${field}.closest('.gh-compose');
+      box.style.display = 'none';
+      window.__lateBox = new Promise(done => {
+        setTimeout(() => { if (${left}) pane.scrollTop -= 100 }, 190);
+        setTimeout(() => { box.style.display = ''; done(pane.scrollTop) }, 240);
+      });
+    })()`)
+    const after = await ev('window.__lateBox')
+    await sleep(200)
+    assert.ok(await ev(`!!${field}?.getClientRects().length`), 'the Split textarea has been laid out')
+    if (await ev(`document.activeElement === ${field}`) === left || (left && await top() !== after)) failures.push(left ? 'a late Split box after the reader left' : 'a late Split box takes the keyboard')
   }
   assert.deepEqual(failures, [], 'the view follows the reading place, regardless of input')
   console.log('PASS far-targets')
