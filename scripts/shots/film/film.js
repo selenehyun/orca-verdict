@@ -118,7 +118,7 @@
     css($('#ring'), { opacity: p.ring ? .65 * (1 - p.ring) : 0, transform: `translate(${p.x}px, ${p.y}px) scale(${.45 + .75 * p.ring})` })
     css($('#later'), { opacity: toggled(t, F.later) })
     css($('#stage'), { opacity: 1 - end, transform: `translateY(${70 * end}px)` }); css($('#title'), { opacity: 1 - clamp(end * 1.6) }); css($('#brand'), { opacity: 1 - clamp(end * 1.6) })
-    const show = ease((t - F.end[0] - .5) / .55); css($('#end'), { opacity: show, transform: `translateY(${30 * (1 - show)}px)`, visibility: show ? 'visible' : 'hidden' })
+    const show = part(t, F.endCard); css($('#end'), { opacity: show, transform: `translateY(${30 * (1 - show)}px)`, visibility: show ? 'visible' : 'hidden' })
   }
   let ok = false, last = 0
   const ready = (async () => {

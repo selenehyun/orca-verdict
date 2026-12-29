@@ -28,6 +28,6 @@
     /** The agent's tab: beside the review, then behind it. */
     agent: { visits: [{ el: '#agent', in: [4.4, .65], out: [9.55, .65], lines: [0, 5.6, 6.3, 7, 8, 8.8], wait: 'Reviewing' }, { el: '#agent2', in: [32.8, .6], out: [34.15, .55], lines: [0, 33, 33.2, 33.4, 33.6], wait: 'Fixing', done: 33.85 }],
       tab: [9.8, 32.8, 34.35], done: [24.15, 32.75, 33.9] },
-    later: [24.2, 25.9, 34.2, 35.3], bar: [31.1, .5], dialog: [31.95, .35], sent: 32.75, end: [37.35, .6]
+    later: [24.2, 25.9, 34.2, 35.3], bar: [31.1, .5], dialog: [31.95, .35], sent: 32.75, end: [37.35, .6], endCard: [37.85, .55]
   }
 })()

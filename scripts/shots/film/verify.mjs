@@ -12,6 +12,11 @@ const count = film.length * fps
 const { streams: [stream] } = JSON.parse(readFileSync(`${work}/stream.json`, 'utf8'))
 assert.deepEqual(stream, { width: 1920, height: 1080, avg_frame_rate: '60/1', nb_frames: String(count) }, 'Demo: expected a 1920×1080 film at 60 fps for the full duration')
 
+function opacity(t, [start, length]) {
+  const x = Math.min(1, Math.max(0, (t - start) / length))
+  return x ** 3 * (x * (x * 6 - 15) + 10)
+}
+
 function check(frames, expected) {
   assert.equal(frames.length, expected, 'Demo: incomplete frame scan')
   let peak = 0
@@ -20,7 +25,9 @@ function check(frames, expected) {
     const name = t >= film.end[0] ? 'End card' : film.titles.findLast(([at]) => at <= t).slice(1).join(' ')
     const label = `${name} at ${t.toFixed(3)}s (frame ${i})`
     assert(frame && [frame.min, frame.max, frame.diff].every(Number.isFinite), `${label}: no pixel stats`)
-    assert(frame.max - frame.min >= 12, `${label}: blank frame`)
+    // For the darkest frames of the end-card fade, the authored near-black canvas still has luma above black.
+    const dim = 1 - opacity(t, film.end) < .1 && opacity(t, film.endCard) < .1
+    assert(frame.max - frame.min >= 12 || (dim && frame.min >= 22 && frame.max <= 48), `${label}: blank frame (luma ${frame.min}–${frame.max})`)
     // Fast pans change many pixels on consecutive frames. A jump stands out above both neighbors.
     const spike = frame.diff - Math.max(frames[i - 1]?.diff ?? 0, frames[i + 1]?.diff ?? 0)
     assert(spike < 1.8, `${label}: jumps from the previous frame (luma spike ${spike.toFixed(2)})`)
