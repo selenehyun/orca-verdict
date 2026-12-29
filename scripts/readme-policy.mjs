@@ -16,7 +16,13 @@ const userFacing = files.some((path) =>
 ) || (files.includes('orca-plugin.json') &&
   JSON.stringify(contributes(mergeBase)) !== JSON.stringify(contributes(head)))
 
-if (userFacing && !files.includes('README.md') && !hasReason(git('log', '-1', '--format=%B', head))) {
+const documentsChange = () => {
+  const patch = git('diff', '--no-ext-diff', '--no-textconv', '--find-renames', '--diff-filter=AMR',
+    '--ignore-blank-lines', '--ignore-space-at-eol', '--unified=0', mergeBase, head, '--',
+    'README.md', ':(glob)docs/features/*.md')
+  return /^@@ /m.test(patch)
+}
+if (userFacing && !documentsChange() && !hasReason(git('log', '-1', '--format=%B', head))) {
   let body = process.env.PR_BODY
   if (body === undefined && head === 'HEAD') {
     try {
@@ -26,7 +32,7 @@ if (userFacing && !files.includes('README.md') && !hasReason(git('log', '-1', '-
     }
   }
   if (!hasReason(body ?? '')) {
-    console.error('Update README.md for this user-facing change or add “README: no change needed — <reason>” to the latest commit message or PR body.')
+    console.error('Update README.md or a feature page for this user-facing change or add “README: no change needed — <reason>” to the latest commit message or PR body.')
     process.exitCode = 1
   }
 }

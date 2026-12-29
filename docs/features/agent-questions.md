@@ -1,0 +1,32 @@
+# Ask an agent
+
+<img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.11.0/ask-selection.gif" alt="Dragging over the cart subtotal reveals the question button, which opens a box for the selected code." width="720">
+
+Drag to select code and use **Ask about the selection** beside it. The answer opens under the lines. The same area has the button for a [GitHub comment](submit-review.md).
+
+## Ask about a whole file
+
+<img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.11.0/ask-file.gif" alt="The cart file’s question button opens an input, then the answer appears below the header." width="720">
+
+Press the question icon in a file's header. The agent reads the file, and its answer opens right under the header.
+
+## Follow up
+
+Where a comment box has the GitHub mark, a question box has the icon of the agent that gets the question. Ask an agent about a GitHub thread, and its answer can suggest a reply in grey in the reply box, written from your side as the author or a reviewer. Press `Tab` to use it, edit it, then press reply to post it. **Ask a follow-up** at the end of an answer opens a question box there.
+
+You can ask for an edit in a PR question card and approve it there once the agent proposes one. A new agent does the work in the PR's workspace while your review stays where it is, and its result appears in the card.
+
+See [inline questions and answers](../reference.md#묻기-answered-on-the-spot) and [agent setup and availability](../reference.md#agent-clis).
+
+## Other help in a review
+
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="../../assets/readme/explain-light.png">
+  <img src="../../assets/readme/explain-dark.png" alt="Two selected lines of code with a short explanation open beside them">
+</picture>
+
+The **agent cursor** can suggest where to start and summarize the diff. Select code to get a saved explanation. See [cursor controls](../reference.md#the-agent-cursor). **Cursor features…** in View settings shows each thing it does with a short animation and [a switch to turn it off](../reference.md#six-switches). All are on by default. It also shows how often each came up in the last 30 days and what you did with it. It keeps only these [counts and times](../reference.md#usage-record) on this computer until you turn that off.
+
+To check how a PR changes behavior, open the **Findings** tab. Read up to three agent suggestions beside the code, move through them with `J` and `K`, or open one and press **Ask** to ask about it. Answers appear under the same line, across both columns in split view. **Changed behavior** is on by default, uses your Claude login and tokens for each PR, and can miss important changes. Turn it off in Settings → Plugins → Verdict.
+
+With **Agent for the plugin's own calls** set to **Auto**, a signed-in Codex CLI can explain a selection or finding and run a check when Claude reaches its usage limit. The answer shows which agent took over and when the limit resets, if known. A specific agent choice turns off automatic switching. Selections start with Claude in every mode.
