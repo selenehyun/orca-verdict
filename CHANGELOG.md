@@ -3,6 +3,8 @@
 ## Unreleased
 
 - **Clearer comment and question boxes.** Close a new box with the top-right ×. A thread separates the agent question from the GitHub reply, with edit and delete icons beside your comments.
+- **Make a stack from related pull requests.** Open **Preview stack** under the merge button in **Conversation** and review which pull requests will be linked.
+
 - **Review stacked pull requests.** Open the stack from the review header and see which pull requests would merge together at the end of the Conversation tab.
 
 - **Look for programs outside the checkout under review.** Verdict skips those folders when it searches your `PATH`.

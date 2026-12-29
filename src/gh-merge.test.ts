@@ -234,7 +234,7 @@ test('a lost answer reads the PR again and never merges twice', async () => {
   assert.equal((await press({ answer: said({ type: 'UNPROCESSABLE', message: 'Pull Request is not mergeable' }), states: ['OPEN'] })).out, 'graphql')
 })
 
-type Tabs = { poll(i: number, uuid: string): Promise<import('./gh-model').StackMergeResult>; reply(i: number): Promise<import('./github').Applied>; reopen(i: number): Promise<void>; stack(i: number, refresh?: true): Promise<{ unread?: true; stack?: import('./gh-model').PrStack; result?: import('./gh-model').StackMergeResult }>; sendStack(i: number, id: string, stack: import('./gh-model').PrStack): Promise<import('./github').Applied | string>; phase(name: string): Promise<void>; send: (tab: number, id: string) => Promise<string | undefined>; info: (tab: number, lost?: { head: string; at: number }) => Promise<MergeInfo | undefined>; merges: () => Promise<string>; land: (state?: 'CLOSED') => Promise<void>; told: () => unknown[] }
+type Tabs = { readingCreate(): Promise<boolean>; sendCreate(i: number, id: string): Promise<import('./github').Applied | string>; poll(i: number, uuid: string): Promise<import('./gh-model').StackMergeResult>; reply(i: number): Promise<import('./github').Applied>; reopen(i: number): Promise<void>; stack(i: number, refresh?: true): Promise<{ unread?: true; stack?: import('./gh-model').PrStack; result?: import('./gh-model').StackMergeResult }>; sendStack(i: number, id: string, stack: import('./gh-model').PrStack): Promise<import('./github').Applied | string>; phase(name: string): Promise<void>; send: (tab: number, id: string) => Promise<string | undefined>; info: (tab: number, lost?: { head: string; at: number }) => Promise<MergeInfo | undefined>; merges: () => Promise<string>; land: (state?: 'CLOSED') => Promise<void>; told: () => unknown[] }
 /** Two tabs of one PR on the real worker, with a `gh` whose merge says so (or, `lost`, times out and lands only with `land`). */
 async function twoTabs(lost: boolean, go: (tabs: Tabs) => Promise<void>, pr = {}, stacked = false) {
   const { root } = await makeRepo()
@@ -251,6 +251,22 @@ const uuid = '630b9d5e-3f2a-4f7e-8b0c-2d5f9a8c1e42'
 const phaseFile = ${JSON.stringify(join(bin,'phase'))}
 const phase = fs.existsSync(phaseFile) ? fs.readFileSync(phaseFile, 'utf8') : ''
 const reply = (status, payload) => { process.stdout.write('HTTP/2.0 ' + status + ' Test\\nX: 1\\n\\n' + JSON.stringify(payload)); process.exit(status >= 400 ? 1 : 0) }
+if (stackMode && process.argv.at(-1) === 'repos/o/r/stacks') {
+  fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(input.pull_requests))
+  if (phase === 'create-lost' || phase === 'create-wait') process.exit(1)
+  if (phase === 'create-refused') reply(422, { message: 'Validation failed' })
+  if (phase === 'create-shaped') reply(201, { number: 4, pull_requests: [null] })
+  process.stdout.write('HTTP/2.0 201 Test\\nX: 1\\n\\n{')
+  process.exit()
+}
+if (stackMode && process.argv.at(-1).startsWith('repos/o/r/stacks?')) reply(200, [])
+if (stackMode && query?.includes('pullRequests(states: OPEN')) {
+  reply(200, { data: { viewer: { login: 'me' }, repository: { viewerPermission: 'WRITE', isArchived: false,
+    defaultBranchRef: { name: 'main' }, pullRequests: { pageInfo: { hasNextPage: false }, nodes: [6, 7, 8].map((number) => ({
+      number, title: 'Cart', headRefName: 'cart/' + number, baseRefName: number === 6 ? 'main' : 'cart/' + (number - 1),
+      headRefOid: ${JSON.stringify(HEAD)}, isCrossRepository: false, stack: null, stackEntry: null
+    })) } } } })
+}
 if (stackMode && process.argv.at(-1).endsWith('/merge-async')) {
   fs.appendFileSync(${JSON.stringify(log)}, 'x')
   if (phase === 'lost') process.exit(1)
@@ -278,8 +294,16 @@ if (stackMode && query.includes('entries(first: 100)')) {
     headRefOid: phase === 'pushed' ? 'c'.repeat(40) : ${JSON.stringify(HEAD)}, state: number === 7 && phase === 'closed' ? 'CLOSED' : number === 7 && phase === 'landed' ? 'MERGED' : 'OPEN',
     mergeStateStatus: 'CLEAN', isDraft: false, isInMergeQueue: false, isMergeQueueEnabled: false
   } }))
-  p.repository.pullRequest.stack = phase === 'unstacked' ? null : { number: 4, size: 2, baseRefName: 'main', entries: { nodes: layers } }
-  say(p)
+  p.repository.pullRequest.stack = phase === 'unstacked' || (phase.startsWith('create-') && phase !== 'create-visible') ? null : { number: 4, size: 2, baseRefName: 'main', entries: { nodes: layers } }
+  if (phase === 'create-wait' && fs.readFileSync(${JSON.stringify(log)}, 'utf8')) {
+    fs.writeFileSync(${JSON.stringify(log + '.read')}, 'reading')
+    const deadline = Date.now() + 8000
+    const waiting = setInterval(() => {
+      if (fs.readFileSync(phaseFile, 'utf8') === 'create-wait' && Date.now() < deadline) return
+      clearInterval(waiting)
+      say(p)
+    }, 10)
+  } else say(p)
 }
 else if (stackMode && query.includes('p6: pullRequest')) say({ viewer: { login: 'me' }, repository: { p6: { state: 'OPEN' }, p7: { state: 'OPEN' } } })
 else if (query.includes('addPullRequestReviewThreadReply')) say({ addPullRequestReviewThreadReply: { comment: {
@@ -324,6 +348,16 @@ else { const m = ${JSON.stringify(meta())}; Object.assign(m.repository.pullReque
       await load(0)
       await load(1)
       await go({
+        readingCreate: async () => {
+          for (let attempt = 0; attempt < 200; attempt++) {
+            if (await readFile(log + '.read', 'utf8').catch(() => '')) return true
+            await new Promise((resolve) => setTimeout(resolve, 25))
+          }
+          return false
+        },
+        sendCreate: (i, id) => worker.request('gh.mutate', { ...tabs[i]!, key: keys[i]!, id, ...seen, mutation: {
+          op: 'createStack', through: 7, offer: { base: 'main', entries: [6, 7, 8].map((number) => ({ number, title: 'Cart', branch: `cart/${number}`, head: HEAD, state: 'OPEN' as const })) }
+        } }, editor).catch((e: Error) => /gh\.err\.\w+/.exec(e.message)?.[0] ?? e.message),
         reopen: async (i) => {
           tabs[i] = { verdictFrame: `reopened-tab-${i}` }
           await load(i)
@@ -450,6 +484,40 @@ test('the sending tab can read a refusal after another tab reads the list and th
   assert.deepEqual(await stack(0), {})
   assert.deepEqual(await poll(0, uuid), { status: 'failed', message: 'The stack changed' })
   assert.equal(await merges(), 'x')
+}, {}, true))
+
+test('a lost creation keeps its lock through the first read and warns an old preview', () => twoTabs(false, async ({ readingCreate, stack, sendCreate, phase, merges }) => {
+  await phase('create-wait')
+  const first = sendCreate(0, 'lost')
+  try {
+    assert.equal(await readingCreate(), true)
+    assert.equal(await sendCreate(1, 'while-reading'), 'gh.err.busy')
+  } finally {
+    await phase('unstacked')
+  }
+  assert.equal(await first, 'gh.err.unknownOutcome')
+  assert.equal(await sendCreate(1, 'old-preview'), 'gh.err.unknownOutcome')
+  assert.equal(await merges(), '[6,7]')
+  await phase('create-visible')
+  assert.equal((await stack(1, true)).result, undefined)
+  const updated = await sendCreate(0, 'old-preview-after-read')
+  assert.equal(typeof updated === 'object' && updated.stackChanged?.number, 4)
+  assert.equal(await merges(), '[6,7]')
+}, {}, true))
+
+test('worker keeps a creation warning until a fresh read, including a wrongly shaped 201', () => twoTabs(false, async ({ stack, sendCreate, phase, merges }) => {
+  await phase('create-refused')
+  assert.equal(await sendCreate(0, 'refused'), 'gh.err.invalid')
+  for (const mode of ['create-broken', 'create-shaped', 'create-lost']) {
+    await phase(mode)
+    assert.equal(await sendCreate(0, mode), 'gh.err.unknownOutcome')
+    assert.deepEqual((await stack(1)).result, { status: 'unknown', creation: true })
+    await phase('unread')
+    assert.equal((await stack(1, true)).result?.status, 'unknown')
+    await phase('unstacked')
+    assert.deepEqual(await stack(1, true), {})
+  }
+  assert.equal(await merges(), '[6,7][6,7][6,7][6,7]')
 }, {}, true))
 
 test('worker reports final async merge answers and holds broken or lost answers', async () => {
