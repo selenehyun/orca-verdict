@@ -13,6 +13,7 @@ function seed() {
     story('Dialog', 1, 'views'), story('Task list', 2, 'views'),
     ...['Archived', 'Mine', 'Priority', 'Loading', 'Selected', 'Overview'].map((name, i) => story(name, i + 8, 'views', true))
   ]
+  if (sessionStorage.getItem('thin-picture')) screens.splice(0, screens.length, ...JSON.parse(sessionStorage.getItem('thin-picture')).map(({ name }, i) => story(name, 20 + i, 'board')))
   if (sessionStorage.getItem('broken-picture')) {
     const { base: _base, ...added } = story('Added', 14, 'board')
     screens.unshift(added)
@@ -57,6 +58,18 @@ function seed() {
     } })
   }
   const make = (id, head) => {
+    if (id >= 20) {
+      const { size: [width, height], line } = JSON.parse(sessionStorage.getItem('thin-picture'))[id - 20]
+      const canvas = Object.assign(document.createElement('canvas'), { width, height })
+      const g = canvas.getContext('2d')
+      g.fillStyle = '#f4f4f4'
+      g.fillRect(0, 0, width, height)
+      g.fillStyle = '#fff'
+      for (let y = 40; y + 120 < height; y += 160) g.fillRect(60, y, width - 120, 120)
+      g.fillStyle = '#555'
+      if (head) g.fillRect(...line)
+      return canvas
+    }
     const w = id === 3 ? 1600 : 1200
     const h = id === 3 ? 400 : id === 2 ? head ? 5000 : 4900 : 800
     const canvas = Object.assign(document.createElement('canvas'), { width: w, height: h })
@@ -189,7 +202,7 @@ function seed() {
         }
         if (window.__pictureGate && name === '1.base.png') await window.__pictureGate
         const [id, side] = name.split('.')
-        return { data: make(Number(id), Number(id) <= 3 && side === 'head').toDataURL() }
+        return { data: make(Number(id), (Number(id) <= 3 || Number(id) >= 20) && side === 'head').toDataURL() }
       }
     })
   } })
@@ -287,7 +300,7 @@ export async function scene({ ev, cdp, sleep, logs, OUT }) {
   const wide = '.wide .screens'
   await at('Task list', wide)
   await wait(`document.querySelector('.wide .screens-crop')?.scrollTop > 500`)
-  await wait(`!!document.querySelector('.wide .screens-pixel-guide')`)
+  await wait(`!!document.querySelector('.wide [data-picture-side="head"] .screens-paint')`)
   await sleep(250)
   assert.deepEqual(await maskPixels([[600, 3578], [600, 3560]], '.wide [data-picture-side="head"] .screens-paint', 1200, 5000), [[60, 255, 110, 255], [0, 0, 0, 166]])
   await header(wide)
@@ -386,4 +399,53 @@ export async function scene({ ev, cdp, sleep, logs, OUT }) {
   await at('Workspace / same')
   await wait(`document.querySelector(${JSON.stringify(position)})?.title === '변경 1개 · 변경 없음 1개'`)
   assert.equal(await ev(`document.querySelector(${JSON.stringify(position)}).textContent`), '2 / 2', 'a retry in the snapshot box also reorders its component box')
+
+  // A changed line one pixel thick shows in green at its own place, and nothing else is green.
+  const lines = [
+    { name: 'Row', size: [1280, 800], line: [320, 401, 640, 1] }, { name: 'Column', size: [1280, 800], line: [641, 200, 1, 400] },
+    { name: 'Long row', size: [1200, 5000], line: [300, 3571, 600, 1] }, { name: 'Long column', size: [1200, 5000], line: [601, 3500, 1, 200] }
+  ]
+  await ev(`sessionStorage.removeItem('shared-picture'); sessionStorage.setItem('thin-picture', ${JSON.stringify(JSON.stringify(lines))}); true`)
+  await cdp('Page.reload')
+  await wait(`!!document.querySelector(${JSON.stringify(opener)})`)
+  if (await ev(`document.querySelector(${JSON.stringify(opener)}).ariaExpanded !== 'true'`)) await press(opener)
+  /** In screen pixels, over the after picture: where the line is, the box around all that is green, and its strongest green. */
+  const greens = async (where, { size: [width, height], line: [x, y, w, h] }) => {
+    const { data } = await cdp('Page.captureScreenshot')
+    return ev(`(async () => {
+      const slot = document.querySelector(${JSON.stringify(where + ' [data-picture-side="head"] .screens-shot')})
+      const [outer, frame, view] = [slot, slot.querySelector('.screens-frame'), slot.closest('.wide') ?? document.querySelector('.diff')].map((el) => el.getBoundingClientRect())
+      const img = new Image(); img.src = 'data:image/png;base64,' + ${JSON.stringify(data)}; await img.decode()
+      const g = Object.assign(document.createElement('canvas'), { width: img.width, height: img.height }).getContext('2d')
+      g.drawImage(img, 0, 0)
+      const left = Math.ceil(outer.left), top = Math.ceil(Math.max(outer.top, view.top)), right = Math.floor(outer.right), bottom = Math.floor(Math.min(outer.bottom, view.bottom, innerHeight))
+      const { data } = g.getImageData(left, top, right - left, bottom - top)
+      const place = [frame.left + ${x / width} * frame.width, frame.top + ${y / height} * frame.height, frame.left + ${(x + w) / width} * frame.width, frame.top + ${(y + h) / height} * frame.height]
+      const box = [Infinity, Infinity, -1, -1]
+      let peak = 0
+      for (let i = 0; i < data.length; i += 4) {
+        const green = data[i + 1] - Math.max(data[i], data[i + 2])
+        if (green < 12) continue
+        const px = left + i / 4 % (right - left), py = top + Math.floor(i / 4 / (right - left))
+        box[0] = Math.min(box[0], px); box[1] = Math.min(box[1], py); box[2] = Math.max(box[2], px + 1); box[3] = Math.max(box[3], py + 1)
+        peak = Math.max(peak, green)
+      }
+      return { place, box, peak }
+    })()`)
+  }
+  for (const line of lines) {
+    for (const where of [box, wide]) {
+      await at(line.name, where)
+      if (where === box) await wait(`document.querySelector(${JSON.stringify(box)}).ariaLabel.includes('바뀐 곳')`)
+      await wait(`!!document.querySelector(${JSON.stringify(where + ' [data-picture-side="head"] .screens-paint')})`)
+      await sleep(250)
+      const { place, box: green, peak } = await greens(where, line)
+      const said = `${line.name}, ${where === wide ? 'wide' : 'side by side'}: ${JSON.stringify({ place, green, peak })}`
+      assert.ok(peak >= 100, `the change is lost: ${said}`)
+      assert.ok(green.every((edge, i) => Math.abs(edge - place[i]) <= 1.5), `green off the change: ${said}`)
+      if (where === box) await press(control('wide'))
+      else await press('[data-anchor="wide.close"]')
+    }
+    await press(control('next'))
+  }
 }

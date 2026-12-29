@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **See what changed in before and after images.** Side by side dims both images around changed areas and marks changed pixels in green on the after image. Turn off **Highlight** above either image for the original colors. Long images open at the first change, and changed stories come first.
+- **Highlight** marks only the places that changed. A line one pixel thick shows in full green where it is.
 
 ## 0.17.0
 
