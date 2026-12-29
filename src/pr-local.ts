@@ -13,7 +13,7 @@ import { fetchRemotes } from './agent-session'
 import { MCP_NAME } from './build.mjs'
 import { agentPicker, inWorkspace, launch, nothingTyped, removeWorktree, reviewMdDraft, sessionIn, STARTING_MS } from './handoff'
 import { execProgram, FETCH_MS, gitFetch, lineOf, timeLeft, tooLate } from './git'
-import { GhError, ghExec, githubAccount, githubCom, prOfHead, type PrRef, viewerNow } from './github'
+import { GhError, ghExec, githubAccount, githubCom, prOfHead, type GitHub, type PrRef, viewerNow } from './github'
 import { explicitState, githubSearchOf, searchOf, validSet } from './pr-filters'
 import { byName, hiddenRepos, rehide, withoutMerged } from './pr-labels'
 import { SEARCH_LIMIT, SEARCH_PAGE, namedProjects, searchInput, textSearch } from './pr-search'
@@ -388,7 +388,7 @@ export function reviewMdDrafts(orca: OrcaWorkerApi, deps: { autoOpened: Set<stri
   async function remove(d: Draft, ws: Ws) {
     try {
       if (d.stays || !await isOurs(d, ws)) throw new Error(`${ws.name} is kept`)
-      await removeWorktree(d.id)
+      await removeWorktree(d.id, ws.path)
     } catch (e) {
       // For good: a person who was there once may come back to it.
       if (!d.stays) (d.stays = true), await save(), failed(e)
@@ -849,9 +849,10 @@ export function sidebarRequests(
   orca: OrcaWorkerApi,
   /** `verify` asks GitHub for the account and rejects when it is not `account`. */
   open: (ref: PrRef, projectPath: string | undefined, as: { account: string; verify: () => Promise<void> }) => Promise<unknown>,
-  io: { gh: ReturnType<typeof githubCom>; searchGh?: (signal: AbortSignal) => ReturnType<typeof githubCom>; localAccount: () => Promise<string | undefined>; remotes: (path: string) => Promise<string> } = {
+  io: { gh: GitHub; searchGh?: (signal: AbortSignal, ...checkouts: string[]) => GitHub; ghFor?: (...checkouts: string[]) => GitHub; localAccount: () => Promise<string | undefined>; remotes: (path: string) => Promise<string> } = {
     gh: githubCom(ghExec(undefined, 25_000)),
-    searchGh: signal => githubCom(ghExec(undefined, 25_000, undefined, signal)),
+    searchGh: (signal, ...checkouts) => githubCom(ghExec(checkouts, 25_000, undefined, signal)),
+    ghFor: (...checkouts) => githubCom(ghExec(checkouts, 25_000)),
     localAccount: () => githubAccount(ghExec(undefined, 5_000)),
     remotes: (path: string) => run('git', ['remote', '-v'], path, 5_000)
   }
@@ -863,7 +864,8 @@ export function sidebarRequests(
   let lastOpen: { workspace: string; key: string } | undefined
   let opening = false
 
-  const accountNow = async () => safeLogin(await viewerNow(io.gh, { noWait: true }))
+  const ghFor = (...checkouts: string[]) => (checkouts.length ? io.ghFor?.(...checkouts) : undefined) ?? io.gh
+  const accountNow = async (...checkouts: string[]) => safeLogin(await viewerNow(ghFor(...checkouts), { noWait: true }))
   const current = async () => {
     const open = lastOpen
     const focus = open && await orca.host.call('workspace.readContext')
@@ -881,6 +883,7 @@ export function sidebarRequests(
   }
   // The sidebar run is disposable. Keep its last view and lists in worker memory, and the lists in storage for the next worker.
   let knownRemotes: Remotes = new Map()
+  const checkoutsOf = (keys: Set<string>) => [...knownRemotes.values()].filter(({ key }) => keys.has(key)).map(({ path }) => path)
   let discovery: Promise<Projects> | undefined
   let projectReads: Promise<unknown> = Promise.resolve()
   const readProjects = (signal?: AbortSignal) => {
@@ -1106,7 +1109,7 @@ export function sidebarRequests(
       if (!items.length) return
       let slow: ReturnType<typeof setTimeout> | undefined
       try {
-        const answer = fetchBatch(io.gh, account, search, items.map(({ group }) => ({ group, after: null })), first)
+        const answer = fetchBatch(ghFor(...items.flatMap(({ group }) => group.projects.map(({ path }) => path))), account, search, items.map(({ group }) => ({ group, after: null })), first)
           .then(projects => projects.map(unmerged))
         const projects = items.length === 1 ? await answer :
           await Promise.race([answer, new Promise<null>(resolve => { slow = setTimeout(resolve, SLOW_MS, null) })])
@@ -1164,7 +1167,7 @@ export function sidebarRequests(
       while (!loaded.error && loaded.next && loaded.rows.length < target && !cursors.has(loaded.next) && !isHidden(group.key)) {
         guard()
         cursors.add(loaded.next)
-        const [answer] = await fetchBatch(io.gh, account, search, [{ group, after: loaded.next }])
+        const [answer] = await fetchBatch(ghFor(...group.projects.map(({ path }) => path)), account, search, [{ group, after: loaded.next }])
         if (!answer || answer.error) throw new Error(answer?.error ?? coded('prs.unreadable'))
         const next = unmerged(answer)
         // The merged PR may be on one page only, and GitHub counts it on each.
@@ -1177,7 +1180,7 @@ export function sidebarRequests(
         loaded = page.projects[i]!
       }
     }
-    if (batch.length && await accountNow() !== account) throw new Error(coded('prs.account'))
+    if (batch.length && await accountNow(...batch.flatMap(group => group.projects.map(({ path }) => path))) !== account) throw new Error(coded('prs.account'))
     guard()
     page.at = kept?.offset === offset && (reuse || (batch.length && !out.some(p => !p.error))) ? kept.page.at : Date.now()
     // Hidden, shown again or merged, here or in another window, while this ran.
@@ -1197,7 +1200,7 @@ export function sidebarRequests(
     if (!knownRemotes.size) await discover()
     const repos = [...new Set([...knownRemotes.values()].map(({ key }) => key))].filter(key => !isHidden(key))
     const login = safeLogin(account)
-    return fetchCounts(io.gh, login, lists.map(filters => githubSearchOf(filters, login)), repos)
+    return fetchCounts(ghFor(...checkoutsOf(new Set(repos))), login, lists.map(filters => githubSearchOf(filters, login)), repos)
   }))
   orca.panels.handle('prs.search', ({ account, query, read, page, hidden: searchHidden }, { signal, panel }) => result(async (): Promise<PrSearchPage> => {
     if (typeof query !== 'string' || query.length > 2_048 || (page &&
@@ -1270,7 +1273,8 @@ export function sidebarRequests(
     if (signal.aborted) throw new Error(coded('prs.account'))
     if (!selections.length) return out
     if (Date.now() < searchRetryAt) throw new GhError('rateLimited', '', { retryAt: searchRetryAt })
-    const { data, errors } = await readAs<{ pullRequest?: Node } & Connection>(io.searchGh?.(signal) ?? io.gh, login,
+    const checkouts = checkoutsOf(new Set(visible.keys()))
+    const { data, errors } = await readAs<{ pullRequest?: Node } & Connection>(io.searchGh?.(signal, ...checkouts) ?? ghFor(...checkouts), login,
       `query(${definitions.join(',')}) { viewer { login } ${selections.join(' ')} }`, variables, until => { searchRetryAt = Math.max(searchRetryAt, until) })
     for (const [i, project] of repos.entries()) {
       const repo = data[repoAliases[i]!]
@@ -1309,14 +1313,16 @@ export function sidebarRequests(
   orca.panels.handle('prs.more', ({ account, filters, key, after }, { signal }) => result(async () => {
     if (!validSet(filters) || !parsePrUrl(`${key}#1`) || typeof after !== 'string' || !after || after.length > 1024)
       throw new Error(coded('prs.unreadable'))
-    if (await accountNow() !== account || signal.aborted) throw new Error(coded('prs.account'))
+    if (!knownRemotes.size) await discover()
+    const checkouts = checkoutsOf(new Set([key]))
+    if (await accountNow(...checkouts) !== account || signal.aborted) throw new Error(coded('prs.account'))
     const list = searchOf(filters)
     const search = list ? githubSearchOf(filters, account) : ''
     const kept = cachedAccount === account ? cachedPages.get(list) : undefined
     const group = { key, projects: [{ id: '', name: key, path: '' }] }
-    const [answer] = await fetchBatch(io.gh, account, search, [{ group, after }])
+    const [answer] = await fetchBatch(ghFor(...checkouts), account, search, [{ group, after }])
     if (!answer || answer.error) throw new Error(answer?.error ?? coded('prs.unreadable'))
-    if (await accountNow() !== account || signal.aborted) throw new Error(coded('prs.account'))
+    if (await accountNow(...checkouts) !== account || signal.aborted) throw new Error(coded('prs.account'))
     const next = unmerged(answer)
     if (kept && cachedAccount === account && cachedPages.get(list) === kept) {
       const page = { ...kept.page, projects: kept.page.projects.map(project =>
@@ -1343,7 +1349,7 @@ export function sidebarRequests(
         candidates.find(w => focus?.workspaceId === w.id) ??
         group?.projects.map(p => candidates.find(w => p.id === w.projectId && w.path.replace(/[\\/]+$/, '') === p.path.replace(/[\\/]+$/, ''))).find(Boolean)
       const verify = async () => {
-        if (await accountNow() !== account) throw new Error(coded('prs.account'))
+        if (await accountNow(...(selected ? [selected.path] : group?.projects.map(({ path }) => path) ?? [])) !== account) throw new Error(coded('prs.account'))
       }
       if (!selected) await verify()
       if (signal.aborted) throw new Error(coded('prs.account'))

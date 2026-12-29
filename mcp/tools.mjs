@@ -11674,14 +11674,17 @@ function checkoutsOf(avoid) {
       if (dirname2(d) === d) return from;
     }
   };
-  const tops = avoid.flatMap((dir) => [fullPath(dir), realOr(dir)]).map(top).flatMap((t2) => [t2, realOr(t2)]);
+  const paths = new Set(avoid.flatMap((dir) => [fullPath(dir), realOr(dir)]));
+  const tops = [...new Set([...paths].map(top))].flatMap((t2) => [t2, realOr(t2)]);
   return [...new Set(tops.map(trim))].filter((t2) => !own(t2));
 }
 var within = (file, tops) => {
+  if (!tops.length) return false;
   const at2 = [fullPath(file), realOr(file)];
   return tops.some((t2) => at2.some((f) => same(f.slice(0, t2.length + 1), t2 + sep) || same(f, t2)));
 };
-var fits = (file, tops) => isFullPath(file) && isProgram(file) && !within(file, tops);
+var outsideProgram = (file, tops) => !within(file, tops) && !within(dirname2(file), tops);
+var fits = (file, tops) => isFullPath(file) && isProgram(file) && outsideProgram(file, tops);
 var programEnv = (avoid, env = process.env) => envFor(checkoutsOf(avoid), env);
 function envFor(tops, env = process.env) {
   if (env.PATH === void 0) return env;
@@ -11716,10 +11719,10 @@ function* programs(name, path, more, tops) {
 var unstartable = (e) => !!e && !!e.syscall?.startsWith("spawn") && !["EAGAIN", "EMFILE", "ENFILE", "ENOMEM", "E2BIG"].includes(String(e.code));
 var pathOr = (path) => path ?? (WIN ? "" : "/usr/bin:/bin");
 function execProgram(name, args, options, done, stdin, beforeStart) {
-  const avoid = [fullPath(options.cwd ?? "."), ...args[0] === "-C" && args[1] ? [fullPath(options.cwd ?? ".", args[1])] : []];
-  const tops = checkoutsOf(avoid);
-  const files = isAbsolute(name) ? [name].filter((f) => fits(f, tops)).values() : programs(name, pathOr((options.env ?? process.env).PATH), [], tops);
-  const env = envFor(tops, options.env);
+  const { avoid = [], ...exec } = options;
+  const tops = checkoutsOf([.../* @__PURE__ */ new Set([fullPath(exec.cwd ?? "."), ...args[0] === "-C" && args[1] ? [fullPath(exec.cwd ?? ".", args[1])] : [], ...avoid])]);
+  const files = isAbsolute(name) ? [name].filter((f) => fits(f, tops)).values() : programs(name, pathOr((exec.env ?? process.env).PATH), [], tops);
+  const env = envFor(tops, exec.env);
   const start = (failed) => {
     const file = files.next().value;
     if (!file) return void done(failed ?? Object.assign(new Error(`spawn ${name} ENOENT`), { code: "ENOENT" }), "", "");
@@ -11730,7 +11733,7 @@ function execProgram(name, args, options, done, stdin, beforeStart) {
     }
     let child;
     try {
-      child = execFile(file, args, { ...options, env }, (e, out, err) => unstartable(e) ? start(failed ?? e) : done(e, out, err));
+      child = execFile(file, args, { ...exec, env }, (e, out, err) => unstartable(e) ? start(failed ?? e) : done(e, out, err));
     } catch (e) {
       return unstartable(e) ? start(failed ?? e) : void done(e, "", "");
     }

@@ -25,6 +25,7 @@ export type Jail = {
   reads: string[]
   /** Folders with programs, first on its PATH. */
   bins: string[]
+  checkouts?: string[]
   signal: AbortSignal
 }
 
@@ -77,9 +78,9 @@ function linuxArgs({ work, reads }: Pick<Jail, 'work' | 'reads'>, net: boolean, 
   return ['--unshare-all', ...(net ? ['--share-net'] : []), '--die-with-parent', '--proc', '/proc', '--dev', '/dev', '--tmpfs', '/tmp',
     ...seen.flatMap((p) => ['--ro-bind-try', p, p]), ...hidden.flatMap((p) => ['--tmpfs', p]), ...reads.filter((p) => !seen.some((s) => p.startsWith(`${s}/`))).flatMap((p) => (link(p) ? ['--symlink', link(p)!, p] : ['--ro-bind-try', p, p])), '--bind', work, work, '--chdir', cwd]
 }
-const wrap = (jail: Pick<Jail, 'work' | 'reads'>, net: boolean, cwd: string, door?: number): string[] | undefined => {
+const wrap = (jail: Pick<Jail, 'work' | 'reads' | 'checkouts'>, net: boolean, cwd: string, door?: number): string[] | undefined => {
   if (MAC) return existsSync('/usr/bin/sandbox-exec') ? ['/usr/bin/sandbox-exec', '-p', macProfile(jail, door)] : undefined
-  const bwrap = process.platform === 'linux' ? findPrograms('bwrap', pathOr(process.env.PATH), ['/usr/bin'], [jail.work])[0] : undefined
+  const bwrap = process.platform === 'linux' ? findPrograms('bwrap', pathOr(process.env.PATH), ['/usr/bin'], [jail.work, ...jail.checkouts ?? []])[0] : undefined
   return bwrap ? [bwrap, ...linuxArgs(jail, net, cwd)] : undefined
 }
 /** How long a stopped run on macOS has to end what it started outside its group, before the group is ended. */
@@ -89,16 +90,15 @@ const TERM_MS = 2000
 const KEEP = `trap : TERM; ulimit -t ${MOST_CPU_S}; exec 4<&0 </dev/null
 "$@" 3>&- 4<&-; echo $? >&3
 read x <&4 || read x <&4`
-const run = (file: string, args: string[]) => new Promise<string | undefined>((done) => execProgram(file, args, { timeout: 10_000, maxBuffer: 16 * 1024 * 1024 }, (e, out) => done(e ? undefined : String(out))))
-let works: Promise<boolean> | undefined
+const run = (file: string, args: string[], avoid?: string[]) => new Promise<string | undefined>((done) => execProgram(file, args, { timeout: 10_000, maxBuffer: 16 * 1024 * 1024, avoid }, (e, out) => done(e ? undefined : String(out))))
+let works: { file: string; result: Promise<boolean> } | undefined
 /** Whether this computer can hold such code in: the sandbox is there and starts. */
-export const canJail = async () => {
-  works ??= (async () => {
-    const [file, ...args] = wrap({ work: '/usr/share', reads: [] }, false, '/usr/share') ?? []
-    return !!file && (await run(file, [...args, '/usr/bin/true'])) !== undefined
-  })()
-  const can = await works
-  if (!can) works = undefined // it may be installed by the next time
+export const canJail = async (checkouts: string[] = []) => {
+  const [file, ...args] = wrap({ work: '/usr/share', reads: [], checkouts }, false, '/usr/share') ?? []
+  if (!file) return false
+  const probe = works?.file === file ? works : works = { file, result: run(file, [...args, '/usr/bin/true'], checkouts).then((out) => out !== undefined) }
+  const can = await probe.result
+  if (!can && works === probe) works = undefined // it may be installed by the next time
   return can
 }
 
@@ -137,9 +137,9 @@ async function openDoor() {
 }
 
 /** When a process began, beside its number: a number alone can be another's by now. Undefined when it is gone. */
-export const began = async (pid: number) => (await run('ps', ['-o', 'lstart=', '-p', String(pid)]))?.trim() || undefined
+export const began = async (pid: number, avoid?: string[]) => (await run('ps', ['-o', 'lstart=', '-p', String(pid)], avoid))?.trim() || undefined
 /** Every process: its number, its parent's, its group's, its memory in kB. Only read: the one thing this can lead to is the end of our own group. */
-const processes = async () => ((await run('ps', ['-axo', 'pid=,ppid=,pgid=,rss='])) ?? '').split('\n').map((l) => l.trim().split(/\s+/).map(Number))
+const processes = async (avoid?: string[]) => ((await run('ps', ['-axo', 'pid=,ppid=,pgid=,rss='], avoid)) ?? '').split('\n').map((l) => l.trim().split(/\s+/).map(Number))
 /** The memory of the group `leader` leads and of all that descends from it.
  *  shortcut: a process that left the group and whose parent has ended is not counted; a control group on Linux would. */
 export function memoryOf(leader: number, rows: number[][]) {
@@ -194,7 +194,7 @@ async function inside(jail: Jail, command: string[], o: Parameters<typeof jailed
   signal.addEventListener('abort', abort, { once: true })
   let over = false
   void (async () => {
-    for (; !over; await new Promise((r) => setTimeout(r, 1000))) if (memoryOf(child.pid!, await processes()) > MOST_GB * 1024 ** 2) stop(new Error('memory'))
+    for (; !over; await new Promise((r) => setTimeout(r, 1000))) if (memoryOf(child.pid!, await processes(jail.checkouts)) > MOST_GB * 1024 ** 2) stop(new Error('memory'))
   })()
   let code: number | null
   try {
@@ -204,7 +204,7 @@ async function inside(jail: Jail, command: string[], o: Parameters<typeof jailed
     if (MAC && signalled('SIGTERM')) {
       let late = false
       const emptied = async () => {
-        while (!late && (await processes()).filter(([, , group]) => group === child.pid).length > 1) await new Promise((r) => setTimeout(r, 100))
+        while (!late && (await processes(jail.checkouts)).filter(([, , group]) => group === child.pid).length > 1) await new Promise((r) => setTimeout(r, 100))
       }
       await Promise.race([emptied(), new Promise((r) => setTimeout(r, TERM_MS))])
       late = true

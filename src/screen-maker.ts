@@ -10,7 +10,7 @@ import { createServer } from 'node:http'
 import { homedir } from 'node:os'
 import { dirname, join, relative } from 'node:path'
 import { DATA_DIR } from './build.mjs'
-import { endsGroup, execProgram, findPrograms, pathOr } from './git'
+import { endsGroup, execProgram, findPrograms, pathOr, usable } from './git'
 import { PICTURE_BYTES } from './github'
 import { began, type Ended, type Jail, jailed } from './jail'
 import { ownTemp } from './own-folder'
@@ -35,15 +35,15 @@ export class MakeError extends Error {
     super(why)
   }
 }
-const run = (file: string, args: string[], o: { cwd?: string; env?: Record<string, string | undefined>; signal?: AbortSignal } = {}) => new Promise<string>((done, fail) =>
+const run = (file: string, args: string[], o: { cwd?: string; env?: Record<string, string | undefined>; signal?: AbortSignal; avoid?: string[] } = {}) => new Promise<string>((done, fail) =>
   execProgram(file, args, { cwd: '/', maxBuffer: 64 * 1024 * 1024, ...o }, (e, out, err) => (e ? fail(Object.assign(e, { out: String(err) })) : done(String(out)))))
 
 /** A commit of the change: `files`, all its paths; `write` puts them in a folder. */
 export type Side = { files: string[]; write(dir: string, signal: AbortSignal): Promise<void> }
 /** From a checkout, through an index of its own: neither its files nor its index nor its branch are touched. A Git LFS file stays its pointer. */
-export const fromCheckout = (top: string, sha: string) => async (dir: string, signal: AbortSignal) => {
+export const fromCheckout = (top: string, sha: string, avoid?: string[]) => async (dir: string, signal: AbortSignal) => {
   // The person's filters could decrypt files for the code that is about to run, and hooks can be files of a branch: neither runs here.
-  const names = (await run('git', ['-C', top, 'config', '--name-only', '-z', '--get-regexp', '^filter\\..*\\.(smudge|process|required)$'], { signal }).catch((e: { code?: unknown }) => {
+  const names = (await run('git', ['-C', top, 'config', '--name-only', '-z', '--get-regexp', '^filter\\..*\\.(smudge|process|required)$'], { signal, avoid }).catch((e: { code?: unknown }) => {
     if (e.code === 1) return '' // it has none
     throw e
   })).split('\0').filter(Boolean)
@@ -51,14 +51,14 @@ export const fromCheckout = (top: string, sha: string) => async (dir: string, si
   if (drivers.some((d) => d.includes('='))) throw new Error('a git filter whose name holds "=" cannot be turned off')
   const git = ['-C', top, ...['core.hooksPath=/dev/null', 'core.fsmonitor=false', ...drivers.flatMap((d) => [`${d}.smudge=cat`, `${d}.process=`, `${d}.required=false`])].flatMap((x) => ['-c', x])]
   const env = { ...process.env, GIT_INDEX_FILE: `${dir}.index` }
-  await run('git', [...git, 'read-tree', sha], { env, signal })
-  await run('git', [...git, 'checkout-index', '-a', '-f', `--prefix=${dir}/`], { env, signal })
+  await run('git', [...git, 'read-tree', sha], { env, signal, avoid })
+  await run('git', [...git, 'checkout-index', '-a', '-f', `--prefix=${dir}/`], { env, signal, avoid })
 }
-export const fromGithub = (repo: string, sha: string) => async (dir: string, signal: AbortSignal) => {
-  const gh = findPrograms('gh', pathOr(process.env.PATH), ['/opt/homebrew/bin', '/usr/local/bin'])[0]
+export const fromGithub = (repo: string, sha: string, avoid: string[]) => async (dir: string, signal: AbortSignal) => {
+  const gh = findPrograms('gh', pathOr(process.env.PATH), ['/opt/homebrew/bin', '/usr/local/bin'], avoid)[0]
   if (!gh) throw new Error('gh is not installed')
-  await run('/bin/sh', ['-c', 'exec "$0" api --hostname github.com "$1" > "$2"', gh, `repos/${repo}/tarball/${sha}`, `${dir}.tgz`], { signal })
-  await run('tar', ['-xzf', `${dir}.tgz`, '-C', dir, '--strip-components=1'], { signal })
+  await run('/bin/sh', ['-c', 'exec "$0" api --hostname github.com "$1" > "$2"', gh, `repos/${repo}/tarball/${sha}`, `${dir}.tgz`], { signal, avoid })
+  await run('tar', ['-xzf', `${dir}.tgz`, '-C', dir, '--strip-components=1'], { signal, avoid })
 }
 
 /** `path`, when it really is in `root`: a commit or a build can hold links to anywhere, and this process is not in the jail. */
@@ -215,14 +215,16 @@ async function reusePackages(checkouts: string[], to: string, paths: string[], r
 }
 
 /** The Node the project asks for, when nvm has it, else the one on PATH: its folder, by its real path. */
-async function nodeFor(version?: string) {
+async function nodeFor(avoid: string[], version?: string) {
   const major = /^\s*v?(\d+)/.exec(version ?? '')?.[1]
   const nvm = join(homedir(), '.nvm', 'versions', 'node')
   const own = major && (await readdir(nvm).catch(() => [])).filter((v) => v.startsWith(`v${major}.`)).sort((a, b) => a.localeCompare(b, 'en', { numeric: true })).at(-1)
   const home = realpathSync.native(homedir())
-  for (const node of own ? [join(nvm, own, 'bin', 'node')] : findPrograms('node', pathOr(process.env.PATH), ['/opt/homebrew/bin', '/usr/local/bin'])) {
-    const real = (await run(node, ['-p', 'process.execPath']).then((x) => realpathSync.native(x.trim()), () => ''))
-    if (!real) continue
+  const preferred = own ? join(nvm, own, 'bin', 'node') : undefined
+  const nodes = preferred && usable(preferred, avoid) ? [preferred] : findPrograms('node', pathOr(process.env.PATH), ['/opt/homebrew/bin', '/usr/local/bin'], avoid)
+  for (const node of nodes) {
+    const real = await run(node, ['-p', 'process.execPath'], { avoid }).then((x) => realpathSync.native(x.trim())).catch(() => '')
+    if (!real || !usable(real, avoid)) continue
     const brew = /^(\/opt\/homebrew|\/usr\/local)\/Cellar\//.exec(real)?.[1]
     if (brew) return { bins: [`${brew}/bin`], reads: ['bin', 'lib', 'opt', 'Cellar', 'share', 'etc/openssl@3', 'etc/ca-certificates'].map((d) => `${brew}/${d}`) }
     // Only its own files: beside them can be `etc/npmrc` with a token, or all of the person's ~/.local.
@@ -233,11 +235,11 @@ async function nodeFor(version?: string) {
   }
 }
 const BROWSERS = ['Google Chrome', 'Microsoft Edge', 'Brave Browser', 'Chromium']
-const browser = () => MAC
+const browser = (avoid: string[]) => MAC
   ? ['/Applications', join(homedir(), 'Applications')].flatMap((dir) => BROWSERS.map((b) => `${dir}/${b}.app/Contents/MacOS/${b}`)).find((f) => existsSync(f))
-  : ['google-chrome', 'google-chrome-stable', 'microsoft-edge', 'brave-browser', 'chromium', 'chromium-browser'].flatMap((name) => findPrograms(name, pathOr(process.env.PATH)))[0]
+  : ['google-chrome', 'google-chrome-stable', 'microsoft-edge', 'brave-browser', 'chromium', 'chromium-browser'].map((name) => findPrograms(name, pathOr(process.env.PATH), [], avoid)[0]).find(Boolean)
 /** What this computer lacks for it. */
-export const lacks = async () => (!browser() ? 'browser' as const : !(await nodeFor()) ? 'node' as const : undefined)
+export const lacks = async (avoid: string[] = []) => (!browser(avoid) ? 'browser' as const : !(await nodeFor(avoid)) ? 'node' as const : undefined)
 
 /** Storybook looks for the computer's network addresses, which the jail does not tell: here it has none. Loaded into every Node.js of a build. */
 const NO_ADDRESSES = `require('node:os').networkInterfaces = () => ({}); require('node:module').syncBuiltinESMExports()`
@@ -279,7 +281,7 @@ const SETTLED = `(() => {
 type Picture = { png: Uint8Array; sum: string; stable: boolean }
 /** Each story of a build, twice, in a browser of its own that reaches nothing but the build: every request of it, this computer's
  *  own addresses too, goes through the proxy here, which serves only those files. */
-async function photograph(file: string, out: string, stories: Story[], run: string, o: { signal: AbortSignal; side: 'before' | 'after'; done(): void }) {
+async function photograph(avoid: string[], out: string, stories: Story[], run: string, o: { signal: AbortSignal; side: 'before' | 'after'; done(): void }) {
   let origin = ''
   const server = createServer((q, r) => {
     let path = ''
@@ -298,6 +300,11 @@ async function photograph(file: string, out: string, stories: Story[], run: stri
   // Its own, where no code of the project could put a setting, a library or a link.
   const own = await mkdtemp(join(run, 'browser-'))
   for (const d of ['home', 'tmp']) await mkdir(join(own, d))
+  const file = browser(avoid)
+  if (!file) {
+    server.close()
+    throw new MakeError('browser')
+  }
   const chrome = spawn(file, ['--headless=new', '--use-mock-keychain', '--password-store=basic', '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-sync', '--disable-background-networking', '--disable-component-update',
     `--proxy-server=http://127.0.0.1:${port}`, '--proxy-bypass-list=<-loopback>', '--force-webrtc-ip-handling-policy=disable_non_proxied_udp', '--disable-quic', '--hide-scrollbars', '--mute-audio', '--force-color-profile=srgb',
     `--user-data-dir=${own}/profile`, `--window-size=${SIZE.join()}`, '--remote-debugging-pipe', 'about:blank'],
@@ -408,17 +415,17 @@ async function removeOld(dir: string) {
 const clear = (path: string) => rm(path, { recursive: true, force: true }).catch(async () => (await run('/bin/chmod', ['-R', 'u+rwx', path]).catch(() => ''), rm(path, { recursive: true, force: true }).catch(() => undefined)))
 type Owner = { pid: number; began?: string }
 /** Whether a run goes on, here or in another Verdict of this computer. The folder of one left by a crash is removed; no process is ended for it. */
-async function busy(dir: string) {
+async function busy(dir: string, avoid?: string[]) {
   if (!existsSync(lockOf(dir))) return false
   const owner = await readFile(join(lockOf(dir), 'run.json'), 'utf8').then((x) => JSON.parse(x) as Owner, () => undefined)
-  if (owner ? !!owner.began && (await began(owner.pid)) === owner.began : Date.now() - (await stat(lockOf(dir)).catch(() => ({ mtimeMs: 0 }))).mtimeMs < 60_000) return true
+  if (owner ? !!owner.began && (await began(owner.pid, avoid)) === owner.began : Date.now() - (await stat(lockOf(dir)).catch(() => ({ mtimeMs: 0 }))).mtimeMs < 60_000) return true
   await removeRun(dir)
   return false
 }
 /** Removes what a crash left, pictures not looked at for 14 days, and the oldest over 200 MB. */
-export async function tidy(dir = screensDir()) {
+export async function tidy(dir = screensDir(), avoid?: string[]) {
   if (!existsSync(dir)) return
-  await busy(dir)
+  await busy(dir, avoid)
   await removeOld(dir)
   const kept = await Promise.all((await readdir(join(dir, 'made')).catch(() => [])).map(async (name) => {
     const path = join(dir, 'made', name)
@@ -453,15 +460,16 @@ export type Order = {
   scripts: boolean
   /** Checkouts of this repository on this computer: installed packages are taken from one with the same lockfile. */
   checkouts: string[]
+  avoid?: string[]
   signal: AbortSignal
   say(step: Extract<Making, { state: 'running' }>): void
 }
 /** Throws a MakeError, or what `signal` was aborted with. */
 export async function make(o: Order, dir = screensDir()): Promise<MadeScreen[]> {
-  const chosen = browser()
-  if (!chosen) throw new MakeError('browser')
+  const avoid = o.avoid ?? o.checkouts
+  if (!browser(avoid)) throw new MakeError('browser')
   await mkdir(join(dir, 'made'), { recursive: true, mode: 0o700 })
-  await tidy(dir)
+  await tidy(dir, avoid)
   try {
     await mkdir(lockOf(dir))
   } catch (e) {
@@ -480,7 +488,7 @@ export async function make(o: Order, dir = screensDir()): Promise<MadeScreen[]> 
     const place = temp ?? run
     const work = join(place, 'w')
     await mkdir(work)
-    await writeFile(join(run, 'run.json'), JSON.stringify({ pid: process.pid, began: await began(process.pid) } satisfies Owner))
+    await writeFile(join(run, 'run.json'), JSON.stringify({ pid: process.pid, began: await began(process.pid, avoid) } satisfies Owner))
     for (const d of ['home', 'tmp', 'before', 'after', 'bin', 'manager']) await mkdir(join(work, d))
     // Storybook looks for one in every folder up and stops at the first; above this one the sandbox lets it read none.
     await writeFile(join(work, 'tsconfig.json'), '{}')
@@ -496,9 +504,9 @@ export async function make(o: Order, dir = screensDir()): Promise<MadeScreen[]> 
     for (const s of used) await s.write(s.dir, signal).catch(notWritten)
 
     const asked = await Promise.all(above(o.project).flatMap((d) => ['.nvmrc', '.node-version'].map((n) => textIn(used[0]!.dir, at(d, n)))))
-    const node = await nodeFor(asked.find(Boolean))
+    const node = await nodeFor(avoid, asked.find(Boolean))
     if (!node) throw new MakeError('node')
-    const jail: Jail = { work, reads: node.reads, bins: [join(work, 'bin'), ...node.bins], signal }
+    const jail: Jail = { work, reads: node.reads, bins: [join(work, 'bin'), ...node.bins], signal, checkouts: avoid }
     const inJail = async (command: string[], x: Parameters<typeof jailed>[2]): Promise<Ended> => jailed(jail, command, x).catch((e: Error) => { throw e.message === 'memory' ? new MakeError('memory') : e })
     const placed: ((typeof used)[number] & { root: string; lock: string; text: string; copied: boolean; tool: ReturnType<typeof installer> })[] = []
     for (const s of used) {
@@ -563,7 +571,7 @@ export async function make(o: Order, dir = screensDir()): Promise<MadeScreen[]> 
     const taken: Partial<Record<'before' | 'after', Awaited<ReturnType<typeof photograph>>>> = {}
     for (const b of lists) {
       o.say({ state: 'running', step: 'pictures', done, of })
-      taken[b.name] = await photograph(chosen, b.out, b.stories, run, { signal, side: b.name, done: () => o.say({ state: 'running', step: 'pictures', done: ++done, of }) })
+      taken[b.name] = await photograph(avoid, b.out, b.stories, run, { signal, side: b.name, done: () => o.say({ state: 'running', step: 'pictures', done: ++done, of }) })
     }
 
     const fresh = join(run, 'made')

@@ -20,12 +20,12 @@ async function filesAt(dir: string): Promise<unknown[]> {
   }))
 }
 
-async function prove({ cloned = false, held = false, partial = false, present = false, limit = false } = {}) {
+async function prove({ cloned = false, held = false, partial = false, present = false, limit = false, account = false } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'pinned-symbols-'))
   const seed = join(root, 'seed')
   const clone = join(root, 'clone')
   const release = join(root, 'release')
-  const bin = join(root, 'bin')
+  const bin = join(root, "reader's bin")
   const activity = join(root, 'activity')
   const parent = process.env.PATH
   const real = findPrograms('git', pathOr(parent))[0]
@@ -66,6 +66,8 @@ async function prove({ cloned = false, held = false, partial = false, present = 
     const before = cloned ? await filesAt(clone) : undefined
     await writeFile(join(bin, 'gh'), `#!${process.execPath}
 const path = process.argv.at(-1)
+const args = process.argv.slice(2)
+if (${account} && args.join(' ') === 'auth git-credential get') { console.log('username=reader\\npassword=test-token'); return }
 const responses = {
   ['repos/demo/shop/git/commits/' + ${JSON.stringify(ref)}]: { tree: { sha: 'tree' } },
   'repos/demo/shop/git/trees/tree?recursive=1': { tree: [{ type: 'blob', path: 'sure.ts' }, { type: 'blob', path: 'total.ts' }] }
@@ -87,6 +89,15 @@ if (url >= 0) {
     truncateSync(file, 65 * 1024 * 1024);
     process.exit(0);
   }
+  if (${account}) {
+    const helper = args.find((a) => a.startsWith('credential.helper=!'))
+    if (!helper) process.exit(1)
+    const got = spawnSync(${JSON.stringify(real)}, ['-c', 'credential.helper=', '-c', helper, 'credential', 'fill'], {
+      env: { ...process.env, PATH: '/nonexistent' }, input: 'protocol=https\\nhost=github.com\\n\\n', encoding: 'utf8'
+    })
+    if (got.status !== 0 || !got.stdout.includes('password=test-token')) process.exit(1)
+    args.splice(args.indexOf(helper) - 1, 2)
+  }
   args[url] = ${JSON.stringify('file://' + seed)}
 }
 const run = () => {
@@ -102,6 +113,13 @@ if (url >= 0 && ${held}) {
 } else run()
 `, { mode: 0o755 })
     process.env.PATH = `${bin}:${parent}`
+    if (account) {
+      const stores = objectStores(stop.signal, () => false)
+      const store = await stores.start('demo/shop', ref, undefined, async () => 'reviewer', async () => {})
+      assert.ok(store && typeof store === 'object', 'Git read the credential helper and downloaded the commit')
+      assert.equal(store.account, 'reviewer')
+      return
+    }
     if (limit) {
       const stores = objectStores(stop.signal, () => false)
       const get = (top?: string) => stores.start('demo/shop', ref, top, async () => undefined, async () => {})
@@ -190,3 +208,5 @@ hostedTest('moving off a name leaves one fetch for the next lookup and worker sh
 hostedTest('a partial clone reads a pinned commit it already has', () => prove({ cloned: true, partial: true, present: true }))
 hostedTest('a partial clone fetches a missing pinned commit without borrowing objects', () => prove({ cloned: true, partial: true }))
 hostedTest('a remembered size limit allows a new lookup with a clone', () => prove({ cloned: true, limit: true }))
+
+hostedTest('the commit download uses the same program lookup for its credential helper', () => prove({ account: true }))
