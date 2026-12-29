@@ -8,13 +8,13 @@ import { modelLine } from '../src/diff-model'
 import { PACKAGE_JSON } from '../src/changed-packages.mjs'
 import { t } from '../src/i18n'
 import type { SymbolChange } from '../src/protocol'
-import { h, lineHeight, type Section, sections, undrawn } from './diff'
+import { h, lineHeight, newId, type Section, sections, undrawn } from './diff'
 import { shownFile } from './forms'
 import { atLine, atRemoved, yieldNote } from './line-note'
 import { changedPlaces, diffEl, flash, mode, review } from './main'
 import { goneRows } from './moved'
-import { tab } from './pending'
-import { countUsages, inReview, type Listing, openUsages, searchReads } from './symbols'
+import { onFrame, tab } from './pending'
+import { countUsages, inReview, type Listing, openUsages } from './symbols'
 import { walk, whereOf } from './walk'
 
 /** How long nothing scrolls and nothing is drawn before a file is looked at. */
@@ -27,7 +27,7 @@ const SETTING = featureSetting('names')
 /** What stands at the end of a line: a text for each name, and the places it opens. What it says and where they come from is its maker's. */
 type Reach = { side: 'old' | 'new'; line: number; items: { text: string; list: Listing }[] }
 /** What is known of a file at a head; `changes`: none until they were compared. */
-type Known = { changes?: SymbolChange[]; lists: Map<SymbolChange, { list: Listing; what?: SymbolChange['what'] }>; done?: true; failed?: number; missingAt?: number }
+type Known = { changes?: SymbolChange[]; lists: Map<SymbolChange, { list: Listing; what?: SymbolChange['what'] }>; done?: true; failed?: number; missing?: string; warned?: true }
 const known = new Map<string, Known>()
 /** The reviews where nothing is looked for: without a clone only their own files could be searched, and some code ends the search. */
 const closed = new WeakSet<Review['files']>()
@@ -64,18 +64,24 @@ async function next() {
     const file = r.files.find((f) => f.path === path)
     const at = file && sidesOf(r, file)
     const had = at && known.get(at.key)
-    if (!at || had?.done || had?.missingAt === searchReads || Date.now() - (had?.failed ?? 0) < AGAIN_MS) continue
+    if (!at || had?.done || had?.missing || Date.now() - (had?.failed ?? 0) < AGAIN_MS) continue
     const me = busy = { path, key: at.key, stop: new AbortController() }
     const stop = me.stop.signal
     const mine: Known = had ?? { lists: new Map() }
     known.set(at.key, mine)
     try {
       if (!mine.changes) {
-        const readAt = searchReads
-        const { changes, missing } = await tab('symbols.changed', { was: { ...at.was, files: [] }, now: { ...at.now, files: [] } }, { signal: stop, timeoutMs: 40_000 })
-        if (missing && !stop.aborted) {
-          if (mine.missingAt === undefined) flash(() => t('symbols.noPreview'), 5000)
-          mine.missingAt = readAt
+        const watch = mine.missing = newId()
+        let answer
+        try {
+          answer = await tab('symbols.changed', { was: { ...at.was, files: [] }, now: { ...at.now, files: [] }, watch }, { signal: stop, timeoutMs: 40_000 })
+        } finally {
+          if (!answer?.missing || stop.aborted) mine.missing = undefined
+        }
+        const { changes, missing } = answer
+        if (missing && !stop.aborted && !mine.warned) {
+          mine.warned = true
+          flash(() => t('symbols.noPreview'), 5000)
         }
         if (changes === null) closed.add(r.files)
         mine.changes = changes ?? undefined
@@ -218,6 +224,10 @@ function place(s: Section, { side, line }: Reach, taken: Set<string>, label: HTM
 }
 
 export function wireReach() {
+  onFrame('symbols.objects', ({ watches }) => {
+    for (const file of known.values()) if (file.missing && watches.includes(file.missing)) file.missing = undefined
+    seekReach()
+  })
   diffEl.addEventListener('scroll', seekReach, { passive: true })
   orca.settings.onDidChange(({ key }) => {
     if (key !== SETTING) return
