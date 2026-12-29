@@ -76,8 +76,8 @@ const held = new Map<string, string>()
 let full: { owner: string; opener: string; shot?: string; stop: AbortController; lanes: number } | undefined
 /** How many pictures full width reads and compares at once, for its counts. */
 const LANES = 3
-/** The pairs those are at. */
-const taken = new Set<string>()
+/** The pairs those are at, with their keys. */
+const taken = new Map<string, (string | undefined)[]>()
 let turn = Promise.resolve()
 /** Where the line of Swipe is, in per cent, by file. */
 const splits = new Map<string, number>()
@@ -164,7 +164,7 @@ function compareAll() {
     if (!i && shown.at >= 0 && !shown.looking) continue // near has it
     if (foundOf(review!, shot.path) !== 'waiting' || taken.has(pair)) continue
     at.lanes++
-    taken.add(pair)
+    taken.set(pair, keys)
     void (async () => {
       try {
         await Promise.all(keys.map((key) => read(key!, false, at.stop.signal)))
@@ -210,8 +210,9 @@ async function readNow(key: string, visible: boolean, signal: AbortSignal) {
   if (signal.aborted) { pictures.delete(key); return }
   const read = data && img?.src !== data ? { data } : {}
   pictures.set(key, img || (data && !visible) ? { state: 'shown', img: img ?? undefined, ...read, moves } : { state: data || never ? 'never' : 'failed', ...read })
-  // What shows is the newest: the others go first.
-  for (const { el, keys } of boxes.values()) if (nearby.has(el) && !el.closest('[inert], [hidden]')) for (const key of keys ?? []) {
+  // What shows and what is being compared are the newest: the others go first.
+  const inUse = [...boxes.values()].flatMap(({ el, keys }) => keys && nearby.has(el) && !el.closest('[inert], [hidden]') ? keys : [])
+  for (const key of [...inUse, ...[...taken.values()].flat()]) {
     const shown = key && pictures.get(key)
     if (shown) (pictures.delete(key), pictures.set(key, shown))
   }
@@ -370,7 +371,7 @@ async function compare(keys: (string | undefined)[], layout: [number, number] | 
     releaseMask(pair)
     failedMasks.add(pair)
   }
-  compared.set(pair, result)
+  if (layout || !compared.has(pair)) compared.set(pair, result) // one for the counts can end after the one that shows, and knows no first change
   // More than a pull request has files: full width would compare a forgotten one again without end.
   if (compared.size > 4096) compared.delete(compared.keys().next().value!)
   const shown = pressed && review ? now(review, full?.owner ?? pressed, !!full) : undefined
