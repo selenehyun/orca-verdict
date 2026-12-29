@@ -75,7 +75,10 @@ async function seed(options: { onScope?: (part: { read: number; keys: string[] }
     assert.equal(args.at(-1), 'graphql')
     const { variables, query } = JSON.parse(stdin!)
     const login = account
-    if (variables.qopen0 || variables.qclosed0) return answer(await options.search?.(query, variables))
+    if (variables.qopen0 || variables.qclosed0) {
+      const response = await options.search?.(query, variables)
+      return typeof response === 'string' ? { code: 1, stdout: response, stderr: '' } : answer(response)
+    }
     const data: Record<string, unknown> = { viewer: { login } }
     if (variables.q0 && !variables.repo0) {
       counted.push(...Object.values(variables) as string[])
@@ -507,16 +510,19 @@ test('renders GitHub metadata and omits absent fields in the sidebar', async () 
   }
 })
 
-async function searchFrames(view: Awaited<ReturnType<typeof mount>>, settled: Promise<unknown>) {
-  const contains = (node: TreeSnapshot | string | null, words: string): boolean =>
-    typeof node === 'string' ? node === words :
-      !!node && (node.props?.label === words || !!node.children?.some(child => contains(child, words)))
+async function searchFrames(view: Awaited<ReturnType<typeof mount>>, settled: Promise<unknown>, onMatch?: () => void) {
+  const contains = (node: TreeSnapshot | string | null, match: (node: TreeSnapshot | string) => boolean): boolean =>
+    node !== null && (match(node) || (typeof node !== 'string' && !!node.children?.some(child => contains(child, match))))
   const frames: ('match' | 'pending' | 'empty')[] = []
   let done = false
   void settled.then(() => { done = true }, () => { done = true })
   do {
     const tree = view.tree()
-    frames.push(contains(tree, 'Seed PR 1') ? 'match' : contains(tree, 'Searching GitHub…') ? 'pending' : 'empty')
+    if (contains(tree, node => typeof node !== 'string' && node.type === 'Input' && node.props?.value === 'Seed PR 1')) {
+      frames.push(contains(tree, node => node === 'Seed PR 1') ? 'match' :
+        contains(tree, node => typeof node !== 'string' && node.props?.label === 'Searching GitHub…') ? 'pending' : 'empty')
+      if (frames.at(-1) === 'match') onMatch?.()
+    }
     if (done) break
     await turn()
   } while (true)
@@ -526,10 +532,11 @@ async function searchFrames(view: Awaited<ReturnType<typeof mount>>, settled: Pr
 test('an inaccessible repository does not invalidate fresh sidebar lists on return or tab switch', async () => {
   const started = [gate(), gate()]
   const release = [gate(), gate()]
+  let remotes = 0
   let phase = 0
   let login = 'dev'
   let relayScope: ((part: { read: number; keys: string[] }) => void) | undefined
-  const { worker, host, switchTo } = await seed({ onScope: part => relayScope?.(part), search: async () => {
+  const { worker, host, switchTo } = await seed({ onRemote: async () => { remotes++ }, onScope: part => relayScope?.(part), search: async () => {
     const i = phase
     started[i]?.open()
     await release[i]?.wait
@@ -555,14 +562,22 @@ test('an inaccessible repository does not invalidate fresh sidebar lists on retu
     assert.equal(reads().length, 2)
     // This kit records worker posts. Deliver the early event to the mounted panel as the host does.
     relayScope = part => { void view.post('prs.searchScope', part) }
+    const projectReads = host.callsOf('project.list').length
+    const remoteReads = remotes
+    const startedAt = performance.now()
+    let firstMatch: number | undefined
     const typing = view.type({ type: 'Input' }, 'Seed PR 1')
-    const watching = searchFrames(view, typing)
+    const settled = Promise.all([typing, started[0]!.wait]).then(() => view.settled())
+    const watching = searchFrames(view, settled, () => { firstMatch ??= performance.now() })
     await started[0]!.wait
-    assert.ok(view.find(row), 'the scope event exposes the local row before the GitHub answer')
+    await until(() => !!view.find(row)) // The remote answer is still held.
     release[0]!.open()
     const frames = await watching
+    assert.equal(host.callsOf('project.list').length - projectReads, 1)
+    assert.equal(remotes - remoteReads, projects.filter(p => p.hostId === 'local').length)
     assert.ok(!frames.includes('empty'), frames.join(', '))
-    assert.ok(frames.includes('match'))
+    assert.ok(frames.includes('match') && firstMatch !== undefined)
+    console.log(`Seeded search: local row observed ${Math.round(firstMatch - startedAt)} ms after typing started`)
     assert.ok(frames.slice(frames.indexOf('match')).every(frame => frame === 'match'))
     relayScope = undefined
     await view.unmount()
@@ -1584,5 +1599,33 @@ test('a failed search part leaves the number result and the other section', asyn
     assert.equal(retry.value.missing, undefined)
   } finally {
     worker.deactivate()
+  }
+})
+
+test('HTTP rate limits pause both new and paged searches until the retry time', async () => {
+  let now = 1_800_000_000_000
+  const clock = mock.method(Date, 'now', () => now)
+  let calls = 0
+  const { worker } = await seed({ search: () => {
+    calls++
+    if (calls > 1) return 'HTTP/2.0 429 Too Many Requests\nRetry-After: 60\n\n{"message":"rate limited"}'
+    return { data: { viewer: { login: 'dev' }, repo0: { id: 'app' }, open0: connection(1), closed0: connection(2, false) } }
+  } })
+  try {
+    const input = { account: 'dev', query: 'App' }
+    const first = await worker.request('prs.search', input)
+    assert.ok(first.ok && first.value.open.next)
+    const page = { ...input, page: { section: 'open' as const, after: first.value.open.next } }
+    for (const search of [page, { ...input, query: 'App cart' }, page]) {
+      const reply = await worker.request('prs.search', search)
+      assert.ok(!reply.ok && reply.error.includes('gh.err.rateLimited'))
+    }
+    assert.equal(calls, 2)
+    now += 60_000
+    await worker.request('prs.search', page)
+    assert.equal(calls, 3)
+  } finally {
+    worker.deactivate()
+    clock.mock.restore()
   }
 })

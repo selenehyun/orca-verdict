@@ -59,6 +59,7 @@ let searchRead = 0
 const searchOffsets = atom({ exact: 0, open: 0, closed: 0 })
 type SearchRequest = { account: string; query: string; page?: { section: 'open' | 'closed'; after: string } }
 let wantedSearch = ''
+const hitId = (pr: PrSearchHit) => `${pr.key}#${pr.number}`
 const requestSearch = currentSearch(async ({ account, query, page }: SearchRequest, signal) => {
   const readId = ++searchRead
   const scope = plugin.on('prs.searchScope', part => {
@@ -75,19 +76,25 @@ const requestSearch = currentSearch(async ({ account, query, page }: SearchReque
     const before = read(found)
     const next = result.value
     if (next.projectKeys) set(searchKeys, next.projectKeys)
+    const latest = new Set((page && !next.restarted ? next[page.section].rows :
+      [...next.exact, ...next.open.rows, ...next.closed.rows]).map(hitId))
+    const unseen = (pr: PrSearchHit) => !latest.has(hitId(pr))
     if (page && before && next.restarted) {
       for (const section of ['open', 'closed'] as const) {
-        const kept = before.result[section].rows.filter(pr => next.projectKeys?.includes(pr.key))
+        const kept = before.result[section].rows.filter(pr => unseen(pr) && next.projectKeys?.includes(pr.key))
         next[section].rows = combineHits(next[section].rows, kept)
       }
-      next.exact = combineHits(next.exact, before.result.exact.filter(pr => next.projectKeys?.includes(pr.key)))
+      next.exact = combineHits(next.exact, before.result.exact.filter(pr => unseen(pr) && next.projectKeys?.includes(pr.key)))
       set(found, { account, query, result: next })
     } else if (page && before) {
       const section = next[page.section]
       const previous = before.result[page.section]
       const rows = combineHits(section.rows, previous.rows)
+      const other = page.section === 'open' ? 'closed' : 'open'
       set(found, { account, query, result: {
-        ...before.result, limited: before.result.limited || next.limited,
+        ...before.result, exact: before.result.exact.filter(unseen),
+        [other]: { ...before.result[other], rows: before.result[other].rows.filter(unseen) },
+        limited: before.result.limited || next.limited,
         ...(next.truncated && { truncated: true }),
         failed: next.failed,
         missing: [...(before.result.missing ?? []).filter(part => part.section !== page.section), ...(next.missing ?? [])],
@@ -114,7 +121,7 @@ function syncSearch(query: string, account: string) {
   set(searchOffsets, { exact: 0, open: 0, closed: 0 })
   set(searchError, '')
   set(searchPending, !!(account && query))
-  requestSearch(account && query ? { account, query } : undefined, 0)
+  requestSearch(account && query ? { account, query } : undefined)
 }
 
 const moreError = atom<{ id: string; message: string } | null>(null)
@@ -1103,21 +1110,21 @@ function searchContent(value: PrRead, query: string) {
   const loaded = Object.values(value.list).flatMap(page => page?.projects ?? [])
   const immediate = combineHits([], localHits(loaded.filter(project => !hiddenKeys.has(project.key)), query)).sort((a, b) => rank(a.key) - rank(b.key))
   const answer = matching ? saved.result : undefined
-  const idOf = (pr: PrSearchHit) => `${pr.key}#${pr.number}`
-  const remote = [...(answer?.exact ?? []), ...(answer?.open.rows ?? []), ...(answer?.closed.rows ?? [])]
-  const states = new Map(remote.map(pr => [idOf(pr), pr.state]))
   const verified = read(searchKeys)
+  const inScope = (pr: PrSearchHit) => !verified || verified.includes(pr.key)
+  const remote = new Map([...(answer?.open.rows ?? []), ...(answer?.closed.rows ?? []), ...(answer?.exact ?? [])]
+    .filter(inScope).map(pr => [hitId(pr), pr]))
   const local = immediate.filter(pr => verified?.includes(pr.key) &&
-    (!states.has(idOf(pr)) || states.get(idOf(pr)) === pr.state))
-  const loadedById = new Map(local.map(pr => [idOf(pr), pr]))
+    (!remote.has(hitId(pr)) || remote.get(hitId(pr))?.state === pr.state))
+  const loadedById = new Map(local.map(pr => [hitId(pr), pr]))
   const withDetails = (rows: PrSearchHit[]) => rows.map(pr => {
-    const loaded = loadedById.get(idOf(pr))
+    const loaded = loadedById.get(hitId(pr))
     return loaded?.updated !== undefined && loaded.updated === pr.updated ? { ...loaded, ...pr } : pr
   })
-  const exact = combineHits(withDetails(answer?.exact ?? []), local.filter(pr => pr.number === input.number))
-  const exactIds = new Set(exact.map(idOf))
-  const other = (section: 'open' | 'closed') => combineHits(withDetails(answer?.[section].rows ?? []), local.filter(pr => !!pr.state === (section === 'closed')))
-    .filter(pr => !exactIds.has(idOf(pr)) && !hiddenKeys.has(pr.key))
+  const exact = combineHits(withDetails((answer?.exact ?? []).filter(pr => remote.get(hitId(pr)) === pr)), local.filter(pr => pr.number === input.number))
+  const exactIds = new Set(exact.map(hitId))
+  const other = (section: 'open' | 'closed') => combineHits(withDetails((answer?.[section].rows ?? []).filter(pr => remote.get(hitId(pr)) === pr)), local.filter(pr => !!pr.state === (section === 'closed')))
+    .filter(pr => !exactIds.has(hitId(pr)) && !hiddenKeys.has(pr.key))
   const openingId = read(opening)
   const failure = read(openError)
   const rows = (hits: PrSearchHit[], label: string) => <List label={label}>{hits.map(pr => {

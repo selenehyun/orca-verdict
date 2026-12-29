@@ -314,6 +314,79 @@ test('a late sidebar search cannot replace the newer search results', async () =
   }
 })
 
+test('ten quick edits ask for the scope and search once', async () => {
+  const asked = gate()
+  const queries: string[] = []
+  const { mounting, change } = mountPending(mockHost({
+    requests: { ...listRequests, 'prs.search': ({ query }) => {
+      queries.push(query)
+      asked.open()
+      return searchSample('')
+    } }
+  }))
+  const view = await mounting
+  try {
+    for (let n = 1; n <= 10; n++) change('Input', 'abcdefghij'.slice(0, n))
+    await asked.wait
+    await view.settled()
+    assert.deepEqual(queries, ['abcdefghij'])
+  } finally {
+    view.unmount()
+  }
+})
+
+for (const fails of [false, true]) {
+  test(fails ? 'scope removes old remote rows even if the page fails' : 'the new state replaces a hit in the other section', async () => {
+    const started = gate()
+    const pageStarted = gate()
+    const release = gate()
+    let readId: number | undefined
+    const hit = { number: 77, title: 'Invoice layout', author: 'dev', key: 'example/billing', project: 'Billing' }
+    const { mounting, change } = mountPending(mockHost({
+      requests: { ...listRequests, 'prs.search': async ({ page, read }) => {
+        const answer = searchSample('')
+        assert.ok(answer.ok)
+        if (!page) {
+          started.open()
+          answer.value.projectKeys = [hit.key]
+          answer.value.open = { rows: [hit], next: 'more', count: 1 }
+          return answer
+        }
+        readId = read
+        pageStarted.open()
+        await release.wait
+        if (fails) return { ok: false, error: 'Offline' }
+        answer.value.restarted = true
+        answer.value.projectKeys = [hit.key]
+        answer.value.closed = { rows: [{ ...hit, state: 'merged' }], next: null, count: 1 }
+        return answer
+      } }
+    }))
+    const view = await mounting
+    const rows = () => view.findAll({ type: 'ListItem', text: /Invoice layout/ })
+    try {
+      change('Input', 'invoice')
+      await started.wait
+      await view.settled()
+      assert.equal(rows().length, 1)
+      const paging = view.press({ type: 'Button', text: 'Load more open PRs' })
+      await pageStarted.wait
+      if (fails) {
+        assert.ok(readId !== undefined)
+        void view.post('prs.searchScope', { read: readId, keys: [] })
+      }
+      release.open()
+      await paging
+      await view.settled()
+      assert.equal(rows().length, fails ? 0 : 1)
+      if (!fails) assert.match(rows()[0]!.text, /Merged/)
+    } finally {
+      release.open()
+      view.unmount()
+    }
+  })
+}
+
 test('clearing while a search waits keeps the original rows and ignores its answer', async () => {
   const started = gate()
   const release = gate()

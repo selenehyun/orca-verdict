@@ -16,7 +16,7 @@ import { execProgram, FETCH_MS, gitFetch, lineOf, timeLeft, tooLate } from './gi
 import { GhError, ghExec, githubAccount, githubCom, prOfHead, type PrRef, viewerNow } from './github'
 import { explicitState, githubSearchOf, searchOf, validSet } from './pr-filters'
 import { byName, hiddenRepos, rehide, withoutMerged } from './pr-labels'
-import { SEARCH_LIMIT, SEARCH_PAGE, SEARCH_PAUSE, namedProjects, searchInput, textSearch } from './pr-search'
+import { SEARCH_LIMIT, SEARCH_PAGE, namedProjects, searchInput, textSearch } from './pr-search'
 import { isPrBranch, jsonSize, parsePrUrl, repoOfRemote, samePr } from './gh-model'
 import { coded, codeOf } from './i18n'
 import { parseReview } from './format'
@@ -765,7 +765,10 @@ const PAGE_INFO = 'pageInfo { hasNextPage endCursor }'
 type Reply<T> = { data?: { viewer?: { login: string } } & Record<string, T | null>; errors?: { message: string; type?: string; path?: string[] }[] }
 /** One GraphQL read that must be answered as `account`. Errors of single fields are the caller's. */
 async function readAs<T>(gh: ReturnType<typeof githubCom>, account: string, query: string, variables: Record<string, string | number | null>, pause?: (until: number) => void) {
-  const reply = await gh.rest<Reply<T>>('graphql', { method: 'POST', noWait: true, body: { query, variables } })
+  const reply = await gh.rest<Reply<T>>('graphql', { method: 'POST', noWait: true, body: { query, variables } }).catch(error => {
+    if (error instanceof GhError && error.extra.retryAt) pause?.(error.extra.retryAt)
+    throw error
+  })
   const limited = reply.errors?.find(e => e.type === 'RATE_LIMITED')
   if (limited) {
     const retryAt = Date.now() + 60_000
@@ -1200,7 +1203,6 @@ export function sidebarRequests(
     if (typeof query !== 'string' || query.length > 2_048 || (page &&
       (!['open', 'closed'].includes(page.section) || typeof page.after !== 'string' || page.after.length > 16_384)))
       throw new Error(coded('prs.unreadable'))
-    const started = Date.now()
     const input = searchInput(query)
     const out: PrSearchPage = {
       open: { rows: [], next: null, count: 0 }, closed: { rows: [], next: null, count: 0 },
@@ -1267,13 +1269,9 @@ export function sidebarRequests(
     }))
     if (signal.aborted) throw new Error(coded('prs.account'))
     if (!selections.length) return out
-    const remaining = SEARCH_PAUSE - (Date.now() - started)
-    if (read !== undefined && !page && remaining > 0)
-      await new Promise<void>(resolve => setTimeout(resolve, remaining))
-    signal.throwIfAborted()
     if (Date.now() < searchRetryAt) throw new GhError('rateLimited', '', { retryAt: searchRetryAt })
     const { data, errors } = await readAs<{ pullRequest?: Node } & Connection>(io.searchGh?.(signal) ?? io.gh, login,
-      `query(${definitions.join(',')}) { viewer { login } ${selections.join(' ')} }`, variables, until => { searchRetryAt = until })
+      `query(${definitions.join(',')}) { viewer { login } ${selections.join(' ')} }`, variables, until => { searchRetryAt = Math.max(searchRetryAt, until) })
     for (const [i, project] of repos.entries()) {
       const repo = data[repoAliases[i]!]
       if (!repo) {
