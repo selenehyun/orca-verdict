@@ -305,7 +305,7 @@ async function settingsWindow({ ev, cdp, mouse, click, key, sleep, wait, shot, s
     await shot(`window-${width}`)
     assert.deepEqual([box.above, box.inside, box.wide], [true, true, false], JSON.stringify(box))
     assert.ok(box.rows >= 115, `room for the list: ${box.rows}`)
-    await middle(row('next'))
+    await ev(`document.querySelector('${row('next')}').scrollIntoView({ block: 'center', behavior: 'instant' })`)
     await moveMark(ev, row('next'), true)
     await checkMark(ev, row('next'), true)
     assert.ok(await ev(`(() => { const r = document.querySelector('${row('next')}').getBoundingClientRect(), hit = document.elementFromPoint(r.left + 20, r.top + r.height / 2); return !!hit?.closest('${row('next')}') })()`), 'the last switch can be reached')
