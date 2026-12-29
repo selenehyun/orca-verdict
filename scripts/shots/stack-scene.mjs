@@ -75,13 +75,14 @@ export async function scene({ ev, cdp, conversation, sleep, OUT, mode }) {
       stack.block = { pr: 71, reason: 'checks' }
     }
     if (${JSON.stringify(variant)} === 'queue') stack.queue = true
-    window.__handlers['gh.stack'] = async () => ({ stack })
+    window.__handlers['gh.stack'] = async () => window.__unstacked ? {} : ({ stack: { ...stack, queued: !!window.__queued } })
     sessionStorage.setItem('stack-fixture', JSON.stringify(stack))
     window.__handlers['gh.openPr'] = async ({ url }) => (window.__openedStackPr = url, { file: '' })
     const mutate = window.__handlers['gh.mutate']
     window.__handlers['gh.mutate'] = async (input) => {
       if (input.mutation.op !== 'mergeStack') return mutate(input)
       window.__stackSent = (window.__stackSent ?? 0) + 1
+      if (window.__nextStackResult) return { stackResult: window.__nextStackResult }
       const pending = { status: 'pending', uuid: '630b9d5e-3f2a-4f7e-8b0c-2d5f9a8c1e42' }
       window.__handlers['gh.stackPoll'] = async () => { window.__pendingReads = (window.__pendingReads ?? 0) + 1; return window.__stackResult ?? pending }
       return { stackResult: pending }
@@ -107,6 +108,28 @@ export async function scene({ ev, cdp, conversation, sleep, OUT, mode }) {
   await assertCurrentRowAtRest(ev, '.stack-merge-box')
   await shot(variant)
   if (variant !== 'method') return
+  const stackEnabled = `document.querySelector('[data-anchor="stack.merge"]')?.getAttribute('aria-disabled') === null`
+  await ev(`window.__nextStackResult = { status: 'enqueued' }`)
+  await press('[data-anchor="stack.merge"]')
+  await until('window.__stackSent === 1')
+  await until(stackEnabled)
+  await ev(`window.__queued = true`)
+  await press('[data-anchor="btn.ghRefresh"]')
+  await until(`document.querySelector('[data-anchor="stack.merge"]')?.getAttribute('aria-disabled') === 'true'`)
+  await ev(`window.__queued = false`)
+  await press('[data-anchor="btn.ghRefresh"]')
+  await until(stackEnabled)
+
+  await ev(`window.__nextStackResult = { status: 'failed', message: 'The stack changed' }`)
+  await press('[data-anchor="stack.merge"]')
+  await until('document.querySelector("#stack-merge-note")?.textContent.includes("The stack changed")')
+  await ev(`window.__unstacked = true`)
+  await press('[data-anchor="btn.ghRefresh"]')
+  await until(has('[data-anchor="btn.ghMerge"]'))
+  await ev(`window.__unstacked = false; window.__nextStackResult = undefined; window.__stackSent = 0`)
+  await press('[data-anchor="btn.ghRefresh"]')
+  await until(stackEnabled)
+
   await press('[data-anchor="stack.merge"]')
   await until('window.__stackSent === 1')
   await press('[data-anchor="stack.merge"]')

@@ -73,11 +73,13 @@ export type HubHost = {
   /** The person went to this box (`data-now`): the outline is its. */
   chooseBox(box: string): void
   /** Scrolls the diff by the least that shows all of a box that just opened. */
-  showOpened(find: () => Element | null, wait?: number): void
+  showOpened<T extends HTMLElement>(find: () => T | null | undefined, wait: number, shown: (field: T) => void): () => boolean
+  focusUnseen(box: HTMLElement): void
   scrollIntoDiffView(el: Element, options: ScrollIntoViewOptions): void
   revealZone(path: string, target: () => HTMLElement | null, height: (target: HTMLElement, top: number) => number, arrived?: () => void): void
   /** Opens the conversation tab, also from a folded list. */
   showConversation(): void
+  keepReadingScroll(draw: () => void): void
   keepZonePosition(target: () => HTMLElement | null, top: number): void
   /** Monaco draws the card's zone where the page is now; one it has put away can still have a rectangle (split view). */
   zoneIsDrawn(card: Element): boolean
@@ -254,8 +256,10 @@ function drawLate(el: HTMLElement, draw: () => void) {
   if (!el.getClientRects().length || !host.zoneIsDrawn(card.firstElementChild!)) return pictureSeen.observe(el)
   const code = card.closest('.host')!.getBoundingClientRect()
   const above = el.getBoundingClientRect().bottom <= code.top && code.bottom > card.closest('.diff')!.getBoundingClientRect().top
-  draw()
-  card.dispatchEvent(new CustomEvent('finding-card-resize', { detail: above && 'above' }))
+  host.keepReadingScroll(() => {
+    draw()
+    card.dispatchEvent(new CustomEvent('finding-card-resize', { detail: above && 'above' }))
+  })
 }
 /** Shows the picture in its link once that comes near the screen, in the room the comment's size gives it. */
 function showPicture(a: HTMLAnchorElement, { asset, width, height }: Picture, id: string) {
@@ -1277,8 +1281,9 @@ async function readPr(full: boolean, mode: 'restore' | 'force') {
     const retryViewed = reconcileViewed(next, got, no)
     const waited = (desk.submitOpen || !!mergeHere()) && settling()
     if (applyLoad(next, got, r()!, all) || wasProvisional || waited) host.render()
-    void readStackHere()
+    const stackReading = readStackHere()
     mergeReading = readMergeInfo()
+    if (busy === 'mergeStack') await stackReading
     if (stale || retryViewed) void refresh(!!stale, 'force')
   } catch (e) {
     const ended = first()
@@ -1934,7 +1939,7 @@ async function send(from: Desk, m: Mutation, draftKey?: string, done?: () => voi
   from.inflight = undefined
   busy = ''
   // Not sent: back to its text, unless the person went on to something else.
-  if (failed && draftKey && from === desk && presses === pressesThen && document.hasFocus()) focusKey = draftKey
+  if (failed && draftKey && from === desk && presses === pressesThen && document.hasFocus()) return renderAndFocus(draftKey)
   host.render()
 }
 
@@ -1988,6 +1993,13 @@ export function keepOn(el: HTMLElement) {
 }
 /** The box `key` takes the focus when it is drawn. */
 export const focusOn = (key: string) => { focusKey = key }
+function renderAndFocus(key: string) {
+  focusKey = key
+  host.render()
+  const fields = document.querySelectorAll<HTMLTextAreaElement>(`textarea[data-key="${CSS.escape(key)}"][data-box-scope="${desk.scope}"]`)
+  const box = [...fields].find((field) => !field.closest('[hidden], [inert]'))
+  if (box && document.hasFocus() && document.activeElement !== box) host.focusUnseen(box)
+}
 let focusEpoch = 0
 addEventListener('blur', () => focusEpoch++)
 /** Give a specific control focus a frame later, while the person is still here. */
@@ -2021,6 +2033,7 @@ export function wireBox(ta: HTMLTextAreaElement, key: string, placeholder: strin
   const example = on.drafts.has(key) ? undefined : composer?.example
   ta.value = on.drafts.get(key) ?? example ?? ''
   if (carets.has(key)) ta.setSelectionRange(...carets.get(key)!)
+  else if (example) ta.setSelectionRange(0, example.length)
   /** What a dismissed suggestion is remembered by. */
   const offer = () => composer ?? replyTurn(key)
   const ghost = () => {
@@ -2138,8 +2151,13 @@ export function wireBox(ta: HTMLTextAreaElement, key: string, placeholder: strin
     queueMicrotask(() => ta.classList.remove('gets-focus'))
     // Given back already, its caret too (editor/main.ts keepTyping)? Then this does nothing.
     // Monaco draws a box in a file that just opened some frames later, and until then it takes no focus.
+    const asked = presses
     const give = (tries: number) => focusSoon(() => {
-      if (!ta.isConnected || document.activeElement === ta) return
+      if (!ta.isConnected || document.activeElement === ta || focusKey !== key) return
+      if (asked !== presses) {
+        if (due === key) focusKey = due = ''
+        return
+      }
       ta.focus({ preventScroll: true })
       if (document.activeElement === ta) ta.setSelectionRange(ta.value === example ? 0 : ta.value.length, ta.value.length)
       else if (tries) give(tries - 1)
@@ -2278,8 +2296,8 @@ const askBoxes = (thread: string) => [thread, ...cards().filter((a) => a.thread 
 function showBox(thread: string, box?: string, key?: string) {
   for (const id of askBoxes(thread)) desk.askOpen.delete(id)
   if (box) desk.askOpen.add(box)
-  if (key) focusKey = key
-  host.render()
+  if (key) renderAndFocus(key)
+  else host.render()
 }
 const behaviorTitle = (anchor?: LineAnchor) => `${t('behavior.title')}${anchor?.side === 'LEFT' ? ` · −L${anchor.line}` : ''}`
 /** The sentence, its line and the hunk around it, as data: a model and the PR's author wrote them. */
@@ -2416,11 +2434,18 @@ function compose(path: string, anchor?: LineAnchor, source?: Finding, quote?: Co
     desk.drafts.set(key, before)
     if (was && was !== key) desk.drafts.delete(was) // moved, not copied: one text is posted once
   }
-  focusKey = key
   host.openFiles([path], 'inPlace', !!anchor)
   host.render()
-  // After the zone has taken the composer's measured height (a ResizeObserver frame later), or its buttons stay cut off.
-  host.showOpened(() => document.querySelector('.gh-compose'), 150)
+  const field = () => desk.composer === next ? document.querySelector<HTMLTextAreaElement>('.gh-compose textarea') : undefined
+  const focus = (box: HTMLTextAreaElement) => {
+    if (here() && !document.hidden && document.hasFocus() && document.activeElement !== box) host.focusUnseen(box)
+  }
+  const here = host.showOpened(field, 150, focus)
+  // The first key can arrive before the box's measured height.
+  queueMicrotask(() => {
+    const box = field()
+    if (box) focus(box)
+  })
 }
 
 function findingAnchor(file: ReviewFile, f: Finding): LineAnchor | undefined {
@@ -2521,8 +2546,7 @@ function lostTexts(): LostText[] {
 export function editComment({ id, body }: GhComment) {
   if (untouched(desk, `edit:${desk.editing}`)) desk.drafts.delete(`edit:${desk.editing}`)
   Object.assign(desk, { editing: id, editFrom: body })
-  focusKey = `edit:${id}`
-  host.render()
+  renderAndFocus(`edit:${id}`)
 }
 /** An edit box opened and left as it was holds nothing of the person's. */
 const untouched = (d: Desk, key: string) => key === `edit:${d.editing}` && d.drafts.get(key) === d.editFrom
@@ -2750,10 +2774,8 @@ async function readStackHere(again = false) {
   const prKey = load.key
   const followed = on.stackMerge?.key === prKey ? on.stackMerge : undefined
   const uuid = document.hidden ? undefined : followed?.result.uuid
-  const [got, polled] = await Promise.all([
-    frameRequest('gh.stack', { key: prKey, ...(again ? { refresh: true } : {}) }).catch(() => undefined),
-    uuid ? frameRequest('gh.stackPoll', { key: prKey, uuid }).catch(() => undefined) : undefined
-  ])
+  const polled = uuid ? await frameRequest('gh.stackPoll', { key: prKey, uuid }).catch(() => undefined) : undefined
+  const got = await frameRequest('gh.stack', { key: prKey, ...(again ? { refresh: true } : {}) }).catch(() => undefined)
   if (run !== stackLoad || key !== stackKey() || on !== desk) return
   const previous = stackRead
   const same = previous?.key === key ? previous : undefined
@@ -2832,6 +2854,7 @@ document.addEventListener('visibilitychange', () => {
   clearTimeout(stackTimer)
   if (!document.hidden && stackHere()) void readStackHere()
 })
+const stackAwaitingOutcome = (result?: StackMergeResult) => result?.status === 'pending' || result?.status === 'unknown'
 function stackMergeView() {
   const current = stackHere()
   const stack = current?.stack
@@ -2849,7 +2872,7 @@ function stackMergeView() {
     : !headMatches() ? t('gh.merge.why.moved')
     : stack?.readOnly ? t('gh.stack.readOnly') : '')
   const method = stack?.methods?.find((m) => m === desk.mergeMethod) ?? stack?.method
-  const off = !stack || !!current?.error || stack.readOnly || !!stack.block || stack.queued || (!stack.queue && !method) || !headMatches() || !!busy || settling() || (!!status && status !== 'failed')
+  const off = !stack || !!current?.error || stack.readOnly || !!stack.block || stack.queued || (!stack.queue && !method) || !headMatches() || !!busy || settling() || stackAwaitingOutcome(result)
   const on = desk
   return { stack, entries, note, off, method, current: pr.number,
     retry: status === 'unknown' || current?.error ? () => void readStackHere(true) : undefined,
@@ -2926,7 +2949,8 @@ export const mergedHere = (url: string) => { if (load?.pr.url === url) load = { 
 /** The header's merge action (header.tsx); `main`: it is the PR's main action now, and submitting a review an ordinary one. `note`: why it cannot be merged. */
 function mergeAction() {
   if (stackHere()?.error && !stackHere()?.stack) return { main: false, note: stackHere()!.error, role: 'status' }
-  if (!stackHere() || stackHere()?.stack || stackHere()?.result) return
+  const stack = stackHere()
+  if (!stack || stack.stack || stackAwaitingOutcome(stack.result)) return
   const { info, unapproved, error } = mergeHere() ?? {}
   if (mergeKey() && desk.mergeLost) return { main: false, note: t('gh.merge.why.unknown'), role: 'status' }
   if (error || unapproved) return { main: false, note: error ? textOf(error) : t('gh.merge.unapproved') }
