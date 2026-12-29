@@ -7,7 +7,7 @@ export async function assertStackContained(ev, container) {
     const list = document.querySelector(${JSON.stringify(container)}).querySelector('.stack-entries')
     const end = list.getBoundingClientRect().right
     return [...list.querySelectorAll('.stack-entry, .stack-entry-body, b, small')].every(el => el.getBoundingClientRect().right <= end)
-      && [...list.querySelectorAll('b, small[title]')].some(el => el.scrollWidth > el.clientWidth && getComputedStyle(el).textOverflow === 'ellipsis')
+      && [...list.querySelectorAll('b, small:has(code)')].some(el => el.scrollWidth > el.clientWidth && getComputedStyle(el).textOverflow === 'ellipsis')
   })()`), true)
 }
 
@@ -100,8 +100,8 @@ export async function scene({ ev, cdp, conversation, sleep, OUT, mode }) {
             fits: bounds.every(el => {const b = el.getBoundingClientRect(); return b.left >= rect.left && b.right <= rect.right}),
             scrolls: pane.scrollWidth !== pane.clientWidth,
             rows: rows.map(row => Number(/^#(\\d+)/.exec(row.querySelector('small').textContent)[1])),
-            clipped: rows.every(row => [...row.querySelectorAll('b, small[title]')].every(el => el.scrollWidth > el.clientWidth && el.title && getComputedStyle(el).textOverflow === 'ellipsis')),
-            above: rows.filter(row => row.hasAttribute('data-above')).length
+            clipped: rows.every(row => [...row.querySelectorAll('b, small:has(code)')].every(el => el.scrollWidth > el.clientWidth && el.title && getComputedStyle(el).textOverflow === 'ellipsis')),
+            above: rows.filter(row => row.hasAttribute('data-outside-merge')).length
           }
         })()`)
         const numbers = [71, 72, 73]
@@ -127,6 +127,39 @@ export async function scene({ ev, cdp, conversation, sleep, OUT, mode }) {
       })()`), { op: 'mergeStack', method: 'SQUASH', numbers, currentHead: true })
     }
     assert.deepEqual(checks.map(({ label, actual }) => [label, actual]), checks.map(({ label, expected }) => [label, expected]))
+    await ev(`window.__openStack = window.__handlers['gh.stack']`)
+    for (const [name, states, queued, readOnly, count] of [
+      ['merged-below', ['MERGED', 'OPEN', 'OPEN'], false, false, 1],
+      ['closed-above', ['OPEN', 'OPEN', 'CLOSED'], false, false, 2],
+      ['queued', ['MERGED', 'OPEN', 'OPEN'], true, false, 1],
+      ['read-only', ['OPEN', 'OPEN', 'CLOSED'], false, true, 2]
+    ]) {
+      await ev(`(() => {
+        window.__handlers['gh.stack'] = async () => {
+          const { stack } = await window.__openStack()
+          const entries = stack.entries.map((entry, index) => ({
+            ...entry, number: [71, window.__gh.pr.number, 73][index], state: ${JSON.stringify(states)}[index]
+          }))
+          return { stack: { ...stack, entries, queued: ${queued}, readOnly: ${readOnly} } }
+        }
+        document.querySelector('.body').style.gridTemplateColumns = '300px minmax(0, 1fr)'
+      })()`)
+      await press('[data-anchor="btn.ghRefresh"]')
+      await until(`document.querySelector('${card} [data-anchor="stack.merge"]')?.textContent.startsWith('PR ${count}개')`)
+      await until(`!!document.querySelector('${card} [data-anchor="stack.merge"]')?.hasAttribute('aria-disabled') === ${queued || readOnly}`)
+      const labels = await ev(`[...document.querySelectorAll('${card} .stack-entry')].map(row => {
+        const line = row.querySelector('.stack-reason')
+        return [line?.textContent ?? '', line?.title ?? '', !line || getComputedStyle(line).whiteSpace === 'nowrap' && getComputedStyle(line).textOverflow === 'ellipsis']
+      })`)
+      const excluded = '이번 병합에 포함되지 않아요.'
+      const upper = states[2] === 'CLOSED' ? '닫힌 PR · ' + excluded : excluded
+      const lower = states[0] === 'MERGED' ? '병합됨 · ' + excluded : ''
+      assert.deepEqual(labels, [upper, '', lower].map(label => [label, label, true]), name)
+      if (!queued && !readOnly) {
+        await ev(`document.querySelector('.body').style.gridTemplateColumns = '370px minmax(0, 1fr)'; document.querySelector('${card}').scrollIntoView({ block: 'end' })`)
+        await shot(name)
+      }
+    }
     return
   }
   await until(has('[data-anchor="btn.ghMerge"]'))
