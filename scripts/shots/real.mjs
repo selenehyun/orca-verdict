@@ -9124,13 +9124,17 @@ if (process.argv[5] === 'answer-place') {
     const slot = `document.querySelector('#card-${finding}').closest('.layer-zone')`
     const undrawn = `parseFloat(${slot}?.style.top) < -10000`
 
+    // The cursor's settled event is internal, and the diagnostic trace is sent in batches.
+    const anchors = readFileSync(join(root, 'editor/cursor/anchors.ts'), 'utf8')
+    const settleMs = Number(/^const SCROLL_SETTLE_MS = (\d+)$/m.exec(anchors)?.[1])
+    assert.ok(Number.isSafeInteger(settleMs) && settleMs > 0, 'the cursor defines its scroll settling window')
     await ev(`(() => {
       let timer
-      const moved = () => {
+      const moved = (event) => {
+        if (event?.target instanceof Element && event.target.closest('.ac-selection')) return
         window.__answerPlaceSettled = false
         clearTimeout(timer)
-        // The cursor declines selections during its 800 ms scroll-settling window.
-        timer = setTimeout(() => { window.__answerPlaceSettled = true }, 800)
+        timer = setTimeout(() => { window.__answerPlaceSettled = true }, ${settleMs})
       }
       document.addEventListener('scroll', moved, true)
       moved()
