@@ -12047,8 +12047,11 @@ if (process.argv[5] === 'gh') {
       window.__suggest = {}
       window.__handlers['ask.replies'] = ({ ids }) => ({ replies: Object.fromEntries(ids.filter((id) => window.__suggest[id]).map((id) => [id, window.__suggest[id]])) })
     })()`)
-    const listButton = '[data-anchor="header.list"][aria-expanded="false"]'
-    const openList = async () => { if (await ev(`!!document.querySelector('${listButton}')`)) await press(listButton) }
+    const listButton = '[data-anchor="header.list"]'
+    const openList = async () => { if (await ev(`document.querySelector('${listButton}').ariaExpanded === 'false'`)) await press(listButton) }
+    const closeNarrowList = async () => {
+      if (await ev(`innerWidth < 900 && document.querySelector('${listButton}').ariaExpanded === 'true'`)) await press(listButton)
+    }
     const sendQuestion = async (button, id) => {
       await ev(`{ const next = crypto.randomUUID; crypto.randomUUID = () => (crypto.randomUUID = next, '00000000-0000-4000-8000-${String(id).padStart(12, '0')}') }`)
       await press(button)
@@ -12058,7 +12061,12 @@ if (process.argv[5] === 'gh') {
     const places = { tab: '.conv [data-id="apart-3"]', diff: '#ght-seed-thread' }
     let asked = 0
     for (const [name, at] of Object.entries(places)) {
-      if (name === 'diff') { await ev(`document.querySelector('[data-anchor="ghrow.seed-thread"]').click()`); await wait(`document.querySelector('${at} .gh-reply textarea')?.getBoundingClientRect().height > 0`); await sleep(1500) }
+      if (name === 'diff') {
+        await ev(`document.querySelector('[data-anchor="ghrow.seed-thread"]').click()`)
+        await closeNarrowList()
+        await wait(`document.querySelector('${at} .gh-reply textarea')?.getBoundingClientRect().height > 0`)
+        await sleep(1500)
+      }
       await press(`${at} .gh-foot button`, '질문')
       await type('Which one is needed?')
       await sendQuestion(`${at} button[data-send^="ask:"]`, asked + 1)
@@ -12075,6 +12083,8 @@ if (process.argv[5] === 'gh') {
     if (process.env.SHOT_ONLY) process.exit(0)
     const colours = (at) => ev(`[...new Set([...document.querySelector('${at} .gh-asked .md pre').querySelectorAll('span')].filter((e) => !e.closest('.answer-ref')).map((e) => getComputedStyle(e).color))].sort()`)
     for (const [name, at] of Object.entries(places)) {
+      if (name === 'tab') await openList()
+      else await closeNarrowList()
       await ev(`document.querySelector('${at} .gh-asked').scrollIntoView({ block: 'start' })`)
       await sleep(600)
       const look = await ev(`(() => {
@@ -12136,6 +12146,7 @@ if (process.argv[5] === 'gh') {
       await type(`For ${id}`)
     }
     await ev(`document.querySelector('[data-anchor="tab.files"]').click()`)
+    await closeNarrowList()
     await wait(`!!document.querySelector('#gh-away .fold-toggle')`)
     await press('#gh-away .fold-toggle')
     const onText = () => ev(`[[...document.querySelectorAll('#gh-away section')].findIndex((e) => e.contains(document.activeElement)), document.activeElement.textContent]`)
