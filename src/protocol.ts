@@ -71,6 +71,10 @@ export type ReviewMdLook = {
   mode: 'auto' | 'tell'
   /** The last look (none: never), how it ended, how many suggestions it made, and how many pull requests were looked through. */
   at?: number; result?: 'running' | 'found' | 'none' | 'stopped'; found?: number; read?: number
+  /** A stage confirmed by the worker, and the elapsed milliseconds when a result was recorded. */
+  phase?: 'collect' | 'open' | 'search'; elapsed?: number; localOnly?: true
+  /** A suggestion the person has not yet seen in the menu or opened. */
+  unread?: true
   /** Why it stopped, as a coded message, when it did before an agent worked. */
   why?: string
   /** Pull requests of other people reviewed since; missing: not counted yet. */
@@ -368,7 +372,7 @@ declare module 'orca' {
      *  `look`: how the looks for repeated remarks stand; as input, for a repository with a REVIEW.md: the person's choice (`mode`), the line over
      *  the review put away (`later`), the reviews to be counted (`count`), or one the person just handed over (`reviewed`; `pr`: of that pull
      *  request of someone else), after which a look may start. */
-    'skills.draft': { input: { github?: Pick<GithubSource, 'owner' | 'repo'>; away?: true; look?: { mode?: ReviewMdLook['mode']; later?: true; count?: true; reviewed?: true; pr?: string } }; output: { draft?: ReviewMdDraft; notice?: { project: string; name?: string; found?: number }; away?: true; local?: true; look?: ReviewMdLook } }
+    'skills.draft': { input: { github?: Pick<GithubSource, 'owner' | 'repo'>; away?: true; look?: { mode?: ReviewMdLook['mode']; later?: true; count?: true; reviewed?: true; pr?: string; seen?: number } }; output: { draft?: ReviewMdDraft; notice?: { project: string; name?: string; found?: number }; away?: true; local?: true; look?: ReviewMdLook } }
     /** The person was told of the project's draft; `open` takes them there. */
     'skills.draftSeen': { input: { project: string; open?: true }; output: { ok: true } }
     /** Cancels run `run` ('' for one written before runs had ids) in the editor's bound file (`bound`) only: its queued skills are

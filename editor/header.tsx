@@ -12,7 +12,7 @@ import { appear } from './appear'
 import { againBusy, requestAgain, offersAgain, sentChip, statusPill } from './cards'
 import { FailNote, StateChip } from './controls'
 import { agentMark } from './github'
-import { DraftRow } from './invite'
+import { DraftRow, LookSpin } from './invite'
 import { cursor, hub, openMode, skills, slots, toggleList } from './main'
 import { Btn, BusyBtn } from './ui'
 import { checksPill } from './walk'
@@ -135,9 +135,13 @@ function Session({ icon, dot, label, chosen, effort, title, opening, open, needs
   )
 }
 
-const SkillsMenu = ({ open, press }: Shown<Parts['menu']>) => (
+const SkillsMenu = ({ open, running, unread, step, press }: Shown<Parts['menu']>) => (
   <span className="skills-wrap">
-    <Btn className="btn skills-btn" aria-haspopup="dialog" aria-expanded={!!open} title={t('skills.title')} onClick={press}>{t('skills.button')}<Chevron /></Btn>
+    <Btn className="btn skills-btn" aria-haspopup="dialog" aria-expanded={!!open} aria-description={unread ? t('skills.draftReady') : step} data-say={step} title={t('skills.title')} onClick={press}>
+      <span className="skills-indicator" aria-hidden="true">{running && <LookSpin />}</span>
+      {t('skills.button')}<Chevron />
+      <span className="skills-indicator" aria-hidden="true">{unread && <span className="skills-unread" />}</span>
+    </Btn>
     {open && <SkillsPopover {...open} />}
   </span>
 )

@@ -485,5 +485,7 @@
 9 THEME=dark W=760 node scripts/shots/real.mjs off sample unified finding-send
 9 THEME=light LOC=ko W=320 node scripts/shots/real.mjs off sample unified finding-send
 9 THEME=light LOC=fr W=320 node scripts/shots/real.mjs off sample unified finding-send
+16 GH=remote HOME_WS=1 PERSIST=1 THEME=dark LOC=ko W=900 PREFIX=dark- node scripts/shots/real.mjs off sandbox-pr1 unified gh review-md-progress
+16 GH=remote HOME_WS=1 PERSIST=1 THEME=light LOC=ko W=900 PREFIX=light- node scripts/shots/real.mjs off sandbox-pr1 unified gh review-md-progress
 5! THEME=light node scripts/shots/real.mjs quiet sample unified first-background
 5! THEME=dark node scripts/shots/real.mjs quiet sample unified first-background

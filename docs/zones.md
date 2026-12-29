@@ -48,9 +48,9 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 - **Keys:** `B` (list), `⌘↵` (finish). In the merge menu and the agent picker the arrows, `Enter` and `Esc`; in View settings `S`, `F`, `M`, `L`, `H`. `Esc` closes any open popover and the focus returns to its button.
 - **Focus:** while GitHub is read again, the focused PR button keeps it, else the PR number gets it.
 - **Kept:** the gear and the View settings menu (React, `cursor/settings.tsx`) are one element, which each draw of the header puts back in its place. Picker, skills and checks popovers stay open over a redraw.
-- **Said:** progress, loading and failure of the PR read, the merge state, how each review skill ended (`data-say`, `role=alert`). The meter is a `progressbar`.
+- **Said:** progress, loading and failure of the PR read, the merge state, how each review skill ended and each stage of a search for repeated remarks (`data-say`, `role=alert`). The search clock is visual only. The review meter is a `progressbar`.
 - **State:** reads `review`, `prefs`, `cursor`, GitHub's `load`, `status`, `desk`, `session`, `merge`, and `gh` and `checksOpen` in `walk.ts`. Writes `mode`, `desk.submitOpen` and its own open popover.
-- **Scenes:** `agent-picker`, `agent-choice`, `agent-picker-pr`, `view-settings`, `gh merge`, `gh merge-ends`, `popup`, `self-review-github`, `gh refresh`, `refresh-pinned`, `gh skill-none`, `gh review-md-draft`, `gh review-md-add`, `header`.
+- **Scenes:** `agent-picker`, `agent-choice`, `agent-picker-pr`, `view-settings`, `gh merge`, `gh merge-ends`, `popup`, `self-review-github`, `gh refresh`, `refresh-pinned`, `gh skill-none`, `gh review-md-draft`, `gh review-md-add`, `gh review-md-progress`, `header`.
 - **No scene:** none found.
 
 ## Hint line
