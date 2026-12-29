@@ -266,29 +266,64 @@ export function codeOf(lines: string[], nos: (number | undefined)[], sel: Span) 
     return [line.slice(n === sel.startLineNumber ? sel.startColumn - 1 : 0, n === sel.endLineNumber ? sel.endColumn - 1 : undefined)]
   }).join('\n')
 }
+/** How an end shows while moved code folds or hides. `out`: its lines that are left out while it is not `open`, as [first, last]. `title`: whether it has one.
+ *  `away`: what changed on the way shows at the other end only. */
+export type EndLook = { end: End; out: [number, number][]; open: boolean; title: boolean; away: boolean }
+/** The lines of an end that can be left out. What changed on the way stays, unless it shows at the other end (`away`), and so do `pins`: each with
+ *  the line before and after it. */
+export function leftOut({ side, at, steps }: End, pins: { from: number; to?: number }[], away: boolean): [number, number][] {
+  const stay = pins.filter(({ from, to = from }) => from <= at.end && to >= at.start).map(({ from, to = from }) => [from - 1, to + 1])
+  if (!away) for (const { old, new: now, above } of steps) {
+    if (side === 'new') stay.push([above - 1, above + now.length])
+    else if (old.length) stay.push([old[0].no - 1, old.at(-1)!.no + 1])
+  }
+  const out: [number, number][] = []
+  let next = at.start
+  for (const [from, to] of [...stay.sort((x, y) => x[0] - y[0]), [at.end + 1, at.end + 1]]) {
+    if (from > next) out.push([next, from - 1])
+    next = Math.max(next, to + 1)
+  }
+  return out
+}
+export const sizeOf = (lines: [number, number][]) => lines.reduce((sum, [from, to]) => sum + to - from + 1, 0)
+/** Lines left out of a hunk, `after` so many of the lines it shows. */
+type Cut = { look: EndLook; after: number; size: number }
+export type CutHunk = Hunk & { cuts?: Cut[] }
+
 /** The file with a line for the title above each block, before its first line that shows. At its new place, each line that was dropped on the way
- *  stands where it was: a removed line, with the number 0 too. */
-export function addTitles(file: ReviewFile, ends: End[]): ReviewFile {
+ *  stands where it was: a removed line, with the number 0 too. `looks`: the ends that may be folded or hidden, without their lines that are left out. */
+export function addTitles(file: ReviewFile, ends: End[], looks: EndLook[] = []): ReviewFile {
   if (!ends.length || !file.hunks) return file
+  const closed = looks.filter((x) => !x.open && x.out.length)
+  const bare = new Set(looks.flatMap((x) => (x.title ? [] : [x.end])))
   const left = new Set(ends)
   const dropped = new Set(ends.flatMap(({ side, at, steps }) => (side === 'new' ? steps.filter((step) => step.old.length).map((step) => ({ ...step, at })) : [])))
-  return { ...file, hunks: file.hunks.map((hunk) => ({ ...hunk, lines: hunk.lines.flatMap((line): Hunk['lines'] => {
-    if (line.type === 'ctx' || (!left.size && !dropped.size)) return [line]
-    const [side, no] = line.type === 'del' ? ['old', line.oldNo!] as const : ['new', line.newNo!] as const
-    const starts = [...left].filter((end) => end.side === side && no >= end.at.start && no <= end.at.end)
-    for (const end of starts) left.delete(end)
-    const gone = side === 'new' ? [...dropped].filter((step) => no >= step.above && no <= step.at.end) : []
-    for (const step of gone) dropped.delete(step)
-    // Those of the block around it come before the title of a block that starts here.
-    const [own, around] = [true, false].map((mine) => gone.filter((step) => starts.some((end) => end.at === step.at) === mine)
-      .flatMap((step) => step.old.map(({ text }) => ({ type: 'del' as const, oldNo: 0, text }))))
-    return [
-      ...around,
-      ...starts.map(() => (side === 'old' ? { type: 'del' as const, oldNo: 0, text: TITLE.old } : { type: 'add' as const, newNo: 0, text: TITLE.new })),
-      ...own,
-      line
-    ]
-  }) })) }
+  return { ...file, hunks: file.hunks.map((hunk): CutHunk => {
+    const cuts: Cut[] = []
+    const lines: Hunk['lines'] = []
+    for (const line of hunk.lines) {
+      if (line.type === 'ctx' || (!left.size && !dropped.size && !closed.length)) { lines.push(line); continue }
+      const [side, no] = line.type === 'del' ? ['old', line.oldNo!] as const : ['new', line.newNo!] as const
+      const starts = [...left].filter((end) => end.side === side && no >= end.at.start && no <= end.at.end)
+      for (const end of starts) left.delete(end)
+      const gone = side === 'new' ? [...dropped].filter((step) => no >= step.above && no <= step.at.end) : []
+      for (const step of gone) dropped.delete(step)
+      // Those of the block around it come before the title of a block that starts here.
+      const [own, around] = [true, false].map((mine) => gone.filter((step) => starts.some((end) => end.at === step.at) === mine)
+        .flatMap((step) => step.old.map(({ text }) => ({ type: 'del' as const, oldNo: 0, text }))))
+      lines.push(
+        ...around,
+        ...starts.filter((end) => !bare.has(end)).map(() => (side === 'old' ? { type: 'del' as const, oldNo: 0, text: TITLE.old } : { type: 'add' as const, newNo: 0, text: TITLE.new })),
+        ...own
+      )
+      const look = closed.find((x) => x.end.side === side && x.out.some(([from, to]) => no >= from && no <= to))
+      const last = cuts.at(-1)
+      if (!look) lines.push(line)
+      else if (last?.look === look && last.after === lines.length) last.size++
+      else cuts.push({ look, after: lines.length, size: 1 })
+    }
+    return { ...hunk, lines, ...(cuts.length ? { cuts } : {}) }
+  }) }
 }
 
 /** Model lines, `end` not included. */

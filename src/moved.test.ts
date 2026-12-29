@@ -2,7 +2,7 @@ import { assert, test } from 'orca/testing'
 import type { Hunk, ReviewFile } from './format'
 import { buildSides, sameShared } from './diff-model'
 import { foldSpans } from './form-spans'
-import { addTitles, codeOf, findMoves, moveEnds, partsAt, tally, withoutTitles } from './moved'
+import { addTitles, codeOf, type EndLook, findMoves, leftOut, moveEnds, partsAt, sizeOf, tally, withoutTitles } from './moved'
 
 /** A hunk from the text of a diff, its first line being line `old` and `now`. */
 function hunk(old: number, now: number, text: string): Hunk {
@@ -290,4 +290,65 @@ test('moved: the title is a line of its side above the block, with no number of 
   const span = { id: 'x', old: [12, 13] as [number, number], new: [11, 11] as [number, number], text: ['', ''] as [string, string], spaced: [], sure: false, table: false }
   const both = file('a.ts', hunk(10, 10, ` one\n-gone\n${all('-', block)}\n+function retryDelay(attempt: number) {\n two`))
   assert.deepEqual(buildSides(addTitles(foldSpans(both, [span]), ends.get('a.ts')!)).oldNos, [undefined, 10, 11, undefined, 0, 14, 15, 16, 17])
+})
+
+/** What each side of the files shows with moved code folded or hidden: a line's number, `T` for a title, `~` for a dropped line's text, `/` where lines are left out.
+ *  `away`: the new place shows what changed. */
+function shows(files: ReviewFile[], { fold = false, away = true, pins = {} as Record<string, { side: 'old' | 'new'; from: number; to?: number }[]> } = {}) {
+  const ends = moveEnds(files)
+  return files.map((f) => {
+    const mine = ends.get(f.path) ?? []
+    const looks = mine.map((end): EndLook => {
+      const elsewhere = end.side === 'old' && away
+      const out = leftOut(end, (pins[f.path] ?? []).filter((x) => x.side === end.side), elsewhere)
+      return { end, out, open: false, away: elsewhere, title: fold || sizeOf(out) <= end.at.end - end.at.start }
+    })
+    const sides = buildSides(addTitles(f, mine, looks))
+    return (['old', 'new'] as const).map((on) => [on === 'old' ? sides.oldNos : sides.newNos, (on === 'old' ? sides.original : sides.modified).split('\n')] as const).map(([nos, text], i) =>
+      nos.flatMap((no, k) => [no === undefined ? '@' : no || (/^[⇄⇆]$/.test(text[k]) ? 'T' : '~'), ...sides.cuts.filter((x) => x.on === (i ? 'new' : 'old') && x.line === k + 1).map((x) => `/${x.size}`)]).join(' '))
+  })
+}
+const sending = `function sendForm(order: Order) {
+  const draft = readDraft(order)
+  const checked = checkDraft(draft, 250)
+  lockForm(order.id)
+  track(order.id, 'sent')
+  const sent = post(draft, checked)
+  report(sent, order.id)
+  return leavePage(sent)
+}`
+const there = (now: string) => [file('a.ts', hunk(1, 1, ` one\n${all('-', sending)}\n two`)), file('b.ts', hunk(1, 1, ` one\n${all('+', now)}\n two`))]
+
+test('moved code hidden or folded: a block that only moved goes at both ends', () => {
+  assert.deepEqual(shows(there(sending)), [['@ 1 /9 11', '@ 1 2'], ['@ 1 2', '@ 1 /9 11']])
+  assert.deepEqual(shows(there(sending), { fold: true }), [['@ 1 T /9 11', '@ 1 2'], ['@ 1 2', '@ 1 T /9 11']])
+  const within = [file('a.ts', hunk(1, 1, ` one\n${all('-', sending)}\n two`), hunk(60, 51, ` three\n${all('+', sending)}`))]
+  assert.deepEqual(shows(within), [['@ 1 /9 11 @ 60', '@ 1 2 @ 51 /9']])
+})
+
+test('moved code hidden: what changed on the way stays, with a line on each side of it', () => {
+  // Line 3 of it is edited and line 5 dropped; one line is added before `report`.
+  const now = sending.replace('250', '500').replace("  track(order.id, 'sent')\n", '').replace('  report(', '  log(sent)\n  report(')
+  assert.deepEqual(shows(there(now)), [['@ 1 /9 11', '@ 1 2'], ['@ 1 ~ ~ 2', '@ 1 T /1 3 4 5 6 7 8 /2 11']])
+  // Where the new place shows nothing, the old one shows what went.
+  assert.deepEqual(shows(there(now), { away: false })[0], ['@ 1 T /1 3 4 5 6 7 /3 11', '@ 1 2'])
+  // Only dropped lines: they have no line of their own at the new place.
+  const dropped = sending.replace("  track(order.id, 'sent')\n", '')
+  assert.deepEqual(shows(there(dropped)), [['@ 1 /9 11', '@ 1 2'], ['@ 1 ~ 2', '@ 1 T /3 5 6 /3 10']])
+  assert.deepEqual(shows(there(dropped), { away: false })[0], ['@ 1 T /3 5 6 7 /3 11', '@ 1 2'])
+})
+
+test('moved code hidden: a line somebody said something about stays', () => {
+  const files = there(sending)
+  assert.deepEqual(shows(files, { pins: { 'b.ts': [{ side: 'new', from: 5 }, { side: 'old', from: 8 }] } }), [['@ 1 /9 11', '@ 1 2'], ['@ 1 2', '@ 1 T /2 4 5 6 /4 11']])
+  assert.deepEqual(shows(files, { pins: { 'a.ts': [{ side: 'old', from: 9, to: 11 }] } })[0], ['@ 1 T /6 8 9 10 11', '@ 1 2'])
+  // Beside the block it is not about it.
+  assert.deepEqual(shows(files, { pins: { 'b.ts': [{ side: 'new', from: 11 }] } })[1], ['@ 1 2', '@ 1 /9 11'])
+})
+
+test('moved code hidden: a deleted file has its old lines on the new side', () => {
+  const [a, b] = there(sending)
+  const gone = { ...a, status: 'deleted' as const, hunks: [{ ...a.hunks![0], lines: a.hunks![0].lines.filter((l) => l.type === 'del') }] }
+  assert.deepEqual(shows([gone, b])[0], ['@', '@ /9'])
+  assert.deepEqual(shows([gone, b], { fold: true })[0], ['@', '@ T /9'])
 })

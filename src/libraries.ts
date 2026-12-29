@@ -124,6 +124,25 @@ function namesInPackage(text: string): Set<string> {
   return names
 }
 
+/** A lock entry for the exact installation path. Aliases and workspace links do not establish a version. */
+export function lockedPackageVersion(text: string, directory: string, name: string): string | undefined {
+  if (!NAME.test(name)) return
+  try {
+    const entry = JSON.parse(text)?.packages?.[directory]
+    if (!entry?.link && (!entry?.name || entry.name === name) && typeof entry?.version === 'string' && EXACT.test(entry.version)) return entry.version
+  } catch {
+    // An unreadable lock file does not establish a version.
+  }
+}
+
+/** Yarn records descriptors by range. Only a unique published version establishes a version without an importer path. */
+export function uniqueYarnPackageVersion(text: string, name: string): string | undefined {
+  if (!namesInLock(text).has(name)) return
+  const versions = new Set([...text.matchAll(/^ {2}resolution: "(@?[^@"]+)@npm:([^":]+)"$/gm)]
+    .flatMap((entry) => entry[1] === name && EXACT.test(entry[2]!) ? [entry[2]!] : []))
+  return versions.size === 1 ? versions.values().next().value : undefined
+}
+
 /** The npm packages a commit names; `read`: a file of it, null for none.
  *  shortcut: the files at the top of the repository only. A package.json in a folder of its own counts once people ask for it. */
 export async function namesOf(read: (path: string) => Promise<string | null>): Promise<Set<string>> {

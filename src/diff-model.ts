@@ -1,7 +1,7 @@
 /** A review file's hunks as the two texts Monaco's diff editor compares, plus the maps between real file
  *  line numbers and model lines. Pure: the editor and its tests share it. */
 import { fileStatus, type Finding, type ReviewFile } from './format'
-import { TITLE } from './moved'
+import { type CutHunk, type EndLook, TITLE } from './moved'
 import { OPEN_FORM } from './form-spans'
 
 export type Sides = {
@@ -16,6 +16,8 @@ export type Sides = {
   folds: number[]
   /** Runs of lines dropped on the way of moved code: the original model line of the first, and the modified one right below them. */
   dropped: { at: [number, number]; size: number }[]
+  /** Where lines of moved code are left out (moved.ts addTitles): right after the model line `line` of side `on`. */
+  cuts: { look: EndLook; on: 'old' | 'new'; line: number; size: number }[]
   /** [original, modified] model lines that are the same line on both sides (hunk headers and context), in
    *  order: split view lines these up, so a card or a wrapped line on one side never paints over the other. */
   pairs: [number, number][]
@@ -25,13 +27,13 @@ export type Sides = {
  *  starts with its `@@` header as an identical line on both sides so the jump in numbers is visible.
  *  A deleted file has nothing on the new side: its old lines go on the modified side, numbered by their
  *  old line numbers (the numbers its findings use), so it shows as one full-width editor like a new file. */
-export function buildSides(file: ReviewFile): Sides {
+export function buildSides(file: ReviewFile, deleted = false): Sides {
   if (fileStatus(file) === 'deleted') {
-    return buildSides({ ...file, status: 'added', hunks: file.hunks?.map((h) => ({ ...h, lines: h.lines.map((l) => ({ type: 'add' as const, newNo: l.oldNo, text: l.text })) })) })
+    return buildSides({ ...file, status: 'added', hunks: file.hunks?.map((h) => ({ ...h, lines: h.lines.map((l) => ({ type: 'add' as const, newNo: l.oldNo, text: l.text })) })) }, true)
   }
   const orig: string[] = []
   const mod: string[] = []
-  const s: Sides = { original: '', modified: '', oldNos: [], newNos: [], headers: [], folds: [], dropped: [], pairs: [] }
+  const s: Sides = { original: '', modified: '', oldNos: [], newNos: [], headers: [], folds: [], dropped: [], cuts: [], pairs: [] }
   for (const hunk of file.hunks ?? []) {
     orig.push(hunk.header)
     mod.push(hunk.header)
@@ -39,7 +41,14 @@ export function buildSides(file: ReviewFile): Sides {
     s.newNos.push(undefined)
     s.headers.push(mod.length)
     s.pairs.push([orig.length, mod.length])
-    for (const l of hunk.lines) {
+    const cutsAt = (i: number) => {
+      for (const { look, after, size } of (hunk as CutHunk).cuts ?? []) if (after === i) {
+        const on = deleted ? 'new' : look.end.side
+        s.cuts.push({ look, on, line: (on === 'old' ? orig : mod).length, size })
+      }
+    }
+    for (const [i, l] of hunk.lines.entries()) {
+      cutsAt(i)
       if (l.type !== 'add') {
         orig.push(l.text)
         s.oldNos.push(l.oldNo)
@@ -56,6 +65,7 @@ export function buildSides(file: ReviewFile): Sides {
       if (l.type === 'ctx') s.pairs.push([orig.length, mod.length])
       if (l.type === 'ctx' && ((l.newNo === undefined && l.oldNo === undefined) || (l.newNo === 0 && l.text === OPEN_FORM))) s.folds.push(mod.length)
     }
+    cutsAt(hunk.lines.length)
   }
   s.original = orig.join('\n')
   s.modified = mod.join('\n')

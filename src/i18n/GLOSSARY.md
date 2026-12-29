@@ -27,6 +27,9 @@ Severity names are not here: each review declares its own scale (`scale[].label`
 | walkthrough | Step-by-step | 단계별 설명 | ステップ説明 | 分步讲解 | Paso a paso | Pas à pas | Passo a passo |
 | ask box (question or check) | Ask | 질문 | 質問 | 提问 | Preguntar | Demander | Perguntar |
 | ask about a selection (opens the ask box quoting it) | Ask about the selection | 선택한 코드로 질문하기 | 選択したコードで質問 | 就所选代码提问 | Preguntar sobre la selección | Demander sur la sélection | Perguntar sobre a seleção |
+| shared type server | shared type server | 공유 타입 서버 | 共有型サーバー | 共享类型服务器 | servidor de tipos compartido | serveur de types partagé | servidor de tipos compartilhado |
+| npm command to install the shared type server (never translated) | `npm install -g shared-tsserver` | same | same | same | same | same | same |
+| installed package | installed package | 설치된 패키지 | インストール済みパッケージ | 已安装的包 | paquete instalado | paquet installé | pacote instalado |
 | a code name’s type | type | 타입 | 型 | 类型 | tipo | type | tipo |
 | check (investigate) | check | 확인 | 確認 | 核实 | comprobación | vérification | verificação |
 | verdict | True / Not true / Couldn't tell | 사실 / 사실 아님 / 확인 불가 | 事実 / 事実ではない / 判定不能 | 属实 / 不属实 / 无法判断 | Cierto / No es cierto / No se pudo saber | Vrai / Faux / Impossible à dire | Verdadeiro / Falso / Não deu para saber |
@@ -43,6 +46,7 @@ Severity names are not here: each review declares its own scale (`scale[].label`
 | the gear menu in the header | View settings | 보기 설정 | 表示設定 | 视图设置 | Ajustes de vista | Paramètres d'affichage | Configurações de visualização |
 | the window of the diff's look | Editor settings | 에디터 설정 | エディター設定 | 编辑器设置 | Ajustes del editor | Paramètres de l’éditeur | Configurações do editor |
 | changes of form only: how they show | Formatting changes: As is / Fold / Hide | 서식 변경: 그대로 / 접기 / 숨기기 | 書式の変更：そのまま / 折りたたむ / 隠す | 格式更改：原样 / 折叠 / 隐藏 | Cambios de formato: Tal cual / Plegar / Ocultar | Mise en forme : Telle quelle / Replier / Masquer | Mudanças de formatação: Como estão / Recolher / Ocultar |
+| code that only moved: how it shows | Moved code: As is / Fold / Hide | 옮긴 코드: 그대로 / 접기 / 숨기기 | 移動したコード：そのまま / 折りたたむ / 隠す | 移动的代码：原样 / 折叠 / 隐藏 | Código movido: Tal cual / Plegar / Ocultar | Code déplacé : Tel quel / Replier / Masquer | Código movido: Como está / Recolher / Ocultar |
 | focus view | Focus view | 집중 보기 | 集中表示 | 专注视图 | Vista de enfoque | Vue concentrée | Visão em foco |
 | moved code, at each end | Moved to {place} / Moved from {place} | 이동한 위치: {place} / 원래 위치: {place} | 移動先: {place} / 移動元: {place} | 移至 {place} / 移自 {place} | Movido a {place} / Movido desde {place} | Déplacé vers {place} / Déplacé depuis {place} | Movido para {place} / Movido de {place} |
 | what changed in moved code on the way | {n} removed / {n} added / {n} edited / Unchanged | {n}줄 삭제됨 / {n}줄 추가됨 / {n}줄 수정됨 / 변경 없음 | {n} 行削除 / {n} 行追加 / {n} 行変更 / 変更なし | 删除 {n} 行 / 新增 {n} 行 / 修改 {n} 行 / 无变化 | Eliminadas: {n} / Añadidas: {n} / Editadas: {n} / Sin cambios | Supprimées : {n} / Ajoutées : {n} / Modifiées : {n} / Inchangé | Removidas: {n} / Adicionadas: {n} / Editadas: {n} / Sem alterações |
@@ -116,6 +120,7 @@ Register: ko 해요체; ja です/ます; zh neutral written Mandarin; es tú; f
 | ko | 사용처 | `사용하는 코드` | | |
 | ko | 강조해요 | `칠하`, `칠해`, `마킹` | | |
 | ko | 커서 기능 | `커서 상세` | | |
+| ko | 설치된 버전, 또는 설정 숨김 | `프로토콜`, `플랫폼` | `symbols.server.*` | |
 | ko | 사용 | `따라감` | | |
 | ko | 무시 | `지나침` | | |
 | en | image | `picture` | | |

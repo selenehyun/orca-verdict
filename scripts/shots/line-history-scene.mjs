@@ -36,7 +36,10 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name, narro
     }
     throw new Error(`Timed out: ${expr}\n${await ev('document.body.innerText.slice(0, 1500)')}\n${logs.join('\n')}`)
   }
+  const painted = () => ev('new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))')
   const capture = async (stage) => {
+    await painted()
+    await ev(`Promise.allSettled([...document.querySelectorAll('[data-slot="tooltip-content"]')].flatMap(el => el.getAnimations().map(a => a.finished))).then(() => true)`)
     const { data } = await cdp('Page.captureScreenshot', { format: 'png' })
     writeFileSync(join(OUT, `line-history-${name}-${stage}.png`), Buffer.from(data, 'base64'))
   }
@@ -386,24 +389,56 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name, narro
   assert.equal(await ev('window.__closed'), true, 'closing ends the search')
   await wait(`document.activeElement?.closest('.monaco-editor') && !document.activeElement.closest('${box}')`)
 
-  // Escape returns the caret on the next frame.
-  await ev('new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))')
   // The key does the same from the line the keyboard is on, and Esc there closes it too.
   await key('t', 'KeyT')
   await wait(`${chosen} === ${JSON.stringify(rows[0].subject)}`)
+  // Esc and the key again before the next frame, the code's lines out of view: the caret's way back does not take the keyboard from the new history.
+  await ev(`(async () => {
+    const pane = document.querySelector('.diff'), spacer = document.createElement('div')
+    spacer.style.height = '1600px'
+    pane.append(spacer)
+    pane.scrollTop += document.querySelector('${box}').getBoundingClientRect().top - pane.getBoundingClientRect().top
+    await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))
+    const frame = window.requestAnimationFrame, held = []
+    window.requestAnimationFrame = (go) => held.push(go)
+    window.__frames = () => { window.requestAnimationFrame = frame; held.forEach((go) => frame(go)) }
+    window.__spacer = spacer
+  })()`)
+  await real('Escape', 27)
+  await closed()
+  await wait(`document.activeElement?.closest('.monaco-editor')`)
+  assert.ok(await ev(`document.activeElement.getBoundingClientRect().bottom < document.querySelector('.diff').getBoundingClientRect().top`), 'the caret is out of view')
+  await key('t', 'KeyT')
+  await wait(`!!document.querySelector('${box}')`)
+  await ev('__frames()')
+  await wait(`${chosen} === ${JSON.stringify(rows[0].subject)}`)
+  await ev('__spacer.remove()')
   assert.deepEqual(await ev('[__asked.at(-1).line, __asked.at(-1).endLine]'), [4, 6])
   await real('Escape', 27)
   await closed()
 
   // New lines have no history: that is said, without an empty list.
-  await ev(`document.querySelector('.diff').scrollTop += 200`)
-  await sleep(300)
+  await ev(`(() => {
+    const pane = document.querySelector('.diff'), file = pane.querySelector('[aria-label="src/coupon.ts"]')
+    pane.scrollTop += file.getBoundingClientRect().top - pane.getBoundingClientRect().top - 80
+  })()`)
+  await painted()
   await select('apply(total: number)')
   await wait(`!!${button}`)
   await key('t', 'KeyT')
   await wait(`document.querySelector('${box}.lh-only-note [role=status]')?.textContent.length > 20`)
   assert.equal(await ev(`document.querySelectorAll('${box} [role=feed]').length`), 0)
   assert.equal(await ev('__asked.at(-1).since.slice(0, 40)'), 'b'.repeat(40))
+  await wait(`document.activeElement === document.querySelector('${box} .lh-head button')`)
+  if (narrow) {
+    // The whole note fits in several places: the picture takes one.
+    await ev(`(() => {
+      const pane = document.querySelector('.diff'), note = document.querySelector('${box}')
+      pane.scrollTop += note.getBoundingClientRect().top - pane.getBoundingClientRect().top - 80
+    })()`)
+    await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 1 })
+    await wait(`[...document.querySelectorAll('.scrollbar.horizontal')].every(x => !x.offsetHeight || getComputedStyle(x).opacity === '0')`)
+  }
   await capture('new')
   await real('Escape', 27)
   await closed()
