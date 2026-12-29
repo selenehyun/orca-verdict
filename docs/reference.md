@@ -1029,6 +1029,12 @@ In **View settings → Cursor features**, **Shared type server (beta)** controls
 
 When there is no installed server, the review asks before downloading from the shared-tsserver project on GitHub. Verdict checks the compressed file’s length and SHA-256 before running its version check. Reviews continue to use local code analysis. Downloaded copies live in the plugin’s own data directory. Verdict checks for newer versions up to once a day while enabled and uses a staged update when it next starts a server. It retains the last working executable for startup recovery. Turning the switch off deletes Verdict’s downloads. The package-mismatch switch underneath controls whether installed types can be shown when the review’s lockfile differs.
 
+## Stacked pull requests
+
+The position by the target branch opens the stack. Choose a row to open that pull request’s review. At the end of **Conversation**, the merge box lists the current pull request and the unmerged pull requests below it.
+
+Verdict checks the stack again before requesting a merge; GitHub can still change its membership between that check and the request, so Verdict reports GitHub’s result.
+
 ## Develop
 
 Workspace setup builds `.dev-plugin/` once. Verdict Dev uses `.devorcareview` files, the `verdict-dev` MCP server and `Mod+Alt+Shift+G`. It keeps a separate decision ledger and leaves PR auto-open off by default.
