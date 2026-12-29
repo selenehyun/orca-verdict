@@ -71,7 +71,7 @@ export type HubHost = {
   /** The person went to this box (`data-now`): the outline is its. */
   chooseBox(box: string): void
   /** Scrolls the diff by the least that shows all of a box that just opened. */
-  showOpened(find: () => HTMLElement | null, wait?: number): void
+  showOpened(find: () => HTMLElement | null | undefined, wait?: number): void
   scrollIntoDiffView(el: Element, options: ScrollIntoViewOptions): void
   revealZone(path: string, target: () => HTMLElement | null, height: (target: HTMLElement, top: number) => number, arrived?: () => void): void
   /** Opens the conversation tab, also from a folded list. */
@@ -2383,7 +2383,7 @@ function compose(path: string, anchor?: LineAnchor, source?: Finding, quote?: Co
   host.openFiles([path], 'inPlace', !!anchor)
   host.render()
   // Wait for the measured height, or the buttons stay cut off.
-  host.showOpened(() => desk.composer === next ? document.querySelector('.gh-compose textarea') : null, 150)
+  host.showOpened(() => desk.composer === next ? document.querySelector('.gh-compose textarea') : undefined, 150)
 }
 
 function findingAnchor(file: ReviewFile, f: Finding): LineAnchor | undefined {

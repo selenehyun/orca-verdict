@@ -33,7 +33,7 @@ import { anchorLine, diffKey, type DiffSide, diffSource, fitted, jsonSize, oldAn
 import { ledgerKey } from '../src/cost'
 import { NOTED_MS } from '../src/storage'
 import { type ReviewOrder, latestAgentAnswer } from '../src/panel-model'
-import { refreshBehaviorWidgets, applyTheme, backToBox, colour, DIFF_PAD, fileFolded, filesShown, fitHeight, focusUnseen, h, inView, layOut, newId, now, offPlace, outOfView, renderDiff, scrollDiffTo, scrollFor, scrollIntoDiffView, scrollToZone, showFirst, showOpened, type Section, sections, snippet, snipsShown, sweepSnips, syncScroll, wireDiff, zoneIsDrawn } from './diff'
+import { refreshBehaviorWidgets, applyTheme, backToBox, colour, DIFF_PAD, DIFF_ZONE_WAIT, fileFolded, filesShown, fitHeight, focusUnseen, h, inView, layOut, newId, now, offPlace, outOfView, renderDiff, scrollDiffTo, scrollFor, scrollIntoDiffView, scrollToZone, showFirst, showOpened, type Section, sections, snippet, snipsShown, sweepSnips, syncScroll, wireDiff, zoneIsDrawn } from './diff'
 import { type FormKind, KINDS } from '../src/form-spans'
 import { foldAgain, hiddenLines, openForm, rowsIn, shownFile, standIns } from './forms'
 import { addLive, askLive, cachedFileText, fixPending, focusCurrent, costKey, keepRemovedAgentQuestions, hasStop, layoutWalk, leaveReview, leaveWalk, delta, pendingAgentRequests, questionOf, dropFailedChecks, gh, listenExplain, live, type Live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, stopKey, stopNow, trailFile, walk, openAnswerWalk, readCitation, walkAtShownStop, walkFinding, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
@@ -1638,7 +1638,8 @@ export function readingPlace() {
     if (own || now !== top) (top = now, at = placeRead(true), edge = edgeNow())
     return true
   }
-  return showing = here
+  showing = here
+  return { here, done: () => { if (showing === here) showing = undefined } }
 }
 export function keepReadingScroll(change: () => void) {
   showing?.()
@@ -3294,8 +3295,7 @@ function revealDiffZone(path: string, target: () => HTMLElement | null, height: 
   const source = review
   if (!source) return
   const head = (r?: Review) => r?.github?.headSha ?? readHead(r?.repo)
-  // Monaco allows up to five seconds to compute a split diff before laying out its zones.
-  const deadline = performance.now() + 6000
+  const deadline = performance.now() + DIFF_ZONE_WAIT
   const still = stillness(80, 1000)
   endRestore()
   // While we aim, the browser's scroll anchoring would correct for the same growth a second time.

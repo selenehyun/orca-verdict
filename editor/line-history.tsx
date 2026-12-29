@@ -131,28 +131,29 @@ export function openHistory(path: string, anchor: LineAnchor, back: () => void, 
   }
   waiting = of.ref === 'head' && !left
   if (left) return void comeBack(o, left)
-  const here = readingPlace()
+  const request = readingPlace()
+  o.stop.signal.addEventListener('abort', request.done, { once: true })
   const slow = waiting && setTimeout(() => {
     if (open !== o) return
     document.documentElement.classList.add('symbols-busy')
     announce(t('history.reading'))
   }, 150)
-  if (!waiting) show(o, here)
+  if (!waiting) show(o, request)
   void read(o).then(() => {
     if (slow) clearTimeout(slow), document.documentElement.classList.remove('symbols-busy')
     if (open !== o || !waiting) return
     waiting = false
     // They went on to something else, such as a comment: it keeps the keyboard and its place.
-    if (here()) return show(o, here)
+    if (request.here()) return show(o, request)
     draw()
     render()
     announce(noteOf(o))
   })
 }
-function show(o: Open, here: () => boolean) {
+function show(o: Open, request: ReturnType<typeof readingPlace>) {
   draw()
   render()
-  showOpened(() => open === o ? commitsOf(o)[0] ?? o.el.querySelector<HTMLElement>('[role="feed"]') ?? o.el.querySelector('button') : null, 0, here)
+  showOpened(() => open === o ? commitsOf(o)[0] ?? o.el.querySelector<HTMLElement>('[role="feed"]') ?? o.el.querySelector('button') : undefined, 0, request)
 }
 /** The box as it was left for a commit's tab, before the review is drawn again (main.ts). False: these lines are another version's, or not on the page. */
 export function reopenHistory(left: LeftHistory): boolean {

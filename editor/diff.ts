@@ -1163,11 +1163,15 @@ export function offPlace(el: Element) {
   return s ? zoneTop(s, zone) - slot!.getBoundingClientRect().top + (parseFloat(slot!.style.marginTop) || 0) : 0
 }
 
+// Monaco allows up to five seconds to compute a split diff before laying out its zones.
+export const DIFF_ZONE_WAIT = 6000
+const zoneReady = (s: Section, box: Element) => !zoneOf.has(box) || !s.split || s.diffed
+
 /** Puts a thread at `y` on screen (first where it is) if it fits there whole, else at the usual place. Returns its `y`, or
  *  undefined while it has none. */
 export function scrollToZone(s: Section, element: HTMLElement, height: (top: number) => number, y?: number): number | undefined {
   const zone = zoneOf.get(element)
-  if (zone && s.split && !s.diffed) return
+  if (!zoneReady(s, element)) return
   if (zone && !zoneIsDrawn(element)) {
     // A virtual zone has no useful rectangle until Monaco draws it. Use its model line first.
     // Several model lines can share one folded row in Focus view.
@@ -1674,19 +1678,22 @@ export function showInZone(el: Element) {
 }
 
 /** Wait for the target to be laid out while the same request still owns the view and keyboard. */
-export function showOpened(find: () => HTMLElement | null, wait = 0, here = readingPlace()) {
-  const show = (frames: number) => {
-    if (!here()) return
+export function showOpened(find: () => HTMLElement | null | undefined, wait = 0, { here, done } = readingPlace()) {
+  const deadline = performance.now() + DIFF_ZONE_WAIT
+  const show = () => {
     const field = find()
-    if (field && !restore?.anchor) {
-      const box = field.closest('.gh-compose, .line-history') ?? field
+    if (field === undefined || !here()) return done()
+    const box = field?.closest('.gh-compose, .line-history') ?? field
+    const s = box && sections.get(box.closest('.file')?.getAttribute('aria-label') ?? '')
+    if (field && box && (!s || zoneReady(s, box)) && !restore?.anchor) {
       keepReadingScroll(() => { if (!showInZone(box)) scrollIntoDiffView(box, { block: 'nearest' }) })
       if (here() && field.checkVisibility({ visibilityProperty: true }) && !outOfView(field) && !scrolledAway(field)) field.focus({ preventScroll: true })
     }
-    if (frames && document.activeElement !== field) requestAnimationFrame(() => show(restore?.anchor ? frames : frames - 1))
+    if (document.activeElement !== field && performance.now() < deadline) requestAnimationFrame(show)
+    else done()
   }
-  if (wait) setTimeout(() => show(30), wait)
-  else requestAnimationFrame(() => show(30))
+  if (wait) setTimeout(show, wait)
+  else requestAnimationFrame(show)
 }
 
 /** No text of the box is in view: Monaco hid its zone, only another part of its card is on screen, or the card's own scroll covers it. */
