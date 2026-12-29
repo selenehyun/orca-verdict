@@ -804,7 +804,12 @@ new MutationObserver((all) => all.forEach((m) => m.target.nodeType === 1 && m.ta
 // The keys scene: Orca refuses the first read of the settings, until the scene lets it answer.
 // Changes outside every finding, from the first look on; the worker lists one too long to show without its lines.
 if (process.argv[5] === 'hint-line') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `Object.defineProperty(window, '__handlers', { configurable: true, set(handlers) {
-  Object.defineProperty(window, '__handlers', { value: Object.assign(handlers, { 'delta.snap': async () => ({ snap: 'f'.repeat(40) }), 'delta.changes': async () => ({ files: [
+  const news = ${process.argv[6] === 'news'}
+  const baseline = 'f'.repeat(40), worktree = 'e'.repeat(40)
+  let first = true
+  Object.defineProperty(window, '__handlers', { value: Object.assign(handlers, {
+    'delta.snap': async () => ({ snap: news && !first ? worktree : (first = false, baseline) }),
+    'delta.changes': async ({ snap }) => ({ files: snap === worktree ? [] : [
     { path: 'src/new.ts', hunks: [{ header: '@@ -3,1 +3,2 @@', lines: [{ type: 'del', oldNo: 3, text: 'const old = 1' }, { type: 'add', newNo: 3, text: 'const next = 1' }, { type: 'add', newNo: 4, text: 'const more = 2' }] }] },
     { path: 'src/long.ts', hunks: [{ header: '@@ -1,900 +1,900 @@', lines: [] }] }] }) }) })
 } })` })
@@ -5167,9 +5172,8 @@ if (process.argv[5] === 'tutorial') {
       await showFinding('abort-listener-leak')
       await select('const sleep =', 'const sleep =')
       await key('?', 'Slash', 8)
-      await until(`${box}?.value === '${example}'`, 'the example')
-      await until(label('예시 질문을'), 'its words')
       await cdp('Input.insertText', { text: mine })
+      assert.equal(await ev(`${box}?.value`), mine, 'the first letters replace the selected example')
       await sleep(600)
       assert.ok(await ev(`${label('보내면 답이')} && !${label('예시 질문을')}`), 'the words follow the box')
       await ev(`window.__handlers['agent.ask'] = async ({ prompt }) => (window.__asked = [...(window.__asked ?? []), prompt], { terminalId: 't1', agent: 'claude', workspace: { id: 'ws1', name: 'sample' } })`)
@@ -6856,10 +6860,17 @@ if (process.argv[5] === 'hint-line') {
     const line = () => ev(`document.querySelector('.delta-row')?.innerText.replace(/\\s+/g, ' ') ?? ''`)
     const hunk = () => ev(`document.querySelector('.delta-hunk')?.innerText.replace(/\\s+/g, ' ') ?? ''`)
     await until(`!!document.querySelector('.delta .outside')`, 'the change outside every finding is not told')
+    // A read from the renewed snapshot has no unseen changes.
+    await ev(`(() => {
+      const handlers = window.__handlers, previous = handlers['delta.changes'], latest = 'e'.repeat(40)
+      handlers['delta.snap'] = async () => ({ snap: latest })
+      handlers['delta.changes'] = (args) => args.snap === latest ? { files: [] } : previous(args)
+    })()`)
     await replace(`(doc) => { const f = doc.findings.find((x) => x.id === 'magic-retries'); f.thread = [...(f.thread ?? []), { from: 'agent', text: 'Named it.', at: '2026-12-21T08:58:00Z' }] }`)
     assert.match(await line(), /답변.* 1.*N/, 'the answer is told too, with the key')
+    const landed = ev(`new Promise(done => document.querySelector('.diff').addEventListener('scrollend', () => done(true), { once: true }))`)
     await key('n', 'KeyN')
-    await sleep(500)
+    await landed
     assert.equal(await ev(`document.querySelector('.row[aria-current="true"]')?.dataset.anchor`), 'row.magic-retries', 'N opens the answered finding')
     await until(`!document.querySelector('.delta .answered')`, 'the opened answer is still told as new')
     await key('n', 'KeyN')
@@ -6870,6 +6881,17 @@ if (process.argv[5] === 'hint-line') {
     assert.match(await hunk(), /src\/long\.ts/, 'then the long one')
     await press('.delta .link')
     await until(`!document.querySelector('.delta')`, 'Clear leaves the line')
+    await ev(`(() => {
+      const read = __handlers['delta.changes']
+      __handlers['delta.changes'] = async (input) => {
+        const answer = await read(input)
+        setTimeout(() => { window.__hintReadAfterFocus = true })
+        return answer
+      }
+      window.dispatchEvent(new Event('focus'))
+    })()`)
+    await until('window.__hintReadAfterFocus', 'focus checks for new changes')
+    assert.equal(await ev(`!!document.querySelector('.delta')`), false, 'Clear still leaves the line after focus')
     console.log('PASS N through the new things')
   } else if (process.argv[6] === 'came') {
     const theme = process.env.THEME ?? 'dark'
@@ -7760,6 +7782,10 @@ if (process.argv[5] === 'new-card') {
     if (sel === reply) await place(reply, 300), await press(reply)
     else await key(...(sel === compose ? ['c', 'KeyC'] : ['?', 'Slash', 8]))
     await until(`document.activeElement?.matches('${sel}')`)
+    if (sel === compose) await until(`(() => {
+      const field = document.querySelector('${compose}').getBoundingClientRect(), pane = document.querySelector('.diff').getBoundingClientRect()
+      return field.bottom > pane.top && field.top < pane.bottom
+    })()`)
   }
   const send = async (sel, op, at, end, syllable) => {
     const why = `${op}, ${at} px ${end ? 'before the end' : 'below the top'}${syllable ? ', in a syllable' : ''}`
@@ -7883,7 +7909,7 @@ if (process.argv[5] === 'sent-composing') {
   }
   const thread = 'PRRT_kwDOWX9GK87F8EU-'
   const compose = async (...texts) => { for (const text of texts) await cdp('Input.imeSetComposition', { text, selectionStart: 1, selectionEnd: 1 }) }
-  const press = (sel) => ev(`(() => { const b = document.querySelector('${sel}'); b.scrollIntoView({ block: 'center' }); b.click() })()`)
+  const press = (sel) => ev(`(() => { const b = document.querySelector('${sel}'); b.scrollIntoView({ block: 'center' }); b.click(); return document.activeElement.matches('textarea:not(.inputarea)') })()`)
   const select = async (button) => {
     // Double-click a word of the change: its line gets the buttons.
     const words = await ev(`[...document.querySelectorAll('.editor.modified .view-line span span')].filter((x) => /[a-z]{4}/.test(x.textContent)).map((x) => [x, x.getBoundingClientRect()]).filter(([x, r]) => r.width > 20 && document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === x).map(([, r]) => [r.x + r.width / 2, r.y + r.height / 2])`)
@@ -7924,6 +7950,7 @@ if (process.argv[5] === 'sent-composing') {
   await ready()
   const url = await ev('location.href')
   const own = await ev(`window.__gh.threads().find((x) => !x.isResolved && x.comments[0].viewerCanUpdate).comments[0].id`)
+  const listRow = 'button.row[data-anchor^="row."]'
   /** What is sent, and how its box opens. A question's box closes as it is sent. */
   const boxes = {
     question: ['ask', () => select('[aria-keyshortcuts]')],
@@ -7931,8 +7958,19 @@ if (process.argv[5] === 'sent-composing') {
     threadQuestion: ['ask', () => press(`.diff [data-anchor="ask:${thread}"]`)],
     findingQuestion: ['ask', async () => (await press('.row[data-anchor^="row."]'), await sleep(300), await key('?', 'Slash', 8))],
     comment: ['thread', () => select(':not([aria-keyshortcuts])')],
+    listComment: ['thread', async () => {
+      await press(listRow)
+      await sleep(300)
+      assert.ok(await ev(`document.querySelector('${listRow}').focus({ preventScroll: true }); document.activeElement.matches('${listRow}')`))
+      await key('c', 'KeyC')
+    }],
     fileComment: ['thread', () => press('[data-anchor^="comment-file:"]')],
-    reply: ['reply', () => ev(`(() => { const b = document.querySelector('#ght-${thread} .gh-reply textarea'); b.scrollIntoView({ block: 'center' }); b.focus() })()`)],
+    reply: ['reply', async () => {
+      const button = `#ght-${thread} .gh-reply button.one-line`
+      if (!await ev(`!!document.querySelector('${button}')`)) await press(`#ght-${thread} [data-anchor="ask:${thread}"]`)
+      await until(`!!document.querySelector('${button}')`)
+      return press(button)
+    }],
     edit: ['edit', () => press(`[data-anchor="edit.${own}"]`)],
     submit: ['submit', () => press('[data-anchor="btn.ghSubmit"]')]
   }
@@ -7942,15 +7980,22 @@ if (process.argv[5] === 'sent-composing') {
   const broken = []
   for (const [name, [op, open]] of Object.entries(boxes)) for (const how of ['key', 'late', 'button', ...(op === 'ask' ? [] : ['typed', 'next', 'answered', 'answeredPlain']), ...(['comment', 'reply', 'findingQuestion', 'edit'].includes(name) ? ['waited'] : []), ...(op === 'edit' ? ['waitedKey', 'changed', 'changedKey'] : [])]) {
     if (only && !only.includes(name)) continue
+    if (name === 'listComment' && how !== 'key') continue
     try {
       await cdp('Page.navigate', { url: 'about:blank' })
       await cdp('Page.navigate', { url })
       await ready()
-      await open()
+      const focusedAtOpen = await open()
+      const first = how === 'key' && ['fileComment', 'fileQuestion', 'comment', 'listComment', 'question', 'reply', 'findingQuestion', 'edit'].includes(name)
+      if (first) await cdp('Input.insertText', { text: 'ok' })
+      if (first && (name === 'reply' || name === 'edit')) assert.ok(focusedAtOpen, 'the button hands over the keyboard before the next frame')
       await until(`document.activeElement.matches('textarea:not(.inputarea)')`)
-      await sleep(150)
-      await ev('document.activeElement.select()')
-      await cdp('Input.insertText', { text: 'ok' })
+      if (first) assert.equal(await ev(name === 'edit' ? 'document.activeElement.value.slice(-2)' : 'document.activeElement.value'), 'ok', 'the box takes the first typed letters')
+      if (!first || name === 'edit') {
+        await sleep(150)
+        await ev('document.activeElement.select()')
+        await cdp('Input.insertText', { text: 'ok' })
+      }
       // GitHub answers a Refresh during the syllable, and the redraw waits: the press is made again by itself, but not on a comment that
       // changed on GitHub meanwhile. Saving replaces it.
       const changed = how.startsWith('changed'), waits = changed || how.startsWith('waited')
@@ -8045,6 +8090,27 @@ if (process.argv[5] === 'sent-composing') {
     }
   }
   assert.deepEqual(broken, [])
+  if (!only || only.includes('edit')) {
+    await cdp('Page.navigate', { url: 'about:blank' })
+    await cdp('Page.navigate', { url })
+    await ready()
+    await boxes.edit[1]()
+    await until(`document.activeElement.matches('.gh-edit textarea')`)
+    await ev('document.activeElement.select()')
+    await cdp('Input.insertText', { text: 'Keep this draft' })
+    await ev(`window.__handlers['gh.mutate'] = () => new Promise((_, reject) => {
+      window.__refuseEdit = () => reject(new Error('\\u2063i18n:gh.err.graphql{"detail":"Seeded refusal"}'))
+    })`)
+    await key('Enter', 'Enter', MOD)
+    await until('!!window.__refuseEdit')
+    assert.ok(await ev(`document.querySelector('.gh-edit [data-send]').disabled`))
+    await ev('window.__refuseEdit()')
+    await until(`document.querySelector('.gh-edit [data-send]')?.disabled === false`)
+    await ev(`document.querySelector('${listRow}').focus({ preventScroll: true })`)
+    await sleep(400)
+    assert.ok(await ev(`document.activeElement.matches('${listRow}')`), 'moving to the list after a refusal keeps the keyboard there')
+    assert.equal(await ev(`document.querySelector('.gh-edit textarea').value`), 'Keep this draft')
+  }
   assert.equal(logs.some((l) => l.startsWith('EXC')), false, logs.join('\n'))
   console.log('PASS sent-composing')
   process.exit(0)
@@ -14124,24 +14190,30 @@ if (process.argv[5] === 'gh') {
         if (JSON.stringify(got) !== JSON.stringify(want)) wrong.push(`${what}: ${JSON.stringify(got)}, not ${JSON.stringify(want)}`)
       }
       const pick = async (has, token, side = 'modified') => {
-        await scrollTo(`.editor.${side} .view-line`, has.replaceAll(' ', '\u00a0'))
+        const selector = `.editor.${side} .view-line`, words = has.replaceAll(' ', '\u00a0')
+        await scrollTo(selector, words)
         await sleep(500)
-        if (!await at(has, token, false, side)) {
-          // Monaco may have stopped drawing the line while a question box or card was open.
+        const points = () => Promise.all([at(has, token, false, side), at(has, token, true, side)])
+        let [a, b] = await points()
+        if (!a || !b) {
+          // Center the rendered row, or use its model if Monaco has stopped drawing it.
           await ev(`import('/vendor/monaco/monaco.js').then(({ editor }) => {
-            for (const ed of editor.getEditors()) {
+            const pane = document.querySelector('.diff'), room = pane.getBoundingClientRect()
+            const row = [...pane.querySelectorAll(${JSON.stringify(selector)})].find(e => e.textContent.includes(${JSON.stringify(words)}))
+            let top = row?.getBoundingClientRect().top
+            if (top === undefined) for (const ed of editor.getEditors()) {
               const track = ed.getDomNode()?.closest('.editor.${side}')?.closest('.track')
               if (!track) continue
               const line = ed.getModel()?.findMatches(${JSON.stringify(has)}, false, false, true, null, false)[0]?.range.startLineNumber
               if (!line) continue
-              const diff = document.querySelector('.diff'), room = diff.getBoundingClientRect()
-              diff.scrollBy({ top: track.getBoundingClientRect().top + ed.getTopForLineNumber(line) - room.top - room.height / 2, behavior: 'instant' })
+              top = track.getBoundingClientRect().top + ed.getTopForLineNumber(line)
               break
             }
+            if (top !== undefined) pane.scrollBy({ top: top - room.top - pane.clientHeight / 2, behavior: 'instant' })
           })`)
           await sleep(500)
+          ;[a, b] = await points()
         }
-        const [a, b] = [await at(has, token, false, side), await at(has, token, true, side)]
         assert.ok(a && b, `${has} is on screen`)
         await drag(a, b)
         await until("!!document.querySelector('.gh-sel button')")
