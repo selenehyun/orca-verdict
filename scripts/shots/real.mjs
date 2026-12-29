@@ -811,6 +811,8 @@ if (process.argv[5] === 'formatting') await cdp('Page.addScriptToEvaluateOnNewDo
   handlers['forms.prove'] = (input) => new Promise((done) => __asked.push({ input, done }))
   if (${process.argv[6] === 'again'}) handlers['review.bind'] = () => new Promise((done) => (window.__bind = done))
 } })` })
+// Stored settings from another time.
+if (process.env.FORMS) await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `if (!sessionStorage.getItem('mem')) sessionStorage.setItem('mem', ${JSON.stringify(JSON.stringify({ 'cursor.tutorial': 'done', 'cursor.tagSeen': 3, ...JSON.parse(process.env.FORMS) }))})` })
 if (process.argv[5] === 'opening-press') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: (await import('./opening-press-scene.mjs')).holding })
 if (process.argv[5] === 'keys') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: 'window.__refuseSettings = true' })
 // A review of 300 files, 25 of them open with a finding, the first one far down. The page's clock goes on by its frames and by each time the
@@ -1022,6 +1024,7 @@ if (process.argv[5] === 'gaps') {
   await (await import('./gaps-scene.mjs')).scene({ ev, cdp, click, drag, key, sleep, OUT, logs, github: !!process.env.GH, name: [process.env.THEME ?? 'dark', mode].join('-') })
 }
 if (process.argv[5] === 'formatting') {
+  if (process.argv[6] && process.argv[6] !== 'again') await (await import('./hide-formatting-scene.mjs')).scene({ ev, cdp, click, drag, key, sleep, OUT, logs, kind: process.argv[6], name: [process.env.THEME ?? 'dark', mode, process.env.W ?? 1400].join('-') })
   await (await import('./formatting-scene.mjs')).scene({ ev, cdp, click, drag, sleep, OUT, logs, name: [process.env.THEME ?? 'dark', mode, process.env.W ?? 1400].join('-') })
 }
 if (process.argv[6] === 'screens') {

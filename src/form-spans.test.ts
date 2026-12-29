@@ -1,6 +1,6 @@
 import { assert, test } from 'orca/testing'
 import { buildSides } from './diff-model'
-import { allForm, foldSpans, formKinds, formSpans } from './form-spans'
+import { allForm, foldSpans, formKinds, formSpans, lineForLine } from './form-spans'
 import type { Hunk, ReviewFile } from './format'
 import { anchorLine } from './gh-model'
 
@@ -113,4 +113,25 @@ test('one kind of form changed, and each two together', () => {
     return `${tab}const a =${space}[${quote}x${quote}, y${comma}]${semi}\n${on.includes('spaces') ? '\t' : ''}${line}${tab}f(\n${tab}  ${to('parens', '(b)', 'b')}\n${tab})${semi}`
   }
   for (const [i, x] of kinds.entries()) for (const y of kinds.slice(i)) assert.deepEqual(formKinds(text(), text(x, y)), [...new Set([x, y])])
+})
+
+test('hidden, the new lines stand on both sides as unchanged ones, with their own numbers', () => {
+  const f = file('a.ts', ' a', '-send(b, "c")', '+send(', "+  b,", "+  'c',", '+)', ' d', ' ', ' ', '-e', '+f')
+  const shown = foldSpans(f, formSpans(f), true)
+  const sides = buildSides(shown)
+  assert.equal(sides.original, "@@ -1 +1 @@\na\nsend(\n  b,\n  'c',\n)\nd\n\n\ne")
+  assert.equal(sides.modified, "@@ -1 +1 @@\na\nsend(\n  b,\n  'c',\n)\nd\n\n\nf")
+  assert.deepEqual(sides.newNos, [undefined, 1, 2, 3, 4, 5, 6, 7, 8, 9])
+  assert.deepEqual(sides.oldNos, [undefined, 1, 0, 0, 0, 0, 3, 4, 5, 6], 'none of them is a line of the old file')
+  assert.deepEqual([sides.folds, sides.pairs.length], [[], 9])
+  assert.deepEqual(sides.dropped, [], 'nor was one dropped on the way of moved code')
+  assert.equal(anchorLine(shown, 'RIGHT', 3), 4)
+  assert.equal(anchorLine(shown, 'LEFT', 2), undefined, 'the old line has no place')
+})
+
+test('old lines keep their numbers only when each is the new line at its place', () => {
+  const only = (...text: string[]) => lineForLine(formSpans(file('a.ts', ...text))[0])
+  assert.equal(only('-  one()', '-  two()', '+one()', '+two();'), true)
+  assert.equal(only('-send(b, c)', '+send(', '+  b, c)'), false)
+  assert.equal(only('-send(b,', '-  c, d)', '+send(b, c,', '+  d)'), false)
 })

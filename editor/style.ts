@@ -399,6 +399,7 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 @container (width < 704px) { .file-head .counts.picture { min-width: 3ch; } .file-head .counts .size { display: none; } }
 @container (width >= 718px) { .screens-size { display: none; } }
 .file-head .btn, .file-head .gh-viewed, .file-head .gh-badge, .file-view { font-family: var(--orca-font-sans); }
+.forms-turn { max-width: 100%; height: auto; min-height: var(--ctl-h); white-space: normal; }
 .file-view .seg { min-height: 24px; font-weight: 500; }
 .file-preview { min-width: 0; min-height: 64px; border: 1px solid var(--line); border-radius: var(--orca-radius); }
 .preview-status { margin: 16px; color: var(--orca-muted-foreground); }

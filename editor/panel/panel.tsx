@@ -110,6 +110,7 @@ html.dark .panel .row .m .badge.waiting { color: #a78bfa; }
 .frow .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--orca-font-mono); }
 .frow .sp { flex: 1; }
 .frow .plus { color: #1a7f37; font-size: 11px; } .frow .minus { color: var(--orca-destructive); font-size: 11px; }
+.frow .form { flex: 0 1 auto; min-width: 5ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--orca-muted-foreground); }
 .frow :is(.bin, .zero) { color: var(--orca-muted-foreground); font-size: 11px; }
 .frow .plus, .frow .minus { font-variant-numeric: tabular-nums; white-space: nowrap; }
 html.dark .frow .plus { color: #3fb950; }
@@ -162,7 +163,7 @@ export type PanelHost = {
   needsPr?(el: HTMLElement): void
 }
 export type ListTab = 'findings' | 'files' | 'conversation'
-export type FileRow = { path: string; counts: ReturnType<typeof countsOf>; status?: string; threads: number; viewed?: 'VIEWED' | 'UNVIEWED' | 'DISMISSED'; seen: boolean; current: boolean }
+export type FileRow = { path: string; counts: ReturnType<typeof countsOf> | /** All its changes are hidden as formatting. */ 'form'; status?: string; threads: number; viewed?: 'VIEWED' | 'UNVIEWED' | 'DISMISSED'; seen: boolean; current: boolean }
 
 const levelFor = (f: Finding) => (host?.review() ? levelOf(host.review()!, f.severity) : { id: f.severity, label: f.severity, rank: 0, tone: 'neutral' as const })
 const sev = (tone: string) => ({ '--sev': `var(--tone-${tone})` }) as CSSProperties
@@ -361,8 +362,9 @@ function Tabs({ r, cur, talk }: { r: Review; cur: ListTab; talk: ReturnType<NonN
   )
 }
 
-/** A file's line counts, GitHub's own word for a binary file, read out in full, or 0; nothing where they are not known. */
-export function Counts({ of }: { of: ReturnType<typeof countsOf> }) {
+/** A file's line counts, GitHub's own word for a binary file, read out in full, or 0; nothing where they are not known. A file whose changes are all hidden as formatting says so instead. */
+export function Counts({ of }: { of: FileRow['counts'] }) {
+  if (of === 'form') return <span className="form" title={t('forms.file')}>{t('forms.file')}</span>
   if (of === 'binary') return <span className="bin" role="img" aria-label={t('file.binary')} title={t('file.binary')}>BIN</span>
   if (!of) return null
   return of.plus || of.minus ? <><span className="plus">{`+${of.plus}`}</span><span className="minus">{`−${of.minus}`}</span></> : <span className="zero">0</span>

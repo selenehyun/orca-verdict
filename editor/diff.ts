@@ -9,16 +9,16 @@ import { behaviorId, failNote, focusAnchor, focusSoon, type HubHost } from './gi
 import { anchorLine, type DiffSide, dragLines, type LineAnchor, oldAnchor, rangeAnchor, showsAnchor } from '../src/gh-model'
 import { type Action, ariaKey, keyOf, keyStamp, locale, mac, t, withKey } from '../src/i18n'
 import { quoteOf, selectionBase, selectionChanged, selectionHead } from '../src/cursor/interact'
-import { allDrawn, cancelAnswerJump, endRestore, foldFile, openFileSection, render, foldForms, changedPlaces, fileSizes, focusBehavior, pickedBehavior, autoOpen, beforePress, counts, cursor, explanationMarks, current, currentId, currentLine, diffEl, endedHold, diffLoad, loadDiff, expanded, flash, focusFinding, focusMode, foldKept, holdDiff, holdZone, hub, isSplit, prefersSplit, lvl, mode, openInOrca, openSelectionAnswer, openTexts, putBack, readingOrder, restore, review, setCurrentLine, settleUntil, sevVar, splitRoom, typography } from './main'
+import { allDrawn, cancelAnswerJump, endRestore, foldFile, openFileSection, render, foldForms, formKindsOff, hideForms, changedPlaces, fileSizes, focusBehavior, pickedBehavior, autoOpen, beforePress, counts, cursor, explanationMarks, current, currentId, currentLine, diffEl, endedHold, diffLoad, loadDiff, expanded, flash, focusFinding, focusMode, foldKept, holdDiff, holdZone, hub, isSplit, prefersSplit, lvl, mode, openInOrca, openSelectionAnswer, openTexts, putBack, readingOrder, restore, review, setCurrentLine, settleUntil, sevVar, splitRoom, typography } from './main'
 import { checksOf, delta, diffText, live, pendingAgentRequests, scrollToCurrent, walk } from './walk'
 import { deferFindingCardRedraw, earlierOpen, openSuggestions } from './cards'
 import { findingCard } from './finding-card'
 import { fileHead, noLines, underHead, type FileView } from './file-head'
 import { hasPreview, mountPreview, previewReview, previewsFile, removePreview, showFileCode, showFilePreview } from './preview'
-import { foldedSpans, openRows, rowsIn, shownFile, showForms } from './forms'
+import { formLook, hiddenIn, holdForms, keptForm, openNew, openRows, rowsIn, shownFile, showForms, standIns } from './forms'
 import { gapSig, type Look, lookOf, openedFile, openedLines, showGaps } from './gaps'
-import { copyCodeOnly, endsIn, findMoved, keepMoves, showMoves } from './moved'
-import { foldSpans, type FormSpan } from '../src/form-spans'
+import { codeNos, copyCodeOnly, endsIn, findMoved, keepMoves, showMoves } from './moved'
+import { foldSpans, type FormSpan, lineForLine } from '../src/form-spans'
 import { codeOf, type End } from '../src/moved'
 import { screensShown } from './screens'
 import { hasHistory, HISTORY, historySig, historyZone, keepHistoryScroll, openHistory } from './line-history'
@@ -88,6 +88,9 @@ export type Section = {
   moves?: { key: unknown[]; paint(): void; clear(): void }
   /** Its lines that show as one row each (forms.tsx), and what those rows were drawn for. */
   forms?: FormSpan[]
+  /** Those that show as unchanged lines, and whether some wait for their proof to do so. */
+  hidden?: FormSpan[]
+  formWait?: boolean
   formRows?: { key: unknown[]; clear(): void }
   /** What some of those rows are still to be proven for. */
   unproven?: string
@@ -193,6 +196,7 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string, fi
   const cur = current()
   const files = filesShown(r)
   findMoved(r)
+  holdForms(r)
   const changes = delta()
   const fixed = new Set(changes.fixed)
   const news = new Set(changes.answered)
@@ -215,7 +219,8 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string, fi
     s.section.className = `file${collapsed ? ' collapsed' : ''}${cur?.file === file.path ? ' current' : ''}${status === 'modified' ? '' : ` one-sided ${status === 'deleted' ? 'deleted' : 'added'}`}`
     let marks = explanationMarks === 'off' ? [] : (r.selectionExplanations ?? []).filter((x) => x.path === file.path)
     if (marks.length && !collapsed && file.hunks) {
-      const sides = s.drawn === file.hunks && s.gaps === lookOf(file) ? s.sides : buildSides(foldSpans(openedFile(file), foldedSpans(file)))
+      const look = formLook(file)
+      const sides = s.drawn === file.hunks && s.gaps === lookOf(file) ? s.sides : buildSides(foldSpans(foldSpans(openedFile(file), look.rows), look.hidden, true))
       marks = marks.filter((x) => !markRows(r, sides, file, room && isSplit(file.path), x).some(([no]) => no === x.line))
     }
     const canPreview = !away && hasPreview(file.path)
@@ -366,6 +371,7 @@ export function linesNote() {
 function sectionSig(file: ReviewFile, r: Review, fixed: Set<string>, news: Set<string>, split: boolean, narrow: boolean): string {
   const cur = current()
   const mine = cur?.file === file.path
+  const look = formLook(file)
   return JSON.stringify([
     r.findings.filter((f) => f.file === file.path),
     r.notes.filter((n) => n.file === file.path),
@@ -379,7 +385,7 @@ function sectionSig(file: ReviewFile, r: Review, fixed: Set<string>, news: Set<s
     split,
     narrow,
     focusMode,
-    foldedSpans(file).map((x) => [x.id, foldForms]),
+    [...formKindsOff], look.rows.map((x) => [x.id, foldForms]), look.hidden.map((x) => x.id), look.wait,
     endsIn(file.path),
     gapSig(file),
     typography,
@@ -446,6 +452,8 @@ export const editorOptions = (file: ReviewFile): monaco.editor.IDiffEditorOption
   enableSplitViewResizing: false,
   lineDecorationsWidth: 8,
   diffWordWrap: 'inherit',
+  // Monaco's own default leaves lines that only moved sideways without colours: only while they fold, as the row says what the rest is.
+  ignoreTrimWhitespace: foldForms !== 'off' && !hideForms && !(['indent', 'spaces'] as const).some(keptForm),
   // Focus view folds quiet context; lines with a finding and rows of changed lines stay (see revealAnchors).
   hideUnchangedRegions: { enabled: focusMode, contextLineCount: 2, minimumLineCount: 3, revealLineCount: 20 }
 })
@@ -473,15 +481,18 @@ const rowNos = ([from, to]: [number, number]) => (from === to ? `${from}` : `${f
 /** The number of each line. */
 function numbers(s: Section, side: 'old' | 'new', nos: Nos) {
   const rows = new Map(rowsIn(s, side, 1, Infinity).map(({ at, span }) => [at, rowNos(span[side])]))
+  // Hidden lines: only those that are one line on both sides have an old number.
+  if (side === 'old') for (const { at, span } of hiddenIn(s, 1, Infinity)) if (lineForLine(span)) for (let i = 0; i <= span.old[1] - span.old[0]; i++) rows.set(at + i, String(span.old[0] + i))
   return (n: number) => rows.get(n) ?? String(nos[n - 1] || '')
 }
 
 function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>, split: boolean, narrow: boolean) {
   if (s.behaviorWidgets) s.behaviorWidgets.key = ''
-  const forms = foldedSpans(file)
+  const look = formLook(file)
   const moved = endsIn(file.path)
-  const key = JSON.stringify([file.hunks, forms.map((x) => x.id), moved, gapSig(file)])
-  if (s.key !== key) (s.forms = forms, s.moved = moved)
+  const key = JSON.stringify([file.hunks, look.rows.map((x) => x.id), look.hidden.map((x) => x.id), moved, gapSig(file)])
+  if (s.key !== key) (s.forms = look.rows, s.hidden = look.hidden, s.moved = moved)
+  s.formWait = look.wait
   s.gaps = lookOf(file)
   if (!s.editor) {
     const uri = (side: string, path = file.path) => monaco.Uri.parse(`review-${side}:/${path.split('/').map(encodeURIComponent).join('/')}${path === file.path ? '' : '?' + encodeURIComponent(file.path)}`)
@@ -779,7 +790,7 @@ function commentWidget(s: Section, path: string, ed: monaco.editor.ICodeEditor, 
     if (!sel || !ed.getModel()) return
     const end = lastLine(sel)
     const down = sel.positionLineNumber === sel.endLineNumber && sel.positionColumn === sel.endColumn
-    const rows = rowsIn(s, view, sel.startLineNumber, end)
+    const rows = standIns(s, view, sel.startLineNumber, end)
     if (!rows.length) return
     hold(sel.positionLineNumber, rows.find((x) => x.at === sel.positionLineNumber)?.span[view][down ? 1 : 0])
     const at = openRows(s, path, view, sel.startLineNumber, end)!
@@ -803,7 +814,7 @@ function commentWidget(s: Section, path: string, ed: monaco.editor.ICodeEditor, 
   ed.onDidBlurEditorText(() => void (document.hasFocus() && (tookEd = undefined))) // left for another place on the page, not with the window
   ed.onDidChangeCursorSelection((e) => {
     const sel = e.selection
-    const over = e.source !== 'api' && !sel.isEmpty() && rowsIn(s, view, sel.startLineNumber, lastLine(sel)).length > 0
+    const over = e.source !== 'api' && !sel.isEmpty() && standIns(s, view, sel.startLineNumber, lastLine(sel)).length > 0
     // 'modelChange': the rows were folded again under a selection. Code moves under no pressed pointer.
     if (over && !opening && e.source !== 'modelChange') {
       opening = true
@@ -871,7 +882,7 @@ function openBox(s: Section, path: string, view: 'new' | 'old', from: number, to
   const model = view === 'new' ? s.models!.modified : s.models!.original
   const nos = view === 'new' ? s.sides.newNos : s.sides.oldNos
   while (nos[to - 1] === 0) to-- // the title of moved code, or a line dropped on its way
-  const text = codeOf(model.getLinesContent(), nos, { startLineNumber: from, startColumn: 1, endLineNumber: to, endColumn: model.getLineMaxColumn(to) })
+  const text = codeOf(model.getLinesContent(), codeNos(s, view === 'old'), { startLineNumber: from, startColumn: 1, endLineNumber: to, endColumn: model.getLineMaxColumn(to) })
   const side = anchor.side === 'LEFT' ? 'old' : 'new'
   const line = anchor.startLine ?? anchor.line
   const endLine = anchor.line
@@ -881,6 +892,7 @@ function openBox(s: Section, path: string, view: 'new' | 'old', from: number, to
   const selection = action === 'ask' && review && inDiff(path, anchor) && (endCol > 1 || line !== endLine)
     ? { path, side, line, endLine, col: 1, endCol, head: selectionHead(review), baseRevision: side === 'old' ? selectionBase(review) : undefined, code: text } as const
     : undefined
+  if (side === 'new' && openNew(s, path, line, endLine)) holdDiff({ s, view, line: to, no: endLine })
   hub.compose(path, anchor, undefined, quote, action, extend, selection)
 }
 
@@ -942,7 +954,14 @@ function plusGutter(s: Section, path: string, ed: monaco.editor.ICodeEditor, vie
       byKey()
     }
   }
+  /** The caret on a hidden line of the old side: the line itself comes back first. */
+  const uncover = () => {
+    const at = ed.getPosition()
+    if (view === 'new' || !at || !hiddenIn(s, at.lineNumber, at.lineNumber).length) return
+    ed.setPosition(openRows(s, path, view, at.lineNumber, at.lineNumber)!(at))
+  }
   const comment = () => {
+    if (usable()) uncover()
     const sel = ed.getSelection()
     if (!sel || !usable()) return
     const [from, to] = [sel.startLineNumber, lastCode(sel, nos())]
@@ -953,6 +972,7 @@ function plusGutter(s: Section, path: string, ed: monaco.editor.ICodeEditor, vie
     if (box !== before) backToLine = { box, go: wayBack(() => box?.anchor?.line) }
   }
   historyFrom.set(ed, () => {
+    uncover()
     const sel = ed.getSelection()
     if (!sel) return
     const anchor = rangeAnchor(nos().slice(sel.startLineNumber - 1, lastCode(sel, nos())), side())
