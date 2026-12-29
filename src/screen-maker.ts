@@ -374,6 +374,8 @@ async function photograph(avoid: string[], out: string, stories: Story[], run: s
     throw new MakeError('browser')
   }
   const chrome = spawn(file, ['--headless=new', '--use-mock-keychain', '--password-store=basic', '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-sync', '--disable-background-networking', '--disable-component-update',
+    // Keep sampled animation time on the renderer thread that supplies the captured layout.
+    '--disable-threaded-animation',
     `--proxy-server=http://127.0.0.1:${port}`, '--proxy-bypass-list=<-loopback>', '--force-webrtc-ip-handling-policy=disable_non_proxied_udp', '--disable-quic', '--hide-scrollbars', '--mute-audio', '--force-color-profile=srgb',
     `--user-data-dir=${own}/profile`, `--window-size=${SIZE.join()}`, '--remote-debugging-pipe', 'about:blank'],
   { cwd: own, detached: true, env: { PATH: '/usr/bin:/bin', HOME: `${own}/home`, TMPDIR: `${own}/tmp`, LANG: 'en_US.UTF-8' }, stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] })

@@ -430,7 +430,6 @@ jailTest('pictures hold animations still while canvas drawing goes on', async ()
         await rm(p.dir, { recursive: true, force: true })
       }
     }
-    return
   }
   const p = await madeUp({ story: (side) => ({
     spinner: spinner(side),
