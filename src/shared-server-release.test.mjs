@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import childProcess, { execFileSync } from 'node:child_process'
 import { syncBuiltinESMExports } from 'node:module'
 import { createHash } from 'node:crypto'
-import { access, chmod, chown, lstat, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
+import fsPromises, { access, chmod, chown, lstat, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -172,7 +172,7 @@ if (process.argv.slice(2).join(' ') === 'version --json') {
   const server = createServer((socket) => {
     if (!existsSync(raced)) {
       writeFileSync(raced, 'EOF')
-      server.close()
+      server.close(() => writeFileSync(process.env.HOME + '/first-closed', 'EOF'))
       return socket.destroy()
     }
     socket.once('data', (data) => {
@@ -205,6 +205,28 @@ if (process.argv.slice(2).join(' ') === 'version --json') {
   assert.equal(release.enabled(), true)
   assert.equal(writes, 1)
   assert.equal((await release.choose()).path, launcher)
+  const socketPath = join(home, '.shared-tsserver', 'run', 'server.sock')
+  const stat = fsPromises.lstat
+  let firstCheck = false
+  const restoreStat = () => { fsPromises.lstat = stat; syncBuiltinESMExports() }
+  fsPromises.lstat = async (path, ...args) => {
+    if (path === socketPath) {
+      if (firstCheck) {
+        restoreStat()
+        // The peer can close while the client is checking the connected socket.
+        const deadline = AbortSignal.timeout(2000)
+        while (!await access(join(home, 'first-closed')).then(() => true, () => false))
+          await delay(10, undefined, { signal: deadline })
+      } else {
+        const info = await stat(path, ...args)
+        firstCheck = true
+        return info
+      }
+    }
+    return stat(path, ...args)
+  }
+  syncBuiltinESMExports()
+  t.after(restoreStat)
   sharedTypeScript(life.signal, () => {}, release).warm()
   let served
   for (let i = 0; i < 80 && !served; i++) {
@@ -212,7 +234,6 @@ if (process.argv.slice(2).join(' ') === 'version --json') {
     served = await readFile(join(home, 'served'), 'utf8').catch(() => undefined)
   }
   assert.equal(served, 'hello')
-  const socketPath = join(home, '.shared-tsserver', 'run', 'server.sock')
   let received = false
   const server = createServer((socket) => {
     socket.on('data', () => { received = true })

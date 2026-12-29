@@ -118,19 +118,25 @@ async function dial(path: string, signal: AbortSignal): Promise<ReturnType<typeo
   if (!before) return
   signal.throwIfAborted()
   return new Promise((resolve, reject) => {
+    let connected = false
     const socket = connect({ path }, () => {
+      connected = true
       void (async () => {
         const after = await connectionFile(path, uid)
         signal.throwIfAborted()
         if (before.dev !== after.dev || before.ino !== after.ino || !samePeer(socket, uid))
           throw new ServerError('CONNECTION')
         resolve(rpc(socket))
-      })().catch((error) => { reject(error); socket.destroy() })
+      })().catch((error) => { reject(missing(error) ? new ServerError('STOPPED') : error); socket.destroy() })
         .finally(() => signal.removeEventListener('abort', cancel))
     })
     const cancel = () => (socket.destroy(), reject(signal.reason))
     signal.addEventListener('abort', cancel, { once: true })
-    socket.on('close', () => (signal.removeEventListener('abort', cancel), resolve(undefined)))
+    socket.on('close', () => {
+      signal.removeEventListener('abort', cancel)
+      if (connected) reject(new ServerError('STOPPED'))
+      else resolve(undefined)
+    })
     socket.on('error', () => socket.destroy())
   })
 }
