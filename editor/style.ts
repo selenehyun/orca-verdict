@@ -573,7 +573,7 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 .screens-make > pre { display: flex; flex-direction: column-reverse; max-height: 160px; overflow: auto; margin: 0 0 8px; padding: 8px 12px; border-radius: var(--orca-radius); background: var(--well); font: 11px/1.5 var(--code-font); white-space: pre-wrap; overflow-wrap: anywhere; }
 .screens-frame { background: repeating-conic-gradient(#fff 0 25%, #d0d0d4 0 50%) 0 0 / 16px 16px; /* style-ok: under the clear parts of a picture, the same in both themes, as GitHub has it */ position: relative; width: min(100%, var(--w), calc(var(--screens-h) * var(--ratio))); aspect-ratio: var(--ratio); }
 .screens-frame img { position: absolute; top: 0; left: 0; }
-.screens-compare .screens-name { flex-basis: 0; }
+.screens-compare .screens-name { flex-basis: 0; block-size: 1lh; }
 .screens-position { align-self: center; padding: 0 5px; white-space: nowrap; }
 @container (max-width: 620px) {
   .screens-compare .screens-name { flex-basis: 100%; }

@@ -441,8 +441,9 @@ function Screens({ r, path, list, at, ranks, title, keys, wide, scroll }: NonNul
     return got && (got.state !== 'shown' || got.img) ? got : { state: 'reading' as const }
   })
   const shaky = unstable(list[at]!.path)
-  const both = !!before?.img && !!after?.img && !shaky
-  const view = before && after && !shaky && prefs.screens?.[path]?.view === 'swipe' ? 'swipe' : 'side'
+  const both = !!before && !!after && !shaky
+  const canChoose = both && [before, after].every((x) => x?.img || x?.state === 'reading')
+  const view = both && prefs.screens?.[path]?.view === 'swipe' ? 'swipe' : 'side'
   const areas = compared.get(keys.join())
   const paint = masks.get(keys.join())
   const on = (side: Side) => prefs.screenHighlight?.[side] !== false
@@ -513,7 +514,7 @@ function Screens({ r, path, list, at, ranks, title, keys, wide, scroll }: NonNul
   return <>
     <div className="screens-head screens-compare">
       <span className="screens-name"><b title={title}>{title}</b>{change && !change.same && <span className="gh-hint screens-size">{sizeChange(change)}</span>}<span className="gh-hint" title={shaky ? t('make.unstableTitle') : areasText(areas)}>{shaky ? t('make.unstable') : areasText(areas)}</span></span>
-      {both && <Radios className="segmented" label={t('screens.views')} values={VIEWS} chosen={() => view} choose={(v) => put({ view: v })} item={(v) => ({ className: 'seg', children: t(`screens.view.${v}`), ...{ 'data-anchor': id(v) } })} />}
+      {canChoose && <Radios className="segmented" label={t('screens.views')} values={VIEWS} chosen={() => view} choose={(v) => put({ view: v })} item={(v) => ({ className: 'seg', children: t(`screens.view.${v}`), ...{ 'data-anchor': id(v) } })} />}
       {list.length > 1 && <span className="screens-step">
         <Btn className="btn icon" aria-label={t('screens.previous')} aria-description={`${position(at)} · ${count}`} title={t('screens.previous')} data-anchor={id('previous')} onClick={() => go((at + list.length - 1) % list.length)}><Icon name="left" size={14} /></Btn>
         <span className="screens-position gh-hint" title={count}>{at + 1} / {list.length}</span>
