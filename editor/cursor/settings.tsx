@@ -2,13 +2,13 @@
 // The header's gear with its View settings menu, and the note beside it while the cursor runs on its rules alone. All are one element
 // across renders (`el`), so an open menu keeps its focus and scroll.
 import type { ComponentProps, ReactNode } from '../../vendor/react/react.js'
-import { createRoot, flushSync } from '../../vendor/react/react-dom.js'
 import { COLORS, type CursorColor, PALETTES } from '../../src/cursor/geometry'
 import { type Level, levelLabel, LEVELS } from '../../src/cursor/screen'
 import { type Action, ACTIONS, ariaKey, clause, keyOf, lostKeys, t, unreadKeys } from '../../src/i18n'
 import { appear } from '../appear'
 import { h } from '../diff'
 import { Icon } from '../icons'
+import { drawSlot } from '../review-root'
 import type { CursorHost } from './index'
 
 type Settings = {
@@ -29,7 +29,6 @@ export function viewSettings({ host, level, setLevel, color, setColor, guide, de
   let shown = false
   let levelsShown = false
   const el = h('span', { class: 'ac-ctl' })
-  const root = createRoot(el)
   const gear = () => el.querySelector<HTMLElement>('.ac-gear')!
   const place = () => {
     if (!shown) return
@@ -39,7 +38,7 @@ export function viewSettings({ host, level, setLevel, color, setColor, guide, de
     menu.style.top = `${Math.max(8, Math.min(bottom + 6, innerHeight - 8 - menu.offsetHeight))}px`
   }
   const draw = () => {
-    flushSync(() => root.render(<Controls />))
+    drawSlot(el, <Controls />)
     place()
   }
   const open = (on: boolean) => {

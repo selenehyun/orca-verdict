@@ -9931,6 +9931,10 @@ if (process.argv[5] === 'review-dialogs') {
   await (await import('./review-dialogs-scene.mjs')).scene({ ev, cdp, key, sleep, OUT, logs, mode: process.argv[6] })
   ws.close(); chrome.kill(); process.exit(0)
 }
+if (process.argv[5] === 'review-popovers') {
+  await (await import('./review-popovers-scene.mjs')).scene({ ev, cdp, click, key, sleep, OUT, logs, mode: process.argv[6] })
+  ws.close(); chrome.kill(); process.exit(0)
+}
 if (process.argv[5] === 'stack-create') {
   await (await import('./stack-create-scene.mjs')).scene({ ev, cdp, conversation, key, sleep, OUT, mode })
   ws.close()

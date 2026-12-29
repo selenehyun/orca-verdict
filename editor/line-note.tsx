@@ -13,7 +13,8 @@ import { hasHistory, HistoryAuthor, LinesDiff, openHistory, PullChip, repoOf, su
 import { lineNotes, review } from './main'
 import { whole, why } from './pending'
 import { removedLine } from './symbols'
-import { Btn, drawOver, dropDraw, type ReactElement } from './ui'
+import { drawSlot, dropSlot } from './review-root'
+import { Btn, type ReactElement } from './ui'
 import { whereOf } from './walk'
 
 /** How long the caret stays on a line before it is asked about. */
@@ -86,7 +87,7 @@ function show(me: Note, row: HistoryRow) {
   let content: ReactElement | undefined
   me.draw = (next = content) => {
     content = next
-    drawOver(box, <>
+    drawSlot(box, <>
       <button type="button" className="line-note" aria-label={`${t('history.title')}: ${name}`} aria-expanded={!!me.card?.matches(':popover-open')} aria-keyshortcuts={ariaKey('lineHistory')}>{name}</button>
       <div className="line-card" popover="manual" role="group" aria-label={t('history.title')}>{content}</div>
     </>)
@@ -118,7 +119,7 @@ function show(me: Note, row: HistoryRow) {
     cursor.disconnect()
     off?.()
     box.remove()
-    dropDraw(box)
+    dropSlot(box)
   }
   yieldNote()
   requestAnimationFrame(yieldNote) // Monaco gives it its place with the next frame

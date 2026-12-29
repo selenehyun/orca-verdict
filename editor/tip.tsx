@@ -2,9 +2,9 @@
 // Orca's tooltip for everything that has a `title`, in place of the browser's: one for the page, so a list of hundreds of rows costs
 // nothing. The `title` stays what a component writes and a screen reader hears; it is empty only while the pointer is there.
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '../vendor/orca-ui/orca-ui.js'
-import { createRoot, type Root } from '../vendor/react/react-dom.js'
+import { drawSlot } from './review-root'
 
-let root: Root | undefined
+let layer: HTMLElement | undefined
 let shown: { el: HTMLElement; text: string } | undefined
 /** What the pointer is on, with the text taken from it: the browser shows no tooltip for an empty title. A screen reader still gets it. */
 let under: { el: HTMLElement; text: string } | undefined
@@ -30,14 +30,13 @@ function show(next: typeof shown) {
   const was = next ?? shown!
   shown = next?.text && !next.el.matches('[aria-haspopup][aria-expanded="true"]') ? { ...next } : undefined
   if (shown) nth++
-  if (!root) {
-    const at = document.createElement('div')
-    at.style.display = 'contents'
-    document.body.append(at)
-    root = createRoot(at)
+  if (!layer) {
+    layer = document.createElement('div')
+    layer.style.display = 'contents'
+    document.body.append(layer)
   }
   const box = was.el.getBoundingClientRect()
-  root.render(
+  drawSlot(layer,
     <TooltipProvider><Tooltip open={!!shown}>
       <TooltipTrigger asChild><i style={{ position: 'fixed', left: box.x, top: box.y, width: box.width, height: box.height, pointerEvents: 'none' }} /></TooltipTrigger>
       {/* Beside its control where that is over the page itself (a `popover`). Esc is still the review's: Radix would mark the key as used. */}

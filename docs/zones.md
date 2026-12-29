@@ -6,7 +6,7 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 
 ## What every zone relies on
 
-`render()` in `editor/main.ts` draws all zones again. The review root (`editor/review-root.tsx`) owns the body layout and draws the header, reading order, hint, list, bottom bar, dialogs and load error through portals into the existing slots. Each portal commits where the caller needs its DOM for focus, scroll or measurement. When a slot throws during a React draw, the other slots stay mounted and the failed slot tries again on its next draw. Two dialogs over each other fail and recover apart too. Monaco still owns its editor elements. The windows of `window.tsx`, the popovers on the page itself and the Open PR form keep their own mounts. Around that:
+`render()` in `editor/main.ts` draws all zones again. The review root (`editor/review-root.tsx`) owns the body layout and draws the header, reading order, hint, list, bottom bar, dialogs and load error through portals into the existing slots. Each portal commits where the caller needs its DOM for focus, scroll or measurement. When a slot throws during a React draw, the other slots stay mounted and the failed slot tries again on its next draw. Two dialogs over each other fail and recover apart too. Monaco still owns its editor elements. The agent picker, the menu of ways to merge, View settings, the tooltip and the card at the end of a line are each a slot of this root too; one that leaves the page is dropped (`dropSlot`). The cards on the code, the windows of `window.tsx` and the Open PR form keep their own mounts. Around that:
 
 | Promise | Kept by | Scene |
 | --- | --- | --- |
@@ -114,7 +114,7 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 
 ## Open pull request, Get Started and agent picker
 
-- **Drawn by:** one React tree for either launcher document, in `editor/launcher.tsx`. A picker opened from Get Started uses a portal in that tree. In the review it has its own root. The browser popover keeps its anchor even if the review header moves.
+- **Drawn by:** one React tree for either launcher document, in `editor/launcher.tsx`. A picker opened from Get Started uses a portal in that tree. In the review it is a slot of the review's root. The browser popover keeps its anchor even if the review header moves.
 - **Keys:** Enter uses the current open mode, or opens on GitHub when no local project fits. Esc clears the address. The project chooser moves with arrow keys and the selected project is sent to the worker. The picker keeps search focus as results come in, moves through the current rail or model rows with the up/down arrows, and gives focus back to its trigger on Esc. An effort change waits for key or pointer release before it is saved.
 - **Kept:** an in-flight lookup cannot replace the preview of a newer address. A response or a change to the picker list keeps the field, selection and input composition. A new document starts with its own form state.
 - **Scenes:** `pr-launcher`, `pr-launcher input`, `welcome`, `agent-picker`, `agent-choice` and `agent-picker-pr`.
