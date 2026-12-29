@@ -35,6 +35,8 @@ const AMBIENT = /\.d\.[cm]?ts$/
  *  them), and what a batch of usages may add to follow types. */
 const MAX_FILES = 600
 const MAX_IMPORTED = 200
+// shortcut: read up to 32 settings per project lookup, raise it if real project graphs need more.
+const MAX_CONFIG_FILES = 32
 const MAX_ADDED = 250
 /** How often TypeScript is asked again after reading what it missed: a tenth of a second each in a large project. */
 const MAX_ROUNDS = 24
@@ -279,6 +281,7 @@ function placesOf(node, checker) {
 
 /** Files that are text, by their name: what another one holds cannot be told. */
 const TEXT = /\.(css|scss|sass|less|styl|html?|svg|vue|svelte|astro|mdx?|txt|json5?|ya?ml|toml|xml|csv|graphql|gql|glsl|sql)$/i
+const ASSET_SUFFIX = /\?.*|(?<=.)#.*/
 
 /** Where the rules of a CSS module name `.word`, the first place in each. None where that is not certain: a name put together (`&-title`,
  *  `.#{$name}`), a string or a bracket without its end, or a rule for the name in a block that may give none (a mixin, `@if`, a value). */
@@ -709,8 +712,7 @@ export class Finder {
     this.start()
   }
 
-  /** As VSCode looks for it: the nearest config above the file that holds it, by itself or by a reference. Read as data. */
-  projectOf(path) {
+  configHost(path) {
     const file = ROOT + path
     // What a config includes of this one file and the declaration files, without listing the repository.
     const only = (dir) => {
@@ -720,7 +722,13 @@ export class Finder {
       const { files = [], directories = [] } = this.declared.get(at.slice(0, -1)) ?? {}
       return { files: [...new Set([...files, ...(rest !== undefined && cut < 0 ? [rest] : [])])], directories: [...new Set([...directories, ...(cut < 0 ? [] : [rest.slice(0, cut)])])] }
     }
-    const host = { ...this.fs, readDirectory: (root, extensions, excludes, includes, depth) => ts.matchFiles(root, extensions, excludes, includes, true, '/r', depth, only, (x) => x) }
+    return { ...this.fs, readDirectory: (root, extensions, excludes, includes, depth) => ts.matchFiles(root, extensions, excludes, includes, true, '/r', depth, only, (x) => x) }
+  }
+
+  /** As VSCode looks for it: the nearest config above the file that holds it, by itself or by a reference. Read as data. */
+  projectOf(path) {
+    const file = ROOT + path
+    const host = this.configHost(path)
     const parse = (name) => {
       try {
         this.configs = this.types
@@ -751,6 +759,121 @@ export class Finder {
     }
     // No config at all: every declaration file that is not somebody else's or built.
     return nearest ?? { options: {}, guess: true, ambient: [...this.tree].filter((p) => AMBIENT.test(p) && !/(^|\/)(vendor|node_modules|dist|build|fixtures|__fixtures__)\//.test(p)) }
+  }
+
+  /** Confirm the asset importer's project without changing the language service's options. */
+  async assetProject(path) {
+    const file = ROOT + path
+    const settings = new Map()
+    const seen = new Set()
+    const missing = new Set()
+    let limited = false
+    const inTree = (name) => name.startsWith(ROOT) && this.tree.has(name.slice(ROOT.length))
+    const host = {
+      ...this.configHost(path),
+      fileExists: inTree,
+      directoryExists: (name) => this.dirs.has(name),
+      realpath: (name) => name,
+      getDirectories: () => [],
+      readFile: (name) => {
+        if (!inTree(name)) return
+        const path = name.slice(ROOT.length)
+        if (!settings.has(path)) {
+          if (settings.size >= MAX_CONFIG_FILES) {
+            limited = true
+            return
+          }
+          settings.set(path, this.links.has(path) || this.big.has(path) || this.unreadable.has(path) ? undefined : this.texts.get(path))
+          if (!this.texts.has(path) && !this.links.has(path)) missing.add(path)
+        }
+        return settings.get(path)
+      }
+    }
+    for (let dir = posix.dirname(file); dir === '/r' || dir.startsWith(ROOT); dir = posix.dirname(dir)) {
+      const name = ['tsconfig.json', 'jsconfig.json'].map((n) => `${dir}/${n}`).find(inTree)
+      if (!name) continue
+      const pending = [name]
+      while (pending.length) {
+        this.check()
+        const at = pending.pop()
+        if (seen.has(at) || !inTree(at)) continue
+        seen.add(at)
+        let config
+        for (;;) {
+          missing.clear()
+          config = ts.getParsedCommandLineOfConfigFile(at, {}, host)
+          if (limited) return
+          if (!missing.size) break
+          if (this.still) return
+          const paths = [...missing]
+          const texts = await this.io.read(paths)
+          this.check()
+          paths.forEach((p, i) => settings.set(p, typeof texts[i] === 'string' && texts[i].length <= MAX_TEXT ? texts[i] : undefined))
+        }
+        if (!config) return
+        if (config.fileNames.includes(file)) {
+          if (config.errors.every((error) => error.code === 18002 || error.code === 18003)) return config.options
+          return
+        }
+        for (const reference of (config.projectReferences ?? []).slice().reverse()) pending.push(ts.resolveProjectReferencePath(reference))
+      }
+    }
+  }
+
+  async assetPath(path, spec, previous) {
+    const bare = spec.replace(ASSET_SUFFIX, '')
+    if (!TEXT.test(bare) || /^\.\.?\//.test(spec)) return
+    const names = new Set([spec, bare])
+    const pkg = packageOf(bare)
+    const from = ROOT + path
+    const answered = previous.state === 'found' || previous.state === 'library'
+    if (answered) {
+      if (this.options.moduleResolution < ts.ModuleResolutionKind.Node16 || this.options.resolvePackageJsonExports === false) return
+      const normal = this.resolve(spec, from)
+      const exported = ts.resolveModuleName(spec, from, { ...this.options, paths: undefined, baseUrl: undefined }, this.fs).resolvedModule
+      if (!exported || exported.resolvedFileName !== normal?.resolvedFileName || this.exportingPackage(exported.originalPath ?? exported.resolvedFileName) !== pkg) return
+      if (previous.state === 'found' ? !previous.places.every(({ path }) => ROOT + path === exported.resolvedFileName) : previous.name !== pkg) return
+    }
+    const options = await this.assetProject(path)
+    if (!options) return
+    const { paths, baseUrl, pathsBasePath } = options
+    const inTree = (base, target) => {
+      if (base !== '/r' && !base.startsWith(ROOT)) return
+      if (ts.isRootedDiskPath(target) || ts.isUrl(target)) return
+      const to = posix.join(base.slice(ROOT.length), ts.normalizeSlashes(target))
+      if (!to.startsWith('../') && this.tree.has(to)) return to
+    }
+    if (paths) for (const name of names) {
+      const match = ts.matchPatternOrExact(ts.tryParsePatterns(paths), name)
+      if (match === undefined) continue
+      const lead = typeof match === 'string' ? match : match.prefix + '*' + match.suffix
+      const star = typeof match === 'string' ? undefined : ts.matchedText(match, name)
+      const targets = paths[lead]
+      if (!Array.isArray(targets)) return
+      for (const target of targets) {
+        if (typeof target !== 'string') return
+        const to = inTree(baseUrl ?? pathsBasePath ?? '/r', star === undefined ? target : target.replace('*', () => star))
+        if (!to) continue
+        if (TEXT.test(to)) {
+          if (answered && (this.tree.has(to + '.d.ts') || this.tree.has(to.replace(/\.([^./]+)$/, '.d.$1.ts')))) return
+          return to
+        }
+        break
+      }
+    }
+    if (!baseUrl || answered || this.exportingPackage(from) === pkg) return
+    for (let dir = posix.dirname(from); dir !== '/'; dir = posix.dirname(dir))
+      if (Object.hasOwn(this.ranges.get(dir) ?? {}, pkg)) return
+    return [...names].map((name) => inTree(baseUrl, name)).find((to) => to && TEXT.test(to))
+  }
+
+  exportingPackage(path) {
+    for (let dir = posix.dirname(path); dir === '/r' || dir.startsWith(ROOT); dir = posix.dirname(dir)) {
+      const manifest = dir + '/package.json'
+      if (!this.fs.fileExists(manifest)) continue
+      const own = JSON.parse(this.fs.readFile(manifest) ?? 'null')
+      return own?.exports != null ? own.name : undefined
+    }
   }
 
   start() {
@@ -1432,13 +1555,14 @@ export class Finder {
 
   /** Where a path leads to a file of the repository that TypeScript does not read (`'./card.css'`, `'./logo.svg?url'`), and the class of a
    *  CSS module to its rules (`styles.card`): the import names that one file. Undefined for everything else. */
-  async sheet(path, pos) {
+  async sheet(path, pos, previous) {
     this.bound(path, pos)
     const { file, checker } = this.alone
     const node = ts.getTouchingPropertyName(file, pos)
     const { parent } = node
     if (!parent) return // in a comment it is the whole file
-    const at = (spec) => {
+    const at = async (spec) => {
+      if (previous) return this.assetPath(path, spec, previous)
       if (!/^\.\.?\//.test(spec) || this.resolve(spec, ROOT + path)) return
       return [spec, spec.replace(/[?#].*/, '')].map((x) => posix.join(posix.dirname(path), x)).find((x) => this.tree.has(x))
     }
@@ -1456,13 +1580,15 @@ export class Finder {
     }
     if (file.imports.includes(node)) {
       if (ts.isCallExpression(parent) && ts.isIdentifier(parent.expression) && shapeOf(file).own.has('require')) return
-      const to = at(node.text)
+      const to = await at(node.text)
       return to && answer(to, () => [0], 0)
     }
     const of = ts.isPropertyAccessExpression(parent) ? parent.name === node && parent.expression : ts.isElementAccessExpression(parent) && parent.argumentExpression === node && ts.isStringLiteralLike(node) && parent.expression
     if (!of || !ts.isIdentifier(of)) return
     const by = checker.getSymbolAtLocation(of)?.declarations?.map((d) => (ts.isImportClause(d) ? d.parent : ts.isNamespaceImport(d) ? d.parent.parent : undefined))[0]
-    const to = by && /\.module\.(css|scss|less)$/.test(by.moduleSpecifier.text) && at(by.moduleSpecifier.text)
+    const spec = by?.moduleSpecifier.text
+    const to = spec && /\.module\.(css|scss|less)$/.test(spec) && await at(spec)
+    if (previous && to && !/\.module\.(css|scss|less)$/.test(to)) return
     return to ? answer(to, (text) => rulesOf(text, node.text, !to.endsWith('.css')), node.text.length) : undefined
   }
 
@@ -1471,6 +1597,19 @@ export class Finder {
     if (pos === undefined) return this.nowhere(spot)
     const sheet = await this.sheet(spot.path, pos)
     if (sheet) return sheet
+    const previous = await this.definitionAt(spot, pos)
+    if (previous.self) return previous
+    try {
+      const asset = await this.sheet(spot.path, pos, previous)
+      if (asset?.state === 'found') return asset
+    } catch (error) {
+      if (error instanceof Cancelled) throw error
+      this.check()
+    }
+    return previous
+  }
+
+  async definitionAt(spot, pos) {
     const met = await this.places(spot.path, pos)
     if (met.state !== 'found') return met
     if (met.module) return { state: 'found', places: [this.place(ROOT + met.module, 0, 0)] }
