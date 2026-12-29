@@ -298,7 +298,7 @@ export async function scene({ ev, cdp, key, sleep, OUT, logs, mode, name }) {
       if (completes || outcome === 'stopped') {
         await wait(`${files}.length === 3`)
         await key('Escape', 'Escape')
-        if (completes) await wait(`${texts}.length === 6`)
+        if (completes) await wait(`${texts}.some(text => text.startsWith('매개변수 추가'))`)
       }
     }
     await sleep(1300)
