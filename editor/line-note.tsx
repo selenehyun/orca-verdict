@@ -9,12 +9,11 @@ import type { HistoryRow } from '../src/protocol'
 import * as monaco from '../vendor/monaco/monaco.js'
 import { h, lineHeight, type Section } from './diff'
 import { openedFile } from './gaps'
-import { avatarEl } from './github'
-import { hasHistory, LinesDiff, openHistory, PullChip, repoOf, subjectOf } from './line-history'
+import { hasHistory, HistoryAuthor, LinesDiff, openHistory, PullChip, repoOf, subjectOf } from './line-history'
 import { lineNotes, review } from './main'
 import { whole, why } from './pending'
 import { removedLine } from './symbols'
-import { Btn, drawOver, dropDraw, Own } from './ui'
+import { Btn, drawOver, dropDraw, type ReactElement } from './ui'
 import { whereOf } from './walk'
 
 /** How long the caret stays on a line before it is asked about. */
@@ -26,7 +25,7 @@ const LEAST = 72
 const GAP = 24
 
 type Place = { path: string; anchor: LineAnchor } & ({ s: Section; ed: monaco.editor.ICodeEditor; view: 'old' | 'new'; at: number } | { row: HTMLElement })
-type Note = { place: Place; stop: AbortController; back(): void; box?: HTMLElement; card?: HTMLElement; row?: HistoryRow; clear?(): void }
+type Note = { place: Place; stop: AbortController; back(): void; box?: HTMLElement; card?: HTMLElement; row?: HistoryRow; draw?(content?: ReactElement): void; clear?(): void }
 let note: Note | undefined
 /** By the lines asked about: null has no past. For as long as the tab is open. */
 const known = new Map<string, HistoryRow | null>()
@@ -83,9 +82,17 @@ function show(me: Note, row: HistoryRow) {
   const { place } = me
   me.row = row
   const name = nameOf(row)
-  const card = me.card = h('div', { class: 'line-card', popover: 'manual', role: 'group', 'aria-label': t('history.title') })
   const box = me.box = h('div', { class: 'line-note-box', style: `--row: ${lineHeight()}px` })
-  drawOver(box, <><button type="button" className="line-note" aria-label={`${t('history.title')}: ${name}`} aria-expanded="false" aria-keyshortcuts={ariaKey('lineHistory')}>{name}</button><Own el={card} /></>)
+  let content: ReactElement | undefined
+  me.draw = (next = content) => {
+    content = next
+    drawOver(box, <>
+      <button type="button" className="line-note" aria-label={`${t('history.title')}: ${name}`} aria-expanded={!!me.card?.matches(':popover-open')} aria-keyshortcuts={ariaKey('lineHistory')}>{name}</button>
+      <div className="line-card" popover="manual" role="group" aria-label={t('history.title')}>{content}</div>
+    </>)
+  }
+  me.draw()
+  const card = me.card = box.querySelector<HTMLElement>('.line-card')!
   const text = box.querySelector('button')!
   let timer: ReturnType<typeof setTimeout> | undefined
   const soon = (go: () => void) => (clearTimeout(timer), (timer = setTimeout(() => note === me && go(), HOVER_MS)))
@@ -111,7 +118,6 @@ function show(me: Note, row: HistoryRow) {
     cursor.disconnect()
     off?.()
     box.remove()
-    dropDraw(card)
     dropDraw(box)
   }
   yieldNote()
@@ -184,7 +190,7 @@ function openCard(me: Note) {
   const row = me.row!
   if (!card || !box?.isConnected || (box.firstElementChild as HTMLElement).style.visibility || card.matches(':popover-open')) return
   const draw = (diff?: Diff) => {
-    drawOver(card, <LineCard row={row} diff={diff} />)
+    me.draw!(<LineCard row={row} diff={diff} />)
     place()
   }
   const place = () => {
@@ -195,17 +201,16 @@ function openCard(me: Note) {
     card.style.top = `${text.bottom + 4 + tall <= innerHeight - 8 ? text.bottom + 4 : Math.max(8, text.top - tall - 4)}px`
   }
   card.showPopover()
-  box.firstElementChild!.setAttribute('aria-expanded', 'true')
   if (row.hunks) return draw({ hunks: row.hunks, path: row.path })
   draw()
   const key = `${row.sha} ${row.path} ${row.lines?.join('\n')}`
   if (!hunksOf.has(key)) hunksOf.set(key, whole('history.patch', { ...repoOf(review!), path: row.path, sha: row.sha, lines: row.lines ?? [] }, { timeoutMs: 40_000 }).catch((e: unknown) => (hunksOf.delete(key), { error: textOf(why(e)) })))
   void hunksOf.get(key)!.then((diff) => note === me && draw(diff))
 }
-function closeCard({ card, box }: Note) {
+function closeCard({ card, draw }: Note) {
   if (!card?.matches(':popover-open')) return
   card.hidePopover()
-  box!.firstElementChild!.setAttribute('aria-expanded', 'false')
+  draw!()
 }
 /** Esc: closes the card, and from inside it goes back to the code. */
 export function leaveCard(): boolean {
@@ -220,7 +225,7 @@ function LineCard({ row, diff }: { row: HistoryRow; diff?: Diff }) {
   const read = diff && 'hunks' in diff ? diff : undefined
   return <>
     <div className="lh-what">
-      <Own el={avatarEl(row.author, undefined)} />
+      <HistoryAuthor author={row.author} />
       <b>{row.author}</b>
       <span className="lh-meta">{agoTime(row.date)} (<time dateTime={row.date}>{new Date(row.date).toLocaleDateString(locale(), { dateStyle: 'medium' })}</time>)</span>
       <PullChip pull={row.pull} />

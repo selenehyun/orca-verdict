@@ -13,7 +13,7 @@ import { memo, useEffect, useMemo, useState } from '../vendor/react/react.js'
 import { h, newId, onRowColours, type RowColours, rowRuns, showOpened } from './diff'
 import { shownFile } from './forms'
 import { openedFile } from './gaps'
-import { announce, avatarEl, copyText, fullTime } from './github'
+import { announce, copyText, fullTime } from './github'
 import { ExtIcon } from './header'
 import { FoldArrow, Icon } from './icons'
 import { codeViews, keepHistory, readingPlace, prefersSplit, render, review } from './main'
@@ -381,7 +381,7 @@ function Commit({ o, row, at, of }: { o: Open; row: HistoryRow; /** Its place, o
     e.preventDefault()
     void openCommit(o, row, e.currentTarget)
   }}>
-    <Own el={avatarEl(row.author, undefined)} />
+    <HistoryAuthor author={row.author} />
     <CommitHead row={row} id={sha}><Btn className="btn sm lh-file" title={t('history.fileTab')} aria-busy={opening && !opening.error} onClick={(e) => void openCommit(o, row, e.currentTarget.closest('article')!)}>{t('history.file')}</Btn></CommitHead>
     <div className="gh lh-of">
       {/* Always there: React cannot put one before the diff, which is not its own. */}
@@ -396,6 +396,10 @@ function Commit({ o, row, at, of }: { o: Open; row: HistoryRow; /** Its place, o
       {isOpen && threads.map((x) => <div key={x.id} className="lh-thread">{x.comments.map((c) => commentCard(c, true, { twice: true }))}</div>)}
     </div>
   </article>
+}
+export function HistoryAuthor({ author }: { author: string }) {
+  const name = author ?? t('gh.ghost')
+  return <span className="gh-avatar" role="img" aria-label={name}>{name.slice(0, 1).toUpperCase()}</span>
 }
 /** What a commit was. `id`: ends the ids of its parts. */
 export const CommitHead = ({ row, id, children }: { row: HistoryRow; id?: string; children?: ReactNode }) => {
