@@ -447,6 +447,7 @@ export function AskMore({ atStep = false }: { atStep?: boolean }) {
   }
   return (
     <div className="ask-more" role="group" aria-label={say} data-anchor="ask.box">
+      <div className="composer-label"><Own el={askMark(draft)} />{t('agent.ask')}</div>
       {q && <figure className="ask-quote"><figcaption>{q.where ?? t('ask.quoted')}<button type="button" className="link" aria-label={t('ask.dropQuote')} title={t('ask.dropQuote')} onClick={dropQuote}><Icon name="close" size={12} /></button></figcaption><pre>{q.text}</pre></figure>}
       <textarea rows={1} aria-label={say} placeholder={say} aria-describedby="ask-keys" data-autofocus="" data-box={boxKey()}
         ref={(input) => {
@@ -463,7 +464,7 @@ export function AskMore({ atStep = false }: { atStep?: boolean }) {
           grow(input)
         }} />
       <div className="gh-row">
-        <div className="hint" id="ask-keys"><Own el={askMark(draft)} />{keyLabel(t('ask.keys'))}</div>
+        <div className="hint" id="ask-keys" hidden>{keyLabel(t('ask.keys'))}</div>
         <span className="spacer" />
         <Btn className="btn primary sm" data-send={`${boxKey()}:ask`} onClick={() => sendMore()}>{t('agent.ask')}<kbd>{keyLabel('⌘↵')}</kbd></Btn>
       </div>

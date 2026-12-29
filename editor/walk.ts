@@ -1130,7 +1130,8 @@ export function scrollToCurrent(behavior?: ScrollBehavior, card = false, far = f
     // The view zone can hold several cards. Once Monaco draws it, use the one we opened.
     if (target && zone && zone.top < host.bottom && zone.bottom > host.top) {
       const { top, height } = target.getBoundingClientRect()
-      scrollFrom(top, height)
+      // The scroll position rounds to a pixel, but a card's bottom can fall between pixels.
+      scrollFrom(top, height + 1)
     }
   }
 }
