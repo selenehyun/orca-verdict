@@ -4,10 +4,14 @@
 name: jail
 on:
   workflow_dispatch:
+    inputs:
+      tests:
+        description: jail, screen-maker or broken. Empty runs all three.
+        type: string
 permissions:
   contents: read
 concurrency:
-  group: jail-${{ github.ref }}
+  group: jail-${{ github.ref }}-${{ inputs.tests }}
   cancel-in-progress: true
 jobs:
   jail:
@@ -15,10 +19,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-26, macos-15, ubuntu-24.04] # `cp` and the sandbox differ between the two of macOS
-        run:
-          - sh scripts/jail-test.sh src/jail.test.ts src/git.test.ts
-          - sh scripts/jail-test.sh src/screen-maker.test.ts
-          - sh scripts/jail-broken.sh
+        tests: ${{ fromJSON(inputs.tests == '' && '["jail","screen-maker","broken"]' || format('[{0}]', toJSON(inputs.tests))) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -58,4 +59,13 @@ jobs:
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: echo '127.0.0.1 verdict-inside.example' | sudo tee -a /etc/hosts
       - run: sudo mkdir -p /usr/local/etc && echo 'the secret' | sudo tee /usr/local/etc/verdict-secret
-      - run: ${{ matrix.run }}
+      - name: Run the selected tests
+        env:
+          TESTS: ${{ matrix.tests }}
+        run: |
+          case "$TESTS" in
+            jail) sh scripts/jail-test.sh src/jail.test.ts src/git.test.ts ;;
+            screen-maker) sh scripts/jail-test.sh src/screen-maker.test.ts ;;
+            broken) sh scripts/jail-broken.sh ;;
+            *) echo 'Choose jail, screen-maker or broken.' >&2; exit 1 ;;
+          esac
