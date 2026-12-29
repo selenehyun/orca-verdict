@@ -251,18 +251,21 @@ export function sharedTypeScript(life: AbortSignal, log: (text: string) => void,
       configs.set(source, state)
       void tree.catch(() => configs.delete(source))
     }
-    const tree = await state.tree
-    let selected = state.selected.get(path)
+    const { tree, selected: paths } = state
+    const files = await tree
+    let selected = paths.get(path)
     if (!selected) {
       const ts = createRequire(import.meta.url)('../vendor/typescript/typescript.cjs')
-      selected = committedProject(ts, source, tree, path, stop)
-      state.selected.set(path, selected)
-      const selectedPaths = state.selected
-      void selected.catch(() => selectedPaths.delete(path))
+      selected = committedProject(ts, source, files, path, stop)
+      paths.set(path, selected)
     }
-    const config = await selected
-    if (config === null) throw new ServerError('PROJECT_SCOPE')
-    return config
+    const forget = () => { if (paths.get(path) === selected) paths.delete(path) }
+    const project = await selected.catch((error) => { forget(); throw error })
+    if (project === null) {
+      forget()
+      throw new ServerError('PROJECT_SCOPE')
+    }
+    return { project, forget }
   }
 
   type View = { id: Promise<{ viewId: string; packagesDiffer: boolean }>; commit: string }
@@ -301,10 +304,13 @@ export function sharedTypeScript(life: AbortSignal, log: (text: string) => void,
       const timeout = AbortSignal.timeout(30_000)
       try {
         if (loaded && !p) return
-        const project = await projectOf(source, spot.path, stop)
+        const { project, forget } = await projectOf(source, spot.path, stop)
         const config = project?.config
         const checkInstallation = async () => {
-          if (project?.unchanged && !(await project.unchanged())) throw new ServerError('PROJECT_SCOPE')
+          if (project?.unchanged && !(await project.unchanged().catch(() => false))) {
+            forget()
+            throw new ServerError('PROJECT_SCOPE')
+          }
         }
         await checkInstallation()
         viewKey = JSON.stringify([key, source.key, allowPackagesDiffer, project?.installation && config, project?.installation])

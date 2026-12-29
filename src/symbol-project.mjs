@@ -17,7 +17,8 @@ async function configStat(path) {
   }
 }
 
-function stamp(info) {
+function stamp(info, name = '') {
+  if (info?.isDirectory() && !LOCKFILES.includes(posix.basename(name))) return `directory/${info.dev}/${info.ino}`
   return info && [info.dev, info.ino, info.mode, info.size, info.mtimeNs, info.ctimeNs].join('/')
 }
 
@@ -137,13 +138,13 @@ export async function committedProject(ts, source, tree, path, signal) {
       if (!selected.includes || selected.config.errors.length) return null
       const config = selected.name.slice(3)
       if (!observed.size) return { config }
-      const entries = await Promise.all([...observed].sort(([a], [b]) => a.localeCompare(b)).map(async ([name, info]) => [name, stamp(await info)]))
+      const entries = await Promise.all([...observed].sort(([a], [b]) => a.localeCompare(b)).map(async ([name, info]) => [name, stamp(await info, name)]))
       return {
         config,
         installation: JSON.stringify(entries),
         async unchanged() {
           if (await realpath(source.disk) !== root) return false
-          return (await Promise.all(entries.map(async ([name, before]) => stamp(await configStat(name)) === before))).every(Boolean)
+          return (await Promise.all(entries.map(async ([name, before]) => stamp(await configStat(name), name) === before))).every(Boolean)
         }
       }
     }
@@ -165,11 +166,11 @@ export async function committedProject(ts, source, tree, path, signal) {
       for (const name of candidates) {
         const loaded = await installedConfig(root, source.disk, name.slice(ROOT.length), tree, source, stat, signal)
         if (loaded?.text != null && name.endsWith('/package.json')) {
+          // The server checks every value, including values overwritten by duplicate keys.
+          if (/(?<!\\)(?:\\\\)*\\u[dD][89a-fA-F][0-9a-fA-F]{2}/.test(loaded.text)) return null
           const config = JSON.parse(loaded.text)
-          const normalized = JSON.stringify(config)
-          // Match the server's strict JSON reader, including its rejection of unpaired surrogates.
           if (!config || typeof config !== 'object' || Array.isArray(config) ||
-              /"(?:typesVersions|types@[^"]*)":|(?<!\\)(?:\\\\)*\\u[dD][89a-fA-F][0-9a-fA-F]{2}/.test(normalized)) return null
+              /"(?:typesVersions|types@[^"]*)":/.test(JSON.stringify(config))) return null
         }
         installed.set(name, loaded)
       }

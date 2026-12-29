@@ -57,7 +57,8 @@ test('shared project selection reads inherited package settings from the review 
   await write(manifest, '{"tsconfig":"./react.json"}')
   files['base.json'] = '{"extends":"@fixture/preset"}'
   assert.equal(await pick(), 'app/tsconfig.json')
-  for (const invalid of ['{"tsconfig":"./react.json",}', '\uFEFF{"tsconfig":"./react.json"}', String.raw`{"tsconfig":"./react.json","name":"\ud800"}`]) {
+  for (const invalid of ['{"tsconfig":"./react.json",}', '\uFEFF{"tsconfig":"./react.json"}', String.raw`{"tsconfig":"./react.json","name":"\ud800"}`,
+    String.raw`{"tsconfig":"./react.json","name":"\ud800","name":"preset"}`]) {
     await write(manifest, invalid)
     assert.equal(await pick(), null)
   }

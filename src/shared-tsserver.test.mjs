@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -27,6 +27,7 @@ test('a review uses committed TS and JS over the shared socket and recovers with
   let references = 0
   let alias = false
   let changeInstall
+  let watchSettings
   const server = createServer((socket) => {
     sockets.add(socket)
     socket.on('close', () => sockets.delete(socket))
@@ -38,7 +39,10 @@ test('a review uses committed TS and JS over the shared socket and recovers with
         const { id, method, params } = JSON.parse(buffer.slice(0, end))
         buffer = buffer.slice(end + 1)
         if (method === 'references') references++
-        if (method === 'openView') { opened.push(params); viewSockets.push(socket) }
+        if (method === 'openView') {
+          opened.push({ ...params, ...(watchSettings && { settings: readFileSync(watchSettings, 'utf8') }) })
+          viewSockets.push(socket)
+        }
         if (params?.path === 'pkg/nested.ts') assert.equal(params.config, 'pkg/tsconfig.json')
         const at = { uri: 'file:///__tsd__/root/use.js', range: { start: { line: 0, character: 0 }, end: { line: 0, character: 5 } } }
         const declaration = { uri: 'file:///__tsd__/root/main.ts', range: { start: { line: 0, character: 9 }, end: { line: 0, character: 14 } } }
@@ -128,13 +132,30 @@ test('a review uses committed TS and JS over the shared socket and recovers with
   assert.equal((await nest('pkg/nested.ts', 'definition', true)).answer.state, 'found')
   assert.equal(opened.length, viewCount + 2)
 
-  changeInstall = () => writeFileSync(settings, '{"include":[]}')
+  writeFileSync(join(checkout, 'unrelated.txt'), 'new')
+  assert.deepEqual((await nest('pkg/nested.ts')).answer, shared)
+  mkdirSync(join(checkout, 'node_modules', '.fixture-cache'))
+  assert.deepEqual((await nest('pkg/nested.ts')).answer, shared)
+  assert.equal(opened.length, viewCount + 2)
+
+  const updated = '{"files":["${configDir}/nested.ts"],"compilerOptions":{"checkJs":true}}'
+  watchSettings = settings
+  changeInstall = () => writeFileSync(settings, updated)
   assert.deepEqual((await nest('pkg/nested.ts')).answer, { state: 'type', signature: 'const label: 1', docs: '' })
+  assert.equal(opened.length, viewCount + 2)
+  assert.deepEqual((await nest('pkg/nested.ts')).answer, shared)
+  assert.equal(opened.length, viewCount + 3)
+  assert.equal(opened.at(-1).settings, updated)
+  writeFileSync(join(checkout, 'package-lock.json'), '{}')
+  assert.deepEqual((await nest('pkg/nested.ts')).answer, { state: 'type', signature: 'const label: 1', docs: '' })
+  assert.equal(opened.length, viewCount + 3)
+  assert.deepEqual((await nest('pkg/nested.ts')).answer, shared)
+  assert.equal(opened.length, viewCount + 4)
   const left = once(viewSockets[1], 'close')
   await worker.server('off')
   await left
   assert.deepEqual((await ask('type', 'main.ts', 'two')).answer, { state: 'type', signature: 'function label(): number', docs: '' })
   assert.equal(references, 0)
   assert.ok(fallback.includes('symbols engine: existing type (type)'))
-  assert.deepEqual(fallback.filter((line) => line.startsWith('symbols shared fallback:')), ['PACKAGES_DIFFER', 'NOT_READY', 'MEMORY_LIMIT', 'STOPPED', 'PROJECT_SCOPE'].map((value) => 'symbols shared fallback: ' + value))
+  assert.deepEqual(fallback.filter((line) => line.startsWith('symbols shared fallback:')), ['PACKAGES_DIFFER', 'NOT_READY', 'MEMORY_LIMIT', 'STOPPED', 'PROJECT_SCOPE', 'PROJECT_SCOPE'].map((value) => 'symbols shared fallback: ' + value))
 })
