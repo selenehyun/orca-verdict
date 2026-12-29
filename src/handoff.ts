@@ -8,7 +8,7 @@ import { lstat, readdir, readFile, stat } from 'node:fs/promises'
 import { isAbsolute, join, relative, sep } from 'node:path'
 import { type Handoff, type HandoffResult, notReview, parseReview, type Review, SENDS, serializeReview, textTag } from './format'
 import { coded, codeOf } from './i18n'
-import { execProgram, isFullPath } from './git'
+import { execProgram } from './git'
 import type { AgentChoice, AgentModel, AgentPicker, ChangeDelivery, Grows, InstalledAgent, Uploaded } from './protocol'
 import { QUOTED, quoted } from './pr-digest'
 import { ASKS, IDLE, typable } from './skills'
@@ -411,9 +411,9 @@ function orcaCli(flags: string[], timeout: number, checkoutOf: () => Promise<str
   const bundled = resources ?? (process.platform === 'darwin' ? '/Applications/Orca.app/Contents/Resources' : undefined)
   const name = process.platform === 'linux' ? 'orca-ide' : process.platform === 'win32' ? 'orca.exe' : 'orca'
   const cli = process.env.ORCA_CLI_COMMAND || (bundled && join(bundled, 'bin', process.platform === 'win32' ? name : 'orca'))
-  return new Promise((resolve, reject) => {
-    const run = (program: string, checkout?: string) => execProgram(program, flags, { timeout, maxBuffer: 256 * 1024, avoid: checkout ? [checkout] : [] }, (error, out) => {
-      if (program !== name && (error as { code?: string } | null)?.code === 'ENOENT') return search()
+  return checkoutOf().then((checkout) => new Promise((resolve, reject) => {
+    const run = (program: string) => execProgram(program, flags, { timeout, maxBuffer: 256 * 1024, avoid: checkout ? [checkout] : [] }, (error, out) => {
+      if (program !== name && (error as { code?: string } | null)?.code === 'ENOENT') return run(name)
       try {
         const response = JSON.parse(String(out))
         if (response.ok === true && response.result && typeof response.result === 'object') return resolve(response.result)
@@ -423,10 +423,8 @@ function orcaCli(flags: string[], timeout: number, checkoutOf: () => Promise<str
       }
       reject(error ?? new Error('Invalid Orca agent response'))
     })
-    const search = (program = name) => void checkoutOf().then((checkout) => run(program, checkout), reject)
-    if (cli && isFullPath(cli)) run(cli)
-    else search(cli || name)
-  })
+    run(cli || name)
+  }))
 }
 
 // Shared worker snapshots. Outstanding reads are separate from the retained data so a tab can

@@ -935,7 +935,7 @@ export function mountCursor(host: CursorHost): CursorApi {
       if (c.pull) {
         const pull = c.pull
         const link = document.createElement('button')
-        link.className = 'link'
+        link.className = 'link inline'
         link.textContent = `#${pull.number} ${pull.title}`
         link.onclick = () => void orca.shell?.openExternal(pull.url).catch(() => null)
         el.append(document.createTextNode(' · '), link)

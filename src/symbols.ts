@@ -550,7 +550,7 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
       return !result.account || await identify() === result.account ? local(result) : 'fetch' as const
     }
     const store = await fetchCommit.ready(slug, sha, checkout)
-    if (store) {
+    if (store && (follow || store.disk)) {
       const source = await use(store)
       if (typeof source === 'object') return source
     } else if (follow) {

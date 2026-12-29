@@ -152,8 +152,8 @@ export async function scene({ ev, cdp, key, sleep, OUT }) {
   await click('[data-anchor="header.list"]')
   await wait("document.body.classList.contains('list-collapsed')")
   const waiting = { ...open, explain: { steps: [], requests: [{ kind: 'question', id: 'ask-discount', text: 'Can it go below zero?', at: new Date().toISOString(), agent: true }] } }
-  const handoff = { at: '2026-12-18T09:00:00Z', path: 'live', agent: 'claude', terminalId: 'fixture', workspace: 'fixture', key: 'v6;' }
-  const resend = { handoff, ...cost({ costUsd: 0 }) }
+  const handoff = { at: '2026-12-18T09:00:00Z', path: 'live', agent: 'claude', terminalId: 'fixture', workspace: 'fixture', key: 'v6;', send: 'fixture-send' }
+  const resend = { handoff, status: 'submitted', ...cost({ costUsd: 0 }) }
   await replace([open, accepted], resend)
   await wait(`!!document.querySelector('${action}')`)
   assert.ok(await noCost(), 'a zero estimate stays hidden')

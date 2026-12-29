@@ -803,9 +803,10 @@ test('of a pull request, a page reads the files of its two commits from GitHub, 
   const github = { owner: 'acme', repo: 'app', number: 7 }, [base, head, later] = ['b', 'a', 'c'].map((x) => x.repeat(40))
   const review = (headSha: string) => ({ files: [{ path: 'a.css', hunks: [{ header: '@@ -1 +1 @@', lines: [{ type: 'add', newNo: 1, text: 'hi' }] }] }], github: { ...github, url: 'https://github.com/acme/app/pull/7', baseSha: base, headSha, mergeBase: base } })
   await show(review(head!))
+  const bin = await mkdtemp(join(tmpdir(), 'verdict-page-programs-'))
   const log = join(one!.root, 'asked')
   await writeFile(log, '')
-  await writeFile(join(one!.root, 'gh'), `#!${process.execPath}
+  await writeFile(join(bin, 'gh'), `#!${process.execPath}
 const fs = require('fs'), path = process.argv.at(-1), input = path === 'graphql' ? JSON.parse(fs.readFileSync(0, 'utf8')).variables : undefined
 const hold = ${JSON.stringify(`${log}.hold`)}
 if (fs.existsSync(hold)) fs.writeFileSync(${JSON.stringify(`${log}.waits`)}, '')
@@ -817,7 +818,7 @@ process.stdout.write('HTTP/2.0 200 OK\\nX-Fake: 1\\n\\n' + JSON.stringify(input
   : { type: 'file', size: 2, sha: 'd1', encoding: 'base64', content: btoa('hi') }))
 `, { mode: 0o755 })
   const { PATH } = process.env
-  process.env.PATH = `${one!.root}:${PATH}`
+  process.env.PATH = `${bin}:${PATH}`
   try {
     const commits = { base, head }
     const read = (path: string, ref = head, page = 'p') => file({ page, github, commits, ref, path })
@@ -856,5 +857,6 @@ process.stdout.write('HTTP/2.0 200 OK\\nX-Fake: 1\\n\\n' + JSON.stringify(input
   } finally {
     if (PATH === undefined) delete process.env.PATH
     else process.env.PATH = PATH
+    await rm(bin, { recursive: true, force: true })
   }
 }))

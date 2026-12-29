@@ -68,7 +68,7 @@ function Claim({ f }: { f: Finding }) {
     <p className={`claim${open ? '' : ' clamp'}`} data-anchor="card.claim">{lead}</p>
     {open && more.map((x, i) => <p key={i} className="claim-more">{x}</p>)}
     {(lead.length > 200 || more.length > 0) && (
-      <button type="button" className="more" aria-expanded={open} onClick={() => {
+      <button type="button" className="link more" aria-expanded={open} onClick={() => {
         open ? openTexts.delete(f.id) : openTexts.add(f.id)
         render()
       }}>{open ? t('card.less') : t('card.more')}</button>
@@ -222,8 +222,8 @@ function FindingThread({ f, at, liveRequest, walkThread }: { f: Finding; at?: st
         <Own el={agentWho(waiting ? q.recipientId : reply ? reply.agentId : q.agentId)} />
         {unreadReply(f.id, q) && <span className="badge answered">{t('row.answered')}</span>}
         {body || (waiting
-          ? <span className="question-progress">{t(sending ? 'handoff.sending' : 'ask.waitingReply')}{' · '}<span className="question-elapsed" data-since={since}>{elapsed(since)}</span>{' · '}<button type="button" className="link" onClick={() => cancelAgentQuestion(f.id, q.id)}>{t('action.cancel')}</button></span>
-          : <span className="question-progress">{error ? textOf(error) : t('answer.missing')}{' · '}<button type="button" className="link" onClick={retry}>{t('action.retry')}</button></span>)}
+          ? <span className="question-progress">{t(sending ? 'handoff.sending' : 'ask.waitingReply')}{' · '}<span className="question-elapsed" data-since={since}>{elapsed(since)}</span>{' · '}<button type="button" className="link inline" onClick={() => cancelAgentQuestion(f.id, q.id)}>{t('action.cancel')}</button></span>
+          : <span className="question-progress">{error ? textOf(error) : t('answer.missing')}{' · '}<button type="button" className="link inline" onClick={retry}>{t('action.retry')}</button></span>)}
         {(followAt >= 0 || cited.length >= 2) && <button type="button" className="btn sm" onClick={() => {
           lookAt({ kind: 'finding', id: f.id })
           if (followAt >= 0) openWalk(f.id, followAt)
@@ -359,7 +359,7 @@ function LiveRow({ l }: { l: Live }) {
   return (
     <div className="answer-row live" data-question={l.request.id} data-retry-of={l.request.retryOf}>
       <div className="answer-head">{questionOf(l) ? `“${questionOf(l)}”` : l.choice === 'more' ? t('answer.more') : choiceLabel(l.choice)}</div>
-      <div className="progress" data-say={doing}><span className="spin" aria-hidden="true" />{' '}{doing}<button type="button" className="link" onClick={cancelLive}>{t('action.cancel')}</button></div>
+      <div className="progress" data-say={doing}><span className="spin" aria-hidden="true" />{' '}{doing}<button type="button" className="link inline" onClick={cancelLive}>{t('action.cancel')}</button></div>
     </div>
   )
 }
@@ -396,7 +396,7 @@ function AnswerRow({ f, a }: { f: Finding; a: Answer }) {
         <ul className="evidence" aria-label={t('evidence.aria')}>
           {a.evidence.map((e, i) => (
             <li key={i}>
-              {e.url ? <button type="button" className="link" title={t('evidence.open')} onClick={() => void orca.shell?.openExternal(e.url!).catch(() => null)}>{e.url}</button> : <code>{e.text}</code>}
+              {e.url ? <button type="button" className="link inline" title={t('evidence.open')} onClick={() => void orca.shell?.openExternal(e.url!).catch(() => null)}>{e.url}</button> : <code>{e.text}</code>}
               {e.url && e.text !== e.url && <span>{e.text}</span>}
             </li>
           ))}

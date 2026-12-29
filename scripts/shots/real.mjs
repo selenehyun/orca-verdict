@@ -306,6 +306,8 @@ const drag = async ([x1, y1], [x2, y2], prime = true) => {
   for (let i = 1; i <= 10; i++) { await mouse('mouseMoved', x1 + ((x2 - x1) * i) / 10, y1 + ((y2 - y1) * i) / 10, 1, 1); await sleep(16) }
   await mouse('mouseReleased', x2, y2, 1, 0)
 }
+/** Whether a small button takes presses 24px high: itself, or the ::before laid over it. */
+const tall = (selector) => ev(`(() => { const b = document.querySelector(${JSON.stringify(selector)}), r = b.getBoundingClientRect(), mid = (r.top + r.bottom) / 2; return Math.max(r.height, parseFloat(getComputedStyle(b, '::before').height) || 0) >= 24 && [mid - 11.9, mid + 11.9].every((y) => b.contains(document.elementFromPoint(r.x + r.width / 2, y))) })()`)
 const MOD = process.platform === 'darwin' ? 4 : 2 // Cmd, Ctrl elsewhere: what the page takes for Mod
 // A title is empty while the pointer is there (editor/tip.tsx): its text is the description then, or the name where both are the same.
 const titleOf = (el) => `(${el}.title || (${el}.hasAttribute('title') ? ${el}.ariaDescription || ${el}.ariaLabel : ''))`
@@ -2459,7 +2461,7 @@ if (process.argv[5] === 'order') {
       const shown = () => ev(`!!document.querySelector('${box} b')`)
       const text = () => ev(`(() => { const b = document.querySelector('${box}'); return b?.querySelector('b') ? [b.querySelector('b').textContent, [...b.querySelectorAll('.skills-foot button')].map((x) => x.textContent)] : null })()`)
       const over = async (sel) => { await mouse('mouseMoved', ...await ev(`(() => { const r = document.querySelector('${sel}').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()`), 1, 0); await sleep(200) }
-      const away = () => over('.big')
+      const away = () => over('[data-anchor="header.list"]')
       const load = async () => {
         await cdp('Page.reload')
         await settled("document.querySelectorAll('.diff .file').length === 8 && document.querySelector('.diff').style.opacity !== '0'")
@@ -6458,6 +6460,7 @@ if (process.argv[5] === 'controls') {
       const id = 'icon ' + (disabled ? 'disabled' : 'enabled')
       pair(id, e(Button, { key: 'o' + id, 'data-look': 'o' + id, variant: 'ghost-muted', size: 'icon-toolbar', disabled }, cross(16)), e('button', { key: 'v' + id, 'data-look': 'v' + id, type: 'button', className: 'icon-btn', disabled }, cross(16)))
     }
+    pair('text', e(Button, { key: 'otext', 'data-look': 'otext', variant: 'ghost-muted', size: 'xs' }, 'Edit'), e('button', { key: 'vtext', 'data-look': 'vtext', type: 'button', className: 'link' }, 'Edit'))
     for (const checked of [false, true]) for (const disabled of [false, true]) {
       const id = ['box', checked ? 'checked' : 'unchecked', disabled ? 'disabled' : 'enabled'].join(' ')
       pair(id, e(Checkbox, { key: 'o' + id, 'data-look': 'o' + id, checked, disabled }), e('input', { key: 'v' + id, 'data-look': 'v' + id, type: 'checkbox', checked, disabled, readOnly: true }))
@@ -6495,6 +6498,22 @@ if (process.argv[5] === 'controls') {
     for (const x of not) delete orca[x], delete ours[x]
     assert.deepEqual(ours, orca, `${id}${hover ? ' under the pointer' : ''} looks as Orca's`)
   }
+  // A skill chip has the colours of Orca's Toggle, variant chip (not among the parts in vendor/orca-ui): here as that file writes them.
+  await ev(`(() => {
+    const chip = (id, on) => Object.assign(document.createElement('button'), { className: 'skill-chip', ariaPressed: on, textContent: id, id })
+    const colour = (id, value) => Object.assign(document.createElement('i'), { id, style: 'background:' + value })
+    document.querySelector('#looks').prepend(chip('chip-off', 'false'), chip('chip-on', 'true'), colour('chip-hover', 'color-mix(in oklab, var(--orca-foreground) 6%, transparent)'), colour('chip-hover-dark', 'color-mix(in oklab, var(--orca-accent) 50%, transparent)'),
+      colour('chip-pressed', 'color-mix(in oklab, var(--orca-foreground) 12%, transparent)'), colour('chip-pressed-dark', 'var(--orca-accent)'), colour('chip-focus', 'var(--focus)'))
+  })()`)
+  const css = async (id, what = 'backgroundColor') => ev(`getComputedStyle(document.querySelector('#${id}'))['${what}']`)
+  const dark = process.env.THEME === 'light' ? '' : '-dark'
+  for (const over of [false, true]) {
+    if (over) await to('#chip-on')
+    assert.deepEqual([await css('chip-on'), await css('chip-on', 'borderColor')], [await css('chip-pressed' + dark), await css('chip-focus')], "a pressed chip has Orca's fill and the blue border")
+  }
+  await to('#chip-off')
+  assert.equal(await css('chip-off'), await css('chip-hover' + dark), "a chip under the pointer looks as Orca's")
+  assert.deepEqual(await ev(`(() => { const c = getComputedStyle(document.querySelector('[data-anchor="btn.ghPr"]')); return [c.paddingLeft, c.paddingRight] })()`), ['4px', '4px'], "the pull request's number takes no more of the title's room")
   // The tick, as it is drawn.
   const tick = async (who) => {
     const [x, y] = await ev(`(() => { const r = document.querySelector('[data-look="${who}box checked enabled"]').getBoundingClientRect(); return [r.x, r.y] })()`)
@@ -6591,7 +6610,7 @@ if (process.argv[5] === 'menus') {
   await cdp('Emulation.setFocusEmulationEnabled', { enabled: true })
   // Orca's own parts, in a box that is not seen.
   await ev(`(async () => {
-    const [{ createElement: e }, { createRoot }, O, { Input }] = await Promise.all(['react/react.js', 'react/react-dom.js', 'orca-ui/compare.js', 'orca-ui/orca-ui.js'].map((x) => import('/vendor/' + x)))
+    const [{ createElement: e }, { createRoot }, O, { Input, Popover, PopoverTrigger, PopoverContent }] = await Promise.all(['react/react.js', 'react/react-dom.js', 'orca-ui/compare.js', 'orca-ui/orca-ui.js'].map((x) => import('/vendor/' + x)))
     const box = document.createElement('div')
     box.id = 'orca-parts'
     box.style.cssText = 'position: fixed; left: 0; top: 0; width: 400px; opacity: 0; pointer-events: none'
@@ -6600,6 +6619,9 @@ if (process.argv[5] === 'menus') {
       e(O.Switch, { key: 1, id: 'orca-off' }), e(O.Switch, { key: 2, id: 'orca-on', defaultChecked: true }),
       e(O.SettingsSegmentedControl, { key: 3, size: 'sm', wrap: false, value: 1, onChange() {}, options: [1, 2].map((value) => ({ value, label: 'One' })) }),
       e(O.RadioGroup, { key: 5, defaultValue: 'a' }, ['a', 'b'].map((value) => e(O.RadioGroupItem, { key: value, value, id: 'orca-radio-' + value }))),
+      e(Popover, { key: 7, open: true, onOpenChange() {} },
+        e(PopoverTrigger, { asChild: true }, e('button', null, 'Popover')),
+        e(PopoverContent, { id: 'orca-popover', portalContainer: box }, 'Popover')),
       e(Input, { key: 6, id: 'orca-input', density: 'compact', className: 'border-muted-foreground/75 bg-transparent text-[13px] md:text-[13px]' }), // as in the bar
       e(O.DropdownMenu, { key: 4, open: true, modal: false }, e(O.DropdownMenuTrigger, null, 'x'), e(O.DropdownMenuContent, { id: 'orca-menu', style: { opacity: 0 } }, e(O.DropdownMenuRadioGroup, { value: 'a' }, ['a', 'b'].map((value) => e(O.DropdownMenuRadioItem, { key: value, value, indicator: 'check' }, value)))))
     ])
@@ -6618,10 +6640,7 @@ if (process.argv[5] === 'menus') {
   const frame = ['border', 'borderRadius', 'backgroundColor', 'color', 'boxShadow']
   await checks(4)
   await sleep(500)
-  await press('.bar .cost')
-  await sleep(400)
-  const orca = await styleOf('.cost-pop', frame)
-  await press('.bar .cost')
+  const orca = await styleOf('#orca-popover', frame)
   for (const [button, box] of popovers) {
     assert.deepEqual(await comesIn(click(button), box), ['150 0 0.95 0px -8px'], `how ${box} comes in`)
     await sleep(300)
@@ -6714,6 +6733,19 @@ if (process.argv[5] === 'menus') {
   }
   await cdp('Emulation.setEmulatedMedia', { features: [] })
   await key('Escape', 'Escape')
+  // One with a page of its own and one without: their names start in line.
+  await ev(`window.__replace(JSON.stringify({ ...JSON.parse(window.__text), checks: { at: '2026-12-18T10:00:00Z', items: [{ name: 'unit', status: 'pass', url: 'https://example.com/unit' }, { name: 'tsc', status: 'pass' }] } }))`)
+  await sleep(500)
+  await press('.checks')
+  await sleep(300)
+  const starts = await ev(`[...document.querySelectorAll('.checks-pop .ck > :nth-child(2)')].map((x) => { const r = document.createRange(); r.selectNodeContents(x); return [x.tagName, Math.round(r.getBoundingClientRect().left)] })`)
+  assert.deepEqual(starts, [['BUTTON', starts[1][1]], ['SPAN', starts[1][1]]], 'names of checks start in line')
+  await ev(`window.__opened = []; orca.shell = { openExternal: async (u) => (window.__opened.push(u), { opened: true }) }`)
+  const unit = await ev(`(() => { const r = document.querySelector('.checks-pop .ck button').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()`)
+  for (const type of ['mousePressed', 'mouseReleased']) await mouse(type, ...unit)
+  await sleep(300)
+  assert.deepEqual(await ev('window.__opened'), ['https://example.com/unit'], 'a press on the name opens its page, once')
+  await press('.checks')
   // Many checks: the popover stays in the window, under its button and in line with it wherever the header wraps, and scrolls.
   await checks(45)
   for (const [width, chips] of [[320, 0], [900, 0], [1400, 0], [1201, 3], [1400, 5], [1600, 7]]) {
@@ -6982,6 +7014,7 @@ if (process.argv[5] === 'header') {
   assert.deepEqual((await run()).slice(1), [true, 'true'], 'it is on its way')
   await ev(`window.__run.no(new Error('Seeded refusal'))`)
   await until(`document.querySelector('.skills-pop .fail-note')?.textContent.includes('Seeded refusal')`, 'the failure is not told')
+  assert.ok(await tall('.skills-pop .fail-note button'), 'Retry beside it takes presses 24px high')
   await press('.top h1')
   assert.equal(await ev(`!!document.querySelector('.skills-pop')`), false, 'a click elsewhere closes it')
 
@@ -8705,6 +8738,7 @@ if (['walk-question', 'walk-question-local'].includes(process.argv[5])) {
   await ev(`document.querySelector('.walk [data-question="${first}"] button').focus()`)
   await ev('window.__failWalkQuestion()')
   await until(`document.activeElement.matches('.walk [data-question="${first}"] button:focus-visible') && document.activeElement.textContent === '다시 시도'`, 'retry did not get the failed question’s focus')
+  if (!(await tall(`.walk [data-question="${first}"] .question-progress button`))) throw new Error('Retry takes presses less than 24px high')
   await key('Enter', 'Enter')
   await until('!!window.__lateWalkReply', 'the keyboard retry did not reach the fake agent')
   const retried = `[data-retry-of="${first}"]`
@@ -8712,6 +8746,7 @@ if (['walk-question', 'walk-question-local'].includes(process.argv[5])) {
   const original = await ev(`document.querySelector('.walk ${retried}').dataset.question`)
   const cancel = `.walk [data-question="${original}"] button`
   await until(`document.activeElement.matches(${JSON.stringify(cancel)})`, 'the retried request did not keep keyboard focus')
+  if (!(await tall(cancel))) throw new Error('Cancel takes presses less than 24px high')
   await ev('window.__lateWalkReply()')
   await until(`document.querySelector('.walk [data-question="${first}"] .answer-text')?.textContent.includes('첫 요청에 늦게 도착한 답변입니다.')`, 'retry hid the original late reply')
   await ev('window.__anotherWalkQuestion()')
@@ -19647,23 +19682,34 @@ if (process.argv[5] === 'view-settings') {
   await sleep(300)
   assert.equal(await message(), `변경 내용: ${before === '통합' ? '분할' : '통합'}`, 'S says its state in a review of added files')
 
-  // A long timed message may ask for Finish review (handoff.recalled): it is on screen up to the button, which still works.
-  for (const w of [480, 320]) {
-    await width(w)
-    await key('f', 'KeyF')
-    const [x, y, read] = await ev(`(() => {
-      const m = document.querySelector('.msg-line')
-      m.textContent = 'The tab closed during a hand-off. Your decisions are back, unsaved: send them again.'
-      const b = m.getBoundingClientRect(), x = document.querySelector('.bar .send').getBoundingClientRect().left, y = b.top + b.height / 2
-      return [x, y, [b.left + 1, x - 2].every((at) => document.elementFromPoint(at, y) === m)]
-    })()`)
-    await shot('message-long', w)
-    assert.ok(read, `the long message shows up to Finish review at ${w} px`)
-    await click(x + 10, y)
-    await sleep(300)
-    assert.ok(await ev(`!!document.querySelector('.overlay .summary')`), `a click on Finish review beside a long message opens the dialog at ${w} px`)
-    await key('Escape', 'Escape')
-    await sleep(300)
+  // The full hand-off message fits beside Finish review in each language, and the button still works.
+  for (const locale of ['ko', 'en', 'es', 'fr', 'ja', 'pt', 'zh']) {
+    const strings = (await import(`../../src/i18n/${locale}.ts`))[locale]
+    await ev(`orca.locale = '${locale}'; dispatchEvent(new Event('focus'))`)
+    for (const w of [320, 361, 400, 480]) {
+      await width(w)
+      await key('f', 'KeyF')
+      const [x, y, read, layout] = await ev(`(async () => {
+        const m = document.querySelector('.msg-line.passing')
+        m.textContent = ${JSON.stringify(strings['handoff.recalled'])}
+        // Lay out the replacement text before waiting for its font and the frame at this width.
+        m.getBoundingClientRect()
+        await document.fonts.ready
+        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+        const b = m.getBoundingClientRect(), button = document.querySelector('.bar .send').getBoundingClientRect()
+        const range = document.createRange()
+        range.selectNodeContents(m)
+        const rows = [...range.getClientRects()]
+        const whole = rows.length && b.top >= 0 && b.bottom <= innerHeight && b.left >= 0 && b.right <= button.left &&
+          rows.every(rect => rect.left >= b.left && rect.right <= b.right + 0.5 && rect.top >= b.top && rect.bottom <= b.bottom)
+        return [button.left + button.width / 2, button.top + button.height / 2, whole, whole ? null : { width: innerWidth, message: b, button, rows }]
+      })()`)
+      assert.ok(read, `${locale} ${w}px: the whole hand-off message is visible beside Finish review (${JSON.stringify(layout)})`)
+      await click(x, y)
+      await sleep(100)
+      assert.ok(await ev(`!!document.querySelector('.overlay .summary')`), `${locale} ${w}px: clicking Finish review opens the dialog`)
+      await key('Escape', 'Escape')
+    }
   }
   console.log('PASS view-settings')
   process.exit(0)
@@ -19728,8 +19774,8 @@ async function looks(check) {
     }
   })()`)
   check(Object.values(handles).every(Boolean), `the two resize handles take presses 24px wide and leave the rows and buttons alone: ${JSON.stringify(handles)}`)
-  const more = await ev(`(() => { const e = document.querySelector('.card .more, .more-row .link'), r = e.getBoundingClientRect(); return [r.top - 2, r.bottom + 2].every(y => __at(e, r.left + r.width / 2, y)) })()`)
-  check(more, 'a small text button takes presses 24px high')
+  const more = '.card .more, .more-row .link'
+  check(await tall(more) && await ev(`document.querySelector('${more}').getBoundingClientRect().height >= 24`), 'a small text button is 24px high, and takes presses there')
 
   await weak('the place in a list row', '.panel .row .m > span')
   await weak('a line number', '.host .line-numbers')
@@ -19773,9 +19819,9 @@ if (process.argv[5] === 'popup') {
     await key('Escape', 'Escape')
   }
   const focusIn = (sel) => ev(`!!document.activeElement.closest(${JSON.stringify(sel)})`)
-  await ev(`window.__replace(JSON.stringify({ ...JSON.parse(window.__text), checks: { at: '2026-12-18T10:00:00Z', items: [{ name: 'tests', status: 'pass' }] } }))`)
+  await ev(`window.__replace(JSON.stringify({ ...JSON.parse(window.__text), checks: { at: '2026-12-18T10:00:00Z', items: [{ name: 'tests', status: 'pass' }] }, agentUsage: { review: { model: 'fixture-model', costUsd: 1 } } }))`)
   await sleep(500)
-  for (const [opener, pop] of [['[data-anchor="header.settings"]', '.ac-menu'], ['.cost', '.cost-pop'], ['.checks', '.checks-pop'], ['.skills-btn', '.skills-pop']]) {
+  for (const [opener, pop] of [['[data-anchor="header.settings"]', '.ac-menu'], ['.checks', '.checks-pop'], ['.cost', '.cost-pop'], ['.skills-btn', '.skills-pop']]) {
     await press(opener)
     if (pop === '.ac-menu') {
       await press('.ac-menu [aria-controls="ac-levels"]')
@@ -19870,9 +19916,13 @@ if (process.argv[5] === 'popup') {
     await keeps('folding a file', '.file.current .file-head .name')
     await enter()
     await is('.file .file-head .name', 'opening a file')
-    await keeps('the cost popup', '.cost', '.cost, .cost-pop, .cost-pop *')
-    await key('Escape', 'Escape')
-    await is('.cost', 'closing the cost popup')
+    for (const name of ['checks', 'cost']) {
+      const opener = '.' + name, popup = opener + '-pop'
+      await keeps('the ' + name + ' popup', opener, `${opener}, ${popup}, ${popup} *`)
+      check(await open(popup), `Enter opens the ${name} popup`)
+      await key('Escape', 'Escape')
+      await is(opener, 'closing the ' + name + ' popup')
+    }
     await keeps('a comment box', '[data-anchor="btn.ask"]', '.compose textarea')
     await key('Escape', 'Escape')
     await is('[data-anchor="btn.ask"]', 'closing the comment box')

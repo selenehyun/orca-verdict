@@ -213,8 +213,16 @@ input[type="checkbox"]:disabled { opacity: .5; cursor: not-allowed; }
 .step:hover { border-color: var(--ctl-line-hover); background: var(--ctl-hover); }
 .step[aria-current="true"] { border-color: var(--focus); background: color-mix(in srgb, var(--focus) 18%, var(--surface)); }
 .step.unverified { color: var(--orca-muted-foreground); text-decoration: line-through dotted; border-style: dashed; }
-.link { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--orca-muted-foreground); }
-.link:hover { color: var(--orca-foreground); }
+/* Orca's ghost-muted button in its size xs. */
+.link { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-height: var(--ctl-h-sm); padding: 0 8px; border-radius: var(--btn-radius); font-size: var(--ctl-font); font-weight: 500; line-height: 16px; color: var(--orca-muted-foreground); transition: color .15s, background-color .15s; }
+.link:hover { background: var(--ghost-hover); color: var(--orca-accent-foreground); }
+/* In a sentence, Orca's inlineText: no box of its own. */
+.link.inline { justify-content: start; min-height: 0; padding: 0; line-height: inherit; text-align: start; }
+.link.inline:hover { background: none; text-decoration: underline; text-underline-offset: 4px; }
+/* Under text: the words stay in line with it, and the row keeps its height. */
+.link.more, .more-row .link, .answer-earlier > .link, .conv-more, .wide-old > .link { margin-inline-start: -8px; }
+.more-row .link, .answer-earlier > .link, .cost-head .link, .skills-head .link { margin-block: -3px; } .answer-earlier > .link { align-self: start; }
+.cost-head .link, .skills-head .link { margin-inline-end: -8px; }
 .link kbd { height: 16px; min-width: 16px; }
 .unverified-why { font-size: 12px; color: var(--orca-muted-foreground); margin: 4px 0; }
 span.unverified-why { margin-left: 8px; }
@@ -232,6 +240,7 @@ span.unverified-why { margin-left: 8px; }
 /* The selected code the question is about: kept as code (its line breaks), a few lines then scroll. */
 .ask-quote { margin: 0; border: 1px solid var(--line); border-radius: var(--orca-radius); background: var(--orca-muted); }
 .ask-quote figcaption { display: flex; justify-content: space-between; align-items: center; padding: 2px 8px; font-size: 11px; color: var(--orca-muted-foreground); border-bottom: 1px solid var(--line); }
+.ask-quote .link { width: var(--ctl-h-sm); margin-block: -3px; padding: 0; }
 .ask-quote pre { margin: 0; padding: 6px 8px; font: 12px/1.45 var(--orca-font-mono); white-space: pre; overflow: auto; max-height: calc(6 * 1.45em + 12px); }
 /* An on-the-spot answer: its own short track under the chain, set off by a rule on the left. */
 .answer-row { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; padding-left: 10px; border-left: 2px solid var(--line); }
@@ -667,6 +676,7 @@ button.moved-count:focus-visible { outline-offset: -2px; }
 /* Too long for the screen, the code gives way first, down to its start; then the reason. */
 .form-code { display: contents; }
 .form-row code { flex: 0 1000 auto; min-width: min(var(--least), var(--form-room) * .45); overflow: hidden; text-overflow: ellipsis; white-space: pre; tab-size: 4; margin-right: 6px; color: inherit; font: var(--form-font); line-height: var(--row); }
+.form-row code.more { margin-top: 2px; }
 .form-row code.more::after { content: ' …'; }
 .form-why { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .form-row:hover .form-why { text-decoration: underline; }
@@ -696,7 +706,7 @@ button.moved-count:focus-visible { outline-offset: -2px; }
 .claim { margin: 0; font-size: 14px; line-height: 1.55; max-width: 960px; }
 .claim.clamp { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .claim-more { margin: 8px 0 0; color: var(--orca-muted-foreground); max-width: 960px; }
-.more { font-size: 12px; color: var(--focus); margin-top: 2px; }
+.link.more { color: var(--focus); margin-block: -1px -3px; }
 .sugg, .fix { margin: 12px 0 0; border-radius: 6px; border: 1px solid var(--line); overflow: hidden; }
 .sugg { width: fit-content; max-width: 100%; }
 .sugg[open] { width: auto; }
@@ -712,7 +722,7 @@ button.moved-count:focus-visible { outline-offset: -2px; }
 .basis .k { font-weight: 600; color: var(--orca-foreground); white-space: nowrap; }
 .basis q { quotes: '“' '”'; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; flex: 1 1 240px; }
 .basis .ref { font: 11px var(--code-font); }
-.basis .link.ref { color: var(--focus); text-decoration: underline; text-underline-offset: 2px; }
+.basis .link.ref { min-height: 0; padding: 0; font-weight: 400; color: var(--focus); text-decoration: underline; text-underline-offset: 2px; }
 .parts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 14px; margin: 0; max-width: 960px; }
 .parts dt { font-size: 12px; font-weight: 600; color: var(--orca-muted-foreground); line-height: 1.55; padding-top: 1px; }
 .parts dd { margin: 0; line-height: 1.55; }
@@ -785,13 +795,13 @@ div.revisit b { color: color-mix(in srgb, var(--tone-caution) 80%, var(--orca-fo
 .bar { position: relative; display: flex; align-items: center; gap: 12px; height: 48px; padding: 0 16px 0 20px; min-width: 0; }
 .bar .keys { color: var(--orca-muted-foreground); font-size: var(--ctl-font); line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .bar .msg-line { font-size: 12px; color: var(--focus); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-/* The keys give way to a message. One that goes by itself lies over the bar, so it is readable at any width and moves nothing. */
-.bar .keys:has(+ .msg-line:not(:empty)) { visibility: hidden; }
-.bar .keys:has(+ .msg-line:not(.passing, :empty)) { flex-basis: 0; }
-.bar .msg-line.passing:not(:empty) { position: absolute; z-index: 1; inset: 0 auto 0 20px; max-width: calc(100% - 36px); padding-right: 8px; background: var(--orca-background); line-height: 48px; }
-.bar .msg-line.passing:not(:empty) + .spacer { margin-left: 12px; } /* the gap it left */
+/* The keys give way to a message. A timed message takes the space beside the controls. */
+.bar .keys:has(+ .msg-line:not(:empty)) { flex-basis: 0; visibility: hidden; }
+.bar .keys:has(+ .msg-line.passing:not(:empty)) { display: none; }
+.bar:has(.msg-line.passing:not(:empty)) { height: auto; min-height: 48px; }
+.bar .msg-line.passing:not(:empty) { flex: 1; line-height: normal; white-space: normal; overflow-wrap: anywhere; }
+.bar .msg-line.passing:not(:empty) + .spacer { display: none; }
 body:has(.gh :is(textarea, input):focus) .bar .msg-line.next { visibility: hidden; } /* ⌘↵ sends that text */
-.bar .send:not(:disabled) { position: relative; z-index: 2; } /* a long message may ask for it */
 .bar .spacer { flex: 1; }
 .bar .starting { min-width: 11px; font-size: var(--ctl-font); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bar .starting .spin { margin-right: 6px; }
@@ -912,7 +922,7 @@ body:has(.gh :is(textarea, input):focus) .bar .msg-line.next { visibility: hidde
 .gh-th-head { min-height: var(--ctl-h-sm); } .gh-th-head .gh-where, .gh-th-head .gh-sum { flex: 0 1 auto; }
 .gh-th-head { font-size: 12px; color: var(--orca-muted-foreground); }
 .gh-disclosure { flex: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; text-align: left; }
-.gh-disclosure:hover .link { color: var(--orca-foreground); }
+.gh-disclosure:hover .link { background: var(--ghost-hover); color: var(--orca-accent-foreground); }
 .gh-mark { display: inline-flex; flex: none; width: 16px; height: 16px; color: var(--orca-foreground); }
 .gh-mark svg { width: 100%; height: 100%; fill: currentColor; }
 :is(.gh-hint, .hint):has(> .ask-mark) { display: flex; align-items: center; gap: 8px; }
@@ -931,9 +941,11 @@ body:has(.gh :is(textarea, input):focus) .bar .msg-line.next { visibility: hidde
 .gh-meta { font-size: 12px; min-height: var(--ctl-h-sm); }
 .gh-avatar { margin-left: -28px; display: inline-grid; place-items: center; flex: none; width: 20px; height: 20px; border-radius: 50%; overflow: hidden; background: var(--orca-muted); color: var(--orca-muted-foreground); font: 600 11px/1 var(--orca-font-sans); }
 .gh-avatar img { display: block; width: 100%; height: 100%; }
-/* Text actions (질문, 수정, 삭제, 접기): links, with a 24px hit area. */
-.gh .link, .gh-pr .link { min-height: var(--ctl-h-sm); padding: 0 4px; border-radius: var(--ctl-radius); font-size: var(--ctl-font); }
-.gh .link:hover, .gh-pr .link:hover { background: var(--ctl-hover); } .gh-meta time { color: var(--orca-muted-foreground); }
+/* The header keeps its width for the title. */
+.gh-pr .link { padding-inline: 4px; }
+/* A place in the code, not an action. */
+.link.gh-where { padding: 0 4px; font-weight: 400; }
+.gh-meta time { color: var(--orca-muted-foreground); }
 /* A GitHub comment's lines: a faint grey line and gutter with a 2px bar at the gutter's outer edge (the
    finding's 3px edge sits by the code); --gh-k 1 (card
    hovered or focused, or picked in the list) makes them strong. Grey keeps them apart from the finding's
@@ -1014,13 +1026,13 @@ body:has(.gh :is(textarea, input):focus) .bar .msg-line.next { visibility: hidde
 .gh-place > .gh-where { justify-self: start; }
 .gh-folder { grid-column: 1 / -1; font-family: var(--code-font); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 :is(.conv-item, .wide) .gh-thread { margin: 0; padding: 0; background: none; border: 0; }
-.conv-item .conv-wide { margin-left: auto; padding-inline: 0; white-space: nowrap; }
+.conv-item .conv-wide { margin: 0 -8px 0 auto; white-space: nowrap; }
 .conv-item .gh-thread[data-now] { outline-offset: 10px !important; } /* main.ts showNow draws it inside, over the boxes: here along the entry's edge */
 .conv-item > .gh-c { padding-block: 0; }
 .conv-item > .gh-c ~ .gh-hint { margin-left: 28px; }
 .conv-item button.gh-where { font-family: var(--code-font); font-size: 12px; padding-inline: 0; color: var(--focus); text-align: left; }
 .conv-item .gh-where { white-space: normal; }
-.conv-item .link { color: var(--focus); min-height: var(--ctl-h-sm); border-radius: var(--ctl-radius); font-size: var(--ctl-font); }
+.conv-item .link { color: var(--focus); }
 .conv-item[aria-current="true"] :is(.link, .md a) { color: color-mix(in srgb, var(--focus) 80%, var(--orca-foreground)); }
 .conv-cut { max-height: 9em; overflow: hidden; }
 .conv-cut.bot { max-height: 3.4em; }
@@ -1047,7 +1059,7 @@ body:has(.gh :is(textarea, input):focus) .bar .msg-line.next { visibility: hidde
 .wide > .gh-c { padding: 0; }
 .wide > .gh-c .gh-avatar { margin-left: 0; }
 .wide button.gh-where { padding-inline: 0; color: var(--focus); text-align: left; }
-.wide .link { color: var(--focus); min-height: var(--ctl-h-sm); }
+.wide .link { color: var(--focus); }
 /* The agent's cursor and its cards are about the code behind. */
 body:has(> .body > .wide:not([hidden])) > :is(.ac, .ac-dim, .ac-tag, .ac-cap, .ac-det, .ac-ask) { visibility: hidden !important; }
 .host .monaco-editor .shown-line { background: color-mix(in srgb, var(--focus) 28%, transparent); }
@@ -1308,10 +1320,13 @@ html.dark :is(.welcome .gh-url, .gh-open :is(.gh-url, .gh-pick)) { background: c
 .skills-typed { margin-left: 6px; padding: 0 5px; border: 1px solid var(--orca-border); border-radius: 8px; font-family: var(--orca-font-sans, system-ui); font-size: 10px; font-weight: 400; color: var(--orca-muted-foreground); cursor: help; vertical-align: 1px; }
 .skills-desc { color: var(--orca-muted-foreground); grid-column: 2; }
 .skill-chips { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; }
-.skill-chip { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px; border: 1px solid var(--orca-border); border-radius: 11px; background: none; color: inherit; font: inherit; font-size: 11px; cursor: pointer; }
-.skill-chip[aria-pressed="true"] { background: var(--orca-accent); border-color: var(--focus); }
+/* Orca's Toggle, its variant chip; a pressed one keeps the blue border. */
+.skill-chip { display: inline-flex; align-items: center; gap: 4px; height: var(--ctl-h-sm); padding: 0 8px; border: 1px solid var(--orca-input); border-radius: var(--btn-radius); background: none; color: var(--orca-muted-foreground); font: 500 12px/16px var(--orca-font-sans); cursor: pointer; transition: color .15s, background-color .15s; }
+.skill-chip:hover { background: color-mix(in oklab, var(--orca-foreground) 6%, transparent); color: var(--orca-foreground); }
+.skill-chip[aria-pressed="true"] { background: color-mix(in oklab, var(--orca-foreground) 12%, transparent); border-color: var(--focus); color: var(--orca-foreground); }
+html.dark .skill-chip:hover { background: var(--ghost-hover); } html.dark .skill-chip[aria-pressed="true"] { background: var(--orca-accent); }
 .skill-chip.done .ic { color: var(--add); } .skill-chip.failed .ic { color: var(--tone-critical, var(--del)); font-weight: 700; }
-.skill-chip.queued, .skill-chip.cancelled { color: var(--orca-muted-foreground); } .skill-chip.cancelled { text-decoration: line-through; }
+.skill-chip.cancelled { text-decoration: line-through; }
 .gh-ask { margin: 6px 0; padding: 6px 8px; border-radius: 6px; background: var(--orca-muted); }
 .msg > :is(.gh-ask, .gh-row) { margin: 8px 0 0; padding: 0; background: none; }
 .gh-thread .gh-ask { padding: 0; background: none; } /* as wide as the reply box below it */
@@ -1320,10 +1335,8 @@ html.dark :is(.welcome .gh-url, .gh-open :is(.gh-url, .gh-pick)) { background: c
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 
 /* A press area of 24px around smaller controls; their look stays. Links in running text keep their line. */
-:where(.more, .more-row .link, .question-progress .link, .progress .link, .live-error .link, .answer-earlier > .link, .ask-quote .link, .skills-head .link, .skills-foot .link, .cost-head .link, .summary .link, .summary summary, .skill-chip, .card-resize) { position: relative; }
-:where(.more, .more-row .link, .question-progress .link, .progress .link, .live-error .link, .answer-earlier > .link, .ask-quote .link, .skills-head .link, .skills-foot .link, .cost-head .link, .summary .link, .summary summary, .skill-chip, .card-resize)::before { content: ''; position: absolute; inset: -3px -2px; }
-.ask-quote .link::before { inset-inline: -8px; }
-.skill-chip::before { inset: -2px 0; }
+:where(.question-progress .link, .progress .link, .fail-note .link, .summary summary, .card-resize) { position: relative; }
+:where(.question-progress .link, .progress .link, .fail-note .link, .summary summary, .card-resize)::before { content: ''; position: absolute; inset: -3px -2px; }
 /* The card clips below its handle, so the area goes up, under the footer's buttons. */
 .card-resize::before { inset: -17px 0 0; }
 .card-foot button { position: relative; z-index: 1; }

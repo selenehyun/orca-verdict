@@ -373,7 +373,7 @@ function Commit({ o, row, at, of }: { o: Open; row: HistoryRow; /** Its place, o
   const threads = (hunks && read?.value?.filter((x) => threadOn(x, hunks, on))) ?? []
   const count = (of: GhThread[] = []) => of.reduce((n, x) => n + x.comments.length, 0)
   const others = count(read?.value) - count(threads)
-  const retry = (from: Map<string, unknown>, key: string) => <Btn className="link" onClick={(e) => { e.currentTarget.closest('article')!.focus({ preventScroll: true }); from.delete(key); draw() }}>{t('action.retry')}</Btn>
+  const retry = (from: Map<string, unknown>, key: string) => <Btn className="link inline" onClick={(e) => { e.currentTarget.closest('article')!.focus({ preventScroll: true }); from.delete(key); draw() }}>{t('action.retry')}</Btn>
   const isOpen = o.said.has(sha)
   const opening = o.tab?.sha === sha ? o.tab : undefined
   return <article className="lh-commit" data-sha={sha} tabIndex={0} aria-labelledby={`lh-${sha}`} aria-describedby={`lh-by-${sha} lh-pr-${sha}`} aria-posinset={at} aria-setsize={of} aria-keyshortcuts="Enter" onDoubleClick={(e) => {

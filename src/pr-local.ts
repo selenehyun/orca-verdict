@@ -61,11 +61,11 @@ export async function projectsFor(orca: OrcaWorkerApi, repo: string, exec: Run):
   }))).flat()
 }
 
-export async function prInfo(orca: OrcaWorkerApi, ref: PrRef, exec: Run = run): Promise<PrInfo> {
+export async function prInfo(orca: OrcaWorkerApi, ref: PrRef, exec: Run = run, checkout = process.cwd()): Promise<PrInfo> {
   const repo = `${ref.owner}/${ref.repo}`
   // Goes into git and gh arguments below: only a well-formed owner/repo#n.
   if (!parsePrUrl(`${repo}#${ref.number}`)) throw new Error(coded('gh.badUrl'))
-  const meta = JSON.parse(await exec('gh', ['pr', 'view', String(ref.number), '--repo', repo, '--json', 'title,headRefName,isCrossRepository,maintainerCanModify,state,headRepository,headRepositoryOwner'], process.cwd())) as { title: string; headRefName: string; isCrossRepository: boolean; maintainerCanModify: boolean; state: string; headRepository?: { name: string }; headRepositoryOwner?: { login: string } }
+  const meta = JSON.parse(await exec('gh', ['pr', 'view', String(ref.number), '--repo', repo, '--json', 'title,headRefName,isCrossRepository,maintainerCanModify,state,headRepository,headRepositoryOwner'], checkout)) as { title: string; headRefName: string; isCrossRepository: boolean; maintainerCanModify: boolean; state: string; headRepository?: { name: string }; headRepositoryOwner?: { login: string } }
   const projects = await projectsFor(orca, repo, exec)
   const { workspaces } = await orca.host.call('workspace.list')
   const branchOf = (w: (typeof workspaces)[number]) => (projects.some((p) => p.id === w.projectId) ? w.branch?.replace(/^refs\/heads\//, '') : undefined)
@@ -125,10 +125,11 @@ export async function openPrLocally(
   exec: Run = run,
   retry?: LocalCheckout,
   /** How long the fetch is waited for. */
-  until = Date.now() + FETCH_MS
+  until = Date.now() + FETCH_MS,
+  checkout?: string
 ): Promise<{ file: string; workspaceId: string; created: boolean }> {
   const before = madeCount
-  const info = await prInfo(orca, ref, exec)
+  const info = await prInfo(orca, ref, exec, checkout)
   if (info.existing) {
     step('open')
     return { file: await open(info.existing.path), workspaceId: info.existing.id, created: false }
