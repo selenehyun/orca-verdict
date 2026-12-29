@@ -6,7 +6,7 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 
 ## What every zone relies on
 
-`render()` in `editor/main.ts` draws all zones again. The review root (`editor/review-root.tsx`) owns the body layout and draws the header, reading order, hint, list, bottom bar, dialogs and load error through portals into the existing slots. Each portal commits where the caller needs its DOM for focus, scroll or measurement. When a slot throws during a React draw, the other slots stay mounted and the failed slot tries again on its next draw. Two dialogs over each other fail and recover apart too. Monaco still owns its editor elements. The agent picker, the menu of ways to merge, View settings, the tooltip and the card at the end of a line are each a slot of this root too; one that leaves the page is dropped (`dropSlot`). The cards on the code, the windows of `window.tsx` and the Open PR form keep their own mounts. Around that:
+`render()` in `editor/main.ts` draws all zones again. The review root (`editor/review-root.tsx`) owns the body layout and draws the header, reading order, hint, list, bottom bar, dialogs and load error through portals into the existing slots. Each portal commits where the caller needs its DOM for focus, scroll or measurement. When a slot throws during a React draw, the other slots stay mounted and the failed slot tries again on its next draw. Two dialogs over each other fail and recover apart too. Monaco still owns its editor elements. The agent picker, the menu of ways to merge, View settings, the tooltip, the card at the end of a line and an open window of `window.tsx` are each a slot of this root too; one that leaves the page is dropped (`dropSlot`). The cards on the code, the file heads and the Open PR form keep their own mounts. Around that:
 
 | Promise | Kept by | Scene |
 | --- | --- | --- |
@@ -102,6 +102,7 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 - **Keys:** finish: `Enter` only on the main button (hand over, also with files unchecked; the next finding while one is undecided), `↑` and `↓` in the file list, `Esc`, `⌘↵`. Submit: `⌘↵`, `Esc`. Merge: `⌘↵`, `Esc`.
 - **Focus:** merge opens on **Cancel**, so the `Enter` that opened it, still held down, does not merge; it does not close while the merge is on its way. Finish opens on its next step (`data-autofocus`) and gives the focus back on close. `Tab` stays inside.
 - **Unsent:** the submit dialog counts the comments, replies and edits that were written but not sent; **View comment** closes it, keeps its text and verdict, and goes to the first one.
+- **Windows** (React, `window.tsx`, the frame of the three below): one that throws leaves the page drawn and in use, and is tried again on the next draw; `Esc` closes it alone, also under the stack preview.
 - **Shortcuts window** (React, `keys.tsx` in the frame of `window.tsx`): one element over redraws, so its focus, scroll and search stay. No review key acts while it is open. `Esc` or a click elsewhere ends the wait for a key, a key in use is refused with the reason, and the focus stays in the row.
 - **Cursor features window** (React, `cursor-settings.tsx` in the same frame): the picture follows the row under the pointer or the keyboard, one at a time, and is hidden from screen readers; the text beside it describes the row. A switch acts and saves at once, and goes back if it was not saved. The numbers below are of the same row; the usage record is read only when the window opens or the record changes, and its switch is outside the six.
 - **Editor settings window** (React, `editor-settings.tsx` in the same frame): the sample follows the setting under the pointer or the keyboard and each choice, and is hidden from screen readers; the text beside it describes the setting. The window keeps its height, so no choice moves the controls. `F` and `M` work in it. A choice acts at once on the review behind it, where the code being read stays.
@@ -109,7 +110,7 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 - **Kept:** the submit text, the chosen verdict and the armed **Discard**; the dialog is open again after a tab return.
 - **Said:** hand-off result and refused write (`role=alert`, `data-say`).
 - **State:** finish reads `review`, `prefs`, `currentLine`, `handoff`, `sending`. Submit and merge read and write `desk`, `merge`, `busy`.
-- **Scenes:** `finish-dialog`, `finish-command`, `gh merge`, `gh resolved-thread`, `answer-recovery`, `welcome`, `gh submit-unsent`, `keys-window`, `history-window`; the chosen verdict after a return: `gh draft-owner` (to the review), `return-read` (to the tab).
+- **Scenes:** `review-dialogs`, `finish-dialog`, `finish-command`, `gh merge`, `gh resolved-thread`, `answer-recovery`, `welcome`, `gh submit-unsent`, `keys-window`, `history-window`; the chosen verdict after a return: `gh draft-owner` (to the review), `return-read` (to the tab).
 - **No scene:** none found.
 
 ## Open pull request, Get Started and agent picker

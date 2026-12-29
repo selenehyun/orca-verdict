@@ -50,7 +50,8 @@ export async function scene({ ev, cdp, key, sleep, OUT, logs, mode }) {
     ['back', `const page = document.documentElement; const dark = page.classList.toggle('dark'); page.style.setProperty('--orca-background', dark ? '#1e1e1e' : '#ffffff'); orca.locale = 'en'; window.__on.theme.forEach((fn) => fn())`],
     ['a new commit', `window.__gh.pr.headSha = 'b'.repeat(40); const r = JSON.parse(window.__text); r.summary += ' and again'; window.__replace(JSON.stringify(r))`]
   ]
-  const keys = async () => { await enter('header.settings'); await until(`!!document.querySelector('.ac-menu:not([hidden])')`); await enter('keys.open') }
+  const setting = (row) => async () => { await enter('header.settings'); await until(`!!document.querySelector('.ac-menu:not([hidden])')`); await enter(row) }
+  const keys = setting('keys.open')
   const breakTitles = () => ev(`(() => {
     const make = document.createElement
     document.createElement = function (tag, ...args) {
@@ -64,6 +65,8 @@ export async function scene({ ev, cdp, key, sleep, OUT, logs, mode }) {
   const dialogs = [
     ['finish', () => enter('bar.send'), '.summary', 'finish.finding', 'bar.send'],
     ['keys', keys, '.keys-win', 'gh-url', 'header.settings', true],
+    ['cursor', setting('cursorSet.open'), '.keys-win:has(.cur-set)', 'cursor.drag', 'header.settings', true],
+    ['editor', setting('editorSet.open'), '.keys-win:has(.ed-set)', 'settings.forms.fold', 'header.settings', true],
     ['stack', () => enter('stack.offer'), '.stack-dialog', 'stack.cancel', 'stack.offer', true],
     ['merge', () => enter('btn.ghMerge'), '.gh-merge', 'merge.cancel', 'btn.ghMerge'],
     ['submit', () => enter('btn.ghSubmit'), '.gh-submit', 'submit.text', 'btn.ghSubmit']
@@ -121,6 +124,7 @@ export async function scene({ ev, cdp, key, sleep, OUT, logs, mode }) {
     await until(`!document.querySelector('.slot > .overlay')`)
     await until(`document.activeElement === ${at(opener)}`)
     assert.deepEqual(await ev(`[document.querySelector('.body').inert, document.querySelector('.diff').scrollTop]`), [false, last], `${name}: closed, the page is back in use and in place`)
+    if (mode !== 'picture' && box.startsWith('.keys-win')) assert.equal(await ev('window.__box.childElementCount'), 0, `${name}: closed, nothing of it goes on running`)
   }
   if (mode !== 'picture') {
     await keys()
@@ -141,7 +145,7 @@ export async function scene({ ev, cdp, key, sleep, OUT, logs, mode }) {
       await open()
       await sleep(400)
       assert.deepEqual(await ev(`[!!document.querySelector('.overlay'), document.querySelector('.body').inert]`), [false, false], `${name}: when it throws on opening, no empty overlay covers the page`)
-      assert.deepEqual(logs.slice(threw).filter((line) => line.startsWith('EXC ') && !line.includes('seeded dialog failure')), [], `${name}: nothing else fails with it`)
+      assert.deepEqual(logs.slice(threw).filter((line) => line.startsWith('EXC ')), [], `${name}: the failure is caught, and nothing else fails with it`)
       logs.splice(threw)
       await ev('window.__mend(); window.__on.theme.forEach((fn) => fn()); true')
       await until(`!!document.querySelector('.slot > .overlay > ${box}')`)
@@ -149,6 +153,43 @@ export async function scene({ ev, cdp, key, sleep, OUT, logs, mode }) {
       await key('Escape', 'Escape')
       await until(`!document.querySelector('.slot > .overlay')`)
     }
+
+    // Text in a window, also a syllable still being composed, and a window that throws while it is open.
+    const search = `document.querySelector('.keys-win input')`
+    const compose = (text) => cdp('Input.imeSetComposition', { text, selectionStart: 1, selectionEnd: 1 })
+    await keys()
+    await until(`document.activeElement === ${search}`)
+    await cdp('Input.insertText', { text: 'next' })
+    await ev(`window.__search = ${search}; __search.setSelectionRange(2, 2); window.__ended = 0; __search.addEventListener('compositionend', () => { window.__ended++ }); true`)
+    await compose('ㅎ')
+    for (const [why, change] of [redraws[0], redraws[2], ['a changed key', `orca.settings.set('keyAccept', 'G')`]]) {
+      await ev(`(() => { ${change}; return true })()`)
+      await sleep(400)
+      assert.deepEqual(await ev(`[document.activeElement === __search, __search.isConnected, __search.value, __search.selectionStart, __ended]`), [true, true, 'neㅎxt', 3, 0], `the search of the keys, ${why}: the text and the syllable being composed stay`)
+    }
+    await compose('한')
+    await cdp('Input.insertText', { text: '한' })
+    await sleep(400) // the redraws waited for it
+    assert.deepEqual(await ev(`[document.activeElement === __search, __search.isConnected, __search.value, __search.selectionStart, __ended]`), [true, true, 'ne한xt', 3, 1], 'the syllable is taken, and the redraws after it keep the text, the caret and the focus')
+    await breakTitles() // a try to draw it anew throws too
+    await ev(`(() => {
+      const { setAttribute } = Element.prototype, mend = window.__mend
+      Element.prototype.setAttribute = function (...args) {
+        if (this.matches('.keys-win *')) throw new Error('seeded window failure')
+        return setAttribute.apply(this, args)
+      }
+      window.__mend = () => { Element.prototype.setAttribute = setAttribute; mend() }
+      document.querySelector('[data-key="keys.accept"]').click() // draws the window alone
+      return true
+    })()`)
+    await sleep(400)
+    assert.deepEqual(await ev(`[!!document.querySelector('.overlay'), document.querySelector('.body').inert, !!document.querySelector('.top h1'), !!${at('bar.send')}]`), [false, false, true, true], 'a window that throws while it is open leaves the page drawn and in use')
+    assert.deepEqual(logs.filter((line) => line.startsWith('EXC ')), [], 'its failure is caught')
+    await ev(`window.__mend(); window.__on.theme.forEach((fn) => fn()); true`)
+    await until(`!!document.querySelector('.slot > .overlay > .keys-win') && document.querySelector('.body').inert`)
+    await key('Escape', 'Escape') // the wait for a key
+    await key('Escape', 'Escape')
+    await until(`!document.querySelector('.slot > .overlay')`)
 
     // The offer is gone for one read while its preview is open, and is back once Finish is open: the preview is then over Finish.
     await enter('stack.offer')
@@ -163,6 +204,21 @@ export async function scene({ ev, cdp, key, sleep, OUT, logs, mode }) {
       })()`)
       await until(`${offered} === !!document.querySelector('.stack-dialog')`)
     }
+    await read(false)
+    await keys()
+    await until(`document.activeElement === ${search}`)
+    await cdp('Input.insertText', { text: 'file' })
+    await ev(`window.__search = ${search}; true`)
+    await read(true)
+    for (const [why, change] of [['shown', ''], redraws[0], redraws[2], redraws[2]]) {
+      await ev(`(() => { ${change}; return true })()`)
+      await sleep(400)
+      assert.deepEqual(await ev(`Array.from(document.querySelector('.stack-overlay').parentElement.children, (x) => !!x.querySelector('.keys-win'))`), [true, false], `the stack preview over a window, ${why}: both stay, in this order`)
+      assert.deepEqual(await ev(`[__search.isConnected, __search.value]`), [true, 'file'], `the stack preview over a window, ${why}: the window keeps its text`)
+    }
+    await key('Escape', 'Escape')
+    await until(`!document.querySelector('.keys-win')`)
+    assert.equal(await ev(`!!document.querySelector('.stack-dialog') && document.querySelector('.body').inert`), true, 'the window closed alone, and the page is still covered')
     await read(false)
     await enter('bar.send')
     await until(`!!document.querySelector('.summary')`)

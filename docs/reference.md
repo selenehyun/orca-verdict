@@ -86,7 +86,7 @@ The installed Verdict worker writes its server path to `~/.verdict/mcp-server` w
 | `editor/cards.ts` | What the finding cards keep (height, folds, clocks), the hand-off, and the editor's keys |
 | `editor/finish.tsx` | 마치기: the finish dialog with what the hand-off says, in React |
 | `editor/walk.ts` | Explanations (whole files, checks, the walkthrough's state, editor and motion, 묻기), the cost ledger, what changed since the last look, and the 검사 indicator |
-| `editor/window.tsx` | The frame of a window over the review: overlay, title, close button, `Esc`, and the review's keys off while it is open, in React |
+| `editor/window.tsx` | The frame of a window over the review: overlay, title, close button, `Esc`, and the review's keys off while it is open, in React as a slot of the review root |
 | `editor/keys.tsx` | The window that [changes the keys](#changing-keys), in React |
 | `editor/cursor-settings.tsx` | The window with [a switch for each thing the cursor does](#six-switches), in React; `editor/cursor-scenes.tsx` draws its pictures and `editor/cursor-preview.tsx` moves them |
 | `editor/editor-settings.tsx` | The window with [how the code shows](#editor-settings), in React: formatting changes by kind, focus view, who last changed a line and explains, with sample code |
