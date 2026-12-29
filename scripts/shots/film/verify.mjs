@@ -27,7 +27,7 @@ function check(frames, expected) {
     assert(frame && [frame.min, frame.max, frame.diff].every(Number.isFinite), `${label}: no pixel stats`)
     // For the darkest frames of the end-card fade, the authored near-black canvas still has luma above black.
     const dim = 1 - opacity(t, film.end) < .1 && opacity(t, film.endCard) < .1
-    assert(frame.max - frame.min >= 12 || (dim && frame.min >= 22 && frame.max <= 48), `${label}: blank frame (luma ${frame.min}–${frame.max})`)
+    assert(frame.max - frame.min >= 12 || (dim && frame.min < frame.max && frame.avg >= 22 && frame.avg <= 29), `${label}: blank frame (luma ${frame.min}–${frame.max})`)
     // Fast pans change many pixels on consecutive frames. A jump stands out above both neighbors.
     const spike = frame.diff - Math.max(frames[i - 1]?.diff ?? 0, frames[i + 1]?.diff ?? 0)
     assert(spike < 1.8, `${label}: jumps from the previous frame (luma spike ${spike.toFixed(2)})`)
@@ -41,7 +41,7 @@ assert.throws(() => check([{ min: 15, max: 220, diff: 6 }], 1), /Your review, yo
 assert.doesNotThrow(() => check([3, 6, 7, 6, 3].map((diff) => ({ min: 15, max: 220, diff })), 5))
 const frames = readFileSync(`${work}/frames.log`, 'utf8').split(/^frame:/m).slice(1).map((block) => {
   const value = (field) => Number(block.match(new RegExp(`^lavfi.signalstats.${field}=(.+)$`, 'm'))?.[1])
-  return { min: value('YMIN'), max: value('YMAX'), diff: value('YDIF') }
+  return { min: value('YMIN'), max: value('YMAX'), diff: value('YDIF'), avg: value('YAVG') }
 })
 const peak = check(frames, count)
 console.error(`Checked ${count} frames. Largest luma spike: ${peak.toFixed(2)}`)
