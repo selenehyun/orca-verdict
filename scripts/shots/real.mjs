@@ -6721,6 +6721,12 @@ if (process.argv[5] === 'hint-line') {
     const line = () => ev(`document.querySelector('.delta-row')?.innerText.replace(/\\s+/g, ' ') ?? ''`)
     const hunk = () => ev(`document.querySelector('.delta-hunk')?.innerText.replace(/\\s+/g, ' ') ?? ''`)
     await until(`!!document.querySelector('.delta .outside')`, 'the change outside every finding is not told')
+    // A read from the renewed snapshot has no unseen changes.
+    await ev(`(() => {
+      const handlers = window.__handlers, previous = handlers['delta.changes'], latest = 'e'.repeat(40)
+      handlers['delta.snap'] = async () => ({ snap: latest })
+      handlers['delta.changes'] = (args) => args.snap === latest ? { files: [] } : previous(args)
+    })()`)
     await replace(`(doc) => { const f = doc.findings.find((x) => x.id === 'magic-retries'); f.thread = [...(f.thread ?? []), { from: 'agent', text: 'Named it.', at: '2026-12-21T08:58:00Z' }] }`)
     assert.match(await line(), /답변.* 1.*N/, 'the answer is told too, with the key')
     const landed = ev(`new Promise(done => document.querySelector('.diff').addEventListener('scrollend', () => done(true), { once: true }))`)
