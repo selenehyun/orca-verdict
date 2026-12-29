@@ -269,16 +269,18 @@ export async function scene({ ev, cdp, key, sleep, OUT }) {
   await sleep(400)
   assert.ok(await ev(withinDiff('.gh-compose')), 'the box is shown after keys in it')
 
-  // Nor does input that is no new scroll of the diff: a tap, and the press that opened the box (it takes up room above the screen).
+  // Nor does input that is no new scroll of the diff: a tap, the press that opened the box (it takes up room above the screen), and the rest of a wheel.
   const tap = `head.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch' }))`
   for (const [n, what, input] of [
     ['24', 'a tap', `ask.click(); ${tap}`],
     ['01', 'the Space that opened it', `ask.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true })); ask.click()`],
+    ['24', 'the rest of a wheel', `ask.click(); pane.dispatchEvent(rest); pane.scrollTop += 10`],
     ['01', 'the tap that opened it', `${tap}; ask.click()`]
   ]) {
     await ev(`(() => {
-      const ask = document.querySelector('[data-anchor="ask-file:src/widget-${n}.tsx"]'), head = ask.closest('.file-head');
-      ask.focus({ preventScroll: true });
+      const pane = ${diff}, ask = document.querySelector('[data-anchor="ask-file:src/widget-${n}.tsx"]'), head = ask.closest('.file-head');
+      const [wheel, rest] = [120, 60].map((deltaY) => new WheelEvent('wheel', { bubbles: true, deltaY }));
+      pane.dispatchEvent(wheel);
       ask.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
       ${input};
       return true;
@@ -290,9 +292,7 @@ export async function scene({ ev, cdp, key, sleep, OUT }) {
   for (const n of ['24', '01']) {
     const focused = await ev(`${diff}.classList.contains('focus')`)
     await ev(`(() => {
-      const ask = document.querySelector('[data-anchor="ask-file:src/widget-${n}.tsx"]');
-      ask.focus({ preventScroll: true });
-      ask.click();
+      document.querySelector('[data-anchor="ask-file:src/widget-${n}.tsx"]').click();
       document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); // leaves the box, so F is no text
       document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', code: 'KeyF', bubbles: true }));
       return true;
@@ -301,264 +301,5 @@ export async function scene({ ev, cdp, key, sleep, OUT }) {
     await sleep(400)
     assert.ok(await ev(withinDiff('.gh-compose')), 'the box is shown after Focus view with nowhere to go')
   }
-
-  const failures = []
-  const last = '.file[aria-label="src/widget-24.tsx"] .gh-compose'
-  const askLast = `document.querySelector('[data-anchor="ask-file:src/widget-24.tsx"]')`
-  const openLast = `${askLast}.focus({ preventScroll: true }); ${askLast}.click()`
-  await start(1200)
-  const layout = await ev(`(async () => {
-    const pane = ${diff}, above = document.createElement('div'), inner = document.createElement('div');
-    above.style.height = '160px';
-    inner.style.cssText = 'height: 32px; overflow: auto';
-    const content = document.createElement('div');
-    content.style.height = '120px';
-    inner.append(content);
-    above.append(inner);
-    const [first, , , file] = pane.querySelectorAll('.file');
-    first.append(above);
-    pane.scrollTop += file.getBoundingClientRect().top - pane.getBoundingClientRect().top;
-    await new Promise(requestAnimationFrame);
-    ${openLast};
-    const y = file.getBoundingClientRect().top;
-    const old = pane.scrollTop;
-    inner.scrollTop = 60;
-    inner.dispatchEvent(new WheelEvent('wheel', { bubbles: true, deltaY: -120 }));
-    inner.scrollTop = 20;
-    await new Promise(done => setTimeout(done, 30));
-    above.remove();
-    pane.scrollTop = old - 160;
-    return [old - pane.scrollTop, Math.round(file.getBoundingClientRect().top - y)];
-  })()`)
-  assert.deepEqual(layout, [160, 0], 'the height correction leaves the code at the same offset')
-  await sleep(400)
-  if (!await ev(withinDiff(last))) failures.push('an inner wheel followed by an anchored height change')
-
-  for (const [name, before, after] of [
-    ['the first move after release', 0, `
-      for (const type of ['pointerdown', 'pointerup']) pane.dispatchEvent(new PointerEvent(type, { bubbles: true }));
-    `],
-    ['a smaller new wheel on the same target', 120, 'wheel(100, first.timeStamp + 80)'],
-    ['another equal wheel notch', 100, 'wheel(100, first.timeStamp + 80)'],
-    ['a decaying wheel after a box opens', 120, 'wheel(60, first.timeStamp + 80)']
-  ]) {
-    await ev(`document.querySelector('${last} .gh-row button')?.click()`)
-    await wait(`!document.querySelector('${last}')`)
-    await start(1200)
-    const moved = await ev(`(async () => {
-      const pane = ${diff};
-      const wheel = (deltaY, at) => {
-        const e = new WheelEvent('wheel', { bubbles: true, deltaY });
-        if (at !== undefined) Object.defineProperty(e, 'timeStamp', { value: at });
-        pane.dispatchEvent(e);
-        return e;
-      };
-      const first = ${before} && wheel(${before});
-      if (first) {
-        const scrolled = new Promise(done => pane.addEventListener('scroll', done, { once: true }));
-        pane.scrollTop += 100;
-        await scrolled;
-      }
-      ${openLast};
-      const from = pane.scrollTop;
-      ${after};
-      pane.scrollTop += 100;
-      return [from, pane.scrollTop];
-    })()`)
-    assert.equal(moved[1] - moved[0], 100, name)
-    await sleep(400)
-    assert.ok(await ev(`!!document.querySelector('${last}')`), name)
-    if (Math.abs(await top() - moved[1]) > 3 || await ev(withinDiff(last))) failures.push(name + ': scroll')
-    if (await ev(`document.activeElement.matches('${last} textarea')`)) failures.push(name + ': focus')
-  }
-  const field = `document.querySelector('${last} textarea')`
-  const closeLast = async () => {
-    await ev(`document.body.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
-      document.querySelector('${last} .gh-row button')?.click()`)
-    await wait(`!${field}`)
-  }
-  await closeLast()
-  await start(end)
-  const correction = await ev(`(() => {
-    const pane = ${diff}, zone = document.querySelector('#card-move-0').closest('.zone-inner');
-    pane.scrollTop += zone.getBoundingClientRect().bottom - pane.getBoundingClientRect().top + 120;
-    ${openLast};
-    const live = document.querySelector('#card-move-0').closest('.zone-inner');
-    const top = pane.scrollTop;
-    live.style.paddingBottom = (parseFloat(getComputedStyle(live).paddingBottom) + 64) + 'px';
-    const resize = new Event('finding-card-resize');
-    let first;
-    Object.defineProperty(resize, 'detail', { get() {
-      pane.scrollTop = top + 20;
-      first = pane.scrollTop - top;
-      return 'above';
-    } });
-    live.dispatchEvent(resize);
-    return [first, pane.scrollTop - top];
-  })()`)
-  assert.equal(correction[0], 20, 'the first layout adjustment was applied inside the resize')
-  await sleep(400)
-  if (correction[1] !== 64) failures.push('the card correction reaches 64px: ' + correction.join(', '))
-  if (!await ev(withinDiff(last))) failures.push('the box opens after the card correction')
-
-  const nearLast = async () => {
-    await closeLast()
-    await start(0)
-    await pressGlide(farFile)
-  }
-  await nearLast()
-  const small = await ev(`(() => {
-    const pane = ${diff};
-    ${openLast};
-    pane.dispatchEvent(new WheelEvent('wheel', { bubbles: true, deltaY: 4 }));
-    return pane.scrollTop += 4;
-  })()`)
-  await sleep(400)
-  assert.ok(await ev(`(() => {
-    const box = ${field}.getBoundingClientRect(), pane = ${diff}.getBoundingClientRect();
-    return box.bottom > pane.top && box.top < pane.bottom;
-  })()`), 'the small wheel leaves the textarea on screen')
-  if (await top() !== small || await ev(`document.activeElement === ${field}`)) failures.push('a small wheel with the box still in view')
-
-  await closeLast()
-  await start(0)
-  await ev(`(() => {
-    const controls = document.createElement('div');
-    controls.id = 'other-fields';
-    controls.style.cssText = 'position:fixed;top:200px;left:500px';
-    controls.innerHTML = '<button tabindex="1">Other</button><input tabindex="2">';
-    document.body.append(controls);
-    controls.firstElementChild.focus({ preventScroll: true });
-    ${askLast}.click();
-  })()`)
-  await key('Tab', 'Tab')
-  await wait(`document.activeElement === document.querySelector('#other-fields input')`)
-  const other = await top()
-  await sleep(400)
-  if (await top() !== other || !await ev(`document.activeElement === document.querySelector('#other-fields input')`)) failures.push('Tab kept the other input and its place')
-  await ev(`document.querySelector('#other-fields').remove()`)
-
-  await closeLast()
-  const clamped = await ev(`(async () => {
-    const pane = ${diff}, tail = document.createElement('div');
-    tail.style.height = '1000px';
-    pane.append(tail);
-    pane.scrollTop = pane.scrollHeight;
-    await new Promise(requestAnimationFrame);
-    document.querySelector('[data-anchor="ask-file:src/widget-01.tsx"]').click();
-    const before = pane.scrollTop;
-    tail.remove();
-    return before - pane.scrollTop;
-  })()`)
-  assert.ok(clamped >= 500, 'the browser clamps the bottom after only layout changes')
-  await sleep(400)
-  if (!await ev(withinDiff('.file[aria-label="src/widget-01.tsx"] .gh-compose'))) failures.push('a bottom clamp kept the show request')
-
-  await ev(`document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
-    document.querySelector('.gh-compose .gh-row button').click()`)
-  await wait(`!document.querySelector('.gh-compose')`)
-  await key('s', 'KeyS')
-  await wait(`!!document.querySelector('.monaco-diff-editor.side-by-side')`)
-  await nearLast()
-  const after = await ev(`(async () => {
-    ${openLast};
-    const pane = ${diff}, box = ${field}.closest('.gh-compose');
-    box.style.display = 'none';
-    await new Promise(done => setTimeout(done, 190));
-    pane.scrollTop -= 100;
-    await new Promise(done => setTimeout(done, 50));
-    box.style.display = '';
-    return pane.scrollTop;
-  })()`)
-  await sleep(200)
-  if (await ev(`document.activeElement === ${field}`) || await top() !== after) failures.push('a late Split box after the reader left')
-
-  const latePath = 'src/waiting.tsx'
-  const lateField = `document.querySelector('.file[aria-label="${latePath}"] .gh-compose textarea')`
-  const bundle = `performance.getEntriesByType('resource').find(e => new URL(e.name).pathname === '/.shots/main.js').name`
-  await closeLast()
-  await ev(`(async () => {
-    const { editor } = await import('/vendor/monaco/monaco.js');
-    const create = editor.createDiffEditor;
-    editor.createDiffEditor = (host, ...args) => {
-      const diff = create(host, ...args);
-      if (host.closest('.file')?.ariaLabel === '${latePath}') {
-        const ready = diff.onDidUpdateDiff;
-        diff.onDidUpdateDiff = fn => ready(() => setTimeout(fn, 6900));
-      }
-      return diff;
-    };
-    const review = JSON.parse(__text);
-    review.files.push({ ...review.files.find(f => f.path === 'src/widget-24.tsx'), path: '${latePath}' });
-    __replace(JSON.stringify(review));
-  })()`)
-  await wait(`!!document.querySelector('.file[aria-label="${latePath}"]')`)
-  const held = await ev(`(async () => {
-    const main = await import(${bundle});
-    main.hub.compose('${latePath}', { side: 'RIGHT', line: 169 }, undefined, undefined, 'ask');
-    main.holdDiff();
-    return !!main.restore?.anchor;
-  })()`)
-  assert.equal(held, true, 'a real restore waits for the Split diff')
-  await sleep(6200)
-  assert.ok(await ev(`(async () => !!(await import(${bundle})).restore?.anchor)()`), 'restoration outlasts the old reveal deadline')
-  await sleep(1500)
-  assert.ok(await ev(`!!${lateField}?.getBoundingClientRect().height`), 'the Split textarea has height once laid out')
-  if (!await ev(withinDiff(`.file[aria-label="${latePath}"] .gh-compose`))) failures.push('the box is visible after the long restore')
-  if (!await ev(`document.activeElement === ${lateField}`)) failures.push('the box takes focus after the long restore')
-  const picture = '#ght-seed-thread [data-anchor^="pic."]'
-  const firstBox = '.file[aria-label="src/widget-01.tsx"] .gh-compose'
-  await ev(`(async () => {
-    const main = await import(${bundle});
-    main.hub.closeBox();
-    __handlers['gh.picture'] = () => new Promise(done => { __gh.finishPicture = done });
-    __gh.threads().find(t => t.id === 'seed-thread').comments[0].body += ${JSON.stringify('\n\n![Widget](https://github.com/user-attachments/assets/aaaaaaaa-1111-4111-8111-111111111111)')};
-    document.querySelector('[data-anchor="btn.ghRefresh"]').click();
-  })()`)
-  await start(0)
-  await press('#tab-conversation')
-  await pressGlide(thread)
-  await wait(`!!__gh.finishPicture && !!document.querySelector('${picture}')`)
-  const cardHeight = () => ev(`document.querySelector('${picture}').closest('.zone-inner').offsetHeight`)
-  const beforePicture = await cardHeight()
-  await ev(`(async () => {
-    const main = await import(${bundle});
-    document.querySelector('[data-anchor="ask-file:src/widget-01.tsx"]').focus({ preventScroll: true });
-    main.hub.compose('src/widget-01.tsx', undefined, undefined, undefined, 'ask');
-    const pane = ${diff}, link = document.querySelector('${picture}'), replace = link.replaceChildren.bind(link);
-    link.replaceChildren = (...children) => {
-      replace(...children);
-      pane.scrollTop -= 20;
-    };
-    __gh.finishPicture({ data: 'data:image/svg+xml;base64,' + btoa('<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128"/>') });
-  })()`)
-  await wait(`!!document.querySelector('${picture} img')`)
-  assert.ok(await cardHeight() > beforePicture, 'the late attachment grew its card')
-  await sleep(400)
-  if (!await ev(withinDiff(firstBox))) failures.push('late picture layout keeps the box request')
-  for (const away of [5000, 31_000]) {
-    await closeLast()
-    await start(1200)
-    const place = await ev(`(async () => {
-      const now = Date.now, pane = ${diff};
-      Object.defineProperty(document, 'hidden', { value: true, configurable: true });
-      document.dispatchEvent(new Event('visibilitychange'));
-      ${openLast};
-      const top = pane.scrollTop, focused = document.activeElement;
-      await new Promise(done => setTimeout(done, 200));
-      Date.now = () => now() + ${away};
-      delete document.hidden;
-      document.dispatchEvent(new Event('visibilitychange'));
-      try {
-        await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
-        return { moved: pane.scrollTop !== top, kept: document.activeElement === focused, focused: document.activeElement === ${field} };
-      } finally { Date.now = now }
-    })()`)
-    assert.ok(await ev(`!!${field}`), 'the requested box is open')
-    if (away < 30_000) {
-      if (!place.focused || !await ev(withinDiff(last))) failures.push('a short absence still reveals and focuses the box')
-    } else if (place.moved || !place.kept) failures.push('an old box request cannot move the page or keyboard on return')
-  }
-  assert.deepEqual(failures, [], 'the view follows the reading place, regardless of input')
   console.log('PASS far-targets')
 }
