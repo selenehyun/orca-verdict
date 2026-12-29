@@ -12050,7 +12050,7 @@ if (process.argv[5] === 'gh') {
     const listButton = '[data-anchor="header.list"]'
     const openList = async () => { if (await ev(`document.querySelector('${listButton}').ariaExpanded === 'false'`)) await press(listButton) }
     const closeNarrowList = async () => {
-      if (await ev(`innerWidth < 900 && document.querySelector('${listButton}').ariaExpanded === 'true'`)) await press(listButton)
+      if (await ev(`innerWidth <= 520 && document.querySelector('${listButton}').ariaExpanded === 'true'`)) await press(listButton)
     }
     const sendQuestion = async (button, id) => {
       await ev(`{ const next = crypto.randomUUID; crypto.randomUUID = () => (crypto.randomUUID = next, '00000000-0000-4000-8000-${String(id).padStart(12, '0')}') }`)
@@ -12073,14 +12073,11 @@ if (process.argv[5] === 'gh') {
       await wait(`window.__asked?.length === ${++asked}`)
       // Every frame from the answer on: the block's size, and whether it has its colours.
       await ev(`(() => {
-        const panes = (window.__sizes ??= {}).${name} = new Map()
+        const measure = (window.__sizes ??= {}).${name} = { sizes: new Set(), done: false }
         const see = () => {
+          if (measure.done) return
           const e = document.querySelector('${at} .gh-asked .md pre')
-          if (e?.offsetHeight) {
-            const width = innerWidth === 320 ? e.closest('.conv, .diff').clientWidth : 0
-            if (!panes.has(width)) panes.set(width, new Set())
-            panes.get(width).add(e.offsetWidth + 'x' + e.offsetHeight)
-          }
+          if (e?.offsetHeight) measure.sizes.add(e.offsetWidth + 'x' + e.offsetHeight)
           requestAnimationFrame(see)
         }
         see()
@@ -12091,6 +12088,8 @@ if (process.argv[5] === 'gh') {
       await ev(`document.querySelector('${at} .gh-asked').scrollIntoView({ block: 'start' })`)
       await sleep(400)
       await shot(`answer-look-${name}-${tag}`)
+      // At 320 px, the next part opens or closes the drawer and resizes the panes.
+      if (process.env.W === '320') await ev(`window.__sizes.${name}.done = true`)
     }
     if (process.env.SHOT_ONLY) process.exit(0)
     const colours = (at) => ev(`[...new Set([...document.querySelector('${at} .gh-asked .md pre').querySelectorAll('span')].filter((e) => !e.closest('.answer-ref')).map((e) => getComputedStyle(e).color))].sort()`)
@@ -12141,9 +12140,8 @@ if (process.argv[5] === 'gh') {
       assert.equal(await ev(`document.activeElement.closest('.md-code')?.querySelector('pre').previousElementSibling.textContent`), 'HTML복사', `${name}: the focus stays on its own Copy`)
       assert.ok(await ev(`(() => { const e = document.querySelector('${at} .answer-diagram pre'); e.scrollLeft = 1e6; return e.scrollWidth > e.clientWidth && getComputedStyle(e).overflowX === 'auto' && e.scrollLeft > 0 })()`), `${name}: a long line of a diagram's source can be scrolled to`)
     }
-    const sizes = await ev(`Object.values(window.__sizes).map(panes => Array.from(panes, ([width, codes]) => [width, [...codes]]))`)
-    assert.ok(sizes.length === 2 && sizes.every((panes) => panes.length && panes.every(([, codes]) => codes.length === 1)),
-      'the block has one size from its first frame at each pane width: ' + JSON.stringify(sizes))
+    const sizes = await ev('Object.values(window.__sizes).map(({ sizes }) => [...sizes])')
+    assert.deepEqual(sizes.map((seen) => seen.length), [1, 1], 'the block has one size from its first frame: ' + JSON.stringify(sizes))
     // The other theme: its own colours, also for an entry that was out of sight meanwhile. The words and the link stay.
     const was = await colours(places.tab)
     await ev(`document.querySelector('[data-anchor="tab.files"]').click()`)
