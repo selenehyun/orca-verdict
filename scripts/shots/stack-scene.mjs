@@ -75,15 +75,15 @@ export async function scene({ ev, cdp, conversation, sleep, OUT, mode }) {
       stack.block = { pr: 71, reason: 'checks' }
     }
     if (${JSON.stringify(variant)} === 'queue') stack.queue = true
-    window.__handlers['gh.stack'] = async () => ({ stack, ...(${JSON.stringify(variant)} === 'unknown' ? { result: { status: 'unknown' } } : {}) })
+    window.__handlers['gh.stack'] = async () => ({ stack })
+    sessionStorage.setItem('stack-fixture', JSON.stringify(stack))
     window.__handlers['gh.openPr'] = async ({ url }) => (window.__openedStackPr = url, { file: '' })
     const mutate = window.__handlers['gh.mutate']
     window.__handlers['gh.mutate'] = async (input) => {
       if (input.mutation.op !== 'mergeStack') return mutate(input)
       window.__stackSent = (window.__stackSent ?? 0) + 1
       const pending = { status: 'pending', uuid: '630b9d5e-3f2a-4f7e-8b0c-2d5f9a8c1e42' }
-      sessionStorage.setItem('stack-result-fixture', JSON.stringify({ stack, result: pending }))
-      window.__handlers['gh.stack'] = async () => { window.__pendingReads = (window.__pendingReads ?? 0) + 1; return { stack, result: window.__stackResult ?? pending } }
+      window.__handlers['gh.stackPoll'] = async () => { window.__pendingReads = (window.__pendingReads ?? 0) + 1; return window.__stackResult ?? pending }
       return { stackResult: pending }
     }
   })()`)
@@ -123,15 +123,32 @@ export async function scene({ ev, cdp, conversation, sleep, OUT, mode }) {
   await until(note)
   assert.equal(await ev('window.__gh.writes.some((write) => write.op === "merge")'), false)
 
-  // Destroy the frame. The stand-in's journal lives outside it, as the worker's does.
+  // A new frame reads the stack but does not inherit its old merge request.
   await ev('window.__previousStackFrame = true')
   await cdp('Page.reload')
   await until('!window.__previousStackFrame && !!window.__handlers && !!window.__gh')
-  await ev(`window.__handlers['gh.stack'] = async () => JSON.parse(sessionStorage.getItem('stack-result-fixture'))`)
+  await ev(`(() => {
+    window.__handlers['gh.stack'] = async () => ({ stack: JSON.parse(sessionStorage.getItem('stack-fixture')) })
+    window.__handlers['gh.stackPoll'] = async () => { window.__failedPolls = (window.__failedPolls ?? 0) + 1; throw new Error('offline') }
+    window.__handlers['gh.mutate'] = async () => ({ stackResult: { status: 'pending', uuid: '630b9d5e-3f2a-4f7e-8b0c-2d5f9a8c1e42', existing: true } })
+  })()`)
   await press('[data-anchor="btn.ghRefresh"]')
   await until(has('[data-anchor="stack.position"]'))
   if (await ev('document.body.classList.contains("list-collapsed")')) await press('[data-anchor="header.list"]')
   await conversation()
-  await until(`document.querySelector('[data-anchor="stack.merge"]')?.getAttribute('aria-disabled') === 'true'`)
+  await until(`document.querySelector('[data-anchor="stack.merge"]')?.getBoundingClientRect().width > 0`)
+  assert.equal(await ev(`document.querySelector('[data-anchor="stack.merge"]').getAttribute('aria-disabled')`), null)
+  assert.equal(await ev('!window.__failedPolls'), true)
+  await press('[data-anchor="stack.merge"]')
+  for (const count of [1, 2, 3]) {
+    await until(`window.__failedPolls === ${count}`)
+    await sleep(100)
+    if (count < 3) await ev(`document.dispatchEvent(new Event('visibilitychange'))`)
+  }
+  await until('document.querySelector("#stack-merge-note")?.textContent.includes("결과를 확인하지 못했어요")')
+  await ev(`document.dispatchEvent(new Event('visibilitychange'))`)
+  await sleep(150)
+  assert.equal(await ev('window.__failedPolls'), 3)
+  assert.equal(await ev('document.querySelector(".stack-merge-box .link")?.textContent'), 'GitHub에서 새로고침')
   assert.equal(await ev('window.__gh.writes.length'), 0)
 }
