@@ -1,10 +1,10 @@
 import { execFile, spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { lstat, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, mkdtemp, open, readFile, readdir, realpath, rename, rm, writeFile } from 'node:fs/promises'
 import { connect } from 'node:net'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { readdirSync } from 'node:fs'
+import { constants, readdirSync } from 'node:fs'
 import { gunzip } from 'node:zlib'
 import { DATA_DIR } from './build.mjs'
 import { execProgram, findPrograms, pathOr, programEnv } from './git'
@@ -14,7 +14,9 @@ const PROTOCOL = 1
 const DAY = 86_400_000
 const MAX = 64 * 1024 * 1024
 class Unavailable extends Error {}
-class InvalidInstall extends Error {}
+class InvalidInstall extends Error {
+  constructor(message: string, readonly refusedPath?: string) { super(message) }
+}
 export class ServerOff extends Error {}
 const VERSION = /^(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})$/
 export function sharedServerEnv(path: string) {
@@ -66,10 +68,29 @@ async function bytes(address: string, max: number, signal: AbortSignal, request:
 }
 
 export function sharedServerRelease(options: {
-  directory?: string; platform?: string; arch?: string; request?: typeof fetch;
+  directory?: string; linuxAccounts?: () => Promise<{ passwd: string; group: string }>; platform?: string; arch?: string; request?: typeof fetch;
   log?: (message: string) => void; onEnabled?: () => Promise<unknown>; onDisabled?: () => Promise<unknown>; workspaces?: () => Promise<string[]>; global?: () => string | undefined; version?: (path: string) => Promise<unknown>; clock?: () => number; steadyClock?: () => number
 } = {}) {
   const directory = options.directory ?? join(homedir(), DATA_DIR, 'tsd')
+  const linux = process.platform === 'linux' || !!options.linuxAccounts
+  const accounts = options.linuxAccounts ?? (async () => ({
+    passwd: await readFile('/etc/passwd', 'utf8'), group: await readFile('/etc/group', 'utf8')
+  }))
+  async function privateGroup() {
+    try {
+      const uid = process.getuid?.(), gid = process.getgid?.()
+      if (uid === undefined || gid === undefined) return
+      const { passwd, group } = await accounts()
+      const rows = (text: string) => text.split(/\r?\n/).map((row) => row.split(':'))
+      const users = rows(passwd)
+      const own = users.filter((row) => row[2] === String(uid))
+      const members = users.filter((row) => row[3] === String(gid))
+      const groups = rows(group).filter((row) => row[2] === String(gid))
+      if (own.length === 1 && members.length === 1 && own[0] === members[0] && groups.length === 1 &&
+          groups[0]![3]?.split(',').every((member) => !member || member === own[0]![0])) return gid
+    } catch { /* Unknown accounts do not establish a private group. */ }
+  }
+
   const platform = options.platform ?? process.platform
   const arch = options.arch ?? process.arch
   const request = options.request ?? fetch
@@ -79,7 +100,7 @@ export function sharedServerRelease(options: {
   const checkouts = new Set<string>()
   let openWorkspaces: string[] = []
   const excluded = () => [...checkouts, ...openWorkspaces]
-  const global = async () => {
+  const global = async (reportRefusal = false) => {
     openWorkspaces = await options.workspaces?.() ?? []
     if (options.global) return options.global()
 
@@ -94,11 +115,14 @@ export function sharedServerRelease(options: {
       join(homedir(), '.local', 'share', 'pnpm'), join(homedir(), '.local', 'share', 'mise', 'shims'), join(homedir(), '.npm-global', 'bin'), '/opt/homebrew/bin', '/usr/local/bin',
       ...versions.map((name) => join(nvm, name, 'bin'))].filter((bin): bin is string => !!bin)
     const roots = (await Promise.all(openWorkspaces.map(async (path) => [path, await realpath(path).catch(() => path)]))).flat()
+    let refused: InvalidInstall | undefined
     for (const path of findPrograms('shared-tsserver', pathOr(PATH), bins, excluded())) {
       const resolved = await realpath(path).catch(() => path)
       if (roots.some((root) => [path, resolved].some((file) => file.startsWith(root.replace(/\/+$/, '') + '/')))) continue
-      if (await trusted(path).then(() => true, () => false)) return path
+      try { await trusted(path); return path }
+      catch (error) { if (error instanceof InvalidInstall) refused ??= error }
     }
+    if (reportRefusal && refused) throw refused
   }
   const version = options.version ?? ((path: string) => new Promise<unknown>((resolve, reject) => {
     execProgram(path, ['version', '--json'], { cwd: homedir(), env: sharedServerEnv(path), avoid: excluded(), timeout: 5000, maxBuffer: 16384 }, (err, out) => {
@@ -122,28 +146,32 @@ export function sharedServerRelease(options: {
     const info = await lstat(path)
     if ((folder ? !info.isDirectory() : !info.isFile()) || (info.mode & 0o022) ||
       (process.getuid && info.uid !== process.getuid()) || (!folder && info.nlink !== 1))
-      throw new InvalidInstall('Check the folder and the file before starting it')
+      throw new InvalidInstall('Check the folder and the file before starting it', path)
     return info
   }
   async function trusted(path: string, folder = false) {
     // Check both the named path and the parents introduced by a symlink.
     const seen = new Set<string>()
     const aclPaths: string[] = []
+    let ownGroup: Promise<number | undefined> | undefined
     async function walk(at: string) {
       if (seen.has(at)) return
       seen.add(at)
       const info = await lstat(at)
       // macOS admin members can already act as root, so allow their group write bit on directories.
-      const writable = process.platform === 'darwin' && info.isDirectory() && info.gid === 80 ? 0o002 : 0o022
+      const ownGroupDirectory = linux && info.isDirectory() && (info.mode & 0o020) &&
+        info.gid === process.getgid?.() && info.gid === await (ownGroup ??= privateGroup())
+      const adminDirectory = !linux && process.platform === 'darwin' && info.isDirectory() && info.gid === 80
+      const writable = ownGroupDirectory || adminDirectory ? 0o002 : 0o022
       if ((process.getuid && info.uid !== process.getuid() && info.uid !== 0) ||
-          !info.isSymbolicLink() && (info.mode & writable)) throw new InvalidInstall('Untrusted server path: ' + at)
+          !info.isSymbolicLink() && (info.mode & writable)) throw new InvalidInstall('Untrusted server path', at)
       if (!info.isSymbolicLink()) aclPaths.push(at)
       const resolved = await realpath(at)
       if (resolved !== at) await walk(resolved)
       if (dirname(at) !== at) await walk(dirname(at))
     }
     await walk(path)
-    if (process.platform === 'darwin') {
+    if (!linux && process.platform === 'darwin') {
       const permissions = await new Promise<string>((resolve, reject) => {
         execFile('/bin/ls', ['-lde', ...aclPaths], { env: { ...process.env, LC_ALL: 'C' } }, (error, stdout) => {
           if (error) reject(new Error('Could not list server permissions', { cause: error }))
@@ -151,18 +179,39 @@ export function sharedServerRelease(options: {
         })
       })
       if (/^\s*\d+:.*\ballow\b.*\b(?:write|append|delete|add_file|add_subdirectory|delete_child|writeattr|writeextattr|writesecurity|chown)\b/m.test(permissions))
-        throw new InvalidInstall('Check the folder and the file before starting it')
+        throw new InvalidInstall('Check the folder and the file before starting it', path)
     }
 
     const info = await lstat(await realpath(path))
-    if (folder ? !info.isDirectory() : !info.isFile()) throw new InvalidInstall('Invalid server path')
+    if (folder ? !info.isDirectory() : !info.isFile()) throw new InvalidInstall('Invalid server path', path)
   }
-  async function locked<T>(run: () => Promise<T>): Promise<T> {
-    if (!options.directory) {
-      await mkdir(dirname(directory), { mode: 0o700 }).catch((error) => { if (error.code !== 'EEXIST') throw error })
-      await privatePath(dirname(directory), true)
+  async function ownDirectories(create = false) {
+    await trusted(homedir(), true)
+    for (const path of [dirname(directory), directory]) {
+      if (create) await makeDirectory(path)
+      const entry = await lstat(path)
+      if (!entry.isDirectory() || entry.uid !== process.getuid?.()) throw new InvalidInstall('Untrusted server path', path)
+      if ((entry.mode & 0o7777) === 0o700) continue
+      const fd = await open(path, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW)
+      try {
+        const info = await fd.stat()
+        if (info.dev !== entry.dev || info.ino !== entry.ino) throw new InvalidInstall('Untrusted server path', path)
+        await fd.chmod(0o700)
+      } finally { await fd.close() }
     }
-    await mkdir(directory, { mode: 0o700 }).catch((error) => { if (error.code !== 'EEXIST') throw error })
+  }
+  const makeDirectory = (path: string) => mkdir(path, { mode: 0o700 }).catch((error) => {
+    if (error.code !== 'EEXIST') throw error
+  })
+  async function locked<T>(run: () => Promise<T>): Promise<T> {
+    if (linux && !options.directory) await ownDirectories(true)
+    else {
+      if (!options.directory) {
+        await makeDirectory(dirname(directory))
+        await privatePath(dirname(directory), true)
+      }
+      await makeDirectory(directory)
+    }
     await trusted(directory, true)
     await privatePath(directory, true)
     const path = join(directory, 'lock')
@@ -192,6 +241,7 @@ export function sharedServerRelease(options: {
   const owner = { pid: process.pid, started: Math.round(Date.now() - process.uptime() * 1000) }
   const read = async (): Promise<State> => {
     try {
+      if (linux && !options.directory) await ownDirectories()
       await privatePath(directory, true)
       const path = join(directory, 'state.json')
       await privatePath(path, false)
@@ -465,6 +515,7 @@ export function sharedServerRelease(options: {
       if (running) return status
       const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(120_000)])
       const accepted = plan
+      let step = 'setup'
       let reason: 'download' | 'enable' = 'download'
       status = { state: 'checking' }
       running = (async () => {
@@ -486,9 +537,9 @@ export function sharedServerRelease(options: {
             status = { state: 'ready', version: choice.version, installed: choice.installed }
           }
           const current = state.consent ? await validSelection(state) : undefined
-          const installed = await global()
+          const installed = await global(true)
           const local = installed
-            ? await inspect(installed, true).catch(() => undefined)
+            ? await inspect(installed, true).catch((error) => { if (linux && error instanceof InvalidInstall) throw error })
             : state.consent && current
               ? { path: location(current), version: current.version, installed: false, home: dirname(location(current)) }
               : undefined
@@ -542,19 +593,31 @@ export function sharedServerRelease(options: {
         })
         let next = await apply()
         if (next === 'download' && accepted) {
+          step = 'download'
           const binary = await download(accepted, signal, (received) => { status = { state: 'download', ...accepted, received } })
+          step = 'verify'
           staged = await install(accepted, binary, signal)
+          step = 'setup'
           next = await apply()
         }
         if (next === 'confirm') {
+          step = 'manifest'
           plan = await latest(signal)
           signal.throwIfAborted()
           status = { state: 'confirm', version: plan.version, size: plan.size, sha256: plan.sha256 }
         }
       })().catch((error) => {
         enabled = false
-        if (!signal.aborted && !(error instanceof Unavailable))
-          (options.log ?? console.warn)('shared-tsserver setup: ' + String(error))
+        if (!signal.aborted && !(error instanceof Unavailable)) {
+          const code = error instanceof InvalidInstall ? 'PATH_REFUSED' :
+            typeof error?.code === 'string' && /^[A-Z][A-Z0-9_]{0,31}$/.test(error.code) ? error.code : 'FAILED'
+          const path = error instanceof InvalidInstall && error.refusedPath
+          const detail = path ? ' ' + JSON.stringify(path).replace(/[\u007f-\u009f\u2028-\u202e\u2066-\u2069]/g,
+            (char) => '\\u' + char.charCodeAt(0).toString(16).padStart(4, '0')) : ''
+          const log = options.log ?? console.warn
+          log('shared-tsserver ' + (reason === 'enable' ? 'enable' : step) + ': ' + code + detail)
+        }
+        if (error instanceof InvalidInstall) reason = 'enable'
         status = error instanceof Unavailable ? { state: 'unavailable' } : { state: 'failed', reason }
       })
         .finally(() => { running = undefined })

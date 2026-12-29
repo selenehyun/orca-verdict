@@ -54,7 +54,7 @@ declare module 'node:fs/promises' {
   export function rename(from: string, to: string): Promise<void>
   export function mkdir(path: string, options?: { recursive?: boolean; mode?: number }): Promise<unknown>
   export function mkdtemp(prefix: string): Promise<string>
-  export function open(path: string, flags: string): Promise<{ stat(): Promise<Stats>; read(into: Uint8Array, offset: number, length: number, position: number): Promise<{ bytesRead: number }>; close(): Promise<void> }>
+  export function open(path: string, flags: string | number): Promise<{ chmod(mode: number): Promise<void>; stat(): Promise<Stats>; read(into: Uint8Array, offset: number, length: number, position: number): Promise<{ bytesRead: number }>; close(): Promise<void> }>
   export function readdir(path: string): Promise<string[]>
   export function readdir(path: string, options: { withFileTypes: true }): Promise<{ name: string; isFile(): boolean; isDirectory(): boolean }[]>
   export function stat(path: string): Promise<Stats>
@@ -74,7 +74,7 @@ declare module 'node:fs' {
   export function accessSync(path: string, mode: number): void
   export function readlinkSync(path: string): string
   export const realpathSync: { (path: string): string; native(path: string): string }
-  export const constants: { R_OK: number; X_OK: number }
+  export const constants: { R_OK: number; X_OK: number; O_RDONLY: number; O_DIRECTORY: number; O_NOFOLLOW: number }
   export function mkdtempSync(prefix: string): string
   export function mkdirSync(path: string, options?: { recursive?: boolean }): void
   export function renameSync(from: string, to: string): void
@@ -178,6 +178,7 @@ declare function setImmediate(fn: (value?: unknown) => void): unknown
 declare var process: {
   arch: string
   kill(pid: number, signal?: 'SIGTERM' | 'SIGKILL' | 0): true
+  getgid?(): number
   getuid?(): number
   geteuid?(): number
   uptime(): number

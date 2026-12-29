@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import childProcess, { execFileSync } from 'node:child_process'
 import { syncBuiltinESMExports } from 'node:module'
 import { createHash } from 'node:crypto'
-import { access, chmod, chown, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
+import { access, chmod, chown, lstat, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -37,6 +37,73 @@ test('allows only the macOS admin group to write an installed server directory',
   await chown(launcher, process.getuid(), 80)
   await chmod(launcher, 0o770)
   assert.equal((await release.action('restore')).state, 'incompatible')
+})
+
+test('accepts only a proven private Linux group and repairs only owned Verdict folders', async (t) => {
+  const root = await mkdtemp(join(await realpath(process.env.VERDICT_TEST_ROOT ?? homedir()), 'vl-'))
+  const uid = process.getuid(), gid = process.getgid()
+  const home = join(root, 'home')
+  const owned = join(home, '.verdict')
+  const bin = join(home, 'bin\t')
+  const launcher = join(bin, 'shared-tsserver')
+  const previous = process.env.HOME
+  t.after(async () => { process.env.HOME = previous; await rm(root, { recursive: true, force: true }) })
+  process.env.HOME = home
+  await mkdir(bin, { recursive: true })
+  await mkdir(join(owned, 'tsd'), { recursive: true })
+  for (const path of [home, bin, owned, join(owned, 'tsd')]) {
+    await chown(path, uid, gid)
+    await chmod(path, 0o775)
+  }
+  await writeFile(launcher, '', { mode: 0o700 })
+  const own = `owner:x:${uid}:${gid}::/home/owner:/bin/sh\n`
+  let passwd = own, group = `private:x:${gid}:\n`
+  const logs = []
+  const release = sharedServerRelease({
+    global: () => launcher, linuxAccounts: async () => ({ passwd, group }), log: (message) => logs.push(message),
+    version: async () => ({ name: 'shared-tsserver', version: '1.2.3', protocol: 1 })
+  })
+  assert.equal((await release.action('restore')).state, 'ready')
+  const mode = async (path) => (await lstat(path)).mode & 0o777
+  assert.equal(await mode(owned), 0o700)
+  assert.equal(await mode(join(owned, 'tsd')), 0o700)
+  assert.equal(await mode(home), 0o775)
+  assert.equal(await mode(bin), 0o775)
+  // Use a private home so the remaining cases identify the refused program directory.
+  await chmod(home, 0o700)
+  const refused = async () => {
+    assert.deepEqual(await release.action('restore'), { state: 'failed', reason: 'enable' })
+    assert.equal(logs.at(-1), 'shared-tsserver setup: PATH_REFUSED ' + JSON.stringify(bin))
+  }
+  group = `private:x:${gid}:someone\n`
+  await refused()
+  group = `private:x:${gid}:owner\n`
+  passwd += `someone:x:${uid + 1}:${gid}::/home/someone:/bin/sh\n`
+  await refused()
+  passwd = own
+  group = ''
+  await refused()
+  group = `private:x:${gid}:owner\n`
+  passwd = ''
+  await refused()
+  passwd = own
+  await chmod(bin, 0o777)
+  await refused()
+  await chmod(bin, 0o775)
+  const linked = join(root, 'linked')
+  await mkdir(linked)
+  await chmod(linked, 0o775)
+  await rm(owned, { recursive: true })
+  await symlink(linked, owned)
+  assert.deepEqual(await release.action('restore'), { state: 'failed', reason: 'enable' })
+  assert.equal(await mode(linked), 0o775)
+  await assert.rejects(access(join(linked, 'tsd')))
+  const malformed = sharedServerRelease({
+    directory: root, global: () => undefined, request: async () => new Response('fixture-private-value'),
+    log: (message) => logs.push(message),
+  })
+  assert.deepEqual(await malformed.action('enable'), { state: 'failed', reason: 'download' })
+  assert.equal(logs.at(-1), 'shared-tsserver manifest: FAILED')
 })
 
 test('retries a racing hello through the npm launcher and rechecks after removal', {
@@ -457,7 +524,7 @@ test('global precedence and unavailable platforms never request a release', asyn
   await writeFile(candidate, '', { mode: 0o700 })
   const rejected = sharedServerRelease({ directory, request,
     global: () => candidate, version: () => assert.fail('unexpected version probe') })
-  assert.equal((await rejected.action('enable')).state, 'incompatible')
+  assert.equal((await rejected.action('enable')).state, process.platform === 'linux' ? 'failed' : 'incompatible')
   const windows = sharedServerRelease({ platform: 'win32', arch: 'x64', request })
   assert.equal((await windows.action('enable')).state, 'unavailable')
 })

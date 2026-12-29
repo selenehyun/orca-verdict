@@ -154,7 +154,7 @@ export const MCP_POINTER = join(homedir(), MCP_POINTER_PATH)
 async function recordMcpServer(): Promise<void> {
   // A source checkout never redirects the installed MCP server, including a linked Git worktree.
   if (await lstat(fileURLToPath(new URL('../.git', import.meta.url))).catch(() => undefined)) return
-  await mkdir(join(homedir(), DATA_DIR), { recursive: true })
+  await mkdir(join(homedir(), DATA_DIR), { recursive: true, mode: 0o700 })
   await writeAtomic(MCP_POINTER, fileURLToPath(new URL('../mcp/server.mjs', import.meta.url)))
 }
 
