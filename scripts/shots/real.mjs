@@ -11522,9 +11522,19 @@ if (process.argv[5] === 'gh') {
       await conversation()
       await ev(`document.querySelector(${JSON.stringify(row(id))}).click()`)
       await wait(`document.querySelectorAll('.wide ${id === 'code' ? 'pre' : '.gh-snip .editor.modified .view-line'}').length > 1`)
-      const shown = () => ev(`document.querySelectorAll('.wide :is(pre, .gh-snip .editor.modified .view-line)').length`)
-      const was = await shown()
+      const shown = `document.querySelectorAll('.wide :is(pre, .gh-snip .editor.modified .view-line)').length`
+      const was = await ev(shown)
       await ev(`(() => {
+        const load = window.__handlers['gh.load']
+        window.__handlers['gh.load'] = async (input) => {
+          const got = await load(input)
+          if (input.github?.headSha === '${sha}') {
+            window.__handlers['gh.load'] = load
+            // The header shows this URL only after the new head's conversation is applied.
+            got.pr.url += '#loaded-${sha}'
+          }
+          return got
+        }
         window.__gh.pr.headSha = '${sha}'
         window.__handlers['gh.fresh'] = async () => {
           const next = structuredClone(window.__doc.review)
@@ -11533,10 +11543,11 @@ if (process.argv[5] === 'gh') {
           return { review: { ...next, findings: [] } }
         }
       })()`)
-      await refresh()
+      await ev(`document.querySelector('.gh-pr button:last-child').click()`)
       await wait(`window.__doc.review.github.headSha === '${sha}' && window.__doc.review.files[1].hunks[0].lines[0].text === '// Pushed ${sha[0]}' && !document.querySelector('.gh-pr [aria-busy="true"]')`)
-      await sleep(600)
-      assert.deepEqual([await open(), await shown(), await focused(), await ev(`document.querySelector('.diff').inert`)], [true, was, 'wide', true], `a new commit leaves ${id} open`)
+      await wait(`document.querySelector('[data-anchor="btn.ghPr"]')?.title.endsWith('#loaded-${sha}')`)
+      await wait(`document.querySelector('.wide').hidden || ${shown} === ${was}`)
+      assert.deepEqual([await open(), await ev(shown), await focused(), await ev(`document.querySelector('.diff').inert`)], [true, was, 'wide', true], `a new commit leaves ${id} open`)
     }
     // Signed out: what it showed cannot be read, so the code is in front again.
     await reopen()
@@ -18417,26 +18428,32 @@ if (process.argv[5] === 'list-toggle') {
   const assert = (await import('node:assert/strict')).default
   const shot = async (name) => writeFileSync(join(OUT, `${process.env.PREFIX ?? ''}list-toggle-${name}-${mode}-${process.env.THEME ?? 'dark'}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
   const button = `document.querySelector('header.top button')`
+  const stored = `Object.entries(JSON.parse(sessionStorage.getItem('mem') ?? '{}')).find(([k]) => k.startsWith('view:'))?.[1]`
   const state = () => ev(`(() => {
-    const b = ${button}, saved = Object.entries(JSON.parse(sessionStorage.getItem('mem') ?? '{}')).find(([k]) => k.startsWith('view:'))?.[1]
+    const b = ${button}, saved = ${stored}
     return { open: b.getAttribute('aria-expanded') === 'true', drawn: getComputedStyle(document.querySelector('.panel')).visibility === 'visible',
       saved: !!saved?.listCollapsed, scroll: [saved?.scroll?.diff, Math.round(document.querySelector('main.diff').scrollTop)], onButton: document.activeElement === b, hint: [...document.querySelectorAll('.hintbar')].map((e) => e.textContent).join(' ') }
   })()`)
   const b = async (mods = 0) => { await key('b', 'KeyB', mods); await sleep(600) }
   const is = async (open, what) => { const s = await state(); assert.deepEqual([s.open, s.drawn], [open, open], what); return s }
-  await sleep(500)
   if (mode === 'split') {
+    const wait = async (expr) => { for (let i = 0; i < 100; i++) { if (await ev(expr)) return; await sleep(50) } throw new Error('Timed out: ' + expr) }
+    await wait(`${button}?.hasAttribute('aria-expanded') && !!document.querySelector('.panel')`)
     assert.match((await is(false, 'a narrow window folds the list by itself')).hint, /\bB|B를/)
     await shot('narrow')
-    await b()
+    await key('b', 'KeyB')
+    await wait(`${stored}?.listCollapsed === false`)
     assert.equal((await is(true, 'B opens the list a narrow window folded')).saved, false)
-    await b()
+    await key('b', 'KeyB')
+    await wait(`${stored}?.listCollapsed === true`)
     assert.equal((await is(false, 'B folds it again')).saved, true)
-    await b()
+    await key('b', 'KeyB')
+    await wait(`${button}?.getAttribute('aria-expanded') === 'true'`)
     await is(true, 'one press opens the list folded by hand')
     console.log('PASS list-toggle split')
     process.exit(0)
   }
+  await sleep(500)
   await is(true, 'the list starts open')
   assert.deepEqual(await ev(`(() => { const b = ${button}; return [b.title === b.getAttribute('aria-label') + ' (B)', b.getAttribute('aria-keyshortcuts')] })()`), [true, 'B'])
   // The top line that shows, far enough down that the lines and cards above it wrap again.

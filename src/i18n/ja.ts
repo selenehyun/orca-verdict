@@ -276,6 +276,8 @@ export const ja: Catalog = {
   'symbols.unknownWhy': "{name} の定義を特定できませんでした: {why}",
   'symbols.typeWhy': "型が不明です: {why}",
   'symbols.why.packages': "必要なパッケージがインストールされていません",
+  'symbols.why.fetchLimit': '取得の上限に達しました。コミットを読むには、このリポジトリのローカルクローンを Orca で開いてください',
+  'symbols.why.fetch': 'レビュー対象のコミットを GitHub から取得できなかったため',
   'symbols.why.remote': "このコードはローカルクローンではなく GitHub から読み込んだため、一部のファイルだけを読み込みました",
   'symbols.why.limit': "ファイル数、メモリ、または時間の上限に達しました",
   'symbols.none': "「{name}」の定義が見つかりません",

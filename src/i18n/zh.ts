@@ -276,6 +276,8 @@ export const zh: Catalog = {
   'symbols.unknownWhy': "无法确定 {name} 的定义位置：{why}",
   'symbols.typeWhy': "类型未知：{why}",
   'symbols.why.packages': "所需的包未安装",
+  'symbols.why.fetchLimit': '已达到下载上限。如需读取提交，请在 Orca 中打开此仓库的本地克隆',
+  'symbols.why.fetch': '未能从 GitHub 获取评审的提交',
   'symbols.why.remote': "此代码读取自 GitHub 而非本地克隆，因此只读取了部分文件",
   'symbols.why.limit': "已达到文件、内存或时间上限",
   'symbols.none': "未找到“{name}”的定义",
