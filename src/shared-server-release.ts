@@ -97,10 +97,20 @@ export function sharedServerRelease(options: {
   const clock = options.clock ?? Date.now
   const file = 'shared-tsserver-' + platform + '-' + arch + '.gz'
   const available = ['darwin', 'linux'].includes(platform) && ['arm64', 'x64'].includes(arch)
+  const logFailure = (step: string, error: unknown) => {
+    const reported = (error as { code?: unknown } | undefined)?.code
+    const code = error instanceof InvalidInstall ? 'PATH_REFUSED' :
+      typeof reported === 'string' && /^[A-Z][A-Z0-9_]{0,31}$/.test(reported) ? reported : 'FAILED'
+    const path = error instanceof InvalidInstall && error.refusedPath
+    const detail = path ? ' ' + JSON.stringify(path).replace(/[\u007f-\u009f\u2028-\u202e\u2066-\u2069]/g,
+      (char) => '\\u' + char.charCodeAt(0).toString(16).padStart(4, '0')) : ''
+    const log = options.log ?? console.warn
+    log('shared-tsserver ' + step + ': ' + code + detail)
+  }
   const checkouts = new Set<string>()
   let openWorkspaces: string[] = []
   const excluded = () => [...checkouts, ...openWorkspaces]
-  const global = async (reportRefusal = false) => {
+  const global = async (reportRefusal?: (error: InvalidInstall) => void) => {
     openWorkspaces = await options.workspaces?.() ?? []
     if (options.global) return options.global()
 
@@ -115,14 +125,12 @@ export function sharedServerRelease(options: {
       join(homedir(), '.local', 'share', 'pnpm'), join(homedir(), '.local', 'share', 'mise', 'shims'), join(homedir(), '.npm-global', 'bin'), '/opt/homebrew/bin', '/usr/local/bin',
       ...versions.map((name) => join(nvm, name, 'bin'))].filter((bin): bin is string => !!bin)
     const roots = (await Promise.all(openWorkspaces.map(async (path) => [path, await realpath(path).catch(() => path)]))).flat()
-    let refused: InvalidInstall | undefined
     for (const path of findPrograms('shared-tsserver', pathOr(PATH), bins, excluded())) {
       const resolved = await realpath(path).catch(() => path)
       if (roots.some((root) => [path, resolved].some((file) => file.startsWith(root.replace(/\/+$/, '') + '/')))) continue
       try { await trusted(path); return path }
-      catch (error) { if (error instanceof InvalidInstall) refused ??= error }
+      catch (error) { if (error instanceof InvalidInstall) reportRefusal?.(error) }
     }
-    if (reportRefusal && refused) throw refused
   }
   const version = options.version ?? ((path: string) => new Promise<unknown>((resolve, reject) => {
     execProgram(path, ['version', '--json'], { cwd: homedir(), env: sharedServerEnv(path), avoid: excluded(), timeout: 5000, maxBuffer: 16384 }, (err, out) => {
@@ -516,6 +524,12 @@ export function sharedServerRelease(options: {
       const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(120_000)])
       const accepted = plan
       let step = 'setup'
+      let refusalLogged = false
+      const reportRefusal = (error: InvalidInstall) => {
+        if (refusalLogged) return
+        refusalLogged = true
+        logFailure('setup', error)
+      }
       let reason: 'download' | 'enable' = 'download'
       status = { state: 'checking' }
       running = (async () => {
@@ -537,12 +551,16 @@ export function sharedServerRelease(options: {
             status = { state: 'ready', version: choice.version, installed: choice.installed }
           }
           const current = state.consent ? await validSelection(state) : undefined
-          const installed = await global(true)
-          const local = installed
-            ? await inspect(installed, true).catch((error) => { if (linux && error instanceof InvalidInstall) throw error })
-            : state.consent && current
-              ? { path: location(current), version: current.version, installed: false, home: dirname(location(current)) }
-              : undefined
+          let installed = await global(reportRefusal)
+          const installedChoice = installed ? await inspect(installed, true).catch((error) => {
+            if (error instanceof InvalidInstall) {
+              reportRefusal(error)
+              installed = undefined
+            }
+          }) : undefined
+          const local = installedChoice ?? (!installed && state.consent && current
+            ? { path: location(current), version: current.version, installed: false, home: dirname(location(current)) }
+            : undefined)
           const confirmLocal = (choice: SharedServerChoice) => {
             plan = undefined
             localPlan = choice
@@ -609,13 +627,7 @@ export function sharedServerRelease(options: {
       })().catch((error) => {
         enabled = false
         if (!signal.aborted && !(error instanceof Unavailable)) {
-          const code = error instanceof InvalidInstall ? 'PATH_REFUSED' :
-            typeof error?.code === 'string' && /^[A-Z][A-Z0-9_]{0,31}$/.test(error.code) ? error.code : 'FAILED'
-          const path = error instanceof InvalidInstall && error.refusedPath
-          const detail = path ? ' ' + JSON.stringify(path).replace(/[\u007f-\u009f\u2028-\u202e\u2066-\u2069]/g,
-            (char) => '\\u' + char.charCodeAt(0).toString(16).padStart(4, '0')) : ''
-          const log = options.log ?? console.warn
-          log('shared-tsserver ' + (reason === 'enable' ? 'enable' : step) + ': ' + code + detail)
+          logFailure(reason === 'enable' ? 'enable' : step, error)
         }
         if (error instanceof InvalidInstall) reason = 'enable'
         status = error instanceof Unavailable ? { state: 'unavailable' } : { state: 'failed', reason }

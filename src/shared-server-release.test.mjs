@@ -12,6 +12,12 @@ import { gzipSync } from 'node:zlib'
 import { sharedServerRelease } from './shared-server-release.ts'
 import { sharedTypeScript } from './shared-tsserver.ts'
 
+const fixtureManifest = (platform, arch) => Response.json({
+  version: '1.0.0', protocol: 1, files: { [platform + '-' + arch]: {
+    name: `shared-tsserver-${platform}-${arch}.gz`, size: 1, sha256: 'a'.repeat(64)
+  } }
+})
+
 test('allows only the macOS admin group to write an installed server directory', {
   skip: process.platform !== 'darwin' || !process.getgroups().includes(80) || !process.getgroups().some((gid) => gid !== 80)
 }, async (t) => {
@@ -24,19 +30,19 @@ test('allows only the macOS admin group to write an installed server directory',
   await chown(bin, process.getuid(), 80)
   await chmod(bin, 0o770)
   const release = sharedServerRelease({
-    directory, global: () => launcher,
+    directory, global: () => launcher, request: async () => fixtureManifest('darwin', process.arch),
     version: async () => ({ name: 'shared-tsserver', version: '1.2.3', protocol: 1 })
   })
   assert.deepEqual(await release.action('restore'), { state: 'ready', version: '1.2.3', installed: true })
   await chown(bin, process.getuid(), process.getgroups().find((gid) => gid !== 80))
-  assert.equal((await release.action('restore')).state, 'incompatible')
+  assert.equal((await release.action('restore')).state, 'confirm')
   await chown(bin, process.getuid(), 80)
   await chmod(bin, 0o772)
-  assert.equal((await release.action('restore')).state, 'incompatible')
+  assert.equal((await release.action('restore')).state, 'confirm')
   await chmod(bin, 0o770)
   await chown(launcher, process.getuid(), 80)
   await chmod(launcher, 0o770)
-  assert.equal((await release.action('restore')).state, 'incompatible')
+  assert.equal((await release.action('restore')).state, 'confirm')
 })
 
 test('accepts only a proven private Linux group and repairs only owned Verdict folders', async (t) => {
@@ -61,6 +67,7 @@ test('accepts only a proven private Linux group and repairs only owned Verdict f
   const logs = []
   const release = sharedServerRelease({
     global: () => launcher, linuxAccounts: async () => ({ passwd, group }), log: (message) => logs.push(message),
+    platform: 'linux', arch: 'x64', request: async () => fixtureManifest('linux', 'x64'),
     version: async () => ({ name: 'shared-tsserver', version: '1.2.3', protocol: 1 })
   })
   assert.equal((await release.action('restore')).state, 'ready')
@@ -72,8 +79,9 @@ test('accepts only a proven private Linux group and repairs only owned Verdict f
   // Use a private home so the remaining cases identify the refused program directory.
   await chmod(home, 0o700)
   const refused = async () => {
-    assert.deepEqual(await release.action('restore'), { state: 'failed', reason: 'enable' })
-    assert.equal(logs.at(-1), 'shared-tsserver setup: PATH_REFUSED ' + JSON.stringify(bin))
+    const count = logs.length
+    assert.equal((await release.action('enable')).state, 'confirm')
+    assert.deepEqual(logs.slice(count), ['shared-tsserver setup: PATH_REFUSED ' + JSON.stringify(bin)])
   }
   group = `private:x:${gid}:someone\n`
   await refused()
@@ -501,7 +509,7 @@ test('consent, verified staging, independent review connections and rollback', {
 
 })
 
-test('global precedence and unavailable platforms never request a release', async (t) => {
+test('global precedence, refused paths and unavailable platforms', async (t) => {
   const directory = await mkdtemp(join(await realpath(process.env.VERDICT_TEST_ROOT ?? homedir()), 'vg-'))
   t.after(() => rm(directory, { recursive: true, force: true }))
   const launcher = join(directory, 'launcher')
@@ -522,9 +530,9 @@ test('global precedence and unavailable platforms never request a release', asyn
   t.after(() => rm(sticky, { recursive: true, force: true }))
   const candidate = join(sticky, 'shared-tsserver')
   await writeFile(candidate, '', { mode: 0o700 })
-  const rejected = sharedServerRelease({ directory, request,
+  const rejected = sharedServerRelease({ directory, request: async () => fixtureManifest(process.platform, process.arch),
     global: () => candidate, version: () => assert.fail('unexpected version probe') })
-  assert.equal((await rejected.action('enable')).state, process.platform === 'linux' ? 'failed' : 'incompatible')
+  assert.equal((await rejected.action('enable')).state, 'confirm')
   const windows = sharedServerRelease({ platform: 'win32', arch: 'x64', request })
   assert.equal((await windows.action('enable')).state, 'unavailable')
 })
