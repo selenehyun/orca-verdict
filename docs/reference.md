@@ -1021,6 +1021,14 @@ The plugin's MCP server is `verdict`. Its `instructions`, which every agent sess
 A `decide` finding comes back `accepted` with `decision.choice`: fix it that way. A finding that already has `fixed` is answered, unless `fixVerdict` is `reopened`.
 4. **`review_attach_fix`** `{ id, commit?, fixes: [{ findingId, hunks?, choice?, changes: [{ line, findingId? | reason? }] } | { findingId, choice?, noChange }], status: 'done', checks?: [{ name, status, url? }] }`. Every hunk needs a `changes` entry on one of its new lines naming the finding it serves or a one-line reason (≤ 160 chars); unexplained hunks are rejected with a list, and a reason without a finding is shown as such. Run the project's checks first and report them in `checks`; they show in the review header. A finding with `fixVerdict: 'reopened'` was fixed before and the person asked for another fix, or sent another decision since (a dismissed one never shows it): a fix belongs to the decision it was made for. So a fix for a picked option names it in `choice` (required there, with `noChange` too, verbatim; anything but one of the options is refused with the list); one made for an option the person has since changed is kept but still owed. Every accepted finding needs an answer: a fix, or `noChange`, one line (≤ 160 chars) on why nothing has to change, which the card shows for the person to confirm or send back. `status: 'done'` is refused, with the ids, while one has neither or is reopened (pass `fixing` for a part). Do not commit unless asked: without `commit` it records each finding file's uncommitted working-tree diff against HEAD (and HEAD's sha as `fix.base`), and the card shows it as `커밋 전 수정` so the person can check it before anyone commits. With `commit` it takes that commit's diff. `hunks` override either.
 
+## Stacked pull requests
+
+The position by the target branch opens the stack. Choose a row to open that pull request’s review. At the end of **Conversation**, the merge box lists the current pull request and the unmerged pull requests below it.
+
+For eligible pull requests, **Preview stack** appears under the merge button in the review header. Review the list, leave out top layers if needed, and choose **Create stack**. GitHub uses the stack’s target branch for merge rules and runs its checks on each pull request.
+
+Verdict checks the stack again before requesting a merge; GitHub can still change its membership between that check and the request, so Verdict reports GitHub’s result.
+
 ## Develop
 
 Workspace setup builds `.dev-plugin/` once. Verdict Dev uses `.devorcareview` files, the `verdict-dev` MCP server and `Mod+Alt+Shift+G`. It keeps a separate decision ledger and leaves PR auto-open off by default.

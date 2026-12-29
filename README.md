@@ -32,6 +32,8 @@ Approve the install, sign in to `gh`, and pick a pull request from **Verdict** i
   </tr>
 </table>
 
+[Stacked pull requests](docs/features/pull-requests.md#stacked-pull-requests)
+
 ## Read the change
 
 <table width="100%">

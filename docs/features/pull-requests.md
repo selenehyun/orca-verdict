@@ -29,3 +29,7 @@ To open a PR by URL, press **⌘⌥G** (**Ctrl+Alt+G** on Windows and Linux), pa
 You can open a PR in a worktree to work on it locally. Verdict can also open a branch's PR when Orca creates its workspace. See [threads, refresh and other PR actions](../reference.md#github-pull-requests).
 
 When you return to a recently opened review, Verdict can show the last PR and agent details while it reconnects to the review file. It restores unsent reply drafts once it confirms the file. When you come back to an open one, it reads the PR again by itself if the last read failed or is over a minute old.
+
+## Stacked pull requests
+
+For a stacked pull request, choose its position in the review header to open another pull request in the stack. The **Conversation** tab lists what would merge together. The review offers **Preview stack** under the merge action when related pull requests can be linked. [Stacked pull requests](../reference.md#stacked-pull-requests).
