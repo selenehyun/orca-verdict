@@ -14,6 +14,7 @@ const PROTOCOL = 1
 const DAY = 86_400_000
 const MAX = 64 * 1024 * 1024
 class Unavailable extends Error {}
+export class InvalidInstall extends Error {}
 const VERSION = /^(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})$/
 export function sharedServerEnv(path: string) {
   return { ...process.env, PATH: dirname(path) + ':' + pathOr(process.env.PATH) }
@@ -120,7 +121,7 @@ export function sharedServerRelease(options: {
     const info = await lstat(path)
     if ((folder ? !info.isDirectory() : !info.isFile()) || (info.mode & 0o022) ||
       (process.getuid && info.uid !== process.getuid()) || (!folder && info.nlink !== 1))
-      throw new Error('Check the folder and the file before starting it')
+      throw new InvalidInstall('Check the folder and the file before starting it')
     return info
   }
   async function trusted(path: string, folder = false) {
@@ -134,7 +135,7 @@ export function sharedServerRelease(options: {
       // macOS admin members can already act as root, so allow their group write bit on directories.
       const writable = process.platform === 'darwin' && info.isDirectory() && info.gid === 80 ? 0o002 : 0o022
       if ((process.getuid && info.uid !== process.getuid() && info.uid !== 0) ||
-          !info.isSymbolicLink() && (info.mode & writable)) throw new Error('Check the folder and the file before starting it')
+          !info.isSymbolicLink() && (info.mode & writable)) throw new InvalidInstall('Check the folder and the file before starting it')
       if (!info.isSymbolicLink()) aclPaths.push(at)
       const resolved = await realpath(at)
       if (resolved !== at) await walk(resolved)
@@ -144,16 +145,16 @@ export function sharedServerRelease(options: {
     if (process.platform === 'darwin') {
       const permissions = await new Promise<string>((resolve, reject) => {
         execFile('/bin/ls', ['-lde', ...aclPaths], { env: { ...process.env, LC_ALL: 'C' } }, (error, stdout) => {
-          if (error) reject(error)
+          if (error) reject(new Error('Could not list server permissions', { cause: error }))
           else resolve(stdout)
         })
       })
       if (/^\s*\d+:.*\ballow\b.*\b(?:write|append|delete|add_file|add_subdirectory|delete_child|writeattr|writeextattr|writesecurity|chown)\b/m.test(permissions))
-        throw new Error('Check the folder and the file before starting it')
+        throw new InvalidInstall('Check the folder and the file before starting it')
     }
 
     const info = await lstat(await realpath(path))
-    if (folder ? !info.isDirectory() : !info.isFile()) throw new Error('Invalid server path')
+    if (folder ? !info.isDirectory() : !info.isFile()) throw new InvalidInstall('Invalid server path')
   }
   async function locked<T>(run: () => Promise<T>): Promise<T> {
     if (!options.directory) {
@@ -215,8 +216,8 @@ export function sharedServerRelease(options: {
     const path = location(install)
     await trusted(path)
     const info = await privatePath(path, false)
-    if (info.size > MAX * 2 || digest(await readFile(path)) !== install.hash)
-      throw new Error('Check the folder and the file before starting it')
+    if (!(info.mode & 0o100) || info.size > MAX * 2 || digest(await readFile(path)) !== install.hash)
+      throw new InvalidInstall('Check the folder and the file before starting it')
   }
   async function liveSocket(path: string) {
     if (!await lstat(path).then((info) => info.isSocket(), (error) => !['ENOENT', 'ENOTDIR'].includes(error.code))) return false
@@ -297,7 +298,8 @@ export function sharedServerRelease(options: {
   }
   async function validate(state: State, install: Install) {
     try { await verified(install); return true }
-    catch {
+    catch (error) {
+      if (!(error instanceof InvalidInstall) && !['ENOENT', 'ENOTDIR'].includes((error as { code?: string }).code ?? '')) throw error
       if (state.pending === install) delete state.pending
       else delete state.current
       await save(state)
@@ -376,7 +378,7 @@ export function sharedServerRelease(options: {
         } else {
           const install = selected(state)
           if (!state.consent || !install || location(install) !== choice.path) throw new Error('Downloaded server changed')
-          if (!await validate(state, install)) throw new Error('Check the folder and the file before starting it')
+          if (!await validate(state, install)) throw new InvalidInstall('Check the folder and the file before starting it')
         }
         const connection = await dial()
         status = { state: 'ready', version: choice.version, installed: choice.installed }
@@ -389,15 +391,8 @@ export function sharedServerRelease(options: {
         return connection
       })
     },
-    async failed(choice: SharedServerChoice) {
-      if (!enabled) return
-      status = { state: 'failed', reason: 'start' }
-      if (!choice.installed) await locked(async () => {
-        const state = await read()
-        if (locationOf(state.pending) !== choice.path) return
-        delete state.pending
-        await save(state)
-      })
+    failed() {
+      if (enabled) status = { state: 'failed', reason: 'start' }
     },
     stop() {
       enabled = false

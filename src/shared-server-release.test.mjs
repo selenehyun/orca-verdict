@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict'
+import childProcess, { execFileSync } from 'node:child_process'
+import { syncBuiltinESMExports } from 'node:module'
 import { createHash } from 'node:crypto'
 import { access, chmod, chown, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:net'
@@ -238,6 +240,63 @@ test('consent, one download, verified staging, update and rollback', { timeout: 
   assert.equal((await lagging.choose()).version, '1.1.0')
   // A damaged newer candidate must not make an older consent replace the valid install.
   await client.connect(pending, new AbortController().signal, async () => {})
+  const stateFile = join(directory, 'state.json')
+  if (process.platform === 'darwin') {
+    const saved = await readFile(stateFile, 'utf8')
+    const exec = childProcess.execFile
+    childProcess.execFile = (file, args, ...rest) => {
+      if (file === '/bin/ls' && args.includes(pending.path)) {
+        queueMicrotask(() => rest.at(-1)(Object.assign(new Error('spawn'), { code: 'ENOENT' })))
+      } else return exec(file, args, ...rest)
+    }
+    syncBuiltinESMExports()
+    try {
+      await assert.rejects(client.connect(pending, new AbortController().signal, () => assert.fail('unchecked server dialed')))
+    } finally {
+      childProcess.execFile = exec
+      syncBuiltinESMExports()
+    }
+    assert.equal(await readFile(stateFile, 'utf8'), saved)
+    await access(pending.path)
+  }
+  const life = new AbortController()
+  const shared = sharedTypeScript(life.signal, () => {}, client)
+  t.after(() => life.abort())
+  execFileSync('git', ['init', '--quiet', '--template=', directory])
+  const sha = 'a'.repeat(40)
+  const source = { sha, key: sha, commit: sha, gitRoot: directory, disk: directory,
+    tree: async () => ['sample.ts'], read: async () => ['const first = 1\nconst second = 2'] }
+  const definition = (loaded) => shared.find('review', 'head', source, 'definition',
+    { path: 'sample.ts', line: 1, col: 7, word: 'first' }, life.signal, loaded)
+  async function serve(choice, line, beforeDefinition) {
+    const dir = join(choice.home, '.shared-tsserver', 'run')
+    await mkdir(dir, { recursive: true, mode: 0o700 })
+    const socketPath = join(dir, 'server.sock')
+    const peers = new Set()
+    const server = createServer((socket) => {
+      peers.add(socket)
+      socket.on('close', () => peers.delete(socket))
+      let input = ''
+      socket.setEncoding('utf8').on('data', async (chunk) => {
+        input += chunk
+        let end
+        while ((end = input.indexOf('\n')) >= 0) {
+          const { id, method } = JSON.parse(input.slice(0, end))
+          input = input.slice(end + 1)
+          if (method === 'definition') await beforeDefinition?.()
+          const result = method === 'hello' ? { version: 1 } : method === 'openView' ? { viewId: 'sample' } :
+            [{ uri: 'file:///__tsd__/root/sample.ts', range: { start: { line, character: 6 }, end: { line, character: 11 } } }]
+          socket.write(JSON.stringify({ id, result }) + '\n')
+        }
+      })
+    })
+    await new Promise((done) => server.listen(socketPath, done))
+    await chmod(socketPath, 0o600)
+    t.after(() => { for (const peer of peers) peer.destroy(); server.close() })
+    return peers
+  }
+  const oldPeers = await serve(pending, 0)
+  assert.equal((await definition()).places[0].line, 1)
   release = '1.2.0'
   now += 86_400_000
   await client.tick()
@@ -246,12 +305,13 @@ test('consent, one download, verified staging, update and rollback', { timeout: 
   const damagedPending = JSON.parse(await readFile(join(directory, 'state.json'), 'utf8')).pending
   await writeFile(newer.path, 'damaged update')
   assert.equal(await client.changed(pending), true)
-  await assert.rejects(client.connect(newer, new AbortController().signal, () => assert.fail('damaged update dialed')))
+  assert.equal((await definition(true)).places[0].line, 1)
+  assert.equal((await definition()).places[0].line, 1)
+  assert.equal(oldPeers.size, 1)
   assert.equal((await client.choose()).path, pending.path)
   for (let question = 0; question < 3; question++) assert.equal(await client.changed(pending), false)
   release = '1.0.0'
   const stale = sharedServerRelease(options)
-  const stateFile = join(directory, 'state.json')
   const state = JSON.parse(await readFile(stateFile, 'utf8'))
   assert.equal(state.pending, undefined)
   await writeFile(stateFile, JSON.stringify({ ...state, consent: false }))
@@ -264,11 +324,30 @@ test('consent, one download, verified staging, update and rollback', { timeout: 
   now += 86_400_000
   await stale.tick()
   await until(async () => (await stale.choose()).version === '1.2.0')
-  assert.notEqual((await stale.choose()).path, newer.path)
+  const replacement = await stale.choose()
+  assert.notEqual(replacement.path, newer.path)
+  let respond, received
+  const waiting = new Promise((done) => { received = done })
+  const held = new Promise((done) => { respond = done })
+  await serve(replacement, 1, () => { received(); return held })
+  const move = definition()
+  await waiting
+  try {
+    assert.equal(oldPeers.size, 1)
+    assert.equal((await definition(true)).places[0].line, 1)
+  } finally { respond() }
+  assert.equal((await move).places[0].line, 2)
+  assert.equal((await definition(true)).places[0].line, 2)
+  shared.close('review')
   // Roll back the fixture setup for the existing failed-start and cleanup assertions.
   await writeFile(stateFile, JSON.stringify({ ...state, checked: now, current: oldInstall, pending: goodUpdate }))
 
-  await client.failed(pending)
+  await assert.rejects(client.connect(pending, life.signal, async () => { throw new Error('startup failed') }), /startup failed/)
+  client.failed()
+  assert.equal((await client.choose()).path, pending.path)
+  await chmod(pending.path, 0o722)
+  await assert.rejects(client.connect(pending, life.signal, () => assert.fail('untrusted pending dialed')))
+  await chmod(pending.path, 0o700)
   assert.deepEqual(await client.action('status'), { state: 'failed', reason: 'start' })
   assert.equal((await client.choose()).version, old.version)
   const connection = new AbortController().signal
