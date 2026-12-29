@@ -14,6 +14,7 @@ import { storiesOf } from './screens'
 import type { Source } from './symbols'
 
 export const SCREENS_SETTING = 'screenPictures'
+const temporary = /^(?:\/private)?\/(?:(?:var\/)?tmp\/|var\/folders\/[^/]+\/[^/]+\/T\/)/
 
 export function screenRequests(orca: OrcaWorkerApi, sourceOf: (panel: string, where: SymbolWhere) => Promise<Source>, life: AbortSignal, checkoutOf?: (panel: string) => Promise<string | undefined>) {
   /** The runs of this worker, by key; one goes on at a time. */
@@ -113,7 +114,7 @@ export function screenRequests(orca: OrcaWorkerApi, sourceOf: (panel: string, wh
     ending = (async () => {
       await before
       stop.signal.throwIfAborted()
-      const checkouts = await checkoutsOf(p.head.disk, github)
+      const checkouts = (await checkoutsOf(p.head.disk, github)).sort((a, b) => Number(temporary.test(a)) - Number(temporary.test(b)))
       const workspace = p.head.top ?? p.old.top
       const avoid = workspace ? [...new Set([...checkouts, workspace])] : checkouts
       const from = (s: Source) => (s.disk ? fromCheckout(s.disk, s.sha!, avoid) : fromGithub(`${github!.owner}/${github!.repo}`, s.sha!, avoid))
