@@ -13079,6 +13079,10 @@ if (process.argv[5] === 'gh') {
     })()`)
     const stack = '.selection-mark-stack', picker = '.selection-mark-picker:popover-open'
     await wait(`!!document.querySelector('${stack}')?.getClientRects().length`)
+    // The same-screen comparison also exercises the 320 px Unified fallback.
+    if (mode === 'split' && !(process.env.TRACE && Number(process.env.W) === 320)) {
+      assert.ok(await ev(`!!document.querySelector('.monaco-diff-editor.side-by-side ${stack}')`), 'Split shows both sides')
+    }
     await press(stack)
     await wait(`document.activeElement === document.querySelector('${picker} button')`)
     await shot('line-tools-picker')
