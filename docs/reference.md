@@ -1100,7 +1100,9 @@ PERSIST=1 node scripts/shots/real.mjs quiet sample.orcareview unified tabswitch 
 
 Run `sh scripts/shots/film.sh --shoot` from the repository root with Node 24, Chrome and ImageMagick. It builds the editor, shoots the seeded English review and builds the composition in `.shots/film/`. The held frames in `.shots/film/holds/` show what the camera sees.
 
-On GitHub, start **film** with the branch, tag or commit in the `ref` input. The workflow runs `sh scripts/shots/film.sh demo` and uploads the 1920 × 1080 film at 60 fps, a 1280 px preview, a poster, a contact sheet and the source commit.
+Once the **film** workflow is on `main`, a maintainer can run it by hand from Actions. The `ref` input selects the filmed checkout. Use a reviewed branch, tag or commit.
+The demo artifact includes the 1920 × 1080 film at 60 fps, a 1280 px preview, a poster and a contact sheet.
+The seeded review and timeline repeat. Chrome and FFmpeg versions can change pixels or encoding. The output records the filmed commit and the tool versions used. The filming uses no network.
 
 Shoot it again before a release that changes a screen in the film. Compare the contact sheet to the approved film, then play the preview at speed. Look at the button under the pointer, the code and text inside each crop, and the motion between shots. The command stops on missing targets or required text, an out-of-frame target, or an invalid render.
 
