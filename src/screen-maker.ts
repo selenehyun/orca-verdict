@@ -313,9 +313,10 @@ const STILL = `(() => {
   return () => { if (failed) throw new Error('Could not hold the story still') }
 })()`
 type Picture = { png: Uint8Array; sum: string; stable: boolean }
+export type PictureTrace = { story: string; side: 'before' | 'after'; try: number; png?: string; state?: unknown; error?: 'setup' | 'hold' }
 /** Each story of a build, twice, in a browser of its own that reaches nothing but the build: every request of it, this computer's
  *  own addresses too, goes through the proxy here, which serves only those files. */
-async function photograph(avoid: string[], out: string, stories: Story[], run: string, o: { signal: AbortSignal; side: 'before' | 'after'; done(): void }) {
+async function photograph(avoid: string[], out: string, stories: Story[], run: string, o: { signal: AbortSignal; side: 'before' | 'after'; done(): void; trace?: Order['trace'] }) {
   let origin = ''
   const server = createServer((q, r) => {
     let path = ''
@@ -387,6 +388,7 @@ async function photograph(avoid: string[], out: string, stories: Story[], run: s
     await call('Browser.setDownloadBehavior', { behavior: 'deny' })
     for (const story of stories) try {
       const takes: string[] = []
+      const trace = o.trace && /^spinner\d*$/.test(story.id) ? o.trace : undefined
       for (let take = 0; take < 3 && takes.length < 2; take++) {
         // A page of its own each time: nothing of the one before is left in it.
         const { targetId } = await call('Target.createTarget', { url: 'about:blank' })
@@ -411,6 +413,7 @@ async function photograph(avoid: string[], out: string, stories: Story[], run: s
         }
         const freeze = await page('Runtime.evaluate', { expression: STILL })
         if (freeze.exceptionDetails || !freeze.result?.objectId) {
+          trace?.({ story: story.id, side: o.side, try: take + 1, error: 'setup' })
           await call('Target.closeTarget', { targetId })
           continue
         }
@@ -425,9 +428,20 @@ async function photograph(avoid: string[], out: string, stories: Story[], run: s
           await new Promise((r) => setTimeout(r, 150))
         }
         const { data } = await page('Page.captureScreenshot') as { data: string }
-        const { exceptionDetails } = await page('Runtime.callFunctionOn', { objectId: freeze.result.objectId, functionDeclaration: 'function () { this() }' })
+        const { exceptionDetails, result: observed } = await page('Runtime.callFunctionOn', {
+          objectId: freeze.result.objectId,
+          functionDeclaration: trace ? `function () {
+            const style = getComputedStyle(document.querySelector('#spinner'))
+            const animations = document.getAnimations().map((a) => ({ name: a.animationName, playState: a.playState, currentTime: a.currentTime, pending: a.pending }))
+            try { this() } catch { return { opacity: style.opacity, transform: style.transform, animations, failed: true } }
+            return { opacity: style.opacity, transform: style.transform, animations }
+          }` : 'function () { this() }',
+          ...(trace && { returnByValue: true })
+        })
         await call('Target.closeTarget', { targetId })
-        if (!exceptionDetails) takes.push(data)
+        const failed = exceptionDetails || (trace && observed?.value?.failed)
+        trace?.({ story: story.id, side: o.side, try: take + 1, png: data, state: observed?.value, ...(failed && { error: 'hold' }) })
+        if (!failed) takes.push(data)
       }
       // One too large to be shown is not kept, only what it was.
       const data = takes[1]
@@ -511,6 +525,7 @@ export type Order = {
   checkouts: string[]
   avoid?: string[]
   signal: AbortSignal
+  trace?(attempt: PictureTrace): void
   say(step: Extract<Making, { state: 'running' }>): void
 }
 /** Throws a MakeError, or what `signal` was aborted with. */
@@ -620,7 +635,7 @@ export async function make(o: Order, dir = screensDir()): Promise<MadeScreen[]> 
     const taken: Partial<Record<'before' | 'after', Awaited<ReturnType<typeof photograph>>>> = {}
     for (const b of lists) {
       o.say({ state: 'running', step: 'pictures', done, of })
-      taken[b.name] = await photograph(avoid, b.out, b.stories, run, { signal, side: b.name, done: () => o.say({ state: 'running', step: 'pictures', done: ++done, of }) })
+      taken[b.name] = await photograph(avoid, b.out, b.stories, run, { signal, side: b.name, trace: o.trace, done: () => o.say({ state: 'running', step: 'pictures', done: ++done, of }) })
     }
     signal.throwIfAborted()
     if (!Object.values(taken).some((side) => [...side.values()].some((x) => x.picture))) throw new MakeError('other')

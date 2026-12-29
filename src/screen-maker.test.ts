@@ -7,7 +7,7 @@ import { promisify } from 'node:util'
 import { assert, test } from 'orca/testing'
 import { pixels } from '../scripts/shots/compare.mjs'
 import { hostedTest, jailTest, MAC, NODE } from './test-jail'
-import { fromCheckout, lacks, make, MakeError, managerOf, tidy } from './screen-maker'
+import { fromCheckout, lacks, make, MakeError, managerOf, tidy, type PictureTrace } from './screen-maker'
 
 const folder = async () => realpath(await mkdtemp(join(tmpdir(), 'verdict-screens-')))
 const run = async (file: string, ...args: string[]) => (await promisify(execFile)(file, args)).stdout as string
@@ -198,7 +198,7 @@ jailTest('stopped in any step, it ends soon and leaves neither a process nor a f
 
 /** A project whose `storybook` is a program of its own (.storybook/main.mjs), so it needs no network and does what a hostile one could.
  *  `story`: what each story's page does. `also`: what the build does first, with `out`, its folder. */
-async function madeUp(o: { links?: Record<string, string>; output?: string; story: (side: 'before' | 'after') => Record<string, string>; also?: string; files?: Record<string, string>; lock?: string[] }) {
+async function madeUp(o: { links?: Record<string, string>; output?: string; story: (side: 'before' | 'after') => Record<string, string>; also?: string; files?: Record<string, string>; lock?: string[]; trace?(attempt: PictureTrace): void }) {
   const dir = await folder()
   const top = join(dir, 'repo')
   await mkdir(top)
@@ -236,7 +236,7 @@ export default async (out) => {
   const [base, head] = [await commit('before'), await commit('after')]
   const at = join(dir, 'screens')
   const steps: string[] = []
-  return { dir, top, at, steps, make: (checkouts: string[] = [], signal = AbortSignal.timeout(150_000)) => make({ key: 'k', base, head, project: '', stories: ['Card.stories.js'], build: { command: 'node node_modules/storybook/bin.mjs', output: o.output ?? 'out' }, scripts: false, checkouts, signal, say: (s) => { steps.push(s.step); console.log(s.step, s.side ?? '') } }, at) }
+  return { dir, top, at, steps, make: (checkouts: string[] = [], signal = AbortSignal.timeout(150_000)) => make({ key: 'k', base, head, project: '', stories: ['Card.stories.js'], build: { command: 'node node_modules/storybook/bin.mjs', output: o.output ?? 'out' }, scripts: false, checkouts, signal, trace: o.trace, say: (s) => { steps.push(s.step); console.log(s.step, s.side ?? '') } }, at) }
 }
 const plain = () => ({ plain: `document.body.textContent = 'card'` })
 const failure = (e: unknown) => (e instanceof MakeError ? { why: e.why, side: e.side, out: e.out } : Promise.reject(e))
@@ -376,8 +376,7 @@ jailTest('pictures hold animations still while canvas drawing goes on', async ()
       requestAnimationFrame(record)
     }
     record()`
-  const p = await madeUp({ story: (side) => ({
-    spinner: `
+  const spinner = (side: 'before' | 'after') => `
       document.body.innerHTML = '<style>@keyframes spin { to { transform: rotate(360deg) } }</style>' +
         '<div id="spinner" style="width:80px;height:20px;background:blue"></div>'
       if (${side === 'after'}) {
@@ -386,7 +385,11 @@ jailTest('pictures hold animations still while canvas drawing goes on', async ()
         setTimeout(() => {
           document.querySelector('#spinner').style.animation = 'spin 700ms linear infinite'
         }, 80)
-      }`,
+      }`
+  const spinnerNames = MAC && !('bun' in process.versions) ? ['spinner', ...Array.from({ length: 9 }, (_, i) => `spinner${i + 2}`)] : ['spinner']
+  const traces: PictureTrace[] = []
+  const p = await madeUp({ trace: (attempt) => traces.push(attempt), story: (side) => ({
+    ...Object.fromEntries(spinnerNames.map((name) => [name, spinner(side)])),
     fade: fade(side),
     slowFade: fade(side, true),
     changedFade: fade(side, true, side === 'after' ? 0.4 : 1),
@@ -413,6 +416,24 @@ jailTest('pictures hold animations still while canvas drawing goes on', async ()
   }) })
   try {
     const shots = await p.make()
+    for (const name of spinnerNames) {
+      const attempts = traces.filter((x) => x.story === name)
+      const images = attempts.map((x) => x.png && pixels(Buffer.from(Uint8Array.from(atob(x.png), (c) => c.charCodeAt(0)))))
+      const pairs = []
+      for (let i = 0; i < attempts.length; i++) for (let j = i + 1; j < attempts.length; j++) {
+        const a = images[i], b = images[j]
+        if (!a || !b) continue
+        const left = attempts[i]!, right = attempts[j]!
+        let count = 0, max = 0
+        if (a.width === b.width && a.height === b.height) for (let p = 0; p < a.width * a.height; p++) {
+          const delta = Math.max(...[0, 1, 2].map((c) => Math.abs(a.data[p * a.size + c] - b.data[p * b.size + c])))
+          if (delta) count++
+          max = Math.max(max, delta)
+        }
+        pairs.push({ left: `${left.side}/${left.try}`, right: `${right.side}/${right.try}`, count, max, identical: left.png === right.png })
+      }
+      console.log('Spinner capture diagnosis', JSON.stringify({ name, attempts: attempts.map(({ png, ...rest }) => rest), pairs }))
+    }
     const diagnose = async (shot: (typeof shots)[number]) => {
       assert.ok(shot.base && shot.head, `${shot.name}: missing PNG`)
       const [base, head] = await Promise.all([shot.base, shot.head].map(async (name) => pixels(await readFile(join(p.at, 'made/k', name)))))
@@ -435,7 +456,8 @@ jailTest('pictures hold animations still while canvas drawing goes on', async ()
     const changed = await diagnose(shots.find((s) => s.name === 'changedFade')!)
     assert.ok(changed.count > 0, changed.message)
     assert.deepEqual(Object.fromEntries(shots.map((s) => [s.name, [!!s.base && !!s.head, !!s.same, !!s.unstable]])), {
-      spinner: [true, true, false], fade: [true, true, false], slowFade: [true, true, false], changedFade: [true, false, false], svg: [true, true, false], expands: [true, true, false], canvas: [true, false, true]
+      ...Object.fromEntries(spinnerNames.map((name) => [name, [true, true, false]])),
+      fade: [true, true, false], slowFade: [true, true, false], changedFade: [true, false, false], svg: [true, true, false], expands: [true, true, false], canvas: [true, false, true]
     })
     const png = await readFile(join(p.at, 'made/k', shots.find((s) => s.name === 'expands')!.head!)) as Uint8Array<ArrayBuffer>
     assert.equal(new DataView(png.buffer, png.byteOffset).getUint32(20), 1404)
