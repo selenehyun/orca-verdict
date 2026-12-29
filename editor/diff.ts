@@ -1631,7 +1631,7 @@ export function addZone(
     ed.changeViewZones((a) => a.layoutZone(id))
     measured?.(px)
   }
-  inner.addEventListener('finding-card-resize', (e) => {
+  inner.addEventListener('finding-card-resize', (e) => keepReadingScroll(() => {
     const [was, top] = [zone.heightInPx!, diffEl.scrollTop]
     resize()
     // It grew above the reading place (github.ts showPicture): the browser keeps that place only outside Monaco. All in this
@@ -1639,10 +1639,10 @@ export function addZone(
     const s = (e as CustomEvent).detail === 'above' && [...sections.values()].find((x) => x.host.contains(inner))
     if (!s) return
     fitHeight(s, true)
-    if (restore || diffEl.scrollTop !== top) return // held in place there
-    keepReadingScroll(() => { diffEl.scrollTop = top + zone.heightInPx! - was })
+    if (restore || (holdZone && diffEl.scrollTop !== top)) return // held in place there
+    diffEl.scrollTop = top + zone.heightInPx! - was
     zoneIsDrawn(inner.firstElementChild!)
-  })
+  }))
   let retired = false
   const observer = new ResizeObserver(([entry]) => requestAnimationFrame(() => {
     if (retired) return

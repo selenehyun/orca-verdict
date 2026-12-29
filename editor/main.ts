@@ -1616,7 +1616,7 @@ function placeRead(readCode = false): Place | undefined {
   const no = s.sides.newNos[line - 1]
   return { file, y: yOf({ file, line, no })!, line, ...(no ? { no } : {}) }
 }
-let showing: ((own?: boolean) => boolean) | undefined
+let showing: ((own?: boolean) => boolean) | undefined, correcting = false
 /** A show request cannot take back a move, even after the reader returns. */
 export function readingPlace() {
   const nav = destination, source = review, from = document.activeElement
@@ -1630,21 +1630,23 @@ export function readingPlace() {
     if (travelling || nav !== destination || diffEl.hidden || !source || !review || !sameReview(source, review)
       || sha !== head() || !document.hasFocus() || from?.matches(BOX)
       || (document.activeElement !== document.body && document.activeElement !== from)
-      || (!own && now !== top && !(top > max && Math.abs(now - max) <= 1)
+      || (!own && !correcting && now !== top && !(top > max && Math.abs(now - max) <= 1)
         && !(at && y !== undefined && Math.abs(y - edgeNow() - (at.y - edge)) <= 0.5))) {
       showing = undefined
       return false
     }
-    if (own || now !== top) (top = now, at = placeRead(true), edge = edgeNow())
+    if (own || (!correcting && now !== top)) (top = now, at = placeRead(true), edge = edgeNow())
     return true
   }
   showing = here
   return { here, done: () => { if (showing === here) showing = undefined } }
 }
 export function keepReadingScroll(change: () => void) {
-  showing?.()
-  change()
-  showing?.(true)
+  if (!showing || correcting) return change()
+  const request = showing
+  request()
+  correcting = true
+  try { change() } finally { correcting = false; request(true) }
 }
 addEventListener('focusin', () => showing?.())
 diffEl.addEventListener('scroll', () => (showing?.(), (lineLate = false), undrawn.size && drawSeen(), keepScroll()), { passive: true })
@@ -1703,19 +1705,21 @@ function drawLine(from?: ReturnType<typeof readFrom>) {
       if (now !== at || diffEl.scrollTop !== now) return // held on screen there
     }
     const by = moved + (from?.grown() ?? 0)
-    if (by) keepReadingScroll(() => { diffEl.scrollTop = at + by })
+    if (by) diffEl.scrollTop = at + by
   }
 }
 /** For what changes the height of something in the diff outside a redraw: the code being read stays where it is on screen. */
 export function keepRead(change: () => void) {
-  const from = readFrom()
-  change()
-  drawLine(from)()
+  keepReadingScroll(() => {
+    const from = readFrom()
+    change()
+    drawLine(from)()
+  })
 }
 /** The last file drawn after a return is in (diff.ts). */
 export function allDrawn() {
   if (diffEl.hidden || undrawn.size || !awayDue() || waitsForText(allDrawn)) return
-  drawLine()()
+  keepReadingScroll(() => drawLine()())
 }
 let mapArrival: (() => void) | undefined
 diffEl.addEventListener('scrollend', () => {
@@ -2463,6 +2467,9 @@ function coverPage(on: boolean) {
   for (const el of document.body.children) if (el !== slots.overlay && !el.matches('.question-status')) (el as HTMLElement).inert = on
 }
 export function render() {
+  keepReadingScroll(renderReview)
+}
+function renderReview() {
   drawTab()
   if (!review || !drawn || waitsForText(render)) return
   // Keys act on the current finding, so a walkthrough is always that one's: whatever moved on (a decision, J/K, N, a row) leaves it. So does one whose
@@ -3392,14 +3399,14 @@ cursor = mountCursor({
     render() // also an unsent question to one of them
     refreshBehaviorWidgets() // render leaves the diff alone under a walkthrough
   },
-  hideChangedBehavior: () => {
+  hideChangedBehavior: () => keepReadingScroll(() => {
     if (!review || !behavior) return
     const scroll = diffEl.scrollTop
     behavior = pickedBehavior = undefined
     render()
     refreshBehaviorWidgets()
-    keepReadingScroll(() => { diffEl.scrollTop = scroll })
-  },
+    diffEl.scrollTop = scroll
+  }),
   orderPoint: readingOrder.point,
   orderModeChanged: render,
   review: () => review,
