@@ -25,7 +25,7 @@ import { hasHistory, HISTORY, historySig, historyZone, keepHistoryScroll, openHi
 import { noteHistory, noteLine, noteRemoved, yieldNote } from './line-note'
 import { noteCard } from './note'
 import { drawReach, seekReach, wireReach } from './reach'
-import { apart, apartByKey, drawAnew, drawSlot, drawTogether, dropSlot } from './review-root'
+import { apart, apartByKey, broke, drawAnew, drawSlot, drawTogether, dropSlot } from './review-root'
 import { drawIn, dropDraw, type ReactElement } from './ui'
 import { createElement as jsx } from '../vendor/react/react.js'
 import { SelectionMarks, SelectionTools } from './line-tools'
@@ -77,6 +77,8 @@ export type Section = {
   key: string
   zones: string[]
   cardZones: Added[]
+  /** One of its cards threw: it is drawn again on the next draw. */
+  broken?: boolean
   /** Split view: the empty zones on the original side that keep each card's place there. Monaco's diff editor
    *  lines the two sides up itself, counting these zones and wrapped lines; padding of our own on top made it
    *  pad back, and the space grew with every layout (a file thousands of pixels tall, mostly blank). */
@@ -345,14 +347,13 @@ function drawFile(s: Section, file: ReviewFile, r: Review, fixed: Set<string>, n
   const narrow = room && prefersSplit(file.path) && !split
   const sig = sectionSig(file, r, fixed, news, split, narrow)
   const gapsSig = JSON.stringify(gapSig(file))
-  let whole = true
-  if (s.sig !== sig || s.gapsSig !== gapsSig || !s.editor || s.drawn !== file.hunks || s.syntaxContent !== file.content) {
+  if (s.broken || s.sig !== sig || s.gapsSig !== gapsSig || !s.editor || s.drawn !== file.hunks || s.syntaxContent !== file.content) {
     // Monaco replaces the zones with the cards inside them, which would cancel pointer capture.
     if (deferFindingCardRedraw(s.host, r)) return
     const made = !s.editor
     sameCards = s.sig === sig
     try {
-      whole = updateEditor(s, file, r, news, split, narrow)
+      updateEditor(s, file, r, news, split, narrow)
     } catch (e) {
       reportError(e) // The files after this one still have to be drawn; this one is tried again on the next draw.
       s.sig = undefined
@@ -360,7 +361,7 @@ function drawFile(s: Section, file: ReviewFile, r: Review, fixed: Set<string>, n
     }
     if (made && onlyForm(r, file)) s.drawHead?.()
   }
-  s.sig = whole ? sig : undefined // a card threw: the file is tried again on the next draw
+  s.sig = sig
   s.gapsSig = gapsSig
   s.drawn = file.hunks
   s.syntaxContent = file.content
@@ -601,7 +602,6 @@ function numbers(s: Section, side: 'old' | 'new', nos: Nos) {
   return (n: number) => rows.get(n) ?? String(nos[n - 1] || '')
 }
 
-/** Tells whether no card threw. */
 function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>, split: boolean, narrow: boolean) {
   if (s.behaviorWidgets) s.behaviorWidgets.key = ''
   const look = formLook(file)
@@ -755,7 +755,7 @@ function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>
   decorate(s, file.path, r, news)
   const original = ed.getOriginalEditor(), modified = ed.getModifiedEditor()
   const before = split ? [original.getContentHeight(), modified.getContentHeight()] as const : undefined
-  const whole = placeZones(s, file.path, r)
+  placeZones(s, file.path, r)
   // A shorter pane can clamp Monaco's scroll while the track still includes stale filler from the other pane.
   let aligned = false
   if (before && (original.getContentHeight() < before[0] || modified.getContentHeight() < before[1])) {
@@ -763,7 +763,6 @@ function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>
   }
   fitHeight(s, aligned)
   syncScroll(s) // fitHeight puts it off while one side is longer
-  return whole
 }
 
 // ---- The code a thread without a line was written on (the conversation tab, at full width): one small read-only diff editor each ----
@@ -1574,8 +1573,10 @@ function dropCardZones(s: Section, kept?: Set<HTMLElement>) {
 }
 /** What each .zone-inner was drawn with. */
 const cardsIn = new WeakMap<HTMLElement, ReactElement[]>()
+/** Its cards that are on the page, one element each. */
+const standing = (inner: HTMLElement) => cardsIn.get(inner)!.filter((x) => !broke(x))
 
-/** Cards and notes as view zones under their line, in the modified editor. Tells whether none threw. */
+/** Cards and notes as view zones under their line, in the modified editor. */
 function placeZones(s: Section, path: string, r: Review) {
   const mod = s.editor!.getModifiedEditor()
   const findings = orderFindings(r).filter((f) => f.file === path)
@@ -1618,7 +1619,7 @@ function placeZones(s: Section, path: string, r: Review) {
   // part: then the one with the focus keeps its place on the page, or else the first.
   const had = new Map(keepCards ? s.cardZones.map(({ inner }) => {
     const on = [...inner.children].findIndex((el) => el.contains(document.activeElement))
-    return [cardsIn.get(inner)![Math.max(0, on)]?.key, inner]
+    return [standing(inner)[Math.max(0, on)]?.key, inner]
   }) : [])
   const kept = new Set<HTMLElement>()
   const draw = (at: Cards) => [...at].map(([line, cards]) => {
@@ -1628,7 +1629,7 @@ function placeZones(s: Section, path: string, r: Review) {
     const inner = same ?? h('div', { class: 'zone-inner' })
     if (same) kept.add(same), setReach(same, true)
     // React leaves alone what is drawn with the very element it had. Not when the cards have something new to show.
-    const were = same && sameCards ? cardsIn.get(same)! : []
+    const were = same && sameCards ? standing(same) : []
     cards = cards.map((x) => were.find(({ key }) => key === x.key) ?? x)
     cardsIn.set(inner, cards)
     drawSlot(inner, apartByKey(cards))
@@ -1636,7 +1637,8 @@ function placeZones(s: Section, path: string, r: Review) {
   })
   let zones: ReturnType<typeof draw>[] = []
   // Drawn while the zones before them are still on the page: a thread open at full width leaves a card as high as that one.
-  const whole = drawTogether(() => { zones = [underOld, inline, placed].map(draw) })
+  drawTogether(() => { zones = [underOld, inline, placed].map(draw) })
+  s.broken = zones.flat().some(({ inner }) => cardsIn.get(inner)!.some(broke))
   const drawn = (at: typeof zones[number]) => at.map(({ line, inner }) => {
     // The waiting row replaces the question card while neighboring threads can still fold.
     const sendingCard = sendingHeight && [...inner.children].find((el): el is HTMLElement => el instanceof HTMLElement && el.id === cardId)
@@ -1729,7 +1731,6 @@ function placeZones(s: Section, path: string, r: Review) {
     const box = body.getBoundingClientRect(), text = answer.getBoundingClientRect()
     body.scrollTop += text.height > box.height ? text.top - box.top : Math.max(0, text.bottom - box.bottom)
   })
-  return whole
 }
 
 /** Lays each card's twin and the room above the card, as the two sides' lines and the cards in the new side's column are now (splitTwins). */

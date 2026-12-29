@@ -1054,8 +1054,8 @@ if (process.argv[5] === 'file-heads') {
   await (await import('./file-heads-scene.mjs')).scene({ ev, cdp, mouse, key, sleep, logs })
   process.exit(0)
 }
-if (process.argv[5] === 'review-cards') {
-  await (await import('./review-cards-scene.mjs')).scene({ ev, cdp, sleep, OUT, logs, mode: process.argv[6] })
+if (['review-cards', 'broken-cards'].includes(process.argv[5])) {
+  await (await import('./review-cards-scene.mjs')).scene({ ev, cdp, sleep, OUT, logs, mode: process.argv[6], throws: process.argv[5] === 'broken-cards' })
   process.exit(0)
 }
 if (process.argv[5] === 'markdown-preview') {

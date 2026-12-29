@@ -12,11 +12,14 @@ export function mountReviewRoot(page: ReactNode) {
   drawSlot(document.body, page)
 }
 
-let threw = false
+const threw = new WeakSet<object>()
+/** Whether nothing of `node` is on the page, as it threw in its slot. */
+export const broke = (node: ReactElement) => threw.has(node)
 /** A failed slot retries on its next draw. The DOM of the other slots stays in place. */
 class Slot extends Component<{ node: ReactNode }, { node: ReactNode; given: ReactNode; failed: boolean }> {
   state = { node: this.props.node, given: this.props.node, failed: false }
-  static getDerivedStateFromError() { threw = true; return { failed: true } }
+  static getDerivedStateFromError() { return { failed: true } }
+  componentDidCatch() { threw.add(this.props.node as object) }
   static getDerivedStateFromProps({ node }: { node: ReactNode }, { given }: { given: ReactNode }) { return node === given ? null : { node, given: node, failed: false } }
   render() { return this.state.failed ? null : this.state.node }
 }
@@ -35,18 +38,16 @@ const renderRoot = () => root.render(Array.from(slots.values(), ({ portal }) => 
 
 let together: Set<() => void> | undefined
 const commit = (change: () => void) => void (together ? together.add(change) : flushSync(change))
-/** The slots that `draw` draws, in one commit: each commit goes over all slots, too much for one per file. Tells whether none of them threw. */
-export function drawTogether(draw: () => void): boolean {
-  if (together) return draw(), true // part of a larger one
+/** The slots that `draw` draws, in one commit: each commit goes over all slots, too much for one per file. */
+export function drawTogether(draw: () => void) {
+  if (together) return draw() // part of a larger one
   const changes = together = new Set()
-  threw = false
   try {
     draw()
   } finally {
     together = undefined
-    flushSync(() => changes.forEach((change) => change()))
+    if (changes.size) flushSync(() => changes.forEach((change) => change()))
   }
-  return !threw
 }
 
 /** The same with new elements at each draw, as `drawIn` (ui.tsx): what gives back the focus, the text and the selection (main.ts) counts on that. */

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-export async function scene({ ev, cdp, sleep, OUT, logs, mode }) {
+export async function scene({ ev, cdp, sleep, OUT, logs, mode, throws }) {
   const until = async (expr) => {
     for (let i = 0; i < 160; i++) {
       if (await ev(expr)) return
@@ -114,72 +114,120 @@ export async function scene({ ev, cdp, sleep, OUT, logs, mode }) {
     await refresh(`one.comments[0].body = 'Whole file 0'; two.comments[0].body = 'Whole file 1'; apart.comments[0].body = 'Earlier code'`)
     await sleep(500)
   }
+  /** The skipped line opens and closes: its card leaves and comes back, the box being written in is the same one, and its composition goes on. */
+  const partAndMeet = async (...beside) => {
+    const reply = `document.querySelector('${lines} .zone-inner .gh-reply textarea')`
+    await ev(`${reply}.focus(); true`)
+    await cdp('Input.insertText', { text: 'Half' })
+    await compose('ㅎ')
+    await ev(`window.__box = ${reply}; window.__ended = 0; __box.addEventListener('compositionend', () => { __ended++ }); true`)
+    const edge = `document.querySelector('[data-anchor="gap.src/text.ts.0.bottom"]')`
+    for (const [i, [way, open]] of [['ArrowUp', '1'], ['ArrowDown', '0']].entries()) {
+      await ev(`${edge}.dispatchEvent(new KeyboardEvent('keydown', { key: '${way}', bubbles: true, cancelable: true })); true`)
+      await until(`${edge}.ariaValueNow === '${open}'`)
+      await sleep(300)
+      assert.deepEqual(await ev(`[${reply} === window.__box, document.activeElement === window.__box, window.__box.value, window.__ended, window.__box.closest('.zone-inner')?.childElementCount]`), [true, true, 'Halfㅎ', 0, beside[i]], `${way}: lines that open and close keep the box`)
+    }
+    await cdp('Input.insertText', { text: '하' })
+    await ev(`document.activeElement.select(); document.execCommand('delete'); document.activeElement.blur(); true`)
+  }
+
+  // In a scene of its own, `broken-cards`: before these cards were in the one React root, one that threw took more with it.
+  if (throws) {
+    await press(`${list} .conv-item:has(.gh-thread) .conv-wide`)
+    /** From here on React fails where it writes this text. */
+    const broken = 'Seeded failure'
+    const poison = `(() => {
+      const text = Object.getOwnPropertyDescriptor(Node.prototype, 'textContent'), make = document.createTextNode
+      const check = (x) => { if (String(x).includes('${broken}')) throw new Error('seeded card failure'); return x }
+      Object.defineProperty(Node.prototype, 'textContent', { ...text, set(x) { text.set.call(this, check(x)) } })
+      document.createTextNode = function (x) { return make.call(this, check(x)) }
+      window.__mend = () => { Object.defineProperty(Node.prototype, 'textContent', text); document.createTextNode = make }
+    })()`
+
+    // At full width what throws leaves the page in use.
+    const wide = `document.querySelector('.wide .gh-thread')`
+    for (const [how, seed, left] of [
+      ['in React', poison, 0],
+      ['outside React', `(() => { const { split } = String.prototype; String.prototype.split = function (...args) { if (String(this).includes('${broken}') && new Error().stack.includes('elementOf')) throw new Error('seeded early failure'); return split.apply(this, args) }
+        window.__mend = () => { String.prototype.split = split } })()`, 1]
+    ]) {
+      await ev(seed)
+      await refresh(`one.comments[0].body = 'Drawn after it'; apart.comments[0].body = '${broken}, ${how}'`)
+      await until(`document.querySelector('${above}').textContent.includes('Drawn after it')`)
+      assert.equal(await ev(`Math.sign(${wide}.childElementCount)`), left, how)
+      await ev(`window.__mend(); ${theme}`)
+      await until(`${wide}.textContent.includes('${broken}, ${how}')`)
+      await refresh(`one.comments[0].body = 'Whole file 0'; apart.comments[0].body = 'Earlier code'`)
+      await until(`${wide}.textContent.includes('Earlier code')`)
+    }
+    await press('[data-anchor="wide.close"]')
+
+    // One card of each place throws.
+    await ev(poison)
+    logs.length = 0
+    await ev(`(() => { const r = JSON.parse(window.__text); r.findings[1].title = '${broken}'; window.__replace(JSON.stringify(r)) })()`)
+    await until(`String(${all}).startsWith('2,1,1')`)
+    await refresh(`one.comments[0].body = '${broken}'; apart.comments[0].body = '${broken}'`)
+    await until(`document.querySelectorAll('${above} .gh-thread').length === 1`)
+    await sleep(300)
+    assert.deepEqual(await ev(`[${all}, document.querySelector('${above}').textContent.includes('Whole file 1'), [...document.querySelectorAll('${list} .conv-item')].filter((x) => !x.childElementCount).length, document.querySelectorAll('.diff .file-head .name').length, !!document.querySelector('[data-anchor="bar.send"]')]`),
+      [[1, 1, 1, 3], true, 2, 6, true], 'only the cards that threw are missing')
+    assert.deepEqual(logs.filter((line) => line.startsWith('EXC ')), [], 'the failures are caught')
+    await ev(`window.__mend(); ${theme}`)
+    await until(`String(${all}) === '2,2,1,3' && [...document.querySelectorAll('${list} .conv-item')].every((x) => x.childElementCount)`)
+
+    // What makes the cards of a file is also called outside React. One file that throws there leaves the others.
+    logs.length = 0
+    await ev(`(() => {
+      const { map } = Array.prototype
+      Array.prototype.map = function (...args) { if (new Error().stack.includes('fileCards')) throw new Error('seeded early failure'); return map.apply(this, args) }
+      window.__mend = () => { Array.prototype.map = map }
+      const r = JSON.parse(window.__text); r.findings[1].title = 'After the threads'; window.__replace(JSON.stringify(r))
+    })()`)
+    await until(`document.querySelector('${instead}').textContent.includes('After the threads')`)
+    assert.ok(logs.length && logs.every((line) => line.startsWith('EXC Error: seeded early failure')), `the failure is reported: ${logs.join('\n')}`)
+    await ev(`window.__mend(); ${theme}`)
+
+    await ev(`(() => { const r = JSON.parse(window.__text); r.findings = []; r.notes = []; window.__replace(JSON.stringify(r)) })()`)
+    await onLines()
+    // One throws: the ones beside it stay, also as they change, and it comes back with the next draw.
+    await ev(poison)
+    logs.length = 0
+    await refresh(`one.comments[0].body = '${broken}'; two.comments[0].body = 'Beside it'`)
+    await until(`${cards} === 'card,chip,gh-thread' && ${zone}.textContent.includes('Beside it')`)
+    assert.deepEqual(logs.filter((line) => line.startsWith('EXC ')), [])
+    await ev(`window.__left = [${zone}]; window.__mend(); ${theme}`)
+    await until(`${cards} === 'card,chip,gh-thread,gh-thread'`)
+    await until('window.__left.every((x) => !x.isConnected && !x.childElementCount)')
+
+    // The card on the skipped line throws, before the box being written in: they part and meet as well.
+    await refresh(`one.comments[0].body = 'Whole file 0'`)
+    await until(`!${zone}.textContent.includes('${broken}')`)
+    await ev(poison)
+    await ev(`(() => { const r = JSON.parse(window.__text); r.findings.length = 1; r.findings[0].title = '${broken}'; window.__replace(JSON.stringify(r)) })()`)
+    await until(`${cards} === 'gh-thread,gh-thread'`)
+    await partAndMeet(2, 2)
+    await ev(`window.__mend(); ${theme}`)
+    await until(`${cards} === 'card,gh-thread,gh-thread'`)
+    return console.log('PASS broken-cards')
+  }
+
   await typing('a thread on a whole file', `${above} .gh-thread`, 'two')
   await typing('an entry of the conversation', `${list} .conv-item:has(.gh-thread)`, 'one')
   await press(`${list} .conv-item:has(.gh-thread) .conv-wide`)
   await typing('an entry at full width', '.wide .gh-thread', 'apart')
 
-  /** From here on React fails where it writes this text. */
-  const broken = 'Seeded failure'
-  const poison = `(() => {
-    const text = Object.getOwnPropertyDescriptor(Node.prototype, 'textContent'), make = document.createTextNode
-    const check = (x) => { if (String(x).includes('${broken}')) throw new Error('seeded card failure'); return x }
-    Object.defineProperty(Node.prototype, 'textContent', { ...text, set(x) { text.set.call(this, check(x)) } })
-    document.createTextNode = function (x) { return make.call(this, check(x)) }
-    window.__mend = () => { Object.defineProperty(Node.prototype, 'textContent', text); document.createTextNode = make }
-  })()`
-
-  // At full width a press and the pointer are heard, and what throws there leaves the page in use.
+  // At full width a press and the pointer are heard.
   await press('.wide .gh-thread [data-anchor^="ask:"]')
   await until(`!!document.querySelector('.wide .gh-ask textarea')`)
   await press('.wide .gh-thread [data-anchor^="ask:"]')
   await until(`!document.querySelector('.wide .gh-ask')`)
   const marked = (at) => ev(`document.querySelector('${at}').dispatchEvent(new MouseEvent('mouseenter')); [...document.querySelectorAll('style')].find((el) => el.textContent.startsWith('.host .monaco-editor .gh-range.')).textContent`)
   assert.notEqual(await marked(`${above} .gh-thread`), await marked('.wide .gh-thread'), 'its lines are the ones marked under the pointer')
-  const wide = `document.querySelector('.wide .gh-thread')`
-  for (const [how, seed, left] of [
-    ['in React', poison, 0],
-    ['outside React', `(() => { const { split } = String.prototype; String.prototype.split = function (...args) { if (String(this).includes('${broken}') && new Error().stack.includes('elementOf')) throw new Error('seeded early failure'); return split.apply(this, args) }
-      window.__mend = () => { String.prototype.split = split } })()`, 1]
-  ]) {
-    await ev(seed)
-    await refresh(`one.comments[0].body = 'Drawn after it'; apart.comments[0].body = '${broken}, ${how}'`)
-    await until(`document.querySelector('${above}').textContent.includes('Drawn after it')`)
-    assert.equal(await ev(`Math.sign(${wide}.childElementCount)`), left, how)
-    await ev(`window.__mend(); ${theme}`)
-    await until(`${wide}.textContent.includes('${broken}, ${how}')`)
-    await refresh(`one.comments[0].body = 'Whole file 0'; apart.comments[0].body = 'Earlier code'`)
-    await until(`${wide}.textContent.includes('Earlier code')`)
-  }
-  await ev(`window.__left = [${wide}]; true`)
+  await ev(`window.__left = [document.querySelector('.wide .gh-thread')]; true`)
   await press('[data-anchor="wide.close"]')
   await until(`document.querySelector('.wide').hidden && window.__left.every((x) => !x.isConnected && !x.childElementCount)`)
-
-  // One card of each place throws.
-  await ev(poison)
-  logs.length = 0
-  await ev(`(() => { const r = JSON.parse(window.__text); r.findings[1].title = '${broken}'; window.__replace(JSON.stringify(r)) })()`)
-  await until(`String(${all}).startsWith('2,1,1')`)
-  await refresh(`one.comments[0].body = '${broken}'; apart.comments[0].body = '${broken}'`)
-  await until(`document.querySelectorAll('${above} .gh-thread').length === 1`)
-  await sleep(300)
-  assert.deepEqual(await ev(`[${all}, document.querySelector('${above}').textContent.includes('Whole file 1'), [...document.querySelectorAll('${list} .conv-item')].filter((x) => !x.childElementCount).length, document.querySelectorAll('.diff .file-head .name').length, !!document.querySelector('[data-anchor="bar.send"]')]`),
-    [[1, 1, 1, 3], true, 2, 6, true], 'only the cards that threw are missing')
-  assert.deepEqual(logs.filter((line) => line.startsWith('EXC ')), [], 'the failures are caught')
-  await ev(`window.__mend(); ${theme}`)
-  await until(`String(${all}) === '2,2,1,3' && [...document.querySelectorAll('${list} .conv-item')].every((x) => x.childElementCount)`)
-
-  // What makes the cards of a file is also called outside React. One file that throws there leaves the others.
-  logs.length = 0
-  await ev(`(() => {
-    const { map } = Array.prototype
-    Array.prototype.map = function (...args) { if (new Error().stack.includes('fileCards')) throw new Error('seeded early failure'); return map.apply(this, args) }
-    window.__mend = () => { Array.prototype.map = map }
-    const r = JSON.parse(window.__text); r.findings[1].title = 'After the threads'; window.__replace(JSON.stringify(r))
-  })()`)
-  await until(`document.querySelector('${instead}').textContent.includes('After the threads')`)
-  assert.ok(logs.length && logs.every((line) => line.startsWith('EXC Error: seeded early failure')), `the failure is reported: ${logs.join('\n')}`)
-  await ev(`window.__mend(); ${theme}`)
 
   // What left the review is let go of.
   await ev(`window.__left = [document.querySelector('${instead}'), document.querySelector('${list} .conv-item:has(.gh-thread)')]; true`)
@@ -189,31 +237,7 @@ export async function scene({ ev, cdp, sleep, OUT, logs, mode }) {
 
   await onLines()
   await typing('a card on a line', `${lines} .zone-inner .gh-thread`, 'two')
+  await partAndMeet(3, 4)
 
-  // The skipped line opens and closes: its card leaves and comes back, the box is the same one, and its composition goes on.
-  const reply = `document.querySelector('${lines} .zone-inner .gh-reply textarea')`
-  await ev(`${reply}.focus(); true`)
-  await cdp('Input.insertText', { text: 'Half' })
-  await compose('ㅎ')
-  await ev(`window.__box = ${reply}; window.__ended = 0; __box.addEventListener('compositionend', () => { __ended++ }); true`)
-  const edge = `document.querySelector('[data-anchor="gap.src/text.ts.0.bottom"]')`
-  for (const [way, open, beside] of [['ArrowUp', '1', 3], ['ArrowDown', '0', 4]]) {
-    await ev(`${edge}.dispatchEvent(new KeyboardEvent('keydown', { key: '${way}', bubbles: true, cancelable: true })); true`)
-    await until(`${edge}.ariaValueNow === '${open}'`)
-    await sleep(300)
-    assert.deepEqual(await ev(`[${reply} === window.__box, document.activeElement === window.__box, window.__box.value, window.__ended, window.__box.closest('.zone-inner').childElementCount]`), [true, true, 'Halfㅎ', 0, beside], `${way}: lines that open and close keep the box`)
-  }
-  await cdp('Input.insertText', { text: '하' })
-  await ev(`document.activeElement.select(); document.execCommand('delete'); document.activeElement.blur(); true`)
-
-  // One throws: the ones beside it stay, also as they change, and it comes back with the next draw.
-  await ev(poison)
-  logs.length = 0
-  await refresh(`one.comments[0].body = '${broken}'; two.comments[0].body = 'Beside it'`)
-  await until(`${cards} === 'card,chip,gh-thread' && ${zone}.textContent.includes('Beside it')`)
-  assert.deepEqual(logs.filter((line) => line.startsWith('EXC ')), [])
-  await ev(`window.__left = [${zone}]; window.__mend(); ${theme}`)
-  await until(`${cards} === 'card,chip,gh-thread,gh-thread'`)
-  await until('window.__left.every((x) => !x.isConnected && !x.childElementCount)')
   console.log('PASS review-cards')
 }
