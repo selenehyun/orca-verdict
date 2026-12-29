@@ -1096,6 +1096,22 @@ PERSIST=1 node scripts/shots/real.mjs quiet sample.orcareview unified tabswitch 
 
 `real.mjs` takes `THEME=light`, `W=<width>`, `DSF=2`, `LOC=<locale>` and more (see the query string it builds). Set `CHROME` when Chrome is not at its macOS default path.
 
+#### Shoot the demo film
+
+Run `sh scripts/shots/film.sh --shoot` from the repository root with Node 24, Chrome and ImageMagick. It shoots the seeded review and saves representative frames in `.shots/film/holds/`.
+
+Once **film** is on `main`, run it from Actions with a reviewed branch, tag or commit as the filmed `ref`.
+The demo artifact includes the 1920 × 1080 film at 60 fps, a 1280 px preview, a poster and a contact sheet.
+The seeded review and timeline repeat. Tool versions can change pixels or encoding. The output records the filmed commit and Chrome version. The pages that are filmed load nothing from the network.
+
+Shoot it again before a release that changes a screen in the film. Compare the contact sheet and play the preview at speed to check pointer targets, crops and motion. The command stops on missing targets or required text, an out-of-frame target, or an invalid render.
+
+The agent terminal and pointer are drawn. The GitHub thread, example image pair and worker replies use seeded data. The top tab strip is drawn until a real crop arrives. Put that crop at `scripts/shots/film/orca-tab.png`, 1776 × 68 px, aligned to the left edge of the stage at (72, 212) in the film. Replace it when the Orca chrome changes. The shoot logs the date of the crop's last commit and its age in days.
+
+#### Shoot the README films
+
+Run `sh scripts/shots/film.sh moved` to shoot one film or `sh scripts/shots/film.sh all` to shoot all eight. The other names are `formatting`, `history`, `hover`, `pictures`, `ask`, `review-md` and `usages`. Run locally with the demo's shooting tools and `img2webp`. On GitHub, both the workflow's Branch selection and the filmed `ref` need the README filming command. Both themes go to `.shots/film/readme/<name>/` as WebP, GIF and still PNG. Check the title, action and result in both themes at README width before using a new set of files.
+
 ### Same-screen check
 
 `compare.mjs` plays the same scenes on two commits and reports what a person or the worker would notice: before and after each step, and at the end, the picture, the accessibility tree, the focus, the current row, the scroll, and over the scene what is said, what is sent to the worker, which pages are opened, what is saved or deleted last under each key, how it ends, and the time to the first drawn diff. Use it for a change that must not show, such as [moving a zone to React](zones.md).
