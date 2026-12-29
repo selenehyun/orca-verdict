@@ -579,7 +579,8 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
   .screens-compare .screens-name { flex-basis: 100%; }
 }
 .screens-switch { gap: 6px; }
-.screens .screens-caption { height: 28px; align-items: center; }
+.screens-pair > figure { padding-top: 4px; }
+.screens .screens-caption { height: var(--ctl-h-sm); align-items: center; }
 .screens-caption > span:first-child { overflow: hidden; text-overflow: ellipsis; }
 .screens-caption-tools { display: flex; flex: none; align-items: center; gap: 6px; }
 .screens-paint { position: absolute; inset: 0; background-image: var(--paint); background-size: 100% 100%; pointer-events: none; }
