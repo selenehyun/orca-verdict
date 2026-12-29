@@ -153,7 +153,8 @@ export function openHistory(path: string, anchor: LineAnchor, back: () => void, 
 function show(o: Open, request: ReturnType<typeof readingPlace>) {
   draw()
   render()
-  showOpened(() => open === o ? commitsOf(o)[0] ?? o.el.querySelector<HTMLElement>('[role="feed"]') ?? o.el.querySelector('button') : undefined, 0, request)
+  showOpened(() => open === o ? commitsOf(o)[0] ?? o.el.querySelector<HTMLElement>('[role="feed"]') ?? o.el.querySelector('button') : undefined,
+    0, (field) => field.focus({ preventScroll: true }), request)
 }
 /** The box as it was left for a commit's tab, before the review is drawn again (main.ts). False: these lines are another version's, or not on the page. */
 export function reopenHistory(left: LeftHistory): boolean {

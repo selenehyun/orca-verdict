@@ -5129,6 +5129,11 @@ if (process.argv[5] === 'tutorial') {
     await until(label('4/10'), 'the ask step again')
   }
   await key('?', 'Slash', 8)
+  if (what === 'reduced') {
+    await cdp('Input.insertText', { text: 'x' })
+    assert.equal(await ev(`${box}?.value`), 'x', 'the first letter replaces the selected example')
+    await key('z', 'KeyZ', MOD)
+  }
   await until(`document.activeElement === ${box}`, 'the ask box')
   const text = await ev(`(({ value, selectionStart: a, selectionEnd: b }) => [value, value.slice(a, b)])(${box})`)
   if (what === 'draft') {
@@ -7812,10 +7817,15 @@ if (process.argv[5] === 'sent-composing') {
       await cdp('Page.navigate', { url })
       await ready()
       await open()
+      const first = how === 'key' && ['fileComment', 'fileQuestion', 'comment', 'question', 'reply', 'findingQuestion'].includes(name)
+      if (first) await cdp('Input.insertText', { text: 'ok' })
       await until(`document.activeElement.matches('textarea:not(.inputarea)')`)
-      await sleep(150)
-      await ev('document.activeElement.select()')
-      await cdp('Input.insertText', { text: 'ok' })
+      if (first) assert.equal(await ev('document.activeElement.value'), 'ok', 'the box takes the first typed letters')
+      else {
+        await sleep(150)
+        await ev('document.activeElement.select()')
+        await cdp('Input.insertText', { text: 'ok' })
+      }
       // GitHub answers a Refresh during the syllable, and the redraw waits: the press is made again by itself, but not on a comment that
       // changed on GitHub meanwhile. Saving replaces it.
       const changed = how.startsWith('changed'), waits = changed || how.startsWith('waited')

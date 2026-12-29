@@ -1690,7 +1690,9 @@ export function showInZone(el: Element) {
   return true
 }
 
-export function showOpened(find: () => HTMLElement | null | undefined, wait = 0, { here, done } = readingPlace()) {
+export function showOpened<T extends HTMLElement>(
+  find: () => T | null | undefined, wait: number, shown: (field: T) => void, { here, done } = readingPlace(find)
+) {
   let left = DIFF_ZONE_WAIT, last = performance.now()
   const show = () => {
     const field = find(), now = performance.now(), elapsed = last ? now - Math.max(last, visibilityChanged) : 0
@@ -1703,13 +1705,16 @@ export function showOpened(find: () => HTMLElement | null | undefined, wait = 0,
       if ((left -= elapsed) <= 0) return done()
       if (field && box && here()) {
         keepReadingScroll(() => { if (!showInZone(box)) scrollIntoDiffView(box, { block: 'nearest' }) })
-        if (here() && field.checkVisibility({ visibilityProperty: true }) && !outOfView(field) && !scrolledAway(field) && performance.now() - last < left) field.focus({ preventScroll: true })
+        if (here() && field.checkVisibility({ visibilityProperty: true }) && !outOfView(field) && !scrolledAway(field) && performance.now() - last < left) {
+          shown(field)
+          return done()
+        }
       }
     }
-    if (document.activeElement !== field) requestAnimationFrame(show)
-    else done()
+    requestAnimationFrame(show)
   }
   wait ? setTimeout(show, wait) : requestAnimationFrame(show)
+  return here
 }
 
 /** No text of the box is in view: Monaco hid its zone, only another part of its card is on screen, or the card's own scroll covers it. */

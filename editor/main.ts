@@ -496,6 +496,7 @@ let keysAsked = 0
 let keysRead: Record<string, unknown> | undefined
 /** On their way to Orca: over what was read until it answers, so two quick changes never undo each other. */
 const keysSaving: Record<string, string> = {}
+let showing: ((own?: boolean) => boolean) | undefined, correcting = false
 function applyKeys() {
   if (setKeys(keysRead && { ...keysRead, ...keysSaving })) (cursor?.keysChanged(), refreshWelcomeKeys(), render())
 }
@@ -1616,10 +1617,9 @@ function placeRead(readCode = false): Place | undefined {
   const no = s.sides.newNos[line - 1]
   return { file, y: yOf({ file, line, no })!, line, ...(no ? { no } : {}) }
 }
-let showing: ((own?: boolean) => boolean) | undefined, correcting = false
 export function leaveReadingPlace() { showing = undefined }
 /** A show request cannot take back a move, even after the reader returns. */
-export function readingPlace() {
+export function readingPlace(target?: () => HTMLElement | null | undefined) {
   const source = review, from = document.activeElement
   const sha = source && selectionHead(source)
   const expires = Date.now() + 30_000 // A slow file or quick tab switch can finish without keeping an old request alive.
@@ -1627,10 +1627,10 @@ export function readingPlace() {
   const here = (own = false) => {
     if (showing !== here) return false
     const now = diffEl.scrollTop, max = diffEl.scrollHeight - diffEl.clientHeight
-    const y = at && yOf(at)
+    const y = at && yOf(at), focused = document.activeElement
     if (Date.now() >= expires || travelling || !source || !review || !sameReview(source, review)
-      || sha !== selectionHead(review) || from?.matches(BOX)
-      || (document.activeElement !== document.body && document.activeElement !== from)
+      || sha !== selectionHead(review) || (!target && from?.matches(BOX))
+      || (focused !== document.body && focused !== from && focused !== target?.())
       || (!own && !correcting && now !== top && !(top > max && Math.abs(now - max) <= 1)
         && !(at && y !== undefined && Math.abs(y - edgeNow() - (at.y - edge)) <= 0.5))) {
       showing = undefined
