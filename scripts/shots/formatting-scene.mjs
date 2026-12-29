@@ -267,7 +267,7 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
   const failed = `document.querySelector(${JSON.stringify(file)}).querySelector('[role="alert"] .link')`
   await wait(`${failed}?.checkVisibility()`, 175)
   assert.equal(await ev('window.__heldFormDiffs'), 2, 'one automatic retry')
-  assert.ok(await ev(`${failed}.closest('[role="alert"]').getBoundingClientRect().bottom <= document.querySelector(${JSON.stringify(file + ' .track')}).getBoundingClientRect().top`),
+  assert.ok(await ev(`${failed}.closest('[role="alert"]').getBoundingClientRect().bottom <= document.querySelector(${JSON.stringify(file + ' .host')}).getBoundingClientRect().top`),
     'the file alert does not cover the code')
   await ev(`window.__resumeFormDiffs(); ${failed}.focus(); ${failed}.click()`)
   assert.equal(await ev(`document.activeElement.matches(${JSON.stringify(file + ' .file-head .name')})`), true)
@@ -282,6 +282,63 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
   await ev(`window.__handlers['review.reload'] = async () => ({ text: ${JSON.stringify(JSON.stringify(JSON.parse(readFileSync(new URL(`./formatting${REVIEW_EXT}`, import.meta.url), 'utf8'))))} });
     window.__pon['review.reloadDisk'].forEach(fn => fn({}))`)
   await wait(`document.querySelector(${JSON.stringify(file)}).innerText.includes('RETRIES\\u00a0=\\u00a05')`)
+
+  {
+    // Start with a long, previewable file. The next commit changes a word, never its length.
+    const originalReview = await ev('window.__text')
+    const long = '.file[aria-label="notes.md"]'
+    const inFile = (sel) => `document.querySelector(${JSON.stringify(long + ' ' + sel)})`
+    const tail = Array.from({ length: 160 }, (_, i) => `Reading tail ${i + 1}`)
+    const before = ['# Notes', '', ...tail, 'Release pending']
+    const after = ['# Notes', '', ...tail, 'Release ready']
+    const review = JSON.parse(originalReview)
+    review.files = [{ path: 'notes.md', status: 'modified', content: { base: before.join('\n') + '\n', head: after.join('\n') + '\n' },
+      hunks: [{ header: '@@ -1,163 +1,163 @@', lines: [
+        ...before.slice(0, -1).map((text, i) => ({ type: 'ctx', oldNo: i + 1, newNo: i + 1, text })),
+        { type: 'del', oldNo: 163, text: before.at(-1) }, { type: 'add', newNo: 163, text: after.at(-1) },
+      ] }] }]
+    await ev(`window.__replace(${JSON.stringify(JSON.stringify(review))})`)
+    const track = inFile('.track'), title = inFile('.file-head .name')
+    await wait(title)
+    await ev(`if (${track}.hidden) ${title}.click()`)
+    const row = `[...${track}.querySelectorAll('.editor.modified .view-line')].find(x => x.textContent.replaceAll(String.fromCharCode(160), ' ') === 'Reading tail 147')`
+    await wait(`(() => {
+      const diff = document.querySelector('main.diff'), at = ${row}
+      const by = at ? at.getBoundingClientRect().bottom - diff.getBoundingClientRect().bottom + 80 : 300
+      if (Math.abs(by) > 2) diff.scrollTop += by
+      return !!at && Math.abs(by) <= 2
+    })()`)
+    await ev(`(() => {
+      const post = Worker.prototype.postMessage
+      window.__restoreLongDiff = () => { Worker.prototype.postMessage = post }
+      Worker.prototype.postMessage = function (message, ...rest) {
+        if (message.method !== '$computeDiff' || !message.args[0].endsWith('/notes.md')) post.call(this, message, ...rest)
+      }
+      const r = JSON.parse(window.__text), f = r.files[0]
+      f.content.head = f.content.head.replace('Release ready', 'Release confirmed')
+      f.hunks[0].lines.at(-1).text = 'Release confirmed'
+      window.__replace(JSON.stringify(r))
+    })()`)
+    const y = await wait(`${row}?.getBoundingClientRect().top`)
+    const note = inFile('[role="alert"]'), retry = inFile('[role="alert"] .link')
+    await wait(`${retry}?.checkVisibility()`, 175)
+    assert.ok(await ev(`[${note}, ${retry}].every(el => {
+      const main = document.querySelector('main.diff').getBoundingClientRect(), r = el.getBoundingClientRect()
+      return r.width > 0 && r.height > 0 && r.top >= main.top && r.bottom <= main.bottom && r.left >= main.left && r.right <= main.right
+    })`), 'the alert and retry stay in view near the end of a long file')
+    assert.equal(await ev(`${row}?.getBoundingClientRect().top`), y, 'the code being read does not move when the alert appears')
+    await ev(`${title}.click()`)
+    assert.equal(await ev(`${retry}?.checkVisibility()`), false, 'no alert for a folded file')
+    await ev(`${title}.click()`)
+    assert.equal(await ev(`${retry}?.checkVisibility()`), true, 'the unfolded file shows the alert again')
+    await ev(`${inFile('[data-anchor="file-view:preview:notes.md"]')}.click()`)
+    await wait(`${inFile('.file-preview h1')}?.textContent === 'Notes'`)
+    assert.equal(await ev(`${retry}?.checkVisibility()`), false, 'no alert in the Markdown preview')
+    await ev(`${inFile('[data-anchor="file-view:code:notes.md"]')}.click()`)
+    assert.equal(await ev(`${retry}?.checkVisibility()`), true, 'returning to code shows the same alert')
+    await ev(`window.__restoreLongDiff(); window.__replace(${JSON.stringify(originalReview)})`)
+    await wait(`document.querySelector(${JSON.stringify(call)})`)
+  }
 
   // Editor settings: as they are shows every line, on again folds them all, also what was opened.
   const choose = async (anchor) => { await ev(`document.querySelector('[data-anchor="${anchor}"]').click()`); await sleep(500) }

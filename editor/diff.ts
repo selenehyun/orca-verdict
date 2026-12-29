@@ -236,7 +236,7 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string, fi
     const preview = canPreview && previewsFile(file.path)
     s.drawHead = () => drawOver(s.head, fileHead(r, file, collapsed, away, marks, canPreview ? {
       view: preview ? 'preview' : 'code', choose: (view) => switchFileView(file.path, view),
-    } : undefined))
+    } : undefined, s.formDiffNote))
     s.drawHead()
     // A file GitHub gave no lines for (binary, no patch, a pure rename) says so instead of an empty editor.
     const cards = () => [...findings.map(findingCard), ...r.notes.filter((n) => n.file === file.path).map(noteCard)]
@@ -495,16 +495,15 @@ const FORM_DIFF_WAIT = 7_000
 function formDiff(s: Section, state: 'shown' | 'waiting' | 'retrying' | 'failed') {
   clearTimeout(s.formDiffTimer)
   s.host.classList.toggle('rediffing-forms', state !== 'shown')
-  if (s.formDiffNote?.contains(document.activeElement)) s.head.querySelector<HTMLElement>('.name')?.focus({ preventScroll: true })
-  s.formDiffNote?.remove()
-  s.formDiffNote = undefined
-  if (state === 'shown') return
-  if (state === 'failed') {
-    s.formDiffNote = h('div', { class: 'hunk-head fail-note', role: 'alert' }, t('diff.marksUnavailable'), ' ',
-      btn(t('action.retry'), { class: 'link' }, () => formDiff(s, 'retrying')))
-    s.head.after(s.formDiffNote)
-    return
+  if (s.formDiffNote || state === 'failed') {
+    if (!s.host.hidden) holdDiff()
+    if (s.formDiffNote?.contains(document.activeElement)) s.head.querySelector<HTMLElement>('.name')?.focus({ preventScroll: true })
+    s.formDiffNote = state === 'failed' ? h('div', { class: 'hunk-head fail-note form-diff-note', role: 'alert' }, t('diff.marksUnavailable'), ' ',
+      btn(t('action.retry'), { class: 'link' }, () => formDiff(s, 'retrying'))) : undefined
+    s.drawHead?.()
+    fitHeight(s, true)
   }
+  if (state === 'shown' || state === 'failed') return
   s.formDiffTimer = window.setTimeout(() => {
     if (s.host.isConnected && s.host.classList.contains('rediffing-forms')) formDiff(s, state === 'waiting' ? 'retrying' : 'failed')
   }, FORM_DIFF_WAIT)

@@ -399,6 +399,8 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 .file-head { margin-bottom: var(--box-end); } .file-head + .gh-top { display: flow-root; margin-top: calc(-1 * var(--box-end)); }
 .file-head { position: sticky; top: -16px; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px; min-height: 44px; background: var(--orca-background); box-shadow: -2px 0 var(--orca-background), 2px 0 var(--orca-background); /* over the box's side lines */ font: 12px var(--code-font); color: var(--orca-muted-foreground); }
 .file.current .file-head { color: var(--orca-foreground); }
+.file-head .form-diff-note { flex-basis: 100%; }
+.file:has(> .track[hidden]) > .file-head .form-diff-note { display: none; }
 .file-head .name { flex: 1 1 120px; min-width: 0; min-height: var(--ctl-h-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; font-weight: 600; }
 .file-head .plus { color: var(--add); } .file-head .minus { color: var(--del); margin-right: 4px; }
 .file-head .plus, .file-head .minus { font-variant-numeric: tabular-nums; white-space: nowrap; }
