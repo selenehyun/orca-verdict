@@ -60,7 +60,7 @@ function Comment({ c, readOnly, short, names, twice, end, wide }: { c: GhComment
     const fallback = file ? [`comment-file:${file}`, `ask-file:${file}`] : ['tab.conversation', 'header.list']
     setDeleting(false)
     void write(on, 'delete', { op: 'delete', commentId: c.id, was }, undefined, undefined,
-      (failed) => focusAnchor(...(failed ? [bin] : threads.some((x) => x.id === threadId) ? next : []), ...fallback))
+      (failed, stillHere) => { if (stillHere) focusAnchor(...(failed ? [bin] : threads.some((x) => x.id === threadId) ? next : []), ...fallback) })
   }
   return (
     <div className="gh-c" id={twice ? undefined : `ghc-${c.id}`}>

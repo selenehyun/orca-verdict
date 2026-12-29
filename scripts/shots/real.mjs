@@ -15560,12 +15560,17 @@ if (process.argv[5] === 'gh') {
         await until("document.activeElement.matches('[data-cancel-delete]')")
         assert.match(await ev('document.activeElement.parentElement.getAttribute("aria-label")'), /[?？]$/)
       }
-      const remove = async (where, fails = false) => {
+      const remove = async (where, fails = false, twice = false) => {
         if (fails) await ev(`window.__deleteMutation = window.__handlers['gh.mutate']; window.__handlers['gh.mutate'] = async () => { throw new Error('Seeded refusal') }`)
         await confirm(where)
         await controlKey('Tab', 8) // Delete is before Cancel.
         await until("document.activeElement.matches('[data-confirm-delete]')")
-        await controlKey('Enter')
+        if (twice) await ev(`(() => {
+          const button = document.activeElement;
+          button.click();
+          button.click();
+        })()`)
+        else await controlKey('Enter')
         if (fails) {
           await until(`document.activeElement.matches('${where}')`)
           await ev(`window.__handlers['gh.mutate'] = window.__deleteMutation`)
@@ -15582,12 +15587,37 @@ if (process.argv[5] === 'gh') {
       await press('[data-anchor="comment-file:src/cart.ts"]')
       await until("document.activeElement.matches('.gh-compose textarea')")
       await key('Escape', 'Escape')
-      await remove(binAt(0))
+      await remove(binAt(0), false, true)
       await until(`document.activeElement.matches('${binAt(1).replace('delete.', 'edit.')}')`)
       await remove(binAt(1), true)
       await remove(binAt(1))
       await until(`document.activeElement.matches('[data-anchor="comment-file:src/cart.ts"]')`)
       assert.deepEqual(await ev('window.__gh.writes.map(m => m.op)'), ['delete', 'delete'])
+      // A failed first read leaves the cached PR visible but still provisional.
+      await ev("sessionStorage.setItem('seed', JSON.stringify({ ...JSON.parse(sessionStorage.getItem('seed') ?? '{}'), copy: true }))")
+      const { identifier } = await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `
+        Object.defineProperty(window, 'orca', { configurable: true, set(value) {
+          Object.defineProperty(window, 'orca', { value, writable: true });
+          window.__handlers['gh.load'] = async () => {
+            await new Promise(resolve => { window.__refuseRead = resolve });
+            throw new Error('Seeded first read refusal');
+          };
+        } });
+      ` })
+      await cdp('Page.reload')
+      await until(`!!window.__refuseRead && !!document.querySelector('${trash}')`)
+      await ev('window.__refuseRead()')
+      await until(`document.querySelector('${trash}')?.getAttribute('aria-disabled') !== 'true'`)
+      const originalBin = await ev(`document.querySelector('${trash}').dataset.anchor`)
+      const original = `${thread} [data-anchor="${originalBin}"]`
+      await confirm(original)
+      await controlKey('Tab', 8)
+      await until("document.activeElement.matches('[data-confirm-delete]')")
+      await controlKey('Enter')
+      await until(`document.activeElement.matches('${original}') && !document.querySelector('${thread} .comment-delete:not([inert])')`)
+      assert.deepEqual(await ev('window.__gh.writes'), [], 'a refused write settles without sending')
+      await ev("sessionStorage.removeItem('seed')")
+      await cdp('Page.removeScriptToEvaluateOnNewDocument', { identifier })
       process.exit(0)
     }
 
