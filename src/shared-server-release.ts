@@ -129,8 +129,10 @@ export function sharedServerRelease(options: {
       if (seen.has(at)) return
       seen.add(at)
       const info = await lstat(at)
+      // macOS admin members can already act as root, so allow their group write bit on directories.
+      const writable = process.platform === 'darwin' && info.isDirectory() && info.gid === 80 ? 0o002 : 0o022
       if ((process.getuid && info.uid !== process.getuid() && info.uid !== 0) ||
-          !info.isSymbolicLink() && (info.mode & 0o022)) throw new Error('Check the folder and the file before starting it')
+          !info.isSymbolicLink() && (info.mode & writable)) throw new Error('Check the folder and the file before starting it')
       if (!info.isSymbolicLink()) aclPaths.push(at)
       const resolved = await realpath(at)
       if (resolved !== at) await walk(resolved)

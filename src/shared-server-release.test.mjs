@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { access, chmod, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
+import { access, chmod, chown, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -9,6 +9,33 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { gzipSync } from 'node:zlib'
 import { sharedServerRelease } from './shared-server-release.ts'
 import { sharedTypeScript } from './shared-tsserver.ts'
+
+test('allows only the macOS admin group to write an installed server directory', {
+  skip: process.platform !== 'darwin' || !process.getgroups().includes(80) || !process.getgroups().some((gid) => gid !== 80)
+}, async (t) => {
+  const directory = await mkdtemp(join(await realpath(process.env.VERDICT_TEST_ROOT ?? homedir()), 'va-'))
+  t.after(() => rm(directory, { recursive: true, force: true }))
+  const bin = join(directory, 'bin')
+  const launcher = join(bin, 'shared-tsserver')
+  await mkdir(bin)
+  await writeFile(launcher, '', { mode: 0o700 })
+  await chown(bin, process.getuid(), 80)
+  await chmod(bin, 0o770)
+  const release = sharedServerRelease({
+    directory, global: () => launcher,
+    version: async () => ({ name: 'shared-tsserver', version: '1.2.3', protocol: 1 })
+  })
+  assert.deepEqual(await release.action('enable'), { state: 'ready', version: '1.2.3', installed: true })
+  await chown(bin, process.getuid(), process.getgroups().find((gid) => gid !== 80))
+  assert.equal((await release.action('enable')).state, 'incompatible')
+  await chown(bin, process.getuid(), 80)
+  await chmod(bin, 0o772)
+  assert.equal((await release.action('enable')).state, 'incompatible')
+  await chmod(bin, 0o770)
+  await chown(launcher, process.getuid(), 80)
+  await chmod(launcher, 0o770)
+  assert.equal((await release.action('enable')).state, 'incompatible')
+})
 
 test('retries a racing hello through the npm launcher and rechecks after removal', {
   timeout: 12_000, skip: !['darwin', 'linux'].includes(process.platform)

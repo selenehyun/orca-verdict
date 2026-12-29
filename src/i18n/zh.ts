@@ -261,7 +261,6 @@ export const zh: Catalog = {
   'walk.liveTag': '即时讲解',
   'walk.liveTagTitle': '针对你的提问即时生成的讲解，不是智能体写的步骤。',
   'symbols.server.beta': "共享类型服务器（测试版）",
-  'symbols.server.scope': "测试版查找类型和定义。",
   'symbols.server.about': "这是一个查找类型信息和定义的独立程序。一个程序处理多个 PR，同时打开多个 PR 时也能减少内存占用。不开启也能照常使用这些功能。",
   'symbols.server.aboutOff': "关闭后，Verdict 会删除已下载的服务器。",
   'symbols.server.confirm': "Verdict 从 GitHub 下载 shared-tsserver {version}（{size} MiB），并自动更新。评审代码保留在这台电脑上。",

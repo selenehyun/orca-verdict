@@ -1180,7 +1180,6 @@ body:has(> .body > .wide:not([hidden])) > :is(.ac, .ac-dim, .ac-tag, .ac-cap, .a
 .cur-about p { margin: 4px 0 0; color: var(--orca-muted-foreground); }
 .cur-about .cur-server-about { color: var(--orca-foreground); }
 .cur-about .cur-server-about + :is(p, section) { margin-top: 8px; }
-.cur-server-hash { overflow-wrap: anywhere; }
 .cur-about .gh-actions { margin-top: 8px; }
 :is(.cur-set, .cur-keep):lang(ko) { word-break: keep-all; }
 @media (max-width: 680px) {

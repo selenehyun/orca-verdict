@@ -265,7 +265,6 @@ export const en = {
   'walk.liveTag': 'Instant explanation',
   'walk.liveTagTitle': 'Made on the spot for your question. Not a step the agent wrote.',
   'symbols.server.beta': "Shared type server (beta)",
-  'symbols.server.scope': "The beta handles types and definitions.",
   'symbols.server.about': "A separate program looks up types and definitions. One program handles several PRs, so opening multiple PRs uses less memory. These features still work with the server off.",
   'symbols.server.aboutOff': "Turning this off deletes the server Verdict downloaded.",
   'symbols.server.confirm': "Verdict downloads shared-tsserver {version} ({size} MiB) from GitHub and updates it automatically. Review code stays on this computer.",

@@ -145,7 +145,6 @@ function Features({ settings }: { settings: CursorSettings }) {
                         onClick={() => { setAt('serverBeta'); serverAction(on ? 'off' : 'enable') }}>
                         <span>{t('symbols.server.beta')}</span><i />
                       </button>
-                      <p className="gh-hint cur-server-status">{t('symbols.server.scope')}</p>
                       {serverLine && <p id="cur-server-status" className="gh-hint cur-server-status" role="status">{serverLine}</p>}
                       {(server.state === 'failed' || on && server.state === 'incompatible') &&
                         <button type="button" className="btn sm" onClick={() => serverAction('enable')}>{t('action.retry')}</button>}
@@ -177,7 +176,6 @@ function Features({ settings }: { settings: CursorSettings }) {
               {server?.state === 'confirm'
                 ? <section role="alertdialog" aria-labelledby="cur-name-serverBeta" aria-describedby="cur-about-serverBeta cur-server-download">
                   <p id="cur-server-download">{t('symbols.server.confirm', { version: server.version, size: (server.size / 1024 ** 2).toLocaleString(locale(), { maximumFractionDigits: 1 }) })}</p>
-                  <p className="cur-server-hash"><code>SHA-256 {server.sha256}</code></p>
                   <div className="gh-row gh-actions">
                     <button type="button" className="btn" data-key="symbolServerBeta.cancel" onClick={() => serverAction('cancel')}>{t('action.cancel')}</button>
                     <button type="button" className="btn primary" onClick={() => serverAction('accept')}>{t('symbols.server.get')}</button>

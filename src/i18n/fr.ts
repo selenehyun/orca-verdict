@@ -261,7 +261,6 @@ export const fr: Catalog = {
   'walk.liveTag': 'Explication immédiate',
   'walk.liveTagTitle': "Créée sur le moment pour votre question. Ce n'est pas une étape écrite par l'agent.",
   'symbols.server.beta': "Serveur de types partagé (bêta)",
-  'symbols.server.scope': "La bêta recherche les types et les définitions.",
   'symbols.server.about': "Un programme distinct recherche les types et les définitions. Un seul programme traite plusieurs PR et utilise moins de mémoire quand elles sont ouvertes en même temps. Ces fonctions restent disponibles sans activer le serveur.",
   'symbols.server.aboutOff': "Si vous désactivez cette option, Verdict supprime le serveur téléchargé.",
   'symbols.server.confirm': "Verdict télécharge shared-tsserver {version} ({size} MiB) depuis GitHub et le met à jour automatiquement. Le code de la revue reste sur cet ordinateur.",

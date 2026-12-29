@@ -261,7 +261,6 @@ export const ja: Catalog = {
   'walk.liveTag': 'その場の説明',
   'walk.liveTagTitle': '質問を受けてその場で作った説明です。エージェントが書いたステップではありません。',
   'symbols.server.beta': "共有型サーバー（ベータ）",
-  'symbols.server.scope': "ベータ版では型と定義を検索します。",
   'symbols.server.about': "型情報や定義を調べるための別のプログラムです。複数のPRを1つのプログラムで処理するため、同時に開いてもメモリ使用量を抑えられます。オフでもこれらの機能はこれまでどおり使えます。",
   'symbols.server.aboutOff': "オフにすると、Verdictがダウンロードしたサーバーを削除します。",
   'symbols.server.confirm': "GitHubからshared-tsserver {version}（{size} MiB）をダウンロードし、新しいバージョンに自動で更新します。レビューのコードはこのコンピューターに残ります。",
