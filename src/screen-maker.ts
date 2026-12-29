@@ -312,7 +312,7 @@ const STILL = `(() => {
   hold()
   return () => { if (failed) throw new Error('Could not hold the story still') }
 })()`
-type Picture = { png: Uint8Array; sum: string; stable: boolean }
+type Picture = { png: Uint8Array; sum: string; stable?: boolean }
 /** Each story of a build, twice, in a browser of its own that reaches nothing but the build: every request of it, this computer's
  *  own addresses too, goes through the proxy here, which serves only those files. */
 async function photograph(avoid: string[], out: string, stories: Story[], run: string, o: { signal: AbortSignal; side: 'before' | 'after'; done(): void }) {
@@ -387,7 +387,6 @@ async function photograph(avoid: string[], out: string, stories: Story[], run: s
     await call('Browser.setDownloadBehavior', { behavior: 'deny' })
     for (const story of stories) try {
       const takes: string[] = []
-      let failed = false
       for (let take = 0; take < 2; take++) {
         // A page of its own each time: nothing of the one before is left in it.
         const { targetId } = await call('Target.createTarget', { url: 'about:blank' })
@@ -413,8 +412,7 @@ async function photograph(avoid: string[], out: string, stories: Story[], run: s
         const freeze = await page('Runtime.evaluate', { expression: STILL })
         if (freeze.exceptionDetails || !freeze.result?.objectId) {
           await call('Target.closeTarget', { targetId })
-          failed = true
-          break
+          continue
         }
         // End events can add content on the next frame after finish().
         await new Promise((r) => setTimeout(r, 150))
@@ -429,18 +427,13 @@ async function photograph(avoid: string[], out: string, stories: Story[], run: s
         const { data } = await page('Page.captureScreenshot') as { data: string }
         const { exceptionDetails } = await page('Runtime.callFunctionOn', { objectId: freeze.result.objectId, functionDeclaration: 'function () { this() }' })
         await call('Target.closeTarget', { targetId })
-        if (exceptionDetails) {
-          failed = true
-          break
-        }
-        takes.push(data)
+        if (!exceptionDetails) takes.push(data)
       }
       // One too large to be shown is not kept, only what it was.
       const data = takes.at(-1)
-      pictures.set(story.id, {
-        ...(data && { picture: { png: data.length * 0.75 > PICTURE_BYTES ? new Uint8Array(0) : Uint8Array.from(atob(data), (c) => c.charCodeAt(0)), sum: keyOf(data), stable: takes.length === 1 || takes[0] === takes[1] } }),
-        ...(failed && { error: 'freeze' })
-      })
+      pictures.set(story.id, data ? {
+        picture: { png: data.length * 0.75 > PICTURE_BYTES ? new Uint8Array(0) : Uint8Array.from(atob(data), (c) => c.charCodeAt(0)), sum: keyOf(data), stable: takes.length === 2 ? takes[0] === takes[1] : undefined }
+      } : { error: 'freeze' })
       o.done()
     } catch (e) {
       throw e instanceof MakeError && e.why === 'browser' ? new MakeError('browser', `${story.title} / ${story.name}`, o.side) : e
@@ -629,13 +622,14 @@ export async function make(o: Order, dir = screensDir()): Promise<MadeScreen[]> 
       o.say({ state: 'running', step: 'pictures', done, of })
       taken[b.name] = await photograph(avoid, b.out, b.stories, run, { signal, side: b.name, done: () => o.say({ state: 'running', step: 'pictures', done: ++done, of }) })
     }
+    signal.throwIfAborted()
+    if (!Object.values(taken).some((side) => [...side.values()].some((x) => x.picture))) throw new MakeError('other')
 
     const fresh = join(run, 'made')
     await mkdir(fresh)
     const shots: MadeScreen[] = []
     for (const [i, s] of order.entries()) {
       const [before, after] = [taken.before?.get(s.id), taken.after?.get(s.id)]
-      const same = before?.picture && before.picture.sum === after?.picture?.sum
       const shot: MadeScreen = { path: s.path, name: s.name }
       for (const [side, x] of [['base', before], ['head', after]] as const) {
         if (x?.error) (shot.errors ??= {})[side] = x.error
@@ -645,7 +639,7 @@ export async function make(o: Order, dir = screensDir()): Promise<MadeScreen[]> 
       }
       if (!shot.errors) {
         if (before?.picture?.stable === false || after?.picture?.stable === false) shot.unstable = true
-        else if (same) shot.same = true
+        else if (before?.picture?.stable && after?.picture?.stable && before.picture.sum === after.picture.sum) shot.same = true
       }
       shots.push(shot)
     }
