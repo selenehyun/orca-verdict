@@ -2,6 +2,7 @@
  *  line numbers and model lines. Pure: the editor and its tests share it. */
 import { fileStatus, type Finding, type ReviewFile } from './format'
 import { TITLE } from './moved'
+import { OPEN_FORM } from './form-spans'
 
 export type Sides = {
   original: string
@@ -53,7 +54,7 @@ export function buildSides(file: ReviewFile): Sides {
         s.newNos.push(l.newNo)
       }
       if (l.type === 'ctx') s.pairs.push([orig.length, mod.length])
-      if (l.type === 'ctx' && l.newNo === undefined && l.oldNo === undefined) s.folds.push(mod.length)
+      if (l.type === 'ctx' && ((l.newNo === undefined && l.oldNo === undefined) || (l.newNo === 0 && l.text === OPEN_FORM))) s.folds.push(mod.length)
     }
   }
   s.original = orig.join('\n')

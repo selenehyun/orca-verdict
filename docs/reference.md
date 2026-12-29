@@ -447,7 +447,7 @@ A line of a `package.json` where a package has another version, or that is gone,
 
 ### Moved code
 
-A block that was cut in one place and pasted in another, in the same file or another file of the review, shows as moved: its lines are blue instead of red and green, numbers included, and a solid blue bar runs at their left through the whole block. Lines changed on the way keep their red and green.
+A block that was cut in one place and pasted in another, in the same file or another file of the review, shows as moved: its lines are blue instead of red and green, numbers included, and a red edge marks the old place and a green edge marks the new one. The arrow shape and the words give the direction too. Lines changed on the way keep their red and green.
 
 A title stands above the block at both ends:
 
@@ -459,7 +459,7 @@ At one spot, an old line and a new one with text in them are one edited line, pa
 
 Press what changed to go to the first such spot, and again for the next one. It is a stop of its own for `Tab`, only where something changed, and keeps the keyboard, so `Enter` goes on. Where lines were only added, the old place has none to show, so it goes to them at the new place.
 
-**View new place**, **View old place** and the back and forward keys show the way: the page moves the last part, down or up, to the other end, and the whole block is lit there for 3 seconds. From far away it leaves out the code between. A key, a press or the wheel stops it. With reduced motion there is no movement, only the light.
+**View new place** and **View old place** bring the block along. Matching lines stay readable while their numbers and signs change, and inserted or removed rows open or close. The page takes the shorter view of a long distance. Blocks that are too large, take too long to prepare or cannot be lined up go directly to the other end. With reduced motion the other end opens without animation. The keyboard and screen reader go to the real title when the move ends.
 
 At the new place, each line that was dropped on the way, and the old text of an edited one, shows as a removed line where it was. It has no line number, as it is no line of this file: copied code, comments and questions leave it out, and a selection may go across it. Only **Copy deleted line** in the menu beside it copies it. In Split it stands on the old side, beside the filler or the line that took its place. The old place keeps its red lines and shows nothing twice.
 
@@ -492,7 +492,7 @@ Changed lines that differ only in form fold into one row that still looks like a
 
 The row names indentation, spaces, line breaks, commas, semicolons, quotes and parentheses, up to three of them and then **other formatting**. Its tooltip, by hover or `Tab`, names them all and says why the lines are folded. When what changed can't be told for sure, such as another kind of line end, the row says **4 lines with only formatting changes**.
 
-Press the row, or `Tab` to it and press `Enter`, to open it; it stays open until the review is closed or that setting is changed. A selection by drag or key that takes in a row opens it and goes on over its lines, so a comment, a question or an explanation gets the code. Find in the editor doesn't look into closed rows. A file with nothing else stays in the diff, and its header says **Only formatting changes**, with what changed as a tooltip.
+Press the row, or `Tab` to it and press `Enter` or `Space`, to open it. The row stays above the opened lines, keeps keyboard focus, and folds the lines again when pressed. A selection by drag or key that takes in a row opens it and goes on over its lines, so a comment, a question or an explanation gets the code. Find in the editor doesn't look into closed rows. A file with nothing else stays in the diff, and its header says **Only formatting changes**, with what changed as a tooltip.
 
 **White space** counts as formatting in every file, as with `git diff -w` and GitHub's **Hide whitespace**: a removed and an added line that are equal without their spaces and tabs fold, whatever the language, also in a string, a comment or a file with a syntax error. Nothing is proven for them, so **such a line can do something else than before**: in Python or YAML another indentation can change what the code does, a Makefile needs its tabs, and in a string the text is another one. The row says **Only indentation changed**, so that you see it. To always see such lines, turn off the kinds that decide about them (**By kind** below): indentation for the white space before a line, spaces for all other white space.
 
@@ -523,7 +523,7 @@ Line counts, **Viewed** and line numbers are those of the plain diff.
 
 An `@@` row stands for the unchanged lines between two hunks, or before the first one. Where lines are skipped, the row is a faint blue band over both columns and their line numbers. In Split both sides open together, and either one can be used:
 
-- **Drag an edge** of the band: the upper one shows the lines that follow the hunk above, the lower one those before the hunk below. Drag back to hide them. The edge stays at the pointer, to half the height of the line there; a line with a card under it opens and closes with its card. At the top or bottom of the view the code scrolls along. The band stays while you drag, also when no line is left.
+- **Drag an edge** of the band: the upper one shows the lines that follow the hunk above, the lower one those before the hunk below. Start in either direction and reverse to hide the lines again. Each edge remembers its opening direction until its lines are all closed. If you opened them with a click or the keyboard, drag away from the band to show more. An outward drag keeps the band in place and moves the adjacent code. An inward drag moves the band and keeps the adjacent code in place. Near the top or bottom of the view, the code scrolls while the band stays under the pointer. A line with a card under it opens and closes with its card.
 - **Click an edge** without dragging: 20 more lines, or what is left. Before the first hunk there is nothing above to go on from, so that band has only its lower edge.
 - **The button** in the line-number column shows all lines that are left, and folds them all again.
 - **Keyboard:** `Tab` goes to the upper edge, the button and the lower edge, once for both sides of Split. On an edge, `↑` and `↓` move it by a line and `Page Up` and `Page Down` by 20; `Home` hides its lines and `End` shows all that are left. `Enter` presses the button.
@@ -1032,7 +1032,7 @@ When there is no installed server, the review asks before downloading from the s
 
 ## Stacked pull requests
 
-The position by the target branch opens the stack. Choose a row to open that pull request’s review. At the end of **Conversation**, the merge box lists the current pull request and the unmerged pull requests below it.
+The position by the target branch opens the stack. Choose a row to open that pull request’s review. At the end of **Conversation**, the merge box lists the whole stack. The merge button counts the current pull request and the unmerged pull requests below it. Pull requests above it stay open after the merge.
 
 For eligible pull requests, **Preview stack** appears under the merge button in the review header. Review the list, leave out top layers if needed, and choose **Create stack**. GitHub uses the stack’s target branch for merge rules and runs its checks on each pull request.
 

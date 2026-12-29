@@ -2,6 +2,15 @@ import assert from 'node:assert/strict'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
+export async function assertStackContained(ev, container) {
+  assert.equal(await ev(`(() => {
+    const list = document.querySelector(${JSON.stringify(container)}).querySelector('.stack-entries')
+    const end = list.getBoundingClientRect().right
+    return [...list.querySelectorAll('.stack-entry, .stack-entry-body, b, small')].every(el => el.getBoundingClientRect().right <= end)
+      && [...list.querySelectorAll('b, small:has(code)')].some(el => el.scrollWidth > el.clientWidth && getComputedStyle(el).textOverflow === 'ellipsis')
+  })()`), true)
+}
+
 export async function assertCurrentRowAtRest(ev, container) {
   assert.equal(await ev(`(() => {
     const rows = [...document.querySelectorAll(${JSON.stringify(container + ' .stack-entry')})]
@@ -50,6 +59,108 @@ export async function scene({ ev, cdp, conversation, sleep, OUT, mode }) {
   const shot = async (name) => {
     const data = (await cdp('Page.captureScreenshot')).data
     writeFileSync(join(OUT, `stack-${name}-${mode}-${process.env.W ?? 1400}.png`), Buffer.from(data, 'base64'))
+  }
+  if (process.env.STACK_VARIANT === 'wide-titles') {
+    await until(has('[data-anchor="btn.ghMerge"]'))
+    if (await ev('document.body.classList.contains("list-collapsed")')) await press('[data-anchor="header.list"]')
+    await conversation()
+    const card = '.stack-merge-box'
+    const checks = []
+    for (const [layer, name] of ['bottom', 'middle', 'top'].entries()) {
+      await ev(`(() => {
+        const current = window.__gh.pr
+        const entries = [
+          { number: 71, title: '카탈로그탐색순서와동기화대상선택규칙'.repeat(8) },
+          { number: 72, title: '상품 분류 화면에서 기존 필터를 복원하는 흐름을 정리하고 목록을 다시 불러오는 조건을 조정' },
+          { number: 73, title: '가격과 재고를 함께 편집할 때 이전 선택과 검색 조건이 유지되도록 목록의 갱신 순서를 조정' }
+        ].map((row, index) => ({
+          ...row, number: index === ${layer} ? current.number : row.number,
+          head: current.headSha, state: 'OPEN', branch: 'catalog/' + 'inventory-selection-and-filter-restoration-'.repeat(5) + index
+        }))
+        const stack = { number: 1, base: 'main', target: 'catalog', readOnly: false, queued: false,
+          methods: ['SQUASH'], method: 'SQUASH', entries }
+        window.__handlers['gh.stack'] = async () => ({ stack })
+        window.__handlers['gh.mutate'] = async (input) => {
+          window.__stackWrite = input
+          return {}
+        }
+      })()`)
+      await press('[data-anchor="btn.ghRefresh"]')
+      await until(`document.querySelector('${card} [data-anchor="stack.merge"]')?.textContent.startsWith('PR ${layer + 1}개')`)
+      for (const width of [370, 300, 480]) {
+        await ev(`document.querySelector('.body').style.gridTemplateColumns = '${width}px minmax(0, 1fr)'; document.querySelector('${card}').scrollIntoView({ block: 'end' })`)
+        if (width === 370) await shot(name)
+        const layout = await ev(`(() => {
+          const pane = document.querySelector('#list-panel'), box = pane.querySelector('${card}')
+          const rect = box.getBoundingClientRect()
+          const rows = [...box.querySelectorAll('.stack-entry')]
+          const bounds = [...box.querySelectorAll('.stack-entries, .stack-entry, .stack-entry-body, .stack-entry-body b, .stack-entry-body small, .stack-base')]
+          return {
+            width: Math.round(pane.closest('.panel').getBoundingClientRect().width),
+            fits: bounds.every(el => {const b = el.getBoundingClientRect(); return b.left >= rect.left && b.right <= rect.right}),
+            scrolls: pane.scrollWidth !== pane.clientWidth,
+            rows: rows.map(row => Number(/^#(\\d+)/.exec(row.querySelector('small').textContent)[1])),
+            clipped: rows.every(row => [...row.querySelectorAll('b, small:has(code)')].every(el => el.scrollWidth > el.clientWidth && el.title && getComputedStyle(el).textOverflow === 'ellipsis')),
+            above: rows.filter(row => row.hasAttribute('data-outside-merge')).length
+          }
+        })()`)
+        const numbers = [71, 72, 73]
+        numbers[layer] = 1
+        checks.push({ label: `${name}/${width}`, actual: layout,
+          expected: { width, fits: true, scrolls: false, rows: numbers.reverse(), clipped: true, above: 2 - layer } })
+      }
+      if (layer === 0) {
+        await press('[data-anchor="stack.position"]')
+        await until(has('#stack-list:popover-open'))
+        await assertStackContained(ev, '#stack-list')
+        await press('#stack-list [aria-current="true"]')
+      }
+      await ev('delete window.__stackWrite')
+      await press('[data-anchor="stack.merge"]')
+      await until('!!window.__stackWrite')
+      const numbers = [71, 72, 73]
+      numbers[layer] = 1
+      assert.deepEqual(await ev(`(() => {
+        const { expectedHead, mutation } = window.__stackWrite
+        return { op: mutation.op, method: mutation.method, numbers: mutation.stack.entries.map(row => row.number),
+          currentHead: mutation.stack.entries.find(row => row.number === window.__gh.pr.number).head === expectedHead }
+      })()`), { op: 'mergeStack', method: 'SQUASH', numbers, currentHead: true })
+    }
+    assert.deepEqual(checks.map(({ label, actual }) => [label, actual]), checks.map(({ label, expected }) => [label, expected]))
+    await ev(`window.__openStack = window.__handlers['gh.stack']`)
+    for (const [name, states, queued, readOnly, count] of [
+      ['merged-below', ['MERGED', 'OPEN', 'OPEN'], false, false, 1],
+      ['closed-above', ['OPEN', 'OPEN', 'CLOSED'], false, false, 2],
+      ['queued', ['MERGED', 'OPEN', 'OPEN'], true, false, 1],
+      ['read-only', ['OPEN', 'OPEN', 'CLOSED'], false, true, 2]
+    ]) {
+      await ev(`(() => {
+        window.__handlers['gh.stack'] = async () => {
+          const { stack } = await window.__openStack()
+          const entries = stack.entries.map((entry, index) => ({
+            ...entry, number: [71, window.__gh.pr.number, 73][index], state: ${JSON.stringify(states)}[index]
+          }))
+          return { stack: { ...stack, entries, queued: ${queued}, readOnly: ${readOnly} } }
+        }
+        document.querySelector('.body').style.gridTemplateColumns = '300px minmax(0, 1fr)'
+      })()`)
+      await press('[data-anchor="btn.ghRefresh"]')
+      await until(`document.querySelector('${card} [data-anchor="stack.merge"]')?.textContent.startsWith('PR ${count}개')`)
+      await until(`!!document.querySelector('${card} [data-anchor="stack.merge"]')?.hasAttribute('aria-disabled') === ${queued || readOnly}`)
+      const labels = await ev(`[...document.querySelectorAll('${card} .stack-entry')].map(row => {
+        const line = row.querySelector('.stack-reason')
+        return [line?.textContent ?? '', line?.title ?? '', !line || getComputedStyle(line).whiteSpace === 'nowrap' && getComputedStyle(line).textOverflow === 'ellipsis']
+      })`)
+      const excluded = '이번 병합에 포함되지 않아요.'
+      const upper = states[2] === 'CLOSED' ? '닫힌 PR · ' + excluded : excluded
+      const lower = states[0] === 'MERGED' ? '병합됨 · ' + excluded : ''
+      assert.deepEqual(labels, [upper, '', lower].map(label => [label, label, true]), name)
+      if (!queued && !readOnly) {
+        await ev(`document.querySelector('.body').style.gridTemplateColumns = '370px minmax(0, 1fr)'; document.querySelector('${card}').scrollIntoView({ block: 'end' })`)
+        await shot(name)
+      }
+    }
+    return
   }
   await until(has('[data-anchor="btn.ghMerge"]'))
   await shot('before')

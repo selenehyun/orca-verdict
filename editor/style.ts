@@ -118,6 +118,8 @@ input[type="checkbox"]:disabled { opacity: .5; cursor: not-allowed; }
 /* The box's top line and corners, over the code and the title row's last pixel, with the page's colour outside the corners. */
 .track::before { content: ''; position: sticky; z-index: 3; height: calc(var(--orca-radius) + 2px); margin-bottom: calc(var(--box-end) - var(--orca-radius) - 2px); border-radius: var(--orca-radius) var(--orca-radius) 0 0; outline: 1px solid var(--orca-border); box-shadow: 0 0 0 var(--orca-radius) var(--orca-background); clip-path: inset(-2px -2px 2px); /* 2px, or its bottom line shows in a zoomed window */ pointer-events: none; }
 .host { position: sticky; isolation: isolate; border-radius: var(--orca-radius); overflow: hidden; outline: 1px solid var(--orca-border); }
+.host.rediffing-forms .monaco-editor :is(.line-delete-selectable, .inline-deleted-margin-view-zone, .view-overlays .line-delete, .view-overlays .line-insert, .gutter-delete, .gutter-insert, .delete-sign, .insert-sign) { visibility: hidden; }
+.host.rediffing-forms .monaco-editor :is(.char-insert, .char-delete) { background: none; border: 0; }
 /* The halves meet in the box's own line, not in Monaco's shadows. */
 .host .monaco-diff-editor.side-by-side .editor.original { box-shadow: none; }
 .host .monaco-diff-editor.side-by-side .editor.modified { box-shadow: -1px 0 var(--orca-border); }
@@ -129,14 +131,16 @@ input[type="checkbox"]:disabled { opacity: .5; cursor: not-allowed; }
 /* A row with skipped lines, in both columns with their numbers. Opaque, as the grey under it ends at the code. */
 .host .monaco-editor .gap-row { background: color-mix(in srgb, var(--tone-info) 13%, var(--orca-background)); }
 /* On such a row: its button at the end of the line numbers of each column, and its two edges to drag, which leave the buttons free.
-   The line on an edge is as Monaco draws it between unchanged regions; what takes the pointer lies on the row, not on the code beside it. */
+   The line on an edge is as Monaco draws it between unchanged regions; an open edge stays with the code it pulled. */
 /* A file can have hundreds of them: those out of view cost no layout. The edges reach 2 px over the row. */
 .gap-row-on { position: absolute; z-index: 4; top: 0; left: 0; right: 0; pointer-events: none; content-visibility: auto; overflow-clip-margin: 2px; --new-code: calc(var(--code-left) + var(--new-x)); --new-side: calc(var(--code-left) + var(--old-w)); }
+.gap-row-on:has(.gap-edge:is(.extended, .dragging, :hover, :focus-visible)) { content-visibility: visible; }
+.gap-row-on:has(.gap-edge.extended) { z-index: 6; } /* its edge can straddle the padding of a Split card */
 .gap-btn { position: absolute; top: 0; left: calc(var(--new-code) - 24px); display: grid; place-items: center; width: 24px; height: var(--row); padding: 0; border: 0; border-radius: 4px; background: none; color: var(--orca-foreground); cursor: pointer; pointer-events: auto; }
 .gap-btn.old { left: calc(var(--code-left) - 24px); }
 .gap-btn[hidden] { display: none; }
 .gap-btn:is(:hover, :focus-visible) { background: color-mix(in srgb, var(--orca-foreground) 14%, transparent); }
-.gap-edge { position: absolute; left: 0; right: 0; height: 9px; }
+.gap-edge { position: absolute; left: 0; right: 0; height: 9px; transform: translateY(var(--rest, 0px)); }
 .gap-edge.top { top: -2px; }
 .gap-edge.bottom { bottom: -2px; }
 .gap-edge::after { content: ''; position: absolute; left: 0; right: 0; height: 4px; transition: background-color .1s ease-out; }
@@ -151,6 +155,14 @@ input[type="checkbox"]:disabled { opacity: .5; cursor: not-allowed; }
 .gap-edge.n > i { cursor: n-resize; }
 .gap-edge.s > i { cursor: s-resize; }
 .gap-edge.n.s > i { cursor: ns-resize; }
+.gap-edge.dragging::after { transform: translateY(var(--grip, 0px)); }
+.gap-edge:is(:hover, :focus-visible, .dragging)::before {
+  content: ''; position: absolute; left: 50%; top: 50%; z-index: 1; width: 8px; height: 10px;
+  transform: translate(-50%, calc(-50% + var(--grip, 0px)));
+  background: var(--orca-foreground); clip-path: polygon(0 46%, 50% 0, 100% 46%, 65% 46%, 65% 100%, 35% 100%, 35% 46%);
+}
+.gap-edge.s:not(.n)::before { transform: translate(-50%, calc(-50% + var(--grip, 0px))) rotate(180deg); }
+.gap-edge.n.s::before { clip-path: polygon(0 32%, 50% 0, 100% 32%, 65% 32%, 65% 68%, 100% 68%, 50% 100%, 0 68%, 35% 68%, 35% 32%); }
 .gap-btn:focus-visible { outline-offset: -2px; }
 .gap-btn[aria-busy="true"] { opacity: .5; }
 .gap-btn svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
@@ -209,9 +221,9 @@ input[type="checkbox"]:disabled { opacity: .5; cursor: not-allowed; }
 .steps { list-style: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 0; padding: 0; }
 .steps li { display: inline-flex; align-items: center; gap: 4px; }
 .steps .arrow { color: var(--orca-muted-foreground); font-size: 11px; opacity: .7; }
-.step { font: 12px var(--code-font); height: 24px; padding: 0 8px; border-radius: 12px; border: 1px solid var(--ctl-line); background: var(--ctl); color: var(--orca-foreground); white-space: nowrap; }
-.step:hover { border-color: var(--ctl-line-hover); background: var(--ctl-hover); }
-.step[aria-current="true"] { border-color: var(--focus); background: color-mix(in srgb, var(--focus) 18%, var(--surface)); }
+.step { font: var(--ctl-font) var(--code-font); height: var(--ctl-h-sm); padding: 0 8px; border-radius: var(--btn-radius); border: 1px solid var(--btn-line); background: var(--btn); box-shadow: var(--btn-shadow); color: var(--orca-foreground); white-space: nowrap; }
+.step:hover { border-color: var(--orca-muted-foreground); background: var(--btn-hover); }
+.step[aria-current="true"] { border-color: var(--focus); background: var(--btn-hover); }
 .step.unverified { color: var(--orca-muted-foreground); text-decoration: line-through dotted; border-style: dashed; }
 /* Orca's ghost-muted button in its size xs. */
 .link { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-height: var(--ctl-h-sm); padding: 0 8px; border-radius: var(--btn-radius); font-size: var(--ctl-font); font-weight: 500; line-height: 16px; color: var(--orca-muted-foreground); transition: color .15s, background-color .15s; }
@@ -326,9 +338,14 @@ body:has(${SPEAKS}, .line-card:popover-open) .monaco-resizable-hover { display: 
 .lh-commit:focus-visible, .lh-body:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; border-radius: 6px; }
 .lh-commit::before { content: ''; position: absolute; left: 18px; top: 32px; bottom: -6px; border-left: 1px solid var(--orca-border); }
 .lh-commit > .gh-avatar { margin: 2px 0 0; }
-.lh-what { display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; min-height: var(--ctl-h-sm); overflow-wrap: anywhere; } .lh-what .gh-badge { gap: 4px; height: var(--ctl-h-sm); margin-left: auto; background: none; color: var(--focus); cursor: pointer; } .lh-what .gh-badge svg { width: 10px; height: 10px; fill: currentColor; }
+.lh-what { display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; min-height: var(--ctl-h-sm); overflow-wrap: anywhere; }
+.lh-what .gh-badge { gap: 4px; height: var(--ctl-h-sm); margin-left: auto; border-color: var(--btn-line); border-radius: var(--btn-radius); background: var(--btn); box-shadow: var(--btn-shadow); color: var(--focus); cursor: pointer; }
+.lh-what .gh-badge:hover { border-color: var(--orca-muted-foreground); background: var(--btn-hover); }
+html.dark .line-card .gh-badge { background: transparent; }
+.lh-what .gh-badge svg { width: 10px; height: 10px; fill: currentColor; }
 .lh-what .lh-file { margin-left: auto; } .lh-file + .gh-badge { margin-left: 0; }
-.lh-hash { min-height: var(--ctl-h-sm); padding: 0 2px; border: 0; border-radius: 4px; background: none; color: inherit; font: 11px var(--code-font); cursor: pointer; } :is(.lh-hash, .lh-what .gh-badge):hover { background: var(--ctl-hover); }
+.lh-hash { min-height: var(--ctl-h-sm); padding: 0 2px; border: 0; border-radius: var(--btn-radius); background: none; color: var(--orca-muted-foreground); font: var(--chip-font) var(--code-font); cursor: pointer; }
+.lh-hash:hover { background: var(--ghost-hover); color: var(--orca-accent-foreground); }
 .lh-of { grid-column: 2; display: grid; justify-items: start; gap: 6px; min-width: 0; margin-top: 4px; } .lh-of > .gh-hint { margin: 0; } .lh-comments { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-height: var(--ctl-h-sm); } .lh-comments .gh-hint { margin: 0; } .lh-diff, .lh-thread { justify-self: stretch; min-width: 0; }
 .lh-diff { border: 1px solid var(--line); border-radius: 6px; overflow: hidden; } .lh-diff .rows { font: var(--code-size)/1.6 var(--code-font); } .lh-diff .rows + .rows { border-top: 1px solid var(--line); } .lh-diff .row { display: flex; }
 .lh-diff .no { flex: none; min-width: 4ch; padding: 0 8px 0 4px; text-align: right; color: var(--orca-muted-foreground); user-select: none; } .lh-diff .sign { flex: none; width: 2ch; } .lh-diff .code { min-width: 0; font: inherit; tab-size: 4; }
@@ -451,6 +468,8 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 .file-head { margin-bottom: var(--box-end); } .file-head + .gh-top { display: flow-root; margin-top: calc(-1 * var(--box-end)); }
 .file-head { position: sticky; top: -16px; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px; min-height: 44px; background: var(--orca-background); box-shadow: -2px 0 var(--orca-background), 2px 0 var(--orca-background); /* over the box's side lines */ font: 12px var(--code-font); color: var(--orca-muted-foreground); }
 .file.current .file-head { color: var(--orca-foreground); }
+.file-head .form-diff-note { flex-basis: 100%; }
+.file:has(> .track[hidden]) > .file-head .form-diff-note { display: none; }
 .file-head .name { flex: 1 1 120px; min-width: 0; min-height: var(--ctl-h-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; font-weight: 600; }
 .file-head .plus { color: var(--add); } .file-head .minus { color: var(--del); margin-right: 4px; }
 .file-head .plus, .file-head .minus { font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -624,6 +643,21 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 .moved-bar { width: 4px; background: var(--moved); }
 .moved-title { container-type: inline-size; display: flex; align-items: center; gap: 8px; right: 0; box-sizing: border-box; height: var(--row); padding: 0 4px 0 12px; color: var(--orca-foreground); background: color-mix(in srgb, var(--moved) var(--moved-title), var(--orca-background)); font: 12px/var(--row) var(--orca-font-sans); white-space: nowrap; outline: 1px solid transparent; outline-offset: -1px; /* shows in high contrast */ }
 .moved-title.shown-line::after { content: ''; position: absolute; top: 0; left: 0; right: 0; height: var(--block); background: color-mix(in srgb, var(--focus) 28%, transparent); }
+.moved-flight { position: fixed; z-index: 12; overflow: hidden; pointer-events: none; }
+.moved-flight > .host { position: absolute; }
+.moved-title[data-move-side="old"], .moved-bar[data-move-side="old"] { --move-side: var(--del); }
+.moved-title[data-move-side="new"], .moved-bar[data-move-side="new"] { --move-side: var(--add); }
+.moved-bar[data-move-side] { background: var(--move-side); }
+.moved-side-glyph { display: grid; place-items: center; width: 16px; height: 14px; color: var(--move-side); background: color-mix(in srgb, var(--move-side) 17%, var(--orca-background)); }
+.moved-context-wash, .moved-context { position: fixed; z-index: 10; overflow: hidden; pointer-events: none; background: var(--orca-background); }
+.moved-context-wash { z-index: 9; }
+.moved-travel-ground { position: fixed; z-index: 9; pointer-events: none; background: color-mix(in srgb, var(--moved) var(--tint-line), var(--orca-background)); }
+.moved-strip { contain: strict; position: absolute; inset: 0 0 auto; overflow: hidden; transform-origin: top left; }
+.moved-strip > .host { position: absolute; }
+.moved-morph-edge { position: absolute; inset: 0 auto 0 0; width: 4px; transform-origin: top; }
+.moved-morph-old { background: var(--del); }
+.moved-morph-new { background: var(--add); }
+@media (forced-colors: active) { .moved-side-glyph { border: 1px solid currentColor; } }
 .moved-title > * { flex: none; }
 .moved-title svg { display: block; pointer-events: none; }
 /* What gives way, in turn: the folder of the place, the words, the name. The place keeps its line and its file, or the end of the row says nothing. */
@@ -656,9 +690,10 @@ button.moved-count:focus-visible { outline-offset: -2px; }
 @container (max-width: 620px) { .moved-go > span { display: none; } .moved-way { display: block; } }
 @container (max-width: 440px) { .moved-what, .moved-range { display: none; } .moved-place { min-width: max(24px, min(var(--place), var(--digits) + 4) * 1ch + 8px); } }
 /* The place, itself a button, needs the room of the one at the end. */
-@container (max-width: 360px) { .moved-icon, .moved-go, .moved-count > span:first-child { display: none; } .moved-count > span + span { display: inline; } }
+@container (max-width: 360px) { .moved-go, .moved-count > span:first-child { display: none; } .moved-count > span + span { display: inline; } }
 .moved-layer.split > .moved-title.old { right: auto; width: var(--old-w); }
 .host .monaco-editor .form-text { color: transparent !important; }
+.host .monaco-editor .form-line-open { background: var(--ctl-hover); }
 /* As a line that is new, or gone, from end to end: the line's colour with the text's over it. */
 .host .monaco-editor .form-line-old { --was: var(--vscode-diffEditor-removedLineBackground); --is: var(--was); --was-text: var(--vscode-diffEditor-removedTextBackground); --is-text: var(--was-text); }
 .host .monaco-editor .form-line-new { --was: var(--is); --is: var(--vscode-diffEditor-insertedLineBackground); --was-text: var(--is-text); --is-text: var(--vscode-diffEditor-insertedTextBackground); }
@@ -740,7 +775,8 @@ div.revisit b { color: color-mix(in srgb, var(--tone-caution) 80%, var(--orca-fo
 .meta .st.agreed { font-size: 11px; padding: 0 6px; border-radius: 4px; box-shadow: inset 0 0 0 1px var(--ctl-line); }
 .card-foot.options .opts { display: flex; flex-wrap: wrap; gap: 6px; flex: 1 1 100%; }
 .card-foot.options .btn.opt { height: auto; min-height: 28px; padding: 4px 8px 4px 10px; text-align: left; white-space: normal; }
-.card-foot.options .btn.opt[aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--focus); background: color-mix(in srgb, var(--focus) 12%, var(--ctl)); }
+.card-foot.options .btn.opt[aria-pressed="true"] { border-color: var(--focus); background: color-mix(in oklab, var(--orca-foreground) 12%, transparent); box-shadow: var(--btn-shadow); }
+html.dark .card-foot.options .btn.opt[aria-pressed="true"] { background: var(--orca-accent); }
 .fix-hunk + .fix-hunk { border-top: 1px dashed var(--line); }
 .fix-hunk .hunk-note { padding: 4px 10px; font-size: 12px; color: var(--orca-muted-foreground); }
 .fix-hunk.loose { box-shadow: inset 3px 0 0 var(--tone-caution); }
@@ -1353,6 +1389,7 @@ html.dark .skill-chip:hover { background: var(--ghost-hover); } html.dark .skill
    and marks that are only a colour keep it. */
 @media (forced-colors: active) {
   .host .monaco-diff-editor.side-by-side .editor.modified { border-left: 1px solid; }
+  .lh-what .gh-badge:hover { text-decoration: underline; }
   :is([aria-current="true"], [aria-current="step"], [aria-pressed="true"], [aria-selected="true"], [aria-checked="true"]:not([role="switch"])) { outline: 2px solid Highlight; outline-offset: -2px; }
   :is([aria-current="true"], [aria-current="step"], [aria-pressed="true"], [aria-selected="true"], [aria-checked="true"]:not([role="switch"])):focus-visible { outline-width: 4px; }
   .dot, .cdot, .agent-dot, .summary-dot, .selection-mark-point, .hot-edge, .gap-edge::after, .host [class*='form-edge'], .moved-bar, .host .gm::before, .zone-link::before, .zone-link::after, .panel .row::before, .meter span, .covbar i, .ac-swatches button, [role="switch"] > i { forced-color-adjust: none; }
@@ -1611,9 +1648,12 @@ button.stack-entry-body:focus-visible { outline-offset: -2px; }
 .stack-ref { display: inline-flex; align-items: center; gap: 4px; border-radius: var(--btn-radius); }
 code.stack-ref { padding: 0 6px; background: var(--ctl); color: var(--orca-foreground); }
 .stack-base { align-items: center; }
+.stack-base > .stack-ref { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stack-entry:is([data-outside-merge], [data-closed]) .stack-entry-body { color: var(--orca-muted-foreground); }
+.stack-entry-body .stack-reason[title] { white-space: nowrap; }
 .stack-header { display: inline-flex; align-items: center; gap: 4px; }
 .stack-pop { position: fixed; inset: auto; margin: 0; width: min(352px, calc(100vw - 16px)); max-height: calc(100dvh - 160px); overflow: auto; padding: var(--btn-radius) 0; border: 0; border-radius: var(--btn-radius); background: var(--orca-popover); color: var(--orca-foreground); box-shadow: var(--pop-shadow); white-space: normal; }
-.stack-merge-box { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--orca-border); border-radius: var(--btn-radius); margin: 12px 8px; background: var(--surface); }
+.stack-merge-box { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 12px; border: 1px solid var(--orca-border); border-radius: var(--btn-radius); margin: 12px 8px; background: var(--surface); }
 .stack-merge-box .stack-entries { border: 0; }
 .stack-merge-box .gh-merge-line { display: flex; align-items: flex-start; flex-direction: column; }
 .stack-exclude { flex: none; margin-inline-end: 8px; }

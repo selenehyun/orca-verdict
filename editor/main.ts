@@ -24,6 +24,7 @@ import { ReviewLoadError } from './launcher'
 import { createRoot, flushSync, type Root } from '../vendor/react/react-dom.js'
 import { drawWindow, dropWindow, windowDialog } from './window'
 import { onFrame, onFull, PIECE, bindSettles, frameRequest, ofTab, pendingActions, sent, tab, waits, whole, why, store } from './pending'
+import { showMoves } from './moved'
 import { css, reviewOrderCss } from './style'
 import { type Action as KeyAction, actionOf, coded, codeOf, isKeySetting, type Key, locale, setKeys, setLocale, t, text as textOf } from '../src/i18n'
 import { acceptDiskUpdate, adoptKept, diskTags, draftSlot, readDrafts, giveBack, held, merged as mergedWith, mergedHere, mergesFor, recallSubmission, revertToDisk, sameAsShown, start, submitting, withSubmission } from './sync'
@@ -37,13 +38,13 @@ import { refreshBehaviorWidgets, applyTheme, backToBox, colour, DIFF_PAD, DIFF_Z
 import { type FormKind, KINDS } from '../src/form-spans'
 import { foldAgain, hiddenLines, openForm, rowsIn, shownFile, standIns } from './forms'
 import { addLive, askLive, cachedFileText, fixPending, focusCurrent, costKey, keepRemovedAgentQuestions, hasStop, layoutWalk, leaveReview, leaveWalk, delta, pendingAgentRequests, questionOf, dropFailedChecks, gh, listenExplain, live, type Live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, stopKey, stopNow, trailFile, walk, openAnswerWalk, readCitation, walkAtShownStop, walkFinding, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
-import { drawRest, drawSeen, undrawn } from './diff'
+import { drawRest, drawSeen, redrawFile, undrawn } from './diff'
 import { showFileCode } from './preview'
 import { modKey } from '../src/cursor/geometry'
 import { commitTab, drawTab, wireCommitTab } from './commit-tab'
 import { followHistory, type LeftHistory, reopenHistory, wireHistory } from './line-history'
 import { hideNote } from './line-note'
-import { hideTypeHover, wireSymbols } from './symbols'
+import { hideTypeHover, jumpToMoved, wireSymbols } from './symbols'
 import { appearDialog } from './appear'
 import { wireTips } from './tip'
 import { orcaCss } from '../vendor/orca-ui/orca-ui.js'
@@ -352,12 +353,26 @@ export const scrollBehavior = (): ScrollBehavior => {
 }
 /** Ends the travel that is under way. */
 let travelling: (() => void) | undefined
+let reviewMoved: (() => void) | undefined
+let pendingMoved: { path: string; side: 'old' | 'new'; line: number; label: string; expires: number; origin: MovedTravel['origin'] } | undefined
 let finishFarTravel: (() => boolean) | undefined
 let resumeFarTravel: (() => void) | undefined
 export const farTravelActive = () => !!finishFarTravel
 export const cancelFarTravel = () => { if (farTravelActive()) travelling?.() }
 const jumping = () => !!travelling || performance.now() - jumpedAt < 1600
 const TRAVEL_MS = 420
+export type MovedTravel = {
+  label: string
+  pressed: number
+  origin: { diffTop: number; label: string }
+  picture?(): {
+    screenTop: number
+    cover(): void
+    prepare(section: Section): ((part: number) => void) | undefined
+    cleanup(): void
+  } | undefined
+  done(): void
+}
 /** Takes the page to `place` so that a person sees which way it goes: from afar only the last part of the way is travelled. It starts once the
  *  place holds still, as a file just opened has not its heights yet. Input takes over at once, except that a key that does not scroll
  *  the diff finishes a far jump. `arriving`: the page is near, or there with reduced motion. */
@@ -556,6 +571,8 @@ export function setReview(next: Review, own: string[] = []) {
   const was = review
   if (own.length) void sent('review.own', { marks: own }).then(() => came && askCame()).catch((e: unknown) => console.warn('not remembered as decided here', e))
   review = next
+  pendingMoved = undefined
+  reviewMoved?.()
   if (was) followReview(was, next)
   docApi.change({ ok: true, review: next })
   render()
@@ -1307,10 +1324,13 @@ function topSpot() {
   return spot
 }
 /** Keeps the top of the diff (or `place`, a line of a file) where it is on screen while a new width wraps the lines and cards again. */
-export function holdDiff(place?: { s: Section; view: 'old' | 'new'; line: number; no?: number }) {
+export function holdDiff(place?: { s: Section; view: 'old' | 'new'; line: number; column?: number; no?: number; lineAfter?: () => number | undefined }) {
   if (!place && restore?.chosen) return // the redraw it was held for
   const old = place?.view === 'old'
-  const topOf = (s: Section, line: number) => s.track.getBoundingClientRect().top + s.editor![old ? 'getOriginalEditor' : 'getModifiedEditor']().getTopForLineNumber(line)
+  const topOf = (s: Section, line: number) => {
+    const ed = s.editor![old ? 'getOriginalEditor' : 'getModifiedEditor']()
+    return s.track.getBoundingClientRect().top + (place?.column === undefined ? ed.getTopForLineNumber(line) : ed.getTopForPosition(line, place.column))
+  }
   // A jump goes on to its place (a far one takes 1.5 s), an opening to its finding, and a saved line stays until its file's lines are in.
   const spot = diffEl.hidden || lineLate || jumping() || (performance.now() < settleUntil && current()) ? undefined : place ? { ...place, y: () => topOf(place.s, place.line) } : topSpot()
   if (!spot) return
@@ -1320,14 +1340,21 @@ export function holdDiff(place?: { s: Section; view: 'old' | 'new'; line: number
   // Rows of formatting changes can open or close above it meanwhile: the line is told by its own number.
   const nos = () => (old ? s.sides.oldNos : s.sides.newNos)
   const no = place?.no ?? (line && nos()[line - 1] || undefined)
-  const at = () => (no === undefined || !s.editor ? y() : topOf(s, nos().indexOf(no) + 1 || line))
+  const at = () => {
+    const next = place?.lineAfter?.()
+    return next && s.editor ? topOf(s, next) : no === undefined || !s.editor ? y() : topOf(s, nos().indexOf(no) + 1 || line)
+  }
   restoreScroll({ diff: diffEl.scrollTop, list: listPlace(), at: Date.now(), chosen: !!place, anchor: () => {
     if (!s.section.isConnected || diffEl.hidden) return
     const folded = line && s.host.hidden // the file folded meanwhile: its head stays instead, as in keepTopFile
     const top = diffEl.scrollTop + (folded ? head() - headWas : at() - was)
     // Only where there is too little: asked on every frame, a page that fits would get and lose a scrollbar in turn.
     if (folded || top > diffEl.scrollHeight - diffEl.clientHeight) roomBelow(top)
-    return { scroller: diffEl, top }
+    return { scroller: diffEl, top, draw: place?.lineAfter && (() => {
+      syncScroll(s)
+      s.editor?.getModifiedEditor().render(true)
+      if (s.split) s.editor?.getOriginalEditor().render(true)
+    }) }
   } })
 }
 /** The header's list button and B. */
@@ -1567,7 +1594,7 @@ document.body.replaceChildren(slots.top, orderSlot, slots.hint, h('div', { class
 // scrolls, and the file or line being read, which goes first; on the next load it is put back while the editors
 // settle (in place of scrolling to the current finding), and the diff stays hidden until its layout holds still, so it shows once, in place.
 /** The scroll being put back, from the load until the person's first input. */
-type ScrollRestore = Scroll & { chosen?: boolean; anchor?: () => { scroller: HTMLElement; top: number } | undefined; /** The code is where it was: only the list is still waited for. */ placed?: true }
+type ScrollRestore = Scroll & { chosen?: boolean; anchor?: () => { scroller: HTMLElement; top: number; draw?: () => void } | undefined; /** The code is where it was: only the list is still waited for. */ placed?: true }
 export let restore: ScrollRestore | undefined
 /** The last scroll seen in this frame while it was drawn (not one from an earlier visit). */
 let shownAt: Scroll | undefined
@@ -1621,9 +1648,10 @@ function placeRead(readCode = false): Place | undefined {
   const no = s.sides.newNos[line - 1]
   return { file, y: yOf({ file, line, no })!, line, ...(no ? { no } : {}) }
 }
-export function leaveReadingPlace() { showing = undefined }
+export function leaveReadingPlace() { showing = pendingMoved = undefined }
 /** A show request cannot take back a move, even after the reader returns. */
 export function readingPlace(target?: () => HTMLElement | null | undefined) {
+  pendingMoved = undefined
   const source = review, from = document.activeElement
   const sha = source && selectionHead(source)
   const expires = Date.now() + 30_000 // A slow file or quick tab switch can finish without keeping an old request alive.
@@ -1651,13 +1679,20 @@ export function keepReadingScroll(change: () => void) {
   correcting = true
   try { change() } finally { correcting = false; showing?.(true) }
 }
-addEventListener('focusin', () => showing?.())
+addEventListener('focusin', () => {
+  if (document.activeElement !== document.body) pendingMoved = undefined
+  showing?.()
+})
 diffEl.addEventListener('scroll', () => (showing?.(), (lineLate = false), undrawn.size && drawSeen(), keepScroll()), { passive: true })
 slots.list.addEventListener('scroll', keepScroll, { capture: true, passive: true })
 export function putBack(at: ScrollRestore | undefined = restore) {
   if (!at) return
   const anchor = at.anchor?.()
-  if (anchor) keepReadingScroll(() => { anchor.scroller.scrollTop = anchor.top })
+  if (anchor) keepReadingScroll(() => {
+    const was = anchor.scroller.scrollTop
+    anchor.scroller.scrollTop = anchor.top
+    if (anchor.scroller.scrollTop !== was) anchor.draw?.()
+  })
   else if (!at.placed) {
     const now = at.read && yOf(at.read)
     const top = now === undefined ? at.diff : Math.max(0, diffEl.scrollTop + now - at.read!.y)
@@ -1743,13 +1778,19 @@ for (const type of ['wheel', 'pointerdown', 'keydown'] as const) addEventListene
   endedHold = !!restore?.anchor
   if (endedHold && e.type === 'keydown') putBack() // lines may have come in since the last frame
   if (e.isTrusted && e.type === 'pointerdown' && diffEl.contains(e.target as Node)) leaveReadingPlace()
+  if (e.isTrusted && scrollsDiff(e)) pendingMoved = undefined
   cancelAnswerJump() // here, before the key handler below can stop the event
   mapArrival = undefined
   // An opening's settling goes on without a restore too, and any other input leaves it alone: B while the lines are read still opens at the finding.
   if (restore || scrollsDiff(e)) endRestore()
 }, { capture: true, passive: true })
 // A key or a click (a screen reader sends only the click) can go to any file, so all of them are there first.
-for (const type of ['keydown', 'click'] as const) addEventListener(type, () => drawRest(true), { capture: true, passive: true })
+for (const type of ['keydown', 'click'] as const) addEventListener(type, (event) => {
+  // A moved-title button draws its own destination. Materializing the whole review delays it.
+  if (event.target instanceof Element && event.target.closest('.moved-place, .moved-go')
+    && (type === 'click' || ['Enter', ' '].includes((event as KeyboardEvent).key))) return
+  drawRest(true)
+}, { capture: true, passive: true })
 
 /** Makes room to scroll to `top` near the end of the diff as well. */
 export function roomBelow(top: number) {
@@ -2989,6 +3030,8 @@ function show(result: ParseResult, same = false) {
   // Only a carry that moved something makes the tab differ from the file.
   if (next !== result.review && serializeReview(next) === serializeReview(result.review)) next = result.review
   review = next
+  pendingMoved = undefined
+  reviewMoved?.()
   const before = was
   if (before) followReview(before, review)
   if (next !== result.review && !(merged && submitting())) docApi.change({ ok: true, review: next })
@@ -3142,12 +3185,32 @@ onFrame('explain.live', ({ requestId, answer, step, progress }) => {
 })
 // Width changes (window, list toggled) re-lay the editors; done a frame later so layout never loops.
 let resizeFrame = 0
+let laidOutWidth = innerWidth
+let laidOutDiffWidth = 0
+let resizeVersion = 0
+function resumeMoved() {
+  const pending = pendingMoved
+  if (!pending) return
+  if (performance.now() >= pending.expires) {
+    pendingMoved = undefined
+    return
+  }
+  if (!innerWidth || !diffEl.clientWidth || !diffEl.clientHeight || resizeFrame
+    || laidOutWidth !== innerWidth || laidOutDiffWidth !== diffEl.clientWidth) return
+  pendingMoved = undefined
+  jumpToMoved(pending.path, pending.side, pending.line, pending.label, undefined, { pressed: pending.expires - 6000, origin: pending.origin })
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) reviewMoved?.()
+  else resumeMoved()
+})
 let wasHidden = false
 const diffResize = new ResizeObserver(() => {
   cancelAnimationFrame(resizeFrame)
   resizeFrame = requestAnimationFrame(() => {
+    resizeFrame = 0
     // Orca hid the tab (display:none, 0 wide): keep the last layout, and the place, for when it shows again.
-    if (!innerWidth) return void ((wasHidden = true), hideTypeHover(), composed(), released())
+    if (!innerWidth) return void ((wasHidden = true), resumeMoved(), hideTypeHover(), composed(), released())
     const roomy = splitRoom()
     if (review && (listState().collapsed !== document.body.classList.contains('list-collapsed') ||
       [...sections].some(([path, s]) => s.editor && !s.host.hidden && (s.split || !!s.narrow) !== (roomy && prefersSplit(path))))) render()
@@ -3158,6 +3221,10 @@ const diffResize = new ResizeObserver(() => {
       hub.resume()
     }
     wasHidden = false
+    laidOutWidth = innerWidth
+    laidOutDiffWidth = diffEl.clientWidth
+    resizeVersion++
+    resumeMoved()
     if (diffEl.clientHeight && resumeFarTravel) {
       const resume = resumeFarTravel
       resumeFarTravel = undefined
@@ -3268,14 +3335,199 @@ export function showLine(path: string, side: 'old' | 'new', line: number, mark =
   revealTarget({ kind: 'lines', path, side, line, endLine: line }, mark, row, true)
 }
 /** The same for a removed line of a unified view too, with the way there to see (glideTo). */
-export function travelToLine(path: string, side: 'old' | 'new', line: number, arriving: (at: LineAt) => void) {
+export function travelToLine(path: string, side: 'old' | 'new', line: number, arriving: (at: LineAt) => void, moved?: MovedTravel) {
   const ref = { kind: 'lines' as const, path, side, line, endLine: line }
-  openLine(path, side, line)
-  ensureTarget(ref)
-  glideTo(() => {
+  const source = review
+  const head = (r?: Review) => r?.github?.headSha ?? readHead(r?.repo)
+  const revision = head(source)
+  const open = () => {
+    const section = moved && !walk ? sections.get(path) : undefined
+    if (section && !section.host.hidden && (undrawn.has(path) || (section.diffed && !section.stale))
+      && !showFileCode(path) && !openForm(path, side, line)) {
+      hub.closeWide()
+      endRestore()
+      currentLine = { file: path, line }
+    } else openLine(path, side, line)
+    if (moved && undrawn.has(path)) redrawFile(path)
+    ensureTarget(ref)
+  }
+  const ready = () => {
     const at = lineAt(ref, true)
-    return at?.s.diffed && !at.s.stale ? scrollFor(at.s, at.top()) : undefined
-  }, () => arriving(lineAt(ref, true)!))
+    return at?.s.diffed && !at.s.stale ? at : undefined
+  }
+  leaveReadingPlace()
+  if (!moved) {
+    open()
+    return glideTo(() => {
+      const at = ready()
+      return at && scrollFor(at.s, at.top())
+    }, () => arriving(lineAt(ref, true)!))
+  }
+
+  travelling?.()
+  const taken = new AbortController()
+  let picture: ReturnType<NonNullable<MovedTravel['picture']>>
+  let frozen = false
+  let arriveOnly = false
+  let animated = false
+  let rendered: { top: number; layout: number; editor: LineAt['s']['editor'] } | undefined
+  let frame = 0
+  const landUntil = moved.pressed + 6000
+  // Reserve one frame to reveal the prepared scene.
+  const revealBy = moved.pressed + 110
+  const { overflowAnchor, opacity } = diffEl.style
+  const clean = () => {
+    picture?.cleanup()
+    picture = undefined
+    if (!frozen) return
+    diffEl.style.overflowAnchor = overflowAnchor
+    diffEl.style.opacity = opacity
+    frozen = false
+  }
+  const cancel = () => {
+    clean()
+    taken.abort()
+    cancelAnimationFrame(frame)
+    if (travelling === cancel) travelling = undefined
+    if (reviewMoved === interrupt) reviewMoved = undefined
+  }
+  travelling = cancel
+  reviewMoved = interrupt
+  const valid = () => !!review && !!source && sameReview(source, review) && revision === head(review)
+  const selector = `[data-anchor="${CSS.escape(moved.label)}"]`
+  const target = () => {
+    const at = ready()
+    if (!at || walk || diffEl.hidden || !diffEl.clientHeight) return
+    let button = at.s.host.querySelector<HTMLElement>(selector)
+    if (!button) {
+      showMoves(path)
+      button = at.s.host.querySelector(selector)
+    }
+    const row = button?.closest<HTMLElement>('.moved-title')
+    if (!row || !button) return
+    const top = at.s.track.getBoundingClientRect().top + parseFloat(row.style.top)
+    const want = screenTop === undefined
+      ? scrollFor(at.s, top, row.offsetHeight)
+      : diffEl.scrollTop + top - Math.min(screenTop, diffEl.getBoundingClientRect().bottom - row.offsetHeight)
+    return { at, button, to: Math.max(0, Math.min(Math.round(want), diffEl.scrollHeight - diffEl.clientHeight)) }
+  }
+  const scroll = ({ at, to }: NonNullable<ReturnType<typeof target>>) => {
+    if (rendered && rendered.editor === at.s.editor && rendered.layout === resizeVersion && rendered.top === to && diffEl.scrollTop === to) return
+    diffEl.scrollTop = to
+    syncScroll(at.s)
+    const old = at.s.editor!.getOriginalEditor()
+    // A zero-width original editor contributes no visible gutter.
+    if (at.s.split || old.getDomNode()?.getBoundingClientRect().width) old.render(true)
+    at.s.editor!.getModifiedEditor().render(true)
+    rendered = { top: diffEl.scrollTop, layout: resizeVersion, editor: at.s.editor }
+  }
+  const later = (fn: FrameRequestCallback) => { frame = requestAnimationFrame(fn) }
+  const waitToLand = () => {
+    if (!innerWidth || !diffEl.clientWidth || !diffEl.clientHeight || document.hidden) {
+      cancel()
+      pendingMoved = { path, side, line, label: moved.label, expires: landUntil, origin: moved.origin }
+    } else later(() => finish())
+  }
+  const finish = (prepared?: NonNullable<ReturnType<typeof target>>) => {
+    clean()
+    if (!valid() || walk || performance.now() > landUntil) return cancel()
+    try {
+      if (resizeFrame || laidOutWidth !== innerWidth || laidOutDiffWidth !== diffEl.clientWidth) return waitToLand()
+      const place = prepared ?? target()
+      if (!place) return waitToLand()
+      scroll(place)
+      const button = place.button
+      button.closest<HTMLElement>('.moved-title')!.style.visibility = ''
+      const view = diffEl.getBoundingClientRect(), box = button.getBoundingClientRect()
+      if (!box.height || box.top < view.top || box.bottom > view.bottom) {
+        screenTop = undefined
+        return waitToLand()
+      }
+      if (!animated) arriving(place.at)
+      cancel()
+      button.focus({ preventScroll: true })
+      moved.done()
+    } catch (error) {
+      cancel()
+      console.warn('Could not reach moved code', error)
+    }
+  }
+  function interrupt() {
+    if (!valid()) return cancel()
+    if (travelling !== cancel) return
+    arriveOnly = true
+    cancelAnimationFrame(frame)
+    clean()
+    if (document.hidden) finish()
+    else waitToLand()
+  }
+  let screenTop: number | undefined
+  try {
+    try {
+      if (performance.now() <= revealBy - 17) picture = moved.picture?.()
+      screenTop = picture?.screenTop
+    } finally {
+      open()
+    }
+  } catch (error) {
+    console.warn('Could not prepare moved code', error)
+    interrupt()
+  }
+  if (taken.signal.aborted) return
+  for (const type of ['keydown', 'wheel', 'pointerdown', 'click', 'resize'] as const) {
+    addEventListener(type, (e) => {
+      interrupt()
+      if (e instanceof KeyboardEvent && e.key === 'Escape') {
+        e.preventDefault()
+        e.stopImmediatePropagation()
+      }
+    }, { capture: true, passive: type !== 'keydown', signal: taken.signal })
+  }
+  const cover = () => {
+    picture!.cover()
+    frozen = true
+    diffEl.style.overflowAnchor = 'none'
+    diffEl.style.opacity = '0'
+  }
+  const step = (now: number) => {
+    if (!valid() || now - moved.pressed > 6000) return cancel()
+    if (!picture || document.hidden || !innerWidth || !diffEl.clientWidth || !diffEl.clientHeight) return finish()
+    try {
+      const place = target()
+      if (!place || resizeFrame || laidOutWidth !== innerWidth || laidOutDiffWidth !== diffEl.clientWidth) return later(step)
+      if (performance.now() > revealBy - 17) return finish(place)
+      cover()
+      scroll(place)
+      const paint = picture.prepare(place.at.s)
+      if (!paint || performance.now() > revealBy) return finish(place)
+      const start = performance.now()
+      animated = true
+      const move = (time: number) => {
+        if (!valid()) return cancel()
+        try {
+          const part = Math.max(0, Math.min(1, (time - start) / TRAVEL_MS))
+          paint(part)
+          later(part === 1 ? () => finish() : move)
+        } catch (error) {
+          console.warn('Could not animate moved code', error)
+          interrupt()
+        }
+      }
+      later(() => {
+        const time = performance.now()
+        if (time > revealBy) {
+          animated = false
+          return finish()
+        }
+        diffEl.style.opacity = opacity
+        move(time)
+      })
+    } catch (error) {
+      console.warn('Could not prepare moved code', error)
+      interrupt()
+    }
+  }
+  if (!arriveOnly) later(step)
 }
 function openLine(path: string, side: 'old' | 'new', line: number) {
   showFileCode(path)
