@@ -15,7 +15,7 @@ import { shownFile } from './forms'
 import { openedFile } from './gaps'
 import { announce, avatarEl, copyText, fullTime } from './github'
 import { ExtIcon } from './header'
-import { codeViews, keepHistory, readingPlace, prefersSplit, render, review } from './main'
+import { codeViews, keepHistory, movesBegun, prefersSplit, render, review } from './main'
 import { onFrame, tab, whole, why } from './pending'
 import { commentCard } from './thread'
 import { Btn, drawOver, dropDraw, Own, type ReactElement, type ReactNode } from './ui'
@@ -131,29 +131,33 @@ export function openHistory(path: string, anchor: LineAnchor, back: () => void, 
   }
   waiting = of.ref === 'head' && !left
   if (left) return void comeBack(o, left)
-  const request = readingPlace()
-  o.stop.signal.addEventListener('abort', request.done, { once: true })
+  const from = document.activeElement
   const slow = waiting && setTimeout(() => {
     if (open !== o) return
     document.documentElement.classList.add('symbols-busy')
     announce(t('history.reading'))
   }, 150)
-  if (!waiting) show(o, request)
+  if (!waiting) show(o)
   void read(o).then(() => {
     if (slow) clearTimeout(slow), document.documentElement.classList.remove('symbols-busy')
     if (open !== o || !waiting) return
     waiting = false
     // They went on to something else, such as a comment: it keeps the keyboard and its place.
-    if (request.here()) return show(o, request)
+    if (document.activeElement === from) return show(o)
     draw()
     render()
     announce(noteOf(o))
   })
 }
-function show(o: Open, request: ReturnType<typeof readingPlace>) {
+function show(o: Open) {
+  const since = movesBegun
   draw()
   render()
-  showOpened(() => open === o ? commitsOf(o)[0] ?? o.el.querySelector<HTMLElement>('[role="feed"]') ?? o.el.querySelector('button') : undefined, 0, request)
+  requestAnimationFrame(() => {
+    if (open !== o || since !== movesBegun) return // they went on: the keyboard stays with them too
+    ;(commitsOf(o)[0] ?? o.el.querySelector<HTMLElement>('[role="feed"]') ?? o.el.querySelector<HTMLElement>('button'))?.focus({ preventScroll: true })
+    showOpened(() => o.el)
+  })
 }
 /** The box as it was left for a commit's tab, before the review is drawn again (main.ts). False: these lines are another version's, or not on the page. */
 export function reopenHistory(left: LeftHistory): boolean {
