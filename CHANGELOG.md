@@ -11,6 +11,7 @@
 - Fixed the keyboard staying in the code when **Line history** is opened with its shortcut right after `Esc`.
 - Fixed the page losing the caret when a selection made with the arrow keys opened folded formatting changes at the edge of the screen on a slow computer.
 - Fixed moved code losing its titles in Unified when the text of a file got shorter.
+- Fixed missing **Images** and **Make before/after images** buttons when a review was in two workspaces and its file was picked after the tab opened. They now appear without opening the tab again.
 - If one part of the review screen can’t be drawn, the other parts keep working.
 - **Orca asks you to approve this update** because it adds two settings: one for the shared type server and one for lookups with mismatched packages. Both are off by default. Verdict gets no new permissions.
 
