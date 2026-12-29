@@ -1435,7 +1435,7 @@ html .ask-more textarea:focus-visible {
   box-shadow: none;
   outline: 2px solid transparent;
 }
-html :is(.gh-compose, .gh-thread:not(:where(.conv-item > .gh-thread, .diff .gh-thread)), .gh-asked, .ask-more):has(textarea:focus-visible) {
+html :is(.gh-compose, .gh-thread:not(:where(.conv-item > .gh-thread, .diff .gh-thread, .wide .gh-thread)), .gh-asked, .ask-more):has(textarea:focus-visible) {
   outline: 1px solid var(--focus) !important;
   outline-offset: -1px !important;
 }
@@ -1499,7 +1499,7 @@ html :is(.gh-compose, .gh-thread:not(:where(.conv-item > .gh-thread, .diff .gh-t
   border-color: var(--box-current-rail, var(--box-line));
 }
 :is(.conv-item:has(> .gh-thread:focus-visible), .diff .gh-thread:focus-visible) { border-color: var(--focus); }
-html :is(.conv-item > .gh-thread, .diff .gh-thread:not(.gh-lost, .folded, [data-held])) {
+html :is(.conv-item > .gh-thread, .diff .gh-thread:not(.gh-lost, .folded, [data-held]), .wide:has(.gh-thread textarea:focus-visible)) {
   outline: none !important;
   box-shadow: none;
 }
@@ -1512,7 +1512,6 @@ html .gh-thread :is(.gh-ask, .gh-reply, .gh-edit):has(textarea:focus-visible) {
   border-radius: 6px;
 }
 .gh-thread .composer-label { min-width: 0; }
-
 
 @media (forced-colors: active) {
   html :is(.gh-compose, .gh-asked, .ask-more, .gh-ask, .gh-reply, .gh-edit):has(textarea:focus-visible) { outline: 1px solid Highlight !important; }
