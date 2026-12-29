@@ -27,7 +27,7 @@ const threads = [
   thread('t2', '@@ -5,1 +5,1 @@\n+  const elsewhere = 1', (at) => [comment('c3', 'priya-n', 'Not about these lines.', '2026-08-01T10:00:00Z', at)])
 ]
 
-export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name, narrow }) {
+export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name, narrow, orcaColors }) {
   const wait = async (expr) => {
     for (let i = 0; i < 80; i++) {
       const result = await ev(expr)
@@ -105,6 +105,24 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name, narro
     assert.deepEqual(await ev(`[...${card}.querySelectorAll('mark')].map((x) => x.textContent)`), ['  ', ' * 0.1', '\t', 'flatTax(', ')'])
     await wait(`!!${card}.querySelector('[class^=mtk]')`)
     await capture('card')
+    const chip = '.line-card .gh-badge'
+    const hoverChip = async () => {
+      const b = await ev(`document.querySelector('${chip}').getBoundingClientRect().toJSON()`)
+      await move(b.x + b.width / 2, b.y + b.height / 2)
+      await wait(`document.querySelector('${chip}').matches(':hover')`)
+    }
+    if (name.startsWith('dark')) {
+      await readable('the PR number in the line card at rest', chip)
+      await hoverChip()
+      await readable('the PR number in the line card under the pointer', chip)
+    }
+    await move(...await at(`${card}.querySelector('.lh-diff')`))
+    await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'forced-colors', value: 'active' }] })
+    const decoration = () => ev(`getComputedStyle(document.querySelector('${chip}')).textDecorationLine`)
+    assert.equal(await decoration(), 'none')
+    await hoverChip()
+    assert.equal(await decoration(), 'underline', 'the PR chip responds to the pointer in forced colours')
+    await cdp('Emulation.setEmulatedMedia', { features: [] })
     await move(...await at(`${card}.querySelector('.lh-diff')`))
     await sleep(500)
     assert.equal(await ev(`!!${card}`), true)
@@ -234,6 +252,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name, narro
   await line('taxFor(cart.region)')
   await sleep(500)
 
+  const readable = !narrow && name.startsWith('dark') && await orcaColors((ok, message) => assert.ok(ok, message), false)
   await notes()
 
   // The button at the end of a selection. The first commit is there at once, and what comes later moves nothing.
