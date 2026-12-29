@@ -628,10 +628,11 @@ function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>
   const before = split ? [original.getContentHeight(), modified.getContentHeight()] as const : undefined
   placeZones(s, file.path, r)
   // A shorter pane can clamp Monaco's scroll while the track still includes stale filler from the other pane.
+  let aligned = false
   if (before && (original.getContentHeight() < before[0] || modified.getContentHeight() < before[1])) {
-    ed.flushViewZoneAlignment()
+    aligned = ed.flushViewZoneAlignment() && !!s.diffed && !s.stale
   }
-  fitHeight(s)
+  fitHeight(s, aligned)
   syncScroll(s) // fitHeight puts it off while one side is longer
 }
 
@@ -1077,8 +1078,7 @@ export function fitHeight(s: Section, aligned = false) {
   if (!ed || !width) return // Preserve the last layout while the diff or tab is hidden.
   const mod = ed.getModifiedEditor().getContentHeight()
   const orig = s.split ? ed.getOriginalEditor().getContentHeight() : mod
-  // Monaco fits its filler to a changed card in its next task. Until then one side is short, and the page would scroll to
-  // make up for that and back.
+  // Wait for pending filler updates. Once aligned, a scrollbar on just one side can still make the heights differ.
   if (s.diffed && orig !== mod && !aligned) return void setTimeout(() => s.editor === ed && fitHeight(s, true))
   const content = s.diffed ? Math.max(mod, orig) : (s.tall ?? Math.max(mod, orig))
   const stick = Math.max(0, s.head.offsetHeight - DIFF_PAD)

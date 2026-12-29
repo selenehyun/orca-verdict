@@ -12580,7 +12580,18 @@ if (process.argv[5] === 'gh') {
       })()`)
       assert.ok(again, 'the sidebar row can be clicked after opening the thread')
       const refreshGap = scenario === 'refresh-wheel-gap'
-      const gap = refreshGap || scenario === 'interrupt-wheel-gap'
+      const scrollbarGap = scenario === 'interrupt-wheel-scrollbar'
+      const gap = refreshGap || scrollbarGap || scenario === 'interrupt-wheel-gap'
+      if (scrollbarGap) {
+        const panes = await ev(`import('/vendor/monaco/monaco.js').then(({ editor }) => editor.getEditors()
+        .filter(ed => ed.getDomNode()?.closest('${section}'))
+        .map(ed => ({ original: ed.getDomNode().classList.contains('original-in-monaco-diff-editor'),
+          overflows: ed.getScrollWidth() > ed.getLayoutInfo().contentWidth, height: ed.getContentHeight() })))`)
+        console.log('SCROLLBAR PANES', JSON.stringify(panes))
+        assert.equal(panes.filter(p => p.overflows && p.original).length, 1)
+        assert.equal(panes.filter(p => p.overflows && !p.original).length, 0)
+        assert.equal(panes.find(p => p.original).height - panes.find(p => !p.original).height, 12)
+      }
       const tracks = `[...document.querySelectorAll('.file:is([aria-label="src/widget-23.tsx"], [aria-label="src/widget-24.tsx"]) .track')].map(x => x.offsetHeight)`
       const tall = refreshGap && await ev(`(() => {
         if (!document.querySelector('${section} ${comment}') || !document.querySelector('#ght-earlier-thread .gh-c')) throw Error('both threads are open')
@@ -12638,7 +12649,7 @@ if (process.argv[5] === 'gh') {
         if (refreshGap) {
           assert.ok(tall?.length === 2 && finalTracks.every((height, i) => height < tall[i]), `both tracks shrink: ${result}`)
           assert.deepEqual(wheelAt.tracks, finalTracks, 'both tracks are final by the wheel event')
-        } else assert.ok(Math.abs(after.y - before.y - 500) <= 2, `only the wheel moves the thread: ${result}`)
+        } else if (!scrollbarGap) assert.ok(Math.abs(after.y - before.y - 500) <= 2, `only the wheel moves the thread: ${result}`)
         if (mode === 'split') assert.equal(aligned, refreshGap ? 2 : 1, `each closing editor flushes its scheduled alignment: ${result}`)
         assert.ok(wheelAt.max === after.max && after.max < before.max, `the wheel sees the final track height: ${result}`)
         assert.ok(Math.abs(after.top - wheelAt.top + 500) <= 2, `the wheel keeps control of the scroll: ${result}`)

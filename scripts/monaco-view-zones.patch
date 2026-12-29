@@ -1,6 +1,6 @@
 --- a/esm/vs/editor/browser/widget/diffEditor/components/diffEditorViewZones/diffEditorViewZones.js
 +++ b/esm/vs/editor/browser/widget/diffEditor/components/diffEditorViewZones/diffEditorViewZones.js
-@@ -66,6 +66,12 @@
+@@ -66,6 +66,13 @@
 -        const updateImmediately = this._register(new RunOnceScheduler(() => {
 +        this.align = () => {
              state.set(state.get() + 1, undefined);
@@ -8,9 +8,10 @@
 +        };
 +        const updateImmediately = this._register(new RunOnceScheduler(this.align, 0));
 +        this.flush = () => {
-+            if (!updateImmediately.isScheduled()) return;
++            if (!updateImmediately.isScheduled()) return false;
 +            updateImmediately.cancel();
 +            this.align();
++            return true;
 +        };
          this._register(this._editors.original.onDidChangeViewZones((_args) => { if (!this._canIgnoreViewZoneUpdateEvent()) {
              updateImmediately.schedule();
