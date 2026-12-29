@@ -80,7 +80,7 @@ const pick = (id) => async (p) => {
 }
 const focus = (id) => async (p) => { await pick(id)(p); await collapse(p) }
 
-/** box: 잘라 낼 네모의 [왼쪽, 위, 오른쪽, 아래]를 정하는 요소와 변. text: 네모 안에 꼭 보여야 할 글자. marks: 선을 이을 자리. */
+/** box: 잘라 낼 네모의 [왼쪽, 위, 오른쪽, 아래]를 정하는 요소와 변. text: 네모 안에 꼭 보여야 할 글자. */
 const all = (e) => Array(4).fill(e)
 const anchor = (n) => `document.querySelector('[data-anchor="${n}"]')`
 const thread = `document.querySelector('.gh-thread:not(.folded)')`
@@ -93,7 +93,7 @@ const top = (id, ...text) => ({ act: pick(id), center: true, box: [card, card, c
 export const QUESTION = "Isn't the listener collected once sleep ends?"
 const ANSWER = finding(sample(), 'abort-listener-leak').thread[1].text
 /** 연속 화면은 모두 같은 자리, 같은 크기로 자릅니다. */
-const frame = { box: [card, line(7), card, line(7)], pad: [GUTTER, 0, 0, 380], marks: { cursor: `document.querySelector('.ac')`, row: `(document.querySelector('.question-response') ?? document.querySelector('.ask-more'))` } }
+const frame = { box: [card, line(7), card, line(7)], pad: [GUTTER, 0, 0, 380] }
 /** 기다리는 점은 제품의 움직임(ac-wait)을 at초에서 멈춰 찍습니다. */
 const dots = (p, at) => p.ev(`(document.querySelector('#dots') ?? document.head.appendChild(Object.assign(document.createElement('style'), { id: 'dots' }))).textContent = ${JSON.stringify([0, .15, .3].map((d, i) => `.ac-question-dots i:nth-child(${i + 1}) { animation: ac-wait 1s ease-in-out ${(d - at).toFixed(2)}s infinite paused !important }`).join(''))}`)
 
@@ -137,7 +137,7 @@ const asking = {
 
 /** 화면 하나에서 여러 조각을 자릅니다.
  *  box: 네모의 [왼쪽, 위, 오른쪽, 아래]를 정하는 요소. pad: 변마다 바깥으로 넓힐 px. text: 네모 안에 꼭 보여야 할 글자.
- *  marks: 시안이 조각 안에서 다시 짚어야 하는 요소. center: 찍기 전에 화면 가운데로 옮김. */
+ *  center: 찍기 전에 화면 가운데로 옮김. */
 const SCREENS = {
   /** 막아야 하는 지적을 연 화면 */
   blocking: {
@@ -207,7 +207,7 @@ const TRIM = '.card-foot .say, .card-foot .spacer, .card-resize { display: none 
 /** 예제 답. 실제로는 모델이 씁니다. 5번 줄의 코드가 하는 일만 말합니다. */
 const EXPLAIN = 'Adds up price × quantity. Math.max turns a negative quantity into 0, so a bad row cannot lower the total.'
 
-/** 화면 하나를 띄워 조각을 모두 dir에 씁니다. 조각마다 { width, height, marks }(화면 px)를 돌려줍니다. */
+/** 화면 하나를 띄워 조각을 모두 dir에 씁니다. 조각마다 { width, height }(화면 px)를 돌려줍니다. */
 export async function capture(browser, name, theme, dir, f = SCREENS[name]) {
   const file = f.file ?? `marketing-${f.seed ?? name}${REVIEW_EXT}`
   if (f.seed || f.review) virtual.set(`/scripts/shots/${file}`, JSON.stringify(f.review ? f.review() : SEEDS[f.seed]()))
@@ -232,7 +232,7 @@ export async function capture(browser, name, theme, dir, f = SCREENS[name]) {
     await p.still()
     const sizes = {}
     const cuts = f.cut ?? { [name]: { box: all('document.body'), text: f.text } }
-    for (const [cut, { box, pad = [0, 0, 0, 0], text, center, act, keep, marks = {} }] of Object.entries(cuts)) {
+    for (const [cut, { box, pad = [0, 0, 0, 0], text, center, act, keep }] of Object.entries(cuts)) {
       if (act) { await act(p); await p.still() }
       if (center) { await p.ev(`${box[0]}?.scrollIntoView({ block: 'center' })`); await p.still() }
       const at = await p.ev(`(() => {
@@ -262,7 +262,7 @@ export async function capture(browser, name, theme, dir, f = SCREENS[name]) {
       const clip = { x: Math.round(at.x), y: Math.round(at.y), width: Math.round(at.width), height: Math.round(at.height) }
       writeFileSync(join(dir, `${cut}-${theme}.png`), await p.shot(clip).catch((e) => { throw new Error(`${cut}: ${e.message}`) }))
       // keep: 움직이는 그림이 다시 쓰도록 카드의 HTML도 남깁니다.
-      sizes[cut] = { ...(keep && { html: (await p.ev(`${card}.outerHTML`)).replace(/http:\/\/127\.0\.0\.1:\d+/g, '') }), width: clip.width, height: clip.height, marks: await p.ev(`Object.fromEntries(Object.entries({ ${Object.entries(marks).map(([k, v]) => `${k}: ${v}`).join(', ')} }).map(([k, e]) => { const r = e.getBoundingClientRect(); return [k, [r.x - ${clip.x}, r.y - ${clip.y}, r.width, r.height]] }))`) }
+      sizes[cut] = { ...(keep && { html: (await p.ev(`${card}.outerHTML`)).replace(/http:\/\/127\.0\.0\.1:\d+/g, '') }), width: clip.width, height: clip.height }
     }
     // 밝은 테마의 --orca-* 값은 html의 style에 있으므로 함께 옮깁니다.
     if (cuts.asking) sizes.css = await p.ev(`[...document.styleSheets].filter((x) => !x.href).map((x) => [...x.cssRules].map((r) => r.cssText).join('\\n')).filter((x) => /\\.card-head|--orca-ring:/.test(x)).join('\\n') + '\\nhtml {' + document.documentElement.style.cssText + '}'`)

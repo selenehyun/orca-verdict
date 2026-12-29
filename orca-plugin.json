@@ -13,7 +13,7 @@
   "screenshots": [
     { "path": "assets/plugin-page/pr-dark.png", "alt": "A sample pull request with changed files, a split diff, an open GitHub thread, and Submit review.", "theme": "dark", "caption": "Review the whole pull request in one tab." },
     { "path": "assets/plugin-page/moved-dark.png", "alt": "The checkout diff highlights a shipping function moved to shipping.ts and marks one edited line.", "theme": "dark", "caption": "Jump between both places and see what changed on the way." },
-    { "path": "assets/plugin-page/formatting-dark.png", "alt": "Folded formatting rows surround the change from 14 days to 7 in invoice.ts.", "theme": "dark", "caption": "Fold formatting changes to keep the real edits in view." },
+    { "path": "assets/plugin-page/formatting-dark.png", "alt": "Folded formatting rows appear above the change from 14 days to 7 in invoice.ts.", "theme": "dark", "caption": "Fold formatting changes to keep the real edits in view." },
     { "path": "assets/plugin-page/line-history-dark.png", "alt": "Line history for the checkout total shows earlier commits and a review comment about rounding.", "theme": "dark", "caption": "Trace the commits and review comments behind a line." },
     { "path": "assets/plugin-page/images-dark.png", "alt": "Two order summaries show the shipping charge before and after free shipping for VIP customers.", "theme": "dark", "caption": "Compare before and after images side by side." },
     { "path": "assets/plugin-page/thread-dark.png", "alt": "An open GitHub thread about combining discounts shows a pending reply under the cart diff.", "theme": "dark", "caption": "Read and reply to a GitHub thread beside the code." }
