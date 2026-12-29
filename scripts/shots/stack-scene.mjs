@@ -2,6 +2,39 @@ import assert from 'node:assert/strict'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
+export async function assertCurrentRowAtRest(ev, container) {
+  assert.equal(await ev(`(() => {
+    const rows = [...document.querySelectorAll(${JSON.stringify(container + ' .stack-entry')})]
+    const current = rows.find(row => row.hasAttribute('data-current'))
+    if (!current || rows.length < 2) return false
+    const plain = getComputedStyle(rows.find(row => row !== current)).backgroundColor
+    current.removeAttribute('data-current')
+    return rows.every(row => {
+      current.removeAttribute('data-current')
+      row.setAttribute('data-current', 'true')
+      const style = getComputedStyle(row)
+      const corners = [['Top', 'Left'], ['Top', 'Right'], ['Bottom', 'Left'], ['Bottom', 'Right']]
+      const rect = row.getBoundingClientRect()
+      const square = corners.every(([vertical, horizontal]) => {
+        if (parseFloat(style['border' + vertical + horizontal + 'Radius'])) return false
+        for (let parent = row.parentElement; parent; parent = parent.parentElement) {
+          const css = getComputedStyle(parent)
+          const radius = parseFloat(css['border' + vertical + horizontal + 'Radius'])
+          if (!radius || css.overflow === 'visible') continue
+          const frame = parent.getBoundingClientRect()
+          const y = vertical.toLowerCase(), x = horizontal.toLowerCase()
+          if (Math.abs(rect[y] - frame[y]) < radius && Math.abs(rect[x] - frame[x]) < radius) return false
+        }
+        return true
+      })
+      const highlighted = style.backgroundColor !== plain && style.boxShadow !== 'none'
+      row.removeAttribute('data-current')
+      current.setAttribute('data-current', 'true')
+      return square && highlighted
+    })
+  })()`), true)
+}
+
 export async function scene({ ev, cdp, conversation, sleep, OUT, mode }) {
   const until = async (expression) => {
     for (let i = 0; i < 400; i++) {
@@ -58,8 +91,10 @@ export async function scene({ ev, cdp, conversation, sleep, OUT, mode }) {
   assert.equal(await ev('!!document.querySelector(\'[data-anchor="btn.ghMerge"]\')'), false, 'a stacked PR never shows ordinary merge')
   await press('[data-anchor="stack.position"]')
   await until(has('#stack-list:popover-open'))
-  assert.equal(await ev('document.querySelectorAll("#stack-list li[data-current]").length'), 1)
+  await assertCurrentRowAtRest(ev, "#stack-list")
+  await ev(`document.querySelector('#stack-list .stack-entries').prepend(document.querySelector('#stack-list [data-current]'))`)
   await shot('list')
+  await ev(`const list = document.querySelector('#stack-list .stack-entries'); list.insertBefore(list.children[0], list.children[2])`)
   await press('#stack-list li:first-child button')
   await until('window.__openedStackPr?.endsWith("#73")')
   if (await ev('document.body.classList.contains("list-collapsed")')) await press('[data-anchor="header.list"]')
@@ -69,6 +104,7 @@ export async function scene({ ev, cdp, conversation, sleep, OUT, mode }) {
   if (variant === 'blocked') await until(has('.stack-merge-box .stack-reason'))
   if (variant === 'queue') await until(`document.querySelector('[data-anchor="stack.merge"]').textContent.includes("대기열")`)
   await ev(`document.querySelector('.stack-merge-box').scrollIntoView({ block: 'end' })`)
+  await assertCurrentRowAtRest(ev, '.stack-merge-box')
   await shot(variant)
   if (variant !== 'method') return
   await press('[data-anchor="stack.merge"]')
