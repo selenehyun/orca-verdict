@@ -21770,8 +21770,11 @@ if (process.argv[5] === 'tutorial-once') {
     await sleep(300)
     await quiet('skipped, H and Esc', undefined, 'told')
     for (const way of ['left at the drag step', 'a walkthrough opened at the drag step']) {
-      await open('works', null, 5)
+      // The guide captures its finding at startup. Let the scene select it before releasing the first read.
+      await open('first read slow', null, 5)
       await show('post-not-idempotent')
+      check(await ev(`!!document.querySelector('[data-anchor="row.post-not-idempotent"][aria-current="true"]') && typeof window.__answerTutorial === 'function'`), 'the finding is selected before the guide starts')
+      await ev('window.__answerTutorial()')
       await toDrag(way)
       if (way.startsWith('left')) {
         const text = await open('works', undefined, 60)
