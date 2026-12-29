@@ -22,6 +22,7 @@ test('a review uses committed TS and JS over the shared socket and recovers with
   const fallback = []
   let reason
   let pageLimit = false
+  let twoPages = false
   let alias = false
   const server = createServer((socket) => {
     sockets.add(socket)
@@ -38,7 +39,7 @@ test('a review uses committed TS and JS over the shared socket and recovers with
         if (params?.path === 'pkg/nested.ts') assert.equal(params.config, 'pkg/tsconfig.json')
         const at = { uri: 'file:///__tsd__/root/use.js', range: { start: { line: 0, character: 0 }, end: { line: 0, character: 5 } } }
         const declaration = { uri: 'file:///__tsd__/root/main.ts', range: { start: { line: 0, character: 16 }, end: { line: 0, character: 21 } } }
-        const result = method === 'hello' ? { version: 1 } : method === 'openView' ? { viewId: 'sample' } : method === 'references' ? { items: params.includeDeclaration ? [declaration, at] : [], nextCursor: null, truncated: pageLimit } : method === 'definition' ? [params.path === 'main.ts' ? declaration : at] : { contents: { kind: 'markdown', value: '```typescript\n' + (alias ? '(alias) ' : '') + 'function label(): "committed"\n```\n\nA label.' } }
+        const result = method === 'hello' ? { version: 1 } : method === 'openView' ? { viewId: 'sample', packagesDiffer: false } : method === 'references' ? { items: params.cursor ? [{ ...at, uri: 'file:///__tsd__/root/second.js' }] : [at], nextCursor: twoPages && !params.cursor ? 'page-2' : null, truncated: pageLimit, incomplete: pageLimit, projects: [params.config, ...params.projects] } : method === 'definition' ? [params.path === 'main.ts' ? declaration : at] : { contents: { kind: 'markdown', value: '```typescript\n' + (alias ? '(alias) ' : '') + 'function label(): "committed"\n```\n\nA label.' } }
         const reply = reason && method === 'hover' ? { error: { code: -32001, data: { reason } } } : { result }
         socket.write(JSON.stringify({ jsonrpc: '2.0', id, ...reply }) + '\n')
       }
@@ -55,11 +56,11 @@ test('a review uses committed TS and JS over the shared socket and recovers with
   })
   server.listen(join(socketDir, 'server.sock'))
   await once(server, 'listening')
-  const worker = symbolWorker({ 'tsconfig.json': '{"include":["*.ts","*.js"],"compilerOptions":{"allowJs":true}}', 'main.ts': 'export function label() { return 1 }\n', 'use.js': "label()\n" }, { 'main.ts': 'export function label() { return 2 }\n' }, (why) => fallback.push(why))
+  const worker = symbolWorker({ 'tsconfig.json': '{"include":["*.ts","*.js"],"compilerOptions":{"allowJs":true}}', 'main.ts': 'export function label() { return 1 }\n', 'use.js': "label()\n", 'second.js': "label()\n" }, { 'main.ts': 'export function label() { return 2 }\n' }, (why) => fallback.push(why))
   t.after(() => worker.dispose())
   let id = 0
-  const ask = (want, path, panel = 'one') => worker.find({
-    id: String(++id), want, where: { ref: worker.before, files: ['use.js'] },
+  const ask = (want, path, panel = 'one', resume) => worker.find({
+    id: String(++id), want, resume, where: { ref: worker.before, files: ['use.js'] },
     spot: { path, line: 1, col: path.endsWith('.js') ? 1 : 17, word: 'label' }
   }, panel)
   assert.deepEqual((await ask('type', 'main.ts')).answer, { state: 'type', signature: 'function label(): "committed"', docs: 'A label.' })
@@ -69,6 +70,13 @@ test('a review uses committed TS and JS over the shared socket and recovers with
     state: 'found', places: [{ path: 'use.js', line: 1, col: 1, name: 'label', text: 'label()' }], self: true
   })
   assert.deepEqual((await ask('usages', 'main.ts', 'two')).rows.flatMap((batch) => batch.rows.map((row) => row.path)), ['use.js'])
+  twoPages = true
+  const first = await ask('usages', 'main.ts', 'two')
+  assert.equal(first.answer.more, true)
+  const second = await ask('usages', 'main.ts', 'two', first.answer.resume)
+  assert.deepEqual(second.rows.flatMap((batch) => batch.rows.map((row) => row.path)), ['second.js'])
+  assert.equal(second.answer.more, undefined)
+  twoPages = false
   alias = true
   assert.deepEqual((await ask('type', 'main.ts', 'two')).answer, { state: 'type', signature: '(alias) label(): "committed"\nimport label', docs: 'A label.' })
   pageLimit = true

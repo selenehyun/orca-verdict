@@ -4,20 +4,20 @@ import { connect, type Socket } from 'node:net'
 import { homedir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
 import { isTreePath } from './format'
-import type { SymbolAnswer, SymbolPlace, SymbolSpot } from './protocol'
+import type { SymbolAnswer, SymbolPackageNotice, SymbolPlace, SymbolSpot } from './protocol'
 import type { Source } from './symbols'
 import { run } from './git'
+import { lockedPackageVersion, uniqueYarnPackageVersion } from './libraries'
 import { committedProject } from './symbol-project.mjs'
 
 const WAIT = 10_000
 const PAGE_ROWS = 200
-const CONFIG = /(?:^|\/)(?:ts|js)config\.json$/
 const PREFIX = 'file:///__tsd__/root/'
 const reasons = new Set(['NOT_READY', 'PACKAGES_DIFFER', 'MEMORY_LIMIT', 'STOPPED', 'CANCELLED'])
 type Position = { line: number; character: number }
 type Range = { start: Position; end: Position }
 type Location = { uri: string; range: Range } | { targetUri: string; targetSelectionRange: Range }
-type Page = { items: Location[]; nextCursor: string | null; truncated: boolean }
+type Page = { items: Location[]; nextCursor: string | null; truncated: boolean; incomplete: boolean; projects: string[] }
 
 class ServerError extends Error {}
 
@@ -139,7 +139,7 @@ export function sharedTypeScript(life: AbortSignal, log: (text: string) => void)
   }
 
   const configs = new WeakMap<Source, { tree: Promise<Set<string>>; selected: Map<string, Promise<string | null | undefined>> }>()
-  async function projectOf(source: Source, path: string, want: string, stop: AbortSignal) {
+  async function projectOf(source: Source, path: string, stop: AbortSignal) {
     let state = configs.get(source)
     if (!state) {
       const tree = source.tree(stop).then((files) => new Set(files))
@@ -148,10 +148,6 @@ export function sharedTypeScript(life: AbortSignal, log: (text: string) => void)
       void tree.catch(() => configs.delete(source))
     }
     const tree = await state.tree
-    if (want === 'usages') {
-      if ([...tree].filter((file) => CONFIG.test(file)).length !== 1) throw new ServerError('PROJECT_SCOPE')
-      return undefined
-    }
     let selected = state.selected.get(path)
     if (!selected) {
       const ts = createRequire(import.meta.url)('../vendor/typescript/typescript.cjs')
@@ -165,7 +161,8 @@ export function sharedTypeScript(life: AbortSignal, log: (text: string) => void)
     return config
   }
 
-  type View = { id: Promise<string>; source: string; refs: Promise<unknown> }
+  let nextResume = 0
+  type View = { id: Promise<{ viewId: string; packagesDiffer: boolean }>; source: string; refs: Promise<unknown>; page?: { resume: number; cursor: string; projects: string[] } }
   const panels = new Map<string, { stop: AbortController; conn: ReturnType<typeof client>; views: Map<string, View> }>()
   const close = (panel: string) => {
     const p = panels.get(panel)
@@ -179,19 +176,19 @@ export function sharedTypeScript(life: AbortSignal, log: (text: string) => void)
   return {
     close,
     loaded: (panel: string, key: string) => panels.get(panel)?.views.has(key),
-    async find(panel: string, key: string, source: Source, want: 'type' | 'definition' | 'usages', spot: SymbolSpot, first: string[], stop: AbortSignal, loaded?: true): Promise<{ answer: SymbolAnswer; rows?: SymbolPlace[] } | undefined> {
+    async find(panel: string, key: string, source: Source, want: 'type' | 'definition' | 'usages', spot: SymbolSpot, files: string[], stop: AbortSignal, loaded?: true, resume?: number, allowPackagesDiffer = false): Promise<{ answer: SymbolAnswer; rows?: SymbolPlace[] } | undefined> {
       if (!/\.(?:[jt]sx?|[cm][jt]s)$/.test(spot.path)) return
       if (!source.sha || !/^[0-9a-f]{40}$/.test(source.sha) || !source.gitRoot || !source.disk) {
         if (source.sha) log('NOT_READY')
         return
       }
-      const { sha, gitRoot, disk } = source
+      const { sha, gitRoot, gitAlternate, disk } = source
       let p = panels.get(panel)
       let view: View | undefined
       const timeout = AbortSignal.timeout(30_000)
       try {
         if (loaded && !p?.views.has(key)) return
-        const config = await projectOf(source, spot.path, want, stop)
+        const config = await projectOf(source, spot.path, stop)
         stop.throwIfAborted()
         p = panels.get(panel)
         if (loaded && !p?.views.has(key)) return
@@ -208,54 +205,92 @@ export function sharedTypeScript(life: AbortSignal, log: (text: string) => void)
         const conn = await p.conn
         signal.throwIfAborted()
         view = p.views.get(key)
-        if (view?.source !== source.key) {
+        if (view?.source !== JSON.stringify([source.key, allowPackagesDiffer])) {
           if (loaded) return
-          if (view) void view.id.then((viewId) => conn.ask('closeView', { viewId }, timeout)).catch(() => {})
+          if (view) void view.id.then(({ viewId }) => conn.ask('closeView', { viewId }, timeout)).catch(() => {})
           const views = p.views
           const opening = AbortSignal.any([p.stop.signal, AbortSignal.timeout(30_000)])
           const id = run(gitRoot, ['rev-parse', '--absolute-git-dir'], [0], opening).then(async (dir) => {
-            const { viewId } = await conn.ask<{ viewId: string }>('openView', { gitDir: dir.trim(), commit: sha, checkout: disk }, opening)
-            if (!viewId) throw new ServerError('PROTOCOL')
-            return viewId
+            const opened = await conn.ask<{ viewId: string; packagesDiffer: boolean }>('openView', { gitDir: dir.trim(), commit: sha, checkout: disk, allowPackagesDiffer, ...(gitAlternate ? { alternate: gitAlternate } : {}) }, opening)
+            if (!opened.viewId) throw new ServerError('PROTOCOL')
+            return opened
           })
-          view = { id, source: source.key, refs: Promise.resolve() }
+          view = { id, source: JSON.stringify([source.key, allowPackagesDiffer]), refs: Promise.resolve() }
           views.set(key, view)
           void id.catch(() => { if (views.get(key)?.id === id) views.delete(key) })
           if (views.size > 2) {
             const oldest = views.keys().next().value!
             const past = views.get(oldest)!
             views.delete(oldest)
-            void past.id.then((viewId) => conn.ask('closeView', { viewId }, opening)).catch(() => {})
+            void past.id.then(({ viewId }) => conn.ask('closeView', { viewId }, opening)).catch(() => {})
           }
         }
         const position = { line: spot.line - 1, character: spot.col - 1 }
-        const params = { viewId: await view.id, path: spot.path, position, ...(config ? { config } : {}) }
-        if (want === 'type') return { answer: hoverAnswer(await conn.ask('hover', params, signal), spot.word, !!config) }
-        const take = async () => {
-          const definitions = await conn.ask<Location[] | null>('definition', params, signal) ?? []
-          if (!definitions.length && !config) throw new ServerError('UNCERTAIN')
-          if (want === 'definition') return definitions
-          if (definitions.every((at) => location(at).library)) return definitions
-          // The compiler also calls an import alias a declaration. The review counts aliases as usages.
-          const declarations = new Set(definitions.map((at) => {
-            const { path, range: { start } } = location(at)
-            return JSON.stringify([path, start])
+        const { viewId, packagesDiffer } = await view.id
+        if (packagesDiffer && !allowPackagesDiffer) throw new ServerError('PACKAGES_DIFFER')
+        const params = { viewId, path: spot.path, position, ...(config ? { config } : {}) }
+        const definitions = () => conn.ask<Location[] | null>('definition', params, signal)
+        const notice = async (targets?: Location[] | null): Promise<{ packagesDiffer?: SymbolPackageNotice }> => {
+          if (!packagesDiffer) return {}
+          const choices = targets === undefined ? await definitions().catch(() => null) : targets
+          const directories = new Set((choices ?? []).map((at) => {
+            const uri = 'uri' in at ? at.uri : at.targetUri
+            const path = uri.startsWith(PREFIX) ? decodeURIComponent(uri.slice(PREFIX.length)) : ''
+            return /^(.*(?:^|\/)node_modules\/((?:@[^/]+\/)?[^/]+))\//.exec(path)?.[1]
           }))
-          const page: Page = await conn.ask('references', { ...params, includeDeclaration: true, pageSize: PAGE_ROWS, limit: PAGE_ROWS }, signal)
-          // Legacy owns paging whenever its first page or search-time limit could be reached. Resume tokens stay with that engine.
-          if (page.nextCursor || page.truncated || page.items.length >= PAGE_ROWS) throw new ServerError('PAGE_SCOPE')
-          return page.items.filter((at) => {
-            const { path, range: { start } } = location(at)
-            return !declarations.has(JSON.stringify([path, start]))
-          })
+          const [directory] = directories
+          if (directories.size === 1 && directory && isTreePath(directory)) {
+            const name = directory.split('node_modules/').at(-1)!
+            const [lock, yarn] = await source.read(['package-lock.json', 'yarn.lock'], signal).catch(() => [])
+            const expected = lock ? lockedPackageVersion(lock, directory, name) : yarn ? uniqueYarnPackageVersion(yarn, name) : undefined
+            if (expected) {
+              const installed = await conn.ask<{ name: string; version: string }>('packageVersion', {
+                ...params, path: directory + '/package.json'
+              }, signal).catch(() => undefined)
+              if (installed?.name === name && /^\d+\.\d+\.\d+(?:-[\w.-]+)?$/.test(installed.version) && installed.version !== expected)
+                return { packagesDiffer: { name, expected, installed: installed.version } }
+            }
+          }
+          return { packagesDiffer: true }
+        }
+        if (want === 'type') return { answer: { ...hoverAnswer(await conn.ask('hover', params, signal), spot.word, !!config), ...await notice() } }
+        const take = async () => {
+          if (want === 'definition') return await definitions() ?? []
+          if (!config) throw new ServerError('PROJECT_SCOPE')
+          const active = view!
+          if (resume && active.page?.resume !== resume) throw new ServerError('STOPPED')
+          let projects = active.page?.projects ?? []
+          if (!resume) {
+            const declarations = (await definitions() ?? []).map(location).filter((at) => !at.library)
+            const declarationFiles = [...new Set(declarations.map((at) => at.path))]
+            const text = declarationFiles.length ? await source.read(declarationFiles, signal) : []
+            const exported = declarations.some((at) => {
+              const lines = text[declarationFiles.indexOf(at.path)]?.split(/\r?\n/)
+              return /^(?:export\b|\s*export\s)/.test(lines?.[at.range.start.line] ?? '')
+            })
+            const candidates = exported ? [...new Set([...files, ...await source.grep([spot.word], undefined, signal)])] : files
+            if (candidates.length > 256) throw new ServerError('PROJECT_SCOPE')
+            projects = [...new Set(await Promise.all(candidates.filter((file) => file !== spot.path && /\.[cm]?[jt]sx?$/.test(file))
+              .map((file) => projectOf(source, file, signal))))].filter((name): name is string => !!name && name !== config).sort()
+            if (projects.length > 15) throw new ServerError('PROJECT_SCOPE')
+          }
+          const page: Page = await conn.ask('references', {
+            ...params, projects, pageSize: PAGE_ROWS, limit: 25000, ...(resume ? { cursor: active.page!.cursor } : {})
+          }, signal)
+          if (page.incomplete || page.truncated) throw new ServerError('PAGE_SCOPE')
+          if (JSON.stringify(page.projects) !== JSON.stringify([config, ...projects])) throw new ServerError('PROJECT_SCOPE')
+          active.page = page.nextCursor ? { resume: --nextResume, cursor: page.nextCursor, projects } : undefined
+          return page.items
         }
         const result = want === 'usages' ? view.refs.then(take) : take()
         if (want === 'usages') view.refs = result.catch(() => {})
         const locations = await result
-        if (want === 'definition' && !locations.length) return { answer: { state: 'none' } }
+        const page = view.page
+        const warning = await notice(want === 'definition' ? locations : undefined)
+        if (want === 'definition' && !locations.length) return { answer: { state: 'none', ...warning } }
         const targets = locations.map(location)
         const paths = [...new Set(targets.filter((at) => !at.library).map((at) => at.path))]
-        if (targets.length && !paths.length) return { answer: targets[0]?.library ? { state: 'library', name: targets[0].library } : { state: 'none' } }
+        if (targets.length && !paths.length) return { answer: targets[0]?.library ? { state: 'library', name: targets[0].library, ...warning } : { state: 'none', ...warning } }
         const texts = new Map<string, string[]>()
         for (let i = 0; i < paths.length; i += 32) {
           const batch = paths.slice(i, i + 32)
@@ -273,10 +308,8 @@ export function sharedTypeScript(life: AbortSignal, log: (text: string) => void)
           self ||= path === spot.path && position.line === start.line && position.character >= start.character && (end.line > start.line || position.character < end.character)
         }
         const places = [...rows.values()]
-        if (want === 'definition') return { answer: { state: 'found', places, ...(self ? { self: true } : {}) } }
-        const order = new Map(first.map((file, i) => [file, i]))
-        places.sort((a, b) => (order.get(a.path) ?? Infinity) - (order.get(b.path) ?? Infinity) || a.path.localeCompare(b.path) || a.line - b.line || a.col - b.col)
-        return { rows: places, answer: { state: 'found', sent: places.length } }
+        if (want === 'definition') return { answer: { state: 'found', places, ...warning, ...(self ? { self: true } : {}) } }
+        return { rows: places, answer: { state: 'found', sent: places.length, ...warning, ...(page ? { more: true, resume: page.resume } : {}) } }
       } catch (error) {
         if (stop.aborted || p?.stop.signal.aborted) return { answer: { state: 'cancelled' } }
         if (error instanceof ServerError && error.message === 'CANCELLED') return { answer: { state: 'cancelled' } }

@@ -268,6 +268,17 @@ async function definitionFor(model: monaco.editor.ITextModel, at: { lineNumber: 
   const stop = new AbortController()
   token.onCancellationRequested(() => stop.abort())
   const found = await tab('symbols.find', { id: newId(), want: 'definition', loaded: true, where: { ...where, files: [] }, spot: { ...spot, path: gitPath(source, spot) } }, { signal: stop.signal, timeoutMs: 5000 }).catch(() => undefined)
+  if (found?.packagesDiffer && !stop.signal.aborted) {
+    const editor = views[0].editor
+    const widget = hoverOf(editor)?._getOrCreateContentWidget?.()
+    if (widget) {
+      const root = widget.getDomNode()
+      const note = h('p', { class: 'peek-note' }, packageNote(found))
+      root.querySelector('.peek-note')?.remove()
+      root.append(note)
+      stop.signal.addEventListener('abort', () => note.remove(), { once: true })
+    }
+  }
   if (!found || found.state === 'gone' || found.state === 'library') return { uri: UNREAD, range: rangeAt(1, 1, 0) }
   // Nine lines: past eight, Monaco cuts the preview where the definition's indentation ends.
   return found.state === 'found' ? found.places?.map((p) => ({ uri: uriOf(spot.ref, p.path), range: { ...rangeAt(p.line, 1, 0), endLineNumber: p.line + 9 } })) : undefined
@@ -294,7 +305,7 @@ const TYPE_WAIT_MS = 500
 const TYPE_HINT_MS = 200
 const loadingParts = new WeakMap<object, LoadingMessage>()
 /** What was said of each name of a diff: resting on one again asks nothing. */
-const types = new WeakMap<Review['files'], Map<string, SymbolAnswer>>()
+let types = new WeakMap<Review['files'], Map<string, SymbolAnswer>>()
 /** Why types cannot be looked up here, as it was last said: once, as every name would say it again. */
 let saidWhy = ''
 /** The one whose hover may be on screen. */
@@ -333,8 +344,13 @@ function contentsOf(type: NameType) {
   if (type.state === 'unknown') return [{ value: whyType(type) }]
   const { signature, docs } = type
   const fence = '~'.repeat(Math.max(3, ...[...signature.matchAll(/~+/g)].map((m) => m[0].length + 1)))
-  return [`${fence}typescript\n${signature}\n${fence}`, docs.replaceAll('![', '! [')].filter(Boolean).map((value) => ({ value }))
+  return [`${fence}typescript\n${signature}\n${fence}`, docs.replaceAll('![', '! ['), packageNote(type) && `_${packageNote(type)}_`].filter(Boolean).map((value) => ({ value }))
 }
+function packageNote(answer?: { packagesDiffer?: SymbolAnswer['packagesDiffer'] }) {
+  const warning = answer?.packagesDiffer
+  return warning === true ? t('symbols.packagesDiffer') : warning ? t('symbols.packageVersion', warning) : ''
+}
+orca.settings.onDidChange(({ key }) => { if (key === 'symbolPackageBeta') types = new WeakMap() })
 const reason = (cause: NonNullable<Unknown['cause']>) => t(`symbols.why.${cause}`)
 const whyType = ({ cause }: Unknown) => t('symbols.typeWhy', { why: reason(cause!) })
 /** Where the box of a name at `y` leaves the buttons of a selection in sight; between two of them, nowhere. */
@@ -555,14 +571,14 @@ async function ask(spot: Spot, want: Listing['want'], { list, peek, anchor = spo
   l.end = end
   if (end?.state === 'found' && l.want === 'definition') {
     l.places = end.places ?? []
-    if (l.places.length === 1 && !peek) return void go(l.places[0], l)
+    if (l.places.length === 1 && !peek && !end.packagesDiffer) return void go(l.places[0], l)
   }
   if (end?.state === 'found' && end.unsure) l.unsure = end.unsure
   settle(l)
 }
 /** A search that ended: in the peek when there is something to show, or said at the name. */
 function settle(l: Listing) {
-  if (!l.places.length) return shown?.close(), tell(l.anchor, noteOf(l) || t('symbols.none', { name: l.spot.word }))
+  if (!l.places.length) return shown?.close(), tell(l.anchor, [noteOf(l) || t('symbols.none', { name: l.spot.word }), packageNote(l.end && 'packagesDiffer' in l.end ? l.end : undefined)].filter(Boolean).join(' '))
   open(l)
   say([titleOf(l), noteOf(l) || t('symbols.done')].join('. '))
 }
@@ -651,11 +667,12 @@ function open(l: Listing) {
       widget.setMetaTitle(titleOf(l))
       bar.classList.toggle('active', !l.end)
       const again = l.end?.state === 'found' && l.end.more ? t('symbols.keepSearching') : l.end?.state === 'stopped' || l.end?.state === 'failed' ? t('action.retry') : undefined
-      foot.replaceChildren(h('span', {}, noteOf(l)), ...(again ? [button(again, { class: 'btn sm' }, () => {
+      const warning = packageNote(l.end && 'packagesDiffer' in l.end ? l.end : undefined)
+      foot.replaceChildren(h('span', {}, noteOf(l)), ...(warning ? [h('span', { class: 'symbol-package-note' }, warning)] : []), ...(again ? [button(again, { class: 'btn sm' }, () => {
         const whole = l.end?.state === 'found'
         void ask(l.spot, l.want, { anchor: l.anchor, ...(whole ? { list: l } : {}) })
       })] : []))
-      foot.hidden = !noteOf(l)
+      foot.hidden = !noteOf(l) && !warning
       // Closed meanwhile, the tree gives up what it was drawing.
       added = added.then(() => add(l.places.slice(drawn))).catch((e: unknown) => { if (shown === me) console.error(e) })
       const { width, height } = me.size

@@ -104,7 +104,8 @@ export type SymbolRows = { rows: SymbolPlace[]; searched: number; files: number;
 /** `found`: the definitions (`self`: the name asked about is one), or the end of a usages search, `more` when a limit stopped it
  *  and it can go on. `library`: defined in that package. `unknown`: no certain answer. `none`: no name there. `gone`: a stopped
  *  search the worker no longer holds. `limit`: memory or file limits ended it. */
-export type SymbolAnswer =
+export type SymbolPackageNotice = true | { name: string; installed: string; expected: string }
+export type SymbolAnswer = { packagesDiffer?: SymbolPackageNotice } & (
   | { state: 'found'; places?: SymbolPlace[]; self?: true; more?: true; resume?: number; limit?: true; scope?: 'pr'; /** No usages, and the name stands in a file of a kind that is not searched. */ elsewhere?: true; unsure?: number; searched?: number; files?: number; /** Rows this search sent as `symbols.live`, which may arrive after the answer. */ sent?: number }
   | { state: 'library'; name: string }
   /** `cause`: why, where that is certain. */
@@ -112,6 +113,8 @@ export type SymbolAnswer =
   | { state: 'none' | 'gone' | 'cancelled' }
   /** What a hover shows: the signature as TypeScript writes it, and its JSDoc as Markdown. It is text of the reviewed code. */
   | { state: 'type'; signature: string; docs: string }
+
+)
 
 /** Lines whose history is asked for, as `path` has them at `ref`. `since`: only the commits after that one. `skip`: those shown already. */
 export type HistoryAsk = { id: string; path: string; line: number; endLine: number; ref: string; since?: string; github?: Pick<GithubSource, 'owner' | 'repo'>; skip?: number }

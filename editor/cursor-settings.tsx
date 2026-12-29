@@ -72,6 +72,13 @@ function Numbers({ use, of }: { use: Use; of: Feature }) {
 
 function Features({ settings }: { settings: CursorSettings }) {
   const [at, setAt] = useState<Feature>('drag')
+  const [packageBeta, setPackageBeta] = useState<boolean>()
+  useEffect(() => {
+    const read = () => void orca.settings.get('symbolPackageBeta').then((value) => setPackageBeta(value === true), () => {})
+    const change = orca.settings.onDidChange(({ key }) => { if (key === 'symbolPackageBeta') read() })
+    read()
+    return () => change.dispose()
+  }, [])
   const off = settings.off()
   const { record, keep, unsaved } = useRecord(settings.sendUse)
   return (
@@ -92,6 +99,11 @@ function Features({ settings }: { settings: CursorSettings }) {
               ))}
             </section>
           ))}
+          <button type="button" role="switch" className="ac-row" data-key="symbolPackageBeta" disabled={packageBeta === undefined} aria-checked={packageBeta ?? false}
+            aria-describedby="symbol-package-beta-about" onClick={() => void orca.settings.set('symbolPackageBeta', !packageBeta).then(() => setPackageBeta(!packageBeta), () => {})}>
+            <span>{t('symbols.packageBeta')}</span><i />
+          </button>
+          <p id="symbol-package-beta-about" className="gh-hint">{t('symbols.packageBeta.about')}</p>
           <p className={settings.unsaved() ? 'gh-hint bad' : 'gh-hint'} role="status">{t(settings.unsaved() ? 'cursorSet.notSaved' : settings.level() === 'off' ? 'cursorSet.guideOff' : 'cursorSet.often')}</p>
         </div>
         <div className="cur-show">

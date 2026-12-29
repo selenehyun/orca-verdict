@@ -45,6 +45,7 @@ export type Source = {
   /** The commit it is, whole: none when the review has lines no commit has. */
   sha?: string
   gitRoot?: string
+  gitAlternate?: string
   disk?: string
   /** The tab's checkout, also where the commit is read from GitHub: no program of it is run. */
   top?: string
@@ -100,7 +101,8 @@ function fromGit(top: string, sha: string, store?: ObjectStore): Source {
     key: JSON.stringify([top, sha]),
     commit: JSON.stringify([top, sha]),
     sha,
-    gitRoot: store?.alternate ? undefined : top,
+    gitRoot: top,
+    gitAlternate: store?.alternate,
     disk: store ? store.disk : top,
     tree: async (signal) => (await git(top, ['ls-tree', '-r', '-z', '--full-tree', sha], signal, undefined, [0], store)).toString('utf8').split('\0').filter(Boolean).map((x) => x.slice(x.indexOf('\t') + 1) + (x.startsWith('100') ? '' : '/')),
     read: (paths, signal) => blobs(top, sha, paths, signal, store),
@@ -535,7 +537,7 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
       mergeBases.set(compare, sha)
       if (mergeBases.size > 16) mergeBases.delete(mergeBases.keys().next().value!)
     }
-    if (follow) {
+    {
       const slug = `${pr.owner.toLowerCase()}/${pr.repo.toLowerCase()}`
       const identify = () => account ? Promise.resolve(account) : githubAccount(exec)
       const local = (store: ObjectStore) => ({ ...fromGit(store.path, sha, store), top, storePath: store.path })
@@ -547,7 +549,7 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
       if (store) {
         const source = await use(store)
         if (typeof source === 'object') return source
-      } else {
+      } else if (follow) {
         follow(fetchCommit.start(slug, sha, top, identify, verify).then(use))
       }
     }
@@ -603,9 +605,8 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
       sharedQuiet = new AbortController()
     }
     const share = async (source: Source) => {
-      if (!shared || resume) return
-      const first = (where.files ?? []).filter(isTreePath)
-      const result = await shared.find(panel.id, commit, source, want, spot, first, quiet ? AbortSignal.any([stop, sharedQuiet.signal]) : stop, loaded)
+      if (!shared || (resume ?? 0) > 0) return
+      const result = await shared.find(panel.id, commit, source, want, spot, (where.files ?? []).filter(isTreePath), quiet ? AbortSignal.any([stop, sharedQuiet.signal]) : stop, loaded, resume, await orca.settings?.get('symbolPackageBeta').catch(() => false) === true)
       if (!result) return
       const { answer, rows } = result
       if (rows) {
@@ -640,6 +641,7 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
       if (!loaded) {
         const answer = await share(source)
         if (answer) return answer
+        if ((resume ?? 0) < 0) return { state: 'gone' as const }
       }
       await searches.ready(source)
       return searches.find(commit, source, { want, spot, first: (where.files ?? []).filter(isTreePath), resume, loaded }, stop,

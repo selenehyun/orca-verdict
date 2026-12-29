@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { symbolRequests } from '../../src/symbols.ts'
 
-export function symbolWorker(base, head = base, log = () => {}) {
+export function symbolWorker(base, head = base, log = () => {}, beta = false) {
   const dir = mkdtempSync(join(tmpdir(), 'verdict-symbols-'))
   const life = new AbortController()
   const git = (...args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' }).trim()
@@ -19,14 +19,27 @@ export function symbolWorker(base, head = base, log = () => {}) {
     return git('-c', 'user.name=Sample', '-c', 'user.email=sample@example.invalid', 'commit-tree', git('write-tree'), ...(parent ? ['-p', parent] : []), '-m', 'Seed')
   }
   git('init', '-q', '--template=')
+  const lock = (version) => JSON.stringify({ packages: { 'node_modules/fixture-coupon': { version } } })
+  if (beta) {
+    base = { ...base, 'package-lock.json': lock('1.0.0') }
+    head = { ...head, 'src/checkout.ts': head['src/checkout.ts'].replace("from './coupon'", "from 'fixture-coupon'"),
+      'package-lock.json': lock('2.0.0') }
+  }
   const before = commit(base)
   const after = commit(head, before)
   git('update-ref', 'HEAD', after)
   mkdirSync(join(dir, 'node_modules'))
+  if (beta) {
+    const pkg = join(dir, 'node_modules/fixture-coupon')
+    mkdirSync(pkg)
+    writeFileSync(join(pkg, 'package.json'), JSON.stringify({ name: 'fixture-coupon', version: '1.0.0', types: 'index.d.ts' }))
+    writeFileSync(join(pkg, 'index.d.ts'), 'export declare class Coupon { apply(total: number): number }')
+    writeFileSync(join(dir, 'package-lock.json'), lock('1.0.0'))
+  }
   const handlers = new Map()
   const calls = new Map()
   const review = { version: 3, title: 'Sample', summary: '', status: 'open', files: [], findings: [], notes: [], repo: { base: before, head: after, mergeBase: before, headSha: after } }
-  symbolRequests({ log, panels: {
+  symbolRequests({ log, settings: { get: async () => beta }, panels: {
     handle: (method, fn) => handlers.set(method, fn),
     post: (method, { id, ...batch }) => { if (method === 'symbols.live') calls.get(id)?.push(batch) }
   } }, { tabWs: async () => ({ path: dir }), tabText: async () => JSON.stringify(review) }, life.signal)

@@ -121,6 +121,13 @@
         "default": true
       },
       {
+        "key": "symbolPackageBeta",
+        "title": "Symbol lookup with mismatched packages (beta)",
+        "description": "Shows types, definitions and usages using installed packages when they differ from the pull request.",
+        "type": "boolean",
+        "default": false
+      },
+      {
         "key": "cursorAnswers",
         "title": "Agent cursor: answer bubbles",
         "description": "Shows a waiting indicator at the line you asked about, then opens the answer in a bubble if its card is off screen. When this is off, the answer stays unread in its card.",
