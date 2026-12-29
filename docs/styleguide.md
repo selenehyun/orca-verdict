@@ -160,8 +160,9 @@ A tooltip (`title`, with the same words in `aria-label`) names a control that ha
 
 ### Icons
 
-- Octicons (MIT) or the SVG already used nearby, inline and with `currentColor`. No icon library, and no new icon written as text (`↻`, `×`, `▾`).
-- 16px, or 14px beside 12px text. The colour comes from the text around it.
+- `Icon` (`editor/icons.tsx`) has the Lucide icons Orca shows; add one there. Else Octicons (MIT) or the SVG already used nearby, inline and with `currentColor`. No icon library, and no new icon written as text (`↻`, `×`, `▾`).
+- What folds has `FoldArrow` before its words, in the button with `aria-expanded` or in the `summary`.
+- 16px, 14px beside 12px text, or 12px alone in a 24px button. The colour comes from the text around it.
 - `aria-hidden="true"` when words stand beside it.
 
 ### Shortcut chips

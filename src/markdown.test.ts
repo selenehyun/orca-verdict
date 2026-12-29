@@ -264,7 +264,7 @@ test('Markdown keeps visible text in reference, footnote and empty-marker edge c
     for (const fragment of expected) assert.ok(text.includes(fragment), source)
   }
   const [details] = parseMarkdown('<details><summary></summary>Body</details>')
-  assert.ok(details.kind === 'details' && details.summary === undefined, 'a blank summary uses the native label')
+  assert.ok(details.kind === 'details' && details.summary === undefined, 'a blank summary is no title')
   assert.equal(visible(details.blocks).trim(), 'Body')
   const [link] = parseMarkdown('[Visible](https://example.com/ "Tooltip")')
   assert.ok(link.kind === 'p' && link.inline[0].t === 'link' && link.inline[0].title === 'Tooltip')

@@ -9,6 +9,7 @@ import { createRoot, flushSync, type Root } from '../../vendor/react/react-dom.j
 import { type countsOf, type Finding, type Review, levelOf } from '../../src/format'
 import { inPopup } from '../../src/cursor/geometry'
 import { t, text as textOf } from '../../src/i18n'
+import { FoldArrow } from '../icons'
 import { store } from '../pending'
 import { bulkIds, cleanFiles, groupTargets, latestAgentAnswer, listTitle, panelModel, panelTurns, rowAt, stepRow, undecidedAfter, TURN_GLYPH, type Group, type PanelModel, type SevSection, type Turn } from '../../src/panel-model'
 
@@ -65,8 +66,7 @@ html.dark .panel .row .m .badge.waiting { color: #a78bfa; }
 .panel .sub .loc:hover, .sub .loc[aria-current="true"] { color: var(--orca-foreground); }
 .fold { display: flex; align-items: center; gap: 8px; margin: 2px 6px; padding: 0 8px 0 0; border-radius: 6px; border: 1px solid var(--line); background: var(--ctl); min-width: 0; }
 .fold-toggle { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 8px 0 8px 12px; text-align: left; }
-.fold-toggle::before { content: '▸'; color: var(--orca-muted-foreground); font-size: 10px; }
-.fold-toggle[aria-expanded="true"]::before { content: '▾'; }
+.fold-toggle > .fold-arrow { color: var(--orca-muted-foreground); }
 .fold-toggle .n { font-weight: 600; white-space: nowrap; }
 .fold-toggle .d { flex: 1; min-width: 0; color: var(--orca-muted-foreground); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .done-line { padding: 6px 16px; font-size: 12px; color: var(--add); }
@@ -501,7 +501,7 @@ function Fold({ id, label, n, desc }: { id: string; label: string; n: number; de
       <button type="button" className="fold-toggle" aria-expanded={open} onClick={() => {
         openFolds[id] = !open
         host?.render()
-      }}><span className="n">{`${label} ${n}`}</span><span className="d">{desc}</span></button>
+      }}><FoldArrow /><span className="n">{`${label} ${n}`}</span><span className="d">{desc}</span></button>
     </div>
   )
 }

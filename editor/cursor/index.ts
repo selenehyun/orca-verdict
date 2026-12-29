@@ -21,6 +21,7 @@ import type { DirectorStatus, SelectionTrace } from '../../src/protocol'
 import type { DiffMode } from '../../src/diff-model'
 import { drawButtons, h, keyTag, newId, scrollIntoDiffView, showInZone } from '../diff'
 import { announce, answerPlaces, answerAgentName, answerMarkdown } from '../github'
+import { FoldArrow, Icon } from '../icons'
 import { onFrame, paced, sent, tab, store } from '../pending'
 import { isUsageLimit } from '../../src/usage-limit'
 import { AnswerAgent, limitNoticeText } from '../agent-limit'
@@ -436,8 +437,8 @@ export function mountCursor(host: CursorHost): CursorApi {
   dots.append(...Array.from({ length: 3 }, () => document.createElement('i')))
   const close = document.createElement('button')
   close.type = 'button'
-  close.className = 'btn sm ac-question-close'
-  close.textContent = '×'
+  close.className = 'btn sm icon ac-question-close'
+  drawIn(close, createElement(Icon, { name: 'close', size: 12 }))
   let response: HTMLElement | undefined
   let questionFlight: Animation | undefined
   const highlighted = new Set<string>()
@@ -902,7 +903,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     partial.textContent = t('select.partial')
     question.textContent = t('select.ask')
     retry.textContent = t(saved ? 'select.explainAgain' : 'select.retry')
-    summary.textContent = t('select.trace')
+    drawIn(summary, [createElement(FoldArrow, { key: 'arrow' }), t('select.trace')])
     details.open = false
     details.hidden = !sel.path || !sel.side || !sel.line
     history.textContent = t('select.reading')

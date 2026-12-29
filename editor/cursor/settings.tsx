@@ -8,6 +8,7 @@ import { type Level, levelLabel, LEVELS } from '../../src/cursor/screen'
 import { type Action, ACTIONS, ariaKey, clause, keyOf, lostKeys, t, unreadKeys } from '../../src/i18n'
 import { appear } from '../appear'
 import { h } from '../diff'
+import { Icon } from '../icons'
 import type { CursorHost } from './index'
 
 type Settings = {
@@ -72,7 +73,7 @@ export function viewSettings({ host, level, setLevel, color, setColor, guide, de
           <button type="button" className="ac-row" data-anchor="editorSet.open" onClick={() => { open(false); host.openEditor() }}><span>{t('editorSet.open')}</span></button>
           <hr />
           <Row label={t('level.label')} a="guideLevel">
-            <button type="button" className="btn" aria-controls="ac-levels" aria-keyshortcuts={ariaKey('guideLevel')} aria-expanded={levelsShown} title={levelTitle} aria-label={levelTitle} onClick={() => { levelsShown = !levelsShown; draw() }}>{levelLabel(level())}</button>
+            <button type="button" className="btn" aria-controls="ac-levels" aria-keyshortcuts={ariaKey('guideLevel')} aria-expanded={levelsShown} title={levelTitle} aria-label={levelTitle} onClick={() => { levelsShown = !levelsShown; draw() }}>{levelLabel(level())}<Icon name="down" size={14} /></button>
           </Row>
           <Radios className="ac-levels" id="ac-levels" hidden={!levelsShown} label={t('level.label')} values={LEVELS} chosen={level} choose={setLevel} item={(l) => ({ children: <><span>{levelLabel(l)}</span><small>{t(`level.help.${l}`)}</small></> })} />
           <button type="button" className="ac-row" data-anchor="cursorSet.open" onClick={() => { open(false); details() }}><span>{t('cursorSet.open')}</span></button>

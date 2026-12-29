@@ -7,6 +7,7 @@ import type { Review } from '../src/format'
 import { codeOf, locale, t } from '../src/i18n'
 import { bundlesOf, byReason, guidedReason, guideOrder, type OrderStep, readFirst, requestOrder, restoreReviewOrder, type ReviewOrder, type ReviewRule, ruleOrder, skimmed } from '../src/panel-model'
 import { DIFF_PAD, inView } from './diff'
+import { FoldArrow } from './icons'
 import { changedPlaces, cursor, diffEl, restore } from './main'
 import type { FileRow } from './panel/panel'
 import { frameRequest, onFrame, sent, store, tab } from './pending'
@@ -640,7 +641,7 @@ export function mountReviewOrder(slot: HTMLElement, host: {
               host.expand(id, !isOpen)
               host.draw()
               document.querySelector<HTMLElement>(`[data-order-group="${CSS.escape(id)}"] > button`)?.focus({ preventScroll: true })
-            }}><span aria-hidden="true">{isOpen ? '▾' : '▸'}</span><span>{name}</span><small>{`${count(paths, looked)}/${paths.length}`}</small></button>
+            }}><FoldArrow /><span>{name}</span><small>{`${count(paths, looked)}/${paths.length}`}</small></button>
             {isOpen && children()}
           </div>
         )

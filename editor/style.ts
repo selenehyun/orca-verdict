@@ -122,6 +122,8 @@ input[type="checkbox"]:disabled { opacity: .5; cursor: not-allowed; }
 .host .monaco-diff-editor.side-by-side .editor.original { box-shadow: none; }
 .host .monaco-diff-editor.side-by-side .editor.modified { box-shadow: -1px 0 var(--orca-border); }
 .host .monaco-editor:not([data-caret]) .cursors-layer { display: none; }
+/* A press on an icon is one on what it stands in: Monaco reads the className of what is pressed as a string, which an SVG element's is not. A diagram's names are pressed themselves. */
+.host svg:not(.answer-diagram svg) { pointer-events: none; }
 .host .monaco-editor .hunk-line { background: var(--orca-muted); }
 .host .monaco-editor .gap-line { background: color-mix(in srgb, var(--tone-info) 5%, transparent); }
 /* A row with skipped lines, in both columns with their numbers. Opaque, as the grey under it ends at the code. */
@@ -151,7 +153,7 @@ input[type="checkbox"]:disabled { opacity: .5; cursor: not-allowed; }
 .gap-edge.n.s > i { cursor: ns-resize; }
 .gap-btn:focus-visible { outline-offset: -2px; }
 .gap-btn[aria-busy="true"] { opacity: .5; }
-.gap-btn svg { pointer-events: none; width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.gap-btn svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 /* The handles of Focus view's "N hidden lines": Monaco sizes them without their borders, and places the row by that. */
 .host .diff-hidden-lines :is(.top, .bottom) { box-sizing: content-box; }
 .host .monaco-editor .hunk-text { color: var(--orca-muted-foreground); }
@@ -305,7 +307,7 @@ body:has(${SPEAKS}, .line-card:popover-open) .monaco-resizable-hover { display: 
 .line-history { container-type: inline-size; box-sizing: border-box; display: flex; flex-direction: column; height: min(400px, 60vh); min-height: 160px; overflow: hidden; resize: vertical; border-block: 1px solid var(--focus); border-bottom-color: var(--orca-border); background: var(--surface); color: var(--orca-foreground); font: 12px/1.5 var(--orca-font-sans, sans-serif); }
 .line-history.lh-only-note { height: auto; min-height: 0; resize: none; }
 .lh-head { display: flex; align-items: center; gap: 8px; min-height: var(--ctl-h); padding-left: 20px; border-bottom: 1px solid var(--line); }
-.lh-head > b { flex: none; } .lh-head > :is(.where, .lh-count) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .lh-head .where, .lh-meta, .lh-count { color: var(--orca-muted-foreground); } .lh-head .icon-btn { font-size: 15px; }
+.lh-head > b { flex: none; } .lh-head > :is(.where, .lh-count) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .lh-head .where, .lh-meta, .lh-count { color: var(--orca-muted-foreground); }
 .lh-body { position: relative; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; overflow-anchor: none; padding: 4px 20px 12px; background: var(--orca-background); } /* draw() holds the place */
 .lh-commit { position: relative; display: grid; grid-template-columns: 20px minmax(0, 1fr); column-gap: 12px; margin-inline: -8px; padding: 6px 8px 2px; }
 .lh-commit:focus-visible, .lh-body:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; border-radius: 6px; }
@@ -382,6 +384,11 @@ header.top { position: relative; display: flex; flex-wrap: wrap; align-items: ce
 .icon-btn { width: var(--ctl-h); height: var(--ctl-h); flex: none; border-radius: var(--btn-radius); display: inline-grid; place-items: center; color: var(--orca-muted-foreground); transition: color .15s, background-color .15s, opacity .15s; }
 .icon-btn:where(:hover:not(:disabled, [aria-disabled="true"])) { background: var(--ghost-hover); color: var(--orca-accent-foreground); }
 /* Orca's segmented control, small. */
+/* What folds: FoldArrow (icons.tsx) before its words, on their first line. */
+.fold-arrow { flex: none; }
+:is([aria-expanded="true"], details[open] > summary) .fold-arrow { rotate: 90deg; }
+summary:has(> .fold-arrow) { position: relative; padding-left: 18px; list-style: none; cursor: pointer; }
+summary > .fold-arrow { position: absolute; left: 0; top: calc((1lh - 14px) / 2); }
 .segmented { display: inline-flex; flex: none; padding: 2px; border: 1px solid var(--orca-border); border-radius: var(--btn-radius); background: color-mix(in oklab, var(--orca-background) 50%, transparent); }
 .seg { padding: 2px var(--ctl-px); border-radius: calc(var(--orca-radius) * .6); /* style-ok: Orca's rounded-sm */ font-size: var(--ctl-font); line-height: 16px; color: var(--orca-muted-foreground); white-space: nowrap; transition: color .15s, background-color .15s; }
 .seg:hover { color: var(--orca-foreground); }
@@ -389,6 +396,7 @@ header.top { position: relative; display: flex; flex-wrap: wrap; align-items: ce
 .hintbar { padding: 4px 16px; font-size: 11px; color: var(--orca-muted-foreground); background: var(--orca-muted); }
 .hintbar:has(.btn, .gh-pick):not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .hintbar .gh-pick { flex: 0 1 auto; min-width: 0; max-width: 100%; height: var(--ctl-h-sm); min-height: 0; font: 12px var(--code-font); color: var(--orca-foreground); }
+.narrow-icon svg { margin-inline: 2px; vertical-align: -3px; }
 .hintbar.draft-ready { color: var(--orca-foreground); }
 .hintbar .btn { max-width: 100%; height: auto; min-height: var(--ctl-h-sm); white-space: normal; overflow-wrap: anywhere; }
 .checks.fail { color: var(--tone-critical); border-color: color-mix(in srgb, var(--tone-critical) 45%, var(--btn-line)); }
@@ -498,7 +506,6 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 .page-fold { display: flex; align-items: baseline; gap: 6px; min-width: 0; min-height: 24px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
 .page-fold svg { display: block; align-self: center; color: var(--orca-muted-foreground); }
 .page-fold > [aria-hidden] { flex: none; align-self: flex-start; margin-top: 3px; }
-.page-fold[aria-expanded="false"] svg { transform: rotate(-90deg); }
 .page-fold:focus-visible { outline: 1px solid var(--focus); outline-offset: 2px; }
 .page-fold > span, .page-what { min-width: 0; overflow-wrap: anywhere; }
 .page-what { min-height: 24px; align-content: center; }
@@ -693,10 +700,8 @@ button.moved-count:focus-visible { outline-offset: -2px; }
 .sugg, .fix { margin: 12px 0 0; border-radius: 6px; border: 1px solid var(--line); overflow: hidden; }
 .sugg { width: fit-content; max-width: 100%; }
 .sugg[open] { width: auto; }
-.sugg summary { display: flex; align-items: center; gap: 8px; padding: 4px 10px; font-size: 12px; color: var(--orca-muted-foreground); background: var(--ctl); cursor: pointer; list-style: none; }
-.sugg summary::-webkit-details-marker { display: none; }
-.sugg summary::before { content: '▸'; font-size: 10px; }
-.sugg[open] summary::before { content: '▾'; }
+.sugg > summary:has(> .fold-arrow) { display: flex; align-items: center; gap: 8px; padding: 4px 10px; font-size: 12px; color: var(--orca-muted-foreground); background: var(--ctl); }
+.sugg summary > .fold-arrow { position: static; }
 .sugg summary:hover { color: var(--orca-foreground); background: var(--ctl-hover); }
 .sugg[open] summary { border-bottom: 1px solid var(--line); }
 .fix .label { padding: 6px 10px; font-size: 12px; color: var(--orca-muted-foreground); border-bottom: 1px solid var(--line); }
@@ -805,7 +810,7 @@ body:has(.gh :is(textarea, input):focus) .bar .msg-line.next { visibility: hidde
 .summary-dot { flex: 0 0 8px; height: 8px; border-radius: 50%; background: var(--orca-primary); }
 .summary-remaining { display: grid; gap: 8px; border-top: 1px solid var(--orca-border); margin-top: 16px; padding-top: 16px; }
 .summary-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; font-variant-numeric: tabular-nums; }
-.summary details > summary { width: fit-content; color: var(--orca-muted-foreground); font-size: 12px; cursor: pointer; }
+.summary details > summary { width: fit-content; color: var(--orca-muted-foreground); font-size: 12px; }
 .summary details > summary:hover { color: var(--orca-foreground); }
 .summary-files { max-height: 256px; overflow: auto; overscroll-behavior: contain; margin-top: 8px; border-top: 1px solid var(--orca-border); scroll-padding-top: 24px; }
 .summary-files .dir { position: sticky; top: 0; z-index: 1; margin: 0; padding: 4px 8px; font-weight: 400; line-height: 16px; background: var(--orca-popover); }
@@ -852,7 +857,7 @@ body:has(.gh :is(textarea, input):focus) .bar .msg-line.next { visibility: hidde
 .btn.sm { height: var(--ctl-h-sm); gap: 4px; padding: 0 8px; }
 /* A button that is only an icon: a square. */
 .btn.icon { width: var(--ctl-h); padding: 0; }
-.btn.icon.sm { width: var(--ctl-h-sm); }
+.btn.icon.sm { width: var(--ctl-h-sm); } .gh-asked > .gh-th-head .btn.icon { width: var(--ctl-h); }
 :is(.btn.icon, .skills-btn) svg { display: block; }
 /* Orca's ButtonGroup: joined buttons share one line. An error or a note may follow them. */
 .btn-group { display: inline-flex; }
@@ -879,6 +884,7 @@ body:has(.gh :is(textarea, input):focus) .bar .msg-line.next { visibility: hidde
 /* Its height is all the room the line takes, its margin too. */
 .gh-away-room { display: flow-root; }
 #gh-away > .fold-toggle, .left-out > .fold-toggle { display: flex; gap: 8px; align-items: baseline; width: 100%; text-align: left; padding: 6px 0; font-size: 12px; color: var(--orca-muted-foreground); }
+:is(#gh-away, .left-out) > .fold-toggle > .fold-arrow { align-self: start; margin-top: calc((1lh - 14px) / 2); }
 #gh-away > .fold-toggle b, .left-out > .fold-toggle b { color: var(--orca-foreground); }
 .left-out { overflow-wrap: anywhere; }
 .left-out b { min-width: 0; }
@@ -965,7 +971,6 @@ body:has(.gh :is(textarea, input):focus) .bar .msg-line.next { visibility: hidde
 .md .md-task > input { margin: 0 6px 0 -20px; vertical-align: middle; accent-color: var(--focus); }
 .md .md-task > p:first-of-type { display: inline; }
 .md details { margin: 4px 0; }
-.md summary { cursor: pointer; }
 .md-table { max-width: 100%; overflow-x: auto; border: 1px solid var(--line); border-radius: var(--orca-radius); }
 .md-table table { border-collapse: collapse; border-style: hidden; width: 100%; text-align: left; }
 .md-table th, .md-table td { border: 1px solid var(--line); min-width: 72px; padding: 6px 8px; vertical-align: top; overflow-wrap: break-word; }
@@ -1061,7 +1066,7 @@ body:has(> .body > .wide:not([hidden])) > :is(.ac, .ac-dim, .ac-tag, .ac-cap, .a
 .keys-head { position: relative; display: grid; gap: 4px; padding: 16px 24px 12px; }
 .keys-head h2 { font-size: 15px; }
 .keys-head .gh-url { margin-top: 8px; height: 32px; }
-.keys-head .icon-btn { position: absolute; top: 12px; right: 16px; font-size: 15px; }
+.keys-head .icon-btn { position: absolute; top: 12px; right: 16px; }
 .keys-list { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 0 24px 16px; border-top: 1px solid var(--line); }
 .keys-list h3 { margin: 16px 0 6px; font-size: 13px; font-weight: 600; }
 .keys-box { border: 1px solid var(--line); border-radius: 6px; padding: 0 12px; }
@@ -1072,7 +1077,7 @@ body:has(> .body > .wide:not([hidden])) > :is(.ac, .ac-dim, .ac-tag, .ac-cap, .a
 .keys-name small { display: block; font-size: 11px; line-height: 16px; color: var(--orca-muted-foreground); }
 .keys-name small.bad { color: var(--tone-caution); }
 .keys-win:lang(ko) :is(small, .gh-hint) { word-break: keep-all; }
-.keys-row .icon-btn { width: var(--ctl-h-sm); height: var(--ctl-h-sm); font-size: 15px; }
+.keys-row .icon-btn { width: var(--ctl-h-sm); height: var(--ctl-h-sm); }
 @media (hover: hover) { .keys-row:not(:hover, :focus-within) .keys-remove { opacity: 0; } }
 .keys-rec { flex: none; display: inline-flex; align-items: center; justify-content: flex-end; gap: 4px; min-height: var(--ctl-h); padding: 0 6px; margin-right: -6px; border: 1px solid transparent; border-radius: var(--ctl-radius); font-size: var(--ctl-font); color: var(--orca-muted-foreground); }
 .keys-rec:hover { border-color: var(--ctl-line); background: var(--ctl-hover); }
@@ -1292,7 +1297,7 @@ html.dark :is(.welcome .gh-url, .gh-open :is(.gh-url, .gh-pick)) { background: c
 @media (max-width: 390px) { .skills-look-steps li { min-height: 2lh; } }
 .invite { box-sizing: border-box; padding: 4px 8px 8px; }
 .invite .skills-md { margin: 0; padding: 8px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); font-size: var(--ctl-font); }
-.invite .skills-head { align-items: flex-start; margin: 0; } .invite .icon-btn { width: var(--ctl-h-sm); height: var(--ctl-h-sm); margin: -4px -8px 0 0; font-size: 15px; } .invite .skills-foot { flex-wrap: wrap; }
+.invite .skills-head { align-items: flex-start; margin: 0; } .invite .icon-btn { width: var(--ctl-h-sm); height: var(--ctl-h-sm); margin: -4px -8px 0 0; } .invite .skills-foot { flex-wrap: wrap; }
 /* A slow press that failed (editor/pending.ts): why, beside the control, with 다시 시도. */
 .fail-note { color: var(--tone-critical, var(--del)); } .fail-note .link { margin-left: 2px; }
 .skills-list { list-style: none; margin: 0; padding: 0; max-height: 320px; overflow: auto; }
@@ -1373,7 +1378,7 @@ export const reviewOrderCss = String.raw`
 .review-order-step:focus-visible, .review-order-box:focus-visible, .review-order-disclosure:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .review-order-group { padding: 2px 6px; }
 .review-order-group .files { padding-bottom: 2px; }
-.review-order-disclosure { width: 100%; display: grid; grid-template-columns: 12px minmax(0, 1fr) auto; align-items: center; gap: 5px; border-radius: 6px; padding: 5px 8px; border: 0; background: transparent; color: var(--orca-foreground); text-align: left; font-size: 12px; font-weight: 600; }
+.review-order-disclosure { width: 100%; display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; align-items: center; gap: 5px; border-radius: 6px; padding: 5px 8px; border: 0; background: transparent; color: var(--orca-foreground); text-align: left; font-size: 12px; font-weight: 600; }
 .review-order-disclosure > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .review-order-group > p { color: var(--orca-muted-foreground); font-size: 12px; margin: 1px 8px 5px 25px; overflow-wrap: anywhere; }
 .review-order-group > :not(button) + p { margin-top: 10px; }

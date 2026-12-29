@@ -11,6 +11,7 @@ import { isUsageLimit } from '../src/usage-limit'
 import { keyLabel } from '../src/cursor/geometry'
 import { earlierOpen, openSuggestions, resizeFindingCard, startComment } from './cards'
 import { agentWho, answerMarkdown, answerPlaces, askMark, elapsed } from './github'
+import { FoldArrow, Icon } from './icons'
 import { accept, boxKey, cancel, choose, currentId, dismiss, draft, focusBox, focusFinding, hub, lvl, mode, openInOrca, openMode, openTexts, render, review, send, setDraft, setMode, targets } from './main'
 import { Btn, drawIn, keepScroll, Own, type ReactNode } from './ui'
 import { AnswerAgent, limitNoticeText } from './agent-limit'
@@ -75,7 +76,7 @@ function Claim({ f }: { f: Finding }) {
     <ExplainParts f={f} />
     {f.suggestion && (
       <details className="sugg" open={openSuggestions.has(f.id)} data-anchor="card.suggestion" onToggle={(e) => { e.currentTarget.open ? openSuggestions.add(f.id) : openSuggestions.delete(f.id) }}>
-        <summary>{t('card.suggestion', { n: f.suggestion.split('\n').length })}</summary><MiniDiff text={f.suggestion} />
+        <summary><FoldArrow />{t('card.suggestion', { n: f.suggestion.split('\n').length })}</summary><MiniDiff text={f.suggestion} />
       </details>
     )}
   </>
@@ -423,7 +424,7 @@ function AnswerRows({ f }: { f: Finding }) {
     <AnswerRow f={f} a={answers[answers.length - 1]} />
     {earlier.length > 0 && (
       <div className="answer-earlier">
-        <button type="button" className="link" aria-expanded={open} onClick={() => { open ? earlierOpen.delete(f.id) : earlierOpen.add(f.id); render() }}>{`${open ? '▾' : '▸'} ${t('answer.earlier', { n: earlier.length })}`}</button>
+        <button type="button" className="link" aria-expanded={open} onClick={() => { open ? earlierOpen.delete(f.id) : earlierOpen.add(f.id); render() }}><FoldArrow />{t('answer.earlier', { n: earlier.length })}</button>
         {open && earlier.map((a) => <AnswerRow key={a.id} f={f} a={a} />)}
       </div>
     )}
@@ -446,7 +447,7 @@ export function AskMore({ atStep = false }: { atStep?: boolean }) {
   }
   return (
     <div className="ask-more" role="group" aria-label={say} data-anchor="ask.box">
-      {q && <figure className="ask-quote"><figcaption>{q.where ?? t('ask.quoted')}<button type="button" className="link" aria-label={t('ask.dropQuote')} title={t('ask.dropQuote')} onClick={dropQuote}>×</button></figcaption><pre>{q.text}</pre></figure>}
+      {q && <figure className="ask-quote"><figcaption>{q.where ?? t('ask.quoted')}<button type="button" className="link" aria-label={t('ask.dropQuote')} title={t('ask.dropQuote')} onClick={dropQuote}><Icon name="close" size={12} /></button></figcaption><pre>{q.text}</pre></figure>}
       <textarea rows={1} aria-label={say} placeholder={say} aria-describedby="ask-keys" data-autofocus="" data-box={boxKey()}
         ref={(input) => {
           if (!input) return

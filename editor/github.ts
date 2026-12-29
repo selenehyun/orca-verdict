@@ -18,6 +18,7 @@ import { nameOf, sameReview } from '../src/merge'
 import { ledgerKey } from '../src/cost'
 import { appear } from './appear'
 import { diskTags, held } from './sync'
+import { FoldArrow } from './icons'
 import { Btn, drawOver, Own, type ReactElement, type ReactNode } from './ui'
 import { cloneElement, createElement as jsx, Fragment, isValidElement, type MouseEvent as ReactMouseEvent, type ToggleEvent } from '../vendor/react/react.js'
 import { createPortal, createRoot, flushSync } from '../vendor/react/react-dom.js'
@@ -450,7 +451,7 @@ export function markdownView({ jump, diagrams, paths, cardId, link, compact, sum
           if (!oldest.done) openMarkdownDetails.delete(oldest.value)
         }
       } : undefined
-      return jsx('details', { open, onToggle }, b.summary ? jsx('summary', {}, ...inline(b.summary)) : null, ...b.blocks.map(sub))
+      return jsx('details', { open, onToggle }, jsx('summary', {}, jsx(FoldArrow), ...(b.summary ? inline(b.summary) : [t('preview.details')])), ...b.blocks.map(sub))
     }
     if (b.kind === 'table') {
       const row = (cells: Inline[][], tag: 'th' | 'td', mark?: MarkdownMark) => jsx('tr', { 'data-md-change': mark }, ...cells.map((cell, col) =>
@@ -609,6 +610,8 @@ function renderDiagram(source: string, jump?: Jump, paths?: ReadonlySet<string>,
         }
       }
     }
+    // Inside the code Monaco hears this too, and fails on an SVG element; the names go by click and Enter.
+    graphic.addEventListener('mouseup', (event) => event.stopPropagation())
     image.replaceChildren(graphic)
     error.hidden = true
     toggle.hidden = false

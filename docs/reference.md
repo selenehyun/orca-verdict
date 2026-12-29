@@ -246,7 +246,7 @@ Open any `.orcareview` file, or run **Verdict: open latest review** (also the st
 | `X` | Add the current finding to a selection; `A` / `D` then apply to all of it, or in a walkthrough to its finding only |
 | `S` | Unified / split for the whole review (also in View settings) |
 | `⇧S` | Override just the current file (key only) |
-| `B` | Fold / open the list on the left (also `≡` in the header) |
+| `B` | Fold / open the list on the left (also the first button in the header) |
 | `F` | Focus view on/off: dims other hunks and folds unchanged stretches with Monaco's hidden regions; lines with a finding or note and rows of [formatting changes](#formatting-changes) stay shown (off by default; also in Editor settings) |
 | `O` | Open the current file in Orca's editor (also each file's `↗ 파일 열기`, and the one in the window a definition opens) |
 | `E` | Follow the explanation: the diff becomes the whole file of each step, its lines lit and its note under them. `Space` / `→` next, `←` back, `Esc` back to the diff; "이해됐어요" at the last step |
@@ -270,7 +270,7 @@ Choose **Change shortcuts…** (`단축키 바꾸기…`) in View settings. The 
 - **While it waits for a key,** `Esc` or a click elsewhere cancels, and a modifier alone does nothing. No review key acts while the window is open.
 - **A key that another action uses,** or one that is not changeable, is not saved. The row says why and waits for another key.
 - **With Hangul or another non-Latin script on,** the key's place counts: the `ㅁ` key gives `A`. The single letters still work in a review only with Latin input on.
-- **`↺`** goes back to the default key and **`×`** leaves the action without one. **Reset all** resets every changed key after a second press.
+- The arrow turning back goes back to the default key and the cross leaves the action without one. **Reset all** resets every changed key after a second press.
 - **If Orca can't save a key,** the row says so and shows the key that works.
 
 Each action also has a `Key: …` setting under Settings → Plugins → Verdict, which holds the same key as text:
