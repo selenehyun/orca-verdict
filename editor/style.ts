@@ -591,7 +591,42 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 .screens-make > pre { display: flex; flex-direction: column-reverse; max-height: 160px; overflow: auto; margin: 0 0 8px; padding: 8px 12px; border-radius: var(--orca-radius); background: var(--well); font: 11px/1.5 var(--code-font); white-space: pre-wrap; overflow-wrap: anywhere; }
 .screens-frame { background: repeating-conic-gradient(#fff 0 25%, #d0d0d4 0 50%) 0 0 / 16px 16px; /* style-ok: under the clear parts of a picture, the same in both themes, as GitHub has it */ position: relative; width: min(100%, var(--w), calc(var(--screens-h) * var(--ratio))); aspect-ratio: var(--ratio); }
 .screens-frame img { position: absolute; top: 0; left: 0; }
-.screens-area { position: absolute; border-radius: 4px; outline: 2px solid var(--tone-caution); box-shadow: 0 0 0 3px var(--orca-background); }
+.screens-compare { flex-wrap: nowrap; }
+.screens-compare .screens-name { flex-basis: 0; block-size: 1lh; }
+.screens-compare .screens-name > b { min-width: min(8ch, 100%); }
+.screens-position { align-self: center; padding: 0 5px; white-space: nowrap; }
+@container (max-width: 620px) {
+  /* Title and Open wide keep both rows occupied even without comparison controls. */
+  .screens-compare { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: repeat(2, var(--ctl-h)); }
+  .screens-compare > .screens-step { grid-area: 1 / 2; justify-self: end; }
+  .screens-compare > .segmented { grid-area: 2 / 1; justify-self: start; max-width: 100%; box-sizing: border-box; }
+  .screens-compare .seg { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .screens-compare > .btn { grid-area: 2 / 2; justify-self: end; }
+}
+@media (max-width: 369px) {
+  .wide:has(> .screens[data-owner]) { padding-inline: 8px; }
+  .screens-compare { padding-inline: 8px; grid-template-columns: minmax(0, 1fr) auto fit-content(9ch); }
+  .wide .screens-compare { grid-template-columns: minmax(0, 1fr) auto fit-content(14ch); }
+  .screens-compare .screens-name > .gh-hint:not(.screens-size) { flex-shrink: 1; }
+  .screens-compare > .screens-step { grid-area: 1 / 2 / 2 / 4; }
+  .screens-compare > .segmented { grid-area: 2 / 1 / 3 / 3; padding-block: 0; }
+  .screens-compare > .btn { grid-area: 2 / 3; }
+  .screens-compare .seg { min-width: min-content; min-height: 24px; padding: 1px 6px; line-height: 12px; white-space: normal; }
+  .screens-compare > .btn { white-space: normal; line-height: 12px; padding-inline: 6px; max-width: 9ch; }
+  .wide .screens-compare > .btn { max-width: 14ch; }
+  .wide .screens-compare > .btn kbd { display: none; }
+}
+.screens-switch { gap: 6px; }
+.screens-pair > figure { padding-top: 4px; }
+.screens .screens-caption { height: var(--ctl-h-sm); align-items: center; }
+.screens-caption > span:first-child { overflow: hidden; text-overflow: ellipsis; }
+.screens-caption-tools { display: flex; flex: none; align-items: center; gap: 6px; }
+.screens-paint { position: absolute; inset: 0; background-image: var(--paint); background-size: 100% 100%; pointer-events: none; }
+.screens-frame[data-emphasis="false"] > :is(.screens-paint, .screens-pixel-guide) { display: none; }
+.screens-shot.screens-crop { display: block; overflow: auto; }
+.screens .screens-crop .screens-frame { width: 100%; }
+.wide .screens .screens-shot.screens-crop { height: min(65vh, 560px); }
+.screens-pixel-guide { position: absolute; left: 0; width: 12px; height: 4px; background: var(--add); }
 /* Each side is cut at the line, so that nothing of the other shows through a clear picture. */
 .swipe { --cut: calc(var(--split) * 100%); }
 .swipe > div { position: absolute; inset: 0; clip-path: inset(0 calc(100% - var(--cut)) 0 0); }

@@ -14,6 +14,11 @@ function worker() {
     g.fillStyle = '#1c1c1f'
     g.font = '600 20px sans-serif'
     g.fillText('Order summary', 144, 70)
+    // One changed amount column regardless of the system font's glyph spacing.
+    if (rows.some(([label]) => label === 'VIP discount')) {
+      g.fillStyle = '#c9eed3'
+      g.fillRect(412, 128, 70, 92)
+    }
     rows.forEach(([label, value, color], i) => {
       g.font = `${label === 'Total' ? 600 : 400} 18px sans-serif`
       g.fillStyle = color ?? '#1c1c1f'
@@ -54,6 +59,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
       if (await ev(expr)) return
       await sleep(50)
     }
+    console.log('comparison timeout', await ev(`(() => { const e = document.querySelector('${box}'); return [e?.ariaLabel, e?.querySelectorAll('img').length, e?.querySelector('[role="alert"]')?.textContent] })()`))
     await shot('timeout')
     throw new Error(`Timed out: ${expr}\n${logs.slice(-5).join('\n')}`)
   }
@@ -182,6 +188,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   await has(`${box} [role="alert"]`, '이미지를 읽지 못했어요.')
   await wait(`document.querySelectorAll('${box} img').length === 1`)
   assert.equal(await ev(`document.querySelector('${box} [role="radio"]')`), null, 'a failed capture cannot be compared')
+  await wait(`document.querySelector('${box} .screens-position').title.includes('비교하지 못한 이미지 1개')`)
 
   // Opened again: nothing runs without a press, unless the setting says so.
   await sleep(500)
