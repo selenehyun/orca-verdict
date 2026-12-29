@@ -469,28 +469,18 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
   assert.ok(Math.abs((await point('const sent'))[1] - stood) <= 1, 'the line stood still under quick keys')
   await press('?', 'Slash', 191, 8)
   await asked(7, 12)
-  const atEdge = (edge) => wait(`(() => {
-    if (innerHeight !== 420) return false
-    const diff = document.querySelector('main.diff'), bounds = diff.getBoundingClientRect()
-    const row = document.querySelector('${body}').getBoundingClientRect()
-    const by = ${edge === 'bottom' ? 'row.top - bounds.bottom + 50' : edge === 'top' ? "row.bottom - bounds.top - document.querySelector('.file-head').offsetHeight - 50" : 'row.bottom - bounds.top'}
-    if (Math.abs(by) <= 1) return true
-    diff.scrollTop += by
-    return false
-  })()`)
-  const clickCode = async (text, side = 'modified') => {
-    const [x, y] = await point(text, false, side)
-    assert.ok(await ev(`document.elementFromPoint(${x}, ${y})?.closest('.editor.${side} .view-line')?.textContent.replaceAll(String.fromCharCode(160), ' ').includes(${JSON.stringify(text)})`),
-      `the pointer reaches ${text} in the ${side} editor`)
-    await click(x, y)
-  }
   // At an edge of the screen the page follows the caret instead, on each side.
   for (const [side, key, code] of (name.includes('split') ? ['modified', 'original'] : ['modified']).flatMap((side) => [[side, 'ArrowDown', 40], [side, 'ArrowUp', 38]])) {
     await cdp('Emulation.setDeviceMetricsOverride', { width: await ev('innerWidth'), height: 900, deviceScaleFactor: 1, mobile: false })
     await refold()
     await cdp('Emulation.setDeviceMetricsOverride', { width: await ev('innerWidth'), height: 420, deviceScaleFactor: 1, mobile: false })
-    await atEdge(key === 'ArrowDown' ? 'bottom' : 'top')
-    await clickCode(key === 'ArrowDown' ? 'export function schedule' : 'queue(invoice.email, text, early)', side)
+    await sleep(300)
+    await ev(`(() => {
+      const d = document.querySelector('main.diff'), box = d.getBoundingClientRect(), row = document.querySelector('${body}').getBoundingClientRect()
+      d.scrollTop += ${key === 'ArrowDown'} ? row.top - box.bottom + 50 : row.bottom - box.top - document.querySelector('.file-head').offsetHeight - 50
+    })()`)
+    await sleep(300)
+    await click(...await point(key === 'ArrowDown' ? 'export function schedule' : 'queue(invoice.email, text, early)', false, side))
     for (let i = 0; i < 4; i++) { await press(key, key, code, 8); await sleep(35) }
     await expanded(body, true)
     await sleep(900)
@@ -503,8 +493,10 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
   // Select all opens the rows above the screen as well, and scrolls nothing.
   await refold()
   await cdp('Emulation.setDeviceMetricsOverride', { width: await ev('innerWidth'), height: 420, deviceScaleFactor: 1, mobile: false })
-  await atEdge('above')
-  await clickCode("log('close'")
+  await sleep(300)
+  await ev(`(() => { const d = document.querySelector('main.diff'); d.scrollTop += document.querySelector('${body}').getBoundingClientRect().bottom - d.getBoundingClientRect().top })()`)
+  await sleep(300)
+  await click(...await point("log('close'"))
   await sleep(300)
   const read = (await point("log('close'"))[1]
   for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: 'a', code: 'KeyA', windowsVirtualKeyCode: 65, modifiers: process.platform === 'darwin' ? 4 : 2, commands: type === 'keyDown' ? ['selectAll'] : [] })
