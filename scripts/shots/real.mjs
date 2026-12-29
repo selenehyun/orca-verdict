@@ -15388,7 +15388,7 @@ if (process.argv[5] === 'gh') {
     const PROBE = 'TEXT-PROBE <img src=x onerror="window.__ran=1">'
     const AUTHOR = { poster: 'selenehyun', role: 'author', prAuthor: 'selenehyun', threadOpenedBy: 'sample-reviewer', suggestionLines: [10, 11] }
     // Who wrote the PR and its thread: invented people around the signed-in one.
-    const refresh = async () => { await press('.gh-pr button[aria-label="GitHub에서 새로고침"]'); await sleep(500) }
+    const refresh = async () => { await press('[data-anchor="btn.ghRefresh"]'); await sleep(500) }
     const viewer = await ev('window.__gh.pr.viewer')
     const people = async (author, ...said) => {
       await ev(`(() => {
