@@ -26,7 +26,7 @@ import { LONG } from './github'
 export type FileText = { text?: string; error?: string; path?: string; ref?: CodeRef; preferred?: true; matches?: string[]; partial?: true }
 /** Whole-file text read from git per (workspace, actual ref, path), for this editor session only; a failed
  *  read is not kept, so the next look asks again. Embedded content is read from the review each time. */
-const fileCache = new Map<string, { pending: Promise<FileText>; text?: string }>()
+const fileCache = new Map<string, { pending: Promise<FileText>; file?: FileText }>()
 /** Where `fileText` reads one side of `path`: embedded text, a checkout ref, or a pinned PR commit. */
 type Where = { workspacePath?: string; ref: string; path: string; github?: Pick<NonNullable<Review['github']>, 'owner' | 'repo' | 'number'> }
 function sourceOf(ref: CodeRef, path: string, r = review!): { content?: ReviewFile['content']; text?: string; where?: Where } {
@@ -46,7 +46,7 @@ let contentCount = 0
 export function cachedFileText(ref: CodeRef, path: string, source: Review): string | undefined {
   const { text, where } = sourceOf(ref, path, source)
   const at = citationRef(source, ref)
-  return text ?? (where && at ? fileCache.get(JSON.stringify([{ ...where, ref: at }, false]))?.text : undefined)
+  return text ?? (where && at ? fileCache.get(JSON.stringify([{ ...where, ref: at }, false]))?.file?.text : undefined)
 }
 /** `sourceOf` as a key: embedded text by its object (a review written again gets new ones: checked again, never stale). */
 function sourceKey(ref: CodeRef, path: string, source?: Review): string {
@@ -81,11 +81,15 @@ function fileText(ref: CodeRef, path: string, resolveSuffix = false, source?: Re
   })
   const pending = Promise.race([whole('file.read', { ref: at, path: where.path, ...(resolveSuffix ? { resolveSuffix } : {}), ...('github' in where && where.github ? { github: where.github } : {}) }, { signal: limit.signal }), deadline])
     .then((file) => {
-      entry.text = file.text
+      if (file.text !== undefined && !file.partial) entry.file = file
+      else if (fileCache.get(key) === entry) fileCache.delete(key)
       return file
-    }, (e: unknown) => (fileCache.delete(key), { error: why(e) }))
+    }, (e: unknown) => {
+      if (fileCache.get(key) === entry) fileCache.delete(key)
+      return { error: why(e) }
+    })
     .finally(() => clearTimeout(timer))
-  const entry: { pending: Promise<FileText>; text?: string } = { pending }
+  const entry: { pending: Promise<FileText>; file?: FileText } = { pending }
   fileCache.set(key, entry)
   return pending
 }
@@ -95,6 +99,13 @@ export function diffText(ref: CodeRef, path: string, source: Review) {
   return {
     key: JSON.stringify([sourceKey(ref, path, source), citationRef(source, ref)]),
     load,
+    forget(got: FileText) {
+      const { where } = sourceOf(ref, path, source)
+      const at = citationRef(source, ref)
+      if (!where || !at) return
+      const key = JSON.stringify([{ ...where, ref: at }, false])
+      if (fileCache.get(key)?.file === got) fileCache.delete(key)
+    },
     read: () => load().then((file) => file.text)
   }
 }

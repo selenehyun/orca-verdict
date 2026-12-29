@@ -14,7 +14,7 @@ const root = join(import.meta.dirname, '..', '..')
 const TRIES = 4
 
 /** RGBA or RGB rows of an 8-bit PNG, as Chrome writes them. */
-function pixels(png) {
+export function pixels(png) {
   const width = png.readUInt32BE(16), height = png.readUInt32BE(20), size = png[25] === 6 ? 4 : 3
   const parts = []
   for (let at = 8; at < png.length; at += png.readUInt32BE(at) + 12) if (png.toString('latin1', at + 4, at + 8) === 'IDAT') parts.push(png.subarray(at + 8, at + 8 + png.readUInt32BE(at)))
@@ -83,20 +83,24 @@ function lines(a, b) {
 /** One played scene as named facts: what each step showed, said and sent. */
 function facts({ exit, steps }) {
   const all = new Map([['end', { kind: 'how the scene ends', value: exit }]])
+  const prefix = (tab) => tab > 1 ? `tab ${tab} ` : ''
   const seen = {}
   steps.forEach((s, i) => {
     if (!s.picture || !s.tree?.length) throw new Error(`No picture or tree of step ${i}: ${s.step}`)
-    const n = (seen[s.step] = (seen[s.step] ?? 0) + 1)
-    const where = `${s.step}${n > 1 ? ' #' + n : ''}`
+    const step = prefix(s.tab) + s.step, n = (seen[step] = (seen[step] ?? 0) + 1)
+    const where = `${step}${n > 1 ? ' #' + n : ''}`
     for (const [kind, value] of [['picture', s.picture], ['tree', s.tree], ['focus', s.focus], ['current', s.current], ['scroll', s.scroll], ['restless', s.restless]]) all.set(`${kind} after ${where}`, { kind, value, i })
   })
   // Said and sent have no exact step: a timer can carry one over to the next.
-  all.set('said', { kind: 'said', value: steps.flatMap((s) => s.said) })
-  const sent = steps.flatMap((s) => s.sent), nameOf = (m) => m.name ?? m.split(' ', m.startsWith('settings') ? 2 : 1).join(' ')
-  for (const name of new Set(sent.map(nameOf))) {
-    const of = sent.filter((m) => nameOf(m) === name)
-    // Saves wait for the person to stop, so how many there are depends on time: the last one of each real key is what comes back.
-    all.set('sent ' + name, { kind: 'sent', value: of[0].name ? [...new Map(of.map((m) => [m.key, m.value])).values()] : of })
+  const nameOf = (m) => m.name ?? m.split(' ', m.startsWith('settings') ? 2 : 1).join(' ')
+  const tabs = Map.groupBy(steps, (s) => s.tab ?? 1)
+  if (!tabs.has(1)) tabs.set(1, [])
+  for (const [tab, records] of tabs) {
+    all.set(prefix(tab) + 'said', { kind: 'said', value: records.flatMap((s) => s.said) })
+    for (const [name, of] of Map.groupBy(records.flatMap((s) => s.sent), nameOf)) {
+      // Within each tab only the last write to a key is kept.
+      all.set(prefix(tab) + 'sent ' + name, { kind: 'sent', value: of[0].name ? [...new Map(of.map((m) => [m.key, m.value])).values()] : of })
+    }
   }
   return all
 }
