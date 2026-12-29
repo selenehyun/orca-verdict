@@ -44,7 +44,7 @@ import { modKey } from '../src/cursor/geometry'
 import { commitTab, drawTab, wireCommitTab } from './commit-tab'
 import { followHistory, type LeftHistory, reopenHistory, wireHistory } from './line-history'
 import { hideNote } from './line-note'
-import { hideTypeHover, jumpToMoved, wireSymbols } from './symbols'
+import { hideTypeHover, jumpToMoved, seedSharedEnabled, wireSymbols } from './symbols'
 import { appearDialog } from './appear'
 import { wireTips } from './tip'
 import { orcaCss } from '../vendor/orca-ui/orca-ui.js'
@@ -532,7 +532,10 @@ async function readKeys() {
     keysTimer = window.setTimeout(readKeys, e.retryAfterMs ?? 1000)
   })
   if (asked !== keysAsked) return // a later read knows more
-  if (settings) keysRead = settings
+  if (settings) {
+    keysRead = settings
+    seedSharedEnabled(settings.symbolServerBeta)
+  }
   applyKeys()
 }
 /** Saves key settings, in force at once; one Orca refuses goes back. Returns those that were not saved. */

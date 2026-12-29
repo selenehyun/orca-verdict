@@ -95,3 +95,12 @@ export const review = {
     { path: 'notes.py', previousPath: 'todo.py', status: 'modified', hunks: [{ header: '@@ -0,0 +1,1 @@', lines: [row('add', 'print(total)', 0, 1)] }] }
   ]
 }
+
+export function symbolReview(beta) {
+  if (!beta) return review
+  const copy = structuredClone(review)
+  const checkout = copy.files.find((file) => file.path === 'src/checkout.ts')
+  const line = checkout.hunks[0].lines.find((line) => line.text.includes("from './coupon'"))
+  line.text = line.text.replace("from './coupon'", "from 'fixture-coupon'")
+  return copy
+}

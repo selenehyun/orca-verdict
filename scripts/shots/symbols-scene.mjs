@@ -24,8 +24,92 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
   }
   // The page asks; the engine here answers, its rows first. `__hold`: the end waits, as in a big repository.
   await wait('!!window.__handlers')
+  if (['server-beta', 'server-copy'].includes(process.argv[6])) {
+    await ev(`window.__asked = []; window.__serverState = { state: 'off' }; window.__handlers['symbols.server'] = async ({action, agreement}) => {
+      if (action === 'accept') window.__agreed = agreement
+      if (action === 'enable') __serverState = { state: 'confirm', version: '1.2.3', size: 15728640, sha256: 'a'.repeat(64) }
+      if (action === 'cancel') __serverState = { state: 'off' }
+      return __serverState
+    }; true`)
+    await ev("document.querySelector('[data-anchor=\"header.settings\"]').click(), true")
+    await wait("!!document.querySelector('[data-anchor=\"cursorSet.open\"]')")
+    await ev("document.querySelector('[data-anchor=\"cursorSet.open\"]').click(), true")
+    const row = '[data-key="symbolServerBeta"]'
+    const packageRow = '[data-key="symbolPackageBeta"]'
+    const selectServer = async () => {
+      await ev(`document.querySelector('${row}').parentElement.dispatchEvent(new PointerEvent('pointermove', { bubbles: true }))`)
+      await wait(`document.querySelector('${row}')?.dataset.previewSetting === 'true'`)
+    }
+    await wait(`!!document.querySelector('${row}')`)
+    assert.equal(await ev(`!!document.querySelector('${packageRow}')`), false)
+    await sleep(350)
+    await selectServer()
+    await capture('server-off')
+    if (process.argv[6] === 'server-copy') {
+      const about = await ev("document.querySelector('#cur-about-serverBeta').textContent")
+      await ev(`document.querySelector('${row}').click()`)
+      await wait("document.activeElement?.dataset.key === 'symbolServerBeta.cancel'")
+      assert.equal(await ev("document.querySelector('#cur-about-serverBeta').textContent"), about)
+      assert.equal(await ev(`(() => {
+        const paragraph = document.querySelector('#cur-about-serverBeta').getBoundingClientRect()
+        const download = document.querySelector('#cur-server-download').getBoundingClientRect()
+        const actions = document.querySelector('[role="alertdialog"] .gh-actions').getBoundingClientRect()
+        const pane = document.querySelector('.cur-show').getBoundingClientRect()
+        return paragraph.bottom < download.top && download.bottom < actions.top && actions.bottom <= pane.bottom
+      })()`), true)
+      await capture('server-confirmation')
+      return
+    }
+    for (const [shot, state, text] of [
+      ['checking', { state: 'checking' }, '서버를 확인하고'],
+      ['confirmation', { state: 'confirm', version: '1.2.3', size: 15728640, sha256: 'a'.repeat(64) }, '15 MiB'],
+      ['installed-confirmation', { state: 'confirm-local', version: '1.2.3', installed: true }, 'shared-tsserver 1.2.3'],
+      ['progress', { state: 'download', version: '1.2.3', size: 15728640, received: 5242880 }, '33%'],
+      ['downloaded', { state: 'ready', version: '1.2.3', installed: false }, '1.2.3 버전 · 자동 업데이트'],
+      ['installed', { state: 'ready', version: '1.2.3', installed: true }, '직접 설치한 1.2.3 버전 사용 중'],
+      ['failed-download', { state: 'failed', reason: 'download' }, '다운로드하지 못했어요'],
+      ['failed-start', { state: 'failed', reason: 'start', enabled: true }, '시작하지 못했어요'],
+      ['incompatible', { state: 'incompatible' }, '설치된 shared-tsserver 버전이 맞지 않아요'],
+      ['unavailable', { state: 'unavailable' }, '사용처와 정의']
+    ]) {
+      await ev(`document.querySelector('[data-key="cursor-set.close"]').click(), true`)
+      await ev(`window.__serverState = ${JSON.stringify(state)}, document.querySelector('[data-anchor="header.settings"]').click(), true`)
+      await wait("!!document.querySelector('[data-anchor=\"cursorSet.open\"]')")
+      await ev(`document.querySelector('[data-anchor="cursorSet.open"]').click(), true`)
+      await wait(`document.querySelector('.cur-set')?.innerText.includes(${JSON.stringify(text)})`)
+      if (shot === 'unavailable') await wait(`!document.querySelector('${row}')`)
+      else await selectServer()
+      assert.equal(await ev(`!!document.querySelector('${packageRow}')`), state.state === 'ready' || !!state.enabled)
+      if (shot === 'confirmation') {
+        assert.equal(await ev(`document.querySelectorAll('.cur-show .cur-about > div:not([hidden])').length`), 1)
+        assert.equal(await ev(`document.querySelector('[role="alertdialog"] button:last-child').matches('.btn.primary')`), true)
+        assert.equal(await ev(`document.querySelector('#cur-about-serverBeta').nextElementSibling.matches('[role="alertdialog"]')`), true)
+        assert.equal(await ev(`document.querySelector('[role="alertdialog"]').innerText.includes('a'.repeat(64))`), false)
+        await ev(`document.querySelector('[role="alertdialog"] button:last-child').click()`)
+        await wait(`window.__agreed?.version === '1.2.3' && window.__agreed?.sha256 === 'a'.repeat(64)`)
+      } else if (shot === 'installed-confirmation') {
+        await wait("document.activeElement?.dataset.key === 'symbolServerBeta.cancel'")
+        await ev("window.__agreed = undefined, document.querySelector('[role=alertdialog] button.btn.primary').click()")
+        await wait("window.__agreed?.version === '1.2.3' && window.__agreed?.sha256 === ''")
+      } else if (shot === 'downloaded') {
+        await ev("orca.settings.set('symbolPackageBeta', true)")
+        await wait(`document.querySelector('${packageRow}')?.getAttribute('aria-checked') === 'true'`)
+      } else if (shot === 'failed-start') {
+        assert.equal(await ev(`document.querySelector('${packageRow}')?.getAttribute('aria-checked')`), 'true')
+      }
+      await sleep(200)
+      await capture('server-' + shot)
+      if (shot === 'confirmation') {
+        await wait("document.activeElement?.dataset.key === 'symbolServerBeta.cancel'")
+        await key('Escape', 'Escape')
+        await wait(`!document.querySelector('[role="alertdialog"]') && !!document.querySelector('${row}')`)
+      }
+    }
+    return
+  }
   await ev(`(() => {
-    const files = ${JSON.stringify({ a: head, b: base })}
+    const files = ${JSON.stringify({ a: process.argv[6] === 'package-beta' ? { ...head,
+      'src/checkout.ts': head['src/checkout.ts'].replace("from './coupon'", "from 'fixture-coupon'") } : head, b: base })}
     window.__asked = []
     window.__answers = []
     window.__handlers['file.read'] = async ({ ref, path }) => ({ text: files[ref[0]][path] })
@@ -41,6 +125,12 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
       }
     })
   })()`)
+  const beta = process.argv[6] === 'package-beta'
+  const sharedScene = process.argv[6] === 'shared-worker'
+  const workerLog = []
+  const config = { 'tsconfig.json': JSON.stringify({ include: ['src/**/*.ts'] }) }
+  const worker = sharedScene ? (await import('./symbol-worker.mjs')).symbolWorker({ ...base, ...config }, { ...head, ...config }, (message) => workerLog.push(message), beta, () => ev(`orca.settings.get('symbolPackageBeta')`)) : undefined
+  if (worker) await ev(`__handlers['symbols.close'] = async () => { window.__symbolsClosed = true }`)
   let answered = 0
   let started = false
   const engine = { a: finder(head), b: finder(base) }
@@ -50,11 +140,24 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
       const input = await ev(`__asked[${answered}]`)
       if (!input) { await sleep(30); continue }
       const n = answered++
+      if (worker) {
+        const from = input.where.ref[0]
+        const begin = performance.now()
+        const answer = await worker.find({ ...input, where: { ...input.where, ref: from === 'a' ? worker.after : from === 'b' ? worker.before : worker.before + '...' + worker.after } })
+        console.log(`worker ${input.want} ${input.spot.word} ${Math.round(performance.now() - begin)} ms`)
+        await ev(`__answers[${n}](${JSON.stringify(answer)}), true`)
+        continue
+      }
       const f = engine[input.where.ref[0]]
       const rows = []
       const typed = input.want === 'type'
       started ||= !input.loaded && !typed
-      const answer = typed ? await hovers[input.where.ref[0]].type(input.spot) : !started ? { state: 'gone' } : input.want === 'definition' ? await f.definition(input.spot) : await take(f.usages(input.spot, input.where.files), (x) => rows.push(x))
+      let answer = typed ? await hovers[input.where.ref[0]].type(input.spot) : !started ? { state: 'gone' } : input.want === 'definition' ? await f.definition(input.spot) : await take(f.usages(input.spot, input.where.files), (x) => rows.push(x))
+      if (beta && typed && await ev("orca.settings.get('symbolPackageBeta')") && await ev("orca.settings.get('symbolServerBeta')")) {
+        const name = input.spot.word
+        answer = { state: 'type', signature: name + ': number', docs: '',
+          packagesDiffer: name === 'taxFor' ? true : { name: 'fixture-coupon', installed: '1.0.0', expected: '2.0.0' } }
+      }
       if (rows.length) answer.sent = rows.flatMap((x) => x.rows).length
       await ev(`__answers[${n}](${JSON.stringify({ answer, rows })}), true`)
     }
@@ -118,6 +221,75 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
   const enter = () => real('Enter', 13, '\r')
   const down = () => real('ArrowDown', 40)
   const linked = `document.querySelector('.goto-definition-link')?.textContent`
+
+  if (beta) {
+    assert.equal(await ev("orca.settings.get('cursorLevel')"), 'off')
+    await ev("orca.settings.set('symbolServerBeta', true)")
+    await ev("window.__handlers['symbols.server'] = async () => ({ state: 'ready', installed: true, version: '1.2.3' }), true")
+    await ev(`document.querySelector('[data-anchor="header.settings"]').click(), true`)
+    await wait(`!!document.querySelector('[data-anchor="cursorSet.open"]')`)
+    await ev(`document.querySelector('[data-anchor="cursorSet.open"]').click(), true`)
+    const toggle = 'button[data-key="symbolPackageBeta"]'
+    await wait(`document.querySelector('${toggle}')?.getAttribute('aria-checked') === 'false'`)
+    await ev(`document.querySelector('${toggle}').focus(), true`)
+    await wait(`!document.querySelector('#cur-about-packageBeta').parentElement.hidden`)
+    await sleep(350)
+    await capture('beta-settings')
+    await ev(`document.querySelector('${toggle}').click(), true`)
+    await wait("orca.settings.get('symbolPackageBeta')")
+    await key('Escape', 'Escape')
+    await sleep(250)
+    const tax = await at('taxFor(cart.region)', 'taxFor')
+    await press('mouseMoved', tax)
+    await wait(`document.querySelector('.monaco-hover:not(.hidden)')?.innerText.includes('설치된 패키지가 이 PR과 달라')`)
+    await sleep(350)
+    await capture('beta-general')
+    await press('mouseMoved', [5, 5])
+    const packageText = 'fixture-coupon 설치 버전은 1.0.0, 이 PR의 버전은 2.0.0예요.'
+    const coupon = await at('coupon.apply(cart.total)', 'coupon')
+    await press('mouseMoved', coupon)
+    await wait(`document.querySelector('.monaco-hover:not(.hidden)')?.innerText.includes(${JSON.stringify(packageText)})`)
+    const method = await at('coupon.apply(cart.total)', 'apply')
+    await press('mouseMoved', method)
+    await wait(`document.querySelector('.monaco-hover:not(.hidden)')?.innerText.includes(${JSON.stringify(packageText)})`)
+    await sleep(350)
+    await capture('beta-package')
+    await ev("orca.settings.set('symbolServerBeta', false)")
+    await wait(`!document.querySelector('.monaco-hover:not(.hidden)')?.innerText.includes('fixture-coupon')`)
+    await press('mouseMoved', [5, 5])
+    await press('mouseMoved', method)
+    await wait(`!!document.querySelector('.monaco-hover:not(.hidden)')`)
+    assert.ok(!(await ev(`document.querySelector('.monaco-hover:not(.hidden)')?.innerText`)).includes(packageText))
+    return
+  }
+  if (worker) {
+    try {
+      const tax = await at('taxFor(cart.region)', 'taxFor')
+      await press('mouseMoved', tax)
+      const hover = await wait(`[...document.querySelectorAll('.monaco-hover:not(.hidden)')].find((x) => x.innerText.includes('taxFor(region: string): number'))?.innerText`)
+      assert.match(hover, /Tax share of a region; unknown regions pay none\./)
+      await sleep(350)
+      await capture('worker-hover')
+      await press('mouseMoved', [5, 5])
+      await click(...tax)
+      await key('F12', 'F12')
+      await reader('src/billing/tax.ts:65')
+      await onName('taxFor')
+      await sleep(350)
+      await capture('worker-definition')
+      await key('F12', 'F12', 8)
+      const listings = await wait(`${files}.length === 3 && ${files}`)
+      assert.deepEqual([...listings].sort(), ['checkout.ts src 1', 'report.ts src/admin 1', 'total.ts src/invoice 1'])
+      await sleep(350)
+      await capture('worker-usages')
+      await ev(`dispatchEvent(new Event('pagehide')), true`)
+      await wait('window.__symbolsClosed')
+      worker.close()
+      assert.deepEqual(workerLog.filter((line) => line.startsWith('symbols shared fallback:')), [])
+      console.log('SYMBOLS SCREEN', JSON.stringify({ mode, hover, definition: 'src/billing/tax.ts:65', usages: listings, title: await ev(title) }))
+    } finally { worker.dispose() }
+    return
+  }
 
   const progress = process.argv[6] === 'types-progress'
   const fetched = process.argv[6] === 'types-fetch'

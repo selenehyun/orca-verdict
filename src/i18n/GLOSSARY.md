@@ -27,6 +27,9 @@ Severity names are not here: each review declares its own scale (`scale[].label`
 | walkthrough | Step-by-step | 단계별 설명 | ステップ説明 | 分步讲解 | Paso a paso | Pas à pas | Passo a passo |
 | ask box (question or check) | Ask | 질문 | 質問 | 提问 | Preguntar | Demander | Perguntar |
 | ask about a selection (opens the ask box quoting it) | Ask about the selection | 선택한 코드로 질문하기 | 選択したコードで質問 | 就所选代码提问 | Preguntar sobre la selección | Demander sur la sélection | Perguntar sobre a seleção |
+| shared type server | shared type server | 공유 타입 서버 | 共有型サーバー | 共享类型服务器 | servidor de tipos compartido | serveur de types partagé | servidor de tipos compartilhado |
+| npm command to install the shared type server (never translated) | `npm install -g shared-tsserver` | same | same | same | same | same | same |
+| installed package | installed package | 설치된 패키지 | インストール済みパッケージ | 已安装的包 | paquete instalado | paquet installé | pacote instalado |
 | a code name’s type | type | 타입 | 型 | 类型 | tipo | type | tipo |
 | check (investigate) | check | 확인 | 確認 | 核实 | comprobación | vérification | verificação |
 | verdict | True / Not true / Couldn't tell | 사실 / 사실 아님 / 확인 불가 | 事実 / 事実ではない / 判定不能 | 属实 / 不属实 / 无法判断 | Cierto / No es cierto / No se pudo saber | Vrai / Faux / Impossible à dire | Verdadeiro / Falso / Não deu para saber |
@@ -117,6 +120,7 @@ Register: ko 해요체; ja です/ます; zh neutral written Mandarin; es tú; f
 | ko | 사용처 | `사용하는 코드` | | |
 | ko | 강조해요 | `칠하`, `칠해`, `마킹` | | |
 | ko | 커서 기능 | `커서 상세` | | |
+| ko | 설치된 버전, 또는 설정 숨김 | `프로토콜`, `플랫폼` | `symbols.server.*` | |
 | ko | 사용 | `따라감` | | |
 | ko | 무시 | `지나침` | | |
 | en | image | `picture` | | |

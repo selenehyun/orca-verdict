@@ -4,10 +4,12 @@ import { AI_FEATURES, type Feature } from '../src/cursor/cue'
 import type { Level } from '../src/cursor/screen'
 import { asUse, OUTCOMES, USE_KEY, USE_SETTING, useOf, type Use } from '../src/cursor/use'
 import { locale, t } from '../src/i18n'
-import { useEffect, useState } from '../vendor/react/react.js'
+import { Fragment, useEffect, useState } from '../vendor/react/react.js'
 import { Preview } from './cursor-preview'
 import { SettingsPreviewMark } from './settings-preview-mark'
-import { openWindow, Window } from './window'
+import type { SharedServerAction, SharedServerStatus } from '../src/shared-server-release'
+import { tab } from './pending'
+import { isEsc, openWindow, Window } from './window'
 
 export type CursorSettings = { level(): Level; off(): ReadonlySet<Feature>; set(f: Feature, on: boolean): void; /** The last change was not saved, and is undone. */ unsaved(): boolean; /** What this tab counted and has not sent yet. */ sendUse(): Promise<unknown> }
 
@@ -15,7 +17,16 @@ const GROUPS: ['asked' | 'first', Feature[]][] = [['asked', ['drag', 'names', 'a
 const all = GROUPS.flatMap(([, features]) => features)
 
 export function openCursorSettings(settings: CursorSettings) {
-  openWindow({ draw: () => <Features key={locale()} settings={settings} /> })
+  openWindow({
+    draw: () => <Features key={locale()} settings={settings} />,
+    key: (event) => {
+      const cancel = document.querySelector<HTMLButtonElement>('[data-key="symbolServerBeta.cancel"]')
+      if (!cancel || !isEsc(event)) return false
+      event.preventDefault()
+      if (!event.repeat) cancel.click()
+      return true
+    }
+  })
   document.querySelector<HTMLElement>('.cur-set [role=switch]')?.focus()
 }
 
@@ -71,7 +82,43 @@ function Numbers({ use, of }: { use: Use; of: Feature }) {
 }
 
 function Features({ settings }: { settings: CursorSettings }) {
-  const [at, setAt] = useState<Feature>('drag')
+  const [selected, setAt] = useState<Feature | 'packageBeta' | 'serverBeta'>('drag')
+  const [packageBeta, setPackageBeta] = useState<boolean>()
+  useEffect(() => {
+    const read = () => void orca.settings.get('symbolPackageBeta').then((value) => setPackageBeta(value === true), () => {})
+    const change = orca.settings.onDidChange(({ key }) => { if (key === 'symbolPackageBeta') read() })
+    read()
+    return () => change.dispose()
+  }, [])
+  const [server, setServer] = useState<SharedServerStatus>()
+  const serverAction = (action: SharedServerAction) => {
+    if (action === 'enable' || action === 'accept') setServer({ state: 'checking' })
+    void tab('symbols.server', { action, ...(action === 'accept' && (server?.state === 'confirm' || server?.state === 'confirm-local') ? { agreement: { version: server.version, sha256: server.state === 'confirm' ? server.sha256 : '' } } : {}) }).then(setServer, () => setServer({ state: 'failed', reason: 'start' }))
+  }
+  useEffect(() => { serverAction('open') }, [])
+  useEffect(() => {
+    if (server?.state === 'confirm' || server?.state === 'confirm-local') document.querySelector<HTMLButtonElement>('[data-key="symbolServerBeta.cancel"]')?.focus()
+  }, [server?.state])
+  const available = !!server && server.state !== 'unavailable'
+  const on = available && (server.enabled ?? server.state === 'ready')
+  const busy = server?.state === 'checking' || server?.state === 'download'
+  useEffect(() => {
+    if (!busy) return
+    const timer = window.setInterval(() => serverAction('status'), 1000)
+    return () => clearInterval(timer)
+  }, [busy])
+  let at = selected
+  if (server?.state === 'confirm' || server?.state === 'confirm-local' || selected === 'packageBeta' && !on) at = 'serverBeta'
+  if (at === 'serverBeta' && !available) at = 'names'
+  const serverLine = server?.state === 'ready'
+    ? t(server.installed ? 'symbols.server.installed' : 'symbols.server.downloaded', { version: server.version })
+    : server?.state === 'download'
+      ? t('symbols.server.progress', { percent: Math.floor(100 * server.received / server.size) })
+      : server?.state === 'failed'
+        ? t(`symbols.server.failed.${server.reason}`)
+        : server?.state === 'checking' || server?.state === 'incompatible'
+          ? t(`symbols.server.${server.state}`)
+          : ''
   const off = settings.off()
   const { record, keep, unsaved } = useRecord(settings.sendUse)
   return (
@@ -84,24 +131,62 @@ function Features({ settings }: { settings: CursorSettings }) {
               <h3 id={`cur-${group}`}>{t(`cursorSet.${group}`)}</h3>
               {/* At the key's release: its press ends at the frame (window.tsx). */}
               {features.map((f) => (
-                <button key={f} type="button" role="switch" className="ac-row" data-key={`cursor.${f}`} data-preview-setting={f === at || undefined} aria-checked={!off.has(f)} aria-describedby={`cur-about-${f}`}
-                  onFocus={() => setAt(f)} onKeyUp={() => setAt(f)} onPointerMove={() => setAt(f)} onClick={() => settings.set(f, off.has(f))}>
-                  <span>{t(`cursorSet.${f}`)}{AI_FEATURES.includes(f) && <> <span className="gh-badge">{t('cursorSet.ai')}</span></>}</span>
-                  <i />
-                </button>
+                <Fragment key={f}>
+                  <button type="button" role="switch" className="ac-row" data-key={`cursor.${f}`} data-preview-setting={f === at || undefined} aria-checked={!off.has(f)} aria-describedby={`cur-about-${f}`}
+                    onFocus={() => setAt(f)} onKeyUp={() => setAt(f)} onPointerMove={() => setAt(f)} onClick={() => settings.set(f, off.has(f))}>
+                    <span>{t(`cursorSet.${f}`)}{AI_FEATURES.includes(f) && <> <span className="gh-badge">{t('cursorSet.ai')}</span></>}</span>
+                    <i />
+                  </button>
+                  {f === 'names' && available && (
+                    <div className="cur-server" onPointerMove={() => setAt('serverBeta')}>
+                      <button type="button" role="switch" className="ac-row" data-key="symbolServerBeta"
+                        data-preview-setting={at === 'serverBeta' || undefined} aria-checked={on} disabled={busy}
+                        aria-describedby={serverLine ? 'cur-about-serverBeta cur-server-status' : 'cur-about-serverBeta'} onFocus={() => setAt('serverBeta')}
+                        onClick={() => { setAt('serverBeta'); serverAction(on ? 'off' : 'enable') }}>
+                        <span>{t('symbols.server.beta')}</span><i />
+                      </button>
+                      {serverLine && <p id="cur-server-status" className="gh-hint cur-server-status" role="status">{serverLine}</p>}
+                      {(server.state === 'failed' || on && server.state === 'incompatible') &&
+                        <button type="button" className="btn sm" onClick={() => serverAction('enable')}>{t('action.retry')}</button>}
+                      {busy && <button type="button" className="btn sm" onClick={() => serverAction('off')}>{t('action.cancel')}</button>}
+                    </div>
+                  )}
+                  {f === 'names' && on && (
+                    <button type="button" role="switch" className="ac-row" data-key="symbolPackageBeta"
+                      data-preview-setting={at === 'packageBeta' || undefined} disabled={packageBeta === undefined} aria-checked={packageBeta ?? false}
+                      aria-describedby="cur-about-packageBeta" onFocus={() => setAt('packageBeta')} onKeyUp={() => setAt('packageBeta')}
+                      onPointerMove={() => setAt('packageBeta')} onClick={() => void orca.settings.set('symbolPackageBeta', !packageBeta).then(() => setPackageBeta(!packageBeta), () => {})}>
+                      <span>{t('symbols.packageBeta')}</span><i />
+                    </button>
+                  )}
+                </Fragment>
               ))}
             </section>
           ))}
           <p className={settings.unsaved() ? 'gh-hint bad' : 'gh-hint'} role="status">{t(settings.unsaved() ? 'cursorSet.notSaved' : settings.level() === 'off' ? 'cursorSet.guideOff' : 'cursorSet.often')}</p>
         </div>
         <div className="cur-show">
-          <Preview key={at} of={at} />
+          <Preview key={at} of={at === 'packageBeta' || at === 'serverBeta' ? 'names' : at} />
           {/* All six share one place, as tall as the longest: the list under it never moves. */}
           <div className="cur-about">
             {all.map((f) => <div key={f} hidden={f !== at}><b id={`cur-name-${f}`}>{t(`cursorSet.${f}`)}</b><p id={`cur-about-${f}`}>{t(`cursorSet.${f}.about`)}</p></div>)}
+            <div hidden={at !== 'serverBeta'}>
+              <b id="cur-name-serverBeta">{t('symbols.server.beta')}</b>
+              <p className="cur-server-about" id="cur-about-serverBeta">{t('symbols.server.about')}</p>
+              {(server?.state === 'confirm' || server?.state === 'confirm-local')
+                ? <section role="alertdialog" aria-labelledby="cur-name-serverBeta" aria-describedby="cur-about-serverBeta cur-server-download">
+                  <p id="cur-server-download">{server.state === 'confirm' ? t('symbols.server.confirm', { version: server.version, size: (server.size / 1024 ** 2).toLocaleString(locale(), { maximumFractionDigits: 1 }) }) : 'shared-tsserver ' + server.version}</p>
+                  <div className="gh-row gh-actions">
+                    <button type="button" className="btn" data-key="symbolServerBeta.cancel" onClick={() => serverAction('cancel')}>{t('action.cancel')}</button>
+                    <button type="button" className="btn primary" onClick={() => serverAction('accept')}>{t(server.state === 'confirm' ? 'symbols.server.get' : 'symbols.server.enable')}</button>
+                  </div>
+                </section>
+                : <p>{on ? t('symbols.server.aboutOff') : t('symbols.server.install')}</p>}
+            </div>
+            <div hidden={at !== 'packageBeta'}><b id="cur-name-packageBeta">{t('symbols.packageBeta')}</b><p id="cur-about-packageBeta">{t('symbols.packageBeta.about')}</p></div>
           </div>
         </div>
-        <section className="cur-use" aria-labelledby={`cur-use cur-name-${at}`}>
+        <section className="cur-use" style={{ visibility: at === 'packageBeta' || at === 'serverBeta' ? 'hidden' : undefined }} aria-labelledby={`cur-use cur-name-${at}`}>
           <h3 id="cur-use">{t('cursorSet.use')}</h3>
           <div className="cur-about">{all.map((f) => <div key={f} hidden={f !== at}><Numbers use={record?.use ?? asUse(null)} of={f} /></div>)}</div>
         </section>

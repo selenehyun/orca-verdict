@@ -305,6 +305,11 @@ html.symbols-caret .monaco-editor .cursors-layer { display: block; }
 .peekview-widget .peekview-actions .action-label { border-radius: var(--ctl-radius); color: var(--orca-muted-foreground); }
 .peekview-widget .peekview-actions .action-label:hover { background: var(--orca-accent); color: var(--orca-accent-foreground); }
 html .monaco-editor .monaco-editor-overlaymessage .message { border-radius: var(--ctl-radius); box-shadow: var(--shadow); }
+.symbol-package-note, .monaco-hover span[style*="--vscode-verdict-symbol-note"] {
+  --vscode-verdict-symbol-note: var(--orca-muted-foreground);
+  color: var(--orca-muted-foreground); font-size: 12px; font-style: normal;
+}
+.symbol-package-note { flex-basis: 100%; }
 /* Monaco's hover: the type of a name, and the definition behind the link. It goes while the agent cursor speaks. */
 html .monaco-editor .monaco-resizable-hover, html .monaco-editor .monaco-hover { border-radius: var(--ctl-radius); }
 html .monaco-editor .monaco-resizable-hover { box-shadow: var(--shadow); }
@@ -1217,6 +1222,10 @@ body:has(> .body > .wide:not([hidden])) > :is(.ac, .ac-dim, .ac-tag, .ac-cap, .a
 .cur-list .gh-hint { margin: 8px 8px 0; }
 :is(.cur-list, .cur-keep) .bad { color: var(--tone-caution); }
 .cur-list .ac-row { min-height: 38px; }
+.cur-server:has(.cur-server-status) { padding-bottom: 8px; }
+.cur-server:has(.cur-server-status) .ac-row { min-height: 32px; }
+.cur-list .cur-server-status { margin: 0 8px; }
+.cur-server > .btn { margin: 4px 8px 0; }
 .cur-list .ac-row:hover { background: var(--ctl-hover); }
 .cur-list .gh-badge { margin-left: 0; white-space: nowrap; }
 .cur-show { overflow: auto; padding: 16px; }
@@ -1249,6 +1258,9 @@ body:has(> .body > .wide:not([hidden])) > :is(.ac, .ac-dim, .ac-tag, .ac-cap, .a
 .cur-about > [hidden] { display: block; visibility: hidden; }
 .cur-about b { font-size: 13px; }
 .cur-about p { margin: 4px 0 0; color: var(--orca-muted-foreground); }
+.cur-about .cur-server-about { color: var(--orca-foreground); }
+.cur-about .cur-server-about + :is(p, section) { margin-top: 8px; }
+.cur-about .gh-actions { margin-top: 8px; }
 :is(.cur-set, .cur-keep):lang(ko) { word-break: keep-all; }
 @media (max-width: 680px) {
   .cur-set { grid-template: none / minmax(0, 1fr); overflow: auto; overscroll-behavior: contain; }

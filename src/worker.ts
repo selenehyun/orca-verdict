@@ -462,7 +462,11 @@ export default function activate(host: OrcaWorkerApi): void {
 
   const { ahead } = historyRequests(orca, async (panel, tell) => (await commitTabs.wsOf(panel)) ?? tabWs(panel, tell), life.signal)
   const commitTabs = commitTabRequests(orca, { tabAt: (panel) => tabAt(panel, true, reach), reach, openInEditor: ghDeps.openInEditor }, ahead)
-  const { sourceOf } = symbolRequests(orca, { tabWs, tabText: async (panel) => (await tabAt(panel, false, reachText)).text }, life.signal)
+  const { sourceOf } = symbolRequests(orca, { tabWs, workspaces: async () => {
+    const listed = await orca.host.call('workspace.list')
+    if (listed.truncated) throw new Error('Workspace list is incomplete')
+    return listed.workspaces.filter(isLocal).map((w) => w.path)
+  }, tabText: async (panel) => (await tabAt(panel, false, reachText)).text }, life.signal)
   screenRequests(orca, sourceOf, life.signal, (panel) => tabWs(panel, false).then((ws) => ws.path, () => undefined))
 
   // The review files being handed over, one hand-off each at a time: a second press is refused. It ends as `handoff.done`,
