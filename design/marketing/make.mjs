@@ -10,7 +10,7 @@ import { checkFills, film, webp } from './src/motion.mjs'
 
 const themes = ['dark', 'light']
 const pluginScenes = ['pr', 'moved', 'formatting', 'line-history', 'images', 'thread']
-const pluginPictures = (scenes, theme) => scenes.map((scene) => ({ path: `assets/plugin-page/${scene}-${theme}.png`, theme, scene, kind: 'plugin' }))
+const pluginPictures = pluginScenes.map((scene) => ({ path: `assets/plugin-page/${scene}-dark.png`, theme: 'dark', scene, kind: 'plugin' }))
 const readmeBoards = { hero: 'hero-a', 'how-it-works': 'how-it-works', mcp: 'feature-mcp', pr: 'feature-pr', explain: 'feature-explain' }
 const pictures = [
   { path: 'assets/plugin-page/cover.png', theme: 'dark', kind: 'cover' },
@@ -19,21 +19,19 @@ const pictures = [
     { path: `assets/readme/ask-${theme}.webp`, theme, kind: 'film' },
     { path: `assets/readme/ask-still-${theme}.png`, theme, kind: 'still' },
   ]),
-  ...pluginPictures(pluginScenes, 'dark'),
+  ...pluginPictures,
 ]
 
 export const imagePaths = pictures.map(({ path }) => path)
 
 if (import.meta.main) {
-  const [mode, output] = process.argv.slice(2)
-  assert(!mode || (mode === '--plugin-page' && output), 'Usage: node design/marketing/make.mjs [--plugin-page <preview folder>]')
-  await generate(output)
+  const [mode, preview, extra] = process.argv.slice(2)
+  assert((!mode || mode === '--plugin-page') && !extra, 'Usage: node design/marketing/make.mjs [--plugin-page [<preview folder>]]')
+  await generate(mode === '--plugin-page', preview)
 }
 
-async function generate(preview) {
-  const selected = preview
-    ? [...pictures.filter((p) => p.kind === 'plugin'), ...pluginPictures(['pr', 'moved', 'line-history'], 'light')]
-    : pictures
+async function generate(pluginOnly, preview) {
+  const selected = pluginOnly ? pluginPictures : pictures
   const { catalogue } = await import('./src/catalogue.mjs')
   const work = mkdtempSync(join(tmpdir(), 'verdict-pictures-'))
   let browser
@@ -44,15 +42,15 @@ async function generate(preview) {
     virtual.set('/.shots/main.js', readFileSync(join(work, 'main.js')))
     for (const folder of ['fragments', 'plugin-capture', 'cover-v3']) mkdirSync(join(work, folder))
     browser = await open(work)
-    const cover = preview ? null : (await capture(browser, 'cover', 'dark', join(work, 'cover-v3'))).coverTall
+    const cover = pluginOnly ? null : (await capture(browser, 'cover', 'dark', join(work, 'cover-v3'))).coverTall
 
-    for (const theme of themes) {
+    for (const theme of pluginOnly ? ['dark'] : themes) {
       const parts = {}
-      if (!preview) for (const scene of ['blocking', 'warning', 'sent', 'fixed', 'pr', 'prThread', 'explain', 'ask']) {
+      if (!pluginOnly) for (const scene of ['blocking', 'warning', 'sent', 'fixed', 'pr', 'prThread', 'explain', 'ask']) {
         Object.assign(parts, await capture(browser, scene, theme, join(work, 'fragments')))
       }
-      const readme = preview ? [] : boards(parts)
-      const { frames, still } = preview ? {} : await film(browser, parts, theme)
+      const readme = pluginOnly ? [] : boards(parts)
+      const { frames, still } = pluginOnly ? {} : await film(browser, parts, theme)
       for (const picture of selected.filter((p) => p.theme === theme)) {
         const file = join(work, picture.path)
         mkdirSync(dirname(file), { recursive: true })
@@ -76,9 +74,9 @@ async function generate(preview) {
       }
     }
 
-    const pluginBytes = selected.filter((p) => p.kind === 'plugin' && p.theme === 'dark')
+    const pluginBytes = pluginPictures
       .reduce((bytes, { path }) => bytes + statSync(join(work, path)).size, 0)
-    assert(pluginBytes + statSync(join(preview ? root : work, 'assets/plugin-page/cover.png')).size <= 8_000_000, 'Plugin images exceed the catalog total size limit')
+    assert(pluginBytes + statSync(join(pluginOnly ? root : work, 'assets/plugin-page/cover.png')).size <= 8_000_000, 'Plugin images exceed the catalog total size limit')
     for (const { path } of selected) {
       const dest = preview ? join(preview, basename(path)) : join(root, path)
       mkdirSync(dirname(dest), { recursive: true })
