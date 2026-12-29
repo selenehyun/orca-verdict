@@ -4,6 +4,77 @@ import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 const BASE = 'b'.repeat(40)
+
+// Installed only over the suspect pair change. Native focus and scroll anchoring can move a scroller without calling its JS setters.
+function traceJump(ui, box, editor) {
+  const diff = document.querySelector('.diff')
+  const rows = [], undo = [], listening = new AbortController()
+  const describe = el => el instanceof Element ? {
+    tag: el.tagName, id: el.id, class: el.getAttribute('class'), anchor: el.closest('[data-anchor]')?.getAttribute('data-anchor')
+  } : el?.nodeName
+  const rect = selector => document.querySelector(selector)?.getBoundingClientRect().toJSON() ?? null
+  let stopped = false
+  const record = (event, detail = {}) => { if (!stopped) rows.push({ t: performance.now(), event, ...detail }) }
+  const frame = () => record('frame', {
+    scrollTop: diff.scrollTop, scrollHeight: diff.scrollHeight, clientHeight: diff.clientHeight,
+    documentScroll: document.scrollingElement?.scrollTop, active: describe(document.activeElement),
+    picture: rect(box), slider: rect(box + ' .swipe'), track: rect(ui + ' .track'), header: rect(ui + ' .file-head'),
+    diff: rect('.diff'), pair: document.querySelector(box + ' .screens-name')?.textContent
+  })
+  const own = (object, name) => {
+    while (object && !Object.hasOwn(object, name)) object = Object.getPrototypeOf(object)
+    return object
+  }
+  const replace = (object, name, wrap) => {
+    object = own(object, name)
+    if (!object) return
+    const descriptor = Object.getOwnPropertyDescriptor(object, name)
+    Object.defineProperty(object, name, { ...descriptor, ...wrap(descriptor) })
+    undo.push(() => Object.defineProperty(object, name, descriptor))
+  }
+  const write = (api, target, args, apply) => {
+    record('write', { api, target: describe(target), args, scrollTop: diff.scrollTop, stack: new Error().stack })
+    return apply()
+  }
+  replace(Element.prototype, 'scrollTop', ({ set }) => ({ set(value) {
+    if (this !== diff && !diff.contains(this)) return set.call(this, value)
+    return write('scrollTop=', this, [value], () => set.call(this, value))
+  } }))
+  const wrap = (object, api, targetOf) => replace(object, api, ({ value }) => ({ value(...args) {
+    const target = targetOf(this)
+    const call = () => value.apply(this, args)
+    if (!target || (target !== diff && !diff.contains(target) && api !== 'focus' && api !== 'scrollIntoView' && api !== 'scrollIntoViewIfNeeded')) return call()
+    return write(api, target, args, call)
+  } }))
+  for (const api of ['scroll', 'scrollTo', 'scrollBy', 'scrollIntoView', 'scrollIntoViewIfNeeded']) wrap(Element.prototype, api, el => el)
+  wrap(HTMLElement.prototype, 'focus', el => el)
+  const prototypes = new Set(editor.getEditors().map(ed => own(ed, 'setScrollTop')).filter(Boolean))
+  for (const prototype of prototypes) wrap(prototype, 'setScrollTop', ed => ed.getDomNode())
+  for (const type of ['pointerdown', 'pointerup', 'click', 'wheel', 'focusin', 'focusout', 'scroll']) {
+    addEventListener(type, event => {
+      const { clientX: x, clientY: y, button, buttons, deltaX, deltaY, deltaMode } = event
+      record(type, { target: describe(event.target), hit: x === undefined ? undefined : describe(document.elementFromPoint(x, y)),
+        x, y, button, buttons, deltaX, deltaY, deltaMode, scrollTop: diff.scrollTop, trusted: event.isTrusted })
+    }, { capture: true, passive: true, signal: listening.signal })
+  }
+  let raf
+  const tick = () => { frame(); raf = requestAnimationFrame(tick) }
+  tick()
+  window.__screensJump = {
+    record,
+    finish() {
+      if (!stopped) {
+        cancelAnimationFrame(raf)
+        listening.abort()
+        undo.reverse().forEach(restore => restore())
+        frame()
+        stopped = true
+      }
+      return rows
+    }
+  }
+}
+
 /** Runs in the page before anything else: answers file.picture. `__asked`: what was read; `__held`: a promise the answers wait for; `__broken`: the paths that fail, or one side of one. */
 function pictures(BASE) {
   const draw = (w, h, paint, ground = '#f6f6f7') => {
@@ -74,8 +145,13 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   const ui = file('src/ui/OrderSummary.tsx')
   const button = `${ui} [data-anchor^="screens:"]`
   const box = `${ui} .screens`
+  const tracing = name === 'dark-1400' && process.argv[4] === 'unified'
   const press = async (selector) => {
-    const at = await ev(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()`)
+    const at = await ev(`(() => { const selector = ${JSON.stringify(selector)}, r = document.querySelector(selector).getBoundingClientRect()
+      const at = [r.x + r.width / 2, r.y + r.height / 2]
+      window.__screensJump?.record('press', { selector, at })
+      return at
+    })()`)
     await click(...at)
     await sleep(200)
   }
@@ -94,7 +170,10 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   /** Drags the line of Swipe by hand: left of it are the pixels of the old picture, right of it those of the new one. Leaves it at 40 %. */
   const swipes = async (where, end) => {
     const frame = `document.querySelector('${where} .swipe')`
-    const [x, y, width, height] = await ev(`(() => { const r = ${frame}.getBoundingClientRect(); return [r.x, r.y, r.width, r.height] })()`)
+    const [x, y, width, height] = await ev(`(() => { const r = ${frame}.getBoundingClientRect(), clip = [r.x, r.y, r.width, r.height]
+      window.__screensJump?.record('clip', { pair: ${JSON.stringify(end)}, clip })
+      return clip
+    })()`)
     const picture = async () => `data:image/png;base64,${(await cdp('Page.captureScreenshot', { clip: { x, y, width, height, scale: 1 } })).data}`
     const mouse = (type, percent) => cdp('Input.dispatchMouseEvent', { type, x: x + (width * percent) / 100, y: y + height / 2, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 })
     // What to expect: each picture alone, from its source and not from the product's sides.
@@ -115,12 +194,15 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
     // The ring of the focus lies over both pictures.
     let from = await ev(`(() => { const line = ${frame}.querySelector('input'); line.style.outline = 'none'; return line.valueAsNumber })()`)
     for (const percent of [10, 50, 95, 40]) {
+      if (tracing && where === box && end === 'vip-1-snap.png' && percent === 40) {
+        await ev(`import('/vendor/monaco/monaco.js').then(({ editor }) => (${traceJump.toString()})(${JSON.stringify(ui)}, ${JSON.stringify(box)}, editor))`)
+      }
       await mouse('mousePressed', from)
       for (let i = 1; i <= 5; i++) await mouse('mouseMoved', from + ((percent - from) * i) / 5)
       await mouse('mouseReleased', percent)
       await sleep(100)
       from = percent
-      await ev(`${frame}.classList.add('pixel-check'); true`)
+      await ev(`${frame}.classList.add('pixel-check'); window.__screensJump?.record('pixel-check', { pair: ${JSON.stringify(end)}, percent: ${percent} }); true`)
       const found = await ev(`(async () => {
         const [now, old, late] = await Promise.all(${JSON.stringify([await picture(), ...alone])}.map(async (src) => {
           const x = new Image(); x.src = src; await x.decode()
@@ -148,6 +230,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
       assert.deepEqual([found.left.wrong, found.right.wrong], [0, 0], `${where} ${end} at ${percent} %: ${JSON.stringify(found)}`)
       // Only one of the pairs differs over its whole width.
       if (end.startsWith('default')) assert.ok(found.left.differ && found.right.differ, `nothing to tell the sides by at ${percent} %: ${JSON.stringify(found)}`)
+      if (tracing && where === box && end === 'default-1-snap.png' && percent === 10) await ev('window.__screensJump?.finish(); true')
     }
   }
 
@@ -291,9 +374,16 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   for (let i = 0; i < 10; i++) await key('ArrowLeft', 'ArrowLeft')
   assert.deepEqual(await ev(`[document.querySelector('${box} input').value, document.querySelector('${box} .swipe').style.getPropertyValue('--split')]`), ['40', '0.4'])
   await shot('swipe')
-  await swipes(box, 'vip-1-snap.png')
-  await press(`${box} [data-anchor^="screens.previous"]`)
-  await swipes(box, 'default-1-snap.png') // of two sizes
+  try {
+    await swipes(box, 'vip-1-snap.png')
+    await press(`${box} [data-anchor^="screens.previous"]`)
+    await swipes(box, 'default-1-snap.png') // of two sizes
+  } finally {
+    if (tracing) {
+      const rows = await ev('(() => { const rows = window.__screensJump?.finish(); delete window.__screensJump; return rows ?? [] })()')
+      for (const row of rows) console.log(JSON.stringify(row))
+    }
+  }
   await press(`${box} [data-anchor^="screens.next"]`)
   await press(`${box} [data-anchor^="screens.changes"]`)
   await wait(`document.querySelectorAll('${box} .screens-area').length === 2`)
