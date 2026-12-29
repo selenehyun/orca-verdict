@@ -76,7 +76,9 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, mode }) {
     if (mode !== 'picture') {
       const rows = name === 'picker' && '.agent-picker-rows'
       if (rows) await ev(`${find(rows)}.scrollTop = 60; true`)
-      const state = () => ev(`(() => { const now = document.activeElement; return [${shown}, now.matches('${box} ${focus}'), now.value ?? null, now.selectionStart ?? null, now.selectionEnd ?? null, ${rows ? `${find(rows)}.scrollTop` : 0}, document.querySelector('.diff').scrollTop] })()`)
+      // Where the first row on show stands, not scrollTop: a line above it can be lower in another language, and the browser then keeps the rows in place.
+      const topRow = `(() => { const { top } = ${find(rows)}.getBoundingClientRect(); const row = [...document.querySelectorAll('.agent-picker-row')].find((x) => x.getBoundingClientRect().bottom > top); return row.textContent + ' ' + Math.round(row.getBoundingClientRect().top - top) })()`
+      const state = () => ev(`(() => { const now = document.activeElement; return [${shown}, now.matches('${box} ${focus}'), now.value ?? null, now.selectionStart ?? null, now.selectionEnd ?? null, ${rows ? topRow : 0}, document.querySelector('.diff').scrollTop] })()`)
       const first = await state()
       assert.deepEqual([first[0], first[1], first[6]], [true, true, behind], `${name}: open, with the focus, and the page behind stands still`)
       await ev(`window.__box = ${find(box)}; true`)
