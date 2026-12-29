@@ -282,17 +282,21 @@ const STILL = `(() => {
   const caret = new CSSStyleSheet()
   caret.replaceSync('* { caret-color: transparent !important; }')
   document.adoptedStyleSheets = [...document.adoptedStyleSheets, caret]
-  const hold = () => {
-    for (const a of document.getAnimations()) {
+  let failed = false
+  const scan = () => {
+    for (const a of document.getAnimations()) try {
       if (a.playState === 'finished') continue
       const end = a.effect?.getComputedTiming().endTime
       if (end === undefined) continue
-      if (end !== Infinity && a.playbackRate !== 0) a.finish()
-      else {
-        const at = end === Infinity ? 0 : end
-        if (a.playState !== 'paused') a.pause()
-        if (a.currentTime !== at) a.currentTime = at
+      const at = end === Infinity ? 0 : end
+      if (a.playState === 'paused' && a.currentTime === at) continue
+      if (end !== Infinity && a.playbackRate !== 0) {
+        try { a.finish(); continue } catch {} // A pending playback rate can prevent finish().
       }
+      if (a.currentTime !== at) a.currentTime = at
+      if (a.playState !== 'paused') a.pause()
+    } catch {
+      failed = true
     }
     for (const svg of document.querySelectorAll('svg')) {
       if (!(svg instanceof SVGSVGElement)) continue
@@ -300,9 +304,13 @@ const STILL = `(() => {
       if (svg.getCurrentTime() !== 0) svg.setCurrentTime(0)
     }
     for (const video of document.querySelectorAll('video')) video.pause()
+  }
+  const hold = () => {
     requestAnimationFrame(hold)
+    try { scan() } catch { failed = true }
   }
   hold()
+  return () => { if (failed) throw new Error('Could not hold the story still') }
 })()`
 type Picture = { png: Uint8Array; sum: string; stable: boolean }
 /** Each story of a build, twice, in a browser of its own that reaches nothing but the build: every request of it, this computer's
@@ -401,13 +409,22 @@ async function photograph(avoid: string[], out: string, stories: Story[], run: s
           await sized([width, height])
           await settled()
         }
-        await page('Runtime.evaluate', { expression: STILL })
+        const freeze = await page('Runtime.evaluate', { expression: STILL })
+        if (freeze.exceptionDetails || !freeze.result?.objectId) throw new MakeError('browser')
+        // End events can add content on the next frame after finish().
+        await new Promise((r) => setTimeout(r, 150))
         // All of a long page: what is cut off could be what changed.
         const { result } = await page('Runtime.evaluate', { expression: 'document.documentElement.scrollHeight', returnByValue: true })
         const all = Math.min(MOST, Math.round(Number(result?.value)) || 0)
-        if (all > height) (await sized([width, all]), await settled())
-        await new Promise((r) => setTimeout(r, 150))
-        takes.push(((await page('Page.captureScreenshot')) as { data: string }).data)
+        if (all > height) {
+          await sized([width, all])
+          await settled()
+          await new Promise((r) => setTimeout(r, 150))
+        }
+        const { data } = await page('Page.captureScreenshot') as { data: string }
+        const { exceptionDetails } = await page('Runtime.callFunctionOn', { objectId: freeze.result.objectId, functionDeclaration: 'function () { this() }' })
+        if (exceptionDetails) throw new MakeError('browser')
+        takes.push(data)
         await call('Target.closeTarget', { targetId })
       }
       // One too large to be shown is not kept, only what it was.

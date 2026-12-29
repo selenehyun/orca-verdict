@@ -350,9 +350,13 @@ jailTest('pictures hold animations still while canvas drawing goes on', async ()
     spinner: `
       document.body.innerHTML = '<style>@keyframes spin { to { transform: rotate(360deg) } }</style>' +
         '<div id="spinner" style="width:80px;height:20px;background:blue"></div>'
-      if (${side === 'after'}) setTimeout(() => {
-        document.querySelector('#spinner').style.animation = 'spin 700ms linear infinite'
-      }, 80)`,
+      if (${side === 'after'}) {
+        const fade = document.body.animate({ opacity: [0, 1] }, { duration: 10000, fill: 'both' })
+        fade.finish = () => { throw new DOMException('Playback rate changed', 'InvalidStateError') }
+        setTimeout(() => {
+          document.querySelector('#spinner').style.animation = 'spin 700ms linear infinite'
+        }, 80)
+      }`,
     fade: `
       document.body.innerHTML = '<style>@keyframes fade { from { opacity: 0 } to { opacity: 1 } }</style><b>card</b>'
       if (${side === 'after'}) document.querySelector('b').style.animation = 'fade 10s both'`,
@@ -360,6 +364,15 @@ jailTest('pictures hold animations still while canvas drawing goes on', async ()
       document.body.innerHTML = '<svg width="120" height="40"><circle cx="10" cy="20" r="8">' +
         (${side === 'after'} ? '<animate attributeName="cx" from="10" to="110" dur="1s" repeatCount="indefinite"/>' : '') +
         '</circle></svg>'`,
+    expands: `
+      document.body.style.margin = '0'
+      document.body.innerHTML = '<style>@keyframes dim { from { opacity: 0 } to { opacity: .25 } }</style><div>card</div>'
+      const card = document.querySelector('div')
+      const expand = () => { card.style.height = '1400px'; card.style.borderBottom = '4px solid blue' }
+      if (${side === 'after'}) {
+        card.addEventListener('animationend', expand, { once: true })
+        card.style.animation = 'dim 1s 2s none'
+      } else expand()`,
     canvas: `
       document.body.innerHTML = '<canvas width="80" height="30"></canvas>'
       const ctx = document.querySelector('canvas').getContext('2d')
@@ -371,8 +384,18 @@ jailTest('pictures hold animations still while canvas drawing goes on', async ()
   try {
     const shots = await p.make()
     assert.deepEqual(Object.fromEntries(shots.map((s) => [s.name, [!!s.base && !!s.head, !!s.same, !!s.unstable]])), {
-      spinner: [true, true, false], fade: [true, true, false], svg: [true, true, false], canvas: [true, false, true]
+      spinner: [true, true, false], fade: [true, true, false], svg: [true, true, false], expands: [true, true, false], canvas: [true, false, true]
     })
+    const png = await readFile(join(p.at, 'made/k', shots.find((s) => s.name === 'expands')!.head!)) as Uint8Array<ArrayBuffer>
+    assert.equal(new DataView(png.buffer, png.byteOffset).getUint32(20), 1404)
+  } finally {
+    await rm(p.dir, { recursive: true, force: true })
+  }
+})
+jailTest('a failed freeze is reported as a failed picture', async () => {
+  const p = await madeUp({ story: () => ({ broken: `CSSStyleSheet.prototype.replaceSync = () => { throw Error('Cannot hide the caret') }` }) })
+  try {
+    assert.deepEqual(await p.make().catch(failure), { why: 'browser', side: 'after', out: 'Card / broken' })
   } finally {
     await rm(p.dir, { recursive: true, force: true })
   }
