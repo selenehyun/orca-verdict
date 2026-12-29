@@ -1303,5 +1303,55 @@ export function carryAnchor(old: Review, fresh: Review, path: string, a: LineAnc
   return at?.sure ? { ...a, line: at.at + a.line - from, ...(a.startLine !== undefined ? { startLine: at.at } : {}) } : undefined
 }
 
+/** The keyboard returns beside a lost anchor. Follow a nearby line with context away from the deletion. */
+export function carryReturnLine(old: Review, fresh: Review, path: string, { side, line, shown }: Pick<LineAnchor, 'side' | 'line'> & { shown?: ReviewFile }): number {
+  const left = side === 'LEFT'
+  if ((left || !(old.repo?.readAt || fresh.repo?.readAt)) && sameCode(old, fresh, path, left ? 'base' : 'head')) return line
+  const was = shownLines(shown ?? old.files.find((f) => f.path === path), left)
+  const now = shownLines(fresh.files.find((f) => f.path === path), left)
+  const pairsOf = (step: -1 | 1) => {
+    const pairs = new Map<string, Map<string, number | undefined>>()
+    // Count appearances in overlapping hunks as follow does, even at the same line number.
+    for (const { no, text } of now.list) {
+      const neighbour = now.byNo.get(no + step)
+      if (neighbour === undefined || now.byNo.get(no) !== text) continue
+      let at = pairs.get(text)
+      if (!at) pairs.set(text, (at = new Map()))
+      at.set(neighbour, at.has(neighbour) ? undefined : no)
+    }
+    return pairs
+  }
+  const abovePairs = pairsOf(-1), belowPairs = pairsOf(1)
+  // shortcut: only the displayed diff can place a lost line here, use a commit-to-commit diff if invisible changes need to be followed.
+  const nearby = (no: number, text: string, beside: 'above' | 'below') => {
+    const above = beside === 'above'
+    const neighbour = was.byNo.get(no + (above ? -1 : 1))
+    if (neighbour !== undefined) {
+      const lineText = was.byNo.get(no)
+      if (!lineText?.trim()) return undefined
+      return (above ? abovePairs : belowPairs).get(lineText)?.get(neighbour)
+    }
+    const matches = now.byText.get(text)
+    if (matches?.length === 1 && was.byText.get(text)?.length === 1) return matches[0]!.no
+  }
+  const text = was.byNo.get(line)
+  if (text !== undefined) {
+    const here = nearby(line, text, 'above') ?? nearby(line, text, 'below')
+    if (here !== undefined) return here
+  }
+  let before: number | undefined
+  for (let i = was.list.length - 1; i >= 0; i--) {
+    const { no, text } = was.list[i]!
+    const at = no < line ? nearby(no, text, 'above') : undefined
+    if (at !== undefined) { before = at - no; break }
+  }
+  for (const { no, text } of was.list) {
+    const at = no > line ? nearby(no, text, 'below') : undefined
+    // When the gap kept its length, keep the offset within it.
+    if (at !== undefined) return before === at - no ? line + before : at
+  }
+  return line + (before ?? 0)
+}
+
 /** A draft key of a question, not of a GitHub comment (editor/github.ts composerKey, editor/questions.tsx AskBox). */
 export const isAsk = (key = '') => /^(finding:[^:]*:)?(q|ask|ask-more):/.test(key)

@@ -8,7 +8,7 @@ import { openedFile } from './gaps'
 import { syntaxLanguage } from './diff'
 import type { AgentChoice, AgentModel, AgentPicker, ChangeDelivery, ChangeStep, ChangeTarget, GhQuestion as Asked, GhSending, GhTurn as Turn, GhView } from '../src/protocol'
 import { MCP_NAME } from '../src/build.mjs'
-import { anchorLine, ASKS_DESK, carryReview, changedFiles, codeLink, diffKey, diffSource, editSpan, replyRequest, samePr, showsAnchor, commentTime, conversationOf, fitted, hunkTail, lineNow, usedPaths, whichPrs, carryAnchor, diffAt, diffDiffers, findingDraft, isOwn, joinThreads, jsonSize, sideText, hunkView, oldAnchor, parsePrInput, placeThread, rangeEnds, threadLines, unsentComments, type GhComment, type GhLoad, type GhThread, type LineAnchor, type Placement, type DiffSide, type PostsFailed, type LostMerge, type MergeInfo, type MergeMethod, type PrChoice, type ThreadState, type ViewedState, withSaved, isAsk } from '../src/gh-model'
+import { anchorLine, ASKS_DESK, carryReview, changedFiles, codeLink, diffKey, diffSource, editSpan, replyRequest, samePr, showsAnchor, commentTime, conversationOf, fitted, hunkTail, lineNow, usedPaths, whichPrs, carryAnchor, carryReturnLine, diffAt, diffDiffers, findingDraft, isOwn, joinThreads, jsonSize, sideText, hunkView, oldAnchor, parsePrInput, placeThread, rangeEnds, threadLines, unsentComments, type GhComment, type GhLoad, type GhThread, type LineAnchor, type Placement, type DiffSide, type PostsFailed, type LostMerge, type MergeInfo, type MergeMethod, type PrChoice, type ThreadState, type ViewedState, withSaved, isAsk } from '../src/gh-model'
 import type { Applied, Mutation } from '../src/github'
 import { routeMode, answerPlaces as blockPlaces, answerRefs, citationPlace, type CitationOrigin, type CitationPlace, citationRevision, diagramRefs, mermaidSourceRefs } from '../src/explain'
 import { diagramSource } from '../src/diagram-source'
@@ -663,6 +663,7 @@ function renderDiagram(source: string, jump?: Jump, paths?: ReadonlySet<string>,
 /** The one inline box under the selected lines (or a file comment). What it is stays as it opened, whatever the PR does
  *  meanwhile: with `gh` a GitHub comment (its send waits while none can go), else a question to the agent about `quote`. */
 type Composer = { path: string; gh?: true; action?: 'ask'; finding?: string; suggestedFinding?: string; suggestionPlace?: string | null; anchor?: LineAnchor; quote?: Quote; selection?: SelectionRange; inlineSelection?: true; /** The guide's question: in the box until the person types, never a draft. */ example?: string }
+export const composerReturns = new WeakMap<Composer, Pick<LineAnchor, 'side' | 'line'> & { shown?: ReviewFile }>()
 const textareaText = (text: string) => text.replace(/\r\n?/g, '\n')
 let host: HubHost
 let status: 'off' | 'loading' | 'ready' | 'error' = 'off'
@@ -1725,6 +1726,8 @@ function carryFrom(was: Review, next: Review, changed: string[]) {
   }
   if (open && movedOpen) {
     if (focusKey === openKey) focusKey = composerKey(movedOpen)
+    const place = composerReturns.get(open)
+    if (place && movedOpen !== open) composerReturns.set(open, { side: place.side, line: movedOpen.anchor?.line ?? carryReturnLine(was, next, open.path, place) })
     // The same box (a write or question on its way closes it by identity). Its quoted lines are the same code; their numbers may not be.
     if (movedOpen !== open) Object.assign(open, movedOpen, movedOpen.quote ? { quote: { text: movedOpen.quote.text, where: placeOf(movedOpen), origin: lineOrigin(movedOpen.path, movedOpen.anchor) } } : {})
     if (gone(movedOpen.path, movedOpen.gh)) desk.composer = undefined

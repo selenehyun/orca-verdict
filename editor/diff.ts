@@ -2,10 +2,10 @@
 // threads and outdated snippets as zones; and the Monaco theme from Orca's --orca-* variables.
 import { fileStatus, type Finding, type Hunk, type Review, type ReviewFile, type SelectionExplanation } from '../src/format'
 import { needsDecision, orderFindings } from '../src/decisions'
-import { buildSides, findingLines, foldAround, hunkChanges, hunkOf, hunkRanges, modelLine, sameShared, type Sides, splitAnchor, splitTwins, zoneAnchors } from '../src/diff-model'
+import { buildSides, findingLines, foldAround, hunkChanges, hunkOf, hunkRanges, modelLine, sameShared, type Sides, placeLine, splitAnchor, splitTwins, zoneAnchors } from '../src/diff-model'
 import { agentQuestionError, latestAgentAnswer, turnOf, waitingForAgent } from '../src/panel-model'
 import * as monaco from '../vendor/monaco/monaco.js'
-import { behaviorId, failNote, focusAnchor, focusSoon, type HubHost } from './github'
+import { behaviorId, composerReturns, failNote, focusAnchor, focusSoon, type Composer, type HubHost } from './github'
 import { anchorLine, type DiffSide, dragLines, type LineAnchor, oldAnchor, rangeAnchor, showsAnchor } from '../src/gh-model'
 import { type Action, ariaKey, keyOf, keyStamp, locale, mac, t, withKey } from '../src/i18n'
 import { quoteOf, selectionBase, selectionChanged, selectionHead } from '../src/cursor/interact'
@@ -943,19 +943,26 @@ function plusGutter(s: Section, path: string, ed: monaco.editor.ICodeEditor, vie
     lastPlus = { path, view, no: nos()[start - 1]! }
     openBox(s, path, view, lo, hi, anchor, posts ? undefined : 'ask', extend)
   }
-  /** Goes back to the lines selected now. Rows above can open or fold until then, and new text puts the caret on row 1. Where they do not show by then: the next line that does.
-   *  `line`: where the last of them is by then, for a box that moves with its code; nothing once a commit took it away. */
-  const wayBack = (line?: () => number | undefined) => {
+  /** Goes back to the selection, or to the next visible line at its place once the code is gone. */
+  const wayBack = (box?: Composer) => {
     const sel = ed.getSelection()!
     const end = lastCode(sel, nos())
     const no = nos()[end - 1]
+    const anchor = box?.anchor
+    if (box && no) {
+      const file = anchor && review?.files.find((f) => f.path === path)
+      // Opened gaps close on a new diff, so remember their lines while the question is on them.
+      const shown = file && anchor && !showsAnchor(file, anchor) ? openedFile(file) : undefined
+      composerReturns.set(box, { side: side(), line: anchor?.line ?? no, shown })
+    }
     return () => {
       if (!ed.getModel()) return
-      const last = (line?.() ?? no)!
-      const at = nos().indexOf(last) + 1
+      const fallback = (box && composerReturns.get(box)?.line) ?? no
+      const last = box?.anchor?.line ?? (!anchor && fallback === no ? no : undefined)
+      const at = last === undefined ? 0 : nos().indexOf(last) + 1
       const by = at - end
       if (at) ed.setSelection({ ...sel, selectionStartLineNumber: sel.selectionStartLineNumber + by, positionLineNumber: sel.positionLineNumber + by })
-      else ed.setPosition({ lineNumber: nos().findIndex((n) => n! > last) + 1 || nos().length, column: 1 })
+      else ed.setPosition({ lineNumber: placeLine({ newNos: nos() }, { no: last ?? fallback }) ?? end, column: 1 })
       ed.focus()
       byKey()
     }
@@ -975,7 +982,7 @@ function plusGutter(s: Section, path: string, ed: monaco.editor.ICodeEditor, vie
     const before = hub.box()
     finish(from, to, from, false)
     const box = hub.box()
-    if (box !== before) backToLine = { box, go: wayBack(() => box?.anchor?.line) }
+    if (box && box !== before) backToLine = { box, go: wayBack(box) }
   }
   historyFrom.set(ed, () => {
     uncover()
