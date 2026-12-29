@@ -6,6 +6,7 @@
 - A comment box you are typing in keeps the keyboard while you drag an edge of skipped lines in the same file.
 - The shared type server (beta) can use TypeScript settings inherited from installed packages. Before, Verdict’s own search answered in such projects.
 - If a dialog, menu or settings window can’t be drawn, the rest of the review keeps working.
+- The question before deleting a comment no longer closes by itself when an agent writes to the review.
 - **No new approval from 0.18.0.** This version asks for no new access and adds no settings, so Orca keeps the approval you gave. If you come from 0.17.0 or older, Orca asks you to approve it because of the two settings that 0.18.0 added.
 
 ## 0.18.0
