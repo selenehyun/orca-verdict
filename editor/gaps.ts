@@ -117,6 +117,7 @@ function hunkAt(s: Section, k: number, edge: Edge, size: number) {
 }
 /** `room`: what is empty above the first file while an edge is dragged there: with nothing more to scroll, the edge would leave the pointer. */
 let dragged: { path: string; section: Section; room: number; settle(): void; refit(): void; end(): void } | undefined
+export const gapDragActive = (s: Section) => dragged?.section === s
 export function refitGapDrag(editor: monaco.editor.ICodeEditor) {
   const diff = dragged?.section.editor
   if (diff && (editor === diff.getModifiedEditor() || editor === diff.getOriginalEditor())) dragged?.refit()
@@ -130,10 +131,7 @@ function scrollBy(s: Section, by: number) {
     roomBelow(Math.max(0, top))
   }
   diffEl.scrollTop = Math.max(0, top)
-  const [old, now] = [s.editor!.getOriginalEditor(), s.editor!.getModifiedEditor()]
-  const was = now.getScrollTop()
   syncScroll(s)
-  if (now.getScrollTop() !== was) for (const side of [old, now]) side.render(true)
 }
 /** Draws the file at once with another look, also while the pointer is down. What `stays` measures is where it was on screen, in the same frame. */
 function change(path: string, at: string, stays: (s: Section) => number, to: Partial<Look>) {
@@ -227,9 +225,9 @@ function drag(e: PointerEvent, path: string, k: number, edge: Edge, bar: HTMLEle
   const gapEdge = () => edgeOf(n) - (edge === 'bottom' ? spacer : 0)
   const handle = () => apart() ? hunk() : gapEdge()
   let grip = 0
-  const offset = () => {
+  const offset = (at: number) => {
     const bound = bar.getBoundingClientRect()
-    bar.style.setProperty('--grip', `${handle() + grip - (bound.top + bound.height / 2)}px`)
+    bar.style.setProperty('--grip', `${at - (bound.top + bound.height / 2)}px`)
   }
   let zones: [monaco.editor.ICodeEditor, string][] = []
   const spacing = (px: number) => {
@@ -259,11 +257,23 @@ function drag(e: PointerEvent, path: string, k: number, edge: Edge, bar: HTMLEle
     spacing(0)
     return on.show((n = to), true, way)
   }
+  const scrollEdge = () => {
+    if (!moved || !way || apart()) return 0
+    const { top, height } = roomIn(s, true)
+    const out = Math.min(0, pointer - top - row) || Math.max(0, pointer - top - height + row)
+    return out * (pointer - e.clientY) < 0 ? 0 : out
+  }
+  const paintedBand = () => {
+    const rect = bar.parentElement!.getBoundingClientRect()
+    return edge === 'top' ? rect.top : rect.bottom
+  }
   const fitEdge = () => {
     if (!here()) return leave()
     if (!moved || !way) return
     const { top, height } = roomIn(s, true)
-    const goal = Math.max(top, Math.min(top + height, pointer)) - grip
+    const cursor = Math.max(top, Math.min(top + height, pointer))
+    const goal = cursor - grip
+    const automatic = !!scrollEdge()
     const columns = [s.editor!.getOriginalEditor(), s.editor!.getModifiedEditor()].map((ed) => ed.getLayoutInfo().viewportColumn).join()
     const natural = (m: number) => {
       const boundary = edgeOf(m)
@@ -287,15 +297,17 @@ function drag(e: PointerEvent, path: string, k: number, edge: Edge, bar: HTMLEle
       if (fit !== n && !show(fit)) return end()
     }
     // The whole lines and the remaining fraction both move the code with the pointer.
-    spacing(n === most ? 0 : Math.max(0, Math.round(way * (goal - natural(n)))))
+    spacing(automatic || n === most ? 0 : Math.max(0, Math.round(way * (goal - natural(n)))))
     if (!apart()) {
       // A card can make the step taller than the code line we snapped to.
       const ed = s.editor!.getModifiedEditor()
       const line = s.sides.headers[k]! + outward(edge)
       const half = n ? (ed.getBottomForLineNumber(line) - ed.getTopForLineNumber(line)) / 2 : 0
       const shift = n ? way * Math.min(0, way * (goal - natural(n)) + half) : 0
-      scrollBy(s, inwardShift - shift)
-      inwardShift = shift
+      // At a scrolling edge, fit the painted band after layout. Keep only the scroll that actually moved it.
+      const before = paintedBand()
+      scrollBy(s, automatic ? before - cursor : inwardShift - shift)
+      inwardShift += paintedBand() - before
     }
     if (apart() && n < most) {
       // A reanchored card can change the height after the line count was chosen.
@@ -307,7 +319,7 @@ function drag(e: PointerEvent, path: string, k: number, edge: Edge, bar: HTMLEle
       }
       spacing(Math.max(0, Math.round(spacer + slack())))
     }
-    offset()
+    offset(automatic ? paintedBand() : handle() + grip)
   }
   let fitting = false
   const settle = () => {
@@ -315,15 +327,13 @@ function drag(e: PointerEvent, path: string, k: number, edge: Edge, bar: HTMLEle
     fitting = true
     try { fitEdge() } finally { fitting = false }
   }
-  /** Continue the inward pull at the edge of the viewport, as for Monaco's original handle. */
+  /** Advance the line choice at the viewport edge. The fitted band moves the real scroll after layout. */
   const along = () => {
-    if (!moved || !way || apart()) return
-    const { top, height } = roomIn(s, true)
-    const out = Math.min(0, pointer - top - row) || Math.max(0, pointer - top - height + row)
-    if (!out || out * (pointer - e.clientY) < 0) return
+    const out = scrollEdge()
+    if (!out || !way) return
     const opens = out * way > 0
     if (opens ? n === most : !n || (out < 0 ? !diffEl.scrollTop : diffEl.scrollTop + diffEl.clientHeight >= diffEl.scrollHeight - 1)) return
-    scrollBy(s, Math.sign(out) * Math.ceil(Math.min(row / 2, Math.abs(out) / 8)))
+    inwardShift += Math.sign(out) * Math.ceil(Math.min(row / 2, Math.abs(out) / 8))
   }
   /** Still the same row of the same version in the same view: the page can be drawn anew, or look otherwise, under the pointer. */
   const here = () => {

@@ -664,7 +664,7 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
   const distances = []
   /** A drag by way of these places, in pixels from its start, one move each. In every frame the edge is where the pointer has it, to half the
    *  height of the line beside it, unless nothing is left to open or fold, or the pointer is out of the code. Gives the frames. */
-  const follow = async (name, which, places, { path = file, k = 2, side, pause = 40, hold, during } = {}) => {
+  const follow = async (name, which, places, { path = file, k = 2, side, pause = 40, hold, during, pinBand } = {}) => {
     const [x, y] = await edge(path, k, which, side)
     await move(x, y)
     await sleep(60)
@@ -676,6 +676,12 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
     const frames = await ev('(() => { const x = __frames; window.__frames = 0; return x })()')
     if (!hold) await letGo([x, y + places.at(-1)])
     assert.deepEqual(frames.filter((x) => x.torn), [], `${name}: torn frames`)
+    if (pinBand) {
+      const pinned = frames.filter((x) => x.at === frames.at(-1)?.at)
+      assert.ok(pinned.some((x) => x.n > 0), `${name}: lines are open while it scrolls`)
+      assert.deepEqual(pinned.filter(({ at, edge, view: [top, bottom] }) => edge !== Math.max(top, Math.min(bottom, at))), [],
+        `${name}: painted band under the pointer in the view`)
+    }
     const [grip, other] = [await ev('window.__gapGrip'), (await open(k, path))[which === 'top' ? 1 : 0]]
     assert.ok(Number.isFinite(grip), `${name}: the pointer took the edge`)
     const high = heights.get(path + k) ?? []
@@ -904,6 +910,7 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
   const room = (foot - gy) / row
   await follow('at the bottom of the view', 'top', [(foot - 8 - gy) / 2, foot - 8 - gy], {
     pause: 500,
+    pinBand: true,
     during: async (i) => {
       if (i !== 1) return
       // Auto-scroll advances per frame, and wrapping changes how many frames a line takes.
@@ -915,7 +922,7 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
   assert.ok((await fits())[0] > room, 'more lines than the view had room for')
   await rowTo(700, 400)
   const [, hy] = await edge(file, 2, 'top')
-  await follow('at the top of the view', 'top', [(head + 8 - hy) / 2, head + 8 - hy], { pause: 500 })
+  await follow('at the top of the view', 'top', [(head + 8 - hy) / 2, head + 8 - hy], { pause: 500, pinBand: true })
   if ((await open())[0]) {
     await rowTo(700, 400)
     await follow('back', 'top', steps(-60))
