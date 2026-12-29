@@ -445,8 +445,9 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
     const parsed = parseReview(await readFile(a.source, 'utf8'))
     if (!parsed.ok || a.source !== await getSource(a.panel)) throw new Error(coded('handoff.otherReview'))
     const { github, repo } = parsed.review
-    const gh = githubCom(ghExec((await deps.tabWs(a.panel)).path))
-    const [now, info] = await Promise.all([prMeta(gh, a.ref), prInfo(orca, a.ref)])
+    const { path } = await deps.tabWs(a.panel)
+    const gh = githubCom(ghExec(path))
+    const [now, info] = await Promise.all([prMeta(gh, a.ref), prInfo(orca, a.ref, undefined, path)])
     if ((github ? !samePr(github, a.ref) : readHead(repo) !== a.head) || now.headSha !== a.head || info.closed) throw new Error(coded('ask.changeHead'))
     const ws = a.made ?? info.existing
     const push = a.proposal.push ? await pushRepo(gh, info, a.ref, a.head) : undefined
