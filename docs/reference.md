@@ -1147,6 +1147,8 @@ The seeded review and timeline repeat. Tool versions can change pixels or encodi
 
 Shoot it again before a release that changes a screen in the film. Compare the contact sheet and play the preview at speed to check pointer targets, crops and motion. The command stops on missing targets or required text, an out-of-frame target, or an invalid render.
 
+To replace the film in the README, drop the new `preview.mp4` into the text field of a new issue on GitHub and copy the address it gives, without creating the issue. Put that address in `README.md` in place of the old one, on a line by itself.
+
 The agent terminal and pointer are drawn. The GitHub thread, example image pair and worker replies use seeded data. The top tab strip is drawn until a real crop arrives. Put that crop at `scripts/shots/film/orca-tab.png`, 1776 × 68 px, aligned to the left edge of the stage at (72, 212) in the film. Replace it when the Orca chrome changes. The shoot logs the date of the crop's last commit and its age in days.
 
 #### Shoot the README films
