@@ -418,9 +418,10 @@ export class Finder {
     // npm puts a package's own under `.` where it also says some for what that one takes.
     const pairs = (x) => (x && typeof x === 'object' ? Object.entries(x).flatMap(([k, v]) => (v && typeof v === 'object' ? [...(v['.'] ? [[k, v['.']]] : []), ...pairs(v)] : [[k, v]])) : [])
     const names = new Map()
+    this.packageNames = names
     for (const dir of dirs) {
       const json = manifest(dir)
-      if (typeof json.name === 'string' && dir !== '.') names.set(dir, json.name)
+      if (typeof json.name === 'string') names.set(dir, json.name)
       const block = /^overrides:[^\S\n]*\n((?:[^\S\n]+.*\n?)*)/m.exec(this.texts.get(posix.join(dir, 'pnpm-workspace.yaml')) ?? '')?.[1] ?? ''
       this.overridden.push(...pairs(json.resolutions), ...pairs(json.overrides), ...pairs(json.pnpm?.overrides), ...[...block.matchAll(/^\s*(['"]?)(.+?)\1:[^\S\n]+(['"]?)([^'"#\n]*)/gm)].map((m) => [m[2], m[4].trim()]))
       // Peers first: what is installed here is what the others say.
@@ -434,7 +435,8 @@ export class Finder {
     this.partial = all.length > dirs.length
     // Only a workspace's own packages stand for their name, and only below it: a fixture or a copy may have the name of a real one.
     this.packages.clear()
-    for (const root of dirs) for (const dir of members(root, globsOf(root), [...names.keys()])) this.packages.set(posix.join('/r', root, 'node_modules', names.get(dir)), dir)
+    const named = [...names.keys()].filter((dir) => dir !== '.')
+    for (const root of dirs) for (const dir of members(root, globsOf(root), named)) this.packages.set(posix.join('/r', root, 'node_modules', names.get(dir)), dir)
     // Declarations of globals are in no import: read with every file of the project that includes them. As folders, for its patterns.
     this.declared = new Map()
     // Code that declares globals or adds to a package does so for its whole project too, imported or not.
@@ -691,7 +693,8 @@ export class Finder {
       }
       // shortcut: 200 declaration files of a project, 10 without a clone; a global of the others stays unknown.
       const ambient = found.ambient.slice(0, this.remote ? 10 : 200)
-      const project = { options: next, ambient, optionsKey: JSON.stringify(next), key: JSON.stringify([next, ambient]), both: told?.both, absent: told?.absent, unread: told?.unread, sure: told?.sure && ambient.length === found.ambient.length }
+      const assetOptions = !found.guess && found.sure && !this.missing.size
+      const project = { options: next, ambient, optionsKey: JSON.stringify(next), key: JSON.stringify([next, ambient]), both: told?.both, absent: told?.absent, unread: told?.unread, sure: told?.sure && ambient.length === found.ambient.length, assetOptions }
       // Not all of its settings could be read: the next search may read more.
       if (this.missing.size) return project
       this.projects.set(path, project)
@@ -701,8 +704,8 @@ export class Finder {
 
   /** Reads names as the project of the file does. */
   async configure(path) {
-    const { options, ambient, optionsKey, both, absent, unread } = await this.project(path)
-    Object.assign(this, { ambient, both, absent, unread })
+    const { options, ambient, optionsKey, both, absent, unread, assetOptions } = await this.project(path)
+    Object.assign(this, { ambient, both, absent, unread, assetOptions })
     if (optionsKey === this.optionsKey) return
     this.optionsKey = optionsKey
     this.options = options
@@ -720,7 +723,15 @@ export class Finder {
       const { files = [], directories = [] } = this.declared.get(at.slice(0, -1)) ?? {}
       return { files: [...new Set([...files, ...(rest !== undefined && cut < 0 ? [rest] : [])])], directories: [...new Set([...directories, ...(cut < 0 ? [] : [rest.slice(0, cut)])])] }
     }
-    const host = { ...this.fs, readDirectory: (root, extensions, excludes, includes, depth) => ts.matchFiles(root, extensions, excludes, includes, true, '/r', depth, only, (x) => x) }
+    const host = {
+      ...this.fs,
+      readFile: (name) => {
+        const path = name.slice(ROOT.length)
+        if (name.startsWith(ROOT) && (this.big.has(path) || this.unreadable.has(path) || this.links.has(path))) return
+        return this.fs.readFile(name)
+      },
+      readDirectory: (root, extensions, excludes, includes, depth) => ts.matchFiles(root, extensions, excludes, includes, true, '/r', depth, only, (x) => x)
+    }
     const parse = (name) => {
       try {
         this.configs = this.types
@@ -737,17 +748,21 @@ export class Finder {
       return { options, guess: more || unread, unread, sure: errors.every((e) => [18002, 18003, 5083, 6053].includes(e.code)), ambient: fileNames.map((f) => f.slice(ROOT.length)).filter((p) => (AMBIENT.test(p) || (this.adding.has(p) && p !== path)) && this.tree.has(p)) }
     }
     let nearest
-    for (let dir = posix.dirname(file); dir.startsWith('/r'); dir = posix.dirname(dir)) {
+    const seen = new Set()
+    for (let dir = posix.dirname(file); dir === '/r' || dir.startsWith(ROOT); dir = posix.dirname(dir)) {
       const name = ['tsconfig.json', 'jsconfig.json'].map((n) => `${dir}/${n}`).find(this.fs.fileExists)
-      const config = name && parse(name)
-      if (!config) continue
-      if (config.fileNames.includes(file)) return as(config)
-      for (const reference of config.projectReferences ?? []) {
-        const at = ts.resolveProjectReferencePath(reference)
-        const child = this.fs.fileExists(at) && parse(at)
-        if (child && child.fileNames.includes(file)) return as(child)
+      if (!name) continue
+      const pending = [name]
+      while (pending.length) {
+        const at = pending.pop()
+        if (seen.has(at) || !this.fs.fileExists(at)) continue
+        seen.add(at)
+        const config = parse(at)
+        if (!config) continue
+        if (config.fileNames.includes(file)) return as(config)
+        if (at === name) nearest ??= as(config, true)
+        for (const reference of (config.projectReferences ?? []).slice().reverse()) pending.push(ts.resolveProjectReferencePath(reference))
       }
-      nearest ??= as(config, true)
     }
     // No config at all: every declaration file that is not somebody else's or built.
     return nearest ?? { options: {}, guess: true, ambient: [...this.tree].filter((p) => AMBIENT.test(p) && !/(^|\/)(vendor|node_modules|dist|build|fixtures|__fixtures__)\//.test(p)) }
@@ -1438,42 +1453,44 @@ export class Finder {
     const node = ts.getTouchingPropertyName(file, pos)
     const { parent } = node
     if (!parent) return // in a comment it is the whole file
+    const suffix = /\?.*|(?<=.)#.*/
     const inCommit = (spec) => {
       const relative = /^\.\.?\//.test(spec)
+      const bare = spec.replace(suffix, '')
+      const names = [spec, bare]
+      if (relative) return names.map((name) => posix.join(posix.dirname(path), name)).find((to) => this.tree.has(to))
       const { paths, baseUrl, pathsBasePath } = this.options
-      if (!relative && !paths && !baseUrl) return
+      if (!this.assetOptions || (!paths && !baseUrl) || this.library(bare)) return
+      const pkg = packageOf(bare)
+      for (let dir = posix.dirname(path); ; dir = posix.dirname(dir)) {
+        if (this.packageNames.get(dir) === pkg || this.packages.has(posix.join('/r', dir, 'node_modules', pkg))) return
+        if (dir === '.') break
+      }
       const inTree = (base, target) => {
         if (base !== '/r' && !base.startsWith(ROOT)) return
         if (ts.isRootedDiskPath(target) || ts.isUrl(target)) return
         const to = posix.join(base.slice(ROOT.length), ts.normalizeSlashes(target))
         if (!to.startsWith('../') && this.tree.has(to)) return to
       }
-      let missingAsset = false
-      for (const name of new Set([spec, spec.replace(/[?#].*/, '')])) {
+      for (const name of new Set(names)) {
         if (!name) continue
-        if (relative) {
-          const to = inTree(posix.dirname(ROOT + path), name)
-          if (to) return to
-          continue
-        }
         const match = paths ? ts.matchPatternOrExact(ts.tryParsePatterns(paths), name) : undefined
+        let to
         if (match !== undefined) {
           const lead = typeof match === 'string' ? match : match.prefix + '*' + match.suffix
           const star = typeof match === 'string' ? undefined : ts.matchedText(match, name)
           const targets = paths[lead]
-          if (!Array.isArray(targets)) return null
+          if (!Array.isArray(targets)) return
           for (const target of targets) {
-            if (typeof target !== 'string') return null
+            if (typeof target !== 'string') return
             const candidate = star === undefined ? target : target.replace('*', () => star)
-            const to = inTree(baseUrl ?? pathsBasePath ?? '/r', candidate)
-            if (to) return to
-            missingAsset ||= TEXT.test(candidate) || TEXT.test(name)
+            to = inTree(baseUrl ?? pathsBasePath ?? '/r', candidate)
+            if (to) break
           }
         }
-        const to = baseUrl && inTree(baseUrl, name)
-        if (to) return to
+        to ??= baseUrl && inTree(baseUrl, name)
+        if (to && TEXT.test(to)) return to
       }
-      if (missingAsset) return null
     }
     const at = (spec) => {
       const to = inCommit(spec)
@@ -1494,13 +1511,13 @@ export class Finder {
     if (file.imports.includes(node)) {
       if (ts.isCallExpression(parent) && ts.isIdentifier(parent.expression) && shapeOf(file).own.has('require')) return
       const to = at(node.text)
-      return to === null ? { state: 'unknown' } : to && answer(to, () => [0], 0)
+      return to && answer(to, () => [0], 0)
     }
     const of = ts.isPropertyAccessExpression(parent) ? parent.name === node && parent.expression : ts.isElementAccessExpression(parent) && parent.argumentExpression === node && ts.isStringLiteralLike(node) && parent.expression
     if (!of || !ts.isIdentifier(of)) return
     const by = checker.getSymbolAtLocation(of)?.declarations?.map((d) => (ts.isImportClause(d) ? d.parent : ts.isNamespaceImport(d) ? d.parent.parent : undefined))[0]
-    const to = by && at(by.moduleSpecifier.text)
-    if (to === null) return { state: 'unknown' }
+    const spec = by?.moduleSpecifier.text
+    const to = spec && !suffix.test(spec) && at(spec)
     if (to && /\.module\.(css|scss|less)$/.test(to)) return answer(to, (text) => rulesOf(text, node.text, !to.endsWith('.css')), node.text.length)
   }
 

@@ -917,6 +917,88 @@ test('asset imports use the paths and baseUrl of their own project', async () =>
   assert.equal(await definition('app/a.ts', 'styles.card', 'card'), 'assets/card.module.css:2')
 })
 
+test('a missing wildcard asset leaves the package declaration in use', async () => {
+  const { definition } = engine({
+    'tsconfig.json': '{"compilerOptions":{"paths":{"*":["./src/*"]}}}',
+    'package.json': '{"dependencies":{"pkg":"1"}}',
+    'a.ts': "import styles from 'pkg/style.css'\nstyles.card",
+    'types.d.ts': "declare module 'pkg/style.css' { export const card: string }"
+  })
+  assert.equal(await definition('a.ts', 'styles.card', 'card'), 'types.d.ts:1')
+})
+
+test('baseUrl does not take over a workspace package import', async () => {
+  const { definition } = engine({
+    'tsconfig.json': '{"compilerOptions":{"baseUrl":"./src"}}',
+    'package.json': '{"workspaces":["packages/*"]}',
+    'packages/pkg/package.json': '{"name":"pkg","exports":{"./style.css":"./style.css"}}',
+    'packages/pkg/style.css': '.package {}',
+    'src/pkg/style.css': '.local {}', 'src/local.css': '.local {}',
+    'a.ts': "import 'pkg/style.css'\nimport 'local.css'"
+  })
+  assert.equal(await definition('a.ts', 'pkg/style.css', 'style'), 'unknown')
+  assert.equal(await definition('a.ts', 'local.css', 'local'), 'src/local.css:1')
+})
+
+for (const suffix of ['url', 'raw', 'inline']) test('a stylesheet imported with ' + suffix + ' is not a CSS module object', async () => {
+  const { definition } = engine({
+    'tsconfig.json': '{"compilerOptions":{"paths":{"@/*":["./*"]}}}',
+    'a.ts': "import value from '@/card.module.css?" + suffix + "'\nvalue.card",
+    'card.module.css': '.card {}',
+    'types.d.ts': "declare module '*?" + suffix + "' { const value: string; export default value }"
+  })
+  assert.equal(await definition('a.ts', 'value.card', 'card'), 'unknown')
+  assert.equal(await definition('a.ts', 'card.module.css', 'module'), 'card.module.css:1')
+})
+
+test('an excluded file does not use a nearby config for assets', async () => {
+  const { definition } = engine({
+    'tsconfig.json': '{"include":["src"],"compilerOptions":{"paths":{"@/*":["./src/*"]}}}',
+    'demo/a.ts': "import '@/logo.svg'",
+    'src/logo.svg': '<svg/>'
+  })
+  assert.equal(await definition('demo/a.ts', '@/logo.svg', 'logo'), 'unknown')
+})
+
+test('an unread extended config leaves asset resolution uncertain', async () => {
+  const { definition } = engine({
+    'tsconfig.json': '{"extends":"./missing","compilerOptions":{"baseUrl":"./src"}}',
+    'a.ts': "import 'logo.svg'",
+    'src/logo.svg': '<svg/>'
+  })
+  assert.equal(await definition('a.ts', 'logo.svg', 'logo'), 'unknown')
+})
+
+test('asset aliases come from the project at the end of a chain of references', async () => {
+  const { definition } = engine({
+    'tsconfig.json': '{"files":[],"references":[{"path":"./app/solution.json"}],"compilerOptions":{"paths":{"@/*":["./wrong/*"]}}}',
+    'app/solution.json': '{"files":[],"references":[{"path":"./client.json"},{"path":"../tsconfig.json"}]}',
+    'app/client.json': '{"files":["a.ts"],"compilerOptions":{"paths":{"@/*":["../right/*"]}}}',
+    'app/a.ts': "import '@/logo.svg'",
+    'wrong/logo.svg': '<svg/>', 'right/logo.svg': '<svg/>'
+  })
+  assert.equal(await definition('app/a.ts', '@/logo.svg', 'logo'), 'right/logo.svg:1')
+})
+
+test('a suffixed asset uses its literal alias first, then the alias without the suffix', async () => {
+  const { definition } = engine({
+    'tsconfig.json': '{"compilerOptions":{"paths":{"@/*":["./broad/*"],"@/logo.svg":["./actual/logo.svg"],"@/other.svg?url":["./actual/other.svg"]}}}',
+    'a.ts': "import '@/logo.svg?url'\nimport '@/other.svg?url'",
+    'broad/logo.svg?url': '<svg/>', 'broad/other.svg': '<svg/>',
+    'actual/logo.svg': '<svg/>', 'actual/other.svg': '<svg/>'
+  })
+  assert.equal(await definition('a.ts', 'logo.svg', 'logo'), 'actual/logo.svg:1')
+  assert.equal(await definition('a.ts', 'other.svg', 'other'), 'actual/other.svg:1')
+})
+
+test('a relative import keeps its literal backslash', async () => {
+  const { definition } = engine({
+    'a.ts': "import './icons\\\\small.svg'",
+    'icons/small.svg': '<svg/>', 'icons\\small.svg': '<svg/>'
+  })
+  assert.equal(await definition('a.ts', 'small.svg', 'small'), 'icons\\small.svg:1')
+})
+
 test('a class of a CSS module leads to its rules, all of them, or nowhere', async () => {
   const sheet = [
     '/* .card { */ .card { color: red; background: url(a.card{) }', '.card:hover, .card b { color: blue }', '@media (width > 1px) { .list > .card { top: 0 } }',
