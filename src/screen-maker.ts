@@ -122,44 +122,66 @@ const COPY = MAC ? ['-c', '-RP'] : ['--reflink=auto', '-RP']
 const statIfThere = (path: string) => lstat(path).catch((e: Error & { code?: string }) => {
   if (e.code !== 'ENOENT' && e.code !== 'ENOTDIR') throw e
 })
-const stampOf = (path: string) => lstat(path).then((s) => `${s.dev}:${s.ino}:${s.mtimeMs}`, () => undefined)
-/** Packages of a checkout, before any code of the project has run. The checkout can be of the pull request itself, so both sides can hold
- *  links to anywhere. One is followed only to the same packages of a checkout of this repository, as worktrees share them. */
+const stampOf = (s: Awaited<ReturnType<typeof lstat>>) => `${s.dev}:${s.ino}:${s.mtimeMs}`
+/** Packages of a checkout, before any code of the project has run. A link can share packages with another checkout. */
 async function copyPackages(from: string, checkouts: string[], to: string, paths: string[], added: string[], signal: AbortSignal) {
-  const copied = []
+  const sources = []
   for (const path of paths) {
-    signal.throwIfAborted()
+    if (!existsSync(join(from, path))) continue
     const source = join(from, path)
-    const dest = join(to, path)
-    if (!existsSync(source) || await statIfThere(dest)) continue
     let real: string
     try { real = realpathSync.native(source) } catch { return false }
     const kind = /(?:\.yarn\/)?[^/]+$/.exec(path)![0]
     if (!real.endsWith(`/${kind}`) || !checkouts.some((c) => inside(c, real))) continue
-    const stamp = await stampOf(real)
-    if (!stamp) return false
+    const info = await lstat(real).catch(() => undefined)
+    if (!info) return false
+    sources.push({ path, source, real, stamp: stampOf(info) })
+  }
+  for (const { path, real } of sources) {
+    signal.throwIfAborted()
+    const dest = join(to, path)
+    if (await statIfThere(dest)) continue
     const folder = dirname(dest)
-    if (!await statIfThere(folder) && inside(to, dirname(folder))) {
+    if (!await statIfThere(folder) && inside(to, dirname(folder)) === dirname(folder)) {
       await mkdir(folder)
       added.push(folder)
     }
-    if (!inside(to, folder)) continue
+    if (inside(to, folder) !== folder) return false
     added.push(dest)
-    const ok = await run('/bin/cp', [...COPY, real, dest], { signal, env: { ...process.env, LC_ALL: 'C' } }).then(() => true, (e: Error & { out?: string }) => {
+    signal.throwIfAborted()
+    try {
+      await run('/bin/cp', [...COPY, real, dest], { signal, env: { ...process.env, LC_ALL: 'C' } })
+    } catch (error) {
       signal.throwIfAborted()
-      // cp has no errno exit codes. Its write errors name the destination on both BSD and GNU.
-      if (e.out?.split('\n').some((line) => line.includes(dest) && /: (?:No space left on device|Disk quota exceeded|File too large|Read-only file system|Permission denied|Operation not permitted|No such file or directory|Not a directory)$/.test(line))) throw e
+      const e = error as Error & { out?: string }
+      // Space and quota errors are writes. Other cp diagnostics can name the target for a source read error.
+      if (/: (?:No space left on device|Disk quota exceeded)$/m.test(e.out ?? '')) throw e
+      const probe = join(folder, `.write-${randomUUID()}`)
+      await writeFile(probe, '1', { flag: 'wx' }).catch(() => { throw e })
+      await rm(probe)
       return false
-    })
-    if (!ok) return false
-    copied.push({ source, real, stamp })
+    }
   }
-  // A checkout can disappear even after cp has printed nothing and exited successfully.
-  for (const { source, real, stamp } of copied) {
+  // shortcut: check the package paths and their metadata, fingerprint nested directories if in-place pruning must be detected.
+  for (const { source, real, stamp } of sources) {
     if (!checkouts.some((c) => inside(c, source) === real)) return false
-    if (await stampOf(real) !== stamp) return false
+    const info = await lstat(real).catch(() => undefined)
+    if (!info || stampOf(info) !== stamp) return false
   }
-  return copied.length > 0
+  return added.length > 0
+}
+async function writableFolders(path: string) {
+  const info = await statIfThere(path)
+  if (!info?.isDirectory()) return
+  await chmod(path, info.mode | 0o700)
+  for (const name of await readdir(path)) await writableFolders(join(path, name))
+}
+async function removeCopy(path: string) {
+  const remove = () => rm(path, { recursive: true, force: true })
+  await remove().catch(async () => {
+    await writableFolders(path)
+    await remove()
+  })
 }
 /** The same from one side to the other, after its code has run: in the jail. */
 const COPY_INSIDE = `from=$1 to=$2; shift 2
@@ -169,22 +191,27 @@ const MARKS = ['node_modules/.package-lock.json', 'node_modules/.modules.yaml', 
 /** A checkout with this lockfile whose packages were installed after it was last written: older ones may be of another. */
 async function checkoutWith(c: string, root: string, lock: string, text: string) {
   // Some write their mark a moment before the lockfile of the same install.
+  if (!installed(join(c, root))) return
+  const path = inside(c, join(c, lock))
+  if (!path) return
+  const first = await lstat(path).catch(() => undefined)
+  if (!first || (await textIn(c, lock).catch(() => '')) !== text) return
   const age = (path: string) => stat(path).then((s) => s.mtimeMs, () => -Infinity)
-  if (!installed(join(c, root)) || (await textIn(c, lock).catch(() => '')) !== text) return false
-  const written = await age(join(c, lock))
-  return written !== -Infinity && (await Promise.all(MARKS.map((m) => age(join(c, root, m))))).some((t) => t > written - 5000)
+  if (!(await Promise.all(MARKS.map((m) => age(join(c, root, m))))).some((t) => t > first.mtimeMs - 5000)) return
+  const last = await lstat(path).catch(() => undefined)
+  if (last && stampOf(first) === stampOf(last)) return stampOf(last)
 }
 const installed = (dir: string) => existsSync(join(dir, 'node_modules')) || (existsSync(join(dir, '.pnp.cjs')) && existsSync(join(dir, '.yarn/cache')))
 async function reusePackages(checkouts: string[], to: string, paths: string[], root: string, lock: string, text: string, signal: AbortSignal) {
   for (const from of checkouts) {
     signal.throwIfAborted()
-    const stamp = await stampOf(from)
-    if (!stamp || !await checkoutWith(from, root, lock, text)) continue
+    const stamp = await checkoutWith(from, root, lock, text)
+    if (!stamp) continue
     const added: string[] = []
-    const copied = await copyPackages(from, checkouts, to, paths, added, signal) && installed(join(to, root)) && await checkoutWith(from, root, lock, text) && await stampOf(from) === stamp
+    const copied = await copyPackages(from, checkouts, to, paths, added, signal) && installed(join(to, root)) && await checkoutWith(from, root, lock, text) === stamp
     signal.throwIfAborted()
     if (copied) return true
-    for (const path of added.reverse()) await rm(path, { recursive: true, force: true })
+    for (const path of added.reverse()) await removeCopy(path)
   }
   signal.throwIfAborted()
   return false

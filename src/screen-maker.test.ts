@@ -197,7 +197,7 @@ jailTest('stopped in any step, it ends soon and leaves neither a process nor a f
 
 /** A project whose `storybook` is a program of its own (.storybook/main.mjs), so it needs no network and does what a hostile one could.
  *  `story`: what each story's page does. `also`: what the build does first, with `out`, its folder. */
-async function madeUp(o: { output?: string; story: (side: 'before' | 'after') => Record<string, string>; also?: string; files?: Record<string, string>; lock?: string[] }) {
+async function madeUp(o: { links?: Record<string, string>; output?: string; story: (side: 'before' | 'after') => Record<string, string>; also?: string; files?: Record<string, string>; lock?: string[] }) {
   const dir = await folder()
   const top = join(dir, 'repo')
   await mkdir(top)
@@ -223,6 +223,7 @@ export default async (out) => {
     'sb/bin.mjs': `import { pathToFileURL } from 'node:url'\nawait (await import(pathToFileURL(process.cwd() + '/.storybook/main.mjs'))).default(process.cwd() + '/out')`,
     'Card.stories.js': '', '.gitignore': 'node_modules\n', ...o.files
   })
+  for (const [path, target] of Object.entries(o.links ?? {})) await symlink(target, join(top, path))
   if (!Object.keys(o.files ?? {}).some((f) => f.includes('lock'))) await promisify(execFile)('npm', ['install', '--package-lock-only', '--ignore-scripts'], { cwd: top } as never)
   const commit = async (side: 'before' | 'after') => {
     await put({ '.storybook/main.mjs': main(side) })
@@ -396,50 +397,124 @@ jailTest('packages of a checkout are used only when they are not older than its 
   }
 })
 
-for (const outcome of ['retry', 'install', 'stop', 'silent'] as const) jailTest(`a checkout removed while its packages are copied: ${outcome}`, async () => {
-  const p = await madeUp({ story: plain, files: { 'packages/a/package.json': '{}' }, also: `console.log(fs.existsSync('node_modules/partial') ? 'leftover' : 'clean'); process.exit(1)` })
+for (const outcome of ['retry', 'install', 'silent', 'partial', 'readonly', 'linked'] as const) jailTest(`a checkout removed while its packages are copied: ${outcome}`, async () => {
+  const p = await madeUp({ story: plain, links: outcome === 'linked' ? { '.yarn': 'cache-target' } : {}, files: { 'packages/a/package.json': '{}', 'cache-target/keep': '' }, also: `console.log(fs.existsSync('node_modules/partial') || fs.existsSync('cache-target/cache') ? 'leftover' : 'clean'); process.exit(1)` })
   const other = join(p.dir, 'other')
   const shared = 'packages/a/node_modules'
   const native = realpathSync.native
-  const stop = new AbortController()
-  const stopped = new Error('stopped')
+  let sawRoot = false
   let interrupted = false
   try {
     await mkdir(join(p.top, 'node_modules'))
     await writeFile(join(p.top, 'node_modules/.package-lock.json'), '')
-    await writeFile(join(p.top, 'node_modules/partial'), '')
-    if (outcome === 'retry' || outcome === 'stop') {
+    if (outcome === 'readonly') {
+      await mkdir(join(p.top, 'node_modules/partial'))
+      await writeFile(join(p.top, 'node_modules/partial/file'), '')
+      await chmod(join(p.top, 'node_modules/partial'), 0o555)
+    } else await writeFile(join(p.top, 'node_modules/partial'), '')
+    if (outcome === 'retry' || outcome === 'readonly') {
       await mkdir(join(other, 'node_modules'), { recursive: true })
       await writeFile(join(other, 'package-lock.json'), await readFile(join(p.top, 'package-lock.json')))
       await writeFile(join(other, 'node_modules/.package-lock.json'), '')
       await run('/bin/cp', '-RP', join(p.top, 'sb'), join(other, 'node_modules/storybook'))
     }
-    if (outcome === 'silent' || outcome === 'stop') await symlink(p.dir, join(p.top, shared))
+    if (outcome === 'silent') await symlink(p.dir, join(p.top, shared))
     else await mkdir(join(p.top, shared))
-    // Copy the root node_modules first. Interrupt at the workspace's next copy, before cp opens its source.
+    if (outcome === 'linked') {
+      await rm(join(p.top, '.yarn'))
+      await mkdir(join(p.top, '.yarn/cache'), { recursive: true })
+      await writeFile(join(p.top, '.yarn/cache/key'), '')
+    }
     realpathSync.native = (path) => {
       const real = native(path)
-      const pathToSkip = outcome === 'silent' || outcome === 'stop'
-      if (!interrupted && (pathToSkip ? path === join(p.top, shared) : path.endsWith('/w/after/packages/a'))) {
-        renameSync(p.top, join(p.dir, 'removed'))
-        if (outcome === 'stop') stop.abort(stopped)
+      if (outcome === 'linked' && path.endsWith('/w/after/.yarn')) interrupted = true
+      if (path === join(p.top, 'node_modules')) sawRoot = true
+      const reached = outcome === 'silent' ? path === join(p.top, shared) :
+        outcome === 'partial' ? sawRoot && path.endsWith('/w/after') : path.endsWith('/w/after/packages/a')
+      if (outcome !== 'linked' && !interrupted && reached) {
+        const moved = outcome === 'partial' ? join(p.top, shared) : p.top
+        renameSync(moved, join(p.dir, 'removed'))
         interrupted = true
       }
       return real
     }
-    const checkouts = outcome === 'retry' || outcome === 'stop' ? [p.top, other] : [p.top]
-    const making = p.make(checkouts, AbortSignal.any([stop.signal, AbortSignal.timeout(150_000)]))
-    if (outcome === 'stop') {
-      await assert.rejects(making, (e) => e === stopped)
-      assert.deepEqual(p.steps, ['files'])
-    } else {
-      const got = await making.catch(failure) as { why: string; side: string; out: string }
-      assert.deepEqual([got.why, got.side], [outcome === 'retry' ? 'build' : 'scripts', 'after'], got.out)
-      assert.match(got.out, /^clean$/m)
-    }
+    const got = await p.make([p.top, other]).catch(failure) as { why: string; side: string; out: string }
+    assert.deepEqual([got.why, got.side], [outcome === 'retry' || outcome === 'readonly' ? 'build' : 'scripts', 'after'], got.out)
+    assert.match(got.out, /^clean$/m)
     assert.ok(interrupted)
   } finally {
     realpathSync.native = native
+    if (outcome === 'readonly') await chmod(join(p.dir, interrupted ? 'removed' : 'repo', 'node_modules/partial'), 0o755)
+    await rm(p.dir, { recursive: true, force: true })
+  }
+})
+
+for (const outcome of ['clone', 'stop', 'destination', 'lock'] as const) jailTest(`a package copy checks what changed: ${outcome}`, async () => {
+  if ('Bun' in globalThis) return // Node's mutable built-in bindings inject the cp diagnostic.
+  const p = await madeUp({ story: plain, files: { 'packages/a/package.json': '{}' }, also: `console.log('retried'); process.exit(1)` })
+  const other = join(p.dir, 'other')
+  const builtins = 'node:module'
+  const { createRequire, syncBuiltinESMExports } = (await import(builtins)) as { createRequire: (at: string) => (id: string) => unknown; syncBuiltinESMExports: () => void }
+  type Exec = (file: string, args: string[], options: Parameters<typeof execFile>[2], done: Parameters<typeof execFile>[3]) => unknown
+  const child = createRequire(import.meta.url)('node:child_process') as { execFile: Exec }
+  const real = child.execFile
+  const stop = new AbortController()
+  const stopped = new Error('stopped')
+  const attempted: string[] = []
+  try {
+    await mkdir(join(p.top, 'node_modules'))
+    await mkdir(join(p.top, 'packages/a/node_modules'))
+    await writeFile(join(p.top, 'node_modules/.package-lock.json'), '')
+    await mkdir(join(other, 'node_modules'), { recursive: true })
+    await writeFile(join(other, 'package-lock.json'), await readFile(join(p.top, 'package-lock.json')))
+    await writeFile(join(other, 'node_modules/.package-lock.json'), '')
+    await run('/bin/cp', '-RP', join(p.top, 'sb'), join(other, 'node_modules/storybook'))
+    child.execFile = (file, args, options, done) => {
+      if (file !== '/bin/cp') return real(file, args, options, done)
+      const [source, dest] = args.slice(-2)
+      attempted.push(source!)
+      if (outcome === 'lock' && source === join(p.top, 'node_modules')) {
+        void utimes(join(p.top, 'package-lock.json'), new Date(0), new Date(0)).then(
+          () => real(file, args, options, done),
+          (e: Error) => done(e, '', '')
+        )
+        return
+      }
+      if (outcome === 'destination' && source === join(p.top, 'packages/a/node_modules')) {
+        void chmod(dirname(dest!), 0o555).then(
+          () => done(Object.assign(new Error('cp'), { code: 1 }), '', 'cp: Input/output error'),
+          (e: Error) => done(e, '', '')
+        )
+        return
+      }
+      if (outcome !== 'lock' && source === join(p.top, 'packages/a/node_modules')) {
+        renameSync(source, join(p.dir, 'removed'))
+        queueMicrotask(() => done(Object.assign(new Error('cp'), { code: 1 }), '', `cp: clonefile failed: ${dest}: No such file or directory\n`))
+        return
+      }
+      const started = real(file, args, options, done)
+      if (outcome === 'stop' && source === join(other, 'node_modules')) stop.abort(stopped)
+      return started
+    }
+    syncBuiltinESMExports()
+    const making = p.make([p.top, other], AbortSignal.any([stop.signal, AbortSignal.timeout(150_000)]))
+    if (outcome === 'stop') {
+      await assert.rejects(making, (e) => e === stopped)
+      assert.deepEqual(p.steps, ['files'])
+      assert.deepEqual(attempted, [join(p.top, 'node_modules'), join(p.top, 'packages/a/node_modules'), join(other, 'node_modules')])
+    } else {
+      const got = await making.catch(failure) as { why: string; side: string; out: string }
+      if (outcome === 'destination') {
+        assert.equal(got.why, 'files')
+        assert.match(got.out, /Input\/output error/)
+      } else {
+        assert.deepEqual([got.why, got.side], ['build', 'after'], got.out)
+        assert.match(got.out, /^retried$/m)
+      }
+    }
+  } finally {
+    child.execFile = real
+    syncBuiltinESMExports()
     await rm(p.dir, { recursive: true, force: true })
   }
 })

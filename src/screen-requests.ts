@@ -14,7 +14,7 @@ import { storiesOf } from './screens'
 import type { Source } from './symbols'
 
 export const SCREENS_SETTING = 'screenPictures'
-const temporary = /^(?:\/private)?\/(?:tmp\/|var\/folders\/[^/]+\/[^/]+\/T\/)/
+const temporary = /^(?:\/private)?\/(?:(?:var\/)?tmp\/|var\/folders\/[^/]+\/[^/]+\/T\/)/
 
 export function screenRequests(orca: OrcaWorkerApi, sourceOf: (panel: string, where: SymbolWhere) => Promise<Source>, life: AbortSignal) {
   /** The runs of this worker, by key; one goes on at a time. */
