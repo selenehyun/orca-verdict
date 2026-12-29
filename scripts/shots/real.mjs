@@ -7142,7 +7142,7 @@ if (process.argv[5] === 'header') {
   const second = (await cdp('Target.attachToTarget', { targetId, flatten: true })).sessionId
   const useTab = async (tab) => {
     sessionId = tab
-    if (process.env.TRACE) await cdp('Page.bringToFront')
+    await cdp('Page.bringToFront')
   }
   await useTab(second)
   await cdp('Runtime.enable')
@@ -7152,7 +7152,7 @@ if (process.argv[5] === 'header') {
   }
   await cdp('Emulation.setDeviceMetricsOverride', { width: Number(process.env.W ?? 1400), height: 900, deviceScaleFactor: Number(process.env.DSF ?? 1), mobile: false })
   await cdp('Page.navigate', { url })
-  const drawn = `document.querySelector('.modified .view-line > span')?.checkVisibility()`
+  const drawn = `!!document.querySelector('.top h1') && document.querySelector('.modified .view-line > span')?.checkVisibility()`
   await until(`${drawn} && !!window.__replace && ${!process.env.TRACE || '!!window.__trace'}`, 'the second tab did not draw its review')
   await useTab(undefined)
   await until(`${drawn} && document.visibilityState === 'visible'`, 'the first tab did not show its review again')
