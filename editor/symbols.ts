@@ -351,7 +351,7 @@ function contentsOf(type: NameType) {
   const note = packageNote(type)
   if (note) {
     const escaped = note.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
-    contents.push({ value: `<span style="color:var(--vscode-verdict-symbol-note);">${escaped}</span>`, supportHtml: true })
+    contents.push({ value: `<span style="color:var(--vscode-verdict-symbol-note);">${escaped}</span>`, supportHtml: true }) /* style-ok: Monaco markdown permits these color variables on a span. */
   }
   return contents
 }

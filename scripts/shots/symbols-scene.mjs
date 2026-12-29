@@ -35,6 +35,7 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
     await sleep(350)
     await capture('server-off')
     for (const [shot, state, text] of [
+      ['checking', { state: 'checking' }, '서버를 확인하고'],
       ['confirmation', { state: 'confirm', version: '1.2.3', size: 15728640 }, '다운로드할까요'],
       ['progress', { state: 'download', version: '1.2.3', size: 15728640, received: 5242880 }, '33%'],
       ['downloaded', { state: 'ready', version: '1.2.3', installed: false }, 'Verdict에서 다운로드'],
@@ -45,6 +46,7 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
     ]) {
       await ev(`window.__serverState = ${JSON.stringify(state)}, true`)
       await wait(`document.querySelector('.cur-set')?.innerText.includes(${JSON.stringify(text)})`)
+      if (shot === 'confirmation') assert.equal(await ev(`document.querySelectorAll('.cur-show .cur-about > div:not([hidden])').length`), 1)
       await sleep(200)
       await capture('server-' + shot)
     }
