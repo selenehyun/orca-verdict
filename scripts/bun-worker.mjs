@@ -1,6 +1,7 @@
 // The search for types, definitions and usages in the program Orca runs a plugin's worker in: one that Bun compiled, which runs code from
 // disk and starts nothing but itself (src/symbols.ts nodeProgram). The tests run in Node, where that never shows.
 // node scripts/bun-worker.mjs
+import { offSettings } from './test-settings.mjs'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
@@ -59,8 +60,7 @@ esac
   const mount = (tabWs = async () => ({ path: repo })) => {
     const [log, rows, life] = [[], [], new AbortController()]
     let ask
-    const settings = { get: async () => false, onDidChange: () => ({ dispose() {} }) }
-    symbolRequests({ log: (x) => log.push(x), settings, panels: { post: (_, x) => rows.push(...x.rows), handle: (name, answer) => name === 'symbols.find' && (ask = answer) } }, { tabWs, tabText: async () => '' }, life.signal)
+    symbolRequests({ log: (x) => log.push(x), settings: offSettings, panels: { post: (_, x) => rows.push(...x.rows), handle: (name, answer) => name === 'symbols.find' && (ask = answer) } }, { tabWs, tabText: async () => '' }, life.signal)
     const find = (want, path, line, col, word, where = { ref: 'HEAD' }, tab = 'p') => within(20_000, `${want} of ${word}`, ask({ id: want, want, where, spot: { path, line, col, word } }, { panel: { id: tab }, signal: life.signal }))
     return { find, log, rows, end: () => life.abort() }
   }

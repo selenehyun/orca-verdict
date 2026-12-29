@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Shared type server (beta).** In **Cursor features**, turn on type and definition lookups that share one local server across reviews to use less memory. The beta is off by default.
+
 ## 0.17.0
 
 - **Review and merge stacked pull requests.** Switch layers from the review header, or see the whole stack in Conversation, where each row can show a blocker or say that the pull request is outside the merge. Long titles and branch names stay within the list.

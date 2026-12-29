@@ -67,7 +67,7 @@ async function bytes(address: string, max: number, signal: AbortSignal, request:
 
 export function sharedServerRelease(options: {
   directory?: string; platform?: string; arch?: string; request?: typeof fetch;
-  onEnabled?: () => Promise<unknown>; onDisabled?: () => Promise<unknown>; workspaces?: () => Promise<string[]>; global?: () => string | undefined; version?: (path: string) => Promise<unknown>; clock?: () => number; steadyClock?: () => number
+  log?: (message: string) => void; onEnabled?: () => Promise<unknown>; onDisabled?: () => Promise<unknown>; workspaces?: () => Promise<string[]>; global?: () => string | undefined; version?: (path: string) => Promise<unknown>; clock?: () => number; steadyClock?: () => number
 } = {}) {
   const directory = options.directory ?? join(homedir(), DATA_DIR, 'tsd')
   const platform = options.platform ?? process.platform
@@ -136,7 +136,7 @@ export function sharedServerRelease(options: {
       // macOS admin members can already act as root, so allow their group write bit on directories.
       const writable = process.platform === 'darwin' && info.isDirectory() && info.gid === 80 ? 0o002 : 0o022
       if ((process.getuid && info.uid !== process.getuid() && info.uid !== 0) ||
-          !info.isSymbolicLink() && (info.mode & writable)) throw new InvalidInstall('Check the folder and the file before starting it')
+          !info.isSymbolicLink() && (info.mode & writable)) throw new InvalidInstall('Untrusted server path: ' + at)
       if (!info.isSymbolicLink()) aclPaths.push(at)
       const resolved = await realpath(at)
       if (resolved !== at) await walk(resolved)
@@ -551,7 +551,12 @@ export function sharedServerRelease(options: {
           signal.throwIfAborted()
           status = { state: 'confirm', version: plan.version, size: plan.size, sha256: plan.sha256 }
         }
-      })().catch((error) => { enabled = false; status = error instanceof Unavailable ? { state: 'unavailable' } : { state: 'failed', reason } })
+      })().catch((error) => {
+        enabled = false
+        if (!signal.aborted && !(error instanceof Unavailable))
+          (options.log ?? console.warn)('shared-tsserver setup: ' + String(error))
+        status = error instanceof Unavailable ? { state: 'unavailable' } : { state: 'failed', reason }
+      })
         .finally(() => { running = undefined })
       if (action !== 'accept') await running
       return status
