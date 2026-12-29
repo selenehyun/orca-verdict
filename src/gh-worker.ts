@@ -8,8 +8,8 @@ import { basename, dirname, join } from 'node:path'
 import { homedir } from 'node:os'
 import type { ChangeDelivery, ChangePlan, ChangeStep, GhQuestion, GhView, PageFile } from './protocol'
 import { IDLE, typable } from './skills'
-import { GhError, GitHub, buildRemoteReview, bytesAt, diffTexts, fetchAvatar, fetchPicture, fileAt, pictureFile, PICTURE_BYTES, forgetPosts, ghExec, githubAccount, githubCom, githubRepoAt, listPosts, listThreads, listViewed, mergeBaseOf, mutate, prMeta, prOfHead, readMerge, repoOf, viewerNow, type Applied, type Picture, type PrChoiceGuard, type PrRef } from './github'
-import { ASKS_DESK, changedFiles, checkoutBase, type LostMerge, pageOf, splitThreads, parsePrInput, type Maps, type Parts, partsOf, repoOfRemote, samePr, type Versions, type GhComment, type GhThread, type PostsFailed, type PrMeta, type ViewedState, isAsk } from './gh-model'
+import { GhError, GitHub, buildRemoteReview, bytesAt, diffTexts, fetchAvatar, fetchPicture, fileAt, pictureFile, PICTURE_BYTES, forgetPosts, ghExec, githubAccount, githubCom, githubRepoAt, listPosts, listThreads, listViewed, mergeBaseOf, mutate, pollStackMerge, prMeta, prOfHead, readMerge, readStack, repoOf, viewerNow, type Applied, type Picture, type PrChoiceGuard, type PrRef } from './github'
+import { ASKS_DESK, changedFiles, checkoutBase, type LostMerge, pageOf, splitThreads, parsePrInput, type Maps, type Parts, partsOf, repoOfRemote, samePr, stackScope, type Versions, type GhComment, type GhThread, type PostsFailed, type PrMeta, type ViewedState, isAsk } from './gh-model'
 import { commonDir, execProgram, FETCH_MS, gitFetch, gitShow, isSafeRef, pinned, run, timeLeft } from './git'
 import { base64, libraries, namesOf } from './libraries'
 import { siteAt } from './outside'
@@ -797,6 +797,25 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
   /** Each merge whose outcome nobody knows, by PR: no other one of that head is sent until GitHub shows it merged, or still open
    *  once LOST_MS have passed (`over`: kept, so that a tab that has not heard of it yet does not lock it again). */
   const lostMerges = new Map<string, LostMerge & { over?: true }>()
+  const stackSending = new Set<string>()
+  orca.panels.handle('gh.stack', async ({ key }) => {
+    const e = entry(key)
+    const viewer = (JSON.parse(key) as [string])[0]
+    try {
+      const stack = await readStack(new GitHub(ghExec(e.cwd ?? [e.checkout])), e.ref, viewer)
+      return stack ? { stack } : {}
+    } catch {
+      return { unread: true as const }
+    }
+  })
+  orca.panels.handle('gh.stackPoll', async ({ key, uuid }) => {
+    const e = entry(key)
+    try {
+      return await pollStackMerge(new GitHub(ghExec(e.cwd ?? [e.checkout])), e.ref, uuid)
+    } catch (err) {
+      throw toError(err)
+    }
+  })
   const LOST_MS = 3 * 60_000 // either way: a clock set back would hold it until it has caught up
   orca.panels.handle('gh.mergeInfo', async ({ key, lost }): Promise<PluginRequests['gh.mergeInfo']['output']> => {
     const e = entry(key)
@@ -846,13 +865,18 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
       try { return await write() } catch (err) { throw toError(err) }
       finally { forget(e.ref) }
     }
-    // One write per PR, whichever tab sends it.
     const lock = lockOf(e.ref)
-    if (writing.has(lock)) throw new Error(coded('gh.err.busy'))
+    const stackMutation = mutation.op === 'mergeStack'
+    const numbers = mutation.op === 'mergeStack' ? stackScope(mutation.stack, e.ref.number).map((pr) => pr.number) : []
+    const locks = stackMutation ? numbers.map((number) => lockOf({ ...e.ref, number })) : mutation.op === 'merge' ? [lock] : []
+    if (locks.some((target) => stackSending.has(target)) ||
+        (!stackMutation && writing.has(lock))) throw new Error(coded('gh.err.busy'))
     const known = lostMerges.get(lock)
     if (mutation.op === 'merge' && known?.head === expectedHead && !known.over) throw toError(new GhError('unknownOutcome', 'mergePullRequest'))
     let finished!: () => void
-    writing.set(lock, new Promise((done) => { finished = done }))
+    const completion = new Promise<void>((done) => { finished = done })
+    for (const target of locks) stackSending.add(target)
+    if (!stackMutation) writing.set(lock, completion)
     change(e.ref)
     try {
       const result = await write()
@@ -863,7 +887,8 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
       throw toError(err)
     } finally {
       change(e.ref)
-      writing.delete(lock)
+      for (const target of locks) stackSending.delete(target)
+      if (!stackMutation) writing.delete(lock)
       finished()
     }
   }

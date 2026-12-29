@@ -1422,4 +1422,28 @@ export const reviewOrderCss = String.raw`
   .review-order-step:not([aria-current="step"]) :is(.review-order-name, .review-order-count) { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { .review-order-map.animate { transition: none; } }
+/* The same stack list appears in the preview, the header and the merge area. */
+.stack-entries { margin: 0; padding: 0; list-style: none; text-align: start; border: 1px solid var(--orca-border); }
+.stack-entry, .stack-base { display: flex; position: relative; align-items: center; }
+.stack-entry::after { content: ''; position: absolute; top: 25px; bottom: -9px; inset-inline-start: 19px; border-inline-start: 1px solid var(--orca-border); pointer-events: none; }
+.stack-entry[data-current] { background: color-mix(in srgb, var(--focus) 10%, var(--orca-popover)); box-shadow: inset 3px 0 var(--focus); }
+.stack-entry-body, .stack-base { display: flex; align-items: start; gap: 8px; padding: 8px 12px; min-width: 0; color: var(--orca-foreground); }
+.stack-entry-body { width: 100%; font: inherit; line-height: 18px; border: 0; background: transparent; text-align: start; }
+button.stack-entry-body:hover { background: var(--orca-accent); }
+button.stack-entry-body:focus-visible { outline-offset: -2px; }
+.stack-entry-body svg, .stack-base > svg { flex: none; margin-top: 1px; color: var(--orca-muted-foreground); }
+.stack-entry-body b { font-size: 13px; font-weight: 600; }
+.stack-entry-body span { min-width: 0; }
+.stack-entry-body :is(b, small) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stack-entry-body small { display: block; font-size: 12px; color: var(--orca-muted-foreground); }
+.stack-entry-body .stack-reason { white-space: normal; }
+.stack-entry-body code, .stack-ref { font: 12px/18px var(--orca-font-mono); }
+.stack-ref { display: inline-flex; align-items: center; gap: 4px; border-radius: var(--btn-radius); }
+code.stack-ref { padding: 0 6px; background: var(--ctl); color: var(--orca-foreground); }
+.stack-base { align-items: center; }
+.stack-header { display: inline-flex; align-items: center; gap: 4px; }
+.stack-pop { position: fixed; inset: auto; margin: 0; width: min(352px, calc(100vw - 16px)); max-height: calc(100dvh - 160px); overflow: auto; padding: var(--btn-radius) 0; border: 0; border-radius: var(--btn-radius); background: var(--orca-popover); color: var(--orca-foreground); box-shadow: var(--pop-shadow); white-space: normal; }
+.stack-merge-box { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--orca-border); border-radius: var(--btn-radius); margin: 12px 8px; background: var(--surface); }
+.stack-merge-box .stack-entries { border: 0; }
+.stack-merge-box .gh-merge-line { display: flex; align-items: flex-start; flex-direction: column; }
 `

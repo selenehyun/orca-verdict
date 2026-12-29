@@ -13,7 +13,7 @@
 
 ## Testing
 
-<!-- How you proved it works: list what ran on this head (tsc, check-ci.sh, unit tests of the changed files), the related scenes by name with the link to their GitHub run, or to the full check when AGENTS.md asks for it, and any seeded shots. -->
+<!-- How you proved it works: list what ran on this head (tsc, check-ci.sh, unit tests of the changed files), the related scenes by name, any required full, same-screen or jail check, and any seeded shots. Link the required GitHub runs after Ship on this head. -->
 
 ## Risk
 
