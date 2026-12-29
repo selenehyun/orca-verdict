@@ -492,7 +492,7 @@ export function showMoves(target?: string) {
   const focused = focusedLabel()
   const wait = [...sections.values()].filter((s) => {
     if (target !== undefined && s.section.getAttribute('aria-label') !== target) return false
-    if (s.moves && (!s.moved?.length || [s.moved, s.sides, s.split, locale(), typography].some((x, i) => x !== s.moves!.key[i]))) (s.moves.clear(), s.moves = undefined)
+    if (s.moves && (!s.moved?.length || [s.moved, s.sides, s.split, foldMoves, locale(), typography].some((x, i) => x !== s.moves!.key[i]))) (s.moves.clear(), s.moves = undefined)
     return s.editor && s.moved?.length && !s.moves
   })
   if (!wait.length) return
@@ -501,7 +501,7 @@ export function showMoves(target?: string) {
   for (const [i, s] of wait.entries()) {
     if (s.section.getAttribute('aria-label') !== target && (!boxes[i].height || boxes[i].bottom < screen.top - screen.height || boxes[i].top > screen.bottom + screen.height)) { near().observe(s.section); continue }
     near().unobserve(s.section)
-    s.moves = { key: [s.moved, s.sides, s.split, locale(), typography], ...draw(s, s.moved!) }
+    s.moves = { key: [s.moved, s.sides, s.split, foldMoves, locale(), typography], ...draw(s, s.moved!) }
   }
   if (lit) drawLit()
   if (focused && document.activeElement === document.body) document.querySelector<HTMLElement>(`[data-anchor="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true })

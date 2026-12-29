@@ -160,6 +160,20 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
   assert.ok(selected.includes(LABEL[2]) && selected.includes(COST[2]), selected)
   await capture('dragged')
 
+  // The only block of the new place was edited on the way: its text is the same folded and hidden, and its title still follows the setting.
+  await show([file(FROM, [['ctx', top], ['del', COST], ['ctx', was]]), file(TO, [['ctx', rates], ['add', NOW], ['ctx', LAST]])])
+  const folds = () => ev(`${section(TO)}.querySelectorAll('.moved-title .moved-fold').length`)
+  const turned = []
+  for (const mode of ['off', 'hide', 'fold', 'hide', 'fold']) {
+    await choose(mode)
+    turned.push(await folds())
+  }
+  assert.deepEqual(turned, [0, 0, 1, 0, 1], 'the title opens and folds its block only while moved code folds')
+  await real(`moved.new.${TO}:3.fold`)
+  await settled()
+  assert.deepEqual((await seen(TO)).now.slice(0, 5), [...rates, 'T', ...NOW.slice(0, 2)])
+  await choose('hide')
+
   // A finding on a line that only moved: the line stays, with one on each side of it.
   const finding = { id: 'one', file: TO, line: 5, severity: 'minor', title: 'Six letters', message: 'Two parcels can share them.', thread: [] }
   await ev(`window.__replace(${JSON.stringify(JSON.stringify({ ...JSON.parse(await ev('window.__text')), findings: [finding], files: FILES.map((f) => ({ ...f, hunks: f.hunks.map((x) => ({ ...x, lines: x.lines.map((l) => ({ ...l, text: l.text.replace('slice(-6)', 'slice(-7)') })) })) })) }))})`)
