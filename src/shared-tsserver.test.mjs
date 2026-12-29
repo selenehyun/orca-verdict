@@ -21,6 +21,8 @@ test('a review uses committed TS and JS over the shared socket and recovers with
   const opened = []
   const fallback = []
   let reason
+  let pageLimit = false
+  let alias = false
   const server = createServer((socket) => {
     sockets.add(socket)
     accepted.push(socket)
@@ -35,7 +37,7 @@ test('a review uses committed TS and JS over the shared socket and recovers with
         if (method === 'openView') opened.push(params)
         const at = { uri: 'file:///__tsd__/root/use.js', range: { start: { line: 0, character: 0 }, end: { line: 0, character: 5 } } }
         const declaration = { uri: 'file:///__tsd__/root/main.ts', range: { start: { line: 0, character: 16 }, end: { line: 0, character: 21 } } }
-        const result = method === 'hello' ? { version: 1 } : method === 'openView' ? { viewId: 'sample' } : method === 'references' ? { items: params.includeDeclaration ? [declaration, at] : [], nextCursor: null, truncated: false } : method === 'definition' ? [params.path === 'main.ts' ? declaration : at] : { contents: { kind: 'markdown', value: '```typescript\nfunction label(): "committed"\n```\n\nA label.' } }
+        const result = method === 'hello' ? { version: 1 } : method === 'openView' ? { viewId: 'sample' } : method === 'references' ? { items: params.includeDeclaration ? [declaration, at] : [], nextCursor: null, truncated: pageLimit } : method === 'definition' ? [params.path === 'main.ts' ? declaration : at] : { contents: { kind: 'markdown', value: '```typescript\n' + (alias ? '(alias) ' : '') + 'function label(): "committed"\n```\n\nA label.' } }
         const reply = reason && method === 'hover' ? { error: { code: -32001, data: { reason } } } : { result }
         socket.write(JSON.stringify({ jsonrpc: '2.0', id, ...reply }) + '\n')
       }
@@ -52,7 +54,7 @@ test('a review uses committed TS and JS over the shared socket and recovers with
   })
   server.listen(join(socketDir, 'server.sock'))
   await once(server, 'listening')
-  const worker = symbolWorker({ 'main.ts': 'export function label() { return 1 }\n', 'use.js': "label()\n" }, { 'main.ts': 'export function label() { return 2 }\n' }, (why) => fallback.push(why))
+  const worker = symbolWorker({ 'tsconfig.json': '{"include":["*.ts","*.js"],"compilerOptions":{"allowJs":true}}', 'main.ts': 'export function label() { return 1 }\n', 'use.js': "label()\n" }, { 'main.ts': 'export function label() { return 2 }\n' }, (why) => fallback.push(why))
   t.after(() => worker.dispose())
   let id = 0
   const ask = (want, path, panel = 'one') => worker.find({
@@ -66,6 +68,10 @@ test('a review uses committed TS and JS over the shared socket and recovers with
     state: 'found', places: [{ path: 'use.js', line: 1, col: 1, name: 'label', text: 'label()' }], self: true
   })
   assert.deepEqual((await ask('usages', 'main.ts', 'two')).rows.flatMap((batch) => batch.rows.map((row) => row.path)), ['use.js'])
+  alias = true
+  assert.deepEqual((await ask('type', 'main.ts', 'two')).answer, { state: 'type', signature: '(alias) label(): "committed"\nimport label', docs: 'A label.' })
+  pageLimit = true
+  assert.deepEqual((await ask('usages', 'main.ts', 'two')).rows.flatMap((batch) => batch.rows), [])
   const closed = once(accepted[0], 'close')
   worker.close('one')
   await closed
@@ -73,5 +79,14 @@ test('a review uses committed TS and JS over the shared socket and recovers with
   for (reason of ['PACKAGES_DIFFER', 'NOT_READY', 'MEMORY_LIMIT', 'STOPPED']) {
     assert.deepEqual((await ask('type', 'main.ts', 'two')).answer, { state: 'type', signature: 'function label(): number', docs: '' })
   }
-  assert.deepEqual(fallback, ['PACKAGES_DIFFER', 'NOT_READY', 'MEMORY_LIMIT', 'STOPPED'].map((value) => 'symbols shared fallback: ' + value))
+  const nested = symbolWorker({
+    'tsconfig.json': '{}', 'pkg/tsconfig.json': '{}', 'pkg/nested.ts': 'export const label = 1\n'
+  }, undefined, (why) => fallback.push(why))
+  t.after(() => nested.dispose())
+  const viewCount = opened.length
+  assert.deepEqual((await nested.find({
+    id: 'nested', want: 'type', where: { ref: nested.after }, spot: { path: 'pkg/nested.ts', line: 1, col: 14, word: 'label' }
+  })).answer, { state: 'type', signature: 'const label: 1', docs: '' })
+  assert.equal(opened.length, viewCount)
+  assert.deepEqual(fallback, ['PAGE_SCOPE', 'PACKAGES_DIFFER', 'NOT_READY', 'MEMORY_LIMIT', 'STOPPED', 'PROJECT_SCOPE'].map((value) => 'symbols shared fallback: ' + value))
 })

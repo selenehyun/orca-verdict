@@ -8,6 +8,8 @@ import type { Source } from './symbols'
 import { run } from './git'
 
 const WAIT = 10_000
+const PAGE_ROWS = 200
+const CONFIG = /(?:^|\/)(?:ts|js)config\.json$/
 const PREFIX = 'file:///__tsd__/root/'
 const reasons = new Set(['NOT_READY', 'PACKAGES_DIFFER', 'MEMORY_LIMIT', 'STOPPED', 'CANCELLED'])
 type Position = { line: number; character: number }
@@ -77,11 +79,16 @@ function dial(path: string, signal: AbortSignal): Promise<ReturnType<typeof rpc>
   })
 }
 
-function hoverAnswer(result: { contents: { value: string } } | null): SymbolAnswer {
-  if (!result) return { state: 'none' }
+function hoverAnswer(result: { contents: { value: string } } | null, word: string): SymbolAnswer {
+  if (!result) throw new ServerError('UNCERTAIN')
   const match = /^```(?:typescript|javascript|ts|js)\r?\n([\s\S]*?)\r?\n```(?:\r?\n|$)/.exec(result.contents.value)
   if (!match) throw new ServerError('PROTOCOL')
-  return { state: 'type', signature: match[1].replace('module "/__tsd__/root/', 'module "'), docs: result.contents.value.slice(match[0].length).trim().slice(0, 20_000) }
+  let signature = match[1].replace('module "/__tsd__/root/', 'module "')
+  if (/(?:^|: )any(?:\[\])?$/.test(signature)) throw new ServerError('UNCERTAIN')
+  if (signature.startsWith('(alias) ') && !/\nimport\s/.test(signature)) {
+    signature = signature.replace(/^\(alias\) function /, '(alias) ') + '\nimport ' + word
+  }
+  return { state: 'type', signature, docs: result.contents.value.slice(match[0].length).trim().slice(0, 20_000) }
 }
 
 function location(at: Location) {
@@ -126,6 +133,17 @@ export function sharedTypeScript(life: AbortSignal, log: (text: string) => void)
     }
   }
 
+  const configs = new WeakMap<Source, Promise<string[]>>()
+  async function projectConfigs(source: Source, signal: AbortSignal) {
+    let found = configs.get(source)
+    if (!found) {
+      found = source.tree(signal).then((files) => files.filter((file) => CONFIG.test(file)))
+      configs.set(source, found)
+      void found.catch(() => configs.delete(source))
+    }
+    return found
+  }
+
   type View = { id: Promise<string>; source: string; refs: Promise<unknown> }
   const panels = new Map<string, { stop: AbortController; conn: ReturnType<typeof client>; views: Map<string, View> }>()
   const close = (panel: string) => {
@@ -151,6 +169,13 @@ export function sharedTypeScript(life: AbortSignal, log: (text: string) => void)
       let view: View | undefined
       const timeout = AbortSignal.timeout(30_000)
       try {
+        if (loaded && !p?.views.has(key)) return
+        const configPaths = await projectConfigs(source, stop)
+        const ancestors = configPaths.filter((file) => !file.includes('/') || spot.path.startsWith(file.slice(0, file.lastIndexOf('/') + 1)))
+        // Nested configs can bind the same file under different path mappings. Legacy also searches projects outside the active one.
+        if (ancestors.length > 1 || want === 'usages' && (configPaths.length !== 1 || ancestors.length !== 1)) throw new ServerError('PROJECT_SCOPE')
+        stop.throwIfAborted()
+        p = panels.get(panel)
         if (loaded && !p?.views.has(key)) return
         if (!p) {
           const shutdown = new AbortController()
@@ -187,38 +212,31 @@ export function sharedTypeScript(life: AbortSignal, log: (text: string) => void)
         }
         const position = { line: spot.line - 1, character: spot.col - 1 }
         const params = { viewId: await view.id, path: spot.path, position }
-        if (want === 'type') return { answer: hoverAnswer(await conn.ask('hover', params, signal)) }
+        if (want === 'type') return { answer: hoverAnswer(await conn.ask('hover', params, signal), spot.word) }
         const take = async () => {
-          if (want === 'definition') return { locations: await conn.ask<Location[] | null>('definition', params, signal) ?? [], truncated: false }
-          // The compiler also calls an import alias a declaration. The review counts aliases as usages.
           const definitions = await conn.ask<Location[] | null>('definition', params, signal) ?? []
+          if (!definitions.length) throw new ServerError('UNCERTAIN')
+          if (want === 'definition') return definitions
+          if (definitions.every((at) => location(at).library)) return definitions
+          // The compiler also calls an import alias a declaration. The review counts aliases as usages.
           const declarations = new Set(definitions.map((at) => {
             const { path, range: { start } } = location(at)
             return JSON.stringify([path, start])
           }))
-          const locations: Location[] = []
-          let cursor: string | null = null
-          let truncated = false
-          do {
-            const page: Page = await conn.ask('references', { ...params, includeDeclaration: true, pageSize: 200, limit: 2000, ...(cursor ? { cursor } : {}) }, signal)
-            locations.push(...page.items)
-            cursor = page.nextCursor
-            truncated ||= page.truncated
-            if (locations.length > 2000) throw new ServerError('PROTOCOL')
-          } while (cursor)
-          const usages = locations.filter((at) => {
+          const page: Page = await conn.ask('references', { ...params, includeDeclaration: true, pageSize: PAGE_ROWS, limit: PAGE_ROWS }, signal)
+          // Legacy owns paging whenever its first page or search-time limit could be reached. Resume tokens stay with that engine.
+          if (page.nextCursor || page.truncated || page.items.length >= PAGE_ROWS) throw new ServerError('PAGE_SCOPE')
+          return page.items.filter((at) => {
             const { path, range: { start } } = location(at)
             return !declarations.has(JSON.stringify([path, start]))
           })
-          return { locations: usages, truncated, library: definitions.length && definitions.every((at) => location(at).library) ? location(definitions[0]).library : undefined }
         }
         const result = want === 'usages' ? view.refs.then(take) : take()
         if (want === 'usages') view.refs = result.catch(() => {})
-        const { locations, truncated, library } = await result
-        if (library && !locations.length) return { answer: { state: 'library', name: library } }
+        const locations = await result
         const targets = locations.map(location)
         const paths = [...new Set(targets.filter((at) => !at.library).map((at) => at.path))]
-        if (want === 'definition' && !paths.length) return { answer: targets[0]?.library ? { state: 'library', name: targets[0].library } : { state: 'none' } }
+        if (targets.length && !paths.length) return { answer: targets[0]?.library ? { state: 'library', name: targets[0].library } : { state: 'none' } }
         const texts = new Map<string, string[]>()
         for (let i = 0; i < paths.length; i += 32) {
           const batch = paths.slice(i, i + 32)
@@ -239,7 +257,7 @@ export function sharedTypeScript(life: AbortSignal, log: (text: string) => void)
         if (want === 'definition') return { answer: { state: 'found', places, ...(self ? { self: true } : {}) } }
         const order = new Map(first.map((file, i) => [file, i]))
         places.sort((a, b) => (order.get(a.path) ?? Infinity) - (order.get(b.path) ?? Infinity) || a.path.localeCompare(b.path) || a.line - b.line || a.col - b.col)
-        return { rows: places, answer: { state: 'found', sent: places.length, ...(truncated ? { limit: true } : {}) } }
+        return { rows: places, answer: { state: 'found', sent: places.length } }
       } catch (error) {
         if (stop.aborted || p?.stop.signal.aborted) return { answer: { state: 'cancelled' } }
         if (error instanceof ServerError && error.message === 'CANCELLED') return { answer: { state: 'cancelled' } }
