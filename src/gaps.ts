@@ -8,7 +8,25 @@ export const STEP = 20
 /** The first line skipped on each side, and how many. */
 export type Gap = { old: number; new: number; size: number }
 /** How many lines of a gap are open: under the hunk above it, and over the hunk below. */
-export type Opened = { top: number; bottom: number; /** An edge of its row is being dragged: the row stays between the two parts, all open or not. */ held?: true }
+export type GapEdge = 'top' | 'bottom'
+export type PullWay = -1 | 1
+export type Opened = { top: number; bottom: number; ways?: Partial<Record<GapEdge, PullWay>>; /** An edge of its row is being dragged: the row stays between the two parts, all open or not. */ held?: true }
+export const outward = (edge: GapEdge): PullWay => edge === 'top' ? -1 : 1
+
+/** An unset direction becomes fixed with the first movement past the click threshold. */
+export function pullWay(open: Opened, edge: GapEdge, by: number, active?: PullWay): PullWay | undefined {
+  if (active) return active
+  if (open[edge]) return open.ways?.[edge] ?? outward(edge)
+  if (Math.abs(by) > 2) return by < 0 ? -1 : 1
+}
+
+export function openedEdge(open: Opened, edge: GapEdge, count: number, way = open.ways?.[edge]): Opened {
+  const ways = { ...open.ways }
+  if (count && way) ways[edge] = way
+  else delete ways[edge]
+  return { top: open.top, bottom: open.bottom, [edge]: count, ...(ways.top || ways.bottom ? { ways } : {}) }
+}
+
 export const allOpen = ({ size }: Gap, { top, bottom, held }: Opened) => !held && top + bottom >= size
 
 /** Where a hunk starts on one side and where the code goes on after it. A side without lines there has only its header, which then names the line before. */

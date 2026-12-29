@@ -15,6 +15,7 @@ Severity names are not here: each review declares its own scale (`scale[].label`
 | accept / dismiss | Accept / Dismiss | 수락 / 기각 | 承認 / 却下 | 接受 / 驳回 | Aceptar / Descartar | Accepter / Rejeter | Aceitar / Descartar |
 | dismiss reasons | False positive / Intended / Out of scope | 오탐 / 의도된 동작 / 범위 밖 | 誤検知 / 意図した動作 / 範囲外 | 误报 / 预期行为 / 超出范围 | Falso positivo / Intencionado / Fuera de alcance | Faux positif / Voulu / Hors périmètre | Falso positivo / Intencional / Fora do escopo |
 | comment (one box) | Comment | 댓글 | コメント | 评论 | Comentar / comentario | Commenter / commentaire | Comentar / comentário |
+| deleting one GitHub comment | Delete this comment? | 이 댓글을 삭제할까요? | このコメントを削除しますか？ | 要删除这条评论吗？ | ¿Eliminar este comentario? | Supprimer ce commentaire ? | Excluir este comentário? |
 | note (PR export) | Note | 메모 | メモ | 备注 | Nota | Note | Nota |
 | hand over to the agent | hand over | 전달 | 引き渡し | 交付 | entregar | transmettre | entregar |
 | waiting for the agent (badge) | Waiting for the agent | 에이전트 답변 대기 | エージェントの回答待ち | 等待智能体回答 | Esperando al agente | En attente de l'agent | Aguardando o agente |
@@ -84,6 +85,7 @@ Severity names are not here: each review declares its own scale (`scale[].label`
 | more search results by PR state | Load more open PRs / Load more closed PRs | 열린 PR 더 보기 / 닫힌 PR 더 보기 | 開いているPRをさらに表示 / 閉じたPRをさらに表示 | 加载更多开放的 PR / 加载更多已关闭的 PR | Cargar más PR abiertas / Cargar más PR cerradas | Charger plus de PR ouvertes / Charger plus de PR fermées | Carregar mais PRs abertas / Carregar mais PRs fechadas |
 | search page navigation by PR state | Previous open PRs / Next open PRs / Previous closed PRs / Next closed PRs | 이전 열린 PR / 다음 열린 PR / 이전 닫힌 PR / 다음 닫힌 PR | 前の開いているPR / 次の開いているPR / 前の閉じたPR / 次の閉じたPR | 上页开放的 PR / 下页开放的 PR / 上页已关闭的 PR / 下页已关闭的 PR | PR abiertas anteriores / PR abiertas siguientes / PR cerradas anteriores / PR cerradas siguientes | PR ouvertes précédentes / PR ouvertes suivantes / PR fermées précédentes / PR fermées suivantes | PRs abertas anteriores / Próximas PRs abertas / PRs fechadas anteriores / Próximas PRs fechadas |
 
+| pull request above the current one in a stack merge | Not included in this merge | 이번 병합에 포함되지 않아요. | 今回のマージには含まれません。 | 不包含在本次合并中 | No se incluye en esta fusión | Cette fusion ne l’inclut pas | Não faz parte desta mesclagem |
 | pull requests ordered by their target branches | Pull requests in the stack | 스택의 PR | スタック内の PR | 堆栈中的拉取请求 | PR de la pila | PR de la pile | PRs da pilha |
 | merge the current PR and its lower layers | Merge {n} pull requests | PR {n}개 병합 | PR {n} 件をマージ | 合并 {n} 个拉取请求 | Fusionar {n} PR | Fusionner {n} PR | Mesclar {n} PRs |
 | preview and create a pull request stack | Preview stack / Create stack | 스택 미리보기 / 스택 만들기 | スタックをプレビュー / スタックを作成 | 预览堆栈 / 创建堆栈 | Vista previa de la pila / Crear pila | Aperçu de la pile / Créer la pile | Visualizar pilha / Criar pilha |

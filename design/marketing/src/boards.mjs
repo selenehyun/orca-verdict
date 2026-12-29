@@ -92,25 +92,10 @@ export function coverBoard(facts, coverTall) {
   return b
 }
 
-export function pluginBoard(name, theme, base, captures) {
-  function piece(id, x, y, width, crop) {
-    const sizes = captures[id] ? captures : base
-    const { frag, need } = pieces(sizes)
-    const placement = frag(id, { x, y, scale: width / need(id).width, crop })
-    return sizes === captures ? placement.replace('/out/fragments/', '/out/plugin-capture/') : placement
-  }
-  const title = ([a, b]) => `<h2 class="at" style="left:72px;top:52px;font-size:54px;line-height:1.14">${a}<br><span class="quiet" style="font-size:36px;font-weight:500;letter-spacing:-.02em">${b}</span></h2>`
-  const pr = captures.pr
-  const threadTop = Math.floor(232 + pr.marks.thread[1] * 1456 / pr.width) - 3
-  const explain = base.explain
-  const bg = theme === 'dark' ? '#131316' : '#fff'
-  const padded = piece('explain', 72, 240, 1456 * explain.width / (explain.width + 14), [-14, 0, explain.width + 14, explain.height])
-    .replace('class="frag panel" style="', `class="frag panel" style="background:${bg};`)
-  const size = captures.landed
-  const width = Math.min(1400, 715 * size.width / size.height)
-  return {
-    pr: title(copy.features.pr) + piece('pr', 72, 232, 1456, [0, 0, pr.width, 730]) + piece('prThread', 341, threadTop, 1187),
-    explain: title(copy.features.explain) + padded,
-    ask: title(copy.features.ask) + piece('landed', (1600 - width) / 2, 215, width, [0, 0, size.width, size.height - 8]),
-  }[name]
+export function pluginBoard(name, title, captures) {
+  const { frag, need } = pieces(captures)
+  const { width, height } = need(name)
+  const scale = Math.min(1456 / width, 784 / height)
+  return `<h2 class="at" style="left:72px;top:52px;font-size:54px">${esc(title)}</h2>` +
+    frag(name, { x: (1600 - width * scale) / 2, y: 144 + (784 - height * scale) / 2, scale }).replace('/out/fragments/', '/out/plugin-capture/')
 }

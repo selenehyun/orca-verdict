@@ -4,6 +4,10 @@
 
 - **See what changed in before and after images.** Side by side dims both images around changed areas and marks changed pixels in green on the after image. Turn off **Highlight** above either image for the original colors. Long images open at the first change, and changed stories come first.
 
+- **See the whole stack in Conversation.** The merge box shows every layer, marks pull requests outside the merge, and keeps long titles and branch names within the list.
+
+- **Clearer comment and question boxes.** Close a new box with the top-right ×. A thread separates the agent question from the GitHub reply, with edit and delete icons beside your comments.
+
 - **Make a stack from related pull requests.** Open **Preview stack** under the merge button in **Conversation** and review which pull requests will be linked.
 
 - **Review stacked pull requests.** Open the stack from the review header and see which pull requests would merge together at the end of the Conversation tab.
@@ -13,7 +17,7 @@
 
 - **White space folds in every language.** Changed lines that differ only in spaces and tabs are now one row in any file, as with GitHub’s **Hide whitespace**. Until now only TypeScript, JavaScript and eleven languages where white space means nothing had such rows. **This also folds a line whose new indentation changes what it does**, as it can in Python and YAML; its row says **Only indentation changed**. A Markdown table that one longer row made wider now shows just the rows that changed. Other formatting, such as line breaks and commas, still folds only where TypeScript or JavaScript code is proven the same.
 
-- **Open the lines a diff skips.** The `@@` row between two hunks is a faint blue band. Drag its upper or lower edge to show the skipped lines beside it one by one, and drag back to hide them; a click on an edge shows 20. The button in its line-number column shows all of them, and folds them again. By keyboard, `Tab` goes to the edges and the button, and the arrow keys move an edge. Your agent can be asked about these lines; GitHub takes no comments there. Nothing is read before you press.
+- **Open the lines a diff skips.** The `@@` row between two hunks is a faint blue band. Drag either edge in either direction to show its skipped lines, and drag back to hide them. Each edge remembers which way opens it until its lines are all closed. A click on an edge shows 20. The button in its line-number column shows all of them, and folds them again. By keyboard, `Tab` goes to the edges and the button, and the arrow keys move an edge. Your agent can be asked about these lines; GitHub takes no comments there. Nothing is read before you press.
 
 ## 0.16.0
 
