@@ -126,7 +126,7 @@
 8 GH=remote HOME_WS=1 DIRECTOR=off node scripts/shots/real.mjs quiet sandbox-pr1 unified reopened
 53 GH=remote HOME_WS=1 DIRECTOR=off node scripts/shots/real.mjs quiet sandbox-pr1 unified return-read
 60! GH=remote HOME_WS=1 node scripts/shots/real.mjs off sandbox-pr1-finding unified sent-composing question,fileQuestion,threadQuestion,findingQuestion,edit,submit
-60! GH=remote HOME_WS=1 node scripts/shots/real.mjs off sandbox-pr1-finding unified sent-composing comment,fileComment,reply
+60! GH=remote HOME_WS=1 node scripts/shots/real.mjs off sandbox-pr1-finding unified sent-composing comment,listComment,fileComment,reply
 30 GH=remote HOME_WS=1 node scripts/shots/real.mjs off sandbox-pr1-finding unified box-scroll
 7 node scripts/shots/real.mjs off sample unified box-scroll
 1@ node scripts/shots/real.mjs quiet sandbox-pr1 unified refresh-pinned worker
@@ -226,6 +226,8 @@
 9 GH=remote MOVED=1 LOCAL=intent node scripts/shots/real.mjs quiet sandbox-pr1 unified pr-intent
 29 GH=remote PERSIST=marks node scripts/shots/real.mjs quiet sandbox-pr1 unified gh selection-marks
 9 GH=remote PERSIST=marks node scripts/shots/real.mjs quiet sandbox-pr1 unified gh selection-mark-group
+7 GH=remote PERSIST=marks node scripts/shots/real.mjs quiet sandbox-pr1 unified gh line-tools
+7 GH=remote PERSIST=marks W=1400 THEME=light node scripts/shots/real.mjs quiet sandbox-pr1 split gh line-tools
 15! node scripts/shots/real.mjs active sample unified focus j
 16! node scripts/shots/real.mjs active sample unified focus row
 26 node scripts/shots/real.mjs active sample unified remark-keys
