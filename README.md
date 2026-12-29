@@ -41,8 +41,8 @@ Approve the install, sign in to `gh`, and pick a pull request from **Verdict** i
 <table width="100%">
   <tr>
     <td width="50%" valign="top">
-      <a href="docs/features/moved-code.md"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.16.0/moved-changes.gif" alt="A moved shipping function is highlighted at both locations, with two edited lines shown in diff colors." width="480"></a><br>
-      <a href="docs/features/moved-code.md">Follow moved code</a>
+      <a href="docs/features/moved-code.md"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.18.0/moved-hide.gif" alt="Moved code is set to Hide in Editor settings: both places get shorter, the edited line stays, and the count in the file’s title shows the lines again." width="480"></a><br>
+      <a href="docs/features/moved-code.md">Fold or hide moved code</a>
     </td>
     <td width="50%" valign="top">
       <a href="docs/features/formatting.md"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.15.1/formatting.gif" alt="A folded row opens to show an invoice call reformatted across several lines." width="480"></a><br>
@@ -51,7 +51,7 @@ Approve the install, sign in to `gh`, and pick a pull request from **Verdict** i
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <a href="docs/features/skipped-lines.md"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.16.0/skipped-lines.gif" alt="The gap between shelf calls opens to show the intervening lines and folds closed again." width="480"></a><br>
+      <a href="docs/features/skipped-lines.md"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.18.1/skipped-comment.gif" alt="Dragging the edge of skipped lines uncovers a finding under the pointer. Let go past half, it opens. Dragged back and let go before half, it closes." width="480"></a><br>
       <a href="docs/features/skipped-lines.md">Open skipped lines</a>
     </td>
     <td width="50%" valign="top">
@@ -65,7 +65,7 @@ Approve the install, sign in to `gh`, and pick a pull request from **Verdict** i
       <a href="docs/features/html-preview.md">Try an HTML preview</a>
     </td>
     <td width="50%" valign="top">
-      <a href="docs/features/images.md"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.14.0/pictures.gif" alt="A swipe divider reveals the change in an order summary, then Changes outlines the differences." width="480"></a><br>
+      <a href="docs/features/images.md"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.18.0/image-changes.gif" alt="A thin new line in a product card is marked green in the after image, and the Highlight switch shows the original colors." width="480"></a><br>
       <a href="docs/features/images.md">Compare before and after images</a>
     </td>
   </tr>
