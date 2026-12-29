@@ -1,14 +1,14 @@
 /** @jsxImportSource ../vendor/react */
 // The dialogs of a pull request: submit the review, and merge. main.ts draws them last, over the page; what they show and send is
 // github.ts's (desk, load, write).
+import { useState } from '../vendor/react/react.js'
 import { Dialog, DialogContent, PortalContainerContext } from '../vendor/orca-ui/orca-ui.js'
 import { modEnter, keyLabel, modKey } from '../src/cursor/geometry'
 import { coded, t, text as textOf } from '../src/i18n'
 import { busy, desk, deskOf, draftOf, focusMerge, freshen, goToUnsent, h, host, load, mergeBlock, mergedHere, mergeHere, settling, shortSha, shownStackPreview, snapshotHead, unsentHere, write } from './github'
 import { Icon } from './icons'
 import { StackList } from './stack'
-import { drawSlot, dropSlot } from './review-root'
-import { Btn, BusyBtn, Own, type ReactNode, TextBox } from './ui'
+import { Btn, BusyBtn, type ReactNode, TextBox } from './ui'
 
 let made = 0
 const inOverlay = (dialog: ReactNode) => <div key={++made} className="overlay">{dialog}</div>
@@ -89,16 +89,10 @@ function mergeDialog(): ReactNode {
   )
 }
 
-/** One element while it is open, and the same node of React's, so a redraw leaves it in its place. */
-let stackDialog: { el: HTMLElement; own: ReactNode } | undefined
-function stackPreview(view: NonNullable<ReturnType<typeof shownStackPreview>>) {
-  if (!stackDialog) {
-    const el = h('div', { class: 'overlay gh-modal stack-overlay' })
-    stackDialog = { el, own: <Own el={el} /> }
-  }
-  const { el, own } = stackDialog
-  const focus = document.activeElement?.closest('.stack-dialog') ? (document.activeElement as HTMLElement).dataset.anchor : undefined
-  drawSlot(el, <PortalContainerContext value={el}>
+/** Its overlay is React's own element, as layers under it come and go, and one while it is open, so its focus and scroll stay. */
+function StackPreview({ view }: { view: NonNullable<ReturnType<typeof shownStackPreview>> }) {
+  const [el, setEl] = useState<HTMLElement | null>(null)
+  return <div className="overlay gh-modal stack-overlay" ref={setEl}>{el && <PortalContainerContext value={el}>
     <Dialog open><DialogContent className="gh gh-submit gh-open stack-dialog" surface="opaque-panel" overlayClassName="gh-open-scrim" showCloseButton={false}
       aria-modal="true" aria-labelledby="stack-title" aria-describedby="stack-intro stack-effects"
       onOpenAutoFocus={(event) => event.preventDefault()}
@@ -116,24 +110,23 @@ function stackPreview(view: NonNullable<ReturnType<typeof shownStackPreview>>) {
         <BusyBtn className="btn primary stack-create" data-anchor="stack.create" busy={view.sending} onClick={view.create}>{t('gh.stack.create')}</BusyBtn>
       </div>
     </DialogContent></Dialog>
-  </PortalContainerContext>)
+  </PortalContainerContext>}</div>
+}
+function stackPreview(view: NonNullable<ReturnType<typeof shownStackPreview>>) {
+  const focus = document.activeElement?.closest('.stack-dialog') ? (document.activeElement as HTMLElement).dataset.anchor : undefined
   queueMicrotask(() => {
-    if (!el.isConnected) return
-    const button = focus && [...el.querySelectorAll<HTMLElement>('button')].find((node) => node.dataset.anchor === focus && !node.hasAttribute('disabled'))
-    ;(button || el.querySelector<HTMLElement>('[data-anchor="stack.cancel"]'))?.focus({ preventScroll: true })
+    const el = document.querySelector('.stack-overlay')
+    const button = focus && [...el?.querySelectorAll<HTMLElement>('button') ?? []].find((node) => node.dataset.anchor === focus && !node.hasAttribute('disabled'))
+    ;(button || el?.querySelector<HTMLElement>('[data-anchor="stack.cancel"]'))?.focus({ preventScroll: true })
   })
-  return own
+  return <StackPreview view={view} />
 }
 
 const armKey = () => (load?.pr.pending ? JSON.stringify(load.pr.pending) : '')
-/** The dialog that is open, in its overlay: a new one each draw. */
+/** The dialog that is open, in its overlay: a new one each draw, but for the stack preview. */
 export function overlay(): ReactNode {
   const stack = !desk.merging && shownStackPreview()
   if (stack) return stackPreview(stack)
-  if (stackDialog) {
-    dropSlot(stackDialog.el)
-    stackDialog = undefined
-  }
   if (desk.merging) return mergeDialog()
   if (!desk.submitOpen || !load || desk.of !== deskOf()) return null
   const on = desk

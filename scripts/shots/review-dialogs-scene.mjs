@@ -25,6 +25,7 @@ export async function scene({ ev, cdp, key, sleep, OUT, logs, mode }) {
     window.__handlers['gh.stackOffer'] = async () => ({ offer: { base: 'main', entries: [
       { number: 71, title: 'Split the subtotal', branch: 'cart/subtotal', head: 'a'.repeat(40), state: 'OPEN' },
       { number: pr.number, title: 'Apply discounts', branch: 'cart/discounts', head: pr.headSha, state: 'OPEN' }] } })
+    window.__head = pr.headSha
     window.__came = []
     const { animate } = Element.prototype
     Element.prototype.animate = function (...args) { if (this.matches('.overlay')) window.__came.push(this.firstElementChild.className); return animate.apply(this, args) }
@@ -50,14 +51,24 @@ export async function scene({ ev, cdp, key, sleep, OUT, logs, mode }) {
     ['a new commit', `window.__gh.pr.headSha = 'b'.repeat(40); const r = JSON.parse(window.__text); r.summary += ' and again'; window.__replace(JSON.stringify(r))`]
   ]
   const keys = async () => { await enter('header.settings'); await until(`!!document.querySelector('.ac-menu:not([hidden])')`); await enter('keys.open') }
+  const breakTitles = () => ev(`(() => {
+    const make = document.createElement
+    document.createElement = function (tag, ...args) {
+      if (tag === 'h2') throw new Error('seeded dialog failure')
+      return make.call(this, tag, ...args)
+    }
+    window.__mend = () => { document.createElement = make }
+    return true
+  })()`)
   const looks = {}
-  for (const [name, open, box, focus, opener, stays] of [
+  const dialogs = [
     ['finish', () => enter('bar.send'), '.summary', 'finish.finding', 'bar.send'],
     ['keys', keys, '.keys-win', 'gh-url', 'header.settings', true],
     ['stack', () => enter('stack.offer'), '.stack-dialog', 'stack.cancel', 'stack.offer', true],
     ['merge', () => enter('btn.ghMerge'), '.gh-merge', 'merge.cancel', 'btn.ghMerge'],
     ['submit', () => enter('btn.ghSubmit'), '.gh-submit', 'submit.text', 'btn.ghSubmit']
-  ]) {
+  ]
+  for (const [name, open, box, focus, opener, stays] of dialogs) {
     const behind = await ev(`document.querySelector('.diff').scrollTop`)
     await ev('window.__came = []; true')
     await open()
@@ -94,17 +105,9 @@ export async function scene({ ev, cdp, key, sleep, OUT, logs, mode }) {
       assert.equal(await ev('window.__came.length'), 1, `${name}: a redraw does not bring it in again`)
     }
     if (name === 'submit' && mode !== 'picture') {
-      await ev(`(() => {
-        const make = document.createElement
-        document.createElement = function (tag, ...args) {
-          if (tag === 'h2') throw new Error('seeded dialog failure')
-          return make.call(this, tag, ...args)
-        }
-        window.__mend = () => { document.createElement = make }
-        window.__title = document.querySelector('.top h1')
-        window.__on.theme.forEach((fn) => fn())
-        return true
-      })()`)
+      await ev(`window.__title = document.querySelector('.top h1'); true`)
+      await breakTitles()
+      await ev(`window.__on.theme.forEach((fn) => fn()); true`)
       assert.deepEqual(await ev(`[!!document.querySelector('.gh-submit'), document.querySelector('.top h1') !== window.__title, !!${at('bar.send')}, document.querySelector('.body').inert]`), [false, true, true, false], 'a dialog that throws leaves the rest drawn and in use')
       assert.deepEqual(logs.filter((line) => line.startsWith('EXC ')), [], 'the failure is caught')
       await ev('window.__mend(); window.__on.theme.forEach((fn) => fn()); true')
@@ -127,6 +130,52 @@ export async function scene({ ev, cdp, key, sleep, OUT, logs, mode }) {
     assert.equal(await ev(`document.querySelector('.slot > .overlay').parentElement.childElementCount`), 1, 'Finish takes the place of the window')
     await key('Escape', 'Escape')
     await until(`!document.querySelector('.slot > .overlay')`)
+
+    await ev('window.__gh.pr.headSha = window.__head; true')
+    await enter('btn.ghRefresh')
+    await until(`!!${at('stack.offer')}`)
+    await sleep(1500)
+    for (const [name, open, box, focus] of dialogs) {
+      const threw = logs.length
+      await breakTitles()
+      await open()
+      await sleep(400)
+      assert.deepEqual(await ev(`[!!document.querySelector('.overlay'), document.querySelector('.body').inert]`), [false, false], `${name}: when it throws on opening, no empty overlay covers the page`)
+      assert.deepEqual(logs.slice(threw).filter((line) => line.startsWith('EXC ') && !line.includes('seeded dialog failure')), [], `${name}: nothing else fails with it`)
+      logs.splice(threw)
+      await ev('window.__mend(); window.__on.theme.forEach((fn) => fn()); true')
+      await until(`!!document.querySelector('.slot > .overlay > ${box}')`)
+      await ev(`${at(focus)}?.focus(); true`)
+      await key('Escape', 'Escape')
+      await until(`!document.querySelector('.slot > .overlay')`)
+    }
+
+    // The offer is gone for one read while its preview is open, and is back once Finish is open: the preview is then over Finish.
+    await enter('stack.offer')
+    await until(`!!document.querySelector('.stack-dialog')`)
+    const read = async (offered) => {
+      await ev(`(() => {
+        const handlers = window.__handlers
+        window.__offer ??= handlers['gh.stackOffer']
+        handlers['gh.stackOffer'] = ${offered} ? window.__offer : async () => { throw new Error('offline') }
+        ${at('btn.ghRefresh')}.click()
+        return true
+      })()`)
+      await until(`${offered} === !!document.querySelector('.stack-dialog')`)
+    }
+    await read(false)
+    await enter('bar.send')
+    await until(`!!document.querySelector('.summary')`)
+    await read(true)
+    for (const [why, change] of [['shown', ''], ...redraws.slice(0, 4)]) {
+      await ev(`(() => { ${change}; return true })()`)
+      await sleep(400)
+      assert.deepEqual(await ev(`Array.from(document.querySelector('.stack-overlay').parentElement.children, (x) => x.querySelector('.summary, .stack-dialog')?.classList.contains('summary'))`), [true, false], `the stack preview over Finish, ${why}: both stay, in this order`)
+      assert.deepEqual(logs.filter((line) => line.startsWith('EXC ')), [], `the stack preview over Finish, ${why}`)
+    }
+    await key('Escape', 'Escape')
+    await until(`!document.querySelector('.slot > .overlay')`)
+    assert.deepEqual(await ev(`[document.querySelector('.body').inert, !!document.querySelector('[data-aria-hidden]')]`), [false, false], 'closed, the page is back in use')
   }
   writeFileSync(join(OUT, `review-dialogs-${theme}-${process.env.W ?? 1400}.json`), JSON.stringify(looks, null, 2))
   assert.deepEqual(logs.filter((line) => line.startsWith('EXC ')), [])
