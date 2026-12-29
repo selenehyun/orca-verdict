@@ -282,11 +282,11 @@ ws.onmessage = (m) => {
   if (d.method === 'Runtime.exceptionThrown') logs.push('EXC ' + d.params.exceptionDetails.exception?.description + ' @' + JSON.stringify(d.params.exceptionDetails.stackTrace?.callFrames?.slice(0, 3).map((f) => f.functionName + ':' + f.lineNumber)))
 }
 // A hung or dead Chrome never answers: fail the run instead of waiting forever (the longest page wait is 20 s).
-let cdp = (method, params = {}) => new Promise((r) => {
+let cdp = (method, params = {}, target = sessionId) => new Promise((r) => {
   const i = ++id
   const t = setTimeout(() => (console.error(`CDP ${method} got no answer in 60 s`), process.exit(1)), 60_000)
   waits.set(i, (d) => (clearTimeout(t), waits.delete(i), r(d.result)))
-  ws.send(JSON.stringify({ id: i, method, params, sessionId }))
+  ws.send(JSON.stringify({ id: i, method, params, sessionId: target ?? undefined }))
 })
 const ev = async (expr) => {
   const { result, exceptionDetails } = await cdp('Runtime.evaluate', { expression: expr, awaitPromise: true })
@@ -393,7 +393,7 @@ await cdp('Page.enable')
 if (process.env.TRACE) {
   const { passing, traced, traceEnd } = await import('./trace.mjs')
   sleep = passing(cdp, sleep)
-  cdp = await traced(process.env.TRACE, cdp)
+  cdp = await traced(process.env.TRACE, cdp, () => sessionId)
   traceEnd(process.env.TRACE, ws, chrome)
 }
 if (process.env.SELECTION_REDUCED || process.argv[5] === 'parts') await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })

@@ -324,7 +324,7 @@ export function outline(nodes) {
 }
 
 /** Adds one record to the folder. A record with a part missing would be like any other such record, so the scene fails instead. */
-async function save(folder, steps, send, step, after = true, end = false) {
+async function save(folder, steps, send, step, after = true, end = false, tab = 1) {
   const call = async (expression) => (await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }))?.result?.value
   const state = await call(`globalThis.__trace?.rest(${after}, ${end})`)
   const { data } = await send('Page.captureScreenshot') ?? {}
@@ -332,7 +332,7 @@ async function save(folder, steps, send, step, after = true, end = false) {
   await call('globalThis.__trace?.go()')
   if (!state || !data || !tree.length) throw new Error(`Not recorded, ${!state ? 'the state' : !data ? 'the picture' : 'the tree'}: ${step}`)
   writeFileSync(join(folder, steps.length + '.png'), Buffer.from(data, 'base64'))
-  steps.push({ step, ...state, tree })
+  steps.push({ step, tab, ...state, tree })
   // Written each time: a scene ends with process.exit.
   writeFileSync(join(folder, 'steps.json'), JSON.stringify(steps))
 }
@@ -346,23 +346,30 @@ const NEW_ID = /[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/g
 /** `send` with a record before and after each step, for real.mjs to use as its own. */
 export const tracePage = (send) => send('Page.addScriptToEvaluateOnNewDocument', { source: `(${page})()` })
 
-export async function traced(folder, send) {
+export async function traced(folder, send, currentTab = () => undefined) {
   mkdirSync(folder, { recursive: true })
   const steps = []
-  let before
+  const tabs = new Map([[null, 1]]), before = new Map()
   await tracePage(send)
   return async (method, params = {}) => {
+    const session = currentTab() ?? null
+    if (!tabs.has(session)) tabs.set(session, tabs.size + 1)
+    const tab = tabs.get(session), inTab = (name, args) => send(name, args, session)
+    const record = (step, after = true) => save(folder, steps, inTab, step, after, false, tab)
     const scripted = method === 'Runtime.evaluate' && SCRIPTED.test(params.expression)
     const step = scripted ? 'script ' + params.expression.trim().replace(/\s+/g, ' ')
       // Folders made for one play (mkdtemp): macOS has them further back than the name is long, Linux has not.
       .replace(/-[A-Za-z0-9]{6}(?=\/)/g, '-<id>').replace(NEW_ID, '<id>').slice(0, 80) : params.key ? 'key ' + params.key : params.type ?? 'text ' + params.text
-    if (method === 'Page.captureScreenshot') await save(folder, steps, send, 'capture')
+    if (method === 'Page.captureScreenshot') await record('capture')
     // What the scene waited for since the last step.
     // Keys that a scene presses at once share it: else the second would come after all that the first one does.
-    else if (!params.autoRepeat && (scripted || FIRST[method]?.includes(params.type))) await (before ??= save(folder, steps, send, 'the wait before ' + step, false).finally(() => (before = undefined)))
-    if (params.type === 'mousePressed' && params.clickCount > 1) await send('Runtime.evaluate', { expression: 'globalThis.__trace?.again()' })
-    const result = await send(method, params.awaitPromise ? { ...params, expression: `(globalThis.__trace?.during ?? ((x) => x))((0, eval)(${JSON.stringify(params.expression)}))` } : params)
-    if (scripted || INPUT[method]?.includes(params.type)) await save(folder, steps, send, step)
+    else if (!params.autoRepeat && (scripted || FIRST[method]?.includes(params.type))) {
+      if (!before.has(tab)) before.set(tab, record('the wait before ' + step, false).finally(() => before.delete(tab)))
+      await before.get(tab)
+    }
+    if (params.type === 'mousePressed' && params.clickCount > 1) await inTab('Runtime.evaluate', { expression: 'globalThis.__trace?.again()' })
+    const result = await inTab(method, params.awaitPromise ? { ...params, expression: `(globalThis.__trace?.during ?? ((x) => x))((0, eval)(${JSON.stringify(params.expression)}))` } : params)
+    if (scripted || INPUT[method]?.includes(params.type)) await record(step)
     return result
   }
 }
