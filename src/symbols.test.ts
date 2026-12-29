@@ -878,6 +878,45 @@ test('the path of an imported file that is no code leads to that file', async ()
   for (const [text, word] of [['./gone', 'gone'], ["'pkg/own", 'own']]) assert.ok(!/css:/.test(await definition('a.js', text, word)), word)
 })
 
+test('asset imports use the paths and baseUrl of their own project', async () => {
+  const { definition } = engine({
+    'app/tsconfig.json': '{"extends":"../config/base.json"}',
+    'config/base.json': JSON.stringify({ compilerOptions: { paths: {
+      '@/*': ['../broad/*'],
+      '@/images/*': ['../missing/*', '../assets/*', '../later/*'],
+      '@assets/*': ['../assets/*'],
+      '@card': ['../assets/card.module.css'],
+      '@/exact.svg': ['../assets/logo.svg'],
+      '@/gone.svg': ['../missing/gone.svg'],
+      '@/escape.svg': ['../../r/assets/logo.svg'],
+      '@/link.svg': ['../assets/link.svg', '../assets/logo.svg']
+    } } }),
+    'app/a.ts': [
+      "import '@/images/logo.svg?url'",
+      "import '@assets/logo.svg'",
+      "import '@/exact.svg'",
+      "import '@/gone.svg'",
+      "import '@/escape.svg'",
+      "import '@/link.svg'",
+      "import styles from '@card'",
+      'styles.card'
+    ].join('\n'),
+    'assets/logo.svg': '<svg/>', 'later/logo.svg': '<svg/>', 'broad/images/logo.svg': '<svg/>',
+    'broad/exact.svg': '<svg/>', 'broad/gone.svg': '<svg/>', 'assets/link.svg/': 'logo.svg',
+    'assets/card.module.css': '/* card */\n.card {}',
+    'web/jsconfig.json': '{"compilerOptions":{"baseUrl":"../assets"}}',
+    'web/a.js': "import 'logo.svg'"
+  })
+  for (const [path, text, word] of [
+    ['app/a.ts', '@/images/logo.svg?url', 'logo'],
+    ['app/a.ts', '@assets/logo.svg', 'logo'],
+    ['app/a.ts', '@/exact.svg', 'exact'],
+    ['web/a.js', 'logo.svg', 'logo']
+  ]) assert.equal(await definition(path, text, word), 'assets/logo.svg:1', text)
+  for (const name of ['gone', 'escape', 'link']) assert.equal(await definition('app/a.ts', `@/${name}.svg`, name), 'unknown', name)
+  assert.equal(await definition('app/a.ts', 'styles.card', 'card'), 'assets/card.module.css:2')
+})
+
 test('a class of a CSS module leads to its rules, all of them, or nowhere', async () => {
   const sheet = [
     '/* .card { */ .card { color: red; background: url(a.card{) }', '.card:hover, .card b { color: blue }', '@media (width > 1px) { .list > .card { top: 0 } }',

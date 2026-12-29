@@ -1438,9 +1438,46 @@ export class Finder {
     const node = ts.getTouchingPropertyName(file, pos)
     const { parent } = node
     if (!parent) return // in a comment it is the whole file
+    const inCommit = (spec) => {
+      const relative = /^\.\.?\//.test(spec)
+      const { paths, baseUrl, pathsBasePath } = this.options
+      if (!relative && !paths && !baseUrl) return
+      const inTree = (base, target) => {
+        if (base !== '/r' && !base.startsWith(ROOT)) return
+        if (ts.isRootedDiskPath(target) || ts.isUrl(target)) return
+        const to = posix.join(base.slice(ROOT.length), ts.normalizeSlashes(target))
+        if (!to.startsWith('../') && this.tree.has(to)) return to
+      }
+      let missingAsset = false
+      for (const name of new Set([spec, spec.replace(/[?#].*/, '')])) {
+        if (!name) continue
+        if (relative) {
+          const to = inTree(posix.dirname(ROOT + path), name)
+          if (to) return to
+          continue
+        }
+        const match = paths ? ts.matchPatternOrExact(ts.tryParsePatterns(paths), name) : undefined
+        if (match !== undefined) {
+          const lead = typeof match === 'string' ? match : match.prefix + '*' + match.suffix
+          const star = typeof match === 'string' ? undefined : ts.matchedText(match, name)
+          const targets = paths[lead]
+          if (!Array.isArray(targets)) return null
+          for (const target of targets) {
+            if (typeof target !== 'string') return null
+            const candidate = star === undefined ? target : target.replace('*', () => star)
+            const to = inTree(baseUrl ?? pathsBasePath ?? '/r', candidate)
+            if (to) return to
+            missingAsset ||= TEXT.test(candidate) || TEXT.test(name)
+          }
+        }
+        const to = baseUrl && inTree(baseUrl, name)
+        if (to) return to
+      }
+      if (missingAsset) return null
+    }
     const at = (spec) => {
-      if (!/^\.\.?\//.test(spec) || this.resolve(spec, ROOT + path)) return
-      return [spec, spec.replace(/[?#].*/, '')].map((x) => posix.join(posix.dirname(path), x)).find((x) => this.tree.has(x))
+      const to = inCommit(spec)
+      if (to !== undefined && !this.resolve(spec, ROOT + path)) return to
     }
     /** The places `startsOf` finds in the text of a file that is no code, all of them or none. TypeScript only counts its lines: to
      *  parse it as code takes seconds for a large one. */
@@ -1457,13 +1494,14 @@ export class Finder {
     if (file.imports.includes(node)) {
       if (ts.isCallExpression(parent) && ts.isIdentifier(parent.expression) && shapeOf(file).own.has('require')) return
       const to = at(node.text)
-      return to && answer(to, () => [0], 0)
+      return to === null ? { state: 'unknown' } : to && answer(to, () => [0], 0)
     }
     const of = ts.isPropertyAccessExpression(parent) ? parent.name === node && parent.expression : ts.isElementAccessExpression(parent) && parent.argumentExpression === node && ts.isStringLiteralLike(node) && parent.expression
     if (!of || !ts.isIdentifier(of)) return
     const by = checker.getSymbolAtLocation(of)?.declarations?.map((d) => (ts.isImportClause(d) ? d.parent : ts.isNamespaceImport(d) ? d.parent.parent : undefined))[0]
-    const to = by && /\.module\.(css|scss|less)$/.test(by.moduleSpecifier.text) && at(by.moduleSpecifier.text)
-    return to ? answer(to, (text) => rulesOf(text, node.text, !to.endsWith('.css')), node.text.length) : undefined
+    const to = by && at(by.moduleSpecifier.text)
+    if (to === null) return { state: 'unknown' }
+    if (to && /\.module\.(css|scss|less)$/.test(to)) return answer(to, (text) => rulesOf(text, node.text, !to.endsWith('.css')), node.text.length)
   }
 
   async define(spot) {
