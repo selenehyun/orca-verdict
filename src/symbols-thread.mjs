@@ -801,11 +801,7 @@ export class Finder {
         let config
         for (;;) {
           missing.clear()
-          try {
-            config = ts.getParsedCommandLineOfConfigFile(at, {}, host)
-          } catch {
-            return
-          }
+          config = ts.getParsedCommandLineOfConfigFile(at, {}, host)
           if (limited) return
           if (!missing.size) break
           if (this.still) return
@@ -825,32 +821,19 @@ export class Finder {
   }
 
   async assetPath(path, spec, previous) {
-    if (/^\.\.?\//.test(spec)) return
     const bare = spec.replace(ASSET_SUFFIX, '')
+    if (!TEXT.test(bare) || /^\.\.?\//.test(spec)) return
     const names = new Set([spec, bare])
     const pkg = packageOf(bare)
-    let declared = false
-    let nearest
-    let self
-    const packages = new Set()
-    for (let dir = posix.dirname(path); ; dir = posix.dirname(dir)) {
-      const root = posix.join('/r', dir)
-      declared ||= Object.hasOwn(this.ranges.get(root) ?? {}, pkg)
-      const workspace = this.packages.get(posix.join(root, 'node_modules', pkg))
-      if (workspace) packages.add(workspace + '/')
-      const manifest = posix.join(dir, 'package.json')
-      if (!nearest && this.tree.has(manifest)) {
-        nearest = manifest
-        try {
-          const own = JSON.parse(this.texts.get(manifest))
-          if (own?.name === pkg && own.exports != null) self = dir
-        } catch {} // no readable package name or exports
-      }
-      if (dir === '.') break
+    const from = ROOT + path
+    const answered = previous.state === 'found' || previous.state === 'library'
+    if (answered) {
+      if (this.options.moduleResolution < ts.ModuleResolutionKind.Node16 || this.options.resolvePackageJsonExports === false) return
+      const normal = this.resolve(spec, from)
+      const exported = ts.resolveModuleName(spec, from, { ...this.options, paths: undefined, baseUrl: undefined }, this.fs).resolvedModule
+      if (!exported || exported.resolvedFileName !== normal?.resolvedFileName || this.exportingPackage(exported.originalPath ?? exported.resolvedFileName) !== pkg) return
+      if (previous.state === 'found' ? !previous.places.every(({ path }) => ROOT + path === exported.resolvedFileName) : previous.name !== pkg) return
     }
-    if (previous.state === 'found' && !previous.places.every(({ path: to }) =>
-      /(^|\/)node_modules\//.test(to) || [...packages].some((dir) => to.startsWith(dir)) ||
-      (self !== undefined && (self === '.' || to.startsWith(self + '/'))))) return
     const options = await this.assetProject(path)
     if (!options) return
     const { paths, baseUrl, pathsBasePath } = options
@@ -871,15 +854,25 @@ export class Finder {
         if (typeof target !== 'string') return
         const to = inTree(baseUrl ?? pathsBasePath ?? '/r', star === undefined ? target : target.replace('*', () => star))
         if (!to) continue
-        if (TEXT.test(to)) return to
+        if (TEXT.test(to)) {
+          if (answered && (this.tree.has(to + '.d.ts') || this.tree.has(to.replace(/\.([^./]+)$/, '.d.$1.ts')))) return
+          return to
+        }
         break
       }
     }
-    if (baseUrl && !declared && self === undefined && previous.state !== 'found' && previous.state !== 'library') {
-      for (const name of names) {
-        const to = name && inTree(baseUrl, name)
-        if (to && TEXT.test(to)) return to
-      }
+    if (!baseUrl || answered || this.exportingPackage(from) === pkg) return
+    for (let dir = posix.dirname(from); dir !== '/'; dir = posix.dirname(dir))
+      if (Object.hasOwn(this.ranges.get(dir) ?? {}, pkg)) return
+    return [...names].map((name) => inTree(baseUrl, name)).find((to) => to && TEXT.test(to))
+  }
+
+  exportingPackage(path) {
+    for (let dir = posix.dirname(path); dir === '/r' || dir.startsWith(ROOT); dir = posix.dirname(dir)) {
+      const manifest = dir + '/package.json'
+      if (!this.fs.fileExists(manifest)) continue
+      const own = JSON.parse(this.fs.readFile(manifest) ?? 'null')
+      return own?.exports != null ? own.name : undefined
     }
   }
 
@@ -1594,7 +1587,7 @@ export class Finder {
     if (!of || !ts.isIdentifier(of)) return
     const by = checker.getSymbolAtLocation(of)?.declarations?.map((d) => (ts.isImportClause(d) ? d.parent : ts.isNamespaceImport(d) ? d.parent.parent : undefined))[0]
     const spec = by?.moduleSpecifier.text
-    const to = spec && (previous ? !ASSET_SUFFIX.test(spec) : /\.module\.(css|scss|less)$/.test(spec)) && await at(spec)
+    const to = spec && /\.module\.(css|scss|less)$/.test(spec) && await at(spec)
     if (previous && to && !/\.module\.(css|scss|less)$/.test(to)) return
     return to ? answer(to, (text) => rulesOf(text, node.text, !to.endsWith('.css')), node.text.length) : undefined
   }
@@ -1606,8 +1599,14 @@ export class Finder {
     if (sheet) return sheet
     const previous = await this.definitionAt(spot, pos)
     if (previous.self) return previous
-    const asset = await this.sheet(spot.path, pos, previous)
-    return asset?.state === 'found' ? asset : previous
+    try {
+      const asset = await this.sheet(spot.path, pos, previous)
+      if (asset?.state === 'found') return asset
+    } catch (error) {
+      if (error instanceof Cancelled) throw error
+      this.check()
+    }
+    return previous
   }
 
   async definitionAt(spot, pos) {

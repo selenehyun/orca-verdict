@@ -885,7 +885,7 @@ test('asset imports use the paths and baseUrl of their own project', async () =>
       '@/*': ['../broad/*'],
       '@/images/*': ['../missing/*', '../assets/*', '../later/*'],
       '@assets/*': ['../assets/*'],
-      '@card': ['../assets/card.module.css'],
+      '@card.module.css': ['../assets/card.module.css'],
       '@/exact.svg': ['../assets/logo.svg'],
       '@/gone.svg': ['../missing/gone.svg'],
       '@/escape.svg': ['../../r/assets/logo.svg'],
@@ -898,7 +898,7 @@ test('asset imports use the paths and baseUrl of their own project', async () =>
       "import '@/gone.svg'",
       "import '@/escape.svg'",
       "import '@/link.svg'",
-      "import styles from '@card'",
+      "import styles from '@card.module.css'",
       'styles.card'
     ].join('\n'),
     'assets/logo.svg': '<svg/>', 'later/logo.svg': '<svg/>', 'broad/images/logo.svg': '<svg/>',
@@ -1136,6 +1136,68 @@ test('ordinary definitions keep their original places', async () => {
     ['@/typed.svg', 'typed', 'typed.svg.d.ts:1'],
     ['consume(local)', 'local', 'a.ts:5']
   ]) assert.equal(await definition('a.ts', text, word), want)
+})
+
+test('a root package name does not hide an asset’s declaration', async () => {
+  const { definition } = engine({
+    'package.json': '{"name":"icons","exports":{"./logo.svg":"./package.svg"}}',
+    'tsconfig.json': '{"compilerOptions":{"paths":{"icons/*":["./assets/*"]}}}',
+    'a.ts': "import 'icons/logo.svg'",
+    'assets/logo.svg': '<svg/>', 'package.svg': '<svg/>',
+    'assets/logo.svg.d.ts': 'declare const logo: string\nexport default logo'
+  })
+  assert.equal(await definition('a.ts', 'logo.svg', 'logo'), 'assets/logo.svg.d.ts:1')
+})
+
+const ASSET_WORKSPACE = {
+  'package.json': '{"workspaces":["packages/*"]}',
+  'packages/colors/package.json': '{"name":"colors","exports":{".":"./index.ts","./logo.svg":"./index.ts"}}',
+  'packages/colors/index.ts': 'export const red = 1',
+  'tsconfig.json': '{"files":[],"references":[{"path":"./app/solution.json"}]}',
+  'app/solution.json': '{"files":[],"references":[{"path":"./client.json"}]}',
+  'app/client.json': '{"files":["a.ts"],"extends":"./shared.json"}',
+  'app/shared.json': '{"compilerOptions":{"paths":{"colors/*":["./assets/*"]}}}',
+  'app/assets/logo.svg': '<svg/>',
+  'app/a.ts': "import { red } from 'colors'\nconsole.log(red)"
+}
+
+test('an ordinary workspace import reads only the files needed for its definition', async () => {
+  const { definition, finder } = engine(ASSET_WORKSPACE)
+  const reads: string[] = []
+  const read = finder.io.read
+  finder.io.read = async (paths: string[]) => {
+    reads.push(...paths)
+    return read(paths)
+  }
+  assert.equal(await definition('app/a.ts', "'colors'", 'colors'), 'packages/colors/index.ts:1')
+  assert.deepEqual(reads, ['package.json', 'packages/colors/package.json', 'app/a.ts', 'tsconfig.json', 'app/solution.json', 'packages/colors/index.ts'])
+})
+
+test('an asset setting read failure keeps the package export definition', async () => {
+  const { definition, finder, spot } = engine({ ...ASSET_WORKSPACE, 'app/a.ts': "import 'colors/logo.svg'" })
+  const read = finder.io.read
+  let failure: Error = new Error('config read failed')
+  let attempted = false
+  finder.io.read = async (paths: string[]) => {
+    if (paths.includes('app/client.json')) {
+      attempted = true
+      throw failure
+    }
+    return read(paths)
+  }
+  assert.equal(await definition('app/a.ts', 'logo.svg', 'logo'), 'packages/colors/index.ts:1')
+  assert.equal(attempted, true)
+  failure = new Cancelled()
+  await assert.rejects(finder.definition(spot('app/a.ts', 'logo.svg', 'logo')), (error) => error === failure)
+})
+
+test('an explicit asset with its own declaration does not replace a package export', async () => {
+  const { definition } = engine({
+    ...ASSET_WORKSPACE,
+    'app/a.ts': "import 'colors/logo.svg'",
+    'app/assets/logo.d.svg.ts': 'declare const logo: string\nexport default logo'
+  })
+  assert.equal(await definition('app/a.ts', 'logo.svg', 'logo'), 'packages/colors/index.ts:1')
 })
 
 test('a class of a CSS module leads to its rules, all of them, or nowhere', async () => {
