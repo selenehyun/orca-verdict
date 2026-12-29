@@ -4,7 +4,7 @@ import { join } from 'node:path'
 
 export async function scene({ ev, cdp, conversation, sleep, OUT, mode }) {
   const until = async (expression) => {
-    for (let i = 0; i < 120; i++) {
+    for (let i = 0; i < 400; i++) {
       if (await ev(expression)) return
       await sleep(50)
     }
@@ -22,6 +22,12 @@ export async function scene({ ev, cdp, conversation, sleep, OUT, mode }) {
   await until(has('[data-anchor="btn.ghMerge"]'))
   await shot('before')
   const variant = process.env.STACK_VARIANT ?? 'method'
+  if (variant === 'method') {
+    await ev(`window.__handlers['gh.stack'] = async () => { throw new Error('network') }`)
+    await press('[data-anchor="btn.ghRefresh"]')
+    await until('document.querySelector("#gh-merge-why")?.textContent.includes("스택을 읽지 못했어요")')
+    assert.equal(await ev(`!!document.querySelector('[data-anchor="btn.ghMerge"]')`), false)
+  }
   await ev(`(() => {
     const pr = window.__gh.pr
     const stack = { number: 1, base: 'main', target: 'cart/subtotal', readOnly: false, queued: false, method: 'SQUASH', methods: ['SQUASH', 'REBASE'],
@@ -42,7 +48,8 @@ export async function scene({ ev, cdp, conversation, sleep, OUT, mode }) {
       if (input.mutation.op !== 'mergeStack') return mutate(input)
       window.__stackSent = (window.__stackSent ?? 0) + 1
       const pending = { status: 'pending', uuid: '630b9d5e-3f2a-4f7e-8b0c-2d5f9a8c1e42' }
-      window.__handlers['gh.stack'] = async () => ({ stack, result: window.__stackResult ?? pending })
+      sessionStorage.setItem('stack-result-fixture', JSON.stringify({ stack, result: pending }))
+      window.__handlers['gh.stack'] = async () => { window.__pendingReads = (window.__pendingReads ?? 0) + 1; return { stack, result: window.__stackResult ?? pending } }
       return { stackResult: pending }
     }
   })()`)
@@ -67,7 +74,27 @@ export async function scene({ ev, cdp, conversation, sleep, OUT, mode }) {
   await until('window.__stackSent === 1')
   await press('[data-anchor="stack.merge"]')
   assert.equal(await ev('window.__stackSent'), 1)
-  await ev("window.__stackResult = { status: 'merged' }")
+  await until('window.__pendingReads > 0')
+  await sleep(150)
+  await ev(`Object.defineProperty(document, 'hidden', { configurable: true, value: true }); document.dispatchEvent(new Event('visibilitychange'))`)
+  await ev(`window.__stackResult = { status: 'merged' }`)
+  await sleep(200)
+  assert.equal(await ev('document.querySelector("#stack-merge-note")?.textContent.includes("병합됨")'), false)
+  await until('window.__pendingReads > 0')
+  await sleep(150)
+  await ev(`Object.defineProperty(document, 'hidden', { configurable: true, value: false }); document.dispatchEvent(new Event('visibilitychange'))`)
   await until('document.querySelector("#stack-merge-note")?.textContent.includes("병합됨")')
   assert.equal(await ev('window.__gh.writes.some((write) => write.op === "merge")'), false)
+
+  // Destroy the frame. The stand-in's journal lives outside it, as the worker's does.
+  await ev('window.__previousStackFrame = true')
+  await cdp('Page.reload')
+  await until('!window.__previousStackFrame && !!window.__handlers && !!window.__gh')
+  await ev(`window.__handlers['gh.stack'] = async () => JSON.parse(sessionStorage.getItem('stack-result-fixture'))`)
+  await press('[data-anchor="btn.ghRefresh"]')
+  await until(has('[data-anchor="stack.position"]'))
+  if (await ev('document.body.classList.contains("list-collapsed")')) await press('[data-anchor="header.list"]')
+  await conversation()
+  await until(`document.querySelector('[data-anchor="stack.merge"]')?.getAttribute('aria-disabled') === 'true'`)
+  assert.equal(await ev('window.__gh.writes.length'), 0)
 }
