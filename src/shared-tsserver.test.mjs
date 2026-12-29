@@ -35,6 +35,7 @@ test('a review uses committed TS and JS over the shared socket and recovers with
         const { id, method, params } = JSON.parse(buffer.slice(0, end))
         buffer = buffer.slice(end + 1)
         if (method === 'openView') opened.push(params)
+        if (params?.path === 'pkg/nested.ts') assert.equal(params.config, 'pkg/tsconfig.json')
         const at = { uri: 'file:///__tsd__/root/use.js', range: { start: { line: 0, character: 0 }, end: { line: 0, character: 5 } } }
         const declaration = { uri: 'file:///__tsd__/root/main.ts', range: { start: { line: 0, character: 16 }, end: { line: 0, character: 21 } } }
         const result = method === 'hello' ? { version: 1 } : method === 'openView' ? { viewId: 'sample' } : method === 'references' ? { items: params.includeDeclaration ? [declaration, at] : [], nextCursor: null, truncated: pageLimit } : method === 'definition' ? [params.path === 'main.ts' ? declaration : at] : { contents: { kind: 'markdown', value: '```typescript\n' + (alias ? '(alias) ' : '') + 'function label(): "committed"\n```\n\nA label.' } }
@@ -79,14 +80,15 @@ test('a review uses committed TS and JS over the shared socket and recovers with
   for (reason of ['PACKAGES_DIFFER', 'NOT_READY', 'MEMORY_LIMIT', 'STOPPED']) {
     assert.deepEqual((await ask('type', 'main.ts', 'two')).answer, { state: 'type', signature: 'function label(): number', docs: '' })
   }
+  reason = undefined
   const nested = symbolWorker({
-    'tsconfig.json': '{}', 'pkg/tsconfig.json': '{}', 'pkg/nested.ts': 'export const label = 1\n'
+    'tsconfig.json': '{}', 'pkg/tsconfig.json': '{"files":["nested.ts"]}', 'pkg/nested.ts': 'export const label = 1\n'
   }, undefined, (why) => fallback.push(why))
   t.after(() => nested.dispose())
   const viewCount = opened.length
   assert.deepEqual((await nested.find({
     id: 'nested', want: 'type', where: { ref: nested.after }, spot: { path: 'pkg/nested.ts', line: 1, col: 14, word: 'label' }
-  })).answer, { state: 'type', signature: 'const label: 1', docs: '' })
-  assert.equal(opened.length, viewCount)
-  assert.deepEqual(fallback, ['PAGE_SCOPE', 'PACKAGES_DIFFER', 'NOT_READY', 'MEMORY_LIMIT', 'STOPPED', 'PROJECT_SCOPE'].map((value) => 'symbols shared fallback: ' + value))
+  })).answer, { state: 'type', signature: '(alias) label(): "committed"\nimport label', docs: 'A label.' })
+  assert.equal(opened.length, viewCount + 1)
+  assert.deepEqual(fallback, ['PAGE_SCOPE', 'PACKAGES_DIFFER', 'NOT_READY', 'MEMORY_LIMIT', 'STOPPED'].map((value) => 'symbols shared fallback: ' + value))
 })

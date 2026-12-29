@@ -163,6 +163,7 @@ declare module 'node:test' {
   }
 }
 declare module 'node:module' {
+  export function createRequire(filename: string | URL): (id: string) => unknown
   export function syncBuiltinESMExports(): void
 }
 declare module 'node:v8' {

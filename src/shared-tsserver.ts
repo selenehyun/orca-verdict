@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process'
+import { createRequire } from 'node:module'
 import { connect, type Socket } from 'node:net'
 import { homedir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
@@ -6,6 +7,7 @@ import { isTreePath } from './format'
 import type { SymbolAnswer, SymbolPlace, SymbolSpot } from './protocol'
 import type { Source } from './symbols'
 import { run } from './git'
+import { committedProject } from './symbol-project.mjs'
 
 const WAIT = 10_000
 const PAGE_ROWS = 200
@@ -79,12 +81,15 @@ function dial(path: string, signal: AbortSignal): Promise<ReturnType<typeof rpc>
   })
 }
 
-function hoverAnswer(result: { contents: { value: string } } | null, word: string): SymbolAnswer {
-  if (!result) throw new ServerError('UNCERTAIN')
+function hoverAnswer(result: { contents: { value: string } } | null, word: string, configured: boolean): SymbolAnswer {
+  if (!result) {
+    if (configured) return { state: 'none' }
+    throw new ServerError('UNCERTAIN')
+  }
   const match = /^```(?:typescript|javascript|ts|js)\r?\n([\s\S]*?)\r?\n```(?:\r?\n|$)/.exec(result.contents.value)
   if (!match) throw new ServerError('PROTOCOL')
   let signature = match[1].replace('module "/__tsd__/root/', 'module "')
-  if (/(?:^|: )any(?:\[\])?$/.test(signature)) throw new ServerError('UNCERTAIN')
+  if (!configured && /(?:^|: )any(?:\[\])?$/.test(signature)) throw new ServerError('UNCERTAIN')
   if (signature.startsWith('(alias) ') && !/\nimport\s/.test(signature)) {
     signature = signature.replace(/^\(alias\) function /, '(alias) ') + '\nimport ' + word
   }
@@ -133,15 +138,31 @@ export function sharedTypeScript(life: AbortSignal, log: (text: string) => void)
     }
   }
 
-  const configs = new WeakMap<Source, Promise<string[]>>()
-  async function projectConfigs(source: Source, signal: AbortSignal) {
-    let found = configs.get(source)
-    if (!found) {
-      found = source.tree(signal).then((files) => files.filter((file) => CONFIG.test(file)))
-      configs.set(source, found)
-      void found.catch(() => configs.delete(source))
+  const configs = new WeakMap<Source, { tree: Promise<Set<string>>; selected: Map<string, Promise<string | null | undefined>> }>()
+  async function projectOf(source: Source, path: string, want: string, stop: AbortSignal) {
+    let state = configs.get(source)
+    if (!state) {
+      const tree = source.tree(stop).then((files) => new Set(files))
+      state = { tree, selected: new Map() }
+      configs.set(source, state)
+      void tree.catch(() => configs.delete(source))
     }
-    return found
+    const tree = await state.tree
+    if (want === 'usages') {
+      if ([...tree].filter((file) => CONFIG.test(file)).length !== 1) throw new ServerError('PROJECT_SCOPE')
+      return undefined
+    }
+    let selected = state.selected.get(path)
+    if (!selected) {
+      const ts = createRequire(import.meta.url)('../vendor/typescript/typescript.cjs')
+      selected = committedProject(ts, source, tree, path, stop)
+      state.selected.set(path, selected)
+      const selectedPaths = state.selected
+      void selected.catch(() => selectedPaths.delete(path))
+    }
+    const config = await selected
+    if (config === null) throw new ServerError('PROJECT_SCOPE')
+    return config
   }
 
   type View = { id: Promise<string>; source: string; refs: Promise<unknown> }
@@ -170,10 +191,7 @@ export function sharedTypeScript(life: AbortSignal, log: (text: string) => void)
       const timeout = AbortSignal.timeout(30_000)
       try {
         if (loaded && !p?.views.has(key)) return
-        const configPaths = await projectConfigs(source, stop)
-        const ancestors = configPaths.filter((file) => !file.includes('/') || spot.path.startsWith(file.slice(0, file.lastIndexOf('/') + 1)))
-        // Nested configs can bind the same file under different path mappings. Legacy also searches projects outside the active one.
-        if (ancestors.length > 1 || want === 'usages' && (configPaths.length !== 1 || ancestors.length !== 1)) throw new ServerError('PROJECT_SCOPE')
+        const config = await projectOf(source, spot.path, want, stop)
         stop.throwIfAborted()
         p = panels.get(panel)
         if (loaded && !p?.views.has(key)) return
@@ -211,11 +229,11 @@ export function sharedTypeScript(life: AbortSignal, log: (text: string) => void)
           }
         }
         const position = { line: spot.line - 1, character: spot.col - 1 }
-        const params = { viewId: await view.id, path: spot.path, position }
-        if (want === 'type') return { answer: hoverAnswer(await conn.ask('hover', params, signal), spot.word) }
+        const params = { viewId: await view.id, path: spot.path, position, ...(config ? { config } : {}) }
+        if (want === 'type') return { answer: hoverAnswer(await conn.ask('hover', params, signal), spot.word, !!config) }
         const take = async () => {
           const definitions = await conn.ask<Location[] | null>('definition', params, signal) ?? []
-          if (!definitions.length) throw new ServerError('UNCERTAIN')
+          if (!definitions.length && !config) throw new ServerError('UNCERTAIN')
           if (want === 'definition') return definitions
           if (definitions.every((at) => location(at).library)) return definitions
           // The compiler also calls an import alias a declaration. The review counts aliases as usages.
@@ -234,6 +252,7 @@ export function sharedTypeScript(life: AbortSignal, log: (text: string) => void)
         const result = want === 'usages' ? view.refs.then(take) : take()
         if (want === 'usages') view.refs = result.catch(() => {})
         const locations = await result
+        if (want === 'definition' && !locations.length) return { answer: { state: 'none' } }
         const targets = locations.map(location)
         const paths = [...new Set(targets.filter((at) => !at.library).map((at) => at.path))]
         if (targets.length && !paths.length) return { answer: targets[0]?.library ? { state: 'library', name: targets[0].library } : { state: 'none' } }
