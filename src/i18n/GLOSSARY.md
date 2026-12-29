@@ -26,6 +26,7 @@ Severity names are not here: each review declares its own scale (`scale[].label`
 | walkthrough | Step-by-step | 단계별 설명 | ステップ説明 | 分步讲解 | Paso a paso | Pas à pas | Passo a passo |
 | ask box (question or check) | Ask | 질문 | 質問 | 提问 | Preguntar | Demander | Perguntar |
 | ask about a selection (opens the ask box quoting it) | Ask about the selection | 선택한 코드로 질문하기 | 選択したコードで質問 | 就所选代码提问 | Preguntar sobre la selección | Demander sur la sélection | Perguntar sobre a seleção |
+| a code name’s type | type | 타입 | 型 | 类型 | tipo | type | tipo |
 | check (investigate) | check | 확인 | 確認 | 核实 | comprobación | vérification | verificação |
 | verdict | True / Not true / Couldn't tell | 사실 / 사실 아님 / 확인 불가 | 事実 / 事実ではない / 判定不能 | 属实 / 不属实 / 无法判断 | Cierto / No es cierto / No se pudo saber | Vrai / Faux / Impossible à dire | Verdadeiro / Falso / Não deu para saber |
 | verification failed | Verification failed | 검증 실패 | 検証失敗 | 校验失败 | Verificación fallida | Vérification échouée | Falha na verificação |

@@ -275,6 +275,7 @@ export const en = {
   'symbols.unsure': "{n, plural, one {# more place couldn't be checked.} other {# more places couldn't be checked.}}",
   'symbols.library': "{name} is defined in {library}, outside this repository.",
   'symbols.unknown': "Couldn't determine where {name} is defined. Its type is missing or not known here.",
+  'symbols.loadingType': 'Looking up the type…',
   'symbols.noType': "Couldn't determine the type of {name}.",
   'symbols.unknownWhy': "Couldn't determine where {name} is defined: {why}.",
   'symbols.typeWhy': "Type unknown: {why}.",

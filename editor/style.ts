@@ -216,9 +216,10 @@ span.unverified-why { margin-left: 8px; }
 .answer-row { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; padding-left: 10px; border-left: 2px solid var(--line); }
 .answer-head { font-size: 11px; color: var(--orca-muted-foreground); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .more-coming { margin-left: 6px; }
-.spin { display: inline-block; width: 8px; height: 8px; border: 1.5px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin 1s linear infinite; vertical-align: -1px; }
+.spin, .monaco-hover .codicon-loading { display: inline-block; width: 8px; height: 8px; border: 1.5px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin 1s linear infinite; vertical-align: -1px; }
 @keyframes spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
+.monaco-hover .codicon-loading::before { content: none; }
+@media (prefers-reduced-motion: reduce) { .spin, .monaco-hover .codicon-loading { animation: none; } }
 .answer-text { font-size: 12.5px; }
 .answer-row .progress { font-size: 12px; color: var(--orca-muted-foreground); display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 .answer-row .progress .link { margin-left: 8px; }

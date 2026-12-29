@@ -404,6 +404,11 @@
 11 THEME=light node scripts/shots/real.mjs off symbols split symbols
 9 THEME=dark node scripts/shots/real.mjs off symbols unified symbols types
 9 THEME=light node scripts/shots/real.mjs off symbols split symbols types
+5 THEME=light node scripts/shots/real.mjs off symbols split symbols types-progress
+5 THEME=dark node scripts/shots/real.mjs off symbols split symbols types-progress
+5 THEME=dark node scripts/shots/real.mjs off symbols unified symbols types-progress
+8 THEME=light node scripts/shots/real.mjs off symbols split symbols types-lifecycle
+9 THEME=dark node scripts/shots/real.mjs off symbols unified symbols types-lifecycle
 7 THEME=dark W=320 node scripts/shots/real.mjs off symbols unified symbols types
 12 THEME=dark node scripts/shots/real.mjs off reach unified reach
 12 THEME=light W=1800 node scripts/shots/real.mjs off reach split reach
