@@ -6,7 +6,7 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 
 ## What every zone relies on
 
-`render()` in `editor/main.ts` draws all zones again, each into its slot (`top`, `hint`, `list`, `bar`, `overlay`) or its element (`diffEl`, `walkEl`, the wide comment). Around that:
+`render()` in `editor/main.ts` draws all zones again. The review root (`editor/review-root.tsx`) owns the body layout and draws the header, reading order, hint, list, bottom bar and load error through portals into the existing slots. Each portal commits where the caller needs its DOM for focus, scroll or measurement. When a slot throws during a React draw, the other slots stay mounted and the failed slot tries again on its next draw. Monaco still owns its editor elements and the open forms and dialogs keep their own mounts. Around that:
 
 | Promise | Kept by | Scene |
 | --- | --- | --- |
@@ -34,7 +34,7 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 
 ## Who owns what in a zone in React
 
-- **Where it is drawn:** `drawIn` in `editor/ui.tsx` keeps one React root per box that is on the page anyway: `.zone-inner` for the cards of one line, `.gh-top` and `.loose` of a file, `.conv-item`. At full width each entry is its own box (`elementOf`), as an entry shown again is the same one. No box is added for React, and Monaco moves the box with its root. A part that still makes its own elements goes in with `Own`, which adds nothing around it. React draws Markdown blocks and inline text for comments, answers and file preview. Decoded pictures, Mermaid and a snippet's Monaco keep their adapters.
+- **Where it is drawn:** `drawIn` in `editor/ui.tsx` keeps one React root per box that is on the page anyway: `.zone-inner` for the cards of one line, `.gh-top` and `.loose` of a file, `.conv-item`. At full width each entry is its own box (`elementOf`), as an entry shown again is the same one. No box is added for React, and Monaco moves the box with its root. A part that still makes its own elements goes in with `Own`, which adds nothing around it. React draws Markdown blocks and inline text for comments, answers and file preview. For Mermaid it also draws the figure, its controls and its status, with the rendered SVG in its own slot. Decoded pictures and a snippet's Monaco keep their adapters.
 - **Elements:** each draw makes them anew, so the rules above hold unchanged. Only the walkthrough's open ask box, its list of files and the heads of the files stay (`drawOver`). A button that stays must be named in `leftFocus` (`main.ts`), as those in the bottom bar and in the heads are: else it keeps the focus after a click, and the next `Space` presses it again. Nothing is kept with `useState`, as the next draw would lose it.
 - **Text:** the desk's (`desk.drafts`) or the open card's (`draft`). The box is uncontrolled: `TextBox` makes it, and `wireBox` in `github.ts` fills it, listens to it and keeps its caret. A new one is scrolled to where its text was (`keepScroll`).
 - **Text composition:** no draw comes while one is open (`waitsForText`), so no box sees one end.

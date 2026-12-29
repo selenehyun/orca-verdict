@@ -839,13 +839,17 @@ if (process.argv[5] === 'opening-press') await cdp('Page.addScriptToEvaluateOnNe
 if (process.argv[5] === 'keys') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: 'window.__refuseSettings = true' })
 // A review of 300 files, 25 of them open with a finding, the first one far down. The page's clock goes on by its frames and by each time the
 // diff is asked for its width, as each can lay out every file. One read takes longer than an opening settles, as on a slow computer.
-if (process.argv[5] === 'large-open') {
+if (['large-open', 'review-slots'].includes(process.argv[5])) {
   const files = Array.from({ length: 300 }, (_, i) => ({ path: `src/part${String(i).padStart(3, '0')}.ts`, hunks: [{ header: '@@ -1,2 +1,2 @@', lines: [
     { type: 'del', oldNo: 1, text: `export const part = ${i}` }, { type: 'add', newNo: 1, text: `export const part = ${i + 1}` }, { type: 'ctx', oldNo: 2, newNo: 2, text: '' }] }] }))
   const findings = files.slice(-25).map(({ path }, i) => ({ id: `large-${i}`, file: path, line: 1, severity: 'major', title: `Finding ${i}`, message: 'Seeded.', thread: [] }))
   const large = JSON.stringify({ version: 3, title: 'Large', summary: '', status: 'open', repo: { base: 'main', head: 'large' }, files, findings, notes: [] })
   await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `{
     sessionStorage.setItem('review-document', ${JSON.stringify(large)})
+    ${process.argv[5] === 'review-slots' ? `requestAnimationFrame(function firstReview() {
+      if (document.querySelectorAll('.file-head .name').length === 300 && document.querySelector('#card-large-0')) window.__reviewOpenedAt = performance.now()
+      else requestAnimationFrame(firstReview)
+    })` : `
     let now = 0
     window.__frames = 0
     performance.now = () => now
@@ -853,6 +857,7 @@ if (process.argv[5] === 'large-open') {
     requestAnimationFrame(frame)
     const { get } = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetWidth')
     Object.defineProperty(HTMLElement.prototype, 'offsetWidth', { configurable: true, get() { if (this.classList.contains('diff')) now += 2000; return get.call(this) } })
+    `}
   }` })
 }
 if (process.argv[5] === 'margin') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `sessionStorage.setItem('review-document', ${JSON.stringify((await import('./margin-scene.mjs')).seed())})` })
@@ -974,6 +979,10 @@ if (process.argv[5] === 'start-together') {
 if (process.argv[5] === 'cursor-off') {
   await cursorOff({ ev, cdp, mouse, click, drag, key, sleep, MOD, OUT, only: process.argv[6] })
   process.exit(0)
+}
+if (process.argv[5] === 'review-slots') {
+  await (await import('./review-slots-scene.mjs')).scene({ ev, cdp, sleep, OUT, logs, click, mode: process.argv[6] })
+  ws.close(); chrome.kill(); process.exit(0)
 }
 // PERSIST=1 node real.mjs off sample unified|split large-open: a large review opens at its first finding too, and the split view follows the width.
 if (process.argv[5] === 'large-open') {

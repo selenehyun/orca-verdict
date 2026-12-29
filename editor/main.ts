@@ -21,7 +21,6 @@ import { openCursorSettings } from './cursor-settings'
 import { openEditorSettings } from './editor-settings'
 import { createElement as jsx } from '../vendor/react/react.js'
 import { ReviewLoadError } from './launcher'
-import { createRoot, flushSync, type Root } from '../vendor/react/react-dom.js'
 import { drawWindow, dropWindow, windowDialog } from './window'
 import { onFrame, onFull, PIECE, bindSettles, frameRequest, ofTab, pendingActions, sent, tab, waits, whole, why, store } from './pending'
 import { showMoves } from './moved'
@@ -50,6 +49,8 @@ import { appearDialog } from './appear'
 import { wireTips } from './tip'
 import { orcaCss } from '../vendor/orca-ui/orca-ui.js'
 import { clearBar, showBar } from './bar'
+import { drawSlot } from './review-root'
+import { mountReviewSlots } from './ui'
 import { clearHeader, showHeader } from './header'
 import { drawAway, type LostText, showHint } from './hint'
 import { againBusy, bindKeys, carryCardHeights, lastHandoff, listenHandoff, openFinish, offersAgain, updateQuestionFeedback } from './cards'
@@ -1587,7 +1588,7 @@ export const readingOrder = mountReviewOrder(orderSlot, {
     savePrefs()
   }
 })
-document.body.replaceChildren(slots.top, orderSlot, slots.hint, h('div', { class: 'body' }, slots.list, diffEl, walkEl), slots.bar, slots.overlay)
+mountReviewSlots([slots.top, orderSlot, slots.hint], [slots.list, diffEl, walkEl], [slots.bar, slots.overlay])
 
 // ---- coming back to the tab ----
 // Orca mounts only the shown file tab's editor, so switching tabs drops this frame and coming back is a fresh
@@ -2646,10 +2647,11 @@ setInterval(() => {
 }, 30_000)
 document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && tickCommentTimes())
 
-let reviewLoadError: Root | undefined
+let reviewLoadError = false
 function closeReviewLoadError() {
-  reviewLoadError?.unmount()
-  reviewLoadError = undefined
+  if (!reviewLoadError) return
+  drawSlot(slots.overlay, null)
+  reviewLoadError = false
 }
 function renderError(errors: string[], retry?: () => void) {
   closeOpenForm()
@@ -2657,8 +2659,8 @@ function renderError(errors: string[], retry?: () => void) {
   clearBar()
   closeReviewLoadError()
   slots.overlay.replaceChildren()
-  reviewLoadError = createRoot(slots.overlay)
-  flushSync(() => reviewLoadError!.render(jsx(ReviewLoadError, { errors, retry })))
+  reviewLoadError = true
+  drawSlot(slots.overlay, jsx(ReviewLoadError, { errors, retry }))
 }
 
 /** The files' lines when the review has none (an agent wrote it without hunks): each file head says

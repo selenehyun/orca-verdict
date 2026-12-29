@@ -2,7 +2,6 @@
 // The header: the PR, the agent session, the review skills, the progress and the checks. render() draws it (showHeader) from the state as
 // it is then. The menus of the agent and of the way to merge are their own elements on the page (github.ts); the gear is the cursor's.
 import { useState } from '../vendor/react/react.js'
-import { createRoot, flushSync, type Root } from '../vendor/react/react-dom.js'
 import { MCP_NAME } from '../src/build.mjs'
 import { keyLabel, modEnter } from '../src/cursor/geometry'
 import { progress } from '../src/decisions'
@@ -19,16 +18,15 @@ import { cursor, hub, openMode, skills, slots, toggleList } from './main'
 import { StackHeader } from './stack'
 import { Btn, BusyBtn } from './ui'
 import { checksPill } from './walk'
+import { drawSlot } from './review-root'
 
-let root: Root | undefined
 let made = 0
 /** With new elements each time (the key), as showBar. What asks for more is asked here, not while React draws. */
 export function showHeader(r: Review, folded: boolean) {
   const parts = { gh: hub.header(), session: hub.sessionChip(), menu: skills.button(), chips: skills.chips(), checks: checksPill(r), gear: cursor?.controls() }
-  root ??= createRoot(slots.top)
   const popover = () => slots.top.querySelector<HTMLElement>('.skills-pop, .checks-pop')
   const old = popover(), was = old?.className, at = old?.scrollTop ?? 0
-  flushSync(() => root!.render(<Header key={++made} r={r} folded={folded} {...parts} />))
+  drawSlot(slots.top, <Header key={++made} r={r} folded={folded} {...parts} />)
   const now = popover()
   placeChecks()
   if (now && now.className !== was) appear(now)
@@ -44,7 +42,7 @@ function placeChecks() {
   pop.style.maxHeight = `${innerHeight - bottom - 10}px`
 }
 addEventListener('resize', placeChecks)
-export const clearHeader = () => flushSync(() => root?.render(null))
+export const clearHeader = () => drawSlot(slots.top, null)
 
 type Shown<T> = NonNullable<T>
 type Parts = {

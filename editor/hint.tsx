@@ -2,7 +2,6 @@
 // The hint line: what stands between the header and the code. render() draws it (showHint) from the state as it is then; the line of
 // unsent texts comes after the diff, whose boxes it asks for (drawAway).
 import { Fragment, type ReactNode } from '../vendor/react/react.js'
-import { createRoot, flushSync, type Root } from '../vendor/react/react-dom.js'
 import { cameText, type Review } from '../src/format'
 import type { PrChoice } from '../src/gh-model'
 import { ariaKey, codeOf, type Key, keyOf, t, text as textOf } from '../src/i18n'
@@ -15,17 +14,17 @@ import { bindTo, binding, boundFile, came, choices, diskChanged, type hub, rebin
 import { discardUnsent, submitting, unsent } from './sync'
 import { Btn, BusyBtn } from './ui'
 import { deltaLine, stepDelta } from './walk'
+import { drawSlot } from './review-root'
 
-let root: Root | undefined
 let made = 0
 let awayMade = 0
 let above: ReactNode
 let below: ReactNode
 /** It keeps the last draw's line until this draw's boxes are there to ask (drawAway), so the diff keeps its height. */
 let away: ReactNode
-const draw = () => flushSync(() => (root ??= createRoot(slots.hint)).render(
+const draw = () => drawSlot(slots.hint,
   <Fragment key={made}>{above}<div className="gh-away-room">{away}</div>{below}</Fragment>
-))
+)
 /** With new elements each time (the key), as showBar. `lost`: texts no key opens here; `narrow`: why the list or the split view is folded. */
 export function showHint(r: Review, gh: ReturnType<typeof hub.banners>, lost: LostText[], narrow?: 'narrow.folded' | 'narrow.split') {
   made++
