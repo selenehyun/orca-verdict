@@ -1029,8 +1029,8 @@ if (process.argv[5] === 'opening-press') {
   process.exit(0)
 }
 if (process.argv[5] === 'moved-travel') {
-  const listen = (fn) => {
-    const receive = (e) => { const { method, params } = JSON.parse(e.data); if (method === 'Page.screencastFrame') fn(params) }
+  const listen = (fn, method = 'Page.screencastFrame') => {
+    const receive = (e) => { const d = JSON.parse(e.data); if (d.method === method) fn(d.params) }
     ws.addEventListener('message', receive)
     return () => ws.removeEventListener('message', receive)
   }

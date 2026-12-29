@@ -457,7 +457,7 @@ At one spot, an old line and a new one with text in them are one edited line, pa
 
 Press what changed to go to the first such spot, and again for the next one. It is a stop of its own for `Tab`, only where something changed, and keeps the keyboard, so `Enter` goes on. Where lines were only added, the old place has none to show, so it goes to them at the new place.
 
-**View new place** and **View old place** bring the block along. Matching lines stay readable while their numbers and signs change, and inserted or removed rows open or close. The page takes the shorter view of a long distance. Blocks that are too large or cannot be lined up use a simpler move. With reduced motion the other end opens without animation. The keyboard and screen reader go to the real title when the move ends.
+**View new place** and **View old place** bring the block along. Matching lines stay readable while their numbers and signs change, and inserted or removed rows open or close. The page takes the shorter view of a long distance. Blocks that are too large, take too long to prepare or cannot be lined up go directly to the other end. With reduced motion the other end opens without animation. The keyboard and screen reader go to the real title when the move ends.
 
 At the new place, each line that was dropped on the way, and the old text of an edited one, shows as a removed line where it was. It has no line number, as it is no line of this file: copied code, comments and questions leave it out, and a selection may go across it. Only **Copy deleted line** in the menu beside it copies it. In Split it stands on the old side, beside the filler or the line that took its place. The old place keeps its red lines and shows nothing twice.
 

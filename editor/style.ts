@@ -631,7 +631,9 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 .moved-travel-ground { position: fixed; z-index: 9; pointer-events: none; background: color-mix(in srgb, var(--moved) var(--tint-line), var(--orca-background)); }
 .moved-strip { contain: strict; position: absolute; inset: 0 0 auto; overflow: hidden; transform-origin: top left; }
 .moved-strip > .host { position: absolute; }
-.moved-morph-edge { position: absolute; inset: 0 auto 0 0; width: 4px; background: var(--move-side); }
+.moved-morph-edge { position: absolute; inset: 0 auto 0 0; width: 4px; transform-origin: top; }
+.moved-morph-old { background: var(--del); }
+.moved-morph-new { background: var(--add); }
 @media (forced-colors: active) { .moved-side-glyph { border: 1px solid currentColor; } }
 .moved-title > * { flex: none; }
 .moved-title svg { display: block; pointer-events: none; }

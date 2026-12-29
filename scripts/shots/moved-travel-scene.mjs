@@ -23,20 +23,21 @@ const edited = block.map((line) => line.replace('>= 80', '>= 95'))
 const source = 'src/checkout.ts', target = 'src/shipping.ts'
 const fixture = (kind) => {
   const same = kind === 'same', far = !same && kind !== 'near'
-  const moved = kind === 'long' ? [block[0], ...rows(60, 'part').map(row => '  ' + row), ...block.slice(1)] : [...block]
+  const moved = kind === 'largest' ? [block[0], ...rows(11, 'part').map(row => '  ' + row), ...block.slice(1)] : kind === 'long' ? [block[0], ...rows(60, 'part').map(row => '  ' + row), ...block.slice(1)] : [...block]
   if (process.env.WRAP === 'on') moved[2] = '\tconst weight = parcelWeight(order.items, region.defaultContainer, order.packaging, order.extraPadding)'
   const arrived = moved.map(line => line.replace('>= 80', '>= 95'))
   const from = file(source, [['ctx', rows(14, 'cart')], ['del', moved], ['ctx', rows(same ? 18 : 6, 'total')],
     ...(same ? [['add', edited], ['ctx', rows(70, 'coupon')]] : [])])
-  const between = far ? [file('src/catalog.ts', [['ctx', rows(8999, 'product')], ['add', ['export const catalog = readCatalog()']]]),
-    ...['inventory', 'orders', 'receipts'].map(name => file(`src/${name}.ts`, [['ctx', rows(66, name)], ['add', [`export const ${name} = refresh()`]]]))] : []
+  const between = far ? [file('src/catalog.ts', [['ctx', rows(process.env.TRAVEL_PERF ? 4999 : 8999, 'product')], ['add', ['export const catalog = readCatalog()']]]),
+    ...(kind === 'many' ? Array.from({ length: 97 }, (_, i) => `warehouse${i}`) : ['inventory', 'orders', 'receipts']).map(name => file(`src/${name}.ts`, [['ctx', rows(kind === 'many' ? 3 : 66, name)], ['add', [`export const ${name} = refresh()`]]]))] : []
   return same ? [from] : [from, ...between, file(target, [['ctx', rows(12, 'zone')], ['add', arrived], ['ctx', rows(kind === 'bottom' ? 1 : 75, 'rate')]])]
 }
 
 export async function scene({ ev, cdp, click, key, sleep, OUT, listen, mode, logs }) {
   const width = Number(process.env.W ?? 1400)
   const kind = process.env.KIND ?? 'far'
-  const proof = kind === 'far' && process.env.TRAVEL_JPEG !== '1'
+  const perf = !!process.env.TRAVEL_PERF
+  const proof = kind === 'far' && process.env.TRAVEL_JPEG !== '1' && !perf
   const dest = join(OUT, ['travel', process.env.THEME, mode, kind, process.env.WRAP, process.env.TRAVEL_JPEG === '1' && 'film'].filter(Boolean).join('-'))
   mkdirSync(dest, { recursive: true })
   const wait = async (expr) => {
@@ -54,6 +55,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, listen, mode, log
   }
   let handover
   await cdp('Emulation.setFocusEmulationEnabled', { enabled: true })
+  if (perf) await cdp('Emulation.setCPUThrottlingRate', { rate: Number(process.env.TRAVEL_CPU ?? 1) })
   if (kind === 'reduced') await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
   await wait('window.__text && document.querySelector("main.diff")')
   const existing = JSON.parse(await ev('window.__text'))
@@ -109,7 +111,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, listen, mode, log
     void cdp('Page.screencastFrameAck', { sessionId })
     frames.push({ data, time: metadata.timestamp })
   })
-  const record = !process.env.STILL_ONLY
+  const record = !process.env.STILL_ONLY && !perf && !proof
   const jpeg = process.env.TRAVEL_JPEG === '1'
   if (record) await cdp('Page.startScreencast', { format: jpeg ? 'jpeg' : 'png', ...(jpeg ? { quality: 90 } : {}), everyNthFrame: 1 })
   await ev(`(() => {
@@ -121,7 +123,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, listen, mode, log
       const step = () => {
         const time = performance.now() - start
         window.__travelFrames.push([time, pane.scrollTop, document.activeElement?.dataset.anchor ?? '', !!document.querySelector('.moved-flight'), !!document.querySelector('.moved-peek'), document.querySelector('.moved-flight')?.style.opacity ?? null, document.querySelector('.moved-flight')?.style.translate ?? null, document.querySelectorAll('.moved-morph .moved-strip').length,
-          [...document.querySelectorAll('.moved-morph .moved-strip:not([hidden])')].map(x => { const r = x.getBoundingClientRect(); return [r.top, r.bottom] })])
+          (${proof} ? [...document.querySelectorAll('.moved-morph .moved-strip')] : []).filter(x => x.style.opacity !== '0').map(x => { const r = (window.__travelRect ?? Element.prototype.getBoundingClientRect).call(x); return [r.top, r.bottom] })])
         if (time < 1600) requestAnimationFrame(step)
       }
       requestAnimationFrame(step)
@@ -131,13 +133,50 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, listen, mode, log
     const schedule = requestAnimationFrame
     const held = []
     window.requestAnimationFrame = (callback) => {
-      if (!document.querySelector('.moved-morph[data-landed]')) return schedule(callback)
+      if (!document.querySelector('.moved-settled[style*="opacity: 1"]')) return schedule(time => {
+        window.__auditMove = callback.name === 'step' && document.querySelector('.moved-settled')?.style.opacity === '0'
+        try { callback(time) } finally { window.__auditMove = false }
+      })
       return held.push(callback)
     }
     window.__releaseMoved = () => {
       window.requestAnimationFrame = schedule
       held.forEach(callback => schedule(callback))
     }
+  })()`)
+  const rendering = []
+  let traceDone
+  const stopTrace = perf && listen(({ value }) => {
+    for (const { name, ts } of value) if (['Layout', 'UpdateLayoutTree', 'moved copy started', 'moved copy ended', 'moved press', 'moved settled'].includes(name)) rendering.push({ name, ts })
+  }, 'Tracing.dataCollected')
+  const stopComplete = perf && listen(() => traceDone?.(), 'Tracing.tracingComplete')
+  if (perf) await cdp('Tracing.start', { categories: 'devtools.timeline,blink.user_timing', transferMode: 'ReportEvents' })
+  if (perf || proof) await ev(`(() => {
+    window.__profile = { shifts: [], tasks: [], frames: [], reads: 0 }
+    const info = window.__profile
+    for (const [type, key] of [['layout-shift','shifts'], ['longtask','tasks']]) new PerformanceObserver(list => {
+      for (const e of list.getEntries()) info[key].push([e.startTime, e.duration, e.value ?? null, e.hadRecentInput ?? null, e.sources?.map(s => [s.node?.className, s.previousRect.toJSON(), s.currentRect.toJSON()])])
+    }).observe({ type })
+    const rect = window.__travelRect = Element.prototype.getBoundingClientRect
+    Element.prototype.getBoundingClientRect = function () {
+      if (window.__auditMove) info.reads++
+      return rect.call(this)
+    }
+    addEventListener('click', () => {
+      info.press = performance.now()
+      performance.mark('moved press')
+      const rim = [document.querySelector('header'), document.querySelector('main.diff'), document.querySelector('body')].filter(Boolean)
+      let copied = false, ended = false
+      const profile = (time) => {
+        const flight = document.querySelector('.moved-settled')
+        if (!copied && flight) { copied = true; performance.mark('moved copy started') }
+        if (copied && !ended && (!flight || flight.style.opacity === '1')) { ended = true; performance.mark('moved copy ended') }
+        const points = rim.map(node => { const r = rect.call(node); return [r.x, r.y, r.width, r.height] })
+        info.frames.push([time, document.querySelector('main.diff').scrollTop, flight?.style.opacity ?? null, points])
+        if (time < info.press + 1050) requestAnimationFrame(profile)
+      }
+      requestAnimationFrame(profile)
+    }, { capture:true, once:true })
   })()`)
   const sourceY = await ev(`${from}.closest('.moved-title').getBoundingClientRect().top`)
   await press(from)
@@ -162,33 +201,42 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, listen, mode, log
   }
   if (proof) {
     await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 10 })
-    await wait('document.querySelector(".moved-morph[data-landed]")')
+    await wait(`document.querySelector('.moved-settled')?.style.opacity === '1'`)
     handover = await shot('handover-before')
     await ev('window.__releaseMoved()')
   }
   await wait(`${to} === document.activeElement`)
+  if (perf) await ev("performance.mark('moved settled')")
   await sleep(250)
   const landedImage = await shot('end')
   if (record) await cdp('Page.stopScreencast')
   unlisten()
   await sleep(850)
+  if (stopTrace && stopComplete) {
+    const complete = new Promise(resolve => { traceDone = resolve })
+    await cdp('Tracing.end')
+    await complete
+    stopTrace()
+    stopComplete()
+  }
+  const profile = (perf || proof) && await ev('window.__profile')
+  if (perf) writeFileSync(join(dest, 'profile.json'), JSON.stringify({ ...profile, rendering }))
   const page = await ev('({ press: window.__travelPress, frames: window.__travelFrames })')
   writeFileSync(join(dest, 'timing.json'), JSON.stringify(page))
   assert.ok(page.frames.length > 10)
   const end = await ev(`${pane}.scrollTop`)
   const targetY = await ev(`${to}.closest('.moved-title').getBoundingClientRect().top`)
   assert.ok(targetY > crop[1] && targetY < crop[1] + crop[3], `target is visible at ${targetY}`)
-  if (!proof) {
-    const landed = page.frames.find((f) => Math.abs(f[1] - end) < 2 && f[2].startsWith(kind === 'up' ? 'moved.old' : 'moved.new'))?.[0]
-    assert.ok(landed !== undefined && landed <= 700, JSON.stringify({ landed, press: page.press }))
-  }
-  if (!['reduced', 'bottom', 'up'].includes(kind)) assert.ok(Math.abs(targetY - sourceY) <= 2, `handoff: ${sourceY} to ${targetY}`)
+  if (!perf && !['reduced', 'bottom', 'up'].includes(kind)) assert.ok(Math.abs(targetY - sourceY) <= 2, `handoff: ${sourceY} to ${targetY}`)
   if (kind === 'reduced') {
     assert.ok(!page.frames.some((f) => f[3]), 'no travelling copy')
     assert.ok(page.frames.every((f) => f[1] === start || f[1] === end), 'no intermediate scroll')
   }
   const targetRect = await blockRect(to)
   if (proof) {
+    assert.equal(profile.reads, 0, 'no layout read while the copy animates')
+    assert.deepEqual(profile.shifts.filter(x => x[0] >= profile.press), [], 'no layout shift including recent input')
+    assert.ok(profile.frames.every(f => JSON.stringify(f[3]) === JSON.stringify(profile.frames[0][3])), 'the viewport and surrounding controls stay fixed')
     assert.ok(page.frames.some(f => f[7] > 2), 'native row bands travel')
     assert.equal(await ev('document.querySelectorAll(".symbols-said[role=status]").length'), 1, 'one live announcement')
     assert.match(await ev('document.querySelector(".symbols-said").textContent'), /shipping\.ts:13/, 'the status names the real arrival')

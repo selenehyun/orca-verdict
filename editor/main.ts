@@ -361,9 +361,8 @@ const jumping = () => !!travelling || performance.now() - jumpedAt < 1600
 const TRAVEL_MS = 420
 export type MovedTravel = {
   label: string
-  pinned?: boolean
+  prepare?(): ((part: number) => void) | undefined
   screenTop?: number
-  paint?(part: number, top: number): void
   cleanup(): void
   done(): void
   valid?(): boolean
@@ -376,12 +375,14 @@ export function glideTo(place: () => number | undefined, arriving: () => void, d
   travelling?.()
   if (!far || restore) endRestore()
   const taken = new AbortController()
+  let veiled = false
   const end = () => {
     taken.abort()
     travelling = undefined
     finishFarTravel = undefined
     resumeFarTravel = undefined
     diffEl.style.overflowAnchor = ''
+    if (veiled) diffEl.style.opacity = ''
     moved?.cleanup()
   }
   travelling = end
@@ -392,11 +393,13 @@ export function glideTo(place: () => number | undefined, arriving: () => void, d
   const until = pressed + (moved ? 6000 : 5000)
   let begun: number | undefined
   let finalPaint = false
+  let movedTop: number | undefined
+  let movedPaint: ((part: number) => void) | undefined
   let left = 0
   let hidden = false
   const land = (to: number) => {
-    if (begun === undefined) arriving()
-    diffEl.scrollTop = to
+    if (begun === undefined && movedTop === undefined) arriving()
+    if (movedTop === undefined) diffEl.scrollTop = to
     end()
     done?.()
   }
@@ -406,7 +409,7 @@ export function glideTo(place: () => number | undefined, arriving: () => void, d
     if (want !== undefined) return Math.max(0, Math.min(want, diffEl.scrollHeight - diffEl.clientHeight))
   }
   const finish = () => {
-    const to = target()
+    const to = movedTop ?? target()
     hidden = true
     if (to === undefined) return false
     if (far) settleUntil = 0
@@ -441,27 +444,52 @@ export function glideTo(place: () => number | undefined, arriving: () => void, d
       return
     }
     const now = performance.now()
+    if (movedTop !== undefined) {
+      if (!movedPaint) {
+        movedPaint = moved?.prepare?.()
+        // A slow preparation leaves too little time for a steady half-second move.
+        if (!movedPaint || performance.now() - pressed > 180) return land(movedTop)
+        begun = undefined
+        return void requestAnimationFrame(step)
+      }
+      if (veiled) {
+        diffEl.style.opacity = ''
+        veiled = false
+        return void requestAnimationFrame(step)
+      }
+      begun ??= now
+      const part = Math.min(1, (now - begun) / TRAVEL_MS)
+      if (finalPaint) return land(movedTop)
+      movedPaint(part)
+      finalPaint = part === 1
+      return void requestAnimationFrame(step)
+    }
     const to = target()
     // Leave time for one 420 ms glide inside the usual half-second journey.
     if (to === undefined && moved && now - pressed > 150) moved.cleanup()
     if (to === undefined) return now < until && !walk ? void requestAnimationFrame(step) : end()
     if (hidden) return land(to)
+    if (moved) {
+      if (!reduceMotion.matches && !still(String(Math.round(to)), now)) return void requestAnimationFrame(step)
+      if (!moved.prepare || reduceMotion.matches || now - pressed > 155 || Math.abs(to - diffEl.scrollTop) < 1) return land(to)
+      arriving()
+      movedTop = to
+      veiled = true
+      diffEl.style.opacity = '0'
+      diffEl.scrollTop = to
+      return void requestAnimationFrame(step)
+    }
     if (begun === undefined) {
-      if ((!moved || (now < until && !reduceMotion.matches)) && !still(String(Math.round(to)), now)) return void requestAnimationFrame(step)
+      if (!still(String(Math.round(to)), now)) return void requestAnimationFrame(step)
       begun = now
       const way = to - diffEl.scrollTop
-      left = reduceMotion.matches || (moved && now - pressed > 155) ? 0 : Math.sign(way) * Math.min(Math.abs(way), diffEl.clientHeight * 0.75)
+      left = reduceMotion.matches ? 0 : Math.sign(way) * Math.min(Math.abs(way), diffEl.clientHeight * 0.75)
       arriving()
     }
     const part = left ? Math.min(1, (now - begun) / TRAVEL_MS) : 1
-    const motion = Math.min(1, part / 0.85)
-    const remaining = moved ? 1 - motion * motion * (3 - 2 * motion) : (1 - part) ** 3
-    diffEl.scrollTop = to - (moved?.pinned ? 0 : left * remaining)
-    moved?.paint?.(part, to)
-    if (part < 1 || (left && moved?.pinned && !finalPaint)) {
-      finalPaint = part === 1
-      requestAnimationFrame(step)
-    } else {
+    diffEl.scrollTop = to - left * (1 - part) ** 3
+    if (part < 1) requestAnimationFrame(step)
+    else {
       end()
       done?.()
     }
