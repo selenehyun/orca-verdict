@@ -8,9 +8,6 @@ on:
       tests:
         description: jail, screen-maker or broken. Empty runs all three.
         type: string
-      samples:
-        description: Spinner proof samples on Ubuntu (use tests=spinner-proof).
-        type: string
 permissions:
   contents: read
 concurrency:
@@ -21,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(inputs.tests == 'spinner-proof' && '["ubuntu-24.04"]' || '["macos-26","macos-15","ubuntu-24.04"]') }}
+        os: [macos-26, macos-15, ubuntu-24.04] # `cp` and the sandbox differ between the two of macOS
         tests: ${{ fromJSON(inputs.tests == '' && '["jail","screen-maker","broken"]' || format('[{0}]', toJSON(inputs.tests))) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
@@ -65,17 +62,10 @@ jobs:
       - name: Run the selected tests
         env:
           TESTS: ${{ matrix.tests }}
-          SPINNER_SAMPLES: ${{ inputs.samples }}
         run: |
           case "$TESTS" in
             jail) sh scripts/jail-test.sh src/jail.test.ts src/git.test.ts ;;
             screen-maker) sh scripts/jail-test.sh src/screen-maker.test.ts ;;
-            spinner-proof) SPINNER_PROOF="$RUNNER_TEMP/spinner-proof" JAIL_JOB=1 ORCA_PLUGIN_TEST_ROOT="$PWD" node --import "$ORCA_TEST_REGISTER" --test --test-name-pattern='pictures hold animations still while canvas drawing goes on' src/screen-maker.test.ts ;;
             broken) sh scripts/jail-broken.sh ;;
             *) echo 'Choose jail, screen-maker or broken.' >&2; exit 1 ;;
           esac
-      - uses: actions/upload-artifact@v4
-        if: failure() && matrix.tests == 'spinner-proof'
-        with:
-          name: spinner-proof
-          path: ${{ runner.temp }}/spinner-proof

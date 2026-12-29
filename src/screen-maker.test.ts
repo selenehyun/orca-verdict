@@ -360,10 +360,6 @@ jailTest('pictures hold animations still while canvas drawing goes on', async ()
       const style = getComputedStyle(card)
       const json = JSON.stringify({ opacity: style.opacity, transform: style.transform,
         animations: document.getAnimations().map((a) => ({ state: a.playState, currentTime: a.currentTime, pending: a.pending })) })
-      if (window.spinnerFrames) {
-        window.spinnerFrames.push([performance.timeOrigin + performance.now(), JSON.parse(json), style.backgroundColor])
-        if (window.spinnerFrames.length > 40) window.spinnerFrames.shift()
-      }
       if (json !== previous) {
         const row = ctx.createImageData(512, 1)
         for (let i = 0; i < 512; i++) {
@@ -386,13 +382,13 @@ jailTest('pictures hold animations still while canvas drawing goes on', async ()
       while (performance.now() < until) {}
     })
     ${record}`
-  const spinner = (side: 'before' | 'after') => `
+  const p = await madeUp({ story: (side) => ({
+    spinner: `
       document.body.innerHTML = '<style>@keyframes spin { to { transform: rotate(360deg) } }</style>' +
         '<div style="width:80px;height:20px;background:blue;animation:spin 700ms linear infinite"></div>'
       const card = document.querySelector('div')
       const fade = document.body.animate({ opacity: [0, 1] }, { duration: 10000, fill: 'both' })
       const [spin] = card.getAnimations()
-      if (${!!process.env.SPINNER_PROOF}) window.spinnerFrames = []
       if (${side === 'after'}) {
         fade.finish = () => { throw new DOMException('Playback rate changed', 'InvalidStateError') }
         card.style.background = 'red'
@@ -407,7 +403,6 @@ jailTest('pictures hold animations still while canvas drawing goes on', async ()
           currentTime: { get: () => time.get.call(spin), set: (value) => {
             time.set.call(spin, value)
             if (resolved) card.style.background = 'blue'
-            window.spinnerFrames?.push([performance.timeOrigin + performance.now(), 'hold', value])
           } }
         })
       } else {
@@ -416,23 +411,7 @@ jailTest('pictures hold animations still while canvas drawing goes on', async ()
         spin.pause()
         spin.currentTime = 0
       }
-      ${record}`
-  if (process.env.SPINNER_PROOF) {
-    const samples = Number(process.env.SPINNER_SAMPLES) || 40
-    for (let offset = 0; offset < samples; offset += 45) {
-      const p = await madeUp({ story: (side) => Object.fromEntries(Array.from({ length: Math.min(45, samples - offset) }, (_, i) => [`spinner${offset + i + 1}`, spinner(side)])) })
-      try {
-        const shots = await p.make()
-        const failed = shots.filter((s) => !s.base || !s.head || !s.same || s.unstable)
-        console.log('Spinner proof', JSON.stringify({ offset, samples: shots.length, failed }))
-        assert.deepEqual(failed, [])
-      } finally {
-        await rm(p.dir, { recursive: true, force: true })
-      }
-    }
-  }
-  const p = await madeUp({ story: (side) => ({
-    spinner: spinner(side),
+      ${record}`,
     fade: fade(side),
     slowFade: fade(side, true),
     changedFade: fade(side, true, side === 'after' ? 0.4 : 1),
@@ -492,7 +471,12 @@ jailTest('pictures hold animations still while canvas drawing goes on', async ()
       return { count, message: `${shot.name}: before ${state(base)}, after ${state(head)}, ${count} different pixels, max RGB delta ${max}/255` }
     }
     const different = shots.filter((s) => ['spinner', 'fade', 'slowFade'].includes(s.name) && (!s.same || s.unstable))
-    if (different.length) assert.fail((await Promise.all(different.map(diagnose))).map((d) => d.message).join('\n'))
+    if (different.length) {
+      for (const shot of different) for (const [side, name] of [['before', shot.base], ['after', shot.head]] as const) {
+        if (name) console.log(`${shot.name} ${side} PNG: ${Buffer.from(await readFile(join(p.at, 'made/k', name))).toString('base64')}`)
+      }
+      assert.fail((await Promise.all(different.map(diagnose))).map((d) => d.message).join('\n'))
+    }
     const changed = await diagnose(shots.find((s) => s.name === 'changedFade')!)
     assert.ok(changed.count > 0, changed.message)
     assert.deepEqual(Object.fromEntries(shots.map((s) => [s.name, [!!s.base && !!s.head, !!s.same, !!s.unstable]])), {
