@@ -11,6 +11,6 @@ metadata:
 2. Read `README.md` and the affected pages in `docs/features/`, including their image alt texts and any affected `alt` in `orca-plugin.json`. For every sentence your list touches, find the code that makes it true. Fix or delete each sentence you cannot confirm.
 3. Put usage details on the relevant feature page and deeper behavior in `docs/reference.md`. Check that file too where your change touches it.
 4. Keep the README as it is written: plain English, what the person gets, no change history, no internals. It should not grow with every PR, so prefer rewording a sentence to adding one.
-5. Run `node scripts/docs.mjs` and look at every changed image and every GIF whose feature changed. Each must show what its text promises, with no real repository's data.
+5. Run `node scripts/docs.mjs` and look at every changed image and every GIF whose feature changed. Each must show what its text promises, with no real repository's data. A GIF can only be replaced after the release, so name in the PR body each one that your change makes outdated.
 
 Tick the PR template's README box only after these steps.

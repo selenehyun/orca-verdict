@@ -1,8 +1,6 @@
 # Before and after images
 
-<img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.14.0/pictures.gif" alt="A swipe divider reveals the change in an order summary, then Changes outlines the differences." width="720">
-
-*Recorded in Verdict 0.14.*
+<img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.18.0/image-changes.gif" alt="A thin new line in a product card is marked green in the after image, and the Highlight switch shows the original colors." width="720">
 
 An image the change adds, replaces or deletes (PNG, JPEG, GIF, WebP) shows under its file header. When the change also updates snapshot images of a component (Playwright, Vitest, Jest or Storybook), the component’s file header has an **Images** button that opens them above the code. Side by side dims both images around the changes and marks changed pixels in green on the after image. Turn off **Highlight** above either image to see its original colors. **Swipe** compares both images in one place, and **Open wide** gives them the full width.
 
