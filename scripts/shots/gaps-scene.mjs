@@ -258,6 +258,20 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
       assert.ok(now.same, what)
       if (written) assert.deepEqual(await typed(), written, what)
     }
+    /** A new title and an answer for the tall card, as an agent writes them. */
+    const arrive = (title) => ev(`(() => { const r = JSON.parse(__text), f = r.findings.find((x) => x.id === 'tall'); f.title = '${title}'; f.thread.push({ id: '${title}', from: 'agent', text: '${title}: 답변', at: '2026-12-18T09:00:00Z' }); __replace(JSON.stringify(r)) })()`)
+    const arrived = async (title, what) => {
+      await sleep(400)
+      assert.deepEqual(await ev(`(() => { const c = ${card('tall')}; return [c.querySelector('h3').textContent, c.textContent.includes('${title}: 답변'), c === __card, document.querySelectorAll('.zone.cut').length] })()`), [title, true, true, 0], `${name}: what came ${what} shows in the same card`)
+      assert.deepEqual(await typed(), written, `${name}: the box after what came ${what}`)
+    }
+    /** What Tab and a screen reader find in the tall card, and whether anything in it is inert. */
+    const reach = async () => {
+      const { result } = await cdp('Runtime.evaluate', { expression: card('tall') })
+      const { nodes } = await cdp('Accessibility.queryAXTree', { objectId: result.objectId })
+      const heard = nodes.filter((x) => !x.ignored && ['button', 'textbox', 'separator', 'heading'].includes(x.role?.value)).map((x) => `${x.role.value} ${x.name?.value}`)
+      return { heard, tabs: await ev(`[...${card('tall')}.querySelectorAll('button, textarea, [tabindex="0"]')].filter((x) => x.tabIndex >= 0 && !x.disabled && !x.closest('[inert]')).map((x) => x.tagName)`), inert: await ev(`${card('tall')}.closest('.zone').querySelectorAll('[inert]').length`) }
+    }
     const home = async (which) => {
       await ev(`${anchor(which)}.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }))`) // the box keeps the focus
       await sleep(300)
@@ -276,19 +290,57 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
     assert.deepEqual(await typed(), written)
 
     await scrollTo('top', 300)
+    const whole = await reach()
+    assert.ok(whole.heard.length > 5 && whole.tabs.length > 3 && !whole.inert, `the whole card is within reach: ${JSON.stringify(whole)}`)
     let drag = await over('top', 'tall', 12, 12)
     await capture('card-cut')
+    // Of a card that is cut only the box that has the keyboard is left: it keeps it, and what an input method composes.
+    const { heard, tabs } = await reach()
+    assert.deepEqual([heard.map((x) => x.split(' ')[0]), tabs], [['textbox'], ['TEXTAREA']], `${name}: nothing else of a cut card is within reach: ${heard}`)
     assert.ok(drag.seen.filter((x) => x.cut).length > 5)
     await ends('top', 'tall', drag, false)
     drag = await over('top', 'tall', 14, 24)
     await ends('top', 'tall', drag, true)
+    assert.deepEqual(await reach(), whole, `${name}: an open card is within reach again`)
     await capture('card-open')
+    // What comes while the card is cut, or while an edge is only pressed, shows once the edge is let go.
+    await home('top')
+    drag = await over('top', 'tall', 14, 24)
+    await arrive('첫 번째 새 제목')
+    await hand('mouseReleased', drag.at)
+    await arrived('첫 번째 새 제목', 'while it was cut')
+    await cdp('Input.insertText', { text: '하' }) // a key would end the composition, as something waits for it
+    await home('top')
+    written = ['왜 하', 3, true, true, 1]
+    const still = await edge(file, 2, 'top')
+    await hand('mousePressed', still)
+    await arrive('두 번째 새 제목')
+    await hand('mouseReleased', still)
+    await arrived('두 번째 새 제목', 'while an edge was pressed')
+    const high = () => ev(`${card('tall')}.offsetHeight`)
+    const was = await high()
+    await ev(`${card('tall')}.querySelector('.card-resize').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }))`)
+    assert.equal(await high() - was, 24, 'one press of a key makes the card one step higher')
+    await ev(`${card('tall')}.querySelector('.card-resize').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))`)
+    // The keyboard leaves the box while the card is cut, and does not come back into it.
+    await home('top')
+    drag = await over('top', 'tall', 14, 24)
+    for (const [modifiers, way] of [[0, 'Tab'], [8, 'Shift+Tab']]) {
+      for (const type of ['rawKeyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9, modifiers })
+      assert.equal(await ev(`!!document.activeElement.closest('.zone.cut')`), false, `${name}: ${way} finds nothing in a cut card`)
+    }
+    await hand('mouseReleased', drag.at)
+    await sleep(400)
+    await ev(`${box}.focus()`)
+    await home('top')
+    drag = await over('top', 'tall', 14, 24)
+    await ends('top', 'tall', drag, true)
     // Back over the open card: Escape and a pointer that is lost leave it whole too.
     await scrollTo('top', 700)
     drag = await over('top', 'tall', -14, 8)
     await ev(`${box}.focus()`)
     await cdp('Input.insertText', { text: '한' })
-    written = ['왜 한', 3, true, true, 1]
+    written = ['왜 하한', 4, true, true, 1]
     await ends('top', 'tall', drag, true, () => key('Escape', 'Escape'))
     await hand('mouseReleased', [5, 5])
     await ev(`addEventListener('pointerdown', (e) => { window.__pointer = [e.target, e.pointerId] }, { once: true, capture: true })`)
@@ -372,6 +424,8 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
       const before = await top(still)
       const to = await pull(path, k, which, rows, { hold: true })
       for (const when of ['held', 'released']) {
+        // A note that comes meanwhile draws the cards anew, around the box.
+        if (when === 'held' && which === 'top' && path === file) await ev(`(() => { const r = JSON.parse(__text); r.notes.push({ id: 'n', file: '${file}', line: 82, text: 'A note meanwhile', at: '2026-12-18T09:00:00Z' }); __replace(JSON.stringify(r)) })()`)
         if (when === 'released') await letGo(to)
         assert.deepEqual(await state(), written, `${name}, ${when}: the text, its caret, the focus and the open composition`)
         assert.equal(await ev(`${parts(path, k)}.every((x, i) => x === __parts[i]) && __parts.length`), 12, `${name}, ${when}: the same elements`)

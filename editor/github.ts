@@ -2039,13 +2039,22 @@ const markIds = (ranges: MarkRange[]) => ranges.flatMap(({ first, size }) => Arr
 let due = ''
 /** Where the caret was in a box left: it is there again when the box is drawn in another place. */
 const carets = new Map<string, [number, number]>()
+/** What each box hears, given up when the same box is wired again. */
+const wired = new WeakMap<HTMLTextAreaElement, AbortController>()
 /** All a new text box does: its text from the desk and back to it, its caret, the suggestion, its keys, and the focus when it is its turn (`focused`). */
 export function wireBox(ta: HTMLTextAreaElement, key: string, placeholder: string, { onSubmit, initial, onEscape, composer, leave }: { onSubmit(): void; initial?: string; onEscape?(): void; composer?: Composer; /** Esc in the empty box. */ leave?(): void }, focused: boolean) {
   const on = desk
+  const here = document.activeElement === ta // drawn over while it is written in: the caret and what is being composed stay
+  wired.get(ta)?.abort()
+  const mine = new AbortController()
+  wired.set(ta, mine)
+  const hear = <K extends keyof HTMLElementEventMap>(type: K, then: (e: HTMLElementEventMap[K]) => void) => ta.addEventListener(type, then, { signal: mine.signal })
   if (!on.drafts.has(key) && initial) on.drafts.set(key, initial)
   const example = on.drafts.has(key) ? undefined : composer?.example
-  ta.value = on.drafts.get(key) ?? example ?? ''
-  if (carets.has(key)) ta.setSelectionRange(...carets.get(key)!)
+  const text = on.drafts.get(key) ?? example ?? ''
+  if (!here || ta.value !== text) ta.value = text
+  if (here) focusKey = key
+  else if (carets.has(key)) ta.setSelectionRange(...carets.get(key)!)
   else if (example) ta.setSelectionRange(0, example.length)
   /** What a dismissed suggestion is remembered by. */
   const offer = () => composer ?? replyTurn(key)
@@ -2079,11 +2088,11 @@ export function wireBox(ta: HTMLTextAreaElement, key: string, placeholder: strin
   const landedBefore = on.landed
   /** What the composition has written so far: its next step replaces that. */
   let composed: [number, number] = [0, 0]
-  ta.addEventListener('compositionstart', () => (composed = [ta.selectionStart, ta.selectionEnd]))
-  ta.addEventListener('beforeinput', (e) => {
+  hear('compositionstart', () => (composed = [ta.selectionStart, ta.selectionEnd]))
+  hear('beforeinput', (e) => {
     edit = { start: ta.selectionStart, end: ta.selectionEnd, type: e.inputType }
   })
-  ta.addEventListener('input', () => {
+  hear('input', () => {
     // Sent, and not drawn again yet (a composition holds the redraw): this box still shows all of it.
     const landed = on.landed !== landedBefore && on.landed?.key === key ? on.landed : undefined
     const was = landed?.text ?? textareaText(on.drafts.get(key) ?? '')
@@ -2133,9 +2142,9 @@ export function wireBox(ta: HTMLTextAreaElement, key: string, placeholder: strin
     const x = threadOf(key)
     if (x) on.about.set(key, lineLabel(x))
   })
-  ta.addEventListener('focus', () => ((focusKey = key), (due = '')))
-  ta.addEventListener('blur', () => (carets.set(key, [ta.selectionStart, ta.selectionEnd]), focusKey === key && due !== key && (focusKey = '')))
-  ta.addEventListener('keydown', (e) => {
+  hear('focus', () => ((focusKey = key), (due = '')))
+  hear('blur', () => (carets.set(key, [ta.selectionStart, ta.selectionEnd]), focusKey === key && due !== key && (focusKey = '')))
+  hear('keydown', (e) => {
     e.stopPropagation()
     if (on !== desk) return
     const suggestion = ghost()
@@ -2157,7 +2166,7 @@ export function wireBox(ta: HTMLTextAreaElement, key: string, placeholder: strin
     if (modKey(e) && e.key === 'Enter' && !e.repeat) onSubmit()
     if (e.key === 'Escape' && !e.repeat) onEscape ? onEscape() : leave && !ta.value.trim() ? leave() : ta.blur()
   })
-  if (focused) {
+  if (focused && !here) {
     focusKey = due = key // also for another redraw before the focus comes
     // The focus comes at the end of this draw, after the card is measured (editor/diff.ts measureZones): an empty reply box is open until then too.
     ta.classList.add('gets-focus')

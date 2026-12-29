@@ -127,6 +127,8 @@ export type Section = {
   drawHead?: () => void
   /** What the editor last drew (sectionSig); render() skips files whose signature is the same. */
   sig?: string
+  /** The same for its opened gaps alone: the cards are what they were when only that changed. */
+  gapsSig?: string
   syntaxContent?: ReviewFile['content']
   drawn?: Hunk[]
   preview?: ReturnType<typeof mountPreview>
@@ -330,10 +332,12 @@ function drawFile(s: Section, file: ReviewFile, r: Review, fixed: Set<string>, n
   const split = room && isSplit(file.path)
   const narrow = room && prefersSplit(file.path) && !split
   const sig = sectionSig(file, r, fixed, news, split, narrow)
-  if (s.sig !== sig || !s.editor || s.drawn !== file.hunks || s.syntaxContent !== file.content) {
+  const gapsSig = JSON.stringify(gapSig(file))
+  if (s.sig !== sig || s.gapsSig !== gapsSig || !s.editor || s.drawn !== file.hunks || s.syntaxContent !== file.content) {
     // Monaco replaces the zones with the cards inside them, which would cancel pointer capture.
     if (deferFindingCardRedraw(s.host, r)) return
     const made = !s.editor
+    sameCards = s.sig === sig
     try {
       updateEditor(s, file, r, news, split, narrow)
     } catch (e) {
@@ -344,6 +348,7 @@ function drawFile(s: Section, file: ReviewFile, r: Review, fixed: Set<string>, n
     if (made && onlyForm(r, file)) s.drawHead?.()
   }
   s.sig = sig
+  s.gapsSig = gapsSig
   s.drawn = file.hunks
   s.syntaxContent = file.content
   if (returning) {
@@ -352,6 +357,8 @@ function drawFile(s: Section, file: ReviewFile, r: Review, fixed: Set<string>, n
   }
 }
 let keepCards = false
+/** Whether the cards show what they did before this draw. */
+let sameCards = false
 /** One file alone, also while the pointer is down: render() waits for its release. Its cards stay the elements they are. */
 export function redrawFile(path: string) {
   keepCards = true
@@ -427,7 +434,6 @@ function sectionSig(file: ReviewFile, r: Review, fixed: Set<string>, news: Set<s
     focusMode,
     [...formKindsOff], look.rows.length && foldForms, look.rows.map((x) => x.id), look.open && [...look.open].map((x) => x.id), look.hidden.map((x) => x.id), look.wait, endsSig(look.ends),
     endsIn(file.path),
-    gapSig(file),
     typography,
     locale(),
     keyStamp,
@@ -1596,8 +1602,9 @@ function placeZones(s: Section, path: string, r: Review) {
     const own = cards.flatMap((x) => had.get(x.key) ?? [])
     const same = own.find((x) => x.contains(document.activeElement)) ?? own[0]
     const inner = same ?? h('div', { class: 'zone-inner' })
-    // React leaves alone what is drawn with the very element it had.
-    const were = same ? kept.add(same) && cardsIn.get(same)! : []
+    if (same) kept.add(same), setReach(same, true)
+    // React leaves alone what is drawn with the very element it had. Not when the cards have something new to show.
+    const were = same && sameCards ? cardsIn.get(same)! : []
     cards = cards.map((x) => were.find(({ key }) => key === x.key) ?? x)
     cardsIn.set(inner, cards)
     drawOver(inner, cards)
@@ -1731,6 +1738,20 @@ function layTwins(s: Section) {
   if (moved.old.length || moved.new.length) refitGapDrag(editors.new)
 }
 
+/** What is inert in the cards of a zone as they are cut. */
+const outOfReach = new WeakMap<HTMLElement, Element[]>()
+/** Nothing in a cut card takes the keyboard or is read out. A box that has the keyboard keeps it, with what is being composed: only what is around it goes. */
+function setReach(inner: HTMLElement, whole: boolean) {
+  for (const el of outOfReach.get(inner) ?? []) el.removeAttribute('inert')
+  outOfReach.delete(inner)
+  if (whole) return
+  const on = document.activeElement
+  const around = (box: Element): Element[] => [...box.children].flatMap((el) => el.contains(on) ? around(el) : el.matches('[inert]') ? [] : [el])
+  const off = around(inner)
+  for (const el of off) el.setAttribute('inert', '')
+  outOfReach.set(inner, off)
+  if (inner.contains(on)) on!.addEventListener('blur', () => { if (outOfReach.has(inner)) setReach(inner, false) }, { once: true })
+}
 /** How high a card's zone is with nothing cut. */
 export const wholeCard = (zone: CardZone) => zone.heightInPx! - zone.pad + zone.cut
 /** Leaves the last `px` of the cards of one line out, as one height: they begin at their top and end at the edge that is dragged. */
@@ -1739,11 +1760,12 @@ export function cutCards(s: Section, cards: CardZone[], px: number) {
     const cut = Math.min(px, wholeCard(zone))
     px -= cut
     if (cut === zone.cut) continue
+    const { id, ed, inner } = s.cardZones.find((x) => x.zone === zone)!
+    if (!cut !== !zone.cut) setReach(inner, !cut)
     zone.heightInPx! += zone.cut - cut
     zone.cut = cut
     for (const box of [zone.slot, zone.domNode, zone.marginDomNode]) box?.classList.toggle('cut', !!cut)
     if (zone.slot) zone.slot.style.height = cut ? `${zone.heightInPx! - zone.pad}px` : ''
-    const { id, ed } = s.cardZones.find((x) => x.zone === zone)!
     ed.changeViewZones((acc) => acc.layoutZone(id))
   }
   layTwins(s)
