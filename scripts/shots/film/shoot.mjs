@@ -1,19 +1,14 @@
 // Shoot the demo from the current editor with seeded worker and GitHub replies.
 import { readFileSync, writeFileSync } from 'node:fs'
-import { registerHooks } from 'node:module'
+import './register.mjs'
 import { join } from 'node:path'
 import { open, root, virtual, sleep } from '../../../design/marketing/src/browser.mjs'
+import { orderImages } from './order-images.mjs'
 import { heldFrames } from './times.mjs'
 import { REVIEW_EXT } from '../../../src/build.mjs'
 import { Finder, take } from '../../../src/symbols-thread.mjs'
 
 const work = join(root, '.shots/film'), out = join(work, 'pics'), SCALE = 3.2
-registerHooks({ resolve: (name, from, next) => {
-  try { return next(name, from) } catch (error) {
-    if (!['ERR_MODULE_NOT_FOUND', 'ERR_UNSUPPORTED_DIR_IMPORT'].includes(error.code) || !/^\.\.?\//.test(name)) throw error
-    return next(name + '.ts', from)
-  }
-} })
 const [D, { submissionKey, newestSent }] = await Promise.all([import('./data.mjs'), import('../../../src/decisions.ts')])
 virtual.set('/.shots/main.js', readFileSync(join(work, 'main.js')))
 let job
@@ -42,26 +37,9 @@ const INIT = (extra, sent) => `{ const D = Date; globalThis.__at = D.parse('2026
   addEventListener('DOMContentLoaded', () => document.head.append(
     Object.assign(document.createElement('link'), { rel: 'stylesheet', href: '/design/marketing/src/tokens.css' }),
     Object.assign(document.createElement('style'), { textContent: '*, *::before, *::after { animation: none !important; transition: none !important; caret-color: transparent !important; font-variant-ligatures: none !important } kbd, [data-anchor="bar.send"] > .inline-flex, [data-slot="keys"], .cost-wrap, #ask-keys, .card-foot .say, .card-foot .spacer, .card-resize { display: none !important }' }))) }`
-async function pictures() {
-  const summary = (after) => `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/design/marketing/src/tokens.css"><style>
-  * { box-sizing: border-box; margin: 0 } body { width: 420px; height: 286px; padding: 20px 24px; background: #1b1b1f; font: 400 15px 'Verdict Sans'; color: #f1f1f3 }
-  main { height: 246px; padding: 18px 22px; border-radius: 10px; background: #2b2b32 } h3 { display: flex; align-items: center; justify-content: space-between; height: 28px; font-size: 18px; font-weight: 600; margin-bottom: 14px }
-  p { display: flex; justify-content: space-between; line-height: 34px } .vip { color: #4cc764; font-weight: 600 } .total { font-weight: 600 }
-  em { padding: 0 9px; border-radius: 9px; background: #6d4aff; color: #fff; font: 600 13px/22px 'Verdict Sans' }
-  button { width: 100%; height: 42px; margin-top: 14px; border: 0; border-radius: 8px; background: #f1f1f3; color: #1c1c1f; font: 600 15px 'Verdict Sans' }</style>
-  <main><h3>Order summary${after ? '<em>VIP</em>' : ''}</h3><p><span>2 items</span><span>$48.00</span></p><p><span>Shipping</span>${after ? '<span class="vip">Free</span>' : '<span>$4.99</span>'}</p>
-  <p class="total"><span>Total</span><span>${after ? '$48.00' : '$52.99'}</span></p><button>Pay now</button></main>`
-  const all = []
-  for (const after of [false, true]) {
-    virtual.set(`/component-${after}.html`, summary(after)); const p = await browser.page({ width: 420, height: 286, scale: 3 })
-    await p.go(`/component-${after}.html`); await p.until(`document.readyState === 'complete' && document.querySelector('h3')`, 'component'); await p.ev(`document.fonts.ready.then(() => 1)`)
-    all.push(`data:image/png;base64,${(await p.shot()).toString('base64')}`); await p.close()
-  }
-  return all
-}
 async function screen(data, run, { w = 700, h = 1500, list = false, rec, extra = '', query = '&home=1', ready } = {}) {
   virtual.set(`/scripts/shots/d-${job}${REVIEW_EXT}`, JSON.stringify(data)); if (rec) virtual.set(`/scripts/shots/d-${job}.rec.json`, JSON.stringify(rec))
-  const p = await browser.page({ width: w, height: h, scale: SCALE, init: INIT(extra, { history: D.history, threads: D.threads, code: D.code, pictures: job === 'tour' ? await pictures() : [] }) })
+  const p = await browser.page({ width: w, height: h, scale: SCALE, init: INIT(extra, { history: D.history, threads: D.threads, code: D.code, pictures: job === 'tour' ? await orderImages(browser, 'dark', 3) : [] }) })
   const mouse = (type, xy) => p.cdp('Input.dispatchMouseEvent', { type, x: xy[0], y: xy[1], button: type === 'mouseMoved' ? 'none' : 'left', buttons: type === 'mousePressed' ? 1 : 0, clickCount: type === 'mouseMoved' ? 0 : 1 })
   let scene = job
   const until = async (expr, what = expr) => { for (let i = 0; i < 100; i++) { const v = await p.ev(`(async () => { const v = await (${expr}); return v instanceof Element ? true : v })()`); if (v) return v; await sleep(80) } throw new Error(`${scene}: not on screen: ${what}`) }
