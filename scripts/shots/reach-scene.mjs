@@ -8,6 +8,7 @@ import { changedPackages } from '../../src/changed-packages.mjs'
 import { Finder, take } from '../../src/symbols-thread.mjs'
 import { base, head } from './reach.js'
 
+const NEXT_BASE = '6'
 const ts = createRequire(import.meta.url)('../../vendor/typescript/typescript.cjs')
 const finder = (files) => new Finder({
   tree: async () => Object.keys(files), read: async (paths) => paths.map((p) => files[p]),
@@ -15,10 +16,11 @@ const finder = (files) => new Finder({
 })
 /** Also for packages-scene.mjs. */
 export async function answering({ ev, sleep, wait, logs, head, base }) {
+  const files = { a: head, b: base, [NEXT_BASE]: base }
   // The page asks; the engine here answers one after the other, as the worker does. `__hold`: answers wait.
   await wait('!!window.__handlers')
   await ev(`(() => {
-    const files = ${JSON.stringify({ a: head, b: base })}
+    const files = ${JSON.stringify(files)}
     window.__asked = []
     window.__hold = () => true
     window.__handlers['file.read'] = async ({ ref, path }) => ({ text: (files[ref[0]] ?? files.a)[path] })
@@ -40,7 +42,7 @@ export async function answering({ ev, sleep, wait, logs, head, base }) {
       })
     }
   })()`)
-  const engine = { a: finder(head), b: finder(base) }
+  const engine = Object.fromEntries(Object.entries(files).map(([ref, source]) => [ref, finder(source)]))
   let answered = 0
   const serve = (async () => {
     for (;;) {
@@ -49,7 +51,7 @@ export async function answering({ ev, sleep, wait, logs, head, base }) {
       const n = answered++
       const { was, now, where, want, spot } = ask.input
       const rows = []
-      const at = engine[where?.ref[0]] ?? engine.a // a later head
+      const at = engine[where?.ref[0]] ?? engine.a // the later heads reuse the head tree
       const compare = now?.path.endsWith('package.json') ? changedPackages : changedExports
       const answer = ask.name === 'symbols.changed' ? { changes: compare(ts, [was.path, base[was.path]], [now.path, head[now.path]]) }
         : ask.input.resume ? { state: 'found' }
@@ -283,7 +285,7 @@ export async function scene({ ev, cdp, key, sleep, OUT, logs, mode, name }) {
     if (changedSide) {
       const from = outcome === 'head' ? await to('5') : await ev(`(() => {
         const r = JSON.parse(__text)
-        r.github.mergeBase = '6'.repeat(40)
+        r.github.mergeBase = '${NEXT_BASE}'.repeat(40)
         __replace(JSON.stringify(r))
         return __asked.length
       })()`)
@@ -298,7 +300,7 @@ export async function scene({ ev, cdp, key, sleep, OUT, logs, mode, name }) {
       if (completes || outcome === 'stopped') {
         await wait(`${files}.length === 3`)
         await key('Escape', 'Escape')
-        if (completes) await wait(`${texts}.some(text => text.startsWith('매개변수 추가'))`)
+        if (completes) await wait(`${texts}.length === 6`)
       }
     }
     await sleep(1300)
