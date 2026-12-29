@@ -27,7 +27,7 @@ const threads = [
   thread('t2', '@@ -5,1 +5,1 @@\n+  const elsewhere = 1', (at) => [comment('c3', 'priya-n', 'Not about these lines.', '2026-08-01T10:00:00Z', at)])
 ]
 
-export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name, narrow }) {
+export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name, narrow, orcaColors }) {
   const wait = async (expr) => {
     for (let i = 0; i < 80; i++) {
       const result = await ev(expr)
@@ -46,7 +46,8 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name, narro
     for (const row of document.querySelectorAll('.view-line')) {
       if (!row.checkVisibility() || !row.textContent.replaceAll('\\u00a0', ' ').includes(${JSON.stringify(text)})) continue
       const b = row.querySelector('span').getBoundingClientRect(), y = b.y + b.height / 2
-      if (b.width && row.contains(document.elementFromPoint(b.x + 30, y))) return [b.x + 30, y, b.x + Math.min(b.width, 200) - 4]
+      const edge = Math.min(innerWidth, row.closest('.monaco-scrollable-element')?.getBoundingClientRect().right ?? innerWidth)
+      if (b.width && row.contains(document.elementFromPoint(b.x + 30, y))) return [b.x + 30, y, Math.min(b.x + Math.min(b.width, 200) - 4, edge - 16)]
     }
   })()`)
   const select = async (text) => {
@@ -105,6 +106,24 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name, narro
     assert.deepEqual(await ev(`[...${card}.querySelectorAll('mark')].map((x) => x.textContent)`), ['  ', ' * 0.1', '\t', 'flatTax(', ')'])
     await wait(`!!${card}.querySelector('[class^=mtk]')`)
     await capture('card')
+    const chip = '.line-card .gh-badge'
+    const hoverChip = async () => {
+      const b = await ev(`document.querySelector('${chip}').getBoundingClientRect().toJSON()`)
+      await move(b.x + b.width / 2, b.y + b.height / 2)
+      await wait(`document.querySelector('${chip}').matches(':hover')`)
+    }
+    if (name.startsWith('dark')) {
+      await readable('the PR number in the line card at rest', chip)
+      await hoverChip()
+      await readable('the PR number in the line card under the pointer', chip)
+    }
+    await move(...await at(`${card}.querySelector('.lh-diff')`))
+    await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'forced-colors', value: 'active' }] })
+    const decoration = () => ev(`getComputedStyle(document.querySelector('${chip}')).textDecorationLine`)
+    assert.equal(await decoration(), 'none')
+    await hoverChip()
+    assert.equal(await decoration(), 'underline', 'the PR chip responds to the pointer in forced colours')
+    await cdp('Emulation.setEmulatedMedia', { features: [] })
     await move(...await at(`${card}.querySelector('.lh-diff')`))
     await sleep(500)
     assert.equal(await ev(`!!${card}`), true)
@@ -121,15 +140,17 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name, narro
     await wait(`!${card} && document.activeElement.matches('.monaco-editor :is(.inputarea, .native-edit-context)')`)
 
     // Another line has it instead, and one of the same change is known by now.
+    await ev(`window.__previousNote = ${note}`)
     await real('ArrowDown', 40)
-    await none()
+    await wait('!window.__previousNote.isConnected')
     await wait(`${note}?.checkVisibility({ visibilityProperty: true })`)
     assert.deepEqual(await ev(`[__lines.length, document.querySelectorAll('.line-note').length]`), [split ? 2 : 1, 1])
 
     // The agent cursor's label on the line comes first.
     await ev(`document.querySelector('.ac') ?? document.body.append(Object.assign(document.createElement('div'), { className: 'ac', hidden: true }))`)
+    await ev(`window.__previousNote = ${note}`)
     await real('ArrowUp', 38)
-    await none()
+    await wait('!window.__previousNote.isConnected')
     await wait(`${note}?.checkVisibility({ visibilityProperty: true })`)
     const was = await ev(`(() => { const ac = document.querySelector('.ac'), b = ${note}.getBoundingClientRect(), was = [ac.className, ac.style.cssText, ac.hidden]; ac.hidden = false; ac.className = 'ac lbl'; ac.style.cssText = 'position: fixed; left: ' + b.left + 'px; top: ' + b.top + 'px; width: 80px; height: 20px'; return was })()`)
     await none()
@@ -230,10 +251,16 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name, narro
     window.__handlers['history.threads'] = async (input) => (__asked.push(input), await __said, __fail === input.number && (await (__fail = 0, Promise.reject(new Error('offline')))), { threads: input.number === 187 ? ${JSON.stringify(threads)} : [] })
   })()`)
   await cdp('Emulation.setFocusEmulationEnabled', { enabled: true })
-  if (narrow) await wait(`(() => { const list = document.querySelector('header .icon-btn[aria-expanded]'); if (list?.ariaExpanded === 'true') list.click(); return list?.ariaExpanded === 'false' })()`)
+  if (narrow) {
+    const list = "document.querySelector('header .icon-btn[aria-expanded]')"
+    await wait(list)
+    if (await ev(`${list}.ariaExpanded === 'true'`)) await ev(`${list}.click()`)
+    await wait(`${list}.ariaExpanded === 'false'`)
+  }
   await line('taxFor(cart.region)')
   await sleep(500)
 
+  const readable = !narrow && name.startsWith('dark') && await orcaColors((ok, message) => assert.ok(ok, message), false)
   await notes()
 
   // The button at the end of a selection. The first commit is there at once, and what comes later moves nothing.
@@ -340,6 +367,8 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name, narro
   assert.equal(await ev('window.__closed'), true, 'closing ends the search')
   await wait(`document.activeElement?.closest('.monaco-editor') && !document.activeElement.closest('${box}')`)
 
+  // Escape returns the caret on the next frame.
+  await ev('new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))')
   // The key does the same from the line the keyboard is on, and Esc there closes it too.
   await key('t', 'KeyT')
   await wait(`${chosen} === ${JSON.stringify(rows[0].subject)}`)

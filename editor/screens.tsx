@@ -10,7 +10,7 @@ import { Radios } from './cursor/settings'
 import { h, sections } from './diff'
 import { announce, decoded, lessMotion, LONG } from './github'
 import { Icon } from './icons'
-import { lookForStories, madeKeys, madeOf, MakeScreens, projectOf, unstable } from './make-screens'
+import { lookForStories, madeErrors, madeKeys, madeOf, MakeScreens, projectOf, unstable } from './make-screens'
 import { diffEl, foldFile, keepScreenHighlight, keepScreens, openFileSection, prefs, render, review } from './main'
 import { whole } from './pending'
 import { touchTip } from './tip'
@@ -119,7 +119,7 @@ async function near(path: string, el: HTMLElement) {
       await Promise.all(keys.map((key) => key && read(key, true, signal)))
       if (!alive()) return
       weigh(shown.shot.path, keys)
-      if (!unstable(shown.shot.path)) {
+      if (!unstable(shown.shot.path) && !madeErrors(shown.shot.path)) {
         const box = [...boxes.values()].find((box) => box.path === path && box.pair === pair && box.el.isConnected && !box.el.closest('[inert], [hidden]'))
         const current = box?.el ?? el
         const slot = current.querySelector('.screens-shot')
@@ -128,7 +128,7 @@ async function near(path: string, el: HTMLElement) {
     })
     if (!alive()) return
     for (const shot of shown.list) {
-      if (unstable(shot.path)) continue
+      if (unstable(shot.path) || madeErrors(shot.path)) continue
       const other = keysOf(r, shot.path)
       if (other.some((key) => !key) || compared.has(other.join())) continue
       await inTurn(async () => {
@@ -339,6 +339,7 @@ function now(r: Review, path: string) {
   const found = isOwn(r, path) ? [{ path, name: '' }] : screensFor(r, path)
   if (!found) return
   const rank = (x: Screen) => {
+    if (madeErrors(x.path)) return 4 // its missing side is no new or deleted story
     const keys = keysOf(r, x.path)
     if (keys.some((key) => !key)) return 1
     if (unstable(x.path)) return 2
@@ -417,7 +418,7 @@ export function screensEl(path: string, wide = false): HTMLElement | undefined {
   const keys = keysOf(r, shown.shot.path)
   const pair = keys.join()
   const id = `${wide ? 'wide.' : ''}${path}`
-  const sig = JSON.stringify([keys, keys.map((key) => key && [pictures.get(key)?.state, !!pictures.get(key)?.img, late([pictures.get(key)])]), changes.get(shown.shot.path), locale(), compared.get(pair), masks.get(pair), shown.list, shown.ranks, shown.at, prefs.screens?.[path], r.github?.baseRef ?? r.repo?.base])
+  const sig = JSON.stringify([keys, keys.map((key) => key && [pictures.get(key)?.state, !!pictures.get(key)?.img, late([pictures.get(key)])]), madeErrors(shown.shot.path), changes.get(shown.shot.path), locale(), compared.get(pair), masks.get(pair), shown.list, shown.ranks, shown.at, prefs.screens?.[path], r.github?.baseRef ?? r.repo?.base])
   const old = boxes.get(id)
   if (old?.sig === sig) return old.el
   const el = h('div', { class: 'screens', role: 'group', 'aria-label': [shown.title, unstable(shown.shot.path) ? t('make.unstable') : areasText(compared.get(pair))].filter(Boolean).join(', '), 'data-shot': shown.shot.path, 'data-owner': path })
@@ -442,7 +443,8 @@ function Screens({ r, path, list, at, ranks, title, keys, wide, scroll }: NonNul
     return got && (got.state !== 'shown' || got.img) ? got : { state: 'reading' as const }
   })
   const shaky = unstable(list[at]!.path)
-  const both = !!before && !!after && !shaky
+  const errors = madeErrors(list[at]!.path)
+  const both = !!before && !!after && !shaky && !errors
   const canChoose = both && [before, after].every((x) => x?.img || x?.state === 'reading')
   const view = both && prefs.screens?.[path]?.view === 'swipe' ? 'swipe' : 'side'
   const areas = compared.get(keys.join())
@@ -495,7 +497,7 @@ function Screens({ r, path, list, at, ranks, title, keys, wide, scroll }: NonNul
       {mask && side === 'head' && typeof areas === 'object' && areas.areas?.filter((area) => area.thin).map((area) => <i key={area.y * W + area.x} className="screens-pixel-guide" aria-hidden="true" style={{ top: `${area.y / H * 100}%` }} />)}
     </div>
   }
-  const one = (x: Got | undefined, side: Side) => x && <figure data-picture-side={side}>
+  const one = (x: Got | undefined, side: Side) => (x || errors?.[side]) && <figure data-picture-side={side}>
     <figcaption className="screens-caption"><span>{sideName(side)}{side === 'base' && base ? ` · ${base}` : ''}</span><span className="screens-caption-tools">{size(x)}
       {both && paint && <Btn className="btn sm screens-switch" type="button" role="switch" aria-label={t(`screens.highlight.${side}`)} aria-checked={on(side)} data-anchor={id(`highlight.${side}`)} onClick={() => {
         const next = !on(side)
@@ -509,7 +511,10 @@ function Screens({ r, path, list, at, ranks, title, keys, wide, scroll }: NonNul
     <div className={`screens-shot${crop ? ' screens-crop' : ''}`} ref={moveToFirst} tabIndex={crop ? 0 : undefined} aria-label={crop ? sideName(side) : undefined} onScroll={crop ? (e) => {
       const other = e.currentTarget.closest('.screens-pair')?.querySelector<HTMLDivElement>(`figure:${side === 'base' ? 'last' : 'first'}-child .screens-crop`)
       if (other && other.scrollTop !== e.currentTarget.scrollTop) other.scrollTop = e.currentTarget.scrollTop
-    } : undefined}>{without([x]) ?? drawFrame(x, side)}</div>
+    } : undefined}>
+      {errors?.[side] && <p role="alert">{t('screens.failed')}</p>}
+      {x && (without([x]) ?? drawFrame(x, side))}
+    </div>
   </figure>
   const split = splits.get(path) ?? 50
   return <>
@@ -524,9 +529,9 @@ function Screens({ r, path, list, at, ranks, title, keys, wide, scroll }: NonNul
       {wide ? <Btn className="btn" aria-keyshortcuts="Escape" data-anchor="wide.close" onClick={() => (closeWide(true), render())}><kbd>Esc</kbd>{` ${t('gh.backToCode')}`}</Btn>
         : <Btn className="btn" aria-label={`${t('gh.wide')}, ${title}`} data-anchor={`screens.wide:${path}`} onClick={() => (wideScreens(path), render())}>{t('gh.wide')}</Btn>}
     </div>
-    {view === 'side' ? <div className={`screens-pair${before && after ? '' : ' alone'}`}>
+    {view === 'side' ? <div className={`screens-pair${(before || errors?.base) && (after || errors?.head) ? '' : ' alone'}`}>
       {one(before, 'base')}{one(after, 'head')}
-      {!(before && after) && <p className="gh-hint">{t(after ? 'screens.added' : 'screens.deleted')}</p>}
+      {!errors && !(before && after) && <p className="gh-hint">{t(after ? 'screens.added' : 'screens.deleted')}</p>}
     </div> : <figure>
       <figcaption><span>{sideName('base')} {size(before)}</span><span>{sideName('head')} {size(after)}</span></figcaption>
       <div className="screens-shot">{without([before, after]) ?? <div className="screens-frame swipe" style={{ ...frame, '--split': split / 100 } as CSSProperties}>

@@ -432,6 +432,7 @@
 7 THEME=dark node scripts/shots/real.mjs off symbols unified line-history
 7 THEME=light node scripts/shots/real.mjs off symbols split line-history
 7 THEME=light W=320 node scripts/shots/real.mjs off symbols unified line-history
+7 THEME=dark W=1200 node scripts/shots/real.mjs off symbols unified line-history
 8 THEME=dark node scripts/shots/real.mjs off symbols split history-window
 8 THEME=light node scripts/shots/real.mjs off symbols unified history-window
 8 THEME=dark W=320 node scripts/shots/real.mjs off symbols split history-window
@@ -449,6 +450,7 @@
 12 LOC=en THEME=light PERSIST=1 node scripts/shots/real.mjs off sample split gaps late
 10 GH=remote LOC=en THEME=dark PERSIST=1 node scripts/shots/real.mjs quiet sandbox-pr1 unified gaps
 10 GH=remote LOC=en THEME=light PERSIST=1 node scripts/shots/real.mjs quiet sandbox-pr1 split gaps
+12 GH=remote LOC=en THEME=dark WRAP=on W=1250 DSF=2 FORMS='{"foldForms":"lines"}' PERSIST=1 node scripts/shots/real.mjs quiet sandbox-pr1 split gaps blank
 20 LOC=en THEME=dark WRAP=on node scripts/shots/real.mjs off moved unified moved
 5 LOC=en THEME=dark node scripts/shots/real.mjs off markup unified markup
 5 LOC=en THEME=light node scripts/shots/real.mjs off markup unified markup

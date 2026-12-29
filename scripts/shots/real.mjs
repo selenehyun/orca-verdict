@@ -1111,7 +1111,7 @@ if (process.argv[5] === 'history-window') {
 }
 if (process.argv[5] === 'line-history') {
   const W = Number(process.env.W ?? 1400)
-  await (await import('./line-history-scene.mjs')).scene({ ev, cdp, click, key, sleep, OUT, logs, narrow: W < 600, name: [process.env.THEME ?? 'dark', mode, W].join('-') })
+  await (await import('./line-history-scene.mjs')).scene({ ev, cdp, click, key, sleep, OUT, logs, orcaColors, narrow: W < 600, name: [process.env.THEME ?? 'dark', mode, W].join('-') })
   process.exit(0)
 }
 // Build with Monaco external. The stub releases both pinned file reads after the initial paint.
@@ -8698,7 +8698,8 @@ if (['walk-question', 'walk-question-local'].includes(process.argv[5])) {
         document.querySelector(${JSON.stringify(selector)}).addEventListener('click', () => window.__walkClicks++)
         window.__finishWalkCheck()
         window.__verdict.renders`)
-      await sleep(100)
+      // Let the file read settle and its verification frame run while the button is still held.
+      await ev('new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))')
       await mouse('mouseReleased', x, y, 1, 0)
       if (await ev('window.__walkClicks') !== 1) throw new Error(`${selector} lost its click during verification`)
       await until(`window.__verdict.renders > ${before}`, 'the walkthrough file check did not redraw')
@@ -8711,9 +8712,12 @@ if (['walk-question', 'walk-question-local'].includes(process.argv[5])) {
       window.__replace(JSON.stringify(doc))
       window.__walkAskCount = 0
       const read = window.__handlers['file.read']
-      window.__handlers['file.read'] = (input) => ['src/pending-retry.ts', 'src/pending-next.ts'].includes(input.path)
-        ? new Promise((resolve) => { window.__finishWalkCheck = () => resolve({ text: '' }) })
-        : read(input)
+      window.__retryFileReads = 0
+      window.__handlers['file.read'] = (input) => {
+        if (!['src/pending-retry.ts', 'src/pending-next.ts'].includes(input.path)) return read(input)
+        if (input.path === 'src/pending-retry.ts') window.__retryFileReads++
+        return new Promise((resolve) => { window.__finishWalkCheck = () => resolve({ text: '' }) })
+      }
       window.__handlers['explain.ask'] = async () => {
         if (++window.__walkAskCount === 2) return { answer: '원래 홉에 표시되는 답변입니다.', steps: [] }
         return { error: 'Seeded explanation failure', steps: [] }
@@ -8748,6 +8752,8 @@ if (['walk-question', 'walk-question-local'].includes(process.argv[5])) {
     })()`)
     await until(`document.querySelector('.walk-note').textContent.includes('이동한 원래 홉') && !!document.querySelector('.walk .live-error button.btn')`, 'the failed request did not follow its saved hop')
     await pressDuringCheck('.walk .live-error button.btn')
+    await until('window.__walkAskCount === 2 || window.__retryFileReads > 1', 'Retry did not send the second explanation request')
+    assert.equal(await ev('window.__retryFileReads'), 1, 'Retry reread an already verified empty file')
     await until(`document.querySelector('.walk .answer-row .answer-text')?.textContent.includes('원래 홉에 표시되는 답변입니다.')`, 'retry left the answer on the wrong hop')
     if (await ev('window.__walkAskCount') !== 2) throw new Error('Retry did not send exactly one more explanation request')
     await ev(`(() => {
@@ -20221,14 +20227,16 @@ if (process.argv[5] === 'view-settings') {
   process.exit(0)
 }
 /** Orca's own default colours on the page (the harness has others). The answer checks the contrast of what a selector finds. */
-async function orcaColors(check) {
+async function orcaColors(check, useDefaults = true) {
   const light = process.env.THEME === 'light'
   await ev(`(() => {
     const colors = ${light}
       ? { background: '#fff', foreground: '#0a0a0a', card: '#fff', popover: '#fff', primary: '#171717', muted: '#f5f5f5', 'muted-foreground': '#696969', accent: '#f5f5f5', destructive: '#e40014', border: '#e5e5e5', input: '#e5e5e5', ring: '#a1a1a1' }
       : { background: '#0a0a0a', foreground: '#f0f0f0', card: '#171717', popover: '#171717', primary: '#e5e5e5', muted: '#262626', 'muted-foreground': '#acacac', accent: '#404040', destructive: '#ff6568', border: '#ffffff12', input: '#ffffff26', ring: '#737373' }
-    for (const [name, value] of Object.entries(colors)) document.documentElement.style.setProperty('--orca-' + name, value)
-    window.__on.theme.forEach(apply => apply())
+    if (${useDefaults}) {
+      for (const [name, value] of Object.entries(colors)) document.documentElement.style.setProperty('--orca-' + name, value)
+      window.__on.theme.forEach(apply => apply())
+    }
     // What takes a press at a point this far from the control's middle or edge.
     window.__at = (e, x, y) => e.contains(document.elementFromPoint(x, y))
     const ctx = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true })

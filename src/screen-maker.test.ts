@@ -5,6 +5,7 @@ import { homedir, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { promisify } from 'node:util'
 import { assert, test } from 'orca/testing'
+import { pixels } from '../scripts/shots/compare.mjs'
 import { hostedTest, jailTest, MAC, NODE } from './test-jail'
 import { fromCheckout, lacks, make, MakeError, managerOf, tidy } from './screen-maker'
 
@@ -176,15 +177,23 @@ jailTest('stopped in any step, it ends soon and leaves neither a process nor a f
     for (const at of ['install', 'build', 'pictures', 'writing']) {
       const stop = new AbortController()
       let t = 0
-      await assert.rejects(p.make(stop.signal, (step) => {
-        if (t || step !== (at === 'writing' ? 'pictures' : at)) return
-        t = 1
-        const now = () => ((t = Date.now()), stop.abort(new Error('stopped')))
-        // The pictures are being written: no wait for a file can end without this being asked in between.
-        const look = (): unknown => stop.signal.aborted || (existsSync(join(p.at, 'run/made')) ? now() : setImmediate(look))
-        if (at === 'writing') look()
-        else setTimeout(now, at === 'pictures' ? 300 : 2000)
-      }).finally(() => stop.abort()), /stopped/)
+      const now = () => ((t = Date.now()), stop.abort(new Error('stopped')))
+      const check = AbortSignal.prototype.throwIfAborted
+      if (at === 'writing') AbortSignal.prototype.throwIfAborted = function () {
+        // Stop at the commit boundary, after staging the manifest and before publishing it.
+        if (!stop.signal.aborted && existsSync(join(p.at, 'run/made/made.json'))) now()
+        check.call(this)
+      }
+      try {
+        await assert.rejects(p.make(stop.signal, (step) => {
+          if (t || at === 'writing' || step !== at) return
+          t = 1
+          setTimeout(now, at === 'pictures' ? 300 : 2000)
+        }), /stopped/)
+      } finally {
+        if (at === 'writing') AbortSignal.prototype.throwIfAborted = check
+        stop.abort()
+      }
       console.log('stopped in', at, Date.now() - t, 'ms')
       assert.ok(Date.now() - t < 10_000)
       assert.deepEqual([await kept(p.at), await readdir(join(p.at, 'made'))], [['made'], []])
@@ -341,6 +350,190 @@ jailTest('a long story is photographed whole', async () => {
     const png = await readFile(join(p.at, 'made/k', shot!.head!)) as Uint8Array<ArrayBuffer>
     assert.ok(new DataView(png.buffer, png.byteOffset).getUint32(20) > 2500)
     assert.equal(!!shot!.same, false)
+  } finally {
+    await rm(p.dir, { recursive: true, force: true })
+  }
+})
+jailTest('pictures hold animations still while canvas drawing goes on', async () => {
+  const record = `
+    const strip = document.createElement('canvas')
+    strip.width = 512
+    strip.height = 1
+    strip.style.cssText = 'position:fixed;top:0;left:0'
+    document.body.append(strip)
+    const ctx = strip.getContext('2d')
+    // Carry the state in the first PNG row so it belongs to the captured frame.
+    let previous
+    const record = () => {
+      const style = getComputedStyle(card)
+      const json = JSON.stringify({ opacity: style.opacity, transform: style.transform,
+        animations: document.getAnimations().map((a) => ({ state: a.playState, currentTime: a.currentTime, pending: a.pending })) })
+      if (json !== previous) {
+        const row = ctx.createImageData(512, 1)
+        for (let i = 0; i < 512; i++) {
+          row.data[i * 4] = json.charCodeAt(i) || 0
+          row.data[i * 4 + 3] = 255
+        }
+        ctx.putImageData(row, 0, 0)
+        previous = json
+      }
+      requestAnimationFrame(record)
+    }
+    record()`
+  const fade = (side: 'before' | 'after', slow = false, end = 1) => `
+    document.body.innerHTML = '<style>@keyframes fade { from { opacity: 0 } to { opacity: ${end} } }</style>' +
+      '<b style="animation:fade 10s both">card</b>'
+    const card = document.querySelector('b')
+    if (${side === 'before'}) card.getAnimations().forEach((a) => a.finish())
+    if (${side === 'after' && slow}) requestAnimationFrame(() => {
+      const until = performance.now() + 250
+      while (performance.now() < until) {}
+    })
+    ${record}`
+  const p = await madeUp({ story: (side) => ({
+    spinner: `
+      document.body.innerHTML = '<style>@keyframes spin { to { transform: rotate(360deg) } }</style>' +
+        '<div style="width:80px;height:20px;background:blue;animation:spin 700ms linear infinite"></div>'
+      const card = document.querySelector('div')
+      const fade = document.body.animate({ opacity: [0, 1] }, { duration: 10000, fill: 'both' })
+      const [spin] = card.getAnimations()
+      if (${side === 'after'}) {
+        fade.finish = () => { throw new DOMException('Playback rate changed', 'InvalidStateError') }
+        card.style.background = 'red'
+        const ready = Object.getOwnPropertyDescriptor(Animation.prototype, 'ready').get
+        const time = Object.getOwnPropertyDescriptor(Animation.prototype, 'currentTime')
+        let resolved = false
+        Object.defineProperties(spin, {
+          ready: { get: () => ready.call(spin).then(() => new Promise((resolve) => requestAnimationFrame(() => {
+            resolved = true
+            resolve(spin)
+          }))) },
+          currentTime: { get: () => time.get.call(spin), set: (value) => {
+            time.set.call(spin, value)
+            if (resolved) card.style.background = 'blue'
+          } }
+        })
+      } else {
+        fade.pause()
+        fade.currentTime = 10000
+        spin.pause()
+        spin.currentTime = 0
+      }
+      ${record}`,
+    fade: fade(side),
+    slowFade: fade(side, true),
+    changedFade: fade(side, true, side === 'after' ? 0.4 : 1),
+    svg: `
+      document.body.innerHTML = '<svg width="120" height="40"><circle cx="10" cy="20" r="8">' +
+        (${side === 'after'} ? '<animate attributeName="cx" from="10" to="110" dur="1s" repeatCount="indefinite"/>' : '') +
+        '</circle></svg>'`,
+    expands: `
+      document.body.style.margin = '0'
+      document.body.innerHTML = '<style>@keyframes dim { from { opacity: 0 } to { opacity: .25 } }</style><div>card</div>'
+      const card = document.querySelector('div')
+      const expand = () => { card.style.height = '1400px'; card.style.borderBottom = '4px solid blue' }
+      if (${side === 'after'}) {
+        card.addEventListener('animationend', expand, { once: true })
+        card.style.animation = 'dim 1s 2s none'
+      } else expand()`,
+    lateHeight: `
+      document.body.style.margin = '0'
+      document.body.innerHTML = '<style>@media (min-height: 1400px) { footer { height: 40px } }</style>' +
+        '<div>card</div><footer></footer>'
+      const card = document.querySelector('div')
+      const height = card.animate({ height: ['20px', '1400px'] }, { duration: 10000, fill: 'both' })
+      if (${side === 'before'}) {
+        height.pause()
+        height.currentTime = 10000
+      } else {
+        height.finish = () => { throw new DOMException('Playback rate changed', 'InvalidStateError') }
+        const ready = Object.getOwnPropertyDescriptor(Animation.prototype, 'ready').get
+        Object.defineProperty(height, 'ready', { get: () => ready.call(height).then(() =>
+          new Promise((resolve) => setTimeout(() => resolve(height), 350))) })
+      }`,
+    canvas: `
+      document.body.innerHTML = '<canvas width="80" height="30"></canvas>'
+      const ctx = document.querySelector('canvas').getContext('2d')
+      setInterval(() => {
+        ctx.fillStyle = '#' + Math.floor(Math.random() * 2 ** 24).toString(16).padStart(6, '0')
+        ctx.fillRect(0, 0, 80, 30)
+      }, 16)`
+  }) })
+  try {
+    const shots = await p.make()
+    const diagnose = async (shot: (typeof shots)[number]) => {
+      assert.ok(shot.base && shot.head, `${shot.name}: missing PNG`)
+      const [base, head] = await Promise.all([shot.base, shot.head].map(async (name) => pixels(await readFile(join(p.at, 'made/k', name)))))
+      const state = ({ data, size }: typeof base) => {
+        let json = ''
+        for (let x = 0; x < 512 && data[x * size]; x++) json += String.fromCharCode(data[x * size])
+        return json
+      }
+      let count = 0, max = 0
+      assert.deepEqual([head.width, head.height], [base.width, base.height], `${shot.name}: before ${state(base)}, after ${state(head)}`)
+      for (let i = base.width; i < base.width * base.height; i++) {
+        const delta = Math.max(...[0, 1, 2].map((c) => Math.abs(base.data[i * base.size + c] - head.data[i * head.size + c])))
+        if (delta) count++
+        max = Math.max(max, delta)
+      }
+      return { count, message: `${shot.name}: before ${state(base)}, after ${state(head)}, ${count} different pixels, max RGB delta ${max}/255` }
+    }
+    const different = shots.filter((s) => ['spinner', 'fade', 'slowFade'].includes(s.name) && (!s.same || s.unstable))
+    if (different.length) {
+      for (const shot of different) for (const [side, name] of [['before', shot.base], ['after', shot.head]] as const) {
+        if (name) console.log(`${shot.name} ${side} PNG: ${Buffer.from(await readFile(join(p.at, 'made/k', name))).toString('base64')}`)
+      }
+      assert.fail((await Promise.all(different.map(diagnose))).map((d) => d.message).join('\n'))
+    }
+    const changed = await diagnose(shots.find((s) => s.name === 'changedFade')!)
+    assert.ok(changed.count > 0, changed.message)
+    assert.deepEqual(Object.fromEntries(shots.map((s) => [s.name, [!!s.base && !!s.head, !!s.same, !!s.unstable]])), {
+      spinner: [true, true, false], fade: [true, true, false], slowFade: [true, true, false], changedFade: [true, false, false], svg: [true, true, false], expands: [true, true, false], lateHeight: [true, true, false], canvas: [true, false, true]
+    })
+    for (const [name, height] of [['expands', 1404], ['lateHeight', 1440]] as const) {
+      const png = await readFile(join(p.at, 'made/k', shots.find((s) => s.name === name)!.head!)) as Uint8Array<ArrayBuffer>
+      assert.equal(new DataView(png.buffer, png.byteOffset).getUint32(20), height, name)
+    }
+  } finally {
+    await rm(p.dir, { recursive: true, force: true })
+  }
+})
+jailTest('a story side needs two successful pictures in three tries', async () => {
+  const p = await madeUp({ story: (side) => {
+    const retry = (name: string, failures: number) => `
+      document.body.textContent = 'card'
+      if (${side === 'after'}) {
+        const taken = Number(localStorage.getItem('${name}'))
+        localStorage.setItem('${name}', taken + 1)
+        if (taken < ${failures}) CSSStyleSheet.prototype.replaceSync = () => { throw Error('Cannot hide the caret') }
+      }`
+    return { recovers: retry('recovers', 1), broken: retry('broken', 2), ...plain() }
+  } })
+  try {
+    const shots = await p.make()
+    assert.deepEqual(shots.map((s) => [s.name, s.errors, s.same, s.unstable]), [
+      ['broken', { head: 'freeze' }, undefined, undefined],
+      ['recovers', undefined, true, undefined], ['plain', undefined, true, undefined]
+    ])
+    for (const shot of shots) {
+      assert.ok(shot.base && (await readFile(join(p.at, 'made/k', shot.base))).length > 0)
+      if (shot.name === 'broken') assert.equal(shot.head, undefined)
+      else assert.ok(shot.head && (await readFile(join(p.at, 'made/k', shot.head))).length > 0)
+    }
+  } finally {
+    await rm(p.dir, { recursive: true, force: true })
+  }
+})
+jailTest('a run without a picture keeps the earlier result', async () => {
+  const p = await madeUp({ story: () => ({ plain: `CSSStyleSheet.prototype.replaceSync = () => { throw Error('Cannot hide the caret') }` }) })
+  const at = join(p.at, 'made/k')
+  const saved = { 'made.json': JSON.stringify([{ path: 'Card.stories.js', name: 'plain', base: '0.base.png', head: '0.head.png', same: true }]), '0.base.png': 'earlier picture', '0.head.png': 'earlier picture' }
+  try {
+    await mkdir(at, { recursive: true })
+    for (const [name, data] of Object.entries(saved)) await writeFile(join(at, name), data)
+    await assert.rejects(p.make(), (e) => e instanceof MakeError && e.why === 'other')
+    assert.deepEqual((await readdir(at)).sort(), Object.keys(saved).sort())
+    for (const [name, data] of Object.entries(saved)) assert.equal(await readFile(join(at, name), 'utf8'), data)
   } finally {
     await rm(p.dir, { recursive: true, force: true })
   }

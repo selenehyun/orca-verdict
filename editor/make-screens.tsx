@@ -33,6 +33,7 @@ export const madeKeys = (path: string) => {
   return x && [x.shot.base, x.shot.head].map((name) => name && JSON.stringify({ made: x.key, name, time: times.get(x.key) ?? 0 }))
 }
 export const unstable = (path: string) => !!shots.get(path)?.shot.unstable
+export const madeErrors = (path: string) => shots.get(path)?.shot.errors
 export function madeOf(path: string): Screen[] | undefined {
   const p = projectOf(path)
   const list = p && last.get(p.key)?.flatMap((shot, i) => {
