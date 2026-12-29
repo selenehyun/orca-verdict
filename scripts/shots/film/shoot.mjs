@@ -2,8 +2,8 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import './register.mjs'
 import { join } from 'node:path'
-import { captureInit, root, virtual, sleep } from '../../../design/marketing/src/browser.mjs'
-import { fonts, openFilm, tools } from './capture.mjs'
+import { captureInit, open, root, virtual, sleep } from '../../../design/marketing/src/browser.mjs'
+import { fonts, tools } from './capture.mjs'
 import { orderImages } from './order-images.mjs'
 import { heldFrames } from './times.mjs'
 import { REVIEW_EXT } from '../../../src/build.mjs'
@@ -13,7 +13,7 @@ const work = join(root, '.shots/film'), out = join(work, 'pics'), SCALE = 3.2
 const [D, { submissionKey, newestSent }] = await Promise.all([import('./data.mjs'), import('../../../src/decisions.ts')])
 virtual.set('/.shots/main.js', readFileSync(join(work, 'main.js')))
 let job
-const browser = await openFilm(work)
+const browser = await open(work, { local: true })
 const anchor = (n) => `document.querySelector('[data-anchor="${n}"]')`
 const button = (t) => `[...document.querySelectorAll('button')].filter((b) => b.checkVisibility() && b.innerText.trim().startsWith('${t}')).at(-1)`
 const trim = 'kbd, [data-anchor="bar.send"] > .inline-flex, [data-slot="keys"], .cost-wrap, #ask-keys, .card-foot .say, .card-foot .spacer, .card-resize { display: none !important }'
@@ -39,7 +39,6 @@ async function screen(data, run, { w = 700, h = 1500, list = false, rec, extra =
   virtual.set(`/scripts/shots/d-${job}${REVIEW_EXT}`, JSON.stringify(data)); if (rec) virtual.set(`/scripts/shots/d-${job}.rec.json`, JSON.stringify(rec))
   const p = await browser.page({ width: w, height: h, scale: SCALE, init: INIT(extra, { history: D.history, threads: D.threads, code: D.code, pictures: job === 'tour' ? await orderImages(browser, 'dark', 3) : [] }) })
   const { mouse, until, word, click, press } = tools(p)
-  let scene = job
   const box = (selector) => p.ev(`(() => {
     const element = (${selector})
     if (!element?.checkVisibility()) return null
@@ -49,8 +48,7 @@ async function screen(data, run, { w = 700, h = 1500, list = false, rec, extra =
   const save = (name, marks) => writeFileSync(join(out, `${name}.json`), JSON.stringify(marks))
   /** spots: buttons for the pointer. rows: every line of code and every head of a file, by which two pictures are laid over each other. */
   const snap = async (name, spots = {}, { rest = true, text = [] } = {}) => {
-    scene = name
-    for (const words of text) await until(`document.body.innerText.includes(${JSON.stringify(words)})`, `${scene}: required text "${words}"`)
+    for (const words of text) await until(`document.body.innerText.includes(${JSON.stringify(words)})`, `${name}: required text "${words}"`)
     const keys = await p.ev(`[...document.querySelectorAll('kbd, [data-anchor="bar.send"] > .inline-flex')].some((e) => e.checkVisibility())`)
     if (keys) throw new Error(`${name}: a keyboard shortcut is visible`)
     if (rest) await mouse('mouseMoved', [2, 2])

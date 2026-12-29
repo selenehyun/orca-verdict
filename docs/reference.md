@@ -1102,7 +1102,7 @@ Run `sh scripts/shots/film.sh --shoot` from the repository root with Node 24, Ch
 
 Once the **film** workflow is on `main`, a maintainer can run it by hand from Actions. The `ref` input selects the filmed checkout. Use a reviewed branch, tag or commit.
 The demo artifact includes the 1920 × 1080 film at 60 fps, a 1280 px preview, a poster and a contact sheet.
-The seeded review and timeline repeat. Chrome and FFmpeg versions can change pixels or encoding. The output records the filmed commit and the tool versions used. The filming uses no network.
+The seeded review and timeline repeat. Tool versions can change pixels or encoding. The output records the filmed commit and Chrome version. The pages that are filmed load nothing from the network.
 
 Shoot it again before a release that changes a screen in the film. Compare the contact sheet to the approved film, then play the preview at speed. Look at the button under the pointer, the code and text inside each crop, and the motion between shots. The command stops on missing targets or required text, an out-of-frame target, or an invalid render.
 
