@@ -8698,7 +8698,8 @@ if (['walk-question', 'walk-question-local'].includes(process.argv[5])) {
         document.querySelector(${JSON.stringify(selector)}).addEventListener('click', () => window.__walkClicks++)
         window.__finishWalkCheck()
         window.__verdict.renders`)
-      await sleep(100)
+      // Let the file read settle and its verification frame run while the button is still held.
+      await ev('new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))')
       await mouse('mouseReleased', x, y, 1, 0)
       if (await ev('window.__walkClicks') !== 1) throw new Error(`${selector} lost its click during verification`)
       await until(`window.__verdict.renders > ${before}`, 'the walkthrough file check did not redraw')
@@ -8711,7 +8712,9 @@ if (['walk-question', 'walk-question-local'].includes(process.argv[5])) {
       window.__replace(JSON.stringify(doc))
       window.__walkAskCount = 0
       const read = window.__handlers['file.read']
-      window.__handlers['file.read'] = (input) => ['src/pending-retry.ts', 'src/pending-next.ts'].includes(input.path)
+      // Hold each verification once. A later read for the answer's context still returns.
+      const heldChecks = new Set(['src/pending-retry.ts', 'src/pending-next.ts'])
+      window.__handlers['file.read'] = (input) => heldChecks.delete(input.path)
         ? new Promise((resolve) => { window.__finishWalkCheck = () => resolve({ text: '' }) })
         : read(input)
       window.__handlers['explain.ask'] = async () => {
@@ -8748,6 +8751,7 @@ if (['walk-question', 'walk-question-local'].includes(process.argv[5])) {
     })()`)
     await until(`document.querySelector('.walk-note').textContent.includes('이동한 원래 홉') && !!document.querySelector('.walk .live-error button.btn')`, 'the failed request did not follow its saved hop')
     await pressDuringCheck('.walk .live-error button.btn')
+    await until('window.__walkAskCount === 2', 'Retry did not send the second explanation request')
     await until(`document.querySelector('.walk .answer-row .answer-text')?.textContent.includes('원래 홉에 표시되는 답변입니다.')`, 'retry left the answer on the wrong hop')
     if (await ev('window.__walkAskCount') !== 2) throw new Error('Retry did not send exactly one more explanation request')
     await ev(`(() => {
