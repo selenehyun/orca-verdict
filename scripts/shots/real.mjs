@@ -3579,10 +3579,12 @@ if (process.argv[5] === 'agent-picker') {
       { id: 'claude-agent-teams', name: 'Claude Agent Teams', default: false },
       { id: 'antigravity', name: 'Antigravity', default: false },
       { id: 'grok', name: 'Grok', default: false, tools: 'settings' },
-      ...(window.__unknownAgent ? [{ id: 'unknown-agent', name: 'Unknown agent', default: false }] : [])
+      ...(window.__unknownAgent ? [{ id: 'unknown-agent', name: 'Unknown agent', default: false }] : []),
+      ...(window.__openCodeModels ? [{ id: 'opencode2', name: 'OpenCode 2', default: false }] : [])
     ] }
   }
   window.__handlers['agent.models'] = async ({ agent }) => {
+    if (agent === 'opencode2') return { models: window.__openCodeModels }
     if (agent === 'codex') await new Promise((resolve) => { window.__releaseCodexModels = resolve })
     await new Promise((r) => setTimeout(r, 300))
     return agent === 'claude' ? { models: [
@@ -3673,6 +3675,55 @@ if (process.argv[5] === 'agent-picker') {
   assert.equal(await ev(`document.querySelector('[aria-label="Unknown agent"] .neutral')?.textContent`), '?')
 
   assert.equal(await ev("window.__launches ?? 0"), 3, 'one for each press on an entry')
+
+  const wait = async (expr) => {
+    for (let i = 0; i < 100; i++) { if (await ev(expr)) return; await sleep(50) }
+    throw new Error('Timed out: ' + expr)
+  }
+  bundle('src/handoff.ts')
+  const { launch, modelCatalog } = await import(join(OUT, 'rd', 'handoff.mjs'))
+  const cliDir = mkdtempSync(join(tmpdir(), 'verdict-picker-cli-'))
+  process.on('exit', () => rmSync(cliDir, { recursive: true, force: true }))
+  process.env.ORCA_CLI_COMMAND = join(cliDir, 'orca')
+  writeFileSync(process.env.ORCA_CLI_COMMAND, '#!/bin/sh\necho \'{"ok":true,"result":{"models":[{"id":"provider/model","label":"Example model"}]}}\'\n', { mode: 0o700 })
+  const starts = []
+  let fixAgent
+  const orca = { log() {}, settings: { get: async () => fixAgent }, host: { call: async (name, args) => {
+    assert.equal(name, 'agent.launch')
+    starts.push(args)
+    return { terminalId: 't-opencode' }
+  } } }
+  const { value: models } = await modelCatalog(orca, 'ws1', 'opencode2')
+  await pressKey('Escape', 27)
+  await ev(`window.__openCodeModels = ${JSON.stringify(models)}
+    window.__choice = { id: 'opencode2', model: 'provider/model', effort: 'high' }
+    window.__openCodeStarts = []
+    window.__handlers['agent.attach'] = async ({ start }) => {
+      if (start) window.__openCodeStarts.push(window.__choice)
+      return { workspace: { id: 'ws1', name: 'sample' } }
+    }`)
+  await pressKey('Enter', 13)
+  await wait(`!!document.querySelector('[data-pick="agent:opencode2"]')`)
+  await ev(`document.querySelector('[data-pick="agent:opencode2"]').click()`)
+  await wait(`!!document.querySelector('[data-pick="default:opencode2"]')`)
+  await wait(`!document.querySelector('.agent-picker-loading')`)
+  assert.deepEqual(await ev(`[...document.querySelectorAll('.agent-picker-row')].map((row) => row.dataset.pick)`), ['default:opencode2'])
+  await capture('opencode-saved')
+  await pressKey('Escape', 27)
+  await ev(`document.querySelector('.agent-chip').click()`)
+  await wait('window.__openCodeStarts.length === 1')
+  await ev(`document.querySelector('.agent-picker-toggle').click()`)
+  await wait(`!!document.querySelector('[data-pick="default:opencode2"]')`)
+  await ev(`document.querySelector('[data-pick="default:opencode2"]').click()`)
+  await wait('window.__openCodeStarts.length === 2')
+  const choices = await ev('window.__openCodeStarts')
+  assert.deepEqual(choices, [{ id: 'opencode2', model: 'provider/model', effort: 'high' }, { id: 'opencode2' }])
+  for (const choice of choices) {
+    fixAgent = choice.model ? JSON.stringify(choice) : choice.id
+    await launch(orca, 'ws1', 'Review this branch')
+  }
+  assert.deepEqual(starts, Array.from({ length: 2 }, () => ({ workspaceId: 'ws1', agent: 'opencode2', prompt: 'Review this branch' })))
+  await capture('opencode-default')
   console.log(`PASS agent-picker (${name})`)
   process.exit(0)
 }
