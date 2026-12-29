@@ -15484,7 +15484,7 @@ if (process.argv[5] === 'gh') {
       assert.ok([...wide, ...narrow].every(m => m.inside), 'the controls leave space inside the card')
       assert.deepEqual(waiting, ['1px', '1px', '1px', '1px', '0px'], 'waiting keeps the reply frame without a second divider')
       const trash = `${thread} [data-anchor^="delete."]`
-      await ev(`document.querySelector('${trash}').click()`)
+      await ev(`document.querySelector('${trash}').focus(); document.activeElement.click()`)
       assert.equal(await ev("document.activeElement === document.querySelector('.gh-merge-menu:popover-open button')"), true, 'confirmation focuses Cancel')
       await key('Escape', 'Escape')
       await until(`document.activeElement.matches('${trash}')`)
