@@ -803,7 +803,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
     const viewer = (JSON.parse(key) as [string])[0]
     try {
       const stack = await readStack(new GitHub(ghExec(e.cwd ?? [e.checkout])), e.ref, viewer)
-      const known = stackMerges.get(key)
+      const known = stackMerges.get(JSON.stringify([viewer, lockOf(e.ref)]))
       const current = stack?.entries.find((item) => item.number === e.ref.number)
       const result = current?.state === 'MERGED' && known?.result.status === 'unknown' ? { status: 'merged' as const } :
         known && (!current || known.head === current.head || current.state === 'MERGED') ? known.result : undefined
@@ -866,10 +866,11 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
     if (writing.has(lock)) throw new Error(coded('gh.err.busy'))
     const known = lostMerges.get(lock)
     if (mutation.op === 'merge' && known?.head === expectedHead && !known.over) throw toError(new GhError('unknownOutcome', 'mergePullRequest'))
+    const stackKey = JSON.stringify([viewer, lock])
     if (mutation.op === 'mergeStack') {
-      const previous = stackMerges.get(key)
+      const previous = stackMerges.get(stackKey)
       if (previous?.head === expectedHead && ['pending', 'unknown', 'enqueued', 'merged'].includes(previous.result.status)) return { stackResult: previous.result }
-      stackMerges.set(key, { head: expectedHead, result: { status: 'pending' } })
+      stackMerges.set(stackKey, { head: expectedHead, result: { status: 'pending' } })
     }
     let finished!: () => void
     writing.set(lock, new Promise((done) => { finished = done }))
@@ -877,13 +878,13 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
     try {
       const result = await write()
       if (mutation.op === 'mergeStack') {
-        if (result.stackResult) stackMerges.set(key, { head: expectedHead, result: result.stackResult })
-        else stackMerges.delete(key)
+        if (result.stackResult) stackMerges.set(stackKey, { head: expectedHead, result: result.stackResult })
+        else stackMerges.delete(stackKey)
       }
       if (mutation.op === 'submit' || mutation.op === 'single' || mutation.op === 'merge' || result.stackResult?.status === 'merged') reviewed?.(e.ref, viewer, mutation.op === 'merge' || result.stackResult?.status === 'merged')
       return result
     } catch (err) {
-      if (mutation.op === 'mergeStack') stackMerges.delete(key)
+      if (mutation.op === 'mergeStack') stackMerges.delete(stackKey)
       if (mutation.op === 'merge' && err instanceof GhError && err.code === 'unknownOutcome') lostMerges.set(lock, { head: expectedHead, at: Date.now() })
       throw toError(err)
     } finally {
