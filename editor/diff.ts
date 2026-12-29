@@ -53,8 +53,9 @@ export const now = () => new Date().toISOString()
 export const newId = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`)
 
 // ---- the diff: one Monaco diff editor per file, stacked ----
-/** `pad`: the part of its height that is room above the card (layTwins). */
-type CardZone = monaco.editor.IViewZone & { pad: number; slot?: HTMLElement }
+/** `pad`: the part of its height that is room above the card (layTwins). `cut`: what a drag leaves out of its end (cutCards). `at`: the line of the new side it is under;
+ *  `from`: the first line that shows it, as a finding on more lines goes along to the last of them. */
+export type CardZone = monaco.editor.IViewZone & { pad: number; cut: number; from: number; at: number; slot?: HTMLElement }
 // Each file's `track` is as tall as its content, so the page scrolls as before; the editor inside is
 // at most one screen tall and sticks to the top while its track passes, scrolled in step with the page
 // (syncScroll). Monaco then draws only the lines on screen instead of every line of every file.
@@ -350,8 +351,13 @@ function drawFile(s: Section, file: ReviewFile, r: Review, fixed: Set<string>, n
     fitHeight(s)
   }
 }
-/** One file alone, also while the pointer is down: render() waits for its release. */
+let keepCards = false
+/** One file alone, also while the pointer is down: render() waits for its release. Its cards stay the elements they are. */
 export function redrawFile(path: string) {
+  keepCards = true
+  try { redrawOne(path) } finally { keepCards = false }
+}
+function redrawOne(path: string) {
   const [s, file] = [sections.get(path), review && filesShown(review).find((f) => f.path === path)]
   if (!s || !file) return
   if (undrawn.delete(path) && !undrawn.size) window.setTimeout(allDrawn)
@@ -1531,10 +1537,12 @@ function fitBehaviorBox(s: Section) {
   }
 }
 
-function dropCardZones(s: Section) {
-  for (const card of s.cardZones) card.dispose()
+function dropCardZones(s: Section, kept?: Set<HTMLElement>) {
+  for (const card of s.cardZones) card.dispose(kept?.has(card.inner))
   s.cardZones = []
 }
+/** What each .zone-inner was drawn with. */
+const cardsIn = new WeakMap<HTMLElement, ReactElement[]>()
 
 /** Cards and notes as view zones under their line, in the modified editor. */
 function placeZones(s: Section, path: string, r: Review) {
@@ -1550,9 +1558,12 @@ function placeZones(s: Section, path: string, r: Review) {
   type Cards = Map<number, ReactElement[]>
   const add = (to: Cards, line: number, ...cards: ReactElement[]) => to.set(line, [...(to.get(line) ?? []), ...cards])
   const [byLine, inline, underOld, beingWritten, placed]: Cards[] = [new Map(), new Map(), new Map(), new Map(), new Map()]
+  const from = new Map<number, number>()
   for (const { id, afterLine } of zoneAnchors(s.sides, findings)) {
     const f = findings.find((f) => f.id === id)!
     const card = findingCard(f)
+    // shortcut: a drag shows all cards of a line at once when one of them came along to it; give each its own zone if that is met often.
+    from.set(afterLine, Math.min(from.get(afterLine) ?? afterLine, findingLines(s.sides, f)[0]?.[0] ?? afterLine))
     // Between shared rows the other pane can still have code here. Keep the card in its own pane.
     if (s.split && ((f.endLine ?? f.line) > f.line || splitAnchor(s.sides, afterLine) !== afterLine)) {
       add(inline, afterLine, card)
@@ -1572,10 +1583,24 @@ function placeZones(s: Section, path: string, r: Review) {
   const first = ({ key }: ReactElement) => key === HISTORY ? 2 : Number(key === cardId) // right under its lines, then the open card
   const historyScroll = keepHistoryScroll()
   const sendingHeight = s.split && live?.state === 'thinking' && live.id === currentId ? live.sendingHeight : undefined
+  // Lines open or close beside the cards: those stay as they are, with the text, the caret and what an input method composes. Cards of one line can
+  // part: then the one with the focus keeps its place on the page, or else the first.
+  const had = new Map(keepCards ? s.cardZones.map(({ inner }) => {
+    const on = [...inner.children].findIndex((el) => el.contains(document.activeElement))
+    return [cardsIn.get(inner)![Math.max(0, on)]?.key, inner]
+  }) : [])
+  const kept = new Set<HTMLElement>()
   // Drawn while the zones before them are still on the page: a thread open at full width leaves a card as high as that one.
   const drawn = (at: Cards) => [...at].map(([line, cards]) => {
-    const inner = h('div', { class: 'zone-inner' })
-    drawIn(inner, cards.sort((a, b) => first(b) - first(a)))
+    cards.sort((a, b) => first(b) - first(a))
+    const own = cards.flatMap((x) => had.get(x.key) ?? [])
+    const same = own.find((x) => x.contains(document.activeElement)) ?? own[0]
+    const inner = same ?? h('div', { class: 'zone-inner' })
+    // React leaves alone what is drawn with the very element it had.
+    const were = same ? kept.add(same) && cardsIn.get(same)! : []
+    cards = cards.map((x) => were.find(({ key }) => key === x.key) ?? x)
+    cardsIn.set(inner, cards)
+    drawOver(inner, cards)
     // The waiting row replaces the question card while neighboring threads can still fold.
     const sendingCard = sendingHeight && [...inner.children].find((el): el is HTMLElement => el instanceof HTMLElement && el.id === cardId)
     if (sendingCard) sendingCard.style.setProperty('--finding-card-sending-height', `${sendingHeight}px`)
@@ -1589,8 +1614,8 @@ function placeZones(s: Section, path: string, r: Review) {
     class: 'zone-link',
     style: `${sevVar(cur)}; --x: ${lay.decorationsLeft + 2}px; --w: ${lay.contentLeft - lay.decorationsLeft - 2}px; --y: ${y}px`
   })
-  dropCardZones(s)
-  s.layer.replaceChildren()
+  const [slots, zonesBefore, twinsBefore] = [[...s.layer.children], s.zones, s.twins]
+  dropCardZones(s, kept)
   placeColumns(s)
   const orig = s.editor!.getOriginalEditor()
   // Split: a card has an empty twin on the other side. At one line the right cards come first, on both sides (their ordinals).
@@ -1608,29 +1633,28 @@ function placeZones(s: Section, path: string, r: Review) {
   const rightCards: [number, Added][] = []
   const leftCards: [number, Added][] = []
   orig.changeViewZones((acc) => {
-    for (const id of s.twins) acc.removeZone(id)
     s.twins = []
     const added: Added[] = []
     for (const { line: oldLine, inner, sort, guess } of onOld) {
       const key = `${path}:${s.split}:old${oldLine}:${sort}`
       const card = addZone(orig, acc, oldLine, inner, zoneHeights.get(key) ?? guess, (px) => (zoneHeights.set(key, px), layTwins(s)), { layer: s.layer, ordinal: 2,
-        preceding: () => s.mates.flatMap((m) => [...(m.side === 'new' ? [m.zone] : []), ...(m.above ? [m.above.zone] : [])]).reduce((height, zone) => height + (zone.afterLineNumber === oldLine ? zone.heightInPx! : 0), 0) })
+        at: s.sides.pairs.find(([old]) => old === oldLine)?.[1], preceding: () => s.mates.flatMap((m) => [...(m.side === 'new' ? [m.zone] : []), ...(m.above ? [m.above.zone] : [])]).reduce((height, zone) => height + (zone.afterLineNumber === oldLine ? zone.heightInPx! : 0), 0) })
       s.cardZones.push(card)
       added.push(card)
       s.twins.push(card.id)
       leftCards.push([oldLine, card])
     }
+    for (const id of twinsBefore) acc.removeZone(id) // now that a card that stays is in its new place
     measureZones(acc, added)
   })
   mod.changeViewZones((acc) => {
-    for (const id of s.zones) acc.removeZone(id)
     s.zones = []
     const added: Added[] = []
     s.inline = new Map()
     for (const { line: afterLine, inner, sort, guess } of beside) {
       const key = `${path}:inline:${afterLine}:${sort}`
       const margin = ranged && inner.firstElementChild?.id === cardId ? link(11) : undefined
-      const card = addZone(mod, acc, afterLine, inner, zoneHeights.get(key) ?? guess, (px) => (zoneHeights.set(key, px), layTwins(s)), { margin, ordinal: 0 })
+      const card = addZone(mod, acc, afterLine, inner, zoneHeights.get(key) ?? guess, (px) => (zoneHeights.set(key, px), layTwins(s)), { margin, ordinal: 0, from: from.get(afterLine) })
       s.cardZones.push(card)
       added.push(card)
       s.inline.set(afterLine, card.zone)
@@ -1642,12 +1666,13 @@ function placeZones(s: Section, path: string, r: Review) {
       const margin = !s.split && inner.firstElementChild?.id === cardId ? link(ranged ? 11 : 30) : undefined
       const card = addZone(mod, acc, afterLine, inner, zoneHeights.get(key) ?? guess, (px) => (zoneHeights.set(key, px), layTwins(s)),
         // The history goes over the numbers where the window is narrow: Monaco's own zones end at the code.
-        { layer: s.split || inner.querySelector('.line-history') ? s.layer : undefined, margin, ordinal: 1, preceding: () => s.inline.get(afterLine)?.heightInPx ?? 0 })
+        { layer: s.split || inner.querySelector('.line-history') ? s.layer : undefined, margin, ordinal: 1, from: from.get(afterLine), preceding: () => s.inline.get(afterLine)?.heightInPx ?? 0 })
       s.cardZones.push(card)
       added.push(card)
       s.zones.push(card.id)
       if (s.split) rightCards.push([afterLine, card])
     }
+    for (const id of zonesBefore) acc.removeZone(id)
     measureZones(acc, added)
     for (const [oldLine, card] of leftCards) twin(acc, s.zones, 'old', oldLine, card)
   })
@@ -1655,6 +1680,7 @@ function placeZones(s: Section, path: string, r: Review) {
     if (s.inline.size) for (const m of s.mates) m.above = empty(acc, s.twins, 0, 0)
     for (const [line, card] of rightCards) twin(acc, s.twins, 'new', line, card)
   })
+  for (const slot of slots) slot.remove()
   layTwins(s)
   requestAnimationFrame(historyScroll)
   if (cardId && (cardScroll || waitingAtEnd)) requestAnimationFrame(() => {
@@ -1705,7 +1731,25 @@ function layTwins(s: Section) {
   if (moved.old.length || moved.new.length) refitGapDrag(editors.new)
 }
 
-type Added = { id: string; zone: CardZone; inner: HTMLElement; measured?: (px: number) => void; dispose(): void }
+/** How high a card's zone is with nothing cut. */
+export const wholeCard = (zone: CardZone) => zone.heightInPx! - zone.pad + zone.cut
+/** Leaves the last `px` of the cards of one line out, as one height: they begin at their top and end at the edge that is dragged. */
+export function cutCards(s: Section, cards: CardZone[], px: number) {
+  for (const zone of [...cards].sort((a, b) => b.ordinal! - a.ordinal!)) {
+    const cut = Math.min(px, wholeCard(zone))
+    px -= cut
+    if (cut === zone.cut) continue
+    zone.heightInPx! += zone.cut - cut
+    zone.cut = cut
+    for (const box of [zone.slot, zone.domNode, zone.marginDomNode]) box?.classList.toggle('cut', !!cut)
+    if (zone.slot) zone.slot.style.height = cut ? `${zone.heightInPx! - zone.pad}px` : ''
+    const { id, ed } = s.cardZones.find((x) => x.zone === zone)!
+    ed.changeViewZones((acc) => acc.layoutZone(id))
+  }
+  layTwins(s)
+}
+
+type Added = { id: string; ed: monaco.editor.ICodeEditor; zone: CardZone; inner: HTMLElement; measured?: (px: number) => void; dispose(keep?: boolean): void }
 /** Gives new zones their real height before the page is drawn: one too short for a frame loses its place. All in one pass, as each
  *  read after a write is a layout of its own. A hidden file's zones keep their guess until the file is shown. */
 export function measureZones(acc: monaco.editor.IViewZoneChangeAccessor, added: Added[]) {
@@ -1727,24 +1771,29 @@ export function addZone(
   inner: HTMLElement,
   guess: number,
   measured?: (px: number) => void,
-  opts: { layer?: HTMLElement; margin?: HTMLElement; ordinal?: number; preceding?: () => number } = {}
+  opts: { layer?: HTMLElement; margin?: HTMLElement; ordinal?: number; at?: number; from?: number; preceding?: () => number } = {}
 ): Added {
   // suppressMouseDown: true makes Monaco take the press (preventDefault + focus): no card click or text selection.
-  const zone: CardZone = { pad: 0, afterLineNumber: afterLine, heightInPx: guess, domNode: h('div', { class: 'zone' }, opts.layer ? null : inner), marginDomNode: opts.margin, suppressMouseDown: false, showInHiddenAreas: true, ...(opts.ordinal !== undefined ? { ordinal: opts.ordinal } : {}) }
+  const at = opts.at ?? afterLine
+  const zone: CardZone = { pad: 0, cut: 0, at, from: opts.from ?? at, afterLineNumber: afterLine, heightInPx: guess, domNode: h('div', { class: 'zone' }), marginDomNode: opts.margin, suppressMouseDown: false, showInHiddenAreas: true, ...(opts.ordinal !== undefined ? { ordinal: opts.ordinal } : {}) }
   for (const el of inner.children) zoneOf.set(el, { editor: ed, line: afterLine, node: zone.domNode, preceding: opts.preceding })
   if (opts.layer) {
     // The zone stays empty and only reserves the height; the content rides above both columns at its top.
     // Out of sight until Monaco says where: with no top it would be at the file's start, and count as read there.
-    const slot = h('div', { class: 'zone layer-zone', style: 'top: -1000000px' }, inner)
+    const slot = h('div', { class: 'zone layer-zone', style: 'top: -1000000px' })
     opts.layer.append(slot)
     zone.slot = slot
     zone.onDomNodeTop = (top) => (slot.style.top = `${top}px`)
   }
   const id = acc.addZone(zone)
+  const box = zone.slot ?? zone.domNode
+  if (inner.isConnected && box.isConnected) box.moveBefore(inner, null) // keeps the focus and what an input method composes
+  else box.append(inner)
+  const retired = new AbortController()
   const resize = () => {
     const px = inner.offsetHeight
-    if (!inner.isConnected || !px || px + zone.pad === zone.heightInPx) return
-    zone.heightInPx = px + zone.pad
+    if (!inner.isConnected || !px || px === wholeCard(zone)) return
+    zone.heightInPx = px + zone.pad - zone.cut
     ed.changeViewZones((a) => a.layoutZone(id))
     measured?.(px)
     refitGapDrag(ed)
@@ -1760,20 +1809,19 @@ export function addZone(
     if (restore || (holdZone && diffEl.scrollTop !== top)) return // held in place there
     diffEl.scrollTop = top + zone.heightInPx! - was
     zoneIsDrawn(inner.firstElementChild!)
-  }))
-  let retired = false
+  }), { signal: retired.signal })
   const observer = new ResizeObserver(([entry]) => requestAnimationFrame(() => keepReadingScroll(() => {
-    if (retired) return
+    if (retired.signal.aborted) return
     // Hidden since that report: observe afresh, or a zone shown again at the same size is never measured. The fresh
     // report of a zone still hidden says 0, which ends it.
     if (entry!.contentRect.height && !inner.offsetHeight) observer.unobserve(inner), observer.observe(inner)
     else resize()
   })))
   observer.observe(inner)
-  return { id, zone, inner, measured, dispose: () => {
-    retired = true
+  return { id, ed, zone, inner, measured, dispose: (keep) => {
+    retired.abort()
     observer.disconnect()
-    dropDraw(inner)
+    if (!keep) dropDraw(inner)
   } }
 }
 

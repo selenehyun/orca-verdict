@@ -204,6 +204,7 @@ input[type="checkbox"]:disabled { opacity: .5; cursor: not-allowed; }
 .zone { user-select: text; white-space: normal; font: 13px/1.5 var(--orca-font-sans); color: var(--orca-foreground); letter-spacing: normal; z-index: 1; }
 /* Monaco hides a zone past the edge, and the box typed in would lose the focus and the next letters: it stays, far out of view (as a split slot does). */
 .zone:not([monaco-visible-view-zone], .layer-zone):is(.keep-focus, :has(textarea:focus, input[type="text"]:focus)) { display: block !important; top: -1000000px !important; }
+.zone.cut, .zone-link.cut { overflow: clip; } /* the card that an edge is dragged over (gaps.ts) */
 .zone-inner { width: var(--zone-w, auto); margin-left: var(--zone-x, 0); padding: 4px 0; }
 .zone .card { margin: 4px 0 8px; }
 .zone .chip { width: 100%; margin: 2px 0; }

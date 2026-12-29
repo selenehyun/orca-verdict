@@ -7,9 +7,9 @@ import { allOpen, fits, type Gap, type GapEdge as Edge, gapsOf, openedEdge, open
 import { coded, locale, t } from '../src/i18n'
 import * as monaco from '../vendor/monaco/monaco.js'
 import type { ReactPortal } from '../vendor/react/react.js'
-import { fitHeight, foldsOf, h, lineHeight, redrawFile, roomIn, type Section, sections, syncScroll } from './diff'
+import { type CardZone, cutCards, fitHeight, foldsOf, h, lineHeight, redrawFile, roomIn, type Section, sections, syncScroll, wholeCard } from './diff'
 import { drawRows, rowsOf } from './gap-row'
-import { announce } from './github'
+import { announce, lessMotion } from './github'
 import { diffEl, focusMode, holdDiff, render, review, roomBelow, typography } from './main'
 import { diffText, whereOf } from './walk'
 
@@ -58,6 +58,7 @@ export const NONE: Opened = { top: 0, bottom: 0 }
 const fileOf = (path: string) => review?.files.find((f) => f.path === path)
 /** The button: opens what is left of the gap, or folds it. It waits for the text. */
 export function press(path: string, k: number, byKey: boolean, afterRead = false) {
+  settling?.()
   const [file, section] = [fileOf(path), sections.get(path)]
   const row = section?.gapRows?.rows.get(k)
   if (!file?.hunks || !row) return
@@ -102,7 +103,17 @@ function hunkAt(s: Section, k: number, edge: Edge, size: number) {
   return yOf(s, edge === 'top' ? row - (all ? 0 : open.top) : row + (all ? size : open.bottom) + 1)
 }
 /** `room`: what is empty above the first file while an edge is dragged there: with nothing more to scroll, the edge would leave the pointer. */
-let dragged: { section: Section; room: number; refit(): void } | undefined
+let dragged: { section: Section; room: number; refit(): void; lose(): void } | undefined
+// Here, as main.ts would hear it first otherwise and close the box that has the focus. One that ends a composition is not for the drag.
+addEventListener('keydown', (e) => {
+  if (!dragged || e.key !== 'Escape' || e.isComposing) return
+  e.preventDefault()
+  e.stopImmediatePropagation()
+  dragged.lose()
+}, true)
+/** Ends at once the short movement after a drag that left a card cut. */
+let settling: (() => void) | undefined
+const SETTLE_MS = 120
 export const gapDragActive = (s: Section) => dragged?.section === s
 export function refitGapDrag(editor: monaco.editor.ICodeEditor) {
   const diff = dragged?.section.editor
@@ -114,8 +125,8 @@ function scrollBy(s: Section, by: number) {
   if (dragged) {
     dragged.room = Math.max(0, -top)
     ;(diffEl.firstElementChild as HTMLElement).style.marginTop = dragged.room ? `${dragged.room}px` : ''
-    roomBelow(Math.max(0, top))
   }
+  if (dragged || settling) roomBelow(Math.max(0, top)) // a cut card makes the page shorter
   diffEl.scrollTop = Math.max(0, top)
   syncScroll(s)
 }
@@ -199,6 +210,7 @@ function waitForText(file: ReviewFile, k: number, input: Input) {
 
 /** An edge of a gap's row as it stands now. `show`: with so many lines open beside it; `held` while it is dragged. */
 function edgeAt(path: string, k: number, edge: Edge) {
+  settling?.()
   const file = fileOf(path)
   const s = sections.get(path)
   const gap = file?.hunks && gapsOf(file.hunks)[k]
@@ -214,18 +226,19 @@ function edgeAt(path: string, k: number, edge: Edge) {
     const look = looks.get(path)
     return look?.at === at && !!look.text
   }
-  const show = (n: number, held?: true, way?: PullWay) => {
+  /** The number of the line that the edge is at with `n` lines, in the numbers of the new side. */
+  const lineNo = (n: number) => below ? gap.new + gap.size - n : gap.new + n - 1
+  const show = (n: number, held?: true, way?: PullWay, stays?: (s: Section) => number) => {
     if (!ready()) return false
     const opened = new Map(looks.get(path)?.at === at ? looks.get(path)!.opened : [])
     if (n || held || top + bottom - from) opened.set(k, { ...openedEdge(open, edge, n, way), ...(held && { held }) })
     else opened.delete(k)
     // All open, the row goes above its lines: the line beside the edge stays.
-    const no = below ? gap.new + gap.size - n : gap.new + n - 1
     const anchor = way === outward(edge) ? band : hunk
-    if (!change(path, at, !held && n === most ? (now) => yOf(now, now.sides.newNos.indexOf(no) + 1) : anchor, { opened, failed: new Map() })) return false
+    if (!change(path, at, stays ?? (!held && n === most ? (now) => yOf(now, now.sides.newNos.indexOf(lineNo(n)) + 1) : anchor), { opened, failed: new Map() })) return false
     return true
   }
-  return { s, file, at, from, most, open, show, band, hunk, ready, fits: (n: number) => Math.max(0, Math.min(most, n)) }
+  return { s, file, at, from, most, open, show, lineNo, band, hunk, ready, fits: (n: number) => Math.max(0, Math.min(most, n)) }
 }
 /** As Monaco has it between unchanged regions: line by line with the pointer, and 20 lines for a press without a drag. But Monaco counts rows
  *  from where the drag began, and its edge leaves the pointer at the first line that wraps. Here every frame measures where the edge is and shows
@@ -264,28 +277,46 @@ export function drag(e: PointerEvent, path: string, k: number, edge: Edge, bar: 
     bar.style.setProperty('--grip', `${at - (bound.top + bound.height / 2)}px`)
   }
   let zones: [monaco.editor.ICodeEditor, string][] = []
-  const spacing = (px: number) => {
-    if (spacer === px || !s.editor?.getModifiedEditor().getModel()) return
-    const anchor = apart() ? () => on.band(s) : hunk
+  /** Changes heights in one frame, with what `anchor` measures where it is on screen. */
+  const keep = (anchor: () => number, change: () => void) => {
     const still = sections.get(path) === s && s.sides.headers[k] ? anchor() : undefined
-    for (const [ed, id] of zones) ed.changeViewZones((a) => a.removeZone(id))
-    zones = []
-    spacer = px
-    if (px) {
-      const header = s.sides.headers[k]!
-      const mod = s.editor!.getModifiedEditor()
-      const old = s.editor!.getOriginalEditor()
-      const twin = s.sides.pairs.find(([, line]) => line === header)?.[0]
-      const after = (line: number) => edge === 'top' ? line - 1 : line
-      const rows: [monaco.editor.ICodeEditor, number][] = [[mod, after(header)]]
-      if (s.split && twin) rows.push([old, after(twin)])
-      for (const [ed, afterLineNumber] of rows) ed.changeViewZones((a) => {
-        zones.push([ed, a.addZone({ afterLineNumber, heightInPx: px, domNode: h('div', {}) })])
-      })
-    }
+    change()
     fitHeight(s, true)
     if (still !== undefined) scrollBy(s, anchor() - still)
     for (const side of [s.editor!.getOriginalEditor(), s.editor!.getModifiedEditor()]) side.render(true)
+  }
+  const still = () => apart() ? on.band(s) : hunk()
+  const spacing = (px: number, anchor = still) => {
+    if (spacer === px || !s.editor?.getModifiedEditor().getModel()) return
+    keep(anchor, () => {
+      for (const [ed, id] of zones) ed.changeViewZones((a) => a.removeZone(id))
+      zones = []
+      spacer = px
+      if (px) {
+        const header = s.sides.headers[k]!
+        const mod = s.editor!.getModifiedEditor()
+        const old = s.editor!.getOriginalEditor()
+        const twin = s.sides.pairs.find(([, line]) => line === header)?.[0]
+        const after = (line: number) => edge === 'top' ? line - 1 : line
+        const rows: [monaco.editor.ICodeEditor, number][] = [[mod, after(header)]]
+        if (s.split && twin) rows.push([old, after(twin)])
+        for (const [ed, afterLineNumber] of rows) ed.changeViewZones((a) => {
+          zones.push([ed, a.addZone({ afterLineNumber, heightInPx: px, domNode: h('div', {}) })])
+        })
+      }
+    })
+  }
+  /** The model line of the edge with `m` of the open lines. */
+  const lineOf = (m: number) => s.sides.headers[k]! + outward(edge) * (n - m + 1)
+  /** The upper edge's cards are all above its row: one of a finding that goes on below it is no part of the drag. */
+  const beside = () => s.cardZones.map((x) => x.zone).filter((x) => edge === 'bottom' || x.at < s.sides.headers[k]!)
+  /** The cards that come with the line of the edge at `m`. One that stood on the line before and only goes along with its last line is not cut. */
+  const cardsOf = (m: number) => m ? beside().filter((x) => (edge === 'top' ? x.from : x.at) === lineOf(m)) : []
+  const tall = (cards: CardZone[]) => cards.reduce((px, x) => px + wholeCard(x), 0)
+  const hidden = (cards = cardsOf(n)) => cards.reduce((px, x) => px + x.cut, 0)
+  const cut = (px: number, cards = cardsOf(n), anchor = still) => {
+    const to = Math.max(0, Math.min(tall(cards), Math.round(px)))
+    if (to !== hidden(cards)) keep(anchor, () => cutCards(s, cards, to))
   }
   const show = (to: number) => {
     spacing(0)
@@ -314,24 +345,34 @@ export function drag(e: PointerEvent, path: string, k: number, edge: Edge, bar: 
       if (!apart()) return boundary - inwardShift - (edge === 'top' && m === n ? spacer : 0)
       return hunk() - (boundary - edgeOf(n)) - (edge === 'bottom' || m === n ? outward(edge) * spacer : 0)
     }
-    const short = way * (goal - natural(n))
+    /** The same with whole cards, and with those that go along to the last line of their finding. */
+    const full = (m: number) => {
+      const along = edge === 'top' && m < n ? tall(beside().filter((x) => x.from <= lineOf(m) && x.at > lineOf(m))) : 0
+      return natural(m) + way! * (m === n ? hidden() : along)
+    }
+    const short = way * (goal - full(n))
     // Enough lines, as each is a row at least; then those of them that fit.
     const nextHeight = next?.n === n && next.columns === columns ? next.height : row
     if (n < most && (apart() ? short >= nextHeight : short > nextHeight / 2) && !show(on.fits(n + Math.ceil(short / row)))) return end()
-    let [fit, over] = [0, n]
+    let [fit, over, hide] = [0, n, 0]
     while (fit < over) {
       const mid = (fit + over + 1) >> 1
-      if (way * (goal - natural(mid)) >= 0) fit = mid
+      if (way * (goal - full(mid)) >= 0) fit = mid
       else over = mid - 1
     }
     if (fit < n) {
-      const [left, height] = [way * (goal - natural(fit)), Math.abs(natural(fit + 1) - natural(fit))]
-      if (!apart() && left > height / 2) fit++
-      else next = { n: fit, height, columns }
+      const [left, step, cards] = [way * (goal - full(fit)), Math.abs(full(fit + 1) - full(fit)), tall(cardsOf(fit + 1))]
+      const height = step - cards // of the line alone: its cards follow it, by the pixel
+      if ((cards && left >= height) || (!apart() && left > height / 2)) {
+        fit++
+        hide = Math.min(cards, step - left)
+      } else next = { n: fit, height, columns }
       if (fit !== n && !show(fit)) return end()
     }
+    cut(hide)
+    if (hide) cut(hidden() + way * (natural(n) - goal))
     // The whole lines and the remaining fraction both move the code with the pointer.
-    spacing(automatic || n === most ? 0 : Math.max(0, Math.round(way * (goal - natural(n)))))
+    spacing(automatic || n === most || hide ? 0 : Math.max(0, Math.round(way * (goal - natural(n)))))
     if (!apart()) {
       // A card can make the step taller than the code line we snapped to.
       const ed = s.editor!.getModifiedEditor()
@@ -344,7 +385,7 @@ export function drag(e: PointerEvent, path: string, k: number, edge: Edge, bar: 
       scrollBy(s, automatic || lateGrip ? before - cursor : inwardShift - shift)
       inwardShift += position() - before
     }
-    if (apart() && n < most) {
+    if (apart() && n < most && !hide) {
       // A reanchored card can change the height after the line count was chosen.
       const slack = () => way! * (goal - handle())
       if (n && spacer + slack() < -1) {
@@ -367,7 +408,7 @@ export function drag(e: PointerEvent, path: string, k: number, edge: Edge, bar: 
     const out = scrollEdge()
     if (!out || !way) return
     const opens = out * way > 0
-    if (opens ? n === most : !n || (out < 0 ? !diffEl.scrollTop : diffEl.scrollTop + diffEl.clientHeight >= diffEl.scrollHeight - 1)) return
+    if (opens ? n === most && !hidden() : !n || (out < 0 ? !diffEl.scrollTop : diffEl.scrollTop + diffEl.clientHeight >= diffEl.scrollHeight - 1)) return
     inwardShift += Math.sign(out) * Math.ceil(Math.min(row / 2, Math.abs(out) / 8))
   }
   /** Still the same row of the same version in the same view: the page can be drawn anew, or look otherwise, under the pointer. */
@@ -386,22 +427,66 @@ export function drag(e: PointerEvent, path: string, k: number, edge: Edge, bar: 
   }
   const stop = new AbortController()
   /** However the drag ends: nothing of it stays, neither the pointer nor the room it made above and below the files. */
-  const end = () => {
+  const end = (below = page) => {
     stop.abort()
     cancelAnimationFrame(frame)
     if (dragged !== tracking) return
     spacing(0)
+    cut(0, cardsOf(n), hunk)
     if (held.hasPointerCapture(e.pointerId)) held.releasePointerCapture(e.pointerId)
     hold(path, k)
     bar.style.removeProperty('--grip')
     top.style.marginTop = ''
-    diffEl.style.paddingBottom = page
+    diffEl.style.paddingBottom = below
     dragged = undefined
   }
-  /** Without a release: the lines that are open stay. */
+  /** The drag is over and the lines that are open stay. A cut card opens when half of it shows, or half of the pane where it is taller, and else
+   *  closes with its line. The code that the edge was pulled from stays where it is, the rest moves there with the card. */
   const leave = () => {
-    end()
-    on.show(n, undefined, moved ? way : undefined)
+    const [line, height, out, to] = [cardsOf(n)[0]?.at, tall(cardsOf(n)), hidden(), moved ? way : undefined]
+    const opens = height - out >= Math.min(height, roomIn(s, true).height) / 2
+    const row = out && s.editor!.getModifiedEditor().getBottomForLineNumber(line!) - s.editor!.getModifiedEditor().getTopForLineNumber(line!)
+    end(out ? diffEl.style.paddingBottom : page) // the way to a whole card still needs that room
+    if (!out) return void on.show(n, undefined, to)
+    const no = on.lineNo(n)
+    /** All open, the row goes above its lines. */
+    const at = () => s.sides.newNos.indexOf(no) + 1
+    const place = opens ? () => yOf(s, at() + (edge === 'bottom' ? 1 : 0)) : hunk
+    const cards = () => s.cardZones.map((x) => x.zone).filter((x) => x.at === at() && (edge === 'bottom' || x.from === at()))
+    const total = opens ? out : height - out + row
+    const put = (px: number) => {
+      if (opens) return cut(px, cards(), place)
+      if (px >= row) return cut(height - px + row, cards(), place)
+      if (on.lineNo(n) === no) on.show(--n, true, way, place)
+      spacing(Math.round(px), place)
+    }
+    const done = () => {
+      cancelAnimationFrame(frame)
+      if (sections.get(path) === s && s.editor) {
+        put(0)
+        if (!opens) on.show(n, undefined, to, place)
+      }
+      settling = undefined
+      roomBelow(diffEl.scrollTop)
+    }
+    settling = done
+    if (opens) on.show(n, undefined, to, place)
+    const start = performance.now()
+    const go = () => {
+      const left = 1 - (performance.now() - start) / SETTLE_MS
+      if (left <= 0 || dragged) return done()
+      put(total * left * left)
+      frame = requestAnimationFrame(go)
+    }
+    if (lessMotion()) done()
+    else go()
+  }
+  const lose = () => {
+    if (released || stop.signal.aborted) return
+    const read = reading.get(path)
+    if (read?.inputs.get(k) === input) read.inputs.delete(k)
+    leave()
+    showGaps()
   }
   let refitQueued = false
   const refit = () => {
@@ -415,7 +500,7 @@ export function drag(e: PointerEvent, path: string, k: number, edge: Edge, bar: 
       settle()
     })
   }
-  const tracking = { section: s, room: 0, refit }
+  const tracking = { section: s, room: 0, refit, lose }
   dragged = tracking
   frame = requestAnimationFrame(tick)
   const listen = (type: 'pointermove' | 'pointerup' | 'lostpointercapture', then: (e: PointerEvent) => void) => held.addEventListener(type, (to) => { if (to.pointerId === e.pointerId) then(to) }, { signal: stop.signal })
@@ -424,8 +509,9 @@ export function drag(e: PointerEvent, path: string, k: number, edge: Edge, bar: 
   const release = () => {
     settle()
     if (stop.signal.aborted) return
+    if (moved) return leave()
     end()
-    on.show(moved ? n : on.fits(on.from + STEP), undefined, moved ? way : undefined)
+    on.show(on.fits(on.from + STEP))
   }
   const input: Input = {
     cancel: end,
@@ -481,13 +567,7 @@ export function drag(e: PointerEvent, path: string, k: number, edge: Edge, bar: 
       load()
     }
   })
-  listen('lostpointercapture', () => {
-    if (released || stop.signal.aborted) return
-    const read = reading.get(path)
-    if (read?.inputs.get(k) === input) read.inputs.delete(k)
-    leave()
-    showGaps()
-  })
+  listen('lostpointercapture', lose)
 }
 /** The same by keyboard: the arrows move the edge a line, Page Up and Down 20, Home and End show none or all of the lines. */
 export function slide(e: KeyboardEvent, path: string, k: number, edge: Edge) {
