@@ -345,6 +345,38 @@ jailTest('a long story is photographed whole', async () => {
     await rm(p.dir, { recursive: true, force: true })
   }
 })
+jailTest('pictures hold animations still while canvas drawing goes on', async () => {
+  const p = await madeUp({ story: (side) => ({
+    spinner: `
+      document.body.innerHTML = '<style>@keyframes spin { to { transform: rotate(360deg) } }</style>' +
+        '<div id="spinner" style="width:80px;height:20px;background:blue"></div>'
+      if (${side === 'after'}) setTimeout(() => {
+        document.querySelector('#spinner').style.animation = 'spin 700ms linear infinite'
+      }, 80)`,
+    fade: `
+      document.body.innerHTML = '<style>@keyframes fade { from { opacity: 0 } to { opacity: 1 } }</style><b>card</b>'
+      if (${side === 'after'}) document.querySelector('b').style.animation = 'fade 10s both'`,
+    svg: `
+      document.body.innerHTML = '<svg width="120" height="40"><circle cx="10" cy="20" r="8">' +
+        (${side === 'after'} ? '<animate attributeName="cx" from="10" to="110" dur="1s" repeatCount="indefinite"/>' : '') +
+        '</circle></svg>'`,
+    canvas: `
+      document.body.innerHTML = '<canvas width="80" height="30"></canvas>'
+      const ctx = document.querySelector('canvas').getContext('2d')
+      setInterval(() => {
+        ctx.fillStyle = '#' + Math.floor(Math.random() * 2 ** 24).toString(16).padStart(6, '0')
+        ctx.fillRect(0, 0, 80, 30)
+      }, 16)`
+  }) })
+  try {
+    const shots = await p.make()
+    assert.deepEqual(Object.fromEntries(shots.map((s) => [s.name, [!!s.base && !!s.head, !!s.same, !!s.unstable]])), {
+      spinner: [true, true, false], fade: [true, true, false], svg: [true, true, false], canvas: [true, false, true]
+    })
+  } finally {
+    await rm(p.dir, { recursive: true, force: true })
+  }
+})
 jailTest('a huge file in the build is not read', async () => {
   const p = await madeUp({
     also: `fs.closeSync(fs.openSync(join(out, 'huge'), 'w')); fs.truncateSync(join(out, 'huge'), 2 ** 30)`,

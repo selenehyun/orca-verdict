@@ -272,11 +272,37 @@ const SETTLED = `(() => {
   const p = window.__STORYBOOK_PREVIEW__, render = p?.currentRender, b = document.body
   if (!b || !/sb-show-(main|errordisplay|nopreview)/.test(b.className) || ['preparing', 'loading', 'beforeEach', 'rendering', 'playing'].includes(render?.phase)) return
   if (document.fonts.status !== 'loaded' || [...document.images].some((i) => !i.complete)) return
-  if (document.getAnimations().some((a) => a.playState === 'running' && a.effect?.getComputedTiming().endTime < 5000)) return
   const v = render?.story?.parameters?.viewport, g = render?.story?.storyGlobals?.viewport, name = g?.value ?? (typeof g === 'string' ? g : undefined) ?? v?.defaultViewport
   const s = { mobile1: { width: '320px', height: '568px' }, mobile2: { width: '414px', height: '896px' }, tablet: { width: '834px', height: '1112px' }, ...Object.fromEntries(Object.entries(v?.options ?? v?.viewports ?? {}).map(([k, x]) => [k, x?.styles])) }[name]
   const size = s && [parseInt(s.width), parseInt(s.height)]
   return size?.every((n) => n > 0) ? (g?.isRotated ? size.reverse() : size) : true
+})()`
+/** Keep the page still through capture, including animations started while the page settles. */
+const STILL = `(() => {
+  const caret = new CSSStyleSheet()
+  caret.replaceSync('* { caret-color: transparent !important; }')
+  document.adoptedStyleSheets = [...document.adoptedStyleSheets, caret]
+  const hold = () => {
+    for (const a of document.getAnimations()) {
+      if (a.playState === 'finished') continue
+      const end = a.effect?.getComputedTiming().endTime
+      if (end === undefined) continue
+      if (end !== Infinity && a.playbackRate !== 0) a.finish()
+      else {
+        const at = end === Infinity ? 0 : end
+        if (a.playState !== 'paused') a.pause()
+        if (a.currentTime !== at) a.currentTime = at
+      }
+    }
+    for (const svg of document.querySelectorAll('svg')) {
+      if (!(svg instanceof SVGSVGElement)) continue
+      if (!svg.animationsPaused()) svg.pauseAnimations()
+      if (svg.getCurrentTime() !== 0) svg.setCurrentTime(0)
+    }
+    for (const video of document.querySelectorAll('video')) video.pause()
+    requestAnimationFrame(hold)
+  }
+  hold()
 })()`
 type Picture = { png: Uint8Array; sum: string; stable: boolean }
 /** Each story of a build, twice, in a browser of its own that reaches nothing but the build: every request of it, this computer's
@@ -375,6 +401,7 @@ async function photograph(avoid: string[], out: string, stories: Story[], run: s
           await sized([width, height])
           await settled()
         }
+        await page('Runtime.evaluate', { expression: STILL })
         // All of a long page: what is cut off could be what changed.
         const { result } = await page('Runtime.evaluate', { expression: 'document.documentElement.scrollHeight', returnByValue: true })
         const all = Math.min(MOST, Math.round(Number(result?.value)) || 0)
