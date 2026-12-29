@@ -7,7 +7,7 @@ import type { Hunk, Review } from '../src/format'
 import { codeOf, type End, type MoveEnd, moveEnds, type Part, partsAt, type Step, tally, withoutTitles } from '../src/moved'
 import { locale, t } from '../src/i18n'
 import * as monaco from '../vendor/monaco/monaco.js'
-import { foldsOf, h, lineHeight, type Section, sections } from './diff'
+import { foldsOf, h, lineHeight, type Section, sections, syncScroll } from './diff'
 import { diffEl, focusMode, holdDiff, markLine, typography } from './main'
 import { jumpToMoved } from './symbols'
 import { type CSSProperties, Fragment } from '../vendor/react/react.js'
@@ -195,21 +195,257 @@ function goToChange({ side, at, other, steps }: End) {
     else markLine(gone || old ? s.editor!.getOriginalEditor() : s.editor!.getModifiedEditor(), from, size)
   })
 }
+const movedButton = (id: string) => document.querySelector<HTMLElement>(`[data-anchor="${CSS.escape(id)}"]`)
+const lessMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches
+
+function carry(source: HTMLElement, target: string, path: string) {
+  const rect = source.getBoundingClientRect()
+  if (lessMotion()) return
+  const pane = diffEl.getBoundingClientRect()
+  const host = source.closest<HTMLElement>('.host')!
+  const bounds = host.getBoundingClientRect()
+  const height = Math.min(parseFloat(source.style.getPropertyValue('--block')), pane.bottom - rect.top, bounds.bottom - rect.top)
+  if (height < rect.height || rect.top < pane.top) return
+  const flight = h('div', { class: 'moved-flight', 'aria-hidden': 'true', inert: true })
+  Object.assign(flight.style, { left: `${rect.left}px`, top: `${rect.top}px`, width: `${rect.width}px`, height: `${height}px` })
+  // Keep Monaco's rendered layers, inline fonts and scroll transforms together.
+  const copy = host.cloneNode(true) as HTMLElement
+  copy.querySelectorAll('[id], [data-anchor]').forEach(x => { x.removeAttribute('id'); x.removeAttribute('data-anchor') })
+  Object.assign(copy.style, { left: `${bounds.left - rect.left}px`, top: `${bounds.top - rect.top}px`, width: `${bounds.width}px`, height: `${bounds.height}px` })
+  flight.append(copy)
+  document.body.append(flight)
+  return {
+    screenTop: rect.top,
+    paint(part: number, top: number) {
+      const row = movedButton(target)?.closest<HTMLElement>('.moved-title')
+      const section = sections.get(path)
+      if (!row || !section?.editor || part < 0.6) return
+      if (part >= 0.85) {
+        syncScroll(section)
+        section.editor.getOriginalEditor().render()
+        section.editor.getModifiedEditor().render()
+      }
+      const arrived = row.getBoundingClientRect()
+      const finalY = section.track.getBoundingClientRect().top + parseFloat(row.style.top) + diffEl.scrollTop - top
+      const sweep = Math.min(1, (part - 0.6) / 0.26)
+      const p = sweep * sweep * (3 - 2 * sweep)
+      flight.style.translate = `${(arrived.left - rect.left) * p}px ${(finalY - rect.top) * p}px`
+      flight.style.opacity = String(1 - Math.max(0, Math.min(1, (part - 0.86) / 0.08)))
+    },
+    cleanup() { flight.remove() }
+  }
+}
+
+type TravelRow = { top: number; height: number; text: string }
+const mix = (from: number, to: number, part: number) => from + (to - from) * part
+const ease = (part: number) => part * part * (3 - 2 * part)
+
+function travelPicture(title: HTMLElement, host: HTMLElement) {
+  const rect = title.getBoundingClientRect()
+  const bounds = host.getBoundingClientRect()
+  const height = parseFloat(title.style.getPropertyValue('--block'))
+  const original = title.matches('.split > .old')
+  const rows = [...host.querySelectorAll<HTMLElement>(`${original ? '.editor.original' : '.editor.modified'} .view-line`)].flatMap(node => {
+    const box = node.getBoundingClientRect()
+    if (!node.checkVisibility({ visibilityProperty: true }) || box.top < rect.bottom - 0.5 || box.top >= rect.top + height - 0.5) return []
+    return [{ top: box.top - rect.top, height: box.height, text: node.textContent ?? '' }]
+  }).sort((a, b) => a.top - b.top)
+  // shortcut: clip native physical rows only when every pixel row is accounted for, use model/view row identities for zones and mixed line heights.
+  let top = rect.height
+  for (const row of rows) {
+    if (Math.abs(row.top - top) > 0.5 || !row.height) return
+    top += row.height
+  }
+  if (Math.abs(top - height) > 0.5 || rows.length > 24 || rect.top + height > bounds.bottom + 0.5) return
+  const copy = host.cloneNode(true) as HTMLElement
+  copy.querySelectorAll('[id], [data-anchor]').forEach(x => { x.removeAttribute('id'); x.removeAttribute('data-anchor') })
+  Object.assign(copy.style, { left: `${bounds.left - rect.left}px`, top: `${bounds.top - rect.top}px`, width: `${bounds.width}px`, height: `${bounds.height}px` })
+  // Each strip keeps Monaco's own gutter, backgrounds and syntax in their original style scope.
+  const movable = '.view-line, .line-numbers, .view-overlays > div, .margin-view-overlays > div'
+  const boxes = [...host.querySelectorAll(movable)].map(x => x.getBoundingClientRect())
+  const strip = (row: Pick<TravelRow, 'top' | 'height'>, prune = true) => {
+    const piece = h('div', { class: 'moved-strip' })
+    const inner = copy.cloneNode(true) as HTMLElement
+    if (prune) inner.querySelectorAll(movable).forEach((x, i) => {
+      const box = boxes[i]
+      if (box.bottom <= rect.top + row.top || box.top >= rect.top + row.top + row.height) x.remove()
+    })
+    inner.style.top = `${bounds.top - rect.top - row.top}px`
+    piece.style.height = `${row.height}px`
+    piece.append(inner)
+    return piece
+  }
+  return { rect, height, rows, strip }
+}
+
+/** Matched physical lines retain one strip; insertions and removals get their own height. */
+function pairTravelRows(before: TravelRow[], after: TravelRow[]) {
+  const lengths = Array.from({ length: before.length + 1 }, () => new Uint8Array(after.length + 1))
+  for (let a = before.length - 1; a >= 0; a--) for (let b = after.length - 1; b >= 0; b--) {
+    lengths[a][b] = before[a].text === after[b].text ? 1 + lengths[a + 1][b + 1] : Math.max(lengths[a + 1][b], lengths[a][b + 1])
+  }
+  const pairs: { before?: TravelRow; after?: TravelRow }[] = []
+  for (let a = 0, b = 0; a < before.length || b < after.length;) {
+    if (a < before.length && b < after.length && before[a].text === after[b].text) pairs.push({ before: before[a++], after: after[b++] })
+    else if (a < before.length && (b === after.length || lengths[a + 1][b] >= lengths[a][b + 1])) pairs.push({ before: before[a++] })
+    else pairs.push({ after: after[b++] })
+  }
+  const bands: typeof pairs = []
+  for (const pair of pairs) {
+    const last = bands.at(-1)
+    if (last?.before && last.after && pair.before && pair.after) {
+      last.before = { ...last.before, height: last.before.height + pair.before.height }
+      last.after = { ...last.after, height: last.after.height + pair.after.height }
+    } else bands.push(pair)
+  }
+  return bands
+}
+
+function morph(source: HTMLElement, target: string, end: End) {
+  if (lessMotion()) return
+  // shortcut: large or heavily edited blocks use whole-block travel until strips can be reused without cloning host layers.
+  const pane = diffEl.getBoundingClientRect()
+  const host = source.closest<HTMLElement>('.host')!
+  const rect = source.getBoundingClientRect()
+  if (end.at.end - end.at.start >= 18 || end.other.end - end.other.start >= 18 || end.steps.length > 4
+      || rect.top < pane.top || rect.top + parseFloat(source.style.getPropertyValue('--block')) > pane.bottom
+      || host.querySelectorAll('*').length > 2000) return carry(source, target, end.other.path)
+  const before = travelPicture(source, host)
+  if (!before) return carry(source, target, end.other.path)
+
+  const layer = h('div', { class: 'moved-flight moved-morph', 'aria-hidden': 'true', inert: true })
+  const ground = h('div', { class: 'moved-travel-ground', 'aria-hidden': 'true' })
+  // Clip the source context across the destination for far jumps, without a second set of translucent glyphs.
+  const context = h('div', { class: 'moved-context', 'aria-hidden': 'true', inert: true })
+  const wash = h('div', { class: 'moved-context-wash', 'aria-hidden': 'true' })
+  for (const section of sections.values()) {
+    for (const node of [section.host, section.head]) {
+      const r = node.getBoundingClientRect()
+      if (r.bottom <= pane.top || r.top >= pane.bottom || !r.height) continue
+      const copy = node.cloneNode(true) as HTMLElement
+      copy.querySelectorAll('[id], [data-anchor]').forEach(x => { x.removeAttribute('id'); x.removeAttribute('data-anchor') })
+      Object.assign(copy.style, { position: 'absolute', left: `${r.left - pane.left}px`, top: `${r.top - pane.top}px`, width: `${r.width}px`, height: `${r.height}px` })
+      context.append(copy)
+    }
+  }
+  Object.assign(context.style, { left: `${pane.left}px`, top: `${pane.top}px`, width: `${pane.width}px`, height: `${pane.height}px` })
+  const place = (node: HTMLElement, x: number, y: number, width: number, height: number) =>
+    Object.assign(node.style, { left: `${x}px`, top: `${y}px`, width: `${width}px`, height: `${height}px` })
+  const clonedGround = ground.cloneNode() as HTMLElement
+  clonedGround.style.position = 'absolute'
+  place(clonedGround, rect.left - pane.left, rect.top - pane.top, rect.width, before.height)
+  context.append(clonedGround)
+  place(wash, pane.left, pane.top, pane.width, pane.height)
+  document.body.append(wash, context, ground, layer)
+  place(layer, rect.left, rect.top, rect.width, before.height)
+  const first = before.strip({ top: 0, height: before.height })
+  layer.append(first)
+  let paintRows: ((part: number) => void) | undefined
+  let abandoned = false
+  return {
+    screenTop: rect.top,
+    pinned: true,
+    paint(part: number) {
+      if (abandoned || !layer.isConnected) return
+      if (!paintRows) {
+        const section = sections.get(end.other.path)
+        const title = movedButton(target)?.closest<HTMLElement>('.moved-title')
+        if (title && section?.editor) {
+          syncScroll(section)
+          section.editor.getOriginalEditor().render(true)
+          section.editor.getModifiedEditor().render(true)
+          const after = travelPicture(title, section.host)
+          if (!after || after.rect.top + after.height > pane.bottom + 0.5) {
+            layer.remove()
+            ground.remove()
+            context.remove()
+            wash.remove()
+            abandoned = true
+            return
+          }
+          place(ground, after.rect.left, after.rect.top, after.rect.width, after.height)
+          const titlePair = [before.strip({ top: 0, height: before.rect.height }), after.strip({ top: 0, height: after.rect.height })]
+          const pairs = pairTravelRows(before.rows, after.rows).map(pair => ({
+            ...pair, old: pair.before && before.strip(pair.before), new: pair.after && after.strip(pair.after)
+          }))
+          const settled = after.strip({ top: 0, height: after.height }, false)
+          const edge = h('div', { class: 'moved-morph-edge' })
+          layer.replaceChildren(...titlePair, ...pairs.flatMap(pair => [pair.old, pair.new].filter(x => x !== undefined)), edge)
+          paintRows = (part: number) => {
+            const p = ease(Math.min(1, part / 0.94))
+            const side = end.side === 'old' ? p : 1 - p
+            edge.style.background = `color-mix(in srgb, var(--add) ${side * 100}%, var(--del))`
+            edge.hidden = p === 0 || p === 1
+            const newTitle = p >= 0.5
+            titlePair[0].hidden = newTitle
+            titlePair[1].hidden = !newTitle
+            const glyph = titlePair[Number(newTitle)].querySelector<HTMLElement>('.moved-side-glyph')
+            glyph?.style.setProperty('--move-side', `color-mix(in srgb, var(--add) ${side * 100}%, var(--del))`)
+            let y = mix(before.rect.height, after.rect.height, p)
+            for (const [index, pair] of pairs.entries()) {
+              const from = pair.before?.height ?? 0, to = pair.after?.height ?? 0
+              const height = mix(from, to, p)
+              const useNew = !!pair.new && (!pair.old || p >= 0.26 + 0.48 * index / pairs.length)
+              if (pair.old) pair.old.hidden = useNew || height === 0
+              if (pair.new) pair.new.hidden = !useNew || height === 0
+              const piece = useNew ? pair.new : pair.old
+              if (piece && height > 0) {
+                piece.style.translate = `0 ${y}px`
+                piece.style.scale = `1 ${height / (useNew ? to : from)}`
+              }
+              y += height
+            }
+            place(layer, mix(rect.left, after.rect.left, p), mix(rect.top, after.rect.top, p), mix(rect.width, after.rect.width, p), y)
+            const feather = lineHeight()
+            const seam = mix(pane.height + feather, -2 * feather, p)
+            const mask = (edge: number) => `linear-gradient(to bottom, black ${edge}px, transparent ${edge + feather}px)`
+            context.style.maskImage = mask(seam)
+            wash.style.maskImage = mask(seam + feather)
+            if (p === 1) {
+              ground.hidden = true
+              if (!layer.hasAttribute('data-landed')) layer.replaceChildren(settled)
+              layer.dataset.landed = ''
+            }
+          }
+        }
+      }
+      paintRows?.(part)
+    },
+    cleanup() {
+      abandoned = true
+      layer.remove()
+      ground.remove()
+      context.remove()
+      wash.remove()
+    }
+  }
+}
+
+function goToEnd(end: End, pressed: HTMLElement) {
+  const { side, other } = end
+  const back = side === 'old' ? 'new' : 'old'
+  const label = labelId(back, other)
+  const source = pressed.closest<HTMLElement>('.moved-title')!
+  const flight = morph(source, label, end)
+  jumpToMoved(other.path, back, other.start, label, () => {
+    if (!flight) lightMove(label)
+  }, { ...flight, cleanup: () => flight?.cleanup() })
+}
+
 /** What stands above a block. For the keyboard and a screen reader the place is one stop, and what changed on the way another, only where something
  *  did; the button at the end does the same as the place for the pointer. The numbers are those of this end. */
 function Title(end: End) {
   const { side, at, other, steps } = end
   const [old, here] = [side === 'old', other.path === at.path]
-  const back = old ? 'new' : 'old'
   const [dir, name] = here ? ['', 'L'] : [other.path.slice(0, other.path.lastIndexOf('/') + 1), other.path.slice(other.path.lastIndexOf('/') + 1)]
   const line = here ? String(other.start) : `:${other.start}`
   const full = t(old ? 'moved.to' : 'moved.from', { place: `${other.path}:${other.start}` })
   const { removed, added, edited } = tally(steps)
   const words = [removed && t('moved.removed', { n: removed }), added && t('moved.added', { n: added }), edited && t('moved.edited', { n: edited })].filter(Boolean).join(' · ')
   const signs = [removed && `−${removed}`, added && `+${added}`, edited && `~${edited}`].filter(Boolean).join(' ')
-  const go = () => jumpToMoved(other.path, back, other.start, labelId(back, other))
+  const go = (e: { currentTarget: HTMLElement }) => goToEnd(end, e.currentTarget)
   return <>
-    <span className="moved-icon" aria-hidden="true">{icon('M8 3 4 7l4 4M4 7h16M16 21l4-4-4-4M20 17H4')}</span>
+    <span className="moved-side-glyph" aria-hidden="true">{icon(old ? 'M4 5v14h6m2-7h8m-3-3 3 3-3 3' : 'M20 5v14h-6m-10-7h12m-3-3 3 3-3 3')}</span>
     {at.name && <b aria-hidden="true">{at.name}</b>}
     <span className="moved-what" aria-hidden="true"><span>{t(old ? (here ? 'moved.toHere' : 'moved.toFile') : here ? 'moved.fromHere' : 'moved.fromFile')}</span></span>
     {/* Where there is no room for the words, it says the way. */}
@@ -249,9 +485,10 @@ let observer: IntersectionObserver | undefined
 /** Made at its first use: main.ts, which has `diffEl`, runs after this file. */
 const near = () => observer ??= new IntersectionObserver((seen) => seen.some((x) => x.isIntersecting) && showMoves(), { root: diffEl, rootMargin: '100% 0px' })
 /** Draws the moved blocks of the files that have their editor, each once it is a screen away: an opening waits for no other. Cheap when nothing changed. */
-export function showMoves() {
+export function showMoves(target?: string) {
   const focused = focusedLabel()
   const wait = [...sections.values()].filter((s) => {
+    if (target !== undefined && s.section.getAttribute('aria-label') !== target) return false
     if (s.moves && (!s.moved?.length || [s.moved, s.sides, s.split, locale(), typography].some((x, i) => x !== s.moves!.key[i]))) (s.moves.clear(), s.moves = undefined)
     return s.editor && s.moved?.length && !s.moves
   })
@@ -259,7 +496,7 @@ export function showMoves() {
   const screen = diffEl.getBoundingClientRect()
   const boxes = wait.map((s) => s.section.getBoundingClientRect()) // before any is drawn, or each would be a layout of its own
   for (const [i, s] of wait.entries()) {
-    if (!boxes[i].height || boxes[i].bottom < screen.top - screen.height || boxes[i].top > screen.bottom + screen.height) { near().observe(s.section); continue }
+    if (s.section.getAttribute('aria-label') !== target && (!boxes[i].height || boxes[i].bottom < screen.top - screen.height || boxes[i].top > screen.bottom + screen.height)) { near().observe(s.section); continue }
     near().unobserve(s.section)
     s.moves = { key: [s.moved, s.sides, s.split, locale(), typography], ...draw(s, s.moved!) }
   }
@@ -289,7 +526,7 @@ function draw(s: Section, ends: End[]) {
     return [{ end, on, ed: on === 'old' ? orig : mod, gone: on === 'old' && !s.split, first: lines[0] - 1, last: lines.at(-1)!, kept, top: 0 }]
   })
   // All of a file at once: each drawing of its own takes its time from an opening.
-  drawIn(layer, blocks.map(({ end, on }) => <Fragment key={labelId(end.side, end.at)}><div className={`moved-beside ${on}`} /><div className={`moved-title ${on}`}><Title {...end} /></div><div className={`moved-bar ${on}`} /></Fragment>))
+  drawIn(layer, blocks.map(({ end, on }) => <Fragment key={labelId(end.side, end.at)}><div className={`moved-beside ${on}`} /><div className={`moved-title ${on}`} data-move-side={end.side}><Title {...end} /></div><div className={`moved-bar ${on}`} data-move-side={end.side} /></Fragment>))
   const parts = blocks.map((x, i) => ({ ...x, beside: layer.children[i * 3] as HTMLElement, title: layer.children[i * 3 + 1] as HTMLElement, bar: layer.children[i * 3 + 2] as HTMLElement }))
   const scroll = () => {
     const [from, height] = [mod.getScrollTop(), mod.getLayoutInfo().height]

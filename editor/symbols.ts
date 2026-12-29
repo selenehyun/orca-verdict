@@ -14,7 +14,7 @@ import type { SymbolAnswer, SymbolPlace, SymbolWhere } from '../src/protocol'
 import * as monaco from '../vendor/monaco/monaco.js'
 import { button, h, newId, sections, syncScroll } from './diff'
 import { shownFile } from './forms'
-import { cancelAnswerJump, cancelFarTravel, codeViews, diffEl, flash, glideTo, hub, type LineAt, mode, refusal, review, showInDiff, shows, travelToLine } from './main'
+import { cancelAnswerJump, cancelFarTravel, codeViews, diffEl, flash, glideTo, hub, type LineAt, type MovedTravel, mode, refusal, review, showInDiff, shows, travelToLine } from './main'
 import { focusedLabel, lightMove } from './moved'
 import { onFrame, tab, whole, why } from './pending'
 import { seekReach } from './reach'
@@ -932,16 +932,29 @@ async function go(place: SymbolPlace, from: Listing, keep = false) {
 }
 /** To the other end of moved code (moved.tsx), whose label is `label`, or with `change` to a line that changed on its way, which `change` lights.
  *  The keyboard goes to the label, and the way back is the same. */
-export function jumpToMoved(path: string, side: 'old' | 'new', line: number, label: string, change?: (at: LineAt) => void) {
+export function jumpToMoved(path: string, side: 'old' | 'new', line: number, label: string, change?: (at: LineAt) => void, moved?: Omit<MovedTravel, 'done' | 'label'>) {
   if (!review) return
-  past.push(here(undefined))
-  future = []
+  const from = here(undefined)
   cancelAnswerJump()
   endSearch()
   shown?.close()
-  travelToLine(path, side, line, change ?? (() => lightMove(label)))
-  say(t('symbols.went', { place: `${path}:${line}` }))
-  if (focusedLabel() !== label) focusLabel(label)
+  const done = () => {
+    past.push(from)
+    future = []
+    say(t('symbols.went', { place: `${path}:${line}` }))
+    const button = moved && document.querySelector<HTMLElement>(`[data-anchor="${CSS.escape(label)}"]`)
+    if (button && inViewOfDiff(button)) {
+      button.closest<HTMLElement>('.moved-title')!.style.visibility = ''
+      button.focus({ preventScroll: true })
+    } else if (focusedLabel() !== label) focusLabel(label)
+  }
+  travelToLine(path, side, line, change ?? (() => lightMove(label)), moved && { ...moved, label, done })
+  if (!moved) done()
+}
+function inViewOfDiff(button: HTMLElement) {
+  const view = diffEl.getBoundingClientRect()
+  const at = button.getBoundingClientRect()
+  return at.height > 0 && at.top >= view.top && at.bottom <= view.bottom
 }
 /** Puts the keyboard on a label of moved code once it is on screen, or the page stands still elsewhere. */
 function focusLabel(id: string) {

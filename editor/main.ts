@@ -24,6 +24,7 @@ import { ReviewLoadError } from './launcher'
 import { createRoot, flushSync, type Root } from '../vendor/react/react-dom.js'
 import { drawWindow, dropWindow, windowDialog } from './window'
 import { onFrame, onFull, PIECE, bindSettles, frameRequest, ofTab, pendingActions, sent, tab, waits, whole, why, store } from './pending'
+import { showMoves } from './moved'
 import { css, reviewOrderCss } from './style'
 import { type Action as KeyAction, actionOf, coded, codeOf, isKeySetting, type Key, locale, setKeys, setLocale, t, text as textOf } from '../src/i18n'
 import { acceptDiskUpdate, adoptKept, diskTags, draftSlot, readDrafts, giveBack, held, merged as mergedWith, mergedHere, mergesFor, recallSubmission, revertToDisk, sameAsShown, start, submitting, withSubmission } from './sync'
@@ -358,10 +359,19 @@ export const farTravelActive = () => !!finishFarTravel
 export const cancelFarTravel = () => { if (farTravelActive()) travelling?.() }
 const jumping = () => !!travelling || performance.now() - jumpedAt < 1600
 const TRAVEL_MS = 420
+export type MovedTravel = {
+  label: string
+  pinned?: boolean
+  screenTop?: number
+  paint?(part: number, top: number): void
+  cleanup(): void
+  done(): void
+  valid?(): boolean
+}
 /** Takes the page to `place` so that a person sees which way it goes: from afar only the last part of the way is travelled. It starts once the
  *  place holds still, as a file just opened has not its heights yet. Input takes over at once, except that a key that does not scroll
  *  the diff finishes a far jump. `arriving`: the page is near, or there with reduced motion. */
-export function glideTo(place: () => number | undefined, arriving: () => void, done?: () => void, far = false) {
+export function glideTo(place: () => number | undefined, arriving: () => void, done?: () => void, far = false, moved?: MovedTravel) {
   movesBegun++
   travelling?.()
   if (!far || restore) endRestore()
@@ -372,13 +382,16 @@ export function glideTo(place: () => number | undefined, arriving: () => void, d
     finishFarTravel = undefined
     resumeFarTravel = undefined
     diffEl.style.overflowAnchor = ''
+    moved?.cleanup()
   }
   travelling = end
   diffEl.style.overflowAnchor = 'none' // it would correct for a growth on the way a second time
-  const still = stillness(80, 3000)
+  const still = stillness(moved ? 40 : 80, 3000)
   const pressed = performance.now()
-  const until = pressed + 5000
+  // A late editor can finish opening without keeping a copy on screen.
+  const until = pressed + (moved ? 6000 : 5000)
   let begun: number | undefined
+  let finalPaint = false
   let left = 0
   let hidden = false
   const land = (to: number) => {
@@ -401,16 +414,27 @@ export function glideTo(place: () => number | undefined, arriving: () => void, d
     return true
   }
   if (far) finishFarTravel = finish
+  const interrupted = () => { if (!moved?.valid?.() || !finish()) end() }
+  if (moved) {
+    addEventListener('resize', interrupted, { signal: taken.signal })
+    document.addEventListener('visibilitychange', () => { if (document.hidden) interrupted() }, { signal: taken.signal })
+  }
   for (const type of ['keydown', 'pointerdown', 'wheel'] as const) {
     addEventListener(type, (e) => {
       // A wheel can still be running out from before the press.
-      if (e.type === 'wheel' && begun === undefined && performance.now() - pressed <= 300) return
+      if (!moved && e.type === 'wheel' && begun === undefined && performance.now() - pressed <= 300) return
+      if (moved) {
+        interrupted()
+        if (e instanceof KeyboardEvent && e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation() }
+        return
+      }
       if (!far || scrollsDiff(e) || (e.type === 'pointerdown' && diffEl.contains(e.target as Node))) end()
       else if (e.type === 'keydown') finish()
-    }, { capture: true, passive: true, signal: taken.signal })
+    }, { capture: true, passive: !moved || type !== 'keydown', signal: taken.signal })
   }
   const step = () => {
     if (taken.signal.aborted) return
+    if (moved?.valid && !moved.valid()) return end()
     if (far && !diffEl.clientHeight) {
       hidden = true
       resumeFarTravel = step
@@ -418,19 +442,26 @@ export function glideTo(place: () => number | undefined, arriving: () => void, d
     }
     const now = performance.now()
     const to = target()
+    // Leave time for one 420 ms glide inside the usual half-second journey.
+    if (to === undefined && moved && now - pressed > 150) moved.cleanup()
     if (to === undefined) return now < until && !walk ? void requestAnimationFrame(step) : end()
     if (hidden) return land(to)
     if (begun === undefined) {
-      if (!still(String(Math.round(to)), now)) return void requestAnimationFrame(step)
+      if ((!moved || (now < until && !reduceMotion.matches)) && !still(String(Math.round(to)), now)) return void requestAnimationFrame(step)
       begun = now
       const way = to - diffEl.scrollTop
-      left = reduceMotion.matches ? 0 : Math.sign(way) * Math.min(Math.abs(way), diffEl.clientHeight * 0.75)
+      left = reduceMotion.matches || (moved && now - pressed > 155) ? 0 : Math.sign(way) * Math.min(Math.abs(way), diffEl.clientHeight * 0.75)
       arriving()
     }
     const part = left ? Math.min(1, (now - begun) / TRAVEL_MS) : 1
-    diffEl.scrollTop = to - left * (1 - part) ** 3
-    if (part < 1) requestAnimationFrame(step)
-    else {
+    const motion = Math.min(1, part / 0.85)
+    const remaining = moved ? 1 - motion * motion * (3 - 2 * motion) : (1 - part) ** 3
+    diffEl.scrollTop = to - (moved?.pinned ? 0 : left * remaining)
+    moved?.paint?.(part, to)
+    if (part < 1 || (left && moved?.pinned && !finalPaint)) {
+      finalPaint = part === 1
+      requestAnimationFrame(step)
+    } else {
       end()
       done?.()
     }
@@ -3253,14 +3284,25 @@ export function showLine(path: string, side: 'old' | 'new', line: number, mark =
   revealTarget({ kind: 'lines', path, side, line, endLine: line }, mark, row, true)
 }
 /** The same for a removed line of a unified view too, with the way there to see (glideTo). */
-export function travelToLine(path: string, side: 'old' | 'new', line: number, arriving: (at: LineAt) => void) {
+export function travelToLine(path: string, side: 'old' | 'new', line: number, arriving: (at: LineAt) => void, moved?: MovedTravel) {
   const ref = { kind: 'lines' as const, path, side, line, endLine: line }
+  const source = review
+  const head = (r?: Review) => r?.github?.headSha ?? readHead(r?.repo)
+  const revision = head(source)
+  if (moved) moved.valid = () => !!review && !!source && sameReview(source, review) && revision === head(review)
   openLine(path, side, line)
   ensureTarget(ref)
   glideTo(() => {
     const at = lineAt(ref, true)
-    return at?.s.diffed && !at.s.stale ? scrollFor(at.s, at.top()) : undefined
-  }, () => arriving(lineAt(ref, true)!))
+    if (!at?.s.diffed || at.s.stale) return
+    if (moved?.screenTop !== undefined) {
+      const selector = `[data-anchor="${CSS.escape(moved.label)}"]`
+      if (!document.querySelector(selector)) showMoves(path)
+      const row = document.querySelector(selector)?.closest<HTMLElement>('.moved-title')
+      if (row) return diffEl.scrollTop + at.s.track.getBoundingClientRect().top + parseFloat(row.style.top) - moved.screenTop
+    }
+    return scrollFor(at.s, at.top())
+  }, () => arriving(lineAt(ref, true)!), moved?.done, false, moved)
 }
 function openLine(path: string, side: 'old' | 'new', line: number) {
   showFileCode(path)

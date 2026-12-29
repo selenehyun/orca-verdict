@@ -620,6 +620,19 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 .moved-bar { width: 4px; background: var(--moved); }
 .moved-title { container-type: inline-size; display: flex; align-items: center; gap: 8px; right: 0; box-sizing: border-box; height: var(--row); padding: 0 4px 0 12px; color: var(--orca-foreground); background: color-mix(in srgb, var(--moved) var(--moved-title), var(--orca-background)); font: 12px/var(--row) var(--orca-font-sans); white-space: nowrap; outline: 1px solid transparent; outline-offset: -1px; /* shows in high contrast */ }
 .moved-title.shown-line::after { content: ''; position: absolute; top: 0; left: 0; right: 0; height: var(--block); background: color-mix(in srgb, var(--focus) 28%, transparent); }
+.moved-flight { position: fixed; z-index: 12; overflow: hidden; pointer-events: none; }
+.moved-flight > .host { position: absolute; }
+.moved-title[data-move-side="old"], .moved-bar[data-move-side="old"] { --move-side: var(--del); }
+.moved-title[data-move-side="new"], .moved-bar[data-move-side="new"] { --move-side: var(--add); }
+.moved-bar[data-move-side] { background: var(--move-side); }
+.moved-side-glyph { display: grid; place-items: center; width: 16px; height: 14px; color: var(--move-side); background: color-mix(in srgb, var(--move-side) 17%, var(--orca-background)); }
+.moved-context-wash, .moved-context { position: fixed; z-index: 10; overflow: hidden; pointer-events: none; background: var(--orca-background); }
+.moved-context-wash { z-index: 9; }
+.moved-travel-ground { position: fixed; z-index: 9; pointer-events: none; background: color-mix(in srgb, var(--moved) var(--tint-line), var(--orca-background)); }
+.moved-strip { contain: strict; position: absolute; inset: 0 0 auto; overflow: hidden; transform-origin: top left; }
+.moved-strip > .host { position: absolute; }
+.moved-morph-edge { position: absolute; inset: 0 auto 0 0; width: 4px; }
+@media (forced-colors: active) { .moved-side-glyph { border: 1px solid currentColor; } }
 .moved-title > * { flex: none; }
 .moved-title svg { display: block; pointer-events: none; }
 /* What gives way, in turn: the folder of the place, the words, the name. The place keeps its line and its file, or the end of the row says nothing. */
@@ -652,7 +665,7 @@ button.moved-count:focus-visible { outline-offset: -2px; }
 @container (max-width: 620px) { .moved-go > span { display: none; } .moved-way { display: block; } }
 @container (max-width: 440px) { .moved-what, .moved-range { display: none; } .moved-place { min-width: max(24px, min(var(--place), var(--digits) + 4) * 1ch + 8px); } }
 /* The place, itself a button, needs the room of the one at the end. */
-@container (max-width: 360px) { .moved-icon, .moved-go, .moved-count > span:first-child { display: none; } .moved-count > span + span { display: inline; } }
+@container (max-width: 360px) { .moved-go, .moved-count > span:first-child { display: none; } .moved-count > span + span { display: inline; } }
 .moved-layer.split > .moved-title.old { right: auto; width: var(--old-w); }
 .host .monaco-editor .form-text { color: transparent !important; }
 /* As a line that is new, or gone, from end to end: the line's colour with the text's over it. */

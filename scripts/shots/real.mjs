@@ -1028,6 +1028,15 @@ if (process.argv[5] === 'opening-press') {
   await (await import('./opening-press-scene.mjs')).scene({ ev, cdp, key, sleep, OUT, logs })
   process.exit(0)
 }
+if (process.argv[5] === 'moved-travel') {
+  const listen = (fn) => {
+    const receive = (e) => { const { method, params } = JSON.parse(e.data); if (method === 'Page.screencastFrame') fn(params) }
+    ws.addEventListener('message', receive)
+    return () => ws.removeEventListener('message', receive)
+  }
+  await (await import('./moved-travel-scene.mjs')).scene({ ev, cdp, click, key, sleep, OUT, listen, mode, logs })
+  process.exit(0)
+}
 if (process.argv[5] === 'moved') {
   await (await import('./moved-scene.mjs')).scene({ ev, cdp, click, key, sleep, OUT, logs, mode, name: [process.env.THEME ?? 'dark', mode, process.env.W ?? 1400].join('-') })
 }
