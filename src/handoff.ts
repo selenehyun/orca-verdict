@@ -574,7 +574,8 @@ async function agentToOpen(orca: OrcaWorkerApi, id: string): Promise<{ choice: A
 
 /** Only called once a new session is needed. An uncertain CLI result is never retried as another launch. */
 export async function launch(orca: OrcaWorkerApi, workspaceId: string, prompt: string, agent?: string | AgentChoice, before?: () => Promise<unknown>): Promise<Opened> {
-  const { choice, agents } = agent === undefined ? await agentToOpen(orca, workspaceId) : { choice: typeof agent === 'string' ? { id: agent } : agent, agents: undefined }
+  const { choice: requested, agents } = agent === undefined ? await agentToOpen(orca, workspaceId) : { choice: typeof agent === 'string' ? { id: agent } : agent, agents: undefined }
+  const choice = requested.id === 'opencode2' ? { id: requested.id } : requested
   const name = agentName(choice, agents)
   const refused = (key: 'agent.choiceUnavailable' | 'agent.modelUnavailable', detail = '') =>
     nothingTyped(new Error(coded(key, { agent: name, model: choice.model ?? '', detail: detail ? ` ${detail}` : '' })))

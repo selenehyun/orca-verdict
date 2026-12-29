@@ -12,7 +12,7 @@ import { afterEach, assert, hostError, mountWorker, test, type MockHost, type Te
 import { callTool, updateReview } from '../mcp/tools'
 import { reduce, resend, sendBlocked } from './decisions'
 import { parseReview, serializeReview, textTag, type Review } from './format'
-import { AGAIN_PROMPT, CONVERT_PROMPT, deliver, findReviewFile, FIX_PROMPT, handOff, modelCatalog, newestReviewFile, typeInto, WORKER_GEN, writeSubmitted } from './handoff'
+import { AGAIN_PROMPT, CONVERT_PROMPT, deliver, findReviewFile, FIX_PROMPT, handOff, launch, modelCatalog, newestReviewFile, typeInto, WORKER_GEN, writeSubmitted } from './handoff'
 import { nameOf, sameReview } from './merge'
 import { usedVerdictHost as mockHost, makeRepo, strict, tagsOf, until } from './test-repo'
 import * as main from './worker'
@@ -87,6 +87,16 @@ test('the terminal picker omits OpenCode 2 chat models', async () => {
   process.env.ORCA_CLI_COMMAND = cli
   const orca = await orcaOn(mockHost({ capabilities: CAPS }))
   assert.deepEqual(await modelCatalog(orca, 'opencode2-catalog', 'opencode2'), { value: [] })
+})
+
+test('an OpenCode 2 launch with a saved model uses the terminal default', async () => {
+  const workspaceId = 'opencode2-launch'
+  const host = mockHost({ capabilities: CAPS, settings: { fixAgent: JSON.stringify({ id: 'opencode2', model: 'provider/model', effort: 'high' }) },
+    results: { 'agent.launch': { terminalId: 't-default' } } })
+  const orca = await orcaOn(host)
+  await modelCatalog(orca, workspaceId, 'opencode2')
+  assert.deepEqual(await launch(orca, workspaceId, 'Review this branch'), { terminalId: 't-default', agent: 'opencode2' })
+  assert.deepEqual(host.callsOf('agent.launch'), [{ workspaceId, agent: 'opencode2', prompt: 'Review this branch' }])
 })
 
 test('the review opens and hands off to the saved Orca agent independently of its headless runner', async () => {
