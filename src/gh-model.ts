@@ -185,7 +185,7 @@ export type PrStack = {
 }
 export const stackScope = (stack: PrStack, current: number) => stack.entries.slice(0, stack.entries.findIndex((entry) => entry.number === current) + 1).filter((entry) => entry.state !== 'MERGED')
 export type StackOffer = { base: string; entries: StackEntry[]; existing?: { number: number; count: number } }
-export type StackMergeResult = { status: 'pending' | 'enqueued' | 'merged' | 'failed' | 'unknown'; message?: string; uuid?: string; existing?: true }
+export type StackMergeResult = { status: 'pending' | 'enqueued' | 'merged' | 'failed' | 'unknown'; message?: string; uuid?: string; existing?: true; creation?: true }
 export type MergeMethod = (typeof MERGE_METHODS)[number]
 /** What GitHub says of merging an approved PR now (src/github.ts readMerge). */
 export type MergeInfo = {

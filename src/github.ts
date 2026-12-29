@@ -648,16 +648,6 @@ export async function pollStackMerge(gh: GitHub, ref: PrRef, uuid: string): Prom
   return next.status === 'pending' || next.status === 'unknown' ? { status: 'pending', uuid } : next
 }
 
-/** The PRs can outlive either the stack or the asynchronous merge resource. */
-export async function stackMerged(gh: GitHub, ref: PrRef, viewer: string, numbers: number[]) {
-  if (!numbers.length || !numbers.every((n) => Number.isSafeInteger(n) && n > 0)) return false
-  const answer = await pageAs<{ repository: Record<string, { state: string } | null> }>(gh,
-    `query($owner: String!, $repo: String!) { viewer { login } repository(owner: $owner, name: $repo) {
-      ${numbers.map((n) => `p${n}: pullRequest(number: ${n}) { state }`).join(' ')}
-    } }`, { owner: ref.owner, repo: ref.repo }, viewer, { noWait: true })
-  return numbers.every((n) => answer.repository?.[`p${n}`]?.state === 'MERGED')
-}
-
 /** Send once. The worker records the accepted UUID and may resume its reads independently. */
 export async function mergeStack(gh: GitHub, ref: PrRef, viewer: string, head: string, shown: PrStack, method = shown.method): Promise<StackMergeResult | { changed: PrStack | null }> {
   const latest = await readStack(gh, ref, viewer)
@@ -756,18 +746,27 @@ async function createStack(gh: GitHub, ref: PrRef, viewer: string, head: string,
   const selected = fresh.entries.slice(start, end)
   if (selected.length < (start ? 1 : 2) || selected.find((part) => part.number === ref.number)?.head !== head) return { stackOffer: fresh }
   const path = `repos/${ref.owner}/${ref.repo}/stacks${fresh.existing ? `/${fresh.existing.number}/add` : ''}`
+  let failure: GhError | undefined
+  let number: number | undefined
   try {
-    const made = await gh.rest<{ number?: number; pull_requests?: { number: number }[] }>(path, { method: 'POST', write: true, body: { pull_requests: selected.map((part) => part.number) } })
-    if (!Number.isInteger(made?.number) || !Array.isArray(made.pull_requests) || !selected.every((part) => made.pull_requests!.some((entry) => entry.number === part.number))) throw new GhError('unknownOutcome', 'create stack')
+    const made = await gh.rest<{ number?: number; pull_requests?: ({ number: number } | null)[] }>(path, {
+      method: 'POST', write: true, body: { pull_requests: selected.map((part) => part.number) }
+    })
+    if ((fresh.existing && fresh.existing.number !== made?.number) || !Number.isInteger(made?.number) || !Array.isArray(made.pull_requests) ||
+        made.pull_requests.some((part) => !Number.isInteger(part?.number)) ||
+        !selected.every((part) => made.pull_requests!.some((entry) => entry?.number === part.number)))
+      throw new GhError('unknownOutcome', 'create stack')
+    number = made.number
   } catch (error) {
-    const made = await readStack(gh, ref, viewer).catch(() => undefined)
-    if (made && selected.every((part) => made.entries.some((entry) => entry.number === part.number))) return { stackChanged: made }
     if (error instanceof SyntaxError) throw new GhError('unknownOutcome', 'create stack')
-    throw error
+    if (!(error instanceof GhError) || !['invalid', 'unknownOutcome'].includes(error.code)) throw error
+    failure = error
   }
+  const expected = fresh.existing?.number ?? number
   const stack = await readStack(gh, ref, viewer).catch(() => undefined)
-  if (!stack || !selected.every((part) => stack.entries.some((entry) => entry.number === part.number))) throw new GhError('unknownOutcome', 'create stack')
-  return { stackChanged: stack }
+  if (stack && (expected === undefined || expected === stack.number) &&
+      selected.every((part) => stack.entries.some((entry) => entry.number === part.number))) return { stackChanged: stack }
+  throw failure ?? new GhError('unknownOutcome', 'create stack')
 }
 
 /** The account gh uses now. */

@@ -1098,6 +1098,7 @@ export const ko: Catalog = {
   'gh.stack.method': "PR {n}개 {method}",
   'gh.stack.queue': "PR {n}개를 병합 대기열에 추가",
   'gh.stack.existing': "GitHub에 이 스택의 병합 요청이 이미 있어요.",
+  'gh.stack.createUnknown': "GitHub에서 결과를 확인하지 못했어요. 다시 시도하기 전에 GitHub에서 스택을 확인하세요.",
   'gh.stack.unknown': "GitHub에서 결과를 확인하지 못했어요. 새로고침해서 다시 확인하세요.",
   'gh.stack.unread': "스택을 읽지 못했어요. 새로고침한 뒤 병합하세요.",
   'gh.stack.list': "스택의 PR",

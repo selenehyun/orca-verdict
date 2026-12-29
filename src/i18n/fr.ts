@@ -1098,6 +1098,7 @@ export const fr: Catalog = {
   'gh.stack.method': "{method} · {n} PR",
   'gh.stack.queue': "Ajouter {n} PR à la file de fusion",
   'gh.stack.existing': "GitHub a déjà une demande de fusion pour cette pile.",
+  'gh.stack.createUnknown': "GitHub n’a pas confirmé le résultat. Vérifiez la pile sur GitHub avant de réessayer.",
   'gh.stack.unknown': "GitHub n’a pas confirmé le résultat. Actualisez pour le vérifier.",
   'gh.stack.unread': "Impossible de lire la pile. Actualisez avant de fusionner.",
   'gh.stack.list': "PR de la pile",

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { assertCurrentRowAtRest } from './stack-scene.mjs'
 
 export async function scene({ ev, cdp, conversation, key, sleep, OUT, mode }) {
   const until = async (expression) => {
@@ -30,6 +31,7 @@ export async function scene({ ev, cdp, conversation, key, sleep, OUT, mode }) {
       { number: pr.number, title: '주문에 할인 적용', branch: 'cart/discounts', head: pr.headSha, state: 'OPEN' },
       { number: 73, title: '장바구니에 할인 금액과 적용 내역 표시', branch: 'cart/show-discount-breakdown', head: 'b'.repeat(40), state: 'OPEN' }
     ] }
+    if (${JSON.stringify(process.env.STACK_VARIANT)} === 'first') offer.entries.push(offer.entries.splice(1, 1)[0])
     window.__handlers['gh.stackOffer'] = async () => ({ offer })
     const mutate = window.__handlers['gh.mutate']
     window.__handlers['gh.mutate'] = async (input) => {
@@ -59,7 +61,9 @@ export async function scene({ ev, cdp, conversation, key, sleep, OUT, mode }) {
   })()`)
   assert.equal(bounds, true)
   assert.equal(await ev('document.querySelector("#stack-effects").textContent'), '병합에는 main의 규칙이 적용되고, main의 검사가 스택의 모든 PR에서 실행돼요.')
+  await assertCurrentRowAtRest(ev, '.stack-dialog')
   await shot('preview')
+  if (process.env.STACK_VARIANT === 'first') return
   await key('Escape', 'Escape')
   await until(`!${has('.stack-dialog')}`)
   await until(`document.activeElement?.dataset.anchor === 'stack.offer'`)

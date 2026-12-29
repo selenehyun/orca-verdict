@@ -1098,6 +1098,7 @@ export const pt: Catalog = {
   'gh.stack.method': "{method} · {n} PR",
   'gh.stack.queue': "Adicionar {n} PRs à fila de mesclagem",
   'gh.stack.existing': "O GitHub já tem uma solicitação de mesclagem para esta pilha.",
+  'gh.stack.createUnknown': "O GitHub não confirmou o resultado. Confira a pilha no GitHub antes de tentar de novo.",
   'gh.stack.unknown': "O GitHub ainda não confirmou o resultado. Atualize para verificar.",
   'gh.stack.unread': "Não foi possível ler a pilha. Atualize antes de mesclar.",
   'gh.stack.list': "PRs da pilha",

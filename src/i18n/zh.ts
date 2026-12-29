@@ -1098,6 +1098,7 @@ export const zh: Catalog = {
   'gh.stack.method': "{method} · {n} 个拉取请求",
   'gh.stack.queue': "将 {n} 个拉取请求加入合并队列",
   'gh.stack.existing': "GitHub 已有此堆栈的合并请求。",
+  'gh.stack.createUnknown': "GitHub 尚未确认结果。重试前请在 GitHub 上查看堆栈。",
   'gh.stack.unknown': "GitHub 尚未确认结果。请刷新后重新检查。",
   'gh.stack.unread': "无法读取堆栈。请刷新后再合并。",
   'gh.stack.list': "堆栈中的拉取请求",

@@ -1098,6 +1098,7 @@ export const ja: Catalog = {
   'gh.stack.method': "PR {n} 件 · {method}",
   'gh.stack.queue': "PR {n} 件をマージキューに追加",
   'gh.stack.existing': "このスタックのマージリクエストは GitHub にすでにあります。",
+  'gh.stack.createUnknown': "GitHub で結果を確認できませんでした。やり直す前に GitHub でスタックを確認してください。",
   'gh.stack.unknown': "GitHub で結果を確認できませんでした。更新して再確認してください。",
   'gh.stack.unread': "スタックを読み取れませんでした。更新してからマージしてください。",
   'gh.stack.list': "スタック内の PR",

@@ -1110,6 +1110,7 @@ export const en = {
   'gh.stack.method': "{method} · {n} PR",
   'gh.stack.queue': "Add {n} PRs to merge queue",
   'gh.stack.existing': "GitHub already has a merge request for this stack.",
+  'gh.stack.createUnknown': "GitHub hasn’t confirmed the result. Check the stack on GitHub before trying again.",
   'gh.stack.unknown': "GitHub hasn’t confirmed the result. Refresh to check again.",
   'gh.stack.unread': "Could not read the stack. Refresh before merging.",
   'gh.stack.list': "Pull requests in the stack",
