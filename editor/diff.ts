@@ -628,7 +628,7 @@ function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>
       // Content-size changes can fire inside Monaco's zone and decoration transactions.
       fitFrame ||= requestAnimationFrame(() => {
         fitFrame = 0
-        if (s.editor !== ed) return
+        if (s.editor !== ed || sections.get(file.path) !== s) return
         layTwins(s) // lines can wrap to other rows now
         fitHeight(s)
       })

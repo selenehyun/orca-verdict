@@ -363,6 +363,17 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
     await sleep(400)
     await home('top')
     written = undefined
+    // To a popover the edge is a place outside it, pressed or dragged.
+    await ev(`__replace(JSON.stringify({ ...JSON.parse(__text), checks: { at: '2026-12-18T10:00:00Z', items: [{ name: 'unit', status: 'pass' }] } }))`)
+    await wait(`!!document.querySelector('.checks')`)
+    await scrollTo('top', 300)
+    for (const by of [0, 3]) {
+      await ev(`document.querySelector('.checks').click()`)
+      await wait(`!!document.querySelector('.checks-pop')`)
+      await letGo(await pull(file, 2, 'top', by, { hold: true }))
+      assert.equal(await ev(`!!document.querySelector('.checks-pop')`), false, `${name}: an edge ${by ? 'dragged' : 'pressed'} closes the open checks`)
+      await home('top')
+    }
     await ev(`${card('low')}.click()`)
     await wait(`!!${card('low')}.querySelector('.card-foot')`)
     await sleep(900)
@@ -382,6 +393,11 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
       await home('bottom')
     }
     await capture('card-end')
+    // The file leaves the review while its card closes: nothing is thrown (the end of this scene).
+    drag = await over('bottom', 'low', 14, 8)
+    await hand('mouseReleased', drag.at)
+    await ev(`(() => { const r = JSON.parse(__text); r.files.shift(); r.findings = []; __replace(JSON.stringify(r)) })()`)
+    await sleep(600)
   }
 
   const type = async (code) => { for (const type of ['rawKeyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: code, code, windowsVirtualKeyCode: { PageUp: 33, PageDown: 34, End: 35, Home: 36, ArrowUp: 38, ArrowDown: 40 }[code] }); await sleep(250) }

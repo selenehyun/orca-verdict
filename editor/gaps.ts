@@ -111,10 +111,11 @@ addEventListener('keydown', (e) => {
   e.stopImmediatePropagation()
   dragged.lose()
 }, true)
-/** The release of an edge is a click of the pointer too, on whatever is there by then. main.ts would take it for a press on a page that waits for a redraw, and end a composition for it. */
+/** The release of an edge is a click of the pointer too, on whatever is there by then: a click outside to a popover, but no press on the page for main.ts,
+ *  which would end a composition for it. */
 let clicks = false
+export const ofEdge = (e: MouseEvent) => clicks && !!e.detail
 addEventListener('pointerdown', () => { clicks = false }, true)
-addEventListener('click', (e) => { if (clicks && e.detail) e.stopImmediatePropagation() }, true)
 /** Ends at once the short movement after a drag that left a card cut. */
 let settling: (() => void) | undefined
 const SETTLE_MS = 120
