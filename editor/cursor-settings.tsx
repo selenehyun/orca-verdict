@@ -157,15 +157,16 @@ function Features({ settings }: { settings: CursorSettings }) {
             {all.map((f) => <div key={f} hidden={f !== at}><b id={`cur-name-${f}`}>{t(`cursorSet.${f}`)}</b><p id={`cur-about-${f}`}>{t(`cursorSet.${f}.about`)}</p></div>)}
             <div hidden={at !== 'serverBeta'}>
               <b id="cur-name-serverBeta">{t('symbols.server.beta')}</b>
+              <p className="cur-server-about" id="cur-about-serverBeta">{t('symbols.server.about')}</p>
               {server?.state === 'confirm'
-                ? <section role="alertdialog" aria-labelledby="cur-name-serverBeta" aria-describedby="cur-about-serverBeta">
-                  <p id="cur-about-serverBeta">{t('symbols.server.confirm', { version: server.version, size: (server.size / 1024 ** 2).toLocaleString(locale(), { maximumFractionDigits: 1 }) })}</p>
+                ? <section role="alertdialog" aria-labelledby="cur-name-serverBeta" aria-describedby="cur-about-serverBeta cur-server-download">
+                  <p id="cur-server-download">{t('symbols.server.confirm', { version: server.version, size: (server.size / 1024 ** 2).toLocaleString(locale(), { maximumFractionDigits: 1 }) })}</p>
                   <div className="gh-row gh-actions">
                     <button type="button" className="btn" onClick={() => serverAction('cancel')}>{t('action.cancel')}</button>
                     <button type="button" className="btn primary" onClick={() => serverAction('accept')}>{t('symbols.server.get')}</button>
                   </div>
                 </section>
-                : <p id="cur-about-serverBeta">{t('symbols.server.about')}{!on && ` ${t('symbols.server.aboutOff')}`}</p>}
+                : <p>{on ? t('symbols.server.aboutOff') : t('symbols.server.install')}</p>}
             </div>
             <div hidden={at !== 'packageBeta'}><b id="cur-name-packageBeta">{t('symbols.packageBeta')}</b><p id="cur-about-packageBeta">{t('symbols.packageBeta.about')}</p></div>
           </div>

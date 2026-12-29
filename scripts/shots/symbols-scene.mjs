@@ -42,7 +42,7 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
     await capture('server-off')
     for (const [shot, state, text] of [
       ['checking', { state: 'checking' }, '서버를 확인하고'],
-      ['confirmation', { state: 'confirm', version: '1.2.3', size: 15728640 }, '다운로드할까요'],
+      ['confirmation', { state: 'confirm', version: '1.2.3', size: 15728640 }, '15 MiB'],
       ['progress', { state: 'download', version: '1.2.3', size: 15728640, received: 5242880 }, '33%'],
       ['downloaded', { state: 'ready', version: '1.2.3', installed: false }, '1.2.3 버전 · 자동 업데이트'],
       ['installed', { state: 'ready', version: '1.2.3', installed: true }, '직접 설치한 1.2.3 버전 사용 중'],
@@ -59,6 +59,7 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
       if (shot === 'confirmation') {
         assert.equal(await ev(`document.querySelectorAll('.cur-show .cur-about > div:not([hidden])').length`), 1)
         assert.equal(await ev(`document.querySelector('[role="alertdialog"] button:last-child').matches('.btn.primary')`), true)
+        assert.equal(await ev(`document.querySelector('#cur-about-serverBeta').nextElementSibling.matches('[role="alertdialog"]')`), true)
       } else if (shot === 'downloaded') {
         await ev("orca.settings.set('symbolPackageBeta', true)")
         await wait(`document.querySelector('${packageRow}')?.getAttribute('aria-checked') === 'true'`)

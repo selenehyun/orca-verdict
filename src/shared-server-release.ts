@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto'
 import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
+import { readdirSync } from 'node:fs'
 import { gunzip } from 'node:zlib'
 import { DATA_DIR } from './build.mjs'
 import { execProgram, findPrograms, pathOr } from './git'
@@ -12,6 +13,9 @@ const DAY = 86_400_000
 const MAX = 64 * 1024 * 1024
 class Unavailable extends Error {}
 const VERSION = /^(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})$/
+export function sharedServerEnv(path: string) {
+  return { ...process.env, PATH: dirname(path) + ':' + pathOr(process.env.PATH) }
+}
 type File = { name: string; size: number; sha256: string }
 type Release = File & { version: string }
 type State = { current?: string; pending?: string; checked?: number }
@@ -67,9 +71,19 @@ export function sharedServerRelease(options: {
   const file = 'shared-tsserver-' + platform + '-' + arch + '.gz'
   const available = ['darwin', 'linux'].includes(platform) && ['arm64', 'x64'].includes(arch)
   const checkouts = new Set<string>()
-  const global = options.global ?? (() => findPrograms('shared-tsserver', pathOr(process.env.PATH), ['/opt/homebrew/bin', '/usr/local/bin'], [...checkouts])[0])
+  const global = options.global ?? (() => {
+    const { npm_config_prefix, NVM_BIN, NVM_DIR, PATH } = process.env
+    const nvm = join(NVM_DIR || join(homedir(), '.nvm'), 'versions', 'node')
+    let versions: string[] = []
+    try { versions = readdirSync(nvm).filter((name) => /^v\d+\.\d+\.\d+$/.test(name)).sort((a, b) => b.localeCompare(a, 'en', { numeric: true })) }
+    catch { /* nvm is optional. */ }
+    const bins = [npm_config_prefix && join(npm_config_prefix, 'bin'), NVM_BIN,
+      join(homedir(), '.local', 'bin'), join(homedir(), '.npm-global', 'bin'), '/opt/homebrew/bin', '/usr/local/bin',
+      ...versions.map((name) => join(nvm, name, 'bin'))].filter((bin): bin is string => !!bin)
+    return findPrograms('shared-tsserver', pathOr(PATH), bins, [...checkouts])[0]
+  })
   const version = options.version ?? ((path: string) => new Promise<unknown>((resolve, reject) => {
-    execProgram(path, ['version', '--json'], { cwd: homedir(), timeout: 5000, maxBuffer: 16384 }, (err, out) => {
+    execProgram(path, ['version', '--json'], { cwd: homedir(), env: sharedServerEnv(path), avoid: [...checkouts], timeout: 5000, maxBuffer: 16384 }, (err, out) => {
       if (err) reject(err)
       else try { resolve(JSON.parse(String(out))) } catch (error) { reject(error) }
     })

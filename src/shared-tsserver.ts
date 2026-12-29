@@ -1,4 +1,5 @@
 import type { SharedServerChoice, sharedServerRelease } from './shared-server-release'
+import { sharedServerEnv } from './shared-server-release'
 import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { connect, type Socket } from 'node:net'
@@ -124,7 +125,7 @@ export function sharedTypeScript(life: AbortSignal, log: (text: string) => void,
       signal.throwIfAborted()
       if (!launching.has(path)) {
         launching.add(path)
-        const child = spawn(executable, ['serve'], { cwd: homedir(), env: { ...process.env, HOME: home }, detached: true, stdio: 'ignore' })
+        const child = spawn(executable, ['serve'], { cwd: homedir(), env: { ...sharedServerEnv(executable), HOME: home }, detached: true, stdio: 'ignore' })
         const closed = () => {
           launching.delete(path)
           if (active?.path === executable) active = undefined

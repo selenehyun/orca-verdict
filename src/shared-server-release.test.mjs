@@ -1,11 +1,72 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { access, mkdtemp, readFile, rm } from 'node:fs/promises'
+import { access, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { setTimeout as delay } from 'node:timers/promises'
 import { gzipSync } from 'node:zlib'
 import { sharedServerRelease } from './shared-server-release.ts'
+import { sharedTypeScript } from './shared-tsserver.ts'
+
+test('starts an npm launcher outside PATH and stops choosing it after removal', {
+  timeout: 12_000, skip: !['darwin', 'linux'].includes(process.platform)
+}, async (t) => {
+  const home = await mkdtemp('/tmp/verdict-npm-')
+  const bin = join(home, '.nvm', 'versions', 'node', 'v24.0.0', 'bin')
+  const launcher = join(bin, 'shared-tsserver')
+  const life = new AbortController()
+  const env = { HOME: home, PATH: '/usr/bin:/bin', NVM_BIN: undefined, NVM_DIR: undefined,
+    npm_config_prefix: undefined, VERDICT_SHARED_TSSERVER: undefined }
+  const previous = Object.fromEntries(Object.keys(env).map((key) => [key, process.env[key]]))
+  for (const [key, value] of Object.entries(env)) {
+    if (value === undefined) delete process.env[key]
+    else process.env[key] = value
+  }
+  t.after(async () => {
+    life.abort()
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key]
+      else process.env[key] = value
+    }
+    await rm(home, { recursive: true, force: true })
+  })
+  await mkdir(bin, { recursive: true })
+  await symlink(process.execPath, join(bin, 'node'))
+  await writeFile(launcher, '#!/bin/sh\nexec node "$(dirname "$0")/server.cjs" "$@"\n', { mode: 0o700 })
+  await writeFile(join(bin, 'server.cjs'), `
+const { mkdirSync, writeFileSync } = require('node:fs')
+const { createServer } = require('node:net')
+const path = process.env.HOME + '/.shared-tsserver/run'
+if (process.argv.slice(2).join(' ') === 'version --json') {
+  console.log(JSON.stringify({ name: 'shared-tsserver', version: '1.2.3', protocol: 1 }))
+} else if (process.argv[2] === 'serve') {
+  mkdirSync(path, { recursive: true })
+  const server = createServer((socket) => {
+    socket.once('data', (data) => {
+      const { id, method } = JSON.parse(data)
+      if (method !== 'hello') return socket.destroy()
+      socket.write(JSON.stringify({ jsonrpc: '2.0', id, result: { version: 1 } }) + '\\n')
+    })
+    socket.on('close', () => server.close(() => writeFileSync(process.env.HOME + '/served', 'hello')))
+  })
+  server.listen(path + '/server.sock')
+  setTimeout(() => server.close(), 4000).unref()
+}
+`)
+  const release = sharedServerRelease({ request: () => assert.fail('unexpected download') })
+  assert.deepEqual(await release.action('enable'), { state: 'ready', version: '1.2.3', installed: true })
+  assert.equal((await release.choose()).path, launcher)
+  sharedTypeScript(life.signal, () => {}, release).warm()
+  let served
+  for (let i = 0; i < 80 && !served; i++) {
+    await delay(50)
+    served = await readFile(join(home, 'served'), 'utf8').catch(() => undefined)
+  }
+  assert.equal(served, 'hello')
+  await rm(launcher)
+  assert.equal(await release.choose(), undefined)
+})
 
 test('consent, one download, verified staging, update and rollback', async (t) => {
   const directory = await mkdtemp(join(tmpdir(), 'verdict-release-'))
