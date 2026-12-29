@@ -106,7 +106,9 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
     const frame = `document.querySelector('${where} .swipe')`
     const [x, y, width, height, scale] = await ev(`(() => { const r = ${frame}.getBoundingClientRect(); return [r.x, r.y, r.width, r.height, devicePixelRatio] })()`)
     // A CDP clip temporarily changes the viewport and can make the next range focus scroll.
-    const crop = [x, y, width, height].map((value) => Math.round(value * scale))
+    const left = Math.floor(x * scale), top = Math.floor(y * scale)
+    const right = Math.ceil((x + width) * scale), bottom = Math.ceil((y + height) * scale)
+    const crop = [left, top, right - left, bottom - top]
     const picture = async () => `data:image/png;base64,${(await cdp('Page.captureScreenshot')).data}`
     const mouse = (type, percent) => cdp('Input.dispatchMouseEvent', { type, x: x + (width * percent) / 100, y: y + height / 2, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 })
     // What to expect: each picture alone, from its source and not from the product's sides.
@@ -134,12 +136,18 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
       from = percent
       await ev(`${frame}.classList.add('pixel-check'); true`)
       const found = await ev(`(async () => {
-        const [now, old, late] = await Promise.all(${JSON.stringify([await picture(), ...alone])}.map(async (src) => {
+        const pictures = await Promise.all(${JSON.stringify([await picture(), ...alone])}.map(async (src) => {
           const x = new Image(); x.src = src; await x.decode()
+          if (${left} < 0 || ${top} < 0 || ${right} > x.naturalWidth || ${bottom} > x.naturalHeight) {
+            return 'Swipe crop [${crop.join(', ')}] lies outside PNG [0, 0, ' + x.naturalWidth + ', ' + x.naturalHeight + '] (x, y, width, height)'
+          }
           const g = Object.assign(document.createElement('canvas'), { width: x.width, height: x.height }).getContext('2d')
           g.drawImage(x, 0, 0)
           return g.getImageData(${crop.join(', ')})
         }))
+        const outside = pictures.find((picture) => typeof picture === 'string')
+        if (outside) return outside
+        const [now, old, late] = pictures
         // Without a GPU, Chrome weighs the pixels of a scaled picture in 16 steps, and a cut can move an edge by one: up to 16 of 255. The grounds of the default pair differ by 27 in red.
         const near = (a, b, i) => [0, 1, 2].every((c) => Math.abs(a.data[i + c] - b.data[i + c]) <= 16)
         const line = now.width * ${percent / 100}, beside = 3 * now.width / ${width}
@@ -154,6 +162,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
         }
         return sides
       })()`)
+      assert.ok(typeof found !== 'string', found)
       await ev(`${frame}.classList.remove('pixel-check'); true`)
       if (percent !== 40) await shot(`swipe-${where.startsWith('.wide') ? 'wide-' : ''}${end.split('-')[0]}-${percent}`)
       if (percent === 40) await ev(`${frame}.querySelector('input').style.outline = ''; true`)
