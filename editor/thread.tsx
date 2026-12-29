@@ -90,7 +90,7 @@ function Thread({ x, tab }: { x: GhThread; tab?: Tab }) {
   const firstLine = (x.comments[0]?.body ?? '').split('\n')[0]!
   const firstWords = folded ? markdownSummary(firstLine) : undefined
   const heading = <>
-    {!tab && <><Own el={ghMark()} /><span className="gh-where" title={lineLabel(x)}>{!folded ? t('action.comment') : lineLabel(x)}</span></>}
+    {!tab && <><Own el={ghMark()} /><span className="gh-where" title={lineLabel(x)}>{!folded ? t('gh.kind.comment') : lineLabel(x)}</span></>}
     {x.isOutdated && <span className="gh-badge">{t('gh.state.outdated')}</span>}
     {x.isResolved && <span className="gh-badge ok">{t('gh.state.resolved')}</span>}
     {tab?.reason && tab.reason !== 'outdated' && <span className="gh-badge">{t(`gh.apart.${tab.reason as 'unanchored' | 'headDiffers' | 'noFile'}`)}</span>}

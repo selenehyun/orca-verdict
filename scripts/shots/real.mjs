@@ -15413,10 +15413,11 @@ if (process.argv[5] === 'gh') {
     await toBox()
 
     // No question: the box as it always was. Nor while the first answer is on its way.
-    assert.equal(await ev(`${box}.placeholder`), '답글 (바로 게시)')
+    if (!process.env.COMPOSER_LAYOUT || (process.env.LOC ?? 'ko') === 'ko') assert.equal(await ev(`${box}.placeholder`), '답글 (바로 게시)')
     assert.equal(await suggested(), null)
     await shot('empty')
     if (process.env.COMPOSER_LAYOUT) {
+      await people('sample-author', [viewer, '할인이 합계보다 큰 경우도 확인해 주세요.'])
       const fit = async (selector) => {
         const measure = await ev(`(() => {
           const frame = document.querySelector(${JSON.stringify(selector)});
@@ -15437,6 +15438,22 @@ if (process.argv[5] === 'gh') {
       const writing = `${thread} .gh-foot > .gh-ask`
       const wide = [await fit(thread), await fit(writing)]
       await shot('writing-1200')
+      if (process.env.COMPOSER_LAYOUT === 'contrast') {
+        await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'forced-colors', value: 'active' }] })
+        await sleep(150)
+        const ring = await ev(`(() => {
+          const style = getComputedStyle(document.querySelector('${writing}'));
+          return [style.outlineStyle, style.outlineWidth, style.outlineColor];
+        })()`)
+        assert.deepEqual(ring.slice(0, 2), ['solid', '1px'])
+        assert.notEqual(ring[2], 'rgba(0, 0, 0, 0)')
+        await ev("document.documentElement.style.setProperty('zoom', '2')")
+        await sleep(300)
+        assert.ok((await fit(writing)).inside, 'the question controls stay inside at 200% zoom')
+        await ev("document.documentElement.style.removeProperty('zoom')")
+        await sleep(300)
+      }
+
 
       // The Split zone becomes narrower than half the viewport after the code gutters.
       await cdp('Emulation.setDeviceMetricsOverride', { width: 320, height: 1080, deviceScaleFactor: 1, mobile: false })
@@ -16409,7 +16426,7 @@ if (process.argv[5] === 'gh') {
       }
       throw Error(`Timed out: ${expr}`)
     }
-    const thread = '#ght-PRRT_kwDOWX9GK87F8EU-', box = thread + ' .gh-reply textarea', send = thread + ' .gh-reply [data-send]'
+    const thread = '#ght-PRRT_kwDOWX9GK87F8EU-', box = thread + ' .gh-reply textarea', send = thread + ' [data-send^="reply:"]'
     const bodies = () => ev(`[...document.querySelectorAll('${thread} .gh-c')].map(e => e.innerText).join('\\n')`)
     const has = async (...texts) => { const all = await bodies(); return texts.map((x) => all.indexOf(x)) }
     const free = (sel) => ev(`!document.querySelector('${sel}').disabled`)
@@ -21350,7 +21367,7 @@ if (process.argv[5] === 'return-read') {
       await ev(`window.__mutate ??= window.__handlers['gh.mutate']; window.__handlers['gh.mutate'] = async () => { throw new Error(${JSON.stringify(which)}) }; true`)
       await ev(`${box}.focus(); true`)
       await cdp('Input.insertText', { text: 'x' })
-      await ev(`document.querySelector('.gh-thread .gh-reply [data-send]').click()`)
+      await ev(`document.querySelector('.gh-thread [data-send^="reply:"]').click()`)
       await wait(`document.querySelectorAll('.gh-banner.err .gh-choice').length === 2`, 'a button for each PR')
       await recover()
     }
@@ -21364,8 +21381,8 @@ if (process.argv[5] === 'return-read') {
     await tried(++n, true)
     await ev(`window.__handlers['gh.mutate'] = async () => { throw new Error(${JSON.stringify(coded('gh.err.forbidden', { detail: 'no' }))}) }; true`)
     await cdp('Input.insertText', { text: 'y' })
-    await ev(`document.querySelector('.gh-thread .gh-reply [data-send]').click()`)
-    await wait(`window.__done === ${n - 1} && !document.querySelector('.gh-thread .gh-reply [data-send][disabled]')`)
+    await ev(`document.querySelector('.gh-thread [data-send^="reply:"]').click()`)
+    await wait(`window.__done === ${n - 1} && !document.querySelector('.gh-thread [data-send^="reply:"][disabled]')`)
     await sleep(150)
     await fail()
     await ev('window.__release()')
