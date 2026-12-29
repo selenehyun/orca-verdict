@@ -1,10 +1,13 @@
 /** @jsxImportSource ../vendor/react */
 // The dialogs of a pull request: submit the review, and merge. main.ts draws them last, over the page; what they show and send is
 // github.ts's (desk, load, write).
+import { Dialog, DialogContent, PortalContainerContext } from '../vendor/orca-ui/orca-ui.js'
 import { modEnter, keyLabel, modKey } from '../src/cursor/geometry'
 import { coded, t, text as textOf } from '../src/i18n'
-import { busy, desk, deskOf, draftOf, focusMerge, freshen, goToUnsent, h, host, load, mergeBlock, mergedHere, mergeHere, settling, shortSha, snapshotHead, unsentHere, write } from './github'
-import { Btn, BusyBtn, drawIn, type ReactElement, TextBox } from './ui'
+import { busy, desk, deskOf, draftOf, focusMerge, freshen, goToUnsent, h, host, load, mergeBlock, mergedHere, mergeHere, settling, shortSha, shownStackPreview, snapshotHead, unsentHere, write } from './github'
+import { Icon } from './icons'
+import { StackList } from './stack'
+import { Btn, BusyBtn, drawIn, drawOver, dropDraw, type ReactElement, TextBox } from './ui'
 
 const inOverlay = (dialog: ReactElement) => {
   const el = h('div', { class: 'overlay' })
@@ -89,9 +92,46 @@ function mergeDialog(): HTMLElement | null {
   return el
 }
 
+let stackDialog: HTMLElement | undefined
+function stackPreview(view: NonNullable<ReturnType<typeof shownStackPreview>>) {
+  const el = stackDialog ??= h('div', { class: 'overlay gh-modal stack-overlay' })
+  const focus = document.activeElement?.closest('.stack-dialog') ? (document.activeElement as HTMLElement).dataset.anchor : undefined
+  drawOver(el, <PortalContainerContext value={el}>
+    <Dialog open><DialogContent className="gh gh-submit gh-open stack-dialog" surface="opaque-panel" overlayClassName="gh-open-scrim" showCloseButton={false}
+      aria-modal="true" aria-labelledby="stack-title" aria-describedby="stack-intro stack-effects"
+      onOpenAutoFocus={(event) => event.preventDefault()}
+      onEscapeKeyDown={(event) => { event.preventDefault(); view.close() }}>
+      <header className="stack-dialog-head">
+        <h2 id="stack-title">{t('gh.stack.preview')}</h2>
+        <Btn className="icon-btn" disabled={view.sending} data-anchor="stack.close" aria-label={t('action.close')} title={t('action.close')} onClick={view.close}><Icon name="close" /></Btn>
+      </header>
+      <p id="stack-intro">{t('gh.stack.intro')}</p>
+      <StackList base={view.base} entries={view.entries} current={view.current} exclude={view.exclude} />
+      <p className="gh-hint" id="stack-effects">{t('gh.stack.effects', { branch: view.base })}</p>
+      {view.note && <p role="alert" className="gh-banner err">{textOf(view.note)}</p>}
+      <div className="gh-row gh-actions">
+        <Btn className="btn" data-anchor="stack.cancel" aria-disabled={view.sending || undefined} onClick={view.close}>{t('action.cancel')}</Btn>
+        <BusyBtn className="btn primary stack-create" data-anchor="stack.create" busy={view.sending} onClick={view.create}>{t('gh.stack.create')}</BusyBtn>
+      </div>
+    </DialogContent></Dialog>
+  </PortalContainerContext>)
+  queueMicrotask(() => {
+    if (!el.isConnected) return
+    const button = focus && [...el.querySelectorAll<HTMLElement>('button')].find((node) => node.dataset.anchor === focus && !node.hasAttribute('disabled'))
+    ;(button || el.querySelector<HTMLElement>('[data-anchor="stack.cancel"]'))?.focus({ preventScroll: true })
+  })
+  return el
+}
+
 const armKey = () => (load?.pr.pending ? JSON.stringify(load.pr.pending) : '')
 /** The dialog that is open, in its overlay: a new one each draw. */
 export function overlay(): HTMLElement | null {
+  const stack = !desk.merging && shownStackPreview()
+  if (stack) return stackPreview(stack)
+  if (stackDialog) {
+    dropDraw(stackDialog)
+    stackDialog = undefined
+  }
   if (desk.merging) return mergeDialog()
   if (!desk.submitOpen || !load || desk.of !== deskOf()) return null
   const on = desk
