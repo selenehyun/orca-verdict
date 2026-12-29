@@ -1,4 +1,4 @@
-// Generated parts of docs/reference.md and README.md: settings, commands and the minimum Orca version from
+// Generated parts of the README and docs pages: settings, commands and the minimum Orca version from
 // orca-plugin.json, the MCP tools from mcp/tools.ts, the style guide's steps from scripts/style-policy.mjs. Plain JS: the `node` on PATH may be too old to load .ts.
 import { STEPS } from './style-policy.mjs'
 
@@ -33,7 +33,7 @@ function toolsTable(tools) {
   return ['| Tool | Arguments | What it does |', '| --- | --- | --- |', ...rows].join('\n')
 }
 
-/** The README's settings: what Settings shows, without the descriptions (those are in the reference). */
+/** What Settings shows, with descriptions in the reference. */
 function settingsBrief(settings) {
   const rows = settings.map((s) => {
     const values = s.enum ? s.enum.map(code).join(', ') : s.type === 'boolean' ? 'on, off' : s.type === 'string' ? 'text' : s.type
@@ -60,12 +60,10 @@ const stepsTable = () => ['| | Step | Use it for |', '| --- | --- | --- |', ...O
 /** The generated blocks of each file, by marker name. */
 export function docParts(m, tools) {
   return {
-    'README.md': {
-      requirements: `- Orca \`${m.engines.orca}\`.`,
-      commands: commandsTable(m.contributes),
-      tools: tools.map((t) => `\`${t.name}\``).join(', '),
-      settings: settingsBrief(m.contributes.settings)
-    },
+    'README.md': { requirements: `- Orca \`${m.engines.orca}\`.` },
+    'docs/features/commands.md': { commands: commandsTable(m.contributes) },
+    'docs/features/mcp-tools.md': { tools: tools.map((t) => `\`${t.name}\``).join(', ') },
+    'docs/features/settings.md': { settings: settingsBrief(m.contributes.settings) },
     'docs/reference.md': { settings: settingsTable(m.contributes.settings), tools: toolsTable(tools) },
     'docs/styleguide.md': { steps: stepsTable() }
   }
