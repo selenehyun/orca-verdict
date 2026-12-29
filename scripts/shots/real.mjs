@@ -9836,6 +9836,16 @@ if (process.argv[5] === 'finding-ask') {
 }
 // GitHub sync scenes (GH=remote node real.mjs quiet sandbox-pr1 unified gh <scene>): the recorded
 // verdict-sandbox PR replayed by gh-stub.js, driven with trusted input; each scene saves .shots/gh-<scene>-*.png.
+if (process.argv[5] === 'stack-create') {
+  await (await import('./stack-create-scene.mjs')).scene({ ev, cdp, conversation, key, sleep, OUT, mode })
+  ws.close()
+  process.exit(0)
+}
+if (process.argv[5] === 'stack-review') {
+  await (await import('./stack-scene.mjs')).scene({ ev, cdp, conversation, sleep, OUT, mode })
+  ws.close()
+  process.exit(0)
+}
 if (process.argv[5] === 'gh') {
   const fs = await import('node:fs')
   const scene = process.argv[6]

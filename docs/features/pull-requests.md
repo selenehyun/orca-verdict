@@ -1,0 +1,35 @@
+# Find and open pull requests
+
+<img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.11.0/sidebar-filters.gif" alt="The Review requested filter changes which pull requests are listed under sample-shop." width="720">
+
+## Open a review
+
+After installing Verdict, review the requested access in Orca’s output and run the printed approval command. Sign in to the GitHub CLI (`gh`) with an account that can access the pull request.
+
+The first tab offers to open a pull request or ask an agent to review your changes. **Verdict: get started** reopens it.
+
+Open **Verdict** in Orca’s right sidebar to browse open PRs by project and open a review in the centre. The project of your current workspace comes first, then those whose PRs you opened recently. Each project appears as soon as GitHub answers.
+
+## Find the pull requests you want
+
+Choose **Review requested**, **Mine** or **Hide work in progress** under the search box. **Hide work in progress** leaves out PRs labelled `WIP` or `DMG`. With no filter that chooses which PRs to show, the list starts with open PRs.
+
+Enter a PR number or GitHub URL to find it even when it is closed. Search the projects the sidebar shows now by title, author or project name. Search ignores the selected filters, with open results first and closed results after them.
+
+The filter button at the end lists all filters. A star puts a filter among the buttons. Use the pencil to change its name or description or delete it. In the box under them you write in your own words what to add, change or remove, such as “PRs merged in the last two weeks”. Your agent CLI turns it into filters, and **Undo** takes it back. The **X** at the right of a project's row hides its repository from lists and text search. Bring it back from **Hidden repositories** below the list.
+
+## When you return
+
+The last lists, including titles and authors of private PRs, are stored unencrypted on this computer so they show at once after a restart. After you switch GitHub accounts or sign out, the sidebar's next account check deletes them.
+
+## Open by URL or work in a checkout
+
+To open a PR by URL, press **⌘⌥G** (**Ctrl+Alt+G** on Windows and Linux), paste a PR URL, and click **View without checkout** to see files and threads.
+
+You can open a PR in a worktree to work on it locally. Verdict can also open a branch's PR when Orca creates its workspace. See [threads, refresh and other PR actions](../reference.md#github-pull-requests).
+
+When you return to a recently opened review, Verdict can show the last PR and agent details while it reconnects to the review file. It restores unsent reply drafts once it confirms the file. When you come back to an open one, it reads the PR again by itself if the last read failed or is over a minute old.
+
+## Stacked pull requests
+
+For a stacked pull request, choose its position in the review header to open another pull request in the stack. The **Conversation** tab lists what would merge together. The review offers **Preview stack** under the merge action when related pull requests can be linked. [Stacked pull requests](../reference.md#stacked-pull-requests).

@@ -1,0 +1,11 @@
+# Review order
+
+<img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.12.1/skim.gif" alt="The Files tab expands Safe to skim to show a mock folder and a Storybook story." width="720">
+
+The review-order bar shows where to start and what you’ve seen. Open the change map to see the current file’s connections. Point to a box or focus it with the keyboard to see its connections, and select it to jump to the code. In narrow windows, the map lists the connections as text. The map keeps its open state and scroll position when you switch tabs. The grouped **Files** tab follows the same order.
+
+A project can use a [`REVIEW.md` at the top of its repository](../reference.md#reviewmd) to say what to look at first and what is safe to skim.
+
+Generated files, lockfiles, mocks and stories can go under **Safe to skim**. Files with findings or a **Changed behavior** entry stay out of that group. Mark a changed file **Viewed** in a GitHub PR to fold it away. Files keep the folded or open state you chose until their code changes.
+
+See [review order and the change map](../reference.md#review-order).

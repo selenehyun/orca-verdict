@@ -46,16 +46,20 @@ const candidates = (srcset = '') => [...srcset.matchAll(/[,\s]*(\S+)(?:(?<=,)|\s
 const repo = RegExp.escape(new URL(manifest.repository).pathname)
 const published = new RegExp(`^(?:raw\\.githubusercontent\\.com${repo}|github\\.com${repo}/(?:blob|raw))/.+?/(assets/.+)$`, 'i')
 const decode = (url) => { try { return decodeURI(url) } catch { return url } }
-for (const file of ['README.md', 'AGENTS.md', 'docs/reference.md', 'docs/styleguide.md', 'docs/ux-review.md']) {
-  const tokens = markdown.lexer(read(file))
+const featurePages = readdirSync(join(root, 'docs/features')).filter((name) => name.endsWith('.md')).map((name) => `docs/features/${name}`)
+const productDocs = ['README.md', ...featurePages]
+for (const file of [...productDocs, 'AGENTS.md', 'docs/reference.md', 'docs/styleguide.md', 'docs/ux-review.md']) {
+  const doc = read(file)
+  const productDoc = productDocs.includes(file)
+  const tokens = markdown.lexer(doc)
   const links = new Set(Object.values(tokens.links).map(({ href }) => href))
   markdown.walkTokens(tokens, (token) => {
     if (token.type === 'link' || token.type === 'image') links.add(token.href)
-    if (file === 'README.md' && token.type === 'image' && !token.text.trim()) broken.push('README.md: Markdown image needs alt text')
+    if (productDoc && token.type === 'image' && !token.text.trim()) broken.push(`${file}: Markdown image needs alt text`)
     if (token.type !== 'html') return
     for (const [tag, { href, src, srcset, alt }] of htmlTags(token.raw)) {
       for (const link of [href, src, ...candidates(srcset)]) if (link) links.add(link)
-      if (file === 'README.md' && tag === 'img' && !alt?.trim()) broken.push('README.md: image needs alt text')
+      if (productDoc && tag === 'img' && !alt?.trim()) broken.push(`${file}: image needs alt text`)
     }
   })
   for (const link of links) {
@@ -64,36 +68,35 @@ for (const file of ['README.md', 'AGENTS.md', 'docs/reference.md', 'docs/stylegu
     const target = decode(url.protocol === 'file:' && !url.host ? url.pathname.slice(1) : published.exec(url.host + url.pathname)?.[1] ?? '')
     if (!target) continue
     referenced.add(target)
-    if (file === 'README.md' && target.startsWith('assets/')) required.add(target)
+    if (productDoc && target.startsWith('assets/')) required.add(target)
     if (!existsSync(join(root, target))) broken.push(`${file}: ${link} does not exist`)
     else if (url.hash && /\.md$/i.test(target) && !markdown.lexer(read(target)).some((t) => t.type === 'heading' && slug(t.text) === decode(url.hash.slice(1)))) broken.push(`${file}: ${link}: no such heading`)
   }
-}
-const readme = read('README.md')
-for (const [block] of readme.matchAll(/<picture>[\s\S]*?<\/picture>/g)) {
-  const tags = [...htmlTags(block)]
-  const source = (media, suffix) => tags.some(([name, attrs]) =>
-    name === 'source' && attrs.media === media && candidates(attrs.srcset).some((url) => suffix.test(url)))
-  const light = '(prefers-color-scheme: light)'
-  const reduced = '(prefers-reduced-motion: reduce)'
-  const versions = {
-    'light source': source(light, /-light\./),
-    'dark fallback img': tags.some(([name, { src }]) => name === 'img' && /-dark\./.test(src)),
-    ...(block.includes('.webp') && {
-      'still light source': source(`${reduced} and ${light}`, /-light\.png$/),
-      'still dark source': source(reduced, /-dark\.png$/),
-    }),
+  if (!productDoc) continue
+  for (const [block] of doc.matchAll(/<picture>[\s\S]*?<\/picture>/g)) {
+    const tags = [...htmlTags(block)]
+    const source = (media, suffix) => tags.some(([name, attrs]) =>
+      name === 'source' && attrs.media === media && candidates(attrs.srcset).some((url) => suffix.test(url)))
+    const light = '(prefers-color-scheme: light)'
+    const reduced = '(prefers-reduced-motion: reduce)'
+    const versions = {
+      'light source': source(light, /-light\./),
+      'dark fallback img': tags.some(([name, { src }]) => name === 'img' && /-dark\./.test(src)),
+      ...(block.includes('.webp') && {
+        'still light source': source(`${reduced} and ${light}`, /-light\.png$/),
+        'still dark source': source(reduced, /-dark\.png$/),
+      }),
+    }
+    for (const [name, present] of Object.entries(versions)) if (!present) broken.push(`${file}: a picture has no ${name}: ${block}`)
   }
-  for (const [name, present] of Object.entries(versions)) if (!present) broken.push(`README.md: a picture has no ${name}: ${block}`)
+  for (const [, name] of doc.matchAll(/`(review_\w+)`/g)) if (!TOOLS.some((t) => t.name === name)) broken.push(`${file}: there is no MCP tool ${name}`)
 }
 for (const path of required) if (!madePictures.has(path)) broken.push(`${path} has no scene in design/marketing/make.mjs`)
 for (const f of readdirSync(join(root, 'assets'), { recursive: true })) {
   const p = `assets/${f}`
   if (!statSync(join(root, p)).isDirectory() && p !== manifest.icon && !referenced.has(p)) broken.push(`${p} is used nowhere: delete it`)
 }
-for (const [, name] of readme.matchAll(/`(review_\w+)`/g)) if (!TOOLS.some((t) => t.name === name)) broken.push(`README.md: there is no MCP tool ${name}`)
-
-if (check && stale.length) console.error(`${stale.join('\n')}\nRun: node scripts/docs.mjs   (then read README.md against your change and commit the result)`)
+if (check && stale.length) console.error(`${stale.join('\n')}\nRun: node scripts/docs.mjs   (then read the updated pages against your change and commit the result)`)
 else for (const s of stale) console.log(`updated: ${s}`)
 if (broken.length) console.error(`${broken.join('\n')}\nFix these by hand.`)
 process.exitCode = broken.length || (check && stale.length) ? 1 : 0

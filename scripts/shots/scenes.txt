@@ -525,3 +525,10 @@
 8 GH=remote LOC=en node scripts/shots/real.mjs off sandbox-pr1-finding unified review-numbers
 12 GH=remote LOC=ko THEME=light node scripts/shots/real.mjs off sandbox-pr1-finding unified review-numbers
 5 LOC=en node scripts/shots/real.mjs off sample unified review-numbers local
+
+25 GH=remote LOCAL=merge W=1200 node scripts/shots/real.mjs quiet sandbox-pr1 unified stack-review
+25 GH=remote LOCAL=merge W=1200 node scripts/shots/real.mjs quiet sandbox-pr1 split stack-review
+25 GH=remote LOCAL=merge W=320 node scripts/shots/real.mjs quiet sandbox-pr1 split stack-review
+25 GH=remote LOCAL=merge W=1200 node scripts/shots/real.mjs quiet sandbox-pr1 unified stack-create
+25 GH=remote LOCAL=merge W=1200 node scripts/shots/real.mjs quiet sandbox-pr1 split stack-create
+25 GH=remote LOCAL=merge W=320 node scripts/shots/real.mjs quiet sandbox-pr1 split stack-create

@@ -114,8 +114,8 @@ The installed Verdict worker writes its server path to `~/.verdict/mcp-server` w
 | `scripts/check.sh` | Runs the shared CI checks first, then the full Orca, browser and dev MCP checks. GitHub runs it as the full check (next rows). |
 | `scripts/shots/scenes.txt`, `scripts/shots/scenes.mjs` | The browser scenes of the full check, one command per line, and their runner. `check.sh` runs them all. The GitHub `full-check` aims for 300 listed seconds per shard and caps the plan at 12 jobs. It can also run only [chosen scenes](#develop). Add a new scene to the list only |
 | `.github/workflows/full-check.yml` | The full check: every step of `check.sh`, on Linux, so it does not cover the Mac's Cmd keys and Apple fonts. One small job on a Mac tests that Chrome leaves no process behind there; a run of chosen scenes goes without it. Runs on pushes to `main`, where a newer push replaces a run that is still waiting, and on a branch's head when [started by hand](#develop), with all scenes or chosen ones. A run of chosen scenes has a title that starts with `Scenes:` and is not a full check. The summary of a run lists its scenes. It does not run on PRs by itself; [Checks](../AGENTS.md#checks) says when to start it. A failed scene's log and pictures are in the run's artifacts. The file pins the Orca version and its checksum, and says how to update them |
-| `scripts/docs.mjs`, `scripts/docs-parts.mjs` | Bring the README and this file up to date: the generated blocks from `orca-plugin.json` and `mcp/tools.ts`, and the README's images. `--check` fails while something is out of date, a link is broken or an image is unused ([README and images](#readme-and-images)) |
-| `.github/workflows/jail.yml` | Real runs of a project's code in the sandbox, on a Mac and on Linux, beside programs that must stay alive, also with one part of the sandbox broken on purpose. Start it by hand (`gh workflow run jail.yml --ref <branch>`) when `src/jail.ts`, `src/screen-maker.ts` or `endsGroup` changes. Each runs in Node.js and again in Bun (`scripts/bun-test.mjs`), in the version Orca is built with, as Orca runs the plugin's worker in it: when Orca takes a newer one, change it in this file. These tests refuse to run on a person's computer. Every other test that ends a process or a group (`hostedTest` in `src/test-jail.ts`) runs in the full check on GitHub, also with chosen scenes; elsewhere both kinds are reported as skipped (`src/hosted.mjs`). `scripts/hosted.test.mjs` fails for a test that names a way to end one without saying so |
+| `scripts/docs.mjs`, `scripts/docs-parts.mjs` | Update generated blocks from `orca-plugin.json` and `mcp/tools.ts`. `--check` catches stale blocks, broken links and unused local images ([README and images](#readme-and-images)) |
+| `.github/workflows/jail.yml` | Real runs of a project's code in the sandbox, on a Mac and on Linux, beside programs that must stay alive, also with one part of the sandbox broken on purpose. After Ship, run it on the PR head. For `src/screen-maker.ts` alone, use `gh workflow run jail.yml --ref <branch> -f tests=screen-maker`. For `src/jail.ts` or `endsGroup`, leave `tests` empty to run all three. When changing one test command alone, use its name: `jail`, `screen-maker` or `broken`. Each runs in Node.js and again in Bun (`scripts/bun-test.mjs`), in the version Orca is built with, as Orca runs the plugin's worker in it: when Orca takes a newer one, change it in this file. These tests refuse to run on a person's computer. Every other test that ends a process or a group (`hostedTest` in `src/test-jail.ts`) runs in the full check on GitHub, also with chosen scenes; elsewhere both kinds are reported as skipped (`src/hosted.mjs`). `scripts/hosted.test.mjs` fails for a test that names a way to end one without saying so |
 | `assets/` | The plugin icon, the images of the plugin's Orca page (drawn by `design/marketing/make.mjs`), and the README's composed pictures in `assets/readme/` (committed by hand) |
 | `scripts/shots/` | Dev only: screenshot harness for the real editor in headless Chrome ([Screenshots without Orca](#screenshots-without-orca)); not loaded by the plugin |
 | `examples/sample.orcareview` | A v4 review: header, 8 findings in all four action sections plus one pre-existing, a rule basis, a decide finding with options, a re-decide, a suggested edit, a fix with hunk notes |
@@ -1021,6 +1021,14 @@ The plugin's MCP server is `verdict`. Its `instructions`, which every agent sess
 A `decide` finding comes back `accepted` with `decision.choice`: fix it that way. A finding that already has `fixed` is answered, unless `fixVerdict` is `reopened`.
 4. **`review_attach_fix`** `{ id, commit?, fixes: [{ findingId, hunks?, choice?, changes: [{ line, findingId? | reason? }] } | { findingId, choice?, noChange }], status: 'done', checks?: [{ name, status, url? }] }`. Every hunk needs a `changes` entry on one of its new lines naming the finding it serves or a one-line reason (≤ 160 chars); unexplained hunks are rejected with a list, and a reason without a finding is shown as such. Run the project's checks first and report them in `checks`; they show in the review header. A finding with `fixVerdict: 'reopened'` was fixed before and the person asked for another fix, or sent another decision since (a dismissed one never shows it): a fix belongs to the decision it was made for. So a fix for a picked option names it in `choice` (required there, with `noChange` too, verbatim; anything but one of the options is refused with the list); one made for an option the person has since changed is kept but still owed. Every accepted finding needs an answer: a fix, or `noChange`, one line (≤ 160 chars) on why nothing has to change, which the card shows for the person to confirm or send back. `status: 'done'` is refused, with the ids, while one has neither or is reopened (pass `fixing` for a part). Do not commit unless asked: without `commit` it records each finding file's uncommitted working-tree diff against HEAD (and HEAD's sha as `fix.base`), and the card shows it as `커밋 전 수정` so the person can check it before anyone commits. With `commit` it takes that commit's diff. `hunks` override either.
 
+## Stacked pull requests
+
+The position by the target branch opens the stack. Choose a row to open that pull request’s review. At the end of **Conversation**, the merge box lists the current pull request and the unmerged pull requests below it.
+
+For eligible pull requests, **Preview stack** appears under the merge button in the review header. Review the list, leave out top layers if needed, and choose **Create stack**. GitHub uses the stack’s target branch for merge rules and runs its checks on each pull request.
+
+Verdict checks the stack again before requesting a merge; GitHub can still change its membership between that check and the request, so Verdict reports GitHub’s result.
+
 ## Develop
 
 Workspace setup builds `.dev-plugin/` once. Verdict Dev uses `.devorcareview` files, the `verdict-dev` MCP server and `Mod+Alt+Shift+G`. It keeps a separate decision ledger and leaves PR auto-open off by default.
@@ -1029,6 +1037,7 @@ Workspace setup builds `.dev-plugin/` once. Verdict Dev uses `.devorcareview` fi
 orca plugin types .                # generate the types tsc needs in a fresh clone
 sh scripts/check-ci.sh             # the shared CI checks, on the committed files
 SCENES='last-decision,viewed' node scripts/shots/scenes.mjs plan   # list the scenes that match one of these regular expressions; separate them with commas, since a typo after | goes unnoticed
+# After Ship, on the head that will merge:
 gh workflow run full-check.yml --ref <branch> -f scenes='last-decision,viewed'   # on GitHub, on the pushed head: these scenes and every other step
 gh workflow run full-check.yml --ref <branch>   # the full check: the same with every scene
 npx -p typescript@7.1.2 tsc -p .
@@ -1133,7 +1142,7 @@ Run `sh scripts/shots/film.sh moved` to shoot one film or `sh scripts/shots/film
 node scripts/shots/compare.mjs origin/main . finish-dialog        # two commits or folders (. has your unsaved work), then words of a scenes.txt line
 node scripts/shots/compare.mjs origin/main . gh conversation --size=own,light-320
 node scripts/shots/compare.mjs origin/main . all                  # every scene as listed, and in light and dark at 1400 and 320 px: hours
-gh workflow run same-screen.yml -f ref=<branch> -f scenes='finish-dialog,unified order '                    # on GitHub, on the pushed head: three runs, all five sizes
+gh workflow run same-screen.yml -f ref=<branch> -f scenes='finish-dialog,unified order '                    # after Ship on GitHub: three runs, all five sizes
 gh workflow run same-screen.yml -f ref=<branch> -f scenes='finish-dialog' -f runs=1 -f base_too=true         # and the merge base with itself
 ```
 
@@ -1159,7 +1168,7 @@ rsvg-convert -w 256 -h 256 -o assets/icon.png assets/symbol.svg
 rsvg-convert -w 256 -h 256 -o assets/icon-blue.png assets/symbol-blue.svg
 ```
 
-`node scripts/docs.mjs` rebuilds the MCP bundle and writes the generated blocks. `node scripts/docs.mjs --check` checks those blocks, links and picture coverage. A PR with user-facing changes updates the README or explains why it needs no change.
+`node scripts/docs.mjs` rebuilds the MCP bundle and writes the generated blocks. `node scripts/docs.mjs --check` checks those blocks, links and picture coverage. A PR with user-facing changes updates the README or a page in `docs/features/`, or explains why the docs need no change.
 
 Use the [regenerate-pictures skill](../.agents/skills/regenerate-pictures/SKILL.md) to capture the current editor and rebuild the README and plugin-page pictures when the product changes.
 

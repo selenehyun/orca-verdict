@@ -16,6 +16,7 @@ import { agentMark } from './github'
 import { Icon } from './icons'
 import { DraftRow, LookSpin } from './invite'
 import { cursor, hub, openMode, skills, slots, toggleList } from './main'
+import { StackHeader } from './stack'
 import { Btn, BusyBtn } from './ui'
 import { checksPill } from './walk'
 
@@ -98,22 +99,26 @@ const Chevron = () => <Icon name="down" size={14} />
 
 function Pr(gh: Shown<Parts['gh']>) {
   if (gh.wait !== undefined) return <span className="gh-pr muted" data-say="">{gh.wait}</span>
-  const { pr, openPrPage, merging, busy, count, changing, submit, refreshing, refresh } = gh
+  const { pr, openPrPage, merging, stack, stackPreview, openStackPr, busy, count, changing, submit, refreshing, refresh } = gh
   // With no merge button to say it, the reason is read with this one, which then gets the focus.
   const alone = merging?.note && !merging.method
   return (
     <div className="gh-pr" data-anchor="header.github">
       <Btn className="link" data-anchor="btn.ghPr" aria-label={t('gh.openInBrowser', { n: pr.number })} title={pr.url} aria-describedby={alone ? 'gh-merge-why' : undefined} onClick={openPrPage}>{`#${pr.number}`}<ExtIcon /></Btn>
       <StateChip pr={pr} />
+      {stack && <StackHeader stack={stack} current={pr.number} open={openStackPr} />}
       {changing && <BusyBtn className="link" title={t('gh.changePrTitle')} busy={changing.busy} onClick={changing.press}>{t('gh.changePr')}</BusyBtn>}
       {pr.reviewDecision && <span className="gh-decision">{t(`gh.decision.${pr.reviewDecision as 'APPROVED' | 'CHANGES_REQUESTED' | 'REVIEW_REQUIRED'}`)}</span>}
       <Btn className={merging?.main ? 'btn' : 'btn primary cta'} data-anchor="btn.ghSubmit" disabled={busy} onClick={submit}>{count ? t('gh.pendingSubmit', { n: count }) : t('gh.submit')}</Btn>
-      {merging && <Merge {...merging} openPrPage={openPrPage} />}
+      {stackPreview ? <span className="stack-offer-wrap">
+        {merging && <Merge {...merging} openPrPage={openPrPage} />}
+        <Btn className="link stack-offer" data-anchor="stack.offer" aria-haspopup="dialog" onClick={stackPreview}><Icon name="pullRequest" size={14} />{t('gh.stack.preview')}</Btn>
+      </span> : merging && <Merge {...merging} openPrPage={openPrPage} />}
       <BusyBtn className="icon-btn" data-anchor="btn.ghRefresh" aria-label={t('gh.refresh')} title={t('gh.refresh')} disabled={busy} busy={refreshing} onClick={refresh}>{!refreshing && <Icon name="refresh" />}</BusyBtn>
     </div>
   )
 }
-type Merging = Shown<Extract<Parts['gh'], { pr: unknown }>['merging']>
+export type Merging = Shown<Extract<Parts['gh'], { pr: unknown }>['merging']>
 export function Merge({ note, role, queue, method, off, menuOpen, merge, pick, openPrPage }: Merging & { openPrPage: () => void }) {
   if (queue) return <Btn className="btn primary cta" data-anchor="btn.ghMerge" onClick={openPrPage}>{t('gh.merge.queue')}<ExtIcon /></Btn>
   // aria-disabled, not disabled: the focus can reach it, and the reason is read with it.
