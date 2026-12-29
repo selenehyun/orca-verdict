@@ -11,11 +11,9 @@ const PANEL = { x: 72, y: 190, w: 1056, h: 557 }, FRAME = 40
 const ease = (x) => (x < .5 ? 4 * x ** 3 : 1 - (2 - 2 * x) ** 3 / 2)
 const POINTER = '<svg id="pointer" width="30" height="42" viewBox="0 0 20 28" style="position:absolute;left:0;top:0;filter:drop-shadow(0 2px 3px rgb(0 0 0/.45))"><path d="M1.5 1.5v20l4.8-4.5 3.2 7.6 3.6-1.5-3.2-7.4h6.6z" fill="#111" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>'
 
-/** What a film's steps use. Points are those of the page, in its own pixels. */
 export async function record(p, t, f) {
   const [x, y, width, tall] = await f.view(p, t)
   const k = PANEL.w / width, clip = { x: Math.round(x), y: Math.round(y), width: Math.round(width), height: Math.round(Math.min(tall ?? 9999, f.tall ?? PANEL.h / k)) }
-  // The camera: the middle of what it shows and how wide that is, in the page's pixels. It never leaves the page.
   const W = clip.width, H = clip.height
   const inside = ([x, y]) => x >= clip.x && x < clip.x + W && y >= clip.y && y < clip.y + H
   const frame = ([x, y], w = W) => { w = Math.min(w, W); const h = w * H / W; return [Math.min(Math.max(x, w / 2), W - w / 2), Math.min(Math.max(y, h / 2), H - h / 2), w] }
@@ -33,16 +31,15 @@ export async function record(p, t, f) {
   await t.mouse('mouseMoved', at)
   const add = (ms, { to = at, ...more } = {}) => segs.push({ pic: pics.length - 1, from: at, to, cam: [cam, cam], ms, ...more })
   const r = {
-    /** The screen as it is now is what shows from here on. */
-    snap: async (still = true) => {
+    snap: async (still = true, check) => {
       if (still) await p.still()
       if (await p.ev(`[...document.querySelectorAll('kbd, [data-anchor="bar.send"] > .inline-flex')].some((key) => key.checkVisibility())`)) {
         throw new Error('A keyboard shortcut is visible')
       }
       await steady()
+      await check?.()
       pics.push(await p.shot(clip))
     },
-    /** `still`: what a person sees who wants no motion. */
     hold: (ms, still) => add(ms, { still }),
     /** The camera goes to that point and shows `w` pixels of the page around it; without a point, all of it. */
     look: (point, w, ms = 900) => { const next = point ? frame(point, w) : frame([W / 2, H / 2]); add(ms, { cam: [cam, next] }); cam = next },
@@ -53,7 +50,6 @@ export async function record(p, t, f) {
       await t.mouse('mouseMoved', [(at[0] + to[0]) / 2, (at[1] + to[1]) / 2]); await t.mouse('mouseMoved', to)
       at = to
     },
-    /** A press where the pointer is; `then` waits for what it brings. */
     tap: async (then, times = 1) => {
       add(120, { ring: [0, .4] })
       if (times === 2) { add(120, { ring: [.4, 1] }); add(120, { ring: [0, .4] }) }
@@ -61,13 +57,12 @@ export async function record(p, t, f) {
       await then?.(); await r.snap()
       add(160, { ring: [.4, 1] })
     },
-    /** From one point to another with the button down. */
-    drag: async (to, steps, ms) => {
+    drag: async (to, steps, ms, check) => {
       const from = at
       for (let i = 1; i <= steps; i++) {
         const q = ease(i / steps), next = [from[0] + (to[0] - from[0]) * q, from[1] + (to[1] - from[1]) * q]
         await t.mouse('mouseMoved', next, { button: 'left', buttons: 1 }); await sleep(30)
-        await r.snap(false); at = next; add(ms / steps)
+        await r.snap(false, i === steps ? check : undefined); at = next; add(ms / steps)
       }
     },
   }

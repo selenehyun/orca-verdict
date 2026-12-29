@@ -38,7 +38,7 @@ export async function open(work, { local = false } = {}) {
     res.writeHead(200, { 'content-type': MIME[extname(path)] ?? 'text/plain', 'cache-control': 'no-store' }).end(body)
   })
   let profile, chrome, port
-  const terminate = () => process.exit(143)
+  const terminate = () => { process.exitCode = 143 }
   const close = () => {
     process.off('exit', close)
     process.off('SIGTERM', terminate)
@@ -89,6 +89,7 @@ export async function open(work, { local = false } = {}) {
       if (d.method === 'Runtime.exceptionThrown') errors.push(d.params.exceptionDetails.exception?.description ?? d.params.exceptionDetails.text)
     }
     const cdp = (method, params = {}) => new Promise((r, j) => {
+      if (process.exitCode === 143 && method !== 'Page.close') return j(new Error('Filming stopped'))
       const i = ++id
       const t = setTimeout(() => j(new Error(`${method}: 30초 동안 답이 없습니다`)), 30_000)
       waits.set(i, (d) => { clearTimeout(t); waits.delete(i); d.error ? j(new Error(`${method}: ${d.error.message}`)) : r(d.result) })

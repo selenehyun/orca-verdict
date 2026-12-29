@@ -1,7 +1,3 @@
-import { open } from '../../../design/marketing/src/browser.mjs'
-
-export const openFilm = (work) => open(work, { local: true })
-
 export function fonts(p, faces = ['400 13px "Verdict Sans"', '600 13px "Verdict Sans"', '400 12px "Verdict Mono"']) {
   return p.ev(`Promise.all(${JSON.stringify(faces)}.map(async (face) => {
     if (!(await document.fonts.load(face)).length) throw new Error('Missing font: ' + face)

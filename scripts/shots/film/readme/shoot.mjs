@@ -1,17 +1,13 @@
-// Shoot the approved README stories on the same editor bundle as the demo.
-import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { copyFileSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { captureInit, root, virtual } from '../../../../design/marketing/src/browser.mjs'
-import { fonts, openFilm, tools } from '../capture.mjs'
+import { captureInit, open, root, virtual } from '../../../../design/marketing/src/browser.mjs'
+import { fonts, tools } from '../capture.mjs'
 import { REVIEW_EXT } from '../../../../src/build.mjs'
 import { seeds } from './seeds.mjs'
 import { tours } from './tours.mjs'
 import { record, develop } from './render.mjs'
 
-const name = process.argv[2], work = join(root, '.shots/film'), out = join(work, 'readme')
-const names = name === 'all' ? Object.keys(tours) : [name]
-if (names.some((name) => !Object.hasOwn(tours, name))) throw new Error(`Unknown film "${name}". Choose ${Object.keys(tours).join(', ')}, or all.`)
-mkdirSync(out, { recursive: true })
+const name = process.argv[2], work = join(root, '.shots/film')
 virtual.set('/.shots/main.js', readFileSync(join(work, 'main.js')))
 
 const stage = join(work, 'stage')
@@ -42,14 +38,9 @@ async function capture(browser, name, theme) {
   } finally { await p.close() }
 }
 
-const browser = await openFilm(work)
+const browser = await open(work, { local: true })
 try {
-  const chrome = await browser.version()
-  for (const name of names) {
-    mkdirSync(stage)
-    for (const theme of ['dark', 'light']) console.log(name, theme, await capture(browser, name, theme))
-    writeFileSync(join(stage, 'chrome.txt'), chrome + '\n')
-    for (const file of ['commit.txt', 'ffmpeg.txt']) if (existsSync(join(work, file))) copyFileSync(join(work, file), join(stage, file))
-    renameSync(stage, join(out, name))
-  }
+  for (const theme of ['dark', 'light']) console.log(name, theme, await capture(browser, name, theme))
+  writeFileSync(join(stage, 'chrome.txt'), (await browser.version()) + '\n')
+  copyFileSync(join(work, 'commit.txt'), join(stage, 'commit.txt'))
 } finally { browser.close() }

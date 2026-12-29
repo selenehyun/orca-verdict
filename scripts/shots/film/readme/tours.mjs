@@ -136,11 +136,15 @@ export const tours = {
       await r.glide([x + w / 2, y], 400)
       await t.mouse('mousePressed', [x + w / 2, y])
       for (const [end, steps, ms] of [[.2, 7, 480], [.8, 11, 800]]) {
-        await r.drag([x + w * end, y], steps, ms)
-        await t.until(`(() => {
-          const line = ${el('.swipe-ornament')}, left = parseFloat(getComputedStyle(line, '::before').left)
-          return Math.abs(left / line.clientWidth - ${end}) < .08
-        })()`, `Image split did not follow the drag to ${end * 100}%`)
+        await r.drag([x + w * end, y], steps, ms, () => t.until(`(() => {
+          const line = ${el('.swipe-ornament')}, b = line.getBoundingClientRect()
+          const style = getComputedStyle(line, '::before'), at = parseFloat(style.left) + parseFloat(style.width) / 2
+          if (!(Math.abs(at / b.width - ${end}) < .08)) return false
+          const [before, after] = line.parentElement.children
+          const sides = (dx) => document.elementsFromPoint(b.x + at + dx, ${y})
+          const left = sides(-2), right = sides(2)
+          return left.includes(before) && !left.includes(after) && right.includes(after) && !right.includes(before)
+        })()`, `Image split line and clipped edges differ at ${end * 100}%`))
       }
       await t.mouse('mouseReleased', [x + w * .8, y])
       await r.glide(await go('changes'), 400); await r.tap(() => t.until(el('.screens-area')))

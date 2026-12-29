@@ -1,5 +1,6 @@
 #!/bin/sh
 set -eu
+trap 'exit 143' TERM
 work=.shots/film
 out="$work/stage"
 export HYPERFRAMES_NO_TELEMETRY=1 DO_NOT_TRACK=1 HYPERFRAMES_NO_UPDATE_CHECK=1 HYPERFRAMES_SKIP_SKILLS=1
@@ -15,6 +16,4 @@ frames=$(node scripts/shots/film/verify.mjs)
 ffmpeg -v error -y -i "$film" -an -vf 'scale=1280:-2:flags=lanczos,fps=30' -c:v libx264 -preset slow -crf 24 -pix_fmt yuv420p -movflags +faststart "$out/preview.mp4"
 ffmpeg -v error -y -ss 2.25 -i "$film" -frames:v 1 "$out/poster.png"
 ffmpeg -v error -y -i "$film" -vf "select='$frames',scale=480:-2:flags=lanczos,tile=3x6:padding=6:margin=6" -frames:v 1 "$out/contact.png"
-cp "$work/commit.txt" "$work/chrome.txt" "$work/ffmpeg.txt" "$out/"
-mv "$out/holds" "$work/holds"
-mv "$out" "$work/out"
+cp "$work/commit.txt" "$work/chrome.txt" "$out/"
