@@ -4,6 +4,10 @@
 
 - **See code change as it moves.** Follow the same block from its old place to its new one. Matching lines stay readable, and edited, added and removed lines change as the block travels.
 
+- **Make a stack from related pull requests.** Open **Preview stack** under the merge button in **Conversation** and review which pull requests will be linked.
+
+- **Review stacked pull requests.** Open the stack from the review header and see which pull requests would merge together at the end of the Conversation tab.
+
 - **Look for programs outside the checkout under review.** Verdict skips those folders when it searches your `PATH`.
 - **Keep scrolling when a thread closes.** In Split, scrolling as a thread folds moves the diff by the amount you scrolled.
 

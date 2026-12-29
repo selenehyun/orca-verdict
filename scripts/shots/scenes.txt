@@ -529,3 +529,11 @@
 20 LOC=en THEME=dark node scripts/shots/real.mjs off moved unified moved-travel
 20 LOC=en THEME=light WRAP=on node scripts/shots/real.mjs off moved split moved-travel
 20 LOC=en THEME=dark KIND=wheel node scripts/shots/real.mjs off moved unified moved-travel
+20 LOC=en THEME=light WRAP=on KIND=plain node scripts/shots/real.mjs off moved split moved-travel
+
+25 GH=remote LOCAL=merge W=1200 node scripts/shots/real.mjs quiet sandbox-pr1 unified stack-review
+25 GH=remote LOCAL=merge W=1200 node scripts/shots/real.mjs quiet sandbox-pr1 split stack-review
+25 GH=remote LOCAL=merge W=320 node scripts/shots/real.mjs quiet sandbox-pr1 split stack-review
+25 GH=remote LOCAL=merge W=1200 node scripts/shots/real.mjs quiet sandbox-pr1 unified stack-create
+25 GH=remote LOCAL=merge W=1200 node scripts/shots/real.mjs quiet sandbox-pr1 split stack-create
+25 GH=remote LOCAL=merge W=320 node scripts/shots/real.mjs quiet sandbox-pr1 split stack-create

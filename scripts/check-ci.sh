@@ -34,7 +34,7 @@ echo '== Community catalog file policy =='
 node scripts/catalog-files.mjs
 
 if [ "${1:-}" = --skip-readme-policy ]; then
-  echo '== README covers user-facing changes (skipped for a push to main) =='
+  echo '== README covers user-facing changes (checked separately for pull requests) =='
 else
   echo '== README covers user-facing changes =='
   node scripts/readme-policy.mjs "${BASE_SHA:-origin/main}" "${HEAD_SHA:-HEAD}"

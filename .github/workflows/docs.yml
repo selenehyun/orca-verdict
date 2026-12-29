@@ -8,29 +8,50 @@ on:
 permissions:
   contents: read
 concurrency:
-  # Each push to main has a group of its own, so none is cancelled. On a pull request a new push cancels the older run.
-  # Other events wait for a run that has begun: they are on the same commit, where its cancelled check would count as failed.
-  # A draft's run skips ponytail-review, so it has a group of its own: it must not replace the waiting run of a ready one.
-  group: docs-${{ github.event.pull_request.number || github.run_id }}-${{ github.event.pull_request.draft }}
+  # Text edits and readiness cannot replace a waiting code check. Each push to main has its own group.
+  group: docs-${{ github.event.pull_request.number || github.run_id }}-${{ (github.event.action == 'ready_for_review' || (github.event.action == 'edited' && !github.event.changes.base)) && github.event.action || 'code' }}
   cancel-in-progress: ${{ github.event.action == 'synchronize' }}
 jobs:
-  ponytail-review:
-    name: ponytail-review
-    if: github.event_name == 'pull_request' && !github.event.pull_request.draft
+  pr-text:
+    name: ${{ github.event.pull_request.draft && 'PR text' || 'ponytail-review' }}
+    if: github.event_name == 'pull_request'
+    permissions:
+      contents: read
+      pull-requests: read
     runs-on: ubuntu-latest
+    env:
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
     steps:
       - uses: actions/checkout@v4
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - name: Check the ponytail-review checkbox
+      - name: Check README policy and the ponytail-review checkbox
         env:
-          PR_BODY: ${{ github.event.pull_request.body }}
-        run: node scripts/ponytail-review-policy.mjs
+          GH_TOKEN: ${{ github.token }}
+          PR_ACTION: ${{ github.event.action }}
+        run: |
+          # A queued run may start after a newer edit. Read the current text.
+          pr=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER")
+          unset GH_TOKEN
+          PR_BODY=$(jq -r '.body // ""' <<< "$pr")
+          export PR_BODY
+          status=0
+          node scripts/readme-policy.mjs "$BASE_SHA" "$HEAD_SHA" || status=$?
+          if [ "$PR_ACTION" = ready_for_review ] || [ "$(jq -r '.draft' <<< "$pr")" = false ]; then
+            node scripts/ponytail-review-policy.mjs || status=$?
+          fi
+          exit "$status"
 
   check:
+    # A skipped job with the name "check" can hide a live or failed code check.
+    name: ${{ (github.event.action != 'ready_for_review' && (github.event.action != 'edited' || github.event.changes.base)) && 'check' || 'Code check already handled' }}
+    if: github.event.action != 'ready_for_review' && (github.event.action != 'edited' || github.event.changes.base)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -45,8 +66,7 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          PR_BODY: ${{ github.event.pull_request.body }}
-        run: sh scripts/check-ci.sh ${{ github.event_name == 'push' && '--skip-readme-policy' || '' }}
+        run: sh scripts/check-ci.sh --skip-readme-policy
       # Its modules run in the order they have in Orca, so a value read before its module ran fails here.
       - name: The editor loads
         env:

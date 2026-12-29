@@ -132,27 +132,65 @@ export async function scene({ ev, cdp, click, key, sleep, mode, logs }) {
       && !${pane}.style.overflowAnchor && !${pane}.style.opacity ${focus ? `&& ${focus} === document.activeElement` : ''}`)
   }
   const back = () => process.platform === 'darwin' ? key('-', 'Minus', 2) : key('ArrowLeft', 'ArrowLeft', 1)
+  const shot = async () => (await cdp('Page.captureScreenshot', { format: 'png' })).data
+  const pixelDifference = (before, after, bounds) => ev(`(async () => {
+    const [x, y, width, height] = ${JSON.stringify(bounds)}
+    const pixels = async encoded => {
+      const image = new Image()
+      image.src = 'data:image/png;base64,' + encoded
+      await image.decode()
+      const canvas = Object.assign(document.createElement('canvas'), { width, height })
+      const ctx = canvas.getContext('2d')
+      ctx.drawImage(image, x, y, width, height, 0, 0, width, height)
+      return ctx.getImageData(0, 0, width, height).data
+    }
+    const a = await pixels(${JSON.stringify(before)}), b = await pixels(${JSON.stringify(after)})
+    return a.reduce((n, x, i) => n + (x !== b[i]), 0)
+  })()`)
   if (kind === 'plain') {
+    await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 10 })
     const departed = await ev(`${pane}.scrollTop`)
+    const bounds = await ev(`(() => {
+      const r = ${pane}.getBoundingClientRect()
+      return [r.left + 24, r.top + 44, r.width - 48, r.height - 48].map(Math.round)
+    })()`)
+    const before = await shot()
     await ev(`(() => {
       const values = []
       const observer = new PerformanceObserver(list => values.push(...list.getEntries()))
+      const onFocus = event => {
+        if (event.target !== ${to}) return
+        removeEventListener('focusin', onFocus)
+        requestAnimationFrame(() => { window.__afterArrival = performance.now() })
+      }
+      addEventListener('focusin', onFocus)
       observer.observe({ type: 'layout-shift' })
       window.__plainShifts = () => {
         values.push(...observer.takeRecords())
         observer.disconnect()
-        return values.map(entry => [entry.value, entry.sources.map(x => [x.node?.className, x.previousRect.toJSON(), x.currentRect.toJSON()])])
+        return values.map(entry => ({ time: entry.startTime, value: entry.value }))
       }
     })()`)
     await press(from, false, true)
     await clean(to)
+    await wait(`window.__afterArrival && ${to}.checkVisibility({ visibilityProperty: true })`)
     assert.equal(await ev('!!window.__nextMove.connected'), false, 'an expired press arrives without attaching a picture')
     assert.equal(await ev(`${to}.closest('.moved-title').classList.contains('shown-line')`), true, 'plain arrival marks the real destination')
-    await ev('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))')
+    const arrived = await shot()
+    assert.ok(await pixelDifference(before, arrived, bounds) > 0, 'plain arrival changes the code area')
+    for (let i = 0; i < 3; i++) {
+      await ev('new Promise(resolve => requestAnimationFrame(resolve))')
+      assert.equal(await pixelDifference(arrived, await shot(), bounds), 0, 'the code area stays identical after plain arrival')
+    }
+    const afterArrival = await ev('window.__afterArrival')
     const shifts = await ev('window.__plainShifts()')
+    // The arrival jump itself is reported; only shifts after its frame fail.
+    console.log('Plain arrival shifts:', shifts.filter(entry => entry.time < afterArrival))
+    assert.deepEqual(shifts.filter(entry => entry.time >= afterArrival), [], 'no layout shifts after the arrival frame')
     await back()
     await clean(from)
     assert.equal(await ev(`${pane}.scrollTop`), departed, 'Back restores the plain departure scroll')
+    return
   }
   if (kind === 'wheel') {
     // Reuse the reverse journey between interruptions so each uses a real button.
@@ -304,7 +342,6 @@ export async function scene({ ev, cdp, click, key, sleep, mode, logs }) {
     const r = ${to}.closest('.moved-title').getBoundingClientRect()
     return [r.left, r.top, r.width, parseFloat(${to}.closest('.moved-title').style.getPropertyValue('--block'))].map(Math.round)
   })()`)
-  const shot = async () => (await cdp('Page.captureScreenshot', { format: 'png' })).data
   const handover = await shot()
   await ev('window.__releaseMoved()')
   await clean(to)
@@ -323,20 +360,7 @@ export async function scene({ ev, cdp, click, key, sleep, mode, logs }) {
   assert.ok(result.frames.every(f => f.bands.length > 2 && f.bands.slice(1).every((r, i) => Math.abs(r[0] - f.bands[i][1]) < 1)), 'visible bands have no gaps or overlaps')
   assert.equal(await ev('document.querySelectorAll(".symbols-said[role=status]").length'), 1, 'one live announcement')
   assert.match(await ev('document.querySelector(".symbols-said").textContent'), /shipping\.ts:13/)
-  assert.equal(await ev(`(async () => {
-    const [x, y, width, height] = ${JSON.stringify(bounds)}
-    const pixels = async encoded => {
-      const image = new Image()
-      image.src = 'data:image/png;base64,' + encoded
-      await image.decode()
-      const canvas = Object.assign(document.createElement('canvas'), { width, height })
-      const ctx = canvas.getContext('2d')
-      ctx.drawImage(image, x, y, width, height, 0, 0, width, height)
-      return ctx.getImageData(0, 0, width, height).data
-    }
-    const a = await pixels(${JSON.stringify(handover)}), b = await pixels(${JSON.stringify(landed)})
-    return a.reduce((n, x, i) => n + (x !== b[i]), 0)
-  })()`), 0, 'exact hand-over to the real block')
+  assert.equal(await pixelDifference(handover, landed, bounds), 0, 'exact hand-over to the real block')
   if (mode === 'split') {
     await press(to, true)
     await wait('window.__nextMove.started')

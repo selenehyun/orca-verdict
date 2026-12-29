@@ -11,7 +11,7 @@ import type { ScreenState } from './cursor/screen'
 import type { Used } from './cursor/use'
 import type { PlanSource, ReviewBrief } from './director'
 import type { CheckHunk, PrCheck, PrIntent, PrWarm } from './pr-digest'
-import type { GhLoad, GhThread, LineAnchor, LostMerge, Maps, MergeInfo, Parts, Versions } from './gh-model'
+import type { GhLoad, GhThread, LineAnchor, LostMerge, Maps, MergeInfo, PrStack, StackMergeResult, StackOffer, Parts, Versions } from './gh-model'
 import type { ChangeProposal } from './ask-reply'
 import type { Applied, Mutation, Seen } from './github'
 
@@ -295,6 +295,9 @@ declare module 'orca' {
     /** The loaded threads, Viewed states or general comments and review texts, in pages under Orca's 1 MiB answer limit. */
     'gh.page': { input: { snap: string; kind: 'threads' | 'viewed' | 'posts'; offset: number }; output: { items: unknown[]; next?: number } }
     /** Whether and how the loaded PR can be merged; none while merging is not offered (not open, no approval, no write access). `unapproved`: only an approval is missing. */
+    'gh.stackOffer': { input: { key: string }; output: { offer?: StackOffer } }
+    'gh.stack': { input: { key: string; refresh?: true }; output: { stack?: PrStack; result?: StackMergeResult; unread?: true } }
+    'gh.stackPoll': { input: { key: string; uuid: string }; output: StackMergeResult }
     'gh.mergeInfo': { input: { key: string; /** A merge this tab knows to have no outcome. */ lost?: LostMerge }; output: { info?: MergeInfo; unapproved?: true } }
     /** One write; refused when GitHub no longer matches what the person saw (src/github.ts changedSince), or while
      *  another write to the PR runs. `id` names the write: `again` asks for its outcome after a lost answer, never sends it. */
