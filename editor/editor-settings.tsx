@@ -8,6 +8,7 @@ import { Fragment, type ReactNode, useState } from '../vendor/react/react.js'
 import { type FORMS, MARKS } from './cursor/index'
 import { Kbd, moveRadio, Radios, Row } from './cursor/settings'
 import { RowText, why } from './forms'
+import { SettingsPreviewMark } from './settings-preview-mark'
 import { openWindow, Window } from './window'
 
 type Shape = (typeof FORMS)[number]
@@ -120,7 +121,7 @@ function Settings({ host }: { host: Host }) {
   const mode = view.hide ? 'hide' : view.forms === 'off' ? 'off' : 'fold'
   const setMode = (next: typeof mode) => host.setForms({ hide: next === 'hide', ...(next === 'off' ? { forms: 'off' } : next === 'fold' ? { forms: shape } : {}) })
   const setKind = (kind: FormKind, on: boolean) => host.setForms({ kindsOff: new Set(KINDS.filter((x) => (x === kind ? !on : view.kindsOff.has(x)))) })
-  const part = (of: Part, children: ReactNode) => <div className="ed-part" onFocus={() => setAt(of)} onPointerMove={() => setAt(of)}>{children}</div>
+  const part = (of: Part, children: ReactNode) => <div className="ed-part" data-preview-setting={of === at || undefined} onFocus={() => setAt(of)} onPointerMove={() => setAt(of)}>{children}</div>
   const about: [string, string, string][] = [
     ...MODES.map((x): [string, string, string] => [`forms.${x}`, t(`editorSet.forms.${x}`), t(`editorSet.forms.${x}.about`)]),
     ['focus', t('focus.label'), t('focus.title')],
@@ -132,6 +133,7 @@ function Settings({ host }: { host: Host }) {
     <Window id="editor-set" title={t('editorSet.title')} help={t('editorSet.help')}>
       <div className="cur-set ed-set">
         <div className="cur-list">
+          <SettingsPreviewMark />
           <section aria-labelledby="ed-changed">
             <h3 id="ed-changed">{t('editorSet.changed')}</h3>
             {part('forms', <>

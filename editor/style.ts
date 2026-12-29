@@ -1076,7 +1076,9 @@ body:has(> .body > .wide:not([hidden])) > :is(.ac, .ac-dim, .ac-tag, .ac-cap, .a
 /* The cursor's settings window (editor/cursor-settings.tsx): the list, and the picture of one of them. */
 .keys-win:has(.cur-set) { width: min(760px, calc(100vw - 32px)); height: auto; max-height: calc(100dvh - 32px); }
 .cur-set { flex-shrink: 1; display: grid; grid-template: minmax(0, 1fr) auto / 318px minmax(0, 1fr); min-height: 0; border-top: 1px solid var(--line); }
-.cur-list { grid-row: 1 / 3; overflow: auto; overscroll-behavior: contain; padding: 0 12px 12px; border-right: 1px solid var(--line); }
+.cur-list { position: relative; grid-row: 1 / 3; overflow: auto; overscroll-behavior: contain; padding: 0 12px 12px; border-right: 1px solid var(--line); }
+.settings-preview-mark { position: absolute; top: 0; left: 0; pointer-events: none; border-left: 2px solid var(--orca-foreground); }
+@media (forced-colors: active) { .settings-preview-mark { border-left-color: CanvasText; } }
 .cur-use { margin: 0 16px 16px; padding-top: 12px; border-top: 1px solid var(--line); }
 .cur-use h3 { margin: 0; font-size: 12px; font-weight: 600; color: var(--orca-muted-foreground); }
 .cur-use .cur-about { margin-top: 8px; }
