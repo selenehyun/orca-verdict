@@ -8,6 +8,7 @@ import { keyLabel } from '../src/cursor/geometry'
 import { codeOf, t, text as textOf } from '../src/i18n'
 import { nameOf } from '../src/merge'
 import { agentWho, answerAgentName, answerMarkdown, answerPlaces, askBoxes, askContext, askMark, askTitle, askTurn, asksHere, behaviorContext, behaviorId, type BehaviorPlace, behaviorTitle, busy, canComment, changeCards, changeState, type Composer, composerKey, desk, displayAgent, draftOf, drop, dropSent, earlier, EARLIER_ROOM, elapsed, fileDiff, focusAnchor, focusOn, ghMark, host, isAsking, keepView, load, loadHere, LONG, moreId, nextOrder, noteId, placeOf, prepareChange, putBack, r, replyAsk, saidIn, session, sessionReady, showBox, showDelivery, startAsk, takesMore, threads, turnSources, unplace, write } from './github'
+import { Icon } from './icons'
 import { focusTerminal, sent as sentToWorker, tab, why } from './pending'
 import { Btn, BusyBtn, Own, type ReactElement, type ReactNode, TextBox } from './ui'
 
@@ -367,7 +368,7 @@ function AskedCard({ a }: { a: Asked }) {
         <span className="gh-where">{a.title}</span>
         <span className="spacer" />
         {terminalId && (work || !(last?.late && last.answer === undefined)) && toSession()}
-        <Btn className="btn sm icon-btn" aria-label={t('action.close')} title={t('action.close')} data-anchor={`close.${a.turns[0]?.id}`} onClick={close}>×</Btn>
+        <Btn className="btn sm icon" aria-label={t('action.close')} title={t('action.close')} data-anchor={`close.${a.turns[0]?.id}`} onClick={close}><Icon name="close" size={12} /></Btn>
       </header>
       {a.behavior && <p className="gh-behavior">{a.behavior}</p>}
       {a.turns.map(turnRow)}

@@ -148,7 +148,9 @@ if (mode === 'markdown') {
       'The reply is below these notes.',
       '</details>',
       '',
-      '<details open><summary>Fixture defaults</summary>Seeded defaults.</details>'
+      '<details open><summary>Fixture defaults</summary>Seeded defaults.</details>',
+      '',
+      '<details>No title of its own.</details>'
     ].join('\r\n')
   }]
 }

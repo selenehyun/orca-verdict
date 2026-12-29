@@ -5,6 +5,7 @@ import type { ReactNode } from '../vendor/react/react.js'
 import { createRoot, flushSync, type Root } from '../vendor/react/react-dom.js'
 import { t } from '../src/i18n'
 import { h } from './diff'
+import { Icon } from './icons'
 import { render } from './main'
 
 type Shown = {
@@ -48,7 +49,7 @@ export function Window({ id, title, help, head, children }: { id: string; title:
         <h2 id={`${id}-title`}>{title}</h2>
         <div className="gh-hint" id={`${id}-help`}>{help}</div>
         {head}
-        <button type="button" className="icon-btn" data-key={`${id}.close`} title={t('action.close')} aria-label={t('action.close')} onClick={close}>×</button>
+        <button type="button" className="icon-btn" data-key={`${id}.close`} title={t('action.close')} aria-label={t('action.close')} onClick={close}><Icon name="close" /></button>
       </div>
       {children}
     </div>

@@ -18,6 +18,7 @@ import { nameOf, sameReview } from '../src/merge'
 import { ledgerKey } from '../src/cost'
 import { appear } from './appear'
 import { diskTags, held } from './sync'
+import { FoldArrow } from './icons'
 import { Btn, drawOver, Own, type ReactElement, type ReactNode } from './ui'
 import { cloneElement, createElement as jsx, Fragment, isValidElement, type MouseEvent as ReactMouseEvent, type ToggleEvent } from '../vendor/react/react.js'
 import { createPortal, createRoot, flushSync } from '../vendor/react/react-dom.js'
@@ -170,7 +171,7 @@ export function busyBtn(label: Child | Child[], attrs: Record<string, string | b
 /** Why the last run under `key` failed, with a retry unless a button beside it is one; nothing while it runs or after it worked. */
 export function failNote(p: Pending, key: string, retry?: () => void): HTMLElement | null {
   const e = p.busy(key) ? undefined : p.error(key)
-  return e ? h('span', { class: 'hint fail-note', role: 'alert' }, textOf(e), ...(retry ? [' ', btn(t('action.retry'), { class: 'link' }, retry)] : [])) : null
+  return e ? h('span', { class: 'hint fail-note', role: 'alert' }, textOf(e), ...(retry ? [' ', btn(t('action.retry'), { class: 'link inline' }, retry)] : [])) : null
 }
 
 /** The frame may not use navigator.clipboard; a copy the person pressed for goes through. */
@@ -193,7 +194,7 @@ function refParts<T>(text: string, refs: ReturnType<typeof diagramRefs>, link: (
   }
   return [...parts, text.slice(at)]
 }
-const answerRef = (text: string, jump: () => void, title?: string) => jsx(Btn, { className: 'link answer-ref', title, onClick: jump }, text)
+const answerRef = (text: string, jump: () => void, title?: string) => jsx(Btn, { className: 'link inline answer-ref', title, onClick: jump }, text)
 const answerWords = (text: string, code: boolean, jump?: Jump, paths?: ReadonlySet<string>) => jump
   ? refParts(text, answerRefs(text, code, paths), ref => answerRef(ref.text, () => jump(ref.path, ref.line, ref.pathHint)))
   : [text]
@@ -450,7 +451,7 @@ export function markdownView({ jump, diagrams, paths, cardId, link, compact, sum
           if (!oldest.done) openMarkdownDetails.delete(oldest.value)
         }
       } : undefined
-      return jsx('details', { open, onToggle }, b.summary ? jsx('summary', {}, ...inline(b.summary)) : null, ...b.blocks.map(sub))
+      return jsx('details', { open, onToggle }, jsx('summary', {}, jsx(FoldArrow), ...(b.summary ? inline(b.summary) : [t('preview.details')])), ...b.blocks.map(sub))
     }
     if (b.kind === 'table') {
       const row = (cells: Inline[][], tag: 'th' | 'td', mark?: MarkdownMark) => jsx('tr', { 'data-md-change': mark }, ...cells.map((cell, col) =>
@@ -545,7 +546,7 @@ async function drawDiagram(key: string, source: string, theme: 'dark' | 'default
 /** `said`: the diagram is in a GitHub comment, with its code as other code there. It is drawn once near the screen; what cannot be is plain code. */
 function renderDiagram(source: string, jump?: Jump, paths?: ReadonlySet<string>, said?: { key: string; code: HTMLElement; compact?: boolean }) {
   const code = said ? said.code : h('pre', {}, h('code', {}, ...(jump
-    ? refParts(source, mermaidSourceRefs(source, paths), ref => btn(ref.text, { class: 'link answer-ref' }, () => jump(ref.path, ref.line, ref.pathHint)))
+    ? refParts(source, mermaidSourceRefs(source, paths), ref => btn(ref.text, { class: 'link inline answer-ref' }, () => jump(ref.path, ref.line, ref.pathHint)))
     : [source])))
   const image = h('div', { class: 'diagram-image', hidden: true })
   const toggle = h('button', { type: 'button', class: 'btn sm', hidden: true, 'data-anchor': said && `diagram.${said.key}` }, t('diagram.source'))
@@ -609,6 +610,8 @@ function renderDiagram(source: string, jump?: Jump, paths?: ReadonlySet<string>,
         }
       }
     }
+    // Inside the code Monaco hears this too, and fails on an SVG element; the names go by click and Enter.
+    graphic.addEventListener('mouseup', (event) => event.stopPropagation())
     image.replaceChildren(graphic)
     error.hidden = true
     toggle.hidden = false

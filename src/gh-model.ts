@@ -3,6 +3,7 @@
  *  Anchors are GitHub's line/side (real blob line numbers), never the deprecated diff `position`. */
 import { type AgentChecks, bothSides, type CodePlace, type DiffLine, fileStatus, type Finding, type Hunk, isRepoPath, isRepoSlug, MAX_REVIEW_BYTES, readHead, type Review, type ReviewFile, serializeReview, type Step, unread } from './format'
 import { REVIEW_EXT } from './build.mjs'
+import { PACKAGE_JSON } from './changed-packages.mjs'
 import { needsDecision } from './decisions'
 import { coded, codeOf, locale, paramsOf } from './i18n'
 
@@ -132,6 +133,11 @@ export const givenTexts = (files: Review['files']) =>
       return [{ key: `${side}:${path}`, side, path, text }]
     })
   )
+/** Whether the package.json at `path` is the only one in the review, so that an import of a package it dropped was its own: a new one too can
+ *  change whose an import is. Not when it was moved or deleted itself, or when the review may not have all changed files. */
+export const droppedOnlyAt = ({ files, github, repo }: Pick<Review, 'files' | 'github' | 'repo'>, path: string) =>
+  !github?.filesCapped && !!(repo ? repo.headSha : github) && files.filter((f) => [f.path, f.previousPath ?? ''].some((p) => PACKAGE_JSON.test(p)))
+    .every((f) => f.path === path && !f.previousPath && fileStatus(f) === 'modified')
 /** A side's text as ownFiles takes it from a read at that commit (gitShow): '' where git says the path is not there (an
  *  added file's base, a deleted file's head: git.noPath); any other failure rejects. */
 export const sideText = (read: Promise<string>) => read.catch((e: unknown) => (codeOf(String(e)) === 'git.noPath' ? '' : Promise.reject(e)))

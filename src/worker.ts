@@ -227,7 +227,7 @@ export default function activate(host: OrcaWorkerApi): void {
   if (process.env.ORCA_USER_DATA_PATH && !process.env.ORCA_PLUGIN_TEST_ROOT && !process.env.VERDICT_SKIP_MCP_POINTER && MCP_POINTER_PATH) void recordMcpServer().catch((e: Error) => console.warn(`${MCP_NAME}: could not write ${MCP_POINTER}: ${e.message}`))
   // Until an editor reports Orca's language: the system's (unless already set, as tests do).
   if (locale() === 'en') setLocale(Intl.DateTimeFormat().resolvedOptions().locale)
-  const ghDeps = { resolveWorkspace: (p?: string) => resolveWorkspace(orca, p), openInEditor: (ws: Workspace, rel: string) => openInEditor(orca, ws, rel), tabWs: (panel: string, tell?: boolean) => tabWs(panel, tell), tabPath: (panel: string) => tabAt(panel, false, reach).then(({ real }) => real), opened: (ref: PrRef) => noteSidebarReview.opened(ref) }
+  const ghDeps = { resolveWorkspace: (p?: string) => resolveWorkspace(orca, p), openInEditor: (ws: Workspace, rel: string) => openInEditor(orca, ws, rel), tabWs: (panel: string, tell?: boolean) => tabWs(panel, tell), tabPath: (panel: string) => tabAt(panel, false, reach).then(({ real }) => real), peekWorkspace, opened: (ref: PrRef) => noteSidebarReview.opened(ref) }
   // Editors left open across a restart still wait for events of jobs this worker never had.
   orca.panels.post('worker.started', { gen: WORKER_GEN })
   // Only the exact bytes written by session bookkeeping can follow a known tag. An agent or editor
@@ -443,7 +443,7 @@ export default function activate(host: OrcaWorkerApi): void {
     const ws = await tabWs(panel.id, false).catch(() => undefined)
     const local = ws && await readLocal(ws).catch(() => undefined)
     if (local) return result(local)
-    const exec = ghExec()
+    const exec = ghExec([ws?.path])
     const account = ws ? await githubAccount(exec) : undefined
     const gh = account ? githubCom(exec) : new GitHub(exec)
     const viewer = async () => (await viewerNow(gh)).toLowerCase() === account
@@ -463,7 +463,7 @@ export default function activate(host: OrcaWorkerApi): void {
   const { ahead } = historyRequests(orca, async (panel, tell) => (await commitTabs.wsOf(panel)) ?? tabWs(panel, tell), life.signal)
   const commitTabs = commitTabRequests(orca, { tabAt: (panel) => tabAt(panel, true, reach), reach, openInEditor: ghDeps.openInEditor }, ahead)
   const { sourceOf } = symbolRequests(orca, { tabWs, tabText: async (panel) => (await tabAt(panel, false, reachText)).text }, life.signal)
-  screenRequests(orca, sourceOf, life.signal)
+  screenRequests(orca, sourceOf, life.signal, (panel) => tabWs(panel, false).then((ws) => ws.path, () => undefined))
 
   // The review files being handed over, one hand-off each at a time: a second press is refused. It ends as `handoff.done`,
   // since waiting for the save can outlast a request.

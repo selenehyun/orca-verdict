@@ -21,7 +21,7 @@ export const storeEnv = (alternate?: string, avoid?: string) => programEnv(avoid
 })
 
 const git = (path: string, args: string[], alternate: string | undefined, avoid: string | undefined) => new Promise<string>((resolve, reject) =>
-  execProgram('git', ['-C', path, ...args], { maxBuffer: 64_000, timeout: 1000, env: storeEnv(alternate, avoid) }, (error, out) => error ? reject(error) : resolve(String(out).trim())))
+  execProgram('git', ['-C', path, ...args], { maxBuffer: 64_000, timeout: 1000, env: storeEnv(alternate, avoid), avoid: avoid ? [avoid] : [] }, (error, out) => error ? reject(error) : resolve(String(out).trim())))
 
 async function borrowed(top: string | undefined, slug: string) {
   if (!top) return

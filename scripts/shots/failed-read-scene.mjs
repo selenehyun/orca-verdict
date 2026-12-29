@@ -172,7 +172,7 @@ export async function scene({ ev, cdp, click, key, sleep, MOD, OUT, logs, name }
   await until('and once more after a call', 'window.__secondCost.length === 2')
   assert.equal(await ev(models), 0, 'the files of the review before are let go')
   await write(`r.id = 'third'; r.title = 'Third'`)
-  const cost = `document.querySelector('[data-anchor="bar.cost"]').textContent`
+  const cost = `(document.querySelector('[data-anchor="bar.cost"]')?.textContent ?? '')`
   await until('the third review shows its cost', `${cost}.includes('$1')`)
   for (const n of [0, 1]) {
     await ev(`window.__secondCost[${n}]()`)

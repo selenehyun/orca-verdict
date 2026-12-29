@@ -13,6 +13,7 @@ import { getHeapStatistics, setFlagsFromString } from 'node:v8'
 import { runInNewContext } from 'node:vm'
 import { isMainThread, parentPort, workerData } from 'node:worker_threads'
 import { changedExports } from './changed-exports.mjs'
+import { changedPackages, importsOf, PACKAGE_JSON, SECTIONS } from './changed-packages.mjs'
 import { sameForm } from './forms.mjs'
 import { installed } from './installed-typescript.mjs'
 
@@ -1500,6 +1501,7 @@ export class Finder {
   /** Confirmed usages, a batch of files at a time: `first` (the review's files), the definition's folder, then the repository.
    *  Yields { rows, searched, files, unsure }; the caller stops taking when it has enough and may go on later. */
   async *usages(spot, first = []) {
+    if (PACKAGE_JSON.test(spot.path)) return yield* this.imported(spot, first)
     const pos = await this.at(spot)
     if (pos === undefined) return this.nowhere(spot)
     let met = await this.places(spot.path, pos, true)
@@ -1593,6 +1595,64 @@ export class Finder {
     }
     // A component of another kind, or a page: not read, so nobody can say that there is none.
     return { state: 'found', ...(!rows.size && (await this.io.grep([...names], false)).length ? { elsewhere: true } : {}) }
+  }
+
+  /** Where the code imports the package `word` that the package.json at `path` names, or named. Each file goes with the nearest package.json
+   *  above it that names the package, as Node finds an installed one: the root's is also for the workspaces that don't name it. For a package
+   *  that is gone, the files where no other one names it now. `last`: the review's files, so that a limit doesn't leave the others out. */
+  async *imported({ path, word }, last) {
+    await this.open()
+    if (this.tree.has(path)) await this.load([path])
+    this.compile(path)
+    const own = posix.dirname(path)
+    const read = new Map()
+    /** What the package.json of a folder says, if there is one. Undefined where it could not be read. */
+    const said = (d) => {
+      const at = posix.join(d, 'package.json')
+      if (!this.tree.has(at)) return {}
+      if (!read.has(d)) {
+        try {
+          const json = JSON.parse(this.texts.get(at))
+          read.set(d, { there: true, self: json.name === word, names: SECTIONS.some((x) => Object.hasOwn(json[x] ?? {}, word)) })
+        } catch {
+          read.set(d, undefined)
+        }
+      }
+      return read.get(d)
+    }
+    /** Undefined where a package.json on the way could not be read. */
+    const mine = (p) => {
+      if (own !== '.' && !p.startsWith(`${own}/`)) return false
+      let inner = true
+      for (let d = posix.dirname(p); ; d = posix.dirname(d)) {
+        const x = said(d)
+        if (!x) return
+        if (inner && x.self) return false // code that imports the name of its own package
+        if (x.there) inner = false
+        if (x.names) return d === own
+        if (d === '.') return true
+      }
+    }
+    const inside = new Set(last)
+    const files = (await this.io.grep(["'", '"', '`'].flatMap((q) => [q + word + q, `${q}${word}/`]))).filter((p) => CODE.test(p) && !p.includes('node_modules/') && mine(p) !== false)
+      .sort((a, b) => Number(inside.has(a)) - Number(inside.has(b)))
+    let unsure = 0
+    for (let i = 0; i < files.length; i += BATCH) {
+      this.check()
+      const group = files.slice(i, i + BATCH)
+      const texts = await this.io.read(group)
+      const rows = group.flatMap((p, k) => {
+        const { file, found } = texts[k] && texts[k].length <= MAX_TEXT ? importsOf(ts, ROOT + p, texts[k], word) : {}
+        if (!file || file.parseDiagnostics.length) return unsure++, []
+        // `events` and `fs/promises` may be Node's own, `events/` is the package.
+        const sure = mine(p) ? found.filter((x) => !x.local && !builtinModules.includes(x.text)) : []
+        unsure += found.length - sure.length
+        return sure.map((x) => this.place(file.fileName, x.start, x.length, file))
+      })
+      yield { rows, searched: i + group.length, files: files.length, unsure }
+      await new Promise((ok) => setImmediate(ok))
+    }
+    return { state: 'found' }
   }
 
   /** The places in `group` that mean the symbol at `from`; in parts, where a file requires very often. */
@@ -1911,7 +1971,7 @@ if (!isMainThread && workerData?.verdictSymbols) {
   const compare = ({ type, id, path, was, now, spans }) => {
     parentPort.postMessage({ type: 'turn', id })
     if (cancelled.has(id)) throw new Cancelled()
-    return type === 'changed' ? { state: 'changed', changes: changedExports(OWN.ts, was, now) } : { state: 'forms', same: sameForm(() => OWN.ts, path, was, now, spans) }
+    return type === 'changed' ? { state: 'changed', changes: (PACKAGE_JSON.test(now[0]) ? changedPackages : changedExports)(OWN.ts, was, now) } : { state: 'forms', same: sameForm(() => OWN.ts, path, was, now, spans) }
   }
   const find = async ({ id, source, disk, remote, larger, want, spot, first, resume, loaded }) => {
     running = id

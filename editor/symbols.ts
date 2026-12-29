@@ -5,6 +5,7 @@
 import { type CodeRef, type Review } from '../src/format'
 import { stillness } from '../src/diff-model'
 import { anchorLine } from '../src/gh-model'
+import { PACKAGE_JSON } from '../src/changed-packages.mjs'
 import type { CodeView } from './cursor/anchors'
 import { SPEAKS } from './cursor/renderer'
 import { historyKey, inPopup, modKey } from '../src/cursor/geometry'
@@ -482,8 +483,8 @@ async function runSearch(l: Listing, signal: AbortSignal, { resume, quiet }: { r
   const where = whereFor(source, spot)
   if (!where) return { state: 'failed', error: t('error.noSource') }
   const had = l.places.length
-  // By itself the review's files are not looked at first: a limit would leave the others out.
-  const end = await tab('symbols.find', { id: l.id, want: l.want, where: quiet ? { ...where, files: [] } : where, spot: { ...spot, path: gitPath(source, spot) }, ...(resume ? { resume } : {}), ...(quiet ? { quiet } : {}) }, { signal, timeoutMs: 110_000 })
+  // By itself the review's files are not looked at first: a limit would leave the others out. For a package they come last.
+  const end = await tab('symbols.find', { id: l.id, want: l.want, where: quiet && !PACKAGE_JSON.test(spot.path) ? { ...where, files: [] } : where, spot: { ...spot, path: gitPath(source, spot) }, ...(resume ? { resume } : {}), ...(quiet ? { quiet } : {}) }, { signal, timeoutMs: 110_000 })
     .catch((e: unknown) => ({ state: 'failed' as const, error: textOf(why(e)) }))
   // The answer can overtake the rows, and "nothing found" must not be said of rows on their way.
   const sent = end.state === 'found' ? end.sent ?? 0 : 0
@@ -514,7 +515,7 @@ export function openUsages(l: Listing, anchor: Spot) {
   last = l.spot
   settle({ ...l, id: newId(), source: review, anchor, places: [...l.places] })
 }
-async function ask(spot: Spot, want: Listing['want'], { list, peek, anchor = spot }: { list?: Listing; peek?: boolean; anchor?: Spot } = {}) {
+async function ask(spot: Spot, want: Listing['want'], { list, peek, apart = list?.apart, anchor = spot }: { list?: Listing; peek?: boolean; apart?: true; anchor?: Spot } = {}) {
   const source = review
   if (!source) return
   cancelAnswerJump()
@@ -522,10 +523,11 @@ async function ask(spot: Spot, want: Listing['want'], { list, peek, anchor = spo
   endSearch()
   last = spot
   const resume = list?.end && 'resume' in list.end ? list.end.resume : undefined
-  if (!list) (shown?.close(), (list = { id: newId(), want, spot, anchor, peek, source, places: [], at: 0, unsure: 0 }))
+  if (!list) (shown?.close(), (list = { id: newId(), want, spot, anchor, peek, apart, source, places: [], at: 0, unsure: 0 }))
   const l = list
   l.end = undefined
-  if (!LANGUAGE.test(spot.path)) return (l.end = { state: 'language' }), settle(l)
+  // What was counted may be of a package.json.
+  if (!apart && !LANGUAGE.test(spot.path)) return (l.end = { state: 'language' }), settle(l)
   const stop = new AbortController()
   search = { list: l, stop }
   shown?.draw()
@@ -653,7 +655,7 @@ function open(l: Listing) {
       const again = l.end?.state === 'found' && l.end.more ? t('symbols.keepSearching') : l.end?.state === 'stopped' || l.end?.state === 'failed' ? t('action.retry') : undefined
       foot.replaceChildren(h('span', {}, noteOf(l)), ...(again ? [button(again, { class: 'btn sm' }, () => {
         const whole = l.end?.state === 'found'
-        void ask(l.spot, l.want, { anchor: l.anchor, ...(whole ? { list: l } : {}) })
+        void ask(l.spot, l.want, { anchor: l.anchor, apart: l.apart, ...(whole ? { list: l } : {}) })
       })] : []))
       foot.hidden = !noteOf(l)
       // Closed meanwhile, the tree gives up what it was drawing.

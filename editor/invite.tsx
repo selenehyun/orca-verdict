@@ -6,6 +6,7 @@ import { useEffect, useState } from '../vendor/react/react.js'
 import { FailNote } from './controls'
 import { Radios } from './cursor/settings'
 import { elapsed } from './github'
+import { Icon } from './icons'
 import { draft, draftState, invited, putAway, type RowId, seenDraft } from './skills'
 import { Btn, BusyBtn } from './ui'
 
@@ -29,7 +30,7 @@ export function DraftRow({ id }: { id: RowId }) {
   const title = <b id={id}>{s.title}</b>
   return (
     <div className="skills-md" role="group" aria-labelledby={id}>
-      {inList ? <div className="skills-head">{title}<Btn className="icon-btn" title={t('skills.draftAway')} aria-label={t('skills.draftAway')} onClick={putAway}>×</Btn></div> : title}
+      {inList ? <div className="skills-head">{title}<Btn className="icon-btn" title={t('skills.draftAway')} aria-label={t('skills.draftAway')} onClick={putAway}><Icon name="close" size={12} /></Btn></div> : title}
       {s.why && <p className="hint" id={`${id}-why`}>{s.why}</p>}
       {s.look && <>
         {s.look.lines.map((x) => <p className="hint" key={x}>{x}</p>)}

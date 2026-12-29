@@ -76,6 +76,12 @@ export const actionOf = (f: Finding): keyof typeof ACTION_LEVELS | 'outside' => 
   return s === 'fix' && f.reach === 'hypothetical' ? 'together' : s
 }
 
+/** The waiting part of review progress, with the same scope as the panel. */
+export function waitingCount(r: Review, turn: (f: Finding) => Turn = turnOf) {
+  const action = byAction(r)
+  return r.findings.filter((f) => (!action || needsDecision(f)) && turn(f) === 'agent').length
+}
+
 export function panelModel(r: Review, turn = panelTurns(r)): PanelModel {
   if (byAction(r)) return actionModel(r, turn)
   const order = orderFindings(r)

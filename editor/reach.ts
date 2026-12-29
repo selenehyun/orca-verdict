@@ -1,10 +1,11 @@
-// Where a changed export is used outside the review, faint at the end of its changed line: a press opens the usages box (symbols.ts) with those
+// Where a changed export, or a package with another version, is used outside the review, faint at the end of its changed line: a press opens the usages box (symbols.ts) with those
 // places first. Looked for by itself once the review is drawn and nothing moves, for the file being read and then the others on screen, one search
 // at a time; one that the person asks for ends it (src/symbols.ts), and leaving the file does. Shown only when there is something to show.
 import type { Review, ReviewFile } from '../src/format'
 import { featureSetting } from '../src/cursor/cue'
-import { anchorLine, oldAnchor } from '../src/gh-model'
+import { anchorLine, droppedOnlyAt, oldAnchor } from '../src/gh-model'
 import { modelLine } from '../src/diff-model'
+import { PACKAGE_JSON } from '../src/changed-packages.mjs'
 import { t } from '../src/i18n'
 import type { SymbolChange } from '../src/protocol'
 import { h, lineHeight, type Section, sections, undrawn } from './diff'
@@ -36,7 +37,7 @@ let timer = 0
 
 function sidesOf(r: Review, file: ReviewFile) {
   const [was, now] = [whereOf('base', file.path, r).where, whereOf('head', file.path, r).where]
-  if (!was || !now || !file.hunks?.length || file.status === 'added' || !CODE.test(file.path)) return
+  if (!was || !now || !file.hunks?.length || file.status === 'added' || !(CODE.test(file.path) || PACKAGE_JSON.test(file.path))) return
   // Lines no commit has can change under the same names of commits.
   const key = JSON.stringify([was.ref, now.ref, was.path, now.path, r.github || r.repo?.headSha ? '' : file.hunks])
   return { was, now, key }
@@ -77,9 +78,11 @@ async function next() {
       for (const change of mine.changes ?? []) {
         if (mine.lists.has(change) || stop.aborted) continue
         const { side, line, col, word } = change
-        const list = await countUsages({ path, ref: side === 'old' ? 'base' : 'head', line, col, word }, stop)
+        // A package that is gone is looked for where it is still imported.
+        const pack = PACKAGE_JSON.test(path)
+        const list = await countUsages({ path, ref: side === 'old' && !pack ? 'base' : 'head', line, col, word }, stop)
         if (!list) break // somebody asked for something: again after a rest
-        mine.lists.set(change, { list, what: side === 'old' && mayLive(r, word) ? undefined : change.what })
+        mine.lists.set(change, { list, what: side === 'old' && !pack && mayLive(r, word) ? undefined : change.what })
         drawReach()
       }
       if (mine.changes?.every((x) => mine.lists.has(x))) mine.done = true
@@ -107,10 +110,11 @@ function reachesOf(r: Review, file: ReviewFile): Reach[] {
   const at = on && sidesOf(r, file)
   const out = new Map<string, Reach>()
   for (const [change, { list, what }] of (at && known.get(at.key)?.lists) || []) {
+    if (what === 'unlisted' && !droppedOnlyAt(r, file.path)) continue
     const n = list.places.filter((p) => !inReview(r, list.spot.ref, p.path)).length
     const place = n ? lineOf(file, change) : undefined
     if (!place) continue
-    const text = t('reach.at', { change: what ? t(`reach.what.${what}`) : 'none', n, more: list.end?.state === 'found' && (list.end.more || list.end.limit || list.unsure) ? 'yes' : 'no', pr: r.github ? 'yes' : 'no' })
+    const text = t(PACKAGE_JSON.test(file.path) ? 'reach.imported' : 'reach.at', { change: what ? t(`reach.what.${what}`) : 'none', n, more: list.end?.state === 'found' && (list.end.more || list.end.limit || list.unsure) ? 'yes' : 'no', pr: r.github ? 'yes' : 'no' })
     const id = `${place.side}${place.line}`
     out.set(id, { ...place, items: [...(out.get(id)?.items ?? []), { text, list }] })
   }

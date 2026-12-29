@@ -137,6 +137,21 @@ test('which exports changed for their users is told, and a search nobody asked f
   assert.ok(worker!.posts.slice(from).flatMap((p) => (p.payload as SymbolRows).rows).some((r) => `${r.path}:${r.line}` === 'src/cart.ts:5'))
 })
 
+test('a package in another version is told, and where it is imported', async () => {
+  const { git } = await open()
+  await git('checkout', '-q', '-b', 'newer')
+  await writeFile(join(root, 'package.json'), FILES['package.json'].replace('"1"', '"2"'))
+  await git('commit', '-qam', 'newer')
+  const side = (ref: string) => ({ ref, path: 'package.json' })
+  const { changes } = await worker!.request('symbols.changed', { was: side('feature'), now: side('newer') })
+  assert.deepEqual(changes?.map((x) => [x.word, x.side, x.what]), [['ledger-kit', 'new', 'version']])
+  const from = worker!.posts.length
+  const ask = (word: string) => worker!.request('symbols.find', { id: word, want: 'usages', where: { ref: 'newer' }, spot: { path: 'package.json', line: 1, col: 1, word }, quiet: true })
+  assert.equal((await ask('ledger-kit')).state, 'found')
+  assert.deepEqual(worker!.posts.slice(from).flatMap((p) => (p.payload as SymbolRows).rows).map((r) => `${r.path}:${r.line} ${r.name}`), ['src/cart.ts:4 ledger-kit'])
+  await assert.rejects(ask('ledger kit'))
+})
+
 test('pointing at a name gets an answer only from code a search has loaded', async () => {
   await open()
   const point = () => find('definition', 'src/cart.ts', 5, 'apply', { loaded: true })

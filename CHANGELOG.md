@@ -2,7 +2,11 @@
 
 ## Unreleased
 
+- **Look for programs outside the checkout under review.** Verdict skips those folders when it searches your `PATH`.
+
 - **White space folds in every language.** Changed lines that differ only in spaces and tabs are now one row in any file, as with GitHub’s **Hide whitespace**. Until now only TypeScript, JavaScript and eleven languages where white space means nothing had such rows. **This also folds a line whose new indentation changes what it does**, as it can in Python and YAML; its row says **Only indentation changed**. A Markdown table that one longer row made wider now shows just the rows that changed. Other formatting, such as line breaks and commas, still folds only where TypeScript or JavaScript code is proven the same.
+
+- **Open the lines a diff skips.** The `@@` row between two hunks is a faint blue band. Drag its upper or lower edge to show the skipped lines beside it one by one, and drag back to hide them; a click on an edge shows 20. The button in its line-number column shows all of them, and folds them again. By keyboard, `Tab` goes to the edges and the button, and the arrow keys move an edge. Your agent can be asked about these lines; GitHub takes no comments there. Nothing is read before you press.
 
 ## 0.16.0
 

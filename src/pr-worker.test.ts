@@ -88,9 +88,9 @@ test('file.read uses GitHub for a pinned PR without a bound checkout', async () 
 })
 
 test('attached pictures are read four at a time, a failed read frees its place, and the last used 16 MiB are kept', async () => {
-  const handlers: Record<string, (i: { id: string; asset: string }) => Promise<object>> = {}
-  githubRequests({ log: () => {}, panels: { handle: (n: string, f: never) => void (handlers[n] = f) } } as unknown as OrcaWorkerApi, {} as never)
-  const read = (n: number) => handlers['gh.picture']!({ id: `c${n}`, asset: `${n}`.repeat(8) + '-1111-4111-8111-111111111111' })
+  const handlers: Record<string, (i: { id: string; asset: string }, at: object) => Promise<object>> = {}
+  githubRequests({ log: () => {}, panels: { handle: (n: string, f: never) => void (handlers[n] = f) } } as unknown as OrcaWorkerApi, { tabWs: async () => { throw new Error('no workspace') } } as never)
+  const read = (n: number) => handlers['gh.picture']!({ id: `c${n}`, asset: `${n}`.repeat(8) + '-1111-4111-8111-111111111111' }, { panel: { id: 'tab' } })
   const png = new Uint8Array(5 * 1024 * 1024)
   png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
   const answers: (() => void)[] = []
@@ -446,6 +446,79 @@ test('an Enterprise Managed User PR (owner with _) opens: its review file is wri
     assert.equal(read.ok && read.review.github?.owner, 'jdoe_acme')
   })
   await rm(root, { recursive: true, force: true })
+})
+
+test('an account change while opening a pull request leaves no kept account', async () => {
+  const { root } = await makeRepo()
+  const checked = join(root, 'account-checked')
+  const ready = join(root, 'workspace-ready')
+  const storage = new Map<string, unknown>()
+  try {
+    await withGh(`if (args[0] === 'config') {
+  const user = fs.existsSync(${JSON.stringify(ready)}) ? 'bob' : 'alice'
+  fs.writeFileSync(${JSON.stringify(checked)}, '')
+  return [0, user]
+}
+${prApi('o', '1'.repeat(40), '2'.repeat(40))}`, async () => {
+      const orca = {
+        log: () => {},
+        storage: { get: async (key: string) => storage.get(key), set: async (key: string, value: unknown) => void storage.set(key, value) }
+      } as unknown as OrcaWorkerApi
+      const rel = await openPullRequest(orca, {
+        resolveWorkspace: async () => {
+          // Leave the workspace pending while the initial account is available.
+          await until(() => readFile(checked).then(() => true, () => false), 'account read before workspace', 3000).catch(() => {})
+          await writeFile(ready, '')
+          return { id: 'w', name: 'review', path: root }
+        },
+        openInEditor: async () => {},
+        tabWs: async () => assert.fail('no tab')
+      }, { owner: 'o', repo: 'app', number: 3 }, root)
+      assert.equal(parseReview(await readFile(join(root, rel), 'utf8')).ok, true)
+      assert.equal(await readFile(checked, 'utf8'), '')
+      assert.deepEqual(storage.get('prs.kept'), {})
+    })
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('refresh reads the pull request with and without a checkout', async () => {
+  if (process.platform === 'win32') return
+  const { root } = await makeRepo()
+  try {
+    const [head, base] = await Promise.all([sha(root, 'HEAD'), sha(root, 'main')])
+    const bin = join(root, 'bin')
+    await mkdir(bin)
+    await writeFile(join(bin, 'gh'), '#!/bin/sh\nexit 1\n', { mode: 0o755 })
+    const handlers: Record<string, (input: object, context: object) => Promise<{ review: { title: string } }>> = {}
+    const posted: string[] = []
+    let bound = false
+    const orca = {
+      log: () => {},
+      panels: { handle: (name: string, fn: never) => void (handlers[name] = fn), post: (name: string) => void posted.push(name) }
+    } as unknown as OrcaWorkerApi
+    githubRequests(orca, {
+      resolveWorkspace: async () => assert.fail('no focused workspace'),
+      openInEditor: async () => {},
+      tabWs: async (_panel, tell = true) => {
+        if (bound) return { id: 'w', name: 'review', path: root }
+        if (tell) orca.panels.post('review.rebind', {})
+        throw new Error('no workspace')
+      }
+    })
+    await withGh(prApi('o', head, base), async () => {
+      const github = { owner: 'o', repo: 'app', number: 3 }
+      const refresh = (checkout?: true) => handlers['gh.fresh']!({ github, checkout }, { panel: { id: 'tab' } })
+      assert.equal((await refresh()).review.title, '#3 T')
+      assert.deepEqual(posted, [])
+      bound = true
+      process.env.PATH = `${bin}:${process.env.PATH}`
+      assert.equal((await refresh(true)).review.title, '#3 T')
+    })
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
 })
 
 const historyAt = (path?: string) => {
@@ -1333,16 +1406,18 @@ return pr({ id: 'P', number: 3, url: '', title: 'T', state: 'OPEN', isDraft: fal
 test('a remounted PR reads the worker snapshot, scoped to its head, review and active account', async () => {
   const handlers: Record<string, (input: object, ctx: object) => Promise<{ key: string; pr: { title: string }; view?: unknown } | null>> = {}
   const reads: string[] = []
-  const ws = { path: tmpdir(), id: 'snapshot-test', name: 'snapshot-test' }
-  githubRequests({ storage: { get: async () => null }, log: (line: string) => { if (line.startsWith('gh.load ')) reads.push(line) }, panels: { handle: (n: string, f: never) => void (handlers[n] = f) } } as unknown as OrcaWorkerApi, {
-    tabWs: async (panel: string) => {
-      if (panel === 'unbound') throw new Error('no file')
-      return { ...ws, id: panel === 'other-workspace' ? 'other' : ws.id }
-    },
-    tabPath: async (panel: string) => panel === 'copy' ? '/copy' : '/original'
-  } as never)
-  const github = { owner: 'o', repo: 'app', number: 31, url: 'https://github.com/o/app/pull/31', headSha: 'a', baseSha: 'b' }
-  const fixture = `if (args[0] === 'auth') throw new Error('no authentication subcommand belongs in a PR read')
+  const dir = await mkdtemp(join(tmpdir(), 'snapshot-'))
+  try {
+    const ws = { path: dir, id: 'snapshot-test', name: 'snapshot-test' }
+    githubRequests({ storage: { get: async () => null }, log: (line: string) => { if (line.startsWith('gh.load ')) reads.push(line) }, panels: { handle: (n: string, f: never) => void (handlers[n] = f) } } as unknown as OrcaWorkerApi, {
+      tabWs: async (panel: string) => {
+        if (panel === 'unbound') throw new Error('no file')
+        return { ...ws, id: panel === 'other-workspace' ? 'other' : ws.id }
+      },
+      tabPath: async (panel: string) => panel === 'copy' ? '/copy' : '/original'
+    } as never)
+    const github = { owner: 'o', repo: 'app', number: 31, url: 'https://github.com/o/app/pull/31', headSha: 'a', baseSha: 'b' }
+    const fixture = `if (args[0] === 'auth') throw new Error('no authentication subcommand belongs in a PR read')
 if (args.join(' ') === 'config get user --host github.com') return [0, 'LOCAL_ACCOUNT'];
 const { query, variables } = JSON.parse(fs.readFileSync(0, 'utf8'))
 const none = { nodes: [], pageInfo: { hasNextPage: false } }
@@ -1354,59 +1429,62 @@ if (query.startsWith('mutation')) {
 const title = fs.existsSync(log + '.written') ? 'Updated review' : 'Seeded review'
 const pr = { id: 'PR', number: variables?.number, title, state: 'OPEN', headRefOid: 'a', baseRefOid: 'b', reviews: none, reviewThreads: none, files: none }
 return api({ data: { viewer, repository: { pullRequest: pr } } })`
-  const peek = (panel: string, target = github) => handlers['gh.peek']!({ github: target }, { panel: { id: panel } })
-  const early = { github, review: 'fixture', tag: 'fixture-tag' }
-  const unbound = { panel: { id: 'unbound' } }
-  await withGh(fixture.replace('LOCAL_ACCOUNT', 'alice').replace('SYNTHETIC_ACCOUNT', 'alice'), async () => {
-    const responses = await Promise.all(Array.from({ length: 10 }, (_, i) => handlers['gh.load']!({ github, mode: 'restore' }, { panel: { id: `frame-${i}` } })))
-    assert.deepEqual(responses.map((value) => value?.pr.title), Array(10).fill('Seeded review'))
-    assert.equal(reads.length, 1)
-    assert.equal((await peek('next-frame'))?.pr.title, 'Seeded review')
-    assert.equal(await peek('other-workspace'), null)
-    assert.equal(await peek('next-frame', { ...github, headSha: 'c' }), null)
-    assert.equal(await peek('next-frame', { ...github, number: 32 }), null)
-    const bound = { panel: { id: 'original' } }
-    const saved = await handlers['gh.load']!(early, bound)
-    const view = { resolved: [], more: ['c1'], picker: false, drafts: [['reply:T', 'Local draft']] }
-    await handlers['gh.view']!({ key: saved!.key, review: early.review, view, at: 1 }, bound)
-    const warm = await handlers['gh.peek']!(early, unbound)
-    assert.equal(warm?.pr.title, 'Seeded review')
-    assert.equal(warm?.view, undefined)
-    assert.equal(await handlers['gh.peek']!({ ...early, tag: 'different' }, unbound), null)
-    assert.deepEqual((await handlers['gh.load']!(early, bound))?.view, view)
-    assert.equal((await handlers['gh.load']!(early, { panel: { id: 'copy' } }))?.view, undefined)
-    // A tab that went to another workspace, still with the first one's load: its view is not saved over anything there.
-    const moved = { panel: { id: 'other-workspace' } }, stray = { ...view, drafts: [['q:a.ts:RIGHT-1', 'Not of this workspace']] }
-    assert.deepEqual(await handlers['gh.view']!({ key: saved!.key, review: early.review, view: stray, at: 2 }, moved), { ok: false })
-    assert.deepEqual((await handlers['gh.asks']!({ review: early.review }, moved) as unknown as { view: typeof view }).view.drafts, [])
-    const next = await handlers['gh.load']!({ github, mode: 'force' }, { panel: { id: 'next-frame' } })
-    assert.equal(reads.length, 2)
-    await handlers['gh.mutate']!({ key: next!.key, id: 'resolve-cached', viewer: 'alice', expectedHead: 'a', diff: { baseSha: 'b' }, pending: null, mutation: { op: 'resolve', threadId: 'T' } }, { panel: { id: 'next-frame' } })
-    assert.equal(await peek('next-frame'), null)
-    const updated = await handlers['gh.load']!({ github, mode: 'restore' }, { panel: { id: 'after-write' } })
-    assert.equal(updated?.pr.title, 'Updated review')
-  })
-  await withGh(fixture.replace('LOCAL_ACCOUNT', 'bob').replace('SYNTHETIC_ACCOUNT', 'bob'), async () => {
-    assert.equal(await peek('next-frame'), null)
-    assert.equal(await handlers['gh.peek']!(early, unbound), null)
-  })
-  const other = { ...github, number: 33 }
-  await withGh(fixture.replace('LOCAL_ACCOUNT', 'alice').replace('SYNTHETIC_ACCOUNT', 'bob'), async () => {
-    const at = { panel: { id: 'next-frame' } }
-    await assert.rejects(handlers['gh.load']!({ github: other, mode: 'restore' }, at), /gh.err.account/)
-    assert.equal(await peek('next-frame', other), null)
-    for (const name of ['GH_TOKEN', 'GITHUB_TOKEN']) {
-      const before = process.env[name]
-      process.env[name] = 'synthetic-env-override'
-      try {
-        assert.equal(await peek('next-frame'), null)
-        assert.equal((await handlers['gh.load']!({ github, mode: 'restore' }, at))?.pr.title, 'Seeded review')
-      } finally {
-        if (before === undefined) delete process.env[name]
-        else process.env[name] = before
+    const peek = (panel: string, target = github) => handlers['gh.peek']!({ github: target }, { panel: { id: panel } })
+    const early = { github, review: 'fixture', tag: 'fixture-tag' }
+    const unbound = { panel: { id: 'unbound' } }
+    await withGh(fixture.replace('LOCAL_ACCOUNT', 'alice').replace('SYNTHETIC_ACCOUNT', 'alice'), async () => {
+      const responses = await Promise.all(Array.from({ length: 10 }, (_, i) => handlers['gh.load']!({ github, mode: 'restore' }, { panel: { id: `frame-${i}` } })))
+      assert.deepEqual(responses.map((value) => value?.pr.title), Array(10).fill('Seeded review'))
+      assert.equal(reads.length, 1)
+      assert.equal((await peek('next-frame'))?.pr.title, 'Seeded review')
+      assert.equal(await peek('other-workspace'), null)
+      assert.equal(await peek('next-frame', { ...github, headSha: 'c' }), null)
+      assert.equal(await peek('next-frame', { ...github, number: 32 }), null)
+      const bound = { panel: { id: 'original' } }
+      const saved = await handlers['gh.load']!(early, bound)
+      const view = { resolved: [], more: ['c1'], picker: false, drafts: [['reply:T', 'Local draft']] }
+      await handlers['gh.view']!({ key: saved!.key, review: early.review, view, at: 1 }, bound)
+      const warm = await handlers['gh.peek']!(early, unbound)
+      assert.equal(warm?.pr.title, 'Seeded review')
+      assert.equal(warm?.view, undefined)
+      assert.equal(await handlers['gh.peek']!({ ...early, tag: 'different' }, unbound), null)
+      assert.deepEqual((await handlers['gh.load']!(early, bound))?.view, view)
+      assert.equal((await handlers['gh.load']!(early, { panel: { id: 'copy' } }))?.view, undefined)
+      // A tab that went to another workspace, still with the first one's load: its view is not saved over anything there.
+      const moved = { panel: { id: 'other-workspace' } }, stray = { ...view, drafts: [['q:a.ts:RIGHT-1', 'Not of this workspace']] }
+      assert.deepEqual(await handlers['gh.view']!({ key: saved!.key, review: early.review, view: stray, at: 2 }, moved), { ok: false })
+      assert.deepEqual((await handlers['gh.asks']!({ review: early.review }, moved) as unknown as { view: typeof view }).view.drafts, [])
+      const next = await handlers['gh.load']!({ github, mode: 'force' }, { panel: { id: 'next-frame' } })
+      assert.equal(reads.length, 2)
+      await handlers['gh.mutate']!({ key: next!.key, id: 'resolve-cached', viewer: 'alice', expectedHead: 'a', diff: { baseSha: 'b' }, pending: null, mutation: { op: 'resolve', threadId: 'T' } }, { panel: { id: 'next-frame' } })
+      assert.equal(await peek('next-frame'), null)
+      const updated = await handlers['gh.load']!({ github, mode: 'restore' }, { panel: { id: 'after-write' } })
+      assert.equal(updated?.pr.title, 'Updated review')
+    })
+    await withGh(fixture.replace('LOCAL_ACCOUNT', 'bob').replace('SYNTHETIC_ACCOUNT', 'bob'), async () => {
+      assert.equal(await peek('next-frame'), null)
+      assert.equal(await handlers['gh.peek']!(early, unbound), null)
+    })
+    const other = { ...github, number: 33 }
+    await withGh(fixture.replace('LOCAL_ACCOUNT', 'alice').replace('SYNTHETIC_ACCOUNT', 'bob'), async () => {
+      const at = { panel: { id: 'next-frame' } }
+      await assert.rejects(handlers['gh.load']!({ github: other, mode: 'restore' }, at), /gh.err.account/)
+      assert.equal(await peek('next-frame', other), null)
+      for (const name of ['GH_TOKEN', 'GITHUB_TOKEN']) {
+        const before = process.env[name]
+        process.env[name] = 'synthetic-env-override'
+        try {
+          assert.equal(await peek('next-frame'), null)
+          assert.equal((await handlers['gh.load']!({ github, mode: 'restore' }, at))?.pr.title, 'Seeded review')
+        } finally {
+          if (before === undefined) delete process.env[name]
+          else process.env[name] = before
+        }
       }
-    }
-  })
+    })
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
 })
 
 test('a PR open in one editor still reloads after 200 other PRs have been opened', async () => {
@@ -1425,8 +1503,8 @@ return api({ data: { viewer: { login: 'me' }, repository: { pullRequest: pr } } 
 
 test('comments that are slow to come do not hold the threads back, and the next read takes them up unless something was written since', async () => {
   const handlers: Record<string, (i: object, at: object) => Promise<{ key: string; first: { threads: { items: unknown[] }; posts: { items: { id: string }[] } }; postsFailed?: object }>> = {}
-  githubRequests({ log: () => {}, panels: { handle: (n: string, f: never) => void (handlers[n] = f) } } as unknown as OrcaWorkerApi, { tabWs: async () => ({ id: 'ws', path: tmpdir() }) } as never)
   const dir = await mkdtemp(join(tmpdir(), 'slow-posts-'))
+  githubRequests({ log: () => {}, panels: { handle: (n: string, f: never) => void (handlers[n] = f) } } as unknown as OrcaWorkerApi, { tabWs: async () => ({ id: 'ws', path: dir }) } as never)
   const go = (k: number) => writeFile(join(dir, `go${k}`), '')
   try {
     // The first three requests for the comments answer once `go1` to `go3` are there; the fourth has one comment more.

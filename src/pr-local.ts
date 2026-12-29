@@ -12,7 +12,7 @@ import { fetchRemotes } from './agent-session'
 import { MCP_NAME } from './build.mjs'
 import { agentPicker, inWorkspace, launch, nothingTyped, removeWorktree, reviewMdDraft, sessionIn, STARTING_MS } from './handoff'
 import { execProgram, FETCH_MS, gitFetch, lineOf, timeLeft, tooLate } from './git'
-import { GhError, ghExec, githubAccount, githubCom, prOfHead, type PrRef, viewerNow } from './github'
+import { GhError, ghExec, githubAccount, githubCom, prOfHead, type GitHub, type PrRef, viewerNow } from './github'
 import { searchOf, validSet } from './pr-filters'
 import { byName, rehide, withoutMerged } from './pr-labels'
 import { isPrBranch, jsonSize, parsePrUrl, repoOfRemote, samePr } from './gh-model'
@@ -386,7 +386,7 @@ export function reviewMdDrafts(orca: OrcaWorkerApi, deps: { autoOpened: Set<stri
   async function remove(d: Draft, ws: Ws) {
     try {
       if (d.stays || !await isOurs(d, ws)) throw new Error(`${ws.name} is kept`)
-      await removeWorktree(d.id)
+      await removeWorktree(d.id, ws.path)
     } catch (e) {
       // For good: a person who was there once may come back to it.
       if (!d.stays) (d.stays = true), await save(), failed(e)
@@ -831,10 +831,11 @@ export function sidebarRequests(
   orca: OrcaWorkerApi,
   /** `verify` asks GitHub for the account and rejects when it is not `account`. */
   open: (ref: PrRef, projectPath: string, as: { account: string; verify: () => Promise<void> }) => Promise<unknown>,
-  io = {
+  io: { gh: GitHub; localAccount: () => Promise<string | undefined>; remotes: (path: string) => Promise<string>; ghFor?: (checkout: string) => GitHub } = {
     gh: githubCom(ghExec(undefined, 25_000)),
     localAccount: () => githubAccount(ghExec(undefined, 5_000)),
-    remotes: (path: string) => run('git', ['remote', '-v'], path)
+    remotes: (path: string) => run('git', ['remote', '-v'], path),
+    ghFor: (checkout) => githubCom(ghExec([checkout], 25_000))
   }
 ) {
   let nextRead = 0
@@ -844,7 +845,7 @@ export function sidebarRequests(
   let lastOpen: { workspace: string; key: string } | undefined
   let opening = false
 
-  const accountNow = async () => safeLogin(await viewerNow(io.gh, { noWait: true }))
+  const accountNow = async (checkout?: string) => safeLogin(await viewerNow((checkout && io.ghFor?.(checkout)) || io.gh, { noWait: true }))
   const current = async () => {
     const open = lastOpen
     const focus = open && await orca.host.call('workspace.readContext')
@@ -1198,7 +1199,7 @@ export function sidebarRequests(
         candidates.find(w => focus?.workspaceId === w.id) ??
         group?.projects.map(p => candidates.find(w => p.id === w.projectId && w.path.replace(/[\\/]+$/, '') === p.path.replace(/[\\/]+$/, ''))).find(Boolean)
       const verify = async () => {
-        if (await accountNow() !== account) throw new Error(coded('prs.account'))
+        if (await accountNow(selected?.path) !== account) throw new Error(coded('prs.account'))
       }
       if (!selected) await verify()
       if (signal.aborted) throw new Error(coded('prs.account'))
