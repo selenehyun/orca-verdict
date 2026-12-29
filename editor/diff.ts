@@ -16,7 +16,7 @@ import { findingCard } from './finding-card'
 import { fileHead, noLines, underHead, type FileView } from './file-head'
 import { hasPreview, mountPreview, previewReview, previewsFile, removePreview, showFileCode, showFilePreview } from './preview'
 import { formLook, hiddenIn, holdForms, keptForm, onlyForm, openNew, openRows, rowsIn, shownFile, showForms, spacesSeen, standIns } from './forms'
-import { type GapRows, gapSig, type Look, lookOf, openedFile, openedLines, showGaps } from './gaps'
+import { type GapRows, gapSig, type Look, lookOf, openedFile, openedLines, refitGapDrag, showGaps } from './gaps'
 import { codeNos, copyCodeOnly, endsIn, findMoved, keepMoves, showMoves } from './moved'
 import { foldSpans, type FormSpan, lineForLine } from '../src/form-spans'
 import { codeOf, type End } from '../src/moved'
@@ -1649,6 +1649,7 @@ function layTwins(s: Section) {
     }
   }
   for (const side of ['old', 'new'] as const) if (moved[side].length) editors[side].changeViewZones((acc) => { for (const id of moved[side]) acc.layoutZone(id) })
+  if (moved.old.length || moved.new.length) refitGapDrag(editors.new)
 }
 
 type Added = { id: string; zone: CardZone; inner: HTMLElement; measured?: (px: number) => void; dispose(): void }
@@ -1693,6 +1694,7 @@ export function addZone(
     zone.heightInPx = px + zone.pad
     ed.changeViewZones((a) => a.layoutZone(id))
     measured?.(px)
+    refitGapDrag(ed)
   }
   inner.addEventListener('finding-card-resize', (e) => {
     const [was, top] = [zone.heightInPx!, diffEl.scrollTop]

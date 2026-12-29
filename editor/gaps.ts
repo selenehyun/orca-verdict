@@ -116,7 +116,11 @@ function hunkAt(s: Section, k: number, edge: Edge, size: number) {
   return yOf(s, edge === 'top' ? row - (all ? 0 : open.top) : row + (all ? size : open.bottom) + 1)
 }
 /** `room`: what is empty above the first file while an edge is dragged there: with nothing more to scroll, the edge would leave the pointer. */
-let dragged: { path: string; room: number; settle(): void; end(): void } | undefined
+let dragged: { path: string; section: Section; room: number; settle(): void; refit(): void; end(): void } | undefined
+export function refitGapDrag(editor: monaco.editor.ICodeEditor) {
+  const diff = dragged?.section.editor
+  if (diff && (editor === diff.getModifiedEditor() || editor === diff.getOriginalEditor())) dragged?.refit()
+}
 function scrollBy(s: Section, by: number) {
   if (!by) return
   const top = diffEl.scrollTop - (dragged?.room ?? 0) + by
@@ -251,7 +255,7 @@ function drag(e: PointerEvent, path: string, k: number, edge: Edge, bar: HTMLEle
     spacing(0)
     return on.show((n = to), true, way)
   }
-  const settle = () => {
+  const fitEdge = () => {
     if (!here()) return leave()
     if (!moved || !way) return
     const { top, height } = roomIn(s, true)
@@ -278,7 +282,23 @@ function drag(e: PointerEvent, path: string, k: number, edge: Edge, bar: HTMLEle
     }
     // The whole lines and the remaining fraction both move the code with the pointer.
     spacing(n === most ? 0 : Math.max(0, Math.round(way * (goal - natural(n)))))
+    if (apart() && n < most) {
+      // A reanchored card can change the height after the line count was chosen.
+      const slack = () => way! * (goal - handle())
+      if (n && spacer + slack() < -1) {
+        const tooFar = handle()
+        if (!show(n - 1)) return end()
+        next = { n, height: Math.max(row, way * (tooFar - handle())), columns }
+      }
+      spacing(Math.max(0, Math.round(spacer + slack())))
+    }
     offset()
+  }
+  let fitting = false
+  const settle = () => {
+    if (fitting) return
+    fitting = true
+    try { fitEdge() } finally { fitting = false }
   }
   /** Continue the inward pull at the edge of the viewport, as for Monaco's original handle. */
   const along = () => {
@@ -320,7 +340,19 @@ function drag(e: PointerEvent, path: string, k: number, edge: Edge, bar: HTMLEle
     end()
     on.show(n, undefined, moved ? way : undefined)
   }
-  dragged = { path, room: 0, settle: () => ((next = undefined), settle()), end }
+  let refitQueued = false
+  const refit = () => {
+    if (!moved || fitting || refitQueued) return
+    refitQueued = true
+    // Wait for both Monaco zone transactions, but refit before this frame paints.
+    queueMicrotask(() => {
+      refitQueued = false
+      if (stop.signal.aborted) return
+      next = undefined
+      settle()
+    })
+  }
+  dragged = { path, section: s, room: 0, settle: () => ((next = undefined), settle()), refit, end }
   frame = requestAnimationFrame(tick)
   const listen = (type: 'pointermove' | 'pointerup' | 'lostpointercapture', then: (e: PointerEvent) => void) => held.addEventListener(type, (to) => { if (to.pointerId === e.pointerId) then(to) }, { signal: stop.signal })
   listen('pointermove', (to) => {

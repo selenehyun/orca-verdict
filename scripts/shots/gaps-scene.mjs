@@ -722,7 +722,24 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
         return r.top + r.height / 2 + (parseFloat(b.style.getPropertyValue('--grip')) || 0)
       })()`)
       samples.push([await open(k, path), await bandY(path, k) - start, Math.abs(grip - y - offset)])
-      if (watching && samples.length === 1) await capture('outward')
+      if (watching && path === file && samples.length === 1) await capture('outward')
+      if (watching && path !== file && offset === 100) {
+        // A card can gain height asynchronously with no pointer event.
+        await ev(`(() => {
+          const inner = document.querySelector('#card-terminal-card').closest('.zone-inner')
+          inner.style.minHeight = (inner.offsetHeight + 64) + 'px'
+        })()`)
+        await sleep(220)
+      }
+    }
+    if (watching && path !== file) {
+      await sleep(220)
+      const frames = await ev('(() => { const frames = __frames; window.__frames = 0; return frames })()')
+      const opening = frames.filter(({ at, n }) => at > y && n < 8)
+      assert.ok(opening.some(({ n }) => n > 0), 'painted frames include opened lines during the card layout')
+      const largest = Math.max(...opening.map(({ at, marker }) => Math.abs(at - marker)))
+      console.log('Largest painted card drag distance:', largest, JSON.stringify(opening.filter(({ at, marker }) => Math.abs(at - marker) > 1).slice(0, 6)))
+      assert.ok(largest <= 1, `the edge follows the pointer through the card layout: ${largest}px`)
     }
     await letGo([x, y + offsets.at(-1)])
     return samples
@@ -815,7 +832,8 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
   })()`)
   await sleep(300)
   assert.ok(await ev(`(() => { const d = document.querySelector('main.diff'); return d.scrollTop > 50 && d.scrollTop + d.clientHeight < d.scrollHeight - 50 })()`), 'terminal drag starts in the middle of the page')
-  const withCard = await gripDrag('bottom', [5, row + 6, 100, 170, 0], { path: deletion, k: 1 })
+  const withCard = await gripDrag('bottom', split ? Array.from({ length: 34 }, (_, i) => (i + 1) * 5) : [5, row + 6, 100, 170, 0],
+    { path: deletion, k: 1, watching: split })
   console.log('Terminal outward with card:', JSON.stringify(withCard))
   assert.ok(withCard.some(([[, n]]) => n > 0 && n < 8), 'the terminal drag opens at least one whole line')
   assert.deepEqual(withCard.map(([, band]) => band), withCard.map(() => 0), 'the terminal band stays in place as the card moves onto the opened line')
