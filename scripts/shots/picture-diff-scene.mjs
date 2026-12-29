@@ -220,6 +220,13 @@ export async function scene({ ev, cdp, sleep, logs, OUT }) {
     await shot('picture-diff-failed')
     throw new Error(`${expr}\n${logs.slice(-6).join('\n')}`)
   }
+  /** Reads until it fits, for 10 s at most, and gives the last: the paint of another size stays until the new one is made. */
+  const settled = async (read, fits) => {
+    for (const end = Date.now() + 10_000; ; await sleep(75)) {
+      const got = await read()
+      if (fits(got) || Date.now() > end) return got
+    }
+  }
   const file = '.file[aria-label="src/ui/Workspace.tsx"]'
   const box = `${file} .screens`
   const press = (where) => ev(`document.querySelector(${JSON.stringify(where)}).click(); true`)
@@ -300,9 +307,8 @@ export async function scene({ ev, cdp, sleep, logs, OUT }) {
   const wide = '.wide .screens'
   await at('Task list', wide)
   await wait(`document.querySelector('.wide .screens-crop')?.scrollTop > 500`)
-  await wait(`!!document.querySelector('.wide [data-picture-side="head"] .screens-paint')`)
-  await sleep(250)
-  assert.deepEqual(await maskPixels([[600, 3578], [600, 3560]], '.wide [data-picture-side="head"] .screens-paint', 1200, 5000), [[60, 255, 110, 255], [0, 0, 0, 166]])
+  const longPaint = [[60, 255, 110, 255], [0, 0, 0, 166]]
+  assert.deepEqual(await settled(() => maskPixels([[600, 3578], [600, 3560]], '.wide [data-picture-side="head"] .screens-paint', 1200, 5000), (got) => JSON.stringify(got) === JSON.stringify(longPaint)), longPaint)
   await header(wide)
   if (!exportPictures) await shot('product-long')
   const scroll = () => ev(`document.querySelector('.wide .screens-crop').scrollTop`)
@@ -437,12 +443,11 @@ export async function scene({ ev, cdp, sleep, logs, OUT }) {
     for (const where of [box, wide]) {
       await at(line.name, where)
       if (where === box) await wait(`document.querySelector(${JSON.stringify(box)}).ariaLabel.includes('바뀐 곳')`)
-      await wait(`!!document.querySelector(${JSON.stringify(where + ' [data-picture-side="head"] .screens-paint')})`)
-      await sleep(250)
-      const { place, box: green, peak } = await greens(where, line)
-      const said = `${line.name}, ${where === wide ? 'wide' : 'side by side'}: ${JSON.stringify({ place, green, peak })}`
-      assert.ok(peak >= 100, `the change is lost: ${said}`)
-      assert.ok(green.every((edge, i) => Math.abs(edge - place[i]) <= 1.5), `green off the change: ${said}`)
+      const inPlace = ({ place, box }) => box.every((edge, i) => Math.abs(edge - place[i]) <= 1.5)
+      const got = await settled(() => greens(where, line), (got) => got.peak >= 100 && inPlace(got))
+      const said = `${line.name}, ${where === wide ? 'wide' : 'side by side'}: ${JSON.stringify(got)}`
+      assert.ok(got.peak >= 100, `the change is lost: ${said}`)
+      assert.ok(inPlace(got), `green off the change: ${said}`)
       if (where === box) await press(control('wide'))
       else await press('[data-anchor="wide.close"]')
     }
