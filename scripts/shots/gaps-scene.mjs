@@ -215,13 +215,30 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
     const scrollTo = async (which, y) => { await ev(`document.querySelector('main.diff').scrollTop += ${anchor(which)}.getBoundingClientRect().top - ${y}`); await sleep(300) }
     const typed = () => ev(`(() => { const b = ${box}; return [b.value, b.selectionStart, document.activeElement === b, b === window.__box, __ends] })()`)
     let written
-    /** Drags an edge by `by` px at a time over the cards at `id`. Each step: no room without code or a card, the edge under the pointer, both sides level. */
+    /** Notes each frame that is drawn with a line of one side beside another height of the same line. A size observer runs after all that changes the page for
+     *  a frame and before it is drawn, so its element has another size in each. */
+    const watchFrames = (which) => ev(`(() => {
+      const s = ${section(file)}, probe = document.body.appendChild(Object.assign(document.createElement('div'), { style: 'position: fixed; width: 1px; height: 1px' }))
+      const tops = (side) => { const out = new Map(); for (const x of s.querySelectorAll('.editor.' + side + ' .lines-content > .view-lines > .view-line')) { const at = x.getBoundingClientRect(); if (at.height) out.set(x.textContent, out.has(x.textContent) ? NaN : at.top) } return out }
+      let frames = 0, uneven = []
+      const sizes = new ResizeObserver(() => {
+        const old = tops('original'), px = Math.max(0, ...[...tops('modified')].map(([x, top]) => Math.abs(top - (old.get(x) ?? NaN))).filter((x) => x))
+        frames++
+        if (px > 1) uneven.push({ frame: frames, px, lines: Number(${anchor(which)}.ariaValueNow) })
+      })
+      sizes.observe(probe)
+      const next = () => { probe.style.width = 1 + frames % 2 + 'px'; frame = requestAnimationFrame(next) }
+      let frame = requestAnimationFrame(next)
+      window.__watched = () => { cancelAnimationFrame(frame); sizes.disconnect(); probe.remove(); return { frames, uneven } }
+    })()`)
+    /** Drags an edge by `by` px at a time over the cards at `id`. Each step: no room without code or a card, the edge under the pointer, both sides level, also in every frame between. */
     const over = async (which, id, by, steps, { scrolls } = {}) => {
       const [x, y] = await edge(file, 2, which)
       const seen = []
       await ev(`window.__card = ${card(id)}; 0`)
       await move(x, y)
       await hand('mousePressed', [x, y])
+      if (split) await watchFrames(which)
       for (let i = 1; i <= steps; i++) {
         const pointer = Math.max(140, Math.min(H - 40, y + i * by))
         await move(x, pointer, true)
@@ -239,6 +256,11 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
         else assert.ok(now.same, `the same card, ${what}`)
         if (written) assert.deepEqual(await typed(), written, what)
         seen.push(now)
+      }
+      if (split) {
+        const { frames, uneven } = await ev('__watched()')
+        assert.ok(frames > 1, `${name}, ${which}: ${frames} frames were watched`)
+        assert.deepEqual(uneven, [], `${name}, ${which} at ${id}: both sides are level in every frame that is drawn`)
       }
       return { at: [x, Math.max(140, Math.min(H - 40, y + steps * by))], seen }
     }
@@ -383,6 +405,16 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
     assert.ok(drag.seen.at(-1).lines > 10, 'past the last line of the finding')
     await hand('mouseReleased', drag.at)
     await sleep(400)
+    // The card of several lines, as the file goes to Unified and back: Monaco's room for it and ours never both stand, nor neither.
+    if (split) for (const now of ['Unified', 'Split']) {
+      await watchFrames('top')
+      await key('s', 'KeyS')
+      await sleep(500)
+      const { frames, uneven } = await ev('__watched()')
+      assert.equal(await ev(`!!${section(file)}.querySelector('.monaco-diff-editor.side-by-side')`), now === 'Split')
+      assert.ok(frames > 1, `${name}, to ${now}: ${frames} frames were watched`)
+      assert.deepEqual(uneven, [], `${name}, to ${now}: both sides are level in every frame that is drawn`)
+    }
     await home('top')
     for (const [y, by, steps] of [[700, -14, 8], [300, 14, 8]]) {
       await scrollTo('bottom', y)

@@ -25,8 +25,11 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
   // The page asks; the engine here answers, its rows first. `__hold`: the end waits, as in a big repository.
   await wait('!!window.__handlers')
   if (['server-beta', 'server-copy'].includes(process.argv[6])) {
-    await ev(`window.__asked = []; window.__serverState = { state: 'off' }; window.__handlers['symbols.server'] = async ({action, agreement}) => {
+    await ev(`window.__asked = []; window.__serverState = { state: 'off' }; window.__actions = []; window.__handlers['symbols.server'] = async ({action, agreement}) => {
+      if (action !== 'status' && action !== 'open') __actions.push(action)
       if (action === 'accept') window.__agreed = agreement
+      if (action === 'update') __serverState = { state: 'download', version: '1.3.0', size: 15728640, received: 5242880, enabled: true, update: true }
+      if (action === 'cancel-update') __serverState = { state: 'ready', version: '1.2.3', installed: false, enabled: true, update: true }
       if (action === 'enable') __serverState = { state: 'confirm', version: '1.2.3', size: 15728640, sha256: 'a'.repeat(64) }
       if (action === 'cancel') __serverState = { state: 'off' }
       return __serverState
@@ -65,7 +68,9 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
       ['confirmation', { state: 'confirm', version: '1.2.3', size: 15728640, sha256: 'a'.repeat(64) }, '15 MiB'],
       ['installed-confirmation', { state: 'confirm-local', version: '1.2.3', installed: true }, 'shared-tsserver 1.2.3'],
       ['progress', { state: 'download', version: '1.2.3', size: 15728640, received: 5242880 }, '33%'],
-      ['downloaded', { state: 'ready', version: '1.2.3', installed: false }, '1.2.3 버전 · 자동 업데이트'],
+      ['downloaded', { state: 'ready', version: '1.2.3', installed: false }, '1.2.3 버전'],
+      ['update', { state: 'ready', version: '1.2.3', installed: false, enabled: true, update: true }, '업데이트'],
+      ['failed-update', { state: 'failed', reason: 'download', enabled: true, update: true }, '다운로드하지 못했어요'],
       ['installed', { state: 'ready', version: '1.2.3', installed: true }, '직접 설치한 1.2.3 버전 사용 중'],
       ['failed-download', { state: 'failed', reason: 'download' }, '다운로드하지 못했어요'],
       ['failed-start', { state: 'failed', reason: 'start', enabled: true }, '시작하지 못했어요'],
@@ -91,7 +96,32 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
         await wait("document.activeElement?.dataset.key === 'symbolServerBeta.cancel'")
         await ev("window.__agreed = undefined, document.querySelector('[role=alertdialog] button.btn.primary').click()")
         await wait("window.__agreed?.version === '1.2.3' && window.__agreed?.sha256 === ''")
+      } else if (shot === 'update' || shot === 'failed-update') {
+        const line = "document.querySelector('#cur-server-status').textContent"
+        const beside = `document.querySelector('.cur-server > .btn')`
+        assert.equal(await ev(`${beside}.textContent`), shot === 'update' ? '업데이트' : '다시 시도')
+        assert.equal(await ev(`document.querySelector('${row}').getAttribute('aria-checked')`), 'true')
+        await sleep(200)
+        await capture('server-' + shot)
+        await ev(`__actions.length = 0, ${beside}.click()`)
+        await wait(`${line}.includes('33%') && ${beside}.textContent === '취소'`)
+        assert.equal(await ev(`document.querySelector('${row}').getAttribute('aria-checked')`), 'true', 'the server stays on while its update downloads')
+        await sleep(200)
+        await capture('server-' + shot + '-progress')
+        if (shot === 'update') {
+          await ev(`${beside}.click()`)
+          await wait(`${line} === '1.2.3 버전' && ${beside}.textContent === '업데이트'`)
+          assert.deepEqual(await ev('__actions'), ['update', 'cancel-update'])
+          continue
+        }
+        await ev("window.__serverState = { state: 'ready', version: '1.3.0', installed: false, enabled: true }, true")
+        await wait(`${line} === '1.3.0 버전' && !${beside}`)
+        assert.deepEqual(await ev('__actions'), ['update'])
+        await sleep(200)
+        await capture('server-updated')
+        continue
       } else if (shot === 'downloaded') {
+        assert.equal(await ev("document.querySelector('.cur-server > .btn')"), null)
         await ev("orca.settings.set('symbolPackageBeta', true)")
         await wait(`document.querySelector('${packageRow}')?.getAttribute('aria-checked') === 'true'`)
       } else if (shot === 'failed-start') {
