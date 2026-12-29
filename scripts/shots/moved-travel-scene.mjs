@@ -95,7 +95,7 @@ export async function scene({ ev, cdp, click, key, sleep, mode, logs }) {
   }
   if (kind === 'wheel') {
     // Reuse the reverse journey between interruptions so each uses a real button.
-    for (const action of ['error', 'wheel', 'again', 'key', 'click', 'resize', 'hidden', 'hidden-wait', 'revision']) {
+    for (const action of ['error', 'wheel', 'again', 'key', 'click', 'resize', 'hidden', 'hidden-wait', 'hidden-focus', 'revision']) {
       if (action === 'error') await ev(`(() => {
         const replace = Element.prototype.replaceChildren
         Element.prototype.replaceChildren = function (...nodes) {
@@ -115,16 +115,32 @@ export async function scene({ ev, cdp, click, key, sleep, mode, logs }) {
       if (action === 'click') await click(left + 20, top + 200)
       if (action === 'again') await press(to)
       if (action === 'resize') await cdp('Emulation.setDeviceMetricsOverride', { width: width - 30, height: 900, deviceScaleFactor: 1, mobile: false })
-      if (action === 'hidden-wait') {
+      if (action === 'hidden-wait' || action === 'hidden-focus') {
         await ev(`(() => {
           ${pane}.style.display = 'none'
           Object.defineProperty(document, 'hidden', { value: true, configurable: true })
-          dispatchEvent(new WheelEvent('wheel'))
+          ${pane}.dispatchEvent(new WheelEvent('wheel', { bubbles: true }))
           document.dispatchEvent(new Event('visibilitychange'))
         })()`)
         await clean()
         assert.deepEqual(await ev(`[${pane}.clientWidth, ${pane}.clientHeight, ${to} === document.activeElement]`), [0, 0, false])
-        await ev(`${pane}.style.display = ''`)
+        if (action === 'hidden-focus') await ev(`(() => {
+          const elsewhere = document.createElement('button')
+          elsewhere.id = 'other-focus'
+          elsewhere.style.position = 'fixed'
+          document.body.append(elsewhere)
+          elsewhere.focus()
+        })()`)
+        if (action === 'hidden-focus') assert.equal(await ev('document.activeElement.id'), 'other-focus')
+        await ev(`${pane}.style.display = ''; delete document.hidden; document.dispatchEvent(new Event('visibilitychange'))`)
+        if (action === 'hidden-focus') {
+          await ev('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(resolve))))')
+          assert.equal(await ev('document.activeElement.id'), 'other-focus', 'a parked move leaves newer focus alone')
+          await ev('document.querySelector("#other-focus").remove()')
+          await place(from)
+          await sleep(120)
+          continue
+        }
       }
       if (action === 'hidden') await ev("Object.defineProperty(document, 'hidden', { value: true, configurable: true }); document.dispatchEvent(new Event('visibilitychange'))")
       if (action === 'revision') await ev(`window.__replace(${JSON.stringify(JSON.stringify({
@@ -135,9 +151,11 @@ export async function scene({ ev, cdp, click, key, sleep, mode, logs }) {
         assert.notEqual(await ev('document.activeElement?.dataset.anchor'), 'moved.new.src/shipping.ts:13')
         break
       }
-      await clean(action === 'again' ? from : to)
+      try { await clean(action === 'again' ? from : to) } catch (error) {
+        throw new Error(`Interrupted move did not land after ${action}`, { cause: error })
+      }
       if (action === 'error') assert.equal(await ev('window.__travelError'), true)
-      if (action === 'hidden' || action === 'hidden-wait') await ev("delete document.hidden; document.dispatchEvent(new Event('visibilitychange'))")
+      if (action === 'hidden') await ev("delete document.hidden; document.dispatchEvent(new Event('visibilitychange'))")
       if (action !== 'again') {
         await press(to)
         await clean(from)
