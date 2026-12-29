@@ -457,16 +457,16 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
         })
         for (let width = host.clientWidth; width > 600; width--) {
           size(width)
-          const [low, [columns, newHeight]] = [old()[1], now()]
+          const [[oldColumns, low], [newColumns, newHeight]] = [old(), now()]
           size(width - 1)
           const high = old()[1]
-          if (high <= low || newHeight > low || now()[0] !== columns || now()[1] !== newHeight) continue
+          if (high <= low || newHeight > low || old()[0] !== oldColumns || now()[0] !== newColumns || now()[1] !== newHeight) continue
           host.style.width = width - 1 + 'px'
           window.__pixel = () => { host.style.width = width + 'px'; size(width) }
           return (high + low) / 4
         }
       })`)
-      assert.ok(midpoint, 'a width where one pixel changes the old side alone')
+      assert.ok(midpoint, 'one pixel changes only the old height, with unchanged column counts')
       await sleep(500)
       await home(plain, 1)
       const pixel = await pull(plain, 1, 'top', 3 + midpoint / row, { hold: true })
