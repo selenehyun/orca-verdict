@@ -133,7 +133,7 @@ export type CommitTab = { id: string; at: number; split: boolean; lines: Omit<Hi
 
 /** A story's pictures before and after, made by src/screen-maker.ts: `base` and `head` name the files, one alone for a story the other
  *  side does not have. `unstable`: two pictures of one commit differ, so what differs between the commits says nothing. */
-export type MadeScreen = { /** The story's file. */ path: string; name: string; base?: string; head?: string; same?: true; unstable?: true }
+export type MadeScreen = { /** The story's file. */ path: string; name: string; base?: string; head?: string; /** Both PNG encodings are identical. */ same?: true; unstable?: true }
 /** How far the pictures of a Storybook's stories are, for the two commits of a review. */
 export type Making =
   | { state: 'none' }

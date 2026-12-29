@@ -587,8 +587,7 @@ export async function make(o: Order, dir = screensDir()): Promise<MadeScreen[]> 
       }
       shots.push(shot)
     }
-    // What changed is what the person came for.
-    shots.sort((a, b) => o.stories.indexOf(a.path) - o.stories.indexOf(b.path) || rank(a) - rank(b))
+    // The review orders these by its pixel comparison; matching encodings only prove exact equality.
     await writeFile(join(fresh, 'made.json'), JSON.stringify(shots))
     signal.throwIfAborted()
     await rm(join(dir, 'made', o.key), { recursive: true, force: true })
@@ -600,5 +599,4 @@ export async function make(o: Order, dir = screensDir()): Promise<MadeScreen[]> 
     await removeRun(dir)
   }
 }
-const rank = (s: MadeScreen) => (s.same ? 2 : s.unstable ? 1 : 0)
 export const pictureBytes = (key: string, name: string, dir = screensDir()) => readFile(join(dir, 'made', key, name)).catch(() => undefined)

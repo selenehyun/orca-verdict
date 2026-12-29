@@ -9780,6 +9780,10 @@ if (process.argv[5] === 'finding-ask') {
 if (process.argv[5] === 'gh') {
   const fs = await import('node:fs')
   const scene = process.argv[6]
+  if (scene === 'picture-diff') {
+    await (await import('./picture-diff-scene.mjs')).scene({ ev, cdp, sleep, logs, OUT })
+    process.exit(0)
+  }
   const shot = async (name) => { const s = await cdp('Page.captureScreenshot'); fs.writeFileSync(join(OUT, `${process.env.PREFIX ?? 'gh-'}${name}.png`), Buffer.from(s.data, 'base64')); console.log('shot', `${process.env.PREFIX ?? 'gh-'}${name}.png`) }
   const rectOf = (sel, text) => ev(`(() => { for (const e of document.querySelectorAll(${JSON.stringify(sel)})) { if (${JSON.stringify(text ?? '')} && !e.textContent.trim().startsWith(${JSON.stringify(text ?? '')})) continue; const b = e.getBoundingClientRect(); if (!b.width || b.top < 0 || b.bottom > innerHeight - 50) continue; return [b.left + b.width / 2, b.top + b.height / 2] } return null })()`)
   const press = async (sel, text, held) => {

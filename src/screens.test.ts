@@ -47,11 +47,14 @@ test('a UI file has a story when its own is beside it, or one in its folder impo
 })
 
 /** `paint` gives a pixel's grey on each side. */
-const areas = (width: number, height: number, paint: (x: number, y: number) => [number, number], most = 0) => changedAreas(width, height, (top, rows) => {
+const areas = (width: number, height: number, paint: (x: number, y: number) => [number, number], hit = (_x: number, _y: number) => {}, sizes: [[number, number], [number, number]] = [[width, height], [width, height]]) => changedAreas(...sizes, (top, rows) => {
   const sides = [new Uint8ClampedArray(width * rows * 4), new Uint8ClampedArray(width * rows * 4)] as [Uint8ClampedArray, Uint8ClampedArray]
-  for (let i = 0; i < width * rows; i++) paint(i % width, top + Math.floor(i / width)).forEach((grey, side) => sides[side]!.fill(grey, i * 4, i * 4 + 4))
+  for (let i = 0; i < width * rows; i++) paint(i % width, top + Math.floor(i / width)).forEach((grey, side) => {
+    sides[side]!.fill(grey, i * 4, i * 4 + 3)
+    sides[side]![i * 4 + 3] = 255
+  })
   return sides
-}, most)
+}, hit)
 
 test('a renamed picture is one to compare: GitHub calls it unchanged also when it is not', () => {
   assert.equal(isPicture({ path: 'new.png', previousPath: 'old.png', hunks: [], note: 'renamed' }), true)
@@ -73,8 +76,22 @@ test('changed pixels become boxes: near ones one box, far ones their own, cut at
   const at = (...points: [number, number][]) => areas(300, 600, (x, y) => [0, points.some(([a, b]) => a === x && b === y) ? 255 : 0])
   assert.deepEqual(at([10, 10], [25, 10], [100, 500]), [{ x: 8, y: 8, width: 24, height: 8 }, { x: 96, y: 496, width: 8, height: 8 }])
   assert.deepEqual(at([299, 599]), [{ x: 296, y: 592, width: 4, height: 8 }])
-  assert.deepEqual(areas(300, 600, (_, y) => [y < 300 ? 0 : 0, y < 300 ? 0 : 7]), [{ x: 0, y: 296, width: 300, height: 304 }], 'a taller picture: all that came')
-  assert.deepEqual(areas(64, 64, () => [100, 120], 24), [], 'what saving a JPEG again changes')
+})
+
+test('the mask and its areas use the same perceptual threshold and leave blended edges out', () => {
+  assert.deepEqual(areas(8, 8, () => [100, 115]), [])
+  assert.deepEqual(areas(8, 8, () => [100, 118]), [{ x: 0, y: 0, width: 8, height: 8 }])
+  const marked: number[][] = []
+  assert.deepEqual(areas(7, 260, (x, y) => x < 3 ? [0, 0] : x > 3 ? [255, 255] : [90, y === 255 ? 160 : 90], (x, y) => marked.push([x, y])), [])
+  assert.equal(marked.length, 0)
+  assert.deepEqual(areas(3, 260, (_, y) => [255, y === 256 ? 0 : 255], (x, y) => marked.push([x, y])), [{ x: 0, y: 256, width: 3, height: 4 }])
+  assert.deepEqual(marked, [[0, 256], [1, 256], [2, 256]])
+})
+
+test('padding is changed even when the input pixels match, and empty corners on both sides are skipped', () => {
+  const marked: number[][] = []
+  areas(3, 2, () => [255, 255], (x, y) => marked.push([x, y]), [[3, 1], [1, 2]])
+  assert.deepEqual(marked, [[1, 0], [2, 0], [0, 1]])
 })
 
 test('noise all over is a few boxes, not thousands', () => {

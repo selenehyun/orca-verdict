@@ -573,7 +573,18 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 .screens-make > pre { display: flex; flex-direction: column-reverse; max-height: 160px; overflow: auto; margin: 0 0 8px; padding: 8px 12px; border-radius: var(--orca-radius); background: var(--well); font: 11px/1.5 var(--code-font); white-space: pre-wrap; overflow-wrap: anywhere; }
 .screens-frame { background: repeating-conic-gradient(#fff 0 25%, #d0d0d4 0 50%) 0 0 / 16px 16px; /* style-ok: under the clear parts of a picture, the same in both themes, as GitHub has it */ position: relative; width: min(100%, var(--w), calc(var(--screens-h) * var(--ratio))); aspect-ratio: var(--ratio); }
 .screens-frame img { position: absolute; top: 0; left: 0; }
-.screens-area { position: absolute; border-radius: 4px; outline: 2px solid var(--tone-caution); box-shadow: 0 0 0 3px var(--orca-background); }
+.screens-compare .screens-name { flex-basis: 0; }
+.screens-position { align-self: center; padding: 0 5px; white-space: nowrap; }
+@container (max-width: 620px) {
+  .screens-compare .screens-name { flex-basis: 100%; }
+}
+.screens-switch { gap: 6px; }
+.screens-painted > img:first-child { filter: contrast(.76); }
+.screens-paint { position: absolute; inset: 0; background-image: var(--paint); background-size: 100% 100%; pointer-events: none; }
+.screens-shot.screens-crop { display: block; overflow: auto; }
+.screens .screens-crop .screens-frame { width: 100%; }
+.wide .screens .screens-shot.screens-crop { height: min(65vh, 560px); }
+.screens-pixel-guide { position: absolute; left: 0; width: 8px; height: 4px; background: var(--orca-foreground); box-shadow: 0 0 0 1px var(--orca-background); }
 /* Each side is cut at the line, so that nothing of the other shows through a clear picture. */
 .swipe { --cut: calc(var(--split) * 100%); }
 .swipe > div { position: absolute; inset: 0; clip-path: inset(0 calc(100% - var(--cut)) 0 0); }

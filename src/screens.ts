@@ -125,17 +125,67 @@ export async function storiesOf(tree: string[], paths: string[], read: (paths: s
 
 /** A box of changed pixels. */
 export type Area = { x: number; y: number; width: number; height: number }
-/** Where two pictures differ, as few boxes. `read` gives both sides' RGBA of the rows from `y`, `width` pixels wide; a channel may differ
- *  by `most`. It runs in a worker by its own text (editor/screens.tsx), so it uses nothing from outside itself. */
-export function changedAreas(width: number, height: number, read: (y: number, rows: number) => [Uint8ClampedArray, Uint8ClampedArray], most: number): Area[] {
+/** Compare RGBA in strips with one neighbouring row on either side. The worker embeds this function by its text. */
+export function changedAreas(
+  aSize: [number, number], bSize: [number, number],
+  read: (y: number, rows: number) => [Uint8ClampedArray, Uint8ClampedArray],
+  mark: (x: number, y: number) => void,
+): Area[] {
+  const [aw, ah] = aSize, [bw, bh] = bSize
+  const width = Math.max(aw, bw), height = Math.max(ah, bh)
+  const commonWidth = Math.min(aw, bw), commonHeight = Math.min(ah, bh)
+  const distance = (a: Uint8ClampedArray, b: Uint8ClampedArray, i: number, j: number, lumaOnly = false) => {
+    const alpha = a[i + 3]! / 255, beta = b[j + 3]! / 255
+    const r = (a[i]! - 255) * alpha - (b[j]! - 255) * beta
+    const g = (a[i + 1]! - 255) * alpha - (b[j + 1]! - 255) * beta
+    const bDiff = (a[i + 2]! - 255) * alpha - (b[j + 2]! - 255) * beta
+    const y = .29889531 * r + .58662247 * g + .11448223 * bDiff
+    if (lumaOnly) return y
+    const chromaI = .59597799 * r - .27417610 * g - .32180189 * bDiff
+    const chromaQ = .21147017 * r - .52261711 * g + .31114694 * bDiff
+    return .5053 * y * y + .299 * chromaI * chromaI + .1957 * chromaQ * chromaQ
+  }
+  const sameNeighbours = (values: Uint32Array, x: number, y: number, end: number) => {
+    const value = values[y * width + x]
+    let matches = 0
+    for (let ny = Math.max(0, y - 1); ny <= Math.min(end - 1, y + 1); ny++)
+      for (let nx = Math.max(0, x - 1); nx <= Math.min(commonWidth - 1, x + 1); nx++)
+        if ((nx !== x || ny !== y) && values[ny * width + nx] === value && ++matches === 3) return true
+    return false
+  }
+  const smoothed = (source: Uint8ClampedArray, a: Uint32Array, b: Uint32Array, x: number, y: number, end: number) => {
+    // A blended edge sits between two shades and touches a solid shade present on both sides.
+    if (sameNeighbours(a, x, y, end)) return false
+    let low = 0, high = 0, lowAt = 0, highAt = 0
+    const i = y * width + x
+    for (let ny = Math.max(0, y - 1); ny <= Math.min(end - 1, y + 1); ny++) for (let nx = Math.max(0, x - 1); nx <= Math.min(commonWidth - 1, x + 1); nx++) {
+      const j = ny * width + nx
+      if (a[i] === a[j]) continue
+      const yDiff = distance(source, source, i * 4, j * 4, true)
+      if (yDiff < low) (low = yDiff, lowAt = j)
+      if (yDiff > high) (high = yDiff, highAt = j)
+    }
+    const solid = (at: number) => a[at] === b[at] && sameNeighbours(a, at % width, Math.floor(at / width), end) && sameNeighbours(b, at % width, Math.floor(at / width), end)
+    return low < 0 && high > 0 && (solid(lowAt) || solid(highAt))
+  }
   let cell = 8
   let [cols, rows] = [Math.ceil(width / cell), Math.ceil(height / cell)]
   let marked = new Uint8Array(cols * rows)
   for (let top = 0; top < height; top += 256) {
-    const n = Math.min(256, height - top)
-    const [a, b] = read(top, n)
-    for (let y = 0, i = 0; y < n; y++) for (let x = 0; x < width; x++, i += 4) {
-      if (Math.abs(a[i]! - b[i]!) > most || Math.abs(a[i + 1]! - b[i + 1]!) > most || Math.abs(a[i + 2]! - b[i + 2]!) > most || Math.abs(a[i + 3]! - b[i + 3]!) > most) marked[Math.floor((top + y) / cell) * cols + Math.floor(x / cell)] = 1
+    const start = Math.max(0, top - 1)
+    const end = Math.min(height, top + 256)
+    const [a, b] = read(start, Math.min(height, end + 1) - start)
+    const aWords = new Uint32Array(a.buffer, a.byteOffset, a.length / 4)
+    const bWords = new Uint32Array(b.buffer, b.byteOffset, b.length / 4)
+    const lastCommon = Math.min(commonHeight - start, aWords.length / width)
+    for (let y = top; y < end; y++) for (let x = 0; x < width; x++) {
+      const row = y - start, i = row * width + x
+      if (x >= commonWidth || y >= commonHeight) {
+        if ((x < aw && y < ah) === (x < bw && y < bh)) continue
+      } else if (aWords[i] === bWords[i] || distance(a, b, i * 4, i * 4) <= 35215 * .063 ** 2 ||
+        smoothed(a, aWords, bWords, x, row, lastCommon) || smoothed(b, bWords, aWords, x, row, lastCommon)) continue
+      marked[Math.floor(y / cell) * cols + Math.floor(x / cell)] = 1
+      mark(x, y)
     }
   }
   for (;;) {

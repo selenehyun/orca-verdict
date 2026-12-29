@@ -163,7 +163,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
     const inspect = async (where, name) => {
       const found = `document.querySelector(${JSON.stringify(where + ' .swipe')})`
       const result = `document.querySelector(${JSON.stringify(where + ' .screens-name > .gh-hint:last-child')})?.textContent`
-      await wait(`!!(${result})${name === 'vip' ? '?.includes(" · ")' : '?.trim()'}`)
+      await wait(`!!(${result})?.trim()`)
       await press(`${where} [data-anchor^="screens.swipe"]`)
       await wait(`!!${found}?.querySelector('input')`)
       await ev(`${found}.scrollIntoView({block:'center', behavior:'instant'}); true`)
@@ -279,7 +279,8 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   await cdp('Input.dispatchKeyEvent', { type: 'char', text: '\r' })
   await wait(`document.querySelector('${box}').ariaLabel === 'OrderSummary / vip, 바뀐 곳 2'`)
   assert.equal(await focused(), 'screens.next:src/ui/OrderSummary.tsx', 'the focus stays')
-  assert.equal(await text(`${box} .screens-name`), 'OrderSummary / vip 2 / 2 · 바뀐 곳 2')
+  assert.equal(await text(`${box} .screens-name`), 'OrderSummary / vip 바뀐 곳 2')
+  assert.equal(await text(`${box} .screens-position`), '2 / 2')
   await shot('side')
   await ev(`document.querySelector('${button}').focus()`)
   await tab('screens.side')
@@ -295,15 +296,13 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   await press(`${box} [data-anchor^="screens.previous"]`)
   await swipes(box, 'default-1-snap.png') // of two sizes
   await press(`${box} [data-anchor^="screens.next"]`)
-  await press(`${box} [data-anchor^="screens.changes"]`)
-  await wait(`document.querySelectorAll('${box} .screens-area').length === 2`)
-  // The discount row and what moved below it, then the total: inside the card, not all of it.
-  assert.ok(await ev(`(() => { const card = document.querySelector('${box} .screens-frame').getBoundingClientRect(); return [...document.querySelectorAll('${box} .screens-area')].every((a) => { const r = a.getBoundingClientRect(); return r.height < card.height * .6 && r.left > card.left && r.right < card.right }) })()`))
-  await shot('changes')
+  await press(`${box} [data-anchor^="screens.side"]`)
+  await wait(`!!document.querySelector('${box} .screens-paint')`)
+  await shot('painted')
 
   // At full width, and back to the button that opened it.
   await press(`${box} [data-anchor^="screens.wide"]`)
-  await wait(`!document.querySelector('.wide').hidden && document.querySelectorAll('.wide .screens-area').length === 2`)
+  await wait(`!document.querySelector('.wide').hidden && !!document.querySelector('.wide .screens-paint')`)
   await shot('wide')
   await press('.wide [data-anchor^="screens.full.swipe"]')
   await swipes('.wide', 'vip-1-snap.png')
@@ -316,7 +315,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   assert.equal(await ev(`document.querySelector('.wide input[type="range"]').value`), '41')
   await key('Escape', 'Escape')
   await wait(`document.querySelector('.wide').hidden && document.activeElement.dataset.anchor === 'screens.wide:src/ui/OrderSummary.tsx'`)
-  await press(`${box} [data-anchor^="screens.changes"]`)
+  await press(`${box} [data-anchor^="screens.side"]`)
 
   // Read on, then close it from the header that sticks: the code stays. Opened from there, the box is what shows.
   await ev(`document.querySelector('.diff').scrollTop += document.querySelector('${ui} .track').getBoundingClientRect().top + 200`)
@@ -368,7 +367,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   if (process.env.W) assert.equal(unsized, 80)
   await shot('never')
   // What the comparison left out is said: never "no difference" for one it could not see.
-  for (const [path, said] of [['assets/spinner.gif', '첫 장면만 비교했고 같아요'], ['assets/photo.jpg', '작은 색 차이를 빼면 같아요']]) {
+  for (const [path, said] of [['assets/spinner.gif', '첫 장면만 비교했고 같아요'], ['assets/photo.jpg', '바뀐 곳 1']]) {
     await go(path)
     await wait(`document.querySelector('${file(path)} .screens').ariaLabel.endsWith(${JSON.stringify(said)})`)
     assert.ok((await text(`${file(path)} .screens-name`)).endsWith(said))
@@ -399,8 +398,8 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   assert.match(await text(`${file('assets/poster.png')} .screens`), /여기에 표시할 수 없는 이미지/)
   assert.ok(await emptyRoom('assets/poster.png') < 4, 'no empty room beside a side that failed')
   await ev(`document.querySelector('.diff').scrollTop = 0; true`)
-  await wait(`document.querySelectorAll('${box} img').length === 1`)
-  assert.equal(await ev(`document.querySelector('${box} [aria-checked="true"]').innerText`), '바뀐 곳', 'as it was left')
+  await wait(`document.querySelectorAll('${box} img').length === 2`)
+  assert.equal(await ev(`document.querySelector('${box} [role="radio"][aria-checked="true"]').innerText`), '나란히', 'as it was left')
   await go('assets/empty-cart.png')
   const own = `${file('assets/empty-cart.png')} .screens`
   await wait(`!!document.querySelector('${own} [role="alert"] button')`)
