@@ -135,9 +135,6 @@ const asking = {
   }
 }
 
-/** 예제 답. 실제로는 모델이 씁니다. basis는 diff의 줄 그대로여야 제품이 받습니다. */
-const BEHAVIOR = { hunk: 'src/cart.ts#0', basis: '    sum += item.price * item.qty', text: 'Negative quantities used to lower the subtotal, but now count as zero.' }
-
 /** 화면 하나에서 여러 조각을 자릅니다.
  *  box: 네모의 [왼쪽, 위, 오른쪽, 아래]를 정하는 요소. pad: 변마다 바깥으로 넓힐 px. text: 네모 안에 꼭 보여야 할 글자.
  *  marks: 시안이 조각 안에서 다시 짚어야 하는 요소. center: 찍기 전에 화면 가운데로 옮김. */
@@ -204,33 +201,6 @@ const SCREENS = {
   }
 }
 
-SCREENS.pluginPr = {
-  ...SCREENS.pr, w: 2000, h: 785,
-  act: async (p) => {
-    await SCREENS.pr.act(p)
-    // 기본으로 켜진 Changed behavior. README의 좁은 화면에서는 문장이 잘려 여기서만 보여 줍니다. 하네스는 꺼 두므로 켜고, 답 문장만 예제로 줍니다.
-    await p.ev(`(window.__handlers['explain.changedBehavior'] = async () => ({ checks: ${JSON.stringify([BEHAVIOR])} }), orca.settings.set('changedBehavior', true))`)
-    await p.until(`document.querySelector('.changed-behavior-inline')?.checkVisibility()`, '달라진 동작')
-    // 달라진 동작이 오면 목록이 Findings로 바뀝니다. 이 그림은 바뀐 파일 목록을 보여 줍니다.
-    await p.ev(`${anchor('tab.files')}.click()`)
-    await p.until(`${anchor('tab.files')}.getAttribute('aria-selected') === 'true'`, 'Files 탭')
-  },
-  cut: { pr: { ...SCREENS.pr.cut.pr, marks: { thread } } }
-}
-const askLine = `[...document.querySelectorAll(".line-numbers")].find(e => e.checkVisibility() && e.textContent.trim() === "12")`
-SCREENS.pluginAsk = {
-  ...SCREENS.ask, whole: true,
-  cut: {
-    waiting1: SCREENS.ask.cut.waiting1,
-    landed: {
-      box: [askLine, askLine, card, card],
-      pad: [9, 0, 0, 3],
-      act: SCREENS.ask.cut.landed.act,
-      text: [QUESTION, 'The caller keeps the signal', 'Claude', 'Accept', 'Dismiss', 'Comment']
-    }
-  }
-}
-
 // 단순화는 이것뿐입니다: 카드 아래 줄의 안내 문장과 높이 조절 손잡이를 숨겨 버튼이 한 줄에 놓이게 합니다. 창 전체 화면(whole)은 그대로 둡니다.
 const TRIM = '.card-foot .say, .card-foot .spacer, .card-resize { display: none !important }'
 
@@ -238,14 +208,18 @@ const TRIM = '.card-foot .say, .card-foot .spacer, .card-resize { display: none 
 const EXPLAIN = 'Adds up price × quantity. Math.max turns a negative quantity into 0, so a bad row cannot lower the total.'
 
 /** 화면 하나를 띄워 조각을 모두 dir에 씁니다. 조각마다 { width, height, marks }(화면 px)를 돌려줍니다. */
-export async function capture(browser, name, theme, dir) {
-  const f = SCREENS[name]
-  const file = f.file ?? `marketing-${f.seed}${REVIEW_EXT}`
-  if (f.seed) virtual.set(`/scripts/shots/${file}`, JSON.stringify(SEEDS[f.seed]()))
-  const p = await browser.page({ width: f.w, height: f.h, scale: 3, init: captureInit(AT) })
+export async function capture(browser, name, theme, dir, f = SCREENS[name]) {
+  const file = f.file ?? `marketing-${f.seed ?? name}${REVIEW_EXT}`
+  if (f.seed || f.review) virtual.set(`/scripts/shots/${file}`, JSON.stringify(f.review ? f.review() : SEEDS[f.seed]()))
+  const init = f.prepare ? await f.prepare(browser, theme) : f.init ?? ''
+  const stub = init ? `{
+    let handlers
+    Object.defineProperty(window, '__handlers', { configurable: true, get: () => handlers, set: (v) => { handlers = Object.assign(v, window.__extra()) } })
+  }` : ''
+  const p = await browser.page({ width: f.w, height: f.h, scale: 3, init: captureInit(AT, f.whole ? f.css : '') + init + stub })
   try {
     await p.go(`/scripts/shots/index.html?file=${file}&level=${f.level ?? 'off'}&mode=${f.mode ?? 'unified'}&theme=${theme}&locale=en&color=purple&director=${f.director ?? 'off'}&gh=${f.gh ? 'remote' : ''}&rec=readme-pr.rec.json`)
-    await p.until(f.gh ? thread : `document.querySelector('.card, .chip')`, name)
+    await p.until(f.ready ?? (f.gh ? thread : `document.querySelector('.card, .chip')`), name)
     await p.ev(`Promise.all(['400 13px "Verdict Sans"', '600 13px "Verdict Sans"', '400 12px "Verdict Mono"'].map((x) => document.fonts.load(x).then((l) => { if (!l.length) throw new Error('글꼴을 읽지 못했습니다: ' + x) })))`)
     if (!f.whole) await p.ev(`document.head.append(Object.assign(document.createElement('style'), { textContent: ${JSON.stringify(TRIM + (f.css ?? ''))} }))`)
     // Monaco가 문법을 읽기 전에 그린 지운 줄은 색이 없는 채로 남습니다. 문법을 읽은 뒤 보기를 바꿨다 돌아와 다시 그립니다.
@@ -257,7 +231,8 @@ export async function capture(browser, name, theme, dir) {
     await f.act(p)
     await p.still()
     const sizes = {}
-    for (const [cut, { box, pad = [0, 0, 0, 0], text, center, act, keep, marks = {} }] of Object.entries(f.cut)) {
+    const cuts = f.cut ?? { [name]: { box: all('document.body'), text: f.text } }
+    for (const [cut, { box, pad = [0, 0, 0, 0], text, center, act, keep, marks = {} }] of Object.entries(cuts)) {
       if (act) { await act(p); await p.still() }
       if (center) { await p.ev(`${box[0]}?.scrollIntoView({ block: 'center' })`); await p.still() }
       const at = await p.ev(`(() => {
@@ -290,7 +265,7 @@ export async function capture(browser, name, theme, dir) {
       sizes[cut] = { ...(keep && { html: (await p.ev(`${card}.outerHTML`)).replace(/http:\/\/127\.0\.0\.1:\d+/g, '') }), width: clip.width, height: clip.height, marks: await p.ev(`Object.fromEntries(Object.entries({ ${Object.entries(marks).map(([k, v]) => `${k}: ${v}`).join(', ')} }).map(([k, e]) => { const r = e.getBoundingClientRect(); return [k, [r.x - ${clip.x}, r.y - ${clip.y}, r.width, r.height]] }))`) }
     }
     // 밝은 테마의 --orca-* 값은 html의 style에 있으므로 함께 옮깁니다.
-    if (f.cut.asking) sizes.css = await p.ev(`[...document.styleSheets].filter((x) => !x.href).map((x) => [...x.cssRules].map((r) => r.cssText).join('\\n')).filter((x) => /\\.card-head|--orca-ring:/.test(x)).join('\\n') + '\\nhtml {' + document.documentElement.style.cssText + '}'`)
+    if (cuts.asking) sizes.css = await p.ev(`[...document.styleSheets].filter((x) => !x.href).map((x) => [...x.cssRules].map((r) => r.cssText).join('\\n')).filter((x) => /\\.card-head|--orca-ring:/.test(x)).join('\\n') + '\\nhtml {' + document.documentElement.style.cssText + '}'`)
     if (p.errors.length) throw new Error(`${name}: ${p.errors[0]}`)
     return sizes
   } catch (e) {

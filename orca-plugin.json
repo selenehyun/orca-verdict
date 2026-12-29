@@ -4,19 +4,19 @@
   "id": "verdict",
   "name": "Verdict",
   "version": "0.16.0",
-  "description": "Review GitHub pull requests in Orca with everything you need on one screen: the diff, its history, types, images and comments.",
+  "description": "Review GitHub pull requests in one Orca tab, from reading the diff to submitting your review.",
   "author": { "name": "selenehyun", "url": "https://github.com/selenehyun" },
   "repository": "https://github.com/selenehyun/orca-verdict",
   "license": "MIT",
   "icon": "assets/icon.png",
   "cover": { "path": "assets/plugin-page/cover.png", "alt": "Verdict: Review the review. Own the decision. A blocking finding is open below its line of code, with Accept, Dismiss and Comment buttons." },
   "screenshots": [
-    { "path": "assets/plugin-page/pr-dark.png", "alt": "A sample GitHub pull request with changed files, a split diff, and a thread with a pending reply.", "theme": "dark", "caption": "Review a GitHub pull request in Orca." },
-    { "path": "assets/plugin-page/pr-light.png", "alt": "A sample GitHub pull request with changed files, a split diff, and a thread with a pending reply.", "theme": "light", "caption": "Review a GitHub pull request in Orca." },
-    { "path": "assets/plugin-page/explain-dark.png", "alt": "Two selected lines of code with an explanation open beside them.", "theme": "dark", "caption": "Select code to see an explanation." },
-    { "path": "assets/plugin-page/explain-light.png", "alt": "Two selected lines of code with an explanation open beside them.", "theme": "light", "caption": "Select code to see an explanation." },
-    { "path": "assets/plugin-page/ask-dark.png", "alt": "A question and the agent’s reply in the same finding card.", "theme": "dark", "caption": "Ask about a finding and read the reply in the same card." },
-    { "path": "assets/plugin-page/ask-light.png", "alt": "A question and the agent’s reply in the same finding card.", "theme": "light", "caption": "Ask about a finding and read the reply in the same card." }
+    { "path": "assets/plugin-page/pr-dark.png", "alt": "A sample pull request with changed files, a split diff, an open GitHub thread, and Submit review.", "theme": "dark", "caption": "Review the whole pull request in one tab." },
+    { "path": "assets/plugin-page/moved-dark.png", "alt": "The checkout diff highlights a shipping function moved to shipping.ts and marks one edited line.", "theme": "dark", "caption": "Jump between both places and see what changed on the way." },
+    { "path": "assets/plugin-page/formatting-dark.png", "alt": "Folded formatting rows surround the change from 14 days to 7 in invoice.ts.", "theme": "dark", "caption": "Fold formatting changes to keep the real edits in view." },
+    { "path": "assets/plugin-page/line-history-dark.png", "alt": "Line history for the checkout total shows earlier commits and a review comment about rounding.", "theme": "dark", "caption": "Trace the commits and review comments behind a line." },
+    { "path": "assets/plugin-page/images-dark.png", "alt": "Two order summaries show the shipping charge before and after free shipping for VIP customers.", "theme": "dark", "caption": "Compare before and after images side by side." },
+    { "path": "assets/plugin-page/thread-dark.png", "alt": "An open GitHub thread about combining discounts shows a pending reply under the cart diff.", "theme": "dark", "caption": "Read and reply to a GitHub thread beside the code." }
   ],
   "engines": {
     "orca": ">=1.4.276"
