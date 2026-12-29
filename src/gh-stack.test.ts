@@ -111,7 +111,7 @@ test('creating a stack sends only the chosen prefix after a fresh read', async (
       if (args.at(-1) !== 'graphql') return http(200, [])
       const { query } = JSON.parse(body!)
       if (query.includes('pullRequests(states: OPEN')) return candidates(changed ? [...chain, part(74, 'cart/73')] : chain)
-      if (query.includes('bottom: entries') && posted) return graph(stack())
+      if (query.includes('entries(first: 100)') && posted) return graph(stack())
       return http(200, { data: { viewer: { login: 'me' }, repository: { pullRequest: { ...meta, stack: null } } } })
     })
     const offer = await readStackOffer(new GitHub(async (args) => args.at(-1) === 'graphql' ? candidates(chain) : http(200, [])), ref, 'me')
@@ -148,7 +148,7 @@ test('adding above an existing stack sends only the added PR, and a preexisting 
       if (args.at(-1) !== 'graphql') return http(200, [])
       const { query, variables } = JSON.parse(body!)
       if (query.includes('pullRequests(states: OPEN')) return candidates(nodes)
-      if (query.includes('bottom: entries')) {
+      if (query.includes('entries(first: 100)')) {
         if (variables.number === 71) return graph(previous)
         if (sent || already) return graph(stack())
       }
