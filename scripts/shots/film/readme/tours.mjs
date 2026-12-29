@@ -139,13 +139,11 @@ export const tours = {
         await r.drag([x + w * end, y], steps, ms, () => t.until(`(() => {
           const line = ${el('.swipe-ornament')}, b = line.getBoundingClientRect()
           const style = getComputedStyle(line, '::before'), at = parseFloat(style.left) + parseFloat(style.width) / 2
-          if (!(Math.abs(at / b.width - ${end}) < .08)) return false
-          const images = line.parentElement.children, frame = line.closest('.screens-shot').getBoundingClientRect()
-          const top = Math.max(b.top, frame.top, 0), bottom = Math.min(b.bottom, frame.bottom, innerHeight)
-          return [top + 2, (top + bottom) / 2, bottom - 2].every((y) => [-2, 2].every((dx, i) => {
-            const hits = document.elementsFromPoint(b.x + at + dx, y)
-            return hits.includes(images[i]) && !hits.includes(images[1 - i])
-          }))
+          const [before, after] = line.parentElement.children
+          const split = line.parentElement.querySelector('input').valueAsNumber
+          return Math.abs(at / b.width - ${end}) < .08 && Math.abs(at - b.width * split / 100) < 1
+            && getComputedStyle(before).clipPath === 'inset(0px ' + (100 - split) + '% 0px 0px)'
+            && getComputedStyle(after).clipPath === 'inset(0px 0px 0px ' + split + '%)'
         })()`, `Image split line and clipped edges differ at ${end * 100}%`))
       }
       await t.mouse('mouseReleased', [x + w * .8, y])
