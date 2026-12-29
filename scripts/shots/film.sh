@@ -1,5 +1,4 @@
 #!/bin/sh
-# Shoot with the real editor bundle; render only where the workflow installs HyperFrames.
 set -eu
 cd "$(dirname "$0")/../.."
 name=${1:-demo}
@@ -42,11 +41,8 @@ publish() {
   [ -z "$stopped" ] || exit 143
   return 1
 }
-cd "$work"
-if [ -e old ]; then echo "Recover $work/old before filming again." >&2; exit 1; fi
-rm -rf main.js pics composition stage commit.txt chrome.txt stream.json frames.log
-mkdir pics stage
-cd ../..
+if [ -e "$work/old" ]; then echo "Recover $work/old before filming again." >&2; exit 1; fi
+(cd "$work"; rm -rf main.js pics composition stage commit.txt chrome.txt stream.json frames.log; mkdir pics stage)
 git rev-parse HEAD > "$work/commit.txt"
 # Let the foreground npm or render tools finish before releasing the lock.
 SHOTS_DIR="$work" run sh -c 'trap "exit 143" TERM; sh scripts/shots/build.sh'

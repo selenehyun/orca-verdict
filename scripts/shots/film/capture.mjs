@@ -7,7 +7,6 @@ export function fonts(p, faces = ['400 13px "Verdict Sans"', '600 13px "Verdict 
 export function tools(p) {
   const mouse = (type, [x, y], o = {}) => p.cdp('Input.dispatchMouseEvent', { type, x, y, button: type === 'mouseMoved' ? 'none' : 'left', buttons: type === 'mousePressed' ? 1 : 0, clickCount: type === 'mouseMoved' ? 0 : 1, ...o })
   const { until } = p
-  /** The middle of a word in the first line on screen that holds the text. */
   const word = async (text, word = text) => {
     const at = `(() => {
       for (const line of document.querySelectorAll('.view-line')) {
