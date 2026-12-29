@@ -178,6 +178,8 @@ declare function setImmediate(fn: (value?: unknown) => void): unknown
 declare var process: {
   arch: string
   kill(pid: number, signal?: 'SIGTERM' | 'SIGKILL' | 0): true
+  getgid?(): number
+  getegid?(): number
   getuid?(): number
   geteuid?(): number
   uptime(): number
