@@ -282,11 +282,11 @@ ws.onmessage = (m) => {
   if (d.method === 'Runtime.exceptionThrown') logs.push('EXC ' + d.params.exceptionDetails.exception?.description + ' @' + JSON.stringify(d.params.exceptionDetails.stackTrace?.callFrames?.slice(0, 3).map((f) => f.functionName + ':' + f.lineNumber)))
 }
 // A hung or dead Chrome never answers: fail the run instead of waiting forever (the longest page wait is 20 s).
-let cdp = (method, params = {}) => new Promise((r) => {
+let cdp = (method, params = {}, target = sessionId) => new Promise((r) => {
   const i = ++id
   const t = setTimeout(() => (console.error(`CDP ${method} got no answer in 60 s`), process.exit(1)), 60_000)
   waits.set(i, (d) => (clearTimeout(t), waits.delete(i), r(d.result)))
-  ws.send(JSON.stringify({ id: i, method, params, sessionId }))
+  ws.send(JSON.stringify({ id: i, method, params, sessionId: target ?? undefined }))
 })
 const ev = async (expr) => {
   const { result, exceptionDetails } = await cdp('Runtime.evaluate', { expression: expr, awaitPromise: true })
@@ -393,8 +393,8 @@ await cdp('Page.enable')
 if (process.env.TRACE) {
   const { passing, traced, traceEnd } = await import('./trace.mjs')
   sleep = passing(cdp, sleep)
-  cdp = await traced(process.env.TRACE, cdp)
-  traceEnd(process.env.TRACE, port, ws, chrome)
+  cdp = await traced(process.env.TRACE, cdp, () => sessionId)
+  traceEnd(process.env.TRACE, ws, chrome)
 }
 if (process.env.SELECTION_REDUCED || process.argv[5] === 'parts') await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
 await cdp('Emulation.setDeviceMetricsOverride', { width: Number(process.env.W ?? 1400), height: process.argv[5] === 'order' && process.argv[6] === 'short' ? 320 : process.argv[5] === 'finding-height' ? 1100 : process.argv[5]?.match(/^tabswitch(-first)?$/) ? 520 : 900, deviceScaleFactor: Number(process.env.DSF ?? 1), mobile: false })
@@ -6916,9 +6916,13 @@ if (process.argv[5] === 'hint-line') {
         setTimeout(() => { window.__hintReadAfterFocus = true })
         return answer
       }
+      const now = Date.now
+      Date.now = () => now() + 1500 // Focus comes after the change-read throttle.
+      window.__restoreHintClock = () => { Date.now = now }
       window.dispatchEvent(new Event('focus'))
     })()`)
     await until('window.__hintReadAfterFocus', 'focus checks for new changes')
+    await ev('window.__restoreHintClock()')
     assert.equal(await ev(`!!document.querySelector('.delta')`), false, 'Clear still leaves the line after focus')
     console.log('PASS N through the new things')
   } else if (process.argv[6] === 'came') {
@@ -7096,6 +7100,7 @@ if (process.argv[5] === 'header') {
   }
   const en = process.env.LOC === 'en'
   const working = en ? 'Sent · claude working' : '전달 완료 · claude 작업 중'
+  const sent = en ? 'Sent' : '전달 완료'
   const done = en ? 'Done' : '완료'
   const resend = en ? 'Resend 1 change' : '변경 1개 다시 보내기'
   const request = en ? 'Request another review' : '리뷰 다시 요청'
@@ -7142,11 +7147,23 @@ if (process.argv[5] === 'header') {
   const url = await ev('location.href')
   const { targetId } = await cdp('Target.createTarget', { url: 'about:blank' })
   const second = (await cdp('Target.attachToTarget', { targetId, flatten: true })).sessionId
-  sessionId = second
+  const useTab = async (tab) => {
+    sessionId = tab
+    await cdp('Page.bringToFront')
+  }
+  await useTab(second)
   await cdp('Runtime.enable')
+  if (process.env.TRACE) {
+    await cdp('Page.enable')
+    await (await import('./trace.mjs')).tracePage(cdp)
+  }
+  await cdp('Emulation.setDeviceMetricsOverride', { width: Number(process.env.W ?? 1400), height: 900, deviceScaleFactor: Number(process.env.DSF ?? 1), mobile: false })
   await cdp('Page.navigate', { url })
-  await until(`!!document.querySelector('.top h1') && !!window.__replace`, 'the second tab did not load')
-  sessionId = undefined
+  const drawn = `!!document.querySelector('.top h1') && document.querySelector('.modified .view-line > span')?.checkVisibility()`
+  await until(`${drawn} && !!window.__replace && ${!process.env.TRACE || '!!window.__trace'}`, 'the second tab did not draw its review')
+  await useTab(undefined)
+  await until(`${drawn} && document.visibilityState === 'visible'`, 'the first tab did not show its review again')
+  await expectHeader(working)
   const dismissed = { ...send(reduce(over, { type: 'dismiss', ids: [id], reason: 'intended', at: T[2] }).review, T[2]), status: 'done' }
   await show({ ...dismissed, handoff: over.handoff })
   await expectHeader(null, null, resend)
@@ -7158,11 +7175,11 @@ if (process.argv[5] === 'header') {
   assert.equal(await ev('window.__again'), 0, 'the tab result cannot start another review before the file catches up')
   const both = async (r, label, next) => {
     for (const tab of [undefined, second]) {
-      sessionId = tab
+      await useTab(tab)
       await show(r)
       await expectHeader(label, next)
     }
-    sessionId = undefined
+    await useTab(undefined)
   }
   await both(dismissed, done, request)
   const when = '2026-12-21T09:30:00Z'
@@ -7171,7 +7188,18 @@ if (process.argv[5] === 'header') {
   const late = { id: 'late-header', from: 'agent', at: '2026-12-21T09:35:00Z', text: 'An answer to an older question.' }
   const asked = { ...next, findings: next.findings.map((f, i) => i === 1 ? { ...f, thread: [...f.thread, late] } : f) }
   assert.equal(asked.status, 'submitted')
-  await both(asked, working, null)
+  const retryAt = Date.parse(when) + 120_000
+  for (const tab of [undefined, second]) {
+    await useTab(tab)
+    // Trace advances Date.now by steps, not by the two minutes since the hand-off.
+    await ev(`Date.now = () => ${retryAt - 1000}`)
+    await show(asked)
+    await expectHeader(working)
+    assert.equal(await sendText(), sent, 'the unanswered question cannot be retried before two minutes')
+    await ev(`Date.now = () => ${retryAt}`)
+    await until(`document.querySelector('${sendBtn}')?.firstChild.textContent === ${JSON.stringify(retry)}`, 'the unanswered question cannot be retried after two minutes')
+  }
+  await useTab(undefined)
   assert.equal(await sendText(), retry)
   assert.equal(await ev(`document.querySelector(${JSON.stringify(sendBtn)}).ariaLabel`), `${retry} · ${question}`)
   await press(sendBtn)
