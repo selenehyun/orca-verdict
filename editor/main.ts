@@ -3150,6 +3150,11 @@ let resizeFrame = 0
 let laidOutWidth = innerWidth
 let laidOutDiffWidth = 0
 let resizeVersion = 0
+let resumeMoved: (() => void) | undefined
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) reviewMoved?.()
+  else resumeMoved?.()
+})
 let wasHidden = false
 const diffResize = new ResizeObserver(() => {
   cancelAnimationFrame(resizeFrame)
@@ -3170,6 +3175,7 @@ const diffResize = new ResizeObserver(() => {
     laidOutWidth = innerWidth
     laidOutDiffWidth = diffEl.clientWidth
     resizeVersion++
+    resumeMoved?.()
     if (diffEl.clientHeight && resumeFarTravel) {
       const resume = resumeFarTravel
       resumeFarTravel = undefined
@@ -3317,8 +3323,9 @@ export function travelToLine(path: string, side: 'old' | 'new', line: number, ar
   let animated = false
   let rendered: { top: number; layout: number; editor: LineAt['s']['editor'] } | undefined
   let frame = 0
-  let timer = 0
-  let landUntil = moved.pressed + 6000
+  const landUntil = moved.pressed + 6000
+  // Reserve one frame to reveal the prepared scene.
+  const revealBy = moved.pressed + 110
   const { overflowAnchor, opacity } = diffEl.style
   const clean = () => {
     picture?.cleanup()
@@ -3332,7 +3339,7 @@ export function travelToLine(path: string, side: 'old' | 'new', line: number, ar
     clean()
     taken.abort()
     cancelAnimationFrame(frame)
-    clearTimeout(timer)
+    if (resumeMoved === finish) resumeMoved = undefined
     if (travelling === cancel) travelling = undefined
     if (reviewMoved === interrupt) reviewMoved = undefined
   }
@@ -3366,24 +3373,28 @@ export function travelToLine(path: string, side: 'old' | 'new', line: number, ar
     at.s.editor!.getModifiedEditor().render(true)
     rendered = { top: diffEl.scrollTop, layout: resizeVersion, editor: at.s.editor }
   }
-  const later = (fn: FrameRequestCallback) => {
-    if (document.hidden) timer = window.setTimeout(() => fn(performance.now()), 50)
-    else frame = requestAnimationFrame(fn)
+  const later = (fn: FrameRequestCallback) => { frame = requestAnimationFrame(fn) }
+  const waitToLand = () => {
+    if (!innerWidth || !diffEl.clientWidth || !diffEl.clientHeight || document.hidden) {
+      taken.abort()
+      resumeMoved = finish
+    } else later(() => finish())
   }
-  const finish = () => {
+  const finish = (prepared?: NonNullable<ReturnType<typeof target>>) => {
+    if (resumeMoved === finish) resumeMoved = undefined
     clean()
-    if (!valid() || walk || (!document.hidden && performance.now() > landUntil)) return cancel()
+    if (!valid() || walk || performance.now() > landUntil) return cancel()
     try {
-      if (resizeFrame || laidOutWidth !== innerWidth || laidOutDiffWidth !== diffEl.clientWidth) return later(finish)
-      const place = target()
-      if (!place) return later(finish)
+      if (resizeFrame || laidOutWidth !== innerWidth || laidOutDiffWidth !== diffEl.clientWidth) return waitToLand()
+      const place = prepared ?? target()
+      if (!place) return waitToLand()
       scroll(place)
       const button = place.button
       button.closest<HTMLElement>('.moved-title')!.style.visibility = ''
       const view = diffEl.getBoundingClientRect(), box = button.getBoundingClientRect()
       if (!box.height || box.top < view.top || box.bottom > view.bottom) {
         screenTop = undefined
-        return later(finish)
+        return waitToLand()
       }
       if (!animated) arriving(place.at)
       cancel()
@@ -3396,18 +3407,17 @@ export function travelToLine(path: string, side: 'old' | 'new', line: number, ar
   }
   function interrupt() {
     if (!valid()) return cancel()
-    if (taken.signal.aborted) return
+    if (travelling !== cancel) return
     arriveOnly = true
     cancelAnimationFrame(frame)
-    clearTimeout(timer)
     clean()
-    // The initiating input and any resize or review redraw get to finish before we measure.
-    later(finish)
+    if (document.hidden) finish()
+    else waitToLand()
   }
   let screenTop: number | undefined
   try {
     try {
-      picture = moved.picture?.()
+      if (performance.now() <= revealBy - 17) picture = moved.picture?.()
       screenTop = picture?.screenTop
     } finally {
       open()
@@ -3426,29 +3436,23 @@ export function travelToLine(path: string, side: 'old' | 'new', line: number, ar
       }
     }, { capture: true, passive: type !== 'keydown', signal: taken.signal })
   }
-  document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) landUntil = performance.now() + 6000
-    if (document.hidden || arriveOnly) interrupt()
-  }, { signal: taken.signal })
   const cover = () => {
     picture!.cover()
     frozen = true
     diffEl.style.overflowAnchor = 'none'
     diffEl.style.opacity = '0'
   }
-  // Main starts its scroll after 80 ms of stillness. Reserve one frame to reveal the prepared scene.
-  const revealBy = moved.pressed + 110
   const step = (now: number) => {
     if (!valid() || now - moved.pressed > 6000) return cancel()
-    if (!picture) return finish()
+    if (!picture || document.hidden || !innerWidth || !diffEl.clientWidth || !diffEl.clientHeight) return finish()
     try {
       const place = target()
       if (!place || resizeFrame || laidOutWidth !== innerWidth || laidOutDiffWidth !== diffEl.clientWidth) return later(step)
+      if (performance.now() > revealBy - 17) return finish(place)
       cover()
       scroll(place)
-      // Keep the old picture for one paint if the full transition is over budget.
-      const paint = performance.now() <= revealBy - 17 && picture.prepare(place.at.s)
-      if (!paint || performance.now() > revealBy) return later(finish)
+      const paint = picture.prepare(place.at.s)
+      if (!paint || performance.now() > revealBy) return finish(place)
       const start = performance.now()
       animated = true
       const move = (time: number) => {
@@ -3456,7 +3460,7 @@ export function travelToLine(path: string, side: 'old' | 'new', line: number, ar
         try {
           const part = Math.max(0, Math.min(1, (time - start) / TRAVEL_MS))
           paint(part)
-          later(part === 1 ? finish : move)
+          later(part === 1 ? () => finish() : move)
         } catch (error) {
           console.warn('Could not animate moved code', error)
           interrupt()

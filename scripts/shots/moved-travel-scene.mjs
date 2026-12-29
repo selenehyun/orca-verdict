@@ -115,16 +115,17 @@ export async function scene({ ev, cdp, click, key, sleep, mode, logs }) {
       if (action === 'click') await click(left + 20, top + 200)
       if (action === 'again') await press(to)
       if (action === 'resize') await cdp('Emulation.setDeviceMetricsOverride', { width: width - 30, height: 900, deviceScaleFactor: 1, mobile: false })
-      if (action === 'hidden-wait') await ev(`(() => {
-        // Background tabs stop receiving frames. Hide after a wheel already removed the picture.
-        const frame = window.requestAnimationFrame
-        window.requestAnimationFrame = () => 0
-        dispatchEvent(new WheelEvent('wheel'))
-        window.__cleanBeforeHidden = !${moving}
-        Object.defineProperty(document, 'hidden', { value: true, configurable: true })
-        document.dispatchEvent(new Event('visibilitychange'))
-        window.requestAnimationFrame = frame
-      })()`)
+      if (action === 'hidden-wait') {
+        await ev(`(() => {
+          ${pane}.style.display = 'none'
+          Object.defineProperty(document, 'hidden', { value: true, configurable: true })
+          dispatchEvent(new WheelEvent('wheel'))
+          document.dispatchEvent(new Event('visibilitychange'))
+        })()`)
+        await clean()
+        assert.deepEqual(await ev(`[${pane}.clientWidth, ${pane}.clientHeight, ${to} === document.activeElement]`), [0, 0, false])
+        await ev(`${pane}.style.display = ''`)
+      }
       if (action === 'hidden') await ev("Object.defineProperty(document, 'hidden', { value: true, configurable: true }); document.dispatchEvent(new Event('visibilitychange'))")
       if (action === 'revision') await ev(`window.__replace(${JSON.stringify(JSON.stringify({
         ...existing, findings: [], files: fixture(kind), repo: { ...existing.repo, head: 'b'.repeat(40), headSha: 'b'.repeat(40) }
@@ -136,7 +137,6 @@ export async function scene({ ev, cdp, click, key, sleep, mode, logs }) {
       }
       await clean(action === 'again' ? from : to)
       if (action === 'error') assert.equal(await ev('window.__travelError'), true)
-      if (action === 'hidden-wait') assert.equal(await ev('window.__cleanBeforeHidden'), true)
       if (action === 'hidden' || action === 'hidden-wait') await ev("delete document.hidden; document.dispatchEvent(new Event('visibilitychange'))")
       if (action !== 'again') {
         await press(to)
