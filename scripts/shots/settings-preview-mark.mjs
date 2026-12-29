@@ -31,16 +31,26 @@ export async function moveMark(ev, selector, reduced = false) {
     const target = document.querySelector(${JSON.stringify(selector)})
     const start = mark.getBoundingClientRect()
     const top = target.closest('.ed-part')?.getBoundingClientRect().top ?? target.getBoundingClientRect().top
-    target.focus({ preventScroll: true })
-    await new Promise(requestAnimationFrame)
-    const [animation] = mark.getAnimations()
-    if (animation) {
+    let animation
+    const animate = mark.animate
+    mark.animate = (...args) => {
+      animation = animate.apply(mark, args)
+      animation.pause()
       animation.currentTime = animation.effect.getTiming().duration / 2
+      return animation
+    }
+    try {
+      target.focus({ preventScroll: true })
       await new Promise(requestAnimationFrame)
+    } finally {
+      delete mark.animate
     }
     const middle = mark.getBoundingClientRect()
     const same = mark === document.querySelector('.settings-preview-mark')
-    if (animation) await animation.finished
+    if (animation) {
+      animation.play()
+      await animation.finished
+    }
     const end = mark.getBoundingClientRect()
     return { same, moved: Math.abs(start.top - end.top) > 1, atTarget: Math.abs(end.top - top) < 0.02, animated: !!animation,
       between: middle.top > Math.min(start.top, end.top) && middle.top < Math.max(start.top, end.top),
