@@ -83,6 +83,11 @@ const candidates = (nodes: ReturnType<typeof part>[], viewerPermission = 'WRITE'
   viewer: { login: 'me' },
   repository: { viewerPermission, isArchived: false, defaultBranchRef: { name: 'main' }, pullRequests: { nodes, pageInfo: { hasNextPage: false } } }
 } })
+const stackResource = (numbers: number[]) => ({
+  id: 123, number: 70, node_id: 'STACK_70', url: 'https://api.github.com/repos/sample/cart/stacks/70',
+  base: { ref: 'main' }, open: true, created_at: '2026-12-28T02:00:00Z',
+  pull_requests: numbers.map((number) => ({ number, state: 'open', draft: false, merged_at: null, head: { ref: `cart/${number}`, sha: head } }))
+})
 const chain = [part(71, 'main'), part(72, 'cart/71'), part(73, 'cart/72')]
 
 test('a stack offer needs write access and a unique, same-repository chain', async () => {
@@ -106,7 +111,7 @@ test('creating a stack sends only the chosen prefix after a fresh read', async (
         assert.equal(changed, false)
         assert.deepEqual(JSON.parse(body!), { pull_requests: [71, 72] })
         posted = true
-        return http(201, { number: 70, pull_requests: [{ number: 71 }, { number: 72 }] })
+        return http(201, stackResource([71, 72]))
       }
       if (args.at(-1) !== 'graphql') return http(200, [])
       const { query } = JSON.parse(body!)
@@ -143,7 +148,7 @@ test('adding above an existing stack sends only the added PR, and a preexisting 
         sent = true
         if (phase === 'collision') return http(422, { message: 'Already in a stack' })
         if (phase === 'lost') return { code: 1, stdout: '', stderr: 'connection lost' }
-        return http(200, { number: 70, pull_requests: [{ number: 71 }, { number: 72 }] })
+        return http(200, stackResource([71, 72]))
       }
       if (args.at(-1) !== 'graphql') return http(200, [])
       const { query, variables } = JSON.parse(body!)

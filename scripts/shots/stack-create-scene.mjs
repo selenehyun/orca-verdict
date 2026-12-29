@@ -34,6 +34,12 @@ export async function scene({ ev, cdp, conversation, key, sleep, OUT, mode }) {
     const mutate = window.__handlers['gh.mutate']
     window.__handlers['gh.mutate'] = async (input) => {
       if (input.mutation.op !== 'createStack') return mutate(input)
+      window.__createAttempts = (window.__createAttempts ?? 0) + 1
+      if (window.__refuseStack) throw new Error('\u2063i18n:gh.err.invalid' + JSON.stringify({ detail: 'GitHub refused the stack' }))
+      if (window.__loseStack) {
+        window.__handlers['gh.stackOffer'] = async () => ({})
+        throw new Error('\u2063i18n:gh.err.unknownOutcome' + JSON.stringify({ detail: 'create stack' }))
+      }
       window.__createdThrough = input.mutation.through
       const stack = { ...offer, number: 1, entries: offer.entries.slice(0, 2), target: 'cart/subtotal', readOnly: false, queued: false }
       window.__handlers['gh.stack'] = async () => ({ stack })
@@ -60,7 +66,12 @@ export async function scene({ ev, cdp, conversation, key, sleep, OUT, mode }) {
   await press(anchor('stack.offer'))
   await press(anchor('stack.exclude'))
   await until('document.querySelectorAll(".stack-dialog .stack-entry").length === 2')
+  await ev('window.__refuseStack = true')
   await press(anchor('stack.create'))
-  await until('window.__createdThrough === window.__gh.pr.number')
-  await until(`!${has('.stack-dialog')} && ${has(anchor('stack.position'))}`)
+  await until('document.querySelector(".stack-dialog [role=alert]")?.textContent.includes("GitHub refused the stack")')
+  assert.equal(await ev('window.__createAttempts'), 1)
+  await ev('window.__refuseStack = false; window.__loseStack = true')
+  await press(anchor('stack.create'))
+  await until(`!${has('.stack-dialog')} && !${has(anchor('stack.offer'))}`)
+  assert.equal(await ev('window.__createAttempts'), 2)
 }
