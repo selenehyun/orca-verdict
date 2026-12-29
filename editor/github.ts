@@ -9,6 +9,7 @@ import { syntaxLanguage } from './diff'
 import type { AgentChoice, AgentModel, AgentPicker, ChangeDelivery, ChangeStep, ChangeTarget, GhQuestion as Asked, GhSending, GhTurn as Turn, GhView } from '../src/protocol'
 import { MCP_NAME } from '../src/build.mjs'
 import { anchorLine, ASKS_DESK, carryReview, changedFiles, codeLink, diffKey, diffSource, editSpan, replyRequest, samePr, showsAnchor, commentTime, conversationOf, fitted, hunkTail, lineNow, usedPaths, whichPrs, carryAnchor, carryReturnLine, diffAt, diffDiffers, findingDraft, isOwn, joinThreads, jsonSize, sideText, hunkView, oldAnchor, parsePrInput, placeThread, rangeEnds, threadLines, unsentComments, type GhComment, type GhLoad, type GhThread, type LineAnchor, type Placement, type DiffSide, type PostsFailed, type LostMerge, type MergeInfo, type MergeMethod, type PrChoice, type ThreadState, type ViewedState, withSaved, isAsk } from '../src/gh-model'
+import { stackScope, type PrStack, type StackMergeResult } from '../src/gh-model'
 import type { Applied, Mutation } from '../src/github'
 import { routeMode, answerPlaces as blockPlaces, answerRefs, citationPlace, type CitationOrigin, type CitationPlace, citationRevision, diagramRefs, mermaidSourceRefs } from '../src/explain'
 import { diagramSource } from '../src/diagram-source'
@@ -1275,6 +1276,7 @@ async function readPr(full: boolean, mode: 'restore' | 'force') {
     const retryViewed = reconcileViewed(next, got, no)
     const waited = (desk.submitOpen || !!mergeHere()) && settling()
     if (applyLoad(next, got, r()!, all) || wasProvisional || waited) host.render()
+    void readStackHere()
     mergeReading = readMergeInfo()
     if (stale || retryViewed) void refresh(!!stale, 'force')
   } catch (e) {
@@ -1759,7 +1761,7 @@ export const cardLeft = (thread: string) => redrawDraft(desk, `reply:${thread}`)
 /** The one place a write leaves from. `from`: the desk its button was drawn for. */
 function write(from: Desk, label: string, m: Mutation, draftKey?: string, done?: () => void) {
   const review = r()
-  if (busy || !active() || !load || !review || pending.busy(chooseKey()) || ((m.op === 'submit' || m.op === 'discard' || m.op === 'merge') && settling())) return
+  if (busy || !active() || !load || !review || pending.busy(chooseKey()) || ((m.op === 'submit' || m.op === 'discard' || m.op === 'merge' || m.op === 'mergeStack') && settling())) return
   if (provisional) return host.flash(t('gh.notReady'))
   // Drawn for another PR or account than the one loaded: never sent there.
   if (from !== desk) return host.flash(t('gh.prLoading'))
@@ -1838,6 +1840,13 @@ async function send(from: Desk, m: Mutation, draftKey?: string, done?: () => voi
   try {
     if (!writable) throw new Error(checkoutFailure?.message ?? coded('gh.resolvedReadOnly'))
     const out = await answered((again) => sent('gh.mutate', { ...seen, ...(again ? { again } : {}) }, LONG))
+    if (m.op === 'mergeStack') {
+      if (out.stackResult && from === desk && stackRead?.key === stackKey()) stackRead = { ...stackRead!, result: out.stackResult }
+      if (out.stackChanged !== undefined) {
+        if (from === desk && stackRead?.key === stackKey()) stackRead = { key: stackKey()!, stack: out.stackChanged ?? undefined }
+        tell(coded('gh.merge.why.changed'))
+      }
+    }
     // Where the draft is now: another diff may have moved its box meanwhile, next to text already there (carryBoxes).
     const at = draftKey ? from.inflight : undefined
     const now = at ? from.drafts.get(at.key) : undefined
@@ -1861,6 +1870,9 @@ async function send(from: Desk, m: Mutation, draftKey?: string, done?: () => voi
     if (!put(out, saw)) await refresh(false)
   } catch (e) {
     const merged = () => from === desk && loadHere()?.pr.state === 'MERGED'
+    if (m.op === 'mergeStack') {
+      if (from === desk) void readStackHere()
+    }
     if (m.op === 'merge') {
       const lost = codeOf(why(e)) === 'gh.err.unknownOutcome'
       if (lost) {
@@ -2702,6 +2714,47 @@ export function viewedToggle(path: string) {
 }
 
 // ---- merge ----
+let stackRead: { key: string; stack?: PrStack; result?: StackMergeResult } | undefined
+let stackLoad = 0
+let stackTimer = 0
+const stackKey = () => active() && load ? JSON.stringify([load.key, load.pr.headSha, load.pr.baseRef]) : undefined
+const stackHere = () => stackRead?.key === stackKey() ? stackRead : undefined
+async function readStackHere() {
+  const key = stackKey()
+  if (!key || !load) return
+  clearTimeout(stackTimer)
+  const run = ++stackLoad
+  const got = await frameRequest('gh.stack', { key: load.key }).catch(() => undefined)
+  if (run !== stackLoad || key !== stackKey()) return
+  const previous = stackRead
+  stackRead = { key, ...(got ?? (previous?.key === key ? previous : {})) }
+  if (stackRead.result?.status === 'pending') stackTimer = window.setTimeout(() => void readStackHere(), 5_000)
+  if (JSON.stringify(previous) !== JSON.stringify(stackRead)) host.render()
+}
+function stackMergeView() {
+  const current = stackHere()
+  const stack = current?.stack
+  const result = current?.result
+  if (!stack && !result) return
+  const pr = load!.pr
+  const entries = stack ? stackScope(stack, pr.number) : []
+  const why = stack?.block
+  const status = result?.status
+  const note = status === 'merged' ? (result?.merged?.length ? t('gh.stack.merged', { prs: result.merged.map((n) => `#${n}`).join(', ') }) : t('gh.pr.merged'))
+    : status === 'enqueued' || stack?.queued ? t('gh.merge.queued')
+    : status === 'pending' || busy === 'mergeStack' ? t('gh.sending')
+    : status === 'unknown' ? t('gh.merge.why.unknown')
+    : status === 'failed' ? t('gh.stack.failed', { reason: result?.message ?? '' })
+    : !headMatches() ? t('gh.merge.why.moved')
+    : stack?.readOnly ? t('gh.stack.readOnly')
+    : why ? `#${why.pr} · ${why.reason === 'draft' || why.reason === 'closed' ? t(`gh.pr.${why.reason}`) : why.reason === 'checks' ? t('gh.stack.checks') : t(`gh.merge.why.${why.reason}`)}` : ''
+  const off = !!note || !!busy || settling()
+  const on = desk
+  return { stack, entries, note, off, current: pr.number, merge: () => {
+    if (!stack || off || stack !== stackHere()?.stack) return
+    void write(on, 'mergeStack', { op: 'mergeStack', stack })
+  } }
+}
 /** What GitHub said of merging the PR as loaded (`key`), or why it could not be read. */
 let merge: { key: string; info?: MergeInfo; unapproved?: true; error?: string } | undefined
 let mergeReading: Promise<void> | undefined
@@ -2756,6 +2809,7 @@ export const mergeHere = () => (merge && merge.key === mergeKey() && (merge.info
 const mergeMethod = (info: MergeInfo) => info.methods.find((x) => x === desk.mergeMethod) ?? info.method
 /** Why it cannot be merged now, in words. */
 export const mergeBlock = (info: MergeInfo) =>
+  stackHere()?.stack ? t('gh.merge.why.changed') :
   !headMatches() || info.head !== load!.pr.headSha || (load!.pr.baseRef && info.base !== load!.pr.baseRef) ? t('gh.merge.why.moved')
     : info.block ? t(`gh.merge.why.${info.block.why}`, { n: info.block.n ?? 0 }) : ''
 const openPrPage = () => void orca.shell?.openExternal(load!.pr.url).catch(() => null)
@@ -2765,6 +2819,7 @@ export const focusMerge = () => focusSoon(() => (document.querySelector<HTMLElem
 export const mergedHere = (url: string) => { if (load?.pr.url === url) load = { ...load, pr: { ...load.pr, state: 'MERGED' } } }
 /** The header's merge action (header.tsx); `main`: it is the PR's main action now, and submitting a review an ordinary one. `note`: why it cannot be merged. */
 function mergeAction() {
+  if (!stackHere() || stackHere()?.stack || stackHere()?.result) return
   const { info, unapproved, error } = mergeHere() ?? {}
   if (mergeKey() && desk.mergeLost) return { main: false, note: t('gh.merge.why.unknown'), role: 'status' }
   if (error || unapproved) return { main: false, note: error ? textOf(error) : t('gh.merge.unapproved') }
@@ -2849,7 +2904,9 @@ function header() {
   const was = document.activeElement?.closest('.gh-pr') ? (document.activeElement as HTMLElement).dataset.anchor : undefined
   if (was) queueMicrotask(() => document.activeElement === document.body && (document.querySelector<HTMLElement>(`.gh-pr [data-anchor="${was}"]`) ?? document.querySelector<HTMLElement>('[data-anchor="btn.ghPr"]'))?.focus({ preventScroll: true }))
   return {
-    pr, openPrPage, merging: mergeAction(), busy: !!busy, count: pr.pending?.count ?? 0,
+    pr, openPrPage, merging: mergeAction(), stack: stackHere()?.stack,
+    openStackPr: (number: number) => void tab('gh.openPr', { url: `${pr.owner}/${pr.repo}#${number}` }, LONG).catch((e) => host.flash(textOf(why(e)))),
+    busy: !!busy, count: pr.pending?.count ?? 0,
     // A review of a checkout goes by its branch, which may fit more than one; a PR opened by its URL is that one.
     changing: !remote() || r()?.repo ? { busy: pending.busy(chooseKey()), press: () => void changePr() } : undefined,
     submit: () => ((desk.submitOpen = true), (desk.discardArmed = ''), (focusKey = 'submit'), host.render()),
@@ -2879,7 +2936,7 @@ function banners() {
 function conversation(): { status: string; count?: never } | { el(): HTMLElement; count: number } | undefined {
   if (!active()) return remote() ? { status: t(status === 'error' ? 'gh.failed' : 'gh.loading') } : undefined
   const rows = conversationOf(threads, posts)
-  return { count: rows.count, el: () => conversationEl(rows, postsFailed, { busy: !!busy, retry: () => void readNow(), draw: host.render, by: load?.pr.author }) }
+  return { count: rows.count, el: () => conversationEl(rows, postsFailed, { busy: !!busy, retry: () => void readNow(), draw: host.render, by: load?.pr.author, stackMerge: stackMergeView() }) }
 }
 
 /** Shows one thread in the code: opens its file (or its fold) and scrolls to it. One written on earlier code: its file, at

@@ -6,6 +6,8 @@
 import { commentTime, type conversationOf, type GhComment, type GhThread, type PostsFailed } from '../src/gh-model'
 import { locale, t, text as textOf } from '../src/i18n'
 import { cardLeft, checkCheckout, focusAnchor, focusKey, h, lineLabel, openResolved, picked, placementOf, threadSig, writtenOn } from './github'
+import type { PrStack, StackEntry } from '../src/gh-model'
+import { StackList } from './stack'
 import { FoldArrow } from './icons'
 import { screensEl } from './screens'
 import { commentCard, threadCard, threadStart } from './thread'
@@ -14,7 +16,7 @@ import { Btn, drawIn, dropDraw, elementOf, Own, type ReactNode } from './ui'
 /** What the person opened: a comment (by id), a thread's whole code (`code:<id>`), the resolved threads. */
 export const shownWhole = new Set<string>()
 const RESOLVED = 'resolved'
-type Draw = { busy: boolean; retry(): void; draw(): void; /** The PR's author: a comment of theirs says so. */ by?: string }
+type Draw = { busy: boolean; retry(): void; draw(): void; /** The PR's author: a comment of theirs says so. */ by?: string; stackMerge?: { stack?: PrStack; entries: StackEntry[]; current: number; note: string; off: boolean; merge(): void } }
 type Entry = { el: HTMLElement; sig?: string }
 const entries = new Map<string, Entry>()
 /** The next draw makes every entry again: unsent texts and opened comments were just put back, and no entry's signature tells. */
@@ -205,6 +207,24 @@ export function conversationEl(rows: ReturnType<typeof conversationOf>, failed: 
     if (focused) fold!.querySelector('button')!.focus({ preventScroll: true })
   }
   fill(done!, shown.map((x) => entry(x, o)))
+  const old = root.querySelector<HTMLElement>('.stack-merge-box')
+  if (o.stackMerge) {
+    const { stack, entries, current, note, off, merge } = o.stackMerge
+    const box = old ?? h('div', { class: 'stack-merge-box' })
+    if (!old) root.append(box)
+    const focused = document.activeElement?.closest('.stack-merge-box') === box
+    drawIn(box, <>
+      {stack && entries.length > 0 && <StackList base={stack.base} entries={entries} current={current} />}
+      <span className="gh-merge-line">
+        {entries.length > 0 && <Btn className="btn primary cta" data-anchor="stack.merge" aria-disabled={off || undefined} aria-describedby={note ? 'stack-merge-note' : undefined} onClick={merge}>{t('gh.stack.merge', { n: entries.length })}</Btn>}
+        {note && <span className="gh-merge-why" id="stack-merge-note" role="status">{note}</span>}
+      </span>
+    </>)
+    if (focused) box.querySelector('button')?.focus({ preventScroll: true })
+  } else if (old) {
+    dropDraw(old)
+    old.remove()
+  }
   markEntry(picked)
   if (within) refocus(was!, wasIn)
   return root

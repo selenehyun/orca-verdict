@@ -173,10 +173,15 @@ test('optional failures do not block and are named, over every page of checks', 
 const seen: Seen = { expectedHead: HEAD, diff: { head: HEAD, baseSha: BASE, baseRef: 'main' }, pending: null, viewer: 'me' }
 const squash = { op: 'merge' as const, method: 'SQUASH' as const, base: 'main', methods: ['MERGE', 'SQUASH', 'REBASE'] as MergeMethod[] }
 /** Presses merge while GitHub is as `at` says; `last`: the policy in the read right before the write; `states`: the PR's state in each read after the write. */
-async function press(at: { pr?: object; viewer?: string; policy?: State; last?: State; answer?: Awaited<ReturnType<Exec>>; states?: string[] } = {}, m = squash) {
+async function press(at: { pr?: object; viewer?: string; policy?: State; last?: State; stacked?: boolean; answer?: Awaited<ReturnType<Exec>>; states?: string[] } = {}, m = squash) {
   const states = at.states ?? []
   const fake = github((query) => {
     if (query.startsWith('mutation')) return at.answer ?? ok({ mergePullRequest: { pullRequest: { state: 'MERGED' } } })
+    if (query.includes('bottom: entries') && at.stacked) return ok(policy({ pr: { stack: {
+      number: 4, size: 1, baseRefName: 'main',
+      bottom: { nodes: [{ pullRequest: { baseRef: { rules: { totalCount: 0, nodes: [] } } } }] },
+      entries: { nodes: [{ position: 1, pullRequest: { number: 7, headRefOid: HEAD, state: 'OPEN', mergeable: 'MERGEABLE' } }] }
+    } } }))
     if (query.includes('viewerDefaultMergeMethod')) return ok(policy(at.policy))
     if (query.includes('mergeStateStatus')) {
       const last = policy(at.last ?? at.policy)
@@ -197,6 +202,7 @@ test('a merge sends the head under review, the method and nothing that bypasses 
 
 test('nothing is merged when what the person saw no longer holds', async () => {
   const refused = async (code: string, at: Parameters<typeof press>[0], m?: typeof squash) => assert.deepEqual(await press(at, m), { out: code, merges: [] }, code)
+  await refused('mergeChanged', { stacked: true })
   await refused('stale', { pr: { headRefOid: 'c'.repeat(40) } })
   await refused('stale', { policy: { pr: { headRefOid: 'c'.repeat(40) } } }) // pushed between the two reads
   await refused('account', { viewer: 'other' })

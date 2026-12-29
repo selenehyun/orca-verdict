@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Review stacked pull requests.** Open the stack from the review header and see which pull requests would merge together at the end of the Conversation tab.
+
 - **Look for programs outside the checkout under review.** Verdict skips those folders when it searches your `PATH`.
 - **Keep scrolling when a thread closes.** In Split, scrolling as a thread folds moves the diff by the amount you scrolled.
 

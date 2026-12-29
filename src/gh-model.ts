@@ -167,6 +167,20 @@ export const diffDiffers = (at: DiffAt, pr: Pick<PrMeta, 'headSha' | 'baseSha' |
 }
 /** In GitHub's order. */
 export const MERGE_METHODS = ['MERGE', 'SQUASH', 'REBASE'] as const
+export type StackEntry = { number: number; title: string; branch: string; head: string; state: 'OPEN' | 'CLOSED' | 'MERGED' }
+export type PrStack = {
+  number: number
+  base: string
+  target: string
+  entries: StackEntry[]
+  /** The first lower layer that prevents this merge. */
+  block?: { pr: number; reason: 'draft' | 'closed' | 'conflicts' | 'approvals' | 'checks' | 'blocked' }
+  readOnly: boolean
+  queued: boolean
+  method?: MergeMethod
+}
+export const stackScope = (stack: PrStack, current: number) => stack.entries.slice(0, stack.entries.findIndex((entry) => entry.number === current) + 1).filter((entry) => entry.state !== 'MERGED')
+export type StackMergeResult = { status: 'pending' | 'enqueued' | 'merged' | 'failed' | 'unknown'; message?: string; merged?: number[] }
 export type MergeMethod = (typeof MERGE_METHODS)[number]
 /** What GitHub says of merging an approved PR now (src/github.ts readMerge). */
 export type MergeInfo = {

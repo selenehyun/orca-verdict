@@ -8,7 +8,7 @@ import { basename, dirname, join } from 'node:path'
 import { homedir } from 'node:os'
 import type { ChangeDelivery, ChangePlan, ChangeStep, GhQuestion, GhView, PageFile } from './protocol'
 import { IDLE, typable } from './skills'
-import { GhError, GitHub, buildRemoteReview, bytesAt, diffTexts, fetchAvatar, fetchPicture, fileAt, pictureFile, PICTURE_BYTES, forgetPosts, ghExec, githubAccount, githubCom, githubRepoAt, listPosts, listThreads, listViewed, mergeBaseOf, mutate, prMeta, prOfHead, readMerge, repoOf, viewerNow, type Applied, type Picture, type PrChoiceGuard, type PrRef } from './github'
+import { GhError, GitHub, buildRemoteReview, bytesAt, diffTexts, fetchAvatar, fetchPicture, fileAt, pictureFile, PICTURE_BYTES, forgetPosts, ghExec, githubAccount, githubCom, githubRepoAt, listPosts, listThreads, listViewed, mergeBaseOf, mutate, prMeta, prOfHead, readMerge, readStack, repoOf, viewerNow, type Applied, type Picture, type PrChoiceGuard, type PrRef } from './github'
 import { ASKS_DESK, changedFiles, checkoutBase, type LostMerge, pageOf, splitThreads, parsePrInput, type Maps, type Parts, partsOf, repoOfRemote, samePr, type Versions, type GhComment, type GhThread, type PostsFailed, type PrMeta, type ViewedState, isAsk } from './gh-model'
 import { commonDir, execProgram, FETCH_MS, gitFetch, gitShow, isSafeRef, pinned, run, timeLeft } from './git'
 import { base64, libraries, namesOf } from './libraries'
@@ -797,6 +797,21 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
   /** Each merge whose outcome nobody knows, by PR: no other one of that head is sent until GitHub shows it merged, or still open
    *  once LOST_MS have passed (`over`: kept, so that a tab that has not heard of it yet does not lock it again). */
   const lostMerges = new Map<string, LostMerge & { over?: true }>()
+  const stackMerges = new Map<string, { head: string; result: NonNullable<Applied['stackResult']> }>()
+  orca.panels.handle('gh.stack', async ({ key }) => {
+    const e = entry(key)
+    const viewer = (JSON.parse(key) as [string])[0]
+    try {
+      const stack = await readStack(new GitHub(ghExec(e.cwd ?? [e.checkout])), e.ref, viewer)
+      const known = stackMerges.get(key)
+      const current = stack?.entries.find((item) => item.number === e.ref.number)
+      const result = current?.state === 'MERGED' && known?.result.status === 'unknown' ? { status: 'merged' as const } :
+        known && (!current || known.head === current.head || current.state === 'MERGED') ? known.result : undefined
+      return { ...(stack ? { stack } : {}), ...(result ? { result } : {}) }
+    } catch (err) {
+      throw toError(err)
+    }
+  })
   const LOST_MS = 3 * 60_000 // either way: a clock set back would hold it until it has caught up
   orca.panels.handle('gh.mergeInfo', async ({ key, lost }): Promise<PluginRequests['gh.mergeInfo']['output']> => {
     const e = entry(key)
@@ -851,14 +866,24 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
     if (writing.has(lock)) throw new Error(coded('gh.err.busy'))
     const known = lostMerges.get(lock)
     if (mutation.op === 'merge' && known?.head === expectedHead && !known.over) throw toError(new GhError('unknownOutcome', 'mergePullRequest'))
+    if (mutation.op === 'mergeStack') {
+      const previous = stackMerges.get(key)
+      if (previous?.head === expectedHead && ['pending', 'unknown', 'enqueued', 'merged'].includes(previous.result.status)) return { stackResult: previous.result }
+      stackMerges.set(key, { head: expectedHead, result: { status: 'pending' } })
+    }
     let finished!: () => void
     writing.set(lock, new Promise((done) => { finished = done }))
     change(e.ref)
     try {
       const result = await write()
-      if (mutation.op === 'submit' || mutation.op === 'single' || mutation.op === 'merge') reviewed?.(e.ref, viewer, mutation.op === 'merge')
+      if (mutation.op === 'mergeStack') {
+        if (result.stackResult) stackMerges.set(key, { head: expectedHead, result: result.stackResult })
+        else stackMerges.delete(key)
+      }
+      if (mutation.op === 'submit' || mutation.op === 'single' || mutation.op === 'merge' || result.stackResult?.status === 'merged') reviewed?.(e.ref, viewer, mutation.op === 'merge' || result.stackResult?.status === 'merged')
       return result
     } catch (err) {
+      if (mutation.op === 'mergeStack') stackMerges.delete(key)
       if (mutation.op === 'merge' && err instanceof GhError && err.code === 'unknownOutcome') lostMerges.set(lock, { head: expectedHead, at: Date.now() })
       throw toError(err)
     } finally {
