@@ -308,7 +308,7 @@ function morph(source: HTMLElement, target: string, end: End) {
   let abandoned = false
   return {
     screenTop: rect.top,
-    prepare() {
+    prepare(animate: boolean) {
       if (abandoned || !layer.isConnected) return
         const section = sections.get(end.other.path)
         const title = movedButton(target)?.closest<HTMLElement>('.moved-title')
@@ -316,6 +316,7 @@ function morph(source: HTMLElement, target: string, end: End) {
           syncScroll(section)
           section.editor.getOriginalEditor().render(true)
           section.editor.getModifiedEditor().render(true)
+          if (!animate) return
           const after = travelPicture(title, section.host)
           if (!after || after.rect.top + after.height > pane.bottom + 0.5) {
             layer.remove()

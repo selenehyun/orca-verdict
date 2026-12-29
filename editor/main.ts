@@ -361,7 +361,7 @@ const jumping = () => !!travelling || performance.now() - jumpedAt < 1600
 const TRAVEL_MS = 420
 export type MovedTravel = {
   label: string
-  prepare?(): ((part: number) => void) | undefined
+  prepare?(animate: boolean): ((part: number) => void) | undefined
   screenTop?: number
   cleanup(): void
   done(): void
@@ -446,9 +446,9 @@ export function glideTo(place: () => number | undefined, arriving: () => void, d
     const now = performance.now()
     if (movedTop !== undefined) {
       if (!movedPaint) {
-        movedPaint = moved?.prepare?.()
-        // A slow preparation leaves too little time for a steady half-second move.
-        if (!movedPaint || performance.now() - pressed > 180) return land(movedTop)
+        // Leave roughly 420 ms of the 650 ms budget for movement.
+        movedPaint = moved?.prepare?.(performance.now() - pressed <= 180)
+        if (!movedPaint || performance.now() - pressed > 200) return land(movedTop)
         begun = undefined
         return void requestAnimationFrame(step)
       }
@@ -465,13 +465,11 @@ export function glideTo(place: () => number | undefined, arriving: () => void, d
       return void requestAnimationFrame(step)
     }
     const to = target()
-    // Leave time for one 420 ms glide inside the usual half-second journey.
-    if (to === undefined && moved && now - pressed > 150) moved.cleanup()
     if (to === undefined) return now < until && !walk ? void requestAnimationFrame(step) : end()
     if (hidden) return land(to)
     if (moved) {
       if (!reduceMotion.matches && !still(String(Math.round(to)), now)) return void requestAnimationFrame(step)
-      if (!moved.prepare || reduceMotion.matches || now - pressed > 155 || Math.abs(to - diffEl.scrollTop) < 1) return land(to)
+      if (!moved.prepare || reduceMotion.matches || Math.abs(to - diffEl.scrollTop) < 1) return land(to)
       arriving()
       movedTop = to
       veiled = true
@@ -3318,7 +3316,13 @@ export function travelToLine(path: string, side: 'old' | 'new', line: number, ar
   const head = (r?: Review) => r?.github?.headSha ?? readHead(r?.repo)
   const revision = head(source)
   if (moved) moved.valid = () => !!review && !!source && sameReview(source, review) && revision === head(review)
-  openLine(path, side, line)
+  // Already open moved code needs no file-wide redraw before the snapshot lands.
+  const drawn = moved && !walk && lineAt(ref, true)?.s
+  if (drawn?.diffed && !drawn.stale && !showFileCode(path) && !openForm(path, side, line)) {
+    hub.closeWide()
+    endRestore()
+    currentLine = { file: path, line }
+  } else openLine(path, side, line)
   ensureTarget(ref)
   glideTo(() => {
     const at = lineAt(ref, true)

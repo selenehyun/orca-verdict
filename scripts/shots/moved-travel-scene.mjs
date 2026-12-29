@@ -68,6 +68,10 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, listen, mode, log
     await wait(`${pane}.scrollHeight > 1000`)
     await ev(`${pane}.scrollTop = ${pane}.scrollHeight - 1000`)
   }
+  if (kind === 'many') {
+    await wait(`document.querySelector('.file[aria-label="src/checkout.ts"] button[aria-expanded]')`)
+    await ev(`document.querySelector('.file[aria-label="src/checkout.ts"] button[aria-expanded="false"]')?.click()`)
+  }
   await wait(`${from}?.checkVisibility({ visibilityProperty: true })`)
   if (width < 600) await ev('document.querySelector(\'header .icon-btn[aria-expanded="true"]\')?.click()')
   if (kind === 'folded') {
@@ -147,7 +151,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, listen, mode, log
   const rendering = []
   let traceDone
   const stopTrace = perf && listen(({ value }) => {
-    for (const { name, ts } of value) if (['Layout', 'UpdateLayoutTree', 'moved copy started', 'moved copy ended', 'moved press', 'moved settled'].includes(name)) rendering.push({ name, ts })
+    for (const { name, ts, args } of value) if (['Layout', 'UpdateLayoutTree', 'moved copy started', 'moved copy ended', 'moved press', 'moved settled'].includes(name)) rendering.push({ name, ts, forced: name === 'Layout' && !!args?.beginData?.stackTrace?.length })
   }, 'Tracing.dataCollected')
   const stopComplete = perf && listen(() => traceDone?.(), 'Tracing.tracingComplete')
   if (perf) await cdp('Tracing.start', { categories: 'devtools.timeline,blink.user_timing', transferMode: 'ReportEvents' })
@@ -169,7 +173,8 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, listen, mode, log
       let copied = false, ended = false
       const profile = (time) => {
         const flight = document.querySelector('.moved-settled')
-        if (!copied && flight) { copied = true; performance.mark('moved copy started') }
+        const moving = flight && Number(document.querySelector('.moved-context')?.style.opacity) < 1
+        if (!copied && moving) { copied = true; performance.mark('moved copy started') }
         if (copied && !ended && (!flight || flight.style.opacity === '1')) { ended = true; performance.mark('moved copy ended') }
         const points = rim.map(node => { const r = rect.call(node); return [r.x, r.y, r.width, r.height] })
         info.frames.push([time, document.querySelector('main.diff').scrollTop, flight?.style.opacity ?? null, points])
