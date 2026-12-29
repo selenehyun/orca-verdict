@@ -174,6 +174,7 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
   await sleep(1500)
 
   const type = async (code) => { for (const type of ['rawKeyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: code, code, windowsVirtualKeyCode: { PageUp: 33, PageDown: 34, End: 35, Home: 36, ArrowUp: 38, ArrowDown: 40 }[code] }); await sleep(250) }
+  const enter = async () => { for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) }) }
   if (process.argv[6] === 'blank') {
     await ev('__loadPr()')
     await wait("!document.body.innerText.includes('loading the PR')")
@@ -225,10 +226,24 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
     await press(file, 0)
 
     console.log('First gap passed button and keys')
-    await pull(file, 1, 'top', 1.4, { side: 'original' })
+    const middleButton = `document.querySelector('[data-anchor="gap.${file}.1.all"]')`
+    await ev(`${middleButton}.focus()`)
+    const held = await pull(file, 1, 'top', 1.4, { side: 'original', hold: true })
     await shown(15, 15)
-    await press(file, 1)
+    await ev(`(() => {
+      const button = ${middleButton}
+      button.addEventListener('click', () => { window.__heldButton = [button.ariaLabel, document.activeElement === button] }, { once: true })
+    })()`)
+    await enter()
+    const whileHeld = await ev('window.__heldButton')
+    const heldLines = (await numbers(file)).filter((no) => no >= 15 && no <= 18)
+    await hand('mouseReleased', held)
+    assert.deepEqual(whileHeld, ['Show 3 skipped lines', true], 'Enter leaves the held edge and button focus alone')
+    assert.deepEqual(heldLines, [15], 'the edge keeps its one opened line')
+    await enter()
+    await wait(`${middleButton}.ariaLabel === 'Fold 4 lines'`)
     await shown(15, 18)
+    console.log('Whole button during and after drag:', whileHeld, await ev(`${middleButton}.ariaLabel`))
     await press(file, 1)
     await pull(file, 1, 'bottom', -1.4)
     await shown(18, 18)
@@ -764,7 +779,6 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
     process.exit(0)
   }
 
-  const enter = async () => { for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) }) }
   const tab = async () => { for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 }) }
   const readsOf = (path) => ev(`__reads.filter((x) => x === '${path}').length`)
   const rowOf = async (path, text) => (await lines(path)).find(([, x]) => x.includes(text))?.[1]

@@ -55,12 +55,13 @@ export function openedLines(s: Section, file: ReviewFile): [number, number][] {
 const NONE: Opened = { top: 0, bottom: 0 }
 const fileOf = (path: string) => review?.files.find((f) => f.path === path)
 /** The button: opens what is left of the gap, or folds it. It waits for the text. */
-function press(path: string, k: number, byKey: boolean) {
-  const file = fileOf(path)
-  const row = sections.get(path)?.gapRows?.rows.get(k)
+function press(path: string, k: number, byKey: boolean, afterRead = false) {
+  const [file, section] = [fileOf(path), sections.get(path)]
+  const row = section?.gapRows?.rows.get(k)
   if (!file?.hunks || !row) return
   const had = lookOf(file)
-  if (!had?.text) return waitForText(file, k, { run: () => press(path, k, byKey) })
+  if (!had?.text) return waitForText(file, k, { run: () => press(path, k, byKey, true) })
+  if (!afterRead && dragged?.section === section) return
   const opened = new Map(had.opened)
   const { top, bottom } = opened.get(k) ?? NONE
   const fold = top + bottom >= row.gap.size
