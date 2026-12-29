@@ -39,7 +39,7 @@ import { type FormKind, KINDS } from '../src/form-spans'
 import { foldAgain, hiddenLines, hiddenMoves, openForm, shownFile, standIns } from './forms'
 import { addLive, askLive, cachedFileText, fixPending, focusCurrent, costKey, keepRemovedAgentQuestions, hasStop, layoutWalk, leaveReview, leaveWalk, delta, pendingAgentRequests, questionOf, dropFailedChecks, gh, listenExplain, live, type Live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, stopKey, stopNow, trailFile, walk, openAnswerWalk, readCitation, walkAtShownStop, walkFinding, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
 import { drawRest, drawSeen, redrawFile, undrawn } from './diff'
-import { showGaps } from './gaps'
+import { ofEdge, showGaps } from './gaps'
 import { showFileCode } from './preview'
 import { modKey } from '../src/cursor/geometry'
 import { commitTab, drawTab, wireCommitTab } from './commit-tab'
@@ -2344,7 +2344,7 @@ addEventListener('click', (e) => {
   sender = button
   const key = button?.dataset.send
   const box = button && sendBox(button)
-  beforePress(e, key && box ? (same, text) => {
+  if (!ofEdge(e)) beforePress(e, key && box ? (same, text) => {
     const next = same && [...document.querySelectorAll<HTMLButtonElement>('button[data-send]')].find((b) => b.dataset.send === key && seen(b) && !b.disabled)
     if (!next) return false
     const after = sendBox(next)

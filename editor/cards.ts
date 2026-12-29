@@ -345,6 +345,8 @@ export function deferFindingCardRedraw(section: HTMLElement, next: Review) {
   return active.redraw = true
 }
 
+/** The cards that hear their handle: one that is drawn over (diff.ts placeZones) is handed over again. */
+const resizable = new WeakSet<HTMLElement>()
 /** The card's height by its handle. finding-card.tsx draws the card and hands it over. */
 export function resizeFindingCard(f: Finding, card: HTMLElement, body: HTMLElement, handle: HTMLElement) {
   const of = review
@@ -357,6 +359,8 @@ export function resizeFindingCard(f: Finding, card: HTMLElement, body: HTMLEleme
     card.classList.toggle('finding-height-set', !!height)
   }
   applyHeight(chosen)
+  if (resizable.has(card)) return
+  resizable.add(card)
   // Measure to the handle even if the card is already clipping its controls.
   const chromeHeight = () => Math.round(handle.getBoundingClientRect().bottom - card.getBoundingClientRect().top - body.getBoundingClientRect().height)
     + card.offsetHeight - card.clientHeight - card.clientTop

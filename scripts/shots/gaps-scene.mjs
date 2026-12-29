@@ -2,6 +2,7 @@
 // pull request without a checkout: while it loads, and what it takes no comment on): invented code. src/checkout.ts skips 8 lines before its first hunk, then 3, then 53, with a line more on the new
 // side from the second hunk on; docs/notes.txt is below the screen, where the colours of the code do not read it yet.
 // With kept behind it (GH=remote): what stands on the row, and a text being written in a card, over a drag.
+// With card behind it: an edge dragged over cards uncovers them by the pixel, and a release leaves them whole.
 // With late behind it: what Monaco's comparisons do in an order set by hand, and a drag that begins too early or ends too soon. There the last line on show is an empty one.
 import assert from 'node:assert/strict'
 import { writeFileSync } from 'node:fs'
@@ -71,14 +72,22 @@ function change(path, base, changes = edits[path]) {
 }
 const files = [change('src/checkout.ts', checkout), change('docs/limits.txt', limits), change('docs/notes.txt', Array.from({ length: 40 }, (_, i) => `Note ${i + 1}${i === 8 ? ' is long, and says at some length what the others leave out'.repeat(3) : ''}`))]
 
+const told = { kind: 'pre-existing', severity: 'warning', thread: [] }
+const CARDS = [
+  { ...told, id: 'tall', file: 'src/checkout.ts', line: 29, title: '실패한 결제를 설명하지 않습니다', message: ['예약이 끝나면 결과만 돌려주고, 몇 번 만에 됐는지는 남기지 않습니다.', '다시 시도한 횟수를 함께 돌려주면 느린 예약을 찾을 수 있습니다.', '호출하는 쪽은 지금 성공과 실패만 구분합니다.'].join('\n\n') },
+  { ...told, id: 'second', file: 'src/checkout.ts', line: 29, title: '예약 결과를 확인하지 않습니다', message: '두 번째 지적입니다.' },
+  { ...told, id: 'range', file: 'src/checkout.ts', line: 33, endLine: 36, title: '마지막 오류를 잃습니다', message: '네 줄에 걸친 지적입니다.' },
+  { ...told, id: 'low', file: 'src/checkout.ts', line: 77, title: '종료 단계도 같습니다', message: '아래쪽 가장자리에서 여는 줄입니다.' },
+]
+
 /** The review the page opens with, and what the worker reads of its files. */
 export function seed(github, late) {
-  const blank = process.argv[6] === 'blank'
+  const [blank, card] = ['blank', 'card'].map((x) => process.argv[6] === x)
   const shown = late || blank ? structuredClone(files) : files
   if (blank) shown[0] = change('src/checkout.ts', checkout, { 11: ['  const cart = await findCart(id)'], 22: edits['src/checkout.ts'][22], 82: edits['src/checkout.ts'][82] })
   if (late) for (const text of ['base', 'head']) shown[2][text] = shown[2][text].replace(/^Note 39$/m, '')
   if (late) shown[2].file.hunks.at(-1).lines.at(-1).text = ''
-  const review = { version: 3, title: 'Charge the tax with the order', summary: '', status: 'open', files: shown.map((x) => x.file), findings: late ? [{ id: 'f', file: 'src/checkout.ts', line: 82, kind: 'pre-existing', severity: 'warning', title: 'Nothing tells why it failed', message: 'Seeded.', thread: [] }] : [], notes: [], ...(github
+  const review = { version: 3, title: 'Charge the tax with the order', summary: '', status: 'open', files: shown.map((x) => x.file), findings: late ? [{ id: 'f', file: 'src/checkout.ts', line: 82, kind: 'pre-existing', severity: 'warning', title: 'Nothing tells why it failed', message: 'Seeded.', thread: [] }] : card ? CARDS : [], notes: [], ...(github
     ? { github: { url: 'https://github.com/selenehyun/verdict-sandbox/pull/1', owner: 'selenehyun', repo: 'verdict-sandbox', number: 1, headSha: 'b2b6a19efede89fc0a0c473b46cc38c4828a4d1b', baseSha: 'be5bdf9b0471079676c50ed16a21e412bd9c4fe4' } }
     : { repo: { base: 'b'.repeat(40), head: 'a'.repeat(40), headSha: 'a'.repeat(40), mergeBase: 'b'.repeat(40) } }) }
   return `${github ? `sessionStorage.setItem('seed', '{"hold":true}')` : ''}
@@ -174,8 +183,231 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
   row = await ev(`document.querySelector('.gap-btn[data-anchor]').offsetHeight`)
   await sleep(1500)
 
+  /** What a drag over cards shows at each of its steps. */
+  async function cards() {
+    const anchor = (which) => `document.querySelector('[data-anchor="gap.${file}.2.${which}"]')`
+    /** `blank`: the tallest piece without code, a card or the band around the gap. `off`: from the pointer to the edge's mark. `shows`: how much of the
+     *  cards at `id`. `uneven`: how far a line of one side is from the same line of the other. */
+    const state = (which, id, pointer) => ev(`(() => {
+      const s = ${section(file)}, bar = ${anchor(which)}, box = (x) => x.getBoundingClientRect()
+      const rows = (side) => [...s.querySelectorAll('.editor.' + side + ' .lines-content > .view-lines > .view-line')].filter((x) => box(x).height)
+      const text = (x) => x.textContent.replaceAll('\\u00a0', ' ')
+      const band = box(bar.parentElement), card = document.querySelector('#card-${id}'), inner = card.closest('.zone-inner'), zone = box(inner.closest('.zone')), whole = box(inner)
+      const parts = [band, ...[...rows('modified'), ...s.querySelectorAll('.editor.modified .view-zones > .line-delete')].map(box), ...[...s.querySelectorAll('.zone-inner')].map((x) => { const [a, b] = [box(x), box(x.closest('.zone'))]; return { top: Math.max(a.top, b.top), bottom: Math.min(a.bottom, b.bottom) } })]
+        .filter((x) => x.bottom > Math.max(x.top, 100)).sort((a, b) => a.top - b.top)
+      const tops = (side) => { const out = new Map(); for (const x of rows(side)) out.set(text(x), out.has(text(x)) ? NaN : box(x).top); return out }
+      const [old, now] = [tops('original'), tops('modified')]
+      const at = (part) => [...now].find(([x]) => x.includes(part))?.[1]
+      const [above, below, r] = [at('return paid'), at('close failed'), box(bar)]
+      let [end, blank] = [parts[0].top, 0]
+      for (const x of parts) { if (x.top > (above ?? 0) && x.top <= Math.min(innerHeight, (below ?? Infinity) - ${split ? 1 : 2} * ${row})) blank = Math.max(blank, x.top - end); end = Math.max(end, x.bottom) }
+      return {
+        blank: Math.round(blank * 10) / 10, off: ${pointer} - (r.y + r.height / 2 + new DOMMatrix(getComputedStyle(bar, '::after').transform).m42),
+        shows: Math.max(0, Math.min(zone.bottom, whole.bottom) - Math.max(zone.top, whole.top)), whole: whole.height, first: whole.top - zone.top,
+        uneven: ${split} ? Math.max(0, ...[...now].map(([x, top]) => Math.abs(top - (old.get(x) ?? NaN))).filter((x) => x)) : 0,
+        near: ${which === 'top'} ? zone.top < band.top + 1 && zone.top > band.top - whole.height - 500 && whole.width > 0 && zone.bottom <= band.top + 1 : zone.top >= band.bottom - 1 && zone.top < below, same: card === window.__card, band: band.top, lines: Number(bar.ariaValueNow), above, below,
+      }
+    })()`)
+    const H = 1300 // room for the card that stands at the end of the file: a press takes the focus of a box out of view
+    await tall(H)
+    const card = (id) => `document.querySelector('#card-${id}')`
+    const box = `${card('tall')}.querySelector('textarea')`
+    const scrollTo = async (which, y) => { await ev(`document.querySelector('main.diff').scrollTop += ${anchor(which)}.getBoundingClientRect().top - ${y}`); await sleep(300) }
+    const typed = () => ev(`(() => { const b = ${box}; return [b.value, b.selectionStart, document.activeElement === b, b === window.__box, __ends] })()`)
+    let written
+    /** Drags an edge by `by` px at a time over the cards at `id`. Each step: no room without code or a card, the edge under the pointer, both sides level. */
+    const over = async (which, id, by, steps, { scrolls } = {}) => {
+      const [x, y] = await edge(file, 2, which)
+      const seen = []
+      await ev(`window.__card = ${card(id)}; 0`)
+      await move(x, y)
+      await hand('mousePressed', [x, y])
+      for (let i = 1; i <= steps; i++) {
+        const pointer = Math.max(140, Math.min(H - 40, y + i * by))
+        await move(x, pointer, true)
+        await sleep(30)
+        const now = await state(which, id, pointer)
+        const what = `${name}, ${which} by ${i * by}: ${JSON.stringify(now)}`
+        now.cut = now.lines > 0 && now.near && now.shows > 1 && now.shows < now.whole - 1
+        // Between two lines of code the edge goes to the nearer one, or leaves the part of a row, as it always did.
+        assert.ok(now.blank <= (now.cut ? 1 : row), `no empty room, ${what}`)
+        assert.ok(Math.abs(now.off) <= (now.cut ? 1 : row / 2 + 1), `the edge is under the pointer, ${what}`)
+        assert.ok(now.uneven <= 1, `both sides are level, ${what}`)
+        assert.ok(now.near === false || Math.abs(now.first) <= 1, `the card begins at its top, ${what}`)
+        // The cards of closed lines stand together at the end of the file: of those the one with the focus moves, another can be made anew as it comes.
+        if (!written && now.near && !seen.at(-1)?.near) await ev(`window.__card = ${card(id)}; 0`)
+        else assert.ok(now.same, `the same card, ${what}`)
+        if (written) assert.deepEqual(await typed(), written, what)
+        seen.push(now)
+      }
+      return { at: [x, Math.max(140, Math.min(H - 40, y + steps * by))], seen }
+    }
+    /** Lets go, or ends the drag otherwise: the cards are whole or gone, and the code moved by half of them at most, a line more where that closes too. */
+    const ends = async (which, id, { at, seen }, open, how = () => hand('mouseReleased', at)) => {
+      const was = seen.at(-1)
+      assert.ok(was.cut, `${name}, ${which}: the drag ends inside the card: ${JSON.stringify(was)}`)
+      await how()
+      await sleep(400)
+      const now = await state(which, id, at[1])
+      const what = `${name}, ${which}, ${open ? 'open' : 'closed'}: ${JSON.stringify([was, now])}`
+      assert.equal(now.near && now.shows >= now.whole - 1, open, what)
+      assert.equal(await ev(`document.querySelectorAll('.zone.cut').length`), 0, what)
+      const [beside, other] = which === 'top' ? ['above', 'below'] : ['below', 'above']
+      assert.ok(Math.abs(now[beside] - was[beside]) <= 1, `the code beside the edge stays, ${what}`)
+      assert.ok(Math.abs(now[other] - was[other]) <= was.whole / 2 + (open ? 1 : row + 1), `the code moves by half of the card at most, ${what}`)
+      assert.ok(now.same, what)
+      if (written) assert.deepEqual(await typed(), written, what)
+    }
+    /** A new title and an answer for the tall card, as an agent writes them. */
+    const arrive = (title) => ev(`(() => { const r = JSON.parse(__text), f = r.findings.find((x) => x.id === 'tall'); f.title = '${title}'; f.thread.push({ id: '${title}', from: 'agent', text: '${title}: 답변', at: '2026-12-18T09:00:00Z' }); __replace(JSON.stringify(r)) })()`)
+    const arrived = async (title, what) => {
+      await sleep(400)
+      assert.deepEqual(await ev(`(() => { const c = ${card('tall')}; return [c.querySelector('h3').textContent, c.textContent.includes('${title}: 답변'), c === __card, document.querySelectorAll('.zone.cut').length] })()`), [title, true, true, 0], `${name}: what came ${what} shows in the same card`)
+      assert.deepEqual(await typed(), written, `${name}: the box after what came ${what}`)
+    }
+    /** What Tab and a screen reader find in the tall card, and whether anything in it is inert. */
+    const reach = async () => {
+      const { result } = await cdp('Runtime.evaluate', { expression: card('tall') })
+      const { nodes } = await cdp('Accessibility.queryAXTree', { objectId: result.objectId })
+      const heard = nodes.filter((x) => !x.ignored && ['button', 'textbox', 'separator', 'heading'].includes(x.role?.value)).map((x) => `${x.role.value} ${x.name?.value}`)
+      return { heard, tabs: await ev(`[...${card('tall')}.querySelectorAll('button, textarea, [tabindex="0"]')].filter((x) => x.tabIndex >= 0 && !x.disabled && !x.closest('[inert]')).map((x) => x.tagName)`), inert: await ev(`${card('tall')}.closest('.zone').querySelectorAll('[inert]').length`) }
+    }
+    const home = async (which) => {
+      await ev(`${anchor(which)}.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }))`) // the box keeps the focus
+      await sleep(300)
+    }
+    await ev(`${card('tall')}.click()`)
+    await wait(`!!${card('tall')}.querySelector('.card-foot')`)
+    await sleep(900)
+    await ev(`[...${card('tall')}.querySelectorAll('button')].find((b) => b.dataset.anchor === 'btn.ask').click()`)
+    await wait(`!!${box}`)
+    await sleep(500)
+    await ev(`${box}.focus()`)
+    await cdp('Input.insertText', { text: '왜 ' })
+    await cdp('Input.imeSetComposition', { text: '하', selectionStart: 1, selectionEnd: 1 })
+    await ev(`window.__box = ${box}, window.__ends = 0, __box.addEventListener('compositionend', () => __ends++); 0`)
+    written = ['왜 하', 3, true, true, 0]
+    assert.deepEqual(await typed(), written)
+
+    await scrollTo('top', 300)
+    const whole = await reach()
+    assert.ok(whole.heard.length > 5 && whole.tabs.length > 3 && !whole.inert, `the whole card is within reach: ${JSON.stringify(whole)}`)
+    let drag = await over('top', 'tall', 12, 12)
+    await capture('card-cut')
+    // Of a card that is cut only the box that has the keyboard is left: it keeps it, and what an input method composes.
+    const { heard, tabs } = await reach()
+    assert.deepEqual([heard.map((x) => x.split(' ')[0]), tabs], [['textbox'], ['TEXTAREA']], `${name}: nothing else of a cut card is within reach: ${heard}`)
+    assert.ok(drag.seen.filter((x) => x.cut).length > 5)
+    await ends('top', 'tall', drag, false)
+    drag = await over('top', 'tall', 14, 24)
+    await ends('top', 'tall', drag, true)
+    assert.deepEqual(await reach(), whole, `${name}: an open card is within reach again`)
+    await capture('card-open')
+    // What comes while the card is cut, or while an edge is only pressed, shows once the edge is let go.
+    await home('top')
+    drag = await over('top', 'tall', 14, 24)
+    await arrive('첫 번째 새 제목')
+    await hand('mouseReleased', drag.at)
+    await arrived('첫 번째 새 제목', 'while it was cut')
+    await cdp('Input.insertText', { text: '하' }) // a key would end the composition, as something waits for it
+    await home('top')
+    written = ['왜 하', 3, true, true, 1]
+    const still = await edge(file, 2, 'top')
+    await hand('mousePressed', still)
+    await arrive('두 번째 새 제목')
+    await hand('mouseReleased', still)
+    await arrived('두 번째 새 제목', 'while an edge was pressed')
+    const high = () => ev(`${card('tall')}.offsetHeight`)
+    const was = await high()
+    await ev(`${card('tall')}.querySelector('.card-resize').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }))`)
+    assert.equal(await high() - was, 24, 'one press of a key makes the card one step higher')
+    await ev(`${card('tall')}.querySelector('.card-resize').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))`)
+    // The keyboard leaves the box while the card is cut, and does not come back into it.
+    await home('top')
+    drag = await over('top', 'tall', 14, 24)
+    for (const [modifiers, way] of [[0, 'Tab'], [8, 'Shift+Tab']]) {
+      for (const type of ['rawKeyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9, modifiers })
+      assert.equal(await ev(`!!document.activeElement.closest('.zone.cut')`), false, `${name}: ${way} finds nothing in a cut card`)
+    }
+    await hand('mouseReleased', drag.at)
+    await sleep(400)
+    await ev(`${box}.focus()`)
+    await home('top')
+    drag = await over('top', 'tall', 14, 24)
+    await ends('top', 'tall', drag, true)
+    // Back over the open card: Escape and a pointer that is lost leave it whole too.
+    await scrollTo('top', 700)
+    drag = await over('top', 'tall', -14, 8)
+    await ev(`${box}.focus()`)
+    await cdp('Input.insertText', { text: '한' })
+    written = ['왜 하한', 4, true, true, 1]
+    await ends('top', 'tall', drag, true, () => key('Escape', 'Escape'))
+    await hand('mouseReleased', [5, 5])
+    await ev(`addEventListener('pointerdown', (e) => { window.__pointer = [e.target, e.pointerId] }, { once: true, capture: true })`)
+    await ends('top', 'tall', await over('top', 'tall', -14, 20), false, async () => { await ev('__pointer[0].releasePointerCapture(__pointer[1])'); await move(5, 300, true) }) // it is told with the next event
+    await hand('mouseReleased', [5, 5])
+    await home('top')
+    // Away from the row: the code above goes up with the pointer.
+    await scrollTo('top', 700)
+    await ends('top', 'tall', await over('top', 'tall', -14, 12), false)
+    await home('top')
+    await scrollTo('top', 700)
+    await ends('top', 'tall', await over('top', 'tall', -14, 22), true)
+    await capture('card-outward')
+    await home('top')
+    // At the end of the pane the code scrolls under an edge that stays with the pointer.
+    await scrollTo('top', H - 120)
+    drag = await over('top', 'tall', 40, 26)
+    assert.ok(drag.seen.filter((x) => x.cut).length > 5, 'the card is uncovered as the code scrolls')
+    await hand('mouseReleased', drag.at)
+    await sleep(400)
+    await home('top')
+    written = undefined
+    // To a popover the edge is a place outside it, pressed or dragged.
+    await ev(`__replace(JSON.stringify({ ...JSON.parse(__text), checks: { at: '2026-12-18T10:00:00Z', items: [{ name: 'unit', status: 'pass' }] } }))`)
+    await wait(`!!document.querySelector('.checks')`)
+    await scrollTo('top', 300)
+    for (const by of [0, 3]) {
+      await ev(`document.querySelector('.checks').click()`)
+      await wait(`!!document.querySelector('.checks-pop')`)
+      await letGo(await pull(file, 2, 'top', by, { hold: true }))
+      assert.equal(await ev(`!!document.querySelector('.checks-pop')`), false, `${name}: an edge ${by ? 'dragged' : 'pressed'} closes the open checks`)
+      await home('top')
+    }
+    await ev(`${card('low')}.click()`)
+    await wait(`!!${card('low')}.querySelector('.card-foot')`)
+    await sleep(900)
+    // The finding on lines 33 to 36 goes along to the last of them that shows, whole.
+    await scrollTo('top', 300)
+    drag = await over('top', 'range', 11, 40)
+    assert.ok(drag.seen.at(-1).lines > 10, 'past the last line of the finding')
+    await hand('mouseReleased', drag.at)
+    await sleep(400)
+    await home('top')
+    for (const [y, by, steps] of [[700, -14, 8], [300, 14, 8]]) {
+      await scrollTo('bottom', y)
+      await ends('bottom', 'low', await over('bottom', 'low', by, steps), false)
+      drag = await over('bottom', 'low', by, 14)
+      await capture(`card-low${by}`)
+      await ends('bottom', 'low', drag, true)
+      await home('bottom')
+    }
+    await capture('card-end')
+    // The file leaves the review while its card closes: nothing is thrown (the end of this scene).
+    drag = await over('bottom', 'low', 14, 8)
+    await hand('mouseReleased', drag.at)
+    await ev(`(() => { const r = JSON.parse(__text); r.files.shift(); r.findings = []; __replace(JSON.stringify(r)) })()`)
+    await sleep(600)
+  }
+
   const type = async (code) => { for (const type of ['rawKeyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: code, code, windowsVirtualKeyCode: { PageUp: 33, PageDown: 34, End: 35, Home: 36, ArrowUp: 38, ArrowDown: 40 }[code] }); await sleep(250) }
   const enter = async () => { for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) }) }
+  if (process.argv[6] === 'card') {
+    await cards()
+    assert.deepEqual(logs.filter((x) => x.startsWith('EXC') && !x.startsWith('EXC Error: Soft Assertion Failed')), [])
+    console.log(`PASS gaps ${name} card`)
+    process.exit(0)
+  }
   if (process.argv[6] === 'kept') {
     // What stands on the row stays the same elements, and a text being written in a card stays as it is, while lines open and close.
     await ev('__loadPr()')
@@ -193,9 +425,9 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
     await cdp('Input.imeSetComposition', { text: '하', selectionStart: 1, selectionEnd: 1 })
     await ev(`window.__box = ${box}, window.__ends = 0, __box.addEventListener('compositionend', () => __ends++); 0`)
     const parts = (path, k) => `[...document.querySelector('[data-anchor="gap.${path}.${k}.all"]').parentElement.querySelectorAll('*')].filter((x) => !x.closest('svg'))`
-    const state = () => ev(`(() => { const b = ${box}; return [b.value, b.selectionStart, document.activeElement === b, __ends] })()`)
+    const state = () => ev(`(() => { const b = ${box}; return [b.value, b.selectionStart, document.activeElement === b, b === __box, __ends] })()`)
     const top = (text) => ev(`[...${section(file)}.querySelectorAll('.editor.modified .view-line')].find((x) => x.textContent.replaceAll('\\u00a0', ' ').includes(${JSON.stringify(text)})).getBoundingClientRect().top`)
-    let written = ['Why this sum? 하', 15, true, 0]
+    let written = ['Why this sum? 하', 15, true, true, 0]
     assert.deepEqual(await state(), written)
     for (const [path, k, which, rows, still] of [[plain, 1, 'top', 3, 'const total = sumOf'], [file, 2, 'top', 3, 'const total = sumOf'], [file, 2, 'bottom', -2, 'close failed']]) {
       const name = `${path} ${which}`
@@ -208,15 +440,17 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
       const before = await top(still)
       const to = await pull(path, k, which, rows, { hold: true })
       for (const when of ['held', 'released']) {
+        // A note that comes meanwhile draws the cards anew, around the box.
+        if (when === 'held' && which === 'top' && path === file) await ev(`(() => { const r = JSON.parse(__text); r.notes.push({ id: 'n', file: '${file}', line: 82, text: 'A note meanwhile', at: '2026-12-18T09:00:00Z' }); __replace(JSON.stringify(r)) })()`)
         if (when === 'released') await letGo(to)
         assert.deepEqual(await state(), written, `${name}, ${when}: the text, its caret, the focus and the open composition`)
         assert.equal(await ev(`${parts(path, k)}.every((x, i) => x === __parts[i]) && __parts.length`), 12, `${name}, ${when}: the same elements`)
         assert.equal(await ev(`document.querySelector('[data-anchor="gap.${path}.${k}.${which}"]').matches('.dragging')`), when === 'held', `${name}, ${when}`)
         assert.equal(await top(still), before, `${name}, ${when}: the code beside it stands still`)
       }
-      if (path === plain) { // a drag in the file of the box makes the box anew, with its text
+      if (path === plain) {
         await cdp('Input.imeSetComposition', { text: '한', selectionStart: 1, selectionEnd: 1 })
-        assert.deepEqual(await state(), written = ['Why this sum? 한', 15, true, 0], 'the composition goes on')
+        assert.deepEqual(await state(), written = ['Why this sum? 한', 15, true, true, 0], 'the composition goes on')
       }
     }
     await capture('kept')
