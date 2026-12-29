@@ -4,17 +4,18 @@ import { t } from '../src/i18n'
 import { Icon } from './icons'
 import { Btn } from './ui'
 
-export function StackList({ base, entries, current, open }: {
-  base: string; entries: StackEntry[]; current: number; open?(n: number): void
+export function StackList({ base, entries, current, open, exclude }: {
+  base: string; entries: StackEntry[]; current: number; open?(n: number): void; exclude?(): void
 }) {
   return <ol className="stack-entries" aria-label={t('gh.stack.list')}>
-    {[...entries].reverse().map((entry) => {
+    {[...entries].reverse().map((entry, index) => {
       const selected = entry.number === current
       const words = <><Icon name="pullRequest" /><span><b title={entry.title}>{entry.title}</b><small title={entry.branch}>#{entry.number} · <code>{entry.branch}</code></small></span></>
       return <li className="stack-entry" key={entry.number} data-current={selected || undefined}>
         {open
           ? <Btn /* own-control: uses the same layout as the read-only stack row */ className="stack-entry-body" aria-current={selected ? 'true' : undefined} onClick={() => open(entry.number)}>{words}</Btn>
           : <div className="stack-entry-body" aria-current={selected ? 'true' : undefined}>{words}</div>}
+        {index === 0 && exclude && <Btn className="icon-btn stack-exclude" data-anchor="stack.exclude" aria-label={t('gh.stack.exclude', { n: entry.number })} onClick={exclude}><Icon name="close" size={14} /></Btn>}
       </li>
     })}
     <li className="stack-base"><Icon name="branch" /><code className="stack-ref">{base}</code></li>

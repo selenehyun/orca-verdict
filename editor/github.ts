@@ -9,7 +9,7 @@ import { syntaxLanguage } from './diff'
 import type { AgentChoice, AgentModel, AgentPicker, ChangeDelivery, ChangeStep, ChangeTarget, GhQuestion as Asked, GhSending, GhTurn as Turn, GhView } from '../src/protocol'
 import { MCP_NAME } from '../src/build.mjs'
 import { anchorLine, ASKS_DESK, carryReview, changedFiles, codeLink, diffKey, diffSource, editSpan, replyRequest, samePr, showsAnchor, commentTime, conversationOf, fitted, hunkTail, lineNow, usedPaths, whichPrs, carryAnchor, carryReturnLine, diffAt, diffDiffers, findingDraft, isOwn, joinThreads, jsonSize, sideText, hunkView, oldAnchor, parsePrInput, placeThread, rangeEnds, threadLines, unsentComments, type GhComment, type GhLoad, type GhThread, type LineAnchor, type Placement, type DiffSide, type PostsFailed, type LostMerge, type MergeInfo, type MergeMethod, type PrChoice, type ThreadState, type ViewedState, withSaved, isAsk } from '../src/gh-model'
-import { stackScope, type PrStack, type StackMergeResult } from '../src/gh-model'
+import { stackScope, type PrStack, type StackMergeResult, type StackOffer } from '../src/gh-model'
 import type { Applied, Mutation } from '../src/github'
 import { routeMode, answerPlaces as blockPlaces, answerRefs, citationPlace, type CitationOrigin, type CitationPlace, citationRevision, diagramRefs, mermaidSourceRefs } from '../src/explain'
 import { diagramSource } from '../src/diagram-source'
@@ -1761,7 +1761,7 @@ export const cardLeft = (thread: string) => redrawDraft(desk, `reply:${thread}`)
 /** The one place a write leaves from. `from`: the desk its button was drawn for. */
 function write(from: Desk, label: string, m: Mutation, draftKey?: string, done?: () => void) {
   const review = r()
-  if (busy || !active() || !load || !review || pending.busy(chooseKey()) || ((m.op === 'submit' || m.op === 'discard' || m.op === 'merge' || m.op === 'mergeStack') && settling())) return
+  if (busy || !active() || !load || !review || pending.busy(chooseKey()) || ((m.op === 'submit' || m.op === 'discard' || m.op === 'merge' || m.op === 'mergeStack' || m.op === 'createStack') && settling())) return
   if (provisional) return host.flash(t('gh.notReady'))
   // Drawn for another PR or account than the one loaded: never sent there.
   if (from !== desk) return host.flash(t('gh.prLoading'))
@@ -1847,6 +1847,17 @@ async function send(from: Desk, m: Mutation, draftKey?: string, done?: () => voi
         tell(coded('gh.merge.why.changed'))
       }
     }
+    if (m.op === 'createStack' && from === desk) {
+      if (out.stackChanged) {
+        stackRead = { key: stackKey()!, stack: out.stackChanged }
+        closeStackPreview()
+      } else {
+        setStackOffer(out.stackOffer ?? undefined)
+        if (out.stackOffer) openStackPreview()
+        else closeStackPreview()
+        tell(coded('gh.stack.changed'))
+      }
+    }
     // Where the draft is now: another diff may have moved its box meanwhile, next to text already there (carryBoxes).
     const at = draftKey ? from.inflight : undefined
     const now = at ? from.drafts.get(at.key) : undefined
@@ -1870,6 +1881,13 @@ async function send(from: Desk, m: Mutation, draftKey?: string, done?: () => voi
     if (!put(out, saw)) await refresh(false)
   } catch (e) {
     const merged = () => from === desk && loadHere()?.pr.state === 'MERGED'
+    if (m.op === 'createStack' && from === desk) {
+      if (codeOf(why(e)) === 'gh.err.unknownOutcome') {
+        setStackOffer(undefined)
+        closeStackPreview()
+      }
+      void readStackHere()
+    }
     if (m.op === 'mergeStack') {
       if (from === desk) void readStackHere()
     }
@@ -2730,6 +2748,55 @@ async function readStackHere() {
   stackRead = { key, ...(got ?? (previous?.key === key ? previous : {})) }
   if (stackRead.result?.status === 'pending') stackTimer = window.setTimeout(() => void readStackHere(), 5_000)
   if (JSON.stringify(previous) !== JSON.stringify(stackRead)) host.render()
+  if (stackRead.stack || stackRead.result) {
+    if (stackOfferHere()) setStackOffer(undefined)
+    return
+  }
+  const offer = await frameRequest('gh.stackOffer', { key: load!.key }).catch(() => undefined)
+  if (run === stackLoad && key === stackKey()) setStackOffer(offer?.offer)
+}
+let stackOffer: { key?: string; offer?: StackOffer } = {}
+let previewStack: { on: Desk; through: number } | undefined
+const stackOfferHere = () => stackOffer.key === stackKey() && !stackHere()?.stack ? stackOffer.offer : undefined
+function setStackOffer(offer?: StackOffer) {
+  const next = { key: stackKey(), offer }
+  if (JSON.stringify(stackOffer) === JSON.stringify(next)) return
+  stackOffer = next
+  host.render()
+}
+function openStackPreview() {
+  const offer = stackOfferHere()
+  if (!offer || busy) return
+  previewStack = { on: desk, through: offer.entries.length }
+  desk.notice = ''
+  host.render()
+  focusSoon(() => document.querySelector<HTMLElement>('[data-anchor="stack.cancel"]')?.focus())
+}
+function closeStackPreview() {
+  previewStack = undefined
+  host.render()
+  focusSoon(() => (document.querySelector<HTMLElement>('[data-anchor="stack.offer"]') ?? document.querySelector<HTMLElement>('[data-anchor="stack.position"]'))?.focus())
+}
+export function shownStackPreview() {
+  const offer = stackOfferHere()
+  if (previewStack?.on !== desk || !offer || !load) return
+  const view = previewStack
+  const entries = offer.entries.slice(0, view.through)
+  const current = load.pr.number
+  const top = entries.at(-1)!
+  const sending = busy === 'createStack'
+  return {
+    base: offer.base, entries, current, sending, note: desk.notice,
+    close: () => { if (!sending) closeStackPreview() },
+    exclude: !sending && top.number !== current && entries.length > (offer.existing ? offer.existing.count + 1 : 2) ? () => {
+      view.through--
+      host.render()
+      focusSoon(() => (document.querySelector<HTMLElement>('[data-anchor="stack.exclude"]') ?? document.querySelector<HTMLElement>('[data-anchor="stack.cancel"]'))?.focus())
+    } : undefined,
+    create: () => {
+      if (!sending && offer === stackOfferHere() && view === previewStack) void write(view.on, 'createStack', { op: 'createStack', offer, through: top.number })
+    }
+  }
 }
 function stackMergeView() {
   const current = stackHere()
@@ -2904,7 +2971,7 @@ function header() {
   const was = document.activeElement?.closest('.gh-pr') ? (document.activeElement as HTMLElement).dataset.anchor : undefined
   if (was) queueMicrotask(() => document.activeElement === document.body && (document.querySelector<HTMLElement>(`.gh-pr [data-anchor="${was}"]`) ?? document.querySelector<HTMLElement>('[data-anchor="btn.ghPr"]'))?.focus({ preventScroll: true }))
   return {
-    pr, openPrPage, merging: mergeAction(), stack: stackHere()?.stack,
+    pr, openPrPage, merging: stackOfferHere() ? undefined : mergeAction(), stack: stackHere()?.stack,
     openStackPr: (number: number) => void tab('gh.openPr', { url: `${pr.owner}/${pr.repo}#${number}` }, LONG).catch((e) => host.flash(textOf(why(e)))),
     busy: !!busy, count: pr.pending?.count ?? 0,
     // A review of a checkout goes by its branch, which may fit more than one; a PR opened by its URL is that one.
@@ -2936,7 +3003,7 @@ function banners() {
 function conversation(): { status: string; count?: never } | { el(): HTMLElement; count: number } | undefined {
   if (!active()) return remote() ? { status: t(status === 'error' ? 'gh.failed' : 'gh.loading') } : undefined
   const rows = conversationOf(threads, posts)
-  return { count: rows.count, el: () => conversationEl(rows, postsFailed, { busy: !!busy, retry: () => void readNow(), draw: host.render, by: load?.pr.author, stackMerge: stackMergeView() }) }
+  return { count: rows.count, el: () => conversationEl(rows, postsFailed, { busy: !!busy, retry: () => void readNow(), draw: host.render, by: load?.pr.author, stackMerge: stackMergeView(), ...(stackOfferHere() ? { stackOffer: { open: openStackPreview, merging: mergeAction(), openPrPage } } : {}) }) }
 }
 
 /** Shows one thread in the code: opens its file (or its fold) and scrolls to it. One written on earlier code: its file, at

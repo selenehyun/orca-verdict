@@ -8,7 +8,7 @@ import { basename, dirname, join } from 'node:path'
 import { homedir } from 'node:os'
 import type { ChangeDelivery, ChangePlan, ChangeStep, GhQuestion, GhView, PageFile } from './protocol'
 import { IDLE, typable } from './skills'
-import { GhError, GitHub, buildRemoteReview, bytesAt, diffTexts, fetchAvatar, fetchPicture, fileAt, pictureFile, PICTURE_BYTES, forgetPosts, ghExec, githubAccount, githubCom, githubRepoAt, listPosts, listThreads, listViewed, mergeBaseOf, mutate, prMeta, prOfHead, readMerge, readStack, repoOf, viewerNow, type Applied, type Picture, type PrChoiceGuard, type PrRef } from './github'
+import { GhError, GitHub, buildRemoteReview, bytesAt, diffTexts, fetchAvatar, fetchPicture, fileAt, pictureFile, PICTURE_BYTES, forgetPosts, ghExec, githubAccount, githubCom, githubRepoAt, listPosts, listThreads, listViewed, mergeBaseOf, mutate, prMeta, prOfHead, readMerge, readStack, readStackOffer, repoOf, viewerNow, type Applied, type Picture, type PrChoiceGuard, type PrRef } from './github'
 import { ASKS_DESK, changedFiles, checkoutBase, type LostMerge, pageOf, splitThreads, parsePrInput, type Maps, type Parts, partsOf, repoOfRemote, samePr, type Versions, type GhComment, type GhThread, type PostsFailed, type PrMeta, type ViewedState, isAsk } from './gh-model'
 import { commonDir, execProgram, FETCH_MS, gitFetch, gitShow, isSafeRef, pinned, run, timeLeft } from './git'
 import { base64, libraries, namesOf } from './libraries'
@@ -35,7 +35,7 @@ type Deps = {
   /** A PR was opened, whichever way. */
   opened?: (ref: PrRef) => void
 }
-type Entry = { ref: PrRef; cwd?: string; checkout?: string; head?: string; pinned?: boolean; choice?: PrChoiceGuard; scope?: string; workspace?: string; account?: string; viewer?: string; unpushed?: number }
+type Entry = { ref: PrRef; cwd?: string; checkout?: string; head?: string; pinned?: boolean; choice?: PrChoiceGuard; scope?: string; workspace?: string; account?: string; viewer?: string; unpushed?: number; pr?: PrMeta }
 type Lists = { threads: GhThread[]; viewed: [string, ViewedState][]; posts: GhComment[]; postsFailed?: PostsFailed }
 
 /** What a page shows, by its PR scope; with none, its questions alone (`unread`: kept without a load of the PR; `blind`: under
@@ -726,7 +726,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
         ? withAsks(kept?.view, { ...asks.view, questions: [...others.filter((q) => !asks.view.questions?.some((x) => x.turns[0]!.id === q.turns[0]!.id)), ...(asks.view.questions ?? [])] })
         : kept?.view ?? (saved ? { ...NO_VIEW, questions: saved.questions } : undefined)
       if (path && !peek) known(path, binding.ref, pr, github ? undefined : repo?.head)
-      cache.set(key, { ...binding, unpushed, ...(ws ? { scope, workspace: ws.id, viewer: pr.viewer } : {}), ...(account ? { account } : {}) })
+      cache.set(key, { ...binding, unpushed, pr, ...(ws ? { scope, workspace: ws.id, viewer: pr.viewer } : {}), ...(account ? { account } : {}) })
       return { key, ...(view ? { view } : {}), ...pagesOf(lists), pr, threads: count, files: lists.viewed.length, ...(unpushed ? { unpushed } : {}), ...(result.stale ? { stale: true as const } : {}) }
     } catch (e) {
       if (peek) return miss(codeOf((e as Error).message) ?? 'read_failed')
@@ -797,6 +797,23 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
   /** Each merge whose outcome nobody knows, by PR: no other one of that head is sent until GitHub shows it merged, or still open
    *  once LOST_MS have passed (`over`: kept, so that a tab that has not heard of it yet does not lock it again). */
   const lostMerges = new Map<string, LostMerge & { over?: true }>()
+  const stackOffersUnknown = new Map<string, string>()
+  orca.panels.handle('gh.stackOffer', async ({ key }) => {
+    const e = entry(key)
+    const pr = e.pr
+    if (!pr?.headRef || !pr.baseRef || pr.state !== 'OPEN' || pr.crossRepo || stackOffersUnknown.get(JSON.stringify([pr.viewer, lockOf(e.ref)])) === pr.headSha) return {}
+    if (pr.baseRef === pr.defaultRef && ![...cache.values()].some((other) => {
+      if (other.ref.number === e.ref.number || other.ref.owner !== e.ref.owner || other.ref.repo !== e.ref.repo) return false
+      const known = other.pr
+      return !!known && known.viewer === pr.viewer && known.baseRef === pr.headRef && known.state === 'OPEN' && !known.crossRepo
+    })) return {}
+    try {
+      const offer = await readStackOffer(new GitHub(ghExec(e.cwd ?? [e.checkout])), e.ref, pr.viewer)
+      return offer ? { offer } : {}
+    } catch (err) {
+      throw toError(err)
+    }
+  })
   const stackMerges = new Map<string, { head: string; result: NonNullable<Applied['stackResult']> }>()
   orca.panels.handle('gh.stack', async ({ key }) => {
     const e = entry(key)
@@ -867,6 +884,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
     const known = lostMerges.get(lock)
     if (mutation.op === 'merge' && known?.head === expectedHead && !known.over) throw toError(new GhError('unknownOutcome', 'mergePullRequest'))
     const stackKey = JSON.stringify([viewer, lock])
+    if (mutation.op === 'createStack' && stackOffersUnknown.get(stackKey) === expectedHead) throw toError(new GhError('unknownOutcome', 'create stack'))
     if (mutation.op === 'mergeStack') {
       const previous = stackMerges.get(stackKey)
       if (previous?.head === expectedHead && ['pending', 'unknown', 'enqueued', 'merged'].includes(previous.result.status)) return { stackResult: previous.result }
@@ -884,6 +902,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
       if (mutation.op === 'submit' || mutation.op === 'single' || mutation.op === 'merge' || result.stackResult?.status === 'merged') reviewed?.(e.ref, viewer, mutation.op === 'merge' || result.stackResult?.status === 'merged')
       return result
     } catch (err) {
+      if (mutation.op === 'createStack' && err instanceof GhError && err.code === 'unknownOutcome') stackOffersUnknown.set(stackKey, expectedHead)
       if (mutation.op === 'mergeStack') stackMerges.delete(stackKey)
       if (mutation.op === 'merge' && err instanceof GhError && err.code === 'unknownOutcome') lostMerges.set(lock, { head: expectedHead, at: Date.now() })
       throw toError(err)
@@ -1315,6 +1334,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
       // With the description in the same query: a new head may come with a new one, and one query beats a second round trip.
       const { pr: meta, lists, count } = listed(await readPr(gh, e.ref))
       const pr = await movedBase(gh, e.ref, meta, since)
+      e.pr = pr
       if (e.scope && e.account === pr.viewer.toLowerCase() && !writeTo(e.ref) && repicked <= began && (wrote.get(lockOf(e.ref)) ?? 0) <= began)
         rememberSnapshot(e.scope, { binding: e, lists, key, pr, count, unpushed: e.unpushed ?? 0 }, 8_000)
       return { key, ...pagesOf(lists), pr, threads: count, files: lists.viewed.length }

@@ -8,7 +8,8 @@ import { locale, t, text as textOf } from '../src/i18n'
 import { cardLeft, checkCheckout, focusAnchor, focusKey, h, lineLabel, openResolved, picked, placementOf, threadSig, writtenOn } from './github'
 import type { PrStack, StackEntry } from '../src/gh-model'
 import { StackList } from './stack'
-import { FoldArrow } from './icons'
+import { Merge, type Merging } from './header'
+import { FoldArrow, Icon } from './icons'
 import { screensEl } from './screens'
 import { commentCard, threadCard, threadStart } from './thread'
 import { Btn, drawIn, dropDraw, elementOf, Own, type ReactNode } from './ui'
@@ -16,7 +17,7 @@ import { Btn, drawIn, dropDraw, elementOf, Own, type ReactNode } from './ui'
 /** What the person opened: a comment (by id), a thread's whole code (`code:<id>`), the resolved threads. */
 export const shownWhole = new Set<string>()
 const RESOLVED = 'resolved'
-type Draw = { busy: boolean; retry(): void; draw(): void; /** The PR's author: a comment of theirs says so. */ by?: string; stackMerge?: { stack?: PrStack; entries: StackEntry[]; current: number; note: string; off: boolean; merge(): void } }
+type Draw = { busy: boolean; retry(): void; draw(): void; /** The PR's author: a comment of theirs says so. */ by?: string; stackMerge?: { stack?: PrStack; entries: StackEntry[]; current: number; note: string; off: boolean; merge(): void }; stackOffer?: { open(): void; merging?: Merging; openPrPage(): void } }
 type Entry = { el: HTMLElement; sig?: string }
 const entries = new Map<string, Entry>()
 /** The next draw makes every entry again: unsent texts and opened comments were just put back, and no entry's signature tells. */
@@ -208,7 +209,15 @@ export function conversationEl(rows: ReturnType<typeof conversationOf>, failed: 
   }
   fill(done!, shown.map((x) => entry(x, o)))
   const old = root.querySelector<HTMLElement>('.stack-merge-box')
-  if (o.stackMerge) {
+  if (o.stackOffer) {
+    const box = old ?? h('div', { class: 'stack-merge-box' })
+    if (!old) root.append(box)
+    const { merging, open, openPrPage } = o.stackOffer
+    drawIn(box, <>
+      {merging && <Merge {...merging} openPrPage={openPrPage} />}
+      <Btn className="link stack-offer" data-anchor="stack.offer" aria-haspopup="dialog" onClick={open}><Icon name="pullRequest" size={14} />{t('gh.stack.preview')}</Btn>
+    </>)
+  } else if (o.stackMerge) {
     const { stack, entries, current, note, off, merge } = o.stackMerge
     const box = old ?? h('div', { class: 'stack-merge-box' })
     if (!old) root.append(box)

@@ -1,0 +1,66 @@
+import assert from 'node:assert/strict'
+import { writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+
+export async function scene({ ev, cdp, conversation, key, sleep, OUT, mode }) {
+  const until = async (expression) => {
+    for (let i = 0; i < 120; i++) {
+      if (await ev(expression)) return
+      await sleep(50)
+    }
+    throw new Error(`Timed out: ${expression}`)
+  }
+  const anchor = (name) => `[data-anchor="${name}"]`
+  const has = (selector) => `!!document.querySelector(${JSON.stringify(selector)})?.getBoundingClientRect().width`
+  const press = async (selector) => {
+    await until(has(selector))
+    await ev(`document.querySelector(${JSON.stringify(selector)}).click()`)
+  }
+  const shot = async (name) => {
+    await sleep(350)
+    const data = (await cdp('Page.captureScreenshot')).data
+    writeFileSync(join(OUT, `stack-create-${name}-${mode}-${process.env.W ?? 1400}.png`), Buffer.from(data, 'base64'))
+  }
+  await until(has(anchor('btn.ghMerge')))
+  await shot('before')
+  await ev(`(() => {
+    const pr = window.__gh.pr
+    const offer = { base: 'main', entries: [
+      { number: 71, title: '장바구니 소계 계산 분리', branch: 'cart/subtotal', head: 'a'.repeat(40), state: 'OPEN' },
+      { number: pr.number, title: '주문에 할인 적용', branch: 'cart/discounts', head: pr.headSha, state: 'OPEN' },
+      { number: 73, title: '장바구니에 할인 금액과 적용 내역 표시', branch: 'cart/show-discount-breakdown', head: 'b'.repeat(40), state: 'OPEN' }
+    ] }
+    window.__handlers['gh.stackOffer'] = async () => ({ offer })
+    const mutate = window.__handlers['gh.mutate']
+    window.__handlers['gh.mutate'] = async (input) => {
+      if (input.mutation.op !== 'createStack') return mutate(input)
+      window.__createdThrough = input.mutation.through
+      const stack = { ...offer, number: 1, entries: offer.entries.slice(0, 2), target: 'cart/subtotal', readOnly: false, queued: false }
+      window.__handlers['gh.stack'] = async () => ({ stack })
+      return { stackChanged: stack }
+    }
+  })()`)
+  await press(anchor('btn.ghRefresh'))
+  if (await ev('document.body.classList.contains("list-collapsed")')) await press(anchor('header.list'))
+  await conversation()
+  await until(has(`${anchor('tab.conversation')}[aria-selected="true"]`))
+  await until(has(`.stack-merge-box ${anchor('btn.ghMerge')}`))
+  await press(anchor('stack.offer'))
+  await until(has('.stack-dialog'))
+  const bounds = await ev(`(() => {
+    const el = document.querySelector('.stack-dialog'), r = el.getBoundingClientRect()
+    return r.left >= 0 && r.right <= innerWidth && el.scrollWidth <= el.clientWidth
+  })()`)
+  assert.equal(bounds, true)
+  assert.equal(await ev('document.querySelector("#stack-effects").textContent'), '병합에는 main의 규칙이 적용되고, main의 검사가 스택의 모든 PR에서 실행돼요.')
+  await shot('preview')
+  await key('Escape', 'Escape')
+  await until(`!${has('.stack-dialog')}`)
+  await until(`document.activeElement?.dataset.anchor === 'stack.offer'`)
+  await press(anchor('stack.offer'))
+  await press(anchor('stack.exclude'))
+  await until('document.querySelectorAll(".stack-dialog .stack-entry").length === 2')
+  await press(anchor('stack.create'))
+  await until('window.__createdThrough === window.__gh.pr.number')
+  await until(`!${has('.stack-dialog')} && ${has(anchor('stack.position'))}`)
+}

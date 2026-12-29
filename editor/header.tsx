@@ -115,7 +115,7 @@ function Pr(gh: Shown<Parts['gh']>) {
     </div>
   )
 }
-type Merging = Shown<Extract<Parts['gh'], { pr: unknown }>['merging']>
+export type Merging = Shown<Extract<Parts['gh'], { pr: unknown }>['merging']>
 export function Merge({ note, role, queue, method, off, menuOpen, merge, pick, openPrPage }: Merging & { openPrPage: () => void }) {
   if (queue) return <Btn className="btn primary cta" data-anchor="btn.ghMerge" onClick={openPrPage}>{t('gh.merge.queue')}<ExtIcon /></Btn>
   // aria-disabled, not disabled: the focus can reach it, and the reason is read with it.
