@@ -271,7 +271,7 @@ test('consent, verified staging, independent review connections and rollback', {
       downloaded?.()
       if (pauseDownload) await pauseDownload
       const packed = gzipSync(version)
-      if (bad) packed[packed.length - 1] ^= 1
+      if (bad) packed[9] ^= 1
       return new Response(packed)
     },
   }
