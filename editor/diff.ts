@@ -833,12 +833,13 @@ function commentWidget(s: Section, path: string, ed: monaco.editor.ICodeEditor, 
     if (shown) ed.removeContentWidget(widget)
     shown = false
     dropDraw(node)
-    if (buttonsEd === ed) buttonsEd = drawButtons = undefined
+    if (buttonsEd === ed) drawButtons = undefined
   }
   ;(s.selectionTools ??= []).push(() => {
     release?.()
     clearTimeout(opened)
     hide()
+    if (buttonsEd === ed) buttonsEd = undefined
     if (codeSel?.ed === ed) codeSel = undefined
     if (tookEd === ed) tookEd = undefined
   })
@@ -950,7 +951,7 @@ function commentWidget(s: Section, path: string, ed: monaco.editor.ICodeEditor, 
 let tookEd: monaco.editor.ICodeEditor | undefined // the code editor the person was in last
 /** The newest selection's buttons again, with the key they name now. */
 export let drawButtons: (() => void) | undefined
-let buttonsEd: monaco.editor.ICodeEditor | undefined // the one whose selection got its buttons last
+let buttonsEd: monaco.editor.ICodeEditor | undefined // the last selection to clear, even after its buttons hide
 export let codeSel: { ed: monaco.editor.ICodeEditor; at: string | undefined; path: string; open: () => void } | undefined
 /** Whether ? is about that selection: its editor has the keyboard, and the person has not moved on to another finding or file. */
 export const selHere = () =>

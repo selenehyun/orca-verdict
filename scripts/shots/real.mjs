@@ -14126,11 +14126,30 @@ if (process.argv[5] === 'gh') {
       const pick = async (has, token, side = 'modified') => {
         await scrollTo(`.editor.${side} .view-line`, has.replaceAll(' ', '\u00a0'))
         await sleep(500)
+        if (!await at(has, token, false, side)) {
+          // Monaco may have stopped drawing the line while a question box or card was open.
+          await ev(`import('/vendor/monaco/monaco.js').then(({ editor }) => {
+            for (const ed of editor.getEditors()) {
+              const track = ed.getDomNode()?.closest('.editor.${side}')?.closest('.track')
+              if (!track) continue
+              const line = ed.getModel()?.findMatches(${JSON.stringify(has)}, false, false, true, null, false)[0]?.range.startLineNumber
+              if (!line) continue
+              const diff = document.querySelector('.diff'), room = diff.getBoundingClientRect()
+              diff.scrollBy({ top: track.getBoundingClientRect().top + ed.getTopForLineNumber(line) - room.top - room.height / 2, behavior: 'instant' })
+              break
+            }
+          })`)
+          await sleep(500)
+        }
         const [a, b] = [await at(has, token, false, side), await at(has, token, true, side)]
         assert.ok(a && b, `${has} is on screen`)
         await drag(a, b)
         await until("!!document.querySelector('.gh-sel button')")
         await sleep(700)
+        const other = side === 'original' ? 'modified' : 'original'
+        assert.equal(await ev(`import('/vendor/monaco/monaco.js').then(({ editor }) => editor.getEditors().some(ed =>
+          ed.getDomNode()?.closest('.editor.${other}') && ed.getSelections()?.some(selection => !selection.isEmpty())))`), false,
+          `selecting on the ${side} side clears the ${other} selection`)
       }
       const owners = () => ev(`[...document.querySelectorAll('.gh-sel button[aria-keyshortcuts="?"]')].filter(b => b.checkVisibility({ visibilityProperty: true })).map(b => b.closest('.editor.original') ? 'left' : 'right')`)
       const boxes = () => ev(`[...document.querySelectorAll('.ask-more textarea, .gh-compose textarea')].filter(e => e.checkVisibility()).map(e => [e.closest('.ask-more') ? 'finding' : 'code', e.value])`)
