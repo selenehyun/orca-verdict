@@ -456,6 +456,8 @@
 12 LOC=en THEME=light PERSIST=1 node scripts/shots/real.mjs off sample split gaps late
 10 GH=remote LOC=en THEME=dark PERSIST=1 node scripts/shots/real.mjs quiet sandbox-pr1 unified gaps
 10 GH=remote LOC=en THEME=light PERSIST=1 node scripts/shots/real.mjs quiet sandbox-pr1 split gaps
+6 GH=remote LOC=en THEME=light PERSIST=1 node scripts/shots/real.mjs quiet sandbox-pr1 unified gaps kept
+6 GH=remote LOC=en THEME=dark PERSIST=1 node scripts/shots/real.mjs quiet sandbox-pr1 split gaps kept
 12 GH=remote LOC=en THEME=dark WRAP=on W=1250 DSF=2 FORMS='{"foldForms":"lines"}' PERSIST=1 node scripts/shots/real.mjs quiet sandbox-pr1 split gaps blank
 20 LOC=en THEME=dark WRAP=on node scripts/shots/real.mjs off moved unified moved
 5 LOC=en THEME=dark node scripts/shots/real.mjs off markup unified markup
