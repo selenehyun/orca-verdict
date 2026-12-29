@@ -13870,13 +13870,21 @@ if (process.argv[5] === 'gh') {
         if (JSON.stringify(got) !== JSON.stringify(want)) wrong.push(`${what}: ${JSON.stringify(got)}, not ${JSON.stringify(want)}`)
       }
       const pick = async (has, token, side = 'modified') => {
-        await ev(`(() => {
-          const pane = document.querySelector('.diff')
-          const row = [...pane.querySelectorAll('.editor.${side} .view-line')].find(e => e.textContent.includes(${JSON.stringify(has.replaceAll(' ', '\u00a0'))}))
-          if (row) pane.scrollBy({ top: row.getBoundingClientRect().top - pane.getBoundingClientRect().top - pane.clientHeight / 2, behavior: 'instant' })
-        })()`)
+        const selector = `.editor.${side} .view-line`, words = has.replaceAll(' ', '\u00a0')
+        await scrollTo(selector, words)
         await sleep(500)
-        const [a, b] = [await at(has, token, false, side), await at(has, token, true, side)]
+        const points = () => Promise.all([at(has, token, false, side), at(has, token, true, side)])
+        let [a, b] = await points()
+        if (!a || !b) {
+          // Monaco's own scroll can leave the line too close to the edge of the outer pane.
+          await ev(`(() => {
+            const pane = document.querySelector('.diff')
+            const row = [...pane.querySelectorAll(${JSON.stringify(selector)})].find(e => e.textContent.includes(${JSON.stringify(words)}))
+            if (row) pane.scrollBy({ top: row.getBoundingClientRect().top - pane.getBoundingClientRect().top - pane.clientHeight / 2, behavior: 'instant' })
+          })()`)
+          await sleep(500)
+          ;[a, b] = await points()
+        }
         assert.ok(a && b, `${has} is on screen`)
         await drag(a, b)
         await until("!!document.querySelector('.gh-sel button')")
