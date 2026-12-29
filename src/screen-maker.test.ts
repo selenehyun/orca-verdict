@@ -165,7 +165,7 @@ for (const [manager, command, ...lock] of [
     const steps: string[] = []
     const shots = await p.make(AbortSignal.timeout(120_000), (step) => (steps.at(-1) === step || (steps.push(step), console.log(manager, step, Date.now() - t)))).catch((e: MakeError) => { throw new Error(`${e.why ?? e.message}: ${e.out}`) })
     console.log(manager, 'done', Date.now() - t)
-    assert.deepEqual(shots.map((s) => [s.name, !!s.base && !!s.head, !!s.same, !!s.unstable]), [['Changed', true, false, false], ['Restless', true, false, true], ['Same', true, true, false]])
+    assert.deepEqual(shots.sort((a, b) => a.name.localeCompare(b.name)).map((s) => [s.name, !!s.base && !!s.head, !!s.same, !!s.unstable]), [['Changed', true, false, false], ['Restless', true, false, true], ['Same', true, true, false]])
     assert.deepEqual(await kept(p.at), ['made'], 'the work folders are gone')
   } finally {
     await rm(p.dir, { recursive: true, force: true })
@@ -512,8 +512,8 @@ jailTest('a story side needs two successful pictures in three tries', async () =
   try {
     const shots = await p.make()
     assert.deepEqual(shots.map((s) => [s.name, s.errors, s.same, s.unstable]), [
-      ['broken', { head: 'freeze' }, undefined, undefined],
-      ['recovers', undefined, true, undefined], ['plain', undefined, true, undefined]
+      ['recovers', undefined, true, undefined],
+      ['broken', { head: 'freeze' }, undefined, undefined], ['plain', undefined, true, undefined]
     ])
     for (const shot of shots) {
       assert.ok(shot.base && (await readFile(join(p.at, 'made/k', shot.base))).length > 0)

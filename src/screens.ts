@@ -125,34 +125,162 @@ export async function storiesOf(tree: string[], paths: string[], read: (paths: s
 
 /** A box of changed pixels. */
 export type Area = { x: number; y: number; width: number; height: number }
-/** Where two pictures differ, as few boxes. `read` gives both sides' RGBA of the rows from `y`, `width` pixels wide; a channel may differ
- *  by `most`. It runs in a worker by its own text (editor/screens.tsx), so it uses nothing from outside itself. */
-export function changedAreas(width: number, height: number, read: (y: number, rows: number) => [Uint8ClampedArray, Uint8ClampedArray], most: number): Area[] {
+/** Compare RGBA in strips with two neighbouring rows on either side. The worker embeds this function by its text. */
+export function changedAreas(
+  aSize: [number, number], bSize: [number, number],
+  read: (y: number, rows: number) => [Uint8ClampedArray, Uint8ClampedArray],
+  mark: (x: number, y: number) => void,
+): Area[] {
+  const [aw, ah] = aSize, [bw, bh] = bSize
+  const width = Math.max(aw, bw), height = Math.max(ah, bh)
+  const commonWidth = Math.min(aw, bw), commonHeight = Math.min(ah, bh)
+  const distance = (a: Uint8ClampedArray, b: Uint8ClampedArray, i: number, j: number, lumaOnly = false, dark = false) => {
+    const alpha = a[i + 3]! / 255, beta = b[j + 3]! / 255
+    const r = (a[i]! - (dark ? 208 : 255)) * alpha - (b[j]! - (dark ? 208 : 255)) * beta
+    const g = (a[i + 1]! - (dark ? 208 : 255)) * alpha - (b[j + 1]! - (dark ? 208 : 255)) * beta
+    const bDiff = (a[i + 2]! - (dark ? 212 : 255)) * alpha - (b[j + 2]! - (dark ? 212 : 255)) * beta
+    const y = .29889531 * r + .58662247 * g + .11448223 * bDiff
+    if (lumaOnly) return y
+    const chromaI = .59597799 * r - .27417610 * g - .32180189 * bDiff
+    const chromaQ = .21147017 * r - .52261711 * g + .31114694 * bDiff
+    return .5053 * y * y + .299 * chromaI * chromaI + .1957 * chromaQ * chromaQ
+  }
+  /* Anti-aliasing detector from pixelmatch v7.1.0 (https://github.com/mapbox/pixelmatch/blob/v7.1.0/index.js).
+   * ISC License
+   *
+   * Copyright (c) 2025, Mapbox
+   *
+   * Permission to use, copy, modify, and/or distribute this software for any purpose
+   * with or without fee is hereby granted, provided that the above copyright notice
+   * and this permission notice appear in all copies.
+   *
+   * THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH
+   * REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND
+   * FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT,
+   * INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS
+   * OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER
+   * TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
+   * THIS SOFTWARE.
+   */
+  function antialiased(img: Uint8ClampedArray, x1: number, y1: number, width: number, height: number, a32: Uint32Array, b32: Uint32Array) {
+    const x0 = Math.max(x1 - 1, 0)
+    const y0 = Math.max(y1 - 1, 0)
+    const x2 = Math.min(x1 + 1, width - 1)
+    const y2 = Math.min(y1 + 1, height - 1)
+    const pos = y1 * width + x1
+    let zeroes = x1 === x0 || x1 === x2 || y1 === y0 || y1 === y2 ? 1 : 0
+    let min = 0
+    let max = 0
+    let minX = 0
+    let minY = 0
+    let maxX = 0
+    let maxY = 0
+
+    // go through 8 adjacent pixels
+    for (let x = x0; x <= x2; x++) {
+      for (let y = y0; y <= y2; y++) {
+        if (x === x1 && y === y1) continue
+
+        // brightness delta between the center pixel and adjacent one
+        const delta = distance(img, img, pos * 4, (y * width + x) * 4, true)
+
+        // count the number of equal, darker and brighter adjacent pixels
+        if (delta === 0) {
+          zeroes++
+          // if found more than 2 equal siblings, it's definitely not anti-aliasing
+          if (zeroes > 2) return false
+
+        // remember the darkest pixel
+        } else if (delta < min) {
+          min = delta
+          minX = x
+          minY = y
+
+        // remember the brightest pixel
+        } else if (delta > max) {
+          max = delta
+          maxX = x
+          maxY = y
+        }
+      }
+    }
+
+    // if there are no both darker and brighter pixels among siblings, it's not anti-aliasing
+    if (min === 0 || max === 0) return false
+
+    // if either the darkest or the brightest pixel has 3+ equal siblings in both images
+    // (definitely not anti-aliased), this pixel is anti-aliased
+    return (hasManySiblings(a32, minX, minY, width, height) && hasManySiblings(b32, minX, minY, width, height)) ||
+       (hasManySiblings(a32, maxX, maxY, width, height) && hasManySiblings(b32, maxX, maxY, width, height))
+  }
+
+  function hasManySiblings(img: Uint32Array, x1: number, y1: number, width: number, height: number) {
+    const x0 = Math.max(x1 - 1, 0)
+    const y0 = Math.max(y1 - 1, 0)
+    const x2 = Math.min(x1 + 1, width - 1)
+    const y2 = Math.min(y1 + 1, height - 1)
+    const val = img[y1 * width + x1]
+    let zeroes = x1 === x0 || x1 === x2 || y1 === y0 || y1 === y2 ? 1 : 0
+
+    // go through 8 adjacent pixels
+    for (let x = x0; x <= x2; x++) {
+      for (let y = y0; y <= y2; y++) {
+        if (x === x1 && y === y1) continue
+        zeroes += +(val === img[y * width + x])
+        if (zeroes > 2) return true
+      }
+    }
+    return false
+  }
   let cell = 8
+  while (Math.ceil(width / cell) * Math.ceil(height / cell) > 1_000_000) cell *= 2
   let [cols, rows] = [Math.ceil(width / cell), Math.ceil(height / cell)]
   let marked = new Uint8Array(cols * rows)
-  for (let top = 0; top < height; top += 256) {
-    const n = Math.min(256, height - top)
-    const [a, b] = read(top, n)
-    for (let y = 0, i = 0; y < n; y++) for (let x = 0; x < width; x++, i += 4) {
-      if (Math.abs(a[i]! - b[i]!) > most || Math.abs(a[i + 1]! - b[i + 1]!) > most || Math.abs(a[i + 2]! - b[i + 2]!) > most || Math.abs(a[i + 3]! - b[i + 3]!) > most) marked[Math.floor((top + y) / cell) * cols + Math.floor(x / cell)] = 1
+  const original = marked
+  const loX = new Int32Array(marked.length), loY = loX.slice(), hiX = loX.slice(), hiY = loX.slice()
+  const originalCell = cell, originalCols = cols
+  const threshold = 35215 * .063 ** 2
+  const batch = Math.max(1, Math.min(256, Math.floor(1_000_000 / commonWidth) - 4))
+  for (let top = 0; top < height; top += batch) {
+    const start = Math.max(0, top - 2)
+    const end = Math.min(height, top + batch)
+    const lastCommon = Math.max(0, Math.min(commonHeight, end + 2) - start)
+    const [a, b] = lastCommon ? read(start, lastCommon) : [new Uint8ClampedArray(), new Uint8ClampedArray()]
+    const aWords = new Uint32Array(a.buffer, a.byteOffset, a.length / 4)
+    const bWords = new Uint32Array(b.buffer, b.byteOffset, b.length / 4)
+    for (let y = top; y < end; y++) for (let x = 0, limit = Math.max(y < ah ? aw : 0, y < bh ? bw : 0); x < limit; x++) {
+      const row = y - start, i = row * commonWidth + x
+      if (x >= commonWidth || y >= commonHeight) {
+        if ((x < aw && y < ah) === (x < bw && y < bh)) continue
+      } else {
+        if (aWords[i] === bWords[i]) continue
+        const at = i * 4, opaque = a[at + 3] === 255 && b[at + 3] === 255
+        if (distance(a, b, at, at) <= threshold && (opaque || distance(a, b, at, at, false, true) <= threshold)) continue
+        if (antialiased(a, x, row, commonWidth, lastCommon, aWords, bWords) || antialiased(b, x, row, commonWidth, lastCommon, bWords, aWords)) continue
+      }
+      const at = Math.floor(y / cell) * cols + Math.floor(x / cell)
+      if (!marked[at]) (marked[at] = 1, loX[at] = hiX[at] = x, loY[at] = hiY[at] = y)
+      else (loX[at] = Math.min(loX[at]!, x), hiX[at] = Math.max(hiX[at]!, x), hiY[at] = y)
+      mark(x, y)
     }
   }
   for (;;) {
     // Marked cells with at most one cell between them are one area.
     const boxes: [number, number, number, number][] = []
     const left = marked.slice()
+    const todo = new Int32Array(left.length)
     for (let start = 0; start < left.length && boxes.length <= 50; start++) {
       if (!left[start]) continue
       const box: [number, number, number, number] = [cols, rows, 0, 0]
-      const todo = [start]
+      todo[0] = start
+      let pending = 1
       left[start] = 0
-      while (todo.length) {
-        const at = todo.pop()!
+      while (pending) {
+        const at = todo[--pending]!
         const [x, y] = [at % cols, Math.floor(at / cols)]
         box[0] = Math.min(box[0], x), box[1] = Math.min(box[1], y), box[2] = Math.max(box[2], x), box[3] = Math.max(box[3], y)
         for (let ny = Math.max(0, y - 2); ny <= Math.min(rows - 1, y + 2); ny++) for (let nx = Math.max(0, x - 2); nx <= Math.min(cols - 1, x + 2); nx++) {
-          if (left[ny * cols + nx]) (left[ny * cols + nx] = 0, todo.push(ny * cols + nx))
+          if (left[ny * cols + nx]) (left[ny * cols + nx] = 0, todo[pending++] = ny * cols + nx)
         }
       }
       // A box inside or over another one says nothing more.
@@ -165,7 +293,20 @@ export function changedAreas(width: number, height: number, read: (y: number, ro
       }
       boxes.push(box)
     }
-    if (boxes.length <= 50) return boxes.map(([x1, y1, x2, y2]) => ({ x: x1 * cell, y: y1 * cell, width: Math.min(width, (x2 + 1) * cell) - x1 * cell, height: Math.min(height, (y2 + 1) * cell) - y1 * cell }))
+    if (boxes.length <= 50) return boxes.map(([x1, y1, x2, y2]) => {
+      const step = cell / originalCell
+      let left = width, top = height, right = -1, bottom = -1
+      for (let y = y1 * step; y < Math.min((y2 + 1) * step, loX.length / originalCols); y++)
+        for (let x = x1 * step; x < Math.min((x2 + 1) * step, originalCols); x++) {
+          const at = y * originalCols + x
+          if (!original[at]) continue
+          left = Math.min(left, loX[at]!)
+          top = Math.min(top, loY[at]!)
+          right = Math.max(right, hiX[at]!)
+          bottom = Math.max(bottom, hiY[at]!)
+        }
+      return { x: left, y: top, width: right - left + 1, height: bottom - top + 1 }
+    })
     // Too many to read: the same on a grid twice as coarse.
     const [wide, high] = [Math.ceil(cols / 2), Math.ceil(rows / 2)]
     const coarse = new Uint8Array(wide * high)

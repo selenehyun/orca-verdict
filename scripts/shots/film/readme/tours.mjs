@@ -147,7 +147,7 @@ export const tours = {
         })()`, `Image split line and clipped edges differ at ${end * 100}%`))
       }
       await t.mouse('mouseReleased', [x + w * .8, y])
-      await r.glide(await go('changes'), 400); await r.tap(() => t.until(el('.screens-area')))
+      await r.glide(await go('side'), 400); await r.tap(() => t.until(el('.screens-paint')))
       r.hold(1600, true)
       r.look()
     } },

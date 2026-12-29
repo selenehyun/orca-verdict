@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **Fold or hide moved code.** Choose it under **Moved code** in **Editor settings…**. Lines changed on the way always show, and a file’s title says how many lines are hidden and shows them again.
+- **See what changed in before and after images.** Side by side dims both images around changed areas and marks changed pixels in green on the after image. Turn off **Highlight** above either image for the original colors. Long images open at the first change, and changed stories come first.
 
 ## 0.17.0
 
