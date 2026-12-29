@@ -10,7 +10,7 @@ import { linesNote, markTitle, pressMark, sections, selIcon } from './diff'
 import { canComment, headMatches, refused, snapshotHead, startReason, viewed, viewedToggle, waitsFor } from './github'
 import { foldFile, hub, lineCounts, openFileSection, openInOrca, render } from './main'
 import { Counts } from './panel/panel'
-import { pictureOf, screensEl, ScreensButton } from './screens'
+import { pictureOf, screensIn, ScreensButton } from './screens'
 import { Own, type ReactElement } from './ui'
 import { Radios } from './cursor/settings'
 
@@ -92,10 +92,10 @@ function Viewed({ path }: { path: string }) {
   </>
 }
 
-/** Right under the head: the before and after pictures of `path`, then the threads and questions on the whole file. */
+let made = 0
+/** Right under the head: the before and after pictures of `path`, then the threads and questions on the whole file, which are new elements each time (ui.tsx drawIn). */
 export function underHead(path: string | undefined, threads: ReactElement | null) {
-  const pictures = path && screensEl(path)
-  return pictures ? <><Own el={pictures} />{threads}</> : threads
+  return <>{path && screensIn(path)}<Fragment key={++made}>{threads}</Fragment></>
 }
 
 /** In place of the code: why a file has none (`why`), or that its lines are still read, or could not be, with Retry. */

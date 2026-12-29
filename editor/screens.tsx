@@ -3,22 +3,24 @@
 // its header (src/screens.ts). Both sides are read when the box comes near the screen; its height is fixed, so what arrives moves nothing.
 import { fileStatus, type Review, type ReviewFile } from '../src/format'
 import { locale, t } from '../src/i18n'
-import { type Area, changedAreas, isPicture, pastRoom, type PictureChange, pictureChange, type Screen, screensOf, sizeChange } from '../src/screens'
-import type { CSSProperties } from '../vendor/react/react.js'
-import { closeWide, wideScreens } from './conversation'
+import { type Area, changedAreas, type Found, isPicture, leftOut, pastRoom, type PictureChange, pictureChange, roundOf, type Screen, screensOf, seek, sizeChange } from '../src/screens'
+import type { CSSProperties, ReactElement } from '../vendor/react/react.js'
+import { closeWide, wideScreens, wideTo } from './conversation'
 import { Radios } from './cursor/settings'
-import { h, sections } from './diff'
+import { filesShown, h, sections } from './diff'
 import { announce, decoded, lessMotion, LONG } from './github'
 import { Icon } from './icons'
-import { lookForStories, madeErrors, madeKeys, madeOf, MakeScreens, projectOf, unstable } from './make-screens'
-import { diffEl, foldFile, keepScreenHighlight, keepScreens, openFileSection, prefs, render, review } from './main'
+import { lookForStories, madeErrors, madeKeys, madeOf, madeSame, MakeScreens, projectOf, unstable } from './make-screens'
+import { diffEl, foldFile, keepScreenChoice, keepScreenHighlight, keepScreens, openFileSection, prefs, render, review } from './main'
 import { whole } from './pending'
 import { touchTip } from './tip'
-import { Btn, drawIn, Own } from './ui'
+import { Btn, drawIn, drawOver, Own } from './ui'
 import { whereOf } from './walk'
 
 const VIEWS = ['side', 'swipe'] as const
 export type ScreensState = { open?: boolean; /** The path of the picture shown; a new head can put others before it. */ shot?: string; view?: (typeof VIEWS)[number] }
+const CHOICES = ['changed', 'all'] as const
+export type ScreenChoice = (typeof CHOICES)[number]
 type Side = 'base' | 'head'
 type Got = { img?: HTMLImageElement; /** What was read, where `img` is not just that. */ data?: string; /** It has more frames than the first. */ moves?: true; /** When its read began. */ since?: number; state: 'reading' | 'shown' | 'failed' | 'never' }
 const dataOf = (x: Got) => x.data ?? x.img?.src
@@ -68,7 +70,14 @@ const compared = new Map<string, Compared | 'failed'>()
 const masks = new Map<string, { paint: string; shade: string; size: [number, number] }>()
 const failedMasks = new Set<string>()
 const jobs = new Map<string, { pair: string; stop: AbortController; r: Review }>()
-const orders = new Map<string, { key: string; list: Screen[]; first: string; settled?: string }>()
+/** The picture each box shows, by file. It stays there whatever is found of it, until the person goes on. */
+const held = new Map<string, string>()
+/** The pictures at full width, which go on over the files: `owner` is the file of the one shown (`shot`), `opener` the file they were opened from. */
+let full: { owner: string; opener: string; shot?: string; stop: AbortController; lanes: number } | undefined
+/** How many pictures full width reads and compares at once, for its counts. */
+const LANES = 3
+/** The pairs those are at. */
+const taken = new Set<string>()
 let turn = Promise.resolve()
 /** Where the line of Swipe is, in per cent, by file. */
 const splits = new Map<string, number>()
@@ -101,48 +110,85 @@ function inTurn(fn: () => Promise<void>) {
   turn = pending.catch((e) => console.warn('pictures not read', e))
   return turn
 }
-async function near(path: string, el: HTMLElement) {
+async function near({ path, pair, wide, el }: Box) {
   const r = review
-  const shown = r && now(r, path)
-  if (!r || !shown) return
-  const keys = keysOf(r, shown.shot.path)
-  const pair = keys.join()
-  if (jobs.get(path)?.pair === pair) return
+  const shown = r && path && pair && now(r, path, wide)
+  if (!shown || jobs.get(path)?.pair === pair) return
   stopReading(path)
+  if (shown.at < 0) return
   const stop = new AbortController()
   const { signal } = stop
   jobs.set(path, { pair, stop, r })
   const alive = () => !signal.aborted && r === review && [...boxes.values()].some((box) => box.path === path && box.pair === pair && withinReach(box.el))
   try {
-    await inTurn(async () => {
-      if (!alive()) return
-      await Promise.all(keys.map((key) => key && read(key, true, signal)))
-      if (!alive()) return
-      weigh(shown.shot.path, keys)
-      if (!unstable(shown.shot.path) && !madeErrors(shown.shot.path)) {
-        const box = [...boxes.values()].find((box) => box.path === path && box.pair === pair && box.el.isConnected && !box.el.closest('[inert], [hidden]'))
-        const current = box?.el ?? el
-        const slot = current.querySelector('.screens-shot')
-        await compare(keys, prefs.screens?.[path]?.view === 'swipe' ? undefined : [slot?.clientWidth || current.clientWidth / 2, current.closest('.wide') ? 0 : slot?.clientHeight || 300], signal)
-      }
-    })
-    if (!alive()) return
-    for (const shot of shown.list) {
-      if (unstable(shot.path) || madeErrors(shot.path)) continue
-      const other = keysOf(r, shot.path)
-      if (other.some((key) => !key) || compared.has(other.join())) continue
+    if (!shown.looking) {
+      const { shot } = shown.list[shown.at]!
+      const keys = keysOf(r, shot.path)
       await inTurn(async () => {
-        if (!alive() || compared.has(other.join())) return
-        await Promise.all(other.map((key) => key && read(key, false, signal)))
-        if (alive()) await compare(other, undefined, signal)
+        if (!alive()) return
+        await Promise.all(keys.map((key) => key && read(key, true, signal)))
+        if (!alive()) return
+        weigh(shot.path, keys)
+        if (!unstable(shot.path) && !madeErrors(shot.path)) {
+          const slot = el.querySelector('.screens-shot')
+          await compare(keys, prefs.screens?.[path]?.view === 'swipe' ? undefined : [slot?.clientWidth || el.clientWidth / 2, wide ? 0 : slot?.clientHeight || 300], signal)
+        }
       })
+    }
+    if (wide) return // compareAll does the others
+    for (let i = 0; i < shown.list.length; i++) {
+      const { shot } = shown.list[(shown.at + i) % shown.list.length]!
       if (!alive()) return
+      if (foundOf(r, shot.path) !== 'waiting') continue
+      await inTurn(async () => {
+        const keys = keysOf(r, shot.path)
+        if (!alive() || compared.has(keys.join())) return
+        await Promise.all(keys.map((key) => key && read(key, false, signal)))
+        if (alive()) await compare(keys, undefined, signal)
+      })
+      if (shown.looking && !now(r, path)?.looking) return // found: the next draw reads it for its box
     }
   } finally {
     if (jobs.get(path)?.stop === stop) jobs.delete(path)
   }
 }
+/** At full width: compares every picture of the review, from the one shown on. What is the same is not kept. */
+function compareAll() {
+  const at = full
+  const shown = at && review && now(review, at.owner, true)
+  if (!at || !shown) return
+  for (let i = 0; i < shown.list.length && at.lanes < LANES; i++) {
+    const { shot } = shown.list[(Math.max(0, shown.at) + i) % shown.list.length]!
+    const keys = keysOf(review!, shot.path)
+    const pair = keys.join()
+    if (!i && shown.at >= 0 && !shown.looking) continue // near has it
+    if (foundOf(review!, shot.path) !== 'waiting' || taken.has(pair)) continue
+    at.lanes++
+    taken.add(pair)
+    void (async () => {
+      try {
+        await Promise.all(keys.map((key) => read(key!, false, at.stop.signal)))
+        await compare(keys, undefined, at.stop.signal)
+        const result = compared.get(pair)
+        if (typeof result === 'object' && !result.n) for (const key of keys) if (pictures.get(key!)?.state === 'shown' && !pictures.get(key!)!.img) pictures.delete(key!)
+      } finally {
+        at.lanes--
+        taken.delete(pair)
+        if (full === at) compareAll()
+      }
+    })().catch((e) => console.warn('pictures not read', e))
+  }
+}
+/** The reads going on, by key: another one that wants the same waits for it. */
+const reads = new Map<string, Promise<void>>()
 async function read(key: string, visible: boolean, signal: AbortSignal) {
+  while (reads.has(key)) await reads.get(key)
+  if (signal.aborted) return
+  const reading = readNow(key, visible, signal).finally(() => reads.delete(key))
+  reads.set(key, reading)
+  await reading
+}
+async function readNow(key: string, visible: boolean, signal: AbortSignal) {
   const was = pictures.get(key)
   if (was && (was.img || !visible || was.state !== 'shown')) {
     pictures.delete(key)
@@ -164,6 +210,11 @@ async function read(key: string, visible: boolean, signal: AbortSignal) {
   if (signal.aborted) { pictures.delete(key); return }
   const read = data && img?.src !== data ? { data } : {}
   pictures.set(key, img || (data && !visible) ? { state: 'shown', img: img ?? undefined, ...read, moves } : { state: data || never ? 'never' : 'failed', ...read })
+  // What shows is the newest: the others go first.
+  for (const { el, keys } of boxes.values()) if (nearby.has(el) && !el.closest('[inert], [hidden]')) for (const key of keys ?? []) {
+    const shown = key && pictures.get(key)
+    if (shown) (pictures.delete(key), pictures.set(key, shown))
+  }
   const newest = [...pictures].reverse()
   for (const i of pastRoom(newest.map(([, x]) => x), MOST_CHARS)) if (newest[i]![1].state !== 'reading') pictures.delete(newest[i]![0])
   drawSoon()
@@ -320,50 +371,84 @@ async function compare(keys: (string | undefined)[], layout: [number, number] | 
     failedMasks.add(pair)
   }
   compared.set(pair, result)
-  if (compared.size > 512) compared.delete(compared.keys().next().value!)
-  const shown = pressed && review ? now(review, pressed) : undefined
-  if (shown && review && keysOf(review, shown.shot.path).join() === pair)
-    announce([shown.title, positionOf(shown.at, shown.list.length), areasText(result), screenCount(shown.ranks)].filter(Boolean).join(', '))
+  // More than a pull request has files: full width would compare a forgotten one again without end.
+  if (compared.size > 4096) compared.delete(compared.keys().next().value!)
+  const shown = pressed && review ? now(review, full?.owner ?? pressed, !!full) : undefined
+  const has = (x?: Entry) => !!x && keysOf(review!, x.shot.path).join() === pair
+  if (shown && !shown.looking && (shown.at < 0 ? shown.list.some(has) : has(shown.list[shown.at]))) announce(said(shown))
   drawSoon()
 }
 const areasText = (got: ReturnType<typeof compared.get>) =>
   typeof got === 'object' ? (got.n ? t('screens.areas', { n: got.n }) : t(got.frames ? 'screens.same.frames' : 'screens.same')) : got === 'failed' ? t('screens.uncompared') : undefined
-const positionOf = (index: number, total: number) => t('screens.position', { n: index + 1, total })
-function screenCount(ranks: number[]) {
-  const count = (rank: number) => ranks.filter((item) => item === rank).length
-  return [t('screens.countChanged', { n: count(0) }), t('screens.countSame', { n: count(3) }), count(2) && t('screens.countUnstable', { n: count(2) }), count(4) && t('screens.countFailed', { n: count(4) })].filter(Boolean).join(' · ')
+type Entry = { owner: string; shot: Screen }
+type Shown = NonNullable<ReturnType<typeof now>>
+/** Where the one shown stands among those chosen; `spoken`: as a sentence, and nothing while that is not known. */
+function positionOf({ all, waiting, at, found, list, changed, wide }: Shown, spoken = false) {
+  if (!all && waiting) return t('screens.comparing', { n: list.length - waiting, total: list.length })
+  const inside = at >= 0 && (all || !leftOut(found[at]!))
+  const n = all ? at + 1 : found.slice(0, at + 1).filter((x) => !leftOut(x)).length
+  const total = all ? list.length : changed
+  if (spoken) return inside ? t('screens.position', { n, total }) : ''
+  return ofAll(wide, inside ? n : at < 0 ? 0 : '–', total)
+}
+const ofAll = (wide: boolean, n: number | string, total: number) => wide ? t('screens.throughout', { pr: review?.github ? 'yes' : 'no', n, total }) : `${n} / ${total}`
+function screenCount(found: Found[]) {
+  const count = (...some: Found[]) => found.filter((x) => some.includes(x)).length
+  return [t('screens.countChanged', { n: count('changed', 'alone') }), t('screens.countSame', { n: count('same') }), count('unstable') && t('screens.countUnstable', { n: count('unstable') }), count('failed') && t('screens.countFailed', { n: count('failed') })].filter(Boolean).join(' · ')
+}
+/** What a screen reader hears of it. */
+function said(x: Shown) {
+  const shot = x.list[x.at]?.shot.path
+  return [x.title, x.wide && x.owner, positionOf(x, true), shot ? unstable(shot) ? t('make.unstable') : areasText(compared.get(keysOf(review!, shot).join())) : t('screens.none'), !x.waiting && screenCount(x.found)].filter(Boolean).join(', ')
 }
 
-/** The picture the box of `path` shows now. */
-function now(r: Review, path: string) {
-  const found = isOwn(r, path) ? [{ path, name: '' }] : screensFor(r, path)
-  if (!found) return
-  const rank = (x: Screen) => {
-    if (madeErrors(x.path)) return 4 // its missing side is no new or deleted story
-    const keys = keysOf(r, x.path)
-    if (keys.some((key) => !key)) return 1
-    if (unstable(x.path)) return 2
-    const result = compared.get(keys.join())
-    return typeof result === 'object' ? result.n ? 0 : 3 : result === 'failed' ? 4 : 5
+function foundOf(r: Review, path: string): Found {
+  if (madeErrors(path)) return 'failed' // its missing side is no new or deleted story
+  const keys = keysOf(r, path)
+  if (keys.some((key) => !key)) return 'alone'
+  if (unstable(path)) return 'unstable'
+  const result = compared.get(keys.join())
+  return typeof result === 'object' ? result.n ? 'changed' : 'same' : result ?? (madeSame(path) ? 'same' : 'waiting')
+}
+/** What the box of `path` shows now, or (`wide`) the one at full width. `at` is -1 when no picture is of the choice; `looking`: that one is still
+ *  to be compared, and shows only if it is. */
+function now(r: Review, path: string, wide = false) {
+  const list: Entry[] | undefined = wide ? roundOf(filesShown(r), (p) => screensFor(r, p), (p) => isOwn(r, p))
+    : (isOwn(r, path) ? [{ path, name: '' }] : screensFor(r, path))?.map((shot) => ({ owner: path, shot }))
+  if (!list?.length) return
+  const found = list.map((x) => foundOf(r, x.shot.path))
+  const all = prefs.screenChoice === 'all' || list.length === 1
+  const stays = list.findIndex((x) => x.shot.path === (wide ? full?.shot : held.get(path)))
+  let at = stays
+  if (at < 0) {
+    const last = list.findIndex((x) => x.owner === path && x.shot.path === prefs.screens?.[path]?.shot)
+    at = seek(found, last < 0 ? Math.max(0, list.findIndex((x) => x.owner === path)) : last, 1, all)
   }
-  const key = JSON.stringify(found.map((shot) => [shot, keysOf(r, shot.path)]))
-  let order = orders.get(path)
-  if (order?.key !== key) {
-    orders.set(path, order = { key, list: found, first: found[0]!.path })
-  }
-  const ranksInCommit = found.map(rank)
-  const settled = ranksInCommit.join()
-  if (!ranksInCommit.includes(5) && settled !== order.settled) {
-    order.list = [...found].sort((a, b) => rank(a) - rank(b))
-    order.settled = settled
-  }
-  const list = order.list
-  const ranks = list.map(rank)
-  const chosen = list.findIndex((x) => x.path === prefs.screens?.[path]?.shot)
-  const at = chosen < 0 ? Math.max(0, list.findIndex((x) => x.path === order.first)) : chosen
-  const file = path.slice(path.lastIndexOf('/') + 1)
-  const { name } = list[at]!
-  return { list, at, ranks, shot: list[at]!, title: name ? `${file.replace(/\.\w+$/, '')} / ${name}` : file }
+  const looking = stays < 0 && !all && found[at] === 'waiting'
+  const waiting = found.filter((x) => x === 'waiting').length
+  const shot = looking ? undefined : list[at]?.shot
+  const owner = wide && stays < 0 && shot ? list[at]!.owner : path
+  const file = owner.slice(owner.lastIndexOf('/') + 1)
+  const stem = file.replace(/\.\w+$/, '')
+  return { list, found, all, at, looking, waiting, wide, owner, changed: found.filter((x) => !leftOut(x)).length - waiting, title: shot?.path === owner ? file : shot ? `${stem} / ${shot.name}` : stem }
+}
+/** The person goes to a picture. */
+function goTo({ owner, shot }: Entry, wide: boolean) {
+  pressed = owner
+  held.set(owner, shot.path)
+  if (wide) (Object.assign(full!, { owner, shot: shot.path }), wideTo(owner))
+  keepScreens(owner, { shot: shot.path })
+}
+/** Opens full width at the picture the box shows. */
+function openFull(path: string, shot?: string) {
+  wideScreens(path, screensEl, (back) => {
+    const { owner, opener, stop } = full!
+    stop.abort()
+    full = undefined
+    if (back && owner !== opener) sections.get(owner)?.section.scrollIntoView({ block: 'start', behavior: 'instant' })
+  })
+  pressed = path
+  full = { owner: path, opener: path, shot, stop: new AbortController(), lanes: 0 }
 }
 
 const nearby = new Set<Element>()
@@ -381,12 +466,14 @@ const seen = new IntersectionObserver((entries) => {
 }, { rootMargin: '400px', scrollMargin: '400px' })
 const resized = new ResizeObserver(syncScreens)
 document.addEventListener('scroll', syncScreens, true)
-const boxes = new Map<string, { el: HTMLElement; sig: string; pair?: string; path?: string }>()
+/** `pair` is what it reads; `since`: when it began to look for a changed picture. */
+type Box = { el: HTMLElement; sig: string; pair?: string; keys?: (string | undefined)[]; path?: string; wide?: boolean; since?: number }
+const boxes = new Map<string, Box>()
 let checking = 0
 export function syncScreens() {
   checking ||= requestAnimationFrame(() => {
     checking = 0
-    const active = new Map<string, { el: HTMLElement; pair?: string }>()
+    const active = new Map<string, Box>()
     for (const [id, box] of boxes) {
       if (!box.el.isConnected) {
         seen.unobserve(box.el)
@@ -399,7 +486,8 @@ export function syncScreens() {
     const showing = new Set([...active].flatMap(([path, box]) => prefs.screens?.[path]?.view !== 'swipe' ? [box.pair] : []))
     for (const pair of masks.keys()) if (!showing.has(pair)) releaseMask(pair)
     for (const pair of failedMasks) if (!showing.has(pair)) failedMasks.delete(pair)
-    for (const [path, { el }] of active) void near(path, el)
+    for (const box of active.values()) void near(box)
+    compareAll()
   })
 }
 /** The box while there are no pictures yet. */
@@ -409,66 +497,100 @@ function makeEl(path: string) {
   drawIn(el, <MakeScreens path={path} />)
   return el
 }
-/** The box of a file, one element for as long as it shows the same; `wide`: the one at full width. */
+/** The box of a file; `wide`: the one at full width. It is one element, drawn again in place: a press on it is not lost to a result that comes in. */
 export function screensEl(path: string, wide = false): HTMLElement | undefined {
   const r = review
-  const shown = r && now(r, path)
-  if (!shown && projectOf(path)) return makeEl(path)
+  const shown = r && now(r, path, wide)
+  if (!shown && !wide && projectOf(path)) return makeEl(path)
   if (!shown) return
-  const keys = keysOf(r, shown.shot.path)
-  const pair = keys.join()
-  const id = `${wide ? 'wide.' : ''}${path}`
-  const sig = JSON.stringify([keys, keys.map((key) => key && [pictures.get(key)?.state, !!pictures.get(key)?.img, late([pictures.get(key)])]), madeErrors(shown.shot.path), changes.get(shown.shot.path), locale(), compared.get(pair), masks.get(pair), shown.list, shown.ranks, shown.at, prefs.screens?.[path], r.github?.baseRef ?? r.repo?.base])
+  const { list, found, at, looking, owner, title, ...rest } = shown
+  const shot = looking ? undefined : list[at]?.shot.path
+  if (shot) held.set(owner, shot)
+  if (shot && wide) (Object.assign(full!, { owner, shot }), wideTo(owner))
+  const keys = shot ? keysOf(r, shot) : []
+  const pair = shot ? keys.join() : looking ? 'looking' : 'none'
+  const id = wide ? 'wide.' : path
   const old = boxes.get(id)
+  const since = looking ? old?.since ?? Date.now() : undefined
+  const isLate = !!since && Date.now() - since >= LATE_MS
+  const sig = JSON.stringify([keys, keys.map((key) => key && [pictures.get(key)?.state, !!pictures.get(key)?.img, late([pictures.get(key)])]), pair, isLate, shot && madeErrors(shot), shot && changes.get(shot), locale(), compared.get(pair), masks.get(pair), rest, title, owner, at, list.length, screenCount(found), prefs.screens?.[owner], r.github?.baseRef ?? r.repo?.base])
   if (old?.sig === sig) return old.el
-  const el = h('div', { class: 'screens', role: 'group', 'aria-label': [shown.title, unstable(shown.shot.path) ? t('make.unstable') : areasText(compared.get(pair))].filter(Boolean).join(', '), 'data-shot': shown.shot.path, 'data-owner': path })
-  const scroll = old?.pair === pair ? old?.el.querySelector('.screens-crop')?.scrollTop : undefined
-  drawIn(el, <Screens r={r} path={path} {...shown} keys={keys} wide={wide} scroll={scroll} />)
-  boxes.set(id, { el, sig, pair, path })
-  if (old) {
-    seen.unobserve(old.el)
-    resized.unobserve(old.el)
-    if (nearby.delete(old.el)) nearby.add(el)
-  }
+  const el = old && !old.el.classList.contains('making') ? old.el : h('div', { class: 'screens', role: 'group' })
+  el.setAttribute('aria-label', [title, wide && owner, shot ? unstable(shot) ? t('make.unstable') : areasText(compared.get(pair)) : looking ? '' : t('screens.none')].filter(Boolean).join(', '))
+  el.dataset.shot = shot ?? ''
+  el.dataset.owner = owner
+  boxes.set(id, { el, sig, pair, keys, path: owner, wide, since })
+  drawOver(el, <Screens r={r} shown={shown} path={owner} shot={shot} keys={keys} isLate={isLate} />)
   seen.observe(el)
   resized.observe(el)
   return el
 }
 
-function Screens({ r, path, list, at, ranks, title, keys, wide, scroll }: NonNullable<ReturnType<typeof now>> & { r: Review; path: string; keys: (string | undefined)[]; wide: boolean; scroll?: number }) {
-  const id = (name: string) => `screens.${wide ? 'full.' : ''}${name}:${path}`
-  const [before, after] = keys.map((key) => {
+const places = new WeakMap<HTMLElement, ReactElement>()
+/** The box of a file in its place in a component. React leaves the same node where it is: taken out and put back, the box would lose the scroll of a long picture and a press on it. */
+export function screensIn(path: string) {
+  const el = screensEl(path)
+  if (el && !places.has(el)) places.set(el, <Own el={el} />)
+  return el && places.get(el)
+}
+
+/** The long pictures that were scrolled to their first change: from then on the scroll is the person's. */
+const placed = new WeakSet<Element>()
+function Screens({ r, shown, path, shot, keys, isLate }: { r: Review; shown: Shown; /** The file of the picture. */ path: string; /** None while it is looked for, and where none is of the choice. */ shot?: string; keys: (string | undefined)[]; isLate: boolean }) {
+  const { list, found, all, at, looking, waiting, changed, wide, title } = shown
+  // One name at full width, whatever the file: the focus stays on the arrow.
+  const id = (name: string) => wide ? `screens.full.${name}:` : `screens.${name}:${path}`
+  const [before, after] = (shot ? keys : ['', '']).map((key): Got | undefined => {
+    if (!shot) return { state: 'reading', since: isLate ? 1 : undefined }
     if (!key) return
     const got = pictures.get(key)
-    return got && (got.state !== 'shown' || got.img) ? got : { state: 'reading' as const }
+    return got && (got.state !== 'shown' || got.img) ? got : { state: 'reading' }
   })
-  const shaky = unstable(list[at]!.path)
-  const errors = madeErrors(list[at]!.path)
-  const both = !!before && !!after && !shaky && !errors
+  const none = !shot && !looking
+  const shaky = !!shot && unstable(shot)
+  const errors = shot ? madeErrors(shot) : undefined
+  const both = !!before && !!after && !shaky && !errors && !none
   const canChoose = both && [before, after].every((x) => x?.img || x?.state === 'reading')
   const view = both && prefs.screens?.[path]?.view === 'swipe' ? 'swipe' : 'side'
   const areas = compared.get(keys.join())
   const paint = masks.get(keys.join())
   const on = (side: Side) => prefs.screenHighlight?.[side] !== false
-  const count = screenCount(ranks)
-  const position = (index: number) => positionOf(index, list.length)
+  const count = screenCount(found)
+  const position = positionOf(shown)
+  const about = [positionOf(shown, true) || position, count].join(' · ')
+  const shaken = found.filter((x) => x === 'unstable').length
   const [W, H] = [Math.max(1, before?.img?.naturalWidth ?? 0, after?.img?.naturalWidth ?? 0), Math.max(1, before?.img?.naturalHeight ?? 0, after?.img?.naturalHeight ?? 0)]
   const put = (next: ScreensState) => {
     pressed = path
     keepScreens(path, next)
     render()
   }
-  const go = (to: number) => {
+  const go = (by: 1 | -1) => {
+    const x = review && now(review, path, wide)
+    const to = x ? seek(x.found, x.at + by, by, x.all) : -1
+    if (!x || to < 0 || to === x.at) return
     stopReading(path)
     failedMasks.delete(keys.join())
-    put({ shot: list[to]!.path })
-    announce([now(r, path)!.title, position(to), areasText(compared.get(keysOf(r, list[to]!.path).join())), count].filter(Boolean).join(', '))
+    goTo(x.list[to]!, wide)
+    render()
+    const next = review && now(review, x.list[to]!.owner, wide)
+    if (next) announce(said(next))
+  }
+  const choose = (to: ScreenChoice) => {
+    keepScreenChoice(to)
+    // Those that are not of the choice make room for one that is.
+    if (to === 'changed') for (const [owner, shot] of held) if (leftOut(foundOf(r, shot))) held.delete(owner)
+    if (to === 'changed' && full?.shot && leftOut(foundOf(r, full.shot))) full.shot = undefined
+    pressed = path
+    render()
+    const next = review && now(review, full?.owner ?? path, wide)
+    if (next && !next.looking) announce(said(next))
   }
   const base = r.github?.baseRef ?? r.repo?.base
-  const change = list[at]!.path === path ? changes.get(path)?.change : undefined
+  const change = shot === path ? changes.get(path)?.change : undefined
   const sideName = (side: Side) => side === 'base' ? t('screens.before') : t('screens.after')
   const size = (x?: Got) => x?.img && <span className="gh-hint">{`${x.img.naturalWidth} × ${x.img.naturalHeight}`}</span>
-  const image = (x: Got, side: Side) => <Own el={Object.assign(x.img!.cloneNode() as HTMLImageElement, { alt: `${title}, ${sideName(side)}`, style: `width: ${(x.img!.naturalWidth / W) * 100}%; height: ${(x.img!.naturalHeight / H) * 100}%` })} />
+  const image = (x: Got, side: Side) => <Own el={Object.assign(x.img!.cloneNode() as HTMLImageElement, { decoding: 'sync', alt: `${title}, ${sideName(side)}`, style: `width: ${(x.img!.naturalWidth / W) * 100}%; height: ${(x.img!.naturalHeight / H) * 100}%` })} />
   /** What stands where a picture is not there yet, or never will be. */
   const without = (all: (Got | undefined)[]) => {
     const bad = all.find((x) => x && x.state !== 'shown' && x.state !== 'reading')
@@ -477,7 +599,7 @@ function Screens({ r, path, list, at, ranks, title, keys, wide, scroll }: NonNul
       for (const key of keys) if (key && pictures.get(key)?.state === 'failed') pictures.delete(key)
       compared.delete(keys.join())
       stopReading(path)
-      put({ shot: list[at]!.path })
+      put({ shot })
     }}>{t('gh.retry')}</Btn></p>
     if (all.some((x) => x?.state === 'reading')) return <p className="gh-hint">{late(all) && t('screens.reading')}</p>
   }
@@ -485,9 +607,9 @@ function Screens({ r, path, list, at, ranks, title, keys, wide, scroll }: NonNul
   const first = typeof areas === 'object' ? areas.first : undefined
   const crop = view === 'side' && first != null && H > W * 2
   const moveToFirst = (el: HTMLDivElement | null) => {
-    if (el && crop) requestAnimationFrame(() => {
-      if (el.isConnected) el.scrollTop = scroll ?? first * el.clientWidth / W - el.clientHeight / 4
-    })
+    if (!el || !crop || placed.has(el)) return
+    placed.add(el)
+    requestAnimationFrame(() => { el.scrollTop = first * el.clientWidth / W - el.clientHeight / 4 })
   }
   const drawFrame = (x: Got, side: Side) => {
     const mask = side === 'base' ? paint?.shade : paint?.paint
@@ -516,22 +638,26 @@ function Screens({ r, path, list, at, ranks, title, keys, wide, scroll }: NonNul
     </div>
   </figure>
   const split = splits.get(path) ?? 50
+  const most = [ofAll(wide, list.length, list.length), t('screens.comparing', { n: list.length, total: list.length })].join('\n')
+  const name = <span className="screens-name"><b title={title} tabIndex={0} onPointerUp={touchTip}>{title}</b>{change && !change.same && <span className="gh-hint screens-size">{sizeChange(change)}</span>}<span className="gh-hint" title={shaky ? t('make.unstableTitle') : areasText(areas)}>{shaky ? t('make.unstable') : areasText(areas)}</span></span>
   return <>
-    <div className="screens-head screens-compare">
-      <span className="screens-name"><b title={title} tabIndex={0} onPointerUp={touchTip}>{title}</b>{change && !change.same && <span className="gh-hint screens-size">{sizeChange(change)}</span>}<span className="gh-hint" title={shaky ? t('make.unstableTitle') : areasText(areas)}>{shaky ? t('make.unstable') : areasText(areas)}</span></span>
-      {canChoose && <Radios className="segmented" label={t('screens.views')} values={VIEWS} chosen={() => view} choose={(v) => put({ view: v })} item={(v) => ({ className: 'seg', children: t(`screens.view.${v}`), ...{ 'data-anchor': id(v) } })} />}
+    <div className={`screens-head screens-compare${list.length > 1 ? ' many' : ''}`}>
+      {wide ? <span className="screens-about">{name}<span className="gh-hint screens-path" title={path} tabIndex={0} onPointerUp={touchTip}>{path}</span></span> : name}
+      {list.length > 1 && <Radios className="segmented screens-choice" label={t('screens.choice')} values={CHOICES} chosen={() => all ? 'all' : 'changed'} choose={choose} item={(v) => ({ className: 'seg', children: <>{t(`screens.choice.${v}`)} <span className="screens-n" data-most={list.length}>{v === 'all' ? list.length : waiting ? '' : changed}</span></>, ...{ 'data-anchor': id(v) } })} />}
+      {canChoose && <Radios className="segmented screens-views" label={t('screens.views')} values={VIEWS} chosen={() => view} choose={(v) => put({ view: v })} item={(v) => ({ className: 'seg', children: t(`screens.view.${v}`), ...{ 'data-anchor': id(v) } })} />}
       {list.length > 1 && <span className="screens-step">
-        <Btn className="btn icon" aria-label={t('screens.previous')} aria-description={`${position(at)} · ${count}`} title={t('screens.previous')} data-anchor={id('previous')} onClick={() => go((at + list.length - 1) % list.length)}><Icon name="left" size={14} /></Btn>
-        <span className="screens-position gh-hint" title={count}>{at + 1} / {list.length}</span>
-        <Btn className="btn icon" aria-label={t('screens.next')} aria-description={`${position(at)} · ${count}`} title={t('screens.next')} data-anchor={id('next')} onClick={() => go((at + 1) % list.length)}><Icon name="right" size={14} /></Btn>
+        <Btn className="btn icon" aria-label={t('screens.previous')} aria-description={about} aria-disabled={none || undefined} title={t('screens.previous')} data-anchor={id('previous')} onClick={() => go(-1)}><Icon name="left" size={14} /></Btn>
+        <span className="screens-position gh-hint" title={count} data-most={most}>{position}</span>
+        <Btn className="btn icon" aria-label={t('screens.next')} aria-description={about} aria-disabled={none || undefined} title={t('screens.next')} data-anchor={id('next')} onClick={() => go(1)}><Icon name="right" size={14} /></Btn>
       </span>}
       {wide ? <Btn className="btn" aria-keyshortcuts="Escape" data-anchor="wide.close" onClick={() => (closeWide(true), render())}><kbd>Esc</kbd>{` ${t('gh.backToCode')}`}</Btn>
-        : <Btn className="btn" aria-label={`${t('gh.wide')}, ${title}`} data-anchor={`screens.wide:${path}`} onClick={() => (wideScreens(path), render())}>{t('gh.wide')}</Btn>}
+        : <Btn className="btn" aria-label={`${t('gh.wide')}, ${title}`} data-anchor={`screens.wide:${path}`} onClick={() => (openFull(path, shot), render())}>{t('gh.wide')}</Btn>}
     </div>
-    {view === 'side' ? <div className={`screens-pair${(before || errors?.base) && (after || errors?.head) ? '' : ' alone'}`}>
+    {view === 'side' ? <div key={keys.join()} className={`screens-pair${none ? ' none' : (before || errors?.base) && (after || errors?.head) ? '' : ' alone'}`}>
       {one(before, 'base')}{one(after, 'head')}
       {!errors && !(before && after) && <p className="gh-hint">{t(after ? 'screens.added' : 'screens.deleted')}</p>}
-    </div> : <figure>
+      {none && <p className="screens-none gh-hint">{t('screens.none')}</p>}
+    </div> : <figure key={keys.join()}>
       <figcaption><span>{sideName('base')} {size(before)}</span><span>{sideName('head')} {size(after)}</span></figcaption>
       <div className="screens-shot">{without([before, after]) ?? <div className="screens-frame swipe" style={{ ...frame, '--split': split / 100 } as CSSProperties}>
           <div>{image(before!, 'base')}</div><div>{image(after!, 'head')}</div>
@@ -549,6 +675,7 @@ function Screens({ r, path, list, at, ranks, title, keys, wide, scroll }: NonNul
           }} />
         </div>}</div>
     </figure>}
+    {list.length > 1 && shaken > 0 && <p className="screens-foot gh-hint" data-off={all || undefined}>{t('screens.leftOut', { n: shaken })}</p>}
   </>
 }
 
