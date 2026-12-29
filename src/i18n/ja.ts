@@ -1033,6 +1033,7 @@ export const ja: Catalog = {
   'gh.pendingBadge': "保留中",
   'gh.edit': "編集",
   'gh.delete': "削除",
+  'gh.deleteConfirm': "このコメントを削除しますか？",
   'gh.save': "保存",
   'gh.editPlaceholder': "コメントを編集 (Markdown)",
   'gh.expand': "表示",

@@ -1033,6 +1033,7 @@ export const pt: Catalog = {
   'gh.pendingBadge': "Pendente",
   'gh.edit': "Editar",
   'gh.delete': "Excluir",
+  'gh.deleteConfirm': "Excluir este comentário?",
   'gh.save': "Salvar",
   'gh.editPlaceholder': "Edite o comentário (Markdown)",
   'gh.expand': "Mostrar",

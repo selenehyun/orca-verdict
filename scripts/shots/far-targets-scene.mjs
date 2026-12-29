@@ -342,7 +342,7 @@ export async function scene({ ev, cdp, key, sleep, OUT }) {
     ['another equal wheel notch', 100, 'wheel(100, first.timeStamp + 80)'],
     ['a decaying wheel after a box opens', 120, 'wheel(60, first.timeStamp + 80)']
   ]) {
-    await ev(`document.querySelector('${last} .gh-row button')?.click()`)
+    await ev(`document.querySelector('${last} .composer-close')?.click()`)
     await wait(`!document.querySelector('${last}')`)
     await start(1200)
     const moved = await ev(`(async () => {
@@ -374,7 +374,7 @@ export async function scene({ ev, cdp, key, sleep, OUT }) {
   const field = `document.querySelector('${last} textarea')`
   const closeLast = async () => {
     await ev(`document.body.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
-      document.querySelector('${last} .gh-row button')?.click()`)
+      document.querySelector('${last} .composer-close')?.click()`)
     await wait(`!${field}`)
   }
   await closeLast()
@@ -456,7 +456,7 @@ export async function scene({ ev, cdp, key, sleep, OUT }) {
   if (!await ev(withinDiff('.file[aria-label="src/widget-01.tsx"] .gh-compose'))) failures.push('a bottom clamp kept the show request')
 
   await ev(`document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
-    document.querySelector('.gh-compose .gh-row button').click()`)
+    document.querySelector('.gh-compose .composer-close').click()`)
   await wait(`!document.querySelector('.gh-compose')`)
   await key('s', 'KeyS')
   await wait(`!!document.querySelector('.monaco-diff-editor.side-by-side')`)

@@ -177,7 +177,7 @@ export function sharedTypeScript(life: AbortSignal, log: (text: string) => void,
 
   let warmStop = new AbortController()
   function warm() {
-    if (warming || !release.enabled()) return
+    if (active || warming || !release.enabled()) return
     warming = client(AbortSignal.any([life, warmStop.signal])).then((conn) => conn.close(), () => {}).finally(() => { warming = undefined })
   }
 

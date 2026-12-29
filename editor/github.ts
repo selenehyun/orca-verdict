@@ -1764,20 +1764,29 @@ function redrawDraft(on: Desk, key: string) {
 /** Its text may change in the wide view: the card on the diff is drawn again after, also one that is out of sight now. */
 export const cardLeft = (thread: string) => redrawDraft(desk, `reply:${thread}`)
 /** The one place a write leaves from. `from`: the desk its button was drawn for. */
-function write(from: Desk, label: string, m: Mutation, draftKey?: string, done?: () => void) {
+async function write(from: Desk, label: string, m: Mutation, draftKey?: string, done?: () => void, settled?: (failed: boolean, stillHere: boolean) => void) {
   const review = r()
-  if (busy || !active() || !load || !review || pending.busy(chooseKey()) || ((m.op === 'submit' || m.op === 'discard' || m.op === 'merge' || m.op === 'mergeStack' || m.op === 'createStack') && settling())) return
-  if (provisional) return host.flash(t('gh.notReady'))
-  // Drawn for another PR or account than the one loaded: never sent there.
-  if (from !== desk) return host.flash(t('gh.prLoading'))
-  if (desk.of !== deskOf()) return (desk.notice = coded('gh.prLoading')), host.render()
-  // Its line is of the diff before: on this one it may be other code.
-  if ((m.op === 'thread' || m.op === 'single') && m.anchor && unreadHere(m.path)) return (desk.notice = coded('gh.linesUnread')), host.render()
-  ++started // An earlier page can still be on its way when this write begins.
-  busy = label
-  desk.inflight = draftKey ? { key: draftKey, sent: '1'.repeat(textareaText(desk.drafts.get(draftKey) ?? '').length) } : undefined
-  // This write dropped the read behind the one before it, or a quiet try: read again, also when it failed.
-  return (sending = send(desk, m, draftKey, done).finally(() => { if (settling() || (error && !warned())) void refresh(false) }))
+  const atPress = presses
+  let failed = true
+  try {
+    if (busy || !active() || !load || !review || pending.busy(chooseKey()) || ((m.op === 'submit' || m.op === 'discard' || m.op === 'merge' || m.op === 'mergeStack' || m.op === 'createStack') && settling())) return
+    if (provisional) return host.flash(t('gh.notReady'))
+    // Drawn for another PR or account than the one loaded: never sent there.
+    if (from !== desk) return host.flash(t('gh.prLoading'))
+    if (desk.of !== deskOf()) return (desk.notice = coded('gh.prLoading')), host.render()
+    // Its line is of the diff before: on this one it may be other code.
+    if ((m.op === 'thread' || m.op === 'single') && m.anchor && unreadHere(m.path)) return (desk.notice = coded('gh.linesUnread')), host.render()
+    ++started // An earlier page can still be on its way when this write begins.
+    busy = label
+    desk.inflight = draftKey ? { key: draftKey, sent: '1'.repeat(textareaText(desk.drafts.get(draftKey) ?? '').length) } : undefined
+    // This write dropped the read behind the one before it, or a quiet try: read again, also when it failed.
+    sending = send(desk, m, draftKey, done).then((result) => { failed = result !== true })
+      .finally(() => { if (settling() || (error && !warned())) void refresh(false) })
+    await sending
+  } finally {
+    const now = r()
+    settled?.(failed, from === desk && !!review && !!now && sameReview(review, now) && presses === atPress && document.hasFocus())
+  }
 }
 /** Puts what GitHub answered a saved write with in its place. False: nothing to put, so only a read shows the write. */
 function put({ saved, pendingId }: Applied, seen: { key: string; expectedHead: string }) {
@@ -1944,6 +1953,7 @@ async function send(from: Desk, m: Mutation, draftKey?: string, done?: () => voi
   // Not sent: back to its text, unless the person went on to something else.
   if (failed && draftKey && from === desk && presses === pressesThen && document.hasFocus()) return renderAndFocus(draftKey)
   host.render()
+  return !failed
 }
 
 // ---- pieces ----

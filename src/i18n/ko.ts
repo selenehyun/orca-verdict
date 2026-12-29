@@ -1033,6 +1033,7 @@ export const ko: Catalog = {
   'gh.pendingBadge': "보류 중",
   'gh.edit': "수정",
   'gh.delete': "삭제",
+  'gh.deleteConfirm': "이 댓글을 삭제할까요?",
   'gh.save': "저장",
   'gh.editPlaceholder': "댓글 수정 (Markdown)",
   'gh.expand': "펼치기",
