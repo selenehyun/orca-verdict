@@ -324,6 +324,7 @@ body:has(${SPEAKS}, .line-card:popover-open) .monaco-resizable-hover { display: 
 .lh-what { display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; min-height: var(--ctl-h-sm); overflow-wrap: anywhere; }
 .lh-what .gh-badge { gap: 4px; height: var(--ctl-h-sm); margin-left: auto; border-color: var(--btn-line); border-radius: var(--btn-radius); background: var(--btn); box-shadow: var(--btn-shadow); color: var(--focus); cursor: pointer; }
 .lh-what .gh-badge:hover { border-color: var(--orca-muted-foreground); background: var(--btn-hover); }
+html.dark .line-card .gh-badge { background: transparent; }
 .lh-what .gh-badge svg { width: 10px; height: 10px; fill: currentColor; }
 .lh-what .lh-file { margin-left: auto; } .lh-file + .gh-badge { margin-left: 0; }
 .lh-hash { min-height: var(--ctl-h-sm); padding: 0 2px; border: 0; border-radius: var(--btn-radius); background: none; color: var(--orca-muted-foreground); font: var(--chip-font) var(--code-font); cursor: pointer; }
@@ -1346,6 +1347,7 @@ html.dark .skill-chip:hover { background: var(--ghost-hover); } html.dark .skill
    and marks that are only a colour keep it. */
 @media (forced-colors: active) {
   .host .monaco-diff-editor.side-by-side .editor.modified { border-left: 1px solid; }
+  .lh-what .gh-badge:hover { text-decoration: underline; }
   :is([aria-current="true"], [aria-current="step"], [aria-pressed="true"], [aria-selected="true"], [aria-checked="true"]:not([role="switch"])) { outline: 2px solid Highlight; outline-offset: -2px; }
   :is([aria-current="true"], [aria-current="step"], [aria-pressed="true"], [aria-selected="true"], [aria-checked="true"]:not([role="switch"])):focus-visible { outline-width: 4px; }
   .dot, .cdot, .agent-dot, .summary-dot, .selection-mark-point, .hot-edge, .gap-edge::after, .host [class*='form-edge'], .moved-bar, .host .gm::before, .zone-link::before, .zone-link::after, .panel .row::before, .meter span, .covbar i, .ac-swatches button, [role="switch"] > i { forced-color-adjust: none; }
