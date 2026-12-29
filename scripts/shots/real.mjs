@@ -7139,12 +7139,19 @@ if (process.argv[5] === 'header') {
   const url = await ev('location.href')
   const { targetId } = await cdp('Target.createTarget', { url: 'about:blank' })
   const second = (await cdp('Target.attachToTarget', { targetId, flatten: true })).sessionId
-  sessionId = second
+  const useTab = async (tab) => {
+    sessionId = tab
+    if (process.env.TRACE) await cdp('Page.bringToFront')
+  }
+  await useTab(second)
   await cdp('Runtime.enable')
-  if (process.env.TRACE) await (await import('./trace.mjs')).tracePage(cdp)
+  if (process.env.TRACE) {
+    await cdp('Page.enable')
+    await (await import('./trace.mjs')).tracePage(cdp)
+  }
   await cdp('Page.navigate', { url })
-  await until(`!!document.querySelector('.top h1') && !!window.__replace`, 'the second tab did not load')
-  sessionId = undefined
+  await until(`!!document.querySelector('.top h1') && !!window.__replace && ${!process.env.TRACE || '!!window.__trace'}`, 'the second tab did not load')
+  await useTab(undefined)
   const dismissed = { ...send(reduce(over, { type: 'dismiss', ids: [id], reason: 'intended', at: T[2] }).review, T[2]), status: 'done' }
   await show({ ...dismissed, handoff: over.handoff })
   await expectHeader(null, null, resend)
@@ -7156,11 +7163,11 @@ if (process.argv[5] === 'header') {
   assert.equal(await ev('window.__again'), 0, 'the tab result cannot start another review before the file catches up')
   const both = async (r, label, next) => {
     for (const tab of [undefined, second]) {
-      sessionId = tab
+      await useTab(tab)
       await show(r)
       await expectHeader(label, next)
     }
-    sessionId = undefined
+    await useTab(undefined)
   }
   await both(dismissed, done, request)
   const when = '2026-12-21T09:30:00Z'
