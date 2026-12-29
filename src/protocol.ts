@@ -105,10 +105,10 @@ export type SymbolRows = { rows: SymbolPlace[]; searched: number; files: number;
  *  and it can go on. `library`: defined in that package. `unknown`: no certain answer. `none`: no name there. `gone`: a stopped
  *  search the worker no longer holds. `limit`: memory or file limits ended it. */
 export type SymbolAnswer =
-  | { state: 'found'; places?: SymbolPlace[]; self?: true; more?: true; resume?: number; limit?: true; scope?: 'pr'; /** No usages, and the name stands in a file of a kind that is not searched. */ elsewhere?: true; unsure?: number; searched?: number; files?: number; /** Rows this search sent as `symbols.live`, which may arrive after the answer. */ sent?: number }
+  | { state: 'found'; places?: SymbolPlace[]; self?: true; more?: true; resume?: number; limit?: true; stopped?: true; scope?: 'pr'; /** No usages, and the name stands in a file of a kind that is not searched. */ elsewhere?: true; unsure?: number; searched?: number; files?: number; /** Rows this search sent as `symbols.live`, which may arrive after the answer. */ sent?: number }
   | { state: 'library'; name: string }
   /** `cause`: why, where that is certain. */
-  | { state: 'unknown'; limit?: true; cause?: 'packages' | 'remote' | 'limit' | 'fetch' | 'fetchLimit' }
+  | { state: 'unknown'; limit?: true; stopped?: true; cause?: 'packages' | 'remote' | 'limit' | 'fetch' | 'fetchLimit' }
   | { state: 'none' | 'gone' | 'cancelled' }
   /** What a hover shows: the signature as TypeScript writes it, and its JSDoc as Markdown. It is text of the reviewed code. */
   | { state: 'type'; signature: string; docs: string }

@@ -2,7 +2,7 @@
 // the type of a name the pointer rests on. The link, its preview, the hover, the peek and the message at the cursor are Monaco's
 // own, the parts VSCode uses. The meaning comes from the worker (src/symbols.ts): nothing here starts its TypeScript service before
 // a click, a key or a pointer that rests on a name; the usages of a changed export are counted by themselves (reach.ts).
-import { type CodeRef, type Review } from '../src/format'
+import { type CodeRef, type Review, sidesOf } from '../src/format'
 import { stillness } from '../src/diff-model'
 import { anchorLine } from '../src/gh-model'
 import { PACKAGE_JSON } from '../src/changed-packages.mjs'
@@ -556,7 +556,10 @@ async function ask(spot: Spot, want: Listing['want'], { list, peek, apart = list
   if (stop.signal.aborted || search?.stop !== stop) return
   endSearch()
   if (!shows(source)) return shown?.close()
-  if (end?.state === 'found' || end?.state === 'none' || end?.state === 'library') {
+  const complete = end?.state === 'found' || end?.state === 'unknown'
+    ? !end.stopped && (end.state === 'found' || end.limit)
+    : end?.state === 'none' || end?.state === 'library'
+  if (complete && review && sidesOf(review)?.head === sidesOf(l.source)?.head) {
     searchReads++
     seekReach()
   }
@@ -615,7 +618,7 @@ function noteOf({ want, end, spot, places, progress, unsure }: Listing): string 
   if (!end) return progress ? t('symbols.progress', { done: progress.searched, files: progress.files }) : t('symbols.searchingUsages', { name })
   if (end.state === 'language') return t('symbols.language', { file: spot.path.slice(spot.path.lastIndexOf('/') + 1) })
   if (end.state === 'failed') return t('symbols.failed', { error: end.error })
-  if (end.state === 'stopped') return t('symbols.stopped')
+  if (end.state === 'stopped' || ('stopped' in end && end.stopped)) return t('symbols.stopped')
   if (end.state === 'library') return t('symbols.library', { name, library: end.name })
   if (end.state === 'unknown') return end.cause ? t('symbols.unknownWhy', { name, why: reason(end.cause) }) : t('symbols.unknown', { name })
   if (end.state !== 'found') return t('symbols.none', { name })

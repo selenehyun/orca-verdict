@@ -35,7 +35,7 @@ export async function answering({ ev, sleep, wait, logs, head, base }) {
           if (!ask.open) return
           ask.open = false
           for (const batch of rows) for (const tell of __pon['symbols.live']) tell({ id: input.id, ...batch })
-          try { done(window.__answer?.(input) ?? answer) } catch (e) { fail(e) }
+          try { done(window.__answer?.(input, answer) ?? answer) } catch (e) { fail(e) }
         }
       })
     }
@@ -234,16 +234,19 @@ export async function scene({ ev, cdp, key, sleep, OUT, logs, mode, name }) {
 
   const to = (sha) => ev(`(() => { const r = JSON.parse(__text); r.github.headSha = '${sha}'.repeat(40); __replace(JSON.stringify(r)); return __asked.length })()`)
   // A definition can lead to usages as part of the same F12 search.
-  for (const [sha, outcome] of [['e', 'complete'], ['f', 'cancel'], ['1', 'fail']]) {
+  for (const [sha, outcome] of [['3', 'stopped'], ['2', 'head'], ['e', 'complete'], ['4', 'limit'], ['f', 'cancel'], ['1', 'fail']]) {
     await ev(`window.__missing = true; window.__waitForUsages = true; window.__hold = undefined
       window.__holdReader = input => __waitForUsages && !input.quiet && input.want === 'usages' && input.spot.word === 'taxFor'
-      window.__answer = input => {
+      window.__answer = (input, answer) => {
         if (input.now?.path === 'src/tax.ts' && __missing) return { missing: true }
         if (input.spot?.word !== 'taxFor' || input.quiet) return
         if (input.want === 'type') return { state: 'unknown' }
         if (input.want === 'definition') return { state: 'found', self: true }
         if ('${outcome}' === 'fail') throw new Error('the usages search failed')
+        if ('${outcome}' === 'head') return
+        if ('${outcome}' === 'stopped') return { ...answer, limit: true, stopped: true }
         __missing = false
+        if ('${outcome}' === 'limit') return { ...answer, limit: true }
       }`)
     const missing = await to(sha)
     await wait(`document.querySelector('.msg-line').textContent === '파일을 읽을 수 없어요.'`)
@@ -275,20 +278,25 @@ export async function scene({ ev, cdp, key, sleep, OUT, logs, mode, name }) {
     await wait(`${search}?.open`)
     await sleep(1300)
     assert.equal(await comparisons(), 1, 'the definition answer does not restart comparison while usages are pending')
+    const completes = outcome === 'complete' || outcome === 'limit'
+    if (outcome === 'head') {
+      const from = await to('5')
+      await wait(`__asked.slice(${from}).some(x => x.input.now?.path === 'src/tax.ts' && !x.open)`)
+    }
     if (outcome === 'cancel') {
       await key('Escape', 'Escape')
       await wait(`${search}?.aborted`)
     } else {
       await ev('window.__waitForUsages = false; true')
       await wait(`!${search}?.open`)
-      if (outcome === 'complete') {
+      if (completes || outcome === 'stopped') {
         await wait(`${files}.length === 3`)
         await key('Escape', 'Escape')
-        await wait(`${texts}.length === 6`)
+        if (completes) await wait(`${texts}.length === 6`)
       }
     }
     await sleep(1300)
-    assert.equal(await comparisons(), outcome === 'complete' ? 2 : 1, `comparison count after a ${outcome} search`)
+    assert.equal(await comparisons(), completes || outcome === 'head' ? 2 : 1, `comparison count after a ${outcome} search`)
     await key('Escape', 'Escape')
   }
   await ev('window.__answer = window.__holdReader = undefined, true')

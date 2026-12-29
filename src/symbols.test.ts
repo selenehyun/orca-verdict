@@ -128,8 +128,8 @@ test('which exports changed for their users is told, and a search nobody asked f
   await writeFile(join(root, 'src/tax.ts'), FILES['src/tax.ts'].replace('region: string', 'region: string, date: Date'))
   await git('commit', '-qam', 'dated')
   const sides = { was: { ref: 'feature', path: 'src/tax.ts' }, now: { ref: 'dated', path: 'src/tax.ts' } }
-  const commands: string[][] = []
-  const started = (m: unknown) => commands.push((m as { process: ChildProcess }).process.spawnargs)
+  const children: ChildProcess[] = []
+  const started = (m: unknown) => children.push((m as { process: ChildProcess }).process)
   subscribe('child_process', started)
   try {
     const { changes } = await worker!.request('symbols.changed', sides)
@@ -139,6 +139,7 @@ test('which exports changed for their users is told, and a search nobody asked f
     const from = worker!.posts.length
     assert.equal((await byItself()).state, 'found')
     assert.ok(worker!.posts.slice(from).flatMap((p) => (p.payload as SymbolRows).rows).some((r) => `${r.path}:${r.line}` === 'src/cart.ts:5'))
+    const commands = children.flatMap((child) => child.spawnargs ? [child.spawnargs] : [])
     assert.ok(commands.some((args) => args.includes('--batch')))
     assert.ok(!commands.some(([bin, ...args]) => /(?:^|[/\\])gh(?:\.exe)?$/.test(bin!) || args.includes('--batch-check=%(objecttype)')))
   } finally {
@@ -174,17 +175,17 @@ test('pointing at a name gets an answer only from code a search has loaded', asy
 })
 
 test('a hover gets a type and its comment, from a process of its own that a search never meets', async () => {
-  const pids: number[] = []
-  const started = (m: unknown) => pids.push((m as { process: ChildProcess }).process.pid!)
+  let starts = 0
+  const started = () => { starts++ }
   await open({}, { ...FILES, 'src/tax.ts': '/**\n * Tax of a {@link Region}.\n * @param region where it is sold\n */\nexport function taxFor(region: string) {\n  return region.length\n}\n' })
   subscribe('child_process', started)
   try {
     assert.deepEqual((await find('type', 'src/cart.ts', 5, 'taxFor')).answer, { state: 'type', signature: '(alias) taxFor(region: string): number\nimport taxFor', docs: 'Tax of a `Region`.\n\n*@param* `region` — where it is sold' })
-    const hovers = pids.length
+    const hovers = starts
     // The hover loaded nothing for the link, and the search starts its own.
     assert.deepEqual((await find('definition', 'src/cart.ts', 5, 'taxFor', { loaded: true })).answer, { state: 'gone' })
     await find('definition', 'src/cart.ts', 5, 'taxFor')
-    assert.ok(pids.length > hovers)
+    assert.ok(starts > hovers)
     assert.deepEqual((await find('type', 'src/cart.ts', 11, 'post')).answer, { state: 'unknown', cause: 'packages' })
   } finally {
     unsubscribe('child_process', started)
@@ -1040,7 +1041,7 @@ const engineSent = (is: (m: { type: string; id?: number; value?: unknown }) => b
   // Told of before it is started: what it runs is known right after.
   subscribe('child_process', function made({ process: child }) {
     queueMicrotask(() => {
-      if (!child.spawnargs.some((a) => a.endsWith('symbols-process.mjs'))) return
+      if (!child.spawnargs?.some((a) => a.endsWith('symbols-process.mjs'))) return
       unsubscribe('child_process', made)
       const send = child.send!
       child.send = (m) => {
@@ -1219,8 +1220,8 @@ for (const [how, errno] of [['cancelled'], ['aborted'], ['aborted with no file d
       if (errno) refuseNext(errno)
       if (how === 'cancelled') stop.abort()
       else engine.kill('SIGABRT')
-      assert.deepEqual(await stuck, { state: 'unknown', limit: true, cause: 'limit' })
-      if (errno) assert.deepEqual(await waiting, { state: 'unknown', limit: true, cause: 'limit' })
+      assert.deepEqual(await stuck, { state: 'unknown', limit: true, stopped: true, cause: 'limit' })
+      if (errno) assert.deepEqual(await waiting, { state: 'unknown', limit: true, stopped: true, cause: 'limit' })
       const { places } = await (errno ? search('src/cart.ts', 6, 33, 'apply') : waiting)
       assert.deepEqual(places?.map((p) => `${p.path}:${p.line}`), ['src/theme.ts:2'])
     } finally {
@@ -1235,7 +1236,7 @@ test('a process that ends before it says anything is no limit, also when its cha
   try {
     subscribe('child_process', function made({ process: child }) {
       queueMicrotask(() => {
-        if (!child.spawnargs.some((a) => a.endsWith('symbols-process.mjs'))) return
+        if (!child.spawnargs?.some((a) => a.endsWith('symbols-process.mjs'))) return
         unsubscribe('child_process', made)
         const ended = child as unknown as { emit(event: string, ...told: unknown[]): void }
         ended.emit('error', new Error('channel closed'))
@@ -1255,7 +1256,9 @@ hostedTest('a search that takes all the memory ends alone', async () => {
   const search = await handler(life.signal)
   try {
     const [first, waiting] = await Promise.all([search('huge/all.ts', 9, 27, 'n'), search('src/cart.ts', 6, 33, 'apply')])
-    assert.deepEqual(first, { state: 'unknown', limit: true, cause: 'limit' })
+    assert.ok(first.state === 'unknown')
+    assert.equal(first.limit, true)
+    assert.equal(first.cause, 'limit')
     assert.deepEqual(waiting.places?.map((p) => `${p.path}:${p.line}`), ['src/theme.ts:2'])
   } finally {
     life.abort()

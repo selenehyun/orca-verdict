@@ -281,7 +281,7 @@ function engine(orca: OrcaWorkerApi, sources: Map<string, Source>, life: AbortSi
     if (turn === undefined && !owed && jobs.size) watch = setTimeout(() => (orca.log('symbols process: no answer'), fail('symbols process: no answer')), SILENT_MS)
     if (job) watch = setTimeout(stuck, job.signal.aborted && !hovers ? STOP_MS : SILENT_MS)
   }
-  const cut = (job: Job): SymbolAnswer => (job.rows ? { state: 'found', limit: true, sent: job.rows } : { state: 'unknown', limit: true, cause: 'limit' })
+  const cut = (job: Job): SymbolAnswer => (job.rows ? { state: 'found', limit: true, stopped: true, sent: job.rows } : { state: 'unknown', limit: true, stopped: true, cause: 'limit' })
   /** The checkout the thread has the larger heap for. */
   let wide: string | undefined
   /** The commits where a search nobody asked for cost the process: none is started by itself there again. */
