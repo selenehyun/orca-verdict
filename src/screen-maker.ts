@@ -468,8 +468,19 @@ async function photograph(avoid: string[], out: string, stories: Story[], run: s
             if (!await settled(until)) break
             continue
           }
+          const started = Date.now()
           const { data } = await page('Page.captureScreenshot') as { data: string }
-          if (JSON.stringify(await check(0)) === JSON.stringify(held)) takes.push(data)
+          const finished = Date.now()
+          const after = await check(0)
+          if (process.env.SPINNER_PROOF && /^spinner\d*$/.test(story.id)) {
+            const { result } = await page('Runtime.evaluate', { expression: 'window.spinnerFrames', returnByValue: true })
+            const dir = join(process.env.SPINNER_PROOF, run.split('/').at(-3)!)
+            await mkdir(dir, { recursive: true })
+            const file = join(dir, `${story.id}-${o.side}-${take + 1}`)
+            await writeFile(`${file}.png`, Uint8Array.from(atob(data), (c) => c.charCodeAt(0)))
+            await writeFile(`${file}.json`, JSON.stringify({ started, finished, held, after, frames: result?.value }))
+          }
+          if (JSON.stringify(after) === JSON.stringify(held)) takes.push(data)
           break
         }
         await call('Target.closeTarget', { targetId })
