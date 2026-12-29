@@ -178,6 +178,10 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   await shot('unstable')
   await ev(`document.querySelector('${box} [data-anchor^="screens.next"]').click(); true`)
   await wait(`document.querySelector('${box}').ariaLabel === 'OrderSummary / Default, 눈에 보이는 차이가 없어요'`)
+  await say({ state: 'made', screens: [story(1, 'Vip'), story(2, 'With clock', { unstable: true }), story(0, 'Default', { head: undefined, errors: { head: 'freeze' } })] })
+  await has(`${box} [role="alert"]`, '이미지를 읽지 못했어요.')
+  await wait(`document.querySelectorAll('${box} img').length === 1`)
+  assert.equal(await ev(`document.querySelector('${box} [role="radio"]')`), null, 'a failed capture cannot be compared')
 
   // Opened again: nothing runs without a press, unless the setting says so.
   await sleep(500)

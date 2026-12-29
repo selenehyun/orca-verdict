@@ -10,7 +10,7 @@ import { Radios } from './cursor/settings'
 import { h, sections } from './diff'
 import { announce, decoded, lessMotion, LONG } from './github'
 import { Icon } from './icons'
-import { lookForStories, madeKeys, madeOf, MakeScreens, projectOf, unstable } from './make-screens'
+import { lookForStories, madeErrors, madeKeys, madeOf, MakeScreens, projectOf, unstable } from './make-screens'
 import { diffEl, foldFile, keepScreens, openFileSection, prefs, render, review } from './main'
 import { whole } from './pending'
 import { Btn, drawIn, Own } from './ui'
@@ -92,7 +92,7 @@ function near(path: string) {
     const keys = keysOf(review, path)
     weigh(path, keys)
     // A story that differs from itself: comparing its pictures says nothing.
-    if (!unstable(path)) void compare(keys)
+    if (!unstable(path) && !madeErrors(path)) void compare(keys)
   }
   for (const key of keysOf(review, path)) {
     const was = key && pictures.get(key)
@@ -191,7 +191,7 @@ export function screensEl(path: string, wide = false): HTMLElement | undefined {
   if (!shown) return
   const keys = keysOf(r, shown.shot.path)
   const id = `${wide ? 'wide.' : ''}${path}`
-  const sig = JSON.stringify([keys, keys.map((key) => key && [pictures.get(key)?.state, late([pictures.get(key)])]), changes.get(shown.shot.path), locale(), compared.get(keys.join()), shown.list, shown.at, prefs.screens?.[path]?.view, r.github?.baseRef ?? r.repo?.base, t('screens.next')])
+  const sig = JSON.stringify([keys, keys.map((key) => key && [pictures.get(key)?.state, late([pictures.get(key)])]), madeErrors(shown.shot.path), changes.get(shown.shot.path), locale(), compared.get(keys.join()), shown.list, shown.at, prefs.screens?.[path]?.view, r.github?.baseRef ?? r.repo?.base, t('screens.next')])
   const old = boxes.get(id)
   if (old?.sig === sig) return old.el
   const el = h('div', { class: 'screens', role: 'group', 'aria-label': [shown.title, unstable(shown.shot.path) ? t('make.unstable') : areasText(compared.get(keys.join()))].filter(Boolean).join(', '), 'data-shot': shown.shot.path })
@@ -206,7 +206,8 @@ function Screens({ r, path, list, at, title, keys, wide }: NonNullable<ReturnTyp
   const id = (name: string) => `screens.${wide ? 'full.' : ''}${name}:${path}`
   const [before, after] = keys.map((key) => (key ? pictures.get(key) ?? { state: 'reading' as const } : undefined))
   const shaky = unstable(list[at]!.path)
-  const both = !!before && !!after && !shaky
+  const errors = madeErrors(list[at]!.path)
+  const both = !!before && !!after && !shaky && !errors
   const view = both ? prefs.screens?.[path]?.view ?? 'side' : 'side'
   const areas = compared.get(keys.join())
   const [W, H] = [Math.max(1, before?.img?.naturalWidth ?? 0, after?.img?.naturalWidth ?? 0), Math.max(1, before?.img?.naturalHeight ?? 0, after?.img?.naturalHeight ?? 0)]
@@ -235,9 +236,12 @@ function Screens({ r, path, list, at, title, keys, wide }: NonNullable<ReturnTyp
     if (all.some((x) => x?.state === 'reading')) return <p className="gh-hint">{late(all) && t('screens.reading')}</p>
   }
   const frame = { '--w': `${W}px`, '--ratio': W / H } as CSSProperties
-  const one = (x: Got | undefined, side: Side) => x && <figure>
+  const one = (x: Got | undefined, side: Side) => (x || errors?.[side]) && <figure>
     <figcaption>{sideName(side)}{side === 'base' && base ? ` · ${base}` : ''}{' '}{size(x)}</figcaption>
-    <div className="screens-shot">{without([x]) ?? <div className="screens-frame" style={frame}>{image(x, side)}</div>}</div>
+    <div className="screens-shot">
+      {errors?.[side] && <p role="alert">{t('screens.failed')}</p>}
+      {x && (without([x]) ?? <div className="screens-frame" style={frame}>{image(x, side)}</div>)}
+    </div>
   </figure>
   const split = splits.get(path) ?? 50
   return <>
@@ -251,9 +255,9 @@ function Screens({ r, path, list, at, title, keys, wide }: NonNullable<ReturnTyp
       {wide ? <Btn className="btn" aria-keyshortcuts="Escape" data-anchor="wide.close" onClick={() => (closeWide(true), render())}><kbd>Esc</kbd>{` ${t('gh.backToCode')}`}</Btn>
         : <Btn className="btn" aria-label={`${t('gh.wide')}, ${title}`} data-anchor={`screens.wide:${path}`} onClick={() => (wideScreens(path), render())}>{t('gh.wide')}</Btn>}
     </div>
-    {view === 'side' ? <div className={`screens-pair${before && after ? '' : ' alone'}`}>
+    {view === 'side' ? <div className={`screens-pair${(before || errors?.base) && (after || errors?.head) ? '' : ' alone'}`}>
       {one(before, 'base')}{one(after, 'head')}
-      {!(before && after) && <p className="gh-hint">{t(after ? 'screens.added' : 'screens.deleted')}</p>}
+      {!errors && !(before && after) && <p className="gh-hint">{t(after ? 'screens.added' : 'screens.deleted')}</p>}
     </div> : <figure>
       <figcaption>{view === 'swipe' && <span>{sideName('base')} {size(before)}</span>}<span>{sideName('head')} {size(after)}</span></figcaption>
       <div className="screens-shot">{without([before, after]) ?? (view === 'swipe'

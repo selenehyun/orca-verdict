@@ -392,10 +392,25 @@ jailTest('pictures hold animations still while canvas drawing goes on', async ()
     await rm(p.dir, { recursive: true, force: true })
   }
 })
-jailTest('a failed freeze is reported as a failed picture', async () => {
-  const p = await madeUp({ story: () => ({ broken: `CSSStyleSheet.prototype.replaceSync = () => { throw Error('Cannot hide the caret') }` }) })
+jailTest('a failed freeze keeps earlier pictures and lets the other captures finish', async () => {
+  const p = await madeUp({ story: (side) => ({
+    broken: `
+      document.body.textContent = 'card'
+      if (${side === 'after'}) {
+        if (localStorage.getItem('taken')) CSSStyleSheet.prototype.replaceSync = () => { throw Error('Cannot hide the caret') }
+        localStorage.setItem('taken', 'yes')
+      }`,
+    ...plain()
+  }) })
   try {
-    assert.deepEqual(await p.make().catch(failure), { why: 'browser', side: 'after', out: 'Card / broken' })
+    const shots = await p.make()
+    assert.deepEqual(shots.map((s) => ({ name: s.name, errors: s.errors, same: s.same })), [
+      { name: 'broken', errors: { head: 'freeze' }, same: undefined }, { name: 'plain', errors: undefined, same: true }
+    ])
+    for (const shot of shots) for (const name of [shot.base, shot.head]) {
+      assert.ok(name)
+      assert.ok((await readFile(join(p.at, 'made/k', name))).length > 0)
+    }
   } finally {
     await rm(p.dir, { recursive: true, force: true })
   }
