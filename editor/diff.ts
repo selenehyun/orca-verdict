@@ -624,10 +624,11 @@ function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>
   s.split = split
   s.narrow = narrow
   decorate(s, file.path, r, news)
+  const original = ed.getOriginalEditor(), modified = ed.getModifiedEditor()
+  const before = split ? [original.getContentHeight(), modified.getContentHeight()] as const : undefined
   placeZones(s, file.path, r)
-  // Fit the track with the new zones before restoring the anchor. Otherwise Monaco clamps its own scroll while the track is still tall.
-  if (restore?.zoneHost === s.host) {
-    restore.zoneHost = undefined
+  // A shorter pane can clamp Monaco's scroll while the track still includes stale filler from the other pane.
+  if (before && (original.getContentHeight() < before[0] || modified.getContentHeight() < before[1])) {
     ed.flushViewZoneAlignment()
   }
   fitHeight(s)

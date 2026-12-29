@@ -152,6 +152,11 @@ if (mode === 'markdown') {
     ].join('\r\n')
   }]
 }
+if (mode === 'refresh-wheel-gap') {
+  const first = recording.threads[0]
+  first.isResolved = false
+  recording.threads.push({ ...structuredClone(first), id: 'earlier-thread', path: path(23), startLine: 130, line: 135, originalStartLine: 130, originalLine: 135 })
+}
 if (mode === 'interrupt-thread') {
   const thread = recording.threads[0]
   recording.threads.push({

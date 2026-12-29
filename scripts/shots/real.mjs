@@ -12579,39 +12579,67 @@ if (process.argv[5] === 'gh') {
         return el.contains(document.elementFromPoint(x, y)) && [x, y]
       })()`)
       assert.ok(again, 'the sidebar row can be clicked after opening the thread')
-      if (scenario === 'interrupt-wheel-gap') await ev(`(() => {
-        const diff = document.querySelector('.diff'), later = window.setTimeout
-        document.querySelector('${row}').addEventListener('click', () => {
-          // Let the first layout run, but hold zero-delay work from the close until trusted wheel input.
+      const refreshGap = scenario === 'refresh-wheel-gap'
+      const gap = refreshGap || scenario === 'interrupt-wheel-gap'
+      const tracks = `[...document.querySelectorAll('.file:is([aria-label="src/widget-23.tsx"], [aria-label="src/widget-24.tsx"]) .track')].map(x => x.offsetHeight)`
+      const tall = refreshGap && await ev(`(() => {
+        if (!document.querySelector('${section} ${comment}') || !document.querySelector('#ght-earlier-thread .gh-c')) throw Error('both threads are open')
+        return ${tracks}
+      })()`)
+      if (gap) await ev(`(() => {
+        const diff = document.querySelector('.diff'), later = window.setTimeout, cancel = window.clearTimeout
+        const pending = new Set()
+        window.__alignedBeforeWheel = 0
+        const holdTimers = () => {
+          // Hold deferred layout until trusted wheel input, while preserving cancellation of the actual Monaco timer.
           window.setTimeout = (fn, delay, ...args) => {
             if (delay) return later(fn, delay, ...args)
+            const align = new Error().stack.includes('monaco.js') && fn.name === 'bound onTimeout'
             const id = setInterval(() => {
               if (!window.__wheelAt) return
+              pending.delete(id)
               clearInterval(id)
               fn(...args)
             }, 16)
-            return id // clearTimeout can still cancel it
+            if (align) pending.add(id)
+            return id
           }
-        }, { capture: true, once: true })
+          window.clearTimeout = (id) => {
+            if (pending.delete(id) && new Error().stack.includes('flushViewZoneAlignment')) window.__alignedBeforeWheel++
+            cancel(id)
+          }
+        }
+        if (${refreshGap}) {
+          holdTimers()
+          for (const thread of window.__gh.threads()) thread.isResolved = true
+        } else document.querySelector('${row}').addEventListener('click', holdTimers, { capture: true, once: true })
         diff.addEventListener('wheel', () => {
           window.setTimeout = later
-          window.__wheelAt = { top: diff.scrollTop, max: diff.scrollHeight - diff.clientHeight }
+          window.clearTimeout = cancel
+          window.__wheelAt = { top: diff.scrollTop, max: diff.scrollHeight - diff.clientHeight, tracks: ${tracks} }
         }, { capture: true, once: true })
       })()`)
-      await click(...again)
-      if (scenario === 'interrupt-wheel-gap') {
-        assert.equal(await ev(`!!document.querySelector('${comment}')`), false)
+      if (refreshGap) await press('[data-anchor="btn.ghRefresh"]')
+      else await click(...again)
+      if (gap) {
         assert.ok(await ev(`new Promise((done) => {
           const diff = document.querySelector('.diff'), until = performance.now() + 3000
-          const look = () => diff.scrollTop !== ${before.top} || diff.scrollHeight - diff.clientHeight < ${before.max}
+          const look = () => !document.querySelector('${comment}') && ${refreshGap ? "!document.querySelector('#ght-earlier-thread .gh-c')" : `(diff.scrollTop !== ${before.top} || diff.scrollHeight - diff.clientHeight < ${before.max})`}
             ? done(true) : performance.now() > until ? done(false) : requestAnimationFrame(look)
           look()
-        })`), 'the close starts moving the diff')
+        })`), 'the threads close')
         await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 650, y: 400, deltaY: -500, deltaX: 0 })
         const after = await settled(), wheelAt = await ev('window.__wheelAt')
-        const result = JSON.stringify({ before, wheelAt, after })
+        const aligned = await ev('window.__alignedBeforeWheel')
+        const finalTracks = await ev(tracks)
+        const result = JSON.stringify({ before, wheelAt, after, aligned, tall, finalTracks })
         console.log('CLOSE WITH WHEEL', result)
-        assert.ok(after.stable && Math.abs(after.y - before.y - 500) <= 2, `only the wheel moves the thread: ${result}`)
+        assert.ok(after.stable, `the layout settles after the wheel: ${result}`)
+        if (refreshGap) {
+          assert.ok(tall?.length === 2 && finalTracks.every((height, i) => height < tall[i]), `both tracks shrink: ${result}`)
+          assert.deepEqual(wheelAt.tracks, finalTracks, 'both tracks are final by the wheel event')
+        } else assert.ok(Math.abs(after.y - before.y - 500) <= 2, `only the wheel moves the thread: ${result}`)
+        if (mode === 'split') assert.equal(aligned, refreshGap ? 2 : 1, `each closing editor flushes its scheduled alignment: ${result}`)
         assert.ok(wheelAt.max === after.max && after.max < before.max, `the wheel sees the final track height: ${result}`)
         assert.ok(Math.abs(after.top - wheelAt.top + 500) <= 2, `the wheel keeps control of the scroll: ${result}`)
         process.exit(0)

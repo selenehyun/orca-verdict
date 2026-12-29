@@ -1562,7 +1562,7 @@ document.body.replaceChildren(slots.top, orderSlot, slots.hint, h('div', { class
 // scrolls, and the file or line being read, which goes first; on the next load it is put back while the editors
 // settle (in place of scrolling to the current finding), and the diff stays hidden until its layout holds still, so it shows once, in place.
 /** The scroll being put back, from the load until the person's first input. */
-type ScrollRestore = Scroll & { chosen?: boolean; zoneHost?: Element; anchor?: () => { scroller: HTMLElement; top: number } | undefined; /** The code is where it was: only the list is still waited for. */ placed?: true }
+type ScrollRestore = Scroll & { chosen?: boolean; anchor?: () => { scroller: HTMLElement; top: number } | undefined; /** The code is where it was: only the list is still waited for. */ placed?: true }
 export let restore: ScrollRestore | undefined
 /** The last scroll seen in this frame while it was drawn (not one from an earlier visit). */
 let shownAt: Scroll | undefined
@@ -1991,7 +1991,6 @@ export const hub = mountGithub({
   zoneIsDrawn,
   keepZonePosition: (target, y) => (cancelFarTravel(), cancelAnswerJump(), restoreScroll({
     diff: diffEl.scrollTop, list: listPlace(), at: Date.now(),
-    zoneHost: target()?.closest('.host') ?? undefined,
     anchor: () => {
       const thread = target()
       const title = thread?.querySelector('.gh-th-head')
