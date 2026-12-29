@@ -2,8 +2,9 @@ import type { SharedServerChoice, sharedServerRelease } from './shared-server-re
 import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { connect, type Socket } from 'node:net'
+import { lstat, utimes } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { isTreePath } from './format'
 import type { SymbolAnswer, SymbolPackageNotice, SymbolPlace, SymbolSpot } from './protocol'
 import type { Source } from './symbols'
@@ -66,16 +67,70 @@ function rpc(socket: Socket) {
   }
 }
 
-function dial(path: string, signal: AbortSignal): Promise<ReturnType<typeof rpc>> {
+async function connectionFile(path: string, uid: number) {
+  const run = dirname(path)
+  for (const dir of [run, dirname(run)]) {
+    const info = await lstat(dir)
+    if (!info.isDirectory() || info.uid !== uid || (info.mode & 0o077))
+      throw new ServerError('CONNECTION')
+  }
+  const info = await lstat(path)
+  if (!info.isSocket() || info.uid !== uid || (info.mode & 0o077))
+    throw new ServerError('CONNECTION')
+  return info
+}
+
+let peerUID: ((fd: number) => number) | undefined
+function samePeer(socket: Socket, uid: number) {
+  if (!process.versions.bun) return true // Node's net API does not expose Unix peer credentials.
+  const fd = (socket as Socket & { _handle?: { fd?: number } })._handle?.fd
+  if (fd === undefined || fd < 0) return false
+  if (!peerUID) {
+    const { dlopen } = createRequire(import.meta.url)('bun:ffi') as {
+      dlopen(path: string, spec: Record<string, { args: string[]; returns: string }>):
+        { symbols: Record<string, (...args: (number | Int32Array)[]) => number> }
+    }
+    if (process.platform === 'darwin') {
+      const { symbols } = dlopen('/usr/lib/libSystem.B.dylib', { getpeereid: { args: ['i32', 'ptr', 'ptr'], returns: 'i32' } })
+      peerUID = (descriptor) => {
+        const user = new Int32Array(1)
+        return symbols.getpeereid!(descriptor, user, new Int32Array(1)) === 0 ? user[0]! : -1
+      }
+    } else {
+      const { symbols } = dlopen('libc.so.6', { getsockopt: { args: ['i32', 'i32', 'i32', 'ptr', 'ptr'], returns: 'i32' } })
+      peerUID = (descriptor) => {
+        const credentials = new Int32Array(3)
+        // Linux SOL_SOCKET, SO_PEERCRED; the returned ucred is pid, uid, gid.
+        return symbols.getsockopt!(descriptor, 1, 17, credentials, new Int32Array([12])) === 0 ? credentials[1]! : -1
+      }
+    }
+  }
+  return peerUID(fd) === uid
+}
+
+async function dial(path: string, signal: AbortSignal): Promise<ReturnType<typeof rpc> | undefined> {
+  const uid = process.geteuid?.() ?? process.getuid?.()
+  if (uid === undefined) throw new ServerError('CONNECTION')
+  const missing = (error: unknown) => (error as { code?: string }).code === 'ENOENT'
+  const before = await connectionFile(path, uid).catch((error) => {
+    if (!missing(error)) throw error
+  })
+  if (!before) return
+  signal.throwIfAborted()
   return new Promise((resolve, reject) => {
-    signal.throwIfAborted()
     const socket = connect({ path }, () => {
-      signal.removeEventListener('abort', cancel)
-      resolve(rpc(socket))
+      void (async () => {
+        const after = await connectionFile(path, uid)
+        signal.throwIfAborted()
+        if (before.dev !== after.dev || before.ino !== after.ino || !samePeer(socket, uid))
+          throw new ServerError('CONNECTION')
+        resolve(rpc(socket))
+      })().catch((error) => { reject(error); socket.destroy() })
+        .finally(() => signal.removeEventListener('abort', cancel))
     })
     const cancel = () => (socket.destroy(), reject(signal.reason))
     signal.addEventListener('abort', cancel, { once: true })
-    socket.on('close', () => (signal.removeEventListener('abort', cancel), reject(new ServerError('STOPPED'))))
+    socket.on('close', () => (signal.removeEventListener('abort', cancel), resolve(undefined)))
     socket.on('error', () => socket.destroy())
   })
 }
@@ -110,16 +165,18 @@ export function sharedTypeScript(life: AbortSignal, log: (text: string) => void,
   let active: SharedServerChoice | undefined
   let warming: Promise<void> | undefined
   const launching = new Set<string>()
-  async function connectServer(stop: AbortSignal, executable: string, home: string, existingOnly = false) {
+  async function connectServer(stop: AbortSignal, executable: string, home: string, installed: boolean) {
     const path = join(home, '.shared-tsserver', 'run', 'server.sock')
     const signal = AbortSignal.any([stop, AbortSignal.timeout(WAIT)])
-    let conn = await dial(path, signal).catch(() => undefined)
+    let conn = await dial(path, signal)
     if (!conn) {
-      if (existingOnly) throw new ServerError('NOT_READY')
       let started = false
       while (!conn && !signal.aborted) {
         if (!started && !launching.has(path)) {
           started = true
+          const now = new Date()
+          if (!installed) await utimes(home, now, now)
+          signal.throwIfAborted()
           launching.add(path)
           const child = spawn(executable, ['serve'], { cwd: homedir(), env: { ...release.launchEnv(executable), HOME: home }, detached: true, stdio: 'ignore' })
           const closed = () => {
@@ -131,7 +188,7 @@ export function sharedTypeScript(life: AbortSignal, log: (text: string) => void,
           child.unref()
         }
         await new Promise((done) => setTimeout(done, 50))
-        conn = await dial(path, signal).catch(() => undefined)
+        conn = await dial(path, signal)
       }
     }
     if (!conn) throw new ServerError('NOT_READY')
@@ -152,10 +209,10 @@ export function sharedTypeScript(life: AbortSignal, log: (text: string) => void,
       let conn
       try {
         conn = await release.connect(choice, stop, async () => {
-          try { return await connectServer(stop, choice.path, choice.home) }
+          try { return await connectServer(stop, choice.path, choice.home, choice.installed) }
           catch (error) {
             if (!(error instanceof ServerError) || error.message !== 'STOPPED') throw error
-            return connectServer(stop, choice.path, choice.home)
+            return connectServer(stop, choice.path, choice.home, choice.installed)
           }
         })
       }

@@ -58,7 +58,7 @@ export function symbolWorker(base, head = base, log = () => {}, beta = false, be
   return {
     before, after,
     failServerSetting: (fails) => { settingReadFails = fails },
-    server: (action) => handlers.get('symbols.server')({ action }, { panel: { id: 'review' } }),
+    server: (action, agreement) => handlers.get('symbols.server')({ action, agreement }, { panel: { id: 'review' } }),
     async find(input, panel = 'review') {
       const rows = []
       calls.set(input.id, rows)

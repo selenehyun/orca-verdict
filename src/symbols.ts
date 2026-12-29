@@ -508,7 +508,7 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
     const wasOn = wantsServer === true || release.enabled()
     const value = await readServerSetting()
     if (value === true) {
-      if (!release.enabled() && (await release.action('enable')).state === 'ready') shared?.warm()
+      if (!release.enabled() && (await release.action('restore')).state === 'ready') shared?.warm()
     } else if (value === false) {
       shared?.disable()
       release.stop()
@@ -530,9 +530,9 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
     }
     if (action === 'open') {
       const state = await release.action('status')
-      if (state.state === 'confirm') {
+      if (state.state === 'confirm' || state.state === 'confirm-local') {
         await release.action('cancel')
-        if (await readServerSetting()) await release.action('enable')
+        if (await readServerSetting()) await release.action('restore')
       }
       return { ...await release.action('status'), enabled: release.enabled() }
     }

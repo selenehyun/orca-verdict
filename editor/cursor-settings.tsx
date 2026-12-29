@@ -93,11 +93,11 @@ function Features({ settings }: { settings: CursorSettings }) {
   const [server, setServer] = useState<SharedServerStatus>()
   const serverAction = (action: SharedServerAction) => {
     if (action === 'enable' || action === 'accept') setServer({ state: 'checking' })
-    void tab('symbols.server', { action, ...(action === 'accept' && server?.state === 'confirm' ? { agreement: { version: server.version, sha256: server.sha256 } } : {}) }).then(setServer, () => setServer({ state: 'failed', reason: 'start' }))
+    void tab('symbols.server', { action, ...(action === 'accept' && (server?.state === 'confirm' || server?.state === 'confirm-local') ? { agreement: { version: server.version, sha256: server.state === 'confirm' ? server.sha256 : '' } } : {}) }).then(setServer, () => setServer({ state: 'failed', reason: 'start' }))
   }
   useEffect(() => { serverAction('open') }, [])
   useEffect(() => {
-    if (server?.state === 'confirm') document.querySelector<HTMLButtonElement>('[data-key="symbolServerBeta.cancel"]')?.focus()
+    if (server?.state === 'confirm' || server?.state === 'confirm-local') document.querySelector<HTMLButtonElement>('[data-key="symbolServerBeta.cancel"]')?.focus()
   }, [server?.state])
   const available = !!server && server.state !== 'unavailable'
   const on = available && (server.enabled ?? server.state === 'ready')
@@ -108,7 +108,7 @@ function Features({ settings }: { settings: CursorSettings }) {
     return () => clearInterval(timer)
   }, [busy])
   let at = selected
-  if (server?.state === 'confirm' || selected === 'packageBeta' && !on) at = 'serverBeta'
+  if (server?.state === 'confirm' || server?.state === 'confirm-local' || selected === 'packageBeta' && !on) at = 'serverBeta'
   if (at === 'serverBeta' && !available) at = 'names'
   const serverLine = server?.state === 'ready'
     ? t(server.installed ? 'symbols.server.installed' : 'symbols.server.downloaded', { version: server.version })
@@ -173,12 +173,12 @@ function Features({ settings }: { settings: CursorSettings }) {
             <div hidden={at !== 'serverBeta'}>
               <b id="cur-name-serverBeta">{t('symbols.server.beta')}</b>
               <p className="cur-server-about" id="cur-about-serverBeta">{t('symbols.server.about')}</p>
-              {server?.state === 'confirm'
+              {(server?.state === 'confirm' || server?.state === 'confirm-local')
                 ? <section role="alertdialog" aria-labelledby="cur-name-serverBeta" aria-describedby="cur-about-serverBeta cur-server-download">
-                  <p id="cur-server-download">{t('symbols.server.confirm', { version: server.version, size: (server.size / 1024 ** 2).toLocaleString(locale(), { maximumFractionDigits: 1 }) })}</p>
+                  <p id="cur-server-download">{server.state === 'confirm' ? t('symbols.server.confirm', { version: server.version, size: (server.size / 1024 ** 2).toLocaleString(locale(), { maximumFractionDigits: 1 }) }) : 'shared-tsserver ' + server.version}</p>
                   <div className="gh-row gh-actions">
                     <button type="button" className="btn" data-key="symbolServerBeta.cancel" onClick={() => serverAction('cancel')}>{t('action.cancel')}</button>
-                    <button type="button" className="btn primary" onClick={() => serverAction('accept')}>{t('symbols.server.get')}</button>
+                    <button type="button" className="btn primary" onClick={() => serverAction('accept')}>{t(server.state === 'confirm' ? 'symbols.server.get' : 'symbols.server.enable')}</button>
                   </div>
                 </section>
                 : <p>{on ? t('symbols.server.aboutOff') : t('symbols.server.install')}</p>}

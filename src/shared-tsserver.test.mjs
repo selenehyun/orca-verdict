@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -58,9 +58,19 @@ test('a review uses committed TS and JS over the shared socket and recovers with
   })
   server.listen(join(socketDir, 'server.sock'))
   await once(server, 'listening')
+  chmodSync(join(socketDir, 'server.sock'), 0o600)
+  const enable = async (worker) => {
+    assert.equal((await worker.server('enable')).state, 'confirm-local')
+    await worker.server('accept', { version: '1.2.3', sha256: '' })
+    for (let i = 0; i < 100; i++) {
+      if ((await worker.server('status')).state === 'ready') return
+      await new Promise((done) => setTimeout(done, 20))
+    }
+    assert.fail('shared server was not enabled')
+  }
   const worker = symbolWorker({ 'tsconfig.json': '{"include":["*.ts","*.js"],"compilerOptions":{"allowJs":true}}', 'main.ts': 'function label() { return 1 }\nexport { label }\n', 'use.js': "label()\n", 'second.js': "label()\n" }, { 'main.ts': 'export function label() { return 2 }\n' }, (why) => fallback.push(why))
   t.after(() => worker.dispose())
-  assert.equal((await worker.server('enable')).state, 'ready')
+  await enable(worker)
   let id = 0
   const ask = (want, path, panel = 'one', resume) => worker.find({
     id: String(++id), want, resume, where: { ref: worker.before, files: ['use.js'] },
@@ -91,7 +101,7 @@ test('a review uses committed TS and JS over the shared socket and recovers with
     'tsconfig.json': '{}', 'pkg/tsconfig.json': '{"files":["nested.ts"]}', 'pkg/nested.ts': 'export const label = 1\n'
   }, undefined, (why) => fallback.push(why))
   t.after(() => nested.dispose())
-  assert.equal((await nested.server('enable')).state, 'ready')
+  await enable(nested)
   const viewCount = opened.length
   assert.deepEqual((await nested.find({
     id: 'nested', want: 'type', where: { ref: nested.after }, spot: { path: 'pkg/nested.ts', line: 1, col: 14, word: 'label' }
