@@ -69,7 +69,7 @@ function leave() {
 export function touchTip(e: { pointerType: string; currentTarget: HTMLElement }) {
   if (e.pointerType !== 'touch') return
   const el = e.currentTarget
-  if (el.scrollWidth > el.clientWidth) show({ el, text: el.title })
+  if (el.scrollWidth > el.clientWidth) show({ el, text: el.title || (under?.el === el ? under.text : '') })
 }
 
 export function wireTips() {

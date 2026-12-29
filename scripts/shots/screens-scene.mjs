@@ -208,8 +208,20 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
     }
     await key('Escape', 'Escape')
     const narrowTitle = `${box} .screens-name > b`
-    if (await ev(`(() => { const e = document.querySelector('${narrowTitle}'); return e.scrollWidth > e.clientWidth })()`)) {
-      await ev(`document.querySelector('${narrowTitle}').dispatchEvent(new PointerEvent('pointerup', { pointerType: 'touch', bubbles: true })); true`)
+    const clipped = await ev(`(() => { const e = document.querySelector('${narrowTitle}'); return e.scrollWidth > e.clientWidth })()`)
+    if (process.env.W === '300' && process.env.LOC === 'es') assert.ok(clipped, 'the Spanish title is truncated for the touch check')
+    if (clipped) {
+      const point = await ev(`(() => {
+        const e = document.querySelector('${narrowTitle}')
+        e.scrollIntoView({ block: 'center' })
+        const r = e.getBoundingClientRect()
+        return { x: r.x + r.width / 2, y: r.y + r.height / 2 }
+      })()`)
+      await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point })
+      await wait(tip)
+      await cdp('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] })
+      await wait(`!(${tip})`)
+      await cdp('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
       await wait(tip)
     }
     for (const [broken, n] of [['default-1-snap.png head', 1], ['default-1-snap.png', 0]]) {

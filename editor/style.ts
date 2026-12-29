@@ -585,7 +585,7 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
   .screens-compare .seg { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .screens-compare > .btn { grid-area: 2 / 2; justify-self: end; }
 }
-@media (max-width: 359px) {
+@media (max-width: 369px) {
   .wide:has(> .screens[data-owner]) { padding-inline: 8px; }
   .screens-compare { padding-inline: 8px; grid-template-columns: minmax(0, 1fr) auto fit-content(9ch); }
   .wide .screens-compare { grid-template-columns: minmax(0, 1fr) auto fit-content(14ch); }
