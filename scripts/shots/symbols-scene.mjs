@@ -217,12 +217,13 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
     await sleep(350)
     await capture('beta-general')
     await press('mouseMoved', [5, 5])
+    const packageText = 'fixture-coupon 설치 버전은 1.0.0, 이 PR의 버전은 2.0.0예요.'
     const coupon = await at('coupon.apply(cart.total)', 'coupon')
     await press('mouseMoved', coupon)
-    await wait(`document.querySelector('.monaco-hover:not(.hidden)')?.innerText.includes('설치된 패키지가 이 PR과 달라') || document.querySelector('.monaco-hover:not(.hidden)')?.innerText.includes('fixture-coupon 1.0.0')`)
+    await wait(`document.querySelector('.monaco-hover:not(.hidden)')?.innerText.includes(${JSON.stringify(packageText)})`)
     const method = await at('coupon.apply(cart.total)', 'apply')
     await press('mouseMoved', method)
-    await wait(`document.querySelector('.monaco-hover:not(.hidden)')?.innerText.includes('fixture-coupon 1.0.0')`)
+    await wait(`document.querySelector('.monaco-hover:not(.hidden)')?.innerText.includes(${JSON.stringify(packageText)})`)
     await sleep(350)
     await capture('beta-package')
     await ev("orca.settings.set('symbolServerBeta', false)")
@@ -230,7 +231,7 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
     await press('mouseMoved', [5, 5])
     await press('mouseMoved', method)
     await wait(`!!document.querySelector('.monaco-hover:not(.hidden)')`)
-    assert.ok(!(await ev(`document.querySelector('.monaco-hover:not(.hidden)')?.innerText`)).includes('설치된 패키지가'))
+    assert.ok(!(await ev(`document.querySelector('.monaco-hover:not(.hidden)')?.innerText`)).includes(packageText))
     return
   }
   if (worker) {
