@@ -397,7 +397,7 @@ jailTest('packages of a checkout are used only when they are not older than its 
   }
 })
 
-for (const outcome of ['retry', 'install', 'silent', 'partial', 'readonly', 'linked'] as const) jailTest(`a checkout removed while its packages are copied: ${outcome}`, async () => {
+for (const outcome of ['retry', 'install', 'partial', 'readonly', 'linked'] as const) jailTest(`a checkout removed while its packages are copied: ${outcome}`, async () => {
   const p = await madeUp({ story: plain, links: outcome === 'linked' ? { '.yarn': 'cache-target' } : {}, files: { 'packages/a/package.json': '{}', 'cache-target/keep': '' }, also: `console.log(fs.existsSync('node_modules/partial') || fs.existsSync('cache-target/cache') ? 'leftover' : 'clean'); process.exit(1)` })
   const other = join(p.dir, 'other')
   const shared = 'packages/a/node_modules'
@@ -418,8 +418,7 @@ for (const outcome of ['retry', 'install', 'silent', 'partial', 'readonly', 'lin
       await writeFile(join(other, 'node_modules/.package-lock.json'), '')
       await run('/bin/cp', '-RP', join(p.top, 'sb'), join(other, 'node_modules/storybook'))
     }
-    if (outcome === 'silent') await symlink(p.dir, join(p.top, shared))
-    else await mkdir(join(p.top, shared))
+    await mkdir(join(p.top, shared))
     if (outcome === 'linked') {
       await rm(join(p.top, '.yarn'))
       await mkdir(join(p.top, '.yarn/cache'), { recursive: true })
@@ -429,8 +428,7 @@ for (const outcome of ['retry', 'install', 'silent', 'partial', 'readonly', 'lin
       const real = native(path)
       if (outcome === 'linked' && path.endsWith('/w/after/.yarn')) interrupted = true
       if (path === join(p.top, 'node_modules')) sawRoot = true
-      const reached = outcome === 'silent' ? path === join(p.top, shared) :
-        outcome === 'partial' ? sawRoot && path.endsWith('/w/after') : path.endsWith('/w/after/packages/a')
+      const reached = outcome === 'partial' ? sawRoot && path.endsWith('/w/after') : path.endsWith('/w/after/packages/a')
       if (outcome !== 'linked' && !interrupted && reached) {
         const moved = outcome === 'partial' ? join(p.top, shared) : p.top
         renameSync(moved, join(p.dir, 'removed'))
@@ -449,7 +447,7 @@ for (const outcome of ['retry', 'install', 'silent', 'partial', 'readonly', 'lin
   }
 })
 
-for (const outcome of ['clone', 'stop', 'destination', 'lock'] as const) jailTest(`a package copy checks what changed: ${outcome}`, async () => {
+for (const outcome of ['clone', 'stop', 'destination', 'lock', 'lock-link', 'silent'] as const) jailTest(`a package copy checks what changed: ${outcome}`, async () => {
   if ('Bun' in globalThis) return // Node's mutable built-in bindings inject the cp diagnostic.
   const p = await madeUp({ story: plain, files: { 'packages/a/package.json': '{}' }, also: `console.log('retried'); process.exit(1)` })
   const other = join(p.dir, 'other')
@@ -458,9 +456,12 @@ for (const outcome of ['clone', 'stop', 'destination', 'lock'] as const) jailTes
   type Exec = (file: string, args: string[], options: Parameters<typeof execFile>[2], done: Parameters<typeof execFile>[3]) => unknown
   const child = createRequire(import.meta.url)('node:child_process') as { execFile: Exec }
   const real = child.execFile
+  const fs = createRequire(import.meta.url)('node:fs/promises') as { lstat: (path: string) => Promise<unknown> }
+  const looked = fs.lstat
   const stop = new AbortController()
   const stopped = new Error('stopped')
   const attempted: string[] = []
+  let copiedShortTree = false
   try {
     await mkdir(join(p.top, 'node_modules'))
     await mkdir(join(p.top, 'packages/a/node_modules'))
@@ -469,12 +470,29 @@ for (const outcome of ['clone', 'stop', 'destination', 'lock'] as const) jailTes
     await writeFile(join(other, 'package-lock.json'), await readFile(join(p.top, 'package-lock.json')))
     await writeFile(join(other, 'node_modules/.package-lock.json'), '')
     await run('/bin/cp', '-RP', join(p.top, 'sb'), join(other, 'node_modules/storybook'))
+    const nested = join(p.top, 'node_modules/.pnpm/pkg')
+    await mkdir(nested, { recursive: true })
+    await writeFile(join(nested, 'key'), '')
+    if (outcome === 'lock-link') {
+      renameSync(join(p.top, 'package-lock.json'), join(p.top, 'same-lock'))
+      await symlink('same-lock', join(p.top, 'package-lock.json'))
+    }
+    if (outcome === 'stop') fs.lstat = (path) => looked(path).finally(() => {
+      if (path.endsWith('/w/after/node_modules')) stop.abort(stopped)
+    })
     child.execFile = (file, args, options, done) => {
       if (file !== '/bin/cp') return real(file, args, options, done)
       const [source, dest] = args.slice(-2)
       attempted.push(source!)
+      if (outcome === 'silent' && !copiedShortTree && source === join(p.top, 'node_modules')) {
+        renameSync(join(nested, 'key'), join(p.dir, 'removed'))
+        return real(file, args, options, (e, out, err) => {
+          copiedShortTree = !e
+          done(e, out, err)
+        })
+      }
       if (outcome === 'lock' && source === join(p.top, 'node_modules')) {
-        void utimes(join(p.top, 'package-lock.json'), new Date(0), new Date(0)).then(
+        void writeFile(join(p.top, 'package-lock.json'), '{}').then(
           () => real(file, args, options, done),
           (e: Error) => done(e, '', '')
         )
@@ -487,21 +505,19 @@ for (const outcome of ['clone', 'stop', 'destination', 'lock'] as const) jailTes
         )
         return
       }
-      if (outcome !== 'lock' && source === join(p.top, 'packages/a/node_modules')) {
+      if (outcome === 'clone' && source === join(p.top, 'packages/a/node_modules')) {
         renameSync(source, join(p.dir, 'removed'))
         queueMicrotask(() => done(Object.assign(new Error('cp'), { code: 1 }), '', `cp: clonefile failed: ${dest}: No such file or directory\n`))
         return
       }
-      const started = real(file, args, options, done)
-      if (outcome === 'stop' && source === join(other, 'node_modules')) stop.abort(stopped)
-      return started
+      return real(file, args, options, done)
     }
     syncBuiltinESMExports()
     const making = p.make([p.top, other], AbortSignal.any([stop.signal, AbortSignal.timeout(150_000)]))
     if (outcome === 'stop') {
       await assert.rejects(making, (e) => e === stopped)
       assert.deepEqual(p.steps, ['files'])
-      assert.deepEqual(attempted, [join(p.top, 'node_modules'), join(p.top, 'packages/a/node_modules'), join(other, 'node_modules')])
+      assert.deepEqual(attempted, [])
     } else {
       const got = await making.catch(failure) as { why: string; side: string; out: string }
       if (outcome === 'destination') {
@@ -510,10 +526,13 @@ for (const outcome of ['clone', 'stop', 'destination', 'lock'] as const) jailTes
       } else {
         assert.deepEqual([got.why, got.side], ['build', 'after'], got.out)
         assert.match(got.out, /^retried$/m)
+        if (outcome === 'silent') assert.ok(copiedShortTree)
+        if (outcome === 'lock-link') assert.ok(attempted.every((path) => path.startsWith(other)))
       }
     }
   } finally {
     child.execFile = real
+    fs.lstat = looked
     syncBuiltinESMExports()
     await rm(p.dir, { recursive: true, force: true })
   }

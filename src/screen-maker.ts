@@ -122,23 +122,33 @@ const COPY = MAC ? ['-c', '-RP'] : ['--reflink=auto', '-RP']
 const statIfThere = (path: string) => lstat(path).catch((e: Error & { code?: string }) => {
   if (e.code !== 'ENOENT' && e.code !== 'ENOTDIR') throw e
 })
-const stampOf = (s: Awaited<ReturnType<typeof lstat>>) => `${s.dev}:${s.ino}:${s.mtimeMs}`
-/** Packages of a checkout, before any code of the project has run. A link can share packages with another checkout. */
+async function packageNames(root: string, signal: AbortSignal) {
+  const hash = createHash('sha256')
+  async function walk(dir: string) {
+    signal.throwIfAborted()
+    if (realpathSync.native(dir) !== dir) throw new Error('package folder moved')
+    const entries = await readdir(dir, { withFileTypes: true })
+    for (const entry of entries.sort((a, b) => a.name < b.name ? -1 : a.name === b.name ? 0 : 1)) {
+      hash.update(JSON.stringify([entry.name, entry.isDirectory(), entry.isFile()]))
+      if (entry.isDirectory()) await walk(join(dir, entry.name))
+    }
+    hash.update('\0')
+  }
+  const info = await lstat(root)
+  if (info.isDirectory()) await walk(root)
+  return hash.update(JSON.stringify([info.isDirectory(), info.isSymbolicLink()])).digest('hex')
+}
 async function copyPackages(from: string, checkouts: string[], to: string, paths: string[], added: string[], signal: AbortSignal) {
   const sources = []
   for (const path of paths) {
-    if (!existsSync(join(from, path))) continue
-    const source = join(from, path)
-    let real: string
-    try { real = realpathSync.native(source) } catch { return false }
     const kind = /(?:\.yarn\/)?[^/]+$/.exec(path)![0]
-    if (!real.endsWith(`/${kind}`) || !checkouts.some((c) => inside(c, real))) continue
-    const info = await lstat(real).catch(() => undefined)
-    if (!info) return false
-    sources.push({ path, source, real, stamp: stampOf(info) })
+    const real = checkouts.map((c) => inside(c, join(from, path))).find((real) => real?.endsWith(`/${kind}`))
+    if (!real) continue
+    const names = await packageNames(real, signal).catch(() => undefined)
+    if (!names) return false
+    sources.push({ path, real, names })
   }
-  for (const { path, real } of sources) {
-    signal.throwIfAborted()
+  for (const { path, real, names } of sources) {
     const dest = join(to, path)
     if (await statIfThere(dest)) continue
     const folder = dirname(dest)
@@ -146,9 +156,10 @@ async function copyPackages(from: string, checkouts: string[], to: string, paths
       await mkdir(folder)
       added.push(folder)
     }
-    if (inside(to, folder) !== folder) return false
-    added.push(dest)
+    // Check the folder right before it is copied.
+    if (!checkouts.some((c) => inside(c, join(from, path)) === real) || inside(to, folder) !== folder) return false
     signal.throwIfAborted()
+    added.push(dest)
     try {
       await run('/bin/cp', [...COPY, real, dest], { signal, env: { ...process.env, LC_ALL: 'C' } })
     } catch (error) {
@@ -161,12 +172,7 @@ async function copyPackages(from: string, checkouts: string[], to: string, paths
       await rm(probe)
       return false
     }
-  }
-  // shortcut: check the package paths and their metadata, fingerprint nested directories if in-place pruning must be detected.
-  for (const { source, real, stamp } of sources) {
-    if (!checkouts.some((c) => inside(c, source) === real)) return false
-    const info = await lstat(real).catch(() => undefined)
-    if (!info || stampOf(info) !== stamp) return false
+    if (await packageNames(dest, signal).catch(() => undefined) !== names) return false
   }
   return added.length > 0
 }
@@ -176,39 +182,30 @@ async function writableFolders(path: string) {
   await chmod(path, info.mode | 0o700)
   for (const name of await readdir(path)) await writableFolders(join(path, name))
 }
-async function removeCopy(path: string) {
-  const remove = () => rm(path, { recursive: true, force: true })
-  await remove().catch(async () => {
-    await writableFolders(path)
-    await remove()
-  })
-}
+const removeCopy = (path: string) => rm(path, { recursive: true, force: true }).catch(async () => {
+  await writableFolders(path)
+  await rm(path, { recursive: true, force: true })
+})
 /** The same from one side to the other, after its code has run: in the jail. */
 const COPY_INSIDE = `from=$1 to=$2; shift 2
 for p; do if [ -e "$from/$p" ] && [ ! -e "$to/$p" ]; then mkdir -p "$(dirname "$to/$p")" && /bin/cp ${COPY.join(' ')} "$from/$p" "$to/$p" || exit 1; fi; done`
 /** What each package manager writes when it has installed. */
 const MARKS = ['node_modules/.package-lock.json', 'node_modules/.modules.yaml', 'node_modules/.pnpm-workspace-state-v1.json', 'node_modules/.yarn-state.yml', 'node_modules/.yarn-integrity', '.yarn/install-state.gz']
-/** A checkout with this lockfile whose packages were installed after it was last written: older ones may be of another. */
-async function checkoutWith(c: string, root: string, lock: string, text: string) {
-  // Some write their mark a moment before the lockfile of the same install.
-  if (!installed(join(c, root))) return
-  const path = inside(c, join(c, lock))
-  if (!path) return
-  const first = await lstat(path).catch(() => undefined)
-  if (!first || (await textIn(c, lock).catch(() => '')) !== text) return
-  const age = (path: string) => stat(path).then((s) => s.mtimeMs, () => -Infinity)
-  if (!(await Promise.all(MARKS.map((m) => age(join(c, root, m))))).some((t) => t > first.mtimeMs - 5000)) return
-  const last = await lstat(path).catch(() => undefined)
-  if (last && stampOf(first) === stampOf(last)) return stampOf(last)
+async function matchingLock(c: string, lock: string, text: string) {
+  const path = join(c, lock)
+  const file = await lstat(path).catch(() => undefined)
+  if (file?.isFile() && await textIn(c, lock).catch(() => undefined) === text && (await lstat(path).catch(() => undefined))?.isFile()) return file
 }
+const age = (path: string) => stat(path).then((s) => s.mtimeMs, () => -Infinity)
 const installed = (dir: string) => existsSync(join(dir, 'node_modules')) || (existsSync(join(dir, '.pnp.cjs')) && existsSync(join(dir, '.yarn/cache')))
 async function reusePackages(checkouts: string[], to: string, paths: string[], root: string, lock: string, text: string, signal: AbortSignal) {
   for (const from of checkouts) {
     signal.throwIfAborted()
-    const stamp = await checkoutWith(from, root, lock, text)
-    if (!stamp) continue
+    const lockFile = await matchingLock(from, lock, text)
+    // Some write their mark a moment before the lockfile of the same install.
+    if (!lockFile || !(await Promise.all(MARKS.map((m) => age(join(from, root, m))))).some((t) => t > lockFile.mtimeMs - 5000)) continue
     const added: string[] = []
-    const copied = await copyPackages(from, checkouts, to, paths, added, signal) && installed(join(to, root)) && await checkoutWith(from, root, lock, text) === stamp
+    const copied = await copyPackages(from, checkouts, to, paths, added, signal) && installed(join(to, root)) && await matchingLock(from, lock, text)
     signal.throwIfAborted()
     if (copied) return true
     for (const path of added.reverse()) await removeCopy(path)
