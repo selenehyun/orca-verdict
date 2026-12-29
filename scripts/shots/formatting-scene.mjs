@@ -487,7 +487,17 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
   await press('?', 'Slash', 191, 8)
   await asked(7, 12)
   // At an edge of the screen the page follows the caret instead, on each side.
-  for (const [side, key, code] of (name.includes('split') ? ['modified', 'original'] : ['modified']).flatMap((side) => [[side, 'ArrowDown', 40], [side, 'ArrowUp', 38]])) {
+  // The removed lines of the opened row can come after the last key (late): the page follows once more, unless it was scrolled since.
+  await ev(`(() => {
+    const post = Worker.prototype.postMessage, held = []
+    window.__late = (on) => { window.__holdDiffs = on; if (!on) for (const send of held.splice(0)) send() }
+    Worker.prototype.postMessage = function (message, ...rest) {
+      if (window.__holdDiffs && message.method === '$computeDiff') held.push(() => post.call(this, message, ...rest))
+      else post.call(this, message, ...rest)
+    }
+  })()`)
+  const edges = (name.includes('split') ? ['modified', 'original'] : ['modified']).flatMap((side) => [[side, 'ArrowDown', 40], [side, 'ArrowUp', 38]])
+  for (const [side, key, code, late] of [...edges, ...edges.map((x) => [...x, 'late']), ['modified', 'ArrowDown', 40, 'late, scrolled']]) {
     await cdp('Emulation.setDeviceMetricsOverride', { width: await ev('innerWidth'), height: 900, deviceScaleFactor: 1, mobile: false })
     await refold()
     await cdp('Emulation.setDeviceMetricsOverride', { width: await ev('innerWidth'), height: 420, deviceScaleFactor: 1, mobile: false })
@@ -497,13 +507,21 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
       d.scrollTop += ${key === 'ArrowDown'} ? row.top - Math.min(box.bottom, innerHeight) + 50 : row.bottom - box.top - document.querySelector('.file-head').offsetHeight - 50
     })()`)
     await click(...await point(key === 'ArrowDown' ? 'export function schedule' : 'queue(invoice.email, text, early)', false, side, true))
+    if (late) await ev('__late(true)')
     for (let i = 0; i < 4; i++) { await press(key, key, code, 8); await sleep(35) }
     await expanded(body, true)
+    if (late) await sleep(300)
+    const scrolled = late?.endsWith('scrolled') && await ev(`(() => { const d = document.querySelector('main.diff'); d.scrollTop -= 60; return d.scrollTop })()`)
+    if (late) await ev('__late(false)')
     await sleep(900)
+    if (scrolled) {
+      assert.equal(await ev(`document.querySelector('main.diff').scrollTop`), scrolled, 'late removed lines do not take back a scroll')
+      continue
+    }
     assert.ok(await ev(`(() => {
       const d = document.querySelector('main.diff').getBoundingClientRect(), caret = document.querySelector('.editor.${side} .cursors-layer .cursor').getBoundingClientRect()
       return caret.height > 0 && caret.top >= d.top - 1 && caret.bottom <= Math.min(d.bottom, innerHeight) + 1 // the page scrolls by a rounded height
-    })()`), `the caret is in view after ${key} past the edge, ${side} side`)
+    })()`), `the caret is in view after ${key} past the edge, ${side} side${late ? ', removed lines late' : ''}`)
   }
   await cdp('Emulation.setDeviceMetricsOverride', { width: await ev('innerWidth'), height: 900, deviceScaleFactor: 1, mobile: false })
   // Select all opens the rows above the screen as well, and scrolls nothing.

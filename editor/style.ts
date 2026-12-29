@@ -627,11 +627,10 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 .screens-caption > span:first-child { overflow: hidden; text-overflow: ellipsis; }
 .screens-caption-tools { display: flex; flex: none; align-items: center; gap: 6px; }
 .screens-paint { position: absolute; inset: 0; background-image: var(--paint); background-size: 100% 100%; pointer-events: none; }
-.screens-frame[data-emphasis="false"] > :is(.screens-paint, .screens-pixel-guide) { display: none; }
+.screens-frame[data-emphasis="false"] > .screens-paint { display: none; }
 .screens-shot.screens-crop { display: block; overflow: auto; }
 .screens .screens-crop .screens-frame { width: 100%; }
 .wide .screens .screens-shot.screens-crop { height: min(65vh, 560px); }
-.screens-pixel-guide { position: absolute; left: 0; width: 12px; height: 4px; background: var(--add); }
 /* Each side is cut at the line, so that nothing of the other shows through a clear picture. */
 .swipe { --cut: calc(var(--split) * 100%); }
 .swipe > div { position: absolute; inset: 0; clip-path: inset(0 calc(100% - var(--cut)) 0 0); }

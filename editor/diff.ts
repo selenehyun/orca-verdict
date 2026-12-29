@@ -1127,10 +1127,9 @@ function plusGutter(s: Section, path: string, ed: monaco.editor.ICodeEditor, vie
     if (typeof anchor === 'string') return flash(t(anchor === 'crossHunk' ? 'gh.crossHunk' : 'gh.notInDiff'), 3000)
     openHistory(path, anchor, wayBack())
   })
-  const byKey = () => {
-    setKeyed({ ed, at: currentId, comment })
-    const was = showing
-    // The page scrolls, not the editor: it follows the caret.
+  let followed: number | undefined // where the page was once it had followed the caret
+  /** The page scrolls, not the editor: it follows the caret. */
+  const follow = (was?: typeof showing) =>
     requestAnimationFrame(() => {
       const at = ed.getPosition()
       // Something opened since then goes into view itself: following the caret would void its request, and its focus.
@@ -1142,9 +1141,15 @@ function plusGutter(s: Section, path: string, ed: monaco.editor.ICodeEditor, vie
         cancelFarTravel()
         diffEl.scrollTop += by
       }
+      followed = diffEl.scrollTop
       syncScroll(s)
     })
+  const byKey = () => {
+    setKeyed({ ed, at: currentId, comment })
+    follow(showing)
   }
+  // The removed lines of a row the keys opened can come after the last key and push the caret out. Not once the page was scrolled since.
+  s.editor!.onDidUpdateDiff(() => keyed?.ed === ed && diffEl.scrollTop === followed && follow())
   ed.onDidFocusEditorText(() => pressed === 'Tab' && byKey())
   ed.onDidBlurEditorText(() => document.hasFocus() && keyed?.ed === ed && setKeyed())
   let caretLine = ed.getPosition()?.lineNumber
