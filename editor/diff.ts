@@ -19,7 +19,7 @@ import { formLook, hiddenIn, holdForms, keptForm, onlyForm, openNew, openRows, r
 import { gapDragActive, type GapRows, gapSig, type Look, lookOf, openedFile, openedLines, refitGapDrag, showGaps } from './gaps'
 import { codeNos, copyCodeOnly, endsIn, findMoved, keepMoves, showMoves } from './moved'
 import { foldSpans, type FormSpan, lineForLine } from '../src/form-spans'
-import { codeOf, type End } from '../src/moved'
+import { codeOf, type End, type EndLook } from '../src/moved'
 import { screensShown } from './screens'
 import { hasHistory, HISTORY, historySig, historyZone, keepHistoryScroll, openHistory } from './line-history'
 import { noteHistory, noteLine, noteRemoved, yieldNote } from './line-note'
@@ -89,6 +89,8 @@ export type Section = {
   selectionTools?: (() => void)[]
   /** The moved code it shows (moved.tsx), and what that was drawn for. */
   moved?: End[]
+  /** How its ends show, while moved code folds or hides. */
+  ends?: EndLook[]
   moves?: { key: unknown[]; paint(): void; clear(): void }
   /** Its lines that show as one row each (forms.tsx), and what those rows were drawn for. */
   forms?: FormSpan[]
@@ -417,7 +419,7 @@ function sectionSig(file: ReviewFile, r: Review, fixed: Set<string>, news: Set<s
     split,
     narrow,
     focusMode,
-    [...formKindsOff], look.rows.length && foldForms, look.rows.map((x) => x.id), look.open && [...look.open].map((x) => x.id), look.hidden.map((x) => x.id), look.wait,
+    [...formKindsOff], look.rows.length && foldForms, look.rows.map((x) => x.id), look.open && [...look.open].map((x) => x.id), look.hidden.map((x) => x.id), look.wait, endsSig(look.ends),
     endsIn(file.path),
     gapSig(file),
     typography,
@@ -562,6 +564,8 @@ function formDiff(s: Section, state: 'shown' | 'waiting' | 'retrying' | 'failed'
   }
 }
 
+/** What the text of a file depends on of its moved code. */
+const endsSig = (ends: EndLook[] = []) => ends.map((x) => [x.out, x.open, x.title])
 /** The numbers of folded lines, for their row: the last one too when there is room. */
 const rowNos = ([from, to]: [number, number]) => (from === to ? `${from}` : `${from}–${`${from}${to}`.length > 6 ? '' : to}`)
 /** The number of each line. */
@@ -576,10 +580,10 @@ function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>
   if (s.behaviorWidgets) s.behaviorWidgets.key = ''
   const look = formLook(file)
   const moved = endsIn(file.path)
-  const key = JSON.stringify([file.hunks, look.rows.map((x) => x.id), look.open && [...look.open].map((x) => x.id), look.hidden.map((x) => x.id), moved, gapSig(file)])
+  const key = JSON.stringify([file.hunks, look.rows.map((x) => x.id), look.open && [...look.open].map((x) => x.id), look.hidden.map((x) => x.id), moved, endsSig(look.ends), gapSig(file)])
   const changedForms = (s.forms?.length ?? 0) !== look.rows.length || s.openForms?.size !== look.open?.size
-    || [...s.openForms ?? []].some((span) => !look.open?.has(span))
-  if (s.key !== key) (s.forms = look.rows, s.openForms = look.open, s.hidden = look.hidden, s.moved = moved)
+    || [...s.openForms ?? []].some((span) => !look.open?.has(span)) || JSON.stringify(endsSig(s.ends)) !== JSON.stringify(endsSig(look.ends))
+  if (s.key !== key) (s.forms = look.rows, s.openForms = look.open, s.hidden = look.hidden, s.moved = moved, s.ends = look.ends)
   s.formWait = look.wait
   s.gaps = lookOf(file)
   if (!s.editor) {
@@ -928,7 +932,7 @@ function commentWidget(s: Section, path: string, ed: monaco.editor.ICodeEditor, 
     if (!rows.length) return
     const all = sel.startLineNumber === 1 && sel.startColumn === 1 && sel.endLineNumber === model.getLineCount()
       && sel.endColumn === model.getLineMaxColumn(sel.endLineNumber)
-    hold(sel.positionLineNumber, rows.find((x) => x.at === sel.positionLineNumber)?.span[view][down ? 1 : 0], all ? before : undefined)
+    hold(sel.positionLineNumber, rows.find((x) => x.at === sel.positionLineNumber)?.span?.[view][down ? 1 : 0], all ? before : undefined)
     const at = openRows(s, path, view, sel.startLineNumber, end)!
     const [from, to] = [at({ lineNumber: sel.startLineNumber, column: sel.startColumn }), at({ lineNumber: sel.endLineNumber, column: sel.endColumn }, end === sel.endLineNumber)]
     const [start, here] = down ? [from, to] : [to, from]

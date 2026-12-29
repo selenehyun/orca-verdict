@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Fold or hide moved code.** Choose it under **Moved code** in **Editor settings…**. Lines changed on the way always show, and a file’s title says how many lines are hidden and shows them again.
+
 ## 0.17.0
 
 - **Review and merge stacked pull requests.** Switch layers from the review header, or see the whole stack in Conversation, where each row can show a blocker or say that the pull request is outside the merge. Long titles and branch names stay within the list.

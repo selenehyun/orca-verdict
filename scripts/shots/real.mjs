@@ -1063,6 +1063,7 @@ if (process.argv[5] === 'moved-travel') {
   process.exit(0)
 }
 if (process.argv[5] === 'moved') {
+  if (process.argv[6] === 'hide') await (await import('./hide-moved-scene.mjs')).scene({ ev, cdp, click, drag, sleep, OUT, logs, name: [process.env.THEME ?? 'dark', mode, process.env.W ?? 1400].join('-') })
   await (await import('./moved-scene.mjs')).scene({ ev, cdp, click, key, sleep, OUT, logs, mode, name: [process.env.THEME ?? 'dark', mode, process.env.W ?? 1400].join('-') })
 }
 if (process.argv[5] === 'markup') {

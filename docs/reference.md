@@ -92,8 +92,8 @@ The installed Verdict worker writes its server path to `~/.verdict/mcp-server` w
 | `editor/editor-settings.tsx` | The window with [how the code shows](#editor-settings), in React: formatting changes by kind, focus view, who last changed a line and explains, with sample code |
 | `editor/style.ts` | The editor's CSS |
 | `editor/conversation.tsx` | The **대화** tab: a PR's comments, review summaries and threads in one list, each entry drawn again only when it changed, and the one entry open over the diff at full width (`wideEl`), in React |
-| `editor/moved.tsx` | [Moved code](#moved-code) on the diff: the blue lines, the bar beside them and the title above each end |
-| `editor/forms.tsx` | [Formatting changes](#formatting-changes) on the diff: which rows are folded, their proof and their opening |
+| `editor/moved.tsx` | [Moved code](#moved-code) on the diff: the blue lines, the bar beside them, the title above each end and the lines where moved code is left out |
+| `editor/forms.tsx` | [Formatting changes](#formatting-changes) on the diff: which rows are folded, their proof and their opening; and which lines of [moved code](#moved-code) are left out |
 | `editor/gaps.ts` | [Skipped lines](#skipped-lines) on the diff: the buttons, the read on a press, and what is open |
 | `editor/symbols.ts` | [Definitions and usages](#definitions-and-usages) and the [type on hover](#type-on-hover) in the editor: the jump, the way back and forward, and what feeds Monaco's own link, hover, peek and message |
 | `editor/reach.ts`, `src/changed-exports.mjs`, `src/changed-packages.mjs` | [Where a changed export is used](#where-a-changed-export-is-used) and [a changed package is imported](#where-a-changed-package-is-imported) outside the review: when to look and the text at the end of the line, which exports of a file changed for the code that uses them, and which packages of a `package.json` |
@@ -475,11 +475,20 @@ A false "moved" would hide a real change, so Verdict leaves out what it isn't su
 - Another indentation is accepted only in languages where it means nothing: JavaScript, TypeScript, JSON, CSS, Go, Java, Kotlin, Swift, C, C++, C#, Objective-C and Rust. In all others (Python, YAML, shell scripts) a block must keep its indentation, and so must a block with text over several lines (a template), or one beside a quote that its hunk leaves open. A text that shows no quote in its hunk can't be told from code.
 - Each line belongs to one move at most. At least two thirds of a block's lines of code must be the same, with no more than 5 changed lines in a row. So a function that only looks like the removed one stays red and green.
 
-Line counts, **Viewed**, comments, findings and line numbers are those of the plain diff. Only the hunks are compared, so code copied from unchanged lines is not a move.
+Line counts (unless moved code is hidden), **Viewed**, comments, findings and line numbers are those of the plain diff. Only the hunks are compared, so code copied from unchanged lines is not a move.
+
+**As is, folded or hidden.** **Moved code** in [Editor settings](#editor-settings) shows it **As is** (the default), **Fold**s it or **Hide**s it. What is left out leaves both ends, and a thin blue line stands where lines are missing, over both columns in Split.
+
+- **Fold** leaves the title alone. Press it beside its buttons, or `Tab` to its first button and press `Enter` or `Space`, to open that end and to fold it again. The title stays where it is.
+- **Hide** takes the title away too, and the lines that only moved are not in the line counts on screen. The file's header says **19 moved lines hidden**. Press it to show them in this file, and again to hide them. A file with nothing else says **Only moved code · 6 lines hidden**, and the lists of files say **Only moved code** in place of its counts.
+- **What changed on the way always shows**: at the new place under the title, as a removed and an added line, with one line of the block before and after it. The count has it once, there. Where the new place does not show its code, as its file is folded, in **Preview** or without lines, the old place shows what changed instead.
+- A line with a finding, comment, thread, question, draft, note, explanation or changed behavior stays too, with one line before and after it.
+- Going to a line that is left out, from the other end, a finding, a search, a definition or the cursor, opens its block. So does a selection that goes over it, so a comment, a question or an explanation gets the code. Find in the editor doesn't look into what is left out.
+- A block that was opened stays open for the session, until it is folded again or the setting changes. Formatting changes in a moved block don't fold or hide by themselves while moved code does.
 
 ### Editor settings
 
-**Editor settings…** (`에디터 설정…`) in View settings opens a window with how the code shows: [formatting changes](#formatting-changes) as is, folded or hidden, the look of a folded line and each kind of formatting; and Focus view, [Who last changed a line](#line-history) and Explanations. Sample code beside them follows each choice. A choice applies and is saved at once, and `F` and `M` work in the window.
+**Editor settings…** (`에디터 설정…`) in View settings opens a window with how the code shows: [formatting changes](#formatting-changes) as is, folded or hidden, the look of a folded line and each kind of formatting; [moved code](#moved-code) as is, folded or hidden; and Focus view, [Who last changed a line](#line-history) and Explanations. Sample code beside them follows each choice. A choice applies and is saved at once, and `F` and `M` work in the window.
 
 ### Formatting changes
 

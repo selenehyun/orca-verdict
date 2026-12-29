@@ -636,6 +636,7 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 .moved-layer.split > .new { left: var(--old-w); }
 .moved-beside { background: linear-gradient(var(--kept, transparent, transparent)); } .moved-beside.old { left: 0; width: calc(var(--old-w) + var(--new-x)); background: linear-gradient(var(--kept, transparent, transparent)) right / var(--new-x) 100% no-repeat, linear-gradient(var(--more, transparent, transparent)) left / var(--old-w) 100% no-repeat; } .moved-beside.new { width: var(--old-w); }
 .moved-bar { width: 4px; background: var(--moved); }
+.moved-cut { right: 0; height: 1px; background: var(--moved); } /* lines left out */
 .moved-title { container-type: inline-size; display: flex; align-items: center; gap: 8px; right: 0; box-sizing: border-box; height: var(--row); padding: 0 4px 0 12px; color: var(--orca-foreground); background: color-mix(in srgb, var(--moved) var(--moved-title), var(--orca-background)); font: 12px/var(--row) var(--orca-font-sans); white-space: nowrap; outline: 1px solid transparent; outline-offset: -1px; /* shows in high contrast */ }
 .moved-title.shown-line::after { content: ''; position: absolute; top: 0; left: 0; right: 0; height: var(--block); background: color-mix(in srgb, var(--focus) 28%, transparent); }
 .moved-flight { position: fixed; z-index: 12; overflow: hidden; pointer-events: none; }
@@ -654,6 +655,11 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 .moved-morph-new { background: var(--add); }
 @media (forced-colors: active) { .moved-side-glyph { border: 1px solid currentColor; } }
 .moved-title > * { flex: none; }
+/* The whole title opens and folds the block, but for the buttons in it. */
+.moved-title > button.moved-fold { position: static; display: grid; place-items: center; width: 24px; margin-inline: -6px; padding: 0; }
+.moved-fold::before { content: ''; position: absolute; inset: 0; cursor: pointer; }
+.moved-title:has(> .moved-fold:hover) { background: color-mix(in srgb, var(--moved) calc(var(--moved-title) + 8%), var(--orca-background)); }
+.moved-fold:focus-visible { outline-offset: -2px; }
 .moved-title svg { display: block; pointer-events: none; }
 /* What gives way, in turn: the folder of the place, the words, the name. The place keeps its line and its file, or the end of the row says nothing. */
 .moved-title > :is(b, .moved-what) { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -1197,6 +1203,9 @@ body:has(> .body > .wide:not([hidden])) > :is(.ac, .ac-dim, .ac-tag, .ac-cap, .a
 .ed-stage .line-note { height: auto; }
 .ed-stage .selection-mark-point { position: absolute; top: 6px; left: 5px; height: 9px; color: var(--orca-primary); }
 .ed-stage .ed-fold { max-width: none; height: 20px; margin: 0; padding: 0 4px; border-radius: 0; cursor: default; box-shadow: none; background: linear-gradient(90deg, color-mix(in srgb, var(--del) var(--tint), transparent), color-mix(in srgb, var(--add) var(--tint), transparent) 45%); }
+.ed-stage .ed-moved { background: var(--moved-tint); }
+.ed-stage .ed-moved-title { display: flex; align-items: center; gap: 8px; height: 20px; padding: 0 8px; border-left: 4px solid var(--del); background: color-mix(in srgb, var(--moved) var(--moved-title), var(--orca-background)); font: 12px/20px var(--orca-font-sans); white-space: nowrap; overflow: hidden; }
+.ed-stage .ed-cut { height: 1px; background: var(--moved); }
 .cur-stage { display: block; width: 100%; border: 1px solid var(--line); border-radius: 6px; background: var(--orca-background); color: var(--orca-foreground); }
 .cur-agent { stroke: rgba(255,255,255,.92); stroke-width: 1.3; filter: drop-shadow(0 1px 3px rgba(0,0,0,.35)); } /* style-ok: the agent cursor's own border and shadow (cursor/renderer.ts) */
 .cur-start { fill: var(--orca-popover); stroke: rgb(var(--agent-line)); stroke-width: 1.3; }
@@ -1380,7 +1389,7 @@ html.dark .skill-chip:hover { background: var(--ghost-hover); } html.dark .skill
   .lh-what .gh-badge:hover { text-decoration: underline; }
   :is([aria-current="true"], [aria-current="step"], [aria-pressed="true"], [aria-selected="true"], [aria-checked="true"]:not([role="switch"])) { outline: 2px solid Highlight; outline-offset: -2px; }
   :is([aria-current="true"], [aria-current="step"], [aria-pressed="true"], [aria-selected="true"], [aria-checked="true"]:not([role="switch"])):focus-visible { outline-width: 4px; }
-  .dot, .cdot, .agent-dot, .summary-dot, .selection-mark-point, .hot-edge, .gap-edge::after, .host [class*='form-edge'], .moved-bar, .host .gm::before, .zone-link::before, .zone-link::after, .panel .row::before, .meter span, .covbar i, .ac-swatches button, [role="switch"] > i { forced-color-adjust: none; }
+  .dot, .cdot, .agent-dot, .summary-dot, .selection-mark-point, .hot-edge, .gap-edge::after, .host [class*='form-edge'], .moved-bar, .moved-cut, .host .gm::before, .zone-link::before, .zone-link::after, .panel .row::before, .meter span, .covbar i, .ac-swatches button, [role="switch"] > i { forced-color-adjust: none; }
   .host .form-row code span { color: inherit; }
 }
 :is(.gh-compose, .gh-thread:not(.gh-lost, .folded, [data-held]), .gh-asked:not(.about-behavior), .conv-item:has(> .gh-thread:not(.gh-lost)), .ask-more) {
