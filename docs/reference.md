@@ -119,7 +119,7 @@ The installed Verdict worker writes its server path to `~/.verdict/mcp-server` w
 | `assets/` | The plugin icon, the images of the plugin's Orca page (drawn by `scripts/docs.mjs`), and the README's composed pictures in `assets/readme/` (committed by hand) |
 | `scripts/shots/` | Dev only: screenshot harness for the real editor in headless Chrome ([Screenshots without Orca](#screenshots-without-orca)); not loaded by the plugin |
 | `examples/sample.orcareview` | A v4 review: header, 8 findings in all four action sections plus one pre-existing, a rule basis, a decide finding with options, a re-decide, a suggested edit, a fix with hunk notes |
-| `examples/sample-en.orcareview` | The same review with its findings in English; the plugin page's images |
+| `examples/sample-en.orcareview` | The English sample review used for the plugin directory cover and the README's finding images |
 | `src/fixtures/v3.orcareview` | The v3 sample kept as is, to check old files open unchanged |
 | `examples/sample-30.orcareview` | 30 findings (blocking 2, warning 8, nit 15, info 5), 13 files, Korean `shortTitle`s, one 3-place same-cause group |
 
