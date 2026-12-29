@@ -59,7 +59,7 @@ export async function scene({ ev, cdp, conversation, sleep, OUT, mode }) {
   await conversation()
   await until(has('[data-anchor="tab.conversation"][aria-selected="true"]'))
   await until(has('[data-anchor="stack.merge"]'))
-  if (variant === 'blocked') await until(has('.stack-reason'))
+  if (variant === 'blocked') await until(has('.stack-merge-box .stack-reason'))
   if (variant === 'queue') await until(`document.querySelector('[data-anchor="stack.merge"]').textContent.includes("대기열")`)
   await shot(variant)
   if (variant !== 'method') return
