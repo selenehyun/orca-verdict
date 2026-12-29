@@ -4,7 +4,7 @@
 
 - Comments and findings among skipped lines now appear as you drag over them, instead of an empty space. When you let go, they open or close completely.
 - The shared type server can use TypeScript settings inherited from installed packages.
-- Before and after images now start with only the images that changed; press **All** for the others. **Open wide** goes on to the next file’s images, through the whole pull request.
+- Before and after images now start with only the images that changed; press **All** for the others, in their usual order: the changed ones no longer come first there. **Open wide** goes on to the next file’s images, through the whole pull request.
 
 ## 0.18.0
 

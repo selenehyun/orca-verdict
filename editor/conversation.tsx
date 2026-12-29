@@ -297,7 +297,7 @@ export function closeWide(back = false) {
   wideEl.replaceChildren()
   markEntry(picked)
   if (!inside) return
-  if (screens) focusAnchor(`screens.wide:${id}`, `screens:${id}`) // after the draw, which gives the code back
+  if (screens) focusAnchor(`screens.wide:${id}`, `screens:${id}`, `file-name.${id}`) // after the draw, which gives the code back; a folded file has only its name
   else if (document.body.classList.contains('list-collapsed')) focusAnchor('header.list') // the button is hidden
   else if (button?.checkVisibility()) button.focus({ preventScroll: true })
   else focusAnchor('tab.conversation') // after the draw, which makes the tab again

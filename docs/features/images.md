@@ -6,7 +6,7 @@
 
 An image the change adds, replaces or deletes (PNG, JPEG, GIF, WebP) shows under its file header. When the change also updates snapshot images of a component (Playwright, Vitest, Jest or Storybook), the component’s file header has an **Images** button that opens them above the code. Side by side dims both images around the changes and marks changed pixels in green on the after image. Turn off **Highlight** above either image to see its original colors. **Swipe** compares both images in one place, and **Open wide** gives them the full width.
 
-With several images, **Changed** is on at first: the arrows skip images that are the same and those that come out differently on each run. **All** brings them back. **Open wide** goes on through the images of the whole pull request, file by file, and `Esc` returns to the file of the image you are looking at.
+With several images, **Changed** is on at first: the arrows skip images that are the same and those that come out differently on each run. **All** brings them back, with every image in its usual order. **Open wide** goes on through the images of the whole pull request, file by file, and `Esc` returns to the file of the image you are looking at.
 
 ## Make images with Storybook
 

@@ -40,7 +40,7 @@ export function fileHead(r: Review, file: ReviewFile, collapsed: boolean, away: 
   const size = typeof picture === 'object' && !picture.same && sizeChange(picture)
   const counts = previewed ? countsOf(file) : lineCounts(file, picture)
   return <Fragment key={JSON.stringify([collapsed, snapshotHead, viewed[path]])}>
-    <span role="heading" aria-level={2} style={{ display: 'contents' }}><button type="button" className="name" aria-expanded={!collapsed} onClick={() => {
+    <span role="heading" aria-level={2} style={{ display: 'contents' }}><button type="button" className="name" data-anchor={`file-name.${path}`} aria-expanded={!collapsed} onClick={() => {
       foldFile(path, !collapsed)
       if (collapsed) openFileSection(path)
       render()

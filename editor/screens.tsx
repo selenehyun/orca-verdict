@@ -64,7 +64,7 @@ function weigh(path: string, keys: (string | undefined)[]) {
   changes.set(path, { pair: keys.join(), ...(lost ? {} : { change: pictureChange(before, after) }) })
 }
 /** What changed between two of them. */
-type Compared = { n: number; first?: number; frames?: boolean }
+type Compared = { n: number; first?: number; frames?: boolean; /** The bytes differ, but not the first frames: the change can be in another one. */ unseen?: boolean }
 type Painted = Compared & { paint?: Blob; shade?: Blob; size?: [number, number]; ms: number }
 const compared = new Map<string, Compared | 'failed'>()
 const masks = new Map<string, { paint: string; shade: string; size: [number, number] }>()
@@ -76,6 +76,11 @@ const held = new Map<string, string>()
 let full: { owner: string; opener: string; shot?: string; stop: AbortController; lanes: number } | undefined
 /** How many pictures full width reads and compares at once, for its counts. */
 const LANES = 3
+/** Above so many pixels its lanes compare one pair at a time: open, each pixel takes four bytes. */
+const LARGE = 5_000_000
+let large = Promise.resolve()
+/** A comparison that takes longer has failed: its worker is ended. */
+const COMPARE_MS = 30_000
 /** The pairs those are at, with their keys. */
 const taken = new Map<string, (string | undefined)[]>()
 let turn = Promise.resolve()
@@ -168,7 +173,8 @@ function compareAll() {
     void (async () => {
       try {
         await Promise.all(keys.map((key) => read(key!, false, at.stop.signal)))
-        await compare(keys, undefined, at.stop.signal)
+        const run = () => compare(keys, undefined, at.stop.signal)
+        await (await isLarge(keys) ? (large = large.then(run, run)) : run())
         const result = compared.get(pair)
         if (typeof result === 'object' && !result.n) for (const key of keys) if (pictures.get(key!)?.state === 'shown' && !pictures.get(key!)!.img) pictures.delete(key!)
       } finally {
@@ -178,6 +184,17 @@ function compareAll() {
       }
     })().catch((e) => console.warn('pictures not read', e))
   }
+}
+/** By the size in the file's head: nothing is opened for it. */
+async function isLarge(keys: (string | undefined)[]) {
+  const sizes = keys.map(async (key) => {
+    const img = new Image()
+    const got = key && pictures.get(key)
+    img.src = (got && dataOf(got)) || ''
+    if (!img.complete) await new Promise((ok) => { img.onload = img.onerror = ok })
+    return img.naturalWidth * img.naturalHeight
+  })
+  return (await Promise.all(sizes)).some((n) => n > LARGE)
 }
 /** The reads going on, by key: another one that wants the same waits for it. */
 const reads = new Map<string, Promise<void>>()
@@ -342,7 +359,8 @@ async function compare(keys: (string | undefined)[], layout: [number, number] | 
         const got = await new Promise<Painted | null>((ok, no) => {
           worker = new Worker(url)
           const cancel = () => ok(null)
-          cleanup = () => signal.removeEventListener('abort', cancel)
+          const limit = setTimeout(cancel, COMPARE_MS)
+          cleanup = () => (clearTimeout(limit), signal.removeEventListener('abort', cancel))
           signal.addEventListener('abort', cancel, { once: true })
           worker.onmessage = (e) => ok(e.data as Painted | null)
           worker.onerror = no
@@ -351,7 +369,8 @@ async function compare(keys: (string | undefined)[], layout: [number, number] | 
         if (signal.aborted) return
         if (got) {
           const { n, first, paint, shade, size } = got
-          result = { n, first, frames: a.moves || b.moves }
+          const frames = a.moves || b.moves
+          result = { n, first, frames, unseen: frames && !n }
           if (paint && shade && size) {
             releaseMask(pair)
             masks.set(pair, { paint: URL.createObjectURL(paint), shade: URL.createObjectURL(shade), size })
@@ -395,7 +414,10 @@ function positionOf({ all, waiting, at, found, list, changed, wide }: Shown, spo
 const ofAll = (wide: boolean, n: number | string, total: number) => wide ? t('screens.throughout', { pr: review?.github ? 'yes' : 'no', n, total }) : `${n} / ${total}`
 function screenCount(found: Found[]) {
   const count = (...some: Found[]) => found.filter((x) => some.includes(x)).length
-  return [t('screens.countChanged', { n: count('changed', 'alone') }), t('screens.countSame', { n: count('same') }), count('unstable') && t('screens.countUnstable', { n: count('unstable') }), count('failed') && t('screens.countFailed', { n: count('failed') })].filter(Boolean).join(' · ')
+  const failed = count('failed')
+  // The same number as beside the choice, which holds them too.
+  const changed = t('screens.countChanged', { n: count('changed', 'alone', 'failed') }) + (failed ? ` (${t('screens.countFailed', { n: failed })})` : '')
+  return [changed, t('screens.countSame', { n: count('same') }), count('unstable') && t('screens.countUnstable', { n: count('unstable') })].filter(Boolean).join(' · ')
 }
 /** What a screen reader hears of it. */
 function said(x: Shown) {
@@ -409,7 +431,7 @@ function foundOf(r: Review, path: string): Found {
   if (keys.some((key) => !key)) return 'alone'
   if (unstable(path)) return 'unstable'
   const result = compared.get(keys.join())
-  return typeof result === 'object' ? result.n ? 'changed' : 'same' : result ?? (madeSame(path) ? 'same' : 'waiting')
+  return typeof result === 'object' ? result.n || result.unseen ? 'changed' : 'same' : result ?? (madeSame(path) ? 'same' : 'waiting')
 }
 /** What the box of `path` shows now, or (`wide`) the one at full width. `at` is -1 when no picture is of the choice; `looking`: that one is still
  *  to be compared, and shows only if it is. */

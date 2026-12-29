@@ -4,22 +4,30 @@ import assert from 'node:assert/strict'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-/** Runs in the page before anything else. `__hold(name)`: answers for that story wait until `__letGo(name)`. `__reads`: what was read. */
+/** Runs in the page before anything else. `__hold(name)`: answers for that story wait until `__letGo(name)`. `__reads`: what was read.
+ *  In sessionStorage: `many` stories of ProductCard, with `every` all changed, `tall` px high; `gif`: the picture file is animated, with the same
+ *  first frame; `slow`: a comparison for the counts alone answers 1.5 s late; `silent`: the one for ProductCard / sale never does. */
 function seed() {
+  const set = (name) => Number(sessionStorage.getItem(name))
   const kinds = {
     OrderSummary: { empty: 'same', default: 'same', vip: 'changed', coupon: 'same', clock: 'unstable', shipping: 'changed', many: 'same', random: 'unstable', refund: 'new', long: 'same', tax: 'same', gift: 'same', paid: 'same' },
     Receipt: { default: 'same', paid: 'same', late: 'unstable', refund: 'same' },
     ProductCard: { default: 'same', sale: 'changed', soldout: 'same' }
   }
-  const many = Number(sessionStorage.getItem('many'))
-  if (many) kinds.ProductCard = Object.fromEntries(Array.from({ length: many }, (_, i) => [`story ${i + 1}`, i % 10 === 9 ? 'changed' : 'same']))
+  const many = set('many'), high = set('tall')
+  if (many) kinds.ProductCard = Object.fromEntries(Array.from({ length: many }, (_, i) => [`story ${i + 1}`, set('every') || i % 10 === 9 ? 'changed' : 'same']))
   const screens = Object.entries(kinds).flatMap(([file, stories]) => Object.entries(stories).map(([name, kind]) => ({
     path: `src/${file}.stories.tsx`, name, ...(kind === 'new' ? {} : { base: `${file}/${name}/${kind}.base` }), head: `${file}/${name}/${kind}.head`, ...(kind === 'unstable' ? { unstable: true } : {})
   })))
   const draw = (title, side, kind) => {
-    const [w, h] = many ? [1200, 800] : [640, 400]
+    const [w, h] = many ? [1200, high || 800] : [640, 400]
     const canvas = Object.assign(document.createElement('canvas'), { width: w, height: h }), g = canvas.getContext('2d')
-    g.scale(w / 640, h / 400)
+    if (high) { // its change is far down
+      g.fillStyle = '#eee'; g.fillRect(0, 0, w, h)
+      if (side === 'head' && kind !== 'same') { g.fillStyle = '#080'; g.fillRect(200, h * .7, 300, 60) }
+      kind = 'same'
+    }
+    g.scale(w / 640, (high ? 800 : h) / 400)
     g.fillStyle = '#f6f6f7'; g.fillRect(0, 0, 640, 400)
     g.fillStyle = '#fff'; g.fillRect(170, 60, 300, 280)
     g.fillStyle = '#1c1c1f'
@@ -31,6 +39,26 @@ function seed() {
     g.fillStyle = '#1f6feb'; g.fillRect(190, 280, 260, 36)
     g.fillStyle = '#fff'; g.fillText('Pay now', 290, 304)
     return { data: canvas.toDataURL() }
+  }
+  // How many pairs are open at once, and the most there were.
+  window.__at = window.__most = 0
+  const Real = window.Worker, later = window.setTimeout
+  window.setTimeout = (fn, ms, ...args) => later(fn, set('silent') && ms === 30_000 ? 1500 : ms, ...args)
+  if (many || set('silent')) window.Worker = class {
+    constructor(...args) {
+      this.real = new Real(...args)
+      this.real.onmessage = (e) => (this.done(), later(() => this.onmessage?.(e), this.late ? 1500 : 0))
+      this.real.onerror = (e) => this.onerror?.(e)
+    }
+    done() { if (this.on) window.__at--; this.on = false }
+    postMessage(message) {
+      if (!Array.isArray(message) || !message[0]?.startsWith?.('data:')) return this.real.postMessage(message) // the code editor's
+      this.late = set('slow') && !message[2]
+      this.on = true
+      window.__most = Math.max(window.__most, ++window.__at)
+      if (!set('silent') || message[1] !== window.__silent) this.real.postMessage(message)
+    }
+    terminate() { this.done(); this.real.terminate() }
   }
   const gates = {}
   window.__hold = (name) => { gates[name] = {}; gates[name].wait = new Promise((go) => { gates[name].go = go }) }
@@ -44,15 +72,18 @@ function seed() {
       'file.picture': async ({ path, ref }) => {
         window.__reads.push(path)
         await gates[path]?.wait
-        return draw('Empty cart', ref.startsWith('a') ? 'head' : 'base', 'changed')
+        return { ...draw('Empty cart', ref.startsWith('a') ? 'head' : 'base', set('gif') ? 'same' : 'changed'), ...(set('gif') ? { moves: true } : {}) }
       },
       'screens.find': async () => ({ projects: [{ key: 'k'.repeat(40), project: '', files: Object.fromEntries(Object.keys(kinds).map((file) => [`src/${file}.tsx`, [`src/${file}.stories.tsx`]])), making: { state: 'made', screens } }] }),
       'screens.picture': async ({ name }) => {
         window.__reads.push(name)
         const [file, story, rest] = name.split('/'), [kind, side] = rest.split('.')
         await gates[`${file}/${story}`]?.wait
+        await gates[`${file}/${story}.${side}`]?.wait
         await gates.all?.wait
-        return drawn[name] ??= draw(file, side, kind)
+        drawn[name] ??= draw(file, side, kind)
+        if (name === 'ProductCard/sale/changed.head') window.__silent = drawn[name].data
+        return drawn[name]
       }
     })
   } })
@@ -93,6 +124,8 @@ export async function scene({ ev, cdp, key, sleep, logs, OUT, name }) {
     await wait(`!!document.querySelector('${file('ProductCard')} [data-anchor^="screens:"]') && !!document.querySelector('.view-line')`)
     await sleep(400)
   }
+  const seeded = (values) => ev(`(() => { for (const x of ['many', 'every', 'tall', 'gif', 'slow', 'silent']) sessionStorage.removeItem(x); for (const [k, v] of Object.entries(${JSON.stringify(values)})) sessionStorage.setItem(k, v) })(); true`)
+  const about = (where) => ev(`document.querySelector('${where} .screens-position').title`)
   const open = async (n) => {
     if (await ev(`document.querySelector('${file(n)} [data-anchor^="screens:"]').ariaExpanded !== 'true'`)) await press(`${file(n)} [data-anchor^="screens:"]`)
     await ev(`document.querySelector('${file(n)}').scrollIntoView({ block: 'start' }); true`)
@@ -105,7 +138,7 @@ export async function scene({ ev, cdp, key, sleep, logs, OUT, name }) {
   await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `(${seed})()` })
 
   if (process.env.PICTURES_BENCH) {
-    await ev(`sessionStorage.setItem('many', '60'); true`)
+    await seeded({ many: 60 })
     await load(['all'])
     await open('ProductCard')
     const used = async () => (await cdp('Runtime.getHeapUsage')).usedSize / 1048576
@@ -270,5 +303,78 @@ export async function scene({ ev, cdp, key, sleep, logs, OUT, name }) {
   await ev(`(() => { const r = JSON.parse(window.__text); r.github.headSha = 'c'.repeat(40); window.__replace(JSON.stringify(r)) })(); true`)
   await wait(`window.__reads.filter((x) => x === 'assets/empty-cart.png').length > ${reads}`)
   await wait(`document.querySelector('${wide} .screens-name b')?.textContent === 'empty-cart.png' && document.querySelectorAll('${wide} .screens-shot img').length === 2`)
+  await key('Escape', 'Escape')
+
+  // An animated picture whose file changed stays among the changed ones, also when its first frame is the same.
+  await sleep(500)
+  await seeded({ gif: 1, silent: 1 })
+  await load()
+  await open('OrderSummary')
+  await press(at(order, 'wide'))
+  // And a comparison that never answers gives its place back: it is not compared, and is counted with the changed ones on both sides.
+  await is(wide, 'OrderSummary / vip', 'PR 전체에서 1 / 5', '변경 5 | 전체 21')
+  assert.match(await about(wide), /변경 5개 \(비교하지 못한 이미지 1개\)/)
+  await press(at(wide, 'previous'))
+  await is(wide, 'empty-cart.png', 'PR 전체에서 5 / 5', '변경 5 | 전체 21')
+  assert.match(await ev(`document.querySelector('${wide}').ariaLabel`), /첫 장면만 비교했고 같아요/)
+  await key('Escape', 'Escape')
+
+  // Back at a folded file, which has neither a box nor a button: at its name.
+  const cart = file('assets/empty-cart.png')
+  await press(`${cart} .file-head .name`)
+  await wait(`document.querySelector('${cart} .file-head .name').ariaExpanded === 'false'`)
+  await open('OrderSummary')
+  await press(at(order, 'wide'))
+  await press(at(wide, 'previous'))
+  await is(wide, 'empty-cart.png', 'PR 전체에서 5 / 5', '변경 5 | 전체 21')
+  await key('Escape', 'Escape')
+  await wait(`document.activeElement === document.querySelector('${cart} .file-head .name')`, 'the name of the folded file has the focus')
+  await press(`${cart} .file-head .name`)
+
+  // More pictures than are kept come in while one side of a pair is awaited: its other side is not dropped.
+  await sleep(500)
+  await seeded({ many: 40, every: 1 })
+  await load(['ProductCard/story 5.head'])
+  await open('ProductCard')
+  await press(at(box('ProductCard'), 'wide'))
+  await wait(`document.querySelector('${wide} .screens-position')?.textContent === '비교 중 57 / 58'`)
+  await ev(`window.__letGo('ProductCard/story 5.head'); true`)
+  await wait(`document.querySelector('${wide} .screens-position').textContent.startsWith('PR 전체에서')`)
+  assert.doesNotMatch(await about(wide), /비교하지 못한/)
+  assert.ok(await ev('window.__most > 1'), 'small pairs are compared side by side')
+  await key('Escape', 'Escape')
+
+  // Long pictures. One comparison for the counts ends after the one of the picture shown: that one keeps the place of its first change.
+  await sleep(500)
+  await seeded({ many: 6, every: 1, tall: 6000 })
+  const others = [1, 2, 4, 5, 6].map((n) => `ProductCard/story ${n}`)
+  await load(others) // the third one was seen last
+  await key('Escape', 'Escape') // the person is here: the place read before is held no more
+  await open('ProductCard')
+  const card = box('ProductCard')
+  // It is read only near the screen, and what is drawn above it moves it away.
+  const cropped = `(document.querySelector('${card}').scrollIntoView({ block: 'center' }), document.querySelector('${card} .screens-crop')?.scrollTop > 0)`
+  await wait(cropped)
+  await press(at(card, 'wide'))
+  await ev(`sessionStorage.setItem('slow', '1'); ${JSON.stringify(others)}.forEach(window.__letGo); true`)
+  await sleep(150)
+  await press(at(wide, 'next'))
+  await wait(`document.querySelector('${wide} .screens-crop')?.scrollTop > 0`)
+  await ev(`window.__lost = 0; new MutationObserver(() => { if (!document.querySelector('${wide} .screens-crop')) window.__lost++ }).observe(document.querySelector('${wide}'), { subtree: true, childList: true, attributes: true }); true`)
+  await sleep(2500)
+  assert.equal(await ev('window.__lost'), 0, 'the long picture stays at its first change')
+  // Pairs this large are open one at a time, beside the one shown.
+  await ev(`sessionStorage.removeItem('slow'); true`)
+  await wait(`document.querySelector('${wide} .screens-position').textContent.startsWith('PR 전체에서')`)
+  assert.ok(await ev('window.__most <= 2'), 'large pairs are not compared side by side')
+  await key('Escape', 'Escape')
+
+  // The box under a file's head stays where it is over a redraw: a long picture keeps its scroll.
+  await wait(cropped)
+  await ev(`(() => { const e = document.querySelector('${card} .screens-crop'); e.scrollTop = 40; window.__crop = e })(); true`)
+  await sleep(100)
+  await ev(`document.querySelector('${file('OrderSummary')} .file-head .name').click(); true`)
+  await sleep(300)
+  assert.deepEqual(await ev(`(() => { const e = document.querySelector('${card} .screens-crop'); return [e === window.__crop, e.scrollTop] })()`), [true, 40], 'the box below a head keeps its scroll over a redraw')
   assert.deepEqual(logs.filter((l) => l.startsWith('EXC') || l.includes('not compared') || l.includes('not read')), [])
 }
