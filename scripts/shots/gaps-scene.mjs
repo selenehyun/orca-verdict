@@ -700,6 +700,55 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
     await sleep(300)
     for (let i = 0; i < 3; i++) { await ev(`(() => { const d = document.querySelector('main.diff'); d.scrollTop += document.querySelector('[data-anchor="gap.${file}.${k}.all"]').getBoundingClientRect().top - ${y} })()`); await sleep(150) }
   }
+  // A closed edge takes the first direction. Only its opened lines keep that direction after release.
+  const bandY = () => ev(`Math.round(${section(file)}.querySelector('[data-anchor="gap.${file}.2.all"]').parentElement.getBoundingClientRect().top)`)
+  const gripDrag = async (which, offsets, firstShot) => {
+    const [x, y] = await edge(file, 2, which)
+    const start = await bandY()
+    await move(x, y)
+    await hand('mousePressed', [x, y])
+    const samples = []
+    for (const offset of offsets) {
+      await move(x, y + offset, true)
+      await sleep(45)
+      const grip = await ev(`(() => {
+        const b = document.querySelector('[data-anchor="gap.${file}.2.${which}"]')
+        const r = b.getBoundingClientRect()
+        return r.top + r.height / 2 + (parseFloat(b.style.getPropertyValue('--grip')) || 0)
+      })()`)
+      samples.push([await open(), await bandY() - start, Math.abs(grip - y - offset)])
+      if (firstShot && samples.length === 1) await capture('outward')
+    }
+    await letGo([x, y + offsets.at(-1)])
+    return samples
+  }
+  const geometry = await ev(`[innerHeight, document.querySelector('main.diff').scrollTop]`)
+  await rowTo(900, 400)
+  await measure(file, 2, 53)
+  await rowTo(900, 400)
+  const sizes = heights.get(file + 2)
+  const [first, second, third] = sizes
+  const three = first + second + third + 1, two = first + second + 1
+  const topAnchor = `[data-anchor="gap.${file}.2.top"]`
+  await ev(`document.querySelector('${topAnchor}').focus({ preventScroll: true })`)
+  const outward = await gripDrag('top', [-three, 0, three, 0], true)
+  assert.deepEqual(outward.map(([shown, band]) => [shown, band]), [[[3, 0], 0], [[0, 0], 0], [[0, 0], 0], [[0, 0], 0]])
+  assert.ok(outward[0][2] <= row / 2, 'outward, the grabbed code follows the pointer')
+  assert.equal(await ev(`document.activeElement.matches('${topAnchor}')`), true, 'a drag keeps the keyboard focus')
+  const inward = await gripDrag('top', [three, two])
+  assert.deepEqual(inward.map(([shown, band]) => [shown, band]), [[[3, 0], three], [[2, 0], two]])
+  assert.ok(inward.every((sample) => sample[2] <= row / 2), 'inward, the gap follows the pointer')
+  const again = await gripDrag('top', [third, -two])
+  assert.deepEqual(again.map(([shown]) => shown), [[3, 0], [0, 0]], 're-grabbing remembers the opening direction')
+  await type('ArrowDown')
+  assert.deepEqual(await open(), [1, 0])
+  assert.deepEqual((await gripDrag('top', [-second, first + 1])).map(([shown]) => shown), [[2, 0], [0, 0]], 'keyboard opening uses the outward default')
+  assert.deepEqual((await gripDrag('bottom', [sizes.at(-1) + sizes.at(-2) + 1, 0])).map(([shown, band]) => [shown, band]), [[[0, 2], 0], [[0, 0], 0]])
+  await ev('document.activeElement.blur()')
+  await tall(geometry[0])
+  await ev(`document.querySelector('main.diff').scrollTop = ${geometry[1]}`)
+  await sleep(200)
+
   await measure(file, 2, 53)
   if (split) assert.ok(heights.get(file + 2).some((x) => x > row), 'some lines wrap')
   const down = await follow('upper edge, slow, down and back', 'top', steps(9, 2, 6), { side: split ? 'original' : 'modified' })
@@ -755,7 +804,10 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
   await rowTo(700, 400)
   const [, hy] = await edge(file, 2, 'top')
   await follow('at the top of the view', 'top', [(head + 8 - hy) / 2, head + 8 - hy], { pause: 500 })
-  if ((await open())[0]) await follow('back', 'top', steps(-60))
+  if ((await open())[0]) {
+    await rowTo(700, 400)
+    await follow('back', 'top', steps(-60))
+  }
   assert.deepEqual(await fits(), [0, 0])
   // The wheel turns meanwhile: the lines make up for it.
   await rowTo(700, 400)
