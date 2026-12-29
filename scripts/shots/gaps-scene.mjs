@@ -240,6 +240,13 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
     assert.deepEqual(await box(), inHeader)
     const out = await pull(file, 1, 'bottom', -6, { hold: true }) // over the box too: a line opens once its half is passed
     assert.deepEqual(await box(), onLine, 'dragged over its line')
+    const belowLine = await ev(`(() => {
+      const s = ${section(file)}, code = s.querySelector('.editor.modified')
+      const bottom = (no) => [...code.querySelectorAll('.line-numbers')].find((x) => x.textContent === no)?.getBoundingClientRect().bottom
+      const y = s.querySelector('.track .gh-compose').closest('.zone-inner').getBoundingClientRect().top
+      return Math.abs(y - bottom('18')) <= 1
+    })()`)
+    assert.equal(belowLine, true, 'the question is directly under line 18')
     await letGo(out)
     assert.deepEqual(await box(), onLine, 'let go there')
     const back = await pull(file, 1, 'bottom', 20, { hold: true })
@@ -253,7 +260,7 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
       assert.deepEqual(await box(), where, code)
       assert.equal(await ev('document.activeElement.dataset.anchor'), `gap.${file}.1.bottom`, 'the edge keeps the focus')
     }
-    const lost = await pull(file, 1, 'bottom', 20, { hold: true })
+    const lost = await pull(file, 1, 'bottom', -20, { hold: true }) // opened by a key, so pulling towards the row folds it
     await ev(`document.querySelector('.gap-edge.dragging > :hover').releasePointerCapture(window.__pointer)`)
     await move(lost[0], lost[1] + 2, true) // the browser tells of it with the next event
     await sleep(300)
@@ -487,7 +494,7 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
     await wrap('off')
     await sleep(500)
     // Focus view folds the held row away.
-    const hiding = await pull(file, 1, 'top', 1, { hold: true })
+    const hiding = await pull(file, 1, 'top', 0.75, { hold: true }) // a drag past half of a regular line opens it
     assert.deepEqual(await open(1), [1, 0])
     await key('f', 'KeyF')
     await sleep(400)
@@ -632,7 +639,8 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
       const rect = box.getBoundingClientRect()
       window.__gapGrip = e.clientY - (${which === 'top'} ? rect.top : rect.bottom)
     }, { once: true, capture: true })
-    const bar = (x) => Number(s.querySelector('[data-anchor="gap.${path}.${k}.' + x + '"]').ariaValueNow)
+    const handle = s.querySelector('[data-anchor="gap.${path}.${k}.${which}"]')
+    const bar = () => Number(handle.ariaValueNow)
     const look = () => {
       if (window.__frames !== frames) return
       const at = window.__at
@@ -641,7 +649,10 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
         const { top: y, bottom } = box.getBoundingClientRect(), head = s.querySelector('.file-head').getBoundingClientRect().bottom, end = d.getBoundingClientRect().bottom
         const row = ${path === file} ? top('modified', '@@ -79,7') : undefined, old = top('original', '@@ -79,7'), last = top('modified', 'close failed'), lastOld = top('original', "Error('close')")
         const seen = y > head && y < end - 60
-        frames.push({ at, edge: ${which === 'top'} ? y : bottom, n: bar('${which}'), below: top('modified', "log('close again'"), view: [head, end],
+        const grip = handle.getBoundingClientRect()
+        const marker = grip.top + grip.height / 2 + (parseFloat(handle.style.getPropertyValue('--grip')) || 0)
+        const code = ${path === file && k === 2 && which === 'top'} ? top('modified', 'export async function reserve') : undefined
+        frames.push({ at, marker, code, edge: ${which === 'top'} ? y : bottom, n: bar(), below: top('modified', "log('close again'"), view: [head, end],
           torn: seen && row !== undefined && (Math.abs(row - y) > 2 || ${split} && old !== undefined && Math.abs(row - old) > 2 || last < end - 60 && !near('.editor.modified .line-insert', last) || ${split} && lastOld < end - 60 && !near('.editor.original .line-delete', lastOld)) })
       })
       requestAnimationFrame(look)
@@ -653,7 +664,7 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
   const distances = []
   /** A drag by way of these places, in pixels from its start, one move each. In every frame the edge is where the pointer has it, to half the
    *  height of the line beside it, unless nothing is left to open or fold, or the pointer is out of the code. Gives the frames. */
-  const follow = async (name, which, places, { path = file, k = 2, side, pause = 40, hold, during } = {}) => {
+  const follow = async (name, which, places, { path = file, k = 2, side, pause = 40, hold, during, pinBand } = {}) => {
     const [x, y] = await edge(path, k, which, side)
     await move(x, y)
     await sleep(60)
@@ -665,6 +676,12 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
     const frames = await ev('(() => { const x = __frames; window.__frames = 0; return x })()')
     if (!hold) await letGo([x, y + places.at(-1)])
     assert.deepEqual(frames.filter((x) => x.torn), [], `${name}: torn frames`)
+    if (pinBand) {
+      const pinned = frames.filter((x) => x.at === frames.at(-1)?.at)
+      assert.ok(pinned.some((x) => x.n > 0), `${name}: lines are open while it scrolls`)
+      assert.deepEqual(pinned.filter(({ at, edge, view: [top, bottom] }) => edge !== Math.max(top, Math.min(bottom, at))), [],
+        `${name}: painted band under the pointer in the view`)
+    }
     const [grip, other] = [await ev('window.__gapGrip'), (await open(k, path))[which === 'top' ? 1 : 0]]
     assert.ok(Number.isFinite(grip), `${name}: the pointer took the edge`)
     const high = heights.get(path + k) ?? []
@@ -700,6 +717,146 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
     await sleep(300)
     for (let i = 0; i < 3; i++) { await ev(`(() => { const d = document.querySelector('main.diff'); d.scrollTop += document.querySelector('[data-anchor="gap.${file}.${k}.all"]').getBoundingClientRect().top - ${y} })()`); await sleep(150) }
   }
+  // A closed edge takes the first direction. Only its opened lines keep that direction after release.
+  const bandY = (path = file, k = 2) => ev(`Math.round(${section(path)}.querySelector('[data-anchor="gap.${path}.${k}.all"]').parentElement.getBoundingClientRect().top)`)
+  const gripDrag = async (which, offsets, { path = file, k = 2, watching = false } = {}) => {
+    const [x, y] = await edge(path, k, which)
+    const start = await bandY(path, k)
+    await move(x, y)
+    if (watching) await watch(path, k, which)
+    await hand('mousePressed', [x, y])
+    const samples = []
+    for (const offset of offsets) {
+      await move(x, y + offset, true)
+      await sleep(45)
+      const grip = await ev(`(() => {
+        const b = document.querySelector('[data-anchor="gap.${path}.${k}.${which}"]')
+        const r = b.getBoundingClientRect()
+        return r.top + r.height / 2 + (parseFloat(b.style.getPropertyValue('--grip')) || 0)
+      })()`)
+      samples.push([await open(k, path), await bandY(path, k) - start, Math.abs(grip - y - offset)])
+      if (watching && path === file && samples.length === 1) await capture('outward')
+      if (watching && path !== file && offset === 100) {
+        // A card can gain height asynchronously with no pointer event.
+        await ev(`(() => {
+          const inner = document.querySelector('#card-terminal-card').closest('.zone-inner')
+          inner.style.minHeight = (inner.offsetHeight + 64) + 'px'
+        })()`)
+        await sleep(220)
+      }
+    }
+    if (watching && path !== file) {
+      await sleep(220)
+      const frames = await ev('(() => { const frames = __frames; window.__frames = 0; return frames })()')
+      const opening = frames.filter(({ at, n }) => at > y && n < 8)
+      assert.ok(opening.some(({ n }) => n > 0), 'painted frames include opened lines during the card layout')
+      const largest = Math.max(...opening.map(({ at, marker }) => Math.abs(at - marker)))
+      console.log('Largest painted card drag distance:', largest, JSON.stringify(opening.filter(({ at, marker }) => Math.abs(at - marker) > 1).slice(0, 6)))
+      assert.ok(largest <= 1, `the edge follows the pointer through the card layout: ${largest}px`)
+    }
+    await letGo([x, y + offsets.at(-1)])
+    return samples
+  }
+  const geometry = await ev(`[innerHeight, document.querySelector('main.diff').scrollTop]`)
+  await rowTo(900, 400)
+  await measure(file, 2, 53)
+  await rowTo(900, 400)
+  const sizes = heights.get(file + 2)
+  const [first, second, third] = sizes
+  const three = first + second + third + 1, two = first + second + 1
+  const topAnchor = `[data-anchor="gap.${file}.2.top"]`
+  await ev(`document.querySelector('${topAnchor}').focus({ preventScroll: true })`)
+  const outward = await gripDrag('top', [-three, 0, three, 0], { watching: true })
+  const paintedOutward = await ev('(() => { const frames = __frames; window.__frames = 0; return frames })()')
+  const opening = paintedOutward.filter(({ n, code }) => n > 0 && code !== undefined)
+  assert.ok(opening.length, 'painted frames contain the opening code')
+  const torn = opening.filter(({ code, marker, torn }) => torn || Math.abs(code - marker) > row / 2)
+  assert.deepEqual(outward.map(([shown, band]) => [shown, band]), [[[3, 0], 0], [[0, 0], 0], [[0, 0], 0], [[0, 0], 0]])
+  assert.ok(outward[0][2] <= row / 2, 'outward, the grabbed code follows the pointer')
+  assert.equal(await ev(`document.activeElement.matches('${topAnchor}')`), true, 'a drag keeps the keyboard focus')
+  const inward = await gripDrag('top', [three, two])
+  assert.deepEqual(inward.map(([shown, band]) => [shown, band]), [[[3, 0], three], [[2, 0], two]])
+  assert.ok(inward.every((sample) => sample[2] <= row / 2), 'inward, the gap follows the pointer')
+  const again = await gripDrag('top', [third, -two])
+  assert.deepEqual(again.map(([shown]) => shown), [[3, 0], [0, 0]], 're-grabbing remembers the opening direction')
+  await type('ArrowDown')
+  assert.deepEqual(await open(), [1, 0])
+  assert.deepEqual((await gripDrag('top', [-second, first + 1])).map(([shown]) => shown), [[2, 0], [0, 0]], 'keyboard opening uses the outward default')
+  assert.deepEqual((await gripDrag('bottom', [sizes.at(-1) + sizes.at(-2) + 1, 0])).map(([shown, band]) => [shown, band]), [[[0, 2], 0], [[0, 0], 0]])
+  const focusSeen = async () => {
+    const [top, bottom] = await view()
+    return ev(`(() => { const r = document.activeElement.getBoundingClientRect(); return r.height > 0 && r.top >= ${top} - 1 && r.bottom <= ${bottom} + 1 })()`)
+  }
+  await rowTo(500, 280)
+  await ev(`document.querySelector('${topAnchor}').focus({ preventScroll: true })`)
+  const focused = []
+  for (const [code, count] of [['PageDown', 20], ['PageDown', 40], ['End', 53]]) {
+    await type(code)
+    assert.deepEqual(await open(), [count, 0])
+    if (code === 'End') assert.equal(await ev('document.activeElement.dataset.anchor'), `gap.${file}.2.all`)
+    focused.push(await focusSeen())
+  }
+  await rowTo(900, 400)
+  await press(file, 2)
+  // The band is the last modified line if nothing follows it but a deletion.
+  const deletion = 'docs/deleted-end.txt'
+  await ev(`(() => {
+    window.__beforeDeletion = __text
+    const r = JSON.parse(__text)
+    r.files.splice(1, 0, { path: '${deletion}', status: 'modified', hunks: [
+      { header: '@@ -1,1 +1,1 @@', lines: [{ type: 'ctx', oldNo: 1, newNo: 1, text: 'First' }] },
+      { header: '@@ -10,1 +9,0 @@', lines: [{ type: 'del', oldNo: 10, text: 'Last' }] }
+    ] })
+    const kept = ['First', ...Array.from({ length: 8 }, (_, i) => 'Skipped ' + (i + 2) + (i === 6 ? ' with a long line to wrap'.repeat(8) : ''))]
+    __texts['${deletion}'] = [[...kept, 'Last'].join('\\n'), kept.join('\\n')]
+    __replace(JSON.stringify(r))
+  })()`)
+  await wait(`(() => { const d = document.querySelector('main.diff'), s = ${section(deletion)}; if (!s) return false; d.scrollTop += s.getBoundingClientRect().top - 220; return !!s.querySelector('[data-anchor="gap.${deletion}.1.bottom"]') })()`)
+  await sleep(200)
+  const terminal = []
+  for (const offset of [5, -5]) {
+    const [sample] = await gripDrag('bottom', [offset, 0], { path: deletion, k: 1 })
+    terminal.push(sample[1])
+  }
+  const checks = { terminal, focused, torn: torn.length }
+  console.log('Gap review checks:', JSON.stringify(checks))
+  assert.deepEqual(checks, { terminal: [0, -5], focused: [true, true, true], torn: 0 })
+  // Opening the final skipped line moves its card from the band to the line.
+  await ev(`(() => {
+    const r = JSON.parse(__text)
+    r.findings = [
+      { id: 'before-terminal', file: '${file}', line: 12, kind: 'pre-existing', severity: 'warning', title: 'Keep the earlier file open', message: 'Seeded.', thread: [] },
+      { id: 'terminal-card', file: '${deletion}', line: 9, kind: 'pre-existing', severity: 'warning', title: 'Check the final skipped line', message: 'Seeded card on the line next to the deletion.', thread: [] },
+      { id: 'after-terminal', file: '${plain}', line: 20, kind: 'pre-existing', severity: 'warning', title: 'Keep the later file open', message: 'Seeded.', thread: [] },
+    ]
+    __replace(JSON.stringify(r))
+  })()`)
+  await tall(700)
+  await wait(`(() => {
+    const d = document.querySelector('main.diff'), s = ${section(deletion)}
+    if (!s) return false
+    d.scrollTop += s.getBoundingClientRect().top - 180
+    return !!s.querySelector('#card-terminal-card')
+  })()`)
+  await sleep(300)
+  await ev(`(() => {
+    const d = document.querySelector('main.diff')
+    d.scrollTop += document.querySelector('[data-anchor="gap.${deletion}.1.bottom"]').getBoundingClientRect().top - 235
+  })()`)
+  await sleep(300)
+  assert.ok(await ev(`(() => { const d = document.querySelector('main.diff'); return d.scrollTop > 50 && d.scrollTop + d.clientHeight < d.scrollHeight - 50 })()`), 'terminal drag starts in the middle of the page')
+  const withCard = await gripDrag('bottom', split ? Array.from({ length: 34 }, (_, i) => (i + 1) * 5) : [5, row + 6, 100, 170, 0],
+    { path: deletion, k: 1, watching: split })
+  console.log('Terminal outward with card:', JSON.stringify(withCard))
+  assert.ok(withCard.some(([[, n]]) => n > 0 && n < 8), 'the terminal drag opens at least one whole line')
+  assert.deepEqual(withCard.map(([, band]) => band), withCard.map(() => 0), 'the terminal band stays in place as the card moves onto the opened line')
+  await ev('__replace(__beforeDeletion)')
+  await sleep(200)
+  await ev('document.activeElement.blur()')
+  await tall(geometry[0])
+  await ev(`document.querySelector('main.diff').scrollTop = ${geometry[1]}`)
+  await sleep(200)
+
   await measure(file, 2, 53)
   if (split) assert.ok(heights.get(file + 2).some((x) => x > row), 'some lines wrap')
   const down = await follow('upper edge, slow, down and back', 'top', steps(9, 2, 6), { side: split ? 'original' : 'modified' })
@@ -750,12 +907,26 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
   await rowTo(700, 400)
   const [head, foot] = await view()
   const [, gy] = await edge(file, 2, 'top')
-  await follow('at the bottom of the view', 'top', [(foot - 8 - gy) / 2, foot - 8 - gy], { pause: 500 })
-  assert.ok((await fits())[0] > (foot - gy) / row, 'more lines than the view had room for')
+  const room = (foot - gy) / row
+  await follow('at the bottom of the view', 'top', [(foot - 8 - gy) / 2, foot - 8 - gy], {
+    pause: 500,
+    pinBand: true,
+    during: async (i) => {
+      if (i !== 1) return
+      // Auto-scroll advances per frame, and wrapping changes how many frames a line takes.
+      const [before] = await open()
+      await wait(`Number(document.querySelector('${topAnchor}').ariaValueNow) > ${room}`)
+      console.log('Gap auto-scroll:', JSON.stringify({ before, after: (await open())[0], room }))
+    },
+  })
+  assert.ok((await fits())[0] > room, 'more lines than the view had room for')
   await rowTo(700, 400)
   const [, hy] = await edge(file, 2, 'top')
-  await follow('at the top of the view', 'top', [(head + 8 - hy) / 2, head + 8 - hy], { pause: 500 })
-  if ((await open())[0]) await follow('back', 'top', steps(-60))
+  await follow('at the top of the view', 'top', [(head + 8 - hy) / 2, head + 8 - hy], { pause: 500, pinBand: true })
+  if ((await open())[0]) {
+    await rowTo(700, 400)
+    await follow('back', 'top', steps(-60))
+  }
   assert.deepEqual(await fits(), [0, 0])
   // The wheel turns meanwhile: the lines make up for it.
   await rowTo(700, 400)

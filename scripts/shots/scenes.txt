@@ -540,6 +540,7 @@
 25 GH=remote LOCAL=merge W=1200 node scripts/shots/real.mjs quiet sandbox-pr1 unified stack-review
 25 GH=remote LOCAL=merge W=1200 node scripts/shots/real.mjs quiet sandbox-pr1 split stack-review
 25 GH=remote LOCAL=merge W=320 node scripts/shots/real.mjs quiet sandbox-pr1 split stack-review
+25 GH=remote LOCAL=merge W=1200 STACK_VARIANT=wide-titles node scripts/shots/real.mjs quiet sandbox-pr1 split stack-review
 25 GH=remote LOCAL=merge W=1200 node scripts/shots/real.mjs quiet sandbox-pr1 unified stack-create
 25 GH=remote LOCAL=merge W=1200 node scripts/shots/real.mjs quiet sandbox-pr1 split stack-create
 25 GH=remote LOCAL=merge W=320 node scripts/shots/real.mjs quiet sandbox-pr1 split stack-create

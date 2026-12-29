@@ -140,7 +140,7 @@ export declare namespace editor {
     getTopForPosition(line: number, column: number): number
     getPosition(): { lineNumber: number; column: number } | null
     focus(): void
-    getBottomForLineNumber(line: number): number
+    getBottomForLineNumber(line: number, includeViewZones?: boolean): number
     render(forceRedraw?: boolean): void
     setScrollTop(top: number): void
     getScrollTop(): number
