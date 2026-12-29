@@ -376,7 +376,9 @@ jailTest('pictures hold animations still while canvas drawing goes on', async ()
       requestAnimationFrame(record)
     }
     record()`
-  const spinner = (side: 'before' | 'after') => `
+  const traces: PictureTrace[] = []
+  const p = await madeUp({ trace: (attempt) => traces.push(attempt), story: (side) => ({
+    spinner: `
       document.body.innerHTML = '<style>@keyframes spin { to { transform: rotate(360deg) } }</style>' +
         '<div id="spinner" style="width:80px;height:20px;background:blue"></div>'
       if (${side === 'after'}) {
@@ -385,11 +387,7 @@ jailTest('pictures hold animations still while canvas drawing goes on', async ()
         setTimeout(() => {
           document.querySelector('#spinner').style.animation = 'spin 700ms linear infinite'
         }, 80)
-      }`
-  const spinnerNames = MAC && !('bun' in process.versions) ? ['spinner', ...Array.from({ length: 9 }, (_, i) => `spinner${i + 2}`)] : ['spinner']
-  const traces: PictureTrace[] = []
-  const p = await madeUp({ trace: (attempt) => traces.push(attempt), story: (side) => ({
-    ...Object.fromEntries(spinnerNames.map((name) => [name, spinner(side)])),
+      }`,
     fade: fade(side),
     slowFade: fade(side, true),
     changedFade: fade(side, true, side === 'after' ? 0.4 : 1),
@@ -416,24 +414,21 @@ jailTest('pictures hold animations still while canvas drawing goes on', async ()
   }) })
   try {
     const shots = await p.make()
-    for (const name of spinnerNames) {
-      const attempts = traces.filter((x) => x.story === name)
-      const images = attempts.map((x) => x.png && pixels(Buffer.from(Uint8Array.from(atob(x.png), (c) => c.charCodeAt(0)))))
-      const pairs = []
-      for (let i = 0; i < attempts.length; i++) for (let j = i + 1; j < attempts.length; j++) {
-        const a = images[i], b = images[j]
-        if (!a || !b) continue
-        const left = attempts[i]!, right = attempts[j]!
-        let count = 0, max = 0
-        if (a.width === b.width && a.height === b.height) for (let p = 0; p < a.width * a.height; p++) {
-          const delta = Math.max(...[0, 1, 2].map((c) => Math.abs(a.data[p * a.size + c] - b.data[p * b.size + c])))
-          if (delta) count++
-          max = Math.max(max, delta)
-        }
-        pairs.push({ left: `${left.side}/${left.try}`, right: `${right.side}/${right.try}`, count, max, identical: left.png === right.png })
+    const images = traces.map((x) => x.png && pixels(Buffer.from(Uint8Array.from(atob(x.png), (c) => c.charCodeAt(0)))))
+    const pairs = []
+    for (let i = 0; i < traces.length; i++) for (let j = i + 1; j < traces.length; j++) {
+      const a = images[i], b = images[j]
+      if (!a || !b) continue
+      const left = traces[i]!, right = traces[j]!
+      let count = 0, max = 0
+      if (a.width === b.width && a.height === b.height) for (let p = 0; p < a.width * a.height; p++) {
+        const delta = Math.max(...[0, 1, 2].map((c) => Math.abs(a.data[p * a.size + c] - b.data[p * b.size + c])))
+        if (delta) count++
+        max = Math.max(max, delta)
       }
-      console.log('Spinner capture diagnosis', JSON.stringify({ name, attempts: attempts.map(({ png, ...rest }) => rest), pairs }))
+      pairs.push({ left: `${left.side}/${left.try}`, right: `${right.side}/${right.try}`, count, max, identical: left.png === right.png })
     }
+    console.log('Spinner capture diagnosis', JSON.stringify({ attempts: traces.map(({ png, ...rest }) => rest), pairs }))
     const diagnose = async (shot: (typeof shots)[number]) => {
       assert.ok(shot.base && shot.head, `${shot.name}: missing PNG`)
       const [base, head] = await Promise.all([shot.base, shot.head].map(async (name) => pixels(await readFile(join(p.at, 'made/k', name)))))
@@ -456,8 +451,7 @@ jailTest('pictures hold animations still while canvas drawing goes on', async ()
     const changed = await diagnose(shots.find((s) => s.name === 'changedFade')!)
     assert.ok(changed.count > 0, changed.message)
     assert.deepEqual(Object.fromEntries(shots.map((s) => [s.name, [!!s.base && !!s.head, !!s.same, !!s.unstable]])), {
-      ...Object.fromEntries(spinnerNames.map((name) => [name, [true, true, false]])),
-      fade: [true, true, false], slowFade: [true, true, false], changedFade: [true, false, false], svg: [true, true, false], expands: [true, true, false], canvas: [true, false, true]
+      spinner: [true, true, false], fade: [true, true, false], slowFade: [true, true, false], changedFade: [true, false, false], svg: [true, true, false], expands: [true, true, false], canvas: [true, false, true]
     })
     const png = await readFile(join(p.at, 'made/k', shots.find((s) => s.name === 'expands')!.head!)) as Uint8Array<ArrayBuffer>
     assert.equal(new DataView(png.buffer, png.byteOffset).getUint32(20), 1404)

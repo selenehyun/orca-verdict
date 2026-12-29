@@ -388,7 +388,7 @@ async function photograph(avoid: string[], out: string, stories: Story[], run: s
     await call('Browser.setDownloadBehavior', { behavior: 'deny' })
     for (const story of stories) try {
       const takes: string[] = []
-      const trace = o.trace && /^spinner\d*$/.test(story.id) ? o.trace : undefined
+      const trace = story.id === 'spinner' ? o.trace : undefined
       for (let take = 0; take < 3 && takes.length < 2; take++) {
         // A page of its own each time: nothing of the one before is left in it.
         const { targetId } = await call('Target.createTarget', { url: 'about:blank' })
