@@ -17,7 +17,7 @@ import { drawHead, noLines, underHead, type FileView } from './file-head'
 import { hasPreview, mountPreview, previewReview, previewsFile, removePreview, showFileCode, showFilePreview } from './preview'
 import { formLook, hiddenIn, holdForms, keptForm, onlyForm, openNew, openRows, rowsIn, shownFile, showForms, spacesSeen, standIns } from './forms'
 import { gapDragActive, type GapRows, gapSig, type Look, lookOf, openedFile, openedLines, refitGapDrag, showGaps } from './gaps'
-import { codeNos, copyCodeOnly, endsIn, findMoved, keepMoves, showMoves } from './moved'
+import { codeNos, copyCodeOnly, endsIn, findMoved, forgetMoves, keepMoves, showMoves } from './moved'
 import { foldSpans, type FormSpan, lineForLine } from '../src/form-spans'
 import { codeOf, type End, type EndLook } from '../src/moved'
 import { screensShown } from './screens'
@@ -26,7 +26,7 @@ import { noteHistory, noteLine, noteRemoved, yieldNote } from './line-note'
 import { noteCard } from './note'
 import { drawReach, seekReach, wireReach } from './reach'
 import { apart, apartByKey, drawAnew, drawSlot, drawTogether, dropSlot } from './review-root'
-import { drawIn, dropDraw, type ReactElement } from './ui'
+import type { ReactElement } from './ui'
 import { createElement as jsx } from '../vendor/react/react.js'
 import { SelectionMarks, SelectionTools } from './line-tools'
 
@@ -225,6 +225,7 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string, fi
   if (returning) undrawn.clear()
   const room = splitRoom() // once: asked again after each file, it lays out all files again
   const around: (() => void)[] = [] // the heads, and what stands above the code or in its place
+  const markDraws: DrawMarks[] = []
   const code = files.map((file, i) => {
     let s = sections.get(file.path)
     if (!s) {
@@ -280,7 +281,7 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string, fi
           s.tall = first[r.files.indexOf(file)]
           s.track.style.height = `${s.tall ?? s.sides.newNos.length * lineHeight()}px`
         }
-        if (!undrawn.has(file.path)) drawFile(s, file, r, fixed, news, returning, room)
+        if (!undrawn.has(file.path)) drawFile(s, file, r, fixed, news, returning, room, markDraws)
       }
     }
   })
@@ -288,6 +289,7 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string, fi
     try { draw() } catch (e) { reportError(e) } // as in drawFile: what is called outside React here has no slot to catch it
   }))
   for (const draw of code) draw()
+  commitMarks(markDraws)
   drawTogether(() => {
     for (const [path, s] of sections)
       if (!files.some((f) => f.path === path)) {
@@ -299,7 +301,8 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string, fi
         // Retire the pending comparison and the React tools before disposing their editor.
         clearTimeout(s.formDiffTimer)
         for (const clear of s.selectionTools ?? []) clear()
-        clearMarks(s)
+        clearMarks(s.marks)
+        forgetMoves(s)
         s.editor?.dispose()
         s.models?.original.dispose()
         s.models?.modified.dispose()
@@ -340,11 +343,12 @@ const switchFileView = (path: string, view: FileView) => keepReadingScroll(() =>
 })
 
 /** Draws an open file: its editor is only redone when something it shows changed (each redo relays its zones). */
-function drawFile(s: Section, file: ReviewFile, r: Review, fixed: Set<string>, news: Set<string>, returning = false, room = splitRoom()) {
+function drawFile(s: Section, file: ReviewFile, r: Review, fixed: Set<string>, news: Set<string>, returning = false, room = splitRoom(), batch?: DrawMarks[]) {
   const split = room && isSplit(file.path)
   const narrow = room && prefersSplit(file.path) && !split
   const sig = sectionSig(file, r, fixed, news, split, narrow)
   const gapsSig = JSON.stringify(gapSig(file))
+  const marks = batch ?? []
   let whole = true
   if (s.sig !== sig || s.gapsSig !== gapsSig || !s.editor || s.drawn !== file.hunks || s.syntaxContent !== file.content) {
     // Monaco replaces the zones with the cards inside them, which would cancel pointer capture.
@@ -352,10 +356,11 @@ function drawFile(s: Section, file: ReviewFile, r: Review, fixed: Set<string>, n
     const made = !s.editor
     sameCards = s.sig === sig
     try {
-      whole = updateEditor(s, file, r, news, split, narrow)
+      whole = updateEditor(s, file, r, news, split, narrow, marks)
     } catch (e) {
       reportError(e) // The files after this one still have to be drawn; this one is tried again on the next draw.
       s.sig = undefined
+      if (!batch) commitMarks(marks)
       return
     }
     if (made && onlyForm(r, file)) s.drawHead?.()
@@ -364,6 +369,7 @@ function drawFile(s: Section, file: ReviewFile, r: Review, fixed: Set<string>, n
   s.gapsSig = gapsSig
   s.drawn = file.hunks
   s.syntaxContent = file.content
+  if (!batch) commitMarks(marks)
   if (returning) {
     revealAnchors(s, file.path)
     fitHeight(s)
@@ -602,7 +608,7 @@ function numbers(s: Section, side: 'old' | 'new', nos: Nos) {
 }
 
 /** Tells whether no card threw. */
-function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>, split: boolean, narrow: boolean) {
+function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>, split: boolean, narrow: boolean, marks: DrawMarks[]) {
   if (s.behaviorWidgets) s.behaviorWidgets.key = ''
   const look = formLook(file)
   const moved = endsIn(file.path)
@@ -752,7 +758,7 @@ function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>
   ed.getModifiedEditor().updateOptions({ lineNumbers: numbers(s, 'new', sides.newNos) })
   s.split = split
   s.narrow = narrow
-  decorate(s, file.path, r, news)
+  decorate(s, file.path, r, news, marks)
   const original = ed.getOriginalEditor(), modified = ed.getModifiedEditor()
   const before = split ? [original.getContentHeight(), modified.getContentHeight()] as const : undefined
   const whole = placeZones(s, file.path, r)
@@ -906,7 +912,7 @@ function commentWidget(s: Section, path: string, ed: monaco.editor.ICodeEditor, 
   const hide = () => {
     if (shown) ed.removeContentWidget(widget)
     shown = false
-    dropDraw(node)
+    dropSlot(node)
     if (buttonsEd === ed) drawButtons = undefined
   }
   ;(s.selectionTools ??= []).push(() => {
@@ -1009,17 +1015,17 @@ function commentWidget(s: Section, path: string, ed: monaco.editor.ICodeEditor, 
     }
     const { anchor, end } = at
     // One selection has the buttons, this one: the one before it, in another file or on the other side, is cleared.
-    const before = buttonsEd !== ed && buttonsEd?.getPosition()
-    if (before) buttonsEd!.setPosition(before)
+    const previous = buttonsEd !== ed ? buttonsEd : undefined
+    const before = previous?.getPosition()
     buttonsEd = ed
-    if (typeof anchor === 'string') drawButtons = undefined, drawIn(node, jsx('span', { className: 'gh-sel-why' }, t(anchor === 'crossHunk' ? 'gh.crossHunk' : 'gh.notInDiff')))
+    if (typeof anchor === 'string') drawButtons = undefined, drawSlot(node, jsx('span', { className: 'gh-sel-why' }, t(anchor === 'crossHunk' ? 'gh.crossHunk' : 'gh.notInDiff')))
     else {
       const open = (action?: 'ask') => () => {
         if (action) cursor?.askedSelection()
         hide()
         openBox(s, path, view, sel.startLineNumber, end, anchor, action)
       }
-      drawButtons = () => drawIn(node, jsx(SelectionTools, {
+      drawButtons = () => drawSlot(node, jsx(SelectionTools, {
         comment: hub.active() && inDiff(path, anchor) ? open() : undefined,
         ask: open('ask'),
         history: hasHistory(path) ? () => { hide(); historyFrom.get(ed)?.() } : undefined
@@ -1030,6 +1036,7 @@ function commentWidget(s: Section, path: string, ed: monaco.editor.ICodeEditor, 
     pos = { position: { lineNumber: end, column: ed.getModel()?.getLineMaxColumn(end) ?? 1 }, preference: [monaco.editor.ContentWidgetPositionPreference.EXACT] }
     if (shown) ed.layoutContentWidget(widget)
     else (ed.addContentWidget(widget), (shown = true))
+    if (before) previous!.setPosition(before)
   })
 }
 
@@ -1364,7 +1371,7 @@ export function scrollToZone(s: Section, element: HTMLElement, height: (top: num
 }
 
 const wholeLines = (model: monaco.editor.ITextModel, from: number, to: number) => new monaco.Range(from, 1, to, model.getLineMaxColumn(to))
-function decorate(s: Section, path: string, r: Review, news: Set<string>) {
+function decorate(s: Section, path: string, r: Review, news: Set<string>, draws: DrawMarks[]) {
   const { sides, deco, models } = s
   if (!deco || !models) return
   const cur = current()
@@ -1429,8 +1436,8 @@ function decorate(s: Section, path: string, r: Review, news: Set<string>) {
     for (const n of m.modified) mod.push({ range: new monaco.Range(n, 1, n, 1), options: opts })
     for (const n of m.original) orig.push({ range: new monaco.Range(n, 1, n, 1), options: opts })
   }
-  clearMarks(s)
-  s.marks = []
+  const marksHere: NonNullable<Section['marks']> = []
+  const paint: (() => void)[] = []
   if (ghFile && explanationMarks !== 'off') {
     const groups = new Map<string, { old: boolean; line: number; marks: SelectionExplanation[] }>()
     for (const [i, x] of (r.selectionExplanations ?? []).filter((x) => x.path === path).entries()) {
@@ -1462,7 +1469,7 @@ function decorate(s: Section, path: string, r: Review, news: Set<string>) {
       const beside = old ? undefined : dots.get(line)
       if (beside) dots.delete(line)
       const node = h('div', { class: `selection-mark-gutter${beside ? ' with-finding' : ''}` })
-      drawIn(node, jsx(SelectionMarks, { r, marks, findings: beside }))
+      paint.push(() => drawSlot(node, jsx(SelectionMarks, { r, marks, findings: beside })))
       const widget = {
         getId: () => `selection-mark-${key}`,
         getDomNode: () => node,
@@ -1470,19 +1477,38 @@ function decorate(s: Section, path: string, r: Review, news: Set<string>) {
         getPosition: () => ({ lane: monaco.editor.GlyphMarginLane.Center, zIndex: 10,
           range: { startLineNumber: line, startColumn: 1, endLineNumber: line, endColumn: 1 } })
       }
-      editor.addGlyphMarginWidget(widget)
-      s.marks.push({ editor, widget })
+      marksHere.push({ editor, widget })
     }
   }
   for (const [at, found] of dots) for (const { cls, label } of found) mod.push({ range: new monaco.Range(at, 1, at, 1), options: { glyphMarginClassName: cls, glyphMarginHoverMessage: { value: label } } })
   deco.modified.set(mod)
   deco.original.set(orig)
+  if (marksHere.length || s.marks?.length) draws.push(() => {
+    paint.forEach((draw) => draw())
+    return () => {
+      clearMarks(s.marks)
+      s.marks = marksHere
+      for (const { editor, widget } of marksHere) {
+        editor.addGlyphMarginWidget(widget)
+        if (!widget.getDomNode().firstElementChild) s.sig = undefined
+      }
+    }
+  })
 }
 
-function clearMarks(s: Section) {
-  for (const { editor, widget } of s.marks ?? []) {
+type DrawMarks = () => () => void
+function commitMarks(draws: DrawMarks[]) {
+  if (!draws.length) return
+  let attach: (() => void)[] = []
+  drawTogether(() => { attach = draws.map((draw) => draw()) })
+  // Draw the replacements before removing the old widgets. Monaco needs the old ids removed before it can reuse them.
+  drawTogether(() => attach.forEach((swap) => swap()))
+}
+
+function clearMarks(marks: Section['marks']) {
+  for (const { editor, widget } of marks ?? []) {
     editor.removeGlyphMarginWidget(widget)
-    dropDraw(widget.getDomNode())
+    dropSlot(widget.getDomNode())
   }
 }
 

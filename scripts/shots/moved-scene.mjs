@@ -14,6 +14,11 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, mode, name, logs 
     throw new Error(`Timed out: ${expr}\n${await ev('document.body.innerText.slice(0, 1500)')}\n${logs.join('\n')}`)
   }
   const capture = async (stage) => writeFileSync(join(OUT, `moved-${name}-${stage}.png`), Buffer.from((await cdp('Page.captureScreenshot', { format: 'png' })).data, 'base64'))
+  const names = async (stage, selector) => {
+    const labels = await ev(`[...document.querySelectorAll(${JSON.stringify(selector)})].map((b) => b.ariaLabel).filter(Boolean)`)
+    const { nodes } = await cdp('Accessibility.getFullAXTree')
+    writeFileSync(join(OUT, `moved-${name}-${stage}.json`), JSON.stringify(nodes.filter((n) => !n.ignored && n.role.value === 'button' && labels.includes(n.name?.value)).map((n) => [n.role.value, n.name.value, n.description?.value])))
+  }
   await cdp('Emulation.setFocusEmulationEnabled', { enabled: true })
   if (await ev('innerWidth < 600')) await wait(`(() => { const list = document.querySelector('header .icon-btn[aria-expanded]'); if (list?.ariaExpanded === 'true') list.click(); return list?.ariaExpanded === 'false' })()`)
   /** The title of one end: on screen, its place in the box, not hidden from a screen reader, and what a press there meets. */
@@ -358,6 +363,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, mode, name, logs 
   for (let i = 0; i < 4; i++) for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40, modifiers: 8 })
   await wait(`document.querySelector('.gh-sel')?.checkVisibility() && !document.querySelector('.gh-sel-why')`)
   await capture('selected')
+  await names('selected', '.moved-title button, .gh-sel button')
   for (const [type, letter, code] of [['copy', 'c', 67], ['cut', 'x', 88]]) {
     await ev(`window.__copied = undefined; addEventListener('${type}', (e) => { window.__copied = [e.clipboardData.getData('text/plain'), e.clipboardData.getData('text/html')] }, { once: true })`)
     await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: letter, code: `Key${letter.toUpperCase()}`, windowsVirtualKeyCode: code, modifiers: process.platform === 'darwin' ? 4 : 2, commands: [type] })
@@ -476,6 +482,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, mode, name, logs 
   // Monaco puts them in their place a frame later.
   await wait(`(() => { const all = [...document.querySelectorAll('.gh-sel button')].filter((x) => x.checkVisibility()); return all.length && all.every((x) => { const b = x.getBoundingClientRect(); return x.contains(document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2)) && ![...document.querySelectorAll('.moved-title')].some((t) => { const r = t.getBoundingClientRect(); return t.checkVisibility({ visibilityProperty: true }) && r.top < b.top + b.height / 2 && r.bottom > b.top + b.height / 2 }) }) })()`)
   await capture('ends-on-title')
+  await names('ends-on-title', '.moved-title button, .gh-sel button')
   const selected = () => ev(`[...document.querySelectorAll('.file[aria-label="${now}"] .editor.modified .selected-text')].map((x) => Math.round(x.getBoundingClientRect().top)).sort((a, b) => a - b)`)
   const before = await selected()
   await key('t', 'KeyT')
@@ -518,6 +525,30 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, mode, name, logs 
     assert.deepEqual([dragged.includes('toUpperCase'), dragged.includes('⇄')], [true, false])
   }
   assert.deepEqual(logs.filter((x) => x.startsWith('EXC')), [])
+  const firstTitle = place('new', now, 1010), secondTitle = place('new', now, 1018)
+  await ev(`(() => {
+    window.__oldMoved = ${firstTitle}.closest('.moved-layer')
+    const set = Element.prototype.setAttribute
+    Element.prototype.setAttribute = function (key, value) {
+      if (key === 'data-anchor' && value === 'moved.new.${now}:1010') throw new Error('seeded title failure')
+      return set.call(this, key, value)
+    }
+    window.__restoreTitle = () => { Element.prototype.setAttribute = set }
+    orca.locale = 'fr'
+    dispatchEvent(new Event('focus'))
+  })()`)
+  await wait(`${secondTitle}?.ariaLabel.startsWith('Déplacé')`)
+  assert.equal(await ev(`!${firstTitle} && !window.__oldMoved.isConnected && !window.__oldMoved.firstChild`), true, 'only the failed title is empty, and the old layer is released')
+  await ev(`window.__restoreTitle(); window.__on.theme.forEach(fn => fn())`)
+  await wait(`${firstTitle}?.ariaLabel.startsWith('Déplacé')`)
+  await ev(`(() => {
+    window.__lastMoved = ${secondTitle}.closest('.moved-layer')
+    const review = JSON.parse(window.__text)
+    review.files = review.files.filter((f) => f.path !== '${now}')
+    window.__replace(JSON.stringify(review))
+  })()`)
+  await wait(`!document.querySelector('.file[aria-label="${now}"]')`)
+  assert.equal(await ev('!window.__lastMoved.firstChild'), true, 'the layer of a removed file is released')
   console.log(`PASS moved ${name}`)
   process.exit(0)
 }
