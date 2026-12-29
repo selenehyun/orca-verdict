@@ -215,8 +215,17 @@ async function settingsWindow({ ev, cdp, mouse, click, key, sleep, wait, shot, s
   await mouse('mouseMoved', ...await middle(row('next')), 0, 0)
   await sleep(100)
   assert.equal(await showing(), 'next', 'the pointer shows the row it is on')
+  const paint = () => ev(`(() => {
+    const { backgroundColor, boxShadow } = getComputedStyle(document.querySelector('${row('next')}'))
+    return [backgroundColor, boxShadow]
+  })()`)
+  const [hoverFill] = await paint()
+  await mouse('mouseMoved', ...await middle('.cur-stage'), 0, 0)
   await sleep(2000)
   await shot('window')
+  assert.equal(await showing(), 'next', 'the example stays when the pointer leaves the row')
+  assert.deepEqual(await paint(), ['rgba(0, 0, 0, 0)', 'none'], 'the row loses its fill and has no shadow')
+  assert.notEqual(hoverFill, 'rgba(0, 0, 0, 0)', 'the row has a fill under the pointer')
   await click(...await middle(row('next')))
   await click(...await middle(row('drag')))
   await sleep(300)

@@ -1091,12 +1091,9 @@ body:has(> .body > .wide:not([hidden])) > :is(.ac, .ac-dim, .ac-tag, .ac-cap, .a
 .cur-list .gh-hint { margin: 8px 8px 0; }
 :is(.cur-list, .cur-keep) .bad { color: var(--tone-caution); }
 .cur-list .ac-row { min-height: 38px; }
-.cur-list .ac-row:is(:hover, [data-shown]) { background: var(--ctl-hover); }
-.cur-list .ac-row[data-shown] { box-shadow: inset 2px 0 rgb(var(--agent-line)); }
+.cur-list .ac-row:hover { background: var(--ctl-hover); }
 .cur-list .gh-badge { margin-left: 0; white-space: nowrap; }
 .cur-show { overflow: auto; padding: 16px; }
-.ed-part { border-radius: 6px; }
-.ed-part[data-shown] { background: var(--ctl-hover); box-shadow: inset 2px 0 rgb(var(--agent-line)); }
 .ed-part .ac-row:hover { background: none; }
 .ed-part small { display: block; margin: 4px 8px 0; font-size: 11px; color: var(--orca-muted-foreground); }
 .ed-kinds { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 0 8px 6px; }

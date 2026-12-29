@@ -228,7 +228,12 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
     // The first press goes to what is chosen, and the sample folds as the code behind it.
     assert.equal(await ev('document.activeElement.dataset.anchor'), 'settings.forms.fold')
     assert.deepEqual(await stage(), ['forms.fold', 4, 1, 1])
+    await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 0, y: 0 })
     await capture('fold')
+    assert.deepEqual(await ev(`(() => {
+      const { backgroundColor, boxShadow } = getComputedStyle(document.activeElement.closest('.ed-part'))
+      return [backgroundColor, boxShadow]
+    })()`), ['rgba(0, 0, 0, 0)', 'none'], 'the group shown in the example has no fill or shadow')
     const fits = () => ev(`(() => { const w = document.querySelector('.keys-win'), b = w.getBoundingClientRect(); return b.left >= 0 && b.right <= innerWidth && b.bottom <= innerHeight && [w, ...w.querySelectorAll('.cur-set, .cur-list, .cur-show, .ed-stage')].every((x) => x.scrollWidth <= x.clientWidth) })()`)
     assert.equal(await fits(), true, 'nothing is cut off')
     // Against the sample: at 320 px the window scrolls.

@@ -120,7 +120,7 @@ function Settings({ host }: { host: Host }) {
   const mode = view.hide ? 'hide' : view.forms === 'off' ? 'off' : 'fold'
   const setMode = (next: typeof mode) => host.setForms({ hide: next === 'hide', ...(next === 'off' ? { forms: 'off' } : next === 'fold' ? { forms: shape } : {}) })
   const setKind = (kind: FormKind, on: boolean) => host.setForms({ kindsOff: new Set(KINDS.filter((x) => (x === kind ? !on : view.kindsOff.has(x)))) })
-  const part = (of: Part, children: ReactNode) => <div className="ed-part" data-shown={of === at || undefined} onFocus={() => setAt(of)} onPointerMove={() => setAt(of)}>{children}</div>
+  const part = (of: Part, children: ReactNode) => <div className="ed-part" onFocus={() => setAt(of)} onPointerMove={() => setAt(of)}>{children}</div>
   const about: [string, string, string][] = [
     ...MODES.map((x): [string, string, string] => [`forms.${x}`, t(`editorSet.forms.${x}`), t(`editorSet.forms.${x}.about`)]),
     ['focus', t('focus.label'), t('focus.title')],

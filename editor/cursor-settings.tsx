@@ -82,7 +82,7 @@ function Features({ settings }: { settings: CursorSettings }) {
               <h3 id={`cur-${group}`}>{t(`cursorSet.${group}`)}</h3>
               {/* At the key's release: its press ends at the frame (window.tsx). */}
               {features.map((f) => (
-                <button key={f} type="button" role="switch" className="ac-row" data-key={`cursor.${f}`} data-shown={f === at || undefined} aria-checked={!off.has(f)} aria-describedby={`cur-about-${f}`}
+                <button key={f} type="button" role="switch" className="ac-row" data-key={`cursor.${f}`} aria-checked={!off.has(f)} aria-describedby={`cur-about-${f}`}
                   onFocus={() => setAt(f)} onKeyUp={() => setAt(f)} onPointerMove={() => setAt(f)} onClick={() => settings.set(f, off.has(f))}>
                   <span>{t(`cursorSet.${f}`)}{AI_FEATURES.includes(f) && <> <span className="gh-badge">{t('cursorSet.ai')}</span></>}</span>
                   <i />
