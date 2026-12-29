@@ -1072,7 +1072,7 @@ export function wireSymbols() {
   addEventListener('pointerout', (e) => { if (!e.relatedTarget) hideTypeHover() })
   addEventListener('pagehide', () => {
     hideTypeHover()
-    if (sharedEnabled) void frameRequest('symbols.close', {}).catch(() => {})
+    if (sharedEnabled !== false) void frameRequest('symbols.close', {}).catch(() => {})
   })
   document.addEventListener('visibilitychange', () => { if (document.hidden) hideTypeHover() })
   for (const type of ['pointerup', 'pointercancel'] as const) addEventListener(type, () => void (pointer.down = false), true)
