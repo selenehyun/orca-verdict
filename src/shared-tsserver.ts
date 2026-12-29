@@ -1,4 +1,4 @@
-import { type SharedServerChoice, type sharedServerRelease } from './shared-server-release'
+import { ServerOff, type SharedServerChoice, type sharedServerRelease } from './shared-server-release'
 import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { connect, type Socket } from 'node:net'
@@ -205,16 +205,17 @@ export function sharedTypeScript(life: AbortSignal, log: (text: string) => void,
       if (!choice) throw new ServerError('NOT_READY')
       let conn
       try {
-        conn = await release.connect(choice, stop, async () => {
+        conn = await release.connect(choice, stop, async (check) => {
           try { return await connectServer(stop, choice.path, choice.home) }
           catch (error) {
             if (!(error instanceof ServerError) || error.message !== 'STOPPED') throw error
+            await check()
             return connectServer(stop, choice.path, choice.home)
           }
         })
       }
       catch (error) {
-        if (stop.aborted) throw error
+        if (stop.aborted || error instanceof ServerOff) throw error
         release.failed()
         if (attempt) throw error
         failed = choice
@@ -384,6 +385,7 @@ export function sharedTypeScript(life: AbortSignal, log: (text: string) => void,
         return { state: 'found', places, ...warning, ...(self ? { self: true } : {}) }
       } catch (error) {
         if (stop.aborted || p?.stop.signal.aborted) return { state: 'cancelled' }
+        if (error instanceof ServerOff) return
         if (error instanceof ServerError && error.message === 'CANCELLED') return { state: 'cancelled' }
         if (error instanceof ServerError && error.message === 'STOPPED') {
           if (p?.views.get(key) === view) p?.views.delete(key)

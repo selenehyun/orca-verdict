@@ -15,6 +15,7 @@ const DAY = 86_400_000
 const MAX = 64 * 1024 * 1024
 class Unavailable extends Error {}
 class InvalidInstall extends Error {}
+export class ServerOff extends Error {}
 const VERSION = /^(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})$/
 export function sharedServerEnv(path: string) {
   return { ...process.env, PATH: dirname(path) + ':' + pathOr(process.env.PATH) }
@@ -277,7 +278,7 @@ export function sharedServerRelease(options: {
   }
   async function install(release: Release, binary: Uint8Array, signal: AbortSignal) {
     signal.throwIfAborted()
-    const temp = await mkdtemp(join(directory, 'server-'))
+    const temp = await mkdtemp(join(directory, 'download-'))
     try {
       const path = join(temp, 'shared-tsserver')
       await writeFile(path, binary, { flag: 'wx', mode: 0o700 })
@@ -290,6 +291,12 @@ export function sharedServerRelease(options: {
       await rm(temp, { recursive: true, force: true })
       throw error
     }
+  }
+  async function publish(staged: Install): Promise<Install> {
+    // A startable name must never have been observed as unnamed while staging.
+    const home = await mkdtemp(join(directory, 'server-'))
+    await rename(join(directory, staged.folder), home)
+    return { ...staged, folder: home.slice(directory.length + 1) }
   }
   function newer(next: string, current: string) {
     const a = next.split('.').map(Number), b = current.split('.').map(Number)
@@ -341,7 +348,7 @@ export function sharedServerRelease(options: {
         if (!state.consent || (state.epoch ?? 0) !== epoch || await global()) return
         const newest = await validSelection(state)
         if (newest && !newer(release.version, newest.version)) return
-        state.pending = staged
+        state.pending = await publish(staged)
         await save(state)
         await clean(state)
       })
@@ -378,28 +385,53 @@ export function sharedServerRelease(options: {
       }
       status = { state: 'failed', reason: 'start' }
     },
-    async connect<T>(choice: SharedServerChoice, stop: AbortSignal, dial: () => Promise<T>): Promise<T> {
-      return locked(async () => {
+    async connect<T extends { close(): void }>(choice: SharedServerChoice, stop: AbortSignal, dial: (check: () => Promise<State>) => Promise<T>): Promise<T> {
+      const activation = controller.signal
+      const name = (state: State) => [state.pending, state.current].find((entry) => locationOf(entry) === choice.path)
+      const on = () => {
         stop.throwIfAborted()
-        if (!enabled) throw new Error('Server is off')
+        if (!enabled || activation.aborted) throw new ServerOff('Server is off')
+      }
+      const initial = await locked(async () => {
+        on()
         const state = await read()
         if (choice.installed) {
           if (await global() !== choice.path) throw new Error('Installed server changed')
         } else {
-          const install = [state.pending, state.current].find((entry) => locationOf(entry) === choice.path)
+          const install = name(state)
           if (!state.consent || !install) throw new Error('Downloaded server changed')
           if (!await validate(state, install)) throw new InvalidInstall('Check the folder and the file before starting it')
         }
-        const connection = await dial()
-        status = { state: 'ready', version: choice.version, installed: choice.installed }
-        if (!choice.installed && locationOf(state.pending) === choice.path) {
+        return state
+      })
+      const check = async () => {
+        const state = await read()
+        on()
+        if ((state.epoch ?? 0) !== (initial.epoch ?? 0) || !choice.installed && (!state.consent || !name(state)))
+          throw new ServerOff('Server is off')
+        return state
+      }
+      let connection: T | undefined
+      try {
+        on()
+        connection = await dial(check)
+        const state = await check()
+        if (!choice.installed && locationOf(state.pending) === choice.path) await locked(async () => {
+          const state = await check()
+          if (locationOf(state.pending) !== choice.path) return
           state.current = state.pending
           delete state.pending
           await save(state).catch(() => {})
-        }
+        })
+        on()
+        status = { state: 'ready', version: choice.version, installed: choice.installed }
         if (!choice.installed) background()
         return connection
-      })
+      } catch (error) {
+        connection?.close()
+        if (!(error instanceof ServerOff)) await check()
+        throw error
+      }
     },
     failed() {
       if (enabled) status = { state: 'failed', reason: 'start' }
@@ -485,7 +517,7 @@ export function sharedServerRelease(options: {
             if (!current || newer(accepted.version, current.version) ||
                 current.version === accepted.version && current.asset !== accepted.sha256) {
               if (!staged) return 'download'
-              state.current = chosen = staged
+              state.current = chosen = await publish(staged)
               delete state.pending
             }
             signal.throwIfAborted()

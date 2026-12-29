@@ -241,7 +241,7 @@ test('consent, verified staging, independent review connections and rollback', {
   await until(async () => (await lagging.action('status')).state === 'ready')
   assert.equal((await lagging.choose()).version, '1.1.0')
   // A damaged newer candidate must not make an older consent replace the valid install.
-  await client.connect(pending, new AbortController().signal, async () => {})
+  await client.connect(pending, new AbortController().signal, async () => ({ close() {} }))
   const stateFile = join(directory, 'state.json')
   if (process.platform === 'darwin') {
     const saved = await readFile(stateFile, 'utf8')
@@ -351,7 +351,7 @@ test('consent, verified staging, independent review connections and rollback', {
   await writeFile(stateFile, JSON.stringify({ ...state, checked: now, current: oldInstall }))
   assert.equal((await client.choose()).version, old.version)
   const connection = new AbortController().signal
-  await client.connect(old, connection, async () => {})
+  await client.connect(old, connection, async () => ({ close() {} }))
   await chmod(old.path, 0o722)
   await assert.rejects(client.connect(old, connection, () => assert.fail('untrusted current dialed')))
   assert.equal(await client.choose(), undefined)
@@ -398,6 +398,39 @@ test('consent, verified staging, independent review connections and rollback', {
   await older.close()
   await turnOff.tick()
   await assert.rejects(access(pending.path))
+
+  await client.action('enable')
+  await accept(client)
+  await until(async () => (await client.action('status')).state === 'ready')
+  const current = await client.choose()
+  release = '1.3.0'
+  now += 86_400_000
+  await client.tick()
+  const candidate = await client.choose()
+  assert.equal(candidate.version, '1.3.0')
+  let resumeStart, startedStart
+  const starting = new Promise((done) => { startedStart = done })
+  const paused = new Promise((done) => { resumeStart = done })
+  let closed = false
+  const opening = client.connect(candidate, life.signal, async () => {
+    startedStart()
+    await paused
+    return { close() { closed = true } }
+  }).then(() => undefined, (error) => error)
+  await starting
+  const deadline = AbortSignal.timeout(2000)
+  const within = (work) => Promise.race([work, delay(3000, undefined, { signal: deadline, ref: false })])
+  let withdrawn
+  try {
+    const second = { close() {} }
+    assert.equal(await within(other.connect(current, life.signal, async () => second)), second)
+    assert.equal((await within(turnOff.action('off'))).state, 'off')
+    withdrawn = await readFile(stateFile, 'utf8')
+    assert.deepEqual(Object.keys(JSON.parse(withdrawn)), ['epoch'])
+  } finally { resumeStart() }
+  assert.match((await opening)?.message ?? '', /Server is off/)
+  assert.equal(closed, true)
+  assert.equal(await readFile(stateFile, 'utf8'), withdrawn)
 
 })
 
