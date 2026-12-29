@@ -18,7 +18,7 @@ import { announce, announceDrawn, awayDue, behaviorId, closeCodeQuestion, closeO
 import { mountSkills } from './skills'
 import { openKeys } from './keys'
 import { openCursorSettings } from './cursor-settings'
-import { openEditorSettings } from './editor-settings'
+import { MODES, openEditorSettings } from './editor-settings'
 import { createElement as jsx } from '../vendor/react/react.js'
 import { ReviewLoadError } from './launcher'
 import { drawWindow, dropWindow, windowDialog } from './window'
@@ -35,7 +35,7 @@ import { NOTED_MS } from '../src/storage'
 import { type ReviewOrder, latestAgentAnswer } from '../src/panel-model'
 import { refreshBehaviorWidgets, applyTheme, backToBox, colour, DIFF_PAD, DIFF_ZONE_WAIT, fileFolded, filesShown, fitHeight, focusUnseen, h, inView, layOut, newId, now, offPlace, outOfView, renderDiff, scrollDiffTo, scrollFor, scrollIntoDiffView, scrollToZone, showFirst, showOpened, type Section, sections, snippet, snipsShown, sweepSnips, syncScroll, wireDiff, zoneIsDrawn } from './diff'
 import { type FormKind, KINDS } from '../src/form-spans'
-import { foldAgain, hiddenLines, openForm, rowsIn, shownFile, standIns } from './forms'
+import { foldAgain, hiddenLines, hiddenMoves, openForm, shownFile, standIns } from './forms'
 import { addLive, askLive, cachedFileText, fixPending, focusCurrent, costKey, keepRemovedAgentQuestions, hasStop, layoutWalk, leaveReview, leaveWalk, delta, pendingAgentRequests, questionOf, dropFailedChecks, gh, listenExplain, live, type Live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, stopKey, stopNow, trailFile, walk, openAnswerWalk, readCitation, walkAtShownStop, walkFinding, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
 import { drawRest, drawSeen, redrawFile, undrawn } from './diff'
 import { showGaps } from './gaps'
@@ -44,7 +44,7 @@ import { modKey } from '../src/cursor/geometry'
 import { commitTab, drawTab, wireCommitTab } from './commit-tab'
 import { followHistory, type LeftHistory, reopenHistory, wireHistory } from './line-history'
 import { hideNote } from './line-note'
-import { hideTypeHover, jumpToMoved, wireSymbols } from './symbols'
+import { hideTypeHover, jumpToMoved, seedSharedEnabled, wireSymbols } from './symbols'
 import { appearDialog } from './appear'
 import { wireTips } from './tip'
 import { orcaCss } from '../vendor/orca-ui/orca-ui.js'
@@ -107,6 +107,9 @@ export let foldForms: (typeof FORMS)[number] = 'lines'
 /** They show as unchanged lines instead, whatever `foldForms` says. A key of its own: a version without it goes on by that one. */
 const HIDE_FORMS_KEY = 'hideForms'
 export let hideForms = false
+/** Moved code as it is, folded to its title, or left out (forms.tsx). */
+const MOVES_KEY = 'foldMoves'
+export let foldMoves: (typeof MODES)[number] = 'off'
 /** The kinds that stay a normal change, folded or hidden with none of the others. */
 const FORM_KINDS_KEY = 'formKindsOff'
 export let formKindsOff: ReadonlySet<FormKind> = new Set()
@@ -185,7 +188,7 @@ document.addEventListener('visibilitychange', () => {
 async function loadPrefs(r: Review, still: () => boolean) {
   const key = viewKey(r)
   const get = (key: string) => orca.storage.get(key).catch(() => null)
-  const [saved, focus, layout, marks, forms, notes, hide, kindsOff] = (await Promise.all([get(key).then(async (value) => value ?? (r.id ? await get(`view-migrated:${r.id}`) : null)), get(FOCUS_KEY), get(DIFF_MODE_KEY), get(MARKS_KEY), get(FORMS_KEY), get(NOTES_KEY), get(HIDE_FORMS_KEY), get(FORM_KINDS_KEY)])) as [Partial<Prefs> | null, ...unknown[]]
+  const [saved, focus, layout, marks, forms, notes, hide, kindsOff, moves] = (await Promise.all([get(key).then(async (value) => value ?? (r.id ? await get(`view-migrated:${r.id}`) : null)), get(FOCUS_KEY), get(DIFF_MODE_KEY), get(MARKS_KEY), get(FORMS_KEY), get(NOTES_KEY), get(HIDE_FORMS_KEY), get(FORM_KINDS_KEY), get(MOVES_KEY)])) as [Partial<Prefs> | null, ...unknown[]]
   const split = asMode(layout) ?? asMode(await orca.settings.get('defaultDiffMode').catch(() => null)) ?? 'unified'
   if (!still()) return
   prefsKey = key
@@ -206,6 +209,7 @@ async function loadPrefs(r: Review, still: () => boolean) {
   focusMode = focus === true
   foldForms = FORMS.find((x) => x === forms) ?? 'lines'
   hideForms = hide === true
+  foldMoves = MODES.find((x) => x === moves) ?? 'off'
   formKindsOff = new Set(KINDS.filter((x) => Array.isArray(kindsOff) && kindsOff.includes(x)))
   lineNotes = notes !== false
   diffMode = split
@@ -485,12 +489,13 @@ function toggleNotes() {
   void store(NOTES_KEY, lineNotes).catch((e: unknown) => console.warn('line notes not saved', e))
   render()
 }
-function setForms({ forms = foldForms, hide = hideForms, kindsOff = formKindsOff }: { forms?: typeof foldForms; hide?: boolean; kindsOff?: typeof formKindsOff }) {
+function setForms({ forms = foldForms, hide = hideForms, kindsOff = formKindsOff, moves = foldMoves }: { forms?: typeof foldForms; hide?: boolean; kindsOff?: typeof formKindsOff; moves?: typeof foldMoves }) {
   foldForms = forms
   hideForms = hide
   formKindsOff = kindsOff
+  foldMoves = moves
   foldAgain()
-  void Promise.all([store(FORMS_KEY, forms), store(HIDE_FORMS_KEY, hide), store(FORM_KINDS_KEY, [...kindsOff])]).catch((e: unknown) => console.warn('formatting changes setting not saved', e))
+  void Promise.all([store(FORMS_KEY, forms), store(HIDE_FORMS_KEY, hide), store(FORM_KINDS_KEY, [...kindsOff]), store(MOVES_KEY, moves)]).catch((e: unknown) => console.warn('changed lines setting not saved', e))
   holdDiff()
   render()
 }
@@ -514,7 +519,8 @@ let keysRead: Record<string, unknown> | undefined
 /** On their way to Orca: over what was read until it answers, so two quick changes never undo each other. */
 const keysSaving: Record<string, string> = {}
 // A refused first settings read can render before the module finishes loading.
-let showing: ((own?: boolean) => boolean) | undefined, correcting = false
+export let showing: ((own?: boolean) => boolean) | undefined
+let correcting = false
 function applyKeys() {
   if (setKeys(keysRead && { ...keysRead, ...keysSaving })) (cursor?.keysChanged(), refreshWelcomeKeys(), render())
 }
@@ -526,7 +532,10 @@ async function readKeys() {
     keysTimer = window.setTimeout(readKeys, e.retryAfterMs ?? 1000)
   })
   if (asked !== keysAsked) return // a later read knows more
-  if (settings) keysRead = settings
+  if (settings) {
+    keysRead = settings
+    seedSharedEnabled(settings.symbolServerBeta)
+  }
   applyKeys()
 }
 /** Saves key settings, in force at once; one Orca refuses goes back. Returns those that were not saved. */
@@ -1983,13 +1992,15 @@ export function listTab(): 'findings' | 'files' {
 const FILES_OPEN_MAX = 60
 const defaultListTab = () => review && !review.findings.some((f) => !f.decision) ? 'files' : 'findings'
 export const autoOpen = (r: Review) => (tabPicked ?? defaultListTab()) === 'files' && r.files.length <= FILES_OPEN_MAX
-/** Without the lines that are hidden as formatting. 'form': that leaves none. */
-export function lineCounts(file: ReviewFile, picture = review && pictureOf(review, file)): ReturnType<typeof countsOf> | 'form' {
+/** Without the lines that are hidden as formatting or as moved code. 'form' and 'moved': that leaves none. */
+export function lineCounts(file: ReviewFile, picture = review && pictureOf(review, file)): ReturnType<typeof countsOf> | 'form' | 'moved' {
   const counts = countsOf(file, typeof picture === 'object' ? picture.same : undefined)
   const hidden = typeof counts === 'object' && hiddenLines(file)
-  if (!hidden) return counts
-  const [plus, minus] = [counts.plus - hidden.plus, counts.minus - hidden.minus]
-  return plus + minus ? { plus, minus } : hidden.plus + hidden.minus ? 'form' : counts
+  const moves = typeof counts === 'object' && hiddenMoves(file)
+  if (typeof counts !== 'object' || (!hidden && !moves)) return counts
+  const form = hidden ? hidden.plus + hidden.minus : 0
+  const [plus, minus] = (['plus', 'minus'] as const).map((x) => counts[x] - (hidden ? hidden[x] : 0) - (moves ? moves[x] : 0))
+  return plus + minus || (form && moves && moves.hides) ? { plus, minus } : moves && moves.hides ? 'moved' : form ? 'form' : counts
 }
 // GitHub PR sync (editor/github.ts): the PR's threads, Viewed and pending review, beside the findings.
 export const hub = mountGithub({
@@ -3257,7 +3268,7 @@ export function codeViews(): CodeView[] {
   for (const [path, s] of sections) {
     if (!s.editor || s.host.hidden) continue
     const sides = s.sides
-    const whole = { path, editor: s.editor.getModifiedEditor(), toModel: (n: number) => modelLine(sides, n), fromModel: (m: number) => sides.newNos[m - 1] || undefined, hides: (from: number, to: number) => rowsIn(s, 'new', from, to).length > 0 }
+    const whole = { path, editor: s.editor.getModifiedEditor(), toModel: (n: number) => modelLine(sides, n), fromModel: (m: number) => sides.newNos[m - 1] || undefined, hides: (from: number, to: number) => standIns(s, 'new', from, to).length > 0 }
     if (s.section.classList.contains('deleted')) views.push({ ...whole, side: 'old' })
     views.push({ ...whole, side: 'new' })
     if (!s.split && !s.section.classList.contains('deleted')) views.push({ ...whole, side: 'old',
@@ -3687,7 +3698,7 @@ cursor = mountCursor({
   toggleFocus: () => toggleFocus(),
   setMarks,
   openKeys,
-  openEditor: () => openEditorSettings({ view: () => ({ forms: foldForms, hide: hideForms, kindsOff: formKindsOff, focus: focusMode, notes: lineNotes, marks: explanationMarks }), setForms, toggleFocus: () => toggleFocus(), toggleNotes, setMarks }),
+  openEditor: () => openEditorSettings({ view: () => ({ forms: foldForms, hide: hideForms, kindsOff: formKindsOff, moves: foldMoves, focus: focusMode, notes: lineNotes, marks: explanationMarks }), setForms, toggleFocus: () => toggleFocus(), toggleNotes, setMarks }),
   openSettings: openCursorSettings,
   settingsChanged: drawWindow,
   cost: () => costKey,

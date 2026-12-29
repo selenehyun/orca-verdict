@@ -20,6 +20,8 @@ npx -y -p typescript@7.1.2 tsc -p .
 (
   test_home=$(mktemp -d)
   trap 'rm -rf "$test_home"' EXIT
+  # Shared-server binaries need trusted ancestors; Linux /tmp is writable by everyone.
+  export VERDICT_TEST_ROOT="$HOME"
   export HOME="$test_home" USERPROFILE="$test_home"
   unset VERDICT_SKIP_MCP_POINTER
   mkdir "$test_home/.verdict"

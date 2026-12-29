@@ -13,6 +13,7 @@ import { getHeapStatistics, setFlagsFromString } from 'node:v8'
 import { runInNewContext } from 'node:vm'
 import { isMainThread, parentPort, workerData } from 'node:worker_threads'
 import { changedExports } from './changed-exports.mjs'
+import { projectConfig } from './symbol-project.mjs'
 import { changedPackages, importsOf, PACKAGE_JSON, SECTIONS } from './changed-packages.mjs'
 import { sameForm } from './forms.mjs'
 import { installed } from './installed-typescript.mjs'
@@ -745,21 +746,9 @@ export class Finder {
       const unread = errors.some((e) => e.code === 5083 || e.code === 6053)
       return { options, guess: more || unread, unread, sure: errors.every((e) => [18002, 18003, 5083, 6053].includes(e.code)), ambient: fileNames.map((f) => f.slice(ROOT.length)).filter((p) => (AMBIENT.test(p) || (this.adding.has(p) && p !== path)) && this.tree.has(p)) }
     }
-    let nearest
-    for (let dir = posix.dirname(file); dir.startsWith('/r'); dir = posix.dirname(dir)) {
-      const name = ['tsconfig.json', 'jsconfig.json'].map((n) => `${dir}/${n}`).find(this.fs.fileExists)
-      const config = name && parse(name)
-      if (!config) continue
-      if (config.fileNames.includes(file)) return as(config)
-      for (const reference of config.projectReferences ?? []) {
-        const at = ts.resolveProjectReferencePath(reference)
-        const child = this.fs.fileExists(at) && parse(at)
-        if (child && child.fileNames.includes(file)) return as(child)
-      }
-      nearest ??= as(config, true)
-    }
+    const project = projectConfig(ts, file, this.fs.fileExists, parse)
     // No config at all: every declaration file that is not somebody else's or built.
-    return nearest ?? { options: {}, guess: true, ambient: [...this.tree].filter((p) => AMBIENT.test(p) && !/(^|\/)(vendor|node_modules|dist|build|fixtures|__fixtures__)\//.test(p)) }
+    return project ? as(project.config, !project.includes) : { options: {}, guess: true, ambient: [...this.tree].filter((p) => AMBIENT.test(p) && !/(^|\/)(vendor|node_modules|dist|build|fixtures|__fixtures__)\//.test(p)) }
   }
 
   /** Confirm the asset importer's project without changing the language service's options. */

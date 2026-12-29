@@ -17,9 +17,12 @@ declare module 'node:child_process' {
     stdout: { setEncoding(encoding: 'utf8'): void; destroy(): void; on(event: 'data', fn: (chunk: { toString(): string }) => void): void }
     stderr: { setEncoding(encoding: 'utf8'): void; destroy(): void; on(event: 'data', fn: (chunk: { toString(): string }) => void): void }
     on(event: 'exit' | 'close', fn: (code: number | null, signal?: string | null) => void): void
+    once(event: 'close', fn: () => void): void
+    once(event: 'error', fn: (error: Error) => void): void
     on(event: 'spawn', fn: () => void): void
     on(event: 'error', fn: (error: Error) => void): void
     kill: (signal?: 'SIGTERM' | 'SIGKILL') => boolean
+    unref(): void
     pid?: number
     /** Both null until Node has seen it end. */
     exitCode: number | null
@@ -42,7 +45,7 @@ declare module 'node:child_process' {
   export function fork(file: string, args: string[], options?: { execPath: string; execArgv: string[]; env: Record<string, string>; serialization: 'json'; stdio: string[] }): ChildProcess
 }
 declare module 'node:fs/promises' {
-  type Stats = { mode: number; mtimeMs: number; birthtimeMs: number; size: number; dev: number; ino: number; uid: number; isFile(): boolean; isDirectory(): boolean; isSymbolicLink(): boolean }
+  type Stats = { mode: number; mtimeMs: number; birthtimeMs: number; size: number; nlink: number; dev: number; ino: number; uid: number; gid: number; isFile(): boolean; isDirectory(): boolean; isSymbolicLink(): boolean; isSocket(): boolean }
   export function readFile(path: string, encoding: 'utf8'): Promise<string>
   export function readFile(path: string): Promise<Uint8Array>
   export function writeFile(path: string, data: string | Uint8Array, options?: { flag?: string; mode?: number }): Promise<void>
@@ -109,9 +112,12 @@ declare module 'node:net' {
     end(chunk?: string): void
     destroy(): void
     pipe(to: Socket): Socket
-    on(event: 'close' | 'error', fn: () => void): Socket
+    setEncoding(encoding: 'utf8'): Socket
+    on(event: 'data', fn: (chunk: string) => void): Socket
+    on(event: 'close', fn: () => void): Socket
+    on(event: 'error', fn: (error: Error & { code?: string }) => void): Socket
   }
-  export function connect(to: { host: string; port: number }, ready: () => void): Socket
+  export function connect(to: { host: string; port: number } | { path: string }, ready: () => void): Socket
   export class BlockList {
     addSubnet(net: string, bits: number, family: 'ipv4' | 'ipv6'): void
     addAddress(address: string, family: 'ipv4' | 'ipv6'): void
@@ -161,6 +167,7 @@ declare module 'node:test' {
   }
 }
 declare module 'node:module' {
+  export function createRequire(filename: string | URL): (id: string) => unknown
   export function syncBuiltinESMExports(): void
 }
 declare module 'node:v8' {
@@ -169,8 +176,13 @@ declare module 'node:v8' {
 }
 declare function setImmediate(fn: (value?: unknown) => void): unknown
 declare var process: {
+  arch: string
   kill(pid: number, signal?: 'SIGTERM' | 'SIGKILL' | 0): true
+  getgid?(): number
+  getegid?(): number
   getuid?(): number
+  geteuid?(): number
+  uptime(): number
   pid: number
   cwd(): string
   argv: string[]

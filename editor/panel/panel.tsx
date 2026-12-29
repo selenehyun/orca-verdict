@@ -163,7 +163,7 @@ export type PanelHost = {
   needsPr?(el: HTMLElement): void
 }
 export type ListTab = 'findings' | 'files' | 'conversation'
-export type FileRow = { path: string; counts: ReturnType<typeof countsOf> | /** All its changes are hidden as formatting. */ 'form'; status?: string; threads: number; viewed?: 'VIEWED' | 'UNVIEWED' | 'DISMISSED'; seen: boolean; current: boolean }
+export type FileRow = { path: string; counts: ReturnType<typeof countsOf> | /** All its changes are hidden, as formatting or as moved code. */ 'form' | 'moved'; status?: string; threads: number; viewed?: 'VIEWED' | 'UNVIEWED' | 'DISMISSED'; seen: boolean; current: boolean }
 
 const levelFor = (f: Finding) => (host?.review() ? levelOf(host.review()!, f.severity) : { id: f.severity, label: f.severity, rank: 0, tone: 'neutral' as const })
 const sev = (tone: string) => ({ '--sev': `var(--tone-${tone})` }) as CSSProperties
@@ -376,9 +376,12 @@ function Tabs({ r, cur, talk }: { r: Review; cur: ListTab; talk: ReturnType<NonN
   )
 }
 
-/** A file's line counts, GitHub's own word for a binary file, read out in full, or 0; nothing where they are not known. A file whose changes are all hidden as formatting says so instead. */
+/** A file's line counts, GitHub's own word for a binary file, read out in full, or 0; nothing where they are not known. A file whose changes are all hidden says so instead. */
 export function Counts({ of }: { of: FileRow['counts'] }) {
-  if (of === 'form') return <span className="form" title={t('forms.file')}>{t('forms.file')}</span>
+  if (of === 'form' || of === 'moved') {
+    const only = t(of === 'form' ? 'forms.file' : 'moved.file')
+    return <span className="form" title={only}>{only}</span>
+  }
   if (of === 'binary') return <span className="bin" role="img" aria-label={t('file.binary')} title={t('file.binary')}>BIN</span>
   if (!of) return null
   return of.plus || of.minus ? <><span className="plus">{`+${of.plus}`}</span><span className="minus">{`−${of.minus}`}</span></> : <span className="zero">0</span>

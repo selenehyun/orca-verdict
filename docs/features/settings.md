@@ -2,7 +2,7 @@
 
 Find these under Settings → Plugins → Verdict. The [reference](../reference.md#settings) says what each one does.
 
-The gear at the right end of the review header opens **View settings**. Choose Unified or Split, set the cursor's guidance level and color, or open the guide. **Editor settings…** has formatting changes, Focus view, who last changed a line, and Explanations. To [change a review shortcut](../reference.md#changing-keys), choose **Change shortcuts…**, press an action's key, then press the new one.
+The gear at the right end of the review header opens **View settings**. Choose Unified or Split, set the cursor's guidance level and color, or open the guide. **Editor settings…** has formatting changes, moved code, Focus view, who last changed a line, and Explanations. To [change a review shortcut](../reference.md#changing-keys), choose **Change shortcuts…**, press an action's key, then press the new one.
 
 <!-- generated:settings (scripts/docs.mjs; do not edit) -->
 
@@ -13,6 +13,8 @@ The gear at the right end of the review header opens **View settings**. Choose U
 | Agent cursor: guidance level | `active` | `off`, `quiet`, `normal`, `active` |
 | Agent cursor: selection explanations | on | on, off |
 | Agent cursor: usages and definition | on | on, off |
+| Shared type server (beta) | off | on, off |
+| Symbol lookup with mismatched packages (beta) | off | on, off |
 | Agent cursor: answer bubbles | on | on, off |
 | Agent cursor: evidence location | on | on, off |
 | Agent cursor: change summaries | on | on, off |

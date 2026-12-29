@@ -5,7 +5,7 @@ import { countsOf, fileStatus, type Review, type ReviewFile, type SelectionExpla
 import { ariaKey, keyOf, t } from '../src/i18n'
 import { sizeChange } from '../src/screens'
 import { selectionChanged } from '../src/cursor/interact'
-import { hiddenLines, onlyForm, turnHidden, whyOnly } from './forms'
+import { hiddenLines, hiddenMoves, onlyForm, turnHidden, turnMoves, whyOnly } from './forms'
 import { linesNote, markTitle, pressMark, sections, selIcon } from './diff'
 import { canComment, headMatches, refused, snapshotHead, startReason, viewed, viewedToggle, waitsFor } from './github'
 import { foldFile, hub, lineCounts, openFileSection, openInOrca, render } from './main'
@@ -34,6 +34,7 @@ export function fileHead(r: Review, file: ReviewFile, collapsed: boolean, away: 
   // A preview shows no lines, so none are hidden there, nor left out of the counts.
   const previewed = preview?.view === 'preview'
   const hidden = away || previewed ? undefined : hiddenLines(file)
+  const moves = away || previewed ? undefined : hiddenMoves(file)
   const only = !away && onlyForm(r, file)
   const picture = pictureOf(r, file)
   const size = typeof picture === 'object' && !picture.same && sizeChange(picture)
@@ -50,7 +51,8 @@ export function fileHead(r: Review, file: ReviewFile, collapsed: boolean, away: 
     {note === 'rebuilt' && <span className="file-status" title={t('file.note.rebuiltTitle')}>{t('file.note.rebuilt')}</span>}
     {hidden ? <button type="button" className="btn forms-turn" data-anchor={`forms.turn.${path}`} title={[whyOnly(file, hidden.of), t(hidden.plus ? 'forms.show' : 'forms.hide')].filter(Boolean).join('. ')} onClick={() => turnHidden(file)}>{t(!hidden.plus ? 'forms.shown' : only ? 'forms.fileHidden' : 'forms.hidden', { n: hidden.all })}</button>
       : only && <span className="file-status" title={whyOnly(file)}>{t('forms.file')}</span>}
-    {!away && <><span className={`counts${picture ? ' picture' : ''}${size || picture === 'reading' ? ` sized${status === 'modified' ? ' both' : ''}` : ''}`}><Counts of={counts === 'form' ? { plus: 0, minus: 0 } : counts} />{size && <span className={`size ${size[0] === '+' ? 'plus' : 'minus'}`}>{size}</span>}</span><ScreensButton r={r} path={path} collapsed={collapsed} />{hub.active() && <Viewed path={path} />}</>}
+    {!!moves?.all && <button type="button" className="btn forms-turn" data-anchor={`moved.turn.${path}`} title={t(moves.hides ? 'forms.show' : 'forms.hide')} onClick={() => turnMoves(file)}>{t(!moves.hides ? 'moved.shown' : counts === 'moved' ? 'moved.fileHidden' : 'moved.hidden', { n: moves.all })}</button>}
+    {!away && <><span className={`counts${picture ? ' picture' : ''}${size || picture === 'reading' ? ` sized${status === 'modified' ? ' both' : ''}` : ''}`}><Counts of={counts === 'form' || counts === 'moved' ? { plus: 0, minus: 0 } : counts} />{size && <span className={`size ${size[0] === '+' ? 'plus' : 'minus'}`}>{size}</span>}</span><ScreensButton r={r} path={path} collapsed={collapsed} />{hub.active() && <Viewed path={path} />}</>}
     {preview && <FileViewSwitch path={path} {...preview} />}
     <span className="gh-pair btn-group">
       {(hub.active() && !away ? ['comment', 'ask'] as const : ['ask'] as const).map((x) => {

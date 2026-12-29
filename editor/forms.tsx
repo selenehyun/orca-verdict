@@ -3,20 +3,22 @@
 // first draw and no code moves later. White space alone is sure from the hunks; for the rest the worker proves it over the whole files once the
 // file is near the screen (src/forms.mjs), and what is not proven opens again. The row is a line of the text itself: everything that counts lines works on the file as folded here (shownFile).
 // Hidden (`hideForms`), the new lines stand there as unchanged ones instead, only once they are proven.
+// Moved code folds and hides the same way (`foldMoves`): its lines are left out of that file at both ends (src/moved.ts leftOut), and it opens by the same presses and jumps.
 import { allForm, foldSpans, type FormKind, type FormSpan, formSpans, KINDS, placeOf, shownOf, spacedParts, spanKinds } from '../src/form-spans'
-import type { Review, ReviewFile } from '../src/format'
+import { fileStatus, type Review, type ReviewFile, textTag } from '../src/format'
 import type { Sides } from '../src/diff-model'
 import { locale, t } from '../src/i18n'
-import { addTitles } from '../src/moved'
+import { addTitles, type End, type EndLook, leftOut, sizeOf } from '../src/moved'
 import * as monaco from '../vendor/monaco/monaco.js'
 import type { ReactElement, ReactNode } from '../vendor/react/react.js'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '../vendor/orca-ui/orca-ui.js'
-import { colour, h, lineHeight, type Section, sections } from './diff'
+import { colour, fileFolded, h, lineHeight, type Section, sections } from './diff'
 import { openedFile } from './gaps'
 import { pinnedLines } from './github'
-import { changedPlaces, diffEl, explanationMarks, foldForms, formKindsOff, hideForms, holdDiff, render, review, typography } from './main'
+import { changedPlaces, diffEl, explanationMarks, foldForms, foldMoves, formKindsOff, hideForms, holdDiff, render, review, typography } from './main'
 import { endsIn } from './moved'
 import { tab } from './pending'
+import { previewsFile } from './preview'
 import { drawIn } from './ui'
 import { whereOf } from './walk'
 
@@ -51,23 +53,47 @@ const touches = (x: FormSpan, side: 'old' | 'new', from: number, to = from) => f
 /** The person wants to see changes of this kind like any other. */
 export const keptForm = (kind: FormKind) => (foldForms !== 'off' || hideForms) && formKindsOff.has(kind)
 
-type Look = { /** Those that show as a row. */ rows: FormSpan[]; open?: ReadonlySet<FormSpan>; /** Those that show as unchanged lines. */ hidden: FormSpan[]; /** Those that may be hidden, also while the person looks at them. */ able: FormSpan[]; /** Some are not proven yet. */ wait: boolean }
-const PLAIN: Look = { rows: [], hidden: [], able: [], wait: false }
-/** How the lines of a file that may differ only in form show now. */
+type Look = { /** Those that show as a row. */ rows: FormSpan[]; open?: ReadonlySet<FormSpan>; /** Those that show as unchanged lines. */ hidden: FormSpan[]; /** Those that may be hidden, also while the person looks at them. */ able: FormSpan[]; /** Some are not proven yet. */ wait: boolean; /** How the ends of moved code show, while it folds or hides. */ ends: EndLook[] }
+const PLAIN: Look = { rows: [], hidden: [], able: [], wait: false, ends: [] }
+const fileAt = (path: string) => review?.files.find((x) => x.path === path)
+const ids = new WeakMap<End, string>()
+/** A block that the person opened, told by its text. */
+function moveId(end: End) {
+  const { path, start, end: last } = end.at
+  let id = ids.get(end)
+  if (!id) {
+    const lines = fileAt(path)!.hunks!.flatMap((x) => x.lines).filter((l) => l.type === (end.side === 'old' ? 'del' : 'add') && (l.oldNo ?? l.newNo)! >= start && (l.oldNo ?? l.newNo)! <= last)
+    ids.set(end, id = `${path}\0${end.side}\0${textTag(lines.map((l) => l.text).join('\n'))}`)
+  }
+  return id
+}
+const allMoves = (path: string) => `${path}\0moved`
+/** What changed on the way shows at the new place, but only while that file shows its code. */
+const showsCode = (path: string) => !!fileAt(path)?.hunks && !fileFolded(review!, path) && !previewsFile(path)
+/** How the lines of a file that may differ only in form, and its moved code, show now. */
 export function formLook(file: ReviewFile): Look {
   const r = review
-  if ((foldForms === 'off' && !hideForms) || !r || !file.hunks) return PLAIN
-  const all = formSpans(file, hideForms)
-  if (!all.length) return PLAIN
-  // Nothing anybody said something about is hidden.
+  if (!r || !file.hunks) return PLAIN
+  const all = foldForms === 'off' && !hideForms ? [] : formSpans(file, hideForms)
+  const moved = foldMoves === 'off' ? [] : endsIn(file.path)
+  if (!all.length && !moved.length) return PLAIN
+  // Nothing anybody said something about is hidden. A deleted file is known by its old lines.
+  const head = fileStatus(file) === 'deleted' ? 'old' as const : 'new' as const
   const pins: { side: 'old' | 'new'; from: number; to?: number }[] = [
-    ...r.findings.filter((f) => f.file === file.path).map((f) => ({ side: 'new' as const, from: f.line, to: f.endLine })),
-    ...r.notes.filter((n) => n.file === file.path).map((n) => ({ side: 'new' as const, from: n.line })),
+    ...r.findings.filter((f) => f.file === file.path).map((f) => ({ side: head, from: f.line, to: f.endLine })),
+    ...r.notes.filter((n) => n.file === file.path).map((n) => ({ side: head, from: n.line })),
     ...(explanationMarks === 'off' ? [] : r.selectionExplanations ?? []).filter((x) => x.path === file.path).map((x) => ({ side: x.side, from: x.line, to: x.endLine })),
     ...changedPlaces().filter((p) => p.path === file.path).map((p) => ({ side: p.side, from: p.line })),
-    ...(hideForms ? endsIn(file.path).map((x) => ({ side: x.side, from: x.at.start, to: x.at.end })) : []),
     ...pinnedLines(file.path)
   ]
+  const ends = moved.map((end): EndLook => {
+    const away = end.side === 'old' && showsCode(end.other.path)
+    const out = leftOut(end, pins.filter((p) => p.side === end.side), away)
+    const open = shownAll.has(allMoves(file.path)) || (opened.size > 0 && opened.has(moveId(end)))
+    return { end, out, open, away, title: open || foldMoves === 'fold' || sizeOf(out) <= end.at.end - end.at.start }
+  })
+  if (!all.length) return { ...PLAIN, ends }
+  if (hideForms || moved.length) pins.push(...endsIn(file.path).map((x) => ({ side: x.side, from: x.at.start, to: x.at.end })))
   const at = all.some((x) => !x.sure) && sidesOf(r, file)
   let wait = false
   const free = all.flatMap((x) => {
@@ -81,12 +107,12 @@ export function formLook(file: ReviewFile): Look {
   }).filter((x) => !pins.some((p) => touches(x, p.side, p.from, p.to)))
   const closed = (x: FormSpan) => !isOpened(file.path, x)
   if (!hideForms) {
-    if (!opened.size) return { ...PLAIN, rows: free }
+    if (!opened.size) return { ...PLAIN, ends, rows: free }
     const open = new Set<FormSpan>()
     const rows = free.filter((x) => opened.has(idOf(file.path, x)) ? (open.add(x), true) : closed(x))
-    return { ...PLAIN, rows, open: open.size ? open : undefined }
+    return { ...PLAIN, ends, rows, open: open.size ? open : undefined }
   }
-  return { rows: [], hidden: shownAll.has(file.path) ? [] : free.filter(closed), able: free, wait }
+  return { rows: [], hidden: shownAll.has(file.path) ? [] : free.filter(closed), able: free, wait, ends }
 }
 const sum = (spans: FormSpan[], side: 'old' | 'new') => spans.reduce((n, x) => n + x[side][1] - x[side][0] + 1, 0)
 /** How many changed lines of a file show as unchanged ones (`all`: old and new; would, while the person looks at them); nothing while none can. */
@@ -106,12 +132,46 @@ export function turnHidden(file: ReviewFile) {
   }
   render()
 }
+/** What hidden moved code takes from the line counts of a file, and how many of its lines are left out (`all`: also would be, while the person looks at
+ *  them). A line that changed on the way counts once: at the new place, unless the old one shows it. */
+export function hiddenMoves(file: ReviewFile) {
+  if (foldMoves !== 'hide') return
+  const { ends } = formLook(file)
+  const able = ends.filter((x) => x.out.length)
+  const out = able.filter((x) => !x.open)
+  const from = { plus: 0, minus: 0 }
+  for (const { end, away } of out) from[end.side === 'old' ? 'minus' : 'plus'] += end.at.end - end.at.start + 1 - (away ? 0 : end.changed.length)
+  for (const { end } of ends) {
+    const dropped = end.side === 'new' ? end.steps.reduce((n, step) => n + step.old.length, 0) : 0
+    const old = dropped && formLook(fileAt(end.other.path)!).ends.find((x) => x.end.steps === end.steps && x.end.side === 'old')
+    if (old && old.away && old.out.length && !old.open) from.minus -= dropped
+  }
+  return { ...from, hides: out.length > 0, all: (out.length ? out : able).reduce((n, x) => n + sizeOf(x.out), 0) }
+}
+/** Shows them in this file only, or hides them again. */
+export function turnMoves(file: ReviewFile) {
+  const { ends } = formLook(file)
+  if (ends.some((x) => x.out.length && !x.open)) shownAll.add(allMoves(file.path))
+  else {
+    shownAll.delete(allMoves(file.path))
+    for (const { end } of ends) opened.delete(moveId(end))
+  }
+  render()
+}
+/** Opens one block, or folds it again. */
+export function turnMove(end: End) {
+  const id = moveId(end)
+  if (!opened.delete(id)) opened.add(id)
+  render()
+}
 /** Before a draw in which lines hide or show again for another reason than an opening, such as a proof or a note: the code being read stays. */
 export function holdForms(r: Review) {
-  if (hideForms && r.files.some((file) => {
+  if ((hideForms || foldMoves !== 'off') && r.files.some((file) => {
     const s = sections.get(file.path)
     if (!s?.editor || s.drawn !== file.hunks) return false
-    const { hidden } = formLook(file)
+    const { hidden, ends } = formLook(file)
+    if (ends.some((x) => { const had = s.ends?.find((y) => y.end === x.end); return had && !x.open && (had.open || String(had.out) !== String(x.out)) })) return true
+    if (!hideForms) return false
     return hidden.some((x) => !s.hidden?.includes(x)) || s.hidden?.some((x) => !hidden.includes(x) && !isOpened(file.path, x))
   })) holdDiff()
 }
@@ -122,20 +182,25 @@ export function shownFile(file: ReviewFile): ReviewFile {
   const s = sections.get(file.path)
   if (!file.hunks || !s || (!s.forms?.length && !s.hidden?.length && !s.moved?.length && !s.gaps)) return file
   const all = openedFile(file, s.gaps)
-  const of = [all.hunks, s.forms, s.openForms, s.hidden, s.moved]
+  const of = [all.hunks, s.forms, s.openForms, s.hidden, s.moved, s.ends]
   const had = shown.get(s)
   if (had?.of.every((x, i) => x === of[i])) return had.file
-  const now = addTitles(foldSpans(foldSpans(all, s.forms ?? [], false, s.openForms), s.hidden ?? [], true), s.moved ?? [])
+  const now = addTitles(foldSpans(foldSpans(all, s.forms ?? [], false, s.openForms), s.hidden ?? [], true), s.moved ?? [], s.ends)
   shown.set(s, { of, file: now })
   return now
 }
 
-/** Opens the row that holds this line, or shows the old lines that are hidden, before going there. False: it stands in the text. */
+/** Opens the row or the moved block that holds this line, or shows the old lines that are hidden, before going there. False: it stands in the text. */
 export function openForm(path: string, side: 'old' | 'new', from: number, to = from): boolean {
   const s = sections.get(path)
   const spans = [...s?.forms ?? [], ...(side === 'old' && s?.hidden || [])].filter((x) => !s?.openForms?.has(x) && touches(x, side, from, to))
   for (const span of spans) openSpan(path, span)
-  return spans.length > 0
+  // From the file itself: it may have no editor yet.
+  const file = foldMoves === 'off' ? undefined : fileAt(path)
+  const on = file && fileStatus(file) === 'deleted' ? 'old' : side
+  const blocks = file ? formLook(file).ends.filter((x) => !x.open && x.end.side === on && x.out.some(([a, b]) => from <= b && to >= a)) : []
+  for (const { end } of blocks) opened.add(moveId(end))
+  return spans.length + blocks.length > 0
 }
 
 const oldAt = new WeakMap<Sides, Map<number, number>>()
@@ -161,8 +226,14 @@ export const hiddenIn = (s: Section, from: number, to: number) => {
     return at <= to && at + span.new[1] - span.new[0] >= from ? [{ at, span }] : []
   })
 }
-/** What stands in these lines of an editor in place of the file's own. */
-export const standIns = (s: Section, view: 'old' | 'new', from: number, to: number) => [...rowsIn(s, view, from, to), ...(view === 'old' ? hiddenIn(s, from, to) : [])]
+/** Where these lines of an editor go on over lines of moved code that are left out: all such places of those blocks. */
+const cutsIn = (s: Section, view: 'old' | 'new', from: number, to: number) => {
+  const over = new Set(s.sides.cuts.filter((x) => x.on === view && from <= x.line && to > x.line).map((x) => x.look))
+  return s.sides.cuts.filter((x) => over.has(x.look))
+}
+/** What stands in these lines of an editor in place of the file's own, or between them. */
+export const standIns = (s: Section, view: 'old' | 'new', from: number, to: number): { at: number; span?: FormSpan }[] =>
+  [...rowsIn(s, view, from, to), ...(view === 'old' ? hiddenIn(s, from, to) : []), ...cutsIn(s, view, from, to).map((x) => ({ at: x.line + 1 }))]
 type Position = { lineNumber: number; column: number }
 /** Something is about to be written on these new lines: hidden, they show as changed from now on. */
 export function openNew(s: Section, path: string, from: number, to: number) {
@@ -173,12 +244,15 @@ export function openNew(s: Section, path: string, from: number, to: number) {
 /** Opens them: no selection takes a stand-in for its code. Gives where a place in that editor is then (`last`: the end of a selection);
  *  nothing when there was none. */
 export function openRows(s: Section, path: string, view: 'old' | 'new', from: number, to: number) {
-  const rows = standIns(s, view, from, to).map(({ at, span }) => {
+  const cuts = cutsIn(s, view, from, to)
+  const spans = [...rowsIn(s, view, from, to), ...(view === 'old' ? hiddenIn(s, from, to) : [])]
+  const rows = [...spans.map(({ at, span }) => {
     const size = s.hidden?.includes(span) ? span.new[1] - span.new[0] + 1 : 1
-    return { at, size, lead: Number(!s.hidden?.includes(span)), more: span[view][1] - span[view][0] + 1 - size, span }
-  })
+    return { at, size, lead: Number(!s.hidden?.includes(span)), more: span[view][1] - span[view][0] + 1 - size }
+  }), ...cuts.map((x) => ({ at: x.line + 1, size: 0, lead: Number(!x.look.title), more: x.size }))]
   if (!rows.length) return
-  for (const row of rows) openSpan(path, row.span)
+  for (const { span } of spans) openSpan(path, span)
+  for (const { look } of cuts) opened.add(moveId(look.end))
   render()
   return ({ lineNumber, column }: Position, last = false): Position => {
     const on = rows.find((x) => x.at <= lineNumber && lineNumber < x.at + x.size)
