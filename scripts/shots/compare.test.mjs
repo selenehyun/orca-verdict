@@ -85,6 +85,14 @@ test('each draft counts by its own last value, and a deleted one too', () => {
   assert.deepEqual(names(differences(sent(save('a', 'first'), save('a', 'deleted')), sent(save('a', 'first')))), { found: ['sent storage "draft:<id>"'] })
 })
 
+test('the original tab cannot hide a different draft kept by the second tab', () => {
+  const saved = (tab, value) => step({ tab, sent: [{ name: 'storage "draft:reply"', key: 'draft:reply', value }] })
+  const before = play(saved(2, 'second'), saved(1, 'first'))
+  const after = play(saved(2, 'other text'), saved(1, 'first'))
+  assert.deepEqual(names(differences([before], [after])), { found: ['tab 2 sent storage "draft:reply"'] })
+  assert.deepEqual(names(differences([play(saved(undefined, 'first'))], [play(saved(1, 'first'))])), {})
+})
+
 test('a slower first diff counts only when every play is slower', () => {
   assert.equal(later([500, 520], [700, 720]), true)
   assert.equal(later([500, 900], [700, 920]), false)
