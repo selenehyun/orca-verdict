@@ -54,6 +54,7 @@ function seed() {
     postMessage(message) {
       if (!Array.isArray(message) || !message[0]?.startsWith?.('data:')) return this.real.postMessage(message) // the code editor's
       this.late = set('slow') && !message[2]
+      if (this.late) window.__late = true
       this.on = true
       window.__most = Math.max(window.__most, ++window.__at)
       if (!set('silent') || message[1] !== window.__silent) this.real.postMessage(message)
@@ -356,15 +357,15 @@ export async function scene({ ev, cdp, key, sleep, logs, OUT, name }) {
   const cropped = `(document.querySelector('${card}').scrollIntoView({ block: 'center' }), document.querySelector('${card} .screens-crop')?.scrollTop > 0)`
   await wait(cropped)
   await press(at(card, 'wide'))
-  await ev(`sessionStorage.setItem('slow', '1'); ${JSON.stringify(others)}.forEach(window.__letGo); true`)
-  await sleep(150)
+  await ev(`sessionStorage.setItem('slow', '1'); window.__letGo('ProductCard/story 4'); true`)
+  await wait('window.__late', 'the next one is compared for the counts')
   await press(at(wide, 'next'))
   await wait(`document.querySelector('${wide} .screens-crop')?.scrollTop > 0`)
   await ev(`window.__lost = 0; new MutationObserver(() => { if (!document.querySelector('${wide} .screens-crop')) window.__lost++ }).observe(document.querySelector('${wide}'), { subtree: true, childList: true, attributes: true }); true`)
   await sleep(2500)
   assert.equal(await ev('window.__lost'), 0, 'the long picture stays at its first change')
   // Pairs this large are open one at a time, beside the one shown.
-  await ev(`sessionStorage.removeItem('slow'); true`)
+  await ev(`sessionStorage.removeItem('slow'); ${JSON.stringify(others)}.forEach(window.__letGo); true`)
   await wait(`document.querySelector('${wide} .screens-position').textContent.startsWith('PR 전체에서')`)
   assert.ok(await ev('window.__most <= 2'), 'large pairs are not compared side by side')
   await key('Escape', 'Escape')
