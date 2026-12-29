@@ -109,7 +109,42 @@ export async function scene({ ev, cdp, conversation, sleep, OUT, mode }) {
   await shot(variant)
   if (variant !== 'method') return
   const stackEnabled = `document.querySelector('[data-anchor="stack.merge"]')?.getAttribute('aria-disabled') === null`
-  await ev(`window.__nextStackResult = { status: 'enqueued' }`)
+  await ev(`(() => {
+    const api = window.__handlers
+    const stack = api['gh.stack'], reload = api['gh.reload']
+    window.__heldStack = []
+    api['gh.stack'] = async (input) => {
+      if (window.__holdStack) await new Promise((done) => window.__heldStack.push(done))
+      return stack(input)
+    }
+    api['gh.reload'] = async (input) => {
+      if (window.__failReload) { window.__reloadFailed = true; throw new Error('PR read failed') }
+      return reload(input)
+    }
+    window.__nextStackResult = { status: 'enqueued' }
+    window.__holdStack = window.__failReload = true
+  })()`)
+  await press('[data-anchor="stack.merge"]')
+  await until('window.__reloadFailed')
+  await sleep(150)
+  await press('[data-anchor="stack.merge"]')
+  assert.equal(await ev('window.__stackSent'), 1, 'a failed PR read cannot reopen merge')
+  await ev(`window.__holdStack = window.__failReload = false; window.__heldStack.splice(0).forEach(done => done())`)
+  await until(stackEnabled)
+
+  await ev(`window.__holdStack = true`)
+  await press('[data-anchor="stack.merge"]')
+  await until('window.__stackSent === 2 && window.__heldStack.length > 0')
+  await sleep(250)
+  await ev(`window.__olderStack = window.__heldStack.splice(0); document.dispatchEvent(new Event('visibilitychange'))`)
+  await until('window.__heldStack.length > 0')
+  await ev(`window.__olderStack.forEach(done => done())`)
+  await sleep(150)
+  await press('[data-anchor="stack.merge"]')
+  assert.equal(await ev('window.__stackSent'), 2, 'the overtaken read cannot reopen merge')
+  await ev(`window.__holdStack = false; window.__heldStack.splice(0).forEach(done => done()); window.__stackSent = 0`)
+  await until(stackEnabled)
+
   await press('[data-anchor="stack.merge"]')
   await until('window.__stackSent === 1')
   await until(stackEnabled)
