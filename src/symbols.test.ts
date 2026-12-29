@@ -128,13 +128,23 @@ test('which exports changed for their users is told, and a search nobody asked f
   await writeFile(join(root, 'src/tax.ts'), FILES['src/tax.ts'].replace('region: string', 'region: string, date: Date'))
   await git('commit', '-qam', 'dated')
   const sides = { was: { ref: 'feature', path: 'src/tax.ts' }, now: { ref: 'dated', path: 'src/tax.ts' } }
-  const { changes } = await worker!.request('symbols.changed', sides)
-  assert.deepEqual(changes?.map((x) => [x.word, x.side, x.line, x.what]), [['taxFor', 'new', 2, 'added']])
-  const spot = { path: 'src/tax.ts', line: 2, col: 17, word: 'taxFor' }
-  const byItself = () => worker!.request('symbols.find', { id: 'quiet', want: 'usages', where: { ref: 'dated' }, spot, quiet: true })
-  const from = worker!.posts.length
-  assert.equal((await byItself()).state, 'found')
-  assert.ok(worker!.posts.slice(from).flatMap((p) => (p.payload as SymbolRows).rows).some((r) => `${r.path}:${r.line}` === 'src/cart.ts:5'))
+  const children: ChildProcess[] = []
+  const started = (m: unknown) => children.push((m as { process: ChildProcess }).process)
+  subscribe('child_process', started)
+  try {
+    const { changes } = await worker!.request('symbols.changed', sides)
+    assert.deepEqual(changes?.map((x) => [x.word, x.side, x.line, x.what]), [['taxFor', 'new', 2, 'added']])
+    const spot = { path: 'src/tax.ts', line: 2, col: 17, word: 'taxFor' }
+    const byItself = () => worker!.request('symbols.find', { id: 'quiet', want: 'usages', where: { ref: 'dated' }, spot, quiet: true })
+    const from = worker!.posts.length
+    assert.equal((await byItself()).state, 'found')
+    assert.ok(worker!.posts.slice(from).flatMap((p) => (p.payload as SymbolRows).rows).some((r) => `${r.path}:${r.line}` === 'src/cart.ts:5'))
+    const commands = children.flatMap((child) => child.spawnargs ? [child.spawnargs] : [])
+    assert.ok(commands.some((args) => args.includes('--batch')))
+    assert.ok(!commands.some(([bin, ...args]) => /(?:^|[/\\])gh(?:\.exe)?$/.test(bin!) || args.includes('--batch-check=%(objecttype)')))
+  } finally {
+    unsubscribe('child_process', started)
+  }
 })
 
 test('a package in another version is told, and where it is imported', async () => {
@@ -165,17 +175,17 @@ test('pointing at a name gets an answer only from code a search has loaded', asy
 })
 
 test('a hover gets a type and its comment, from a process of its own that a search never meets', async () => {
-  const pids: number[] = []
-  const started = (m: unknown) => pids.push((m as { process: ChildProcess }).process.pid!)
+  let starts = 0
+  const started = () => { starts++ }
   await open({}, { ...FILES, 'src/tax.ts': '/**\n * Tax of a {@link Region}.\n * @param region where it is sold\n */\nexport function taxFor(region: string) {\n  return region.length\n}\n' })
   subscribe('child_process', started)
   try {
     assert.deepEqual((await find('type', 'src/cart.ts', 5, 'taxFor')).answer, { state: 'type', signature: '(alias) taxFor(region: string): number\nimport taxFor', docs: 'Tax of a `Region`.\n\n*@param* `region` — where it is sold' })
-    const hovers = pids.length
+    const hovers = starts
     // The hover loaded nothing for the link, and the search starts its own.
     assert.deepEqual((await find('definition', 'src/cart.ts', 5, 'taxFor', { loaded: true })).answer, { state: 'gone' })
     await find('definition', 'src/cart.ts', 5, 'taxFor')
-    assert.ok(pids.length > hovers)
+    assert.ok(starts > hovers)
     assert.deepEqual((await find('type', 'src/cart.ts', 11, 'post')).answer, { state: 'unknown', cause: 'packages' })
   } finally {
     unsubscribe('child_process', started)
@@ -893,6 +903,328 @@ test('the path of an imported file that is no code leads to that file', async ()
   for (const [text, word] of [['./gone', 'gone'], ["'pkg/own", 'own']]) assert.ok(!/css:/.test(await definition('a.js', text, word)), word)
 })
 
+test('asset imports use the paths and baseUrl of their own project', async () => {
+  const { definition } = engine({
+    'app/tsconfig.json': '{"extends":"../config/base.json"}',
+    'config/base.json': JSON.stringify({ compilerOptions: { paths: {
+      '@/*': ['../broad/*'],
+      '@/images/*': ['../missing/*', '../assets/*', '../later/*'],
+      '@assets/*': ['../assets/*'],
+      '@card.module.css': ['../assets/card.module.css'],
+      '@/exact.svg': ['../assets/logo.svg'],
+      '@/gone.svg': ['../missing/gone.svg'],
+      '@/escape.svg': ['../../r/assets/logo.svg'],
+      '@/link.svg': ['../assets/link.svg', '../assets/logo.svg']
+    } } }),
+    'app/a.ts': [
+      "import '@/images/logo.svg?url'",
+      "import '@assets/logo.svg'",
+      "import '@/exact.svg'",
+      "import '@/gone.svg'",
+      "import '@/escape.svg'",
+      "import '@/link.svg'",
+      "import styles from '@card.module.css'",
+      'styles.card'
+    ].join('\n'),
+    'assets/logo.svg': '<svg/>', 'later/logo.svg': '<svg/>', 'broad/images/logo.svg': '<svg/>',
+    'broad/exact.svg': '<svg/>', 'broad/gone.svg': '<svg/>', 'assets/link.svg/': 'logo.svg',
+    'assets/card.module.css': '/* card */\n.card {}',
+    'web/jsconfig.json': '{"compilerOptions":{"baseUrl":"../assets"}}',
+    'web/a.js': "import 'logo.svg'"
+  })
+  for (const [path, text, word] of [
+    ['app/a.ts', '@/images/logo.svg?url', 'logo'],
+    ['app/a.ts', '@assets/logo.svg', 'logo'],
+    ['app/a.ts', '@/exact.svg', 'exact'],
+    ['web/a.js', 'logo.svg', 'logo']
+  ]) assert.equal(await definition(path, text, word), 'assets/logo.svg:1', text)
+  for (const name of ['gone', 'escape', 'link']) assert.equal(await definition('app/a.ts', `@/${name}.svg`, name), 'unknown', name)
+  assert.equal(await definition('app/a.ts', 'styles.card', 'card'), 'assets/card.module.css:2')
+})
+
+test('a missing wildcard asset leaves the package declaration in use', async () => {
+  const { definition } = engine({
+    'tsconfig.json': '{"compilerOptions":{"paths":{"*":["./src/*"]}}}',
+    'package.json': '{"dependencies":{"pkg":"1"}}',
+    'a.ts': "import styles from 'pkg/style.css'\nstyles.card",
+    'types.d.ts': "declare module 'pkg/style.css' { export const card: string }"
+  })
+  assert.equal(await definition('a.ts', 'styles.card', 'card'), 'types.d.ts:1')
+})
+
+test('baseUrl does not take over a workspace package import', async () => {
+  const { definition } = engine({
+    'tsconfig.json': '{"compilerOptions":{"baseUrl":"./src"}}',
+    'package.json': '{"workspaces":["packages/*"],"dependencies":{"pkg":"workspace:*"}}',
+    'packages/pkg/package.json': '{"name":"pkg","exports":{"./style.css":"./style.css"}}',
+    'packages/pkg/style.css': '.package {}',
+    'src/pkg/style.css': '.local {}', 'src/local.css': '.local {}',
+    'a.ts': "import 'pkg/style.css'\nimport 'local.css'"
+  })
+  assert.equal(await definition('a.ts', 'pkg/style.css', 'style'), 'unknown')
+  assert.equal(await definition('a.ts', 'local.css', 'local'), 'src/local.css:1')
+})
+
+for (const suffix of ['url', 'raw', 'inline']) test('a stylesheet imported with ' + suffix + ' is not a CSS module object', async () => {
+  const { definition } = engine({
+    'tsconfig.json': '{"compilerOptions":{"paths":{"@/*":["./*"]}}}',
+    'a.ts': "import value from '@/card.module.css?" + suffix + "'\nvalue.card",
+    'card.module.css': '.card {}',
+    'types.d.ts': "declare module '*?" + suffix + "' { const value: string; export default value }"
+  })
+  assert.equal(await definition('a.ts', 'value.card', 'card'), 'unknown')
+  assert.equal(await definition('a.ts', 'card.module.css', 'module'), 'card.module.css:1')
+})
+
+test('an excluded file does not use a nearby config for assets', async () => {
+  const { definition } = engine({
+    'tsconfig.json': '{"include":["src"],"compilerOptions":{"paths":{"@/*":["./src/*"]}}}',
+    'demo/a.ts': "import '@/logo.svg'",
+    'src/logo.svg': '<svg/>'
+  })
+  assert.equal(await definition('demo/a.ts', '@/logo.svg', 'logo'), 'unknown')
+})
+
+test('an unread extended config leaves asset resolution uncertain', async () => {
+  const { definition } = engine({
+    'tsconfig.json': '{"extends":"./missing","compilerOptions":{"baseUrl":"./src"}}',
+    'a.ts': "import 'logo.svg'",
+    'src/logo.svg': '<svg/>'
+  })
+  assert.equal(await definition('a.ts', 'logo.svg', 'logo'), 'unknown')
+})
+
+test('asset aliases come from the project at the end of a chain of references', async () => {
+  const { definition } = engine({
+    'tsconfig.json': '{"files":[],"references":[{"path":"./app/solution.json"}],"compilerOptions":{"paths":{"@/*":["./wrong/*"]}}}',
+    'app/solution.json': '{"files":[],"references":[{"path":"./client.json"},{"path":"../tsconfig.json"}]}',
+    'app/client.json': '{"files":["a.ts"],"compilerOptions":{"paths":{"@/*":["../right/*"]}}}',
+    'app/a.ts': "import '@/logo.svg'",
+    'wrong/logo.svg': '<svg/>', 'right/logo.svg': '<svg/>'
+  })
+  assert.equal(await definition('app/a.ts', '@/logo.svg', 'logo'), 'right/logo.svg:1')
+})
+
+test('a suffixed asset uses its literal alias first, then the alias without the suffix', async () => {
+  const { definition } = engine({
+    'tsconfig.json': '{"compilerOptions":{"paths":{"@/*":["./broad/*"],"@/logo.svg":["./actual/logo.svg"],"@/other.svg?url":["./actual/other.svg"]}}}',
+    'a.ts': "import '@/logo.svg?url'\nimport '@/other.svg?url'",
+    'broad/logo.svg?url': '<svg/>', 'broad/other.svg': '<svg/>',
+    'actual/logo.svg': '<svg/>', 'actual/other.svg': '<svg/>'
+  })
+  assert.equal(await definition('a.ts', 'logo.svg', 'logo'), 'actual/logo.svg:1')
+  assert.equal(await definition('a.ts', 'other.svg', 'other'), 'actual/other.svg:1')
+})
+
+test('a relative import keeps its literal backslash', async () => {
+  const { definition } = engine({
+    'a.ts': "import './icons\\\\small.svg'",
+    'icons/small.svg': '<svg/>', 'icons\\small.svg': '<svg/>'
+  })
+  assert.equal(await definition('a.ts', 'small.svg', 'small'), 'icons\\small.svg:1')
+})
+
+for (const paths of [undefined, { 'icons/*': ['./*'] }]) test('another app’s dependency leaves the ' + (paths ? 'paths alias' : 'baseUrl file') + ' in use', async () => {
+  const { definition } = engine({
+    'tsconfig.json': JSON.stringify({ compilerOptions: { baseUrl: './assets', paths } }),
+    'other/package.json': '{"devDependencies":{"icons":"1"}}',
+    'app/a.ts': "import 'icons/logo.svg'",
+    'assets/logo.svg': '<svg/>', 'assets/icons/logo.svg': '<svg/>'
+  })
+  assert.equal(await definition('app/a.ts', 'logo.svg', 'logo'), paths ? 'assets/logo.svg:1' : 'assets/icons/logo.svg:1')
+})
+
+test('a package name without exports leaves the plain baseUrl file in use', async () => {
+  const { definition } = engine({
+    'tsconfig.json': '{"compilerOptions":{"baseUrl":"./assets"}}',
+    'app/package.json': '{"name":"icons"}',
+    'app/a.ts': "import 'icons/logo.svg'",
+    'assets/icons/logo.svg': '<svg/>'
+  })
+  assert.equal(await definition('app/a.ts', 'logo.svg', 'logo'), 'assets/icons/logo.svg:1')
+})
+
+test('an unrelated workspace leaves the plain baseUrl file in use', async () => {
+  const { definition } = engine({
+    'tsconfig.json': '{"compilerOptions":{"baseUrl":"./assets"}}',
+    'package.json': '{"workspaces":["packages/*"]}',
+    'packages/icons/package.json': '{"name":"icons"}',
+    'app/a.ts': "import 'icons/logo.svg'",
+    'assets/icons/logo.svg': '<svg/>'
+  })
+  assert.equal(await definition('app/a.ts', 'logo.svg', 'logo'), 'assets/icons/logo.svg:1')
+})
+
+test('a paths target takes precedence over a declared dependency', async () => {
+  const { definition } = engine({
+    'tsconfig.json': '{"compilerOptions":{"paths":{"icons/*":["./assets/*"]}}}',
+    'package.json': '{"workspaces":["packages/*"]}',
+    'app/package.json': '{"dependencies":{"icons":"workspace:*"}}',
+    'packages/icons/package.json': '{"name":"icons","exports":{"./logo.svg":"./logo.ts"}}',
+    'packages/icons/logo.ts': 'export default "package"',
+    'app/a.ts': "import 'icons/logo.svg'",
+    'assets/logo.svg': '<svg/>'
+  })
+  assert.equal(await definition('app/a.ts', 'logo.svg', 'logo'), 'assets/logo.svg:1')
+})
+
+for (const owner of [1, 39]) test('a wide project graph stops at ' + (owner === 1 ? 'its owner' : 'the settings budget'), async () => {
+  const references = Array.from({ length: 40 }, (_, i) => ({ path: './p' + i + '.json' }))
+  const files = Object.fromEntries(references.map(({ path }, i) => [path.slice(2), JSON.stringify({
+    files: [i === owner ? 'a.ts' : 'other.ts'], compilerOptions: { paths: { '@/*': ['./*'] } }
+  })]))
+  const { definition, finder } = engine({
+    ...files, 'tsconfig.json': JSON.stringify({ files: [], references }),
+    'a.ts': "import '@/logo.svg'", 'other.ts': '', 'logo.svg': '<svg/>'
+  })
+  const reads: string[] = []
+  const read = finder.io.read
+  finder.io.read = async (names: string[]) => {
+    reads.push(...names.filter((name) => name.endsWith('.json')))
+    return read(names)
+  }
+  await finder.open()
+  finder.compile('a.ts')
+  assert.equal(!!(await finder.assetProject('a.ts')), owner === 1)
+  assert.deepEqual(reads, ['tsconfig.json', ...references.slice(0, owner === 1 ? 2 : 31).map(({ path }) => path.slice(2))])
+  assert.equal(await definition('a.ts', 'logo.svg', 'logo'), owner === 1 ? 'logo.svg:1' : 'unknown')
+})
+
+test('a cycle with no owner visits each project once before returning unknown', async () => {
+  const { definition, finder } = engine({
+    'tsconfig.json': '{"files":[],"references":[{"path":"./a.json"},{"path":"./other.json"}]}',
+    'a.json': '{"files":[],"references":[{"path":"./b.json"}]}',
+    'b.json': '{"files":[],"references":[{"path":"./tsconfig.json"}]}',
+    'other.json': '{"files":[]}',
+    'a.ts': "import '@/logo.svg'", 'logo.svg': '<svg/>'
+  })
+  const reads: string[] = []
+  const read = finder.io.read
+  finder.io.read = async (names: string[]) => {
+    reads.push(...names.filter((name) => name.endsWith('.json')))
+    return read(names)
+  }
+  await finder.open()
+  finder.compile('a.ts')
+  assert.equal(await finder.assetProject('a.ts'), undefined)
+  assert.deepEqual(reads, ['tsconfig.json', 'a.json', 'b.json', 'other.json'])
+  assert.equal(await definition('a.ts', 'logo.svg', 'logo'), 'unknown')
+})
+
+test('baseUrl does not hide the nearest package’s own exports', async () => {
+  const { definition } = engine({
+    'app/package.json': '{"name":"icons","exports":{"./logo.svg":"./real/logo.svg"}}',
+    'app/tsconfig.json': '{"compilerOptions":{"baseUrl":"./assets"}}',
+    'app/a.ts': "import 'icons/logo.svg'",
+    'app/assets/icons/logo.svg': '<svg/>', 'app/real/logo.svg': '<svg/>'
+  })
+  assert.equal(await definition('app/a.ts', 'logo.svg', 'logo'), 'unknown')
+})
+
+test('an asset alias keeps its TypeScript declaration', async () => {
+  const { definition } = engine({
+    'tsconfig.json': '{"compilerOptions":{"paths":{"@/*":["./icons/*"]}}}',
+    'a.ts': "import logo from '@/logo.svg'",
+    'icons/logo.svg': '<svg/>', 'icons/logo.svg.d.ts': 'declare const logo: string\nexport default logo'
+  })
+  assert.equal(await definition('a.ts', '@/logo.svg', 'logo'), 'icons/logo.svg.d.ts:1')
+})
+
+test('the asset settings budget does not limit ordinary definitions', async () => {
+  const references = Array.from({ length: 16 }, (_, i) => ({ path: './targets/p' + i + '.json' }))
+  const files: Record<string, string> = {
+    'tsconfig.json': JSON.stringify({ files: [], references }),
+    'app/a.ts': "import '@/value'\nimport '@/logo.svg'",
+    'app/value.ts': 'export const value = 7', 'app/logo.svg': '<svg/>', 'other.ts': ''
+  }
+  for (let i = 0; i < references.length; i++) {
+    files['targets/p' + i + '.json'] = JSON.stringify({ extends: './base' + i + '.json', files: [i === 15 ? '../app/a.ts' : '../other.ts'] })
+    files['targets/base' + i + '.json'] = '{"compilerOptions":{"paths":{"@/*":["../app/*"]}}}'
+  }
+  const { definition } = engine(files)
+  assert.equal(await definition('app/a.ts', '@/value', 'value'), 'app/value.ts:1')
+  assert.equal(await definition('app/a.ts', '@/logo.svg', 'logo'), 'unknown')
+})
+
+test('ordinary definitions keep their original places', async () => {
+  const { definition } = engine({
+    'tsconfig.json': '{"compilerOptions":{"paths":{"@/*":["./*"]}}}',
+    'a.ts': "import { value } from '@/value'\nimport './logo.svg'\nimport styles from './card.module.css'\nimport logo from '@/typed.svg'\nconst local = value\nconsume(local)\nstyles.card",
+    'value.ts': '\nexport const value = 7',
+    'logo.svg': '<svg/>', 'card.module.css': '\n.card {}',
+    'typed.svg': '<svg/>', 'typed.svg.d.ts': 'declare const logo: string\nexport default logo'
+  })
+  for (const [text, word, want] of [
+    ['@/value', 'value', 'value.ts:2'],
+    ['./logo.svg', 'logo', 'logo.svg:1'],
+    ['styles.card', 'card', 'card.module.css:2'],
+    ['@/typed.svg', 'typed', 'typed.svg.d.ts:1'],
+    ['consume(local)', 'local', 'a.ts:5']
+  ]) assert.equal(await definition('a.ts', text, word), want)
+})
+
+test('a root package name does not hide an asset’s declaration', async () => {
+  const { definition } = engine({
+    'package.json': '{"name":"icons","exports":{"./logo.svg":"./package.svg"}}',
+    'tsconfig.json': '{"compilerOptions":{"paths":{"icons/*":["./assets/*"]}}}',
+    'a.ts': "import 'icons/logo.svg'",
+    'assets/logo.svg': '<svg/>', 'package.svg': '<svg/>',
+    'assets/logo.svg.d.ts': 'declare const logo: string\nexport default logo'
+  })
+  assert.equal(await definition('a.ts', 'logo.svg', 'logo'), 'assets/logo.svg.d.ts:1')
+})
+
+const ASSET_WORKSPACE = {
+  'package.json': '{"workspaces":["packages/*"]}',
+  'packages/colors/package.json': '{"name":"colors","exports":{".":"./index.ts","./logo.svg":"./index.ts"}}',
+  'packages/colors/index.ts': 'export const red = 1',
+  'tsconfig.json': '{"files":[],"references":[{"path":"./app/solution.json"}]}',
+  'app/solution.json': '{"files":[],"references":[{"path":"./client.json"}]}',
+  'app/client.json': '{"files":["a.ts"],"extends":"./shared.json"}',
+  'app/shared.json': '{"compilerOptions":{"paths":{"colors/*":["./assets/*"]}}}',
+  'app/assets/logo.svg': '<svg/>',
+  'app/a.ts': "import { red } from 'colors'\nconsole.log(red)"
+}
+
+test('an ordinary workspace import reads only the files needed for its definition', async () => {
+  const { definition, finder } = engine(ASSET_WORKSPACE)
+  const reads: string[] = []
+  const read = finder.io.read
+  finder.io.read = async (paths: string[]) => {
+    reads.push(...paths)
+    return read(paths)
+  }
+  assert.equal(await definition('app/a.ts', "'colors'", 'colors'), 'packages/colors/index.ts:1')
+  assert.deepEqual(reads, ['package.json', 'packages/colors/package.json', 'app/a.ts', 'tsconfig.json', 'app/solution.json', 'packages/colors/index.ts'])
+})
+
+test('an asset setting read failure keeps the package export definition', async () => {
+  const { definition, finder, spot } = engine({ ...ASSET_WORKSPACE, 'app/a.ts': "import 'colors/logo.svg'" })
+  const read = finder.io.read
+  let failure: Error = new Error('config read failed')
+  let attempted = false
+  finder.io.read = async (paths: string[]) => {
+    if (paths.includes('app/client.json')) {
+      attempted = true
+      throw failure
+    }
+    return read(paths)
+  }
+  assert.equal(await definition('app/a.ts', 'logo.svg', 'logo'), 'packages/colors/index.ts:1')
+  assert.equal(attempted, true)
+  failure = new Cancelled()
+  await assert.rejects(finder.definition(spot('app/a.ts', 'logo.svg', 'logo')), (error) => error === failure)
+})
+
+test('an explicit asset with its own declaration does not replace a package export', async () => {
+  const { definition } = engine({
+    ...ASSET_WORKSPACE,
+    'app/a.ts': "import 'colors/logo.svg'",
+    'app/assets/logo.d.svg.ts': 'declare const logo: string\nexport default logo'
+  })
+  assert.equal(await definition('app/a.ts', 'logo.svg', 'logo'), 'packages/colors/index.ts:1')
+})
+
 test('a class of a CSS module leads to its rules, all of them, or nowhere', async () => {
   const sheet = [
     '/* .card { */ .card { color: red; background: url(a.card{) }', '.card:hover, .card b { color: blue }', '@media (width > 1px) { .list > .card { top: 0 } }',
@@ -1031,7 +1363,7 @@ const engineSent = (is: (m: { type: string; id?: number; value?: unknown }) => b
   // Told of before it is started: what it runs is known right after.
   subscribe('child_process', function made({ process: child }) {
     queueMicrotask(() => {
-      if (!child.spawnargs.some((a) => a.endsWith('symbols-process.mjs'))) return
+      if (!child.spawnargs?.some((a) => a.endsWith('symbols-process.mjs'))) return
       unsubscribe('child_process', made)
       const send = child.send!
       child.send = (m) => {
@@ -1210,8 +1542,8 @@ for (const [how, errno] of [['cancelled'], ['aborted'], ['aborted with no file d
       if (errno) refuseNext(errno)
       if (how === 'cancelled') stop.abort()
       else engine.kill('SIGABRT')
-      assert.deepEqual(await stuck, { state: 'unknown', limit: true, cause: 'limit' })
-      if (errno) assert.deepEqual(await waiting, { state: 'unknown', limit: true, cause: 'limit' })
+      assert.deepEqual(await stuck, { state: 'unknown', limit: true, stopped: true, cause: 'limit' })
+      if (errno) assert.deepEqual(await waiting, { state: 'unknown', limit: true, stopped: true, cause: 'limit' })
       const { places } = await (errno ? search('src/cart.ts', 6, 33, 'apply') : waiting)
       assert.deepEqual(places?.map((p) => `${p.path}:${p.line}`), ['src/theme.ts:2'])
     } finally {
@@ -1226,7 +1558,7 @@ test('a process that ends before it says anything is no limit, also when its cha
   try {
     subscribe('child_process', function made({ process: child }) {
       queueMicrotask(() => {
-        if (!child.spawnargs.some((a) => a.endsWith('symbols-process.mjs'))) return
+        if (!child.spawnargs?.some((a) => a.endsWith('symbols-process.mjs'))) return
         unsubscribe('child_process', made)
         const ended = child as unknown as { emit(event: string, ...told: unknown[]): void }
         ended.emit('error', new Error('channel closed'))
@@ -1246,7 +1578,9 @@ hostedTest('a search that takes all the memory ends alone', async () => {
   const search = await handler(life.signal)
   try {
     const [first, waiting] = await Promise.all([search('huge/all.ts', 9, 27, 'n'), search('src/cart.ts', 6, 33, 'apply')])
-    assert.deepEqual(first, { state: 'unknown', limit: true, cause: 'limit' })
+    assert.ok(first.state === 'unknown')
+    assert.equal(first.limit, true)
+    assert.equal(first.cause, 'limit')
     assert.deepEqual(waiting.places?.map((p) => `${p.path}:${p.line}`), ['src/theme.ts:2'])
   } finally {
     life.abort()

@@ -680,8 +680,15 @@ function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>
   s.split = split
   s.narrow = narrow
   decorate(s, file.path, r, news)
+  const original = ed.getOriginalEditor(), modified = ed.getModifiedEditor()
+  const before = split ? [original.getContentHeight(), modified.getContentHeight()] as const : undefined
   placeZones(s, file.path, r)
-  fitHeight(s)
+  // A shorter pane can clamp Monaco's scroll while the track still includes stale filler from the other pane.
+  let aligned = false
+  if (before && (original.getContentHeight() < before[0] || modified.getContentHeight() < before[1])) {
+    aligned = ed.flushViewZoneAlignment() && !!s.diffed && !s.stale
+  }
+  fitHeight(s, aligned)
   syncScroll(s) // fitHeight puts it off while one side is longer
 }
 
@@ -1135,8 +1142,7 @@ export function fitHeight(s: Section, aligned = false) {
   if (!ed || !width) return // Preserve the last layout while the diff or tab is hidden.
   const mod = ed.getModifiedEditor().getContentHeight()
   const orig = s.split ? ed.getOriginalEditor().getContentHeight() : mod
-  // Monaco fits its filler to a changed card in its next task. Until then one side is short, and the page would scroll to
-  // make up for that and back.
+  // Wait for pending filler updates. Once aligned, a scrollbar on just one side can still make the heights differ.
   if (s.diffed && orig !== mod && !aligned) return void setTimeout(() => s.editor === ed && fitHeight(s, true))
   const content = s.diffed ? Math.max(mod, orig) : (s.tall ?? Math.max(mod, orig))
   const stick = Math.max(0, s.head.offsetHeight - DIFF_PAD)
@@ -1487,10 +1493,14 @@ function placeZones(s: Section, path: string, r: Review) {
   for (const [line, cards] of beingWritten) add(placed, line, ...cards)
   const first = ({ key }: ReactElement) => key === HISTORY ? 2 : Number(key === cardId) // right under its lines, then the open card
   const historyScroll = keepHistoryScroll()
+  const sendingHeight = s.split && live?.state === 'thinking' && live.id === currentId ? live.sendingHeight : undefined
   // Drawn while the zones before them are still on the page: a thread open at full width leaves a card as high as that one.
   const drawn = (at: Cards) => [...at].map(([line, cards]) => {
     const inner = h('div', { class: 'zone-inner' })
     drawIn(inner, cards.sort((a, b) => first(b) - first(a)))
+    // The waiting row replaces the question card while neighboring threads can still fold.
+    const sendingCard = sendingHeight && [...inner.children].find((el): el is HTMLElement => el instanceof HTMLElement && el.id === cardId)
+    if (sendingCard) sendingCard.style.setProperty('--finding-card-sending-height', `${sendingHeight}px`)
     return { line, inner, sort: [...inner.children].map((e) => e.className).join(), guess: inner.childElementCount * 40 }
   })
   const [onOld, beside, under] = [underOld, inline, placed].map(drawn) as [ReturnType<typeof drawn>, ReturnType<typeof drawn>, ReturnType<typeof drawn>]

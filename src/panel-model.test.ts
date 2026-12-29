@@ -216,5 +216,5 @@ test('the panel waits on a question after delivery and ignores inline answers to
   assert.equal(panelTurns(dismissed)(dismissed.findings[0]), 'draft')
   const done = delivered(dismissed)
   assert.equal(panelTurns(done)(done.findings[0]), 'agent')
-  assert.equal(panelModel(done).counts.agent, 0, 'the count includes only undecided findings')
+  assert.equal(panelModel(done).counts.agent, 1, 'a decided finding still waits on its unanswered question')
 })

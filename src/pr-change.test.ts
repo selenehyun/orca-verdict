@@ -40,6 +40,7 @@ const path = args.find((a) => a.startsWith('repos/'))
 const none = { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } }
 if (args[0] === 'config') out('reviewer')
 else if (args[1] === 'checkout') out('')
+else if (args[0] === 'pr' && last.startsWith('title,') && st.lookup && require('fs').realpathSync(process.cwd()) !== st.lookup) out('Unexpected lookup folder', 1)
 else if (args[0] === 'pr') out(last.startsWith('title,') ? { title: 'T', state: 'OPEN', headRefName: 'feature', isCrossRepository: ${!!opt.cross}, maintainerCanModify: !st.noEdits, headRepository: { name: '${opt.cross ? 'fork' : 'app'}' }, headRepositoryOwner: { login: '${opt.cross ? 'author' : 'o'}' } } : [{ url: '${url}', state: 'OPEN' }])
 else if (path?.includes('/branches/')) api({ protected: !!st.protected, commit: { sha: st.branchSha } })
 else if (path) st.permFail ? api({ message: 'x' }, 500) : api({ permissions: { push: !!st.perms[path.slice(6)] } })
@@ -143,13 +144,15 @@ else api({ data: { viewer: { login: 'reviewer' }, repository: { pullRequest: { i
 const card = (id: string, proposal?: Any) => ({ review: { id: 'approval-round' }, path: 'src/a.ts', title: 'a', context: 'c', turns: [{ id, q: 'q', since: 1, ...(proposal ? { proposal } : {}) }] })
 
 test('approval starts a new agent beside an idle one, and the focus stays', () => rig({ existing: true, agents: [agent('t-idle')] }, async (x) => {
+  await x.gh({ lookup: dirname(dirname(dirname(x.file))) })
   const target = await x.prepare(await x.answer())
   assert.equal(target.busy, undefined)
   const sent = await x.apply(target.token)
   assert.deepEqual([sent.state, sent.terminalId, sent.workspaceId, sent.created], ['sent', 't-work', 'checkout', undefined])
   assert.deepEqual([x.launches.length, x.typed.length, x.focus], [1, 0, 'home'])
 }))
-test('approval without a worktree makes one in the background and leaves the review where it is', () => rig({}, async (x) => {
+test('approval without a worktree makes one in the background and leaves the review where it is', () => rig({ existing: false }, async (x) => {
+  await x.gh({ lookup: dirname(dirname(dirname(x.file))) })
   const target = await x.prepare(await x.answer())
   assert.equal(target.existing, undefined)
   const sent = await x.apply(target.token)

@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { checkMark, moveMark } from './settings-preview-mark.mjs'
 
 /** Before the page: what is turned off as it opens (`cursorDrag`, …), so nothing of it can come first. */
 export const turnedOff = (keys) => `Object.defineProperty(window, 'orca', { configurable: true, set(v) {
@@ -197,6 +198,7 @@ async function settingsWindow({ ev, cdp, mouse, click, key, sleep, wait, shot, s
   assert.equal(await ev("document.querySelector('.ac-menu').hidden"), true, 'the menu closes')
   assert.equal(await at(), 'cursor.drag', 'the keyboard is on the first switch')
   assert.equal(await showing(), 'drag', 'and one picture shows it')
+  await checkMark(ev, row('drag'))
   assert.equal(await checked(), 'true,true,true,true,true,true', 'all are on at first')
   const first = await picture()
   await sleep(500)
@@ -206,6 +208,9 @@ async function settingsWindow({ ev, cdp, mouse, click, key, sleep, wait, shot, s
   const before = await place()
   await key('Tab', 'Tab')
   assert.deepEqual([await at(), await showing()], ['cursor.names', 'names'], 'Tab goes to the next and shows it')
+  const focusRing = () => ev("document.activeElement.matches(':focus-visible') && getComputedStyle(document.activeElement).outlineStyle === 'solid'")
+  assert.equal(await focusRing(), true)
+  await checkMark(ev, row('names'))
   assert.equal(await place(), before, 'nothing moves for a longer text')
   await key(' ', 'Space')
   await wait("orca.settings.get('cursorNames').then((v) => v === false)", 'Space turns it off, and that is saved')
@@ -215,8 +220,19 @@ async function settingsWindow({ ev, cdp, mouse, click, key, sleep, wait, shot, s
   await mouse('mouseMoved', ...await middle(row('next')), 0, 0)
   await sleep(100)
   assert.equal(await showing(), 'next', 'the pointer shows the row it is on')
+  const paint = () => ev(`(() => {
+    const { backgroundColor, boxShadow } = getComputedStyle(document.querySelector('${row('next')}'))
+    return [backgroundColor, boxShadow]
+  })()`)
+  const [hoverFill] = await paint()
+  await mouse('mouseMoved', ...await middle('.cur-stage'), 0, 0)
   await sleep(2000)
+  await checkMark(ev, row('next'))
+  assert.equal(await focusRing(), true)
   await shot('window')
+  assert.equal(await showing(), 'next', 'the example stays when the pointer leaves the row')
+  assert.deepEqual(await paint(), ['rgba(0, 0, 0, 0)', 'none'], 'the row loses its fill and has no shadow')
+  assert.notEqual(hoverFill, 'rgba(0, 0, 0, 0)', 'the row has a fill under the pointer')
   await click(...await middle(row('next')))
   await click(...await middle(row('drag')))
   await sleep(300)
@@ -276,8 +292,8 @@ async function settingsWindow({ ev, cdp, mouse, click, key, sleep, wait, shot, s
   await wait(cursor, 'and is back again')
 
   // Narrow, with less motion.
-  await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
-  for (const [width, height] of [[500, 800], [360, 560]]) {
+  await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }, { name: 'forced-colors', value: 'active' }] })
+  for (const [width, height] of [[500, 800], [320, 560]]) {
     await cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })
     await sleep(500)
     await open()
@@ -289,7 +305,9 @@ async function settingsWindow({ ev, cdp, mouse, click, key, sleep, wait, shot, s
     await shot(`window-${width}`)
     assert.deepEqual([box.above, box.inside, box.wide], [true, true, false], JSON.stringify(box))
     assert.ok(box.rows >= 115, `room for the list: ${box.rows}`)
-    await ev(`document.querySelector('${row('next')}').focus()`)
+    await ev(`document.querySelector('${row('next')}').scrollIntoView({ block: 'center', behavior: 'instant' })`)
+    await moveMark(ev, row('next'), true)
+    await checkMark(ev, row('next'), true)
     assert.ok(await ev(`(() => { const r = document.querySelector('${row('next')}').getBoundingClientRect(), hit = document.elementFromPoint(r.left + 20, r.top + r.height / 2); return !!hit?.closest('${row('next')}') })()`), 'the last switch can be reached')
     await key('Escape', 'Escape')
     await sleep(200)

@@ -21,6 +21,14 @@ if (['left-zone', 'conversation', 'title-line', 'far-targets'].includes(mode)) {
   hunk.lines.splice(3, 0, ...Array.from({ length: 6 }, (_, i) => ({ type: 'del', oldNo: 157 + i, text: `// Removed ${i}` })))
   for (const line of hunk.lines.slice(-3)) line.oldNo += 6
 }
+if (mode === 'interrupt-wheel-scrollbar') {
+  files.splice(25)
+  const hunk = files[24].hunks[1]
+  hunk.header = '@@ -154,8 +154,32 @@'
+  hunk.lines.splice(22, 1, { type: 'ctx', oldNo: 157, newNo: 176, text: '// Before the deletion' },
+    { type: 'del', oldNo: 158, text: `// ${'Long deleted line. '.repeat(100)}` })
+  for (const line of hunk.lines.slice(-3)) line.oldNo += 2
+}
 // Shorter than the pane, with room to scroll below it.
 if (mode === 'title-line') files[25].hunks[0] = { header: '@@ -1,1 +1,8 @@', lines: [{ type: 'del', oldNo: 1, text: '// Removed' }, ...files[25].hunks[0].lines.slice(0, 8)] }
 // LOCAL=viewed (scene viewed-fold): what GitHub says and which file a push changed, kept by the scene over a reload.
@@ -153,6 +161,11 @@ if (mode === 'markdown') {
       '<details>No title of its own.</details>'
     ].join('\r\n')
   }]
+}
+if (mode === 'refresh-wheel-gap') {
+  const first = recording.threads[0]
+  first.isResolved = false
+  recording.threads.push({ ...structuredClone(first), id: 'earlier-thread', path: path(23), startLine: 130, line: 135, originalStartLine: 130, originalLine: 135 })
 }
 if (mode === 'interrupt-thread') {
   const thread = recording.threads[0]

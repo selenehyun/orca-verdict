@@ -15,9 +15,3 @@ export const Icon = ({ name, size = 16, className }: { name: keyof typeof ICONS;
   <svg className={className} width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={ICONS[name]} /></svg>
 /** The arrow of what folds, first in its button or `summary`: it turns down while that is open (style.ts). */
 export const FoldArrow = () => <Icon name="right" size={14} className="fold-arrow" />
-/** The same for markdown, which is built while React draws, when it cannot draw anything else. */
-export function foldArrow() {
-  const box = document.createElement('div')
-  box.innerHTML = `<svg class="fold-arrow" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICONS.right}" /></svg>`
-  return box.firstElementChild!
-}
