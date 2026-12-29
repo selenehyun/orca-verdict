@@ -329,17 +329,25 @@ const conversation = async (resolved = false) => {
   await sleep(300)
 }
 /** Boxes on the page with the grey outline (main.ts showNow), the list rows marked current, and the outline's least contrast. */
-const outlined = () => ev(`(() => {
+const outlined = (threadBorder = false) => ev(`(() => {
   const pen = document.createElement('canvas').getContext('2d', { willReadFrequently: true })
   const rgb = (color) => { pen.clearRect(0, 0, 1, 1); pen.fillStyle = color; pen.fillRect(0, 0, 1, 1); return [...pen.getImageData(0, 0, 1, 1).data] }
   const light = (color) => { const [r, g, b] = rgb(color).map((v) => (v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4); return 0.2126 * r + 0.7152 * g + 0.0722 * b }
   const ratio = (a, b) => (Math.max(light(a), light(b)) + 0.05) / (Math.min(light(a), light(b)) + 0.05)
   const grey = (color) => { const [r, g, b, a] = rgb(color); return a === 255 && Math.max(r, g, b) - Math.min(r, g, b) < 12 }
-  const on = [...document.querySelectorAll('body *')].filter((e) => { const s = getComputedStyle(e); return s.outlineStyle === 'solid' && s.outlineWidth === '2px' && grey(s.outlineColor) && e.checkVisibility() && e.offsetHeight })
+  const mark = (e) => {
+    const s = getComputedStyle(e)
+    const outlineWidth = ${threadBorder} && e.matches('.diff .gh-thread.folded[data-now]') ? '1px' : '2px'
+    if (s.outlineStyle === 'solid' && s.outlineWidth === outlineWidth && grey(s.outlineColor)) return s.outlineColor
+    const rail = s.getPropertyValue('--box-current-rail').trim()
+    if (${threadBorder} && e.matches('.diff .gh-thread[data-now]:not(.folded)') && rail
+        && s.borderTopStyle === 'solid' && s.borderTopWidth === '1px' && String(rgb(s.borderTopColor)) === String(rgb(rail))) return s.borderTopColor
+  }
+  const on = [...document.querySelectorAll('body *')].filter((e) => mark(e) && e.checkVisibility() && e.offsetHeight)
   return {
     boxes: on.map((e) => e.classList.contains('gh') ? e.classList[1] : e.classList[0]),
     rows: [...document.querySelectorAll('.plist :is(.row, .conv-item)[aria-current="true"]')].map((e) => e.classList.contains('changed-behavior-row') ? e.classList[1] : e.dataset.anchor ?? 'entry.' + e.dataset.id),
-    contrast: Math.min(...on.flatMap((e) => [getComputedStyle(e).backgroundColor, getComputedStyle(document.documentElement).getPropertyValue('--orca-background')].map((c) => ratio(getComputedStyle(e).outlineColor, c))))
+    contrast: Math.min(...on.flatMap((e) => [getComputedStyle(e).backgroundColor, getComputedStyle(document.documentElement).getPropertyValue('--orca-background')].map((c) => ratio(mark(e), c))))
   }
 })()`)
 /** Visible boxes a screen reader cannot reach, '' when it reaches them all. Waits for one to be drawn, so an empty page never passes. */
@@ -1353,7 +1361,7 @@ if (process.argv[5] === 'syntax') {
 async function currentBox(assert) {
   const capture = async (name) => writeFileSync(join(OUT, `now-${name}-${process.env.THEME ?? 'dark'}-${process.env.W ?? 1400}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
   const is = async (box, row, why) => {
-    const { contrast, ...on } = await outlined()
+    const { contrast, ...on } = await outlined(true)
     assert.deepEqual(on, { boxes: [box], rows: [row] }, why)
     assert.ok(contrast >= 3, `${box}: contrast ${contrast}`)
   }
@@ -1418,14 +1426,14 @@ async function currentBox(assert) {
   await sleep(400)
   assert.equal(await decision(), undefined)
   // Resolved, it folds and keeps the outline; unfolded with its own button, it gets it.
-  const box = async (name, why) => assert.deepEqual((await outlined()).boxes, [name], why)
+  const box = async (name, why) => assert.deepEqual((await outlined(true)).boxes, [name], why)
   const tap = async (k) => { await ev('document.activeElement.blur()'); await key(k, /\d/.test(k) ? `Digit${k}` : `Key${k.toUpperCase()}`); await sleep(400) }
   const toThread = async () => { await press(`#ght-${thread} .gh-th-head`); await box('gh-thread', 'the thread pressed') }
   await toThread()
   await ev(`[...document.querySelectorAll('#ght-${thread} button')].find((b) => /^(Resolve|해결)/.test(b.textContent)).click()`)
   for (let i = 0; i < 40 && !(await ev(`!!document.querySelector('#ght-${thread}.folded')`)); i++) await sleep(75)
   await box('gh-thread', 'a thread the person resolves keeps the outline')
-  for (const folded of [true, false]) { await tap('b'); assert.deepEqual([await ev(`document.body.classList.contains('list-collapsed')`), (await outlined()).boxes], [folded, ['gh-thread']], 'B folds and opens the list and leaves the outline') }
+  for (const folded of [true, false]) { await tap('b'); assert.deepEqual([await ev(`document.body.classList.contains('list-collapsed')`), (await outlined(true)).boxes], [folded, ['gh-thread']], 'B folds and opens the list and leaves the outline') }
   await tap('a')
   await box('card', 'A goes back from it')
   assert.equal(await decision(), undefined)
@@ -10371,7 +10379,7 @@ if (process.argv[5] === 'gh') {
     await wait("!!window.__release['src/text.ts']")
     await press(reply + ' textarea')
     await type('Reply while Viewed waits')
-    await clickIt(reply + ' button')
+    await clickIt(thread + ' [data-send^="reply:"]')
     await wait("window.__gh.threads().some(t => t.comments.some(c => c.body === 'Reply while Viewed waits'))")
     await release('src/text.ts')
     await wait(`document.querySelector('${thread}').textContent.includes('Reply while Viewed waits')`)
@@ -10674,7 +10682,7 @@ if (process.argv[5] === 'gh') {
     assert.ok(await ev("!!document.querySelector('.gh-change') && !document.querySelector('.gh-change button.primary')"), 'the result takes the place of the approval box')
     await check('approved', ['added'])
     await open('comment')
-    await press('.gh-compose button', 'Cancel')
+    await press('.gh-compose .composer-close')
     const left = wrong({ ...cases.find((c) => c.name === 'comment'), comment: undefined }, await open('comment', false))
     if (left.length) failed['comment, closed'] = left
     // One line between the removed ones and the box changes: until the new diff is in, the page keeps the rows it has.
@@ -16243,9 +16251,9 @@ if (process.argv[5] === 'gh') {
       await sleep(400)
       await key('?', 'Slash', 8)
       await until("document.activeElement.matches('.ask-more textarea')")
-      await through('.ask-more .hint', 'finding', true)
+      await through('.ask-more .composer-label', 'finding', true)
       await type('확인해 봐 ')
-      await is('.ask-more .hint', nobody, 'a check runs in the background, also with a session')
+      await is('.ask-more .composer-label', nobody, 'a check runs in the background, also with a session')
       console.log('PASS ask-mark finding')
       process.exit(0)
     }
@@ -16273,17 +16281,17 @@ if (process.argv[5] === 'gh') {
     await ev(`window.__replies = { [/review_reply \\{ id: "([^"]+)"/.exec(window.__asked[0])[1]]: '0 아래로 내려가지 않게 하려고요.' }`)
     await until("!!document.querySelector('.gh-asked .gh-ask textarea')")
     // The box is there before its line is laid out.
-    for (let i = 0; i < 100 && !(await mark('.gh-asked .gh-ask .gh-row')); i++) await sleep(50)
+    for (let i = 0; i < 100 && !(await mark('.gh-asked .gh-ask .composer-label')); i++) await sleep(50)
     // The stub's session that took it.
-    await is('.gh-asked .gh-ask .gh-row', { ...agent('claude.svg', 'Claude'), gap: (await mark('.gh-asked .gh-ask .gh-row')).gap }, 'a further question goes to the session that took the last one')
-    await scrollTo('.gh-asked .gh-ask .gh-row')
+    await is('.gh-asked .gh-ask .composer-label', { ...agent('claude.svg', 'Claude'), gap: (await mark('.gh-asked .gh-ask .composer-label')).gap }, 'a further question goes to the session that took the last one')
+    await scrollTo('.gh-asked .gh-ask .composer-label')
     await sleep(400)
     await shot(`ask-mark-more-${state}`)
     await scrollTo('.gh-c', 'kept range')
     await sleep(400)
     await press('.gh-thread button', '질문')
     await until("document.activeElement.matches('.gh-thread .gh-ask textarea')")
-    await is('.gh-thread .gh-ask .gh-hint', agent('claude.svg', 'Claude'), 'a question about a thread')
+    await is('.gh-thread .gh-ask .composer-label', agent('claude.svg', 'Claude'), 'a question about a thread')
     await shot(`ask-mark-thread-${state}`)
     // Reopened without a running session: the closed one that a question resumes comes before the chosen agent.
     for (const [next, want, why] of [['{"next":"codex"}', agent('codex.svg', 'Codex'), 'closed'], ['{}', nobody, 'unread']]) {
@@ -18882,7 +18890,7 @@ if (process.argv[5] === 'gh') {
       const hit = async (k, code, n, more = {}) => { for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: k, code, windowsVirtualKeyCode: n, ...(type === 'keyDown' ? more : {}) }) }
       const enter = () => hit('Enter', 'Enter', 13, { text: '\r' })
       const byKeys = () => key('Shift', 'ShiftLeft') // whatever was clicked before
-      const named = async (name) => (await byKeys(), ev(`(() => { const b = [...document.querySelectorAll('${thread} button, .gh-submit button')].find(b => b.textContent.trim() === ${JSON.stringify(name)}); b?.focus({ preventScroll: true }); return !!b && document.activeElement === b })()`))
+      const named = async (name) => (await byKeys(), ev(`(() => { const b = [...document.querySelectorAll('${thread} button, .gh-submit button')].find(b => (b.ariaLabel ?? b.textContent.trim()) === ${JSON.stringify(name)}); b?.focus({ preventScroll: true }); return !!b && document.activeElement === b })()`))
       const on = async (test, what) => {
         await sleep(1200)
         const [ok, where] = await ev(`((e) => [${test}, e === document.body ? 'body' : e.outerHTML.slice(0, 160)])(document.activeElement)`)
@@ -18898,8 +18906,11 @@ if (process.argv[5] === 'gh') {
       await on(`e.matches('${thread} .gh-edit textarea')`, 'editing a comment')
       assert.ok(await named('취소'))
       await enter()
-      await on(`e.closest('${thread}') && e.textContent === '수정'`, 'leaving the edit')
+      await on(`e.closest('${thread}') && e.ariaLabel === '수정'`, 'leaving the edit')
       assert.ok(await named('삭제'))
+      await enter()
+      await on(`e.matches('${thread} [data-cancel-delete]')`, 'the delete confirmation focuses Cancel')
+      await ev(`document.querySelector('${thread} [data-confirm-delete]:not([inert] *)').focus()`)
       await enter()
       await on(`!!e.closest('${thread}')`, 'deleting a comment')
       assert.ok(await named('질문'))
@@ -20914,7 +20925,7 @@ if (process.argv[5] === 'starting') {
       const sign = document.querySelector('.bar .starting')?.textContent
       if (sign && window.__signs.at(-1) !== sign) window.__signs.push(sign)
       for (const el of document.querySelectorAll('[aria-disabled="true"]')) window.__off.push(el.dataset.anchor ?? el.className)
-      if (!sign || sign.startsWith('준비 중')) for (const [name, controls] of [['에이전트', '.top .agent-picker-control > button'], ['GitHub', '.gh-viewed input:not(:disabled), .frow .cb input, .gh-thread [data-write]:not(:disabled, .link:not(.danger))']])
+      if (!sign || sign.startsWith('준비 중')) for (const [name, controls] of [['에이전트', '.top .agent-picker-control > button'], ['GitHub', '.gh-viewed input:not(:disabled), .frow .cb input, .gh-thread [data-write]:not(:disabled, [data-anchor^="edit."])']])
         for (const el of document.querySelectorAll(controls)) if (isOff(el) !== !!sign?.includes(name)) window.__apart.push([sign, el.className, el.textContent])
       for (const { target, addedNodes } of changes) if (target.matches?.('.question-status')) for (const x of addedNodes) if (x.textContent.includes('준비 중')) window.__said.push(x.textContent)
     }).observe(document, { childList: true, subtree: true })
@@ -20989,7 +21000,7 @@ if (process.argv[5] === 'starting') {
   const due = () => ev("(window.__due(), new Promise((ok) => setTimeout(ok, 50)))")
   // Where everything else is: the page above the bar, the counts and the button.
   const places = () => ev(`['.diff', '.bar', '.bar .send'].map((x) => { const { x: left, y, width, height } = document.querySelector(x).getBoundingClientRect(); return [left, y, width, height].map(Math.round).join() })`)
-  const AGENT = '[data-anchor="header.agent"]', PICK = '.top .agent-picker-toggle', VIEWED = '.gh-viewed input', LIST = '.frow .cb input', RESOLVE = '.gh-thread .gh-foot > .gh-row [data-write]', REPLY = '.gh-reply [data-write]'
+  const AGENT = '[data-anchor="header.agent"]', PICK = '.top .agent-picker-toggle', VIEWED = '.gh-viewed input', LIST = '.frow .cb input', RESOLVE = '.gh-thread .gh-foot > .gh-row [data-write]:not([data-send])', REPLY = '.gh-thread [data-send^="reply:"]'
   /** Each control as [off, how it looks]. */
   const looks = (...at) => ev(`${JSON.stringify(at)}.map((x) => { const el = document.querySelector(x); return [el.getAttribute('aria-disabled'), getComputedStyle(el.closest('label') ?? el).opacity] })`)
   const OFF = ['true', '0.5'], ON = [null, '1']
@@ -21084,6 +21095,7 @@ if (process.argv[5] === 'starting') {
   await wait(`!!document.querySelector('.gh-viewed input:not(:disabled)')`)
   await sleep(500)
   await press('.gh-reply .one-line') // the reply box, one line until it is pressed
+  await cdp('Input.insertText', { text: 'A reply while the PR loads' })
   assert.deepEqual(await looks(VIEWED, RESOLVE, REPLY), [ON, ON, ON])
   await press(VIEWED)
   assert.match(await flashed(), /GitHub를 아직 불러오지 않았어요/, 'refused at once, with the reason')
@@ -21114,7 +21126,7 @@ if (process.argv[5] === 'starting') {
 
   // A thread without a line in the diff is drawn whole in the Conversation tab and kept between draws: drawn before the sign,
   // it still goes off with it, and drawn beside the sign, it goes on again.
-  const WHOLE = '.conv-item[data-id="PRRT_many0"]', ITS = [`${WHOLE} .gh-foot > .gh-row [data-write]`, `${WHOLE} .danger[data-write]`]
+  const WHOLE = '.conv-item[data-id="PRRT_many0"]', ITS = [`${WHOLE} .gh-foot > .gh-row [data-write]:not([data-send])`, `${WHOLE} [data-anchor^="delete."]`]
   for (const early of [true, false]) for (const gh of [undefined, 'gh.err.network']) {
     const name = `the Conversation tab opened ${early ? 'before' : 'beside'} the sign, ${gh ? 'a failed read' : 'an answer'}`
     await open({ kept: true, hold: ['gh'], gh }, { many: '1' })

@@ -203,9 +203,11 @@ function Foot({ x, tab, mine, canReply, children }: { x: GhThread; tab: boolean;
   // A card with no follow-up of its own (its last answer is late, or its change waits for the person) leaves asking to the foot.
   // Length first: a card whose only question just failed to send has none for one draw.
   const answered = mine.some((a) => takesMore(a) || (a.turns.length > 1 && a.turns.at(-1)!.answer === undefined && !a.turns.at(-1)!.late))
-  const reply = () => {
+  const reply = (button?: HTMLButtonElement) => {
     const text = draftOf(replyKey)
-    if (text) void write(on, 'reply', { op: 'reply', threadId: x.id, body: text }, replyKey)
+    if (!text) return
+    button?.focus({ preventScroll: true })
+    void write(on, 'reply', { op: 'reply', threadId: x.id, body: text }, replyKey)
   }
   const openAsk = () => {
     showBox(x.id, x.id, `ask:${x.id}`)
@@ -243,7 +245,7 @@ function Foot({ x, tab, mine, canReply, children }: { x: GhThread; tab: boolean;
           <span className="spacer composer-reply-spacer" />
           <BusyBtn needs="pr" className="btn sm primary composer-reply-send" busy={on.inflight?.key === replyKey} disabled={!!busy} data-write="" data-send={replyKey}
             title={t(pending ? 'gh.replyPendingHint' : 'gh.replyNowHint')} aria-description={t(pending ? 'gh.replyPendingHint' : 'gh.replyNowHint')}
-            onClick={reply}>{t('gh.reply')}</BusyBtn>
+            onClick={(e) => reply(e.currentTarget)}>{t('gh.reply')}</BusyBtn>
         </>}
       </div>
     </div>
