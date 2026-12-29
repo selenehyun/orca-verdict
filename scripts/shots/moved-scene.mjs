@@ -55,7 +55,8 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, mode, name, logs 
       })
     })()`)
   }
-  const blue = ['blue', 'blue', 'blue', 'blue'], changed = (color) => ['blue', 'plain', 'plain', color], other = (color) => ['plain', 'plain', 'plain', color]
+  const edge = (side) => side === 'old' ? 'red' : 'green'
+  const blue = (side) => [edge(side), 'blue', 'blue', 'blue'], changed = (color, side) => [edge(side), 'plain', 'plain', color], other = (color) => ['plain', 'plain', 'plain', color]
   const total = 'src/checkout/total.ts:10', rates = 'src/shipping/rates.ts:12'
 
   /** A block that lost a line on its way into a new file, then new code, then a second block, as a person met it: the title spoke of the old place's
@@ -122,7 +123,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, mode, name, logs 
     if (!split && process.env.WRAP === 'on') for (const [path, side] of [[from, 'old'], [to, 'new']]) {
       await show(path)
       await capture(`wrapped-${side}`)
-      for (const text of ['const guard', 'only the owner', 'already paid', 'retry: false', 'return showForm']) assert.deepEqual(await line(path, text, side), blue, `${path}: ${text}`)
+      for (const text of ['const guard', 'only the owner', 'already paid', 'retry: false', 'return showForm']) assert.deepEqual(await line(path, text, side), blue(side), `${path}: ${text}`)
     }
     // The other end, and one with all three: the words go to the first line that changed, and on to the next.
     await show(from)
@@ -327,8 +328,8 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, mode, name, logs 
   assert.ok(await ev(`(() => { const at = document.querySelector('[data-anchor="moved.old.${total}"]'), b = at.closest('.moved-title').querySelector('b'); return b.scrollWidth <= b.clientWidth || at.offsetWidth < 66 })()`), 'the place gives way before the name')
   await capture('from')
   const lines = (kept, side, path, changedLine, color) => async () => {
-    for (const text of kept) assert.deepEqual(await line(path, text, side), blue, `a moved line is blue from end to end: ${text}`)
-    if (changedLine) assert.deepEqual(await line(path, changedLine, side), changed(color), 'a line changed on the way keeps its colour, beside the bar')
+    for (const text of kept) assert.deepEqual(await line(path, text, side), blue(side), `a moved line is blue from end to end: ${text}`)
+    if (changedLine) assert.deepEqual(await line(path, changedLine, side), changed(color, side), 'a line changed on the way keeps its colour, beside the bar')
   }
   const body = ['What a parcel costs', 'function shippingCost', 'const weight = lines', 'const rate = REGION', 'if (weight === 0)', 'const cost = rate', 'return roundTo']
   await lines(body, 'old', 'src/checkout/total.ts', 'Math.ceil(weight / 500)', 'red')()
@@ -424,7 +425,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, mode, name, logs 
     const over = [...file.querySelectorAll('.editor.modified .view-overlays > div > div')].filter((x) => { const b = x.getBoundingClientRect(); return b.top < y && b.bottom > y && b.width && !/, 0\\)$| 0\\)$/.test(getComputedStyle(x).backgroundColor) })
     return over.map((x) => ['moved-line', 'hot-line'].find((c) => x.classList.contains(c)) ?? x.className)
   })()`), ['moved-line', 'hot-line'])
-  if (wide) assert.deepEqual(await line('src/format/money.ts', 'const grouped', 'new'), blue)
+  if (wide) assert.deepEqual(await line('src/format/money.ts', 'const grouped', 'new'), blue('new'))
   if (wide) assert.deepEqual(await line('src/format/money.ts', 'class Money', 'new'), other('green'))
   assert.deepEqual(await ev(`[...document.querySelectorAll('.file-head')].map((x) => x.querySelector('.plus').textContent + x.querySelector('.minus').textContent)`),
     ['+3−12', '+13−0', '+9−9', '+0−8', '+12−0'], 'the counts stay')
