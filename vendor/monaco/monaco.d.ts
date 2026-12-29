@@ -152,7 +152,7 @@ export declare namespace editor {
     onMouseMove(listener: (e: IEditorMouseEvent) => void): IDisposable
     onMouseLeave(listener: (e: IEditorMouseEvent) => void): IDisposable
     /** `source`: 'mouse', 'keyboard', 'api', … */
-    onDidChangeCursorSelection(listener: (e: { selection: ISelection; source: string }) => void): IDisposable
+    onDidChangeCursorSelection(listener: (e: { selection: ISelection; oldSelections: ISelection[] | null; source: string }) => void): IDisposable
     getSelection(): ISelection | null
     getSelections(): ISelection[] | null
     onDidFocusEditorText(listener: () => void): IDisposable

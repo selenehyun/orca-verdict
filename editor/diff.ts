@@ -884,22 +884,32 @@ function commentWidget(s: Section, path: string, ed: monaco.editor.ICodeEditor, 
     return { anchor, end }
   }
   /** The end of the selection that the person moves stays where it is on screen while lines open above it (`no`: its number then). */
-  const hold = (line: number, no?: number) => {
-    const y = s.track.getBoundingClientRect().top + ed.getTopForLineNumber(line)
+  const hold = (line: number, no?: number, before?: number) => {
+    const track = s.track.getBoundingClientRect().top
+    const y = track + ed.getTopForLineNumber(line)
     const { top, height } = roomIn(s, true)
     // By these keys the page follows the caret past an edge (byKey), and any hold would take that back.
-    if (/^(Arrow|Home|End|Page)/.test(pressed) && (y < top || y + lineHeight() > top + height)) return
+    if (/^(Arrow|Home|End|Page)/.test(pressed)) {
+      if (y < top || y + lineHeight() > top + height) return
+    } else if (before) {
+      // Select All extends the selection to the end of the file. Keep the line the caret was on.
+      const read = track + ed.getTopForLineNumber(before)
+      if (read >= top && read + lineHeight() <= top + height) return holdDiff({ s, view, line: before })
+    }
     holdDiff(y >= top && y < top + height ? { s, view, line, no } : undefined)
   }
   /** The rows of formatting changes in the selection open, and it goes on over their lines. */
-  const openSelected = (source: string) => {
+  const openSelected = (source: string, before?: number) => {
     const sel = ed.getSelection()
-    if (!sel || !ed.getModel()) return
+    const model = ed.getModel()
+    if (!sel || !model) return
     const end = lastLine(sel)
     const down = sel.positionLineNumber === sel.endLineNumber && sel.positionColumn === sel.endColumn
     const rows = standIns(s, view, sel.startLineNumber, end)
     if (!rows.length) return
-    hold(sel.positionLineNumber, rows.find((x) => x.at === sel.positionLineNumber)?.span[view][down ? 1 : 0])
+    const all = sel.startLineNumber === 1 && sel.startColumn === 1 && sel.endLineNumber === model.getLineCount()
+      && sel.endColumn === model.getLineMaxColumn(sel.endLineNumber)
+    hold(sel.positionLineNumber, rows.find((x) => x.at === sel.positionLineNumber)?.span[view][down ? 1 : 0], all ? before : undefined)
     const at = openRows(s, path, view, sel.startLineNumber, end)!
     const [from, to] = [at({ lineNumber: sel.startLineNumber, column: sel.startColumn }), at({ lineNumber: sel.endLineNumber, column: sel.endColumn }, end === sel.endLineNumber)]
     const [start, here] = down ? [from, to] : [to, from]
@@ -925,9 +935,10 @@ function commentWidget(s: Section, path: string, ed: monaco.editor.ICodeEditor, 
     // 'modelChange': the rows were folded again under a selection. Code moves under no pressed pointer.
     if (over && !opening && e.source !== 'modelChange') {
       opening = true
+      const before = e.source === 'keyboard' ? e.oldSelections?.[0]?.positionLineNumber : undefined
       const go = () => {
         for (const type of ['pointerup', 'pointercancel']) removeEventListener(type, go, true)
-        setTimeout(() => (openSelected(e.source), (opening = false)))
+        setTimeout(() => (openSelected(e.source, before), (opening = false)))
       }
       if (e.source !== 'mouse') go()
       else for (const type of ['pointerup', 'pointercancel']) addEventListener(type, go, true)

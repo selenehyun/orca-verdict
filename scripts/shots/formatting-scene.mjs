@@ -413,11 +413,13 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
   // A selection over a row, by drag or by key, opens it and goes on over the code in it. The end that was moved stays where it is.
   await closeSettings()
   await cdp('Emulation.setDeviceMetricsOverride', { width: await ev('innerWidth'), height: 900, deviceScaleFactor: 1, mobile: false })
-  const point = (text, end = false, side = 'modified') => wait(`(() => {
+  const point = (text, end = false, side = 'modified', visible = false) => wait(`(() => {
     const l = [...document.querySelectorAll('.editor.${side} .view-line')].find((x) => x.textContent.replaceAll('\\u00a0', ' ').includes(${JSON.stringify(text)}) && x.checkVisibility())
     if (!l) return
     const spans = [...l.querySelectorAll('span span')].map((x) => x.getBoundingClientRect())
-    return [${end} ? Math.min(spans.at(-1).right, innerWidth - 24) : Math.max(spans[0].left + 1, l.closest('.editor-scrollable').getBoundingClientRect().left + 1), spans[0].top + spans[0].height / 2]
+    const x = ${end} ? Math.min(spans.at(-1).right, innerWidth - 24) : Math.max(spans[0].left + 1, l.closest('.editor-scrollable').getBoundingClientRect().left + 1)
+    const y = spans[0].top + spans[0].height / 2
+    return (!${visible} || document.elementFromPoint(x, y)?.closest('.view-line') === l) && [x, y]
   })()`)
   const refold = async () => {
     await openSettings()
@@ -477,16 +479,15 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
     await sleep(300)
     await ev(`(() => {
       const d = document.querySelector('main.diff'), box = d.getBoundingClientRect(), row = document.querySelector('${body}').getBoundingClientRect()
-      d.scrollTop += ${key === 'ArrowDown'} ? row.top - box.bottom + 50 : row.bottom - box.top - document.querySelector('.file-head').offsetHeight - 50
+      d.scrollTop += ${key === 'ArrowDown'} ? row.top - Math.min(box.bottom, innerHeight) + 50 : row.bottom - box.top - document.querySelector('.file-head').offsetHeight - 50
     })()`)
-    await sleep(300)
-    await click(...await point(key === 'ArrowDown' ? 'export function schedule' : 'queue(invoice.email, text, early)', false, side))
+    await click(...await point(key === 'ArrowDown' ? 'export function schedule' : 'queue(invoice.email, text, early)', false, side, true))
     for (let i = 0; i < 4; i++) { await press(key, key, code, 8); await sleep(35) }
     await expanded(body, true)
     await sleep(900)
     assert.ok(await ev(`(() => {
       const d = document.querySelector('main.diff').getBoundingClientRect(), caret = document.querySelector('.editor.${side} .cursors-layer .cursor').getBoundingClientRect()
-      return caret.height > 0 && caret.top >= d.top - 1 && caret.bottom <= d.bottom + 1 // the page scrolls by a rounded height
+      return caret.height > 0 && caret.top >= d.top - 1 && caret.bottom <= Math.min(d.bottom, innerHeight) + 1 // the page scrolls by a rounded height
     })()`), `the caret is in view after ${key} past the edge, ${side} side`)
   }
   await cdp('Emulation.setDeviceMetricsOverride', { width: await ev('innerWidth'), height: 900, deviceScaleFactor: 1, mobile: false })
@@ -495,8 +496,7 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
   await cdp('Emulation.setDeviceMetricsOverride', { width: await ev('innerWidth'), height: 420, deviceScaleFactor: 1, mobile: false })
   await sleep(300)
   await ev(`(() => { const d = document.querySelector('main.diff'); d.scrollTop += document.querySelector('${body}').getBoundingClientRect().bottom - d.getBoundingClientRect().top })()`)
-  await sleep(300)
-  await click(...await point("log('close'"))
+  await click(...await point("log('close'", false, 'modified', true))
   await sleep(300)
   const read = (await point("log('close'"))[1]
   for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: 'a', code: 'KeyA', windowsVirtualKeyCode: 65, modifiers: process.platform === 'darwin' ? 4 : 2, commands: type === 'keyDown' ? ['selectAll'] : [] })
