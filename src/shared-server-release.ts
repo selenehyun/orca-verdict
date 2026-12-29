@@ -14,7 +14,7 @@ const PROTOCOL = 1
 const DAY = 86_400_000
 const MAX = 64 * 1024 * 1024
 class Unavailable extends Error {}
-export class InvalidInstall extends Error {}
+class InvalidInstall extends Error {}
 const VERSION = /^(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})$/
 export function sharedServerEnv(path: string) {
   return { ...process.env, PATH: dirname(path) + ':' + pathOr(process.env.PATH) }
@@ -269,11 +269,13 @@ export function sharedServerRelease(options: {
       throw new Error('Release asset unavailable')
     return { name: file, size: asset.size, sha256: asset.sha256, version: manifest.version }
   }
-  async function install(release: Release, signal: AbortSignal, progress?: (n: number) => void) {
+  async function download(release: Release, signal: AbortSignal, progress?: (n: number) => void) {
     const contents = await bytes(ROOT + '/download/v' + release.version + '/' + release.name, release.size, signal, request, progress)
     if (contents.length !== release.size || digest(contents) !== release.sha256)
       throw new Error('Release checksum or size differs')
-    const binary = await new Promise<Uint8Array>((ok, no) => gunzip(contents, { maxOutputLength: MAX * 2 }, (error, result) => error ? no(error) : ok(result)))
+    return new Promise<Uint8Array>((ok, no) => gunzip(contents, { maxOutputLength: MAX * 2 }, (error, result) => error ? no(error) : ok(result)))
+  }
+  async function install(release: Release, binary: Uint8Array, signal: AbortSignal) {
     signal.throwIfAborted()
     const temp = await mkdtemp(join(directory, 'server-'))
     try {
@@ -315,34 +317,41 @@ export function sharedServerRelease(options: {
     if (checking || updateAt + DAY > clock()) return checking
     updateAt = clock()
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(120_000)])
-    checking = locked(async () => {
-      const state = await read()
-      if (!state.consent || (state.checked ?? 0) + DAY > updateAt) return
-      signal.throwIfAborted()
-      state.checked = updateAt
-      await save(state)
+    checking = (async () => {
+      const epoch = await locked(async () => {
+        const state = await read()
+        if (!state.consent || (state.checked ?? 0) + DAY > updateAt) return
+        signal.throwIfAborted()
+        state.checked = updateAt
+        await save(state)
+        return state.epoch ?? 0
+      })
+      if (epoch === undefined) return
       const release = await latest(signal)
-      const newest = await validSelection(state)
-      if (newest && !newer(release.version, newest.version) || await global()) return
-      state.pending = await install(release, signal)
-      await save(state)
-      await clean(state)
-    }).catch(() => {}).finally(() => { checking = undefined })
+      const state = await read()
+      const wanted = selected(state)
+      if (wanted && !newer(release.version, wanted.version) && await locked(async () => {
+        const newest = await validSelection(await read())
+        return newest && !newer(release.version, newest.version)
+      })) return
+      if (await global()) return
+      const staged = await install(release, await download(release, signal), signal)
+      await locked(async () => {
+        const state = await read()
+        if (!state.consent || (state.epoch ?? 0) !== epoch || await global()) return
+        const newest = await validSelection(state)
+        if (newest && !newer(release.version, newest.version)) return
+        state.pending = staged
+        await save(state)
+        await clean(state)
+      })
+    })().catch(() => {}).finally(() => { checking = undefined })
     return checking
   }
   return {
     enabled: () => enabled,
     exclude(checkout: string) { if (checkouts.size < 64) checkouts.add(checkout) },
     launchEnv(path: string) { return programEnv(excluded(), sharedServerEnv(path)) },
-    async changed(choice: SharedServerChoice) {
-      try {
-        const installed = await global()
-        if (choice.installed || installed) return installed !== choice.path
-        const state = await read()
-        return !state.consent || locationOf(selected(state)) !== choice.path ||
-          !await lstat(choice.path).then((info) => info.isFile(), () => false)
-      } catch { return true }
-    },
     async tick() {
       if (!available || !await lstat(directory).then(() => true, () => false)) return
       const state = await locked(async () => {
@@ -352,17 +361,18 @@ export function sharedServerRelease(options: {
       })
       if (state.consent && enabled && !await global()) await background()
     },
-    async choose(): Promise<SharedServerChoice | undefined> {
+    async choose(failed?: SharedServerChoice): Promise<SharedServerChoice | undefined> {
       if (!available || !enabled) return
       const installed = await global()
-      if (installed) {
+      if (installed && installed !== failed?.path) {
         try { return await inspect(installed, true) }
-        catch { status = { state: 'incompatible' }; return }
+        catch { status = { state: 'incompatible' } }
       }
       const state = await read()
       if (!state.consent) return
-      const install = selected(state)
-      if (install) {
+      const preferred = selected(state)
+      const install = locationOf(preferred) === failed?.path ? state.current : preferred
+      if (install && location(install) !== failed?.path) {
         const path = location(install)
         return { path, version: install.version, installed: false, home: dirname(path) }
       }
@@ -376,8 +386,8 @@ export function sharedServerRelease(options: {
         if (choice.installed) {
           if (await global() !== choice.path) throw new Error('Installed server changed')
         } else {
-          const install = selected(state)
-          if (!state.consent || !install || location(install) !== choice.path) throw new Error('Downloaded server changed')
+          const install = [state.pending, state.current].find((entry) => locationOf(entry) === choice.path)
+          if (!state.consent || !install) throw new Error('Downloaded server changed')
           if (!await validate(state, install)) throw new InvalidInstall('Check the folder and the file before starting it')
         }
         const connection = await dial()
@@ -427,15 +437,14 @@ export function sharedServerRelease(options: {
       status = { state: 'checking' }
       running = (async () => {
         const snapshot = await read()
-        await locked(async () => {
+        let staged: Install | undefined
+        const apply = () => locked(async (): Promise<'confirm' | 'download' | void> => {
           const state = await read()
           signal.throwIfAborted()
-          const confirm = async () => {
+          const confirm = () => {
             localPlan = undefined
             planEpoch = state.epoch ?? 0
-            plan = await latest(signal)
-            signal.throwIfAborted()
-            status = { state: 'confirm', version: plan.version, size: plan.size, sha256: plan.sha256 }
+            return 'confirm' as const
           }
           const ready = async (choice: { version: string; installed: boolean }) => {
             signal.throwIfAborted()
@@ -475,9 +484,8 @@ export function sharedServerRelease(options: {
             let chosen = current
             if (!current || newer(accepted.version, current.version) ||
                 current.version === accepted.version && current.asset !== accepted.sha256) {
-              state.current = chosen = await install(accepted, signal, (received) => {
-                status = { state: 'download', ...accepted, received }
-              })
+              if (!staged) return 'download'
+              state.current = chosen = staged
               delete state.pending
             }
             signal.throwIfAborted()
@@ -500,6 +508,17 @@ export function sharedServerRelease(options: {
           }
           return confirm()
         })
+        let next = await apply()
+        if (next === 'download' && accepted) {
+          const binary = await download(accepted, signal, (received) => { status = { state: 'download', ...accepted, received } })
+          staged = await install(accepted, binary, signal)
+          next = await apply()
+        }
+        if (next === 'confirm') {
+          plan = await latest(signal)
+          signal.throwIfAborted()
+          status = { state: 'confirm', version: plan.version, size: plan.size, sha256: plan.sha256 }
+        }
       })().catch((error) => { enabled = false; status = error instanceof Unavailable ? { state: 'unavailable' } : { state: 'failed', reason } })
         .finally(() => { running = undefined })
       if (action !== 'accept') await running

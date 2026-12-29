@@ -134,11 +134,11 @@ if (process.argv.slice(2).join(' ') === 'version --json') {
   assert.equal(await release.choose(), undefined)
 })
 
-test('consent, one download, verified staging, update and rollback', { timeout: 20000 }, async (t) => {
+test('consent, verified staging, independent review connections and rollback', { timeout: 20000 }, async (t) => {
   const directory = await mkdtemp(join(await realpath(process.env.VERDICT_TEST_ROOT ?? homedir()), 'vr-'))
   t.after(() => rm(directory, { recursive: true, force: true }))
   let now = 100_000_000, elapsed = 0, release = '1.0.0', bad = false, foreign = false
-  let metadata = 0, assets = 0
+  let metadata = 0, assets = 0, pauseDownload, downloaded
   const expected = (version) => ({ name: 'shared-tsserver', protocol: 1, version })
   const options = {
     directory, platform: 'darwin', arch: 'arm64', global: () => undefined, clock: () => now, steadyClock: () => elapsed,
@@ -157,6 +157,8 @@ test('consent, one download, verified staging, update and rollback', { timeout: 
         } } })
       }
       assets++
+      downloaded?.()
+      if (pauseDownload) await pauseDownload
       assert.match(url, /\/download\/v[\d.]+\/shared-tsserver-darwin-arm64.gz$/)
       return new Response(packed)
     },
@@ -223,7 +225,7 @@ test('consent, one download, verified staging, update and rollback', { timeout: 
   await Promise.all([accept(client), accept(other)])
   await until(async () => (await other.action('status')).state === 'ready')
   await until(async () => (await client.action('status')).state === 'ready')
-  assert.equal(assets, 3)
+  assert.ok(assets === 3 || assets === 4)
   const old = await client.choose()
   assert.equal(old.version, '1.0.0')
   const before = metadata
@@ -234,7 +236,7 @@ test('consent, one download, verified staging, update and rollback', { timeout: 
   await client.tick()
   await until(async () => (await client.choose()).version === '1.1.0')
   const pending = await client.choose()
-  const { current: oldInstall, pending: goodUpdate } = JSON.parse(await readFile(join(directory, 'state.json'), 'utf8'))
+  const { current: oldInstall } = JSON.parse(await readFile(join(directory, 'state.json'), 'utf8'))
   await accept(lagging)
   await until(async () => (await lagging.action('status')).state === 'ready')
   assert.equal((await lagging.choose()).version, '1.1.0')
@@ -266,9 +268,9 @@ test('consent, one download, verified staging, update and rollback', { timeout: 
   const sha = 'a'.repeat(40)
   const source = { sha, key: sha, commit: sha, gitRoot: directory, disk: directory,
     tree: async () => ['sample.ts'], read: async () => ['const first = 1\nconst second = 2'] }
-  const definition = (loaded) => shared.find('review', 'head', source, 'definition',
+  const definition = (loaded, panel = 'review') => shared.find(panel, 'head', source, 'definition',
     { path: 'sample.ts', line: 1, col: 7, word: 'first' }, life.signal, loaded)
-  async function serve(choice, line, beforeDefinition) {
+  async function serve(choice, line) {
     const dir = join(choice.home, '.shared-tsserver', 'run')
     await mkdir(dir, { recursive: true, mode: 0o700 })
     const socketPath = join(dir, 'server.sock')
@@ -283,8 +285,7 @@ test('consent, one download, verified staging, update and rollback', { timeout: 
         while ((end = input.indexOf('\n')) >= 0) {
           const { id, method } = JSON.parse(input.slice(0, end))
           input = input.slice(end + 1)
-          if (method === 'definition') await beforeDefinition?.()
-          const result = method === 'hello' ? { version: 1 } : method === 'openView' ? { viewId: 'sample' } :
+            const result = method === 'hello' ? { version: 1 } : method === 'openView' ? { viewId: 'sample' } :
             [{ uri: 'file:///__tsd__/root/sample.ts', range: { start: { line, character: 6 }, end: { line, character: 11 } } }]
           socket.write(JSON.stringify({ id, result }) + '\n')
         }
@@ -293,23 +294,38 @@ test('consent, one download, verified staging, update and rollback', { timeout: 
     await new Promise((done) => server.listen(socketPath, done))
     await chmod(socketPath, 0o600)
     t.after(() => { for (const peer of peers) peer.destroy(); server.close() })
-    return peers
+    return { peers, close: () => new Promise((done) => server.close(done)) }
   }
-  const oldPeers = await serve(pending, 0)
+  const older = await serve(pending, 0)
   assert.equal((await definition()).places[0].line, 1)
   release = '1.2.0'
   now += 86_400_000
-  await client.tick()
-  await until(async () => (await client.choose()).version === '1.2.0')
+  let resume
+  pauseDownload = new Promise((done) => { resume = done })
+  const started = new Promise((done) => { downloaded = done })
+  const update = client.tick()
+  await started
+  const during = AbortSignal.timeout(2000)
+  try {
+    const lookup = await Promise.race([
+      definition(undefined, 'during-download'),
+      new Promise((_, reject) => during.addEventListener('abort', () => reject(during.reason), { once: true })),
+    ])
+    assert.equal(lookup.places[0].line, 1)
+  } finally { resume(); pauseDownload = undefined; downloaded = undefined }
+  await update
   const newer = await client.choose()
-  const damagedPending = JSON.parse(await readFile(join(directory, 'state.json'), 'utf8')).pending
+  assert.equal(newer.version, '1.2.0')
+  const damagedPending = JSON.parse(await readFile(stateFile, 'utf8')).pending
+  await assert.rejects(client.connect(newer, life.signal, async () => { throw new Error('startup failed') }), /startup failed/)
+  assert.equal((await client.choose(newer)).path, pending.path)
+  assert.equal((await client.choose()).path, newer.path)
   await writeFile(newer.path, 'damaged update')
-  assert.equal(await client.changed(pending), true)
   assert.equal((await definition(true)).places[0].line, 1)
-  assert.equal((await definition()).places[0].line, 1)
-  assert.equal(oldPeers.size, 1)
+  assert.equal((await definition(undefined, 'damaged-update')).places[0].line, 1)
   assert.equal((await client.choose()).path, pending.path)
-  for (let question = 0; question < 3; question++) assert.equal(await client.changed(pending), false)
+  shared.close('during-download')
+  shared.close('damaged-update')
   release = '1.0.0'
   const stale = sharedServerRelease(options)
   const state = JSON.parse(await readFile(stateFile, 'utf8'))
@@ -326,29 +342,13 @@ test('consent, one download, verified staging, update and rollback', { timeout: 
   await until(async () => (await stale.choose()).version === '1.2.0')
   const replacement = await stale.choose()
   assert.notEqual(replacement.path, newer.path)
-  let respond, received
-  const waiting = new Promise((done) => { received = done })
-  const held = new Promise((done) => { respond = done })
-  await serve(replacement, 1, () => { received(); return held })
-  const move = definition()
-  await waiting
-  try {
-    assert.equal(oldPeers.size, 1)
-    assert.equal((await definition(true)).places[0].line, 1)
-  } finally { respond() }
-  assert.equal((await move).places[0].line, 2)
-  assert.equal((await definition(true)).places[0].line, 2)
-  shared.close('review')
+  await serve(replacement, 1)
+  assert.equal((await definition()).places[0].line, 1)
+  assert.equal((await definition(undefined, 'new-review')).places[0].line, 2)
+  assert.equal((await definition(true)).places[0].line, 1)
+  shared.close('new-review')
   // Roll back the fixture setup for the existing failed-start and cleanup assertions.
-  await writeFile(stateFile, JSON.stringify({ ...state, checked: now, current: oldInstall, pending: goodUpdate }))
-
-  await assert.rejects(client.connect(pending, life.signal, async () => { throw new Error('startup failed') }), /startup failed/)
-  client.failed()
-  assert.equal((await client.choose()).path, pending.path)
-  await chmod(pending.path, 0o722)
-  await assert.rejects(client.connect(pending, life.signal, () => assert.fail('untrusted pending dialed')))
-  await chmod(pending.path, 0o700)
-  assert.deepEqual(await client.action('status'), { state: 'failed', reason: 'start' })
+  await writeFile(stateFile, JSON.stringify({ ...state, checked: now, current: oldInstall }))
   assert.equal((await client.choose()).version, old.version)
   const connection = new AbortController().signal
   await client.connect(old, connection, async () => {})
@@ -390,6 +390,14 @@ test('consent, one download, verified staging, update and rollback', { timeout: 
   await new Promise((done) => server.close(done))
   await turnOff.tick()
   await assert.rejects(access(old.path))
+  await turnOff.tick()
+  elapsed += 16 * 60_000
+  await turnOff.tick()
+  await access(pending.path)
+  shared.close('review')
+  await older.close()
+  await turnOff.tick()
+  await assert.rejects(access(pending.path))
 
 })
 

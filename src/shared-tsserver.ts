@@ -1,4 +1,4 @@
-import { InvalidInstall, type SharedServerChoice, type sharedServerRelease } from './shared-server-release'
+import { type SharedServerChoice, type sharedServerRelease } from './shared-server-release'
 import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { connect, type Socket } from 'node:net'
@@ -162,7 +162,6 @@ function location(at: Location) {
 
 export function sharedTypeScript(life: AbortSignal, log: (text: string) => void, release: ReturnType<typeof sharedServerRelease>) {
   if (!release || !['darwin', 'linux'].includes(process.platform)) return
-  let active: SharedServerChoice | undefined
   let warming: Promise<void> | undefined
   const launching = new Set<string>()
   async function connectServer(stop: AbortSignal, executable: string, home: string) {
@@ -179,7 +178,6 @@ export function sharedTypeScript(life: AbortSignal, log: (text: string) => void,
           const child = spawn(executable, ['serve'], { cwd: homedir(), env: { ...release.launchEnv(executable), HOME: home }, detached: true, stdio: 'ignore' })
           const closed = () => {
             launching.delete(path)
-            if (active?.path === executable) active = undefined
           }
           child.on('error', closed)
           child.on('exit', closed)
@@ -199,11 +197,12 @@ export function sharedTypeScript(life: AbortSignal, log: (text: string) => void,
     }
   }
 
-  async function client(stop: AbortSignal, keep?: SharedServerChoice) {
+  async function client(stop: AbortSignal) {
     if (!release?.enabled()) throw new ServerError('NOT_READY')
+    let failed: SharedServerChoice | undefined
     for (let attempt = 0; attempt < 2; attempt++) {
-      const choice = await release.choose()
-      if (!choice || choice.path === keep?.path) throw new ServerError('NOT_READY')
+      const choice = await release.choose(failed)
+      if (!choice) throw new ServerError('NOT_READY')
       let conn
       try {
         conn = await release.connect(choice, stop, async () => {
@@ -217,23 +216,23 @@ export function sharedTypeScript(life: AbortSignal, log: (text: string) => void,
       catch (error) {
         if (stop.aborted) throw error
         release.failed()
-        if (!(error instanceof InvalidInstall) || attempt) throw error
+        if (attempt) throw error
+        failed = choice
         continue
       }
       if (stop.aborted) {
         conn.close()
         stop.throwIfAborted()
       }
-      active = choice
-      return { socket: conn, choice }
+      return conn
     }
     throw new ServerError('NOT_READY')
   }
 
   let warmStop = new AbortController()
   function warm() {
-    if (active || warming || !release.enabled()) return
-    warming = client(AbortSignal.any([life, warmStop.signal])).then(({ socket }) => socket.close(), () => {}).finally(() => { warming = undefined })
+    if (panels.size || warming || !release.enabled()) return
+    warming = client(AbortSignal.any([life, warmStop.signal])).then((socket) => socket.close(), () => {}).finally(() => { warming = undefined })
   }
 
   const configs = new WeakMap<Source, { tree: Promise<Set<string>>; selected: Map<string, Promise<string | null | undefined>> }>()
@@ -259,28 +258,15 @@ export function sharedTypeScript(life: AbortSignal, log: (text: string) => void,
     return config
   }
 
-  let requests = 0
   type View = { id: Promise<{ viewId: string; packagesDiffer: boolean }>; source: string }
   type Panel = { stop: AbortController; conn: ReturnType<typeof client>; views: Map<string, View> }
   const panels = new Map<string, Panel>()
-  const dispose = (p: Panel) => {
-    p.stop.abort()
-    void p.conn.then(({ socket }) => socket.close(), () => {})
-  }
   const close = (panel: string) => {
     const p = panels.get(panel)
     if (!p) return
     panels.delete(panel)
-    dispose(p)
-  }
-  const open = (signal: AbortSignal, keep?: SharedServerChoice): Panel => {
-    const stop = new AbortController()
-    return { stop, conn: client(AbortSignal.any([signal, stop.signal]), keep), views: new Map() }
-  }
-  const show = (panel: string, p: Panel) => {
-    panels.set(panel, p)
-    const forget = () => { if (panels.get(panel) === p) panels.delete(panel) }
-    void p.conn.then(({ socket }) => socket.onClose(forget), forget)
+    p.stop.abort()
+    void p.conn.then((socket) => socket.close(), () => {})
   }
   life.addEventListener('abort', () => { for (const panel of panels.keys()) close(panel) }, { once: true })
 
@@ -290,7 +276,6 @@ export function sharedTypeScript(life: AbortSignal, log: (text: string) => void,
     disable() {
       warmStop.abort()
       warmStop = new AbortController()
-      active = undefined
       for (const panel of panels.keys()) close(panel)
     },
     enabled: () => release.enabled(),
@@ -306,112 +291,97 @@ export function sharedTypeScript(life: AbortSignal, log: (text: string) => void,
       let p = panels.get(panel)
       let view: View | undefined
       const timeout = AbortSignal.timeout(30_000)
-      requests++
       try {
         if (loaded && !p?.views.has(key)) return
         const config = await projectOf(source, spot.path, stop)
         stop.throwIfAborted()
         p = panels.get(panel)
         if (loaded && !p?.views.has(key)) return
-        const answer = async (p: Panel, deadline = timeout): Promise<SymbolAnswer | undefined> => {
-          const signal = AbortSignal.any([stop, p.stop.signal, deadline])
-          const { socket: conn } = await p.conn
-          signal.throwIfAborted()
-          view = p.views.get(key)
-          if (view?.source !== JSON.stringify([source.key, allowPackagesDiffer])) {
-            if (loaded) return
-            if (view) void view.id.then(({ viewId }) => conn.ask('closeView', { viewId }, timeout)).catch(() => {})
-            const views = p.views
-            const opening = AbortSignal.any([p.stop.signal, deadline])
-            const id = run(gitRoot, ['rev-parse', '--absolute-git-dir'], [0], opening).then(async (dir) => {
-              const opened = await conn.ask<{ viewId: string; packagesDiffer: boolean }>('openView', { gitDir: dir.trim(), commit: sha, checkout: disk, allowPackagesDiffer, ...(gitAlternate ? { alternate: gitAlternate } : {}) }, opening)
-              if (!opened.viewId) throw new ServerError('PROTOCOL')
-              return opened
-            })
-            view = { id, source: JSON.stringify([source.key, allowPackagesDiffer]) }
-            views.set(key, view)
-            void id.catch(() => { if (views.get(key)?.id === id) views.delete(key) })
-            if (views.size > 2) {
-              const oldest = views.keys().next().value!
-              const past = views.get(oldest)!
-              views.delete(oldest)
-              void past.id.then(({ viewId }) => conn.ask('closeView', { viewId }, opening)).catch(() => {})
-            }
-          }
-          const position = { line: spot.line - 1, character: spot.col - 1 }
-          const { viewId, packagesDiffer } = await view.id
-          if (packagesDiffer && !allowPackagesDiffer) throw new ServerError('PACKAGES_DIFFER')
-          const params = { viewId, path: spot.path, position, ...(config ? { config } : {}) }
-          const definitions = () => conn.ask<Location[] | null>('definition', params, signal)
-          const notice = async (targets?: Location[] | null): Promise<{ packagesDiffer?: SymbolPackageNotice }> => {
-            if (!packagesDiffer) return {}
-            const choices = targets === undefined ? await definitions().catch(() => null) : targets
-            const directories = new Set((choices ?? []).map((at) => {
-              const uri = 'uri' in at ? at.uri : at.targetUri
-              const path = uri.startsWith(PREFIX) ? decodeURIComponent(uri.slice(PREFIX.length)) : ''
-              return /^(.*(?:^|\/)node_modules\/((?:@[^/]+\/)?[^/]+))\//.exec(path)?.[1]
-            }))
-            const [directory] = directories
-            if (directories.size === 1 && directory && isTreePath(directory)) {
-              const name = directory.split('node_modules/').at(-1)!
-              const [lock, yarn] = await source.read(['package-lock.json', 'yarn.lock'], signal).catch(() => [])
-              const expected = lock ? lockedPackageVersion(lock, directory, name) : yarn ? uniqueYarnPackageVersion(yarn, name) : undefined
-              if (expected) {
-                const installed = await conn.ask<{ name: string; version: string }>('packageVersion', {
-                  ...params, path: directory + '/package.json'
-                }, signal).catch(() => undefined)
-                if (installed?.name === name && /^\d+\.\d+\.\d+(?:-[\w.-]+)?$/.test(installed.version) && installed.version !== expected)
-                  return { packagesDiffer: { name, expected, installed: installed.version } }
-              }
-            }
-            return { packagesDiffer: true }
-          }
-          if (want === 'type') return { ...hoverAnswer(await conn.ask('hover', params, signal), spot.word, !!config), ...await notice() }
-          const locations = await definitions() ?? []
-          const warning = await notice(locations)
-          if (!locations.length) return { state: 'none', ...warning }
-          const targets = locations.map(location)
-          const paths = [...new Set(targets.filter((at) => !at.library).map((at) => at.path))]
-          if (targets.length && !paths.length) return targets[0]?.library ? { state: 'library', name: targets[0].library, ...warning } : { state: 'none', ...warning }
-          const texts = new Map<string, string[]>()
-          for (let i = 0; i < paths.length; i += 32) {
-            const batch = paths.slice(i, i + 32)
-            const read = await source.read(batch, signal)
-            batch.forEach((file, j) => texts.set(file, read[j]?.split(/\r?\n/) ?? []))
-          }
-          const rows = new Map<string, SymbolPlace>()
-          let self = false
-          for (const { path, range: { start, end }, library } of targets) {
-            if (library) continue
-            const text = texts.get(path)?.[start.line] ?? ''
-            const name = text.slice(start.character, start.line === end.line ? end.character : undefined) || spot.word
-            const place = { path, line: start.line + 1, col: start.character + 1, name, text: text.trim().slice(0, 200) }
-            rows.set(JSON.stringify([path, place.line, place.col]), place)
-            self ||= path === spot.path && position.line === start.line && position.character >= start.character && (end.line > start.line || position.character < end.character)
-          }
-          const places = [...rows.values()]
-          return { state: 'found', places, ...warning, ...(self ? { self: true } : {}) }
-        }
         if (!p) {
-          p = open(life)
-          show(panel, p)
-        } else if (!loaded && want === 'definition' && requests === 1) {
-          const { choice } = await p.conn
-          if (await release.changed(choice) && panels.get(panel) === p && !stop.aborted) {
-            const deadline = AbortSignal.timeout(WAIT)
-            const next = open(AbortSignal.any([stop, p.stop.signal, deadline]), choice)
-            try {
-              const result = await answer(next, deadline)
-              if (result && requests === 1 && panels.get(panel) === p && !stop.aborted) {
-                show(panel, next)
-                dispose(p)
-                return result
-              }
-            } catch { /* Keep the existing review connected if the candidate cannot answer. */ }
-            dispose(next)
+          const shutdown = new AbortController()
+          const conn = client(shutdown.signal)
+          p = { stop: shutdown, conn, views: new Map() }
+          panels.set(panel, p)
+          const forget = () => { if (panels.get(panel)?.conn === conn) panels.delete(panel) }
+          void conn.then((socket) => socket.onClose(forget), forget)
+        }
+        const signal = AbortSignal.any([stop, p.stop.signal, timeout])
+        const conn = await p.conn
+        signal.throwIfAborted()
+        view = p.views.get(key)
+        if (view?.source !== JSON.stringify([source.key, allowPackagesDiffer])) {
+          if (loaded) return
+          if (view) void view.id.then(({ viewId }) => conn.ask('closeView', { viewId }, timeout)).catch(() => {})
+          const views = p.views
+          const opening = AbortSignal.any([p.stop.signal, timeout])
+          const id = run(gitRoot, ['rev-parse', '--absolute-git-dir'], [0], opening).then(async (dir) => {
+            const opened = await conn.ask<{ viewId: string; packagesDiffer: boolean }>('openView', { gitDir: dir.trim(), commit: sha, checkout: disk, allowPackagesDiffer, ...(gitAlternate ? { alternate: gitAlternate } : {}) }, opening)
+            if (!opened.viewId) throw new ServerError('PROTOCOL')
+            return opened
+          })
+          view = { id, source: JSON.stringify([source.key, allowPackagesDiffer]) }
+          views.set(key, view)
+          void id.catch(() => { if (views.get(key)?.id === id) views.delete(key) })
+          if (views.size > 2) {
+            const oldest = views.keys().next().value!
+            const past = views.get(oldest)!
+            views.delete(oldest)
+            void past.id.then(({ viewId }) => conn.ask('closeView', { viewId }, opening)).catch(() => {})
           }
         }
-        return await answer(p)
+        const position = { line: spot.line - 1, character: spot.col - 1 }
+        const { viewId, packagesDiffer } = await view.id
+        if (packagesDiffer && !allowPackagesDiffer) throw new ServerError('PACKAGES_DIFFER')
+        const params = { viewId, path: spot.path, position, ...(config ? { config } : {}) }
+        const definitions = () => conn.ask<Location[] | null>('definition', params, signal)
+        const notice = async (targets?: Location[] | null): Promise<{ packagesDiffer?: SymbolPackageNotice }> => {
+          if (!packagesDiffer) return {}
+          const choices = targets === undefined ? await definitions().catch(() => null) : targets
+          const directories = new Set((choices ?? []).map((at) => {
+            const uri = 'uri' in at ? at.uri : at.targetUri
+            const path = uri.startsWith(PREFIX) ? decodeURIComponent(uri.slice(PREFIX.length)) : ''
+            return /^(.*(?:^|\/)node_modules\/((?:@[^/]+\/)?[^/]+))\//.exec(path)?.[1]
+          }))
+          const [directory] = directories
+          if (directories.size === 1 && directory && isTreePath(directory)) {
+            const name = directory.split('node_modules/').at(-1)!
+            const [lock, yarn] = await source.read(['package-lock.json', 'yarn.lock'], signal).catch(() => [])
+            const expected = lock ? lockedPackageVersion(lock, directory, name) : yarn ? uniqueYarnPackageVersion(yarn, name) : undefined
+            if (expected) {
+              const installed = await conn.ask<{ name: string; version: string }>('packageVersion', {
+                ...params, path: directory + '/package.json'
+              }, signal).catch(() => undefined)
+              if (installed?.name === name && /^\d+\.\d+\.\d+(?:-[\w.-]+)?$/.test(installed.version) && installed.version !== expected)
+                return { packagesDiffer: { name, expected, installed: installed.version } }
+            }
+          }
+          return { packagesDiffer: true }
+        }
+        if (want === 'type') return { ...hoverAnswer(await conn.ask('hover', params, signal), spot.word, !!config), ...await notice() }
+        const locations = await definitions() ?? []
+        const warning = await notice(locations)
+        if (!locations.length) return { state: 'none', ...warning }
+        const targets = locations.map(location)
+        const paths = [...new Set(targets.filter((at) => !at.library).map((at) => at.path))]
+        if (targets.length && !paths.length) return targets[0]?.library ? { state: 'library', name: targets[0].library, ...warning } : { state: 'none', ...warning }
+        const texts = new Map<string, string[]>()
+        for (let i = 0; i < paths.length; i += 32) {
+          const batch = paths.slice(i, i + 32)
+          const read = await source.read(batch, signal)
+          batch.forEach((file, j) => texts.set(file, read[j]?.split(/\r?\n/) ?? []))
+        }
+        const rows = new Map<string, SymbolPlace>()
+        let self = false
+        for (const { path, range: { start, end }, library } of targets) {
+          if (library) continue
+          const text = texts.get(path)?.[start.line] ?? ''
+          const name = text.slice(start.character, start.line === end.line ? end.character : undefined) || spot.word
+          const place = { path, line: start.line + 1, col: start.character + 1, name, text: text.trim().slice(0, 200) }
+          rows.set(JSON.stringify([path, place.line, place.col]), place)
+          self ||= path === spot.path && position.line === start.line && position.character >= start.character && (end.line > start.line || position.character < end.character)
+        }
+        const places = [...rows.values()]
+        return { state: 'found', places, ...warning, ...(self ? { self: true } : {}) }
       } catch (error) {
         if (stop.aborted || p?.stop.signal.aborted) return { state: 'cancelled' }
         if (error instanceof ServerError && error.message === 'CANCELLED') return { state: 'cancelled' }
@@ -420,7 +390,7 @@ export function sharedTypeScript(life: AbortSignal, log: (text: string) => void,
         }
         log(error instanceof ServerError ? error.message : timeout.aborted ? 'TIMEOUT' : 'UNAVAILABLE')
         return
-      } finally { requests-- }
+      }
     }
   }
 }
