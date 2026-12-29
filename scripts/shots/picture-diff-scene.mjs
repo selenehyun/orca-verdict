@@ -13,6 +13,49 @@ function seed() {
     story('Dialog', 1, 'views'), story('Task list', 2, 'views'),
     ...['Archived', 'Mine', 'Priority', 'Loading', 'Selected', 'Overview'].map((name, i) => story(name, i + 8, 'views', true))
   ]
+  if (sessionStorage.getItem('broken-picture')) {
+    const { base: _base, ...added } = story('Added', 14, 'board')
+    screens.unshift(added)
+    window.__pictureGate = new Promise((go) => { window.__releasePicture = go })
+    const events = window.__pictureEvents = []
+    const pane = () => {
+      const box = document.querySelector('.screens[data-owner]')
+      return { top: box?.getBoundingClientRect().top, scroll: document.querySelector('.diff')?.scrollTop }
+    }
+    const NativeObserver = window.IntersectionObserver
+    window.IntersectionObserver = class extends NativeObserver {
+      constructor(fn, options) {
+        super((entries, observer) => {
+          for (const entry of entries) if (entry.target.matches('.screens[data-owner]')) {
+            events.push({ visibility: entry.isIntersecting, top: entry.boundingClientRect.top, current: entry.target.isConnected, pane: pane() })
+          }
+          fn(entries, observer)
+        }, options)
+      }
+    }
+    let attached
+    Object.defineProperty(window, 'orca', { configurable: true, get: () => attached, set: (value) => {
+      attached = value
+      const request = value.plugin.request
+      const signals = new WeakMap()
+      const attempts = new Map()
+      let sequence = 0
+      value.plugin.request = (method, input, options) => {
+        if (method !== 'screens.picture') return request(method, input, options)
+        const signal = options?.signal
+        if (signal && !signals.has(signal)) {
+          const id = ++sequence
+          signals.set(signal, id)
+          signal.addEventListener('abort', () => events.push({ abort: id, ...pane() }), { once: true })
+        }
+        const [pair, side] = input.name.split('.')
+        const attempt = (attempts.get(input.name) ?? 0) + 1
+        attempts.set(input.name, attempt)
+        events.push({ request: window.__pictureReads.length + 1, pair, side, attempt, signal: signals.get(signal) ?? null, aborted: signal?.aborted, ...pane() })
+        return request(method, input, options)
+      }
+    } })
+  }
   const make = (id, head) => {
     const w = id === 3 ? 1600 : 1200
     const h = id === 3 ? 400 : id === 2 ? head ? 5000 : 4900 : 800
@@ -78,10 +121,15 @@ function seed() {
     if (id === 3 && head) box(1150, 250, 280, 25, '#eff2ef')
     return canvas
   }
+  window.__pictureReads = []
+  window.__pictureLayouts = []
   const NativeWorker = window.Worker
   window.Worker = class extends NativeWorker {
     postMessage(payload, transfers) {
-      if (Array.isArray(payload) && payload[0] instanceof ImageBitmap && payload.length === 3) window.__pictureWorker ??= fetch(this.url).then((r) => r.blob())
+      if (Array.isArray(payload) && String(payload[0]).startsWith('data:image/') && payload.length === 3) {
+        window.__pictureWorker ??= fetch(this.url).then((r) => r.blob())
+        window.__pictureLayouts.push(payload[2] ?? null)
+      }
       return super.postMessage(payload, transfers)
     }
     constructor(url, options) {
@@ -92,16 +140,15 @@ function seed() {
   window.__pictureBench = async (id) => {
     const source = URL.createObjectURL(await window.__pictureWorker)
     const size = id === 2 ? [1200, 5000] : [1200, 800]
-    const a = make(id, false), b = make(id, true)
+    const a = make(id, false).toDataURL(), b = make(id, true).toDataURL()
     const one = async (highlight) => {
-      const [before, after] = await Promise.all([createImageBitmap(a), createImageBitmap(b)])
       const w = new NativeWorker(source)
       const start = performance.now()
       try {
         return await new Promise((done, fail) => {
           w.onmessage = ({ data }) => done({ worker: data.ms, roundTrip: performance.now() - start, bytes: data.paint?.size, first: data.first })
           w.onerror = fail
-          w.postMessage([before, after, highlight], [before, after])
+          w.postMessage([a, b, highlight ? [800, 300] : undefined])
         })
       } finally {
         w.terminate()
@@ -115,8 +162,11 @@ function seed() {
   let handlers
   Object.defineProperty(window, '__handlers', { get: () => handlers, set: (v) => {
     handlers = Object.assign(v, {
-      'screens.find': async () => ({ projects: [{ key: 'k'.repeat(40), project: '', files: { [path]: [screens[0].path, screens[6].path] }, making: { state: 'made', screens } }] }),
+      'screens.find': async () => ({ projects: [{ key: 'k'.repeat(40), project: '', files: { [path]: [...new Set(screens.map((shot) => shot.path))] }, making: { state: 'made', screens } }] }),
       'screens.picture': async ({ name }) => {
+        window.__pictureReads.push(name)
+        if (sessionStorage.getItem('broken-picture') && name === '12.head.png') return {}
+        if (window.__pictureGate && name === '1.base.png') await window.__pictureGate
         const [id, side] = name.split('.')
         return { data: make(Number(id), Number(id) <= 3 && side === 'head').toDataURL() }
       }
@@ -126,19 +176,24 @@ function seed() {
 
 export async function scene({ ev, cdp, sleep, logs, OUT }) {
   const dest = process.env.PICTURE_DIFF_OUT || OUT
-  const shot = async (name) => writeFileSync(join(dest, `product-${name}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
+  const exportPictures = !!process.env.PICTURE_DIFF_OUT
+  const shot = async (name) => writeFileSync(join(dest, `${name}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
   const wait = async (expr) => {
     for (let i = 0; i < 100; i++) {
       if (await ev(expr)) return
       await sleep(75)
     }
-    await shot('failed')
+    await shot('picture-diff-failed')
     throw new Error(`${expr}\n${logs.slice(-6).join('\n')}`)
   }
   const file = '.file[aria-label="src/ui/Workspace.tsx"]'
   const box = `${file} .screens`
   const press = (where) => ev(`document.querySelector(${JSON.stringify(where)}).click(); true`)
   const control = (name, where = box) => `${where} [data-anchor^="screens.${name}:"]`
+  const space = async (where) => {
+    await ev(`document.querySelector(${JSON.stringify(where)}).focus(); true`)
+    for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: ' ', code: 'Space', windowsVirtualKeyCode: 32 })
+  }
   const at = (name, where = box) => wait(`document.querySelector(${JSON.stringify(where)})?.ariaLabel?.includes(${JSON.stringify(name)}) && !!document.querySelector(${JSON.stringify(where + ' .screens-frame img')})`)
   await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `(${seed})()` })
   await cdp('Page.reload')
@@ -148,7 +203,7 @@ export async function scene({ ev, cdp, sleep, logs, OUT }) {
   await at('Toolbar')
   await wait(`document.querySelector(${JSON.stringify(box)})?.ariaLabel.includes('바뀐 곳')`)
   await sleep(450)
-  const mask = `${box} .screens-paint`
+  const mask = `${box} [data-picture-side="head"] .screens-paint`
   const painted = () => wait(`!!document.querySelector(${JSON.stringify(mask)})`)
   await painted()
   const header = async (where = box) => {
@@ -158,29 +213,42 @@ export async function scene({ ev, cdp, sleep, logs, OUT }) {
   if (Number(process.env.W ?? 1400) >= 1200) await header()
   await wait(`document.querySelector('.screens-position')?.title.includes('11개')`)
   assert.deepEqual(await ev(`(() => { const p = document.querySelector('.screens-position'); return [p.textContent, p.title] })()`), ['1 / 14', '변경 3개 · 변경 없음 11개'])
-  const sample = await ev(`(async () => {
-    const g = Object.assign(document.createElement('canvas'), { width: 1200, height: 800 }).getContext('2d')
-    const url = document.querySelector('.screens-paint').style.getPropertyValue('--paint').slice(4, -1)
+  const maskPixels = (points, selector = mask, width = 1200, height = 800) => ev(`(async () => {
+    const mask = document.querySelector(${JSON.stringify(selector)})
+    const url = mask.style.getPropertyValue('--paint').slice(4, -1)
     const img = new Image(); img.src = url; await img.decode()
+    if (img.width > Math.ceil(mask.getBoundingClientRect().width) + 1 || img.width * img.height > 2000000) return { width: img.width, height: img.height, display: mask.getBoundingClientRect().width }
+    const g = Object.assign(document.createElement('canvas'), { width: img.width, height: img.height }).getContext('2d')
     g.drawImage(img, 0, 0)
-    return [[950, 355], [450, 355], [750, 340]].map(([x,y]) => [...g.getImageData(x, y, 1, 1).data])
-  })()`)
+    return ${JSON.stringify(points)}.map(([x, y]) => [...g.getImageData(Math.floor(x * img.width / ${width}), Math.floor(y * img.height / ${height}), 1, 1).data])
+  })().catch((error) => ({ error: String(error) }))`)
+  const sample = await maskPixels([[950, 355], [450, 355], [750, 340]])
   for (const rgba of sample.slice(0, 2)) {
-    assert.equal(rgba[3], 77)
-    assert.ok(rgba[1] === 255 && rgba[0] < 65 && rgba[2] < 115)
+    assert.equal(rgba[3], 46)
+    assert.ok(rgba[1] === 255 && rgba[0] < 66 && rgba[2] < 117)
   }
-  assert.deepEqual(sample[2], [0, 0, 0, 0])
-  await shot('a')
-  const switching = JSON.stringify(control('highlight'))
-  await ev(`document.querySelector(${switching}).focus(); true`)
-  for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: ' ', code: 'Space', windowsVirtualKeyCode: 32 })
-  await wait(`document.querySelector(${switching})?.ariaChecked === 'false'`)
-  await press(control('next'))
+  assert.deepEqual(sample[2], [0, 0, 0, 166])
+  const beforeMask = `${box} [data-picture-side="base"] .screens-paint`
+  assert.deepEqual(await maskPixels([[450, 355], [750, 340]], beforeMask), [[0, 0, 0, 0], [0, 0, 0, 166]])
+  assert.equal(await ev(`window.__pictureLayouts.filter(Boolean).length`), 1)
+  assert.ok(await ev(`window.__pictureLayouts.some((layout) => layout === null)`))
+  await shot(exportPictures ? 'e-both' : 'product-a')
+  await ev(`window.__originalPictures = [...document.querySelectorAll(${JSON.stringify(box + ' .screens-frame img')})]; true`)
+  await space(control('highlight.base'))
+  await wait(`document.querySelector(${JSON.stringify(control('highlight.base'))})?.ariaChecked === 'false'`)
+  assert.equal(await ev(`getComputedStyle(document.querySelector(${JSON.stringify(beforeMask)})).display`), 'none')
+  if (exportPictures) await shot('e-before-off')
+  await press(control('highlight.base'))
+  await press(control('highlight.head'))
+  assert.equal(await ev(`getComputedStyle(document.querySelector(${JSON.stringify(mask)})).display`), 'none')
+  assert.ok(await ev(`window.__originalPictures.every((img, i) => img === document.querySelectorAll(${JSON.stringify(box + ' .screens-frame img')})[i])`))
+  if (exportPictures) await shot('e-after-off')
+  await space(control('next'))
   await at('Dialog')
-  assert.equal(await ev(`!!document.querySelector(${JSON.stringify(mask)})`), false)
-  await wait(`document.querySelector(${switching})?.ariaDisabled === 'false'`)
-  await press(control('highlight'))
   await painted()
+  assert.equal(await ev(`getComputedStyle(document.querySelector(${JSON.stringify(mask)})).display`), 'none')
+  await wait(`document.querySelector('.question-status')?.textContent.includes('이미지 14개 중 2번째') && document.querySelector('.question-status')?.textContent.includes('변경 3개')`)
+  await press(control('highlight.head'))
   await press(control('next'))
   await at('Task list')
   await painted()
@@ -191,31 +259,72 @@ export async function scene({ ev, cdp, sleep, logs, OUT }) {
   await at('Task list', wide)
   await wait(`document.querySelector('.wide .screens-crop')?.scrollTop > 500`)
   assert.ok(await ev(`!!document.querySelector('.wide .screens-pixel-guide')`))
+  await sleep(250)
+  assert.deepEqual(await maskPixels([[600, 3570], [600, 3560]], '.wide [data-picture-side="head"] .screens-paint', 1200, 5000), [[60, 255, 110, 255], [0, 0, 0, 166]])
   await header(wide)
-  await shot('long')
+  if (!exportPictures) await shot('product-long')
   const scroll = () => ev(`document.querySelector('.wide .screens-crop').scrollTop`)
   const first = await scroll()
-  await press(control('full.highlight', wide))
+  await press(control('full.highlight.head', wide))
   await sleep(120)
   assert.equal(await scroll(), first)
-  await press(control('full.highlight', wide))
+  await press(control('full.highlight.head', wide))
   await press('[data-anchor="wide.close"]')
   await press(control('next'))
   await at('Wide toolbar')
   await wait(`document.querySelector(${JSON.stringify(box)})?.ariaLabel.includes('눈에 보이는 차이가 없어요')`)
   assert.equal(await ev(`!!document.querySelector(${JSON.stringify(mask)})`), false)
-  await shot('none')
+  assert.equal(await ev(`!!document.querySelector(${JSON.stringify(box + ' [role="switch"]')})`), false)
+  if (!exportPictures) await shot('product-none')
   for (let i = 0; i < 3; i++) await press(control('previous'))
   await at('Toolbar')
   await cdp('Emulation.setDeviceMetricsOverride', { width: 320, height: 900, deviceScaleFactor: 1, mobile: false })
   await painted()
   await sleep(350)
   assert.equal(await ev(`(() => { const x = document.querySelector('.screens'); return x.scrollWidth - x.clientWidth })()`), 0)
-  await shot('320')
+  await shot(exportPictures ? 'e-320' : 'product-320')
   if (process.env.PICTURE_DIFF_BENCH) {
     const times = []
     for (const i of [0, 2]) times.push(await ev(`window.__pictureBench(${i})`))
     assert.equal(times[1].runs[0][1].first, 3570)
     console.log('Comparison timings:', JSON.stringify(times))
   }
+  await cdp('Emulation.setDeviceMetricsOverride', { width: 1200, height: 900, deviceScaleFactor: 1, mobile: false })
+  await ev(`sessionStorage.setItem('broken-picture', '1'); true`)
+  await cdp('Page.reload')
+  await wait(`!!document.querySelector(${JSON.stringify(opener)})`)
+  if (await ev(`document.querySelector(${JSON.stringify(opener)}).ariaExpanded !== 'true'`)) await press(opener)
+  await at('Added')
+  await wait(`window.__pictureReads.includes('1.base.png') && window.__pictureReads.includes('1.head.png')`)
+  assert.equal(await ev(`document.querySelector('.screens-position').textContent`), '1 / 15')
+  const beforeExit = await ev('window.__pictureReads.length')
+  const gateSignal = await ev(`window.__pictureEvents.find((event) => event.request && event.pair === '1' && event.side === 'base').signal`)
+  assert.ok(gateSignal)
+  const wheel = (deltaY) => cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 900, y: 650, deltaX: 0, deltaY })
+  await wheel(2200)
+  await wait(`window.__pictureEvents.some((event) => event.visibility === false && event.current && event.top < -400) && window.__pictureEvents.some((event) => event.abort === ${gateSignal})`)
+  await wait(`document.querySelector(${JSON.stringify(box)})?.getBoundingClientRect().bottom < -400`)
+  await ev('window.__releasePicture(); true')
+  await sleep(400)
+  assert.ok(await ev(`document.querySelector(${JSON.stringify(box)})?.getBoundingClientRect().bottom < -400`))
+  assert.equal(await ev('window.__pictureReads.length'), beforeExit, 'leaving the neighbourhood stops the rest of the queue')
+  await wheel(-10000)
+  await at('Added')
+  await wait(`document.querySelector('.screens-position')?.title === '변경 3개 · 변경 없음 10개 · 비교하지 못한 이미지 1개'`)
+  const events = await ev('window.__pictureEvents')
+  const off = events.findIndex((event) => event.visibility === false && event.current && event.top < -400)
+  const abort = events.findIndex((event) => event.abort === gateSignal)
+  const resume = events.findIndex((event) => event.request === beforeExit + 1)
+  if (process.env.PICTURE_DIFF_TRACE) console.log('Picture queue:', JSON.stringify(events))
+  assert.ok(off >= 0 && abort >= 0 && Math.max(off, abort) < resume)
+  assert.deepEqual([events[resume].pair, events[resume].side, events[resume].attempt], ['1', 'base', 2])
+  assert.notEqual(events[resume].signal, gateSignal)
+  assert.equal(await ev(`document.querySelector('.screens-position').textContent`), '4 / 15', 'apply the order once without switching away from the shown picture')
+  assert.equal(await ev(`document.querySelectorAll(${JSON.stringify(box + ' [role="switch"]')}).length`), 0)
+  for (const name of ['Task list', 'Dialog', 'Toolbar', 'Selected']) {
+    await press(control('previous'))
+    await at(name)
+  }
+  await wait(`document.querySelector(${JSON.stringify(box)})?.ariaLabel.includes('비교하지 못했어요')`)
+  assert.equal(await ev(`document.querySelectorAll(${JSON.stringify(box + ' [role="switch"], ' + box + ' [role="radio"]')}).length`), 0)
 }

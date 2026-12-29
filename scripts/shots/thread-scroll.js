@@ -59,6 +59,9 @@ if (mode === 'picture-diff') {
     { type: 'add', newNo: 9, text: '  return <Board title="모든 작업" toolbar="right" />' },
     { type: 'ctx', oldNo: 10, newNo: 10, text: '}' }
   ] }] })
+  if (sessionStorage.getItem('broken-picture')) {
+    files.push({ path: 'src/ui/WorkspaceNotes.ts', hunks: [{ header: '@@ -1,0 +1,160 @@', lines: Array.from({ length: 160 }, (_, i) => added(i + 1)) }] })
+  }
 }
 if (mode === 'make-screens') {
   const code = (n, last) => [...Array.from({ length: n }, (_, i) => added(i + 1)), { type: 'add', newNo: n + 1, text: last }]

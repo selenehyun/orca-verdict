@@ -125,7 +125,7 @@ export async function storiesOf(tree: string[], paths: string[], read: (paths: s
 
 /** A box of changed pixels. */
 export type Area = { x: number; y: number; width: number; height: number }
-/** Compare RGBA in strips with one neighbouring row on either side. The worker embeds this function by its text. */
+/** Compare RGBA in strips with two neighbouring rows on either side. The worker embeds this function by its text. */
 export function changedAreas(
   aSize: [number, number], bSize: [number, number],
   read: (y: number, rows: number) => [Uint8ClampedArray, Uint8ClampedArray],
@@ -134,11 +134,11 @@ export function changedAreas(
   const [aw, ah] = aSize, [bw, bh] = bSize
   const width = Math.max(aw, bw), height = Math.max(ah, bh)
   const commonWidth = Math.min(aw, bw), commonHeight = Math.min(ah, bh)
-  const distance = (a: Uint8ClampedArray, b: Uint8ClampedArray, i: number, j: number, lumaOnly = false) => {
+  const distance = (a: Uint8ClampedArray, b: Uint8ClampedArray, i: number, j: number, lumaOnly = false, dark = false) => {
     const alpha = a[i + 3]! / 255, beta = b[j + 3]! / 255
-    const r = (a[i]! - 255) * alpha - (b[j]! - 255) * beta
-    const g = (a[i + 1]! - 255) * alpha - (b[j + 1]! - 255) * beta
-    const bDiff = (a[i + 2]! - 255) * alpha - (b[j + 2]! - 255) * beta
+    const r = (a[i]! - (dark ? 208 : 255)) * alpha - (b[j]! - (dark ? 208 : 255)) * beta
+    const g = (a[i + 1]! - (dark ? 208 : 255)) * alpha - (b[j + 1]! - (dark ? 208 : 255)) * beta
+    const bDiff = (a[i + 2]! - (dark ? 212 : 255)) * alpha - (b[j + 2]! - (dark ? 212 : 255)) * beta
     const y = .29889531 * r + .58662247 * g + .11448223 * bDiff
     if (lumaOnly) return y
     const chromaI = .59597799 * r - .27417610 * g - .32180189 * bDiff
@@ -146,45 +146,60 @@ export function changedAreas(
     return .5053 * y * y + .299 * chromaI * chromaI + .1957 * chromaQ * chromaQ
   }
   const sameNeighbours = (values: Uint32Array, x: number, y: number, end: number) => {
-    const value = values[y * width + x]
+    const value = values[y * commonWidth + x]
     let matches = 0
     for (let ny = Math.max(0, y - 1); ny <= Math.min(end - 1, y + 1); ny++)
       for (let nx = Math.max(0, x - 1); nx <= Math.min(commonWidth - 1, x + 1); nx++)
-        if ((nx !== x || ny !== y) && values[ny * width + nx] === value && ++matches === 3) return true
+        if ((nx !== x || ny !== y) && values[ny * commonWidth + nx] === value && ++matches === 3) return true
     return false
   }
   const smoothed = (source: Uint8ClampedArray, a: Uint32Array, b: Uint32Array, x: number, y: number, end: number) => {
     // A blended edge sits between two shades and touches a solid shade present on both sides.
     if (sameNeighbours(a, x, y, end)) return false
     let low = 0, high = 0, lowAt = 0, highAt = 0
-    const i = y * width + x
+    const i = y * commonWidth + x
+    const line = (along: number, across: number) => a[i - along] === a[i] && a[i + along] === a[i] && b[i - along] === b[i] && b[i + along] === b[i] &&
+      (b[i - across] === b[i] || b[i + across] === b[i])
+    if (x > 0 && x + 1 < commonWidth && y > 0 && y + 1 < end && (line(1, commonWidth) || line(commonWidth, 1))) return false
     for (let ny = Math.max(0, y - 1); ny <= Math.min(end - 1, y + 1); ny++) for (let nx = Math.max(0, x - 1); nx <= Math.min(commonWidth - 1, x + 1); nx++) {
-      const j = ny * width + nx
+      const j = ny * commonWidth + nx
       if (a[i] === a[j]) continue
       const yDiff = distance(source, source, i * 4, j * 4, true)
       if (yDiff < low) (low = yDiff, lowAt = j)
       if (yDiff > high) (high = yDiff, highAt = j)
     }
-    const solid = (at: number) => a[at] === b[at] && sameNeighbours(a, at % width, Math.floor(at / width), end) && sameNeighbours(b, at % width, Math.floor(at / width), end)
+    const solid = (at: number) => a[at] === b[at] && sameNeighbours(a, at % commonWidth, Math.floor(at / commonWidth), end) && sameNeighbours(b, at % commonWidth, Math.floor(at / commonWidth), end)
     return low < 0 && high > 0 && (solid(lowAt) || solid(highAt))
   }
   let cell = 8
+  while (Math.ceil(width / cell) * Math.ceil(height / cell) > 1_000_000) cell *= 2
   let [cols, rows] = [Math.ceil(width / cell), Math.ceil(height / cell)]
   let marked = new Uint8Array(cols * rows)
-  for (let top = 0; top < height; top += 256) {
-    const start = Math.max(0, top - 1)
-    const end = Math.min(height, top + 256)
-    const [a, b] = read(start, Math.min(height, end + 1) - start)
+  const original = marked
+  const loX = new Int32Array(marked.length), loY = loX.slice(), hiX = loX.slice(), hiY = loX.slice()
+  const originalCell = cell, originalCols = cols
+  const threshold = 35215 * .063 ** 2
+  const batch = Math.max(1, Math.min(256, Math.floor(1_000_000 / commonWidth) - 4))
+  for (let top = 0; top < height; top += batch) {
+    const start = Math.max(0, top - 2)
+    const end = Math.min(height, top + batch)
+    const lastCommon = Math.max(0, Math.min(commonHeight, end + 2) - start)
+    const [a, b] = lastCommon ? read(start, lastCommon) : [new Uint8ClampedArray(), new Uint8ClampedArray()]
     const aWords = new Uint32Array(a.buffer, a.byteOffset, a.length / 4)
     const bWords = new Uint32Array(b.buffer, b.byteOffset, b.length / 4)
-    const lastCommon = Math.min(commonHeight - start, aWords.length / width)
-    for (let y = top; y < end; y++) for (let x = 0; x < width; x++) {
-      const row = y - start, i = row * width + x
+    for (let y = top; y < end; y++) for (let x = 0, limit = Math.max(y < ah ? aw : 0, y < bh ? bw : 0); x < limit; x++) {
+      const row = y - start, i = row * commonWidth + x
       if (x >= commonWidth || y >= commonHeight) {
         if ((x < aw && y < ah) === (x < bw && y < bh)) continue
-      } else if (aWords[i] === bWords[i] || distance(a, b, i * 4, i * 4) <= 35215 * .063 ** 2 ||
-        smoothed(a, aWords, bWords, x, row, lastCommon) || smoothed(b, bWords, aWords, x, row, lastCommon)) continue
-      marked[Math.floor(y / cell) * cols + Math.floor(x / cell)] = 1
+      } else {
+        if (aWords[i] === bWords[i]) continue
+        const at = i * 4, opaque = a[at + 3] === 255 && b[at + 3] === 255
+        if (distance(a, b, at, at) <= threshold && (opaque || distance(a, b, at, at, false, true) <= threshold)) continue
+        if (opaque && smoothed(a, aWords, bWords, x, row, lastCommon) && smoothed(b, bWords, aWords, x, row, lastCommon)) continue
+      }
+      const at = Math.floor(y / cell) * cols + Math.floor(x / cell)
+      if (!marked[at]) (marked[at] = 1, loX[at] = hiX[at] = x, loY[at] = hiY[at] = y)
+      else (loX[at] = Math.min(loX[at]!, x), hiX[at] = Math.max(hiX[at]!, x), hiY[at] = y)
       mark(x, y)
     }
   }
@@ -192,17 +207,19 @@ export function changedAreas(
     // Marked cells with at most one cell between them are one area.
     const boxes: [number, number, number, number][] = []
     const left = marked.slice()
+    const todo = new Int32Array(left.length)
     for (let start = 0; start < left.length && boxes.length <= 50; start++) {
       if (!left[start]) continue
       const box: [number, number, number, number] = [cols, rows, 0, 0]
-      const todo = [start]
+      todo[0] = start
+      let pending = 1
       left[start] = 0
-      while (todo.length) {
-        const at = todo.pop()!
+      while (pending) {
+        const at = todo[--pending]!
         const [x, y] = [at % cols, Math.floor(at / cols)]
         box[0] = Math.min(box[0], x), box[1] = Math.min(box[1], y), box[2] = Math.max(box[2], x), box[3] = Math.max(box[3], y)
         for (let ny = Math.max(0, y - 2); ny <= Math.min(rows - 1, y + 2); ny++) for (let nx = Math.max(0, x - 2); nx <= Math.min(cols - 1, x + 2); nx++) {
-          if (left[ny * cols + nx]) (left[ny * cols + nx] = 0, todo.push(ny * cols + nx))
+          if (left[ny * cols + nx]) (left[ny * cols + nx] = 0, todo[pending++] = ny * cols + nx)
         }
       }
       // A box inside or over another one says nothing more.
@@ -215,7 +232,20 @@ export function changedAreas(
       }
       boxes.push(box)
     }
-    if (boxes.length <= 50) return boxes.map(([x1, y1, x2, y2]) => ({ x: x1 * cell, y: y1 * cell, width: Math.min(width, (x2 + 1) * cell) - x1 * cell, height: Math.min(height, (y2 + 1) * cell) - y1 * cell }))
+    if (boxes.length <= 50) return boxes.map(([x1, y1, x2, y2]) => {
+      const step = cell / originalCell
+      let left = width, top = height, right = -1, bottom = -1
+      for (let y = y1 * step; y < Math.min((y2 + 1) * step, loX.length / originalCols); y++)
+        for (let x = x1 * step; x < Math.min((x2 + 1) * step, originalCols); x++) {
+          const at = y * originalCols + x
+          if (!original[at]) continue
+          left = Math.min(left, loX[at]!)
+          top = Math.min(top, loY[at]!)
+          right = Math.max(right, hiX[at]!)
+          bottom = Math.max(bottom, hiY[at]!)
+        }
+      return { x: left, y: top, width: right - left + 1, height: bottom - top + 1 }
+    })
     // Too many to read: the same on a grid twice as coarse.
     const [wide, high] = [Math.ceil(cols / 2), Math.ceil(rows / 2)]
     const coarse = new Uint8Array(wide * high)

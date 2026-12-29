@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **See what changed in before and after images.** Changed pixels are highlighted in green in the side-by-side view. Turn off **Highlight changes** for the original colors. Long images open at the first change, and changed stories come first.
+- **See what changed in before and after images.** Side by side dims both images around changed areas and marks changed pixels in green on the after image. Turn off **Highlight** above either image for the original colors. Long images open at the first change, and changed stories come first.
 
 - **Look for programs outside the checkout under review.** Verdict skips those folders when it searches your `PATH`.
 - **Keep scrolling when a thread closes.** In Split, scrolling as a thread folds moves the diff by the amount you scrolled.
