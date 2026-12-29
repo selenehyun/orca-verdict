@@ -889,9 +889,9 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
   })
   const mutateOnce = async ({ key, mutation, expectedHead, diff, pending, viewer }: PluginRequests['gh.mutate']['input']): Promise<Applied> => {
     const e = entry(key)
-    const write = async () => {
+    const write = async (releaseStack?: () => void) => {
       const choice = await recheck(e)
-      return mutate(new GitHub(ghExec(e.cwd ?? [e.checkout], undefined, choice?.check)), e.ref, { expectedHead, diff, pending, viewer }, mutation)
+      return mutate(new GitHub(ghExec(e.cwd ?? [e.checkout], undefined, choice?.check)), e.ref, { expectedHead, diff, pending, viewer }, mutation, releaseStack)
     }
     // Viewed is independent of the pending review and review-thread writes.
     if (mutation.op === 'viewed') {
@@ -913,9 +913,12 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
     const completion = new Promise<void>((done) => { finished = done })
     for (const target of locks) stackSending.add(target)
     if (!stackMutation) writing.set(lock, completion)
+    const releaseStack = () => {
+      for (const target of locks.splice(0)) stackSending.delete(target)
+    }
     change(e.ref)
     try {
-      const result = await write()
+      const result = await write(releaseStack)
       if (stackMutation && result.stackResult) {
         for (const prior of stackWrites) {
           if (prior.viewer === viewer && lockOf(prior.ref) === lock) stackWrites.delete(prior)
@@ -932,7 +935,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
       throw toError(err)
     } finally {
       change(e.ref)
-      for (const target of locks) stackSending.delete(target)
+      releaseStack()
       if (!stackMutation) writing.delete(lock)
       finished()
     }

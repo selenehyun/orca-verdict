@@ -735,7 +735,7 @@ export async function readStackOffer(gh: GitHub, ref: PrRef, viewer: string): Pr
   return { base: existing.base, entries: [...existing.entries, ...chain.slice(1).map(make)], existing: { number: existing.number, count: existing.entries.length } }
 }
 
-async function createStack(gh: GitHub, ref: PrRef, viewer: string, head: string, shown: StackOffer, through: number): Promise<Applied> {
+async function createStack(gh: GitHub, ref: PrRef, viewer: string, head: string, shown: StackOffer, through: number, release: () => void): Promise<Applied> {
   const current = await readStack(gh, ref, viewer)
   if (current) return { stackChanged: current }
   if (current === undefined) return { stackOffer: null }
@@ -747,22 +747,21 @@ async function createStack(gh: GitHub, ref: PrRef, viewer: string, head: string,
   if (selected.length < (start ? 1 : 2) || selected.find((part) => part.number === ref.number)?.head !== head) return { stackOffer: fresh }
   const path = `repos/${ref.owner}/${ref.repo}/stacks${fresh.existing ? `/${fresh.existing.number}/add` : ''}`
   let failure: GhError | undefined
-  let number: number | undefined
+  let made: { number?: number; pull_requests?: ({ number: number } | null)[] } | undefined
   try {
-    const made = await gh.rest<{ number?: number; pull_requests?: ({ number: number } | null)[] }>(path, {
-      method: 'POST', write: true, body: { pull_requests: selected.map((part) => part.number) }
-    })
-    if ((fresh.existing && fresh.existing.number !== made?.number) || !Number.isInteger(made?.number) || !Array.isArray(made.pull_requests) ||
-        made.pull_requests.some((part) => !Number.isInteger(part?.number)) ||
-        !selected.every((part) => made.pull_requests!.some((entry) => entry?.number === part.number)))
-      throw new GhError('unknownOutcome', 'create stack')
-    number = made.number
+    made = await gh.rest(path, { method: 'POST', write: true, body: { pull_requests: selected.map((part) => part.number) } })
   } catch (error) {
     if (error instanceof SyntaxError) throw new GhError('unknownOutcome', 'create stack')
     if (!(error instanceof GhError) || !['invalid', 'unknownOutcome'].includes(error.code)) throw error
     failure = error
+  } finally {
+    release()
   }
-  const expected = fresh.existing?.number ?? number
+  if (!failure && ((fresh.existing && fresh.existing.number !== made?.number) || !Number.isInteger(made?.number) ||
+      !Array.isArray(made?.pull_requests) || made.pull_requests.some((part) => !Number.isInteger(part?.number)) ||
+      !selected.every((part) => made!.pull_requests!.some((entry) => entry?.number === part.number))))
+    throw new GhError('unknownOutcome', 'create stack')
+  const expected = fresh.existing?.number ?? made?.number
   const stack = await readStack(gh, ref, viewer).catch(() => undefined)
   if (stack && (expected === undefined || expected === stack.number) &&
       selected.every((part) => stack.entries.some((entry) => entry.number === part.number))) return { stackChanged: stack }
@@ -898,7 +897,7 @@ const threadSaved = (x?: NewThread): Saved | undefined => (x ? { ...x, comments:
 /** Runs one write from what the person saw, once GitHub reads the same (readNow, changedSince). On an unknown outcome it reads
  *  GitHub back once: found counts as done, anything else stays unknown (the text stays with the person). Never sends the
  *  write a second time. */
-export async function mutate(gh: GitHub, ref: PrRef, seen: Seen, m: Mutation): Promise<Applied> {
+export async function mutate(gh: GitHub, ref: PrRef, seen: Seen, m: Mutation, releaseStack = () => {}): Promise<Applied> {
   const checked = async (as: Seen, op: Mutation) => {
     const now = await readNow(gh, ref, as, op)
     const changed = changedSince(as, now, op)
@@ -907,7 +906,7 @@ export async function mutate(gh: GitHub, ref: PrRef, seen: Seen, m: Mutation): P
   }
   const first = await checked(seen, m)
   const { pr } = first
-  if (m.op === 'createStack') return createStack(gh, ref, seen.viewer, seen.expectedHead, m.offer, m.through)
+  if (m.op === 'createStack') return createStack(gh, ref, seen.viewer, seen.expectedHead, m.offer, m.through, releaseStack)
   if (m.op === 'mergeStack') {
     const result = await mergeStack(gh, ref, seen.viewer, seen.expectedHead, m.stack, m.method)
     return 'changed' in result ? { stackChanged: result.changed } : { stackResult: result }
