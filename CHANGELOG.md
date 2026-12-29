@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The shared type server can use TypeScript settings inherited from installed packages.
+
 ## 0.18.0
 
 - **Fold or hide moved code.** Choose **Fold** or **Hide** for **Moved code** in **Editor settings…**. Lines changed on the way always show. With **Hide**, a file’s title says how many lines are hidden, and a press shows them.
