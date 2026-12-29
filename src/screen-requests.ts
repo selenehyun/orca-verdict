@@ -14,6 +14,7 @@ import { storiesOf } from './screens'
 import type { Source } from './symbols'
 
 export const SCREENS_SETTING = 'screenPictures'
+const temporary = /^(?:\/private)?\/(?:tmp\/|var\/folders\/[^/]+\/[^/]+\/T\/)/
 
 export function screenRequests(orca: OrcaWorkerApi, sourceOf: (panel: string, where: SymbolWhere) => Promise<Source>, life: AbortSignal) {
   /** The runs of this worker, by key; one goes on at a time. */
@@ -113,7 +114,8 @@ export function screenRequests(orca: OrcaWorkerApi, sourceOf: (panel: string, wh
     ending = (async () => {
       await before
       stop.signal.throwIfAborted()
-      const order = { key, project: p.project, build: { command: build.command, output: build.output }, stories: [...new Set(Object.values(p.files).flat())], scripts: !auto, checkouts: await checkoutsOf(p.head.disk, github), signal: AbortSignal.any([stop.signal, life]), say }
+      const checkouts = (await checkoutsOf(p.head.disk, github)).sort((a, b) => Number(temporary.test(a)) - Number(temporary.test(b)))
+      const order = { key, project: p.project, build: { command: build.command, output: build.output }, stories: [...new Set(Object.values(p.files).flat())], scripts: !auto, checkouts, signal: AbortSignal.any([stop.signal, life]), say }
       return make({ ...order, head: { files: p.tree, write: from(p.head) }, base: { files: await p.old.tree(), write: from(p.old) } })
     })().then((screens) => {
       if (runs.get(key) === mine) runs.delete(key) // they are on the disk

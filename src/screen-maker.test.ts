@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { existsSync, realpathSync, renameSync } from 'node:fs'
 import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, utimes, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -233,7 +233,8 @@ export default async (out) => {
   }
   const [base, head] = [await commit('before'), await commit('after')]
   const at = join(dir, 'screens')
-  return { dir, top, at, make: (checkouts: string[] = []) => make({ key: 'k', base, head, project: '', stories: ['Card.stories.js'], build: { command: 'node node_modules/storybook/bin.mjs', output: o.output ?? 'out' }, scripts: false, checkouts, signal: AbortSignal.timeout(150_000), say: (s) => console.log(s.step, s.side ?? '') }, at) }
+  const steps: string[] = []
+  return { dir, top, at, steps, make: (checkouts: string[] = [], signal = AbortSignal.timeout(150_000)) => make({ key: 'k', base, head, project: '', stories: ['Card.stories.js'], build: { command: 'node node_modules/storybook/bin.mjs', output: o.output ?? 'out' }, scripts: false, checkouts, signal, say: (s) => { steps.push(s.step); console.log(s.step, s.side ?? '') } }, at) }
 }
 const plain = () => ({ plain: `document.body.textContent = 'card'` })
 const failure = (e: unknown) => (e instanceof MakeError ? { why: e.why, side: e.side, out: e.out } : Promise.reject(e))
@@ -391,6 +392,54 @@ jailTest('packages of a checkout are used only when they are not older than its 
     assert.deepEqual([got.why, got.side], ['build', 'after'])
     assert.match(got.out, /the copied one/)
   } finally {
+    await rm(p.dir, { recursive: true, force: true })
+  }
+})
+
+for (const outcome of ['retry', 'install', 'stop', 'silent'] as const) jailTest(`a checkout removed while its packages are copied: ${outcome}`, async () => {
+  const p = await madeUp({ story: plain, files: { 'packages/a/package.json': '{}' }, also: `console.log(fs.existsSync('node_modules/partial') ? 'leftover' : 'clean'); process.exit(1)` })
+  const other = join(p.dir, 'other')
+  const shared = 'packages/a/node_modules'
+  const native = realpathSync.native
+  const stop = new AbortController()
+  const stopped = new Error('stopped')
+  let interrupted = false
+  try {
+    await mkdir(join(p.top, 'node_modules'))
+    await writeFile(join(p.top, 'node_modules/.package-lock.json'), '')
+    await writeFile(join(p.top, 'node_modules/partial'), '')
+    if (outcome === 'retry' || outcome === 'stop') {
+      await mkdir(join(other, 'node_modules'), { recursive: true })
+      await writeFile(join(other, 'package-lock.json'), await readFile(join(p.top, 'package-lock.json')))
+      await writeFile(join(other, 'node_modules/.package-lock.json'), '')
+      await run('/bin/cp', '-RP', join(p.top, 'sb'), join(other, 'node_modules/storybook'))
+    }
+    if (outcome === 'silent' || outcome === 'stop') await symlink(p.dir, join(p.top, shared))
+    else await mkdir(join(p.top, shared))
+    // Copy the root node_modules first. Interrupt at the workspace's next copy, before cp opens its source.
+    realpathSync.native = (path) => {
+      const real = native(path)
+      const pathToSkip = outcome === 'silent' || outcome === 'stop'
+      if (!interrupted && (pathToSkip ? path === join(p.top, shared) : path.endsWith('/w/after/packages/a'))) {
+        renameSync(p.top, join(p.dir, 'removed'))
+        if (outcome === 'stop') stop.abort(stopped)
+        interrupted = true
+      }
+      return real
+    }
+    const checkouts = outcome === 'retry' || outcome === 'stop' ? [p.top, other] : [p.top]
+    const making = p.make(checkouts, AbortSignal.any([stop.signal, AbortSignal.timeout(150_000)]))
+    if (outcome === 'stop') {
+      await assert.rejects(making, (e) => e === stopped)
+      assert.deepEqual(p.steps, ['files'])
+    } else {
+      const got = await making.catch(failure) as { why: string; side: string; out: string }
+      assert.deepEqual([got.why, got.side], [outcome === 'retry' ? 'build' : 'scripts', 'after'], got.out)
+      assert.match(got.out, /^clean$/m)
+    }
+    assert.ok(interrupted)
+  } finally {
+    realpathSync.native = native
     await rm(p.dir, { recursive: true, force: true })
   }
 })

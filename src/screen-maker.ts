@@ -119,19 +119,47 @@ const packagesOf = (root: string, files: string[]) => {
 }
 /** Clones where the disk can, never links. */
 const COPY = MAC ? ['-c', '-RP'] : ['--reflink=auto', '-RP']
+const statIfThere = (path: string) => lstat(path).catch((e: Error & { code?: string }) => {
+  if (e.code !== 'ENOENT' && e.code !== 'ENOTDIR') throw e
+})
+const stampOf = (path: string) => lstat(path).then((s) => `${s.dev}:${s.ino}:${s.mtimeMs}`, () => undefined)
 /** Packages of a checkout, before any code of the project has run. The checkout can be of the pull request itself, so both sides can hold
  *  links to anywhere. One is followed only to the same packages of a checkout of this repository, as worktrees share them. */
-async function copyPackages(from: string, checkouts: string[], to: string, paths: string[], signal: AbortSignal) {
+async function copyPackages(from: string, checkouts: string[], to: string, paths: string[], added: string[], signal: AbortSignal) {
+  const copied = []
   for (const path of paths) {
+    signal.throwIfAborted()
+    const source = join(from, path)
     const dest = join(to, path)
-    if (!existsSync(join(from, path)) || (await lstat(dest).catch(() => undefined))) continue
-    const real = realpathSync.native(join(from, path))
+    if (!existsSync(source) || await statIfThere(dest)) continue
+    let real: string
+    try { real = realpathSync.native(source) } catch { return false }
     const kind = /(?:\.yarn\/)?[^/]+$/.exec(path)![0]
     if (!real.endsWith(`/${kind}`) || !checkouts.some((c) => inside(c, real))) continue
+    const stamp = await stampOf(real)
+    if (!stamp) return false
     const folder = dirname(dest)
-    if (!(await lstat(folder).catch(() => undefined)) && inside(to, dirname(folder))) await mkdir(folder)
-    if (inside(to, folder)) await run('/bin/cp', [...COPY, real, dest], { signal })
+    if (!await statIfThere(folder) && inside(to, dirname(folder))) {
+      await mkdir(folder)
+      added.push(folder)
+    }
+    if (!inside(to, folder)) continue
+    added.push(dest)
+    const ok = await run('/bin/cp', [...COPY, real, dest], { signal, env: { ...process.env, LC_ALL: 'C' } }).then(() => true, (e: Error & { out?: string }) => {
+      signal.throwIfAborted()
+      // cp has no errno exit codes. Its write errors name the destination on both BSD and GNU.
+      if (e.out?.split('\n').some((line) => line.includes(dest) && /: (?:No space left on device|Disk quota exceeded|File too large|Read-only file system|Permission denied|Operation not permitted|No such file or directory|Not a directory)$/.test(line))) throw e
+      return false
+    })
+    if (!ok) return false
+    copied.push({ source, real, stamp })
   }
+  // A checkout can disappear even after cp has printed nothing and exited successfully.
+  for (const { source, real, stamp } of copied) {
+    if (!checkouts.some((c) => inside(c, source) === real)) return false
+    if (await stampOf(real) !== stamp) return false
+  }
+  return copied.length > 0
 }
 /** The same from one side to the other, after its code has run: in the jail. */
 const COPY_INSIDE = `from=$1 to=$2; shift 2
@@ -139,17 +167,28 @@ for p; do if [ -e "$from/$p" ] && [ ! -e "$to/$p" ]; then mkdir -p "$(dirname "$
 /** What each package manager writes when it has installed. */
 const MARKS = ['node_modules/.package-lock.json', 'node_modules/.modules.yaml', 'node_modules/.pnpm-workspace-state-v1.json', 'node_modules/.yarn-state.yml', 'node_modules/.yarn-integrity', '.yarn/install-state.gz']
 /** A checkout with this lockfile whose packages were installed after it was last written: older ones may be of another. */
-async function checkoutWith(checkouts: string[], root: string, lock: string, text: string) {
+async function checkoutWith(c: string, root: string, lock: string, text: string) {
   // Some write their mark a moment before the lockfile of the same install.
-  const age = (path: string) => stat(path).then((s) => s.mtimeMs, () => 0)
-  for (const c of checkouts) {
-    if (!installed(join(c, root)) || (await textIn(c, lock).catch(() => '')) !== text) continue
-    const written = await age(join(c, lock))
-    if ((await Promise.all(MARKS.map((m) => age(join(c, root, m))))).some((t) => t > written - 5000)) return c
-  }
-  return undefined
+  const age = (path: string) => stat(path).then((s) => s.mtimeMs, () => -Infinity)
+  if (!installed(join(c, root)) || (await textIn(c, lock).catch(() => '')) !== text) return false
+  const written = await age(join(c, lock))
+  return written !== -Infinity && (await Promise.all(MARKS.map((m) => age(join(c, root, m))))).some((t) => t > written - 5000)
 }
 const installed = (dir: string) => existsSync(join(dir, 'node_modules')) || (existsSync(join(dir, '.pnp.cjs')) && existsSync(join(dir, '.yarn/cache')))
+async function reusePackages(checkouts: string[], to: string, paths: string[], root: string, lock: string, text: string, signal: AbortSignal) {
+  for (const from of checkouts) {
+    signal.throwIfAborted()
+    const stamp = await stampOf(from)
+    if (!stamp || !await checkoutWith(from, root, lock, text)) continue
+    const added: string[] = []
+    const copied = await copyPackages(from, checkouts, to, paths, added, signal) && installed(join(to, root)) && await checkoutWith(from, root, lock, text) && await stampOf(from) === stamp
+    signal.throwIfAborted()
+    if (copied) return true
+    for (const path of added.reverse()) await rm(path, { recursive: true, force: true })
+  }
+  signal.throwIfAborted()
+  return false
+}
 
 /** The Node the project asks for, when nvm has it, else the one on PATH: its folder, by its real path. */
 async function nodeFor(version?: string) {
@@ -443,9 +482,8 @@ export async function make(o: Order, dir = screensDir()): Promise<MadeScreen[]> 
       const text = lock && (await textIn(s.dir, lock))
       if (!text) throw new MakeError('lock', '', s.name)
       const root = lock.includes('/') ? lock.slice(0, lock.lastIndexOf('/')) : ''
-      const from = await checkoutWith(o.checkouts, root, lock, text)
-      if (from) await copyPackages(from, o.checkouts, s.dir, packagesOf(root, s.files), signal).catch(notWritten)
-      placed.push({ ...s, root, lock, text, copied: !!from && installed(join(s.dir, root)), tool: installer(lock, text) })
+      const copied = await reusePackages(o.checkouts, s.dir, packagesOf(root, s.files), root, lock, text, signal).catch(notWritten)
+      placed.push({ ...s, root, lock, text, copied, tool: installer(lock, text) })
       await mkdir(join(work, 'manager', s.name))
       await writeFile(join(work, 'manager', s.name, 'package.json'), JSON.stringify({ packageManager: managerOf(await textIn(s.dir, at(root, 'package.json')).catch(() => '')) }))
     }
