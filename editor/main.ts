@@ -1227,19 +1227,21 @@ export function openMode(next: Mode) {
   // Asking or noting counts as acting on the card (the tutorial's "press one now" step passes).
   if (next.kind === 'comment') cursor?.user('decision')
   render()
-  if (next.kind !== 'finish') focusBox()
+  if (next.kind !== 'finish') focusBox(true)
 }
 /** The keyboard goes to the open box, also to one that is back because the box over it closed. */
-export function focusBox() {
+export function focusBox(opening = false) {
   const box = [...document.querySelectorAll<HTMLElement>('[data-autofocus]')].find((x) => x.offsetParent)
   if (!box) return
   const of = review
-  focusSoon(() => {
+  const focus = () => {
     if (review !== of || !box.isConnected) return
     const was = cameBack // this is not the person going to it
     box.focus()
     cameBack = was
-  })
+  }
+  if (opening && box.matches('textarea') && document.hasFocus()) focus()
+  if (document.activeElement !== box) focusSoon(focus)
 }
 /** `handoff`: hand the finding to the agent (it waits on the agent's reply); else the comment is left for the agent to read. */
 export function send(handoff = false) {
