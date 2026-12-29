@@ -15,7 +15,7 @@ files[24].hunks.push({
     ...Array.from({ length: 3 }, (_, i) => ({ type: 'ctx', oldNo: 157 + i, newNo: 183 + i, text: `// After ${i}` }))
   ]
 })
-if (['left-zone', 'conversation', 'title-line'].includes(mode)) {
+if (['left-zone', 'conversation', 'title-line', 'far-targets'].includes(mode)) {
   const hunk = files[24].hunks[1]
   hunk.header = '@@ -154,12 +154,32 @@'
   hunk.lines.splice(3, 0, ...Array.from({ length: 6 }, (_, i) => ({ type: 'del', oldNo: 157 + i, text: `// Removed ${i}` })))
@@ -56,6 +56,14 @@ const findings = seed.finding || ['undrawn', 'slow-diff', 'walk'].includes(mode)
   id: 'seed', file: path(0), line: 2, severity: 'blocking', title: 'Check the seeded widget', message: 'Review the first file.', thread: [],
   explain: { steps: [{ id: 'seed-line', kind: 'code', ref: 'head', path: path(0), line: 2, note: 'Read this widget.' }] }
 }] : []
+if (mode === 'far-targets') findings.push(...[120, 124, 128, 132].map((line, i) => ({
+  id: 'move-' + i, file: path(0), line, severity: 'blocking',
+  title: 'Check widget ' + line, message: 'Review the displayed label.', thread: []
+})))
+if (mode === 'far-targets') findings.push({
+  id: 'first-far', file: path(12), line: 120, severity: 'warning',
+  title: 'Check the distant widget', message: 'Review the label in the other file.', thread: []
+})
 if (mode === 'stacked') findings.push({
   id: 'stacked', file: path(24), line: 184, endLine: 185, severity: 'blocking', title: 'Check the widget footer',
   message: 'Review the footer. '.repeat(60), thread: []
@@ -78,6 +86,14 @@ export const recording = {
       id: `seed-comment-${i}`, author: i % 2 ? 'contributor' : 'reviewer', body, state: 'SUBMITTED', createdAt: '2026-01-01T00:00:00Z'
     }))
   }]
+}
+if (mode === 'far-targets') {
+  recording.threads[0].isResolved = false
+  recording.threads[0].comments[0].body = `[Compare the widget](https://github.com/fixture/widgets/blob/${github.headSha}/${path(24)}#L175)
+
+[Compare the removed line](https://github.com/fixture/widgets/pull/42/files#diff-7ad9daada777ccb698d39d571acf07c454b631488fcecbfcbbbcfd051a226d3bL157)
+
+[Compare another file](https://github.com/fixture/widgets/blob/${github.headSha}/${path(12)}#L120)`
 }
 if (mode === 'markdown') {
   files.splice(1)

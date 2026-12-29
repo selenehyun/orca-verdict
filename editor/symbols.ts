@@ -13,7 +13,7 @@ import type { SymbolAnswer, SymbolPlace, SymbolWhere } from '../src/protocol'
 import * as monaco from '../vendor/monaco/monaco.js'
 import { button, h, newId, sections, syncScroll } from './diff'
 import { shownFile } from './forms'
-import { cancelAnswerJump, codeViews, diffEl, flash, glideTo, hub, type LineAt, mode, refusal, review, showInDiff, shows, travelToLine } from './main'
+import { cancelAnswerJump, cancelFarTravel, codeViews, diffEl, flash, glideTo, hub, type LineAt, mode, refusal, review, showInDiff, shows, travelToLine } from './main'
 import { focusedLabel, lightMove } from './moved'
 import { onFrame, tab, whole, why } from './pending'
 import { diffText, onceWalkShown, openTrail, resumeWalk, walk, walkEditor, whereOf } from './walk'
@@ -679,7 +679,10 @@ function reveal(widget: PeekWidget, editor: monaco.editor.ICodeEditor, line: num
     const bottom = zero + editor.getBottomForLineNumber(line) + widget.domNode.offsetHeight
     const by = Math.round(Math.min(top - view.top - head, Math.max(0, bottom + 8 - view.bottom)))
     if (by && reader) reader.setScrollTop(reader.getScrollTop() + by)
-    else if (by) diffEl.scrollTop += by
+    else if (by) {
+      cancelFarTravel()
+      diffEl.scrollTop += by
+    }
     for (const s of sections.values()) if (!walk) syncScroll(s)
     if (!still(`${top}:${bottom}`, performance.now())) requestAnimationFrame(step)
   }
@@ -841,7 +844,10 @@ function restore(to: Left) {
   shown?.close()
   const settle = () => {
     if (to.walk) walkEditor!.setScrollTop(to.editorTop)
-    else diffEl.scrollTop = to.diffTop
+    else {
+      cancelFarTravel()
+      diffEl.scrollTop = to.diffTop
+    }
   }
   const arrive = () => {
     const { label } = to

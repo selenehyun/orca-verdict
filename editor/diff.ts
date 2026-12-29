@@ -9,7 +9,7 @@ import { behaviorId, composerReturns, failNote, focusAnchor, focusSoon, type Com
 import { anchorLine, type DiffSide, dragLines, type LineAnchor, oldAnchor, rangeAnchor, showsAnchor } from '../src/gh-model'
 import { type Action, ariaKey, keyOf, keyStamp, locale, mac, t, withKey } from '../src/i18n'
 import { quoteOf, selectionBase, selectionChanged, selectionHead } from '../src/cursor/interact'
-import { allDrawn, cancelAnswerJump, endRestore, foldFile, openFileSection, render, foldForms, formKindsOff, hideForms, changedPlaces, fileSizes, focusBehavior, pickedBehavior, autoOpen, beforePress, counts, cursor, explanationMarks, current, currentId, currentLine, diffEl, endedHold, diffLoad, loadDiff, expanded, flash, focusFinding, focusMode, foldKept, holdDiff, holdZone, hub, isSplit, prefersSplit, lvl, mode, openInOrca, openSelectionAnswer, openTexts, putBack, readingOrder, restore, review, setCurrentLine, settleUntil, sevVar, splitRoom, typography } from './main'
+import { allDrawn, cancelAnswerJump, endRestore, foldFile, openFileSection, movesBegun, render, foldForms, formKindsOff, hideForms, changedPlaces, fileSizes, focusBehavior, pickedBehavior, autoOpen, beforePress, cancelFarTravel, counts, cursor, explanationMarks, current, currentId, currentLine, diffEl, endedHold, farTravelActive, diffLoad, loadDiff, expanded, flash, focusFinding, focusMode, foldKept, holdDiff, holdZone, hub, isSplit, prefersSplit, lvl, mode, openInOrca, openSelectionAnswer, openTexts, putBack, readingOrder, restore, review, setCurrentLine, settleUntil, sevVar, splitRoom, typography } from './main'
 import { checksOf, delta, diffText, live, pendingAgentRequests, scrollToCurrent, walk } from './walk'
 import { deferFindingCardRedraw, earlierOpen, openSuggestions } from './cards'
 import { findingCard } from './finding-card'
@@ -1000,7 +1000,11 @@ function plusGutter(s: Section, path: string, ed: monaco.editor.ICodeEditor, vie
       if (!at || keyed?.ed !== ed) return
       const { top, height } = roomIn(s, true)
       const y = s.track.getBoundingClientRect().top + ed.getTopForPosition(at.lineNumber, at.column) - top
-      diffEl.scrollTop += Math.min(0, y) || Math.max(0, y + lineHeight() - height)
+      const by = Math.min(0, y) || Math.max(0, y + lineHeight() - height)
+      if (by) {
+        cancelFarTravel()
+        diffEl.scrollTop += by
+      }
       syncScroll(s)
     })
   }
@@ -1080,7 +1084,7 @@ export function fitHeight(s: Section, aligned = false) {
   // place the person left) in view meanwhile.
   if (restore) (putBack(), syncScroll(s)) // the page can end where it was: then no scroll event takes the code along
   else if (holdZone) holdZone(was!)
-  else if (performance.now() < settleUntil && current()?.file && sections.get(current()!.file) === s) requestAnimationFrame(() => { if (performance.now() < settleUntil) scrollToCurrent('auto') })
+  else if (performance.now() < settleUntil && current()?.file && sections.get(current()!.file) === s) requestAnimationFrame(() => { if (!farTravelActive() && performance.now() < settleUntil) scrollToCurrent('auto') })
 }
 
 /** After the diff was hidden, each file's lines are drawn anew once it is on screen: Monaco keeps the width it measures shortly after
@@ -1119,6 +1123,7 @@ function roomIn(s: Section, head: boolean) {
 }
 
 export function scrollDiffTo(s: Section, target: number, behavior: ScrollBehavior, cardHeight?: number) {
+  cancelFarTravel()
   diffEl.scrollTo({ top: scrollFor(s, target, cardHeight), behavior })
 }
 /** The page's scroll that shows what is at `target` on screen in a good place. */
@@ -1171,8 +1176,10 @@ export function scrollToZone(s: Section, element: HTMLElement, height: (top: num
   if (!full) return
   const room = roomIn(s, true)
   y ??= top
-  if (y >= room.top && y + full <= room.top + room.height) diffEl.scrollTo({ top: diffEl.scrollTop + top - y, behavior: 'instant' })
-  else scrollDiffTo(s, top, 'instant', height(top))
+  if (y >= room.top && y + full <= room.top + room.height) {
+    cancelFarTravel()
+    diffEl.scrollTo({ top: diffEl.scrollTop + top - y, behavior: 'instant' })
+  } else scrollDiffTo(s, top, 'instant', height(top))
   zoneIsDrawn(element) // drawn there in this frame
   return element.getBoundingClientRect().top
 }
@@ -1656,15 +1663,21 @@ export function showInZone(el: Element) {
   const box = el.getBoundingClientRect()
   const { top, height } = roomIn(s, true)
   const by = Math.min(box.top - top, Math.max(0, box.bottom - top - height))
-  if (by) diffEl.scrollBy({ top: by, behavior: 'instant' })
+  if (by) {
+    cancelFarTravel()
+    diffEl.scrollBy({ top: by, behavior: 'instant' })
+  }
   return true
 }
 
-/** Shows all of a box that just opened, once no line is held any more: a hold takes back every other scroll. */
-export function showOpened(find: () => Element | null) {
-  if (restore?.anchor) return void requestAnimationFrame(() => showOpened(find))
+/** Shows all of a box that just opened, after `wait` ms and once no line is held any more: a hold takes back every other scroll. Not when the
+ *  person has begun to go elsewhere since. */
+export function showOpened(find: () => Element | null, wait = 0, since = movesBegun) {
+  if (since !== movesBegun) return
+  if (wait) return void setTimeout(() => showOpened(find, 0, since), wait)
+  if (restore?.anchor) return void requestAnimationFrame(() => showOpened(find, 0, since))
   const box = find()
-  if (box && !showInZone(box)) box.scrollIntoView({ block: 'nearest' })
+  if (box && !showInZone(box)) scrollIntoDiffView(box, { block: 'nearest' })
 }
 
 /** No text of the box is in view: Monaco hid its zone, only another part of its card is on screen, or the card's own scroll covers it. */
@@ -1705,12 +1718,16 @@ function scrolledAway(box: Element) {
   const at = box.getBoundingClientRect()
   return at.bottom - 16 <= top || at.top + 16 >= bottom
 }
+export function scrollIntoDiffView(el: Element, options: ScrollIntoViewOptions) {
+  if (diffEl.contains(el)) cancelFarTravel()
+  el.scrollIntoView(options)
+}
 /** For a key that sends: brings back a box that is out of view. False: it is in view, so the key sends. */
 export function showFirst(box: HTMLElement) {
   if (scrolledAway(box)) {
     // The head that sticks over it is no room: at 320 px it is 112 px high.
     box.style.scrollMarginTop = `${box.closest('.file, .wide')?.querySelector<HTMLElement>('.file-head, .wide-head')?.offsetHeight ?? 0}px`
-    box.scrollIntoView({ block: 'center', behavior: 'instant' })
+    scrollIntoDiffView(box, { block: 'center', behavior: 'instant' })
   } else if (outOfView(box)) backToBox(box)
   else return false
   return true

@@ -71,7 +71,8 @@ export type HubHost = {
   /** The person went to this box (`data-now`): the outline is its. */
   chooseBox(box: string): void
   /** Scrolls the diff by the least that shows all of a box that just opened. */
-  showOpened(find: () => Element | null): void
+  showOpened(find: () => Element | null, wait?: number): void
+  scrollIntoDiffView(el: Element, options: ScrollIntoViewOptions): void
   revealZone(path: string, target: () => HTMLElement | null, height: (target: HTMLElement, top: number) => number, arrived?: () => void): void
   /** Opens the conversation tab, also from a folded list. */
   showConversation(): void
@@ -2382,7 +2383,7 @@ function compose(path: string, anchor?: LineAnchor, source?: Finding, quote?: Co
   host.openFiles([path], 'inPlace', !!anchor)
   host.render()
   // After the zone has taken the composer's measured height (a ResizeObserver frame later), or its buttons stay cut off.
-  setTimeout(() => host.showOpened(() => document.querySelector('.gh-compose')), 150)
+  host.showOpened(() => document.querySelector('.gh-compose'), 150)
 }
 
 function findingAnchor(file: ReviewFile, f: Finding): LineAnchor | undefined {
@@ -2531,7 +2532,12 @@ export function goToUnsent({ on, key }: ReturnType<typeof unsentHere>[number]) {
     return focusSoon(() => document.querySelector<HTMLElement>(`[data-anchor="${CSS.escape(`copy.away:${on.scope}:${key}`)}"]`)?.focus())
   }
   const input = () => document.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"][data-box-scope="${on.scope}"]`)
-  const arrive = () => (input()?.focus({ preventScroll: true }), input()?.scrollIntoView({ block: 'nearest' }))
+  const arrive = () => {
+    const box = input()
+    if (!box) return
+    box.focus({ preventScroll: true })
+    host.scrollIntoDiffView(box, { block: 'nearest' })
+  }
   if (x?.isResolved) openResolved.add(x.id)
   const edited = x?.comments.find((c) => key === `edit:${c.id}`)
   if (edited && desk.editing !== edited.id) {
