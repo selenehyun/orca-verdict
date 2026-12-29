@@ -9,7 +9,7 @@ import { symbolWorker } from '../scripts/shots/symbol-worker.mjs'
 test('a review uses committed TS and JS over the shared socket and recovers with the existing worker', {
   timeout: 15_000, skip: !['darwin', 'linux'].includes(process.platform)
 }, async (t) => {
-  const home = mkdtempSync(join(realpathSync('/tmp'), 'verdict-ts-test-'))
+  const home = mkdtempSync(join(realpathSync(process.env.VERDICT_TEST_ROOT ?? process.env.HOME), 'vs-'))
   const previousHome = process.env.HOME
   process.env.HOME = home
   const socketDir = join(home, '.shared-tsserver', 'run')

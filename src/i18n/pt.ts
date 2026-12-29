@@ -261,6 +261,7 @@ export const pt: Catalog = {
   'walk.liveTag': 'Explicação na hora',
   'walk.liveTagTitle': 'Feita na hora para a sua pergunta. Não é uma etapa escrita pelo agente.',
   'symbols.server.beta': "Servidor de tipos compartilhado (beta)",
+  'symbols.server.scope': "A versão beta busca tipos e definições.",
   'symbols.server.about': "Um programa separado busca informações de tipos, definições e usos. Um só programa atende vários PRs, reduzindo o uso de memória quando estão abertos ao mesmo tempo. Esses recursos continuam disponíveis com o servidor desligado.",
   'symbols.server.aboutOff': "Ao desativar esta opção, o Verdict exclui o servidor que baixou.",
   'symbols.server.confirm': "O Verdict baixa shared-tsserver {version} ({size} MiB) do GitHub e faz as atualizações automaticamente. O código da revisão fica neste computador.",

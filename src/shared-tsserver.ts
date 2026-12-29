@@ -228,9 +228,9 @@ export function sharedTypeScript(life: AbortSignal, log: (text: string) => void,
     },
     enabled: () => release.enabled(),
     loaded: (panel: string, key: string) => panels.get(panel)?.views.has(key),
-    async find(panel: string, key: string, source: Source, want: 'type' | 'definition' | 'usages', spot: SymbolSpot, files: string[], stop: AbortSignal, loaded?: true, resume?: number, allowPackagesDiffer = false): Promise<{ answer: SymbolAnswer; rows?: SymbolPlace[] } | undefined> {
+    async find(panel: string, key: string, source: Source, want: 'type' | 'definition', spot: SymbolSpot, stop: AbortSignal, loaded?: true, allowPackagesDiffer = false): Promise<SymbolAnswer | undefined> {
       // The server reports the projects it was asked to search, which does not prove coverage across the review.
-      if (!release.enabled() || want === 'usages' || !/\.(?:[jt]sx?|[cm][jt]s)$/.test(spot.path)) return
+      if (!release.enabled() || !/\.(?:[jt]sx?|[cm][jt]s)$/.test(spot.path)) return
       if (!source.sha || !/^[0-9a-f]{40}$/.test(source.sha) || !source.gitRoot || !source.disk) {
         if (source.sha) log('NOT_READY')
         return
@@ -312,13 +312,13 @@ export function sharedTypeScript(life: AbortSignal, log: (text: string) => void,
           }
           return { packagesDiffer: true }
         }
-        if (want === 'type') return { answer: { ...hoverAnswer(await conn.ask('hover', params, signal), spot.word, !!config), ...await notice() } }
+        if (want === 'type') return { ...hoverAnswer(await conn.ask('hover', params, signal), spot.word, !!config), ...await notice() }
         const locations = await definitions() ?? []
         const warning = await notice(locations)
-        if (!locations.length) return { answer: { state: 'none', ...warning } }
+        if (!locations.length) return { state: 'none', ...warning }
         const targets = locations.map(location)
         const paths = [...new Set(targets.filter((at) => !at.library).map((at) => at.path))]
-        if (targets.length && !paths.length) return { answer: targets[0]?.library ? { state: 'library', name: targets[0].library, ...warning } : { state: 'none', ...warning } }
+        if (targets.length && !paths.length) return targets[0]?.library ? { state: 'library', name: targets[0].library, ...warning } : { state: 'none', ...warning }
         const texts = new Map<string, string[]>()
         for (let i = 0; i < paths.length; i += 32) {
           const batch = paths.slice(i, i + 32)
@@ -336,10 +336,10 @@ export function sharedTypeScript(life: AbortSignal, log: (text: string) => void,
           self ||= path === spot.path && position.line === start.line && position.character >= start.character && (end.line > start.line || position.character < end.character)
         }
         const places = [...rows.values()]
-        return { answer: { state: 'found', places, ...warning, ...(self ? { self: true } : {}) } }
+        return { state: 'found', places, ...warning, ...(self ? { self: true } : {}) }
       } catch (error) {
-        if (stop.aborted || p?.stop.signal.aborted) return { answer: { state: 'cancelled' } }
-        if (error instanceof ServerError && error.message === 'CANCELLED') return { answer: { state: 'cancelled' } }
+        if (stop.aborted || p?.stop.signal.aborted) return { state: 'cancelled' }
+        if (error instanceof ServerError && error.message === 'CANCELLED') return { state: 'cancelled' }
         if (error instanceof ServerError && error.message === 'STOPPED') {
           if (p?.views.get(key) === view) p?.views.delete(key)
         }

@@ -25,8 +25,9 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
   // The page asks; the engine here answers, its rows first. `__hold`: the end waits, as in a big repository.
   await wait('!!window.__handlers')
   if (['server-beta', 'server-copy'].includes(process.argv[6])) {
-    await ev(`window.__asked = []; window.__serverState = { state: 'off' }; window.__handlers['symbols.server'] = async ({action}) => {
-      if (action === 'enable') __serverState = { state: 'confirm', version: '1.2.3', size: 15728640 }
+    await ev(`window.__asked = []; window.__serverState = { state: 'off' }; window.__handlers['symbols.server'] = async ({action, agreement}) => {
+      if (action === 'accept') window.__agreed = agreement
+      if (action === 'enable') __serverState = { state: 'confirm', version: '1.2.3', size: 15728640, sha256: 'a'.repeat(64) }
       if (action === 'cancel') __serverState = { state: 'off' }
       return __serverState
     }; true`)
@@ -61,7 +62,7 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
     }
     for (const [shot, state, text] of [
       ['checking', { state: 'checking' }, '서버를 확인하고'],
-      ['confirmation', { state: 'confirm', version: '1.2.3', size: 15728640 }, '15 MiB'],
+      ['confirmation', { state: 'confirm', version: '1.2.3', size: 15728640, sha256: 'a'.repeat(64) }, '15 MiB'],
       ['progress', { state: 'download', version: '1.2.3', size: 15728640, received: 5242880 }, '33%'],
       ['downloaded', { state: 'ready', version: '1.2.3', installed: false }, '1.2.3 버전 · 자동 업데이트'],
       ['installed', { state: 'ready', version: '1.2.3', installed: true }, '직접 설치한 1.2.3 버전 사용 중'],
@@ -82,6 +83,8 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
         assert.equal(await ev(`document.querySelectorAll('.cur-show .cur-about > div:not([hidden])').length`), 1)
         assert.equal(await ev(`document.querySelector('[role="alertdialog"] button:last-child').matches('.btn.primary')`), true)
         assert.equal(await ev(`document.querySelector('#cur-about-serverBeta').nextElementSibling.matches('[role="alertdialog"]')`), true)
+        await ev(`document.querySelector('[role="alertdialog"] button:last-child').click()`)
+        await wait(`window.__agreed?.version === '1.2.3' && window.__agreed?.sha256 === 'a'.repeat(64)`)
       } else if (shot === 'downloaded') {
         await ev("orca.settings.set('symbolPackageBeta', true)")
         await wait(`document.querySelector('${packageRow}')?.getAttribute('aria-checked') === 'true'`)
@@ -91,7 +94,7 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
       await sleep(200)
       await capture('server-' + shot)
       if (shot === 'confirmation') {
-        assert.equal(await ev("document.activeElement?.dataset.key"), 'symbolServerBeta.cancel')
+        await wait("document.activeElement?.dataset.key === 'symbolServerBeta.cancel'")
         await key('Escape', 'Escape')
         await wait(`!document.querySelector('[role="alertdialog"]') && !!document.querySelector('${row}')`)
       }

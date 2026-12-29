@@ -123,7 +123,7 @@
       {
         "key": "symbolServerBeta",
         "title": "Shared type server (beta)",
-        "description": "Uses a local shared server for types, definitions and usages. Turn it on in the review’s cursor settings.",
+        "description": "Uses a local shared server for types and definitions. Turn it on in the review’s cursor settings.",
         "type": "boolean",
         "default": false
       },
