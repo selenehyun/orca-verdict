@@ -1,10 +1,10 @@
 import { execFile, spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { lstat, mkdir, mkdtemp, open, readFile, readdir, realpath, rename, rm, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, writeFile } from 'node:fs/promises'
 import { connect } from 'node:net'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { constants, readdirSync } from 'node:fs'
+import { readdirSync } from 'node:fs'
 import { gunzip } from 'node:zlib'
 import { DATA_DIR } from './build.mjs'
 import { execProgram, findPrograms, pathOr, programEnv } from './git'
@@ -68,26 +68,38 @@ async function bytes(address: string, max: number, signal: AbortSignal, request:
 }
 
 export function sharedServerRelease(options: {
-  directory?: string; linuxAccounts?: () => Promise<{ passwd: string; group: string }>; platform?: string; arch?: string; request?: typeof fetch;
+  directory?: string; linuxAccounts?: () => Promise<{ passwd: string; group: string; nsswitch: string }>; platform?: string; arch?: string; request?: typeof fetch;
   log?: (message: string) => void; onEnabled?: () => Promise<unknown>; onDisabled?: () => Promise<unknown>; workspaces?: () => Promise<string[]>; global?: () => string | undefined; version?: (path: string) => Promise<unknown>; clock?: () => number; steadyClock?: () => number
 } = {}) {
   const directory = options.directory ?? join(homedir(), DATA_DIR, 'tsd')
   const linux = process.platform === 'linux' || !!options.linuxAccounts
   const accounts = options.linuxAccounts ?? (async () => ({
-    passwd: await readFile('/etc/passwd', 'utf8'), group: await readFile('/etc/group', 'utf8')
+    passwd: await readFile('/etc/passwd', 'utf8'), group: await readFile('/etc/group', 'utf8'),
+    nsswitch: await readFile('/etc/nsswitch.conf', 'utf8')
   }))
   async function privateGroup() {
     try {
       const uid = process.getuid?.(), gid = process.getgid?.()
-      if (uid === undefined || gid === undefined) return
-      const { passwd, group } = await accounts()
+      if (uid === undefined || gid === undefined || uid !== process.geteuid?.() || gid !== process.getegid?.()) return
+      const { passwd, group, nsswitch } = await accounts()
+      const sources = new Set<string>()
+      for (const line of nsswitch.split(/\r?\n/)) {
+        const row = /^\s*(passwd|group|initgroups)\s*:\s*(.*)$/.exec(line)
+        if (!row) continue
+        const [, name, services] = row
+        if (sources.has(name!) || !/^(?:files|systemd)(?:\s+(?:files|systemd))*$/.test(services!.trim())) return
+        sources.add(name!)
+      }
+      if (!sources.has('passwd') || !sources.has('group')) return
       const rows = (text: string) => text.split(/\r?\n/).map((row) => row.split(':'))
       const users = rows(passwd)
       const own = users.filter((row) => row[2] === String(uid))
       const members = users.filter((row) => row[3] === String(gid))
       const groups = rows(group).filter((row) => row[2] === String(gid))
-      if (own.length === 1 && members.length === 1 && own[0] === members[0] && groups.length === 1 &&
-          groups[0]![3]?.split(',').every((member) => !member || member === own[0]![0])) return gid
+      const name = own[0]?.[0]
+      if (name && own.length === 1 && users.filter((row) => row[0] === name).length === 1 &&
+          members.length === 1 && own[0] === members[0] && groups.length === 1 &&
+          groups[0]![3]?.split(',').every((member) => !member || member === name)) return gid
     } catch { /* Unknown accounts do not establish a private group. */ }
   }
 
@@ -102,7 +114,7 @@ export function sharedServerRelease(options: {
     const code = error instanceof InvalidInstall ? 'PATH_REFUSED' :
       typeof reported === 'string' && /^[A-Z][A-Z0-9_]{0,31}$/.test(reported) ? reported : 'FAILED'
     const path = error instanceof InvalidInstall && error.refusedPath
-    const detail = path ? ' ' + JSON.stringify(path).replace(/[\u007f-\u009f\u2028-\u202e\u2066-\u2069]/g,
+    const detail = path ? ' ' + JSON.stringify(path).replace(/[\u007f-\u009f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/g,
       (char) => '\\u' + char.charCodeAt(0).toString(16).padStart(4, '0')) : ''
     const log = options.log ?? console.warn
     log('shared-tsserver ' + step + ': ' + code + detail)
@@ -152,7 +164,7 @@ export function sharedServerRelease(options: {
   const digest = (data: Uint8Array) => createHash('sha256').update(data).digest('hex')
   async function privatePath(path: string, folder: boolean) {
     const info = await lstat(path)
-    if ((folder ? !info.isDirectory() : !info.isFile()) || (info.mode & 0o022) ||
+    if ((folder ? !info.isDirectory() : !info.isFile()) || (info.mode & (folder ? 0o077 : 0o022)) ||
       (process.getuid && info.uid !== process.getuid()) || (!folder && info.nlink !== 1))
       throw new InvalidInstall('Check the folder and the file before starting it', path)
     return info
@@ -193,33 +205,21 @@ export function sharedServerRelease(options: {
     const info = await lstat(await realpath(path))
     if (folder ? !info.isDirectory() : !info.isFile()) throw new InvalidInstall('Invalid server path', path)
   }
-  async function ownDirectories(create = false) {
-    await trusted(homedir(), true)
-    for (const path of [dirname(directory), directory]) {
-      if (create) await makeDirectory(path)
-      const entry = await lstat(path)
-      if (!entry.isDirectory() || entry.uid !== process.getuid?.()) throw new InvalidInstall('Untrusted server path', path)
-      if ((entry.mode & 0o7777) === 0o700) continue
-      const fd = await open(path, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW)
-      try {
-        const info = await fd.stat()
-        if (info.dev !== entry.dev || info.ino !== entry.ino) throw new InvalidInstall('Untrusted server path', path)
-        await fd.chmod(0o700)
-      } finally { await fd.close() }
-    }
+  async function trustedParent() {
+    const path = dirname(directory)
+    const info = await lstat(path)
+    if (!info.isDirectory() || info.uid !== process.getuid?.()) throw new InvalidInstall('Untrusted server path', path)
+    await trusted(path, true)
   }
   const makeDirectory = (path: string) => mkdir(path, { mode: 0o700 }).catch((error) => {
     if (error.code !== 'EEXIST') throw error
   })
   async function locked<T>(run: () => Promise<T>): Promise<T> {
-    if (linux && !options.directory) await ownDirectories(true)
-    else {
-      if (!options.directory) {
-        await makeDirectory(dirname(directory))
-        await privatePath(dirname(directory), true)
-      }
-      await makeDirectory(directory)
+    if (!options.directory) {
+      await makeDirectory(dirname(directory))
+      await trustedParent()
     }
+    await makeDirectory(directory)
     await trusted(directory, true)
     await privatePath(directory, true)
     const path = join(directory, 'lock')
@@ -249,7 +249,7 @@ export function sharedServerRelease(options: {
   const owner = { pid: process.pid, started: Math.round(Date.now() - process.uptime() * 1000) }
   const read = async (): Promise<State> => {
     try {
-      if (linux && !options.directory) await ownDirectories()
+      if (!options.directory) await trustedParent()
       await privatePath(directory, true)
       const path = join(directory, 'state.json')
       await privatePath(path, false)

@@ -45,43 +45,71 @@ test('allows only the macOS admin group to write an installed server directory',
   assert.equal((await release.action('restore')).state, 'confirm')
 })
 
-test('accepts only a proven private Linux group and repairs only owned Verdict folders', async (t) => {
+test('accepts only a proven private Linux group without changing folder modes', async (t) => {
   const root = await mkdtemp(join(await realpath(process.env.VERDICT_TEST_ROOT ?? homedir()), 'vl-'))
   const uid = process.getuid(), gid = process.getgid()
   const home = join(root, 'home')
   const owned = join(home, '.verdict')
-  const bin = join(home, 'bin\t')
+  const bin = join(home, 'bin\t\u061c\u200e\u200f')
   const launcher = join(bin, 'shared-tsserver')
   const previous = process.env.HOME
   t.after(async () => { process.env.HOME = previous; await rm(root, { recursive: true, force: true }) })
   process.env.HOME = home
   await mkdir(bin, { recursive: true })
-  await mkdir(join(owned, 'tsd'), { recursive: true })
-  for (const path of [home, bin, owned, join(owned, 'tsd')]) {
+  await mkdir(owned)
+  for (const path of [home, bin, owned]) {
     await chown(path, uid, gid)
     await chmod(path, 0o775)
   }
   await writeFile(launcher, '', { mode: 0o700 })
   const own = `owner:x:${uid}:${gid}::/home/owner:/bin/sh\n`
   let passwd = own, group = `private:x:${gid}:\n`
+  const localSources = 'passwd: files systemd\ngroup: files systemd\n'
+  let nsswitch = localSources
   const logs = []
   const release = sharedServerRelease({
-    global: () => launcher, linuxAccounts: async () => ({ passwd, group }), log: (message) => logs.push(message),
+    global: () => launcher, linuxAccounts: async () => ({ passwd, group, nsswitch }), log: (message) => logs.push(message),
     platform: 'linux', arch: 'x64', request: async () => fixtureManifest('linux', 'x64'),
     version: async () => ({ name: 'shared-tsserver', version: '1.2.3', protocol: 1 })
   })
   assert.equal((await release.action('restore')).state, 'ready')
   const mode = async (path) => (await lstat(path)).mode & 0o777
-  assert.equal(await mode(owned), 0o700)
+  assert.equal(await mode(owned), 0o775)
   assert.equal(await mode(join(owned, 'tsd')), 0o700)
   assert.equal(await mode(home), 0o775)
   assert.equal(await mode(bin), 0o775)
-  // Use a private home so the remaining cases identify the refused program directory.
   await chmod(home, 0o700)
+  const parentRefused = async () => {
+    assert.deepEqual(await release.action('enable'), { state: 'failed', reason: 'enable' })
+    assert.equal(await mode(owned), 0o775)
+  }
+  group = `private:x:${gid}:someone\n`
+  await parentRefused()
+  group = `private:x:${gid}:\n`
+  for (const sources of [
+    localSources + 'initgroups: files sss\n',
+    localSources.replace('group: files systemd', 'group: files ldap'),
+    localSources.replace('passwd: files systemd', 'passwd: files [SUCCESS=return]'),
+    localSources + 'initgroups: files # comment\n',
+    'passwd: files\n',
+  ]) {
+    nsswitch = sources
+    await parentRefused()
+  }
+  nsswitch = localSources
+  passwd += `owner:x:${uid + 1}:${gid + 1}::/home/another:/bin/sh\n`
+  await parentRefused()
+  passwd = own
+  await chmod(join(owned, 'tsd'), 0o775)
+  await parentRefused()
+  assert.equal(await mode(join(owned, 'tsd')), 0o775)
+  await chmod(join(owned, 'tsd'), 0o700)
+  // Make the parent private so the remaining cases isolate the program directory.
+  await chmod(owned, 0o700)
   const refused = async () => {
     const count = logs.length
     assert.equal((await release.action('enable')).state, 'confirm')
-    assert.deepEqual(logs.slice(count), ['shared-tsserver setup: PATH_REFUSED ' + JSON.stringify(bin)])
+    assert.deepEqual(logs.slice(count), ['shared-tsserver setup: PATH_REFUSED ' + JSON.stringify(bin).replace(/\u061c/g, '\\u061c').replace(/\u200e/g, '\\u200e').replace(/\u200f/g, '\\u200f')])
   }
   group = `private:x:${gid}:someone\n`
   await refused()
@@ -98,14 +126,6 @@ test('accepts only a proven private Linux group and repairs only owned Verdict f
   await chmod(bin, 0o777)
   await refused()
   await chmod(bin, 0o775)
-  const linked = join(root, 'linked')
-  await mkdir(linked)
-  await chmod(linked, 0o775)
-  await rm(owned, { recursive: true })
-  await symlink(linked, owned)
-  assert.deepEqual(await release.action('restore'), { state: 'failed', reason: 'enable' })
-  assert.equal(await mode(linked), 0o775)
-  await assert.rejects(access(join(linked, 'tsd')))
   const malformed = sharedServerRelease({
     directory: root, global: () => undefined, request: async () => new Response('fixture-private-value'),
     log: (message) => logs.push(message),
