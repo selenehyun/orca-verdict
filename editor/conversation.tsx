@@ -217,7 +217,7 @@ export function conversationEl(rows: ReturnType<typeof conversationOf>, failed: 
       {stack?.queue ? t('gh.stack.queue', { n: entries.length }) : method ? t('gh.stack.method', { n: entries.length, method: t(`gh.merge.${method}`) }) : t('gh.stack.merge', { n: entries.length })}
     </Btn>
     drawIn(box, <>
-      {stack && entries.length > 0 && <StackList base={stack.base} entries={entries} current={current} />}
+      {stack && <StackList base={stack.base} entries={stack.entries} current={current} showMergeScope />}
       <span className="gh-merge-line">
         {pick ? <span className="btn-group">{main}<Btn className="btn primary icon gh-merge-toggle" data-anchor="stack.mergeMethod" aria-label={t('gh.merge.choose')} aria-haspopup="menu" disabled={off} onClick={(e) => pick(e.currentTarget)}><Icon name="down" size={14} /></Btn></span> : main}
         {note && <span className="gh-merge-why" id="stack-merge-note" role="status">{note}</span>}

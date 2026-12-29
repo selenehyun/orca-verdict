@@ -32,4 +32,4 @@ When you return to a recently opened review, Verdict can show the last PR and ag
 
 ## Stacked pull requests
 
-For a stacked pull request, choose its position in the review header to open another pull request in the stack. The **Conversation** tab lists what would merge together. The review offers **Preview stack** under the merge action when related pull requests can be linked. [Stacked pull requests](../reference.md#stacked-pull-requests).
+For a stacked pull request, choose its position in the review header to open another pull request in the stack. The **Conversation** tab shows the whole stack and marks which pull requests are outside the merge. The review offers **Preview stack** under the merge action when related pull requests can be linked. [Stacked pull requests](../reference.md#stacked-pull-requests).

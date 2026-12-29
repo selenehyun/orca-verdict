@@ -1104,6 +1104,7 @@ export const zh: Catalog = {
   'gh.stack.list': "堆栈中的拉取请求",
   'gh.stack.position': "第 {position} 个，共 {total} 个",
   'gh.stack.merge': "合并 {n} 个拉取请求",
+  'gh.stack.outsideMerge': "不包含在本次合并中",
   'gh.stack.checks': "堆栈基分支的必需检查缺失或未通过",
   'gh.stack.readOnly': "只读",
   'gh.stack.failed': "GitHub 无法合并堆栈。{reason}",

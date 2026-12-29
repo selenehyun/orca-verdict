@@ -1104,6 +1104,7 @@ export const ko: Catalog = {
   'gh.stack.list': "스택의 PR",
   'gh.stack.position': "{total}개 중 {position}번째",
   'gh.stack.merge': "PR {n}개 병합",
+  'gh.stack.outsideMerge': "이번 병합에 포함되지 않아요.",
   'gh.stack.checks': "스택 대상 브랜치의 필수 검사가 없거나 통과하지 않았어요.",
   'gh.stack.readOnly': "읽기 전용",
   'gh.stack.failed': "GitHub가 스택을 병합하지 못했어요. {reason}",

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **See the whole stack in Conversation.** The merge box shows every layer, marks pull requests outside the merge, and keeps long titles and branch names within the list.
+
 - **Make a stack from related pull requests.** Open **Preview stack** under the merge button in **Conversation** and review which pull requests will be linked.
 
 - **Review stacked pull requests.** Open the stack from the review header and see which pull requests would merge together at the end of the Conversation tab.
