@@ -96,6 +96,13 @@ export function diffText(ref: CodeRef, path: string, source: Review) {
   return {
     key: JSON.stringify([sourceKey(ref, path, source), citationRef(source, ref)]),
     load,
+    forget(got?: FileText) {
+      const { where } = sourceOf(ref, path, source)
+      const at = citationRef(source, ref)
+      if (!where || !at) return
+      const key = JSON.stringify([{ ...where, ref: at }, false])
+      if (!got || got.text !== undefined && fileCache.get(key)?.text === got.text) fileCache.delete(key)
+    },
     read: () => load().then((file) => file.text)
   }
 }

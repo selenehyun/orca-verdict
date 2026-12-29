@@ -60,9 +60,7 @@ async function press(path: string, k: number, byKey: boolean) {
   if (!file?.hunks || !row || row.own.ariaBusy) return
   const at = versionOf(file)
   if (!lookOf(file)?.text) {
-    row.own.ariaBusy = row.twin.ariaBusy = 'true'
     const ready = await read(path, k, at, (s) => bandAt(s, k, 'top'))
-    row.own.ariaBusy = row.twin.ariaBusy = null
     if (!ready) return
   }
   const had = lookOf(file)
@@ -144,7 +142,12 @@ function read(path: string, k: number, at: string, stays: (s: Section) => number
   if (pending) return pending
   const file = fileOf(path)
   if (!file?.hunks || versionOf(file) !== at) return Promise.resolve(false)
-  const load = sourceOf(file).load().then((got) => {
+  const row = sections.get(path)?.gapRows?.rows.get(k)
+  const controls = row ? [row.own, row.twin, ...Object.values(row.bars)] : []
+  for (const control of controls) control.ariaBusy = 'true'
+  const source = sourceOf(file)
+  if ([...(lookOf(file)?.failed.values() ?? [])].includes(coded('gap.other'))) source.forget()
+  const load = source.load().then((got) => {
     const now = fileOf(path)
     if (!now?.hunks || versionOf(now) !== at) return false
     const side = sideOf(now)
@@ -156,11 +159,15 @@ function read(path: string, k: number, at: string, stays: (s: Section) => number
       looks.set(path, { at, side, opened: new Map(), failed: new Map(), ...had, text })
       return true
     }
+    source.forget(got)
     const error = got.error || coded(text ? 'gap.other' : 'error.noSource')
     announce(failure(error))
     change(path, at, stays, { failed: new Map(had?.failed).set(k, error) })
     return false
-  }).finally(() => reading.delete(key))
+  }).finally(() => {
+    for (const control of controls) control.ariaBusy = null
+    reading.delete(key)
+  })
   reading.set(key, load)
   return load
 }
@@ -227,6 +234,7 @@ function drag(e: PointerEvent, path: string, k: number, edge: Edge, bar: HTMLEle
   const gapEdge = () => edgeOf(n) - (edge === 'bottom' ? spacer : 0)
   const handle = () => apart() ? hunk() : gapEdge()
   let grip = 0
+  let lateGrip = false
   const offset = (at: number) => {
     const bound = bar.getBoundingClientRect()
     bar.style.setProperty('--grip', `${at - (bound.top + bound.height / 2)}px`)
@@ -307,9 +315,10 @@ function drag(e: PointerEvent, path: string, k: number, edge: Edge, bar: HTMLEle
       const half = n ? (ed.getBottomForLineNumber(line) - ed.getTopForLineNumber(line)) / 2 : 0
       const shift = n ? way * Math.min(0, way * (goal - natural(n)) + half) : 0
       // At a scrolling edge, fit the painted band after layout. Keep only the scroll that actually moved it.
-      const before = paintedBand()
-      scrollBy(s, automatic ? before - cursor : inwardShift - shift)
-      inwardShift += paintedBand() - before
+      const position = lateGrip && !automatic ? () => handle() + grip : paintedBand
+      const before = position()
+      scrollBy(s, automatic || lateGrip ? before - cursor : inwardShift - shift)
+      inwardShift += position() - before
     }
     if (apart() && n < most) {
       // A reanchored card can change the height after the line count was chosen.
@@ -321,7 +330,7 @@ function drag(e: PointerEvent, path: string, k: number, edge: Edge, bar: HTMLEle
       }
       spacing(Math.max(0, Math.round(spacer + slack())))
     }
-    offset(automatic ? paintedBand() : handle() + grip)
+    offset(lateGrip ? cursor : automatic ? paintedBand() : handle() + grip)
   }
   let fitting = false
   const settle = () => {
@@ -397,10 +406,15 @@ function drag(e: PointerEvent, path: string, k: number, edge: Edge, bar: HTMLEle
       if (stop.signal.aborted) return
       if (!ready) end()
       else if (released) release()
-      else settle()
+      else {
+        lateGrip = true
+        settle()
+      }
     })
   }
   listen('pointermove', (to) => {
+    if (released) return
+    lateGrip = false
     pointer = to.clientY
     way = pullWay(on.open, edge, pointer - e.clientY, way)
     if (!moved && Math.abs(pointer - e.clientY) > 2) {
@@ -410,8 +424,9 @@ function drag(e: PointerEvent, path: string, k: number, edge: Edge, bar: HTMLEle
     if (on.ready()) settle()
     else if (moved) load()
   })
-  listen('pointerup', () => {
+  listen('pointerup', (to) => {
     released = true
+    if (moved) pointer = to.clientY
     if (on.ready()) release()
     else {
       const options = { capture: true, signal: stop.signal }
