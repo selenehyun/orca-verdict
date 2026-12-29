@@ -158,6 +158,7 @@ export const en = {
   'narrow.folded': 'The window is narrow, so the list is folded · {button}{listKey, select, none {} other { or {listKey}}} to open',
   'narrow.split': 'Split view needs a wider window · {button}{listKey, select, none {} other { or {listKey}}} to fold the list · {key.layout} for unified',
   'narrow.button': 'the “{name}” button',
+  'diff.marksUnavailable': 'This file’s changes can’t be marked yet.',
   'diff.loading': 'Loading the changes…',
   'file.added': 'New file',
   'file.untracked': 'New file · not tracked by Git',

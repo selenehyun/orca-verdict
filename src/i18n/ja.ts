@@ -155,6 +155,7 @@ export const ja: Catalog = {
   'narrow.folded': 'ウィンドウが狭いため一覧を折りたたみました · {button}{listKey, select, none {} other { か {listKey}}} で開く',
   'narrow.split': '並列表示にはウィンドウが狭すぎます · {button}{listKey, select, none {} other { か {listKey}}} で一覧を折りたたむ · {key.layout} で統合表示',
   'narrow.button': '「{name}」ボタン',
+  'diff.marksUnavailable': 'このファイルの変更箇所はまだ表示できません。',
   'diff.loading': '変更内容を読み込み中…',
   'file.added': '新規ファイル',
   'file.untracked': '新規ファイル · Git 未追跡',

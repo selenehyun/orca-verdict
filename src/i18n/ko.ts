@@ -155,6 +155,7 @@ export const ko: Catalog = {
   'narrow.folded': '창이 좁아 목록을 접었어요. {button}{listKey, select, none {을} other { 또는 {listKey}를}} 눌러 다시 여세요.',
   'narrow.split': '창이 좁아요. {button}{listKey, select, none {으로} other { 또는 {listKey}로}} 목록을 접거나 {key.layout}로 통합 보기로 바꾸세요.',
   'narrow.button': '“{name}” 버튼',
+  'diff.marksUnavailable': '이 파일의 변경 내용을 아직 표시할 수 없어요.',
   'diff.loading': '변경 내용을 불러오는 중…',
   'file.added': '새 파일',
   'file.untracked': '새 파일 · Git 추적 전',

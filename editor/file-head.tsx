@@ -28,7 +28,7 @@ function FileViewSwitch({ path, view, choose }: FileViewChoice & { path: string 
 /** Drawn over the last one (drawOver): new elements for every file at each draw made the browser lay out the whole page again. The key gives
  *  new ones where a press means something else than before: a click that comes with a draw then still does what it was pressed for.
  *  `away`: outside the change, with no line counts and nothing on GitHub to mark viewed. `marks`: the explanations that have no line on screen. */
-export function fileHead(r: Review, file: ReviewFile, collapsed: boolean, away: boolean, marks: SelectionExplanation[], preview?: FileViewChoice) {
+export function fileHead(r: Review, file: ReviewFile, collapsed: boolean, away: boolean, marks: SelectionExplanation[], preview?: FileViewChoice, diffNote?: HTMLElement) {
   const { path, previousPath, note } = file
   const status = fileStatus(file)
   // A preview shows no lines, so none are hidden there, nor left out of the counts.
@@ -64,6 +64,7 @@ export function fileHead(r: Review, file: ReviewFile, collapsed: boolean, away: 
       return <button key={x.id} type="button" className={`selection-mark-dot in-file${selectionChanged(r, x) ? ' changed' : ''}`} title={title} aria-label={`${t('selectionMarks.count', { n: 1 })} · ${title}`} data-line={x.line}
         onMouseDown={(e) => e.stopPropagation()} onClick={(e) => pressMark(x, e.currentTarget)}>{`L${x.line}`}</button>
     })}
+    {diffNote && <Own el={diffNote} />}
   </Fragment>
 }
 

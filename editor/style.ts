@@ -118,6 +118,8 @@ input[type="checkbox"]:disabled { opacity: .5; cursor: not-allowed; }
 /* The box's top line and corners, over the code and the title row's last pixel, with the page's colour outside the corners. */
 .track::before { content: ''; position: sticky; z-index: 3; height: calc(var(--orca-radius) + 2px); margin-bottom: calc(var(--box-end) - var(--orca-radius) - 2px); border-radius: var(--orca-radius) var(--orca-radius) 0 0; outline: 1px solid var(--orca-border); box-shadow: 0 0 0 var(--orca-radius) var(--orca-background); clip-path: inset(-2px -2px 2px); /* 2px, or its bottom line shows in a zoomed window */ pointer-events: none; }
 .host { position: sticky; isolation: isolate; border-radius: var(--orca-radius); overflow: hidden; outline: 1px solid var(--orca-border); }
+.host.rediffing-forms .monaco-editor :is(.line-delete-selectable, .inline-deleted-margin-view-zone, .view-overlays .line-delete, .view-overlays .line-insert, .gutter-delete, .gutter-insert, .delete-sign, .insert-sign) { visibility: hidden; }
+.host.rediffing-forms .monaco-editor :is(.char-insert, .char-delete) { background: none; border: 0; }
 /* The halves meet in the box's own line, not in Monaco's shadows. */
 .host .monaco-diff-editor.side-by-side .editor.original { box-shadow: none; }
 .host .monaco-diff-editor.side-by-side .editor.modified { box-shadow: -1px 0 var(--orca-border); }
@@ -456,6 +458,8 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 .file-head { margin-bottom: var(--box-end); } .file-head + .gh-top { display: flow-root; margin-top: calc(-1 * var(--box-end)); }
 .file-head { position: sticky; top: -16px; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px; min-height: 44px; background: var(--orca-background); box-shadow: -2px 0 var(--orca-background), 2px 0 var(--orca-background); /* over the box's side lines */ font: 12px var(--code-font); color: var(--orca-muted-foreground); }
 .file.current .file-head { color: var(--orca-foreground); }
+.file-head .form-diff-note { flex-basis: 100%; }
+.file:has(> .track[hidden]) > .file-head .form-diff-note { display: none; }
 .file-head .name { flex: 1 1 120px; min-width: 0; min-height: var(--ctl-h-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; font-weight: 600; }
 .file-head .plus { color: var(--add); } .file-head .minus { color: var(--del); margin-right: 4px; }
 .file-head .plus, .file-head .minus { font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -629,6 +633,21 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 .moved-bar { width: 4px; background: var(--moved); }
 .moved-title { container-type: inline-size; display: flex; align-items: center; gap: 8px; right: 0; box-sizing: border-box; height: var(--row); padding: 0 4px 0 12px; color: var(--orca-foreground); background: color-mix(in srgb, var(--moved) var(--moved-title), var(--orca-background)); font: 12px/var(--row) var(--orca-font-sans); white-space: nowrap; outline: 1px solid transparent; outline-offset: -1px; /* shows in high contrast */ }
 .moved-title.shown-line::after { content: ''; position: absolute; top: 0; left: 0; right: 0; height: var(--block); background: color-mix(in srgb, var(--focus) 28%, transparent); }
+.moved-flight { position: fixed; z-index: 12; overflow: hidden; pointer-events: none; }
+.moved-flight > .host { position: absolute; }
+.moved-title[data-move-side="old"], .moved-bar[data-move-side="old"] { --move-side: var(--del); }
+.moved-title[data-move-side="new"], .moved-bar[data-move-side="new"] { --move-side: var(--add); }
+.moved-bar[data-move-side] { background: var(--move-side); }
+.moved-side-glyph { display: grid; place-items: center; width: 16px; height: 14px; color: var(--move-side); background: color-mix(in srgb, var(--move-side) 17%, var(--orca-background)); }
+.moved-context-wash, .moved-context { position: fixed; z-index: 10; overflow: hidden; pointer-events: none; background: var(--orca-background); }
+.moved-context-wash { z-index: 9; }
+.moved-travel-ground { position: fixed; z-index: 9; pointer-events: none; background: color-mix(in srgb, var(--moved) var(--tint-line), var(--orca-background)); }
+.moved-strip { contain: strict; position: absolute; inset: 0 0 auto; overflow: hidden; transform-origin: top left; }
+.moved-strip > .host { position: absolute; }
+.moved-morph-edge { position: absolute; inset: 0 auto 0 0; width: 4px; transform-origin: top; }
+.moved-morph-old { background: var(--del); }
+.moved-morph-new { background: var(--add); }
+@media (forced-colors: active) { .moved-side-glyph { border: 1px solid currentColor; } }
 .moved-title > * { flex: none; }
 .moved-title svg { display: block; pointer-events: none; }
 /* What gives way, in turn: the folder of the place, the words, the name. The place keeps its line and its file, or the end of the row says nothing. */
@@ -661,9 +680,10 @@ button.moved-count:focus-visible { outline-offset: -2px; }
 @container (max-width: 620px) { .moved-go > span { display: none; } .moved-way { display: block; } }
 @container (max-width: 440px) { .moved-what, .moved-range { display: none; } .moved-place { min-width: max(24px, min(var(--place), var(--digits) + 4) * 1ch + 8px); } }
 /* The place, itself a button, needs the room of the one at the end. */
-@container (max-width: 360px) { .moved-icon, .moved-go, .moved-count > span:first-child { display: none; } .moved-count > span + span { display: inline; } }
+@container (max-width: 360px) { .moved-go, .moved-count > span:first-child { display: none; } .moved-count > span + span { display: inline; } }
 .moved-layer.split > .moved-title.old { right: auto; width: var(--old-w); }
 .host .monaco-editor .form-text { color: transparent !important; }
+.host .monaco-editor .form-line-open { background: var(--ctl-hover); }
 /* As a line that is new, or gone, from end to end: the line's colour with the text's over it. */
 .host .monaco-editor .form-line-old { --was: var(--vscode-diffEditor-removedLineBackground); --is: var(--was); --was-text: var(--vscode-diffEditor-removedTextBackground); --is-text: var(--was-text); }
 .host .monaco-editor .form-line-new { --was: var(--is); --is: var(--vscode-diffEditor-insertedLineBackground); --was-text: var(--is-text); --is-text: var(--vscode-diffEditor-insertedTextBackground); }

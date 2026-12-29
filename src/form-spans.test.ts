@@ -12,6 +12,17 @@ function file(path: string, ...text: string[]): ReviewFile {
 }
 const at = (f: ReviewFile) => formSpans(f).map((x) => [...x.old, ...x.new])
 
+test('an open formatting row precedes its numbered lines on both sides', () => {
+  const f = file('a.ts', ' start()', '-  send()', '+send()', ' end()')
+  const spans = formSpans(f)
+  const shown = foldSpans(f, spans, false, new Set(spans))
+  const sides = buildSides(shown)
+  assert.deepEqual(sides.folds, [3])
+  assert.deepEqual(sides.oldNos, [undefined, 1, 0, 2, 3])
+  assert.deepEqual(sides.newNos, [undefined, 1, 0, 2, 3])
+  assert.equal(anchorLine(shown, 'RIGHT', 2), 4)
+})
+
 test('a reformatted statement is one span, a changed one none', () => {
   assert.deepEqual(at(file('a.ts', ' a', '-send(b, "c")', '+send(', "+  b,", "+  'c',", '+)', ' d')), [[2, 2, 2, 5]])
   assert.deepEqual(at(file('a.ts', ' a', '-send(b, c)', '+send(', '+  b,', '+  d', '+)')), [])

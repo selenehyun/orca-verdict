@@ -155,6 +155,7 @@ export const zh: Catalog = {
   'narrow.folded': '窗口较窄，已收起列表 · 按 {button}{listKey, select, none {} other { 或 {listKey}}} 打开',
   'narrow.split': '并排视图需要更宽的窗口 · 按 {button}{listKey, select, none {} other { 或 {listKey}}} 收起列表 · 按 {key.layout} 切换为合并视图',
   'narrow.button': '“{name}”按钮',
+  'diff.marksUnavailable': '暂时无法标出此文件的变更。',
   'diff.loading': '正在加载变更…',
   'file.added': '新文件',
   'file.untracked': '新文件 · 未被 Git 跟踪',

@@ -445,7 +445,7 @@ A line of a `package.json` where a package has another version, or that is gone,
 
 ### Moved code
 
-A block that was cut in one place and pasted in another, in the same file or another file of the review, shows as moved: its lines are blue instead of red and green, numbers included, and a solid blue bar runs at their left through the whole block. Lines changed on the way keep their red and green.
+A block that was cut in one place and pasted in another, in the same file or another file of the review, shows as moved: its lines are blue instead of red and green, numbers included, and a red edge marks the old place and a green edge marks the new one. The arrow shape and the words give the direction too. Lines changed on the way keep their red and green.
 
 A title stands above the block at both ends:
 
@@ -457,7 +457,7 @@ At one spot, an old line and a new one with text in them are one edited line, pa
 
 Press what changed to go to the first such spot, and again for the next one. It is a stop of its own for `Tab`, only where something changed, and keeps the keyboard, so `Enter` goes on. Where lines were only added, the old place has none to show, so it goes to them at the new place.
 
-**View new place**, **View old place** and the back and forward keys show the way: the page moves the last part, down or up, to the other end, and the whole block is lit there for 3 seconds. From far away it leaves out the code between. A key, a press or the wheel stops it. With reduced motion there is no movement, only the light.
+**View new place** and **View old place** bring the block along. Matching lines stay readable while their numbers and signs change, and inserted or removed rows open or close. The page takes the shorter view of a long distance. Blocks that are too large, take too long to prepare or cannot be lined up go directly to the other end. With reduced motion the other end opens without animation. The keyboard and screen reader go to the real title when the move ends.
 
 At the new place, each line that was dropped on the way, and the old text of an edited one, shows as a removed line where it was. It has no line number, as it is no line of this file: copied code, comments and questions leave it out, and a selection may go across it. Only **Copy deleted line** in the menu beside it copies it. In Split it stands on the old side, beside the filler or the line that took its place. The old place keeps its red lines and shows nothing twice.
 
@@ -490,7 +490,7 @@ Changed lines that differ only in form fold into one row that still looks like a
 
 The row names indentation, spaces, line breaks, commas, semicolons, quotes and parentheses, up to three of them and then **other formatting**. Its tooltip, by hover or `Tab`, names them all and says why the lines are folded. When what changed can't be told for sure, such as another kind of line end, the row says **4 lines with only formatting changes**.
 
-Press the row, or `Tab` to it and press `Enter`, to open it; it stays open until the review is closed or that setting is changed. A selection by drag or key that takes in a row opens it and goes on over its lines, so a comment, a question or an explanation gets the code. Find in the editor doesn't look into closed rows. A file with nothing else stays in the diff, and its header says **Only formatting changes**, with what changed as a tooltip.
+Press the row, or `Tab` to it and press `Enter` or `Space`, to open it. The row stays above the opened lines, keeps keyboard focus, and folds the lines again when pressed. A selection by drag or key that takes in a row opens it and goes on over its lines, so a comment, a question or an explanation gets the code. Find in the editor doesn't look into closed rows. A file with nothing else stays in the diff, and its header says **Only formatting changes**, with what changed as a tooltip.
 
 **White space** counts as formatting in every file, as with `git diff -w` and GitHub's **Hide whitespace**: a removed and an added line that are equal without their spaces and tabs fold, whatever the language, also in a string, a comment or a file with a syntax error. Nothing is proven for them, so **such a line can do something else than before**: in Python or YAML another indentation can change what the code does, a Makefile needs its tabs, and in a string the text is another one. The row says **Only indentation changed**, so that you see it. To always see such lines, turn off the kinds that decide about them (**By kind** below): indentation for the white space before a line, spaces for all other white space.
 

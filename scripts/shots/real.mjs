@@ -1058,6 +1058,10 @@ if (process.argv[5] === 'opening-press') {
   await (await import('./opening-press-scene.mjs')).scene({ ev, cdp, key, sleep, OUT, logs })
   process.exit(0)
 }
+if (process.argv[5] === 'moved-travel') {
+  await (await import('./moved-travel-scene.mjs')).scene({ ev, cdp, click, key, sleep, mode, logs })
+  process.exit(0)
+}
 if (process.argv[5] === 'moved') {
   await (await import('./moved-scene.mjs')).scene({ ev, cdp, click, key, sleep, OUT, logs, mode, name: [process.env.THEME ?? 'dark', mode, process.env.W ?? 1400].join('-') })
 }
