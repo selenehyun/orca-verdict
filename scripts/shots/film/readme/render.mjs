@@ -19,7 +19,7 @@ export async function record(p, t, f) {
   const frame = ([x, y], w = W) => { w = Math.min(w, W); const h = w * H / W; return [Math.min(Math.max(x, w / 2), W - w / 2), Math.min(Math.max(y, h / 2), H - h / 2), w] }
   let cam = frame([W / 2, H / 2])
   const pics = [], segs = []
-  /** What the person reads stays where it is in the picture when the page puts something above it: the camera and the pointer go with it. */
+  // Match the camera and pointer to the reading anchor.
   let was
   const steady = async () => {
     const y = f.anchor && await p.ev(`${f.anchor}?.getBoundingClientRect().y`)
@@ -100,7 +100,7 @@ export async function develop(browser, { pics, segs, clip, k }, { as, name, them
         Object.assign($('ring').style, { visibility: ring === undefined ? 'hidden' : 'visible', opacity: 1 - (ring ?? 0) * .85, width: s + 'px', height: s + 'px', left: at[0] - s / 2 + 'px', top: at[1] - s / 2 + 'px' })
       }
     })`)
-    /** Wider or narrower at an even pace, and the middle goes with it, so what the camera ends on stays the goal of the whole move. */
+    // Interpolate magnification and move the center with it.
     const lens = ([a, b], q) => {
       const w = a[2] * (b[2] / a[2]) ** q, way = Math.abs(a[2] - b[2]) > 1 ? (w - a[2]) / (b[2] - a[2]) : q
       return [a[0] + (b[0] - a[0]) * way, a[1] + (b[1] - a[1]) * way, w]

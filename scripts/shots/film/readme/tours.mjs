@@ -140,9 +140,10 @@ export const tours = {
           const line = ${el('.swipe-ornament')}, b = line.getBoundingClientRect()
           const style = getComputedStyle(line, '::before'), at = parseFloat(style.left) + parseFloat(style.width) / 2
           if (!(Math.abs(at / b.width - ${end}) < .08)) return false
-          const images = line.parentElement.children
-          return [2, b.height / 2, b.height - 2].every((y) => [-2, 2].every((dx, i) => {
-            const hits = document.elementsFromPoint(b.x + at + dx, b.y + y)
+          const images = line.parentElement.children, frame = line.closest('.screens-shot').getBoundingClientRect()
+          const top = Math.max(b.top, frame.top, 0), bottom = Math.min(b.bottom, frame.bottom, innerHeight)
+          return [top + 2, (top + bottom) / 2, bottom - 2].every((y) => [-2, 2].every((dx, i) => {
+            const hits = document.elementsFromPoint(b.x + at + dx, y)
             return hits.includes(images[i]) && !hits.includes(images[1 - i])
           }))
         })()`, `Image split line and clipped edges differ at ${end * 100}%`))
