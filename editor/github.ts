@@ -20,7 +20,8 @@ import { ledgerKey } from '../src/cost'
 import { appear } from './appear'
 import { diskTags, held } from './sync'
 import { FoldArrow } from './icons'
-import { Btn, drawOver, Own, type ReactElement, type ReactNode } from './ui'
+import { drawSlot, dropSlot } from './review-root'
+import { Btn, Own, type ReactElement, type ReactNode } from './ui'
 import { cloneElement, createElement as jsx, Fragment, isValidElement, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type ToggleEvent } from '../vendor/react/react.js'
 import { createPortal, createRoot, flushSync } from '../vendor/react/react-dom.js'
 import { Button } from '../vendor/orca-ui/orca-ui.js'
@@ -2995,7 +2996,7 @@ function pickMethod(button: HTMLButtonElement, info: Pick<MergeInfo, 'methods' |
   const on = desk
   const now = mergeMethod(info)
   const menu = mergeMenu = h('div', {})
-  drawOver(menu, info.methods.map((x) => jsx(Button, {
+  drawSlot(menu, info.methods.map((x) => jsx(Button, {
     key: x, type: 'button', variant: 'ghost-muted', size: 'xs',
     className: 'agent-picker-row', role: 'menuitemradio', 'aria-checked': x === now, tabIndex: -1,
     onClick(e) {
@@ -3007,7 +3008,7 @@ function pickMethod(button: HTMLButtonElement, info: Pick<MergeInfo, 'methods' |
     }
   }, jsx('span', null, t(`gh.merge.${x}`)))))
   dropDown(button, t('gh.merge.choose'), menu, Math.max(0, info.methods.indexOf(now!)), () => {
-    drawOver(menu, null)
+    dropSlot(menu)
     if (mergeMenu === menu) mergeMenu = undefined
   })
 }
@@ -3654,7 +3655,8 @@ function pickAgent(button: HTMLButtonElement) {
     if (onWelcome) {
       pickerPage = node ? createPortal(node, panel) : null
       welcomePicker?.paint()
-    } else drawOver(panel, node)
+    } else if (node) drawSlot(panel, node)
+    else dropSlot(panel)
   }
   // PR metadata can move the header controls. Keep the open menu where the person started using it.
   const bounds = button.getBoundingClientRect()

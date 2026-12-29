@@ -1,6 +1,7 @@
 // The lines a diff skips, opened by the edges and the button of the `@@` row (PERSIST=1 node scripts/shots/real.mjs off sample unified|split gaps, and GH=remote with quiet sandbox-pr1 for a
 // pull request without a checkout: while it loads, and what it takes no comment on): invented code. src/checkout.ts skips 8 lines before its first hunk, then 3, then 53, with a line more on the new
 // side from the second hunk on; docs/notes.txt is below the screen, where the colours of the code do not read it yet.
+// With kept behind it (GH=remote): what stands on the row, and a text being written in a card, over a drag.
 // With late behind it: what Monaco's comparisons do in an order set by hand, and a drag that begins too early or ends too soon. There the last line on show is an empty one.
 import assert from 'node:assert/strict'
 import { writeFileSync } from 'node:fs'
@@ -175,6 +176,54 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
 
   const type = async (code) => { for (const type of ['rawKeyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: code, code, windowsVirtualKeyCode: { PageUp: 33, PageDown: 34, End: 35, Home: 36, ArrowUp: 38, ArrowDown: 40 }[code] }); await sleep(250) }
   const enter = async () => { for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) }) }
+  if (process.argv[6] === 'kept') {
+    // What stands on the row stays the same elements, and a text being written in a card stays as it is, while lines open and close.
+    await ev('__loadPr()')
+    await wait("!document.body.innerText.includes('loading the PR')")
+    await tall(2600)
+    await sleep(500)
+    const [x, y] = await at('const total = sumOf')
+    await move(x + 20, y)
+    await click(...await wait(`(() => { const b = document.querySelector('.editor.modified .gh-plus')?.getBoundingClientRect(); return b && Math.abs(b.top + b.height / 2 - ${y}) < 8 && [b.left + b.width / 2, b.top + b.height / 2] })()`))
+    const box = `${section(file)}.querySelector('.gh-compose textarea')`
+    await wait(`!!${box}`)
+    await sleep(600)
+    await ev(`${box}.focus()`)
+    await cdp('Input.insertText', { text: 'Why this sum? ' })
+    await cdp('Input.imeSetComposition', { text: '하', selectionStart: 1, selectionEnd: 1 })
+    await ev(`window.__box = ${box}, window.__ends = 0, __box.addEventListener('compositionend', () => __ends++); 0`)
+    const parts = (path, k) => `[...document.querySelector('[data-anchor="gap.${path}.${k}.all"]').parentElement.querySelectorAll('*')].filter((x) => !x.closest('svg'))`
+    const state = () => ev(`(() => { const b = ${box}; return [b.value, b.selectionStart, document.activeElement === b, __ends] })()`)
+    const top = (text) => ev(`[...${section(file)}.querySelectorAll('.editor.modified .view-line')].find((x) => x.textContent.replaceAll('\\u00a0', ' ').includes(${JSON.stringify(text)})).getBoundingClientRect().top`)
+    let written = ['Why this sum? 하', 15, true, 0]
+    assert.deepEqual(await state(), written)
+    for (const [path, k, which, rows, still] of [[plain, 1, 'top', 3, 'const total = sumOf'], [file, 2, 'top', 3, 'const total = sumOf'], [file, 2, 'bottom', -2, 'close failed']]) {
+      const name = `${path} ${which}`
+      if (which === 'bottom') { // the page needs room to scroll: that keeps the code below
+        await tall(1200)
+        await ev(`document.querySelector('main.diff').scrollTop = 100`)
+        await sleep(500)
+      }
+      await ev(`window.__parts = ${parts(path, k)}; 0`)
+      const before = await top(still)
+      const to = await pull(path, k, which, rows, { hold: true })
+      for (const when of ['held', 'released']) {
+        if (when === 'released') await letGo(to)
+        assert.deepEqual(await state(), written, `${name}, ${when}: the text, its caret, the focus and the open composition`)
+        assert.equal(await ev(`${parts(path, k)}.every((x, i) => x === __parts[i]) && __parts.length`), 12, `${name}, ${when}: the same elements`)
+        assert.equal(await ev(`document.querySelector('[data-anchor="gap.${path}.${k}.${which}"]').matches('.dragging')`), when === 'held', `${name}, ${when}`)
+        assert.equal(await top(still), before, `${name}, ${when}: the code beside it stands still`)
+      }
+      if (path === plain) { // a drag in the file of the box makes the box anew, with its text
+        await cdp('Input.imeSetComposition', { text: '한', selectionStart: 1, selectionEnd: 1 })
+        assert.deepEqual(await state(), written = ['Why this sum? 한', 15, true, 0], 'the composition goes on')
+      }
+    }
+    await capture('kept')
+    assert.deepEqual(logs.filter((x) => x.startsWith('EXC') && !x.startsWith('EXC Error: Soft Assertion Failed')), [])
+    console.log(`PASS gaps ${name} kept`)
+    process.exit(0)
+  }
   if (process.argv[6] === 'blank') {
     await ev('__loadPr()')
     await wait("!document.body.innerText.includes('loading the PR')")
@@ -1031,6 +1080,7 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
   const inward = await gripDrag('top', [three, two])
   assert.deepEqual(inward.map(([shown, band]) => [shown, band]), [[[3, 0], three], [[2, 0], two]])
   assert.ok(inward.every((sample) => sample[2] <= row / 2), 'inward, the gap follows the pointer')
+  assert.deepEqual([...await gripDrag('top', [-second]), ...await gripDrag('top', [second])].map(([shown]) => shown), [[1, 0], [2, 0]], 'grabbed again and pulled the other way first, it folds')
   const again = await gripDrag('top', [third, -two])
   assert.deepEqual(again.map(([shown]) => shown), [[3, 0], [0, 0]], 're-grabbing remembers the opening direction')
   await type('ArrowDown')
