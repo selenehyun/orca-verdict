@@ -1302,7 +1302,7 @@ function topSpot() {
   return spot
 }
 /** Keeps the top of the diff (or `place`, a line of a file) where it is on screen while a new width wraps the lines and cards again. */
-export function holdDiff(place?: { s: Section; view: 'old' | 'new'; line: number; no?: number }) {
+export function holdDiff(place?: { s: Section; view: 'old' | 'new'; line: number; no?: number; lineAfter?: () => number | undefined }) {
   if (!place && restore?.chosen) return // the redraw it was held for
   const old = place?.view === 'old'
   const topOf = (s: Section, line: number) => s.track.getBoundingClientRect().top + s.editor![old ? 'getOriginalEditor' : 'getModifiedEditor']().getTopForLineNumber(line)
@@ -1315,14 +1315,21 @@ export function holdDiff(place?: { s: Section; view: 'old' | 'new'; line: number
   // Rows of formatting changes can open or close above it meanwhile: the line is told by its own number.
   const nos = () => (old ? s.sides.oldNos : s.sides.newNos)
   const no = place?.no ?? (line && nos()[line - 1] || undefined)
-  const at = () => (no === undefined || !s.editor ? y() : topOf(s, nos().indexOf(no) + 1 || line))
+  const at = () => {
+    const next = place?.lineAfter?.()
+    return next && s.editor ? topOf(s, next) : no === undefined || !s.editor ? y() : topOf(s, nos().indexOf(no) + 1 || line)
+  }
   restoreScroll({ diff: diffEl.scrollTop, list: listPlace(), at: Date.now(), chosen: !!place, anchor: () => {
     if (!s.section.isConnected || diffEl.hidden) return
     const folded = line && s.host.hidden // the file folded meanwhile: its head stays instead, as in keepTopFile
     const top = diffEl.scrollTop + (folded ? head() - headWas : at() - was)
     // Only where there is too little: asked on every frame, a page that fits would get and lose a scrollbar in turn.
     if (folded || top > diffEl.scrollHeight - diffEl.clientHeight) roomBelow(top)
-    return { scroller: diffEl, top }
+    return { scroller: diffEl, top, draw: place?.lineAfter && (() => {
+      syncScroll(s)
+      s.editor?.getModifiedEditor().render(true)
+      if (s.split) s.editor?.getOriginalEditor().render(true)
+    }) }
   } })
 }
 /** The header's ≡ and B. */
@@ -1562,7 +1569,7 @@ document.body.replaceChildren(slots.top, orderSlot, slots.hint, h('div', { class
 // scrolls, and the file or line being read, which goes first; on the next load it is put back while the editors
 // settle (in place of scrolling to the current finding), and the diff stays hidden until its layout holds still, so it shows once, in place.
 /** The scroll being put back, from the load until the person's first input. */
-type ScrollRestore = Scroll & { chosen?: boolean; anchor?: () => { scroller: HTMLElement; top: number } | undefined; /** The code is where it was: only the list is still waited for. */ placed?: true }
+type ScrollRestore = Scroll & { chosen?: boolean; anchor?: () => { scroller: HTMLElement; top: number; draw?: () => void } | undefined; /** The code is where it was: only the list is still waited for. */ placed?: true }
 export let restore: ScrollRestore | undefined
 /** The last scroll seen in this frame while it was drawn (not one from an earlier visit). */
 let shownAt: Scroll | undefined
@@ -1621,7 +1628,11 @@ slots.list.addEventListener('scroll', keepScroll, { capture: true, passive: true
 export function putBack(at: ScrollRestore | undefined = restore) {
   if (!at) return
   const anchor = at.anchor?.()
-  if (anchor) anchor.scroller.scrollTop = anchor.top
+  if (anchor) {
+    const was = anchor.scroller.scrollTop
+    anchor.scroller.scrollTop = anchor.top
+    if (anchor.scroller.scrollTop !== was) anchor.draw?.()
+  }
   else if (!at.placed) {
     const now = at.read && yOf(at.read)
     const top = now === undefined ? at.diff : Math.max(0, diffEl.scrollTop + now - at.read!.y)

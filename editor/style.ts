@@ -606,6 +606,7 @@ button.moved-count:focus-visible { outline-offset: -2px; }
 @container (max-width: 360px) { .moved-icon, .moved-go, .moved-count > span:first-child { display: none; } .moved-count > span + span { display: inline; } }
 .moved-layer.split > .moved-title.old { right: auto; width: var(--old-w); }
 .host .monaco-editor .form-text { color: transparent !important; }
+.host .monaco-editor .form-line-open { background: var(--ctl-hover); }
 /* As a line that is new, or gone, from end to end: the line's colour with the text's over it. */
 .host .monaco-editor .form-line-old { --was: var(--vscode-diffEditor-removedLineBackground); --is: var(--was); --was-text: var(--vscode-diffEditor-removedTextBackground); --is-text: var(--was-text); }
 .host .monaco-editor .form-line-new { --was: var(--is); --is: var(--vscode-diffEditor-insertedLineBackground); --was-text: var(--is-text); --is-text: var(--vscode-diffEditor-insertedTextBackground); }

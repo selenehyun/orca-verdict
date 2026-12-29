@@ -132,7 +132,7 @@ export function keepMoves(s: Section, path: string) {
 /** The numbers of a side for `codeOf`: a line hidden as formatting has no number on the old side, and is code all the same. */
 export function codeNos({ sides: { oldNos, newNos, pairs } }: Section, old: boolean) {
   if (!old) return newNos
-  const stayed = new Set(pairs.map(([o]) => o))
+  const stayed = new Set(pairs.filter(([, n]) => newNos[n - 1] !== 0).map(([o]) => o))
   return oldNos.map((no, i) => (no === 0 && stayed.has(i + 1) ? undefined : no))
 }
 /** What is selected in a code editor, without what is no line of its file. */

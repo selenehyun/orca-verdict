@@ -63,7 +63,7 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
     await cdp('Emulation.setDeviceMetricsOverride', { width: await ev('innerWidth'), height: 244, deviceScaleFactor: 1, mobile: false })
     await sleep(700)
     await scrollTo('kept += 1', 112) // at the middle: the code being read, and the first line below the title
-    const row = `!!document.querySelector('[data-anchor="form.jobs/clean_up.py:7"]')`
+    const row = `!!document.querySelector('[data-anchor="form.jobs/clean_up.py:7"][aria-expanded="false"]')`
     assert.equal(await ev(row), true)
     const { top } = await seen('kept += 1')
     await capture('before')

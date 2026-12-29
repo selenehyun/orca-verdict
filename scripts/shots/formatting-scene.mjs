@@ -148,20 +148,29 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
   const counts = files.map((f) => ['add', 'del'].map((type) => f.hunks.flatMap((h) => h.lines).filter((l) => l.type === type).length))
   assert.deepEqual(await ev(`[...document.querySelectorAll('.file-head')].map((x) => [Number(x.querySelector('.plus').textContent.slice(1)), Number(x.querySelector('.minus').textContent.slice(1))])`), counts, 'the counts stay')
 
-  // A press opens a row where it stands; so does Enter, and the first line has the keyboard then.
+  const expanded = (sel, value) => wait(`document.querySelector(${JSON.stringify(sel)})?.ariaExpanded === "${value}"`)
   const at = await box(call)
   await click(at.x, at.y)
-  await wait(`!document.querySelector('${call}')`)
-  await sleep(700)
-  assert.match(await code('src/send.ts'), /currency: invoice\.currency,/)
-  assert.equal((await rows('src/send.ts'))[0][0], `${split ? '' : '−3'}+3Only indentation changed`)
-  await capture('opened')
-  await ev(`document.querySelector('${body}').focus()`)
-  for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) })
-  await wait(`!document.querySelector('${body}')`)
-  await sleep(500)
-  assert.match(await code('src/send.ts'), /dueDate/)
-  assert.equal(await ev(`document.activeElement.closest('section.file')?.ariaLabel`), 'src/send.ts')
+  await expanded(call, true)
+  await wait(`[...document.querySelectorAll('.editor.modified .${split ? 'view-lines' : 'line-delete'} .view-line')].some((line) => line.textContent.includes(${JSON.stringify(split ? 'currency:' : 'locale:')}))`)
+  assert.equal((await box(call)).top, at.top)
+  assert.match(await code("src/send.ts"), /currency: invoice\.currency,/)
+  await capture("opened")
+  await click(at.x, at.y)
+  await expanded(call, false)
+  assert.equal((await box(call)).top, at.top)
+  assert.doesNotMatch(await code("src/send.ts"), /currency: invoice\.currency,/)
+  await sleep(300)
+  await ev(`document.querySelector(${JSON.stringify(body)}).focus({ preventScroll: true })`)
+  assert.equal(await ev(`document.activeElement.matches(${JSON.stringify(body)})`), true)
+  const keyboardTop = (await box(body)).top
+  for (const [key, keyCode, state] of [["Enter", 13, true], [" ", 32, false]]) {
+    for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key, code: keyCode === 13 ? 'Enter' : 'Space', windowsVirtualKeyCode: keyCode, ...(type === 'keyDown' ? { text: keyCode === 13 ? '\r' : ' ' } : {}) })
+    await expanded(body, state)
+    assert.equal((await box(body)).top, keyboardTop)
+    assert.equal(await ev(`document.activeElement.matches(${JSON.stringify(body)})`), true)
+  }
+  await capture("refolded")
 
   // Editor settings: as they are shows every line, on again folds them all, also what was opened.
   const choose = async (anchor) => { await ev(`document.querySelector('[data-anchor="${anchor}"]').click()`); await sleep(500) }
@@ -244,7 +253,7 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
   await sleep(500)
   const below = await point('const sent', true)
   await drag(await point('export async function send'), below)
-  await wait(`!document.querySelector('${call}')`)
+  await expanded(call, true)
   await wait(`document.querySelector('.gh-sel button[aria-keyshortcuts="?"]')?.checkVisibility()`)
   await sleep(700)
   assert.ok(Math.abs((await point('const sent', true))[1] - below[1]) <= 1, 'the line under the pointer stood still')
@@ -265,7 +274,7 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
   await press('Home', 'Home', 36)
   const stood = (await point('const sent'))[1]
   for (let i = 0; i < 3; i++) { await press('ArrowDown', 'ArrowDown', 40, 8); await sleep(30) }
-  await wait(`!document.querySelector('${call}')`)
+  await expanded(call, true)
   await wait(`document.querySelector('.gh-sel button[aria-keyshortcuts="?"]')?.checkVisibility()`)
   await sleep(700)
   assert.ok(Math.abs((await point('const sent'))[1] - stood) <= 1, 'the line stood still under quick keys')
@@ -284,7 +293,7 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
     await sleep(300)
     await click(...await point(key === 'ArrowDown' ? 'export function schedule' : 'queue(invoice.email, text, early)', false, side))
     for (let i = 0; i < 4; i++) { await press(key, key, code, 8); await sleep(35) }
-    await wait(`!document.querySelector('${body}')`)
+    await expanded(body, true)
     await sleep(900)
     assert.ok(await ev(`(() => {
       const d = document.querySelector('main.diff').getBoundingClientRect(), caret = document.querySelector('.editor.${side} .cursors-layer .cursor').getBoundingClientRect()
@@ -302,7 +311,7 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
   await sleep(300)
   const read = (await point("log('close'"))[1]
   for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: 'a', code: 'KeyA', windowsVirtualKeyCode: 65, modifiers: process.platform === 'darwin' ? 4 : 2, commands: type === 'keyDown' ? ['selectAll'] : [] })
-  await wait(`!document.querySelector('${body}')`)
+  await expanded(body, true)
   await sleep(900)
   assert.ok(Math.abs((await point("log('close'"))[1] - read) <= 1, 'the code being read stood still under select all')
   await cdp('Emulation.setDeviceMetricsOverride', { width: await ev('innerWidth'), height: 900, deviceScaleFactor: 1, mobile: false })
@@ -312,14 +321,14 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
   await wait(`document.querySelector('${twin}')`)
   await sleep(400)
   await drag(await point("log('test'"), [...await point("log('test'")].map((x, i) => x + (i && 40)))
-  await wait(`!document.querySelector('${twin}')`)
+  await expanded(twin, true)
   await wait(`document.querySelector('.gh-sel button[aria-keyshortcuts="?"]')?.checkVisibility()`)
   await ev(`document.querySelector('.gh-sel button[aria-keyshortcuts="?"]').click()`)
   await asked(45, 46)
   if (name.includes('split')) {
     await refold()
     await drag(await point('export async function send', false, 'original'), await point('const sent', true, 'original'))
-    await wait(`!document.querySelector('${call}')`)
+    await expanded(call, true)
     await wait(`document.querySelector('.editor.original .gh-sel button[aria-keyshortcuts="?"]')?.checkVisibility()`)
     await capture('selected-old')
     await press('?', 'Slash', 191, 8)
@@ -333,14 +342,14 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
   const word = await ev(`(() => { const l = [...document.querySelectorAll('.editor.modified .view-line')].find((x) => x.textContent.includes('RETRIES') && !x.closest('.line-delete')); const n = [...l.querySelectorAll('span span')].find((x) => x.textContent.includes('RETRIES')).getBoundingClientRect(); return { x: n.left + 20, y: n.top + n.height / 2 } })()`)
   await click(word.x, word.y)
   for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: 'F12', code: 'F12', windowsVirtualKeyCode: 123 })
-  await wait(`![...document.querySelectorAll('.form-row')].some((x) => x.closest('section.file').ariaLabel === 'src/labels.ts')`)
+  await wait(`[...document.querySelectorAll('.form-row[aria-expanded="true"]')].some((x) => x.closest('section.file').ariaLabel === 'src/labels.ts')`)
   await wait(`[...document.querySelectorAll('section.file')].find((x) => x.ariaLabel === 'src/labels.ts').innerText.replaceAll('\\u00a0', ' ').includes('open: "Open",')`)
 
   // A row above that opens meanwhile moves the lines: closing a history or a box goes back to its own line, and Shift goes on from the one before.
   const openAbove = async () => {
     const at = await box(call)
     await click(at.x, at.y)
-    await wait(`!document.querySelector('${call}')`)
+    await expanded(call, true)
     await sleep(700)
   }
   const close = async (sel, inside) => {

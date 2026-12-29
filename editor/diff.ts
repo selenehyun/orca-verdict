@@ -89,6 +89,7 @@ export type Section = {
   moves?: { key: unknown[]; paint(): void; clear(): void }
   /** Its lines that show as one row each (forms.tsx), and what those rows were drawn for. */
   forms?: FormSpan[]
+  openForms?: ReadonlySet<FormSpan>
   /** Those that show as unchanged lines, and whether some wait for their proof to do so. */
   hidden?: FormSpan[]
   formWait?: boolean
@@ -225,7 +226,7 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string, fi
     let marks = explanationMarks === 'off' ? [] : (r.selectionExplanations ?? []).filter((x) => x.path === file.path)
     if (marks.length && !collapsed && file.hunks) {
       const look = formLook(file)
-      const sides = s.drawn === file.hunks && s.gaps === lookOf(file) ? s.sides : buildSides(foldSpans(foldSpans(openedFile(file), look.rows), look.hidden, true))
+      const sides = s.drawn === file.hunks && s.gaps === lookOf(file) ? s.sides : buildSides(foldSpans(foldSpans(openedFile(file), look.rows, false, look.open), look.hidden, true))
       marks = marks.filter((x) => !markRows(r, sides, file, room && isSplit(file.path), x).some(([no]) => no === x.line))
     }
     const canPreview = !away && hasPreview(file.path)
@@ -393,7 +394,7 @@ function sectionSig(file: ReviewFile, r: Review, fixed: Set<string>, news: Set<s
     split,
     narrow,
     focusMode,
-    [...formKindsOff], look.rows.map((x) => [x.id, foldForms]), look.hidden.map((x) => x.id), look.wait,
+    [...formKindsOff], look.rows.length && foldForms, look.rows.map((x) => x.id), look.open && [...look.open].map((x) => x.id), look.hidden.map((x) => x.id), look.wait,
     endsIn(file.path),
     gapSig(file),
     typography,
@@ -498,8 +499,8 @@ function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>
   if (s.behaviorWidgets) s.behaviorWidgets.key = ''
   const look = formLook(file)
   const moved = endsIn(file.path)
-  const key = JSON.stringify([file.hunks, look.rows.map((x) => x.id), look.hidden.map((x) => x.id), moved, gapSig(file)])
-  if (s.key !== key) (s.forms = look.rows, s.hidden = look.hidden, s.moved = moved)
+  const key = JSON.stringify([file.hunks, look.rows.map((x) => x.id), look.open && [...look.open].map((x) => x.id), look.hidden.map((x) => x.id), moved, gapSig(file)])
+  if (s.key !== key) (s.forms = look.rows, s.openForms = look.open, s.hidden = look.hidden, s.moved = moved)
   s.formWait = look.wait
   s.gaps = lookOf(file)
   if (!s.editor) {
@@ -1201,7 +1202,11 @@ function decorate(s: Section, path: string, r: Review, news: Set<string>) {
   const mod: monaco.editor.IModelDeltaDecoration[] = []
   const orig: monaco.editor.IModelDeltaDecoration[] = []
   // A row in place of changed lines looks changed: the colours and the sign of the lines around, both in one where there is one side.
-  for (const [side, on, model] of [['old', orig, models.original], ['new', mod, models.modified]] as const) for (const { at, span } of rowsIn(s, side, 1, Infinity)) {
+  for (const [side, on, model] of [['old', orig, models.original], ['new', mod, models.modified]] as const) for (const { at, span } of rowsIn(s, side, 1, Infinity, true)) {
+    if (s.openForms?.has(span)) {
+      on.push({ range: wholeLines(model, at, at), options: { isWholeLine: true, className: 'form-line-open', inlineClassName: 'form-text' } })
+      continue
+    }
     const sign = !s.split ? 'form-sign' : side === 'old' ? 'delete-sign codicon codicon-diff-remove' : 'insert-sign codicon codicon-diff-insert'
     on.push({ range: wholeLines(model, at, at), options: {
       isWholeLine: true, className: `form-line-${s.split ? side : foldForms === 'code' ? 'new' : 'both'}`, inlineClassName: 'form-text', linesDecorationsClassName: s.split || side === 'new' ? sign : undefined,

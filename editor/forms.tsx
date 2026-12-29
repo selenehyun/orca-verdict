@@ -5,6 +5,7 @@
 // Hidden (`hideForms`), the new lines stand there as unchanged ones instead, only once they are proven.
 import { allForm, foldSpans, type FormKind, type FormSpan, formSpans, KINDS, placeOf, shownOf, spacedParts, spanKinds } from '../src/form-spans'
 import type { Review, ReviewFile } from '../src/format'
+import type { Sides } from '../src/diff-model'
 import { locale, t } from '../src/i18n'
 import { addTitles } from '../src/moved'
 import * as monaco from '../vendor/monaco/monaco.js'
@@ -50,7 +51,7 @@ const touches = (x: FormSpan, side: 'old' | 'new', from: number, to = from) => f
 /** The person wants to see changes of this kind like any other. */
 export const keptForm = (kind: FormKind) => (foldForms !== 'off' || hideForms) && formKindsOff.has(kind)
 
-type Look = { /** Those that show as a row. */ rows: FormSpan[]; /** Those that show as unchanged lines. */ hidden: FormSpan[]; /** Those that may be hidden, also while the person looks at them. */ able: FormSpan[]; /** Some are not proven yet. */ wait: boolean }
+type Look = { /** Those that show as a row. */ rows: FormSpan[]; open?: ReadonlySet<FormSpan>; /** Those that show as unchanged lines. */ hidden: FormSpan[]; /** Those that may be hidden, also while the person looks at them. */ able: FormSpan[]; /** Some are not proven yet. */ wait: boolean }
 const PLAIN: Look = { rows: [], hidden: [], able: [], wait: false }
 /** How the lines of a file that may differ only in form show now. */
 export function formLook(file: ReviewFile): Look {
@@ -79,7 +80,12 @@ export function formLook(file: ReviewFile): Look {
     return spacedParts(x, formKindsOff, hideForms)
   }).filter((x) => !pins.some((p) => touches(x, p.side, p.from, p.to)))
   const closed = (x: FormSpan) => !isOpened(file.path, x)
-  if (!hideForms) return { ...PLAIN, rows: free.filter(closed) }
+  if (!hideForms) {
+    if (!opened.size) return { ...PLAIN, rows: free }
+    const open = new Set<FormSpan>()
+    const rows = free.filter((x) => opened.has(idOf(file.path, x)) ? (open.add(x), true) : closed(x))
+    return { ...PLAIN, rows, open: open.size ? open : undefined }
+  }
   return { rows: [], hidden: shownAll.has(file.path) ? [] : free.filter(closed), able: free, wait }
 }
 const sum = (spans: FormSpan[], side: 'old' | 'new') => spans.reduce((n, x) => n + x[side][1] - x[side][0] + 1, 0)
@@ -116,10 +122,10 @@ export function shownFile(file: ReviewFile): ReviewFile {
   const s = sections.get(file.path)
   if (!file.hunks || !s || (!s.forms?.length && !s.hidden?.length && !s.moved?.length && !s.gaps)) return file
   const all = openedFile(file, s.gaps)
-  const of = [all.hunks, s.forms, s.hidden, s.moved]
+  const of = [all.hunks, s.forms, s.openForms, s.hidden, s.moved]
   const had = shown.get(s)
   if (had?.of.every((x, i) => x === of[i])) return had.file
-  const now = addTitles(foldSpans(foldSpans(all, s.forms ?? []), s.hidden ?? [], true), s.moved ?? [])
+  const now = addTitles(foldSpans(foldSpans(all, s.forms ?? [], false, s.openForms), s.hidden ?? [], true), s.moved ?? [])
   shown.set(s, { of, file: now })
   return now
 }
@@ -127,15 +133,24 @@ export function shownFile(file: ReviewFile): ReviewFile {
 /** Opens the row that holds this line, or shows the old lines that are hidden, before going there. False: it stands in the text. */
 export function openForm(path: string, side: 'old' | 'new', from: number, to = from): boolean {
   const s = sections.get(path)
-  const spans = [...s?.forms ?? [], ...(side === 'old' && s?.hidden || [])].filter((x) => touches(x, side, from, to))
+  const spans = [...s?.forms ?? [], ...(side === 'old' && s?.hidden || [])].filter((x) => !s?.openForms?.has(x) && touches(x, side, from, to))
   for (const span of spans) openSpan(path, span)
   return spans.length > 0
 }
 
+const oldAt = new WeakMap<Sides, Map<number, number>>()
+function oldFormLine(sides: Sides, line: number) {
+  let map = oldAt.get(sides)
+  if (!map) oldAt.set(sides, map = new Map(sides.pairs.map(([o, n]) => [n, o])))
+  return map.get(line)!
+}
+
 /** The rows among the lines `from` to `to` of one of a file's editors. */
-export const rowsIn = (s: Section, view: 'old' | 'new', from: number, to: number) => s.sides.folds.flatMap((line, i) => {
-  const at = view === 'new' ? line : s.sides.pairs.find(([, now]) => now === line)![0]
-  return at >= from && at <= to ? [{ at, span: s.forms![i] }] : []
+export const rowsIn = (s: Section, view: 'old' | 'new', from: number, to: number, withOpen = false) => s.sides.folds.flatMap((line, i) => {
+  const span = s.forms![i]
+  if (!withOpen && s.openForms?.has(span)) return []
+  const at = view === 'new' ? line : oldFormLine(s.sides, line)
+  return at >= from && at <= to ? [{ at, span }] : []
 })
 /** The hidden blocks among these lines of the old side, where the new lines stand for the old ones. */
 export const hiddenIn = (s: Section, from: number, to: number) => {
@@ -160,17 +175,17 @@ export function openNew(s: Section, path: string, from: number, to: number) {
 export function openRows(s: Section, path: string, view: 'old' | 'new', from: number, to: number) {
   const rows = standIns(s, view, from, to).map(({ at, span }) => {
     const size = s.hidden?.includes(span) ? span.new[1] - span.new[0] + 1 : 1
-    return { at, size, more: span[view][1] - span[view][0] + 1 - size, span }
+    return { at, size, lead: Number(!s.hidden?.includes(span)), more: span[view][1] - span[view][0] + 1 - size, span }
   })
   if (!rows.length) return
   for (const row of rows) openSpan(path, row.span)
   render()
   return ({ lineNumber, column }: Position, last = false): Position => {
     const on = rows.find((x) => x.at <= lineNumber && lineNumber < x.at + x.size)
-    const above = rows.reduce((n, x) => n + (x.at + x.size <= lineNumber ? x.more : 0), 0)
+    const above = rows.reduce((n, x) => n + (x.at + x.size <= lineNumber ? x.more + x.lead : 0), 0)
     if (!on) return { lineNumber: lineNumber + above, column }
     // As many lines as before: each is the one that stood there. Else the whole block.
-    return { lineNumber: above + (on.more ? on.at + (last ? on.size + on.more - 1 : 0) : lineNumber), column: last ? 1e6 : 1 }
+    return { lineNumber: above + on.lead + (on.more ? on.at + (last ? on.size + on.more - 1 : 0) : lineNumber), column: last ? 1e6 : 1 }
   }
 }
 
@@ -206,19 +221,19 @@ const near = () => observer ??= new IntersectionObserver((entries) => {
   for (const { target, isIntersecting } of entries) if (isIntersecting) void prove(target.getAttribute('aria-label')!)
 }, { root: diffEl, rootMargin: '100% 0px' })
 
-function open(path: string, span: FormSpan, byKey: boolean) {
-  const s = sections.get(path)
-  const seen = spacesSeen.has(path)
-  openSpan(path, span)
-  // The lines above can get their colours and old lines with it: the one right above the row stays where it is.
-  const above = s?.sides.folds[s.forms!.indexOf(span)]
-  if (above && !seen && spacesSeen.has(path)) holdDiff({ s: s!, view: 'new', line: above - 1, no: s!.sides.newNos[above - 2] })
+function toggle(s: Section, path: string, span: FormSpan, row: HTMLElement, byKey = false) {
+  const lineAfter = () => s.sides.folds[s.forms!.indexOf(span)]
+  const { top, bottom } = diffEl.getBoundingClientRect()
+  const y = row.getBoundingClientRect().top
+  holdDiff(y >= Math.max(top, s.head.getBoundingClientRect().bottom) && y < bottom ? { s, view: 'new', line: lineAfter(), lineAfter } : undefined)
+  if (isOpened(path, span)) for (const id of idsOf(path, span)) opened.delete(id)
+  else openSpan(path, span)
   render()
-  if (!byKey || !s?.editor) return
-  // The row had the focus: the first of its lines takes it.
-  const line = s.sides.newNos.indexOf(span.new[0]) + 1
-  s.editor.getModifiedEditor().setPosition({ lineNumber: line, column: 1 })
-  s.editor.getModifiedEditor().focus()
+  if (byKey && document.activeElement === document.body) {
+    const focus = () => s.host.querySelector<HTMLElement>(`[data-anchor="${CSS.escape(row.dataset.anchor!)}"]`)?.focus({ preventScroll: true })
+    focus()
+    if (document.activeElement === document.body) requestAnimationFrame(() => { if (document.activeElement === document.body) focus() })
+  }
 }
 
 /** Draws the row of each folded span, and watches the files that still have some to prove. Cheap when nothing changed. */
@@ -237,8 +252,9 @@ export function showForms() {
     if (!spans.length && !s.formRows) continue
     const key = [s.sides, s.split, foldForms, locale(), typography, sure.join()]
     if (s.formRows?.key.every((x, i) => x === key[i])) continue
+    const focused = s.host.contains(document.activeElement) ? document.activeElement?.closest<HTMLElement>('.form-row')?.dataset.anchor : undefined
     s.formRows?.clear()
-    s.formRows = spans.length ? { key, clear: draw(s, path, spans, sure) } : undefined
+    s.formRows = spans.length ? { key, clear: draw(s, path, spans, sure, focused, !!s.formRows && s.formRows.key[0] !== s.sides) } : undefined
   }
 }
 
@@ -278,10 +294,10 @@ function first(s: Section, span: FormSpan, side: 'old' | 'new') {
 }
 
 /** What a row says: what changed and how many lines, or the first line of `code`. Without `del` only the new ones (Split). */
-export const RowText = ({ del, plus, text, code }: { del?: number; plus: number; text: string; code?: ReactNode }) => <>
+export const RowText = ({ del, plus, text, code, expanded }: { del?: number; plus: number; text: string; code?: ReactNode; expanded?: boolean }) => <>
   {code}
-  {/* Lucide's unfold-vertical icon (ISC). */}
-  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 22v-6M12 8V2M4 12H2M10 12H8M16 12h-2M22 12h-2M15 19l-3 3-3-3M15 5l-3-3-3 3" /></svg>
+  {/* Lucide's unfold-vertical and fold-vertical icons (ISC). */}
+  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={expanded ? 'M12 22v-6m0-8V2M4 12H2m8 0H8m8 0h-2m8 0h-2m-5 7-3-3-3 3m6-14-3 3-3-3' : 'M12 22v-6M12 8V2M4 12H2M10 12H8M16 12h-2M22 12h-2M15 19l-3 3-3-3M15 5l-3-3-3 3'} /></svg>
   {!code && del !== undefined && <b className="minus">{`−${del}`}</b>}
   {!code && <b className="plus">{`+${plus}`}</b>}
   <span className="form-why">{text}</span>
@@ -299,9 +315,8 @@ function Tip({ text, children }: { text: string | false; children: ReactNode }) 
   )
 }
 
-function draw(s: Section, path: string, spans: FormSpan[], sure: boolean[]) {
+function draw(s: Section, path: string, spans: FormSpan[], sure: boolean[], focused: string | undefined, changedLines: boolean) {
   const [was, editor] = [s.editor!.getOriginalEditor(), s.editor!.getModifiedEditor()]
-  const focused = document.activeElement?.closest<HTMLElement>('.form-row')?.dataset.anchor
   const widgets: { on: monaco.editor.ICodeEditor; widget: monaco.editor.IContentWidget }[] = []
   const add = (on: monaco.editor.ICodeEditor, id: string, line: number, row: ReactElement, tip?: string) => {
     const box = h('div', { class: 'form-at', style: `--row: ${lineHeight()}px` })
@@ -310,12 +325,13 @@ function draw(s: Section, path: string, spans: FormSpan[], sure: boolean[]) {
   }
   s.sides.folds.forEach((line, i) => {
     const [span, id] = [spans[i], `form.${path}:${spans[i].new[0]}`]
+    const expanded = s.openForms?.has(span) ?? false
     const [del, plus] = [span.old, span.new].map(([from, to]) => to - from + 1)
     const of = sure[i] ? kindsOf(span) : undefined
     const plain = t(sure[i] ? 'forms.row' : 'forms.checking', { n: plus })
     const code = foldForms === 'code'
     const text = of ? why(of) : plain
-    const does = t(!sure[i] ? 'forms.open' : !span.sure ? 'forms.tip' : span.spaced.some((x) => x.dashes) ? 'forms.tipTable' : 'forms.tipSpaces')
+    const does = expanded ? t('gap.fold', { n: plus }) : t(!sure[i] ? 'forms.open' : !span.sure ? 'forms.tip' : span.spaced.some((x) => x.dashes) ? 'forms.tipTable' : 'forms.tipSpaces')
     const tip = `${of ? why(of, true) : plain}${sure[i] ? '.' : ''} ${does}`
     const counts = t('forms.counts', { del, add: plus })
     // The name says the reason already, unless it is cut to three kinds.
@@ -323,15 +339,20 @@ function draw(s: Section, path: string, spans: FormSpan[], sure: boolean[]) {
     const minus = <b className="minus">{`−${del}`}</b>
     const start = (side: 'old' | 'new') => <span className="form-code" ref={(el) => { el?.append(first(s, span, side)) }} />
     // `aria-describedby`: the open tooltip would take the place of the description. Orca's tooltip takes 20 ms of an opening with 300 files, so a row has it once it is proven.
-    add(editor, id, line, <button type="button" className="form-row" data-anchor={id} aria-expanded={false} aria-label={code ? undefined : `${counts}. ${text}`} aria-description={code ? `${counts}. ${about}` : about} aria-describedby={undefined} title={sure[i] ? undefined : tip} onMouseDown={(e) => e.stopPropagation()} onClick={(e) => open(path, span, e.detail === 0)}>
-      <RowText del={s.split ? undefined : del} plus={plus} text={code && of ? t('forms.many', { n: plus, why: text }) : text} code={code && start('new')} />
+    add(editor, id, line, <button type="button" className="form-row" data-anchor={id} aria-expanded={expanded} aria-label={code ? undefined : `${counts}. ${text}`} aria-description={code ? `${counts}. ${about}` : about} aria-describedby={undefined} title={sure[i] ? undefined : tip} onMouseDown={(e) => e.stopPropagation()} onClick={(e) => toggle(s, path, span, e.currentTarget, e.detail === 0)}>
+      <RowText del={s.split ? undefined : del} plus={plus} text={code && of ? t('forms.many', { n: plus, why: text }) : text} code={code && start('new')} expanded={expanded} />
     </button>, sure[i] ? tip : undefined)
     if (!s.split) return
     // The old side's half of the row, for the pointer: the button beside it has the name and the keyboard.
-    const old = s.sides.pairs.find(([, now]) => now === line)![0]
-    add(was, `old ${id}`, old, <div className="form-row" aria-hidden="true" onMouseDown={(e) => { e.stopPropagation(); e.preventDefault() }} onClick={() => open(path, span, false)}>{code ? start('old') : minus}</div>, sure[i] ? tip : undefined)
+    const old = oldFormLine(s.sides, line)
+    add(was, `old ${id}`, old, <div className="form-row" aria-hidden="true" onMouseDown={(e) => { e.stopPropagation(); e.preventDefault() }} onClick={(e) => toggle(s, path, span, e.currentTarget)}>{code ? start('old') : minus}</div>, sure[i] ? tip : undefined)
   })
   for (const { on, widget } of widgets) on.addContentWidget(widget)
+  // Monaco places a new widget at the top until its first render.
+  if (changedLines) {
+    editor.render(true)
+    if (s.split) was.render(true)
+  }
   // The room beside the numbers and the font of the code, both as Monaco has them.
   const rooms = [was, editor].map((on) => {
     const { fontWeight, fontSize, fontFamily } = on.getOption(monaco.editor.EditorOption.fontInfo)
