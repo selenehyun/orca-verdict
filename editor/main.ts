@@ -1306,10 +1306,13 @@ function topSpot() {
   return spot
 }
 /** Keeps the top of the diff (or `place`, a line of a file) where it is on screen while a new width wraps the lines and cards again. */
-export function holdDiff(place?: { s: Section; view: 'old' | 'new'; line: number; no?: number; lineAfter?: () => number | undefined }) {
+export function holdDiff(place?: { s: Section; view: 'old' | 'new'; line: number; column?: number; no?: number; lineAfter?: () => number | undefined }) {
   if (!place && restore?.chosen) return // the redraw it was held for
   const old = place?.view === 'old'
-  const topOf = (s: Section, line: number) => s.track.getBoundingClientRect().top + s.editor![old ? 'getOriginalEditor' : 'getModifiedEditor']().getTopForLineNumber(line)
+  const topOf = (s: Section, line: number) => {
+    const ed = s.editor![old ? 'getOriginalEditor' : 'getModifiedEditor']()
+    return s.track.getBoundingClientRect().top + (place?.column === undefined ? ed.getTopForLineNumber(line) : ed.getTopForPosition(line, place.column))
+  }
   // A jump goes on to its place (a far one takes 1.5 s), an opening to its finding, and a saved line stays until its file's lines are in.
   const spot = diffEl.hidden || lineLate || jumping() || (performance.now() < settleUntil && current()) ? undefined : place ? { ...place, y: () => topOf(place.s, place.line) } : topSpot()
   if (!spot) return

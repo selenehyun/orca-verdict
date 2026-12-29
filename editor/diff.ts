@@ -884,7 +884,7 @@ function commentWidget(s: Section, path: string, ed: monaco.editor.ICodeEditor, 
     return { anchor, end }
   }
   /** The end of the selection that the person moves stays where it is on screen while lines open above it (`no`: its number then). */
-  const hold = (line: number, no?: number, before?: number) => {
+  const hold = (line: number, no?: number, before?: monaco.editor.ISelection) => {
     const track = s.track.getBoundingClientRect().top
     const y = track + ed.getTopForLineNumber(line)
     const { top, height } = roomIn(s, true)
@@ -892,14 +892,15 @@ function commentWidget(s: Section, path: string, ed: monaco.editor.ICodeEditor, 
     if (/^(Arrow|Home|End|Page)/.test(pressed)) {
       if (y < top || y + lineHeight() > top + height) return
     } else if (before) {
-      // Select All extends the selection to the end of the file. Keep the line the caret was on.
-      const read = track + ed.getTopForLineNumber(before)
-      if (read >= top && read + lineHeight() <= top + height) return holdDiff({ s, view, line: before })
+      // Select All extends the selection to the end of the file. Keep the caret's wrapped row if it was visible.
+      const { positionLineNumber: line, positionColumn: column } = before
+      const read = track + ed.getTopForPosition(line, column)
+      return holdDiff(read >= top && read + lineHeight() <= top + height ? { s, view, line, column } : undefined)
     }
     holdDiff(y >= top && y < top + height ? { s, view, line, no } : undefined)
   }
   /** The rows of formatting changes in the selection open, and it goes on over their lines. */
-  const openSelected = (source: string, before?: number) => {
+  const openSelected = (source: string, before?: monaco.editor.ISelection) => {
     const sel = ed.getSelection()
     const model = ed.getModel()
     if (!sel || !model) return
@@ -935,7 +936,7 @@ function commentWidget(s: Section, path: string, ed: monaco.editor.ICodeEditor, 
     // 'modelChange': the rows were folded again under a selection. Code moves under no pressed pointer.
     if (over && !opening && e.source !== 'modelChange') {
       opening = true
-      const before = e.source === 'keyboard' ? e.oldSelections?.[0]?.positionLineNumber : undefined
+      const before = e.source === 'keyboard' ? e.oldSelections?.[0] : undefined
       const go = () => {
         for (const type of ['pointerup', 'pointercancel']) removeEventListener(type, go, true)
         setTimeout(() => (openSelected(e.source, before), (opening = false)))
