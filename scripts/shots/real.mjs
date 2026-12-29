@@ -15451,10 +15451,9 @@ if (process.argv[5] === 'gh') {
       const trash = `${thread} [data-anchor^="delete."]`
       const deleteRow = async (width) => {
         const row = () => ev(`document.querySelector('${trash}').closest('.gh-meta').getBoundingClientRect().height`)
-        await ev(`document.querySelector('${trash}').scrollIntoView({ block: 'center' })`)
-        await sleep(450)
+        await middle('.gh-meta')
         const height = await row()
-        await ev(`document.querySelector('${trash}').focus(); document.activeElement.click()`)
+        await press(trash)
         await until("document.activeElement.matches('[data-cancel-delete]')")
         assert.equal(await row(), height, 'confirming deletion keeps the comment row height')
         await shot(`delete-${width}`)
@@ -15464,11 +15463,6 @@ if (process.argv[5] === 'gh') {
       }
       const viewport = width => cdp('Emulation.setDeviceMetricsOverride', { width, height: 1080, deviceScaleFactor: 1, mobile: false })
       await deleteRow(1200)
-      await viewport(320)
-      await sleep(450)
-      await deleteRow(320)
-      await viewport(1200)
-      await sleep(450)
       for (const action of ['comment', 'ask']) {
         await press(`[data-anchor="${action}-file:src/cart.ts"]`)
         await until("document.activeElement.matches('.gh-compose textarea')")
@@ -15529,7 +15523,8 @@ if (process.argv[5] === 'gh') {
       await until(`document.activeElement.matches('${writing} textarea')`)
       const narrow = [await fit(thread), await fit(writing)]
       await shot('writing-320')
-      await cdp('Emulation.setDeviceMetricsOverride', { width: 1200, height: 1080, deviceScaleFactor: 1, mobile: false })
+      await deleteRow(320)
+      await viewport(1200)
       await middle('.gh-ask button.primary')
       await press(`${writing} button.primary`)
       const id = await sentId()
