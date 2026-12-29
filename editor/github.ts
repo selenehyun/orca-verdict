@@ -76,6 +76,7 @@ export type HubHost = {
   revealZone(path: string, target: () => HTMLElement | null, height: (target: HTMLElement, top: number) => number, arrived?: () => void): void
   /** Opens the conversation tab, also from a folded list. */
   showConversation(): void
+  keepReadingScroll(draw: () => void): void
   keepZonePosition(target: () => HTMLElement | null, top: number): void
   /** Monaco draws the card's zone where the page is now; one it has put away can still have a rectangle (split view). */
   zoneIsDrawn(card: Element): boolean
@@ -252,8 +253,10 @@ function drawLate(el: HTMLElement, draw: () => void) {
   if (!el.getClientRects().length || !host.zoneIsDrawn(card.firstElementChild!)) return pictureSeen.observe(el)
   const code = card.closest('.host')!.getBoundingClientRect()
   const above = el.getBoundingClientRect().bottom <= code.top && code.bottom > card.closest('.diff')!.getBoundingClientRect().top
-  draw()
-  card.dispatchEvent(new CustomEvent('finding-card-resize', { detail: above && 'above' }))
+  host.keepReadingScroll(() => {
+    draw()
+    card.dispatchEvent(new CustomEvent('finding-card-resize', { detail: above && 'above' }))
+  })
 }
 /** Shows the picture in its link once that comes near the screen, in the room the comment's size gives it. */
 function showPicture(a: HTMLAnchorElement, { asset, width, height }: Picture, id: string) {

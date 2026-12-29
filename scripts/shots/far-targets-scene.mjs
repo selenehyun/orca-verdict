@@ -398,7 +398,8 @@ export async function scene({ ev, cdp, key, sleep, OUT }) {
   })()`)
   assert.equal(correction[0], 20, 'the first layout adjustment was applied inside the resize')
   await sleep(400)
-  if (correction[1] !== 64 || !await ev(withinDiff(last))) failures.push('a two-step layout correction keeps the request: ' + correction.join(', '))
+  if (correction[1] !== 64) failures.push('the card correction reaches 64px: ' + correction.join(', '))
+  if (!await ev(withinDiff(last))) failures.push('the box opens after the card correction')
 
   const nearLast = async () => {
     await closeLast()
@@ -458,22 +459,83 @@ export async function scene({ ev, cdp, key, sleep, OUT }) {
   await wait(`!document.querySelector('.gh-compose')`)
   await key('s', 'KeyS')
   await wait(`!!document.querySelector('.monaco-diff-editor.side-by-side')`)
-  for (const left of [false, true]) {
-    await nearLast()
-    await ev(`(() => {
-      ${openLast};
-      const pane = ${diff}, box = ${field}.closest('.gh-compose');
-      box.style.display = 'none';
-      window.__lateBox = new Promise(done => {
-        setTimeout(() => { if (${left}) pane.scrollTop -= 100 }, 190);
-        setTimeout(() => { box.style.display = ''; done(pane.scrollTop) }, ${left ? 240 : 1800});
-      });
-    })()`)
-    const after = await ev('window.__lateBox')
-    await sleep(200)
-    assert.ok(await ev(`!!${field}?.getClientRects().length`), 'the Split textarea has been laid out')
-    if (await ev(`document.activeElement === ${field}`) === left || (left && await top() !== after)) failures.push(left ? 'a late Split box after the reader left' : 'a late Split box takes the keyboard')
-  }
+  await nearLast()
+  const after = await ev(`(async () => {
+    ${openLast};
+    const pane = ${diff}, box = ${field}.closest('.gh-compose');
+    box.style.display = 'none';
+    await new Promise(done => setTimeout(done, 190));
+    pane.scrollTop -= 100;
+    await new Promise(done => setTimeout(done, 50));
+    box.style.display = '';
+    return pane.scrollTop;
+  })()`)
+  await sleep(200)
+  if (await ev(`document.activeElement === ${field}`) || await top() !== after) failures.push('a late Split box after the reader left')
+
+  const latePath = 'src/waiting.tsx'
+  const lateField = `document.querySelector('.file[aria-label="${latePath}"] .gh-compose textarea')`
+  const bundle = `performance.getEntriesByType('resource').find(e => new URL(e.name).pathname === '/.shots/main.js').name`
+  await closeLast()
+  await ev(`(async () => {
+    const { editor } = await import('/vendor/monaco/monaco.js');
+    const create = editor.createDiffEditor;
+    editor.createDiffEditor = (host, ...args) => {
+      const diff = create(host, ...args);
+      if (host.closest('.file')?.ariaLabel === '${latePath}') {
+        const ready = diff.onDidUpdateDiff;
+        diff.onDidUpdateDiff = fn => ready(() => setTimeout(fn, 6900));
+      }
+      return diff;
+    };
+    const review = JSON.parse(__text);
+    review.files.push({ ...review.files.find(f => f.path === 'src/widget-24.tsx'), path: '${latePath}' });
+    __replace(JSON.stringify(review));
+  })()`)
+  await wait(`!!document.querySelector('.file[aria-label="${latePath}"]')`)
+  const held = await ev(`(async () => {
+    const main = await import(${bundle});
+    main.hub.compose('${latePath}', { side: 'RIGHT', line: 169 }, undefined, undefined, 'ask');
+    main.holdDiff();
+    return !!main.restore?.anchor;
+  })()`)
+  assert.equal(held, true, 'a real restore waits for the Split diff')
+  await sleep(6200)
+  assert.ok(await ev(`(async () => !!(await import(${bundle})).restore?.anchor)()`), 'restoration outlasts the old reveal deadline')
+  await sleep(1500)
+  assert.ok(await ev(`!!${lateField}?.getBoundingClientRect().height`), 'the Split textarea has height once laid out')
+  if (!await ev(withinDiff(`.file[aria-label="${latePath}"] .gh-compose`))) failures.push('the box is visible after the long restore')
+  if (!await ev(`document.activeElement === ${lateField}`)) failures.push('the box takes focus after the long restore')
+  const picture = '#ght-seed-thread [data-anchor^="pic."]'
+  const firstBox = '.file[aria-label="src/widget-01.tsx"] .gh-compose'
+  await ev(`(async () => {
+    const main = await import(${bundle});
+    main.hub.closeBox();
+    __handlers['gh.picture'] = () => new Promise(done => { __gh.finishPicture = done });
+    __gh.threads().find(t => t.id === 'seed-thread').comments[0].body += ${JSON.stringify('\n\n![Widget](https://github.com/user-attachments/assets/aaaaaaaa-1111-4111-8111-111111111111)')};
+    document.querySelector('[data-anchor="btn.ghRefresh"]').click();
+  })()`)
+  await start(0)
+  await press('#tab-conversation')
+  await pressGlide(thread)
+  await wait(`!!__gh.finishPicture && !!document.querySelector('${picture}')`)
+  const cardHeight = () => ev(`document.querySelector('${picture}').closest('.zone-inner').offsetHeight`)
+  const beforePicture = await cardHeight()
+  await ev(`(async () => {
+    const main = await import(${bundle});
+    document.querySelector('[data-anchor="ask-file:src/widget-01.tsx"]').focus({ preventScroll: true });
+    main.hub.compose('src/widget-01.tsx', undefined, undefined, undefined, 'ask');
+    const pane = ${diff}, link = document.querySelector('${picture}'), replace = link.replaceChildren.bind(link);
+    link.replaceChildren = (...children) => {
+      replace(...children);
+      pane.scrollTop -= 20;
+    };
+    __gh.finishPicture({ data: 'data:image/svg+xml;base64,' + btoa('<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128"/>') });
+  })()`)
+  await wait(`!!document.querySelector('${picture} img')`)
+  assert.ok(await cardHeight() > beforePicture, 'the late attachment grew its card')
+  await sleep(400)
+  if (!await ev(withinDiff(firstBox))) failures.push('late picture layout keeps the box request')
   assert.deepEqual(failures, [], 'the view follows the reading place, regardless of input')
   console.log('PASS far-targets')
 }

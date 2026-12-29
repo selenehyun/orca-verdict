@@ -390,25 +390,39 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name, narro
     window.__go = undefined`)
   await closed()
 
-  await select('apply(total: number)')
-  await real('ArrowLeft', 37)
-  await key('t', 'KeyT')
-  await wait('!!window.__go')
-  const [caretLine, pageTop] = await ev(`(async () => {
+  const selectCoupon = () => ev(`(async () => {
     const { editor } = await import('/vendor/monaco/monaco.js');
-    window.__historyEditor = editor.getEditors().find(ed => ed.hasTextFocus());
-    window.__historyFrom = document.activeElement;
-    return [__historyEditor.getPosition().lineNumber, document.querySelector('.diff').scrollTop];
+    const pane = document.querySelector('.diff'), file = pane.querySelector('.file[aria-label="src/coupon.ts"]');
+    const ed = editor.getEditors().find(e => file.querySelector('.editor.modified').contains(e.getDomNode()));
+    const number = ed.getModel().getLinesContent().findIndex(text => text.includes('apply(total: number)')) + 1;
+    pane.scrollTop += file.querySelector('.track').getBoundingClientRect().top + ed.getTopForLineNumber(number) - pane.getBoundingClientRect().top - 150;
+    ed.setSelection({ startLineNumber: number, endLineNumber: number, startColumn: 3, endColumn: 8 });
+    ed.focus();
   })()`)
-  await real('ArrowDown', 40)
-  assert.equal(await ev('__historyEditor.getPosition().lineNumber'), caretLine + 1, 'ArrowDown reached another visible line')
-  assert.equal(await ev(`document.querySelector('.diff').scrollTop`), pageTop, 'the page did not need to scroll')
-  await ev('__go()')
-  await wait(`!!document.querySelector('${box}')`)
-  await ev(`new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))`)
-  assert.equal(await ev('document.activeElement === __historyFrom'), true, 'the new caret line keeps the keyboard')
-  await ev(`document.querySelector('${box} .icon-btn').click(); window.__go = undefined`)
-  await closed()
+  for (const mouse of [false, true]) {
+    await selectCoupon()
+    await real('ArrowLeft', 37)
+    await key('t', 'KeyT')
+    await wait('!!window.__go')
+    const [caretLine, pageTop] = await ev(`(async () => {
+      const { editor } = await import('/vendor/monaco/monaco.js');
+      __historyPlace.editor = editor.getEditors().find(ed => ed.hasTextFocus());
+      __historyPlace.from = document.activeElement;
+      __historyPlace.caret = __historyPlace.editor.getPosition();
+      return [__historyPlace.caret.lineNumber, document.querySelector('.diff').scrollTop];
+    })()`)
+    if (mouse) await click(...(await line('return total * (1 - this.rate)')).slice(0, 2))
+    else await real('ArrowDown', 40)
+    assert.equal(await ev('__historyPlace.editor.getPosition().lineNumber'), caretLine + 1, 'the caret reached another visible line')
+    assert.equal(await ev(`document.querySelector('.diff').scrollTop`), pageTop, 'the page did not need to scroll')
+    await ev('__go()')
+    await wait(`!!document.querySelector('${box}')`)
+    await ev(`new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))`)
+    assert.equal(await ev('document.activeElement === __historyPlace.from'), true, mouse ? 'the clicked line keeps the keyboard' : 'the new caret line keeps the keyboard')
+    await ev(`document.querySelector('${box} .icon-btn').click(); window.__go = undefined`)
+    await closed()
+  }
+  await selectCoupon()
   await select('apply(total: number)')
 
   // An answer that comes late leaves the keyboard where they write by then.

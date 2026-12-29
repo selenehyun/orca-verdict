@@ -8,7 +8,7 @@ import { asMode, asScroll, type DiffMode, isSplit as splitIn, modelLine, type Pl
 import type { Candidate } from '../src/protocol'
 import * as monaco from '../vendor/monaco/monaco.js'
 import { behaviorAnchor, FORMS, MARKS, type PrCheck, type CursorApi, mountCursor } from './cursor/index'
-import { type Quote, withQuote } from '../src/cursor/interact'
+import { type Quote, selectionHead, withQuote } from '../src/cursor/interact'
 import type { CodeView } from './cursor/anchors'
 import type { AnchorRef } from '../src/cursor/cue'
 import { invite } from './invite'
@@ -174,8 +174,10 @@ function saveOnHide() {
   if (finishFarTravel?.() || prefsTimer) flushPrefs()
 }
 addEventListener('pagehide', saveOnHide)
+export let visibilityChanged = 0
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'hidden') saveOnHide()
+  visibilityChanged = performance.now()
+  if (document.hidden) saveOnHide()
 })
 async function loadPrefs(r: Review, still: () => boolean) {
   const key = viewKey(r)
@@ -340,10 +342,8 @@ const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)')
 /** When and where the last smooth jump started. */
 let jumpedAt = -Infinity
 let jumpedFrom = 0
-/** Explicit destinations take over even before the first frame of a jump. */
-let destination = 0
 export const scrollBehavior = (): ScrollBehavior => {
-  destination++
+  leaveReadingPlace()
   cancelFarTravel()
   if (reduceMotion.matches) return 'auto'
   jumpedAt = performance.now()
@@ -362,7 +362,7 @@ const TRAVEL_MS = 420
  *  place holds still, as a file just opened has not its heights yet. Input takes over at once, except that a key that does not scroll
  *  the diff finishes a far jump. `arriving`: the page is near, or there with reduced motion. */
 export function glideTo(place: () => number | undefined, arriving: () => void, done?: () => void, far = false) {
-  destination++
+  leaveReadingPlace()
   travelling?.()
   if (!far || restore) endRestore()
   const taken = new AbortController()
@@ -1620,16 +1620,15 @@ let showing: ((own?: boolean) => boolean) | undefined, correcting = false
 export function leaveReadingPlace() { showing = undefined }
 /** A show request cannot take back a move, even after the reader returns. */
 export function readingPlace() {
-  const nav = destination, source = review, from = document.activeElement
-  const head = () => review?.github?.headSha ?? readHead(review?.repo)
-  const sha = head()
+  const source = review, from = document.activeElement
+  const sha = source && selectionHead(source)
   let top = diffEl.scrollTop, at = placeRead(true), edge = edgeNow()
   const here = (own = false) => {
     if (showing !== here) return false
     const now = diffEl.scrollTop, max = diffEl.scrollHeight - diffEl.clientHeight
     const y = at && yOf(at)
-    if (travelling || nav !== destination || diffEl.hidden || !source || !review || !sameReview(source, review)
-      || sha !== head() || !document.hasFocus() || from?.matches(BOX)
+    if (travelling || !source || !review || !sameReview(source, review)
+      || sha !== selectionHead(review) || from?.matches(BOX)
       || (document.activeElement !== document.body && document.activeElement !== from)
       || (!own && !correcting && now !== top && !(top > max && Math.abs(now - max) <= 1)
         && !(at && y !== undefined && Math.abs(y - edgeNow() - (at.y - edge)) <= 0.5))) {
@@ -1639,15 +1638,13 @@ export function readingPlace() {
     if (own || (!correcting && now !== top)) (top = now, at = placeRead(true), edge = edgeNow())
     return true
   }
-  showing = here
-  return { here, done: () => { if (showing === here) showing = undefined } }
+  return { here: showing = here, done: () => { if (showing === here) showing = undefined } }
 }
 export function keepReadingScroll(change: () => void) {
   if (!showing || correcting) return change()
-  const request = showing
-  request()
+  showing()
   correcting = true
-  try { change() } finally { correcting = false; request(true) }
+  try { change() } finally { correcting = false; showing?.(true) }
 }
 addEventListener('focusin', () => showing?.())
 diffEl.addEventListener('scroll', () => (showing?.(), (lineLate = false), undrawn.size && drawSeen(), keepScroll()), { passive: true })
@@ -1740,6 +1737,7 @@ export let endedHold = false
 for (const type of ['wheel', 'pointerdown', 'keydown'] as const) addEventListener(type, (e) => {
   endedHold = !!restore?.anchor
   if (endedHold && e.type === 'keydown') putBack() // lines may have come in since the last frame
+  if (e.isTrusted && e.type === 'pointerdown' && diffEl.contains(e.target as Node)) leaveReadingPlace()
   cancelAnswerJump() // here, before the key handler below can stop the event
   mapArrival = undefined
   // An opening's settling goes on without a restore too, and any other input leaves it alone: B while the lines are read still opens at the finding.
@@ -1989,6 +1987,7 @@ export const hub = mountGithub({
     render()
   },
   hasSection,
+  keepReadingScroll,
   chooseBox,
   revealZone: revealDiffZone,
   showOpened,
@@ -2467,9 +2466,7 @@ export function drawBar() {
 function coverPage(on: boolean) {
   for (const el of document.body.children) if (el !== slots.overlay && !el.matches('.question-status')) (el as HTMLElement).inert = on
 }
-export function render() {
-  keepReadingScroll(renderReview)
-}
+export function render() { keepReadingScroll(renderReview) }
 function renderReview() {
   drawTab()
   if (!review || !drawn || waitsForText(render)) return
@@ -3296,13 +3293,12 @@ export function markLine(ed: monaco.editor.ICodeEditor, m: number, size = 1) {
   setTimeout(() => line.clear(), 3000) // a far file takes over a second to scroll to
 }
 function revealDiffZone(path: string, target: () => HTMLElement | null, height: (target: HTMLElement, top: number) => number, then?: () => void) {
-  destination++
+  leaveReadingPlace()
   cancelFarTravel()
   cancelAnswerJump()
   const jump = answerJump
   const source = review
   if (!source) return
-  const head = (r?: Review) => r?.github?.headSha ?? readHead(r?.repo)
   const deadline = performance.now() + DIFF_ZONE_WAIT
   const still = stillness(80, 1000)
   endRestore()
@@ -3314,7 +3310,7 @@ function revealDiffZone(path: string, target: () => HTMLElement | null, height: 
   let y: number | undefined
   let top = 0
   let placing = false
-  const here = () => jump === answerJump && shows(source) && head(review) === head(source) && !walk
+  const here = () => jump === answerJump && shows(source) && !!review && selectionHead(review) === selectionHead(source) && !walk
   const place = () => {
     if (placing || !here()) return
     const section = sections.get(path)
