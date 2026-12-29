@@ -326,6 +326,7 @@ function AskedCard({ a }: { a: Asked }) {
     const own = `ask:${a.thread}`
     if (!on.drafts.get(key) && on.drafts.get(own) && !isAsking(own, on.drafts)) (on.drafts.set(key, on.drafts.get(own)!), on.drafts.delete(own))
     showBox(a.thread!, box, key)
+    document.querySelector(`.wide [data-key="${CSS.escape(key)}"], .conv-item [data-key="${CSS.escape(key)}"]`)?.closest('.gh-ask')?.scrollIntoView({ block: 'nearest' })
   }
   const back = () => (showBox(a.thread!), focusAnchor(box))
   // Only in a thread is there a reply box beside it.

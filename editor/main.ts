@@ -707,8 +707,7 @@ const nowStyle = document.head.appendChild(document.createElement('style'))
 function showNow() {
   const box = nowBox()
   const target = box && `[data-now="${CSS.escape(box)}"]`
-  const css = target ? `${target} { outline: 2px solid var(--now) !important; outline-offset: -2px !important; --box-current-rail: var(--now); }
-    .conv-item:has(> .gh-thread${target}) { --thread-current: var(--now); }` : ''
+  const css = target ? `${target} { outline: 2px solid var(--now) !important; outline-offset: -2px !important; --box-current-rail: var(--now); }` : ''
   if (nowStyle.textContent !== css) nowStyle.textContent = css
   const row = box === 'step' ? cardBox(currentId) : box
   for (const el of slots.list.querySelectorAll<HTMLElement>('[data-now-row]')) el.setAttribute('aria-current', String(el.dataset.nowRow === row))

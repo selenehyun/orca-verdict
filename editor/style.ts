@@ -1489,9 +1489,10 @@ html :is(.gh-compose, .gh-asked:not(.about-behavior), .ask-more):has(textarea:fo
 .thread-answer-actions { display: flex; flex: none; max-width: 100%; align-items: center; gap: 8px; margin-inline-start: auto; }
 .thread-answer-actions > :first-child:not(.composer-close) { min-width: 0; height: auto; white-space: normal; }
 .conv-item:has(> .gh-thread:not(.gh-lost)) {
-  border-color: var(--thread-current, var(--box-line));
+  border-color: var(--box-line);
   box-shadow: none;
 }
+.conv-item[aria-current="true"]:has(> .gh-thread:not(.gh-lost)) { border-color: var(--now); }
 .diff .gh-thread:not(.gh-lost, .folded, [data-held]) {
   border-color: var(--box-current-rail, var(--box-line));
 }
@@ -1500,6 +1501,7 @@ html :is(.conv-item > .gh-thread:not(.gh-lost), .diff .gh-thread:not(.gh-lost, .
   outline: none !important;
   box-shadow: none;
 }
+.conv-item[aria-current]:has(> .gh-thread:not(.gh-lost) textarea:focus-visible),
 .conv-item:has(> .gh-thread:not(.gh-lost) textarea:focus-visible),
 .diff .gh-thread:not(.gh-lost):has(textarea:focus-visible) { border-color: var(--box-line); }
 html .gh-thread:not(.gh-lost) .gh-asked:not(.about-behavior):has(.gh-ask:not(:where(.changed-behavior-box > *, .about-behavior *)) textarea:focus-visible) { outline: none !important; }

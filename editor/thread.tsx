@@ -24,8 +24,12 @@ type InTab = {
   end?: ReactNode
   wide?: boolean
 }
-export const commentCard = (c: GhComment, readOnly: boolean, tab?: InTab) => <Comment key={c.id} c={c} readOnly={readOnly} {...tab} />
-function Comment({ c, readOnly, short, names, twice, end, wide }: { c: GhComment; readOnly: boolean } & InTab) {
+export const commentCard = (c: GhComment, readOnly: boolean, tab?: InTab) => (
+  <div key={c.id} className="gh-c" id={tab?.twice ? undefined : `ghc-${c.id}`}>
+    <Comment c={c} readOnly={readOnly} {...tab} />
+  </div>
+)
+function Comment({ c, readOnly, short, names, end, wide }: { c: GhComment; readOnly: boolean } & InTab) {
   const on = desk
   const own = !readOnly && (c.viewerCanUpdate || c.viewerCanDelete)
   const key = `edit:${c.id}`
@@ -63,7 +67,7 @@ function Comment({ c, readOnly, short, names, twice, end, wide }: { c: GhComment
       (failed, stillHere) => { if (stillHere) focusAnchor(...(failed ? [bin] : threads.some((x) => x.id === threadId) ? next : []), ...fallback) })
   }
   return (
-    <div className="gh-c" id={twice ? undefined : `ghc-${c.id}`}>
+    <>
       <div className={`gh-meta${wide ? ' wide-head' : ''}`}>
         <Own el={avatarEl(c.author, c.avatarUrl)} />
         <b id={names && `conv-who-${names}`}>{c.author ?? t('gh.ghost')}</b>
@@ -104,7 +108,7 @@ function Comment({ c, readOnly, short, names, twice, end, wide }: { c: GhComment
           </div>
         </div>
       ) : c.hidden !== undefined ? <details><summary><FoldArrow />{t('gh.hidden', { reason: c.hidden.toLowerCase() || '–' })}</summary>{words()}</details> : said()}
-    </div>
+    </>
   )
 }
 
