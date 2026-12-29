@@ -130,7 +130,10 @@ function scrollBy(s: Section, by: number) {
     roomBelow(Math.max(0, top))
   }
   diffEl.scrollTop = Math.max(0, top)
+  const [old, now] = [s.editor!.getOriginalEditor(), s.editor!.getModifiedEditor()]
+  const was = now.getScrollTop()
   syncScroll(s)
+  if (now.getScrollTop() !== was) for (const side of [old, now]) side.render(true)
 }
 /** Draws the file at once with another look, also while the pointer is down. What `stays` measures is where it was on screen, in the same frame. */
 function change(path: string, at: string, stays: (s: Section) => number, to: Partial<Look>) {
@@ -219,6 +222,7 @@ function drag(e: PointerEvent, path: string, k: number, edge: Edge, bar: HTMLEle
   /** Where the edge is on screen with the first `m` of the open lines. */
   const edgeOf = (m: number) => yOf(s, s.sides.headers[k]! + (edge === 'top' ? m - n : n - m + 1))
   let spacer = 0
+  let inwardShift = 0
   const hunk = () => on.hunk(s) - (edge === 'top' && !n ? spacer : 0)
   const gapEdge = () => edgeOf(n) - (edge === 'bottom' ? spacer : 0)
   const handle = () => apart() ? hunk() : gapEdge()
@@ -263,13 +267,13 @@ function drag(e: PointerEvent, path: string, k: number, edge: Edge, bar: HTMLEle
     const columns = [s.editor!.getOriginalEditor(), s.editor!.getModifiedEditor()].map((ed) => ed.getLayoutInfo().viewportColumn).join()
     const natural = (m: number) => {
       const boundary = edgeOf(m)
-      if (!apart()) return boundary - (edge === 'top' && m === n ? spacer : 0)
+      if (!apart()) return boundary - inwardShift - (edge === 'top' && m === n ? spacer : 0)
       return hunk() - (boundary - edgeOf(n)) - (edge === 'bottom' || m === n ? outward(edge) * spacer : 0)
     }
     const short = way * (goal - natural(n))
     // Enough lines, as each is a row at least; then those of them that fit.
     const nextHeight = next?.n === n && next.columns === columns ? next.height : row
-    if (n < most && short >= nextHeight && !show(on.fits(n + Math.ceil(short / row)))) return end()
+    if (n < most && (apart() ? short >= nextHeight : short > nextHeight / 2) && !show(on.fits(n + Math.ceil(short / row)))) return end()
     let [fit, over] = [0, n]
     while (fit < over) {
       const mid = (fit + over + 1) >> 1
@@ -277,11 +281,22 @@ function drag(e: PointerEvent, path: string, k: number, edge: Edge, bar: HTMLEle
       else over = mid - 1
     }
     if (fit < n) {
-      next = { n: fit, height: Math.abs(natural(fit + 1) - natural(fit)), columns }
-      if (!show(fit)) return end()
+      const [left, height] = [way * (goal - natural(fit)), Math.abs(natural(fit + 1) - natural(fit))]
+      if (!apart() && left > height / 2) fit++
+      else next = { n: fit, height, columns }
+      if (fit !== n && !show(fit)) return end()
     }
     // The whole lines and the remaining fraction both move the code with the pointer.
     spacing(n === most ? 0 : Math.max(0, Math.round(way * (goal - natural(n)))))
+    if (!apart()) {
+      // A card can make the step taller than the code line we snapped to.
+      const ed = s.editor!.getModifiedEditor()
+      const line = s.sides.headers[k]! + outward(edge)
+      const half = n ? (ed.getBottomForLineNumber(line) - ed.getTopForLineNumber(line)) / 2 : 0
+      const shift = n ? way * Math.min(0, way * (goal - natural(n)) + half) : 0
+      scrollBy(s, inwardShift - shift)
+      inwardShift = shift
+    }
     if (apart() && n < most) {
       // A reanchored card can change the height after the line count was chosen.
       const slack = () => way! * (goal - handle())
@@ -487,7 +502,10 @@ function follow(s: Section, rows: GapRows['rows']): NonNullable<GapRows['on']> {
   now.onDidScrollChange(place)
   now.onDidLayoutChange(place)
   now.onDidContentSizeChange(place)
-  now.onDidChangeViewZones(place)
+  now.onDidChangeViewZones(() => {
+    place()
+    refitGapDrag(now)
+  })
   return { bands: [old, now].map((side) => side.createDecorationsCollection()), fold }
 }
 

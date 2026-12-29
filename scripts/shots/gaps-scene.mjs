@@ -240,6 +240,13 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
     assert.deepEqual(await box(), inHeader)
     const out = await pull(file, 1, 'bottom', -6, { hold: true }) // over the box too: a line opens once its half is passed
     assert.deepEqual(await box(), onLine, 'dragged over its line')
+    const belowLine = await ev(`(() => {
+      const s = ${section(file)}, code = s.querySelector('.editor.modified')
+      const bottom = (no) => [...code.querySelectorAll('.line-numbers')].find((x) => x.textContent === no)?.getBoundingClientRect().bottom
+      const y = s.querySelector('.track .gh-compose').closest('.zone-inner').getBoundingClientRect().top
+      return Math.abs(y - bottom('18')) <= 1
+    })()`)
+    assert.equal(belowLine, true, 'the question is directly under line 18')
     await letGo(out)
     assert.deepEqual(await box(), onLine, 'let go there')
     const back = await pull(file, 1, 'bottom', 20, { hold: true })
@@ -253,7 +260,7 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
       assert.deepEqual(await box(), where, code)
       assert.equal(await ev('document.activeElement.dataset.anchor'), `gap.${file}.1.bottom`, 'the edge keeps the focus')
     }
-    const lost = await pull(file, 1, 'bottom', 20, { hold: true })
+    const lost = await pull(file, 1, 'bottom', -20, { hold: true }) // opened by a key, so pulling towards the row folds it
     await ev(`document.querySelector('.gap-edge.dragging > :hover').releasePointerCapture(window.__pointer)`)
     await move(lost[0], lost[1] + 2, true) // the browser tells of it with the next event
     await sleep(300)
@@ -487,7 +494,7 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
     await wrap('off')
     await sleep(500)
     // Focus view folds the held row away.
-    const hiding = await pull(file, 1, 'top', 1, { hold: true })
+    const hiding = await pull(file, 1, 'top', 0.75, { hold: true }) // a drag past half of a regular line opens it
     assert.deepEqual(await open(1), [1, 0])
     await key('f', 'KeyF')
     await sleep(400)
@@ -894,8 +901,18 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
   await rowTo(700, 400)
   const [head, foot] = await view()
   const [, gy] = await edge(file, 2, 'top')
-  await follow('at the bottom of the view', 'top', [(foot - 8 - gy) / 2, foot - 8 - gy], { pause: 500 })
-  assert.ok((await fits())[0] > (foot - gy) / row, 'more lines than the view had room for')
+  const room = (foot - gy) / row
+  await follow('at the bottom of the view', 'top', [(foot - 8 - gy) / 2, foot - 8 - gy], {
+    pause: 500,
+    during: async (i) => {
+      if (i !== 1) return
+      // Auto-scroll advances per frame, and wrapping changes how many frames a line takes.
+      const [before] = await open()
+      await wait(`Number(document.querySelector('${topAnchor}').ariaValueNow) > ${room}`)
+      console.log('Gap auto-scroll:', JSON.stringify({ before, after: (await open())[0], room }))
+    },
+  })
+  assert.ok((await fits())[0] > room, 'more lines than the view had room for')
   await rowTo(700, 400)
   const [, hy] = await edge(file, 2, 'top')
   await follow('at the top of the view', 'top', [(head + 8 - hy) / 2, head + 8 - hy], { pause: 500 })
