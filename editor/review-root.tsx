@@ -1,5 +1,5 @@
 /** @jsxImportSource ../vendor/react */
-import { Component, createRef, Fragment, type ReactNode, type ReactPortal, type RefObject } from '../vendor/react/react.js'
+import { Component, createRef, Fragment, type ReactElement, type ReactNode, type ReactPortal, type RefObject } from '../vendor/react/react.js'
 import { createPortal, createRoot, flushSync } from '../vendor/react/react-dom.js'
 
 const slots = new Map<Element, { ref: RefObject<Slot | null>; portal: ReactPortal }>()
@@ -12,10 +12,11 @@ export function mountReviewRoot(page: ReactNode) {
   drawSlot(document.body, page)
 }
 
+let threw = false
 /** A failed slot retries on its next draw. The DOM of the other slots stays in place. */
 class Slot extends Component<{ node: ReactNode }, { node: ReactNode; given: ReactNode; failed: boolean }> {
   state = { node: this.props.node, given: this.props.node, failed: false }
-  static getDerivedStateFromError() { return { failed: true } }
+  static getDerivedStateFromError() { threw = true; return { failed: true } }
   static getDerivedStateFromProps({ node }: { node: ReactNode }, { given }: { given: ReactNode }) { return node === given ? null : { node, given: node, failed: false } }
   render() { return this.state.failed ? null : this.state.node }
 }
@@ -34,15 +35,18 @@ const renderRoot = () => root.render(Array.from(slots.values(), ({ portal }) => 
 
 let together: Set<() => void> | undefined
 const commit = (change: () => void) => void (together ? together.add(change) : flushSync(change))
-/** The slots that `draw` draws, in one commit: each commit goes over all slots, too much for one per file. */
-export function drawTogether(draw: () => void) {
+/** The slots that `draw` draws, in one commit: each commit goes over all slots, too much for one per file. Tells whether none of them threw. */
+export function drawTogether(draw: () => void): boolean {
+  if (together) return draw(), true // part of a larger one
   const changes = together = new Set()
+  threw = false
   try {
     draw()
   } finally {
     together = undefined
     flushSync(() => changes.forEach((change) => change()))
   }
+  return !threw
 }
 
 /** The same with new elements at each draw, as `drawIn` (ui.tsx): what gives back the focus, the text and the selection (main.ts) counts on that. */
@@ -55,5 +59,7 @@ export function dropSlot(target: Element) {
 
 /** Each on its own: one that throws leaves the others. */
 export const apart = (nodes: ReactNode[]) => nodes.map((node, i) => <Slot key={i} node={node} />)
+/** The same, and one that moves among them stays the same element. Their keys are never the same. */
+export const apartByKey = (nodes: ReactElement[]) => nodes.map((node) => <Slot key={node.key} node={node} />)
 /** Several over each other in one slot, the last on top. */
 export const drawLayers = (target: Element, nodes: ReactNode[]) => drawSlot(target, apart(nodes))
