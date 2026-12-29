@@ -1017,6 +1017,7 @@ export const zh: Catalog = {
   'gh.pendingBadge': "待提交",
   'gh.edit': "编辑",
   'gh.delete': "删除",
+  'gh.deleteConfirm': "要删除这条评论吗？",
   'gh.save': "保存",
   'gh.editPlaceholder': "编辑评论 (Markdown)",
   'gh.expand': "显示",

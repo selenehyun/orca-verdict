@@ -445,7 +445,7 @@ A line of a `package.json` where a package has another version, or that is gone,
 
 ### Moved code
 
-A block that was cut in one place and pasted in another, in the same file or another file of the review, shows as moved: its lines are blue instead of red and green, numbers included, and a solid blue bar runs at their left through the whole block. Lines changed on the way keep their red and green.
+A block that was cut in one place and pasted in another, in the same file or another file of the review, shows as moved: its lines are blue instead of red and green, numbers included, and a red edge marks the old place and a green edge marks the new one. The arrow shape and the words give the direction too. Lines changed on the way keep their red and green.
 
 A title stands above the block at both ends:
 
@@ -457,7 +457,7 @@ At one spot, an old line and a new one with text in them are one edited line, pa
 
 Press what changed to go to the first such spot, and again for the next one. It is a stop of its own for `Tab`, only where something changed, and keeps the keyboard, so `Enter` goes on. Where lines were only added, the old place has none to show, so it goes to them at the new place.
 
-**View new place**, **View old place** and the back and forward keys show the way: the page moves the last part, down or up, to the other end, and the whole block is lit there for 3 seconds. From far away it leaves out the code between. A key, a press or the wheel stops it. With reduced motion there is no movement, only the light.
+**View new place** and **View old place** bring the block along. Matching lines stay readable while their numbers and signs change, and inserted or removed rows open or close. The page takes the shorter view of a long distance. Blocks that are too large, take too long to prepare or cannot be lined up go directly to the other end. With reduced motion the other end opens without animation. The keyboard and screen reader go to the real title when the move ends.
 
 At the new place, each line that was dropped on the way, and the old text of an edited one, shows as a removed line where it was. It has no line number, as it is no line of this file: copied code, comments and questions leave it out, and a selection may go across it. Only **Copy deleted line** in the menu beside it copies it. In Split it stands on the old side, beside the filler or the line that took its place. The old place keeps its red lines and shows nothing twice.
 
@@ -661,6 +661,7 @@ Mermaid flowcharts and sequence diagrams in a comment are drawn once they come n
 The PR picker accepts a URL, an `owner/repo#123` reference or a PR number for the current repository. Comments stay pending until you submit the review unless you choose to post them immediately.
 
 - Comment on lines or files, reply to and resolve threads, and mark files as viewed. On a finding, `C` includes a short description of the problem and offers a suggested fix when available. Insert the suggestion with `Tab` and edit it before posting.
+- Close a new comment or question with the × in its header. The pencil and trash icons beside your own comment edit and delete it. The trash icon replaces the row’s two icons with **Delete** and **Cancel**, initially focused on **Cancel**.
 - A reply, a new comment and a resolved or reopened thread show as soon as GitHub has saved them. Verdict then reads the whole PR again behind them and corrects what differs. **Submit review** and **Discard pending review** in the submit dialog wait for that read.
 - The submit dialog counts the comments, replies and changed edits you wrote for this PR but did not send, since they are not part of the review. You can submit all the same. **View comment** closes the dialog, keeps your summary and verdict, and goes to the first one's box, or to its text in the list above the diff when its place is gone.
 - Ask an agent about a thread, and its answer can also suggest a reply, written from your side as the PR's author or as a reviewer. The suggestion appears in grey in the empty reply box: `Tab` puts it in as text, `Esc` hides it, and nothing is posted until you press reply. Each new answer replaces it; one that comes after you posted a reply suggests none. Text already in the box stays.

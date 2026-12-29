@@ -1017,6 +1017,7 @@ export const es: Catalog = {
   'gh.pendingBadge': "Pendiente",
   'gh.edit': "Editar",
   'gh.delete': "Eliminar",
+  'gh.deleteConfirm': "¿Eliminar este comentario?",
   'gh.save': "Guardar",
   'gh.editPlaceholder': "Edita el comentario (Markdown)",
   'gh.expand': "Mostrar",

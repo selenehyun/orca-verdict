@@ -284,7 +284,10 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
   await ev(`window.__resumeFormDiffs(); ${failed}.focus(); ${failed}.click()`)
   assert.equal(await ev(`document.activeElement.matches(${JSON.stringify(file + ' .file-head .name')})`), true)
   await wait("!document.querySelector('.rediffing-forms')")
-  assert.ok((await ev(painted)).some(([kind, , text]) => kind === 'removed' && text === 'return early'))
+  // The retry focuses the file head. Give the deleted line below it room to paint.
+  await height(1200)
+  await wait(`${painted}.some(([kind, , text]) => kind === 'removed' && text === 'return early')`)
+  await height(900)
   if (await ev(`document.querySelector(${JSON.stringify(call)}).ariaExpanded`) === 'true') {
     await ev(`document.querySelector(${JSON.stringify(call)}).click()`)
     await expanded(call, false)
