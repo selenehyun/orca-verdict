@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Comments and findings among skipped lines now appear as you drag over them, instead of an empty space. When you let go, they open or close completely.
+- The shared type server can use TypeScript settings inherited from installed packages.
 
 ## 0.18.0
 
