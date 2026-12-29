@@ -6,8 +6,6 @@ on:
         description: Branch, tag or commit to shoot
         type: string
         required: true
-  push:
-    branches: [feature/reproducible-demo-filming]
 permissions:
   contents: read
 jobs:
@@ -22,7 +20,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          ref: ${{ inputs.ref || github.sha }}
+          ref: ${{ inputs.ref }}
           persist-credentials: false
           fetch-depth: 0 # The tab strip age comes from the commit that last changed it.
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
