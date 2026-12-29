@@ -2719,15 +2719,18 @@ let stackLoad = 0
 let stackTimer = 0
 const stackKey = () => active() && load ? JSON.stringify([load.key, load.pr.headSha, load.pr.baseRef]) : undefined
 const stackHere = () => stackRead?.key === stackKey() ? stackRead : undefined
-async function readStackHere() {
+async function readStackHere(again = false) {
   const key = stackKey()
   if (!key || !load) return
   clearTimeout(stackTimer)
   const run = ++stackLoad
-  const got = await frameRequest('gh.stack', { key: load.key }).then((got) => got || { error: t('gh.stack.unread') }, () => ({ error: t('gh.stack.unread') }))
+  const got = await frameRequest('gh.stack', { key: load.key, ...(again ? { refresh: true } : {}) }).catch(() => undefined)
   if (run !== stackLoad || key !== stackKey()) return
   const previous = stackRead
-  stackRead = { key, ...(('error' in got && previous?.key === key) ? previous : {}), ...got }
+  const { stack, result = got ? undefined : previous?.result, unread = !got, settled } = got ?? {}
+  stackRead = { key, stack: unread && previous?.key === key ? previous?.stack : stack, result,
+    ...(unread ? { error: t('gh.stack.unread') } : {}) }
+  if (settled) void refresh(false)
   if (!document.hidden && (['pending', 'enqueued'].includes(stackRead.result?.status ?? '') || stackRead.stack?.queued)) stackTimer = window.setTimeout(() => void readStackHere(), 5_000)
   if (JSON.stringify(previous) !== JSON.stringify(stackRead)) host.render()
 }
@@ -2739,15 +2742,15 @@ function stackMergeView() {
   const current = stackHere()
   const stack = current?.stack
   const result = current?.result
-  if (!stack && !result) return
+  if (!stack && !result && !current?.error) return
   const pr = load!.pr
   const entries = stack ? stackScope(stack, pr.number) : []
-    const status = result?.status
-  const note = status === 'merged' ? t('gh.pr.merged')
+  const status = result?.status
+  const note = (stack?.entries.find((row) => row.number === pr.number)?.state ?? pr.state) === 'MERGED' ? t('gh.pr.merged')
+    : status === 'unknown' ? t('gh.stack.unknown')
     : current?.error || (stack?.queued || status === 'enqueued' ? t('gh.merge.queued')
     : status === 'pending' && result?.existing ? t('gh.stack.existing')
     : status === 'pending' || busy === 'mergeStack' ? t('gh.sending')
-    : status === 'unknown' ? t('gh.stack.unknown')
     : status === 'failed' ? t('gh.stack.failed', { reason: result?.message ?? '' })
     : !headMatches() ? t('gh.merge.why.moved')
     : stack?.readOnly ? t('gh.stack.readOnly') : '')
@@ -2755,7 +2758,7 @@ function stackMergeView() {
   const off = !stack || !!current?.error || stack.readOnly || !!stack.block || stack.queued || (!stack.queue && !method) || !headMatches() || !!busy || settling() || (!!status && status !== 'failed')
   const on = desk
   return { stack, entries, note, off, method, current: pr.number,
-    retry: status === 'unknown' ? () => void readStackHere() : undefined,
+    retry: status === 'unknown' || current?.error ? () => void readStackHere(true) : undefined,
     pick: !stack?.queue && stack?.methods?.length && stack.methods.length > 1 ? (at: HTMLButtonElement) => pickMethod(at, { methods: stack.methods!, method }) : undefined,
     merge: () => {
       if (!stack || off || stack !== stackHere()?.stack) return
