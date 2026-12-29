@@ -1,7 +1,7 @@
 import { settings, storage, type PrFilterChange, type PrListKey, type PrOrder, type PrProject, type PrRead, type PrResult, type PrView } from 'orca'
 import { assert, mockHost, mount, mountWorker, test, type MockHost, type TreeSnapshot } from 'orca/testing'
 import * as sidebar from './sidebar-prs'
-import scenarios, { answer, asked, filtersOn, keys, listRequests, samples, seeded, type Seeded } from './sidebar-prs.check.ts'
+import scenarios, { answer, asked, filtersOn, keys, listRequests, samples, searchSample, seeded, type Seeded } from './sidebar-prs.check.ts'
 import { searchOf } from '../src/pr-filters'
 
 type Drawn = { type: string; props: { title?: string; label?: string; description?: string; value?: string; checked?: boolean; children?: unknown; onChange(value: string | boolean): void } }
@@ -74,7 +74,7 @@ test('filters grouped pull requests, changes filters and opens a row through the
     assert.ok(view.find({ type: 'ListItem', text: /Handle expired payment methods/ }))
     await view.type(search, '#311', { replace: true })
     assert.ok(view.findAll({ type: 'Image' }).some(image => image.props.alt === 'Checks failed'))
-    assert.deepEqual(view.findAll({ type: 'Badge' }).map(badge => badge.text), ['2'])
+    assert.deepEqual(view.findAll({ type: 'Badge' }).map(badge => badge.text), ['1'])
     await view.press({ type: 'ListItem', text: /Move checkout totals/ })
     assert.equal(view.find({ type: 'ListItem', text: /Move checkout totals/ })?.props.current, true)
     await view.type(search, '', { replace: true })
@@ -183,33 +183,96 @@ test('keeps 50 groups with 20 matches each within the render budget, including d
     assert.equal(view.findAll({ type: 'ListItem' }).length, 50)
     await view.type({ type: 'Input' }, 'Shared PR')
     assert.equal(view.findAll({ type: 'ListItem' }).length, 50)
-    assert.ok(view.find({ type: 'Collapsible', label: 'Project 49' }))
+    assert.ok(view.find({ type: 'List', label: 'Project 49' }))
     assert.deepEqual([...view.refusals, ...view.errors], [])
   } finally {
     view.unmount()
   }
 })
 
-test('keeps the display name in search through successive PR pages', async () => {
-  const project = { ...samples.review.projects[0]!, name: 'Display name', count: 3, next: 'first' }
-  const { value } = answer({ review: { ...samples.review, projects: [project] } })
+test('remote matches include unopened pages, order open before closed, and load more without changing the saved list', async () => {
+  const requested = gate()
   const host = mockHost({ capabilities: ['workspace:read', 'storage:own', 'settings:own'], requests: {
     ...listRequests,
-    'prs.read': { ok: true, value },
-    'prs.more': ({ after }) => ({ ok: true, value: {
-      ...project, name: project.key, next: after === 'first' ? 'second' : null,
-      rows: [{ ...project.rows[0]!, number: after === 'first' ? 319 : 320, title: after === 'first' ? 'Next result' : 'Last result' }]
-    } })
+    'prs.search': ({ query, page }) => {
+      if (!page) { requested.open(); return searchSample(query) }
+      assert.deepEqual(page, { section: 'closed', after: 'fixture-more' })
+      const next = searchSample('invoice')
+      if (next.ok) next.value.closed = { count: 14, next: null, rows: [{
+        number: 1220, key: 'example/shop-web', project: 'shop-web', title: 'Add invoice totals', author: 'dev', state: 'merged'
+      }] }
+      return next
+    }
+  } })
+  const view = await mount(sidebar, { host, locale: 'en' })
+  const input = { type: 'Input' }
+  const titles = () => view.findAll({ type: 'ListItem' }).map(row => row.text)
+  const before = titles()
+  try {
+    await view.type(input, 'invoice')
+    await requested.wait
+    await view.settled()
+    const found = titles()
+    assert.match(found[0]!, /Send the invoice mail/)
+    assert.match(found[1]!, /Show the invoice date/)
+    assert.match(found[2]!, /Format the invoice mails/)
+    assert.match(found[3]!, /Try a new invoice layout/)
+    assert.ok(view.find({ type: 'Text', text: 'Closed PRs' }))
+    await view.press({ type: 'Button', text: 'Load more' })
+    assert.match(titles().at(-1)!, /Add invoice totals/)
+    await view.type(input, '', { replace: true })
+    assert.deepEqual(titles(), before)
+  } finally {
+    view.unmount()
+  }
+})
+
+test('a number can open a merged PR that was outside the list', async () => {
+  const requested = gate()
+  const opened: unknown[] = []
+  const host = mockHost({ capabilities: ['workspace:read', 'storage:own', 'settings:own'], requests: {
+    ...listRequests,
+    'prs.search': ({ query }) => { requested.open(); return searchSample(query) },
+    'prs.open': input => { opened.push(input); return { ok: true, value: 'example/shop-web#1284' } }
   } })
   const view = await mount(sidebar, { host, locale: 'en' })
   try {
-    await view.type({ type: 'Input' }, 'Display name')
-    for (const title of ['Next result', 'Last result']) {
-      await view.press({ type: 'Button', text: 'Load more' })
-      assert.ok(view.find({ type: 'Collapsible', label: /Display name/ }))
-      assert.ok(view.find({ type: 'ListItem', text: new RegExp(title) }))
-    }
+    await view.type({ type: 'Input' }, '#1284')
+    await requested.wait
+    await view.settled()
+    assert.ok(view.findAll({ type: 'Image' }).some(image => image.props.alt === 'Merged'))
+    await view.press({ type: 'ListItem', text: /Round totals per line/ })
+    assert.deepEqual(opened, [{ account: 'dev', key: 'example/shop-web', number: 1284 }])
   } finally {
+    view.unmount()
+  }
+})
+
+test('a late sidebar search cannot replace the newer search results', async () => {
+  const oldStarted = gate()
+  const releaseOld = gate()
+  const newStarted = gate()
+  const host = mockHost({ capabilities: ['workspace:read', 'storage:own', 'settings:own'], requests: {
+    ...listRequests,
+    'prs.search': async ({ query }) => {
+      if (query === 'invoice') { oldStarted.open(); await releaseOld.wait }
+      else newStarted.open()
+      return searchSample(query)
+    }
+  } })
+  const { mounting, change } = mountPending(host)
+  const view = await mounting
+  try {
+    change('Input', 'invoice')
+    await oldStarted.wait
+    change('Input', '#1284')
+    await newStarted.wait
+    releaseOld.open()
+    await view.settled()
+    assert.ok(view.find({ type: 'ListItem', text: /Round totals per line/ }))
+    assert.equal(view.find({ type: 'ListItem', text: /Format the invoice mails/ }), null)
+  } finally {
+    releaseOld.open()
     view.unmount()
   }
 })
@@ -1545,22 +1608,23 @@ test('the focused project comes first, then recent ones, then the rest as before
 })
 
 test('switching workspace moves its project up before any GitHub answer and keeps folds and search', async () => {
-  const { host, now } = orderedHost({ focused: 'alpha/app', recent: [] })
+  const { host, now: orderState } = orderedHost({ focused: 'alpha/app', recent: [] })
   const view = await mount(sidebar, { host, locale: 'en' })
   let release = () => {}
   try {
     await view.emit('workspace.changed', lookAt('one'))
     await view.toggle({ type: 'Collapsible', label: /docs/ })
     await view.type({ type: 'Input' }, 'example/')
-    assert.deepEqual(shownGroups(), ['(3) docs', '(4) web'])
-    now.wait = new Promise<void>(resolve => { release = resolve })
-    now.order = { focused: 'example/web', recent: [] }
+    const searchGroups = () => nodes(now(), 'List').map(list => list.props.label)
+    assert.deepEqual(searchGroups(), ['docs', 'web'])
+    orderState.wait = new Promise<void>(resolve => { release = resolve })
+    orderState.order = { focused: 'example/web', recent: [] }
     const switched = view.emit('workspace.changed', lookAt('two'))
-    for (let i = 0; i < 20 && shownGroups()[0] !== '(4) web'; i++) await new Promise<void>(resolve => setImmediate(() => resolve()))
-    assert.deepEqual(shownGroups(), ['(4) web', '(3) docs'])
+    for (let i = 0; i < 20 && searchGroups()[0] !== 'web'; i++) await new Promise<void>(resolve => setImmediate(() => resolve()))
+    assert.deepEqual(searchGroups(), ['web', 'docs'])
     release()
     await switched
-    assert.deepEqual(now.reads, ['review'])
+    assert.deepEqual(orderState.reads, ['review'])
     await view.type({ type: 'Input' }, '', { replace: true })
     assert.deepEqual(shownGroups(), ['(4) web', '(1) app', '(2) app', '(3) docs'])
     assert.equal(view.valueOf({ type: 'Collapsible', label: /docs/ }), false)

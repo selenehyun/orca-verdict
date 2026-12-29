@@ -211,3 +211,14 @@ setInterval(() => {}, 1000)`)
     await rm(dir, { recursive: true })
   }
 })
+
+test('a fixed answer can add a merge-date filter without changing the saved open filters', () => {
+  const answer = changes({
+    do: 'add', id: 'recent', name: 'Recently merged', description: 'Merged in the last two weeks',
+    group: 'show', terms: [{ field: 'state', not: false, values: ['merged'] }, { field: 'merged', not: false, values: ['newer 14 days'] }]
+  })
+  assert.ok(answer)
+  const next = applied(filters, answer)!
+  assert.deepEqual(next.slice(0, 2), filters)
+  assert.deepEqual(next[2]?.terms, [{ field: 'state', values: ['merged'] }, { field: 'merged', values: ['newer 14 days'] }])
+})

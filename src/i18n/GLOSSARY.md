@@ -73,6 +73,10 @@ Severity names are not here: each review declares its own scale (`scale[].label`
 | outdated thread (its line is gone) | Outdated | 이전 코드 | 古いコード | 已过时 | Desactualizados | Obsolètes | Desatualizadas |
 | GitHub Viewed (the "seen file" check when a PR is linked) / changed since | Viewed / Changed since | 확인 / 확인 후 변경됨 | 確認済み / 確認後に変更あり | 已查看 / 查看后有改动 | Visto / Cambió tras verlo | Vu / Modifié depuis | Visto / Mudou desde então |
 | agent session (the one questions go to) | Open agent | 에이전트 열기 | エージェントを開く | 打开智能体 | Abrir agente | Ouvrir l'agent | Abrir agente |
+| closed PR group | Closed PRs | 닫힌 PR | 閉じたPR | 已关闭的 PR | PR cerradas | PR fermées | PRs fechados |
+| merged PR state | Merged | 머지 | マージ済み | 已合并 | Fusionada | Fusionnée | Mesclado |
+| closed PR state | Closed | 닫힘 | クローズ済み | 已关闭 | Cerrada | Fermée | Fechado |
+| closed without merging filter | Closed without merging | 머지 없이 닫힌 PR | マージせずに閉じたPR | 已关闭但未合并 | Cerrada sin fusionar | Fermée sans fusion | Fechado sem mesclar |
 
 Register: ko 해요체; ja です/ます; zh neutral written Mandarin; es tú; fr vous; pt você (Brazil).
 

@@ -1,13 +1,15 @@
 // "로컬 워크트리로 열기" with a fake host and a fake git/gh: the commands run, in order, per case.
 import type { OrcaWorkerApi } from 'orca/worker'
-import { assert, test } from 'orca/testing'
+import { assert, mockHost, mountWorker, test } from 'orca/testing'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { mock } from 'node:test'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { codeOf, paramsOf } from './i18n'
-import { holdAutoOpen, openPrLocally, prInfo, run, type Run } from './pr-local'
+import { githubCom } from './github'
+
+import { holdAutoOpen, openPrLocally, prInfo, run, sidebarRequests, type Run } from './pr-local'
 import { ends, makeRepo, until } from './test-repo'
 
 const ref = { owner: 'selenehyun', repo: 'verdict-sandbox', number: 1 }
@@ -355,3 +357,40 @@ test("what an earlier version kept where a same-repo PR's branch is fetched to m
   assert.deepEqual([await refsAfter({ cross: true }), await refsAfter({ state: 'CLOSED' }), await refsAfter({ state: 'MERGED' })], [pulled, pulled, pulled])
   await rm(origin.root, { recursive: true, force: true })
 })
+
+for (const [input, number, state] of [['#1284', 1284, 'MERGED'], ['1391', 1391, 'OPEN']] as const) {
+  test(`finds ${input} directly even when that PR is outside the loaded list`, async () => {
+    const host = mockHost({ capabilities: ['workspace:read'], results: {
+      'project.list': { projects: [{ id: 'shop', name: 'Shop', kind: 'git', hostId: 'local', path: '/sample/shop' }], truncated: false }
+    } })
+    const worker = await mountWorker({ default: orca => {
+      sidebarRequests(orca, async () => {}, {
+        localAccount: async () => 'octo',
+        remotes: async () => 'origin https://github.com/example/shop.git (fetch)',
+        gh: githubCom(async (_, stdin) => {
+          const { query, variables } = JSON.parse(stdin!)
+          assert.match(query, /pullRequest\(number: \$number\)/)
+          assert.deepEqual([variables.owner0, variables.name0, variables.number], ['example', 'shop', number])
+          const data = {
+            viewer: { login: 'octo' },
+            repo0: { id: 'repo', pullRequest: { number, state, title: 'Refresh receipts', author: { login: 'octo' }, mergedAt: '2026-12-22T12:00:00Z' } },
+            open0: { issueCount: 0, nodes: [], pageInfo: { hasNextPage: false } },
+            closed0: { issueCount: 0, nodes: [], pageInfo: { hasNextPage: false } }
+          }
+          return { code: 0, stdout: `HTTP/2.0 200 OK\nContent-Type: application/json\n\n${JSON.stringify({ data })}`, stderr: '' }
+        })
+      })
+    } }, { host })
+    try {
+      const reply = await worker.request('prs.search', { account: 'octo', query: input })
+      assert.ok(reply.ok)
+      assert.deepEqual(reply.value.exact, [{
+        key: 'example/shop', project: 'Shop', number, title: 'Refresh receipts', author: 'octo',
+        ...(state === 'MERGED' && { state: 'merged', ended: 1797940800000 })
+      }])
+      assert.deepEqual(host.data().storage, {})
+    } finally {
+      worker.deactivate()
+    }
+  })
+}

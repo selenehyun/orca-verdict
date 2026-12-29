@@ -23,7 +23,7 @@ export function hiddenRepos(saved: unknown): HiddenRepo[] {
 
 /** A list's project without the PRs (`owner/repo#number`) that were merged. Its count goes down with the rows that leave. */
 export function withoutMerged(project: PrProject, merged: ReadonlySet<string>): PrProject {
-  const rows = project.rows.filter(pr => !merged.has(`${project.key}#${pr.number}`))
+  const rows = project.rows.filter(pr => pr.state || !merged.has(`${project.key}#${pr.number}`))
   const gone = project.rows.length - rows.length
   return gone ? { ...project, rows, count: Math.max(rows.length, project.count - gone) } : project
 }
