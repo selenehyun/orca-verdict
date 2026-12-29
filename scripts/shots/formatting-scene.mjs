@@ -151,8 +151,7 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
   const expanded = (sel, value) => wait(`document.querySelector(${JSON.stringify(sel)})?.ariaExpanded === "${value}"`)
   const painted = `(() => {
     const root = document.querySelector(${JSON.stringify(call)}).closest('.host')
-    const frame = root.querySelector(':scope > .form-frame') ?? root
-    const lines = [...frame.querySelectorAll('.editor .view-line')]
+    const lines = [...root.querySelectorAll('.editor .view-line')]
       .sort((a, b) => a.closest('.editor').classList.contains('modified') - b.closest('.editor').classList.contains('modified')
         || a.getBoundingClientRect().top - b.getBoundingClientRect().top)
     return lines.flatMap((line) => {
@@ -161,7 +160,8 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
       const ed = line.closest('.editor')
       const at = (sel) => [...ed.querySelectorAll(sel)].find((x) => Math.abs(x.getBoundingClientRect().top - rect.top) < 1)
       const change = line.closest('.line-delete') ?? at('.view-overlays :is(.line-delete, .line-insert)')
-      return [[change?.classList.contains('line-delete') ? 'removed' : change ? 'added' : 'context',
+      const visibleChange = change?.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && change
+      return [[visibleChange && visibleChange.classList.contains('line-delete') ? 'removed' : visibleChange ? 'added' : 'context',
         at('.margin .line-numbers')?.textContent ?? '', line.textContent.replaceAll(String.fromCharCode(160), ' ').trim()]]
     })
   })()`
@@ -193,7 +193,7 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
   await expanded(call, true)
   await wait(`[...document.querySelectorAll('.editor.modified .${split ? 'view-lines' : 'line-delete'} .view-line')].some((line) => line.textContent.includes(${JSON.stringify(split ? 'currency:' : 'locale:')}))`)
   await checkFrames()
-  await wait("!document.querySelector('.form-frame')")
+  await wait("!document.querySelector('.rediffing-forms')")
   assert.equal((await box(call)).top, at.top)
   assert.match(await code("src/send.ts"), /currency: invoice\.currency,/)
   await capture("opened")
@@ -201,7 +201,7 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
   await click(at.x, at.y)
   await expanded(call, false)
   await checkFrames()
-  await wait("!document.querySelector('.form-frame')")
+  await wait("!document.querySelector('.rediffing-forms')")
   assert.deepEqual(await ev(painted), folded, 'the settled kind, number and text match before opening')
   assert.equal((await box(call)).top, at.top)
   assert.doesNotMatch(await code("src/send.ts"), /currency: invoice\.currency,/)
@@ -212,7 +212,7 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
   for (const [key, keyCode, state] of [["Enter", 13, true], [" ", 32, false]]) {
     for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key, code: keyCode === 13 ? 'Enter' : 'Space', windowsVirtualKeyCode: keyCode, ...(type === 'keyDown' ? { text: keyCode === 13 ? '\r' : ' ' } : {}) })
     await expanded(body, state)
-    await wait("!document.querySelector('.form-frame')")
+    await wait("!document.querySelector('.rediffing-forms')")
     assert.equal((await box(body)).top, keyboardTop)
     assert.equal(await ev(`document.activeElement.matches(${JSON.stringify(body)})`), true)
   }
