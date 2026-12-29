@@ -1622,12 +1622,13 @@ export function leaveReadingPlace() { showing = undefined }
 export function readingPlace() {
   const source = review, from = document.activeElement
   const sha = source && selectionHead(source)
+  const expires = Date.now() + 30_000 // A slow file or quick tab switch can finish without keeping an old request alive.
   let top = diffEl.scrollTop, at = placeRead(true), edge = edgeNow()
   const here = (own = false) => {
     if (showing !== here) return false
     const now = diffEl.scrollTop, max = diffEl.scrollHeight - diffEl.clientHeight
     const y = at && yOf(at)
-    if (travelling || !source || !review || !sameReview(source, review)
+    if (Date.now() >= expires || travelling || !source || !review || !sameReview(source, review)
       || sha !== selectionHead(review) || from?.matches(BOX)
       || (document.activeElement !== document.body && document.activeElement !== from)
       || (!own && !correcting && now !== top && !(top > max && Math.abs(now - max) <= 1)

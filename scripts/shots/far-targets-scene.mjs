@@ -536,6 +536,29 @@ export async function scene({ ev, cdp, key, sleep, OUT }) {
   assert.ok(await cardHeight() > beforePicture, 'the late attachment grew its card')
   await sleep(400)
   if (!await ev(withinDiff(firstBox))) failures.push('late picture layout keeps the box request')
+  for (const away of [5000, 31_000]) {
+    await closeLast()
+    await start(1200)
+    const place = await ev(`(async () => {
+      const now = Date.now, pane = ${diff};
+      Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+      ${openLast};
+      const top = pane.scrollTop, focused = document.activeElement;
+      await new Promise(done => setTimeout(done, 200));
+      Date.now = () => now() + ${away};
+      delete document.hidden;
+      document.dispatchEvent(new Event('visibilitychange'));
+      try {
+        await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+        return { moved: pane.scrollTop !== top, kept: document.activeElement === focused, focused: document.activeElement === ${field} };
+      } finally { Date.now = now }
+    })()`)
+    assert.ok(await ev(`!!${field}`), 'the requested box is open')
+    if (away < 30_000) {
+      if (!place.focused || !await ev(withinDiff(last))) failures.push('a short absence still reveals and focuses the box')
+    } else if (place.moved || !place.kept) failures.push('an old box request cannot move the page or keyboard on return')
+  }
   assert.deepEqual(failures, [], 'the view follows the reading place, regardless of input')
   console.log('PASS far-targets')
 }

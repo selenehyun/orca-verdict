@@ -1691,7 +1691,7 @@ export function showOpened(find: () => HTMLElement | null | undefined, wait = 0,
     else {
       last = now
       if ((left -= elapsed) <= 0) return done()
-      if (field && box) {
+      if (field && box && here()) {
         keepReadingScroll(() => { if (!showInZone(box)) scrollIntoDiffView(box, { block: 'nearest' }) })
         if (here() && field.checkVisibility({ visibilityProperty: true }) && !outOfView(field) && !scrolledAway(field) && performance.now() - last < left) field.focus({ preventScroll: true })
       }

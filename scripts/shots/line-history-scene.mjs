@@ -399,7 +399,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name, narro
     ed.setSelection({ startLineNumber: number, endLineNumber: number, startColumn: 3, endColumn: 8 });
     ed.focus();
   })()`)
-  for (const mouse of [false, true]) {
+  for (const move of ['key', 'mouse', 'away']) {
     await selectCoupon()
     await real('ArrowLeft', 37)
     await key('t', 'KeyT')
@@ -411,14 +411,30 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name, narro
       __historyPlace.caret = __historyPlace.editor.getPosition();
       return [__historyPlace.caret.lineNumber, document.querySelector('.diff').scrollTop];
     })()`)
-    if (mouse) await click(...(await line('return total * (1 - this.rate)')).slice(0, 2))
-    else await real('ArrowDown', 40)
-    assert.equal(await ev('__historyPlace.editor.getPosition().lineNumber'), caretLine + 1, 'the caret reached another visible line')
+    if (move === 'mouse') await click(...(await line('return total * (1 - this.rate)')).slice(0, 2))
+    if (move === 'key') await real('ArrowDown', 40)
+    assert.equal(await ev('__historyPlace.editor.getPosition().lineNumber'), caretLine + (move === 'away' ? 0 : 1))
     assert.equal(await ev(`document.querySelector('.diff').scrollTop`), pageTop, 'the page did not need to scroll')
-    await ev('__go()')
-    await wait(`!!document.querySelector('${box}')`)
-    await ev(`new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))`)
-    assert.equal(await ev('document.activeElement === __historyPlace.from'), true, mouse ? 'the clicked line keeps the keyboard' : 'the new caret line keeps the keyboard')
+    const kept = await ev(`(async () => {
+      const now = Date.now;
+      if (${move === 'away'}) {
+        Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+        document.dispatchEvent(new Event('visibilitychange'));
+        Date.now = () => now() + 31_000;
+        delete document.hidden;
+        document.dispatchEvent(new Event('visibilitychange'));
+      }
+      try {
+        __go();
+        const until = performance.now() + 2000;
+        while (!document.querySelector('${box}') && performance.now() < until) await new Promise(requestAnimationFrame);
+        if (!document.querySelector('${box}')) throw new Error('the history did not open');
+        await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+        return document.activeElement === __historyPlace.from;
+      } finally { Date.now = now }
+    })()`)
+    assert.equal(kept, true, move === 'away' ? 'an old line history request cannot take the keyboard on return' : 'the new caret line keeps the keyboard')
+    if (move === 'away') assert.equal(await ev(`document.querySelector('.diff').scrollTop`), pageTop, 'old history leaves the page in place')
     await ev(`document.querySelector('${box} .icon-btn').click(); window.__go = undefined`)
     await closed()
   }
