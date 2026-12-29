@@ -4,9 +4,11 @@ import type { ReviewFile } from '../src/format'
 import { shownOf } from '../src/form-spans'
 import { sameReview } from '../src/merge'
 import { allOpen, fits, type Gap, type GapEdge as Edge, gapsOf, openedEdge, openGaps, type Opened, outward, plainReason, pullWay, type PullWay, STEP } from '../src/gaps'
-import { coded, locale, t, text as textOf } from '../src/i18n'
+import { coded, locale, t } from '../src/i18n'
 import * as monaco from '../vendor/monaco/monaco.js'
-import { button, fitHeight, foldsOf, h, lineHeight, redrawFile, roomIn, type Section, sections, syncScroll } from './diff'
+import type { ReactPortal } from '../vendor/react/react.js'
+import { fitHeight, foldsOf, h, lineHeight, redrawFile, roomIn, type Section, sections, syncScroll } from './diff'
+import { drawRows, rowsOf } from './gap-row'
 import { announce } from './github'
 import { diffEl, focusMode, holdDiff, render, review, roomBelow, typography } from './main'
 import { diffText, whereOf } from './walk'
@@ -14,7 +16,7 @@ import { diffText, whereOf } from './walk'
 /** What the person opened in a file, by gap. A new one for each change. `at`: the version of the file, `failed`: why a gap did not open, as it was told. */
 export type Look = { at: string; side: 'old' | 'new'; text?: string[]; opened: ReadonlyMap<number, Opened>; failed: ReadonlyMap<number, string> }
 const looks = new Map<string, Look>()
-const failure = (error: string) => t('gap.failed', { error: plainReason(error) })
+export const failure = (error: string) => t('gap.failed', { error: plainReason(error) })
 /** The side to read, the same text in a gap: the old one is always a commit. A review that brings its text may have the new one only. */
 const sideOf = ({ content }: ReviewFile) => (content && content.base === undefined && content.head !== undefined ? 'new' : 'old')
 const sourceOf = (file: ReviewFile) => diffText(sideOf(file) === 'old' ? 'base' : 'head', file.path, review!)
@@ -52,10 +54,10 @@ export function openedLines(s: Section, file: ReviewFile): [number, number][] {
   return s.sides.pairs.filter(([, line]) => s.sides.newNos[line - 1] && !own.has(s.sides.newNos[line - 1]))
 }
 
-const NONE: Opened = { top: 0, bottom: 0 }
+export const NONE: Opened = { top: 0, bottom: 0 }
 const fileOf = (path: string) => review?.files.find((f) => f.path === path)
 /** The button: opens what is left of the gap, or folds it. It waits for the text. */
-function press(path: string, k: number, byKey: boolean, afterRead = false) {
+export function press(path: string, k: number, byKey: boolean, afterRead = false) {
   const [file, section] = [fileOf(path), sections.get(path)]
   const row = section?.gapRows?.rows.get(k)
   if (!file?.hunks || !row) return
@@ -228,7 +230,7 @@ function edgeAt(path: string, k: number, edge: Edge) {
 /** As Monaco has it between unchanged regions: line by line with the pointer, and 20 lines for a press without a drag. But Monaco counts rows
  *  from where the drag began, and its edge leaves the pointer at the first line that wraps. Here every frame measures where the edge is and shows
  *  as many lines as bring it nearest to the pointer, whatever moved it: a wrapped line, a card, the wheel, a late text. */
-function drag(e: PointerEvent, path: string, k: number, edge: Edge, bar: HTMLElement) {
+export function drag(e: PointerEvent, path: string, k: number, edge: Edge, bar: HTMLElement) {
   const on = !e.button && !dragged && edgeAt(path, k, edge)
   if (!on) return
   e.preventDefault()
@@ -242,7 +244,7 @@ function drag(e: PointerEvent, path: string, k: number, edge: Edge, bar: HTMLEle
   const view = () => [typography, focusMode, s.split]
   const was = view()
   held.setPointerCapture(e.pointerId) // keeps the cursor of the edge too
-  bar.classList.add('dragging')
+  hold(path, k, edge)
   const row = lineHeight()
   let [n, pointer, moved, frame] = [on.from, e.clientY, false, 0]
   /** The next line, where it is higher than a row and stays closed as the edge is nearer without it. `columns`: how many characters Monaco then had
@@ -390,7 +392,7 @@ function drag(e: PointerEvent, path: string, k: number, edge: Edge, bar: HTMLEle
     if (dragged !== tracking) return
     spacing(0)
     if (held.hasPointerCapture(e.pointerId)) held.releasePointerCapture(e.pointerId)
-    bar.classList.remove('dragging')
+    hold(path, k)
     bar.style.removeProperty('--grip')
     top.style.marginTop = ''
     diffEl.style.paddingBottom = page
@@ -474,7 +476,7 @@ function drag(e: PointerEvent, path: string, k: number, edge: Edge, bar: HTMLEle
     else {
       atRelease = handle()
       cancelAnimationFrame(frame)
-      bar.classList.remove('dragging')
+      hold(path, k)
       dragged = undefined
       load()
     }
@@ -488,7 +490,7 @@ function drag(e: PointerEvent, path: string, k: number, edge: Edge, bar: HTMLEle
   })
 }
 /** The same by keyboard: the arrows move the edge a line, Page Up and Down 20, Home and End show none or all of the lines. */
-function slide(e: KeyboardEvent, path: string, k: number, edge: Edge) {
+export function slide(e: KeyboardEvent, path: string, k: number, edge: Edge) {
   const by = { ArrowDown: 1, ArrowUp: -1, PageDown: STEP, PageUp: -STEP, Home: -Infinity, End: Infinity }[e.key]
   if (!by || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return
   e.preventDefault()
@@ -511,66 +513,39 @@ function slideEdge(path: string, k: number, edge: Edge, by: number) {
   scrollBy(on.s, Math.min(0, rect.top - top) || Math.max(0, rect.bottom - top - height))
 }
 
-/** Lucide unfold-vertical and fold-vertical (ISC). */
-const icon = (fold: boolean) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22v-6M12 8V2M4 12H2M10 12H8M16 12h-2M22 12h-2${fold ? 'M15 19l-3-3-3 3M15 5l-3 3-3-3' : 'M15 19l-3 3-3-3M15 5l-3-3-3 3'}"/></svg>`
-/** What stands on the row of a gap, over the code of both columns: its two edges, and its button in each column of line numbers. The elements
- *  stay while lines open under the pointer or the keyboard. `twin`: the button of the old side, for the pointer alone. */
-type Row = { gap: Gap; line: number; box: HTMLElement; bars: Record<Edge, HTMLElement>; own: HTMLElement; twin: HTMLElement; said?: string }
-export type GapRows = { key: unknown[]; rows: Map<number, Row>; /** Only in a file that skips lines. */ on?: { bands: monaco.editor.IEditorDecorationsCollection[]; fold(): void } }
-function rowOf(path: string, k: number): Omit<Row, 'gap' | 'line'> {
-  const bar = (edge: Edge) => {
-    const el = h('div', { class: `gap-edge ${edge}`, role: 'separator', tabindex: '0', 'aria-orientation': 'horizontal', 'aria-valuemin': '0', 'data-anchor': `gap.${path}.${k}.${edge}` }, h('i', {}), h('i', {}), h('i', {}), h('i', {})) /* own-control: it lies on the edge of a row of code, beside its buttons in both columns, and Orca's divider only sets widths */
-    el.addEventListener('pointerdown', (e) => drag(e, path, k, edge, el))
-    el.addEventListener('keydown', (e) => slide(e, path, k, edge))
-    el.addEventListener('click', (e) => { // a screen reader's press has no pointer
-      const on = !e.detail && (!dragged || reading.has(path)) && edgeAt(path, k, edge)
-      if (!on) return
-      if (on.ready()) on.show(on.fits(on.from + STEP))
-      else waitForText(on.file, k, { run: () => on.show(on.fits(on.from + STEP)) })
-    })
-    return el
-  }
-  const press1 = (attrs: Record<string, string>) => {
-    const b = button([], { class: 'gap-btn', ...attrs }, () => {}) /* own-control: it stands in the line-number column, one line of code high */
-    b.addEventListener('click', (e) => void press(path, k, e.detail === 0))
-    return b
-  }
-  const own = press1({ 'data-anchor': `gap.${path}.${k}.all` })
-  const twin = press1({ tabindex: '-1', 'aria-hidden': 'true' })
-  twin.classList.add('old')
-  twin.addEventListener('mousedown', (e) => e.preventDefault()) // takes no focus
-  const bars = { top: bar('top'), bottom: bar('bottom') }
-  return { box: h('div', { class: 'gap-row-on' }, bars.top, own, twin, bars.bottom), bars, own, twin }
+/** A screen reader's press on an edge, which has no pointer: as a press by mouse without a drag. */
+export function step(path: string, k: number, edge: Edge) {
+  const on = (!dragged || reading.has(path)) && edgeAt(path, k, edge)
+  if (!on) return
+  if (on.ready()) on.show(on.fits(on.from + STEP))
+  else waitForText(on.file, k, { run: () => on.show(on.fits(on.from + STEP)) })
 }
-function label(row: Row, k: number, look: Look | undefined, both: boolean) {
-  const { gap, own, twin, bars } = row
-  const open = look?.opened.get(k) ?? NONE
-  const left = gap.size - open.top - open.bottom
-  const error = look?.failed.get(k)
-  const name = left ? t('gap.open', { n: left }) : t('gap.fold', { n: gap.size })
-  const title = [name, ...(error === undefined ? [] : [failure(error)]), ...(error && textOf(error) !== plainReason(error) ? [textOf(error)] : [])].join('\n')
-  row.box.style.setProperty('--row', `${lineHeight()}px`)
-  twin.hidden = !both
-  const said = JSON.stringify([title, !left, locale()])
-  if (row.said !== said) for (const b of [own, twin]) (b.ariaLabel = name, b.title = title, b.innerHTML = icon(!left))
-  for (const edge of ['top', 'bottom'] as const) {
-    const [bar, n] = [bars[edge], open[edge]]
-    const label = t(edge === 'top' ? 'gap.down' : 'gap.up')
-    if (row.said !== said) bar.ariaLabel = label
-    const way = pullWay(open, edge, 0)
-    const hint = t(way === undefined ? 'gap.drag' : way === -1 ? 'gap.topBoth' : 'gap.bottomBoth')
-    if (bar.dataset.hint !== hint) bar.title = bar.dataset.hint = hint
-    bar.classList.toggle('extended', way === outward(edge))
-    bar.ariaValueNow = String(n)
-    bar.ariaValueMax = String(n + left)
-    bar.classList.toggle('n', way === 1 ? n > 0 : left > 0)
-    bar.classList.toggle('s', way === -1 ? n > 0 : left > 0)
-    // Before the first hunk there is no code to go on from. All open, the button folds them.
-    const hidden = (edge === 'top' && !k) || allOpen(gap, open)
-    if (hidden && bar === document.activeElement) own.focus({ preventScroll: true })
-    bar.hidden = hidden
+
+/** What stands on the row of a gap (gap-row.tsx): its elements stay as long as the row does. */
+export type Row = { gap: Gap; line: number; box: HTMLElement; bars: Record<Edge, HTMLElement>; own: HTMLElement; dragging?: Edge }
+export type GapRows = { key: unknown[]; rows: Map<number, Row>; view?: ReactPortal; /** Only in a file that skips lines. */ on?: { bands: monaco.editor.IEditorDecorationsCollection[]; fold(): void } }
+/** Before the first hunk there is no code to go on from. All open, the button folds them. */
+export const edgeGone = (gap: Gap, k: number, open: Opened, edge: Edge) => (edge === 'top' && !k) || allOpen(gap, open)
+function view(path: string, s: Section, drawn: GapRows) {
+  for (const [k, { gap, bars, own }] of drawn.rows) for (const edge of ['top', 'bottom'] as const) {
+    if (bars[edge] && bars[edge] === document.activeElement && edgeGone(gap, k, s.gaps?.opened.get(k) ?? NONE, edge)) own.focus({ preventScroll: true })
   }
-  row.said = said
+  drawn.view = rowsOf(path, s, drawn.rows, reading.get(path)?.inputs)
+}
+let views = 0
+function drawViews() {
+  const all = [...sections.values()].flatMap((s) => s.gapRows?.view ?? [])
+  views = all.length
+  drawRows(all)
+}
+/** Which edge the pointer has, if any. */
+function hold(path: string, k: number, edge?: Edge) {
+  const s = sections.get(path)
+  const row = s?.gapRows?.rows.get(k)
+  if (!s || !row) return
+  row.dragging = edge
+  view(path, s, s.gapRows!)
+  drawViews()
 }
 
 const seen = new WeakSet<Element>()
@@ -624,6 +599,7 @@ export function showGaps() {
     dropRead(path, read)
   }
   if (!review || diffEl.hidden) return
+  const changed: [Section, GapRows][] = []
   for (const [path, s] of sections) {
     if (!s.editor) continue
     if (!seen.has(s.section)) {
@@ -636,22 +612,22 @@ export function showGaps() {
     if (key.every((x, i) => x === drawn.key[i])) continue
     drawn.key = key
     const { rows } = drawn
-    const hunks = fileOf(path)?.hunks ?? []
-    const gaps = gapsOf(hunks)
-    for (const [k, { box }] of rows) if (!gaps[k] || !s.sides.headers[k]) (box.remove(), rows.delete(k))
+    const gaps = gapsOf(fileOf(path)?.hunks ?? [])
+    for (const k of rows.keys()) if (!gaps[k] || !s.sides.headers[k]) rows.delete(k)
     gaps.forEach((gap, k) => {
       const line = s.sides.headers[k]
-      if (!gap || !line) return
-      const row: Row = Object.assign(rows.get(k) ?? rowOf(path, k), { gap, line })
-      if (!rows.has(k)) (rows.set(k, row), s.host.append(row.box))
-      label(row, k, s.gaps, s.split)
-      const busy = waiting?.has(k) ? 'true' : null
-      for (const control of [row.own, row.twin, ...Object.values(row.bars)]) control.ariaBusy = busy
+      if (gap && line) rows.set(k, Object.assign(rows.get(k) ?? { bars: {} } as Row, { gap, line }))
     })
     if (!rows.size && !drawn.on) continue
-    const { bands, fold } = drawn.on ??= follow(s, rows)
+    view(path, s, drawn)
+    changed.push([s, drawn])
+  }
+  // Also when a file has left the review: its rows go with it.
+  if (changed.length || views !== [...sections.values()].filter((s) => s.gapRows?.view).length) drawViews()
+  for (const [s, drawn] of changed) {
+    const { bands, fold } = drawn.on ??= follow(s, drawn.rows)
     // Over the grey of every `@@` row.
-    const lines = new Set([...rows.values()].map((x) => x.line))
+    const lines = new Set([...drawn.rows.values()].map((x) => x.line))
     const band = (line: number) => ({ range: new monaco.Range(line, 1, line, 1), options: { isWholeLine: true, className: 'gap-row', marginClassName: 'gap-row', zIndex: 1 } })
     bands[0].set(s.split ? s.sides.pairs.filter(([, now]) => lines.has(now)).map(([was]) => band(was)) : [])
     bands[1].set([...lines].map(band))
