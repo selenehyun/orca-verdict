@@ -3690,7 +3690,6 @@ if (process.argv[5] === 'agent-picker') {
     return { terminalId: 't-opencode' }
   } } }
   const { value: models } = await modelCatalog(orca, 'ws1', 'opencode2')
-  await pressKey('Escape', 27)
   await ev(`window.__openCodeModels = ${JSON.stringify(models)}
     window.__choice = { id: 'opencode2', model: 'provider/model', effort: 'high' }
     window.__openCodeStarts = []
@@ -3698,7 +3697,20 @@ if (process.argv[5] === 'agent-picker') {
       if (start) window.__openCodeStarts.push(window.__choice)
       return { workspace: { id: 'ws1', name: 'sample' } }
     }`)
-  await pressKey('Enter', 13)
+  // Exercise Escape and reopening before the old popover's toggle event.
+  for (const input of ['Enter', 'click']) {
+    const reopened = await ev(`(() => {
+      const old = document.querySelector('.agent-picker:popover-open')
+      old.querySelector('input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+      const trigger = document.querySelector('.agent-picker-toggle')
+      if ('${input}' === 'Enter') trigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+      else trigger.click()
+      const next = document.querySelector('.agent-picker:popover-open')
+      old.dispatchEvent(new Event('toggle'))
+      return !!next && next !== old && next.matches(':popover-open') && trigger.getAttribute('aria-expanded') === 'true'
+    })()`)
+    assert.equal(reopened, true, `${input} opens a new picker before the old toggle`)
+  }
   await wait(`!!document.querySelector('[data-pick="agent:opencode2"]')`)
   await ev(`document.querySelector('[data-pick="agent:opencode2"]').click()`)
   await wait(`!!document.querySelector('[data-pick="default:opencode2"]')`)
@@ -3707,8 +3719,9 @@ if (process.argv[5] === 'agent-picker') {
   await capture('opencode-saved')
   await pressKey('Escape', 27)
   await ev(`document.querySelector('.agent-chip').click()`)
-  await wait('window.__openCodeStarts.length === 1')
-  await ev(`document.querySelector('.agent-picker-toggle').click()`)
+  await wait(`window.__openCodeStarts.length === 1 && !!document.querySelector('.agent-chip:not([aria-busy])')`)
+  await ev(`document.querySelector('.agent-picker-toggle').focus()`)
+  await pressKey('Enter', 13)
   await wait(`!!document.querySelector('[data-pick="default:opencode2"]')`)
   await ev(`document.querySelector('[data-pick="default:opencode2"]').click()`)
   await wait('window.__openCodeStarts.length === 2')

@@ -119,37 +119,100 @@ const packagesOf = (root: string, files: string[]) => {
 }
 /** Clones where the disk can, never links. */
 const COPY = MAC ? ['-c', '-RP'] : ['--reflink=auto', '-RP']
-/** Packages of a checkout, before any code of the project has run. The checkout can be of the pull request itself, so both sides can hold
- *  links to anywhere. One is followed only to the same packages of a checkout of this repository, as worktrees share them. */
-async function copyPackages(from: string, checkouts: string[], to: string, paths: string[], signal: AbortSignal) {
-  for (const path of paths) {
-    const dest = join(to, path)
-    if (!existsSync(join(from, path)) || (await lstat(dest).catch(() => undefined))) continue
-    const real = realpathSync.native(join(from, path))
-    const kind = /(?:\.yarn\/)?[^/]+$/.exec(path)![0]
-    if (!real.endsWith(`/${kind}`) || !checkouts.some((c) => inside(c, real))) continue
-    const folder = dirname(dest)
-    if (!(await lstat(folder).catch(() => undefined)) && inside(to, dirname(folder))) await mkdir(folder)
-    if (inside(to, folder)) await run('/bin/cp', [...COPY, real, dest], { signal })
+const statIfThere = (path: string) => lstat(path).catch((e: Error & { code?: string }) => {
+  if (e.code !== 'ENOENT' && e.code !== 'ENOTDIR') throw e
+})
+async function packageNames(root: string, signal: AbortSignal) {
+  const hash = createHash('sha256')
+  async function walk(dir: string) {
+    signal.throwIfAborted()
+    if (realpathSync.native(dir) !== dir) throw new Error('package folder moved')
+    const entries = await readdir(dir, { withFileTypes: true })
+    for (const entry of entries.sort((a, b) => a.name < b.name ? -1 : a.name === b.name ? 0 : 1)) {
+      hash.update(JSON.stringify([entry.name, entry.isDirectory(), entry.isFile()]))
+      if (entry.isDirectory()) await walk(join(dir, entry.name))
+    }
+    hash.update('\0')
   }
+  const info = await lstat(root)
+  if (info.isDirectory()) await walk(root)
+  return hash.update(JSON.stringify([info.isDirectory(), info.isSymbolicLink()])).digest('hex')
 }
+async function copyPackages(from: string, checkouts: string[], to: string, paths: string[], added: string[], signal: AbortSignal) {
+  const sources = []
+  for (const path of paths) {
+    const kind = /(?:\.yarn\/)?[^/]+$/.exec(path)![0]
+    const real = checkouts.map((c) => inside(c, join(from, path))).find((real) => real?.endsWith(`/${kind}`))
+    if (!real) continue
+    const names = await packageNames(real, signal).catch(() => undefined)
+    if (!names) return false
+    sources.push({ path, real, names })
+  }
+  for (const { path, real, names } of sources) {
+    const dest = join(to, path)
+    if (await statIfThere(dest)) continue
+    const folder = dirname(dest)
+    if (!await statIfThere(folder) && inside(to, dirname(folder)) === dirname(folder)) {
+      await mkdir(folder)
+      added.push(folder)
+    }
+    // Check the folder right before it is copied.
+    if (!checkouts.some((c) => inside(c, join(from, path)) === real) || inside(to, folder) !== folder) return false
+    signal.throwIfAborted()
+    added.push(dest)
+    try {
+      await run('/bin/cp', [...COPY, real, dest], { signal, env: { ...process.env, LC_ALL: 'C' } })
+    } catch (error) {
+      signal.throwIfAborted()
+      const e = error as Error & { out?: string }
+      // Space and quota errors are writes. Other cp diagnostics can name the target for a source read error.
+      if (/: (?:No space left on device|Disk quota exceeded)$/m.test(e.out ?? '')) throw e
+      const probe = join(folder, `.write-${randomUUID()}`)
+      await writeFile(probe, '1', { flag: 'wx' }).catch(() => { throw e })
+      await rm(probe)
+      return false
+    }
+    if (await packageNames(dest, signal).catch(() => undefined) !== names) return false
+  }
+  return added.length > 0
+}
+async function writableFolders(path: string) {
+  const info = await statIfThere(path)
+  if (!info?.isDirectory()) return
+  await chmod(path, info.mode | 0o700)
+  for (const name of await readdir(path)) await writableFolders(join(path, name))
+}
+const removeCopy = (path: string) => rm(path, { recursive: true, force: true }).catch(async () => {
+  await writableFolders(path)
+  await rm(path, { recursive: true, force: true })
+})
 /** The same from one side to the other, after its code has run: in the jail. */
 const COPY_INSIDE = `from=$1 to=$2; shift 2
 for p; do if [ -e "$from/$p" ] && [ ! -e "$to/$p" ]; then mkdir -p "$(dirname "$to/$p")" && /bin/cp ${COPY.join(' ')} "$from/$p" "$to/$p" || exit 1; fi; done`
 /** What each package manager writes when it has installed. */
 const MARKS = ['node_modules/.package-lock.json', 'node_modules/.modules.yaml', 'node_modules/.pnpm-workspace-state-v1.json', 'node_modules/.yarn-state.yml', 'node_modules/.yarn-integrity', '.yarn/install-state.gz']
-/** A checkout with this lockfile whose packages were installed after it was last written: older ones may be of another. */
-async function checkoutWith(checkouts: string[], root: string, lock: string, text: string) {
-  // Some write their mark a moment before the lockfile of the same install.
-  const age = (path: string) => stat(path).then((s) => s.mtimeMs, () => 0)
-  for (const c of checkouts) {
-    if (!installed(join(c, root)) || (await textIn(c, lock).catch(() => '')) !== text) continue
-    const written = await age(join(c, lock))
-    if ((await Promise.all(MARKS.map((m) => age(join(c, root, m))))).some((t) => t > written - 5000)) return c
-  }
-  return undefined
+async function matchingLock(c: string, lock: string, text: string) {
+  const path = join(c, lock)
+  const file = await lstat(path).catch(() => undefined)
+  if (file?.isFile() && await textIn(c, lock).catch(() => undefined) === text && (await lstat(path).catch(() => undefined))?.isFile()) return file
 }
+const age = (path: string) => stat(path).then((s) => s.mtimeMs, () => -Infinity)
 const installed = (dir: string) => existsSync(join(dir, 'node_modules')) || (existsSync(join(dir, '.pnp.cjs')) && existsSync(join(dir, '.yarn/cache')))
+async function reusePackages(checkouts: string[], to: string, paths: string[], root: string, lock: string, text: string, signal: AbortSignal) {
+  for (const from of checkouts) {
+    signal.throwIfAborted()
+    const lockFile = await matchingLock(from, lock, text)
+    // Some write their mark a moment before the lockfile of the same install.
+    if (!lockFile || !(await Promise.all(MARKS.map((m) => age(join(from, root, m))))).some((t) => t > lockFile.mtimeMs - 5000)) continue
+    const added: string[] = []
+    const copied = await copyPackages(from, checkouts, to, paths, added, signal) && installed(join(to, root)) && await matchingLock(from, lock, text)
+    signal.throwIfAborted()
+    if (copied) return true
+    for (const path of added.reverse()) await removeCopy(path)
+  }
+  signal.throwIfAborted()
+  return false
+}
 
 /** The Node the project asks for, when nvm has it, else the one on PATH: its folder, by its real path. */
 async function nodeFor(version?: string) {
@@ -443,9 +506,8 @@ export async function make(o: Order, dir = screensDir()): Promise<MadeScreen[]> 
       const text = lock && (await textIn(s.dir, lock))
       if (!text) throw new MakeError('lock', '', s.name)
       const root = lock.includes('/') ? lock.slice(0, lock.lastIndexOf('/')) : ''
-      const from = await checkoutWith(o.checkouts, root, lock, text)
-      if (from) await copyPackages(from, o.checkouts, s.dir, packagesOf(root, s.files), signal).catch(notWritten)
-      placed.push({ ...s, root, lock, text, copied: !!from && installed(join(s.dir, root)), tool: installer(lock, text) })
+      const copied = await reusePackages(o.checkouts, s.dir, packagesOf(root, s.files), root, lock, text, signal).catch(notWritten)
+      placed.push({ ...s, root, lock, text, copied, tool: installer(lock, text) })
       await mkdir(join(work, 'manager', s.name))
       await writeFile(join(work, 'manager', s.name, 'package.json'), JSON.stringify({ packageManager: managerOf(await textIn(s.dir, at(root, 'package.json')).catch(() => '')) }))
     }
