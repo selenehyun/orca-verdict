@@ -15548,23 +15548,46 @@ if (process.argv[5] === 'gh') {
       const moreBox = `${thread} .gh-asked .gh-ask`
       assert.deepEqual(await composerBounds(moreBox), { padding: '8px 12px', bottom: true }, 'follow-up')
       if (process.env.COMPOSER_LAYOUT === 'contrast') {
-        assert.deepEqual(await ev(`[getComputedStyle(document.querySelector('${moreBox}')).outlineWidth, getComputedStyle(document.querySelector('${moreBox} textarea')).outlineStyle, getComputedStyle(document.querySelector('${thread} .gh-asked')).outlineStyle]`), ['1px', 'none', 'none'])
+        assert.deepEqual(await ev(`[getComputedStyle(document.querySelector('${moreBox}')).outlineWidth, getComputedStyle(document.querySelector('${moreBox} textarea')).outlineStyle, getComputedStyle(document.querySelector('${moreBox} textarea')).borderTopWidth, getComputedStyle(document.querySelector('${thread} .gh-asked')).outlineStyle]`), ['1px', 'none', '0px', 'none'])
       }
-      await ev(`document.querySelector('${trash}').focus(); document.activeElement.click()`)
-      await until("document.activeElement.matches('[data-cancel-delete]')")
-      await ev(`document.querySelector('[data-cancel-delete]:not([inert] *)').click()`)
-      await until(`document.activeElement.matches('${trash}')`)
-      await ev(`document.querySelector('${trash}').click()`)
-      await until("document.activeElement.matches('[data-cancel-delete]')")
-      await ev(`(() => {
-        const button = document.activeElement.previousElementSibling;
-        button.click();
-        button.click();
-      })()`)
-      await until("window.__gh.writes.length === 1")
-      assert.equal(await ev('window.__gh.writes[0].op'), 'delete')
-      await until(`!document.querySelector('${trash}')`)
-      assert.equal(await ev('window.__gh.writes.length'), 1, 'two activations send one delete')
+      await people('sample-author', [viewer, '첫 댓글입니다.'], [viewer, '두 번째 댓글입니다.'])
+      const binAt = n => `${thread} [data-anchor="delete.said-${viewer}${n}"]`
+      const controlKey = async (key, modifiers = 0) => {
+        for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode: key === 'Tab' ? 9 : 13, modifiers, ...(key === 'Enter' && type === 'keyDown' ? { text: '\r' } : {}) })
+      }
+      const confirm = async (where) => {
+        await press(where)
+        await until("document.activeElement.matches('[data-cancel-delete]')")
+        assert.match(await ev('document.activeElement.parentElement.getAttribute("aria-label")'), /[?？]$/)
+      }
+      const remove = async (where, fails = false) => {
+        if (fails) await ev(`window.__deleteMutation = window.__handlers['gh.mutate']; window.__handlers['gh.mutate'] = async () => { throw new Error('Seeded refusal') }`)
+        await confirm(where)
+        await controlKey('Tab', 8) // Delete is before Cancel.
+        await until("document.activeElement.matches('[data-confirm-delete]')")
+        await controlKey('Enter')
+        if (fails) {
+          await until(`document.activeElement.matches('${where}')`)
+          await ev(`window.__handlers['gh.mutate'] = window.__deleteMutation`)
+        } else await until(`!document.querySelector('${where}')`)
+      }
+      await confirm(binAt(0))
+      await controlKey('Tab')
+      await until(`document.activeElement.matches('${binAt(1).replace('delete.', 'edit.')}') && !document.querySelector('${thread} .comment-delete:not([inert])')`)
+      await confirm(binAt(1))
+      await controlKey('Tab', 8)
+      await controlKey('Tab', 8)
+      await until(`document.activeElement.matches('${binAt(0)}') && !document.querySelector('${thread} .comment-delete:not([inert])')`)
+      await confirm(binAt(0))
+      await press('[data-anchor="comment-file:src/cart.ts"]')
+      await until("document.activeElement.matches('.gh-compose textarea')")
+      await key('Escape', 'Escape')
+      await remove(binAt(0))
+      await until(`document.activeElement.matches('${binAt(1).replace('delete.', 'edit.')}')`)
+      await remove(binAt(1), true)
+      await remove(binAt(1))
+      await until(`document.activeElement.matches('[data-anchor="comment-file:src/cart.ts"]')`)
+      assert.deepEqual(await ev('window.__gh.writes.map(m => m.op)'), ['delete', 'delete'])
       process.exit(0)
     }
 

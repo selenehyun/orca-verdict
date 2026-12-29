@@ -1757,7 +1757,7 @@ function redrawDraft(on: Desk, key: string) {
 /** Its text may change in the wide view: the card on the diff is drawn again after, also one that is out of sight now. */
 export const cardLeft = (thread: string) => redrawDraft(desk, `reply:${thread}`)
 /** The one place a write leaves from. `from`: the desk its button was drawn for. */
-function write(from: Desk, label: string, m: Mutation, draftKey?: string, done?: () => void) {
+function write(from: Desk, label: string, m: Mutation, draftKey?: string, done?: () => void, settled?: (failed: boolean) => void) {
   const review = r()
   if (busy || !active() || !load || !review || pending.busy(chooseKey()) || ((m.op === 'submit' || m.op === 'discard' || m.op === 'merge') && settling())) return
   if (provisional) return host.flash(t('gh.notReady'))
@@ -1770,7 +1770,7 @@ function write(from: Desk, label: string, m: Mutation, draftKey?: string, done?:
   busy = label
   desk.inflight = draftKey ? { key: draftKey, sent: '1'.repeat(textareaText(desk.drafts.get(draftKey) ?? '').length) } : undefined
   // This write dropped the read behind the one before it, or a quiet try: read again, also when it failed.
-  return (sending = send(desk, m, draftKey, done).finally(() => { if (settling() || (error && !warned())) void refresh(false) }))
+  return (sending = send(desk, m, draftKey, done, settled).finally(() => { if (settling() || (error && !warned())) void refresh(false) }))
 }
 /** Puts what GitHub answered a saved write with in its place. False: nothing to put, so only a read shows the write. */
 function put({ saved, pendingId }: Applied, seen: { key: string; expectedHead: string }) {
@@ -1798,7 +1798,7 @@ function keepBox() {
   const view = document.querySelector('.diff')!.getBoundingClientRect()
   if (top >= view.top && top < view.bottom) host.keepZonePosition(box, top)
 }
-async function send(from: Desk, m: Mutation, draftKey?: string, done?: () => void) {
+async function send(from: Desk, m: Mutation, draftKey?: string, done?: () => void, settled?: (failed: boolean) => void) {
   from.notice = ''
   // The tab may show another PR by the time it ends: what is told of this one is said there too.
   const tell = (text: string) => ((from.notice = text), from !== desk && host.flash(`${from.of.split('@')[0]}: ${textOf(text)}`))
@@ -1902,6 +1902,7 @@ async function send(from: Desk, m: Mutation, draftKey?: string, done?: () => voi
   // Not sent: back to its text, unless the person went on to something else.
   if (failed && draftKey && from === desk && presses === pressesThen && document.hasFocus()) focusKey = draftKey
   host.render()
+  if (from === desk && presses === pressesThen && document.hasFocus()) settled?.(failed)
 }
 
 // ---- pieces ----

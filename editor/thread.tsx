@@ -38,12 +38,29 @@ function Comment({ c, readOnly, short, names, twice, end, wide }: { c: GhComment
     const text = draftOf(key)
     if (text) void write(on, 'edit', { op: 'edit', commentId: c.id, body: text, was }, key, () => (on.editing = undefined))
   }
-  const [deleting, setDeleting] = useState<boolean | null>(null)
+  const [deleting, setDeleting] = useState(false)
   const actions = useRef<HTMLSpanElement>(null)
+  const bin = `delete.${c.id}`
   useLayoutEffect(() => {
-    if (deleting === null) return
-    actions.current?.querySelector<HTMLButtonElement>(deleting ? '[data-cancel-delete]' : '[data-anchor^="delete."]')?.focus({ preventScroll: true })
+    if (deleting) actions.current?.querySelector<HTMLButtonElement>('[data-cancel-delete]')?.focus({ preventScroll: true })
   }, [deleting])
+  const cancelDelete = () => {
+    setDeleting(false)
+    focusAnchor(bin)
+  }
+  const deleteComment = () => {
+    if (!deleting) return
+    const row = actions.current?.closest('.gh-c')
+    const thread = row?.closest('.gh-thread')
+    const next = [...(thread?.querySelectorAll<HTMLElement>('[data-anchor]:not([inert] *)') ?? [])]
+      .filter((el) => row && !row.contains(el) && row.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING)
+      .map((el) => el.dataset.anchor!)
+    const file = row?.closest('.file')?.getAttribute('aria-label')
+    const fallback = file ? [`comment-file:${file}`, `ask-file:${file}`] : ['tab.conversation', 'header.list']
+    setDeleting(false)
+    void write(on, 'delete', { op: 'delete', commentId: c.id, was }, undefined, undefined,
+      (failed) => focusAnchor(...(failed ? [bin, ...fallback] : [...next, ...fallback])))
+  }
   return (
     <div className="gh-c" id={twice ? undefined : `ghc-${c.id}`}>
       <div className={`gh-meta${wide ? ' wide-head' : ''}`}>
@@ -61,19 +78,15 @@ function Comment({ c, readOnly, short, names, twice, end, wide }: { c: GhComment
             if (!deleting || e.key !== 'Escape') return
             e.preventDefault()
             e.stopPropagation()
-            setDeleting(false)
+            cancelDelete()
           }}>
           <span className="comment-actions" inert={!!deleting}>
             {c.viewerCanUpdate && <Btn orca="ghost-muted" title={t('gh.edit')} aria-label={t('gh.edit')} data-anchor={`edit.${c.id}`} disabled={!!busy} data-write="" onClick={() => editComment(c)}><Icon name="edit" size={12} /></Btn>}
-            {c.viewerCanDelete && <Btn orca="ghost-muted" title={t('gh.delete')} aria-label={t('gh.delete')} needs="pr" data-anchor={`delete.${c.id}`} disabled={!!busy} data-write="" onClick={() => setDeleting(true)}><Icon name="trash" size={12} /></Btn>}
+            {c.viewerCanDelete && <Btn orca="ghost-muted" title={t('gh.delete')} aria-label={t('gh.delete')} needs="pr" data-anchor={bin} disabled={!!busy} data-write="" onClick={() => setDeleting(true)}><Icon name="trash" size={12} /></Btn>}
           </span>
-          {c.viewerCanDelete && <span className="comment-delete" inert={!deleting}>
-            <Btn needs="pr" className="btn sm danger" data-confirm-delete="" disabled={!!busy} data-write="" onClick={() => {
-              if (!deleting) return
-              setDeleting(false)
-              void write(on, 'delete', { op: 'delete', commentId: c.id, was })
-            }}>{t('gh.delete')}</Btn>
-            <Btn className="btn sm" data-cancel-delete="" onClick={() => setDeleting(false)}>{t('action.cancel')}</Btn>
+          {c.viewerCanDelete && <span className="comment-delete" inert={!deleting} role="group" aria-label={t('gh.deleteConfirm')}>
+            <Btn needs="pr" className="btn sm danger" data-confirm-delete="" disabled={!!busy} data-write="" onClick={deleteComment}>{t('gh.delete')}</Btn>
+            <Btn className="btn sm" data-cancel-delete="" onClick={cancelDelete}>{t('action.cancel')}</Btn>
           </span>}
         </span>}
         {end}

@@ -1423,7 +1423,8 @@ html.dark .skill-chip:hover { background: var(--ghost-hover); } html.dark .skill
 }
 html :is(.gh-compose, .gh-thread:not(.gh-lost), .gh-asked:not(.about-behavior)) textarea.gh-input:focus-visible,
 html .ask-more textarea:focus-visible {
-  border-color: transparent;
+  border-width: 0;
+  padding-block: 6px;
   box-shadow: none;
   outline: none;
 }
