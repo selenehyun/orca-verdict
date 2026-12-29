@@ -2659,11 +2659,13 @@ setInterval(() => {
 }, 30_000)
 document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && tickCommentTimes())
 
+let errorsShown = 0
 function renderError(errors: string[], retry?: () => void) {
   closeOpenForm()
   clearHeader()
   clearBar()
-  drawSlot(slots.overlay, jsx(ReviewLoadError, { errors, retry }))
+  // A new alert each time: a second failure with the same words is heard again too.
+  drawSlot(slots.overlay, jsx(ReviewLoadError, { key: ++errorsShown, errors, retry }))
 }
 
 /** The files' lines when the review has none (an agent wrote it without hunks): each file head says
