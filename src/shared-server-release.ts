@@ -16,7 +16,8 @@ type File = { name: string; size: number; sha256: string }
 type Release = File & { version: string }
 type State = { current?: string; pending?: string; checked?: number }
 export type SharedServerStatus = { enabled?: boolean } & (
-  | { state: 'off' | 'checking' | 'unavailable' | 'incompatible' | 'failed' }
+  | { state: 'off' | 'checking' | 'unavailable' | 'incompatible' }
+  | { state: 'failed'; reason: 'download' | 'start' }
   | { state: 'download'; version: string; size: number; received: number }
   | { state: 'confirm'; version: string; size: number }
   | { state: 'ready'; version: string; installed: boolean }
@@ -196,7 +197,7 @@ export function sharedServerRelease(options: {
           return choice
         } catch { /* A damaged executable cannot answer a review. */ }
       }
-      status = { state: 'failed' }
+      status = { state: 'failed', reason: 'start' }
     },
     async started(choice: SharedServerChoice) {
       if (!enabled) return
@@ -209,7 +210,7 @@ export function sharedServerRelease(options: {
     },
     async failed(choice: SharedServerChoice) {
       if (!enabled) return
-      status = { state: 'failed' }
+      status = { state: 'failed', reason: 'start' }
       if (!choice.installed) {
         const state = await read()
         if (state.pending === choice.version) {
@@ -233,6 +234,7 @@ export function sharedServerRelease(options: {
       if (action === 'accept' && !plan) return status
       const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(120_000)])
       const consent = action === 'accept' ? plan : undefined
+      let reason: 'download' | 'start' = 'download'
       status = { state: 'checking' }
       running = (async () => {
         const installed = global()
@@ -259,6 +261,7 @@ export function sharedServerRelease(options: {
           plan = undefined
           status = { state: 'ready', version: consent.version, installed: false }
         } else if (state.current) {
+          reason = 'start'
           await inspect(location(state.current), false)
           signal.throwIfAborted()
           await options.onEnabled?.()
@@ -271,7 +274,7 @@ export function sharedServerRelease(options: {
           signal.throwIfAborted()
           status = { state: 'confirm', version: plan.version, size: plan.size }
         }
-      })().catch((error) => { status = { state: error instanceof Unavailable ? 'unavailable' : 'failed' } }).finally(() => { running = undefined })
+      })().catch((error) => { status = error instanceof Unavailable ? { state: 'unavailable' } : { state: 'failed', reason } }).finally(() => { running = undefined })
       if (!consent) await running
       return status
     },

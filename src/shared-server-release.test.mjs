@@ -46,7 +46,7 @@ test('consent, one download, verified staging, update and rollback', async (t) =
   assert.equal(assets, 0)
   assert.equal((await client.action('cancel')).state, 'off')
   foreign = true
-  assert.equal((await client.action('enable')).state, 'failed')
+  assert.deepEqual(await client.action('enable'), { state: 'failed', reason: 'download' })
   assert.equal(assets, 0)
   foreign = false
   bad = true
@@ -70,6 +70,7 @@ test('consent, one download, verified staging, update and rollback', async (t) =
   await until(async () => (await client.choose()).version === '1.1.0')
   const pending = await client.choose()
   await client.failed(pending)
+  assert.deepEqual(await client.action('status'), { state: 'failed', reason: 'start' })
   assert.equal((await client.choose()).version, old.version)
   assert.equal(metadata, before + 1)
   assert.equal((await client.action('off')).state, 'off')

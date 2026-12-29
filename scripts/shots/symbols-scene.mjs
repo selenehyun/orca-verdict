@@ -30,23 +30,41 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
     await wait("!!document.querySelector('[data-anchor=\"cursorSet.open\"]')")
     await ev("document.querySelector('[data-anchor=\"cursorSet.open\"]').click(), true")
     const row = '[data-key="symbolServerBeta"]'
+    const packageRow = '[data-key="symbolPackageBeta"]'
+    const selectServer = async () => {
+      await ev(`document.querySelector('${row}').parentElement.dispatchEvent(new PointerEvent('pointermove', { bubbles: true }))`)
+      await wait(`document.querySelector('${row}')?.dataset.previewSetting === 'true'`)
+    }
     await wait(`!!document.querySelector('${row}')`)
-    await ev(`document.querySelector('${row}').focus(), true`)
+    assert.equal(await ev(`!!document.querySelector('${packageRow}')`), false)
     await sleep(350)
+    await selectServer()
     await capture('server-off')
     for (const [shot, state, text] of [
       ['checking', { state: 'checking' }, '서버를 확인하고'],
       ['confirmation', { state: 'confirm', version: '1.2.3', size: 15728640 }, '다운로드할까요'],
       ['progress', { state: 'download', version: '1.2.3', size: 15728640, received: 5242880 }, '33%'],
-      ['downloaded', { state: 'ready', version: '1.2.3', installed: false }, 'Verdict에서 다운로드'],
-      ['installed', { state: 'ready', version: '1.2.3', installed: true }, '이 컴퓨터에 설치'],
-      ['failed', { state: 'failed' }, '다시 시도하세요'],
-      ['incompatible', { state: 'incompatible' }, '프로토콜이 맞지'],
-      ['unavailable', { state: 'unavailable' }, '사용할 수 없어요']
+      ['downloaded', { state: 'ready', version: '1.2.3', installed: false }, '1.2.3 버전 · 자동 업데이트'],
+      ['installed', { state: 'ready', version: '1.2.3', installed: true }, '직접 설치한 1.2.3 버전 사용 중'],
+      ['failed-download', { state: 'failed', reason: 'download' }, '다운로드하지 못했어요'],
+      ['failed-start', { state: 'failed', reason: 'start', enabled: true }, '시작하지 못했어요'],
+      ['incompatible', { state: 'incompatible' }, '설치된 shared-tsserver 버전이 맞지 않아요'],
+      ['unavailable', { state: 'unavailable' }, '사용처와 정의']
     ]) {
       await ev(`window.__serverState = ${JSON.stringify(state)}, true`)
       await wait(`document.querySelector('.cur-set')?.innerText.includes(${JSON.stringify(text)})`)
-      if (shot === 'confirmation') assert.equal(await ev(`document.querySelectorAll('.cur-show .cur-about > div:not([hidden])').length`), 1)
+      if (shot === 'unavailable') await wait(`!document.querySelector('${row}')`)
+      else await selectServer()
+      assert.equal(await ev(`!!document.querySelector('${packageRow}')`), state.state === 'ready' || !!state.enabled)
+      if (shot === 'confirmation') {
+        assert.equal(await ev(`document.querySelectorAll('.cur-show .cur-about > div:not([hidden])').length`), 1)
+        assert.equal(await ev(`document.querySelector('[role="alertdialog"] button:last-child').matches('.btn.primary')`), true)
+      } else if (shot === 'downloaded') {
+        await ev("orca.settings.set('symbolPackageBeta', true)")
+        await wait(`document.querySelector('${packageRow}')?.getAttribute('aria-checked') === 'true'`)
+      } else if (shot === 'failed-start') {
+        assert.equal(await ev(`document.querySelector('${packageRow}')?.getAttribute('aria-checked')`), 'true')
+      }
       await sleep(200)
       await capture('server-' + shot)
     }
@@ -166,6 +184,7 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
     try {
       if (beta) {
         assert.equal(await ev("orca.settings.get('cursorLevel')"), 'off')
+        await ev("window.__handlers['symbols.server'] = async () => ({ state: 'ready', installed: true, version: '1.2.3' }), true")
         await ev(`document.querySelector('[data-anchor="header.settings"]').click(), true`)
         await wait(`!!document.querySelector('[data-anchor="cursorSet.open"]')`)
         await ev(`document.querySelector('[data-anchor="cursorSet.open"]').click(), true`)

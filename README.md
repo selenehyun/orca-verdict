@@ -40,7 +40,7 @@ On first use, Verdict opens a tab where you can open a GitHub pull request or as
 <!-- /generated:requirements -->
 
 - Node.js on `PATH` for the Verdict MCP server; types, definitions and usages of names, and folding changes that are only formatting, need Node.js 22 or later.
-- The shared type server beta is optional on macOS and Linux. Enable it in the review’s cursor settings to use a compatible installed server or confirm a download.
+- The shared type server beta appears in the review’s cursor settings on supported Macs and Linux computers. Turn it on to use an existing installation or confirm a download, then choose whether to look up symbols when installed packages differ from the pull request.
 - Optional [agent CLIs](docs/reference.md#agent-clis) for live explanations and checks, and to change the sidebar's filters in words.
 
 ## Review a pull request

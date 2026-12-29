@@ -1025,9 +1025,9 @@ A `decide` finding comes back `accepted` with `decision.choice`: fix it that way
 
 ## Shared type server beta
 
-In **View settings → Cursor features**, **Shared type server (beta)** controls types, definitions and usages. The existing engine remains available. A compatible shared-tsserver found through the program lookup takes precedence. An incompatible installed version leaves the existing engine in use. Windows and platforms without an asset are out of scope for this beta.
+In **View settings → Cursor features**, **Shared type server (beta)** controls types, definitions and usages. The existing engine remains available. A compatible shared-tsserver found through the program lookup takes precedence. An incompatible installed version leaves the existing engine in use. The beta switches are hidden on Windows and where there is no release for the computer.
 
-When there is no installed server, the review asks before downloading from the shared-tsserver project on GitHub. Verdict checks the compressed file’s length and SHA-256 before running its version check. Reviews continue to use local code analysis. Downloaded copies live in the plugin’s own data directory. Verdict checks for newer versions up to once a day while enabled and uses a staged update when it next starts a server. It retains the last working executable for startup recovery. Turning the switch off deletes Verdict’s downloads. The package-mismatch switch underneath controls whether installed types can be shown when the review’s lockfile differs.
+When there is no installed server, the review asks before downloading from the shared-tsserver project on GitHub. Verdict checks the compressed file’s length and SHA-256 before running its version check. Reviews continue to use local code analysis. Downloaded copies live in the plugin’s own data directory. Verdict checks for newer versions up to once a day while enabled and uses a staged update when it next starts a server. It retains the last working executable for startup recovery. Turning the switch off deletes Verdict’s downloads. While the server is on, the package-mismatch switch underneath controls whether installed types can be shown when the review’s lockfile differs. Its saved value stays when the server is turned off.
 
 ## Stacked pull requests
 

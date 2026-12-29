@@ -1148,6 +1148,10 @@ body:has(> .body > .wide:not([hidden])) > :is(.ac, .ac-dim, .ac-tag, .ac-cap, .a
 .cur-list .gh-hint { margin: 8px 8px 0; }
 :is(.cur-list, .cur-keep) .bad { color: var(--tone-caution); }
 .cur-list .ac-row { min-height: 38px; }
+.cur-server:has(.cur-server-status) { padding-bottom: 8px; }
+.cur-server:has(.cur-server-status) .ac-row { min-height: 32px; }
+.cur-list .cur-server-status { margin: 0 8px; }
+.cur-server > .btn { margin: 4px 8px 0; }
 .cur-list .ac-row:hover { background: var(--ctl-hover); }
 .cur-list .gh-badge { margin-left: 0; white-space: nowrap; }
 .cur-show { overflow: auto; padding: 16px; }
@@ -1177,6 +1181,7 @@ body:has(> .body > .wide:not([hidden])) > :is(.ac, .ac-dim, .ac-tag, .ac-cap, .a
 .cur-about > [hidden] { display: block; visibility: hidden; }
 .cur-about b { font-size: 13px; }
 .cur-about p { margin: 4px 0 0; color: var(--orca-muted-foreground); }
+.cur-about .gh-actions { margin-top: 8px; }
 :is(.cur-set, .cur-keep):lang(ko) { word-break: keep-all; }
 @media (max-width: 680px) {
   .cur-set { grid-template: none / minmax(0, 1fr); overflow: auto; overscroll-behavior: contain; }

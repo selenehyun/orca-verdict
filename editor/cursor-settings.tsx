@@ -81,24 +81,29 @@ function Features({ settings }: { settings: CursorSettings }) {
     read()
     return () => change.dispose()
   }, [])
-  const [server, setServer] = useState<SharedServerStatus>({ state: 'off' })
+  const [server, setServer] = useState<SharedServerStatus>()
   const serverAction = (action: SharedServerAction) =>
-    void tab('symbols.server', { action }).then(setServer, () => setServer({ state: 'failed' }))
+    void tab('symbols.server', { action }).then(setServer, () => setServer({ state: 'failed', reason: 'start' }))
   useEffect(() => {
     serverAction('status')
     const timer = window.setInterval(() => serverAction('status'), 1000)
     return () => clearInterval(timer)
   }, [])
-  const at = server.state === 'confirm' ? 'serverBeta' : selected
-  const on = server.enabled ?? server.state === 'ready'
-  const busy = server.state === 'checking' || server.state === 'download'
-  const serverLine = server.state === 'ready'
+  const available = !!server && server.state !== 'unavailable'
+  const on = available && (server.enabled ?? server.state === 'ready')
+  const busy = server?.state === 'checking' || server?.state === 'download'
+  let at = selected
+  if (server?.state === 'confirm' || selected === 'packageBeta' && !on) at = 'serverBeta'
+  if (at === 'serverBeta' && !available) at = 'names'
+  const serverLine = server?.state === 'ready'
     ? t(server.installed ? 'symbols.server.installed' : 'symbols.server.downloaded', { version: server.version })
-    : server.state === 'download'
+    : server?.state === 'download'
       ? t('symbols.server.progress', { percent: Math.floor(100 * server.received / server.size) })
-      : server.state === 'checking' || server.state === 'failed' || server.state === 'unavailable' || server.state === 'incompatible'
-        ? t(`symbols.server.${server.state}`)
-        : ''
+      : server?.state === 'failed'
+        ? t(`symbols.server.failed.${server.reason}`)
+        : server?.state === 'checking' || server?.state === 'incompatible'
+          ? t(`symbols.server.${server.state}`)
+          : ''
   const off = settings.off()
   const { record, keep, unsaved } = useRecord(settings.sendUse)
   return (
@@ -117,23 +122,23 @@ function Features({ settings }: { settings: CursorSettings }) {
                     <span>{t(`cursorSet.${f}`)}{AI_FEATURES.includes(f) && <> <span className="gh-badge">{t('cursorSet.ai')}</span></>}</span>
                     <i />
                   </button>
-                  {f === 'names' && (
-                    <>
+                  {f === 'names' && available && (
+                    <div className="cur-server" onPointerMove={() => setAt('serverBeta')}>
                       <button type="button" role="switch" className="ac-row" data-key="symbolServerBeta"
-                        data-preview-setting={at === 'serverBeta' || undefined} aria-checked={on} disabled={server.state === 'unavailable' || busy}
-                        aria-describedby="cur-about-serverBeta" onFocus={() => setAt('serverBeta')} onPointerMove={() => setAt('serverBeta')}
-                        onClick={() => serverAction(on ? 'off' : 'enable')}>
+                        data-preview-setting={at === 'serverBeta' || undefined} aria-checked={on} disabled={busy}
+                        aria-describedby={serverLine ? 'cur-about-serverBeta cur-server-status' : 'cur-about-serverBeta'} onFocus={() => setAt('serverBeta')}
+                        onClick={() => { setAt('serverBeta'); serverAction(on ? 'off' : 'enable') }}>
                         <span>{t('symbols.server.beta')}</span><i />
                       </button>
-                      {serverLine && <p className="gh-hint" role="status">{serverLine}</p>}
+                      {serverLine && <p id="cur-server-status" className="gh-hint cur-server-status" role="status">{serverLine}</p>}
                       {on && (server.state === 'failed' || server.state === 'incompatible') &&
                         <button type="button" className="btn sm" onClick={() => serverAction('enable')}>{t('action.retry')}</button>}
                       {busy && <button type="button" className="btn sm" onClick={() => serverAction('off')}>{t('action.cancel')}</button>}
-                    </>
+                    </div>
                   )}
-                  {f === 'names' && (
+                  {f === 'names' && on && (
                     <button type="button" role="switch" className="ac-row" data-key="symbolPackageBeta"
-                      data-preview-setting={at === 'packageBeta' || undefined} disabled={!on || packageBeta === undefined} aria-checked={packageBeta ?? false}
+                      data-preview-setting={at === 'packageBeta' || undefined} disabled={packageBeta === undefined} aria-checked={packageBeta ?? false}
                       aria-describedby="cur-about-packageBeta" onFocus={() => setAt('packageBeta')} onKeyUp={() => setAt('packageBeta')}
                       onPointerMove={() => setAt('packageBeta')} onClick={() => void orca.settings.set('symbolPackageBeta', !packageBeta).then(() => setPackageBeta(!packageBeta), () => {})}>
                       <span>{t('symbols.packageBeta')}</span><i />
@@ -152,15 +157,15 @@ function Features({ settings }: { settings: CursorSettings }) {
             {all.map((f) => <div key={f} hidden={f !== at}><b id={`cur-name-${f}`}>{t(`cursorSet.${f}`)}</b><p id={`cur-about-${f}`}>{t(`cursorSet.${f}.about`)}</p></div>)}
             <div hidden={at !== 'serverBeta'}>
               <b id="cur-name-serverBeta">{t('symbols.server.beta')}</b>
-              {server.state === 'confirm'
+              {server?.state === 'confirm'
                 ? <section role="alertdialog" aria-labelledby="cur-name-serverBeta" aria-describedby="cur-about-serverBeta">
                   <p id="cur-about-serverBeta">{t('symbols.server.confirm', { version: server.version, size: (server.size / 1024 ** 2).toLocaleString(locale(), { maximumFractionDigits: 1 }) })}</p>
                   <div className="gh-row gh-actions">
-                    <button type="button" className="btn" onClick={() => serverAction('accept')}>{t('symbols.server.get')}</button>
                     <button type="button" className="btn" onClick={() => serverAction('cancel')}>{t('action.cancel')}</button>
+                    <button type="button" className="btn primary" onClick={() => serverAction('accept')}>{t('symbols.server.get')}</button>
                   </div>
                 </section>
-                : <p id="cur-about-serverBeta">{t('symbols.server.about')}</p>}
+                : <p id="cur-about-serverBeta">{t('symbols.server.about')}{!on && ` ${t('symbols.server.aboutOff')}`}</p>}
             </div>
             <div hidden={at !== 'packageBeta'}><b id="cur-name-packageBeta">{t('symbols.packageBeta')}</b><p id="cur-about-packageBeta">{t('symbols.packageBeta.about')}</p></div>
           </div>

@@ -113,6 +113,7 @@ Register: ko 해요체; ja です/ます; zh neutral written Mandarin; es tú; f
 | ko | 사용처 | `사용하는 코드` | | |
 | ko | 강조해요 | `칠하`, `칠해`, `마킹` | | |
 | ko | 커서 기능 | `커서 상세` | | |
+| ko | 설치된 버전, 또는 설정 숨김 | `프로토콜`, `플랫폼` | `symbols.server.*` | |
 | ko | 사용 | `따라감` | | |
 | ko | 무시 | `지나침` | | |
 | en | image | `picture` | | |
