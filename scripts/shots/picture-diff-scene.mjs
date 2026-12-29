@@ -361,7 +361,7 @@ export async function scene({ ev, cdp, sleep, logs, OUT }) {
   assert.equal(await ev('window.__pictureReads.length'), beforeExit, 'leaving the neighbourhood stops the rest of the queue')
   await wheel(-10000)
   await at('Added')
-  await wait(`document.querySelector('.screens-position')?.title === '변경 4개 · 변경 없음 10개 · 비교하지 못한 이미지 1개'`)
+  await wait(`document.querySelector('.screens-position')?.title === '변경 5개 (비교하지 못한 이미지 1개) · 변경 없음 10개'`)
   const events = await ev('window.__pictureEvents')
   const off = events.findIndex((event) => event.visibility === false && event.current && event.top < -400)
   const abort = events.findIndex((event) => event.abort === gateSignal)
@@ -396,7 +396,7 @@ export async function scene({ ev, cdp, sleep, logs, OUT }) {
   await wait(`!!document.querySelector(${JSON.stringify(opener)})`)
   if (await ev(`document.querySelector(${JSON.stringify(opener)}).ariaExpanded !== 'true'`)) await press(opener)
   const position = `${box} .screens-position`
-  await wait(`document.querySelector(${JSON.stringify(position)})?.title === '변경 0개 · 변경 없음 1개 · 비교하지 못한 이미지 1개'`)
+  await wait(`document.querySelector(${JSON.stringify(position)})?.title === '변경 1개 (비교하지 못한 이미지 1개) · 변경 없음 1개'`)
   await at('Workspace / retry')
   assert.equal(await ev(`document.querySelector(${JSON.stringify(position)}).textContent`), '1 / 1')
   const own = '.file[aria-label="src/ui/Workspace.spec.tsx-snapshots/retry.png"] .screens'
