@@ -2533,8 +2533,8 @@ const openHidden = () => (nodes(now(), 'Collapsible').find(({ props }) => String
 const repo = (key: string) => ({ key, name: key.split('/')[1]! })
 const abc = ['a/ant', 'b/bee', 'c/cat'].map(key => partProject(key, 1))
 /** The panel with one finished read of these projects. */
-async function finished(projects = abc, options: { copies?: Record<string, unknown>; hidden?: { key: string; name: string }[] } = {}) {
-  const parts = partsHost()
+async function finished(projects = abc, options: { copies?: Record<string, unknown>; hidden?: { key: string; name: string }[]; searching?: Promise<void> } = {}) {
+  const parts = partsHost(undefined, options.searching)
   if (options.hidden) await (parts.host.respond('storage.get', ({ key }: { key: string }) => ({ value: parts.host.data().storage[key] ?? (key === 'prs.hidden' ? options.hidden : null) })))
   const { mounting, frames, change } = mountPending(parts.host, options.copies)
   await reading(parts.reads, 1)
@@ -2583,7 +2583,8 @@ test('a repository can be hidden while it is loading and after its list failed',
 })
 
 test('hiding a repository takes it out of every list, count and search at once without a new read', async () => {
-  const { view, reads, host } = await finished()
+  const searching = gate()
+  const { view, reads, host, change } = await finished(abc, { searching: searching.wait })
   try {
     void choose(view, 'mine')
     await reading(reads, 2)
@@ -2599,8 +2600,22 @@ test('hiding a repository takes it out of every list, count and search at once w
     assert.deepEqual(shownGroups(), ['(1) ant', '(1) cat'])
     assert.equal(groupTree('(1) cat'), rest)
     assert.deepEqual(hiddenNow(), ['Hidden repositories (1)'])
-    await view.type({ type: 'Input' }, 'b/bee')
+    mock.timers.enable({ apis: ['setTimeout'] })
+    try {
+      change('Input', 'b/bee')
+      await turn()
+      assert.deepEqual(shownRows(), ['a/ant row 1', 'c/cat row 1'])
+      mock.timers.tick(300)
+      searching.open()
+      await view.settled()
+    } finally {
+      mock.timers.reset()
+    }
     assert.deepEqual(shownRows(), [])
+    assert.deepEqual(nodes(now(), 'EmptyState').map(({ props }) => props.title), ['No matching pull requests'])
+    assert.deepEqual(hiddenNow(), ['Hidden repositories (1)'])
+    openHidden()
+    assert.ok(showButton('b/bee'))
     await view.type({ type: 'Input' }, '', { replace: true })
     await choose(view, 'review')
     assert.deepEqual(shownRows(), ['a/ant row 1', 'c/cat row 1'])
