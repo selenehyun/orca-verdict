@@ -5,6 +5,8 @@ Rasterized with `rsvg-convert -w 32 -h 32` from the [Primer Octicons](https://gi
 | Image | Octicon | Light fill | Dark fill |
 | --- | --- | --- | --- |
 | open | git-pull-request-16 | #1a7f37 | #3fb950 |
+| merged | git-merge-16 | #8250df | #a371f7 |
+| closed | git-pull-request-closed-16 | #cf222e | #f85149 |
 | draft | git-pull-request-draft-16 | #59636e | #9198a1 |
 | passed | check-16 | #1a7f37 | #3fb950 |
 | failed | x-16 | #cf222e | #f85149 |
