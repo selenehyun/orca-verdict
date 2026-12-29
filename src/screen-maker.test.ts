@@ -5,6 +5,7 @@ import { homedir, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { promisify } from 'node:util'
 import { assert, test } from 'orca/testing'
+import { pixels } from '../scripts/shots/compare.mjs'
 import { hostedTest, jailTest, MAC, NODE } from './test-jail'
 import { fromCheckout, lacks, make, MakeError, managerOf, tidy } from './screen-maker'
 
@@ -346,6 +347,35 @@ jailTest('a long story is photographed whole', async () => {
   }
 })
 jailTest('pictures hold animations still while canvas drawing goes on', async () => {
+  const fade = (side: 'before' | 'after', slow = false, end = 1) => `
+    document.body.innerHTML = '<style>@keyframes fade { from { opacity: 0 } to { opacity: ${end} } }</style>' +
+      '<b style="animation:fade 10s both">card</b>' +
+      '<canvas width="512" height="1" style="position:fixed;top:0;left:0"></canvas>'
+    const card = document.querySelector('b')
+    const ctx = document.querySelector('canvas').getContext('2d')
+    if (${side === 'before'}) card.getAnimations().forEach((a) => a.finish())
+    if (${side === 'after' && slow}) requestAnimationFrame(() => {
+      const until = performance.now() + 250
+      while (performance.now() < until) {}
+    })
+    // Carry the state in the first PNG row so it belongs to the captured frame.
+    let previous
+    const record = () => {
+      const style = getComputedStyle(card)
+      const json = JSON.stringify({ opacity: style.opacity, transform: style.transform,
+        animations: card.getAnimations().map((a) => ({ state: a.playState, pending: a.pending })) })
+      if (json !== previous) {
+        const row = ctx.createImageData(512, 1)
+        for (let i = 0; i < 512; i++) {
+          row.data[i * 4] = json.charCodeAt(i) || 0
+          row.data[i * 4 + 3] = 255
+        }
+        ctx.putImageData(row, 0, 0)
+        previous = json
+      }
+      requestAnimationFrame(record)
+    }
+    record()`
   const p = await madeUp({ story: (side) => ({
     spinner: `
       document.body.innerHTML = '<style>@keyframes spin { to { transform: rotate(360deg) } }</style>' +
@@ -357,21 +387,9 @@ jailTest('pictures hold animations still while canvas drawing goes on', async ()
           document.querySelector('#spinner').style.animation = 'spin 700ms linear infinite'
         }, 80)
       }`,
-    fade: `
-      document.body.innerHTML = '<style>@keyframes fade { from { opacity: 0 } to { opacity: 1 } }</style><b>card</b>'
-      if (${side === 'after'}) document.querySelector('b').style.animation = 'fade 10s both'`,
-    slowFade: `
-      document.body.innerHTML = '<style>@keyframes arm { to { opacity: 1 } }' +
-        '@keyframes fade { from { opacity: 0 } to { opacity: 1 } }</style><i></i><b>card</b>'
-      if (${side === 'after'}) {
-        const frame = requestAnimationFrame
-        window.requestAnimationFrame = (fn) => setTimeout(() => frame(fn), 250)
-        const arm = document.querySelector('i')
-        arm.addEventListener('animationend', () => {
-          document.querySelector('b').style.animation = 'fade 10s both'
-        }, { once: true })
-        arm.style.animation = 'arm 10s'
-      }`,
+    fade: fade(side),
+    slowFade: fade(side, true),
+    changedFade: fade(side, true, side === 'after' ? 0.4 : 1),
     svg: `
       document.body.innerHTML = '<svg width="120" height="40"><circle cx="10" cy="20" r="8">' +
         (${side === 'after'} ? '<animate attributeName="cx" from="10" to="110" dur="1s" repeatCount="indefinite"/>' : '') +
@@ -395,8 +413,29 @@ jailTest('pictures hold animations still while canvas drawing goes on', async ()
   }) })
   try {
     const shots = await p.make()
+    const diagnose = async (shot: (typeof shots)[number]) => {
+      assert.ok(shot.base && shot.head, `${shot.name}: missing PNG`)
+      const [base, head] = await Promise.all([shot.base, shot.head].map(async (name) => pixels(await readFile(join(p.at, 'made/k', name)))))
+      const state = ({ data, size }: typeof base) => {
+        let json = ''
+        for (let x = 0; x < 512 && data[x * size]; x++) json += String.fromCharCode(data[x * size])
+        return json
+      }
+      let count = 0, max = 0
+      assert.deepEqual([head.width, head.height], [base.width, base.height], `${shot.name}: before ${state(base)}, after ${state(head)}`)
+      for (let i = base.width; i < base.width * base.height; i++) {
+        const delta = Math.max(...[0, 1, 2].map((c) => Math.abs(base.data[i * base.size + c] - head.data[i * head.size + c])))
+        if (delta) count++
+        max = Math.max(max, delta)
+      }
+      return { count, message: `${shot.name}: before ${state(base)}, after ${state(head)}, ${count} different pixels, max RGB delta ${max}/255` }
+    }
+    const faded = shots.filter((s) => (s.name === 'fade' || s.name === 'slowFade') && !s.same)
+    if (faded.length) assert.fail((await Promise.all(faded.map(diagnose))).map((d) => d.message).join('\n'))
+    const changed = await diagnose(shots.find((s) => s.name === 'changedFade')!)
+    assert.ok(changed.count > 0, changed.message)
     assert.deepEqual(Object.fromEntries(shots.map((s) => [s.name, [!!s.base && !!s.head, !!s.same, !!s.unstable]])), {
-      spinner: [true, true, false], fade: [true, true, false], slowFade: [true, true, false], svg: [true, true, false], expands: [true, true, false], canvas: [true, false, true]
+      spinner: [true, true, false], fade: [true, true, false], slowFade: [true, true, false], changedFade: [true, false, false], svg: [true, true, false], expands: [true, true, false], canvas: [true, false, true]
     })
     const png = await readFile(join(p.at, 'made/k', shots.find((s) => s.name === 'expands')!.head!)) as Uint8Array<ArrayBuffer>
     assert.equal(new DataView(png.buffer, png.byteOffset).getUint32(20), 1404)

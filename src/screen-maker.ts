@@ -310,14 +310,7 @@ const STILL = `(() => {
     try { scan() } catch { failed = true }
   }
   hold()
-  return async (paint) => {
-    if (paint && !failed) {
-      await new Promise(requestAnimationFrame)
-      scan()
-      await new Promise(requestAnimationFrame)
-    }
-    if (failed) throw new Error('Could not hold the story still')
-  }
+  return () => { if (failed) throw new Error('Could not hold the story still') }
 })()`
 type Picture = { png: Uint8Array; sum: string; stable: boolean }
 /** Each story of a build, twice, in a browser of its own that reaches nothing but the build: every request of it, this computer's
@@ -421,13 +414,6 @@ async function photograph(avoid: string[], out: string, stories: Story[], run: s
           await call('Target.closeTarget', { targetId })
           continue
         }
-        const checkFreeze = async (paint: boolean) => {
-          const { exceptionDetails } = await page('Runtime.callFunctionOn', {
-            objectId: freeze.result.objectId, functionDeclaration: 'function (paint) { return this(paint) }',
-            arguments: [{ value: paint }], awaitPromise: true
-          })
-          return !exceptionDetails
-        }
         // End events can add content on the next frame after finish().
         await new Promise((r) => setTimeout(r, 150))
         // All of a long page: what is cut off could be what changed.
@@ -438,11 +424,10 @@ async function photograph(avoid: string[], out: string, stories: Story[], run: s
           await settled()
           await new Promise((r) => setTimeout(r, 150))
         }
-        // The host's wait does not tell whether the renderer has painted the held animations.
-        const painted = await checkFreeze(true)
-        const data = painted && (await page('Page.captureScreenshot') as { data: string }).data
-        if (data && await checkFreeze(false)) takes.push(data)
+        const { data } = await page('Page.captureScreenshot') as { data: string }
+        const { exceptionDetails } = await page('Runtime.callFunctionOn', { objectId: freeze.result.objectId, functionDeclaration: 'function () { this() }' })
         await call('Target.closeTarget', { targetId })
+        if (!exceptionDetails) takes.push(data)
       }
       // One too large to be shown is not kept, only what it was.
       const data = takes[1]
