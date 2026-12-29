@@ -3380,9 +3380,12 @@ export function travelToLine(path: string, side: 'old' | 'new', line: number, ar
   }
   let screenTop: number | undefined
   try {
-    picture = moved.picture?.()
-    screenTop = picture?.screenTop
-    open()
+    try {
+      picture = moved.picture?.()
+      screenTop = picture?.screenTop
+    } finally {
+      open()
+    }
   } catch (error) {
     console.warn('Could not prepare moved code', error)
     interrupt()
