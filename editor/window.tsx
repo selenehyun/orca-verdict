@@ -2,11 +2,11 @@
 // A window over the review, such as the shortcuts one (keys.tsx): its overlay, title and close button, and the keys while it is open.
 // One is open at a time, from the View settings menu. It is one element across renders, so its focus, scroll and text stay.
 import type { ReactNode } from '../vendor/react/react.js'
-import { createRoot, flushSync, type Root } from '../vendor/react/react-dom.js'
 import { t } from '../src/i18n'
 import { h } from './diff'
 import { Icon } from './icons'
 import { render } from './main'
+import { drawSlot, dropSlot } from './review-root'
 import { Own } from './ui'
 
 type Shown = {
@@ -16,11 +16,11 @@ type Shown = {
   key?(e: KeyboardEvent): boolean
   dropped?(): void
 }
-let open: { shown: Shown; el: HTMLElement; own: ReactNode; root: Root } | undefined
+let open: { shown: Shown; el: HTMLElement; own: ReactNode } | undefined
 
 export function openWindow(shown: Shown) {
   const el = h('div', { class: 'overlay' })
-  open = { shown, el, own: <Own el={el} />, root: createRoot(el) }
+  open = { shown, el, own: <Own el={el} /> }
   render()
 }
 /** Without a redraw: the finish dialog takes its place (render). */
@@ -28,14 +28,14 @@ export function dropWindow() {
   const was = open
   open = undefined
   was?.shown.dropped?.()
-  was?.root.unmount() // what runs in it, such as a moving picture, ends
+  if (was) dropSlot(was.el) // what runs in it, such as a moving picture, ends
 }
 function close() {
   dropWindow()
   render()
   document.querySelector<HTMLElement>('.ac-gear')?.focus()
 }
-const draw = () => flushSync(() => open?.root.render(open.shown.draw()))
+const draw = () => open && drawSlot(open.el, open.shown.draw())
 export function drawWindow() {
   draw()
   if (open?.el.isConnected && !open.el.firstChild) render() // it threw: its empty overlay would cover the page
