@@ -151,7 +151,8 @@ test('approval starts a new agent beside an idle one, and the focus stays', () =
   assert.deepEqual([sent.state, sent.terminalId, sent.workspaceId, sent.created], ['sent', 't-work', 'checkout', undefined])
   assert.deepEqual([x.launches.length, x.typed.length, x.focus], [1, 0, 'home'])
 }))
-test('approval without a worktree makes one in the background and leaves the review where it is', () => rig({}, async (x) => {
+test('approval without a worktree makes one in the background and leaves the review where it is', () => rig({ existing: false }, async (x) => {
+  await x.gh({ lookup: dirname(dirname(dirname(x.file))) })
   const target = await x.prepare(await x.answer())
   assert.equal(target.existing, undefined)
   const sent = await x.apply(target.token)

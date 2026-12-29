@@ -123,10 +123,11 @@ export async function openPrLocally(
   exec: Run = run,
   retry?: LocalCheckout,
   /** How long the fetch is waited for. */
-  until = Date.now() + FETCH_MS
+  until = Date.now() + FETCH_MS,
+  checkout?: string
 ): Promise<{ file: string; workspaceId: string; created: boolean }> {
   const before = madeCount
-  const info = await prInfo(orca, ref, exec)
+  const info = await prInfo(orca, ref, exec, checkout)
   if (info.existing) {
     step('open')
     return { file: await open(info.existing.path), workspaceId: info.existing.id, created: false }

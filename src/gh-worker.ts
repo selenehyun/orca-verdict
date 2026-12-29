@@ -441,7 +441,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
     return { id, name, head, ...(commits.length ? { ahead: commits.length, commits: commits.slice(0, 20).map((x) => x.slice(0, 120)) } : {}), ...(dirty ? { dirty: true as const } : {}) }
   }
   /** Read from GitHub, git and Orca now; `made`: the worktree this approval already has. */
-  const planOf = async (a: Omit<Approval, 'plan'>): Promise<{ plan: ChangePlan; ws?: Workspace }> => {
+  const planOf = async (a: Omit<Approval, 'plan'>): Promise<{ plan: ChangePlan; ws?: Workspace; checkoutPath: string }> => {
     const parsed = parseReview(await readFile(a.source, 'utf8'))
     if (!parsed.ok || a.source !== await getSource(a.panel)) throw new Error(coded('handoff.otherReview'))
     const { github, repo } = parsed.review
@@ -457,7 +457,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
         pr: now.id, viewer: now.viewer, branch: info.headRef, projects: info.projects.map(({ id, name }) => ({ id, name })),
         ...(push ? { push } : {}), ...(info.canPush ? {} : { forkNoPush: true as const }), ...(existing ? { existing } : {})
       },
-      ...(ws ? { ws } : {})
+      ws, checkoutPath: path
     }
   }
   /** The agent an edit in this workspace would collide with: one not done (asking the person counts), or one an approval just started that has not reported yet. */
@@ -517,15 +517,16 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
       if (sent) return sent
       /** The approval holds only for what the card showed. A worktree made for it has to be at the PR's head. */
       const holds = async () => {
-        const { plan, ws } = await planOf(a)
+        const { plan, ws, checkoutPath } = await planOf(a)
         const { existing } = plan
         if (!sameJson((await answerOf(a.question)).proposal, a.proposal) || !sameJson({ ...plan, existing: 0 }, { ...a.plan, existing: 0 }) ||
             (a.made ? existing?.ahead : !sameJson(existing, a.plan.existing))) throw new Error(coded('ask.changeAgain'))
-        return ws
+        return { ws, checkoutPath }
       }
-      let ws = await holds()
+      const held = await holds()
+      let ws = held.ws
       if (!ws) {
-        const { file, workspaceId } = await openPrLocally(orca, a.ref, (a.projectId ??= projectId), (s) => { if (s !== 'open') step(s) }, async (path) => path, autoOpened, undefined, a.checkout, until)
+        const { file, workspaceId } = await openPrLocally(orca, a.ref, (a.projectId ??= projectId), (s) => { if (s !== 'open') step(s) }, async (path) => path, autoOpened, undefined, a.checkout, until, held.checkoutPath)
         if (workspaceId !== a.checkout.workspaceId) throw new Error(coded('ask.changeAgain')) // somebody else's, made meanwhile: not the one shown
         ws = a.made = await deps.resolveWorkspace(file)
       }
