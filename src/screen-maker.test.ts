@@ -428,6 +428,21 @@ jailTest('pictures hold animations still while canvas drawing goes on', async ()
         card.addEventListener('animationend', expand, { once: true })
         card.style.animation = 'dim 1s 2s none'
       } else expand()`,
+    lateHeight: `
+      document.body.style.margin = '0'
+      document.body.innerHTML = '<style>@media (min-height: 1400px) { footer { height: 40px } }</style>' +
+        '<div>card</div><footer></footer>'
+      const card = document.querySelector('div')
+      const height = card.animate({ height: ['20px', '1400px'] }, { duration: 10000, fill: 'both' })
+      if (${side === 'before'}) {
+        height.pause()
+        height.currentTime = 10000
+      } else {
+        height.finish = () => { throw new DOMException('Playback rate changed', 'InvalidStateError') }
+        const ready = Object.getOwnPropertyDescriptor(Animation.prototype, 'ready').get
+        Object.defineProperty(height, 'ready', { get: () => ready.call(height).then(() =>
+          new Promise((resolve) => setTimeout(() => resolve(height), 350))) })
+      }`,
     canvas: `
       document.body.innerHTML = '<canvas width="80" height="30"></canvas>'
       const ctx = document.querySelector('canvas').getContext('2d')
@@ -460,10 +475,12 @@ jailTest('pictures hold animations still while canvas drawing goes on', async ()
     const changed = await diagnose(shots.find((s) => s.name === 'changedFade')!)
     assert.ok(changed.count > 0, changed.message)
     assert.deepEqual(Object.fromEntries(shots.map((s) => [s.name, [!!s.base && !!s.head, !!s.same, !!s.unstable]])), {
-      spinner: [true, true, false], fade: [true, true, false], slowFade: [true, true, false], changedFade: [true, false, false], svg: [true, true, false], expands: [true, true, false], canvas: [true, false, true]
+      spinner: [true, true, false], fade: [true, true, false], slowFade: [true, true, false], changedFade: [true, false, false], svg: [true, true, false], expands: [true, true, false], lateHeight: [true, true, false], canvas: [true, false, true]
     })
-    const png = await readFile(join(p.at, 'made/k', shots.find((s) => s.name === 'expands')!.head!)) as Uint8Array<ArrayBuffer>
-    assert.equal(new DataView(png.buffer, png.byteOffset).getUint32(20), 1404)
+    for (const [name, height] of [['expands', 1404], ['lateHeight', 1440]] as const) {
+      const png = await readFile(join(p.at, 'made/k', shots.find((s) => s.name === name)!.head!)) as Uint8Array<ArrayBuffer>
+      assert.equal(new DataView(png.buffer, png.byteOffset).getUint32(20), height, name)
+    }
   } finally {
     await rm(p.dir, { recursive: true, force: true })
   }

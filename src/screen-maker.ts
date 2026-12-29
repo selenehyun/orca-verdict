@@ -284,6 +284,7 @@ const STILL = `(() => {
   caret.replaceSync('* { caret-color: transparent !important; }')
   document.adoptedStyleSheets = [...document.adoptedStyleSheets, caret]
   let failed = false
+  let revision = 0
   const holding = new Map()
   const scan = () => {
     for (const a of document.getAnimations()) try {
@@ -292,6 +293,7 @@ const STILL = `(() => {
       if (end === undefined) continue
       const at = end === Infinity ? 0 : end
       if (!a.pending && a.playState === 'paused' && a.currentTime === at) continue
+      revision++
       if (end !== Infinity && a.playbackRate !== 0) {
         try { a.finish(); continue } catch {} // A pending playback rate can prevent finish().
       }
@@ -306,31 +308,42 @@ const STILL = `(() => {
     }
     for (const svg of document.querySelectorAll('svg')) {
       if (!(svg instanceof SVGSVGElement)) continue
-      if (!svg.animationsPaused()) svg.pauseAnimations()
-      if (svg.getCurrentTime() !== 0) svg.setCurrentTime(0)
+      if (!svg.animationsPaused() || svg.getCurrentTime() !== 0) {
+        revision++
+        svg.pauseAnimations()
+        svg.setCurrentTime(0)
+      }
     }
-    for (const video of document.querySelectorAll('video')) video.pause()
+    for (const video of document.querySelectorAll('video')) if (!video.paused) {
+      revision++
+      video.pause()
+    }
   }
   const hold = () => {
     requestAnimationFrame(hold)
     try { scan() } catch { failed = true }
   }
   hold()
-  return async (before) => {
-    if (before && !failed) {
+  const frame = () => new Promise((resolve) => requestAnimationFrame(resolve))
+  return async (remaining) => {
+    scan()
+    if (remaining > 0 && !failed) {
       let timer
       const limit = new Promise((_, reject) => {
-        timer = setTimeout(() => reject(new Error('Could not hold the story still')), ${SETTLE_MS})
+        timer = setTimeout(() => reject(new Error('Could not hold the story still')), remaining)
       })
       try {
-        scan()
-        while (!failed && holding.size) {
-          await Promise.race([Promise.all(holding.values()), limit])
+        let held
+        do {
+          held = revision
+          // Let end events and the layout they cause pass through a rendered frame.
+          await Promise.race([Promise.all(holding.values()).then(frame).then(frame), limit])
           scan()
-        }
+        } while (!failed && (holding.size || revision !== held))
       } finally { clearTimeout(timer) }
     }
-    if (failed) throw new Error('Could not hold the story still')
+    if (failed || holding.size) throw new Error('Could not hold the story still')
+    return [document.documentElement.scrollHeight, scrollX, scrollY, revision]
   }
 })()`
 type Picture = { png: Uint8Array; sum: string; stable: boolean }
@@ -418,8 +431,8 @@ async function photograph(avoid: string[], out: string, stories: Story[], run: s
         await sized([width, height])
         await page('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
         await page('Page.navigate', { url: `${origin}/iframe.html?viewMode=story&id=${encodeURIComponent(story.id)}` })
-        const settled = async () => {
-          for (const until = Date.now() + SETTLE_MS; Date.now() < until; await new Promise((r) => setTimeout(r, 50))) {
+        const settled = async (until = Date.now() + SETTLE_MS) => {
+          for (; Date.now() < until; await new Promise((r) => setTimeout(r, 50))) {
             const { result } = await page('Runtime.evaluate', { expression: SETTLED, returnByValue: true })
             if (result?.value) return result.value as unknown
           }
@@ -435,22 +448,30 @@ async function photograph(avoid: string[], out: string, stories: Story[], run: s
           await call('Target.closeTarget', { targetId })
           continue
         }
-        // End events can add content on the next frame after finish().
-        await new Promise((r) => setTimeout(r, 150))
-        // All of a long page: what is cut off could be what changed.
-        const { result } = await page('Runtime.evaluate', { expression: 'document.documentElement.scrollHeight', returnByValue: true })
-        const all = Math.min(MOST, Math.round(Number(result?.value)) || 0)
-        if (all > height) {
-          await sized([width, all])
-          await settled()
-          await new Promise((r) => setTimeout(r, 150))
+        const check = async (remaining: number) => {
+          const { result, exceptionDetails } = await page('Runtime.callFunctionOn', {
+            objectId: freeze.result.objectId, functionDeclaration: 'function (remaining) { return this(remaining) }',
+            arguments: [{ value: remaining }], awaitPromise: true, returnByValue: true
+          })
+          return exceptionDetails ? undefined : result?.value as number[] | undefined
         }
-        const check = async (before: boolean) => !(await page('Runtime.callFunctionOn', {
-          objectId: freeze.result.objectId, functionDeclaration: 'function (before) { return this(before) }',
-          arguments: [{ value: before }], awaitPromise: true
-        })).exceptionDetails
-        const data = await check(true) && (await page('Page.captureScreenshot') as { data: string }).data
-        if (data && await check(false)) takes.push(data)
+        const viewportHeight = height
+        const until = Date.now() + SETTLE_MS
+        // A taller viewport can reveal more content. Capture only a settled size.
+        while (Date.now() < until) {
+          const held = await check(Math.max(1, until - Date.now()))
+          if (!held || Date.now() >= until) break
+          const size = Math.max(viewportHeight, Math.min(MOST, held[0]!))
+          if (size !== height) {
+            height = size
+            await sized([width, height])
+            if (!await settled(until)) break
+            continue
+          }
+          const { data } = await page('Page.captureScreenshot') as { data: string }
+          if (JSON.stringify(await check(0)) === JSON.stringify(held)) takes.push(data)
+          break
+        }
         await call('Target.closeTarget', { targetId })
       }
       // One too large to be shown is not kept, only what it was.
