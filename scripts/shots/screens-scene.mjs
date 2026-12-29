@@ -553,7 +553,15 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   }
   await shot('renamed')
   // Hold only the older badge pair. The host can keep reading after the frame has cancelled its requests.
-  const push = (sha) => ev(`(() => { const r = JSON.parse(window.__text); r.github.headSha = ${JSON.stringify(sha)}.repeat(40); window.__replace(JSON.stringify(r)) })(); true`)
+  const heading = `document.querySelector('${file(renamed)} .file-head .name')`
+  const push = (sha) => ev(`(() => { window.__heading = ${heading}; const r = JSON.parse(window.__text); r.github.headSha = ${JSON.stringify(sha)}.repeat(40); window.__replace(JSON.stringify(r)) })(); true`)
+  /** What GitHub answers for the pushed head is drawn: a new heading, and at 320 px a notice above the files that moves it 30 px down. */
+  const answered = () => wait(`${heading} !== window.__heading`)
+  /** Presses the heading, which must do it: at 320 px the row reads the same folded and open. */
+  const fold = async (open) => {
+    await press(`${file(renamed)} .file-head .name`)
+    await wait(`${heading}.ariaExpanded === '${open}'`)
+  }
   const reads = async () => (await asked()).filter((x) => x.startsWith('badge-')).length
   const had = await reads()
   await ev(`{
@@ -576,7 +584,8 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   await push('d')
   await wait(`!!document.querySelector('${file(renamed)} .file-head .bin')`)
   assert.equal(await ev('window.__badgeAborts'), 2)
-  await press(`${file(renamed)} .file-head .name`)
+  await answered()
+  await fold(false)
   const newer = [await inHead(renamed), await inList(renamed)]
   assert.deepEqual(newer, [narrow ? 'BIN' : 'BIN +0바이트 (100%)', 'BIN'])
   await ev('window.__letGo(); true')
@@ -587,11 +596,12 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   const back = async (sha, row) => {
     await ev(`window.__blanks = 0; (function look() { if (!document.querySelector('${file(renamed)} .file-head .bin')) window.__blanks++; window.__look = requestAnimationFrame(look) })(); true`)
     await push(sha)
+    await answered()
     await sleep(400)
     assert.deepEqual([await ev('cancelAnimationFrame(window.__look), window.__blanks'), await inHead(renamed), await inList(renamed), await reads()], [0, ...newer, all], `${row}, back to a head already read`)
   }
   await back('a', 'folded')
-  await press(`${file(renamed)} .file-head .name`)
+  await fold(true)
   await wait(`document.querySelectorAll('${file(renamed)} img').length === 2`)
   await back('d', 'open')
   assert.deepEqual(await ev(`[...document.querySelectorAll('.screens')].filter((x) => x.scrollWidth > x.clientWidth).length`), 0, 'nothing runs out sideways')
