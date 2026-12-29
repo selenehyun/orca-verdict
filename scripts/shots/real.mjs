@@ -7093,6 +7093,7 @@ if (process.argv[5] === 'header') {
   }
   const en = process.env.LOC === 'en'
   const working = en ? 'Sent · claude working' : '전달 완료 · claude 작업 중'
+  const sent = en ? 'Sent' : '전달 완료'
   const done = en ? 'Done' : '완료'
   const resend = en ? 'Resend 1 change' : '변경 1개 다시 보내기'
   const request = en ? 'Request another review' : '리뷰 다시 요청'
@@ -7149,9 +7150,13 @@ if (process.argv[5] === 'header') {
     await cdp('Page.enable')
     await (await import('./trace.mjs')).tracePage(cdp)
   }
+  await cdp('Emulation.setDeviceMetricsOverride', { width: Number(process.env.W ?? 1400), height: 900, deviceScaleFactor: Number(process.env.DSF ?? 1), mobile: false })
   await cdp('Page.navigate', { url })
-  await until(`!!document.querySelector('.top h1') && !!window.__replace && ${!process.env.TRACE || '!!window.__trace'}`, 'the second tab did not load')
+  const drawn = `document.querySelector('.modified .view-line > span')?.checkVisibility()`
+  await until(`${drawn} && !!window.__replace && ${!process.env.TRACE || '!!window.__trace'}`, 'the second tab did not draw its review')
   await useTab(undefined)
+  await until(`${drawn} && document.visibilityState === 'visible'`, 'the first tab did not show its review again')
+  await expectHeader(working)
   const dismissed = { ...send(reduce(over, { type: 'dismiss', ids: [id], reason: 'intended', at: T[2] }).review, T[2]), status: 'done' }
   await show({ ...dismissed, handoff: over.handoff })
   await expectHeader(null, null, resend)
@@ -7176,7 +7181,18 @@ if (process.argv[5] === 'header') {
   const late = { id: 'late-header', from: 'agent', at: '2026-12-21T09:35:00Z', text: 'An answer to an older question.' }
   const asked = { ...next, findings: next.findings.map((f, i) => i === 1 ? { ...f, thread: [...f.thread, late] } : f) }
   assert.equal(asked.status, 'submitted')
-  await both(asked, working, null)
+  const retryAt = Date.parse(when) + 120_000
+  for (const tab of [undefined, second]) {
+    await useTab(tab)
+    // Trace advances Date.now by steps, not by the two minutes since the hand-off.
+    await ev(`Date.now = () => ${retryAt - 1000}`)
+    await show(asked)
+    await expectHeader(working)
+    assert.equal(await sendText(), sent, 'the unanswered question cannot be retried before two minutes')
+    await ev(`Date.now = () => ${retryAt}`)
+    await until(`document.querySelector('${sendBtn}')?.firstChild.textContent === ${JSON.stringify(retry)}`, 'the unanswered question cannot be retried after two minutes')
+  }
+  await useTab(undefined)
   assert.equal(await sendText(), retry)
   assert.equal(await ev(`document.querySelector(${JSON.stringify(sendBtn)}).ariaLabel`), `${retry} · ${question}`)
   await press(sendBtn)
