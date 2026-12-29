@@ -281,6 +281,7 @@ function placesOf(node, checker) {
 
 /** Files that are text, by their name: what another one holds cannot be told. */
 const TEXT = /\.(css|scss|sass|less|styl|html?|svg|vue|svelte|astro|mdx?|txt|json5?|ya?ml|toml|xml|csv|graphql|gql|glsl|sql)$/i
+const ASSET_SUFFIX = /\?.*|(?<=.)#.*/
 
 /** Where the rules of a CSS module name `.word`, the first place in each. None where that is not certain: a name put together (`&-title`,
  *  `.#{$name}`), a string or a bracket without its end, or a rule for the name in a block that may give none (a mixin, `@if`, a value). */
@@ -669,7 +670,13 @@ export class Finder {
   /** The project that holds the file: the options of its tsconfig (or jsconfig) and the declaration files that includes. */
   async project(path) {
     if (!this.projects.has(path)) {
-      const found = await this.projectOf(path)
+      let found
+      for (let i = 0; i < 8; i++) {
+        this.missing.clear()
+        found = this.projectOf(path)
+        if (!this.missing.size) break
+        await this.load([...this.missing])
+      }
       const { options } = found
       const { NodeNext, Bundler, Classic } = ts.ModuleResolutionKind
       if (this.types && this.folder) for (const d of options.typeRoots ?? []) if (d.startsWith(ROOT) && !d.includes('/node_modules') && !this.dirs.has(d)) this.typings.add(d)
@@ -687,8 +694,7 @@ export class Finder {
       }
       // shortcut: 200 declaration files of a project, 10 without a clone; a global of the others stays unknown.
       const ambient = found.ambient.slice(0, this.remote ? 10 : 200)
-      const assetOptions = !found.guess && found.sure && !this.missing.size
-      const project = { options: next, ambient, optionsKey: JSON.stringify(next), key: JSON.stringify([next, ambient]), both: told?.both, absent: told?.absent, unread: told?.unread, sure: told?.sure && ambient.length === found.ambient.length, assetOptions }
+      const project = { options: next, ambient, optionsKey: JSON.stringify(next), key: JSON.stringify([next, ambient]), both: told?.both, absent: told?.absent, unread: told?.unread, sure: told?.sure && ambient.length === found.ambient.length }
       // Not all of its settings could be read: the next search may read more.
       if (this.missing.size) return project
       this.projects.set(path, project)
@@ -698,26 +704,16 @@ export class Finder {
 
   /** Reads names as the project of the file does. */
   async configure(path) {
-    const { options, ambient, optionsKey, both, absent, unread, assetOptions } = await this.project(path)
-    Object.assign(this, { ambient, both, absent, unread, assetOptions })
+    const { options, ambient, optionsKey, both, absent, unread } = await this.project(path)
+    Object.assign(this, { ambient, both, absent, unread })
     if (optionsKey === this.optionsKey) return
     this.optionsKey = optionsKey
     this.options = options
     this.start()
   }
 
-  /** As VSCode looks for it: the nearest config above the file that holds it, by itself or by a reference. Read as data. */
-  async projectOf(path) {
+  configHost(path) {
     const file = ROOT + path
-    const read = new Set()
-    const withinBudget = (name) => {
-      if (read.has(name)) return true
-      if (read.size >= MAX_CONFIG_FILES) return false
-      read.add(name)
-      return true
-    }
-    const unconfirmed = { options: {}, guess: true, unread: true, ambient: [] }
-    let limited = false
     // What a config includes of this one file and the declaration files, without listing the repository.
     const only = (dir) => {
       const at = dir.endsWith('/') ? dir : dir + '/'
@@ -726,19 +722,13 @@ export class Finder {
       const { files = [], directories = [] } = this.declared.get(at.slice(0, -1)) ?? {}
       return { files: [...new Set([...files, ...(rest !== undefined && cut < 0 ? [rest] : [])])], directories: [...new Set([...directories, ...(cut < 0 ? [] : [rest.slice(0, cut)])])] }
     }
-    const host = {
-      ...this.fs,
-      readFile: (name) => {
-        if (!withinBudget(name)) {
-          limited = true
-          return
-        }
-        const path = name.slice(ROOT.length)
-        if (name.startsWith(ROOT) && (this.big.has(path) || this.unreadable.has(path) || this.links.has(path))) return
-        return this.fs.readFile(name)
-      },
-      readDirectory: (root, extensions, excludes, includes, depth) => ts.matchFiles(root, extensions, excludes, includes, true, '/r', depth, only, (x) => x)
-    }
+    return { ...this.fs, readDirectory: (root, extensions, excludes, includes, depth) => ts.matchFiles(root, extensions, excludes, includes, true, '/r', depth, only, (x) => x) }
+  }
+
+  /** As VSCode looks for it: the nearest config above the file that holds it, by itself or by a reference. Read as data. */
+  projectOf(path) {
+    const file = ROOT + path
+    const host = this.configHost(path)
     const parse = (name) => {
       try {
         this.configs = this.types
@@ -755,34 +745,142 @@ export class Finder {
       return { options, guess: more || unread, unread, sure: errors.every((e) => [18002, 18003, 5083, 6053].includes(e.code)), ambient: fileNames.map((f) => f.slice(ROOT.length)).filter((p) => (AMBIENT.test(p) || (this.adding.has(p) && p !== path)) && this.tree.has(p)) }
     }
     let nearest
-    const seen = new Set()
-    for (let dir = posix.dirname(file); dir === '/r' || dir.startsWith(ROOT); dir = posix.dirname(dir)) {
+    for (let dir = posix.dirname(file); dir.startsWith('/r'); dir = posix.dirname(dir)) {
       const name = ['tsconfig.json', 'jsconfig.json'].map((n) => `${dir}/${n}`).find(this.fs.fileExists)
-      if (!name) continue
-      const pending = [name]
-      while (pending.length) {
-        const at = pending.pop()
-        if (seen.has(at)) continue
-        if (!withinBudget(at)) return unconfirmed
-        seen.add(at)
-        if (!this.fs.fileExists(at)) continue
-        let config
-        for (;;) {
-          this.missing.clear()
-          config = parse(at)
-          if (limited || !this.missing.size) break
-          await this.load([...this.missing])
-          if ([...this.missing].some((name) => !this.texts.has(name))) break
-        }
-        if (limited || this.missing.size) return unconfirmed
-        if (!config) continue
-        if (config.fileNames.includes(file)) return as(config)
-        if (at === name) nearest ??= as(config, true)
-        for (const reference of (config.projectReferences ?? []).slice().reverse()) pending.push(ts.resolveProjectReferencePath(reference))
+      const config = name && parse(name)
+      if (!config) continue
+      if (config.fileNames.includes(file)) return as(config)
+      for (const reference of config.projectReferences ?? []) {
+        const at = ts.resolveProjectReferencePath(reference)
+        const child = this.fs.fileExists(at) && parse(at)
+        if (child && child.fileNames.includes(file)) return as(child)
       }
+      nearest ??= as(config, true)
     }
     // No config at all: every declaration file that is not somebody else's or built.
     return nearest ?? { options: {}, guess: true, ambient: [...this.tree].filter((p) => AMBIENT.test(p) && !/(^|\/)(vendor|node_modules|dist|build|fixtures|__fixtures__)\//.test(p)) }
+  }
+
+  /** Confirm the asset importer's project without changing the language service's options. */
+  async assetProject(path) {
+    const file = ROOT + path
+    const settings = new Map()
+    const seen = new Set()
+    const missing = new Set()
+    let limited = false
+    const inTree = (name) => name.startsWith(ROOT) && this.tree.has(name.slice(ROOT.length))
+    const host = {
+      ...this.configHost(path),
+      fileExists: inTree,
+      directoryExists: (name) => this.dirs.has(name),
+      realpath: (name) => name,
+      getDirectories: () => [],
+      readFile: (name) => {
+        if (!inTree(name)) return
+        const path = name.slice(ROOT.length)
+        if (!settings.has(path)) {
+          if (settings.size >= MAX_CONFIG_FILES) {
+            limited = true
+            return
+          }
+          settings.set(path, this.links.has(path) || this.big.has(path) || this.unreadable.has(path) ? undefined : this.texts.get(path))
+          if (!this.texts.has(path) && !this.links.has(path)) missing.add(path)
+        }
+        return settings.get(path)
+      }
+    }
+    for (let dir = posix.dirname(file); dir === '/r' || dir.startsWith(ROOT); dir = posix.dirname(dir)) {
+      const name = ['tsconfig.json', 'jsconfig.json'].map((n) => `${dir}/${n}`).find(inTree)
+      if (!name) continue
+      const pending = [name]
+      while (pending.length) {
+        this.check()
+        const at = pending.pop()
+        if (seen.has(at) || !inTree(at)) continue
+        seen.add(at)
+        let config
+        for (;;) {
+          missing.clear()
+          try {
+            config = ts.getParsedCommandLineOfConfigFile(at, {}, host)
+          } catch {
+            return
+          }
+          if (limited) return
+          if (!missing.size) break
+          if (this.still) return
+          const paths = [...missing]
+          const texts = await this.io.read(paths)
+          this.check()
+          paths.forEach((p, i) => settings.set(p, typeof texts[i] === 'string' && texts[i].length <= MAX_TEXT ? texts[i] : undefined))
+        }
+        if (!config) return
+        if (config.fileNames.includes(file)) {
+          if (config.errors.every((error) => error.code === 18002 || error.code === 18003)) return config.options
+          return
+        }
+        for (const reference of (config.projectReferences ?? []).slice().reverse()) pending.push(ts.resolveProjectReferencePath(reference))
+      }
+    }
+  }
+
+  async assetPath(path, spec, previous) {
+    if (/^\.\.?\//.test(spec)) return
+    const bare = spec.replace(ASSET_SUFFIX, '')
+    const names = new Set([spec, bare])
+    const pkg = packageOf(bare)
+    let declared = false
+    let nearest
+    let self
+    const packages = new Set()
+    for (let dir = posix.dirname(path); ; dir = posix.dirname(dir)) {
+      const root = posix.join('/r', dir)
+      declared ||= Object.hasOwn(this.ranges.get(root) ?? {}, pkg)
+      const workspace = this.packages.get(posix.join(root, 'node_modules', pkg))
+      if (workspace) packages.add(workspace + '/')
+      const manifest = posix.join(dir, 'package.json')
+      if (!nearest && this.tree.has(manifest)) {
+        nearest = manifest
+        try {
+          const own = JSON.parse(this.texts.get(manifest))
+          if (own?.name === pkg && own.exports != null) self = dir
+        } catch {} // no readable package name or exports
+      }
+      if (dir === '.') break
+    }
+    if (previous.state === 'found' && !previous.places.every(({ path: to }) =>
+      /(^|\/)node_modules\//.test(to) || [...packages].some((dir) => to.startsWith(dir)) ||
+      (self !== undefined && (self === '.' || to.startsWith(self + '/'))))) return
+    const options = await this.assetProject(path)
+    if (!options) return
+    const { paths, baseUrl, pathsBasePath } = options
+    const inTree = (base, target) => {
+      if (base !== '/r' && !base.startsWith(ROOT)) return
+      if (ts.isRootedDiskPath(target) || ts.isUrl(target)) return
+      const to = posix.join(base.slice(ROOT.length), ts.normalizeSlashes(target))
+      if (!to.startsWith('../') && this.tree.has(to)) return to
+    }
+    if (paths) for (const name of names) {
+      const match = ts.matchPatternOrExact(ts.tryParsePatterns(paths), name)
+      if (match === undefined) continue
+      const lead = typeof match === 'string' ? match : match.prefix + '*' + match.suffix
+      const star = typeof match === 'string' ? undefined : ts.matchedText(match, name)
+      const targets = paths[lead]
+      if (!Array.isArray(targets)) return
+      for (const target of targets) {
+        if (typeof target !== 'string') return
+        const to = inTree(baseUrl ?? pathsBasePath ?? '/r', star === undefined ? target : target.replace('*', () => star))
+        if (!to) continue
+        if (TEXT.test(to)) return to
+        break
+      }
+    }
+    if (baseUrl && !declared && self === undefined && previous.state !== 'found' && previous.state !== 'library') {
+      for (const name of names) {
+        const to = name && inTree(baseUrl, name)
+        if (to && TEXT.test(to)) return to
+      }
+    }
   }
 
   start() {
@@ -1464,58 +1562,16 @@ export class Finder {
 
   /** Where a path leads to a file of the repository that TypeScript does not read (`'./card.css'`, `'./logo.svg?url'`), and the class of a
    *  CSS module to its rules (`styles.card`): the import names that one file. Undefined for everything else. */
-  async sheet(path, pos) {
+  async sheet(path, pos, previous) {
     this.bound(path, pos)
     const { file, checker } = this.alone
     const node = ts.getTouchingPropertyName(file, pos)
     const { parent } = node
     if (!parent) return // in a comment it is the whole file
-    const suffix = /\?.*|(?<=.)#.*/
-    const at = (spec) => {
-      const relative = /^\.\.?\//.test(spec)
-      const bare = spec.replace(suffix, '')
-      const names = [spec, bare]
-      if (relative) {
-        const to = names.map((name) => posix.join(posix.dirname(path), name)).find((to) => this.tree.has(to))
-        if (to && !this.resolve(spec, ROOT + path)) return to
-        return
-      }
-      const { paths, baseUrl, pathsBasePath } = this.options
-      if (!this.assetOptions || (!paths && !baseUrl)) return
-      const localBase = () => {
-        const pkg = packageOf(bare)
-        for (let dir = posix.dirname(ROOT + path); dir === '/r' || dir.startsWith(ROOT); dir = posix.dirname(dir)) {
-          if (Object.hasOwn(this.ranges.get(dir) ?? {}, pkg)) return
-        }
-        return baseUrl
-      }
-      const inTree = (base, target) => {
-        if (base !== '/r' && !base.startsWith(ROOT)) return
-        if (ts.isRootedDiskPath(target) || ts.isUrl(target)) return
-        const to = posix.join(base.slice(ROOT.length), ts.normalizeSlashes(target))
-        if (!to.startsWith('../') && this.tree.has(to)) return to
-      }
-      for (const name of new Set(names)) {
-        if (!name) continue
-        const match = paths ? ts.matchPatternOrExact(ts.tryParsePatterns(paths), name) : undefined
-        let to
-        if (match !== undefined) {
-          const lead = typeof match === 'string' ? match : match.prefix + '*' + match.suffix
-          const star = typeof match === 'string' ? undefined : ts.matchedText(match, name)
-          const targets = paths[lead]
-          if (!Array.isArray(targets)) return
-          for (const target of targets) {
-            if (typeof target !== 'string') return
-            const candidate = star === undefined ? target : target.replace('*', () => star)
-            to = inTree(baseUrl ?? pathsBasePath ?? '/r', candidate)
-            if (to) break
-          }
-        }
-        if (to && TEXT.test(to)) return to
-        const base = to === undefined && baseUrl && localBase()
-        const local = base && inTree(base, name)
-        if (local && TEXT.test(local) && !this.resolve(spec, ROOT + path)) return local
-      }
+    const at = async (spec) => {
+      if (previous) return this.assetPath(path, spec, previous)
+      if (!/^\.\.?\//.test(spec) || this.resolve(spec, ROOT + path)) return
+      return [spec, spec.replace(/[?#].*/, '')].map((x) => posix.join(posix.dirname(path), x)).find((x) => this.tree.has(x))
     }
     /** The places `startsOf` finds in the text of a file that is no code, all of them or none. TypeScript only counts its lines: to
      *  parse it as code takes seconds for a large one. */
@@ -1531,15 +1587,16 @@ export class Finder {
     }
     if (file.imports.includes(node)) {
       if (ts.isCallExpression(parent) && ts.isIdentifier(parent.expression) && shapeOf(file).own.has('require')) return
-      const to = at(node.text)
+      const to = await at(node.text)
       return to && answer(to, () => [0], 0)
     }
     const of = ts.isPropertyAccessExpression(parent) ? parent.name === node && parent.expression : ts.isElementAccessExpression(parent) && parent.argumentExpression === node && ts.isStringLiteralLike(node) && parent.expression
     if (!of || !ts.isIdentifier(of)) return
     const by = checker.getSymbolAtLocation(of)?.declarations?.map((d) => (ts.isImportClause(d) ? d.parent : ts.isNamespaceImport(d) ? d.parent.parent : undefined))[0]
     const spec = by?.moduleSpecifier.text
-    const to = spec && !suffix.test(spec) && at(spec)
-    if (to && /\.module\.(css|scss|less)$/.test(to)) return answer(to, (text) => rulesOf(text, node.text, !to.endsWith('.css')), node.text.length)
+    const to = spec && (previous ? !ASSET_SUFFIX.test(spec) : /\.module\.(css|scss|less)$/.test(spec)) && await at(spec)
+    if (previous && to && !/\.module\.(css|scss|less)$/.test(to)) return
+    return to ? answer(to, (text) => rulesOf(text, node.text, !to.endsWith('.css')), node.text.length) : undefined
   }
 
   async define(spot) {
@@ -1547,6 +1604,13 @@ export class Finder {
     if (pos === undefined) return this.nowhere(spot)
     const sheet = await this.sheet(spot.path, pos)
     if (sheet) return sheet
+    const previous = await this.definitionAt(spot, pos)
+    if (previous.self) return previous
+    const asset = await this.sheet(spot.path, pos, previous)
+    return asset?.state === 'found' ? asset : previous
+  }
+
+  async definitionAt(spot, pos) {
     const met = await this.places(spot.path, pos)
     if (met.state !== 'found') return met
     if (met.module) return { state: 'found', places: [this.place(ROOT + met.module, 0, 0)] }

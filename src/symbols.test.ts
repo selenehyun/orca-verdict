@@ -1058,8 +1058,11 @@ for (const owner of [1, 39]) test('a wide project graph stops at ' + (owner === 
     reads.push(...names.filter((name) => name.endsWith('.json')))
     return read(names)
   }
-  assert.equal(await definition('a.ts', 'logo.svg', 'logo'), owner === 1 ? 'logo.svg:1' : 'unknown')
+  await finder.open()
+  finder.compile('a.ts')
+  assert.equal(!!(await finder.assetProject('a.ts')), owner === 1)
   assert.deepEqual(reads, ['tsconfig.json', ...references.slice(0, owner === 1 ? 2 : 31).map(({ path }) => path.slice(2))])
+  assert.equal(await definition('a.ts', 'logo.svg', 'logo'), owner === 1 ? 'logo.svg:1' : 'unknown')
 })
 
 test('a cycle with no owner visits each project once before returning unknown', async () => {
@@ -1076,8 +1079,63 @@ test('a cycle with no owner visits each project once before returning unknown', 
     reads.push(...names.filter((name) => name.endsWith('.json')))
     return read(names)
   }
-  assert.equal(await definition('a.ts', 'logo.svg', 'logo'), 'unknown')
+  await finder.open()
+  finder.compile('a.ts')
+  assert.equal(await finder.assetProject('a.ts'), undefined)
   assert.deepEqual(reads, ['tsconfig.json', 'a.json', 'b.json', 'other.json'])
+  assert.equal(await definition('a.ts', 'logo.svg', 'logo'), 'unknown')
+})
+
+test('baseUrl does not hide the nearest package’s own exports', async () => {
+  const { definition } = engine({
+    'app/package.json': '{"name":"icons","exports":{"./logo.svg":"./real/logo.svg"}}',
+    'app/tsconfig.json': '{"compilerOptions":{"baseUrl":"./assets"}}',
+    'app/a.ts': "import 'icons/logo.svg'",
+    'app/assets/icons/logo.svg': '<svg/>', 'app/real/logo.svg': '<svg/>'
+  })
+  assert.equal(await definition('app/a.ts', 'logo.svg', 'logo'), 'unknown')
+})
+
+test('an asset alias keeps its TypeScript declaration', async () => {
+  const { definition } = engine({
+    'tsconfig.json': '{"compilerOptions":{"paths":{"@/*":["./icons/*"]}}}',
+    'a.ts': "import logo from '@/logo.svg'",
+    'icons/logo.svg': '<svg/>', 'icons/logo.svg.d.ts': 'declare const logo: string\nexport default logo'
+  })
+  assert.equal(await definition('a.ts', '@/logo.svg', 'logo'), 'icons/logo.svg.d.ts:1')
+})
+
+test('the asset settings budget does not limit ordinary definitions', async () => {
+  const references = Array.from({ length: 16 }, (_, i) => ({ path: './targets/p' + i + '.json' }))
+  const files: Record<string, string> = {
+    'tsconfig.json': JSON.stringify({ files: [], references }),
+    'app/a.ts': "import '@/value'\nimport '@/logo.svg'",
+    'app/value.ts': 'export const value = 7', 'app/logo.svg': '<svg/>', 'other.ts': ''
+  }
+  for (let i = 0; i < references.length; i++) {
+    files['targets/p' + i + '.json'] = JSON.stringify({ extends: './base' + i + '.json', files: [i === 15 ? '../app/a.ts' : '../other.ts'] })
+    files['targets/base' + i + '.json'] = '{"compilerOptions":{"paths":{"@/*":["../app/*"]}}}'
+  }
+  const { definition } = engine(files)
+  assert.equal(await definition('app/a.ts', '@/value', 'value'), 'app/value.ts:1')
+  assert.equal(await definition('app/a.ts', '@/logo.svg', 'logo'), 'unknown')
+})
+
+test('ordinary definitions keep their original places', async () => {
+  const { definition } = engine({
+    'tsconfig.json': '{"compilerOptions":{"paths":{"@/*":["./*"]}}}',
+    'a.ts': "import { value } from '@/value'\nimport './logo.svg'\nimport styles from './card.module.css'\nimport logo from '@/typed.svg'\nconst local = value\nconsume(local)\nstyles.card",
+    'value.ts': '\nexport const value = 7',
+    'logo.svg': '<svg/>', 'card.module.css': '\n.card {}',
+    'typed.svg': '<svg/>', 'typed.svg.d.ts': 'declare const logo: string\nexport default logo'
+  })
+  for (const [text, word, want] of [
+    ['@/value', 'value', 'value.ts:2'],
+    ['./logo.svg', 'logo', 'logo.svg:1'],
+    ['styles.card', 'card', 'card.module.css:2'],
+    ['@/typed.svg', 'typed', 'typed.svg.d.ts:1'],
+    ['consume(local)', 'local', 'a.ts:5']
+  ]) assert.equal(await definition('a.ts', text, word), want)
 })
 
 test('a class of a CSS module leads to its rules, all of them, or nowhere', async () => {
