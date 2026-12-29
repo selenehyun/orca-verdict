@@ -517,9 +517,20 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 .screens-frame img { position: absolute; top: 0; left: 0; }
 .screens-area { position: absolute; border-radius: 4px; outline: 2px solid var(--tone-caution); box-shadow: 0 0 0 3px var(--orca-background); }
 /* Each side is cut at the line, so that nothing of the other shows through a clear picture. */
-.swipe > div { position: absolute; inset: 0; clip-path: inset(0 calc(100% - var(--split)) 0 0); }
-.swipe > div + div { clip-path: inset(0 0 0 var(--split)); }
-.swipe::after { content: ''; position: absolute; top: 0; bottom: 0; left: calc(var(--split) - 1px); width: 2px; background: var(--focus); box-shadow: 0 0 0 1px var(--orca-background); pointer-events: none; }
+.swipe { --cut: calc(var(--split) * 100%); }
+.swipe > div { position: absolute; inset: 0; clip-path: inset(0 calc(100% - var(--cut)) 0 0); }
+.swipe > div + div { clip-path: inset(0 0 0 var(--cut)); }
+.swipe-ornament { position: absolute; inset: 0; z-index: 1; pointer-events: none; container-type: size; }
+.swipe-ornament::before { content: ''; position: absolute; top: 0; bottom: 0; left: calc(var(--cut) - 1px); width: 2px; background: var(--focus); box-shadow: 0 0 0 1px var(--orca-background); }
+.swipe-grip, .swipe-label { display: none; position: absolute; box-sizing: border-box; background: var(--surface); color: var(--orca-foreground); }
+@container (min-width: 36px) and (min-height: 36px) {
+  .swipe-grip { display: grid; place-items: center; top: 50%; left: clamp(calc(var(--ctl-h) / 2), var(--cut), calc(100% - var(--ctl-h) / 2)); transform: translate(-50%, -50%); width: var(--ctl-h); height: var(--ctl-h); border: 1px solid var(--ctl-line); border-radius: 50%; }
+}
+@container (min-width: 480px) and (min-height: 72px) {
+  /* The widest translated chip plus 8px on each side. */
+  .swipe-label { display: block; --share: var(--split); top: 8px; right: calc(100% - var(--cut) + 8px); padding: 0 6px; border: 1px solid var(--line); border-radius: var(--chip-radius); font-size: var(--chip-font); white-space: nowrap; opacity: max(0, sign(calc(100cqw * var(--share) - 76px))); }
+  .swipe-label + .swipe-label { --share: calc(1 - var(--split)); left: calc(var(--cut) + 8px); right: auto; }
+}
 .swipe input { position: absolute; z-index: 1; inset: 0; width: 100%; height: 100%; margin: 0; appearance: none; background: none; cursor: ew-resize; }
 .swipe input:focus-visible { outline-offset: -2px; }
 .swipe input::-webkit-slider-thumb { appearance: none; width: 1px; height: 100%; }
