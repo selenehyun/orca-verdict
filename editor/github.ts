@@ -72,6 +72,7 @@ export type HubHost = {
   chooseBox(box: string): void
   /** Scrolls the diff by the least that shows all of a box that just opened. */
   showOpened<T extends HTMLElement>(find: () => T | null | undefined, wait: number, shown: (field: T) => void): () => boolean
+  focusUnseen(box: HTMLElement): void
   scrollIntoDiffView(el: Element, options: ScrollIntoViewOptions): void
   revealZone(path: string, target: () => HTMLElement | null, height: (target: HTMLElement, top: number) => number, arrived?: () => void): void
   /** Opens the conversation tab, also from a folded list. */
@@ -2387,7 +2388,7 @@ function compose(path: string, anchor?: LineAnchor, source?: Finding, quote?: Co
   host.render()
   const field = () => desk.composer === next ? document.querySelector<HTMLTextAreaElement>('.gh-compose textarea') : undefined
   const focus = (box: HTMLTextAreaElement) => {
-    if (here() && !document.hidden && document.hasFocus() && document.activeElement !== box) box.focus({ preventScroll: true })
+    if (here() && !document.hidden && document.hasFocus() && document.activeElement !== box) host.focusUnseen(box)
   }
   const here = host.showOpened(field, 150, focus)
   // The first key can arrive before the box's measured height.

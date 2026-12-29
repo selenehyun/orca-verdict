@@ -1992,6 +1992,7 @@ export const hub = mountGithub({
   chooseBox,
   revealZone: revealDiffZone,
   showOpened,
+  focusUnseen,
   scrollIntoDiffView,
   zoneIsDrawn,
   keepZonePosition: (target, y) => (cancelFarTravel(), cancelAnswerJump(), restoreScroll({
