@@ -85,6 +85,8 @@ Severity names are not here: each review declares its own scale (`scale[].label`
 
 | pull requests ordered by their target branches | Pull requests in the stack | 스택의 PR | スタック内の PR | 堆栈中的拉取请求 | PR de la pila | PR de la pile | PRs da pilha |
 | merge the current PR and its lower layers | Merge {n} pull requests | PR {n}개 병합 | PR {n} 件をマージ | 合并 {n} 个拉取请求 | Fusionar {n} PR | Fusionner {n} PR | Mesclar {n} PRs |
+| preview and create a pull request stack | Preview stack / Create stack | 스택 미리보기 / 스택 만들기 | スタックをプレビュー / スタックを作成 | 预览堆栈 / 创建堆栈 | Vista previa de la pila / Crear pila | Aperçu de la pile / Créer la pile | Visualizar pilha / Criar pilha |
+| the branch the entire stack targets | base branch | 대상 브랜치 | ベースブランチ | 基分支 | rama base | branche de base | branch base |
 
 Register: ko 해요체; ja です/ます; zh neutral written Mandarin; es tú; fr vous; pt você (Brazil).
 

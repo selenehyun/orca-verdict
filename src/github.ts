@@ -10,7 +10,7 @@ import { coded } from './i18n'
 import { DIFF, execProgram, gitBytesAt, isSafeRef, lineOf as printed, parseUnifiedDiff, run } from './git'
 import { bothSides, type CitedFile, type Review, type ReviewFile } from './format'
 import { PICTURE } from './screens'
-import { diffDiffers, fitted, parsePrUrl, samePr, remoteAt, repoOfRemote, type DiffAt, type DiffSide, type GhComment, type GhErrorCode, type GhThread, type LineAnchor, MERGE_METHODS, type MergeInfo, type MergeMethod, type PostsFailed, type PrChoice, type PrMeta, type Saved, type ViewedState, type PrStack, type StackMergeResult, stackScope } from './gh-model'
+import { diffDiffers, fitted, parsePrUrl, samePr, remoteAt, repoOfRemote, type DiffAt, type DiffSide, type GhComment, type GhErrorCode, type GhThread, type LineAnchor, MERGE_METHODS, type MergeInfo, type MergeMethod, type PostsFailed, type PrChoice, type PrMeta, type Saved, type ViewedState, type PrStack, type StackMergeResult, type StackOffer, stackScope } from './gh-model'
 
 export type ExecResult = { code: number; stdout: string; stderr: string; missing?: boolean }
 export type Exec = (args: string[], stdin?: string, write?: boolean) => Promise<ExecResult>
@@ -346,9 +346,9 @@ const markOf = (body: string, drafts: Draft[]) => createHash('sha256').update(JS
  *  always the last thing read. `ids`: also the ids of the draft's comments and of `thread`'s, paged the same way. */
 export async function prMeta(gh: GitHub, ref: PrRef, o: { body?: boolean; comment?: string; ids?: boolean; thread?: string } = {}): Promise<PrMeta & { comment?: CommentNow | null; ids?: Set<string>; updatedAt?: string }> {
   type Drafts = { totalCount: number; nodes?: Draft[]; pageInfo?: { hasPreviousPage: boolean; startCursor: string | null } }
-  type R = { viewer: { login: string }; comment?: CommentNow | null; thread?: { comments: { nodes: { id: string }[]; pageInfo: { hasPreviousPage: boolean } } } | null; repository: { databaseId?: number | null; pullRequest: { id: string; number: number; url: string; title: string; body?: string | null; updatedAt?: string; state: string; isDraft: boolean; reviewDecision: string | null; author: { login: string } | null; baseRefOid: string; baseRefName: string; headRefOid: string; headRefName: string; reviews: { nodes: { id: string; body?: string; commit?: { oid: string } | null; comments: Drafts }[] } } | null } | null }
+  type R = { viewer: { login: string }; comment?: CommentNow | null; thread?: { comments: { nodes: { id: string }[]; pageInfo: { hasPreviousPage: boolean } } } | null; repository: { databaseId?: number | null; defaultBranchRef?: { name: string } | null; pullRequest: { id: string; number: number; url: string; title: string; body?: string | null; updatedAt?: string; state: string; isCrossRepository?: boolean; isDraft: boolean; reviewDecision: string | null; author: { login: string } | null; baseRefOid: string; baseRefName: string; headRefOid: string; headRefName: string; reviews: { nodes: { id: string; body?: string; commit?: { oid: string } | null; comments: Drafts }[] } } | null } | null }
   const now = () => gh.graphql<R>(
-    `query(${PR_ARGS}${o.comment ? ', $cid: ID!' : ''}${o.thread ? ', $tid: ID!' : ''}) { viewer { login } ${o.comment ? 'comment: node(id: $cid) { ... on PullRequestReviewComment { body state } } ' : ''}${o.thread ? 'thread: node(id: $tid) { ... on PullRequestReviewThread { comments(last: 100) { nodes { id } pageInfo { hasPreviousPage } } } } ' : ''}${PR_AT.replace('{', '{ databaseId')} id number url title ${o.body ? 'body updatedAt ' : ''}state isDraft reviewDecision author { login } baseRefOid baseRefName headRefOid headRefName reviews(first: 1, states: PENDING) { nodes { id body commit { oid } comments(last: 100) { ${DRAFTS} } } } } } }`,
+    `query(${PR_ARGS}${o.comment ? ', $cid: ID!' : ''}${o.thread ? ', $tid: ID!' : ''}) { viewer { login } ${o.comment ? 'comment: node(id: $cid) { ... on PullRequestReviewComment { body state } } ' : ''}${o.thread ? 'thread: node(id: $tid) { ... on PullRequestReviewThread { comments(last: 100) { nodes { id } pageInfo { hasPreviousPage } } } } ' : ''}${PR_AT.replace('{', '{ databaseId defaultBranchRef { name }')} id number url title ${o.body ? 'body updatedAt ' : ''}state isDraft isCrossRepository reviewDecision author { login } baseRefOid baseRefName headRefOid headRefName reviews(first: 1, states: PENDING) { nodes { id body commit { oid } comments(last: 100) { ${DRAFTS} } } } } } }`,
     { ...ref, ...(o.comment ? { cid: o.comment } : {}), ...(o.thread ? { tid: o.thread } : {}) }
   )
   let d = await now()
@@ -372,7 +372,7 @@ export async function prMeta(gh: GitHub, ref: PrRef, o: { body?: boolean; commen
   const pend = p.reviews.nodes[0]
   const drafts = pend?.comments.nodes ?? []
   if (o.ids) for (const c of [...older, ...drafts, ...(d.thread?.comments.nodes ?? [])]) ids.add(c.id)
-  return { id: p.id, owner: ref.owner, repo: ref.repo, ...(d.repository?.databaseId ? { repoId: d.repository.databaseId } : {}), number: p.number, url: p.url, title: p.title, ...(p.body ? { body: p.body } : {}), ...(p.updatedAt ? { updatedAt: p.updatedAt } : {}), state: p.state, isDraft: p.isDraft, reviewDecision: p.reviewDecision, ...(p.author ? { author: p.author.login } : {}), baseSha: p.baseRefOid, ...(p.baseRefName ? { baseRef: p.baseRefName } : {}), headSha: p.headRefOid, ...(p.headRefName ? { headRef: p.headRefName } : {}), viewer: d.viewer.login, ...(o.comment ? { comment: d.comment ?? null } : {}), ...(o.ids ? { ids } : {}), ...(pend ? { pending: { id: pend.id, count: pend.comments.totalCount, ...(pend.commit?.oid ? { commit: pend.commit.oid } : {}), ...(drafts.length || pend.body ? { mark: markOf(pend.body ?? '', [...older, ...drafts]) } : {}) } } : {}) }
+  return { id: p.id, owner: ref.owner, repo: ref.repo, ...(d.repository?.databaseId ? { repoId: d.repository.databaseId } : {}), number: p.number, url: p.url, title: p.title, ...(p.body ? { body: p.body } : {}), ...(p.updatedAt ? { updatedAt: p.updatedAt } : {}), state: p.state, isDraft: p.isDraft, reviewDecision: p.reviewDecision, ...(p.author ? { author: p.author.login } : {}), baseSha: p.baseRefOid, ...(p.baseRefName ? { baseRef: p.baseRefName } : {}), headSha: p.headRefOid, ...(d.repository?.defaultBranchRef?.name ? { defaultRef: d.repository.defaultBranchRef.name } : {}), ...(p.isCrossRepository ? { crossRepo: true } : {}), ...(p.headRefName ? { headRef: p.headRefName } : {}), viewer: d.viewer.login, ...(o.comment ? { comment: d.comment ?? null } : {}), ...(o.ids ? { ids } : {}), ...(pend ? { pending: { id: pend.id, count: pend.comments.totalCount, ...(pend.commit?.oid ? { commit: pend.commit.oid } : {}), ...(drafts.length || pend.body ? { mark: markOf(pend.body ?? '', [...older, ...drafts]) } : {}) } } : {}) }
 }
 
 async function pageAs<T>(gh: GitHub, query: string, vars: Record<string, unknown>, viewer?: string, o?: { noWait: true }): Promise<T> {
@@ -672,6 +672,105 @@ export async function mergeStack(gh: GitHub, ref: PrRef, viewer: string, head: s
   }
 }
 
+type Candidate = {
+  number: number; title: string; headRefOid: string; headRefName: string; baseRefName: string; isCrossRepository: boolean
+  stack: { number: number; size: number } | null
+  stackEntry: { position: number } | null
+}
+
+export async function readStackOffer(gh: GitHub, ref: PrRef, viewer: string): Promise<StackOffer | undefined> {
+  type Data = { repository: { viewerPermission: string; isArchived: boolean; defaultBranchRef: { name: string } | null; pullRequests: Page<Candidate> } | null }
+  const read = (after: string | null) => pageAs<Data>(gh, `query($owner: String!, $repo: String!, $after: String) {
+    viewer { login } repository(owner: $owner, name: $repo) {
+      viewerPermission isArchived defaultBranchRef { name }
+      pullRequests(states: OPEN, first: 100, after: $after) {
+        nodes { number title headRefOid headRefName baseRefName isCrossRepository stack { number size } stackEntry { position } }
+        pageInfo { hasNextPage endCursor }
+      }
+    }
+  }`, { owner: ref.owner, repo: ref.repo, after }, viewer, { noWait: true }).then((data) => data.repository)
+  const repo = await read(null)
+  if (!repo || repo.isArchived || !['ADMIN', 'MAINTAIN', 'WRITE'].includes(repo.viewerPermission)) return
+  const open: Candidate[] = []
+  let scanned = 0
+  for await (const item of nodesOf(async (cursor) => (await read(cursor))!.pullRequests, repo.pullRequests)) {
+    if (!item.isCrossRepository) open.push(item)
+    // shortcut: an incomplete search cannot rule out a fork, allow larger searches if such repositories need a preview.
+    if (++scanned > 1000) return
+  }
+  const current = open.find((item) => item.number === ref.number)
+  if (!current || current.stack) return
+  const make = (item: Candidate) => ({ number: item.number, title: item.title, branch: item.headRefName, head: item.headRefOid, state: 'OPEN' as const })
+  const below: Candidate[] = []
+  const above: Candidate[] = []
+  const seen = new Set([current.number])
+  let item = current
+  while (item.baseRefName !== repo.defaultBranchRef?.name) {
+    const parents = open.filter((other) => other.headRefName === item.baseRefName)
+    if (!parents.length) break
+    if (parents.length !== 1) return
+    const parent = parents[0]!
+    if (seen.has(parent.number) || open.filter((other) => other.baseRefName === parent.headRefName).length !== 1) return
+    seen.add(parent.number)
+    below.unshift(parent)
+    item = parent
+    if (item.stack) break
+  }
+  for (let top = current; ;) {
+    const children = open.filter((other) => other.baseRefName === top.headRefName)
+    if (!children.length) break
+    if (children.length !== 1 || seen.has(children[0]!.number) || children[0]!.stack) return
+    top = children[0]!
+    seen.add(top.number)
+    above.push(top)
+  }
+  const chain = [...below, current, ...above]
+  if (chain.length < 2 || chain.length > 100 || chain.some((part) => open.filter((other) => other.headRefName === part.headRefName).length !== 1)) return
+  if (item.stack && item.stackEntry?.position !== item.stack.size) return
+  const supported = await gh.request(`repos/${ref.owner}/${ref.repo}/stacks?pull_request=${ref.number}&per_page=1`, { noWait: true })
+    .then(() => true, (error: unknown) => {
+      if (error instanceof GhError && error.code === 'notFound') return false
+      throw error
+    })
+  if (!supported) return
+  if (!item.stack) return { base: item.baseRefName, entries: chain.map(make) }
+  const existing = await readStack(gh, { ...ref, number: item.number }, viewer)
+  const top = existing?.entries.at(-1)
+  if (!existing || existing.number !== item.stack.number || top?.number !== item.number || top.branch !== item.headRefName || top.head !== item.headRefOid || existing.entries.length + chain.length - 1 > 100) return
+  return { base: existing.base, entries: [...existing.entries, ...chain.slice(1).map(make)], existing: { number: existing.number, count: existing.entries.length } }
+}
+
+async function createStack(gh: GitHub, ref: PrRef, viewer: string, head: string, shown: StackOffer, through: number): Promise<Applied> {
+  const current = await readStack(gh, ref, viewer)
+  if (current) return { stackChanged: current }
+  if (current === undefined) return { stackOffer: null }
+  const fresh = await readStackOffer(gh, ref, viewer)
+  if (!fresh || JSON.stringify(fresh) !== JSON.stringify(shown)) return { stackOffer: fresh ?? null }
+  const end = fresh.entries.findIndex((part) => part.number === through) + 1
+  const start = fresh.existing?.count ?? 0
+  const selected = fresh.entries.slice(start, end)
+  if (selected.length < (start ? 1 : 2) || selected.find((part) => part.number === ref.number)?.head !== head) return { stackOffer: fresh }
+  const path = `repos/${ref.owner}/${ref.repo}/stacks${fresh.existing ? `/${fresh.existing.number}/add` : ''}`
+  let failure: GhError | undefined
+  let made: { number?: number; pull_requests?: ({ number: number } | null)[] } | undefined
+  try {
+    made = await gh.rest(path, { method: 'POST', write: true, body: { pull_requests: selected.map((part) => part.number) } })
+  } catch (error) {
+    if (error instanceof SyntaxError) failure = new GhError('unknownOutcome', 'create stack')
+    else if (error instanceof GhError && ['invalid', 'unknownOutcome'].includes(error.code)) failure = error
+    else throw error
+  }
+  if (!failure && ((fresh.existing && fresh.existing.number !== made?.number) || !Number.isInteger(made?.number) ||
+      !Array.isArray(made?.pull_requests) || made.pull_requests.some((part) => !Number.isInteger(part?.number)) ||
+      !selected.every((part) => made!.pull_requests!.some((entry) => entry?.number === part.number))))
+    failure = new GhError('unknownOutcome', 'create stack')
+  const expected = fresh.existing?.number ?? made?.number
+  const stack = await readStack(gh, ref, viewer).catch(() => undefined)
+  if (stack && (expected === undefined || expected === stack.number) &&
+      selected.every((part) => stack.entries.some((entry) => entry.number === part.number))) return { stackChanged: stack }
+  throw failure ?? new GhError('unknownOutcome', 'create stack')
+}
+
 /** The account gh uses now. */
 export const viewerNow = (gh: GitHub, options?: { noWait: true }) => gh.graphql<{ viewer: { login: string } }>('query { viewer { login } }', {}, options).then((d) => d.viewer.login)
 
@@ -691,6 +790,7 @@ export type Mutation =
   /** `base`, `methods`: the target and the allowed methods as the person saw them. */
   | { op: 'merge'; method: MergeMethod; base: string; methods: MergeMethod[] }
   | { op: 'mergeStack'; stack: PrStack; method?: MergeMethod }
+  | { op: 'createStack'; offer: StackOffer; through: number }
 type CommentNow = { body: string; state: string }
 
 /** What the person's screen showed when they pressed: every write carries it, and GitHub's state now must still match. */
@@ -727,7 +827,7 @@ const SUBMITTED = { COMMENT: 'COMMENTED', APPROVE: 'APPROVED', REQUEST_CHANGES: 
 /** GitHub right before the write. */
 type Now = { before: Before; pr: PrMeta }
 /** Writes that speak about the diff shown: line writes, submit, merge, and marking a file Viewed (clearing one says nothing of it). */
-const onDiff = (m: Mutation) => m.op === 'thread' || m.op === 'single' || m.op === 'reply' || m.op === 'submit' || m.op === 'merge' || m.op === 'mergeStack' || (m.op === 'viewed' && m.viewed)
+const onDiff = (m: Mutation) => m.op === 'thread' || m.op === 'single' || m.op === 'reply' || m.op === 'submit' || m.op === 'merge' || m.op === 'mergeStack' || m.op === 'createStack' || (m.op === 'viewed' && m.viewed)
 /** The PR now; for edit and delete with the comment in the same query, so its text, the account and the head are one read. For a
  *  reply and a thread, with the ids of the comments where it goes: its own thread's, the draft's. */
 async function prNow(gh: GitHub, ref: PrRef, m: Mutation): Promise<{ pr: PrMeta; comment?: CommentNow | null; ids?: Set<string> }> {
@@ -793,7 +893,7 @@ function changedSince({ expectedHead, diff, pending: saw, viewer }: Seen, { pr, 
 }
 
 /** `saved`: what GitHub answered with, to draw at once; without it the PR has to be read again to show the write. */
-export type Applied = { reconciled?: boolean; pendingId?: string; saved?: Saved; stackResult?: StackMergeResult; stackChanged?: PrStack | null }
+export type Applied = { reconciled?: boolean; pendingId?: string; saved?: Saved; stackResult?: StackMergeResult; stackChanged?: PrStack | null; stackOffer?: StackOffer | null }
 type NewThread = Omit<GhThread, 'comments'> & { comments: { nodes: RawComment[] } }
 const threadSaved = (x?: NewThread): Saved | undefined => (x ? { ...x, comments: x.comments.nodes.map(comment) } : undefined)
 
@@ -809,6 +909,7 @@ export async function mutate(gh: GitHub, ref: PrRef, seen: Seen, m: Mutation): P
   }
   const first = await checked(seen, m)
   const { pr } = first
+  if (m.op === 'createStack') return createStack(gh, ref, seen.viewer, seen.expectedHead, m.offer, m.through)
   if (m.op === 'mergeStack') {
     const result = await mergeStack(gh, ref, seen.viewer, seen.expectedHead, m.stack, m.method)
     return 'changed' in result ? { stackChanged: result.changed } : { stackResult: result }
