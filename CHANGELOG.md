@@ -2,25 +2,28 @@
 
 ## 0.17.0
 
-- **Review and merge stacked pull requests.** Move between layers from the review header. Conversation shows the whole stack, marks which layers are outside this merge, and shows the first known reason a merge is blocked.
+- **Review and merge stacked pull requests.** Switch layers from the review header, or see the whole stack in Conversation, where each row can show a blocker or say that the pull request is outside the merge. Long titles and branch names stay within the list.
 - **Make a stack from related pull requests.** For eligible pull requests, choose **Preview stack** under the merge action. Check the order and target branch, and leave out upper layers before creating or extending the stack.
-- **Find closed pull requests in the sidebar.** Enter a number or GitHub URL, or search the listed projects by text. Open results come first. Filters can also match the pull request’s state, merge date or close date.
-- **See code change as it moves.** **View new place** and **View old place** bring the block along, with added, edited and removed lines changing on the way. Distant jumps to a finding, cited line or file glide the last part of the way and highlight the destination when it has a visible place.
-- **Drag to open and fold skipped lines.** Drag either edge of the blue `@@` band in either direction and reverse to fold. Click an edge to open 20 lines, or use the line-number button to open or fold them all. `Tab` reaches these controls, and the arrow keys move an edge.
-- **Choose which formatting changes to fold or hide.** **Editor settings…** lets you pick the kinds and see an example as you go. Press a folded row again to close it, or press a file’s hidden-line count to show its changes.
-- **White space folds in every language.** This includes indentation that can change what Python or YAML does. Its row says **Only indentation changed**. A Markdown table widened by one longer row can now show just the rows that changed.
+- **Find closed pull requests in the sidebar.** Enter a number or URL for an exact match, or search the listed projects by text with open results before closed ones. Filter by state, merge date or close date.
+- **See code change as it moves.** With reduced motion off, short blocks can show added, edited and removed lines changing as they move. Distant jumps to findings, cited lines or files can also glide into place.
+- **Drag to open and fold skipped lines.** Drag either edge of the blue `@@` band in either direction, then drag back to fold. You can also move an edge with the arrow keys or click it to open up to 20 lines.
+- **Choose which formatting changes to fold or hide.** Pick the kinds in **Editor settings…** and see a preview. Press an expanded row to fold it again, or press a file’s hidden-line count to show its hidden changes.
+- **Reading switches in Editor settings.** The same window brings together **Focus view**, **Who last changed a line** and **Explanations**.
+- **White space folds in every language.** A row marked **Only indentation changed** can include changes to what Python or YAML does. A Markdown table widened by one longer row can now show just the rows that changed.
 - **See where changed exports and packages are used.** With a local clone, a changed export or a package whose version changed or that was removed can show a count of uses outside the pull request. Press the count to see those places first.
-- **Follow imports to stylesheets and other text files.** Go to Definition follows supported imports, including stylesheet and SVG aliases from the project’s TypeScript settings. It can also take a CSS module class to its rules. SCSS, Less, MDX, Vue and SVG have syntax colors.
+- **Follow imports to stylesheets and other text files.** Go to Definition follows supported imports, including stylesheet and SVG aliases, and takes CSS module classes to their rules. SCSS, Less, MDX, Vue and SVG have syntax colors.
 - **See when a type lookup is working.** A slow hover shows that it is looking up the type. If the reviewed commit is missing, a type or definition lookup can fetch that commit from GitHub.
-- **Track review progress in the header.** See decisions, waiting findings and files viewed with the list closed. A sent review shows **Done** when its fixes and replies are in, and offers another review. Unanswered questions can be retried.
+- **Track review progress in the header.** See decisions and findings waiting for the agent with the list closed. The Files panel counts pull request files marked **Viewed**.
+- **See when a sent review is done.** Once its fixes and replies are in, the header shows **Done** and offers another review. Use **Retry** after two minutes if questions are still unanswered, the agent has stopped and there are no new decisions to send.
 - **See progress while Verdict looks for repeated review remarks.** **Review skills** shows the current step and elapsed time, then the count of suggestions and a link to the proposal when one is ready.
-- **Clearer comment and question boxes.** Close a new box with the top-right ×. A GitHub thread keeps the question to the agent separate from the reply. Your comments have edit and delete icons, and deleting asks you to confirm.
+- **Clearer comment and question boxes.** Close a new box with the top-right ×, and ask the agent from a separate box in a GitHub thread. Your comments have edit and delete icons, and deleting asks you to confirm.
 - **Orca controls in more places.** Menu and fold icons, text buttons, skill chips and card controls use Orca’s look. A handle and labels make the two sides of an image swipe easier to tell apart.
 - Fixed skipped lines opening as blank rows. They open once the file text is ready. If the text can’t be read, the band stays folded and says why.
-- Fixed the caret returning to the wrong line after closing a comment whose line a new commit removed. It returns to the next visible line at that place.
+- When a new commit removes the line for an open comment, closing the box uses nearby lines to restore the caret.
 - Fixed the reading position moving when a thread folds in Split. New comment and question boxes take the keyboard as soon as their fields are ready.
 - Fixed Storybook image builds on macOS when Yarn finds a `.yarnrc.yml` in the home folder. If a checkout disappears during a package copy, Verdict tries another copy or installs the packages for the build.
-- Fixed reopening the agent picker right after `Esc`. OpenCode 2 starts with its terminal default.
+- Fixed reopening the agent picker right after `Esc`. The picker leaves out OpenCode 2 chat models and uses the terminal default.
+- The cost estimate stays hidden while it rounds to $0.00.
 - Verdict skips folders inside known review checkouts when looking for programs on `PATH`.
 - **Orca keeps your approval from 0.16.0.** Access, settings, shortcuts, commands, hooks, tools and the minimum Orca version stay the same. The description of the cursor’s usages setting now mentions uses outside the pull request.
 
