@@ -49,8 +49,8 @@ import { appearDialog } from './appear'
 import { wireTips } from './tip'
 import { orcaCss } from '../vendor/orca-ui/orca-ui.js'
 import { clearBar, showBar } from './bar'
-import { drawSlot } from './review-root'
-import { mountReviewSlots } from './ui'
+import { drawLayers, drawSlot } from './review-root'
+import { mountReviewSlots, Own } from './ui'
 import { clearHeader, showHeader } from './header'
 import { drawAway, type LostText, showHint } from './hint'
 import { againBusy, bindKeys, carryCardHeights, lastHandoff, listenHandoff, openFinish, offersAgain, updateQuestionFeedback } from './cards'
@@ -2570,13 +2570,9 @@ function renderReview() {
   // Before the diff: its text box is one of those drawAway asks for.
   const openingFinish = mode.kind === 'finish' && !slots.overlay.querySelector('.summary')
   if (mode.kind === 'finish') dropWindow() // Orca's command opens it over the window, which must not come back still recording
-  const over = [mode.kind === 'finish' ? finishDialog(r) : windowDialog(), hub.overlay()].filter((x): x is HTMLElement => !!x)
-  // A window (window.tsx) is one element, kept attached: its focus and scroll stay.
-  const dialogs = (of: Iterable<Element>) => Array.from(of, (x) => x.firstElementChild?.className)
-  const shown = dialogs(slots.overlay.children)
-  closeReviewLoadError()
-  if (over.length !== slots.overlay.childElementCount || over.some((x, i) => x !== slots.overlay.children[i])) slots.overlay.replaceChildren(...over)
-  dialogs(over).forEach((x, i) => shown.includes(x) || appearDialog(over[i]!))
+  const shown = Array.from(slots.overlay.children, (x) => x.firstElementChild?.className)
+  drawLayers(slots.overlay, [mode.kind === 'finish' ? finishDialog(r) : windowDialog(), hub.overlay()])
+  for (const x of slots.overlay.children) if (!shown.includes(x.firstElementChild?.className)) appearDialog(x as HTMLElement)
   // Monaco needs the visible diff width before swapping models or laying out its zones.
   if (!diffEl.hidden) {
     const settle = keepTopFile(r)
@@ -2647,19 +2643,10 @@ setInterval(() => {
 }, 30_000)
 document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && tickCommentTimes())
 
-let reviewLoadError = false
-function closeReviewLoadError() {
-  if (!reviewLoadError) return
-  drawSlot(slots.overlay, null)
-  reviewLoadError = false
-}
 function renderError(errors: string[], retry?: () => void) {
   closeOpenForm()
   clearHeader()
   clearBar()
-  closeReviewLoadError()
-  slots.overlay.replaceChildren()
-  reviewLoadError = true
   drawSlot(slots.overlay, jsx(ReviewLoadError, { errors, retry }))
 }
 
@@ -2999,13 +2986,12 @@ function show(result: ParseResult, same = false) {
       // The form covers the page, whose own <main> is still there: render() gives it back.
       coverPage(true)
       closeOpenForm()
-      closeReviewLoadError()
       if (isCommit) {
         const tab = commitTab(text)
-        return void (tab.isConnected || slots.overlay.replaceChildren(tab))
+        return void (tab.isConnected || drawSlot(slots.overlay, jsx(Own, { el: tab })))
       }
       const form = hub.openForm(emptyLauncher ? '{}' : text), was = slots.overlay.firstElementChild?.className
-      slots.overlay.replaceChildren(form)
+      drawSlot(slots.overlay, jsx(Own, { el: form }))
       if (form.matches('.overlay') && form.className !== was) appearDialog(form, form.querySelector<HTMLElement>('.gh-open') ?? undefined)
       return
     }

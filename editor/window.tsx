@@ -7,6 +7,7 @@ import { t } from '../src/i18n'
 import { h } from './diff'
 import { Icon } from './icons'
 import { render } from './main'
+import { Own } from './ui'
 
 type Shown = {
   /** A `<Window>`. */
@@ -15,11 +16,11 @@ type Shown = {
   key?(e: KeyboardEvent): boolean
   dropped?(): void
 }
-let open: { shown: Shown; el: HTMLElement; root: Root } | undefined
+let open: { shown: Shown; el: HTMLElement; own: ReactNode; root: Root } | undefined
 
 export function openWindow(shown: Shown) {
   const el = h('div', { class: 'overlay' })
-  open = { shown, el, root: createRoot(el) }
+  open = { shown, el, own: <Own el={el} />, root: createRoot(el) }
   render()
 }
 /** Without a redraw: the finish dialog takes its place (render). */
@@ -35,10 +36,10 @@ function close() {
   document.querySelector<HTMLElement>('.ac-gear')?.focus()
 }
 export const drawWindow = () => flushSync(() => open?.root.render(open.shown.draw()))
-/** For render(). */
-export function windowDialog(): HTMLElement | undefined {
+/** For render(): the same node while it is open, so a redraw leaves the element in its place. */
+export function windowDialog(): ReactNode {
   drawWindow()
-  return open?.el
+  return open?.own
 }
 
 /** `head` stays in place above `children`, which scroll. */

@@ -7,16 +7,14 @@ import { coded, t, text as textOf } from '../src/i18n'
 import { busy, desk, deskOf, draftOf, focusMerge, freshen, goToUnsent, h, host, load, mergeBlock, mergedHere, mergeHere, settling, shortSha, shownStackPreview, snapshotHead, unsentHere, write } from './github'
 import { Icon } from './icons'
 import { StackList } from './stack'
-import { Btn, BusyBtn, drawIn, drawOver, dropDraw, type ReactElement, TextBox } from './ui'
+import { drawSlot, dropSlot } from './review-root'
+import { Btn, BusyBtn, Own, type ReactNode, TextBox } from './ui'
 
-const inOverlay = (dialog: ReactElement) => {
-  const el = h('div', { class: 'overlay' })
-  drawIn(el, dialog)
-  return el
-}
+let made = 0
+const inOverlay = (dialog: ReactNode) => <div key={++made} className="overlay">{dialog}</div>
 
 /** One question before a merge, which cannot be taken back. */
-function mergeDialog(): HTMLElement | null {
+function mergeDialog(): ReactNode {
   const on = desk
   const { method, base, head, methods } = on.merging!
   const pr = load!.pr
@@ -51,7 +49,12 @@ function mergeDialog(): HTMLElement | null {
   const facts = !info ? '' : [t('gh.merge.checks', { n: info.checks.passed }), info.checks.running ? t('gh.merge.running', { n: info.checks.running }) : '', t('gh.merge.approvals', { n: info.approvals }), info.block?.why === 'conflicts' || info.block?.why === 'checking' ? '' : t('gh.merge.noConflicts')].filter(Boolean).join(' · ')
   const title = t(`gh.merge.title.${method}`, { n: pr.number })
   const was = document.activeElement?.closest('.gh-merge') ? (document.activeElement as HTMLElement).dataset.anchor : undefined
-  const el = inOverlay(
+  // Cancel has the focus first: the Enter that opened this, still held down, must not merge.
+  queueMicrotask(() => {
+    const at = was && document.querySelector<HTMLButtonElement>(`.gh-merge [data-anchor="${was}"]`)
+    ;(at || document.querySelector<HTMLElement>('.gh-merge [data-anchor="merge.cancel"]'))?.focus()
+  })
+  return inOverlay(
     <div className="gh gh-submit gh-merge" role="dialog" aria-modal="true" aria-label={title} aria-describedby="gh-merge-facts" onKeyDown={(e) => {
       e.stopPropagation()
       if (e.key === 'Escape') close()
@@ -84,19 +87,18 @@ function mergeDialog(): HTMLElement | null {
       </div>
     </div>
   )
-  // Cancel has the focus first: the Enter that opened this, still held down, must not merge.
-  queueMicrotask(() => {
-    const at = was && el.querySelector<HTMLButtonElement>(`[data-anchor="${was}"]`)
-    ;(at || el.querySelector<HTMLElement>('[data-anchor="merge.cancel"]'))?.focus()
-  })
-  return el
 }
 
-let stackDialog: HTMLElement | undefined
+/** One element while it is open, and the same node of React's, so a redraw leaves it in its place. */
+let stackDialog: { el: HTMLElement; own: ReactNode } | undefined
 function stackPreview(view: NonNullable<ReturnType<typeof shownStackPreview>>) {
-  const el = stackDialog ??= h('div', { class: 'overlay gh-modal stack-overlay' })
+  if (!stackDialog) {
+    const el = h('div', { class: 'overlay gh-modal stack-overlay' })
+    stackDialog = { el, own: <Own el={el} /> }
+  }
+  const { el, own } = stackDialog
   const focus = document.activeElement?.closest('.stack-dialog') ? (document.activeElement as HTMLElement).dataset.anchor : undefined
-  drawOver(el, <PortalContainerContext value={el}>
+  drawSlot(el, <PortalContainerContext value={el}>
     <Dialog open><DialogContent className="gh gh-submit gh-open stack-dialog" surface="opaque-panel" overlayClassName="gh-open-scrim" showCloseButton={false}
       aria-modal="true" aria-labelledby="stack-title" aria-describedby="stack-intro stack-effects"
       onOpenAutoFocus={(event) => event.preventDefault()}
@@ -120,16 +122,16 @@ function stackPreview(view: NonNullable<ReturnType<typeof shownStackPreview>>) {
     const button = focus && [...el.querySelectorAll<HTMLElement>('button')].find((node) => node.dataset.anchor === focus && !node.hasAttribute('disabled'))
     ;(button || el.querySelector<HTMLElement>('[data-anchor="stack.cancel"]'))?.focus({ preventScroll: true })
   })
-  return el
+  return own
 }
 
 const armKey = () => (load?.pr.pending ? JSON.stringify(load.pr.pending) : '')
 /** The dialog that is open, in its overlay: a new one each draw. */
-export function overlay(): HTMLElement | null {
+export function overlay(): ReactNode {
   const stack = !desk.merging && shownStackPreview()
   if (stack) return stackPreview(stack)
   if (stackDialog) {
-    dropDraw(stackDialog)
+    dropSlot(stackDialog.el)
     stackDialog = undefined
   }
   if (desk.merging) return mergeDialog()
@@ -143,7 +145,7 @@ export function overlay(): HTMLElement | null {
     : void write(on, 'submit', { op: 'submit', event: desk.submitEvent, body: draftOf('submit') }, 'submit', () => (on.submitOpen = false))
   const close = () => ((desk.submitOpen = false), host.render())
   const armed = desk.discardArmed === armKey()
-  const el = inOverlay(
+  return inOverlay(
     <div className="gh gh-submit" role="dialog" aria-modal="true" aria-label={t('gh.submitTitle')} aria-describedby={unsent.length ? 'gh-submit-unsent' : undefined} onKeyDown={(e) => {
       if (e.key === 'Escape') close()
       e.stopPropagation()
@@ -151,7 +153,7 @@ export function overlay(): HTMLElement | null {
       <h2>{t('gh.submitTitle')}</h2>
       <p className="gh-hint">{pending ? t('gh.submitPending', { n: pending }) : t('gh.submitNoPending')}</p>
       {unsent.length > 0 && <div className="gh-banner warn"><span id="gh-submit-unsent">{t('gh.submitUnsent', { n: unsent.length })}</span><Btn className="btn sm" data-anchor="submit.unsent" onClick={() => goToUnsent(unsent[0]!)}>{t('gh.submitUnsentShow')}</Btn></div>}
-      <TextBox box="submit" placeholder={t('gh.submitPlaceholder')} onSubmit={submit} onEscape={close} />
+      <TextBox box="submit" anchor="submit.text" placeholder={t('gh.submitPlaceholder')} onSubmit={submit} onEscape={close} />
       <div className="gh-radios" role="radiogroup">
         {(['COMMENT', 'APPROVE', 'REQUEST_CHANGES'] as const).map((ev) => (
           <label key={ev} className="gh-radio">
@@ -179,6 +181,4 @@ export function overlay(): HTMLElement | null {
       </div>
     </div>
   )
-  el.querySelector('textarea')!.dataset.anchor = 'submit.text'
-  return el
 }

@@ -6,7 +6,7 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 
 ## What every zone relies on
 
-`render()` in `editor/main.ts` draws all zones again. The review root (`editor/review-root.tsx`) owns the body layout and draws the header, reading order, hint, list, bottom bar and load error through portals into the existing slots. Each portal commits where the caller needs its DOM for focus, scroll or measurement. When a slot throws during a React draw, the other slots stay mounted and the failed slot tries again on its next draw. Monaco still owns its editor elements and the open forms and dialogs keep their own mounts. Around that:
+`render()` in `editor/main.ts` draws all zones again. The review root (`editor/review-root.tsx`) owns the body layout and draws the header, reading order, hint, list, bottom bar, dialogs and load error through portals into the existing slots. Each portal commits where the caller needs its DOM for focus, scroll or measurement. When a slot throws during a React draw, the other slots stay mounted and the failed slot tries again on its next draw. Two dialogs over each other fail and recover apart too. Monaco still owns its editor elements. The windows of `window.tsx`, the popovers on the page itself and the Open PR form keep their own mounts. Around that:
 
 | Promise | Kept by | Scene |
 | --- | --- | --- |
@@ -98,7 +98,7 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 
 ## Dialogs
 
-- **Drawn by:** React, `finishDialog` in `finish.tsx` (finish; each draw makes its elements anew, as before the move), `overlay` in `pr-dialogs.tsx` (submit and merge, a new dialog in a new overlay each draw), and the Open PR form (`openForm`), which runs without a review. The load failure alert also runs without a review and draws its errors and optional Retry button in React.
+- **Drawn by:** React, `finishDialog` in `finish.tsx` (finish; each draw makes its elements anew, as before the move), `overlay` in `pr-dialogs.tsx` (submit and merge, a new dialog in a new overlay each draw; the stack preview, one element while it is open), and the Open PR form (`openForm`), which runs without a review. The load failure alert also runs without a review and draws its errors and optional Retry button in React.
 - **Keys:** finish: `Enter` only on the main button (hand over, also with files unchecked; the next finding while one is undecided), `↑` and `↓` in the file list, `Esc`, `⌘↵`. Submit: `⌘↵`, `Esc`. Merge: `⌘↵`, `Esc`.
 - **Focus:** merge opens on **Cancel**, so the `Enter` that opened it, still held down, does not merge; it does not close while the merge is on its way. Finish opens on its next step (`data-autofocus`) and gives the focus back on close. `Tab` stays inside.
 - **Unsent:** the submit dialog counts the comments, replies and edits that were written but not sent; **View comment** closes it, keeps its text and verdict, and goes to the first one.
