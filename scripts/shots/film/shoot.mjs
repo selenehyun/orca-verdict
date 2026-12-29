@@ -1,4 +1,3 @@
-// Shoot the demo from the current editor with seeded worker and GitHub replies.
 import { readFileSync, writeFileSync } from 'node:fs'
 import './register.mjs'
 import { join } from 'node:path'
@@ -46,7 +45,7 @@ async function screen(data, run, { w = 700, h = 1500, list = false, rec, extra =
     return r.width && r.height ? [r.x, r.y, r.width, r.height] : null
   })()`)
   const save = (name, marks) => writeFileSync(join(out, `${name}.json`), JSON.stringify(marks))
-  /** spots: buttons for the pointer. rows: every line of code and every head of a file, by which two pictures are laid over each other. */
+  // The compositor aligns shots by file headers and code rows.
   const snap = async (name, spots = {}, { rest = true, text = [] } = {}) => {
     for (const words of text) await until(`document.body.innerText.includes(${JSON.stringify(words)})`, `${name}: required text "${words}"`)
     const keys = await p.ev(`[...document.querySelectorAll('kbd, [data-anchor="bar.send"] > .inline-flex')].some((e) => e.checkVisibility())`)
@@ -61,7 +60,6 @@ async function screen(data, run, { w = 700, h = 1500, list = false, rec, extra =
       const [x, y, width, height] = m.spots[k]
       if (x + width / 2 < 0 || x + width / 2 >= w || y + height / 2 < 0 || y + height / 2 >= h) throw new Error(`${name}: ${k} is outside the shot`) }
     save(name, m)
-    console.log(name, w, h, JSON.stringify(m.spots), rows.length)
     return m
   }
   try {

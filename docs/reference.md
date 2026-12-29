@@ -1098,13 +1098,13 @@ PERSIST=1 node scripts/shots/real.mjs quiet sample.orcareview unified tabswitch 
 
 #### Shoot the demo film
 
-Run `sh scripts/shots/film.sh --shoot` from the repository root with Node 24, Chrome and ImageMagick. It builds the editor, shoots the seeded English review and builds the composition in `.shots/film/`. The held frames in `.shots/film/holds/` show what the camera sees.
+Run `sh scripts/shots/film.sh --shoot` from the repository root with Node 24, Chrome and ImageMagick. It shoots the seeded review and saves representative frames in `.shots/film/holds/`.
 
-Once the **film** workflow is on `main`, a maintainer can run it by hand from Actions. The `ref` input selects the filmed checkout. Use a reviewed branch, tag or commit.
+Once **film** is on `main`, run it from Actions with a reviewed branch, tag or commit as the filmed `ref`.
 The demo artifact includes the 1920 × 1080 film at 60 fps, a 1280 px preview, a poster and a contact sheet.
 The seeded review and timeline repeat. Tool versions can change pixels or encoding. The output records the filmed commit and Chrome version. The pages that are filmed load nothing from the network.
 
-Shoot it again before a release that changes a screen in the film. Compare the contact sheet to the approved film, then play the preview at speed. Look at the button under the pointer, the code and text inside each crop, and the motion between shots. The command stops on missing targets or required text, an out-of-frame target, or an invalid render.
+Shoot it again before a release that changes a screen in the film. Compare the contact sheet and play the preview at speed to check pointer targets, crops and motion. The command stops on missing targets or required text, an out-of-frame target, or an invalid render.
 
 The agent terminal and pointer are drawn. The GitHub thread, example image pair and worker replies use seeded data. The top tab strip is drawn until a real crop arrives. Put that crop at `scripts/shots/film/orca-tab.png`, 1776 × 68 px, aligned to the left edge of the stage at (72, 212) in the film. Replace it when the Orca chrome changes. The shoot logs the date of the crop's last commit and its age in days.
 
