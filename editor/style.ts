@@ -573,10 +573,16 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 .screens-make > pre { display: flex; flex-direction: column-reverse; max-height: 160px; overflow: auto; margin: 0 0 8px; padding: 8px 12px; border-radius: var(--orca-radius); background: var(--well); font: 11px/1.5 var(--code-font); white-space: pre-wrap; overflow-wrap: anywhere; }
 .screens-frame { background: repeating-conic-gradient(#fff 0 25%, #d0d0d4 0 50%) 0 0 / 16px 16px; /* style-ok: under the clear parts of a picture, the same in both themes, as GitHub has it */ position: relative; width: min(100%, var(--w), calc(var(--screens-h) * var(--ratio))); aspect-ratio: var(--ratio); }
 .screens-frame img { position: absolute; top: 0; left: 0; }
+.screens-compare { flex-wrap: nowrap; }
 .screens-compare .screens-name { flex-basis: 0; block-size: 1lh; }
 .screens-position { align-self: center; padding: 0 5px; white-space: nowrap; }
 @container (max-width: 620px) {
-  .screens-compare .screens-name { flex-basis: 100%; }
+  /* Title and Open wide keep both rows occupied even without comparison controls. */
+  .screens-compare { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: repeat(2, var(--ctl-h)); }
+  .screens-compare > .screens-step { grid-area: 1 / 2; justify-self: end; }
+  .screens-compare > .segmented { grid-area: 2 / 1; justify-self: start; max-width: 100%; box-sizing: border-box; }
+  .screens-compare .seg { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .screens-compare > .btn { grid-area: 2 / 2; justify-self: end; }
 }
 .screens-switch { gap: 6px; }
 .screens-pair > figure { padding-top: 4px; }
