@@ -2728,9 +2728,13 @@ async function readStackHere() {
   if (run !== stackLoad || key !== stackKey()) return
   const previous = stackRead
   stackRead = { key, ...(('error' in got && previous?.key === key) ? previous : {}), ...got }
-  if (['pending', 'enqueued'].includes(stackRead.result?.status ?? '') || stackRead.stack?.queued) stackTimer = window.setTimeout(() => void readStackHere(), 5_000)
+  if (!document.hidden && (['pending', 'enqueued'].includes(stackRead.result?.status ?? '') || stackRead.stack?.queued)) stackTimer = window.setTimeout(() => void readStackHere(), 5_000)
   if (JSON.stringify(previous) !== JSON.stringify(stackRead)) host.render()
 }
+document.addEventListener('visibilitychange', () => {
+  clearTimeout(stackTimer)
+  if (!document.hidden && stackHere()) void readStackHere()
+})
 function stackMergeView() {
   const current = stackHere()
   const stack = current?.stack

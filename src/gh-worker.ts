@@ -805,9 +805,10 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
       const gh = new GitHub(ghExec(e.cwd ?? [e.checkout]))
       const stackKey = JSON.stringify([viewer, lockOf(e.ref)])
       const known = stackMerges.get(stackKey)
-      if (known?.result.uuid) {
-        const next = await pollStackMerge(gh, e.ref, known.result.uuid).catch(() => undefined)
-        if (next && stackMerges.get(stackKey) === known) known.result = next
+      const uuid = known?.result.uuid
+      if (uuid) {
+        const next = await pollStackMerge(gh, e.ref, uuid).catch(() => undefined)
+        if (next && known?.result.uuid === uuid && stackMerges.get(stackKey) === known) known.result = next
       }
       const stack = await readStack(gh, e.ref, viewer)
       const current = stack?.entries.find((item) => item.number === e.ref.number)

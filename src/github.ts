@@ -606,7 +606,7 @@ export async function readStack(gh: GitHub, ref: PrRef, viewer: string): Promise
   const layer = ordered.findIndex((entry) => entry.pullRequest?.number === ref.number)
   if (layer < 0 || ordered.length !== raw.size || ordered.some((entry, index) => !entry.pullRequest || entry.position !== index + 1)) throw new GhError('mergePolicy', raw.baseRefName)
   const current = ordered[layer]!.pullRequest!
-  const queue = current.isMergeQueueEnabled === true
+  const queue = current.isMergeQueueEnabled === true || ordered[0]?.pullRequest?.isMergeQueueEnabled === true
   const allowed = { MERGE: repo.mergeCommitAllowed, SQUASH: repo.squashMergeAllowed, REBASE: repo.rebaseMergeAllowed }
   const methods = queue ? [] : MERGE_METHODS.filter((method) => allowed[method] === true)
   const method = methods.find((method) => method === repo.viewerDefaultMergeMethod) ?? methods[0]
