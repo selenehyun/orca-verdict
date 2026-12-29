@@ -95,7 +95,7 @@ export async function scene({ ev, cdp, click, key, sleep, mode, logs }) {
   }
   if (kind === 'wheel') {
     // Reuse the reverse journey between interruptions so each uses a real button.
-    for (const action of ['error', 'wheel', 'again', 'key', 'click', 'resize', 'hidden', 'revision']) {
+    for (const action of ['error', 'wheel', 'again', 'key', 'click', 'resize', 'hidden', 'hidden-wait', 'revision']) {
       if (action === 'error') await ev(`(() => {
         const replace = Element.prototype.replaceChildren
         Element.prototype.replaceChildren = function (...nodes) {
@@ -115,6 +115,16 @@ export async function scene({ ev, cdp, click, key, sleep, mode, logs }) {
       if (action === 'click') await click(left + 20, top + 200)
       if (action === 'again') await press(to)
       if (action === 'resize') await cdp('Emulation.setDeviceMetricsOverride', { width: width - 30, height: 900, deviceScaleFactor: 1, mobile: false })
+      if (action === 'hidden-wait') await ev(`(() => {
+        // Background tabs stop receiving frames. Hide after a wheel already removed the picture.
+        const frame = window.requestAnimationFrame
+        window.requestAnimationFrame = () => 0
+        dispatchEvent(new WheelEvent('wheel'))
+        window.__cleanBeforeHidden = !${moving}
+        Object.defineProperty(document, 'hidden', { value: true, configurable: true })
+        document.dispatchEvent(new Event('visibilitychange'))
+        window.requestAnimationFrame = frame
+      })()`)
       if (action === 'hidden') await ev("Object.defineProperty(document, 'hidden', { value: true, configurable: true }); document.dispatchEvent(new Event('visibilitychange'))")
       if (action === 'revision') await ev(`window.__replace(${JSON.stringify(JSON.stringify({
         ...existing, findings: [], files: fixture(kind), repo: { ...existing.repo, head: 'b'.repeat(40), headSha: 'b'.repeat(40) }
@@ -126,7 +136,8 @@ export async function scene({ ev, cdp, click, key, sleep, mode, logs }) {
       }
       await clean(action === 'again' ? from : to)
       if (action === 'error') assert.equal(await ev('window.__travelError'), true)
-      if (action === 'hidden') await ev("delete document.hidden; document.dispatchEvent(new Event('visibilitychange'))")
+      if (action === 'hidden-wait') assert.equal(await ev('window.__cleanBeforeHidden'), true)
+      if (action === 'hidden' || action === 'hidden-wait') await ev("delete document.hidden; document.dispatchEvent(new Event('visibilitychange'))")
       if (action !== 'again') {
         await press(to)
         await clean(from)
@@ -235,5 +246,16 @@ export async function scene({ ev, cdp, click, key, sleep, mode, logs }) {
     const a = await pixels(${JSON.stringify(handover)}), b = await pixels(${JSON.stringify(landed)})
     return a.reduce((n, x, i) => n + (x !== b[i]), 0)
   })()`), 0, 'exact hand-over to the real block')
+  if (mode === 'split') {
+    await press(to)
+    await wait(started)
+    await cdp('Emulation.setDeviceMetricsOverride', { width: 680, height: 900, deviceScaleFactor: 1, mobile: false })
+    await clean(from)
+    assert.equal(await ev(`${from}.closest('.moved-layer').classList.contains('split')`), false)
+    assert.ok(await ev(`(() => {
+      const b = ${from}.getBoundingClientRect(), view = ${pane}.getBoundingClientRect()
+      return b.top >= view.top && b.bottom <= view.bottom
+    })()`), 'the real heading has focus in Unified after crossing the split threshold')
+  }
   assert.deepEqual(logs.filter(line => line.startsWith('EXC')), [])
 }

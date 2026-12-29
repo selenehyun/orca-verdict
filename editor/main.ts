@@ -38,7 +38,7 @@ import { refreshBehaviorWidgets, applyTheme, backToBox, colour, DIFF_PAD, fileFo
 import { type FormKind, KINDS } from '../src/form-spans'
 import { foldAgain, hiddenLines, openForm, rowsIn, shownFile, standIns } from './forms'
 import { addLive, askLive, cachedFileText, fixPending, focusCurrent, costKey, keepRemovedAgentQuestions, hasStop, layoutWalk, leaveReview, leaveWalk, delta, pendingAgentRequests, questionOf, dropFailedChecks, gh, listenExplain, live, type Live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, stopKey, stopNow, trailFile, walk, openAnswerWalk, readCitation, walkAtShownStop, walkFinding, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
-import { drawRest, drawSeen, undrawn } from './diff'
+import { drawRest, drawSeen, redrawFile, undrawn } from './diff'
 import { showFileCode } from './preview'
 import { modKey } from '../src/cursor/geometry'
 import { commitTab, drawTab, wireCommitTab } from './commit-tab'
@@ -3147,10 +3147,14 @@ onFrame('explain.live', ({ requestId, answer, step, progress }) => {
 })
 // Width changes (window, list toggled) re-lay the editors; done a frame later so layout never loops.
 let resizeFrame = 0
+let laidOutWidth = innerWidth
+let laidOutDiffWidth = 0
+let resizeVersion = 0
 let wasHidden = false
 const diffResize = new ResizeObserver(() => {
   cancelAnimationFrame(resizeFrame)
   resizeFrame = requestAnimationFrame(() => {
+    resizeFrame = 0
     // Orca hid the tab (display:none, 0 wide): keep the last layout, and the place, for when it shows again.
     if (!innerWidth) return void ((wasHidden = true), hideTypeHover(), composed(), released())
     const roomy = splitRoom()
@@ -3163,6 +3167,9 @@ const diffResize = new ResizeObserver(() => {
       hub.resume()
     }
     wasHidden = false
+    laidOutWidth = innerWidth
+    laidOutDiffWidth = diffEl.clientWidth
+    resizeVersion++
     if (diffEl.clientHeight && resumeFarTravel) {
       const resume = resumeFarTravel
       resumeFarTravel = undefined
@@ -3279,12 +3286,14 @@ export function travelToLine(path: string, side: 'old' | 'new', line: number, ar
   const head = (r?: Review) => r?.github?.headSha ?? readHead(r?.repo)
   const revision = head(source)
   const open = () => {
-    const drawn = moved && !walk ? lineAt(ref, true)?.s : undefined
-    if (drawn?.diffed && !drawn.stale && !showFileCode(path) && !openForm(path, side, line)) {
+    const section = moved && !walk ? sections.get(path) : undefined
+    if (section && !section.host.hidden && (undrawn.has(path) || (section.diffed && !section.stale))
+      && !showFileCode(path) && !openForm(path, side, line)) {
       hub.closeWide()
       endRestore()
       currentLine = { file: path, line }
     } else openLine(path, side, line)
+    if (moved && undrawn.has(path)) redrawFile(path)
     ensureTarget(ref)
   }
   const ready = () => {
@@ -3306,8 +3315,10 @@ export function travelToLine(path: string, side: 'old' | 'new', line: number, ar
   let frozen = false
   let arriveOnly = false
   let animated = false
+  let rendered: { top: number; layout: number; editor: LineAt['s']['editor'] } | undefined
   let frame = 0
   let timer = 0
+  let landUntil = moved.pressed + 6000
   const { overflowAnchor, opacity } = diffEl.style
   const clean = () => {
     picture?.cleanup()
@@ -3331,23 +3342,29 @@ export function travelToLine(path: string, side: 'old' | 'new', line: number, ar
   const selector = `[data-anchor="${CSS.escape(moved.label)}"]`
   const target = () => {
     const at = ready()
-    if (!at || walk || diffEl.hidden) return
-    let button = at.s.host.querySelector(selector)
+    if (!at || walk || diffEl.hidden || !diffEl.clientHeight) return
+    let button = at.s.host.querySelector<HTMLElement>(selector)
     if (!button) {
       showMoves(path)
       button = at.s.host.querySelector(selector)
     }
     const row = button?.closest<HTMLElement>('.moved-title')
-    const want = row && screenTop !== undefined
-      ? diffEl.scrollTop + at.s.track.getBoundingClientRect().top + parseFloat(row.style.top) - screenTop
-      : scrollFor(at.s, at.top())
-    return { at, to: Math.max(0, Math.min(want, diffEl.scrollHeight - diffEl.clientHeight)) }
+    if (!row || !button) return
+    const top = at.s.track.getBoundingClientRect().top + parseFloat(row.style.top)
+    const want = screenTop === undefined
+      ? scrollFor(at.s, top, row.offsetHeight)
+      : diffEl.scrollTop + top - Math.min(screenTop, diffEl.getBoundingClientRect().bottom - row.offsetHeight)
+    return { at, button, to: Math.max(0, Math.min(Math.round(want), diffEl.scrollHeight - diffEl.clientHeight)) }
   }
   const scroll = ({ at, to }: NonNullable<ReturnType<typeof target>>) => {
+    if (rendered && rendered.editor === at.s.editor && rendered.layout === resizeVersion && rendered.top === to && diffEl.scrollTop === to) return
     diffEl.scrollTop = to
     syncScroll(at.s)
-    at.s.editor!.getOriginalEditor().render(true)
+    const old = at.s.editor!.getOriginalEditor()
+    // A zero-width original editor contributes no visible gutter.
+    if (at.s.split || old.getDomNode()?.getBoundingClientRect().width) old.render(true)
     at.s.editor!.getModifiedEditor().render(true)
+    rendered = { top: diffEl.scrollTop, layout: resizeVersion, editor: at.s.editor }
   }
   const later = (fn: FrameRequestCallback) => {
     if (document.hidden) timer = window.setTimeout(() => fn(performance.now()), 50)
@@ -3355,13 +3372,22 @@ export function travelToLine(path: string, side: 'old' | 'new', line: number, ar
   }
   const finish = () => {
     clean()
-    if (!valid() || walk || performance.now() - moved.pressed > 6000) return cancel()
+    if (!valid() || walk || (!document.hidden && performance.now() > landUntil)) return cancel()
     try {
+      if (resizeFrame || laidOutWidth !== innerWidth || laidOutDiffWidth !== diffEl.clientWidth) return later(finish)
       const place = target()
       if (!place) return later(finish)
+      scroll(place)
+      const button = place.button
+      button.closest<HTMLElement>('.moved-title')!.style.visibility = ''
+      const view = diffEl.getBoundingClientRect(), box = button.getBoundingClientRect()
+      if (!box.height || box.top < view.top || box.bottom > view.bottom) {
+        screenTop = undefined
+        return later(finish)
+      }
       if (!animated) arriving(place.at)
-      if (!animated || arriveOnly || diffEl.scrollTop !== place.to) scroll(place)
       cancel()
+      button.focus({ preventScroll: true })
       moved.done()
     } catch (error) {
       cancel()
@@ -3370,7 +3396,7 @@ export function travelToLine(path: string, side: 'old' | 'new', line: number, ar
   }
   function interrupt() {
     if (!valid()) return cancel()
-    if (arriveOnly || taken.signal.aborted) return
+    if (taken.signal.aborted) return
     arriveOnly = true
     cancelAnimationFrame(frame)
     clearTimeout(timer)
@@ -3390,7 +3416,7 @@ export function travelToLine(path: string, side: 'old' | 'new', line: number, ar
     console.warn('Could not prepare moved code', error)
     interrupt()
   }
-  if (arriveOnly || taken.signal.aborted) return
+  if (taken.signal.aborted) return
   for (const type of ['keydown', 'wheel', 'pointerdown', 'click', 'resize'] as const) {
     addEventListener(type, (e) => {
       interrupt()
@@ -3400,29 +3426,29 @@ export function travelToLine(path: string, side: 'old' | 'new', line: number, ar
       }
     }, { capture: true, passive: type !== 'keydown', signal: taken.signal })
   }
-  document.addEventListener('visibilitychange', () => { if (document.hidden) interrupt() }, { signal: taken.signal })
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) landUntil = performance.now() + 6000
+    if (document.hidden || arriveOnly) interrupt()
+  }, { signal: taken.signal })
   const cover = () => {
     picture!.cover()
     frozen = true
     diffEl.style.overflowAnchor = 'none'
     diffEl.style.opacity = '0'
   }
-  let previous: number | undefined
+  // Main starts its scroll after 80 ms of stillness. Reserve one frame to reveal the prepared scene.
+  const revealBy = moved.pressed + 110
   const step = (now: number) => {
     if (!valid() || now - moved.pressed > 6000) return cancel()
     if (!picture) return finish()
     try {
       const place = target()
-      const late = now - moved.pressed > 180
-      if (!place || (!late && place.to !== previous)) {
-        previous = place?.to
-        return later(step)
-      }
+      if (!place || resizeFrame || laidOutWidth !== innerWidth || laidOutDiffWidth !== diffEl.clientWidth) return later(step)
       cover()
       scroll(place)
       // Keep the old picture for one paint if the full transition is over budget.
-      const paint = !late && performance.now() - moved.pressed <= 180 && picture.prepare(place.at.s)
-      if (!paint || performance.now() - moved.pressed > 200) return later(finish)
+      const paint = performance.now() <= revealBy - 17 && picture.prepare(place.at.s)
+      if (!paint || performance.now() > revealBy) return later(finish)
       const start = performance.now()
       animated = true
       const move = (time: number) => {
@@ -3436,9 +3462,9 @@ export function travelToLine(path: string, side: 'old' | 'new', line: number, ar
           interrupt()
         }
       }
-      later(time => {
-        // Leave the 420 ms budget to the compositor if painting the pictures was slow.
-        if (time - moved.pressed > 240) {
+      later(() => {
+        const time = performance.now()
+        if (time > revealBy) {
           animated = false
           return finish()
         }
@@ -3450,7 +3476,7 @@ export function travelToLine(path: string, side: 'old' | 'new', line: number, ar
       interrupt()
     }
   }
-  later(step)
+  if (!arriveOnly) later(step)
 }
 function openLine(path: string, side: 'old' | 'new', line: number) {
   showFileCode(path)

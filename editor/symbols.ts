@@ -942,11 +942,7 @@ export function jumpToMoved(path: string, side: 'old' | 'new', line: number, lab
     past.push(from)
     future = []
     say(t('symbols.went', { place: `${path}:${line}` }))
-    const button = moved && document.querySelector<HTMLElement>(`[data-anchor="${CSS.escape(label)}"]`)
-    if (button && inViewOfDiff(button)) {
-      button.closest<HTMLElement>('.moved-title')!.style.visibility = ''
-      button.focus({ preventScroll: true })
-    } else if (!moved && focusedLabel() !== label) focusLabel(label)
+    if (!moved && focusedLabel() !== label) focusLabel(label)
   }
   travelToLine(path, side, line, change ?? (() => lightMove(label)), moved && { ...moved, label, done })
   if (!moved) done()

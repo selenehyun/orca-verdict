@@ -204,7 +204,7 @@ const ease = (part: number) => part * part * (3 - 2 * part)
 
 const nativeRow = '.view-line, .line-numbers, .view-overlays > div, .margin-view-overlays > div'
 /** Keep visible Monaco rows in their existing style hierarchy, without cloning the rest of the viewport per strip. */
-function pictureOfRows(host: HTMLElement, min: number, max: number) {
+function pictureOfRows(host: HTMLElement, min: number, max: number, whole = false) {
   const rows = new Set(host.querySelectorAll(nativeRow))
   type Piece = { node: Node; box?: DOMRect; children: Piece[] }
   const capture = (node: Node): Piece | undefined => {
@@ -216,7 +216,9 @@ function pictureOfRows(host: HTMLElement, min: number, max: number) {
       copy.removeAttribute('id')
       copy.removeAttribute('data-anchor')
     }
-    return { node: copy, box, children: Array.from(node.childNodes, capture).filter(piece => piece !== undefined) }
+    const children = Array.from(node.childNodes, capture).filter(piece => piece !== undefined)
+    if (whole) for (const child of children) copy.appendChild(child.node)
+    return { node: copy, box, children }
   }
   const picture = capture(host)!
   const slice = (piece: Piece, from: number, to: number): Node | undefined => {
@@ -228,7 +230,7 @@ function pictureOfRows(host: HTMLElement, min: number, max: number) {
     }
     return copy
   }
-  return (from = min, to = max) => slice(picture, from, to) as HTMLElement
+  return (from = min, to = max) => (whole ? picture.node : slice(picture, from, to)) as HTMLElement
 }
 
 function travelPicture(title: HTMLElement, host: HTMLElement) {
@@ -307,7 +309,7 @@ function morph(source: HTMLElement, target: string, end: End) {
     for (const node of [section.host, section.head]) {
       const r = node.getBoundingClientRect()
       if (r.bottom <= pane.top || r.top >= pane.bottom || !r.height) continue
-      const copy = pictureOfRows(node, pane.top, pane.bottom)()
+      const copy = pictureOfRows(node, pane.top, pane.bottom, true)()
       Object.assign(copy.style, { position: 'absolute', left: `${r.left - pane.left}px`, top: `${r.top - pane.top}px`, width: `${r.width}px`, height: `${r.height}px` })
       context.append(copy)
     }

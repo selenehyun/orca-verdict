@@ -342,6 +342,7 @@ function drawFile(s: Section, file: ReviewFile, r: Review, fixed: Set<string>, n
 export function redrawFile(path: string) {
   const [s, file] = [sections.get(path), review && filesShown(review).find((f) => f.path === path)]
   if (!s || !file) return
+  if (undrawn.delete(path) && !undrawn.size) window.setTimeout(allDrawn)
   const changes = delta()
   drawIn(s.top, underHead(screensShown(review!, path) ? path : undefined, hub.fileThreads(path))) // a box goes there while its line is hidden
   drawFile(s, file, review!, new Set(changes.fixed), new Set(changes.answered))
