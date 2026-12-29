@@ -2745,8 +2745,9 @@ async function readStackHere(again = false) {
   const got = await frameRequest('gh.stack', { key: load.key, ...(again ? { refresh: true } : {}) }).catch(() => undefined)
   if (run !== stackLoad || key !== stackKey()) return
   const previous = stackRead
-  const { stack, result = got ? undefined : previous?.result, unread = !got, settled } = got ?? {}
-  stackRead = { key, stack: unread && previous?.key === key ? previous?.stack : stack, result,
+  const same = previous?.key === key ? previous : undefined
+  const { stack, result = got ? undefined : same?.result, unread = !got, settled } = got ?? {}
+  stackRead = { key, stack: unread ? same?.stack : stack, result,
     ...(unread ? { error: t('gh.stack.unread') } : {}) }
   if (settled) void refresh(false)
   if (!document.hidden && (['pending', 'enqueued'].includes(stackRead.result?.status ?? '') || stackRead.stack?.queued)) stackTimer = window.setTimeout(() => void readStackHere(), 5_000)
