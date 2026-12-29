@@ -14,7 +14,7 @@ const root = join(import.meta.dirname, '..', '..')
 const TRIES = 4
 
 /** RGBA or RGB rows of an 8-bit PNG, as Chrome writes them. */
-function pixels(png) {
+export function pixels(png) {
   const width = png.readUInt32BE(16), height = png.readUInt32BE(20), size = png[25] === 6 ? 4 : 3
   const parts = []
   for (let at = 8; at < png.length; at += png.readUInt32BE(at) + 12) if (png.toString('latin1', at + 4, at + 8) === 'IDAT') parts.push(png.subarray(at + 8, at + 8 + png.readUInt32BE(at)))

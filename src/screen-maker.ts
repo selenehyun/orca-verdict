@@ -22,6 +22,7 @@ const KEEP_MS = 14 * 24 * 3600_000
 /** The most stories of one run. */
 const STORIES = 60
 const SIZE = [1280, 800] as const
+const SETTLE_MS = 15_000
 /** The most pixels of a side. */
 const MOST = 4000
 /** The most that is read of one file a build made. */
@@ -272,11 +273,78 @@ const SETTLED = `(() => {
   const p = window.__STORYBOOK_PREVIEW__, render = p?.currentRender, b = document.body
   if (!b || !/sb-show-(main|errordisplay|nopreview)/.test(b.className) || ['preparing', 'loading', 'beforeEach', 'rendering', 'playing'].includes(render?.phase)) return
   if (document.fonts.status !== 'loaded' || [...document.images].some((i) => !i.complete)) return
-  if (document.getAnimations().some((a) => a.playState === 'running' && a.effect?.getComputedTiming().endTime < 5000)) return
   const v = render?.story?.parameters?.viewport, g = render?.story?.storyGlobals?.viewport, name = g?.value ?? (typeof g === 'string' ? g : undefined) ?? v?.defaultViewport
   const s = { mobile1: { width: '320px', height: '568px' }, mobile2: { width: '414px', height: '896px' }, tablet: { width: '834px', height: '1112px' }, ...Object.fromEntries(Object.entries(v?.options ?? v?.viewports ?? {}).map(([k, x]) => [k, x?.styles])) }[name]
   const size = s && [parseInt(s.width), parseInt(s.height)]
   return size?.every((n) => n > 0) ? (g?.isRotated ? size.reverse() : size) : true
+})()`
+/** Keep the page still through capture, including animations started while the page settles. */
+const STILL = `(() => {
+  const caret = new CSSStyleSheet()
+  caret.replaceSync('* { caret-color: transparent !important; }')
+  document.adoptedStyleSheets = [...document.adoptedStyleSheets, caret]
+  let failed = false
+  let revision = 0
+  const holding = new Map()
+  const scan = () => {
+    for (const a of document.getAnimations()) try {
+      if (a.playState === 'finished' || holding.has(a)) continue
+      const end = a.effect?.getComputedTiming().endTime
+      if (end === undefined) continue
+      const at = end === Infinity ? 0 : end
+      if (!a.pending && a.playState === 'paused' && a.currentTime === at) continue
+      revision++
+      if (end !== Infinity && a.playbackRate !== 0) {
+        try { a.finish(); continue } catch {} // A pending playback rate can prevent finish().
+      }
+      if (a.playState !== 'paused') a.pause()
+      holding.set(a, a.ready.then(() => {
+        if (a.playState === 'idle') return
+        a.currentTime = at
+        if (a.pending || a.playState !== 'paused' || a.currentTime !== at) failed = true
+      }).catch(() => { if (a.playState !== 'idle') failed = true }).finally(() => holding.delete(a)))
+    } catch {
+      failed = true
+    }
+    for (const svg of document.querySelectorAll('svg')) {
+      if (!(svg instanceof SVGSVGElement)) continue
+      if (!svg.animationsPaused() || svg.getCurrentTime() !== 0) {
+        revision++
+        svg.pauseAnimations()
+        svg.setCurrentTime(0)
+      }
+    }
+    for (const video of document.querySelectorAll('video')) if (!video.paused) {
+      revision++
+      video.pause()
+    }
+  }
+  const hold = () => {
+    requestAnimationFrame(hold)
+    try { scan() } catch { failed = true }
+  }
+  hold()
+  const frame = () => new Promise((resolve) => requestAnimationFrame(resolve))
+  return async (remaining) => {
+    scan()
+    if (remaining > 0 && !failed) {
+      let timer
+      const limit = new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error('Could not hold the story still')), remaining)
+      })
+      try {
+        let held
+        do {
+          held = revision
+          // Let end events and the layout they cause pass through a rendered frame.
+          await Promise.race([Promise.all(holding.values()).then(frame).then(frame), limit])
+          scan()
+        } while (!failed && (holding.size || revision !== held))
+      } finally { clearTimeout(timer) }
+    }
+    if (failed || holding.size) throw new Error('Could not hold the story still')
+    return [document.documentElement.scrollHeight, scrollX, scrollY, revision]
+  }
 })()`
 type Picture = { png: Uint8Array; sum: string; stable: boolean }
 /** Each story of a build, twice, in a browser of its own that reaches nothing but the build: every request of it, this computer's
@@ -306,6 +374,8 @@ async function photograph(avoid: string[], out: string, stories: Story[], run: s
     throw new MakeError('browser')
   }
   const chrome = spawn(file, ['--headless=new', '--use-mock-keychain', '--password-store=basic', '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-sync', '--disable-background-networking', '--disable-component-update',
+    // Keep sampled animation time on the renderer thread that supplies the captured layout.
+    '--disable-threaded-animation',
     `--proxy-server=http://127.0.0.1:${port}`, '--proxy-bypass-list=<-loopback>', '--force-webrtc-ip-handling-policy=disable_non_proxied_udp', '--disable-quic', '--hide-scrollbars', '--mute-audio', '--force-color-profile=srgb',
     `--user-data-dir=${own}/profile`, `--window-size=${SIZE.join()}`, '--remote-debugging-pipe', 'about:blank'],
   { cwd: own, detached: true, env: { PATH: '/usr/bin:/bin', HOME: `${own}/home`, TMPDIR: `${own}/tmp`, LANG: 'en_US.UTF-8' }, stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] })
@@ -348,12 +418,12 @@ async function photograph(avoid: string[], out: string, stories: Story[], run: s
     waits.set(++n, { done: (x) => (clearTimeout(timer), done(x)), fail: (e) => (clearTimeout(timer), fail(e)) })
     send.write(`${JSON.stringify({ id: n, method, params, sessionId })}\0`)
   })
-  const pictures = new Map<string, Picture>()
+  const pictures = new Map<string, { picture?: Picture; error?: 'freeze' }>()
   try {
     await call('Browser.setDownloadBehavior', { behavior: 'deny' })
     for (const story of stories) try {
       const takes: string[] = []
-      for (let take = 0; take < 2; take++) {
+      for (let take = 0; take < 3 && takes.length < 2; take++) {
         // A page of its own each time: nothing of the one before is left in it.
         const { targetId } = await call('Target.createTarget', { url: 'about:blank' })
         const { sessionId } = await call('Target.attachToTarget', { targetId, flatten: true })
@@ -363,8 +433,8 @@ async function photograph(avoid: string[], out: string, stories: Story[], run: s
         await sized([width, height])
         await page('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
         await page('Page.navigate', { url: `${origin}/iframe.html?viewMode=story&id=${encodeURIComponent(story.id)}` })
-        const settled = async () => {
-          for (const until = Date.now() + 15_000; Date.now() < until; await new Promise((r) => setTimeout(r, 50))) {
+        const settled = async (until = Date.now() + SETTLE_MS) => {
+          for (; Date.now() < until; await new Promise((r) => setTimeout(r, 50))) {
             const { result } = await page('Runtime.evaluate', { expression: SETTLED, returnByValue: true })
             if (result?.value) return result.value as unknown
           }
@@ -375,16 +445,42 @@ async function photograph(avoid: string[], out: string, stories: Story[], run: s
           await sized([width, height])
           await settled()
         }
-        // All of a long page: what is cut off could be what changed.
-        const { result } = await page('Runtime.evaluate', { expression: 'document.documentElement.scrollHeight', returnByValue: true })
-        const all = Math.min(MOST, Math.round(Number(result?.value)) || 0)
-        if (all > height) (await sized([width, all]), await settled())
-        await new Promise((r) => setTimeout(r, 150))
-        takes.push(((await page('Page.captureScreenshot')) as { data: string }).data)
+        const freeze = await page('Runtime.evaluate', { expression: STILL })
+        if (freeze.exceptionDetails || !freeze.result?.objectId) {
+          await call('Target.closeTarget', { targetId })
+          continue
+        }
+        const check = async (remaining: number) => {
+          const { result, exceptionDetails } = await page('Runtime.callFunctionOn', {
+            objectId: freeze.result.objectId, functionDeclaration: 'function (remaining) { return this(remaining) }',
+            arguments: [{ value: remaining }], awaitPromise: true, returnByValue: true
+          })
+          return exceptionDetails ? undefined : result?.value as number[] | undefined
+        }
+        const viewportHeight = height
+        const until = Date.now() + SETTLE_MS
+        // A taller viewport can reveal more content. Capture only a settled size.
+        while (Date.now() < until) {
+          const held = await check(Math.max(1, until - Date.now()))
+          if (!held || Date.now() >= until) break
+          const size = Math.max(viewportHeight, Math.min(MOST, held[0]!))
+          if (size !== height) {
+            height = size
+            await sized([width, height])
+            if (!await settled(until)) break
+            continue
+          }
+          const { data } = await page('Page.captureScreenshot') as { data: string }
+          if (JSON.stringify(await check(0)) === JSON.stringify(held)) takes.push(data)
+          break
+        }
         await call('Target.closeTarget', { targetId })
       }
       // One too large to be shown is not kept, only what it was.
-      pictures.set(story.id, { png: takes[1]!.length * 0.75 > PICTURE_BYTES ? new Uint8Array(0) : Uint8Array.from(atob(takes[1]!), (c) => c.charCodeAt(0)), sum: keyOf(takes[1]!), stable: takes[0] === takes[1] })
+      const data = takes[1]
+      pictures.set(story.id, data ? {
+        picture: { png: data.length * 0.75 > PICTURE_BYTES ? new Uint8Array(0) : Uint8Array.from(atob(data), (c) => c.charCodeAt(0)), sum: keyOf(data), stable: takes[0] === data }
+      } : { error: 'freeze' })
       o.done()
     } catch (e) {
       throw e instanceof MakeError && e.why === 'browser' ? new MakeError('browser', `${story.title} / ${story.name}`, o.side) : e
@@ -573,17 +669,24 @@ export async function make(o: Order, dir = screensDir()): Promise<MadeScreen[]> 
       o.say({ state: 'running', step: 'pictures', done, of })
       taken[b.name] = await photograph(avoid, b.out, b.stories, run, { signal, side: b.name, done: () => o.say({ state: 'running', step: 'pictures', done: ++done, of }) })
     }
+    signal.throwIfAborted()
+    if (!Object.values(taken).some((side) => [...side.values()].some((x) => x.picture))) throw new MakeError('other')
 
     const fresh = join(run, 'made')
     await mkdir(fresh)
     const shots: MadeScreen[] = []
     for (const [i, s] of order.entries()) {
       const [before, after] = [taken.before?.get(s.id), taken.after?.get(s.id)]
-      const same = !!before && before.sum === after?.sum
-      const shot: MadeScreen = { path: s.path, name: s.name, ...(before?.stable === false || after?.stable === false ? { unstable: true } : same ? { same: true } : {}) }
-      for (const [side, x] of [['base', before], ['head', after]] as const) if (x) {
+      const shot: MadeScreen = { path: s.path, name: s.name }
+      for (const [side, x] of [['base', before], ['head', after]] as const) {
+        if (x?.error) (shot.errors ??= {})[side] = x.error
+        if (!x?.picture) continue
         shot[side] = `${i}.${side}.png`
-        await writeFile(join(fresh, shot[side]!), x.png)
+        await writeFile(join(fresh, shot[side]!), x.picture.png)
+      }
+      if (!shot.errors) {
+        if (before?.picture?.stable === false || after?.picture?.stable === false) shot.unstable = true
+        else if (before?.picture && before.picture.sum === after?.picture?.sum) shot.same = true
       }
       shots.push(shot)
     }

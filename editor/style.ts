@@ -164,7 +164,7 @@ input[type="checkbox"]:disabled { opacity: .5; cursor: not-allowed; }
 .gap-edge.s:not(.n)::before { transform: translate(-50%, calc(-50% + var(--grip, 0px))) rotate(180deg); }
 .gap-edge.n.s::before { clip-path: polygon(0 32%, 50% 0, 100% 32%, 65% 32%, 65% 68%, 100% 68%, 50% 100%, 0 68%, 35% 68%, 35% 32%); }
 .gap-btn:focus-visible { outline-offset: -2px; }
-.gap-btn[aria-busy="true"] { opacity: .5; }
+:is(.gap-btn, .gap-edge)[aria-busy="true"] { opacity: .5; }
 .gap-btn svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 /* The handles of Focus view's "N hidden lines": Monaco sizes them without their borders, and places the row by that. */
 .host .diff-hidden-lines :is(.top, .bottom) { box-sizing: content-box; }
