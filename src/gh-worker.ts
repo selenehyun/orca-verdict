@@ -8,7 +8,7 @@ import { basename, dirname, join } from 'node:path'
 import { homedir } from 'node:os'
 import type { ChangeDelivery, ChangePlan, ChangeStep, GhQuestion, GhView, PageFile } from './protocol'
 import { IDLE, typable } from './skills'
-import { GhError, GitHub, buildRemoteReview, bytesAt, diffTexts, fetchAvatar, fetchPicture, fileAt, pictureFile, PICTURE_BYTES, forgetPosts, ghExec, githubAccount, githubCom, githubRepoAt, listPosts, listThreads, listViewed, mergeBaseOf, mutate, pollStackMerge, prMeta, prOfHead, readMerge, readStack, repoOf, viewerNow, type Applied, type Picture, type PrChoiceGuard, type PrRef } from './github'
+import { GhError, GitHub, buildRemoteReview, bytesAt, diffTexts, fetchAvatar, fetchPicture, fileAt, pictureFile, PICTURE_BYTES, forgetPosts, ghExec, githubAccount, githubCom, githubRepoAt, listPosts, listThreads, listViewed, mergeBaseOf, mutate, pollStackMerge, stackMerged, prMeta, prOfHead, readMerge, readStack, repoOf, viewerNow, type Applied, type Picture, type PrChoiceGuard, type PrRef } from './github'
 import { ASKS_DESK, changedFiles, checkoutBase, type LostMerge, pageOf, splitThreads, parsePrInput, type Maps, type Parts, partsOf, repoOfRemote, samePr, type Versions, type GhComment, type GhThread, type PostsFailed, type PrMeta, type ViewedState, isAsk } from './gh-model'
 import { commonDir, execProgram, FETCH_MS, gitFetch, gitShow, isSafeRef, pinned, run, timeLeft } from './git'
 import { base64, libraries, namesOf } from './libraries'
@@ -797,23 +797,33 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
   /** Each merge whose outcome nobody knows, by PR: no other one of that head is sent until GitHub shows it merged, or still open
    *  once LOST_MS have passed (`over`: kept, so that a tab that has not heard of it yet does not lock it again). */
   const lostMerges = new Map<string, LostMerge & { over?: true }>()
-  const stackMerges = new Map<string, { head: string; result: NonNullable<Applied['stackResult']> }>()
+  // One outstanding write owns every PR it sent, regardless of the tab or current head.
+  type StackWrite = { ref: PrRef; viewer: string; kind: 'merge' | 'create'; numbers: number[]; locks: string[]; result: NonNullable<Applied['stackResult']> }
+  const stackWrites = new Set<StackWrite>()
+  const stackWriteFor = (lock: string) => [...stackWrites].find((write) => write.locks.includes(lock))
   orca.panels.handle('gh.stack', async ({ key }) => {
     const e = entry(key)
     const viewer = (JSON.parse(key) as [string])[0]
     try {
       const gh = new GitHub(ghExec(e.cwd ?? [e.checkout]))
-      const stackKey = JSON.stringify([viewer, lockOf(e.ref)])
-      const known = stackMerges.get(stackKey)
+      const known = stackWriteFor(lockOf(e.ref))
       const uuid = known?.result.uuid
-      if (uuid) {
-        const next = await pollStackMerge(gh, e.ref, uuid).catch(() => undefined)
-        if (next && known?.result.uuid === uuid && stackMerges.get(stackKey) === known) known.result = next
+      if (uuid && known.viewer === viewer) {
+        const next = await pollStackMerge(gh, known.ref, uuid).catch(() => undefined)
+        if (next && known.result.uuid === uuid && stackWrites.has(known)) {
+          known.result = { ...next, ...(next.status === 'pending' && known.result.existing ? { existing: true as const } : {}) }
+        }
       }
       const stack = await readStack(gh, e.ref, viewer)
-      const current = stack?.entries.find((item) => item.number === e.ref.number)
-      if (known && (known.head !== current?.head && current?.state === 'OPEN' || known.result.status === 'enqueued' && !stack?.queued)) stackMerges.delete(stackKey)
-      const result = current?.state === 'MERGED' ? { status: 'merged' as const } : stackMerges.get(stackKey)?.result
+      if (known?.viewer === viewer) {
+        if (known.kind === 'merge' && known.result.status === 'unknown' &&
+            await stackMerged(gh, known.ref, viewer, known.numbers).catch(() => false)) known.result = { status: 'merged' }
+        if (!['pending', 'unknown'].includes(known.result.status)) {
+          stackWrites.delete(known)
+          if (known.kind === 'merge' && known.result.status === 'merged') reviewed?.(known.ref, viewer, true)
+        }
+      }
+      const result = known?.viewer === viewer ? known.result : known ? { status: 'unknown' as const } : undefined
       return { ...(stack ? { stack } : {}), ...(result ? { result } : {}) }
     } catch (err) {
       throw toError(err)
@@ -870,33 +880,29 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
     }
     // One write per PR, whichever tab sends it.
     const lock = lockOf(e.ref)
-    if (writing.has(lock)) throw new Error(coded('gh.err.busy'))
+    const numbers = mutation.op === 'mergeStack'
+      ? mutation.stack.entries.slice(0, mutation.stack.entries.findIndex((pr) => pr.number === e.ref.number) + 1).filter((pr) => pr.state !== 'MERGED').map((pr) => pr.number)
+      : []
+    const locks = [...new Set([lock, ...numbers.map((number) => lockOf({ ...e.ref, number }))])]
+    if (locks.some((target) => writing.has(target) || stackWriteFor(target))) throw new Error(coded('gh.err.busy'))
     const known = lostMerges.get(lock)
     if (mutation.op === 'merge' && known?.head === expectedHead && !known.over) throw toError(new GhError('unknownOutcome', 'mergePullRequest'))
-    const stackKey = JSON.stringify([viewer, lock])
-    if (mutation.op === 'mergeStack') {
-      const previous = stackMerges.get(stackKey)
-      if (previous?.head === expectedHead && ['pending', 'unknown', 'enqueued', 'merged'].includes(previous.result.status)) return { stackResult: previous.result }
-      stackMerges.set(stackKey, { head: expectedHead, result: { status: 'pending' } })
-    }
     let finished!: () => void
-    writing.set(lock, new Promise((done) => { finished = done }))
+    const completion = new Promise<void>((done) => { finished = done })
+    for (const target of locks) writing.set(target, completion)
     change(e.ref)
     try {
       const result = await write()
-      if (mutation.op === 'mergeStack') {
-        if (result.stackResult) stackMerges.set(stackKey, { head: expectedHead, result: result.stackResult })
-        else stackMerges.delete(stackKey)
-      }
+      if (mutation.op === 'mergeStack' && result.stackResult && ['pending', 'unknown'].includes(result.stackResult.status))
+        stackWrites.add({ ref: e.ref, viewer, kind: 'merge', numbers, locks, result: result.stackResult })
       if (mutation.op === 'submit' || mutation.op === 'single' || mutation.op === 'merge' || result.stackResult?.status === 'merged') reviewed?.(e.ref, viewer, mutation.op === 'merge' || result.stackResult?.status === 'merged')
       return result
     } catch (err) {
-      if (mutation.op === 'mergeStack') stackMerges.delete(stackKey)
       if (mutation.op === 'merge' && err instanceof GhError && err.code === 'unknownOutcome') lostMerges.set(lock, { head: expectedHead, at: Date.now() })
       throw toError(err)
     } finally {
       change(e.ref)
-      writing.delete(lock)
+      for (const target of locks) writing.delete(target)
       finished()
     }
   }

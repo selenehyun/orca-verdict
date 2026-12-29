@@ -234,9 +234,9 @@ test('a lost answer reads the PR again and never merges twice', async () => {
   assert.equal((await press({ answer: said({ type: 'UNPROCESSABLE', message: 'Pull Request is not mergeable' }), states: ['OPEN'] })).out, 'graphql')
 })
 
-type Tabs = { send: (tab: number, id: string) => Promise<string | undefined>; info: (tab: number, lost?: { head: string; at: number }) => Promise<MergeInfo | undefined>; merges: () => Promise<string>; land: (state?: 'CLOSED') => Promise<void>; told: () => unknown[] }
+type Tabs = { stack(i: number): Promise<{ stack?: import('./gh-model').PrStack; result?: import('./gh-model').StackMergeResult }>; sendStack(i: number, id: string, stack: import('./gh-model').PrStack): Promise<import('./github').Applied | string>; phase(name: string): Promise<void>; send: (tab: number, id: string) => Promise<string | undefined>; info: (tab: number, lost?: { head: string; at: number }) => Promise<MergeInfo | undefined>; merges: () => Promise<string>; land: (state?: 'CLOSED') => Promise<void>; told: () => unknown[] }
 /** Two tabs of one PR on the real worker, with a `gh` whose merge says so (or, `lost`, times out and lands only with `land`). */
-async function twoTabs(lost: boolean, go: (tabs: Tabs) => Promise<void>, pr = {}) {
+async function twoTabs(lost: boolean, go: (tabs: Tabs) => Promise<void>, pr = {}, stacked = false) {
   const { root } = await makeRepo()
   const bin = await mkdtemp(join(tmpdir(), 'fake-gh-'))
   const log = join(bin, 'merges'), merged = join(bin, 'merged')
@@ -244,11 +244,43 @@ async function twoTabs(lost: boolean, go: (tabs: Tabs) => Promise<void>, pr = {}
   await writeFile(join(bin, 'gh'), `#!${process.execPath}
 const fs = require('fs')
 if (process.argv[2] === 'config') { process.stdout.write('me'); process.exit() }
-const { query } = JSON.parse(fs.readFileSync(0, 'utf8'))
+const input = process.argv.includes('--input') ? JSON.parse(fs.readFileSync(0, 'utf8')) : {}
+const { query, variables } = input
+const stackMode = ${stacked}
+const uuid = '630b9d5e-3f2a-4f7e-8b0c-2d5f9a8c1e42'
+const phaseFile = ${JSON.stringify(join(bin,'phase'))}
+const phase = fs.existsSync(phaseFile) ? fs.readFileSync(phaseFile, 'utf8') : ''
+const reply = (status, payload) => { process.stdout.write('HTTP/2.0 ' + status + ' Test\\nX: 1\\n\\n' + JSON.stringify(payload)); process.exit(status >= 400 ? 1 : 0) }
+if (stackMode && process.argv.at(-1).endsWith('/merge-async')) {
+  fs.appendFileSync(${JSON.stringify(log)}, 'x')
+  if (phase === 'lost') process.exit(1)
+  if (phase === 'json') { process.stdout.write('HTTP/2.0 202 Test\\nX: 1\\n\\n{'); process.exit() }
+  if (phase === 'refused') reply(422, { message: 'Validation failed' })
+  if (phase === 'draft') reply(400, { status: 'failed', details: { message: 'Draft PR' } })
+  if (phase === '404') reply(404, { message: 'Not Found' })
+  if (phase === '200') reply(200, { status: 'merged', details: { message: 'Merged', sha: ${JSON.stringify(HEAD)} } })
+  reply(phase === '409' ? 409 : 202, { status: 'pending', details: { message: 'Accepted', uuid, expected_head_sha: input.sha } })
+}
+if (stackMode && process.argv.at(-1).endsWith(uuid)) {
+  if (phase === 'expired') reply(404, { message: 'Not Found' })
+  if (phase === 'offline') process.exit(1)
+  reply(200, { status: phase === 'landed' ? 'merged' : 'pending', details: { message: phase, uuid } })
+}
 const say = (data) => process.stdout.write('HTTP/2.0 200 OK\\nX: 1\\n\\n' + JSON.stringify({ data }))
 const empty = { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } }
 const merged = ${JSON.stringify(merged)}, state = fs.existsSync(merged) ? fs.readFileSync(merged, 'utf8') : 'OPEN'
-if (query.startsWith('mutation')) {
+if (stackMode && query.includes('entries(first: 100)')) {
+  const p = ${JSON.stringify(policy())}
+  const layers = [6, 7].map((number) => ({ position: number - 5, pullRequest: {
+    number, title: 'Cart', headRefName: 'cart/' + number, baseRefName: number === 6 ? 'main' : 'cart/6',
+    headRefOid: phase === 'pushed' ? 'c'.repeat(40) : ${JSON.stringify(HEAD)}, state: phase === 'landed' ? 'MERGED' : 'OPEN',
+    mergeStateStatus: 'CLEAN', isDraft: false, isInMergeQueue: false, isMergeQueueEnabled: false
+  } }))
+  p.repository.pullRequest.stack = { number: 4, size: 2, baseRefName: 'main', entries: { nodes: layers } }
+  say(p)
+}
+else if (stackMode && query.includes('p6: pullRequest')) say({ viewer: { login: 'me' }, repository: { p6: { state: 'OPEN' }, p7: { state: 'OPEN' } } })
+else if (query.startsWith('mutation')) {
   fs.appendFileSync(${JSON.stringify(log)}, 'x')
   if (${lost}) process.exit(1)
   fs.writeFileSync(merged, 'MERGED')
@@ -280,9 +312,13 @@ else { const m = ${JSON.stringify(meta())}; Object.assign(m.repository.pullReque
       const keys: string[] = []
       for (const tab of tabs) {
         await worker.request('review.bind', { ...tab, id: review.id, title: review.title, findingIds: [], tags: await tagsOf(file) }, editor)
-        keys.push((await worker.request('gh.load', { ...tab, github }, editor) as GhLoad).key)
+        const target = stacked && keys.length ? { ...github, number: 6, url: 'https://github.com/o/r/pull/6' } : github
+        keys.push((await worker.request('gh.load', { ...tab, github: target }, editor) as GhLoad).key)
       }
       await go({
+        stack: (i) => worker.request('gh.stack', { ...tabs[i]!, key: keys[i]! }, editor),
+        phase: (name) => writeFile(join(bin, 'phase'), name),
+        sendStack: (i, id, stack) => worker.request('gh.mutate', { ...tabs[i]!, key: keys[i]!, id, ...seen, mutation: { op: 'mergeStack', stack } }, editor).catch((e: Error) => /gh\.err\.\w+/.exec(e.message)?.[0] ?? e.message),
         send: (i, id) => worker.request('gh.mutate', { ...tabs[i]!, key: keys[i]!, id, ...seen, mutation: squash }, editor).then(() => 'merged', (e: Error) => /gh\.err\.\w+/.exec(e.message)?.[0]),
         info: async (i, lost) => (await worker.request('gh.mergeInfo', { ...tabs[i]!, key: keys[i]!, ...(lost ? { lost } : {}) }, editor)).info,
         merges: () => readFile(log, 'utf8'),
@@ -384,3 +420,20 @@ test('a merge lost long ago, or of another head, locks nothing', () => twoTabs(f
   assert.equal((await info(0, { head: 'c'.repeat(40), at: Date.now() }))?.block, undefined)
   assert.equal((await info(0, { head: HEAD, at: Date.now() - 600_000 }))?.block, undefined)
 }))
+
+test('worker keeps one accepted merge across both layers, a new head, an offline GET and an expired UUID', () => twoTabs(false, async ({ stack, sendStack, phase, merges }) => {
+  const upper = (await stack(0)).stack!
+  const lower = (await stack(1)).stack!
+  await phase('409')
+  const first = await sendStack(0, 'stack-1', upper)
+  assert.equal(typeof first === 'object' && first.stackResult?.existing, true)
+  assert.equal(await sendStack(1, 'stack-2', lower), 'gh.err.busy')
+  await phase('pushed')
+  assert.equal((await stack(1)).result?.status, 'pending')
+  await phase('offline')
+  assert.equal((await stack(0)).result?.status, 'pending')
+  await phase('expired')
+  assert.equal((await stack(1)).result?.status, 'unknown')
+  assert.equal(await sendStack(0, 'stack-retry', upper), 'gh.err.busy')
+  assert.equal(await merges(), 'x')
+}, {}, true))

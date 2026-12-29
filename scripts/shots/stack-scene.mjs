@@ -41,7 +41,7 @@ export async function scene({ ev, cdp, conversation, sleep, OUT, mode }) {
       stack.block = { pr: 71, reason: 'checks' }
     }
     if (${JSON.stringify(variant)} === 'queue') stack.queue = true
-    window.__handlers['gh.stack'] = async () => ({ stack })
+    window.__handlers['gh.stack'] = async () => ({ stack, ...(${JSON.stringify(variant)} === 'unknown' ? { result: { status: 'unknown' } } : {}) })
     window.__handlers['gh.openPr'] = async ({ url }) => (window.__openedStackPr = url, { file: '' })
     const mutate = window.__handlers['gh.mutate']
     window.__handlers['gh.mutate'] = async (input) => {
@@ -68,6 +68,7 @@ export async function scene({ ev, cdp, conversation, sleep, OUT, mode }) {
   await until(has('[data-anchor="stack.merge"]'))
   if (variant === 'blocked') await until(has('.stack-merge-box .stack-reason'))
   if (variant === 'queue') await until(`document.querySelector('[data-anchor="stack.merge"]').textContent.includes("대기열")`)
+  await ev(`document.querySelector('.stack-merge-box').scrollIntoView({ block: 'end' })`)
   await shot(variant)
   if (variant !== 'method') return
   await press('[data-anchor="stack.merge"]')
@@ -78,7 +79,7 @@ export async function scene({ ev, cdp, conversation, sleep, OUT, mode }) {
   await sleep(150)
   await ev(`Object.defineProperty(document, 'hidden', { configurable: true, value: true }); document.dispatchEvent(new Event('visibilitychange'))`)
   await ev(`window.__stackResult = { status: 'merged' }`)
-  await sleep(200)
+  await sleep(5200)
   assert.equal(await ev('document.querySelector("#stack-merge-note")?.textContent.includes("병합됨")'), false)
   await until('window.__pendingReads > 0')
   await sleep(150)
