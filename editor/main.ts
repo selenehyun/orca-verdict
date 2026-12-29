@@ -2429,7 +2429,7 @@ let backing = false
 let byPointer = false
 addEventListener('pointerdown', () => void (byPointer = true), true)
 addEventListener('keydown', () => void (byPointer = false), true)
-const DIALOGS = ['[aria-modal="true"]', '.summary', '[role="dialog"]', '[role="menu"]']
+const DIALOGS = ['[aria-modal="true"]', '.summary', '[role="dialog"]', '[role="menu"]', '.comment-delete']
 const LAYERS = [...DIALOGS, '.ask-more', '.compose', '.gh-edit', '.gh-ask', '.changed-behavior-box', '.card-foot[role="group"]', '.walk']
 const labelOf = (el: Element) => el.getAttribute('aria-label') ?? (el.textContent || el.closest('label')?.textContent)
 const keptName = (el: HTMLElement) =>
