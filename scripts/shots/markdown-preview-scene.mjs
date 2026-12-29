@@ -53,6 +53,20 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   assert.equal(await ev(aria(packing, 'code')), 'true')
   assert.deepEqual(await ev('window.__markdownReads ?? []'), [], 'no preview reads when Code opens')
   assert.equal(await ev(`!!${preview(packing)}`), false, 'no preview DOM when Code opens')
+  if (process.argv[6] === 'counts') {
+    const [counts, turn] = ['.counts', '.forms-turn'].map((x) => query(`${file('spacing.md')} .file-head ${x}`))
+    const said = `${counts}.textContent.match(/\\d+/g).join()`
+    await wait(turn)
+    assert.equal(await ev(said), '0', 'Code leaves the hidden lines out')
+    await select('spacing.md', 'preview')
+    await wait(`${aria('spacing.md', 'preview')} === 'true' && !${turn}`)
+    assert.equal(await ev(said), '1,1', 'Preview counts the whole diff')
+    await shot('counts')
+    await select('spacing.md', 'code')
+    await wait(turn)
+    assert.equal(await ev(said), '0')
+    return console.log('PASS markdown-preview counts')
+  }
   const head = query(`${file(packing)} .file-head`)
   const headerHeight = await ev(`${head}.offsetHeight`)
   const headerTop = await ev(`${head}.getBoundingClientRect().top`)

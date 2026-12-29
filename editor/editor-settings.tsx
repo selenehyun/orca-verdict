@@ -1,6 +1,6 @@
 /** @jsxImportSource ../vendor/react */
 // The window with how the diff shows the code: formatting changes, by kind, and what helps to read. The sample beside it follows each choice.
-import { FOLDED, foldSpans, type FormKind, formKinds, formSpans, KINDS } from '../src/form-spans'
+import { FOLDED, foldSpans, type FormKind, formSpans, KINDS, spacedParts, spanKinds } from '../src/form-spans'
 import type { Hunk } from '../src/format'
 import { agoTime } from '../src/gh-model'
 import { actionOf, ariaKey, locale, t } from '../src/i18n'
@@ -72,16 +72,18 @@ function Code({ line, dim, children }: { line: Hunk['lines'][number]; dim?: bool
   return <div className={`row ${line.type} ${dim ? 'dim' : ''}`}><span className="sign">{line.type === 'add' ? '+' : line.type === 'del' ? '−' : ' '}</span><code className="code">{children ?? line.text}</code></div>
 }
 function Forms({ mode, off }: { mode: (typeof MODES)[number]; off: ReadonlySet<FormKind> }) {
-  const spans = mode === 'off' ? [] : formSpans(SAMPLE).filter((x) => formKinds(...x.text)?.every((kind) => !off.has(kind)))
+  const hide = mode === 'hide'
+  const spans = mode === 'off' ? [] : formSpans(SAMPLE, hide).flatMap((x) => (spanKinds(x)?.every((kind) => !off.has(kind)) ? [x] : spacedParts(x, off, hide)))
   let row = 0
-  return foldSpans(SAMPLE, spans, mode === 'hide').hunks!.map(({ lines }, i) => (
+  return foldSpans(SAMPLE, spans, hide).hunks!.map(({ lines }, i) => (
     <div key={i} className="rows">
       {lines.map((line, j) => {
         if (!line.text.startsWith(FOLDED)) return <Code key={j} line={line} />
-        const { old, new: now, text } = spans[row++]
+        const span = spans[row++]
+        const { old, new: now, text } = span
         const [first, ...more] = text[1].split('\n')
         const plus = now[1] - now[0] + 1
-        const what = why(formKinds(...text)!)
+        const what = why(spanKinds(span)!)
         return (
           <div key={j} className="row form-row ed-fold">
             <RowText del={old[1] - old[0] + 1} plus={plus} {...(shape === 'code' ? { text: t('forms.many', { n: plus, why: what }), code: <code className={more.length ? 'more' : ''}>{first}</code> } : { text: what })} />

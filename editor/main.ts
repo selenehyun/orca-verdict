@@ -33,7 +33,7 @@ import { anchorLine, diffKey, type DiffSide, diffSource, fitted, jsonSize, oldAn
 import { ledgerKey } from '../src/cost'
 import { NOTED_MS } from '../src/storage'
 import { type ReviewOrder, latestAgentAnswer } from '../src/panel-model'
-import { refreshBehaviorWidgets, applyTheme, backToBox, colour, DIFF_PAD, fileFolded, filesShown, fitHeight, focusUnseen, h, inView, layOut, newId, now, offPlace, outOfView, renderDiff, scrollDiffTo, scrollFor, scrollToZone, showFirst, showInZone, type Section, sections, snippet, snipsShown, sweepSnips, syncScroll, wireDiff, zoneIsDrawn } from './diff'
+import { refreshBehaviorWidgets, applyTheme, backToBox, colour, DIFF_PAD, fileFolded, filesShown, fitHeight, focusUnseen, h, inView, layOut, newId, now, offPlace, outOfView, renderDiff, scrollDiffTo, scrollFor, scrollToZone, showFirst, showOpened, type Section, sections, snippet, snipsShown, sweepSnips, syncScroll, wireDiff, zoneIsDrawn } from './diff'
 import { type FormKind, KINDS } from '../src/form-spans'
 import { foldAgain, hiddenLines, openForm, rowsIn, shownFile, standIns } from './forms'
 import { addLive, askLive, cachedFileText, fixPending, focusCurrent, costKey, keepRemovedAgentQuestions, hasStop, layoutWalk, leaveReview, leaveWalk, delta, pendingAgentRequests, questionOf, dropFailedChecks, gh, listenExplain, live, type Live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, stopKey, stopNow, trailFile, walk, openAnswerWalk, readCitation, walkAtShownStop, walkFinding, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
@@ -1254,7 +1254,8 @@ export function holdDiff(place?: { s: Section; view: 'old' | 'new'; line: number
     if (!s.section.isConnected || diffEl.hidden) return
     const folded = line && s.host.hidden // the file folded meanwhile: its head stays instead, as in keepTopFile
     const top = diffEl.scrollTop + (folded ? head() - headWas : at() - was)
-    if (folded) roomBelow(top)
+    // Only where there is too little: asked on every frame, a page that fits would get and lose a scrollbar in turn.
+    if (folded || top > diffEl.scrollHeight - diffEl.clientHeight) roomBelow(top)
     return { scroller: diffEl, top }
   } })
 }
@@ -1868,7 +1869,7 @@ export const hub = mountGithub({
   hasSection,
   chooseBox,
   revealZone: revealDiffZone,
-  showInZone,
+  showOpened,
   zoneIsDrawn,
   keepZonePosition: (target, y) => (cancelAnswerJump(), restoreScroll({
     diff: diffEl.scrollTop, list: listPlace(), at: Date.now(),
@@ -3070,7 +3071,7 @@ function ensureTarget(ref: AnchorRef): HTMLElement | null {
       requestAnimationFrame(() => render())
     }
   } else if (openForm(ref.path, ref.side, ref.line, ref.endLine)) {
-    requestAnimationFrame(() => render())
+    requestAnimationFrame(() => (holdDiff(), render())) // nobody pressed anything: the code being read stays
   } else if (focusMode) {
     // Moving Monaco's caret onto a folded line makes the diff editor unfold it.
     const old = ref.side === 'old' && s.split && !s.section.classList.contains('deleted')

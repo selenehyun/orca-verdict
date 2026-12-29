@@ -10,7 +10,7 @@ import type { CommitTab, HistoryAnswer, HistoryRow } from '../src/protocol'
 import { sameReview } from '../src/merge'
 import { stillness } from '../src/diff-model'
 import { memo, useEffect, useMemo, useState } from '../vendor/react/react.js'
-import { h, newId, onRowColours, type RowColours, rowRuns, showInZone } from './diff'
+import { h, newId, onRowColours, type RowColours, rowRuns, showOpened } from './diff'
 import { shownFile } from './forms'
 import { openedFile } from './gaps'
 import { announce, avatarEl, copyText, fullTime } from './github'
@@ -155,7 +155,7 @@ function show(o: Open) {
   requestAnimationFrame(() => {
     if (open !== o) return
     ;(commitsOf(o)[0] ?? o.el.querySelector<HTMLElement>('[role="feed"]') ?? o.el.querySelector<HTMLElement>('button'))?.focus({ preventScroll: true })
-    showInZone(o.el)
+    showOpened(() => o.el)
   })
 }
 /** The box as it was left for a commit's tab, before the review is drawn again (main.ts). False: these lines are another version's, or not on the page. */

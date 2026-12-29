@@ -15,7 +15,7 @@ import { deferFindingCardRedraw, earlierOpen, openSuggestions } from './cards'
 import { findingCard } from './finding-card'
 import { fileHead, noLines, underHead, type FileView } from './file-head'
 import { hasPreview, mountPreview, previewReview, previewsFile, removePreview, showFileCode, showFilePreview } from './preview'
-import { formLook, hiddenIn, holdForms, keptForm, openNew, openRows, rowsIn, shownFile, showForms, standIns } from './forms'
+import { formLook, hiddenIn, holdForms, keptForm, onlyForm, openNew, openRows, rowsIn, shownFile, showForms, spacesSeen, standIns } from './forms'
 import { gapSig, type Look, lookOf, openedFile, openedLines, showGaps } from './gaps'
 import { codeNos, copyCodeOnly, endsIn, findMoved, keepMoves, showMoves } from './moved'
 import { foldSpans, type FormSpan, lineForLine } from '../src/form-spans'
@@ -108,6 +108,8 @@ export type Section = {
   refold?: { sides: Sides; lines: number[] }
   /** The height it had at the last visit, held until its diff is in. */
   tall?: number
+  /** Draws the head again as at the last draw. */
+  drawHead?: () => void
   /** What the editor last drew (sectionSig); render() skips files whose signature is the same. */
   sig?: string
   syntaxContent?: ReviewFile['content']
@@ -225,9 +227,10 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string, fi
     }
     const canPreview = !away && hasPreview(file.path)
     const preview = canPreview && previewsFile(file.path)
-    drawOver(s.head, fileHead(r, file, collapsed, away, marks, canPreview ? {
+    s.drawHead = () => drawOver(s.head, fileHead(r, file, collapsed, away, marks, canPreview ? {
       view: preview ? 'preview' : 'code', choose: (view) => switchFileView(file.path, view),
     } : undefined))
+    s.drawHead()
     // A file GitHub gave no lines for (binary, no patch, a pure rename) says so instead of an empty editor.
     const cards = () => [...findings.map(findingCard), ...r.notes.filter((n) => n.file === file.path).map(noteCard)]
     const note = away ? t('section.outside') : file.note && file.note !== 'rebuilt' && file.note !== 'emptied' && !file.hunks?.length ? t(`file.note.${file.note}`) : undefined
@@ -310,6 +313,7 @@ function drawFile(s: Section, file: ReviewFile, r: Review, fixed: Set<string>, n
   if (s.sig !== sig || !s.editor || s.drawn !== file.hunks || s.syntaxContent !== file.content) {
     // Monaco replaces the zones with the cards inside them, which would cancel pointer capture.
     if (deferFindingCardRedraw(s.host, r)) return
+    const made = !s.editor
     try {
       updateEditor(s, file, r, news, split, narrow)
     } catch (e) {
@@ -317,6 +321,7 @@ function drawFile(s: Section, file: ReviewFile, r: Review, fixed: Set<string>, n
       s.sig = undefined
       return
     }
+    if (made && onlyForm(r, file)) s.drawHead?.()
   }
   s.sig = sig
   s.drawn = file.hunks
@@ -452,8 +457,8 @@ export const editorOptions = (file: ReviewFile): monaco.editor.IDiffEditorOption
   enableSplitViewResizing: false,
   lineDecorationsWidth: 8,
   diffWordWrap: 'inherit',
-  // Monaco's own default leaves lines that only moved sideways without colours: only while they fold, as the row says what the rest is.
-  ignoreTrimWhitespace: foldForms !== 'off' && !hideForms && !(['indent', 'spaces'] as const).some(keptForm),
+  // Monaco's own default leaves lines that only moved sideways without colours: only while they fold and none of the file's was opened.
+  ignoreTrimWhitespace: foldForms !== 'off' && !hideForms && !(['indent', 'spaces'] as const).some(keptForm) && !spacesSeen.has(file.path),
   // Focus view folds quiet context; lines with a finding and rows of changed lines stay (see revealAnchors).
   hideUnchangedRegions: { enabled: focusMode, contextLineCount: 2, minimumLineCount: 3, revealLineCount: 20 }
 })
@@ -927,6 +932,7 @@ function plusGutter(s: Section, path: string, ed: monaco.editor.ICodeEditor, vie
   /** For a drag, a row of formatting changes is code like the lines around it. */
   const through = () => nos().map((no, i) => no ?? (rowsIn(s, view, i + 1, i + 1).length ? 0 : undefined))
   const finish = (lo: number, hi: number, start: number, extend: boolean) => {
+    if (standIns(s, view, lo, hi).length) holdDiff({ s, view, line: start })
     const at = openRows(s, path, view, lo, hi)
     if (at) [lo, hi, start] = [at({ lineNumber: lo, column: 1 }).lineNumber, at({ lineNumber: hi, column: 1 }, true).lineNumber, at({ lineNumber: start, column: 1 }, start === hi).lineNumber]
     const anchor = rangeAnchor(nos().slice(lo - 1, hi), side())
@@ -1645,6 +1651,13 @@ export function showInZone(el: Element) {
   const by = Math.min(box.top - top, Math.max(0, box.bottom - top - height))
   if (by) diffEl.scrollBy({ top: by, behavior: 'instant' })
   return true
+}
+
+/** Shows all of a box that just opened, once no line is held any more: a hold takes back every other scroll. */
+export function showOpened(find: () => Element | null) {
+  if (restore?.anchor) return void requestAnimationFrame(() => showOpened(find))
+  const box = find()
+  if (box && !showInZone(box)) box.scrollIntoView({ block: 'nearest' })
 }
 
 /** No text of the box is in view: Monaco hid its zone, only another part of its card is on screen, or the card's own scroll covers it. */

@@ -1,6 +1,6 @@
 import { assert, test } from 'orca/testing'
 import { buildSides } from './diff-model'
-import { allForm, foldSpans, formKinds, formSpans, lineForLine } from './form-spans'
+import { allForm, foldSpans, type FormKind, formKinds, formSpans, lineForLine, placeOf, spacedParts, spanKinds } from './form-spans'
 import type { Hunk, ReviewFile } from './format'
 import { anchorLine } from './gh-model'
 
@@ -15,8 +15,7 @@ const at = (f: ReviewFile) => formSpans(f).map((x) => [...x.old, ...x.new])
 test('a reformatted statement is one span, a changed one none', () => {
   assert.deepEqual(at(file('a.ts', ' a', '-send(b, "c")', '+send(', "+  b,", "+  'c',", '+)', ' d')), [[2, 2, 2, 5]])
   assert.deepEqual(at(file('a.ts', ' a', '-send(b, c)', '+send(', '+  b,', '+  d', '+)')), [])
-  assert.deepEqual(at(file('a.go', '-send(b, c)', '+send(', '+  b, c)')), [], 'only lines as they were, where nothing proves more')
-  assert.deepEqual(at(file('a.py', '-a = 1', '+  a = 1')), [])
+  assert.deepEqual(at(file('a.go', '-send(b, c)', '+send(', '+  b, c)')), [], 'white space alone, where nothing proves more')
 })
 
 test('lines beside a real change fold but for the three next to it, that change stays', () => {
@@ -45,18 +44,80 @@ test('only the space, the tab and the end of the line are indentation', () => {
   assert.deepEqual(at(file('a.css', '-color: red;', '+ \tcolor: red;\r')), [[1, 1, 1, 1]])
 })
 
-test('where nothing proves more than white space, one other change keeps the file open', () => {
-  assert.deepEqual(at(file('a.go', '-wipe()', '+\twipe()', ' ', ' ', ' ', ' ', '-case refund:', '+case charge:')), [])
-})
-
 test('lines that went into a block or out of one stay visible', () => {
   assert.deepEqual(at(file('a.ts', '-one()', '-two()', '-three()', '+if (ready) {', '+  one()', '+  two()', '+  three()', '+}')), [])
   assert.deepEqual(at(file('a.ts', ' if (ready) {', '-  one()', '-  two()', '-  three()', '-}', '+}', '+one()', '+two()', '+three()')), [])
 })
 
-test('a line of a comment over several lines is not folded, those around it are', () => {
-  const f = file('a.ts', '-one()', '-two()', '-three()', '-/** What', '- *  it is */', '+  one()', '+  two()', '+  three()', '+  /** What', '+   *  it is */')
-  assert.deepEqual(at(f), [[1, 3, 1, 3]])
+/** Each span, with what changed in it. */
+const named = (f: ReviewFile, hide = false) => formSpans(f, hide).map((x) => [...x.old, ...x.new, x.sure, spanKinds(x)?.join()])
+
+test('a change of white space alone is sure in any language, also in a text or a comment', () => {
+  assert.deepEqual(named(file('a.py', '-a = 1', '+  a = 1')), [[1, 1, 1, 1, true, 'indent']])
+  assert.deepEqual(named(file('Makefile', '-a:  b', '+a: b')), [[1, 1, 1, 1, true, 'spaces']])
+  assert.deepEqual(named(file('a.yaml', '-a:b', '-c: 1 ', '+ a: b', '+c: 1')), [[1, 2, 1, 2, true, 'indent,spaces']])
+  assert.deepEqual(named(file('a.zzz', '-a b\r', '+a b')), [[1, 1, 1, 1, true, undefined]], 'another end of the line, as git has it, which has no name')
+  assert.deepEqual(named(file('a.zzz', '-a\r', '-b\r', '+  a', '+b')), [[1, 2, 1, 2, true, undefined]], 'nor beside a kind that has one')
+  assert.deepEqual(named(file('a.ts', '-  const a = "b  c" // why', '+  const a = "b c"  // why')), [[1, 1, 1, 1, true, 'spaces']])
+  assert.deepEqual(named(file('a.ts', '-/** What', '- *  it is */', '+  /** What', '+   *  it is */')), [[1, 2, 1, 2, true, 'indent']])
+  assert.deepEqual(named(file('a.py', '-a b', '+a\u00a0b')), [], 'any other space is a letter')
+  assert.deepEqual(named(file('a.py', '-a', '+ a', '+'), true), [[1, 1, 1, 1, true, 'indent']], 'an empty line that came is a change')
+})
+
+test('beside a real change three lines stay open when folded, and none when hidden', () => {
+  const f = file('a.py', '-one()', '-two()', '-last(1)', '+  one()', '+  two()', '+  last(2)')
+  assert.deepEqual(named(f), [])
+  assert.deepEqual(named(f, true), [[1, 2, 1, 2, true, 'indent']])
+  const shown = buildSides(foldSpans(f, formSpans(f, true), true))
+  assert.equal(shown.original, '@@ -1 +1 @@\n  one()\n  two()\nlast(1)')
+  assert.equal(shown.modified, '@@ -1 +1 @@\n  one()\n  two()\n  last(2)')
+  assert.equal(lineForLine(formSpans(f, true)[0]), true)
+})
+
+test('a realigned Markdown table folds and hides right up to the row that changed', () => {
+  const table = ['-| Area | File |', '-| ---- | :--- |', '-| Keys | a.md |', '+| Area      | File |', '+| --------- | :--- |', '+| Keys      | a.md |', '+| Shortcuts | b.md |']
+  for (const hide of [false, true]) assert.deepEqual(named(file('a.md', ...table), hide), [[1, 3, 1, 3, true, 'spaces']])
+  assert.deepEqual(formSpans(file('a.md', ...table))[0].spaced.map((x) => x.dashes), [false, true, false])
+  // The dashes are white space only under a header with as many cells, with the same colons, and not in a block of code.
+  const rule = (...text: string[]) => named(file('a.md', ...text), true)
+  assert.deepEqual(rule(' | a |', '-| - |', '+| --- |'), [[2, 2, 2, 2, true, 'spaces']])
+  assert.deepEqual(rule(' a | b', '--|-', '+---|---'), [[2, 2, 2, 2, true, 'spaces']], 'without bars at the ends')
+  assert.deepEqual(rule(' | a |', '-| - |', '+| --: |'), [])
+  assert.deepEqual(rule(' | a | b |', '-| - |', '+| --- |'), [])
+  assert.deepEqual(rule(' text', '--', '+---'), [])
+  assert.deepEqual(rule(' ```', ' | a |', '-| - |', '+| --- |', ' ```'), [])
+  assert.deepEqual(rule(' | a |', '-| - |', '+| --- |', ' ```'), [], 'the block can have begun above')
+  assert.deepEqual(rule(' ```sh', ' x', ' ```', ' | a |', '-| - |', '+| --- |'), [[5, 5, 5, 5, true, 'spaces']])
+  assert.deepEqual(named(file('a.txt', ' | a |', '-| - |', '+| --- |'), true), [])
+})
+
+test('what folds or hides of a span without the kinds that are off, or without its proof', () => {
+  const off = (...kinds: FormKind[]) => new Set(kinds)
+  const parts = (f: ReviewFile, without: ReadonlySet<FormKind>, hide: boolean) => spacedParts(formSpans(f, hide)[0], without, hide).map((x) => [...x.old, ...x.new, x.text[1]])
+  const mixed = file('a.py', '-a', '-b', '-c=1', '-d', '+  a', '+  b', '+c = 1', '+  d')
+  assert.deepEqual(parts(mixed, off('spaces'), true), [[1, 2, 1, 2, '  a\n  b'], [4, 4, 4, 4, '  d']])
+  assert.deepEqual(parts(mixed, off('indent'), true), [[3, 3, 3, 3, 'c = 1']])
+  assert.deepEqual(parts(mixed, off('spaces'), false), [], 'too short for a row')
+  // Two lines moved sideways above a statement that was broken up, which needs its proof.
+  const both = file('a.ts', '-one()', '-two()', '-send(b, c)', '-end()', '+  one()', '+  two()', '+  send(', '+    b, c', '+  )', '+  end()')
+  assert.deepEqual(named(both, true), [[1, 4, 1, 6, false, 'indent,breaks']])
+  assert.deepEqual(parts(both, off(), true), [[1, 2, 1, 2, '  one()\n  two()'], [4, 4, 6, 6, '  end()']])
+})
+
+test('only a block with a word in it is a row, also as a part of one', () => {
+  const blank = file('a.py', '-  a', '-   ', '-   ', '-   ', '-  b', '+a', '+', '+', '+', '+b')
+  assert.deepEqual(spacedParts(formSpans(blank)[0], new Set(['indent']), false), [])
+  assert.deepEqual(spacedParts(formSpans(blank, true)[0], new Set(['indent']), true).map((x) => x.new), [[2, 4]])
+})
+
+test('a proof counts only for its own place, also when what folds becomes what hides', () => {
+  const send = ['-send(b,', '-  "c",', '-  d)', '+send(b,', "+  'c',", '+  d)']
+  // The first call joins the lines above it when they hide, as those then count right up to the real change. The second one is then the first with its text.
+  const f = file('a.ts', ' run(1)', '-x(1)', '-  a()', '-  b()', '-  c()', ...send.slice(0, 3), '+x(2)', '+a()', '+b()', '+c()', ...send.slice(3), ' ', ' ', ' ', ' ', ...send)
+  const places = (hide: boolean) => formSpans(f, hide).filter((x) => !x.sure).map((x) => [placeOf(x), x.new[0]] as const)
+  assert.deepEqual([places(false), places(true)].map((x) => x.map(([, no]) => no)), [[6, 13], [3, 13]])
+  const known = new Map(places(false))
+  for (const [place, no] of places(true)) assert.equal(known.get(place) ?? no, no)
 })
 
 test('the row keeps a bracket open for the code below', () => {

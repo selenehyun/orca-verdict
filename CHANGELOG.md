@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **White space folds in every language.** Changed lines that differ only in spaces and tabs are now one row in any file, as with GitHub’s **Hide whitespace**. Until now only TypeScript, JavaScript and eleven languages where white space means nothing had such rows. **This also folds a line whose new indentation changes what it does**, as it can in Python and YAML; its row says **Only indentation changed**. A Markdown table that one longer row made wider now shows just the rows that changed. Other formatting, such as line breaks and commas, still folds only where TypeScript or JavaScript code is proven the same.
+
 ## 0.16.0
 
 - **Preview HTML and Markdown changes.** Choose **Preview** in the file header. Markdown can mark individual words in the rendered document. HTML runs as a page in a sandbox. Press its buttons, compare before and after side by side, or choose **Open wide**. Many scripts and ES modules run. Alpine and Vue templates in the page don't run.
