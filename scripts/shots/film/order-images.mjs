@@ -1,4 +1,5 @@
 import { virtual } from '../../../design/marketing/src/browser.mjs'
+import { fonts } from './capture.mjs'
 
 // The invented component whose snapshots are compared in both films.
 const summary = (after, dark) => `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/design/marketing/src/tokens.css"><style>
@@ -19,7 +20,8 @@ export async function orderImages(browser, theme, scale) {
     try {
       await page.go(url)
       await page.until(`document.readyState === 'complete' && document.querySelector('h3')`, 'sample order summary')
-      await page.ev('document.fonts.ready.then(() => 1)')
+      await fonts(page, ['400 15px "Verdict Sans"', '600 18px "Verdict Sans"'])
+      if (page.errors.length) throw new Error(page.errors.join('\n'))
       data.push(`data:image/png;base64,${(await page.shot()).toString('base64')}`)
     } finally { await page.close() }
   }

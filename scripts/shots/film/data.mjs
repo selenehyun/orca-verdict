@@ -61,16 +61,23 @@ const card = (ship) => `export function OrderSummary({ order }: Props) {
   </Card>
 }
 `
-export const files = [
-  change('src/checkout.ts', checkout(false), checkout(true), 40),
-  change('src/retry.ts', '', retry),
-  change('src/total.ts', `import { discount } from './discount'\n\n${parcel(500)}${total}`, `import { discount } from './discount'\nimport { shippingCost } from './shipping'\n${total}`, 40),
-  change('src/shipping.ts', '', `import { RATES, type Zone } from './rates'\n\n${parcel(1000)}`),
-  change('src/price.ts', price('  return net * (1 + TAX_RATE)'), price('  return net * (1 + TAX_RATE) + shipping(cart)')),
+export const movedFiles = (path) => [
+  change(path, `import { discount } from './discount'\n\n${parcel(500)}${total}`, `import { discount } from './discount'\nimport { shippingCost } from './shipping'\n${total}`, 40),
+  change('src/shipping.ts', '', `import { RATES, type Zone } from './rates'\n\n${parcel(1000)}`)
+]
+export const pictureFiles = () => [
   change('src/ui/OrderSummary.tsx', card('order.shipping'), card("order.vip ? 'Free' : order.shipping"), 40),
   { path: 'src/ui/__image_snapshots__/order-summary-test-tsx-vip-1-snap.png', hunks: [], note: 'binary' }
 ]
-export const review = (more) => ({ title: 'Retry failed orders', files: structuredClone(files), version: 4, status: 'open', findings: [], notes: [], repo: { base: 'main', head: 'a'.repeat(40), headSha: 'a'.repeat(40), mergeBase: 'b'.repeat(40) }, summary: 'Checkout now retries orders that fail.', ...more })
+let files
+const demoFiles = () => [
+  change('src/checkout.ts', checkout(false), checkout(true), 40),
+  change('src/retry.ts', '', retry),
+  ...movedFiles('src/total.ts'),
+  change('src/price.ts', price('  return net * (1 + TAX_RATE)'), price('  return net * (1 + TAX_RATE) + shipping(cart)')),
+  ...pictureFiles()
+]
+export const review = (more) => ({ title: 'Retry failed orders', files: structuredClone(files ??= demoFiles()), version: 4, status: 'open', findings: [], notes: [], repo: { base: 'main', head: 'a'.repeat(40), headSha: 'a'.repeat(40), mergeBase: 'b'.repeat(40) }, summary: 'Checkout now retries orders that fail.', ...more })
 const f = (id, file, line, severity, title, message, skill) => ({ id, file, line, severity, title, message, thread: [], confidence: 'confirmed', skill })
 export const findings = () => [
   f('empty', 'src/checkout.ts', 5, 'blocking', 'An empty cart crashes the checkout', 'items[0] is undefined when the cart is empty.', 'code-review'),

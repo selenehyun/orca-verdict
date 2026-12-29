@@ -1,9 +1,9 @@
 import { execFile } from 'node:child_process'
-import { mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { sleep, virtual } from '../../../../design/marketing/src/browser.mjs'
+import { fonts } from '../capture.mjs'
 import { caption, page } from '../../../../design/marketing/src/boards.mjs'
 
 const run = promisify(execFile)
@@ -94,7 +94,8 @@ export async function develop(browser, { pics, segs, clip, k }, { as, name, them
   try {
     await tab.go(`${url}.html`)
     await tab.until(`document.readyState === 'complete' && [...document.images].every((i) => i.naturalWidth)`, 'film')
-    await tab.ev(`Promise.all([document.fonts.ready, ...[...document.images].map((i) => i.decode())]).then(() => {
+    await fonts(tab, ['600 46px "Verdict Sans"', '500 32px "Verdict Sans"'])
+    await tab.ev(`Promise.all([...document.images].map((i) => i.decode())).then(() => {
       const pics = [...document.querySelectorAll('.panel img')], $ = (x) => document.getElementById(x)
       window.show = ({ pic, over, mix, at, ring, zoom: [z, x, y] }) => {
         $('stage').style.transform = 'translate(' + x + 'px,' + y + 'px) scale(' + z + ')'
@@ -127,32 +128,35 @@ export async function develop(browser, { pics, segs, clip, k }, { as, name, them
         if (stillAt === segs.indexOf(s)) still = frames.at(-1).png
       }
     }
+    if (tab.errors.length) throw new Error(tab.errors.join('\n'))
   } finally { await tab.close() }
   for (const x of frames) x.ms = Math.round(x.ms / 10) * 10
   const at = (kind) => join(out, `${as}${kind}-${theme}`), file = at('')
   writeFileSync(`${at('-still')}.png`, still ?? frames[0].png)
-  await Promise.all([pack(frames, `${file}.webp`), gif(frames, `${file}.gif`)])
-  const seconds = frames.reduce((sum, x) => sum + x.ms, 0) / 1000
-  return `${seconds.toFixed(1)} s, ${frames.length} frames, webp ${Math.round(statSync(`${file}.webp`).size / 1000)} KB, gif ${Math.round(statSync(`${file}.gif`).size / 1000)} KB`
-}
-/** What rests is lossless. While the camera travels nothing can be read, so those frames are lossy. */
-async function pack(frames, file) {
-  const dir = mkdtempSync(join(tmpdir(), 'verdict-webp-'))
-  try {
-    const args = frames.flatMap(({ png, ms, travels }, i) => { const f = join(dir, `${i}.png`); writeFileSync(f, png); return ['-d', String(ms), ...(travels ? ['-lossy', '-q', '28'] : ['-lossless']), '-m', '4', f] })
-    await run('img2webp', ['-loop', '0', '-min_size', ...args, '-o', file])
-  } finally { rmSync(dir, { recursive: true, force: true }) }
-}
-/** One palette for all frames, so only what moves is written again. The pointer goes at half the frames. In a process of its own: the other tabs go on. */
-async function gif(frames, file) {
-  const dir = mkdtempSync(join(tmpdir(), 'verdict-gif-')), env = { ...process.env, MAGICK_THREAD_LIMIT: '2' }
-  try {
-    const few = []
-    // A little smaller than the webp, and the camera at half its frames: a gif keeps every one of those whole.
-    const size = ['-resize', '900x']
-    for (const x of frames) few.length && few.at(-1).ms < 80 && x.ms <= 50 ? Object.assign(few.at(-1), { png: x.png, ms: few.at(-1).ms + x.ms }) : few.push({ ...x })
-    const files = few.map(({ png }, i) => { const f = join(dir, `${i}.png`); writeFileSync(f, png); return f }), palette = join(dir, 'palette.png')
-    await run('convert', [...files.filter((_, i) => few[i].ms > 200 || i % 8 === 0), '-append', ...size, '+dither', '-colors', '128', '-unique-colors', palette], { env })
-    await run('convert', ['-loop', '0', ...files.flatMap((f, i) => ['-delay', String(few[i].ms / 10), f]), ...size, '+dither', '-remap', palette, '-layers', 'OptimizeFrame', '-layers', 'OptimizeTransparency', file], { env })
-  } finally { rmSync(dir, { recursive: true, force: true }) }
+  const dir = join(out, 'frames')
+  mkdirSync(dir)
+  for (const [i, f] of frames.entries()) {
+    f.file = join(dir, i + '.png')
+    writeFileSync(f.file, f.png)
+  }
+  const webp = file + '.webp', gif = file + '.gif'
+  await run('img2webp', ['-loop', '0', '-min_size', ...frames.flatMap(({ file, ms, travels }) =>
+    ['-d', String(ms), ...(travels ? ['-lossy', '-q', '28'] : ['-lossless']), '-m', '4', file]), '-o', webp])
+  const few = []
+  for (const { file, ms } of frames) {
+    const last = few.at(-1)
+    if (last && last.ms < 80 && ms <= 50) Object.assign(last, { file, ms: last.ms + ms })
+    else few.push({ file, ms })
+  }
+  const env = { ...process.env, MAGICK_THREAD_LIMIT: '2' }, palette = join(dir, 'palette.png')
+  const size = ['-resize', '900x']
+  await run('convert', [...few.filter(({ ms }, i) => ms > 200 || i % 8 === 0).map((f) => f.file), '-append', ...size, '+dither', '-colors', '128', '-unique-colors', palette], { env })
+  await run('convert', ['-loop', '0', ...few.flatMap(({ file, ms }) => ['-delay', String(ms / 10), file]), ...size, '+dither', '-remap', palette, '-layers', 'OptimizeFrame', '-layers', 'OptimizeTransparency', gif], { env })
+  for (const [path, shape, count] of [[webp, '1200 800', frames.length], [gif, '900 600', few.length]]) {
+    const { stdout } = await run('identify', ['-format', '%W %H\\n', path], { env })
+    const sizes = stdout.trim().split('\n')
+    if (sizes.length !== count || sizes.some((s) => s !== shape)) throw new Error(`${path}: expected ${count} frames at ${shape}, got ${sizes.length} at ${[...new Set(sizes)]}`)
+  }
+  rmSync(dir, { recursive: true })
+  return `${frames.length} WebP frames, ${few.length} GIF frames`
 }

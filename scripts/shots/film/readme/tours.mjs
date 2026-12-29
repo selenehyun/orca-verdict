@@ -57,7 +57,7 @@ const written = `# Reviewing this repository
 ## Ask
 - Is every amount in cents until the invoice?
 `
-const draft = review('REVIEW.md for acme/shop', [change('REVIEW.md', '', written)], { findings: [
+const draft = () => review('REVIEW.md for acme/shop', [change('REVIEW.md', '', written)], { findings: [
   { ...said3('first', 4, 'Read the checkout first', 'It decides what people pay.', 'Seven of the last ten fixes changed it.', 'Every refund bug started in checkout.', 'https://github.com/acme/shop/pull/84'), severity: 'minor' },
   said3('money', 10, 'Ask whether amounts stay in cents', 'Is every amount in cents until the invoice?', 'You asked this in three pull requests: #71, #96 and #112.', 'Please keep cents here. Rounding twice loses one.', 'https://github.com/acme/shop/pull/96')] })
 
@@ -80,7 +80,7 @@ export const tours = {
       r.look(undefined, undefined, 750)
     } },
 
-  formatting: { ...SCREEN, as: 'formatting', review: review('Remind sooner', [change('src/invoice.ts', noisyWas, noisyNow, 40)]),
+  formatting: { ...SCREEN, as: 'formatting', review: () => review('Remind sooner', [change('src/invoice.ts', noisyWas, noisyNow, 40)]),
     before: async (p, t) => { await openAll(p, t); await proved(p, t, noisyWas, noisyNow) },
     steps: async (p, t, r) => {
       r.hold(1000)
@@ -135,7 +135,10 @@ export const tours = {
       const [x, y, w] = await p.ev(`(() => { const b = ${el('.swipe input')}.getBoundingClientRect(); return [b.x, b.y + b.height / 2, b.width] })()`)
       await r.glide([x + w / 2, y], 400)
       await t.mouse('mousePressed', [x + w / 2, y])
-      await r.drag([x + w * .2, y], 7, 480); await r.drag([x + w * .8, y], 11, 800)
+      for (const [end, steps, ms] of [[.2, 7, 480], [.8, 11, 800]]) {
+        await r.drag([x + w * end, y], steps, ms)
+        await t.until(`Math.abs(parseFloat(getComputedStyle(${el('.swipe')}).getPropertyValue('--split')) - ${end}) < .08`, `Image split did not follow the drag to ${end * 100}%`)
+      }
       await t.mouse('mouseReleased', [x + w * .8, y])
       await r.glide(await go('changes'), 400); await r.tap(() => t.until(el('.screens-area')))
       r.hold(1600, true)
@@ -165,8 +168,8 @@ export const tours = {
 
   'review-md': { ...SCREEN, as: 'review-md',
     query: '&persist=1&start=1',
-    init: `if (location.search.includes('start')) sessionStorage.setItem('rules-answer', ${JSON.stringify(JSON.stringify({ hash: '', rules: [], draftable: true }))}); else sessionStorage['review-document'] = ${JSON.stringify(JSON.stringify(draft))};
-      window.__extra = () => ({ 'skills.draftReviewMd': async () => ({ workspace: 'review-md' }), 'skills.draftSeen': async () => (window.__seen = true, { ok: true }) });`,
+    init: () => `if (location.search.includes('start')) sessionStorage.setItem('rules-answer', ${JSON.stringify(JSON.stringify({ hash: '', rules: [], draftable: true }))}); else sessionStorage['review-document'] = ${JSON.stringify(JSON.stringify(draft()))};
+      window.__extra = () => ({ 'skills.draftReviewMd': async () => (window.__draftRequested = true, { workspace: 'review-md' }), 'skills.draftSeen': async () => (window.__seen = true, { ok: true }) });`,
     before: async (p, t) => { await openAll(p, t); await t.until(el('.invite .skills-foot button, .plist .skills-md button')) },
     steps: async (p, t, r) => {
       const box = el('.invite'), said = (answer) => p.ev(`(sessionStorage.setItem('draft-answer', ${JSON.stringify(JSON.stringify(answer))}), window.__pon['skills.draftChanged'].forEach((f) => f({})), 1)`)
@@ -175,7 +178,7 @@ export const tours = {
       r.look(await mid(p, box), 560, 700)
       r.hold(1000, true)
       await r.glide(await t.middle(`[...document.querySelectorAll('.invite button')].find((b) => b.textContent === 'Draft REVIEW.md')`), 480)
-      await r.tap(async () => { await said({ draft: { ...kept, kind: 'writing' } }); await t.until(`${box}?.innerText.includes('working on REVIEW.md')`) })
+      await r.tap(async () => { await t.until('window.__draftRequested', 'Draft REVIEW.md request'); await said({ draft: { ...kept, kind: 'writing' } }); await t.until(`${box}?.innerText.includes('working on REVIEW.md')`) })
       r.hold(600)
       await said({ draft: { ...kept, kind: 'ready' }, notice: { project: 'shop' } }); await t.until(el('.draft-ready')); await r.snap()
       r.look(await mid(p, el('.draft-ready')), 660, 600); r.hold(400)
@@ -197,7 +200,7 @@ export const tours = {
 
   // A double-click marks the uses of the selected name in the diff.
   usages: { ...SCREEN, as: 'usages', title: ['Follow a name through the code.', 'Its definition and its usages, without leaving the diff.'], level: 'active', director: 'on',
-    review: review('Charge tax by region', [change('src/tax.ts', '', short.tax), change('src/total.ts', short.was, short.now, 40)]),
+    review: () => review('Charge tax by region', [change('src/tax.ts', '', short.tax), change('src/total.ts', short.was, short.now, 40)]),
     init: `window.__extra = () => ({ 'director.plan': async (i) => ({ cues: i.selectionId ? [{ form: 'label', text: 'The share of tax for a region. A region it does not know pays none.' }] : [], dropped: [], source: 'director', ms: 1 }) });`,
     before: openAll,
     steps: async (p, t, r) => {

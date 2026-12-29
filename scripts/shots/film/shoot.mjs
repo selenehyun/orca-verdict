@@ -2,7 +2,8 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import './register.mjs'
 import { join } from 'node:path'
-import { open, root, virtual, sleep } from '../../../design/marketing/src/browser.mjs'
+import { captureInit, root, virtual, sleep } from '../../../design/marketing/src/browser.mjs'
+import { fonts, openFilm, tools } from './capture.mjs'
 import { orderImages } from './order-images.mjs'
 import { heldFrames } from './times.mjs'
 import { REVIEW_EXT } from '../../../src/build.mjs'
@@ -12,12 +13,11 @@ const work = join(root, '.shots/film'), out = join(work, 'pics'), SCALE = 3.2
 const [D, { submissionKey, newestSent }] = await Promise.all([import('./data.mjs'), import('../../../src/decisions.ts')])
 virtual.set('/.shots/main.js', readFileSync(join(work, 'main.js')))
 let job
-const browser = await open(work)
+const browser = await openFilm(work)
 const anchor = (n) => `document.querySelector('[data-anchor="${n}"]')`
 const button = (t) => `[...document.querySelectorAll('button')].filter((b) => b.checkVisibility() && b.innerText.trim().startsWith('${t}')).at(-1)`
-const INIT = (extra, sent) => `{ const D = Date; globalThis.__at = D.parse('2026-12-18T09:05:00Z')
-  globalThis.Date = class extends D { constructor(...a) { a.length ? super(...a) : super(globalThis.__at) } }
-  D.now = Date.now = () => globalThis.__at
+const trim = 'kbd, [data-anchor="bar.send"] > .inline-flex, [data-slot="keys"], .cost-wrap, #ask-keys, .card-foot .say, .card-foot .spacer, .card-resize { display: none !important }'
+const INIT = (extra, sent) => captureInit('2026-12-18T09:05:00Z', trim) + `{
   window.__asked = [];
   const J = ${JSON.stringify(sent)}
   const extra = () => ({
@@ -34,31 +34,12 @@ const INIT = (extra, sent) => `{ const D = Date; globalThis.__at = D.parse('2026
   window.__edit = (change) => { const r = JSON.parse(window.__text); change(r); window.__replace(JSON.stringify(r)) }
   let handlers
   Object.defineProperty(window, '__handlers', { configurable: true, get: () => handlers, set: (v) => { handlers = Object.assign(v, extra()) } })
-  addEventListener('DOMContentLoaded', () => document.head.append(
-    Object.assign(document.createElement('link'), { rel: 'stylesheet', href: '/design/marketing/src/tokens.css' }),
-    Object.assign(document.createElement('style'), { textContent: '*, *::before, *::after { animation: none !important; transition: none !important; caret-color: transparent !important; font-variant-ligatures: none !important } kbd, [data-anchor="bar.send"] > .inline-flex, [data-slot="keys"], .cost-wrap, #ask-keys, .card-foot .say, .card-foot .spacer, .card-resize { display: none !important }' }))) }`
+}`
 async function screen(data, run, { w = 700, h = 1500, list = false, rec, extra = '', query = '&home=1', ready } = {}) {
   virtual.set(`/scripts/shots/d-${job}${REVIEW_EXT}`, JSON.stringify(data)); if (rec) virtual.set(`/scripts/shots/d-${job}.rec.json`, JSON.stringify(rec))
   const p = await browser.page({ width: w, height: h, scale: SCALE, init: INIT(extra, { history: D.history, threads: D.threads, code: D.code, pictures: job === 'tour' ? await orderImages(browser, 'dark', 3) : [] }) })
-  const mouse = (type, xy) => p.cdp('Input.dispatchMouseEvent', { type, x: xy[0], y: xy[1], button: type === 'mouseMoved' ? 'none' : 'left', buttons: type === 'mousePressed' ? 1 : 0, clickCount: type === 'mouseMoved' ? 0 : 1 })
+  const { mouse, until, word, click, press } = tools(p)
   let scene = job
-  const until = async (expr, what = expr) => { for (let i = 0; i < 100; i++) { const v = await p.ev(`(async () => { const v = await (${expr}); return v instanceof Element ? true : v })()`); if (v) return v; await sleep(80) } throw new Error(`${scene}: not on screen: ${what}`) }
-  const word = (text, part = text) => until(`(() => { for (const line of document.querySelectorAll('.view-line')) {
-    if (!line.checkVisibility() || !line.textContent.replaceAll('\\u00a0', ' ').includes(${JSON.stringify(text)})) continue
-    const nodes = document.createTreeWalker(line, NodeFilter.SHOW_TEXT)
-    for (let n = nodes.nextNode(); n; n = nodes.nextNode()) { const i = n.textContent.replaceAll('\\u00a0', ' ').indexOf(${JSON.stringify(part)}); if (i < 0) continue
-      const r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + ${part.length}); const b = r.getBoundingClientRect(), x = b.x + b.width / 2, y = b.y + b.height / 2
-      if (b.width && line.contains(document.elementFromPoint(x, y))) return [x, y] } } })()`, `line "${text}"`)
-  const click = async (xy) => { await mouse('mouseMoved', xy); await mouse('mousePressed', xy); await mouse('mouseReleased', xy) }
-  const press = async (el) => { const target = await until(`(() => {
-      const e = (${el})
-      if (!e || e.disabled) return
-      const r = e.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2
-      if (e.contains(document.elementFromPoint(x, y))) return [x, y]
-    })()`, 'press target ' + el)
-    await click(target)
-    return target
-  }
   const box = (selector) => p.ev(`(() => {
     const element = (${selector})
     if (!element?.checkVisibility()) return null
@@ -69,7 +50,7 @@ async function screen(data, run, { w = 700, h = 1500, list = false, rec, extra =
   /** spots: buttons for the pointer. rows: every line of code and every head of a file, by which two pictures are laid over each other. */
   const snap = async (name, spots = {}, { rest = true, text = [] } = {}) => {
     scene = name
-    for (const words of text) await until(`document.body.innerText.includes(${JSON.stringify(words)})`, `required text "${words}"`)
+    for (const words of text) await until(`document.body.innerText.includes(${JSON.stringify(words)})`, `${scene}: required text "${words}"`)
     const keys = await p.ev(`[...document.querySelectorAll('kbd, [data-anchor="bar.send"] > .inline-flex')].some((e) => e.checkVisibility())`)
     if (keys) throw new Error(`${name}: a keyboard shortcut is visible`)
     if (rest) await mouse('mouseMoved', [2, 2])
@@ -88,7 +69,7 @@ async function screen(data, run, { w = 700, h = 1500, list = false, rec, extra =
   try {
     await p.go(`/scripts/shots/index.html?file=d-${job}${REVIEW_EXT}&level=off&mode=unified&theme=dark&locale=en&color=purple&director=off&gh=${rec ? 'remote' : ''}&rec=d-${job}.rec.json${query}`)
     await p.until(ready ?? `document.querySelector('.view-line, .card, .chip, .file')`, job)
-    await p.ev(`Promise.all(['400 13px "Verdict Sans"', '600 13px "Verdict Sans"', '400 12px "Verdict Mono"'].map((x) => document.fonts.load(x)))`)
+    await fonts(p)
     if (!list) await p.ev(`(() => { const b = document.querySelector('[data-anchor="header.list"]'); if (b.ariaExpanded === 'true') b.click() })()`)
     await p.still(); await run({ p, mouse, until, word, click, press, snap, save })
     if (p.errors.length) throw new Error(p.errors[0])
@@ -112,11 +93,16 @@ const jobs = {
     await snap('s0', { skills: `document.querySelector('.skills-btn')` }); await press(`document.querySelector('.skills-btn')`); await snap('s1', { pop })
     await p.ev(`window.__list({ agent: 'claude', list: ${JSON.stringify(D.SKILLS)} }), 1`); await until(`document.querySelectorAll('.skills-list li').length === 4`)
     await snap('s2', { pop, a: tick(0), b: tick(1) }, { text: ['code-review', 'checkout-rules'] }); await press(tick(0)); await snap('s3', { pop, b: tick(1) }); await press(tick(1)); await snap('s4', { pop, run: button('Run (') })
-  }, { extra: `'agent.attach': async () => ({ workspace: { id: 'ws1', name: 'shop' }, next: null })` }),
+    await press(button('Run ('))
+    await until(`JSON.stringify(window.__runNames) === '["code-review","checkout-rules"]'`, 's4: Run did not send the selected skills')
+  }, { extra: `'agent.attach': async ({ start }) => ({ workspace: { id: 'ws1', name: 'shop' }, next: null,
+    ...(start ? { agent: { terminalId: 't1', agent: 'claude', state: 'done' } } : {}) }),
+    'skills.run': async ({ names }) => (window.__runNames = names, { agent: 'claude' })` }),
   tour: () => screen(D.review({ skillRun: run('running', 'queued') }), async ({ p, until, word, click, press, snap, save }) => {
     await until(`document.querySelector('.skill-chip')`)
     await until(`document.querySelectorAll('.moved-title').length >= 2`)
-    const tour = await snap('t0', { chip: `document.querySelector('.skill-chip')`, move: `document.querySelector('section[aria-label="src/total.ts"] .moved-go')` })
+    const move = `document.querySelector('section[aria-label="src/total.ts"] .moved-go')`
+    const tour = await snap('t0', { chip: `document.querySelector('.skill-chip')`, move })
     await click(await word('shipping(cart)', 'return'))
     tour.spots.tax = [...await press(`document.querySelector('.line-note')`), 0, 0]
     save('t0', tour)
@@ -132,19 +118,26 @@ const jobs = {
       return images?.length === 2 && [...images].every((image) => image.naturalWidth > 0) && panel.innerText.includes('changed area')
     })()`, `t2: loaded before and after images and changed area count for ${path}`)
     await snap('t2', { screens, open }, { text: ['Images 1'] })
+    await p.ev(`document.querySelector('.diff').scrollTop = 0`)
+    await press(move)
+    await until(`(() => {
+      const e = document.activeElement, r = e.getBoundingClientRect()
+      return e.matches('section[aria-label="src/shipping.ts"] .moved-title.shown-line .moved-place')
+        && e.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
+    })()`, 't0: moved code did not jump to src/shipping.ts')
   }, { h: 3600 }),
   usages: () => screen(D.review({ skillRun: run('running', 'queued') }), async ({ p, until, word, click, press, snap }) => {
     await until(`document.querySelectorAll('.moved-title').length >= 2`); const serve = answers(p, until)
     const name = await word('export async function withRetry', 'withRetry'); await click(name); await p.key('F12', 'F12', 8)
     await serve(`document.querySelectorAll('.peekview-widget .referenceMatch').length > 1 && document.querySelector('.peekview-widget .preview .view-line')`)
     const use = `[...document.querySelectorAll('.peekview-widget .referenceMatch')].at(-1)`; await press(use); await serve(`document.querySelector('.peekview-widget .preview')?.innerText.replaceAll('\u00a0', ' ').includes('api.post')`)
-    await snap('tu', { name: [...name, 0, 0], peek: `document.querySelector('.peekview-widget')`, use })
+    await snap('tu', { name: [...name.slice(0, 2), 0, 0], peek: `document.querySelector('.peekview-widget')`, use })
   }, { h: 3600 }),
   desk: () => screen({ ...D.review({ skillRun: run('done', 'done') }), findings: D.findings() }, async ({ p, mouse, until, word, press, snap }) => {
     const card = (id) => `document.querySelector('article#card-${id}')`, top = () => p.ev(`(() => { for (const e of document.querySelectorAll('*')) if (e.scrollTop > 0 && !e.closest('.monaco-editor')) e.scrollTop = 0 })()`), serve = answers(p, until)
     await until(`document.querySelector('.skill-chip')`); await until(card('empty')); await snap('d0', { file: `document.querySelector('.file-head')` }, { text: ['An empty cart crashes the checkout'] })
     const items = await word('cart.items[0]', 'items'); await mouse('mouseMoved', [items[0], items[1] + 1]); await mouse('mouseMoved', items)
-    await serve(`[...document.querySelectorAll('.monaco-hover')].some((x) => x.innerText.includes('At least one'))`); await snap('d2', { items: [...items, 0, 0] }, { rest: false })
+    await serve(`[...document.querySelectorAll('.monaco-hover')].some((x) => x.innerText.includes('At least one'))`); await snap('d2', { items: [...items.slice(0, 2), 0, 0] }, { rest: false })
     await mouse('mouseMoved', [2, 2]); await sleep(500); await snap('d4', { dismiss: anchor('btn.dismiss') })
     await press(anchor('btn.dismiss')); await snap('d9', { reason: button('False positive') })
     await press(button('False positive')); await until(card('twice')); await snap('d10', { accept: anchor('btn.accept') })
@@ -176,6 +169,7 @@ try {
     await jobs[job]()
     console.timeEnd(job)
   }
+  writeFileSync(join(work, 'chrome.txt'), (await browser.version()) + '\n')
   await import('./assets.mjs')
   const page = await browser.page({ width: 1920, height: 1080, scale: .25 })
   try {
@@ -185,7 +179,8 @@ try {
     const film = await page.ev('window.__film.ready.then(() => window.FILM)')
     for (const [i, t] of heldFrames(film).entries()) {
       await page.ev(`window.__film.draw(${t}), true`)
-      writeFileSync(join(work, 'holds', `${String(i + 1).padStart(2, '0')}.png`), await page.shot())
+      writeFileSync(join(work, 'stage', 'holds', `${String(i + 1).padStart(2, '0')}.png`), await page.shot())
     }
+    if (page.errors.length) throw new Error(page.errors.join('\n'))
   } finally { await page.close() }
 } finally { browser.close() }

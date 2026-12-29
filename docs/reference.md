@@ -1100,7 +1100,9 @@ PERSIST=1 node scripts/shots/real.mjs quiet sample.orcareview unified tabswitch 
 
 Run `sh scripts/shots/film.sh --shoot` from the repository root with Node 24, Chrome and ImageMagick. It builds the editor, shoots the seeded English review and builds the composition in `.shots/film/`. The held frames in `.shots/film/holds/` show what the camera sees.
 
-On GitHub, start **film** with the branch, tag or commit in the `ref` input. The workflow runs `sh scripts/shots/film.sh demo` and uploads the 1920 × 1080 film at 60 fps, a 1280 px preview, a poster, a contact sheet and the source commit.
+Once the **film** workflow is on `main`, a maintainer can run it by hand from Actions. The `ref` input selects the filmed checkout. Use a reviewed branch, tag or commit.
+The demo artifact includes the 1920 × 1080 film at 60 fps, a 1280 px preview, a poster and a contact sheet.
+The seeded review and timeline repeat. Chrome and FFmpeg versions can change pixels or encoding. The output records the filmed commit and the tool versions used. The filming uses no network.
 
 Shoot it again before a release that changes a screen in the film. Compare the contact sheet to the approved film, then play the preview at speed. Look at the button under the pointer, the code and text inside each crop, and the motion between shots. The command stops on missing targets or required text, an out-of-frame target, or an invalid render.
 
@@ -1108,7 +1110,7 @@ The agent terminal and pointer are drawn. The GitHub thread, example image pair 
 
 #### Shoot the README films
 
-Run `sh scripts/shots/film.sh moved` to shoot one film or `sh scripts/shots/film.sh all` to shoot all eight. The other names are `formatting`, `history`, `hover`, `pictures`, `ask`, `review-md` and `usages`. Select the same name in GitHub's **film** workflow, or run locally with the demo's shooting tools and `img2webp`. Both themes go to `.shots/film/readme/` as animated WebP and GIF and a still PNG. Check the title, action and result in both themes at README width before using a new set of files.
+Run `sh scripts/shots/film.sh moved` to shoot one film or `sh scripts/shots/film.sh all` to shoot all eight. The other names are `formatting`, `history`, `hover`, `pictures`, `ask`, `review-md` and `usages`. Run locally with the demo's shooting tools and `img2webp`. On GitHub, both the workflow's Branch selection and the filmed `ref` need the README filming command. Both themes go to `.shots/film/readme/<name>/` as WebP, GIF and still PNG. Check the title, action and result in both themes at README width before using a new set of files.
 
 ### Same-screen check
 

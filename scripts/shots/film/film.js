@@ -122,7 +122,9 @@
   }
   let ok = false, last = 0
   const ready = (async () => {
-    await Promise.all(['600 92px "Verdict Sans"', '500 42px "Verdict Sans"', '500 31px "Verdict Mono"'].map((f) => document.fonts.load(f))); await Promise.all(all.map(load))
+    await Promise.all(['600 92px "Verdict Sans"', '500 42px "Verdict Sans"', '500 31px "Verdict Mono"'].map(async (face) => {
+      if (!(await document.fonts.load(face)).length) throw new Error('Missing font: ' + face)
+    })); await Promise.all(all.map(load))
     const probe = $('#now'); for (const [, w] of F.titles) { probe.textContent = w; widths.set(w, probe.getBoundingClientRect().width / ($('#root').getBoundingClientRect().width / 1920)) }
     for (const [, w, b] of F.titles) { probe.textContent = w; const n = $('#now-blue'); n.textContent = b ?? ''; const k = $('#root').getBoundingClientRect().width / 1920; if (72 + widths.get(w) + (b ? 24 + n.getBoundingClientRect().width / k : 0) > 1920 - 72 - 230) throw new Error('words meet the logo: ' + w + b) }
     const px = document.createElement('canvas').getContext('2d'); px.drawImage(img.get(M.t0.pics[0]), 4, (F.head + 8) * M.t0.pics[0].s, 1, 1, 0, 0, 1, 1); window.GROUND = `rgb(${px.getImageData(0, 0, 1, 1).data.slice(0, 3).join(',')})`; css($('#panel'), { background: window.GROUND })

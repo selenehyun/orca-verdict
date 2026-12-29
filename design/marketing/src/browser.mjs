@@ -15,7 +15,17 @@ const MIME = { '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'tex
 export const virtual = new Map()
 const SERVED = ['scripts/shots', 'vendor', 'design/marketing/src', 'design/marketing/fonts', 'assets'].map((d) => join(root, d) + sep)
 
-export async function open(work) {
+export const captureInit = (at, css = '') => `{
+  const D = Date; globalThis.__at = D.parse('${at}') // 연속 화면만 앞으로 돌립니다
+  globalThis.Date = class extends D { constructor(...a) { a.length ? super(...a) : super(globalThis.__at) } }
+  let n = 0; crypto.randomUUID = () => '00000000-0000-4000-8000-' + String(++n).padStart(12, '0')
+  D.now = Date.now = () => globalThis.__at
+  addEventListener('DOMContentLoaded', () => document.head.append(
+    Object.assign(document.createElement('link'), { rel: 'stylesheet', href: '/design/marketing/src/tokens.css' }),
+    Object.assign(document.createElement('style'), { textContent: ${JSON.stringify('*, *::before, *::after { animation: none !important; transition: none !important; caret-color: transparent !important; font-variant-ligatures: none !important }' + css)} })))
+}`
+
+export async function open(work, { local = false } = {}) {
   const server = createServer((req, res) => {
     const path = decodeURIComponent(new URL(req.url, 'http://x').pathname)
     let body = virtual.get(path)
@@ -28,12 +38,16 @@ export async function open(work) {
     res.writeHead(200, { 'content-type': MIME[extname(path)] ?? 'text/plain', 'cache-control': 'no-store' }).end(body)
   })
   let profile, chrome, port
+  const terminate = () => process.exit(143)
   const close = () => {
     process.off('exit', close)
+    process.off('SIGTERM', terminate)
     server.close()
     chrome?.kill()
     if (profile) try { rmSync(profile, { recursive: true, force: true }) } catch {}
   }
+  process.once('exit', close)
+  process.once('SIGTERM', terminate)
   try {
     await once(server.listen(0, '127.0.0.1'), 'listening')
     profile = mkdtempSync(join(tmpdir(), 'verdict-marketing-'))
@@ -51,7 +65,7 @@ export async function open(work) {
     close()
     throw error
   }
-  process.on('exit', close)
+  const version = async () => (await (await fetch(`http://127.0.0.1:${port}/json/version`)).json()).Browser
   const site = `http://127.0.0.1:${server.address().port}`
 
   /** 새 탭. 탭끼리 상태를 나누지 않습니다. */
@@ -61,9 +75,17 @@ export async function open(work) {
     await new Promise((r, j) => ((ws.onopen = r), (ws.onerror = j)))
     let id = 0
     const waits = new Map(), errors = []
+    let blocked
     ws.onmessage = (m) => {
       const d = JSON.parse(m.data)
       if (d.id) waits.get(d.id)?.(d)
+      if (d.method === 'Fetch.requestPaused') {
+        const { requestId, request: { url } } = d.params
+        const allowed = url.startsWith('data:') || new URL(url).origin === site
+        if (!allowed) errors.push(blocked ??= 'External request: ' + url)
+        const action = allowed ? cdp('Fetch.continueRequest', { requestId }) : cdp('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' })
+        action.catch((error) => errors.push(error.message))
+      }
       if (d.method === 'Runtime.exceptionThrown') errors.push(d.params.exceptionDetails.exception?.description ?? d.params.exceptionDetails.text)
     }
     const cdp = (method, params = {}) => new Promise((r, j) => {
@@ -79,6 +101,7 @@ export async function open(work) {
     }
     await cdp('Runtime.enable')
     await cdp('Page.enable')
+    if (local) await cdp('Fetch.enable', { patterns: [{ urlPattern: '*' }] })
     await cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: scale, mobile: false })
     await cdp('Emulation.setTimezoneOverride', { timezoneId: 'UTC' })
     await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
@@ -97,7 +120,15 @@ export async function open(work) {
         await at('mouseReleased', x2, y2, 0)
       },
       /** 참이 될 때까지 기다리고, 끝내 안 되면 무엇을 못 찾았는지 말하며 실패합니다. */
-      until: async (expr, what) => { for (let i = 0; i < 100; i++) { if (await ev(`!!(${expr})`)) return; await sleep(100) } throw new Error(`${what}: 화면에서 찾지 못했습니다 (${expr})`) },
+      until: async (expr, what = expr) => {
+        for (let i = 0; i < 100; i++) {
+          if (blocked) throw new Error(blocked)
+          const value = await ev(`(async () => { const v = await (${expr}); return v instanceof Element || typeof v === 'function' ? true : v })()`)
+          if (value) return value
+          await sleep(100)
+        }
+        throw new Error(`${what}: 화면에서 찾지 못했습니다 (${expr})`)
+      },
       /** 자리와 글자가 0.5초 동안 그대로일 때까지 기다립니다. */
       still: async () => {
         const state = `[...document.body.querySelectorAll('*')].map((e) => { const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(Math.round) + '' }).join(';') + document.body.innerText`
@@ -128,5 +159,5 @@ export async function open(work) {
       close: async () => { await cdp('Page.close').catch(() => {}); ws.close() }
     }
   }
-  return { page, close }
+  return { page, close, version }
 }
