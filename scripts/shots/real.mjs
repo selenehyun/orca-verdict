@@ -11034,6 +11034,7 @@ if (process.argv[5] === 'gh') {
     await press('.wide .answer-diagram > button', '소스 보기')
     assert.match(await ev(`document.querySelector('.wide .answer-diagram pre').innerText`), /^flowchart TD\n/)
     assert.equal(await ev(has('.wide')), false)
+    await shot(`diagrams-source-${tag}`)
     // Refresh with a change draws the comment again: nothing flickers, the source stays chosen, and the picture is in the list.
     await ev(`(() => {
       window.__gh.posts.find((c) => c.id === 'flow').body += '\\n\\nEdited since.'
@@ -11073,6 +11074,12 @@ if (process.argv[5] === 'gh') {
     await click(...await rectOf('[data-anchor="ghrow.seed-thread"]'))
     await wait(`document.querySelector('${card} .answer-diagram pre')?.getClientRects().length`)
     await sleep(1200)
+    const reply = `${card} textarea[data-key="reply:seed-thread"]`
+    const draft = 'Keep the short label.'
+    await wait(`document.querySelector('${reply}')`)
+    await ev(`document.querySelector('${reply}').focus({ preventScroll: true })`)
+    await cdp('Input.insertText', { text: draft })
+    await ev(`document.querySelector('${reply}').setSelectionRange(5, 8)`)
     const third = `document.querySelector('${card} [id="ghc-seed-comment-2"]')`
     // Twice: the card may still be on its way to its place.
     for (let n = 0; n < 2; n++) {
@@ -11090,6 +11097,7 @@ if (process.argv[5] === 'gh') {
     await sleep(500)
     assert.ok(await cardTall() > codeTall + 100, 'the picture took room')
     assert.deepEqual(await ev(`window.__line.filter((y) => Math.abs(y - ${from}) > 1)`), [], 'the reading place in the thread stays, in every frame')
+    assert.deepEqual(await ev(`(() => { const input = document.querySelector('${reply}'); return [document.activeElement === input, input.value, input.selectionStart, input.selectionEnd] })()`), [true, draft, 5, 8], 'the reply keeps the keyboard, draft and selection')
     if (mode === 'split') {
       const [left, right] = await ev(`['original', 'modified'].map((side) => document.querySelector('${card}').closest('.file').querySelector('.editor.' + side + ' .lines-content').getBoundingClientRect().top)`)
       assert.ok(Math.abs(left - right) <= 1, `both sides of the diff are at the same place: ${left}, ${right}`)
@@ -11105,12 +11113,19 @@ if (process.argv[5] === 'gh') {
     // Make the wide figure the first reader, so the import is pending when it is discarded.
     await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `{
       const observe = IntersectionObserver.prototype.observe
+      const unobserve = IntersectionObserver.prototype.unobserve
       const figures = new Map()
+      const unobserved = new WeakMap()
       IntersectionObserver.prototype.observe = function (el) {
         if (el.matches('figure.answer-diagram')) figures.set(el, this)
         else observe.call(this, el)
       }
+      IntersectionObserver.prototype.unobserve = function (el) {
+        if (figures.get(el) === this) unobserved.set(el, (unobserved.get(el) ?? 0) + 1)
+        unobserve.call(this, el)
+      }
       window.__watchDiagram = el => observe.call(figures.get(el), el)
+      window.__diagramUnobserves = el => unobserved.get(el) ?? 0
     }` })
     await hold()
     await cdp('Page.reload')
@@ -11134,7 +11149,7 @@ if (process.argv[5] === 'gh') {
     if (!process.env.TRACE) assert.equal(await ev("!!window.__closedFigure.querySelector('svg')"), false, 'the closed wide entry receives no late diagram')
 
     assert.ok(!logs.some((l) => l.startsWith('EXC')), logs.join('\n'))
-    const oldPortals = []
+    const retiredPictures = []
     for (const outcome of ['redraw', 'remove', 'binary']) {
       await hold()
       await cdp('Page.reload')
@@ -11145,6 +11160,7 @@ if (process.argv[5] === 'gh') {
       await wait(`!!document.querySelector('${figure} pre')?.getClientRects().length`)
       await ev(`window.__oldDiagram = document.querySelector('${figure}'); window.__watchDiagram(window.__oldDiagram)`)
       await Promise.race([held, sleep(10_000).then(() => { throw new Error('The diff diagram did not request Mermaid') })])
+      const unobserves = await ev('__diagramUnobserves(__oldDiagram)')
       if (outcome !== 'redraw') {
         await ev(`(() => {
           const path = window.__oldDiagram.closest('.file').getAttribute('aria-label')
@@ -11166,6 +11182,7 @@ if (process.argv[5] === 'gh') {
       }
       if (outcome === 'binary') await wait("window.__oldFile.querySelector('.host').hidden")
       else await wait('!window.__oldDiagram.isConnected')
+      assert.ok(await ev('__diagramUnobserves(__oldDiagram)') > unobserves, `${outcome} unobserves the retired figure`)
       await letGo()
       if (outcome === 'redraw') {
         await ev(`window.__currentDiagram = document.querySelector('${figure}'); window.__currentDiagram.scrollIntoView({ block: 'center' }); window.__watchDiagram(window.__currentDiagram)`)
@@ -11177,9 +11194,9 @@ if (process.argv[5] === 'gh') {
         await wait(`document.querySelector('${figure} pre')?.checkVisibility()`)
         assert.equal(await ev(`window.__currentDiagram === document.querySelector('${figure}')`), true, 'scrolling away retains the same diagram and its source choice')
       }
-      oldPortals.push(await ev("!!window.__oldDiagram.querySelector('pre, svg')"))
+      retiredPictures.push(await ev("!!window.__oldDiagram.querySelector('svg')"))
     }
-    if (!process.env.TRACE) assert.deepEqual(oldPortals, [false, false, false], 'a replaced zone, removed file or final no-diff file stops owning its diagram')
+    if (!process.env.TRACE) assert.deepEqual(retiredPictures, [false, false, false], 'a replaced zone, removed file or final no-diff file receives no late picture')
     await ev(`(() => {
       const doc = JSON.parse(window.__text)
       const file = 'src/empty-patch.ts'
