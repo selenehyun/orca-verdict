@@ -1223,7 +1223,7 @@ The catalog picks up the tag by itself, usually within two hours but sometimes o
 Last, once the release is published, open a pull request that brings `README.md` and `docs/features/` up to it. Their GIFs are files of the release, so this can only follow it. The release is finished when that pull request is merged. Compare the pages with the version's new features and big changes:
 
 - Replace a GIF that shows an older look or a control that is gone.
-- Give a new feature a cell in the README when a person would look for it, or let it take the place of a weaker one.
+- Give a new feature a cell in the README when a person would look for it, or let it take the place of a weaker one. If the release has no GIF for it, shoot one and attach it to the release first.
 - Update the alt texts and the feature page to match.
 
 Bug fixes and small improvements need nothing, unless a sentence or a GIF became untrue.

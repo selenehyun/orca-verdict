@@ -1,6 +1,6 @@
 # Conversation
 
-<img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.11.0/conversation-wide.gif" alt="A thread about refunds opens from the Conversation tab with the replies and reply box visible." width="720">
+<img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.18.1/conversation-wide.gif" alt="Open wide in the Conversation tab shows a thread about refunds in place of the code, with every reply and the reply box." width="720">
 
 The **Conversation** tab lists the PR's comments, review summaries and threads, each in its own box. A thread ends with its reply box, **Ask** and **Resolve**, here and on the diff. Press a thread's file and line to see it in the code while the list keeps your place. Press **Open wide** on an entry to read it at full width over the diff; in a thread you can also ask and reply there. `Esc` goes back to the code where you left it.
 
