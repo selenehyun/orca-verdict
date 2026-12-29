@@ -336,7 +336,13 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
     assert.equal(await ev(`${retry}?.checkVisibility()`), false, 'no alert in the Markdown preview')
     await ev(`${inFile('[data-anchor="file-view:code:notes.md"]')}.click()`)
     assert.equal(await ev(`${retry}?.checkVisibility()`), true, 'returning to code shows the same alert')
-    await ev(`(() => {
+    await ev(`(async () => {
+      const { editor } = await import('/vendor/monaco/monaco.js')
+      const diff = editor.getDiffEditors().find(ed => ${inFile('.host')}.contains(ed.getModifiedEditor().getDomNode()))
+      const { original, modified } = diff.getModel()
+      const view = diff._diffModel.get()
+      const provider = view._diffProvider.get().diffProvider
+      window.__lateComparison = () => provider.computeDiff(original, modified, {}, view._cancellationTokenSource.token)
       const head = ${inFile('.file-head')}
       window.__removedHeadDraws = 0
       new MutationObserver(records => {
@@ -349,6 +355,8 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
     })()`)
     await wait(`!${inFile('.file-head')}`)
     assert.equal(await ev('window.__removedHeadDraws'), 0, 'removing a warned file does not mount its title again')
+    assert.deepEqual(await ev('window.__lateComparison().then(result => result.changes)'), [], 'a late comparison skips the disposed pair')
+    await ev('delete window.__lateComparison')
     await wait(`document.querySelector(${JSON.stringify(call)})`)
   }
 

@@ -692,7 +692,7 @@ function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>
       // Only rows or gaps opened or closed, or code found moved: the code around them keeps its colours meanwhile.
       s.sides = sides
       if (changed) { // else Monaco compares nothing anew
-        const right = !s.stale || s.along
+        const right = !changedForms && (!s.stale || s.along)
         const [old, now] = [replaceLines(s.models!.original, s.sides.original), replaceLines(s.models!.modified, s.sides.modified)]
         s.along = right && moveDiff(ed, old, now)
         s.stale = true // last: moving it counts as a diff to its listeners, but what holds the code in place (main.ts) waits for the real one

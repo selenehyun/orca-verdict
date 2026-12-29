@@ -63,6 +63,8 @@ export function keepMoves(s: Section, path: string) {
   Object.defineProperty(service, 'createDiffProvider', { value: (options: unknown) => {
     const provider = create(options)
     const compute = provider.computeDiff.bind(provider)
+    const disposed = (original: monaco.editor.ITextModel, modified: monaco.editor.ITextModel) => original.isDisposed() || modified.isDisposed()
+    const unavailable = { identical: false, quitEarly: true, changes: [], moves: [] }
     const compare = async (original: monaco.editor.ITextModel, modified: monaco.editor.ITextModel, options: unknown, token: unknown, moved: Kept | undefined) => {
       const found = await compute(original, modified, options, token)
       const within = (lines: Set<number>, side: 'original' | 'modified') => [...lines].every((n) => found.changes.some((c) => n >= c[side].startLineNumber && n < c[side].endLineNumberExclusive))
@@ -95,6 +97,7 @@ export function keepMoves(s: Section, path: string) {
       if (!moved?.parts.length || was.length !== moved.sides.oldNos.length || now.length !== moved.sides.newNos.length) return compare(original, modified, options, token, moved)
       // Without its parts a dropped line can stand higher up. Without a diff no removed line shows at all.
       return inParts(original, modified, was, now, options, token, moved).catch((e: unknown) => {
+        if (disposed(original, modified)) return unavailable
         console.warn('moved code not compared in parts', e)
         classes = undefined
         return compare(original, modified, options, token, moved)
@@ -103,10 +106,15 @@ export function keepMoves(s: Section, path: string) {
     // Monaco shows every answer, and folds by it, also when the texts changed since it asked. Such an answer never leaves here: Monaco asks
     // again after each change. The answer for the texts of now goes in next, and leaves folded only what is folded at this moment (updateEditor).
     provider.computeDiff = async (original, modified, options, token) => {
-      const gone = () => original.isDisposed() || modified.isDisposed()
+      const gone = () => disposed(original, modified)
+      if (gone()) return unavailable
       const asked = [original.getVersionId(), modified.getVersionId()]
-      const found = await compareTexts(original, modified, options, token)
-      if (!gone() && (original.getVersionId() !== asked[0] || modified.getVersionId() !== asked[1])) return new Promise(() => {})
+      const found = await compareTexts(original, modified, options, token).catch((error: unknown) => {
+        if (gone()) return unavailable
+        throw error
+      })
+      if (gone()) return unavailable
+      if (original.getVersionId() !== asked[0] || modified.getVersionId() !== asked[1]) return new Promise(() => {})
       const s = [...sections.values()].find((x) => x.models?.original === original)
       if (s?.diffed && focusMode && !s.refold) s.folds = foldsOf(s.editor!)
       return found
