@@ -2,7 +2,7 @@
 // the type of a name the pointer rests on. The link, its preview, the hover, the peek and the message at the cursor are Monaco's
 // own, the parts VSCode uses. The meaning comes from the worker (src/symbols.ts): nothing here starts its TypeScript service before
 // a click, a key or a pointer that rests on a name; the usages of a changed export are counted by themselves (reach.ts).
-import { type CodeRef, type Review } from '../src/format'
+import { type CodeRef, type Review, sidesOf } from '../src/format'
 import { stillness } from '../src/diff-model'
 import { anchorLine } from '../src/gh-model'
 import { PACKAGE_JSON } from '../src/changed-packages.mjs'
@@ -17,6 +17,7 @@ import { shownFile } from './forms'
 import { cancelAnswerJump, cancelFarTravel, codeViews, diffEl, flash, glideTo, hub, type LineAt, mode, refusal, review, showInDiff, shows, travelToLine } from './main'
 import { focusedLabel, lightMove } from './moved'
 import { onFrame, tab, whole, why } from './pending'
+import { seekReach } from './reach'
 import { diffText, onceWalkShown, openTrail, resumeWalk, walk, walkEditor, whereOf } from './walk'
 
 const LANGUAGE = /\.[cm]?[jt]sx?$/
@@ -478,6 +479,7 @@ function endSearch() {
   search = undefined
   document.documentElement.classList.remove('symbols-busy')
 }
+export let searchReads = 0
 async function runSearch(l: Listing, signal: AbortSignal, { resume, quiet }: { resume?: number; quiet?: true } = {}): Promise<Listing['end']> {
   const { source, spot } = l
   const where = whereFor(source, spot)
@@ -554,6 +556,13 @@ async function ask(spot: Spot, want: Listing['want'], { list, peek, apart = list
   if (stop.signal.aborted || search?.stop !== stop) return
   endSearch()
   if (!shows(source)) return shown?.close()
+  const complete = end?.state === 'found' || end?.state === 'unknown'
+    ? !end.stopped && (end.state === 'found' || end.limit)
+    : end?.state === 'none' || end?.state === 'library'
+  if (complete && review && sidesOf(review)?.head === sidesOf(l.source)?.head) {
+    searchReads++
+    seekReach()
+  }
   l.end = end
   if (end?.state === 'found' && l.want === 'definition') {
     l.places = end.places ?? []
@@ -609,7 +618,7 @@ function noteOf({ want, end, spot, places, progress, unsure }: Listing): string 
   if (!end) return progress ? t('symbols.progress', { done: progress.searched, files: progress.files }) : t('symbols.searchingUsages', { name })
   if (end.state === 'language') return t('symbols.language', { file: spot.path.slice(spot.path.lastIndexOf('/') + 1) })
   if (end.state === 'failed') return t('symbols.failed', { error: end.error })
-  if (end.state === 'stopped') return t('symbols.stopped')
+  if (end.state === 'stopped' || ('stopped' in end && end.stopped)) return t('symbols.stopped')
   if (end.state === 'library') return t('symbols.library', { name, library: end.name })
   if (end.state === 'unknown') return end.cause ? t('symbols.unknownWhy', { name, why: reason(end.cause) }) : t('symbols.unknown', { name })
   if (end.state !== 'found') return t('symbols.none', { name })

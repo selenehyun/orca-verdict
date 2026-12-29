@@ -59,6 +59,7 @@ async function prove({ cloned = false, held = false, partial = false, present = 
       await git(seed, 'config', 'uploadpack.allowFilter', 'true')
       await git(clone, 'remote', 'set-url', 'origin', 'file://' + seed)
       await git(clone, 'fetch', '-q', '--filter=blob:none', 'origin', ref)
+      await git(clone, 'cat-file', '-p', `${ref}:look.ts`)
       const blob = await git(seed, 'rev-parse', `${ref}:total.ts`)
       assert.ok((await git(clone, 'rev-list', '--objects', '--missing=print', ref)).split('\n').includes(`?${blob}`))
     }
@@ -113,11 +114,20 @@ if (url >= 0 && ${held}) {
       return
     }
     type Find = (input: { want: string; id: string; where: SymbolWhere; spot: SymbolSpot; loaded?: true; quiet?: true }, context: { panel: { id: string }; signal: AbortSignal }) => Promise<SymbolAnswer>
+    let changed!: (input: { was: SymbolWhere & { path: string }; now: SymbolWhere & { path: string } }, context: Parameters<Find>[1]) => Promise<unknown>
     let find!: Find
-    const host = { log() {}, panels: { post() {}, handle(name: string, fn: Find) { if (name === 'symbols.find') find = fn } } }
+    const host = { log() {}, panels: { post() {}, handle(name: string, fn: Find | typeof changed) { if (name === 'symbols.find') find = fn as Find; if (name === 'symbols.changed') changed = fn as typeof changed } } }
     symbolRequests(host as unknown as OrcaWorkerApi, { tabWs: async () => { if (cloned) return { path: clone }; throw new Error('no checkout') }, tabText: async () => '' }, stop.signal)
     const context = { panel: { id: 'review' }, signal: stop.signal }
     const input = { id: 'hover', where: { ref, github: { owner: 'demo', repo: 'shop', number: 3 } }, spot: { path: 'total.ts', line: 1, col: 14, word: 'total' } }
+    if (present) {
+      const now = { ...input.where, path: 'total.ts' }
+      assert.deepEqual(await changed({ was: now, now }, context), { missing: true })
+      const local = { ...input.where, path: 'look.ts' }
+      assert.deepEqual(await changed({ was: local, now: local }, context), { changes: [] })
+      const blob = await git(seed, 'rev-parse', `${ref}:total.ts`)
+      assert.ok((await git(clone, 'rev-list', '--objects', '--missing=print', ref)).split('\n').includes(`?${blob}`))
+    }
     const open = await find({ ...input, want: 'definition', loaded: true }, context)
     assert.deepEqual(open, { state: 'gone' })
     for (const want of ['type', 'definition', 'usages']) await find({ ...input, want, quiet: true }, context).catch(() => undefined)
@@ -134,6 +144,8 @@ if (url >= 0 && ${held}) {
     }
     assert.deepEqual(await find({ ...input, want: 'type' }, context), { state: 'type', signature: 'const total: 42', docs: '' })
     if (present) {
+      const now = { ...input.where, path: 'total.ts' }
+      assert.deepEqual(await changed({ was: now, now }, context), { changes: [] })
       assert.equal(await readFile(activity, 'utf8').catch(() => ''), '', 'the reader already has the commit')
       return
     }
