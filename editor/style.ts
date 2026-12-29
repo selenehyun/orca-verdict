@@ -1436,7 +1436,7 @@ html :is(.gh-compose, .gh-asked:not(.about-behavior), .ask-more):has(textarea:fo
 .gh-foot:not(:has(.gh-reply:focus-within, .gh-reply :is(.gets-focus, [data-suggestion], textarea:not(:placeholder-shown)))) :is(.composer-reply-risk, .composer-reply-spacer, .composer-reply-send) { display: none; }
 .gh-asked:not(.about-behavior) .gh-turn > .msg > .who { display: flex; margin: 0 0 4px; }
 .gh-asked:not(.about-behavior) .gh-turn + .gh-turn { padding-top: 8px; border-top: 1px solid var(--line); }
-.composer-own-actions { display: grid; max-width: 100%; }
+.composer-own-actions { display: grid; max-width: 100%; margin-inline-start: auto; }
 .composer-own-actions > span { grid-area: 1 / 1; display: flex; justify-content: end; align-items: center; }
 .composer-own-actions > [inert] { visibility: hidden; }
 .comment-actions > button { width: var(--ctl-h-sm); min-width: var(--ctl-h-sm); padding-inline: 0; }
