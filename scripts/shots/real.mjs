@@ -19582,7 +19582,7 @@ if (process.argv[5] === 'popup') {
   const focusIn = (sel) => ev(`!!document.activeElement.closest(${JSON.stringify(sel)})`)
   await ev(`window.__replace(JSON.stringify({ ...JSON.parse(window.__text), checks: { at: '2026-12-18T10:00:00Z', items: [{ name: 'tests', status: 'pass' }] } }))`)
   await sleep(500)
-  for (const [opener, pop] of [['[data-anchor="header.settings"]', '.ac-menu'], ['.cost', '.cost-pop'], ['.checks', '.checks-pop'], ['.skills-btn', '.skills-pop']]) {
+  for (const [opener, pop] of [['[data-anchor="header.settings"]', '.ac-menu'], ['.checks', '.checks-pop'], ['.skills-btn', '.skills-pop']]) {
     await press(opener)
     if (pop === '.ac-menu') {
       await press('.ac-menu [aria-controls="ac-levels"]')
@@ -19677,9 +19677,9 @@ if (process.argv[5] === 'popup') {
     await keeps('folding a file', '.file.current .file-head .name')
     await enter()
     await is('.file .file-head .name', 'opening a file')
-    await keeps('the cost popup', '.cost', '.cost, .cost-pop, .cost-pop *')
+    await keeps('the checks popup', '.checks', '.checks, .checks-pop, .checks-pop *')
     await key('Escape', 'Escape')
-    await is('.cost', 'closing the cost popup')
+    await is('.checks', 'closing the checks popup')
     await keeps('a comment box', '[data-anchor="btn.ask"]', '.compose textarea')
     await key('Escape', 'Escape')
     await is('[data-anchor="btn.ask"]', 'closing the comment box')
