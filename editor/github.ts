@@ -2732,7 +2732,7 @@ export function viewedToggle(path: string) {
 }
 
 // ---- merge ----
-let stackRead: { key: string; stack?: PrStack; result?: StackMergeResult } | undefined
+let stackRead: { key: string; stack?: PrStack; result?: StackMergeResult; error?: string } | undefined
 let stackLoad = 0
 let stackTimer = 0
 const stackKey = () => active() && load ? JSON.stringify([load.key, load.pr.headSha, load.pr.baseRef]) : undefined
@@ -2742,11 +2742,11 @@ async function readStackHere() {
   if (!key || !load) return
   clearTimeout(stackTimer)
   const run = ++stackLoad
-  const got = await frameRequest('gh.stack', { key: load.key }).catch(() => undefined)
+  const got = await frameRequest('gh.stack', { key: load.key }).then((got) => got || { error: t('gh.stack.unread') }, () => ({ error: t('gh.stack.unread') }))
   if (run !== stackLoad || key !== stackKey()) return
   const previous = stackRead
-  stackRead = { key, ...(got ?? (previous?.key === key ? previous : {})) }
-  if (stackRead.result?.status === 'pending') stackTimer = window.setTimeout(() => void readStackHere(), 5_000)
+  stackRead = { key, ...(('error' in got && previous?.key === key) ? previous : {}), ...got }
+  if (['pending', 'enqueued'].includes(stackRead.result?.status ?? '') || stackRead.stack?.queued) stackTimer = window.setTimeout(() => void readStackHere(), 5_000)
   if (JSON.stringify(previous) !== JSON.stringify(stackRead)) host.render()
   if (stackRead.stack || stackRead.result) {
     if (stackOfferHere()) setStackOffer(undefined)
@@ -2805,23 +2805,26 @@ function stackMergeView() {
   if (!stack && !result) return
   const pr = load!.pr
   const entries = stack ? stackScope(stack, pr.number) : []
-  const why = stack?.block
-  const status = result?.status
-  const note = status === 'merged' ? (result?.merged?.length ? t('gh.stack.merged', { prs: result.merged.map((n) => `#${n}`).join(', ') }) : t('gh.pr.merged'))
-    : status === 'enqueued' || stack?.queued ? t('gh.merge.queued')
+    const status = result?.status
+  const note = status === 'merged' ? t('gh.pr.merged')
+    : current?.error || (stack?.queued || status === 'enqueued' ? t('gh.merge.queued')
     : status === 'pending' || busy === 'mergeStack' ? t('gh.sending')
     : status === 'unknown' ? t('gh.merge.why.unknown')
     : status === 'failed' ? t('gh.stack.failed', { reason: result?.message ?? '' })
     : !headMatches() ? t('gh.merge.why.moved')
-    : stack?.readOnly ? t('gh.stack.readOnly')
-    : why ? `#${why.pr} · ${why.reason === 'draft' || why.reason === 'closed' ? t(`gh.pr.${why.reason}`) : why.reason === 'checks' ? t('gh.stack.checks') : t(`gh.merge.why.${why.reason}`)}` : ''
-  const off = !stack || stack.readOnly || !!stack.block || stack.queued || !headMatches() || !!busy || settling() || (!!status && status !== 'failed')
+    : stack?.readOnly ? t('gh.stack.readOnly') : '')
+  const method = stack?.methods?.find((m) => m === desk.mergeMethod) ?? stack?.method
+  const off = !stack || !!current?.error || stack.readOnly || !!stack.block || stack.queued || (!stack.queue && !method) || !headMatches() || !!busy || settling() || (!!status && status !== 'failed')
   const on = desk
-  return { stack, entries, note, off, current: pr.number, merge: () => {
-    if (!stack || off || stack !== stackHere()?.stack) return
-    void write(on, 'mergeStack', { op: 'mergeStack', stack })
-  } }
+  return { stack, entries, note, off, method, current: pr.number,
+    pick: stack?.methods?.length && stack.methods.length > 1 ? (at: HTMLButtonElement) => pickMethod(at, { methods: stack.methods!, method }) : undefined,
+    merge: () => {
+      if (!stack || off || stack !== stackHere()?.stack) return
+      void write(on, 'mergeStack', { op: 'mergeStack', stack, ...(method ? { method } : {}) })
+    }
+  }
 }
+
 /** What GitHub said of merging the PR as loaded (`key`), or why it could not be read. */
 let merge: { key: string; info?: MergeInfo; unapproved?: true; error?: string } | undefined
 let mergeReading: Promise<void> | undefined
@@ -2873,7 +2876,7 @@ async function readMergeInfo(tries = 1): Promise<void> {
 }
 /** The read for the PR on screen; none while merging it is not offered. */
 export const mergeHere = () => (merge && merge.key === mergeKey() && (merge.info || (load!.pr.reviewDecision ?? 'APPROVED') === 'APPROVED') ? merge : undefined)
-const mergeMethod = (info: MergeInfo) => info.methods.find((x) => x === desk.mergeMethod) ?? info.method
+const mergeMethod = (info: Pick<MergeInfo, 'methods' | 'method'>) => info.methods.find((x) => x === desk.mergeMethod) ?? info.method
 /** Why it cannot be merged now, in words. */
 export const mergeBlock = (info: MergeInfo) =>
   stackHere()?.stack ? t('gh.merge.why.changed') :
@@ -2886,6 +2889,7 @@ export const focusMerge = () => focusSoon(() => (document.querySelector<HTMLElem
 export const mergedHere = (url: string) => { if (load?.pr.url === url) load = { ...load, pr: { ...load.pr, state: 'MERGED' } } }
 /** The header's merge action (header.tsx); `main`: it is the PR's main action now, and submitting a review an ordinary one. `note`: why it cannot be merged. */
 function mergeAction() {
+  if (stackHere()?.error && !stackHere()?.stack) return { main: false, note: stackHere()!.error, role: 'status' }
   if (!stackHere() || stackHere()?.stack || stackHere()?.result) return
   const { info, unapproved, error } = mergeHere() ?? {}
   if (mergeKey() && desk.mergeLost) return { main: false, note: t('gh.merge.why.unknown'), role: 'status' }
@@ -2908,7 +2912,7 @@ function mergeAction() {
     pick: info.methods.length > 1 ? (button: HTMLButtonElement) => pickMethod(button, info) : undefined
   }
 }
-function pickMethod(button: HTMLButtonElement, info: MergeInfo) {
+function pickMethod(button: HTMLButtonElement, info: Pick<MergeInfo, 'methods' | 'method'>) {
   if (mergeMenu) return mergeMenu.hidePopover()
   const on = desk
   const now = mergeMethod(info)
@@ -2971,7 +2975,7 @@ function header() {
   const was = document.activeElement?.closest('.gh-pr') ? (document.activeElement as HTMLElement).dataset.anchor : undefined
   if (was) queueMicrotask(() => document.activeElement === document.body && (document.querySelector<HTMLElement>(`.gh-pr [data-anchor="${was}"]`) ?? document.querySelector<HTMLElement>('[data-anchor="btn.ghPr"]'))?.focus({ preventScroll: true }))
   return {
-    pr, openPrPage, merging: stackOfferHere() ? undefined : mergeAction(), stack: stackHere()?.stack,
+    pr, openPrPage, merging: mergeAction(), stackPreview: stackOfferHere() ? openStackPreview : undefined, stack: stackHere()?.stack,
     openStackPr: (number: number) => void tab('gh.openPr', { url: `${pr.owner}/${pr.repo}#${number}` }, LONG).catch((e) => host.flash(textOf(why(e)))),
     busy: !!busy, count: pr.pending?.count ?? 0,
     // A review of a checkout goes by its branch, which may fit more than one; a PR opened by its URL is that one.
@@ -3003,7 +3007,7 @@ function banners() {
 function conversation(): { status: string; count?: never } | { el(): HTMLElement; count: number } | undefined {
   if (!active()) return remote() ? { status: t(status === 'error' ? 'gh.failed' : 'gh.loading') } : undefined
   const rows = conversationOf(threads, posts)
-  return { count: rows.count, el: () => conversationEl(rows, postsFailed, { busy: !!busy, retry: () => void readNow(), draw: host.render, by: load?.pr.author, stackMerge: stackMergeView(), ...(stackOfferHere() ? { stackOffer: { open: openStackPreview, merging: mergeAction(), openPrPage } } : {}) }) }
+  return { count: rows.count, el: () => conversationEl(rows, postsFailed, { busy: !!busy, retry: () => void readNow(), draw: host.render, by: load?.pr.author, stackMerge: stackMergeView() }) }
 }
 
 /** Shows one thread in the code: opens its file (or its fold) and scrolls to it. One written on earlier code: its file, at

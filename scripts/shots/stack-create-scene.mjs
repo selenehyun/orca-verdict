@@ -44,7 +44,7 @@ export async function scene({ ev, cdp, conversation, key, sleep, OUT, mode }) {
   if (await ev('document.body.classList.contains("list-collapsed")')) await press(anchor('header.list'))
   await conversation()
   await until(has(`${anchor('tab.conversation')}[aria-selected="true"]`))
-  await until(has(`.stack-merge-box ${anchor('btn.ghMerge')}`))
+  await until(has(anchor('btn.ghMerge')))
   await press(anchor('stack.offer'))
   await until(has('.stack-dialog'))
   const bounds = await ev(`(() => {

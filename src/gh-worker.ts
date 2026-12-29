@@ -8,7 +8,7 @@ import { basename, dirname, join } from 'node:path'
 import { homedir } from 'node:os'
 import type { ChangeDelivery, ChangePlan, ChangeStep, GhQuestion, GhView, PageFile } from './protocol'
 import { IDLE, typable } from './skills'
-import { GhError, GitHub, buildRemoteReview, bytesAt, diffTexts, fetchAvatar, fetchPicture, fileAt, pictureFile, PICTURE_BYTES, forgetPosts, ghExec, githubAccount, githubCom, githubRepoAt, listPosts, listThreads, listViewed, mergeBaseOf, mutate, prMeta, prOfHead, readMerge, readStack, readStackOffer, repoOf, viewerNow, type Applied, type Picture, type PrChoiceGuard, type PrRef } from './github'
+import { GhError, GitHub, buildRemoteReview, bytesAt, diffTexts, fetchAvatar, fetchPicture, fileAt, pictureFile, PICTURE_BYTES, forgetPosts, ghExec, githubAccount, githubCom, githubRepoAt, listPosts, listThreads, listViewed, mergeBaseOf, mutate, pollStackMerge, prMeta, prOfHead, readMerge, readStack, readStackOffer, repoOf, viewerNow, type Applied, type Picture, type PrChoiceGuard, type PrRef } from './github'
 import { ASKS_DESK, changedFiles, checkoutBase, type LostMerge, pageOf, splitThreads, parsePrInput, type Maps, type Parts, partsOf, repoOfRemote, samePr, type Versions, type GhComment, type GhThread, type PostsFailed, type PrMeta, type ViewedState, isAsk } from './gh-model'
 import { commonDir, execProgram, FETCH_MS, gitFetch, gitShow, isSafeRef, pinned, run, timeLeft } from './git'
 import { base64, libraries, namesOf } from './libraries'
@@ -801,7 +801,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
   orca.panels.handle('gh.stackOffer', async ({ key }) => {
     const e = entry(key)
     const pr = e.pr
-    if (!pr?.headRef || !pr.baseRef || pr.state !== 'OPEN' || pr.crossRepo || stackOffersUnknown.get(JSON.stringify([pr.viewer, lockOf(e.ref)])) === pr.headSha) return {}
+    if (!pr?.headRef || !pr.baseRef || pr.state !== 'OPEN' || pr.crossRepo || stackOffersUnknown.get(lockOf(e.ref)) === pr.headSha) return {}
     if (pr.baseRef === pr.defaultRef && ![...cache.values()].some((other) => {
       if (other.ref.number === e.ref.number || other.ref.owner !== e.ref.owner || other.ref.repo !== e.ref.repo) return false
       const known = other.pr
@@ -819,11 +819,17 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
     const e = entry(key)
     const viewer = (JSON.parse(key) as [string])[0]
     try {
-      const stack = await readStack(new GitHub(ghExec(e.cwd ?? [e.checkout])), e.ref, viewer)
-      const known = stackMerges.get(JSON.stringify([viewer, lockOf(e.ref)]))
+      const gh = new GitHub(ghExec(e.cwd ?? [e.checkout]))
+      const stackKey = JSON.stringify([viewer, lockOf(e.ref)])
+      const known = stackMerges.get(stackKey)
+      if (known?.result.uuid) {
+        const next = await pollStackMerge(gh, e.ref, known.result.uuid).catch(() => undefined)
+        if (next && stackMerges.get(stackKey) === known) known.result = next
+      }
+      const stack = await readStack(gh, e.ref, viewer)
       const current = stack?.entries.find((item) => item.number === e.ref.number)
-      const result = current?.state === 'MERGED' && known?.result.status === 'unknown' ? { status: 'merged' as const } :
-        known && (!current || known.head === current.head || current.state === 'MERGED') ? known.result : undefined
+      if (known && (known.head !== current?.head && current?.state === 'OPEN' || known.result.status === 'enqueued' && !stack?.queued)) stackMerges.delete(stackKey)
+      const result = current?.state === 'MERGED' ? { status: 'merged' as const } : stackMerges.get(stackKey)?.result
       return { ...(stack ? { stack } : {}), ...(result ? { result } : {}) }
     } catch (err) {
       throw toError(err)
@@ -880,18 +886,23 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
     }
     // One write per PR, whichever tab sends it.
     const lock = lockOf(e.ref)
-    if (writing.has(lock)) throw new Error(coded('gh.err.busy'))
+    const entries = mutation.op === 'createStack' ? mutation.offer.entries : mutation.op === 'mergeStack' ? mutation.stack.entries : []
+    const locks = new Set([lock, ...entries.map((pr) => lockOf({ ...e.ref, number: pr.number }))])
+    for (const target of locks) {
+      if (writing.has(target)) throw new Error(coded('gh.err.busy'))
+      if ((mutation.op === 'createStack' || mutation.op === 'mergeStack') && stackOffersUnknown.has(target)) throw toError(new GhError('unknownOutcome', 'create stack'))
+    }
     const known = lostMerges.get(lock)
     if (mutation.op === 'merge' && known?.head === expectedHead && !known.over) throw toError(new GhError('unknownOutcome', 'mergePullRequest'))
     const stackKey = JSON.stringify([viewer, lock])
-    if (mutation.op === 'createStack' && stackOffersUnknown.get(stackKey) === expectedHead) throw toError(new GhError('unknownOutcome', 'create stack'))
     if (mutation.op === 'mergeStack') {
       const previous = stackMerges.get(stackKey)
       if (previous?.head === expectedHead && ['pending', 'unknown', 'enqueued', 'merged'].includes(previous.result.status)) return { stackResult: previous.result }
       stackMerges.set(stackKey, { head: expectedHead, result: { status: 'pending' } })
     }
     let finished!: () => void
-    writing.set(lock, new Promise((done) => { finished = done }))
+    const completion = new Promise<void>((done) => { finished = done })
+    for (const target of locks) writing.set(target, completion)
     change(e.ref)
     try {
       const result = await write()
@@ -902,13 +913,13 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
       if (mutation.op === 'submit' || mutation.op === 'single' || mutation.op === 'merge' || result.stackResult?.status === 'merged') reviewed?.(e.ref, viewer, mutation.op === 'merge' || result.stackResult?.status === 'merged')
       return result
     } catch (err) {
-      if (mutation.op === 'createStack' && err instanceof GhError && err.code === 'unknownOutcome') stackOffersUnknown.set(stackKey, expectedHead)
+      if (mutation.op === 'createStack' && err instanceof GhError && err.code === 'unknownOutcome') for (const target of locks) stackOffersUnknown.set(target, entries.find((pr) => lockOf({ ...e.ref, number: pr.number }) === target)?.head ?? expectedHead)
       if (mutation.op === 'mergeStack') stackMerges.delete(stackKey)
       if (mutation.op === 'merge' && err instanceof GhError && err.code === 'unknownOutcome') lostMerges.set(lock, { head: expectedHead, at: Date.now() })
       throw toError(err)
     } finally {
       change(e.ref)
-      writing.delete(lock)
+      for (const target of locks) writing.delete(target)
       finished()
     }
   }

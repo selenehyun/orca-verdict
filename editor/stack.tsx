@@ -10,7 +10,7 @@ export function StackList({ base, entries, current, open, exclude }: {
   return <ol className="stack-entries" aria-label={t('gh.stack.list')}>
     {[...entries].reverse().map((entry, index) => {
       const selected = entry.number === current
-      const words = <><Icon name="pullRequest" /><span><b title={entry.title}>{entry.title}</b><small title={entry.branch}>#{entry.number} · <code>{entry.branch}</code></small></span></>
+      const words = <><Icon name="pullRequest" /><span><b title={entry.title}>{entry.title}</b><small title={entry.branch}>#{entry.number} · <code>{entry.branch}</code></small>{entry.reason && <small className="stack-reason">{entry.reason === 'draft' || entry.reason === 'closed' ? t(`gh.pr.${entry.reason}`) : entry.reason === 'checks' ? t('gh.stack.checks') : t(`gh.merge.why.${entry.reason}`)}</small>}</span></>
       return <li className="stack-entry" key={entry.number} data-current={selected || undefined}>
         {open
           ? <Btn /* own-control: uses the same layout as the read-only stack row */ className="stack-entry-body" aria-current={selected ? 'true' : undefined} onClick={() => open(entry.number)}>{words}</Btn>

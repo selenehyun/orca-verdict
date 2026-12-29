@@ -169,7 +169,7 @@ export const diffDiffers = (at: DiffAt, pr: Pick<PrMeta, 'headSha' | 'baseSha' |
 }
 /** In GitHub's order. */
 export const MERGE_METHODS = ['MERGE', 'SQUASH', 'REBASE'] as const
-export type StackEntry = { number: number; title: string; branch: string; head: string; state: 'OPEN' | 'CLOSED' | 'MERGED' }
+export type StackEntry = { number: number; title: string; branch: string; head: string; state: 'OPEN' | 'CLOSED' | 'MERGED'; reason?: 'draft' | 'closed' | 'conflicts' | 'approvals' | 'checks' | 'blocked' }
 export type PrStack = {
   number: number
   base: string
@@ -179,11 +179,13 @@ export type PrStack = {
   block?: { pr: number; reason: 'draft' | 'closed' | 'conflicts' | 'approvals' | 'checks' | 'blocked' }
   readOnly: boolean
   queued: boolean
+  queue?: boolean
+  methods?: MergeMethod[]
   method?: MergeMethod
 }
 export const stackScope = (stack: PrStack, current: number) => stack.entries.slice(0, stack.entries.findIndex((entry) => entry.number === current) + 1).filter((entry) => entry.state !== 'MERGED')
 export type StackOffer = { base: string; entries: StackEntry[]; existing?: { number: number; count: number } }
-export type StackMergeResult = { status: 'pending' | 'enqueued' | 'merged' | 'failed' | 'unknown'; message?: string; merged?: number[] }
+export type StackMergeResult = { status: 'pending' | 'enqueued' | 'merged' | 'failed' | 'unknown'; message?: string; uuid?: string }
 export type MergeMethod = (typeof MERGE_METHODS)[number]
 /** What GitHub says of merging an approved PR now (src/github.ts readMerge). */
 export type MergeInfo = {
