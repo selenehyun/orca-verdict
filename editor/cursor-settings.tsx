@@ -6,6 +6,7 @@ import { asUse, OUTCOMES, USE_KEY, USE_SETTING, useOf, type Use } from '../src/c
 import { locale, t } from '../src/i18n'
 import { useEffect, useState } from '../vendor/react/react.js'
 import { Preview } from './cursor-preview'
+import { SettingsPreviewMark } from './settings-preview-mark'
 import { openWindow, Window } from './window'
 
 export type CursorSettings = { level(): Level; off(): ReadonlySet<Feature>; set(f: Feature, on: boolean): void; /** The last change was not saved, and is undone. */ unsaved(): boolean; /** What this tab counted and has not sent yet. */ sendUse(): Promise<unknown> }
@@ -77,12 +78,13 @@ function Features({ settings }: { settings: CursorSettings }) {
     <Window id="cursor-set" title={t('cursorSet.title')} help={t('cursorSet.help')}>
       <div className="cur-set">
         <div className="cur-list">
+          <SettingsPreviewMark />
           {GROUPS.map(([group, features]) => (
             <section key={group} aria-labelledby={`cur-${group}`}>
               <h3 id={`cur-${group}`}>{t(`cursorSet.${group}`)}</h3>
               {/* At the key's release: its press ends at the frame (window.tsx). */}
               {features.map((f) => (
-                <button key={f} type="button" role="switch" className="ac-row" data-key={`cursor.${f}`} data-shown={f === at || undefined} aria-checked={!off.has(f)} aria-describedby={`cur-about-${f}`}
+                <button key={f} type="button" role="switch" className="ac-row" data-key={`cursor.${f}`} data-preview-setting={f === at || undefined} aria-checked={!off.has(f)} aria-describedby={`cur-about-${f}`}
                   onFocus={() => setAt(f)} onKeyUp={() => setAt(f)} onPointerMove={() => setAt(f)} onClick={() => settings.set(f, off.has(f))}>
                   <span>{t(`cursorSet.${f}`)}{AI_FEATURES.includes(f) && <> <span className="gh-badge">{t('cursorSet.ai')}</span></>}</span>
                   <i />

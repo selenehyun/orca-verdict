@@ -2,7 +2,7 @@
 // 요소가 없거나, 가려졌거나, 있어야 할 글자가 없으면 실패합니다. 빈 그림을 만들지 않습니다.
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { root, sleep, virtual } from './browser.mjs'
+import { captureInit, root, sleep, virtual } from './browser.mjs'
 import { REVIEW_EXT } from '../../../src/build.mjs'
 
 const AT = '2026-12-18T09:00:00Z'
@@ -237,22 +237,12 @@ const TRIM = '.card-foot .say, .card-foot .spacer, .card-resize { display: none 
 /** 예제 답. 실제로는 모델이 씁니다. 5번 줄의 코드가 하는 일만 말합니다. */
 const EXPLAIN = 'Adds up price × quantity. Math.max turns a negative quantity into 0, so a bad row cannot lower the total.'
 
-const INIT = `{
-  const D = Date; globalThis.__at = D.parse('${AT}') // 연속 화면만 앞으로 돌립니다
-  globalThis.Date = class extends D { constructor(...a) { a.length ? super(...a) : super(globalThis.__at) } }
-  let n = 0; crypto.randomUUID = () => '00000000-0000-4000-8000-' + String(++n).padStart(12, '0')
-  D.now = Date.now = () => globalThis.__at
-  addEventListener('DOMContentLoaded', () => document.head.append(
-    Object.assign(document.createElement('link'), { rel: 'stylesheet', href: '/design/marketing/src/tokens.css' }),
-    Object.assign(document.createElement('style'), { textContent: '*, *::before, *::after { animation: none !important; transition: none !important; caret-color: transparent !important; font-variant-ligatures: none !important }' })))
-}`
-
 /** 화면 하나를 띄워 조각을 모두 dir에 씁니다. 조각마다 { width, height, marks }(화면 px)를 돌려줍니다. */
 export async function capture(browser, name, theme, dir) {
   const f = SCREENS[name]
   const file = f.file ?? `marketing-${f.seed}${REVIEW_EXT}`
   if (f.seed) virtual.set(`/scripts/shots/${file}`, JSON.stringify(SEEDS[f.seed]()))
-  const p = await browser.page({ width: f.w, height: f.h, scale: 3, init: INIT })
+  const p = await browser.page({ width: f.w, height: f.h, scale: 3, init: captureInit(AT) })
   try {
     await p.go(`/scripts/shots/index.html?file=${file}&level=${f.level ?? 'off'}&mode=${f.mode ?? 'unified'}&theme=${theme}&locale=en&color=purple&director=${f.director ?? 'off'}&gh=${f.gh ? 'remote' : ''}&rec=readme-pr.rec.json`)
     await p.until(f.gh ? thread : `document.querySelector('.card, .chip')`, name)
