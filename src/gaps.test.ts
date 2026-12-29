@@ -1,7 +1,7 @@
 import { assert, test } from 'orca/testing'
 import { buildSides } from './diff-model'
 import type { Hunk, ReviewFile } from './format'
-import { fits, gapsOf, openGaps, plainReason } from './gaps'
+import { fits, gapsOf, openedEdge, openGaps, plainReason, pullWay } from './gaps'
 import { gitFileAt } from './git'
 import { GhError } from './github'
 import { coded } from './i18n'
@@ -16,6 +16,34 @@ function hunks(...all: [header: string, ...lines: string[]][]): Hunk[] {
 }
 const none = () => undefined
 const lines = (n: number, word = 'line') => Array.from({ length: n }, (_, i) => `${word} ${i + 1}`)
+
+test('a closed edge chooses the first movement beyond the click and keeps it until release', () => {
+  const shut = { top: 0, bottom: 0 }
+  assert.equal(pullWay(shut, 'top', -2), undefined)
+  assert.equal(pullWay(shut, 'top', -3), -1)
+  assert.equal(pullWay(shut, 'top', 3), 1)
+  assert.equal(pullWay(shut, 'top', -30, 1), 1)
+})
+
+test('grabbing an open edge uses its own remembered way', () => {
+  const open = openedEdge(openedEdge({ top: 0, bottom: 0 }, 'top', 3, 1), 'bottom', 2, -1)
+  assert.equal(pullWay(open, 'top', -20), 1)
+  assert.equal(pullWay(open, 'bottom', 20), -1)
+})
+
+test('lines opened without dragging use the direction away from their gap', () => {
+  const open = openedEdge(openedEdge({ top: 0, bottom: 0 }, 'top', 2), 'bottom', 1)
+  assert.equal(pullWay(open, 'top', 20), -1)
+  assert.equal(pullWay(open, 'bottom', -20), 1)
+})
+
+test('folding the last line forgets that edge’s direction alone', () => {
+  const open = { top: 3, bottom: 1, ways: { top: 1, bottom: -1 } } as const
+  const folded = openedEdge(open, 'top', 0)
+  assert.deepEqual(folded, { top: 0, bottom: 1, ways: { bottom: -1 } })
+  assert.equal(pullWay(folded, 'top', -20), -1)
+  assert.equal(pullWay(folded, 'bottom', 20), -1)
+})
 
 test('a gap counts the lines before each hunk, with the numbers of both sides', () => {
   const all = hunks(['@@ -4,2 +4,3 @@', ' a', '+b', ' c'], ['@@ -11,2 +12,1 @@', ' d', '-e'], ['@@ -13,1 +13,1 @@', ' f'], ['@@ -20,0 +21,1 @@', '+g'], ['@@ -24,1 +24,0 @@', '-h'])

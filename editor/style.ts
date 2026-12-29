@@ -129,14 +129,16 @@ input[type="checkbox"]:disabled { opacity: .5; cursor: not-allowed; }
 /* A row with skipped lines, in both columns with their numbers. Opaque, as the grey under it ends at the code. */
 .host .monaco-editor .gap-row { background: color-mix(in srgb, var(--tone-info) 13%, var(--orca-background)); }
 /* On such a row: its button at the end of the line numbers of each column, and its two edges to drag, which leave the buttons free.
-   The line on an edge is as Monaco draws it between unchanged regions; what takes the pointer lies on the row, not on the code beside it. */
+   The line on an edge is as Monaco draws it between unchanged regions; an open edge stays with the code it pulled. */
 /* A file can have hundreds of them: those out of view cost no layout. The edges reach 2 px over the row. */
 .gap-row-on { position: absolute; z-index: 4; top: 0; left: 0; right: 0; pointer-events: none; content-visibility: auto; overflow-clip-margin: 2px; --new-code: calc(var(--code-left) + var(--new-x)); --new-side: calc(var(--code-left) + var(--old-w)); }
+.gap-row-on:has(.gap-edge:is(.extended, .dragging, :hover, :focus-visible)) { content-visibility: visible; }
+.gap-row-on:has(.gap-edge.extended) { z-index: 6; } /* its edge can straddle the padding of a Split card */
 .gap-btn { position: absolute; top: 0; left: calc(var(--new-code) - 24px); display: grid; place-items: center; width: 24px; height: var(--row); padding: 0; border: 0; border-radius: 4px; background: none; color: var(--orca-foreground); cursor: pointer; pointer-events: auto; }
 .gap-btn.old { left: calc(var(--code-left) - 24px); }
 .gap-btn[hidden] { display: none; }
 .gap-btn:is(:hover, :focus-visible) { background: color-mix(in srgb, var(--orca-foreground) 14%, transparent); }
-.gap-edge { position: absolute; left: 0; right: 0; height: 9px; }
+.gap-edge { position: absolute; left: 0; right: 0; height: 9px; transform: translateY(var(--rest, 0px)); }
 .gap-edge.top { top: -2px; }
 .gap-edge.bottom { bottom: -2px; }
 .gap-edge::after { content: ''; position: absolute; left: 0; right: 0; height: 4px; transition: background-color .1s ease-out; }
@@ -151,6 +153,14 @@ input[type="checkbox"]:disabled { opacity: .5; cursor: not-allowed; }
 .gap-edge.n > i { cursor: n-resize; }
 .gap-edge.s > i { cursor: s-resize; }
 .gap-edge.n.s > i { cursor: ns-resize; }
+.gap-edge.dragging::after { transform: translateY(var(--grip, 0px)); }
+.gap-edge:is(:hover, :focus-visible, .dragging)::before {
+  content: ''; position: absolute; left: 50%; top: 50%; z-index: 1; width: 8px; height: 10px;
+  transform: translate(-50%, calc(-50% + var(--grip, 0px)));
+  background: var(--orca-foreground); clip-path: polygon(0 46%, 50% 0, 100% 46%, 65% 46%, 65% 100%, 35% 100%, 35% 46%);
+}
+.gap-edge.s:not(.n)::before { transform: translate(-50%, calc(-50% + var(--grip, 0px))) rotate(180deg); }
+.gap-edge.n.s::before { clip-path: polygon(0 32%, 50% 0, 100% 32%, 65% 32%, 65% 68%, 100% 68%, 50% 100%, 0 68%, 35% 68%, 35% 32%); }
 .gap-btn:focus-visible { outline-offset: -2px; }
 .gap-btn[aria-busy="true"] { opacity: .5; }
 .gap-btn svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
