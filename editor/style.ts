@@ -1426,6 +1426,7 @@ button.stack-entry-body:focus-visible { outline-offset: -2px; }
 .stack-entry-body span { min-width: 0; }
 .stack-entry-body :is(b, small) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .stack-entry-body small { display: block; font-size: 12px; color: var(--orca-muted-foreground); }
+.stack-entry-body .stack-reason { white-space: normal; }
 .stack-entry-body code, .stack-ref { font: 12px/18px var(--orca-font-mono); }
 .stack-ref { display: inline-flex; align-items: center; gap: 4px; border-radius: var(--btn-radius); }
 code.stack-ref { padding: 0 6px; background: var(--ctl); color: var(--orca-foreground); }

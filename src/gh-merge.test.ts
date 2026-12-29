@@ -186,7 +186,7 @@ async function press(at: { pr?: object; viewer?: string; policy?: State; last?: 
     if (query.includes('mergeStateStatus')) {
       const last = policy(at.last ?? at.policy)
       if (!query.includes('baseRefName')) last.repository.pullRequest.baseRefName = ''
-      return ok(last)
+      return ok({ ...last, repository: { ...last.repository, pullRequest: { ...last.repository.pullRequest, stack: at.stacked ? { number: 4 } : null } } })
     }
     return ok(meta(fake.merges().length ? { state: states.length > 1 ? states.shift() : states[0] } : at.pr, at.viewer))
   })
@@ -254,7 +254,7 @@ if (query.startsWith('mutation')) {
   fs.writeFileSync(merged, 'MERGED')
   setTimeout(() => say({ mergePullRequest: { pullRequest: { state: 'MERGED' } } }), 200)
 }
-else if (query.includes('mergeStateStatus')) { const p = ${JSON.stringify(policy({ pr }))}; p.repository.pullRequest.state = state; say(p) }
+else if (query.includes('mergeStateStatus')) { const p = ${JSON.stringify(policy({ pr }))}; p.repository.pullRequest.state = state; p.repository.pullRequest.stack = null; say(p) }
 else { const m = ${JSON.stringify(meta())}; Object.assign(m.repository.pullRequest, { state, reviewThreads: empty, files: empty }); say(m) }
 `)
   await chmod(join(bin, 'gh'), 0o755)

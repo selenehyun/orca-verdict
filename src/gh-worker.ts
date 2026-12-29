@@ -8,7 +8,7 @@ import { basename, dirname, join } from 'node:path'
 import { homedir } from 'node:os'
 import type { ChangeDelivery, ChangePlan, ChangeStep, GhQuestion, GhView, PageFile } from './protocol'
 import { IDLE, typable } from './skills'
-import { GhError, GitHub, buildRemoteReview, bytesAt, diffTexts, fetchAvatar, fetchPicture, fileAt, pictureFile, PICTURE_BYTES, forgetPosts, ghExec, githubAccount, githubCom, githubRepoAt, listPosts, listThreads, listViewed, mergeBaseOf, mutate, prMeta, prOfHead, readMerge, readStack, repoOf, viewerNow, type Applied, type Picture, type PrChoiceGuard, type PrRef } from './github'
+import { GhError, GitHub, buildRemoteReview, bytesAt, diffTexts, fetchAvatar, fetchPicture, fileAt, pictureFile, PICTURE_BYTES, forgetPosts, ghExec, githubAccount, githubCom, githubRepoAt, listPosts, listThreads, listViewed, mergeBaseOf, mutate, pollStackMerge, prMeta, prOfHead, readMerge, readStack, repoOf, viewerNow, type Applied, type Picture, type PrChoiceGuard, type PrRef } from './github'
 import { ASKS_DESK, changedFiles, checkoutBase, type LostMerge, pageOf, splitThreads, parsePrInput, type Maps, type Parts, partsOf, repoOfRemote, samePr, type Versions, type GhComment, type GhThread, type PostsFailed, type PrMeta, type ViewedState, isAsk } from './gh-model'
 import { commonDir, execProgram, FETCH_MS, gitFetch, gitShow, isSafeRef, pinned, run, timeLeft } from './git'
 import { base64, libraries, namesOf } from './libraries'
@@ -802,11 +802,17 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
     const e = entry(key)
     const viewer = (JSON.parse(key) as [string])[0]
     try {
-      const stack = await readStack(new GitHub(ghExec(e.cwd ?? [e.checkout])), e.ref, viewer)
-      const known = stackMerges.get(JSON.stringify([viewer, lockOf(e.ref)]))
+      const gh = new GitHub(ghExec(e.cwd ?? [e.checkout]))
+      const stackKey = JSON.stringify([viewer, lockOf(e.ref)])
+      const known = stackMerges.get(stackKey)
+      if (known?.result.uuid) {
+        const next = await pollStackMerge(gh, e.ref, known.result.uuid).catch(() => undefined)
+        if (next && stackMerges.get(stackKey) === known) known.result = next
+      }
+      const stack = await readStack(gh, e.ref, viewer)
       const current = stack?.entries.find((item) => item.number === e.ref.number)
-      const result = current?.state === 'MERGED' && known?.result.status === 'unknown' ? { status: 'merged' as const } :
-        known && (!current || known.head === current.head || current.state === 'MERGED') ? known.result : undefined
+      if (known && (known.head !== current?.head && current?.state === 'OPEN' || known.result.status === 'enqueued' && !stack?.queued)) stackMerges.delete(stackKey)
+      const result = current?.state === 'MERGED' ? { status: 'merged' as const } : stackMerges.get(stackKey)?.result
       return { ...(stack ? { stack } : {}), ...(result ? { result } : {}) }
     } catch (err) {
       throw toError(err)

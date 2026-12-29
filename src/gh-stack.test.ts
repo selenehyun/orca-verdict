@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { GitHub, mergeStack, readStack, type Exec } from './github'
+import { GitHub, mergeStack, pollStackMerge, readStack, type Exec } from './github'
 
 const ref = { owner: 'sample', repo: 'cart', number: 72 }
 const head = 'a'.repeat(40)
@@ -9,7 +9,7 @@ const http = (status: number, body: unknown): Awaited<ReturnType<Exec>> => ({
 })
 const pr = (number: number, extra: object = {}) => ({
   number, title: `Cart ${number}`, headRefName: `cart/${number}`, headRefOid: head, state: 'OPEN', isDraft: false,
-  reviewDecision: 'APPROVED', isInMergeQueue: false, mergeable: 'MERGEABLE', ...extra,
+  reviewDecision: 'APPROVED', isInMergeQueue: false, mergeable: 'MERGEABLE', mergeStateStatus: 'CLEAN', isMergeQueueEnabled: false, ...extra,
 })
 const stack = (lower = pr(71)) => ({
   number: 70, size: 2, baseRefName: 'main',
@@ -22,20 +22,20 @@ const graph = (value: ReturnType<typeof stack>) => http(200, { data: {
 } })
 
 test('an older host without stack support does not fail the review', async () => {
-  for (const answer of [http(404, {}), http(200, { errors: [{ message: "Field 'stack' doesn't exist on type 'PullRequest'" }] })]) {
-    assert.equal(await readStack(new GitHub(async () => answer), ref, 'me'), undefined)
+  assert.equal(await readStack(new GitHub(async () => http(200, { errors: [{ message: "Field 'stack' doesn't exist on type 'PullRequest'" }] })), ref, 'me'), undefined)
+  for (const answer of [http(404, {}), http(200, { data: { viewer: { login: 'me' }, repository: { pullRequest: {} } } })]) {
+    await assert.rejects(readStack(new GitHub(async () => answer), ref, 'me'))
   }
 })
 
-test('a lower approval or check required by the stack base blocks the entire requested range', async () => {
-  const approval = stack(pr(71, { reviewDecision: 'REVIEW_REQUIRED' }))
-  assert.deepEqual((await readStack(new GitHub(async () => graph(approval)), ref, 'me'))?.block, { pr: 71, reason: 'approvals' })
-  const required = stack()
-  required.bottom.nodes[0]!.pullRequest.baseRef.rules = {
-    totalCount: 1,
-    nodes: [{ type: 'REQUIRED_STATUS_CHECKS', parameters: { requiredStatusChecks: [{ context: 'test' }] } }] as never[],
-  }
-  assert.deepEqual((await readStack(new GitHub(async () => graph(required)), ref, 'me'))?.block, { pr: 71, reason: 'checks' })
+test('a blocked lower layer reports its own required check, ignoring an optional check of the same name', async () => {
+  const reply = graph(stack(pr(71, { mergeStateStatus: 'BLOCKED' })))
+  const checks = http(200, { data: { viewer: { login: 'me' }, repository: { p71: { statusCheckRollup: { contexts: { nodes: [
+    { name: 'test', isRequired: true, status: 'COMPLETED', conclusion: 'FAILURE' },
+    { name: 'test', isRequired: false, status: 'COMPLETED', conclusion: 'SUCCESS' },
+  ] } } } } } })
+  const gh = new GitHub(async (_, body) => body?.includes('p71:') ? checks : reply)
+  assert.deepEqual((await readStack(gh, ref, 'me'))?.block, { pr: 71, reason: 'checks' })
 })
 
 test('a changed scope, lower head, or blocker never reaches the merge endpoint', async () => {
@@ -53,26 +53,25 @@ test('a changed scope, lower head, or blocker never reaches the merge endpoint',
   await assert.rejects(mergeStack(new GitHub(async () => graph(stack())), ref, 'me', 'b'.repeat(40), shown), /gh.err.mergeChanged/)
 })
 
-test('stack merges send the reviewed head once and poll accepted and already-pending requests', async () => {
+test('202 and 409 retain the UUID for GET, including after a lost read', async () => {
   const shown = (await readStack(new GitHub(async () => graph(stack())), ref, 'me'))!
-  for (const status of ['merged', 'enqueued', 'failed', 'unknown'] as const) {
-    let sent = false
-    let polls = 0
-    const result = await mergeStack(new GitHub(async (args, body, write) => {
-      if (args.at(-1) === 'graphql') return graph(stack(pr(71, { state: sent ? 'MERGED' : 'OPEN' })))
-      if (write) {
-        assert.equal(sent, false)
-        sent = true
-        assert.deepEqual(JSON.parse(body!), { sha: head, bypass_rules: false, merge_method: 'squash' })
-        return status === 'unknown' ? { code: -1, stdout: '', stderr: 'connection lost' } :
-          http(status === 'enqueued' ? 409 : 202, { status: 'pending', details: { uuid } })
-      }
-      assert.ok(args.at(-1)?.endsWith(uuid))
-      if (++polls === 1) return http(200, { status: 'pending' })
-      return http(200, { status, details: { message: 'GitHub refused the merge' } })
-    }, async () => {}), ref, 'me', head, shown)
-    assert.deepEqual(result, status === 'merged' ? { status, merged: [71] } :
-      status === 'failed' ? { status, message: 'GitHub refused the merge' } : { status })
-    assert.equal(polls, status === 'unknown' ? 0 : 2)
+  for (const status of [202, 409]) {
+    const gh = new GitHub(async (args, body, write) => {
+      if (args.at(-1) === 'graphql') return graph(stack())
+      if (!write) return http(404, {})
+      assert.deepEqual(JSON.parse(body!), { sha: head, merge_method: 'squash' })
+      return http(status, { status: 'pending', details: { uuid } })
+    })
+    assert.deepEqual(await mergeStack(gh, ref, 'me', head, shown), { status: 'pending', uuid })
+    await assert.rejects(pollStackMerge(gh, ref, uuid))
   }
+  for (const status of ['merged', 'enqueued', 'failed'] as const) {
+    const gh = new GitHub(async (args) => {
+      assert.ok(args.at(-1)?.endsWith(uuid))
+      return http(200, { status, details: {} })
+    })
+    assert.deepEqual(await pollStackMerge(gh, ref, uuid), { status })
+  }
+  const missing = new GitHub(async (args) => args.at(-1) === 'graphql' ? graph(stack()) : { code: 1, stdout: '', stderr: 'lost' })
+  assert.deepEqual(await mergeStack(missing, ref, 'me', head, shown), { status: 'unknown' })
 })

@@ -72,6 +72,7 @@ Object.assign(window.__handlers, {
   'gh.checkout': async () => ({ ok: q.get('gh') === 'checkout' }),
   'gh.reload': async () => (await (window.__reloadHeld ?? slow(100)), answer()),
   'gh.page': async ({ kind, offset }) => (kind === 'posts' ? pageOf(offset) : { items: [] }),
+  'gh.stack': async () => ({}),
   'gh.mergeInfo': async ({ lost }) => {
     window.__mergeReads = (window.__mergeReads ?? 0) + 1
     const now = window.__merge
