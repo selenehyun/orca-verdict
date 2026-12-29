@@ -52,6 +52,7 @@
 28 GH=remote HOME_WS=1 PERSIST=marks SLOW=1 node scripts/shots/real.mjs off sandbox-pr1-finding split new-card others
 35 GH=remote HOME_WS=1 PERSIST=marks SLOW=4 node scripts/shots/real.mjs off sandbox-pr1-finding unified new-card others
 35 GH=remote HOME_WS=1 PERSIST=marks SLOW=4 node scripts/shots/real.mjs off sandbox-pr1-finding split new-card others
+12 GH=remote HOME_WS=1 PERSIST=marks node scripts/shots/real.mjs off sandbox-pr1-finding split new-card shared-zone
 147 node scripts/shots/real.mjs off sample unified popup
 7 node scripts/shots/real.mjs off sample unified decision-autosave
 9 node scripts/shots/real.mjs off sample unified picked-findings

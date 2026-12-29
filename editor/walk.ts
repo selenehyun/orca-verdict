@@ -502,7 +502,7 @@ export async function askLive(f: Finding, choice: ExplainChoice, text: string, s
     : undefined)
   const request: ExplainRequest = { id: requestId, kind: retry?.kind ?? (choice === 'path' ? 'trace' : full ? 'question' : 'more'), ...(retry ? { retryOf: retry.id } : {}), ...(walkStop ? { walkStop } : {}), ...(walkOrigin ? { walkOrigin } : {}), ...(said ? { text: said } : {}), ...(citationOrigin ? { origin: citationOrigin } : {}), ...(retry?.citationsStale ? { citationsStale: true } : {}), at: now() }
   const sendingHeight = !walk && !investigate && sections.get(f.file)?.split && hub.sessionReady()
-    ? document.getElementById(`card-${f.id}`)?.querySelector('.ask-more')?.closest<HTMLElement>('.zone-inner')?.offsetHeight
+    ? document.getElementById(`card-${f.id}`)?.querySelector('.ask-more')?.closest<HTMLElement>('.card')?.offsetHeight
     : undefined
   live = { id: f.id, asked: review!, requestId, answerId, choice, text, ...(quote ? { quote } : {}), request, state: 'thinking', got: 0, ...(stepId ? { stepId } : {}), ...(investigate ? { investigate, progress: [] } : {}), ...(sendingHeight ? { sendingHeight } : {}) }
   render()

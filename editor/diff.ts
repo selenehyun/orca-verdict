@@ -1465,11 +1465,10 @@ function placeZones(s: Section, path: string, r: Review) {
   // Drawn while the zones before them are still on the page: a thread open at full width leaves a card as high as that one.
   const drawn = (at: Cards) => [...at].map(([line, cards]) => {
     const inner = h('div', { class: 'zone-inner' })
-    // Keep the outgoing box's room until the attached agent's waiting row replaces it.
-    if (sendingHeight && cards.some(({ key }) => key === cardId)) {
-      inner.style.minHeight = `${sendingHeight}px`
-    }
     drawIn(inner, cards.sort((a, b) => first(b) - first(a)))
+    // The waiting row replaces the question card while neighboring threads can still fold.
+    const sendingCard = sendingHeight && [...inner.children].find((el): el is HTMLElement => el instanceof HTMLElement && el.id === cardId)
+    if (sendingCard) sendingCard.style.minHeight = `${sendingHeight}px`
     return { line, inner, sort: [...inner.children].map((e) => e.className).join(), guess: inner.childElementCount * 40 }
   })
   const [onOld, beside, under] = [underOld, inline, placed].map(drawn) as [ReturnType<typeof drawn>, ReturnType<typeof drawn>, ReturnType<typeof drawn>]

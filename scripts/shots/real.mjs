@@ -7262,19 +7262,38 @@ if (process.argv[5] === 'hidden-box') {
   await sleep(1200)
 
   // 1. The agent's answer makes the card above grow. The caret is inside the word.
+  const roomBelow = () => ev(`(() => {
+    const t = document.querySelector('${reply}').getBoundingClientRect(), d = document.querySelector('.diff').getBoundingClientRect()
+    return t.height ? Math.round(t.bottom <= d.top ? t.bottom - d.top : d.bottom - t.top) : null
+  })()`)
   for (let i = 0; i < 12; i++) {
     const by = await ev(`(() => { const t = document.querySelector('${reply}').closest('.gh-reply').getBoundingClientRect(); return t.height ? Math.round(t.bottom - document.querySelector('.diff').getBoundingClientRect().bottom + 12) : 300 })()`)
     if (Math.abs(by) < 3) break
     await wheel(by)
     await sleep(200)
   }
+  const room = await roomBelow()
   await press(reply)
   await type('hello')
   await ev(`document.querySelector('${reply}').setSelectionRange(3, 3)`)
   const answer = Array.from({ length: 40 }, (_, i) => `Line ${i + 1} of the answer.`).join('\n\n')
   await ev(`(() => { const r = JSON.parse(window.__text); r.findings[0].thread = [{ id: 'h1', from: 'human', text: 'Why?', at: '2026-12-18T09:00:00Z' }, { id: 'a1', from: 'agent', text: ${JSON.stringify(answer)}, at: '2026-12-18T10:00:00Z' }]; window.__replace(JSON.stringify(r)) })()`)
   await until(`document.querySelector('.diff').textContent.includes('Line 40 of the answer.')`)
+  await sleep(600)
+  const answerTop = await scroll()
+  await sleep(500)
+  assert.equal(await scroll(), answerTop, 'the page stands still after the answer grows')
+  // Put the focused reply below the edge even if the answer alone left part of it on screen.
+  for (let i = 0; i < 12; i++) {
+    const room = await roomBelow()
+    if (room === null || room <= -12) break
+    await wheel(-12 - room)
+    await sleep(200)
+  }
+  const afterAnswer = await roomBelow()
+  assert.ok(afterAnswer !== null && afterAnswer <= -12, `the reply starts outside the viewport: ${afterAnswer}px`)
   await gone(reply, 'answer')
+  console.log('ANSWER REPLY ROOM', JSON.stringify({ before: room, after: afterAnswer, scroll: await scroll() }))
   await type('axc')
   await back(reply, 'helaxclo', 6, 'answer')
   assert.equal(await ev('JSON.parse(window.__text).findings.some((f) => f.decision)'), false, 'a accepted nothing')
@@ -7615,7 +7634,49 @@ if (process.argv[5] === 'new-card') {
     await sleep(300)
     assert.deepEqual(await ev('window.__sends'), [[op, syllable ? 'ok한' : 'ok']], why + ': sent once, whole')
   }
-  if (process.argv[6] === 'others') {
+  if (process.argv[6] === 'shared-zone') {
+    await ev(`(() => {
+      const r = JSON.parse(window.__text), f = r.findings[0]
+      const t = window.__gh.threads().find(t => 'ght-' + t.id === '${thread.slice(1)}')
+      const file = r.files.find(f => f.path === t.path)
+      const line = file.hunks.flatMap(h => h.lines).find(l => l.type === 'ctx' && l.newNo >= t.line).newNo
+      Object.assign(t, { line, startLine: line })
+      Object.assign(f, { file: t.path, line })
+      delete f.endLine
+      delete file.content
+      window.__replace(JSON.stringify(r))
+      document.querySelector('[data-anchor="btn.ghRefresh"]').click()
+    })()`)
+    await until(`document.querySelector('${thread}')?.closest('.zone-inner')?.querySelector('.card')`)
+    await open(question)
+    await place(question, 300)
+    await type('ok')
+    await ev(`window.__handlers['file.read'] = () => new Promise(resolve => { window.__readQuestionFile = resolve })`)
+    await key('Enter', 'Enter', MOD)
+    await until('window.__readQuestionFile && !!document.querySelector(".answer-row.live")')
+    await settled()
+    const measure = () => ev(`import('/vendor/monaco/monaco.js').then(({ editor }) => {
+      const thread = document.querySelector('${thread}'), track = thread.closest('.track')
+      const diff = document.querySelector('.diff'), top = diff.getBoundingClientRect().top
+      const ed = editor.getEditors().find(ed => track.contains(ed.getDomNode()) && ed.getDomNode().classList.contains('modified-in-monaco-diff-editor'))
+      return { track: track.offsetHeight, thread: thread.offsetHeight, scroll: diff.scrollTop - top,
+        line: track.getBoundingClientRect().top + ed.getTopForLineNumber(ed.getModel().getLineCount()),
+        sameZone: thread.closest('.zone-inner').contains(document.querySelector('.answer-row.live')) }
+    })`)
+    const before = await measure()
+    await ev(`window.__gh.threads().find(t => 'ght-' + t.id === '${thread.slice(1)}').isResolved = true
+      document.querySelector('[data-anchor="btn.ghRefresh"]').click()`)
+    await until(`!document.querySelector('${thread} .gh-c')`)
+    await settled()
+    const after = await measure()
+    const removed = before.thread - after.thread
+    console.log('FOLD DURING READ', JSON.stringify({ before, after, removed }))
+    assert.ok(before.sameZone && after.sameZone && removed > 100, 'the neighboring thread folds while the shared question is still reading')
+    assert.ok(Math.abs(before.track - after.track - removed) <= 2, 'the track shrinks by the folded thread before the read returns')
+    assert.ok(Math.abs(before.scroll - after.scroll) <= 1 && Math.abs(before.line - after.line - removed) <= 2, 'the page stays put and the code below follows the fold')
+    await ev(`window.__readQuestionFile({ text: '' })`)
+    await until('window.__sends.length === 1 && !document.querySelector(".answer-row.live")')
+  } else if (process.argv[6] === 'others') {
     for (const syllable of [false, true]) {
       await send(reply, 'reply', 300, false, syllable)
       await send(question, 'ask', 300, false, syllable)
