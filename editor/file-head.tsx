@@ -1,15 +1,16 @@
 /** @jsxImportSource ../vendor/react */
-// The head of each file in the diff, and the line in place of code that is not there. diff.ts draws both (renderDiff), all heads at each draw.
+// The head of each file in the diff, and the line in place of code that is not there. diff.ts draws both (renderDiff).
 import { Fragment } from '../vendor/react/react.js'
 import { countsOf, fileStatus, type Review, type ReviewFile, type SelectionExplanation } from '../src/format'
 import { ariaKey, keyOf, t } from '../src/i18n'
 import { sizeChange } from '../src/screens'
 import { selectionChanged } from '../src/cursor/interact'
-import { hiddenLines, hiddenMoves, onlyForm, turnHidden, turnMoves, whyOnly } from './forms'
+import { fileAt, hiddenLines, hiddenMoves, onlyForm, turnHidden, turnMoves, whyOnly } from './forms'
 import { linesNote, markTitle, pressMark, sections, selIcon } from './diff'
 import { canComment, headMatches, refused, snapshotHead, startReason, viewed, viewedToggle, waitsFor } from './github'
-import { foldFile, hub, lineCounts, openFileSection, openInOrca, render } from './main'
+import { foldFile, hub, lineCounts, openFileSection, openInOrca, render, review } from './main'
 import { Counts } from './panel/panel'
+import { drawSlot } from './review-root'
 import { pictureOf, screensEl, ScreensButton } from './screens'
 import { Own, type ReactElement } from './ui'
 import { Radios } from './cursor/settings'
@@ -25,10 +26,25 @@ function FileViewSwitch({ path, view, choose }: FileViewChoice & { path: string 
     })} />
 }
 
-/** Drawn over the last one (drawOver): new elements for every file at each draw made the browser lay out the whole page again. The key gives
+const drawn = new WeakMap<HTMLElement, { shows: string; diffNote?: HTMLElement }>()
+/** Draws a head as a slot of the review root, and only when it shows something else than before, wherever that came from: everything it shows is
+ *  compared, down to the elements its components make. They are called for that: none with hooks. What a press needs besides, it reads then. */
+export function drawHead(head: HTMLElement, ...[r, file, collapsed, away, marks, preview, diffNote]: Parameters<typeof fileHead>) {
+  const node = fileHead(r, file, collapsed, away, marks, preview, diffNote)
+  const shows = JSON.stringify(node, (_, x) => {
+    while (typeof x?.type === 'function') x = x.type(x.props)
+    return x
+  })
+  const was = drawn.get(head)
+  if (was?.shows === shows && was.diffNote === diffNote && head.firstChild) return // empty: it threw, and is tried again
+  drawn.set(head, { shows, diffNote })
+  drawSlot(head, node)
+}
+
+/** Drawn over the last one: new elements for every file at each draw made the browser lay out the whole page again. The key gives
  *  new ones where a press means something else than before: a click that comes with a draw then still does what it was pressed for.
  *  `away`: outside the change, with no line counts and nothing on GitHub to mark viewed. `marks`: the explanations that have no line on screen. */
-export function fileHead(r: Review, file: ReviewFile, collapsed: boolean, away: boolean, marks: SelectionExplanation[], preview?: FileViewChoice, diffNote?: HTMLElement) {
+function fileHead(r: Review, file: ReviewFile, collapsed: boolean, away: boolean, marks: SelectionExplanation[], preview?: FileViewChoice, diffNote?: HTMLElement) {
   const { path, previousPath, note } = file
   const status = fileStatus(file)
   // A preview shows no lines, so none are hidden there, nor left out of the counts.
@@ -49,9 +65,9 @@ export function fileHead(r: Review, file: ReviewFile, collapsed: boolean, away: 
     {previousPath && <span className="file-status renamed" title={previousPath}>{t('file.renamedFrom', { path: previousPath })}</span>}
     {status !== 'modified' && note !== 'emptied' && <span className={`file-status ${status}`}>{t(`file.${status}`)}</span>}
     {note === 'rebuilt' && <span className="file-status" title={t('file.note.rebuiltTitle')}>{t('file.note.rebuilt')}</span>}
-    {hidden ? <button type="button" className="btn forms-turn" data-anchor={`forms.turn.${path}`} title={[whyOnly(file, hidden.of), t(hidden.plus ? 'forms.show' : 'forms.hide')].filter(Boolean).join('. ')} onClick={() => turnHidden(file)}>{t(!hidden.plus ? 'forms.shown' : only ? 'forms.fileHidden' : 'forms.hidden', { n: hidden.all })}</button>
+    {hidden ? <button type="button" className="btn forms-turn" data-anchor={`forms.turn.${path}`} title={[whyOnly(file, hidden.of), t(hidden.plus ? 'forms.show' : 'forms.hide')].filter(Boolean).join('. ')} onClick={() => turnHidden(fileAt(path)!)}>{t(!hidden.plus ? 'forms.shown' : only ? 'forms.fileHidden' : 'forms.hidden', { n: hidden.all })}</button>
       : only && <span className="file-status" title={whyOnly(file)}>{t('forms.file')}</span>}
-    {!!moves?.all && <button type="button" className="btn forms-turn" data-anchor={`moved.turn.${path}`} title={t(moves.hides ? 'forms.show' : 'forms.hide')} onClick={() => turnMoves(file)}>{t(!moves.hides ? 'moved.shown' : counts === 'moved' ? 'moved.fileHidden' : 'moved.hidden', { n: moves.all })}</button>}
+    {!!moves?.all && <button type="button" className="btn forms-turn" data-anchor={`moved.turn.${path}`} title={t(moves.hides ? 'forms.show' : 'forms.hide')} onClick={() => turnMoves(fileAt(path)!)}>{t(!moves.hides ? 'moved.shown' : counts === 'moved' ? 'moved.fileHidden' : 'moved.hidden', { n: moves.all })}</button>}
     {!away && <><span className={`counts${picture ? ' picture' : ''}${size || picture === 'reading' ? ` sized${status === 'modified' ? ' both' : ''}` : ''}`}><Counts of={counts === 'form' || counts === 'moved' ? { plus: 0, minus: 0 } : counts} />{size && <span className={`size ${size[0] === '+' ? 'plus' : 'minus'}`}>{size}</span>}</span><ScreensButton r={r} path={path} collapsed={collapsed} />{hub.active() && <Viewed path={path} />}</>}
     {preview && <FileViewSwitch path={path} {...preview} />}
     <span className="gh-pair btn-group">
@@ -64,7 +80,7 @@ export function fileHead(r: Review, file: ReviewFile, collapsed: boolean, away: 
     {marks.map((x) => {
       const title = markTitle(r, x)
       return <button key={x.id} type="button" className={`selection-mark-dot in-file${selectionChanged(r, x) ? ' changed' : ''}`} title={title} aria-label={`${t('selectionMarks.count', { n: 1 })} · ${title}`} data-line={x.line}
-        onMouseDown={(e) => e.stopPropagation()} onClick={(e) => pressMark(x, e.currentTarget)}>{`L${x.line}`}</button>
+        onMouseDown={(e) => e.stopPropagation()} onClick={(e) => pressMark(review!.selectionExplanations?.find((y) => y.id === x.id) ?? x, e.currentTarget)}>{`L${x.line}`}</button>
     })}
     {diffNote && <Own el={diffNote} />}
   </Fragment>
@@ -82,7 +98,7 @@ function Viewed({ path }: { path: string }) {
       {/* On the click: React's onChange comes with it too, also when the click is refused, and then misses the next one. */}
       <input type="checkbox" data-anchor={`header.viewed.${path}`} disabled={!state || stuck} defaultChecked={state === 'VIEWED'} {...held} onClick={(e) => {
         e.stopPropagation()
-        if (held && refused('pr')) return e.preventDefault()
+        if (refused('pr')) return e.preventDefault()
         const box = e.currentTarget
         toggle(box.checked)
         box.checked = viewed[path] === 'VIEWED' // refused: back to what it is

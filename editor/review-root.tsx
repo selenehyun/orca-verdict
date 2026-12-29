@@ -23,13 +23,27 @@ class Slot extends Component<{ node: ReactNode }, { node: ReactNode; given: Reac
 /** Keep the existing synchronous measurement and focus points, and reuse the other portals on each draw. */
 export function drawSlot(target: Element, node: ReactNode) {
   const slot = slots.get(target)?.ref.current
-  if (slot) return flushSync(() => slot.setState({ node, failed: false }))
+  if (slot) return commit(() => slot.setState({ node, failed: false }))
   if (node == null) return
   const ref = createRef<Slot>()
   slots.set(target, { ref, portal: createPortal(<Slot ref={ref} node={node} />, target, made++) })
   drawPortals()
 }
-const drawPortals = () => flushSync(() => root.render(Array.from(slots.values(), ({ portal }) => portal)))
+const drawPortals = () => commit(renderRoot)
+const renderRoot = () => root.render(Array.from(slots.values(), ({ portal }) => portal))
+
+let together: Set<() => void> | undefined
+const commit = (change: () => void) => void (together ? together.add(change) : flushSync(change))
+/** The slots that `draw` draws, in one commit: each commit goes over all slots, too much for one per file. */
+export function drawTogether(draw: () => void) {
+  const changes = together = new Set()
+  try {
+    draw()
+  } finally {
+    together = undefined
+    flushSync(() => changes.forEach((change) => change()))
+  }
+}
 
 /** For a target that does not come back, such as the element of a dialog that closed. */
 export function dropSlot(target: Element) {
