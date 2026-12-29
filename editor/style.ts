@@ -1446,4 +1446,11 @@ code.stack-ref { padding: 0 6px; background: var(--ctl); color: var(--orca-foreg
 .stack-merge-box { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--orca-border); border-radius: var(--btn-radius); margin: 12px 8px; background: var(--surface); }
 .stack-merge-box .stack-entries { border: 0; }
 .stack-merge-box .gh-merge-line { display: flex; align-items: flex-start; flex-direction: column; }
+.stack-exclude { flex: none; margin-inline-end: 8px; }
+.stack-offer-wrap { display: inline-grid; justify-items: start; }
+.stack-overlay.gh-modal { place-items: center; padding-top: 0; }
+.stack-overlay > .stack-dialog { width: min(492px, calc(100vw - 24px)); padding: 20px; gap: 12px; }
+.stack-dialog-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.stack-dialog > p { margin: 0; line-height: 1.5; }
+@media (max-width: 400px) { .stack-overlay > .stack-dialog { padding: 16px; } }
 `

@@ -97,6 +97,8 @@ export type PrMeta = {
   baseSha: string
   /** The base branch name: a retarget keeps the head but changes the diff. */
   baseRef?: string
+  defaultRef?: string
+  crossRepo?: boolean
   /** The merge base now (the diff's old side), read only when the base tip moved since the review's build (always for a checkout review's, see checkoutBase). */
   mergeBase?: string
   /** Why that merge base could not be read: whether the diff on screen is still the PR's is not known then. */
@@ -182,7 +184,8 @@ export type PrStack = {
   method?: MergeMethod
 }
 export const stackScope = (stack: PrStack, current: number) => stack.entries.slice(0, stack.entries.findIndex((entry) => entry.number === current) + 1).filter((entry) => entry.state !== 'MERGED')
-export type StackMergeResult = { status: 'pending' | 'enqueued' | 'merged' | 'failed' | 'unknown'; message?: string; uuid?: string; existing?: true }
+export type StackOffer = { base: string; entries: StackEntry[]; existing?: { number: number; count: number } }
+export type StackMergeResult = { status: 'pending' | 'enqueued' | 'merged' | 'failed' | 'unknown'; message?: string; uuid?: string; existing?: true; creation?: true }
 export type MergeMethod = (typeof MERGE_METHODS)[number]
 /** What GitHub says of merging an approved PR now (src/github.ts readMerge). */
 export type MergeInfo = {
