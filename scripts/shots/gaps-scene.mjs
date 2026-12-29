@@ -405,6 +405,16 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
     assert.ok(drag.seen.at(-1).lines > 10, 'past the last line of the finding')
     await hand('mouseReleased', drag.at)
     await sleep(400)
+    // The card of several lines, as the file goes to Unified and back: Monaco's room for it and ours never both stand, nor neither.
+    if (split) for (const now of ['Unified', 'Split']) {
+      await watchFrames('top')
+      await key('s', 'KeyS')
+      await sleep(500)
+      const { frames, uneven } = await ev('__watched()')
+      assert.equal(await ev(`!!${section(file)}.querySelector('.monaco-diff-editor.side-by-side')`), now === 'Split')
+      assert.ok(frames > 1, `${name}, to ${now}: ${frames} frames were watched`)
+      assert.deepEqual(uneven, [], `${name}, to ${now}: both sides are level in every frame that is drawn`)
+    }
     await home('top')
     for (const [y, by, steps] of [[700, -14, 8], [300, 14, 8]]) {
       await scrollTo('bottom', y)
