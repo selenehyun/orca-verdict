@@ -282,11 +282,11 @@ ws.onmessage = (m) => {
   if (d.method === 'Runtime.exceptionThrown') logs.push('EXC ' + d.params.exceptionDetails.exception?.description + ' @' + JSON.stringify(d.params.exceptionDetails.stackTrace?.callFrames?.slice(0, 3).map((f) => f.functionName + ':' + f.lineNumber)))
 }
 // A hung or dead Chrome never answers: fail the run instead of waiting forever (the longest page wait is 20 s).
-let cdp = (method, params = {}) => new Promise((r) => {
+let cdp = (method, params = {}, target = sessionId) => new Promise((r) => {
   const i = ++id
   const t = setTimeout(() => (console.error(`CDP ${method} got no answer in 60 s`), process.exit(1)), 60_000)
   waits.set(i, (d) => (clearTimeout(t), waits.delete(i), r(d.result)))
-  ws.send(JSON.stringify({ id: i, method, params, sessionId }))
+  ws.send(JSON.stringify({ id: i, method, params, sessionId: target ?? undefined }))
 })
 const ev = async (expr) => {
   const { result, exceptionDetails } = await cdp('Runtime.evaluate', { expression: expr, awaitPromise: true })
@@ -393,8 +393,8 @@ await cdp('Page.enable')
 if (process.env.TRACE) {
   const { passing, traced, traceEnd } = await import('./trace.mjs')
   sleep = passing(cdp, sleep)
-  cdp = await traced(process.env.TRACE, cdp)
-  traceEnd(process.env.TRACE, port, ws, chrome)
+  cdp = await traced(process.env.TRACE, cdp, () => sessionId)
+  traceEnd(process.env.TRACE, ws, chrome)
 }
 if (process.env.SELECTION_REDUCED || process.argv[5] === 'parts') await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
 await cdp('Emulation.setDeviceMetricsOverride', { width: Number(process.env.W ?? 1400), height: process.argv[5] === 'order' && process.argv[6] === 'short' ? 320 : process.argv[5] === 'finding-height' ? 1100 : process.argv[5]?.match(/^tabswitch(-first)?$/) ? 520 : 900, deviceScaleFactor: Number(process.env.DSF ?? 1), mobile: false })
@@ -825,6 +825,13 @@ if (process.argv[5] === 'formatting') await cdp('Page.addScriptToEvaluateOnNewDo
   Object.defineProperty(window, '__handlers', { value: handlers, writable: true, configurable: true })
   handlers['forms.prove'] = (input) => new Promise((done) => __asked.push({ input, done }))
   if (${process.argv[6] === 'again'}) handlers['review.bind'] = () => new Promise((done) => (window.__bind = done))
+} })` })
+if (process.argv[5] === 'gh' && process.argv[6] === 'diagrams') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `Object.defineProperty(window, '__handlers', { configurable: true, set(handlers) {
+  Object.defineProperty(window, '__handlers', { value: handlers })
+  window.__diagramReads = { screens: false, symbols: new Set() }
+  const screens = handlers['screens.find'], symbols = handlers['symbols.changed']
+  handlers['screens.find'] = (input) => (window.__diagramReads.screens ||= !!input.where.github, screens ? screens(input) : null)
+  handlers['symbols.changed'] = (input) => (window.__diagramReads.symbols.add(input.now.path), symbols ? symbols(input) : null)
 } })` })
 // Stored settings from another time.
 if (process.env.FORMS) await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `if (!sessionStorage.getItem('mem')) sessionStorage.setItem('mem', ${JSON.stringify(JSON.stringify({ 'cursor.tutorial': 'done', 'cursor.tagSeen': 3, ...JSON.parse(process.env.FORMS) }))})` })
@@ -6909,9 +6916,13 @@ if (process.argv[5] === 'hint-line') {
         setTimeout(() => { window.__hintReadAfterFocus = true })
         return answer
       }
+      const now = Date.now
+      Date.now = () => now() + 1500 // Focus comes after the change-read throttle.
+      window.__restoreHintClock = () => { Date.now = now }
       window.dispatchEvent(new Event('focus'))
     })()`)
     await until('window.__hintReadAfterFocus', 'focus checks for new changes')
+    await ev('window.__restoreHintClock()')
     assert.equal(await ev(`!!document.querySelector('.delta')`), false, 'Clear still leaves the line after focus')
     console.log('PASS N through the new things')
   } else if (process.argv[6] === 'came') {
@@ -7089,6 +7100,7 @@ if (process.argv[5] === 'header') {
   }
   const en = process.env.LOC === 'en'
   const working = en ? 'Sent · claude working' : '전달 완료 · claude 작업 중'
+  const sent = en ? 'Sent' : '전달 완료'
   const done = en ? 'Done' : '완료'
   const resend = en ? 'Resend 1 change' : '변경 1개 다시 보내기'
   const request = en ? 'Request another review' : '리뷰 다시 요청'
@@ -7135,11 +7147,23 @@ if (process.argv[5] === 'header') {
   const url = await ev('location.href')
   const { targetId } = await cdp('Target.createTarget', { url: 'about:blank' })
   const second = (await cdp('Target.attachToTarget', { targetId, flatten: true })).sessionId
-  sessionId = second
+  const useTab = async (tab) => {
+    sessionId = tab
+    await cdp('Page.bringToFront')
+  }
+  await useTab(second)
   await cdp('Runtime.enable')
+  if (process.env.TRACE) {
+    await cdp('Page.enable')
+    await (await import('./trace.mjs')).tracePage(cdp)
+  }
+  await cdp('Emulation.setDeviceMetricsOverride', { width: Number(process.env.W ?? 1400), height: 900, deviceScaleFactor: Number(process.env.DSF ?? 1), mobile: false })
   await cdp('Page.navigate', { url })
-  await until(`!!document.querySelector('.top h1') && !!window.__replace`, 'the second tab did not load')
-  sessionId = undefined
+  const drawn = `!!document.querySelector('.top h1') && document.querySelector('.modified .view-line > span')?.checkVisibility()`
+  await until(`${drawn} && !!window.__replace && ${!process.env.TRACE || '!!window.__trace'}`, 'the second tab did not draw its review')
+  await useTab(undefined)
+  await until(`${drawn} && document.visibilityState === 'visible'`, 'the first tab did not show its review again')
+  await expectHeader(working)
   const dismissed = { ...send(reduce(over, { type: 'dismiss', ids: [id], reason: 'intended', at: T[2] }).review, T[2]), status: 'done' }
   await show({ ...dismissed, handoff: over.handoff })
   await expectHeader(null, null, resend)
@@ -7151,11 +7175,11 @@ if (process.argv[5] === 'header') {
   assert.equal(await ev('window.__again'), 0, 'the tab result cannot start another review before the file catches up')
   const both = async (r, label, next) => {
     for (const tab of [undefined, second]) {
-      sessionId = tab
+      await useTab(tab)
       await show(r)
       await expectHeader(label, next)
     }
-    sessionId = undefined
+    await useTab(undefined)
   }
   await both(dismissed, done, request)
   const when = '2026-12-21T09:30:00Z'
@@ -7164,7 +7188,18 @@ if (process.argv[5] === 'header') {
   const late = { id: 'late-header', from: 'agent', at: '2026-12-21T09:35:00Z', text: 'An answer to an older question.' }
   const asked = { ...next, findings: next.findings.map((f, i) => i === 1 ? { ...f, thread: [...f.thread, late] } : f) }
   assert.equal(asked.status, 'submitted')
-  await both(asked, working, null)
+  const retryAt = Date.parse(when) + 120_000
+  for (const tab of [undefined, second]) {
+    await useTab(tab)
+    // Trace advances Date.now by steps, not by the two minutes since the hand-off.
+    await ev(`Date.now = () => ${retryAt - 1000}`)
+    await show(asked)
+    await expectHeader(working)
+    assert.equal(await sendText(), sent, 'the unanswered question cannot be retried before two minutes')
+    await ev(`Date.now = () => ${retryAt}`)
+    await until(`document.querySelector('${sendBtn}')?.firstChild.textContent === ${JSON.stringify(retry)}`, 'the unanswered question cannot be retried after two minutes')
+  }
+  await useTab(undefined)
   assert.equal(await sendText(), retry)
   assert.equal(await ev(`document.querySelector(${JSON.stringify(sendBtn)}).ariaLabel`), `${retry} · ${question}`)
   await press(sendBtn)
@@ -10973,12 +11008,41 @@ if (process.argv[5] === 'gh') {
     const tag = `${process.env.W ?? 1400}-${process.env.THEME ?? 'dark'}`
     const item = (id) => `.conv [data-id="${id}"]`
     const has = (inside) => `!!document.querySelector('${inside} .diagram-image svg')?.getClientRects().length`
-    // Mermaid itself is held on its way, so every diagram is drawn late.
-    let held
-    const hold = async () => { held = new Promise((r) => { ws.addEventListener('message', (m) => { const d = JSON.parse(m.data); if (d.method === 'Fetch.requestPaused') r(d.params.requestId) }) }); await cdp('Network.setCacheDisabled', { cacheDisabled: true }); await cdp('Fetch.enable', { patterns: [{ urlPattern: '*/vendor/mermaid/mermaid.js' }] }) }
-    const letGo = async () => { await cdp('Fetch.continueRequest', { requestId: await Promise.race([held, sleep(10_000).then(() => { throw new Error('No diagram was asked for') })]) }); await cdp('Fetch.disable') }
+    // Each wait moves the trace clock only until Mermaid asks to load.
+    let requestId
+    ws.addEventListener('message', (message) => {
+      const event = JSON.parse(message.data)
+      if (event.method === 'Fetch.requestPaused') requestId = event.params.requestId
+    })
+    const hold = async () => {
+      requestId = undefined
+      await cdp('Network.setCacheDisabled', { cacheDisabled: true })
+      await cdp('Fetch.enable', { patterns: [{ urlPattern: '*/vendor/mermaid/mermaid.js' }] })
+    }
+    const requested = async (what) => {
+      for (let i = 0; i < 200 && !requestId; i++) await sleep(50)
+      assert.ok(requestId, `${what} did not request Mermaid`)
+    }
+    const letGo = async () => {
+      await requested('The diagram')
+      await cdp('Fetch.continueRequest', { requestId })
+      await cdp('Fetch.disable')
+    }
+    const reads = () => wait(`(() => {
+      const diff = document.querySelector('.diff'), { top, bottom } = diff.getBoundingClientRect()
+      const file = [...diff.querySelectorAll('.file:has(.modified .view-line)')].find((el) => {
+        const box = el.getBoundingClientRect()
+        return box.bottom > top && box.top < bottom
+      })
+      return window.__diagramReads.screens && file && window.__diagramReads.symbols.has(file.getAttribute('aria-label'))
+    })()`)
+    const toThreadList = async () => {
+      await wait(`!!document.querySelector('[data-anchor="tab.conversation"]')`)
+      if (await ev(`document.querySelector('[data-anchor="tab.conversation"]').ariaSelected !== 'true'`)) await conversation()
+    }
     await hold()
     await wait(`!!document.querySelector('[data-anchor="tab.conversation"]')`)
+    await reads()
     if (process.env.W < 900) await press('.top .icon-btn[aria-expanded="false"]')
     await ev(`window.__renders = []; new MutationObserver((all) => all.forEach((m) => m.addedNodes.forEach((n) => n.id?.startsWith('dverdict-diagram-') && window.__renders.push(n.id)))).observe(document.querySelector('.drawing-board') ?? document.body, { childList: true }); true`)
     await conversation()
@@ -11031,6 +11095,7 @@ if (process.argv[5] === 'gh') {
     await press('.wide .answer-diagram > button', '소스 보기')
     assert.match(await ev(`document.querySelector('.wide .answer-diagram pre').innerText`), /^flowchart TD\n/)
     assert.equal(await ev(has('.wide')), false)
+    await shot(`diagrams-source-${tag}`)
     // Refresh with a change draws the comment again: nothing flickers, the source stays chosen, and the picture is in the list.
     await ev(`(() => {
       window.__gh.posts.find((c) => c.id === 'flow').body += '\\n\\nEdited since.'
@@ -11063,13 +11128,19 @@ if (process.argv[5] === 'gh') {
     await hold()
     const card = '#ght-seed-thread'
     await cdp('Page.reload')
-    await sleep(500)
+    await toThreadList()
     await wait(`!!document.querySelector('[data-anchor="ghrow.seed-thread"]') && !!document.querySelector('.diff .view-line') && !document.querySelector('.diff').style.opacity`)
-    await sleep(500)
+    await reads()
     await ev(`document.querySelector('[data-anchor="ghrow.seed-thread"]').scrollIntoView({ block: 'center' })`)
     await click(...await rectOf('[data-anchor="ghrow.seed-thread"]'))
     await wait(`document.querySelector('${card} .answer-diagram pre')?.getClientRects().length`)
     await sleep(1200)
+    const reply = `${card} textarea[data-key="reply:seed-thread"]`
+    const draft = 'Keep the short label.'
+    await wait(`document.querySelector('${reply}')`)
+    await ev(`document.querySelector('${reply}').focus({ preventScroll: true })`)
+    await cdp('Input.insertText', { text: draft })
+    await ev(`document.querySelector('${reply}').setSelectionRange(5, 8)`)
     const third = `document.querySelector('${card} [id="ghc-seed-comment-2"]')`
     // Twice: the card may still be on its way to its place.
     for (let n = 0; n < 2; n++) {
@@ -11087,6 +11158,7 @@ if (process.argv[5] === 'gh') {
     await sleep(500)
     assert.ok(await cardTall() > codeTall + 100, 'the picture took room')
     assert.deepEqual(await ev(`window.__line.filter((y) => Math.abs(y - ${from}) > 1)`), [], 'the reading place in the thread stays, in every frame')
+    assert.deepEqual(await ev(`(() => { const input = document.querySelector('${reply}'); return [document.activeElement === input, input.value, input.selectionStart, input.selectionEnd] })()`), [true, draft, 5, 8], 'the reply keeps the keyboard, draft and selection')
     if (mode === 'split') {
       const [left, right] = await ev(`['original', 'modified'].map((side) => document.querySelector('${card}').closest('.file').querySelector('.editor.' + side + ' .lines-content').getBoundingClientRect().top)`)
       assert.ok(Math.abs(left - right) <= 1, `both sides of the diff are at the same place: ${left}, ${right}`)
@@ -11102,23 +11174,30 @@ if (process.argv[5] === 'gh') {
     // Make the wide figure the first reader, so the import is pending when it is discarded.
     await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `{
       const observe = IntersectionObserver.prototype.observe
+      const unobserve = IntersectionObserver.prototype.unobserve
       const figures = new Map()
+      const unobserved = new WeakMap()
       IntersectionObserver.prototype.observe = function (el) {
         if (el.matches('figure.answer-diagram')) figures.set(el, this)
         else observe.call(this, el)
       }
+      IntersectionObserver.prototype.unobserve = function (el) {
+        if (figures.get(el) === this) unobserved.set(el, (unobserved.get(el) ?? 0) + 1)
+        unobserve.call(this, el)
+      }
       window.__watchDiagram = el => observe.call(figures.get(el), el)
+      window.__diagramUnobserves = el => unobserved.get(el) ?? 0
     }` })
     await hold()
     await cdp('Page.reload')
-    await wait(`!!document.querySelector('[data-anchor="tab.conversation"]')`)
-    await conversation()
+    await toThreadList()
+    await reads()
     const listFigure = `${item('flow')} .answer-diagram`
     await wait(`!!document.querySelector('${listFigure}')`)
     await ev(`document.querySelector('[data-anchor="convwide.flow"]').click()`)
     await wait(`!!document.querySelector('.wide .answer-diagram')`)
     await ev(`window.__closedFigure = document.querySelector('.wide .answer-diagram'); window.__watchDiagram(window.__closedFigure)`)
-    await Promise.race([held, sleep(10_000).then(() => { throw new Error('The wide diagram did not request Mermaid') })])
+    await requested('The wide diagram')
     await press('[data-anchor="wide.close"]')
     // The list redraws when wide closes. Keep this latest list entry across a tab switch.
     await ev(`window.__keptFigure = document.querySelector('${listFigure}'); document.querySelector('[data-anchor="tab.files"]').click()`)
@@ -11131,17 +11210,20 @@ if (process.argv[5] === 'gh') {
     if (!process.env.TRACE) assert.equal(await ev("!!window.__closedFigure.querySelector('svg')"), false, 'the closed wide entry receives no late diagram')
 
     assert.ok(!logs.some((l) => l.startsWith('EXC')), logs.join('\n'))
-    const oldPortals = []
+    const retiredPictures = []
     for (const outcome of ['redraw', 'remove', 'binary']) {
       await hold()
       await cdp('Page.reload')
+      await toThreadList()
       const row = '[data-anchor="ghrow.seed-thread"]'
       const figure = `${card} .answer-diagram`
       await wait(`!!document.querySelector('${row}') && !!document.querySelector('.diff .view-line') && !document.querySelector('.diff').style.opacity`)
+      await reads()
       await ev(`document.querySelector('${row}').scrollIntoView({ block: 'center' }); document.querySelector('${row}').click()`)
       await wait(`!!document.querySelector('${figure} pre')?.getClientRects().length`)
       await ev(`window.__oldDiagram = document.querySelector('${figure}'); window.__watchDiagram(window.__oldDiagram)`)
-      await Promise.race([held, sleep(10_000).then(() => { throw new Error('The diff diagram did not request Mermaid') })])
+      await requested('The diff diagram')
+      const unobserves = await ev('__diagramUnobserves(__oldDiagram)')
       if (outcome !== 'redraw') {
         await ev(`(() => {
           const path = window.__oldDiagram.closest('.file').getAttribute('aria-label')
@@ -11163,6 +11245,7 @@ if (process.argv[5] === 'gh') {
       }
       if (outcome === 'binary') await wait("window.__oldFile.querySelector('.host').hidden")
       else await wait('!window.__oldDiagram.isConnected')
+      assert.ok(await ev('__diagramUnobserves(__oldDiagram)') > unobserves, `${outcome} unobserves the retired figure`)
       await letGo()
       if (outcome === 'redraw') {
         await ev(`window.__currentDiagram = document.querySelector('${figure}'); window.__currentDiagram.scrollIntoView({ block: 'center' }); window.__watchDiagram(window.__currentDiagram)`)
@@ -11174,9 +11257,9 @@ if (process.argv[5] === 'gh') {
         await wait(`document.querySelector('${figure} pre')?.checkVisibility()`)
         assert.equal(await ev(`window.__currentDiagram === document.querySelector('${figure}')`), true, 'scrolling away retains the same diagram and its source choice')
       }
-      oldPortals.push(await ev("!!window.__oldDiagram.querySelector('pre, svg')"))
+      retiredPictures.push(await ev("!!window.__oldDiagram.querySelector('svg')"))
     }
-    if (!process.env.TRACE) assert.deepEqual(oldPortals, [false, false, false], 'a replaced zone, removed file or final no-diff file stops owning its diagram')
+    if (!process.env.TRACE) assert.deepEqual(retiredPictures, [false, false, false], 'a replaced zone, removed file or final no-diff file receives no late picture')
     await ev(`(() => {
       const doc = JSON.parse(window.__text)
       const file = 'src/empty-patch.ts'
@@ -11992,27 +12075,55 @@ if (process.argv[5] === 'gh') {
       window.__suggest = {}
       window.__handlers['ask.replies'] = ({ ids }) => ({ replies: Object.fromEntries(ids.filter((id) => window.__suggest[id]).map((id) => [id, window.__suggest[id]])) })
     })()`)
+    const listButton = '[data-anchor="header.list"]'
+    const openList = async () => { if (await ev(`document.querySelector('${listButton}').ariaExpanded === 'false'`)) await press(listButton) }
+    const closeNarrowList = async () => {
+      if (await ev(`innerWidth <= 520 && document.querySelector('${listButton}').ariaExpanded === 'true'`)) await press(listButton)
+    }
+    const sendQuestion = async (button, id) => {
+      await ev(`{ const next = crypto.randomUUID; crypto.randomUUID = () => (crypto.randomUUID = next, '00000000-0000-4000-8000-${String(id).padStart(12, '0')}') }`)
+      await press(button)
+    }
+    await openList()
     await conversation()
     const places = { tab: '.conv [data-id="apart-3"]', diff: '#ght-seed-thread' }
     let asked = 0
     for (const [name, at] of Object.entries(places)) {
-      if (name === 'diff') { await ev(`document.querySelector('[data-anchor="ghrow.seed-thread"]').click()`); await wait(`document.querySelector('${at} .gh-reply textarea')?.getBoundingClientRect().height > 0`); await sleep(1500) }
+      if (name === 'diff') {
+        await ev(`document.querySelector('[data-anchor="ghrow.seed-thread"]').click()`)
+        await closeNarrowList()
+        await wait(`document.querySelector('${at} .gh-reply textarea')?.getBoundingClientRect().height > 0`)
+        await sleep(1500)
+      }
       await press(`${at} .gh-foot button`, '질문')
       await type('Which one is needed?')
-      await press(`${at} button[data-send^="ask:"]`)
+      await sendQuestion(`${at} button[data-send^="ask:"]`, asked + 1)
       await wait(`window.__asked?.length === ${++asked}`)
       // Every frame from the answer on: the block's size, and whether it has its colours.
-      await ev(`(() => { const sizes = (window.__sizes ??= {}).${name} = new Set(); const see = () => { const e = document.querySelector('${at} .gh-asked .md pre'); if (e?.offsetHeight) sizes.add(e.offsetWidth + 'x' + e.offsetHeight); requestAnimationFrame(see) }; see() })()`)
+      await ev(`(() => {
+        const measure = (window.__sizes ??= {}).${name} = { sizes: new Set(), done: false }
+        const see = () => {
+          if (measure.done) return
+          const e = document.querySelector('${at} .gh-asked .md pre')
+          if (e?.offsetHeight) measure.sizes.add(e.offsetWidth + 'x' + e.offsetHeight)
+          requestAnimationFrame(see)
+        }
+        see()
+      })()`)
       await ev(`window.__suggest[/review_reply \\{ id: "([^"]+)"/.exec(window.__asked.at(-1))[1]] = ${JSON.stringify({ text: answer, at: '', agentId: 'claude' })}`)
       await wait(`document.querySelectorAll('${at} .gh-asked .md pre').length === 4`)
       await sleep(800)
       await ev(`document.querySelector('${at} .gh-asked').scrollIntoView({ block: 'start' })`)
       await sleep(400)
       await shot(`answer-look-${name}-${tag}`)
+      // At 320 px, the next part opens or closes the drawer and resizes the panes.
+      if (process.env.W === '320') await ev(`window.__sizes.${name}.done = true`)
     }
     if (process.env.SHOT_ONLY) process.exit(0)
     const colours = (at) => ev(`[...new Set([...document.querySelector('${at} .gh-asked .md pre').querySelectorAll('span')].filter((e) => !e.closest('.answer-ref')).map((e) => getComputedStyle(e).color))].sort()`)
     for (const [name, at] of Object.entries(places)) {
+      if (name === 'tab') await openList()
+      else await closeNarrowList()
       await ev(`document.querySelector('${at} .gh-asked').scrollIntoView({ block: 'start' })`)
       await sleep(600)
       const look = await ev(`(() => {
@@ -12028,7 +12139,8 @@ if (process.argv[5] === 'gh') {
       })()`)
       assert.deepEqual(look, {
         text: [code, hostile, hostile, 'plain words'], names: ['TypeScript', 'HTML', 'nosuch', ''], copies: [true, true, true, true],
-        spans: [true, true, false, false], ran: null, foreign: 0, scrolls: [true, false, true], inside: true,
+        spans: [true, true, false, false], ran: null, foreign: 0,
+        scrolls: [true, name === 'diff' && process.env.W === '320', true], inside: true,
         boxes: [['human', '나'], ['agent', 'Claude']], link: name === 'diff' ? 'src/widget-00.tsx:3' : null
       }, name)
       const before = await colours(at)
@@ -12044,7 +12156,7 @@ if (process.argv[5] === 'gh') {
       if (name === 'diff') { await ev(`document.querySelector('.diff').scrollBy(0, document.querySelector('${more}').getBoundingClientRect().top - 500)`); await sleep(700) }
       await press(more)
       await type('And the path?')
-      await press(`${at} .gh-asked .gh-ask button.primary`)
+      await sendQuestion(`${at} .gh-asked .gh-ask button.primary`, asked + 1)
       await wait(`window.__asked?.length === ${++asked}`)
       await ev(`document.querySelectorAll('${at} .gh-asked .md-code-head button')[1].focus()`)
       await key('Shift', 'ShiftLeft', 8) // by keyboard from here on
@@ -12056,12 +12168,14 @@ if (process.argv[5] === 'gh') {
       assert.equal(await ev(`document.activeElement.closest('.md-code')?.querySelector('pre').previousElementSibling.textContent`), 'HTML복사', `${name}: the focus stays on its own Copy`)
       assert.ok(await ev(`(() => { const e = document.querySelector('${at} .answer-diagram pre'); e.scrollLeft = 1e6; return e.scrollWidth > e.clientWidth && getComputedStyle(e).overflowX === 'auto' && e.scrollLeft > 0 })()`), `${name}: a long line of a diagram's source can be scrolled to`)
     }
-    assert.deepEqual(await ev('Object.values(window.__sizes).map((x) => x.size)'), [1, 1], 'the block has one size from its first frame')
+    const sizes = await ev('Object.values(window.__sizes).map(({ sizes }) => [...sizes])')
+    assert.deepEqual(sizes.map((seen) => seen.length), [1, 1], 'the block has one size from its first frame: ' + JSON.stringify(sizes))
     // The other theme: its own colours, also for an entry that was out of sight meanwhile. The words and the link stay.
     const was = await colours(places.tab)
     await ev(`document.querySelector('[data-anchor="tab.files"]').click()`)
     await ev(`document.documentElement.classList.toggle('dark'); (window.__on.theme ?? []).forEach((fn) => fn())`)
     await sleep(800)
+    await openList()
     await conversation()
     const [tab, diff] = [await colours(places.tab), await colours(places.diff)]
     assert.deepEqual(tab, diff, 'both places have the same colours')
@@ -12073,6 +12187,7 @@ if (process.argv[5] === 'gh') {
       await type(`For ${id}`)
     }
     await ev(`document.querySelector('[data-anchor="tab.files"]').click()`)
+    await closeNarrowList()
     await wait(`!!document.querySelector('#gh-away .fold-toggle')`)
     await press('#gh-away .fold-toggle')
     const onText = () => ev(`[[...document.querySelectorAll('#gh-away section')].findIndex((e) => e.contains(document.activeElement)), document.activeElement.textContent]`)
