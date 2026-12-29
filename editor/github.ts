@@ -3435,7 +3435,8 @@ function agentProblem() {
 }
 
 function pickAgent(button: HTMLButtonElement) {
-  if (pickerPanel) return pickerPanel.hidePopover()
+  if (pickerPanel?.matches(':popover-open')) return pickerPanel.hidePopover()
+  dismissPicker?.() // A closed popover may still be waiting for its toggle event.
   const context = pickerKey
   let preview = shownChoice().id || picker?.agents?.[0]?.id || ''
   const waiting = new Set<string>()
