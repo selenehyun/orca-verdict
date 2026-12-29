@@ -6,7 +6,7 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 
 ## What every zone relies on
 
-`render()` in `editor/main.ts` draws all zones again. The review root (`editor/review-root.tsx`) owns the body layout and draws the header, reading order, hint, list, bottom bar and load error through portals into the existing slots. Each portal commits where the caller needs its DOM for focus, scroll or measurement. When a slot throws during a React draw, the other slots stay mounted and the failed slot tries again on its next draw. Monaco still owns its editor elements and the open forms and dialogs keep their own mounts. Around that:
+`render()` in `editor/main.ts` draws all zones again. The review root (`editor/review-root.tsx`) owns the body layout and draws the header, reading order, hint, list, bottom bar, dialogs and load error through portals into the existing slots. Each portal commits where the caller needs its DOM for focus, scroll or measurement. When a slot throws during a React draw, the other slots stay mounted and the failed slot tries again on its next draw. Two dialogs over each other fail and recover apart too. Monaco still owns its editor elements. The agent picker, the menu of ways to merge, View settings, the tooltip and the card at the end of a line are each a slot of this root too; one that leaves the page is dropped (`dropSlot`). The cards on the code, the windows of `window.tsx` and the Open PR form keep their own mounts. Around that:
 
 | Promise | Kept by | Scene |
 | --- | --- | --- |
@@ -98,7 +98,7 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 
 ## Dialogs
 
-- **Drawn by:** React, `finishDialog` in `finish.tsx` (finish; each draw makes its elements anew, as before the move), `overlay` in `pr-dialogs.tsx` (submit and merge, a new dialog in a new overlay each draw), and the Open PR form (`openForm`), which runs without a review. The load failure alert also runs without a review and draws its errors and optional Retry button in React.
+- **Drawn by:** React, `finishDialog` in `finish.tsx` (finish; each draw makes its elements anew, as before the move), `overlay` in `pr-dialogs.tsx` (submit and merge, a new dialog in a new overlay each draw; the stack preview, one element while it is open; one that throws takes its overlay with it), and the Open PR form (`openForm`), which runs without a review. The load failure alert also runs without a review and draws its errors and optional Retry button in React.
 - **Keys:** finish: `Enter` only on the main button (hand over, also with files unchecked; the next finding while one is undecided), `↑` and `↓` in the file list, `Esc`, `⌘↵`. Submit: `⌘↵`, `Esc`. Merge: `⌘↵`, `Esc`.
 - **Focus:** merge opens on **Cancel**, so the `Enter` that opened it, still held down, does not merge; it does not close while the merge is on its way. Finish opens on its next step (`data-autofocus`) and gives the focus back on close. `Tab` stays inside.
 - **Unsent:** the submit dialog counts the comments, replies and edits that were written but not sent; **View comment** closes it, keeps its text and verdict, and goes to the first one.
@@ -114,7 +114,7 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 
 ## Open pull request, Get Started and agent picker
 
-- **Drawn by:** one React tree for either launcher document, in `editor/launcher.tsx`. A picker opened from Get Started uses a portal in that tree. In the review it has its own root. The browser popover keeps its anchor even if the review header moves.
+- **Drawn by:** one React tree for either launcher document, in `editor/launcher.tsx`. A picker opened from Get Started uses a portal in that tree. In the review it is a slot of the review's root. The browser popover keeps its anchor even if the review header moves.
 - **Keys:** Enter uses the current open mode, or opens on GitHub when no local project fits. Esc clears the address. The project chooser moves with arrow keys and the selected project is sent to the worker. The picker keeps search focus as results come in, moves through the current rail or model rows with the up/down arrows, and gives focus back to its trigger on Esc. An effort change waits for key or pointer release before it is saved.
 - **Kept:** an in-flight lookup cannot replace the preview of a newer address. A response or a change to the picker list keeps the field, selection and input composition. A new document starts with its own form state.
 - **Scenes:** `pr-launcher`, `pr-launcher input`, `welcome`, `agent-picker`, `agent-choice` and `agent-picker-pr`.

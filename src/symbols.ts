@@ -499,6 +499,7 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
     }
   }
   const release = sharedServerRelease({
+    log: (message) => orca.log(message),
     workspaces: deps.workspaces,
     onEnabled: async () => { await orca.settings.set('symbolServerBeta', true); wantsServer = true },
     onDisabled: async () => { await orca.settings.set('symbolServerBeta', false); wantsServer = false }

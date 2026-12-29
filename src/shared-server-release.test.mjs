@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import childProcess, { execFileSync } from 'node:child_process'
 import { syncBuiltinESMExports } from 'node:module'
 import { createHash } from 'node:crypto'
-import { access, chmod, chown, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
+import fsPromises, { access, chmod, chown, lstat, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -11,6 +11,12 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { gzipSync } from 'node:zlib'
 import { sharedServerRelease } from './shared-server-release.ts'
 import { sharedTypeScript } from './shared-tsserver.ts'
+
+const fixtureManifest = (platform, arch) => Response.json({
+  version: '1.0.0', protocol: 1, files: { [platform + '-' + arch]: {
+    name: `shared-tsserver-${platform}-${arch}.gz`, size: 1, sha256: 'a'.repeat(64)
+  } }
+})
 
 test('allows only the macOS admin group to write an installed server directory', {
   skip: process.platform !== 'darwin' || !process.getgroups().includes(80) || !process.getgroups().some((gid) => gid !== 80)
@@ -24,19 +30,108 @@ test('allows only the macOS admin group to write an installed server directory',
   await chown(bin, process.getuid(), 80)
   await chmod(bin, 0o770)
   const release = sharedServerRelease({
-    directory, global: () => launcher,
+    directory, global: () => launcher, request: async () => fixtureManifest('darwin', process.arch),
     version: async () => ({ name: 'shared-tsserver', version: '1.2.3', protocol: 1 })
   })
   assert.deepEqual(await release.action('restore'), { state: 'ready', version: '1.2.3', installed: true })
   await chown(bin, process.getuid(), process.getgroups().find((gid) => gid !== 80))
-  assert.equal((await release.action('restore')).state, 'incompatible')
+  assert.equal((await release.action('restore')).state, 'confirm')
   await chown(bin, process.getuid(), 80)
   await chmod(bin, 0o772)
-  assert.equal((await release.action('restore')).state, 'incompatible')
+  assert.equal((await release.action('restore')).state, 'confirm')
   await chmod(bin, 0o770)
   await chown(launcher, process.getuid(), 80)
   await chmod(launcher, 0o770)
-  assert.equal((await release.action('restore')).state, 'incompatible')
+  assert.equal((await release.action('restore')).state, 'confirm')
+})
+
+test('accepts only a proven private Linux group without changing folder modes', async (t) => {
+  const root = await mkdtemp(join(await realpath(process.env.VERDICT_TEST_ROOT ?? homedir()), 'vl-'))
+  const uid = process.getuid(), gid = process.getgid()
+  const home = join(root, 'home')
+  const owned = join(home, '.verdict')
+  const bin = join(home, 'bin\t\u061c\u200e\u200f')
+  const launcher = join(bin, 'shared-tsserver')
+  const previous = process.env.HOME
+  t.after(async () => { process.env.HOME = previous; await rm(root, { recursive: true, force: true }) })
+  process.env.HOME = home
+  await mkdir(bin, { recursive: true })
+  await mkdir(owned)
+  for (const path of [home, bin, owned]) {
+    await chown(path, uid, gid)
+    await chmod(path, 0o775)
+  }
+  await writeFile(launcher, '', { mode: 0o700 })
+  const own = `owner:x:${uid}:${gid}::/home/owner:/bin/sh\n`
+  let passwd = own, group = `private:x:${gid}:\n`
+  const localSources = 'passwd: files systemd\ngroup: files systemd\n'
+  let nsswitch = localSources
+  const logs = []
+  const release = sharedServerRelease({
+    global: () => launcher, linuxAccounts: async () => ({ passwd, group, nsswitch }), log: (message) => logs.push(message),
+    platform: 'linux', arch: 'x64', request: async () => fixtureManifest('linux', 'x64'),
+    version: async () => ({ name: 'shared-tsserver', version: '1.2.3', protocol: 1 })
+  })
+  assert.equal((await release.action('restore')).state, 'ready')
+  const mode = async (path) => (await lstat(path)).mode & 0o777
+  assert.equal(await mode(owned), 0o775)
+  assert.equal(await mode(join(owned, 'tsd')), 0o700)
+  assert.equal(await mode(home), 0o775)
+  assert.equal(await mode(bin), 0o775)
+  await chmod(home, 0o700)
+  const parentRefused = async () => {
+    assert.deepEqual(await release.action('enable'), { state: 'failed', reason: 'enable' })
+    assert.equal(await mode(owned), 0o775)
+  }
+  group = `private:x:${gid}:someone\n`
+  await parentRefused()
+  group = `private:x:${gid}:\n`
+  for (const sources of [
+    localSources + 'initgroups: files sss\n',
+    localSources.replace('group: files systemd', 'group: files ldap'),
+    localSources.replace('passwd: files systemd', 'passwd: files [SUCCESS=return]'),
+    localSources + 'initgroups: files # comment\n',
+    'passwd: files\n',
+  ]) {
+    nsswitch = sources
+    await parentRefused()
+  }
+  nsswitch = localSources
+  passwd += `owner:x:${uid + 1}:${gid + 1}::/home/another:/bin/sh\n`
+  await parentRefused()
+  passwd = own
+  await chmod(join(owned, 'tsd'), 0o775)
+  await parentRefused()
+  assert.equal(await mode(join(owned, 'tsd')), 0o775)
+  await chmod(join(owned, 'tsd'), 0o700)
+  // Make the parent private so the remaining cases isolate the program directory.
+  await chmod(owned, 0o700)
+  const refused = async () => {
+    const count = logs.length
+    assert.equal((await release.action('enable')).state, 'confirm')
+    assert.deepEqual(logs.slice(count), ['shared-tsserver setup: PATH_REFUSED ' + JSON.stringify(bin).replace(/\u061c/g, '\\u061c').replace(/\u200e/g, '\\u200e').replace(/\u200f/g, '\\u200f')])
+  }
+  group = `private:x:${gid}:someone\n`
+  await refused()
+  group = `private:x:${gid}:owner\n`
+  passwd += `someone:x:${uid + 1}:${gid}::/home/someone:/bin/sh\n`
+  await refused()
+  passwd = own
+  group = ''
+  await refused()
+  group = `private:x:${gid}:owner\n`
+  passwd = ''
+  await refused()
+  passwd = own
+  await chmod(bin, 0o777)
+  await refused()
+  await chmod(bin, 0o775)
+  const malformed = sharedServerRelease({
+    directory: root, global: () => undefined, request: async () => new Response('fixture-private-value'),
+    log: (message) => logs.push(message),
+  })
+  assert.deepEqual(await malformed.action('enable'), { state: 'failed', reason: 'download' })
+  assert.equal(logs.at(-1), 'shared-tsserver manifest: FAILED')
 })
 
 test('retries a racing hello through the npm launcher and rechecks after removal', {
@@ -77,7 +172,7 @@ if (process.argv.slice(2).join(' ') === 'version --json') {
   const server = createServer((socket) => {
     if (!existsSync(raced)) {
       writeFileSync(raced, 'EOF')
-      server.close()
+      server.close(() => writeFileSync(process.env.HOME + '/first-closed', 'EOF'))
       return socket.destroy()
     }
     socket.once('data', (data) => {
@@ -110,6 +205,28 @@ if (process.argv.slice(2).join(' ') === 'version --json') {
   assert.equal(release.enabled(), true)
   assert.equal(writes, 1)
   assert.equal((await release.choose()).path, launcher)
+  const socketPath = join(home, '.shared-tsserver', 'run', 'server.sock')
+  const stat = fsPromises.lstat
+  let firstCheck = false
+  const restoreStat = () => { fsPromises.lstat = stat; syncBuiltinESMExports() }
+  fsPromises.lstat = async (path, ...args) => {
+    if (path === socketPath) {
+      if (firstCheck) {
+        restoreStat()
+        // The peer can close while the client is checking the connected socket.
+        const deadline = AbortSignal.timeout(2000)
+        while (!await access(join(home, 'first-closed')).then(() => true, () => false))
+          await delay(10, undefined, { signal: deadline })
+      } else {
+        const info = await stat(path, ...args)
+        firstCheck = true
+        return info
+      }
+    }
+    return stat(path, ...args)
+  }
+  syncBuiltinESMExports()
+  t.after(restoreStat)
   sharedTypeScript(life.signal, () => {}, release).warm()
   let served
   for (let i = 0; i < 80 && !served; i++) {
@@ -117,7 +234,6 @@ if (process.argv.slice(2).join(' ') === 'version --json') {
     served = await readFile(join(home, 'served'), 'utf8').catch(() => undefined)
   }
   assert.equal(served, 'hello')
-  const socketPath = join(home, '.shared-tsserver', 'run', 'server.sock')
   let received = false
   const server = createServer((socket) => {
     socket.on('data', () => { received = true })
@@ -434,7 +550,7 @@ test('consent, verified staging, independent review connections and rollback', {
 
 })
 
-test('global precedence and unavailable platforms never request a release', async (t) => {
+test('global precedence, refused paths and unavailable platforms', async (t) => {
   const directory = await mkdtemp(join(await realpath(process.env.VERDICT_TEST_ROOT ?? homedir()), 'vg-'))
   t.after(() => rm(directory, { recursive: true, force: true }))
   const launcher = join(directory, 'launcher')
@@ -455,9 +571,9 @@ test('global precedence and unavailable platforms never request a release', asyn
   t.after(() => rm(sticky, { recursive: true, force: true }))
   const candidate = join(sticky, 'shared-tsserver')
   await writeFile(candidate, '', { mode: 0o700 })
-  const rejected = sharedServerRelease({ directory, request,
+  const rejected = sharedServerRelease({ directory, request: async () => fixtureManifest(process.platform, process.arch),
     global: () => candidate, version: () => assert.fail('unexpected version probe') })
-  assert.equal((await rejected.action('enable')).state, 'incompatible')
+  assert.equal((await rejected.action('enable')).state, 'confirm')
   const windows = sharedServerRelease({ platform: 'win32', arch: 'x64', request })
   assert.equal((await windows.action('enable')).state, 'unavailable')
 })

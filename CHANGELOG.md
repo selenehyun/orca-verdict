@@ -5,7 +5,9 @@
 - **Fold or hide moved code.** Choose it under **Moved code** in **Editor settings…**. Lines changed on the way always show, and a file’s title says how many lines are hidden and shows them again.
 - **See what changed in before and after images.** Side by side dims both images around changed areas and marks changed pixels in green on the after image. Turn off **Highlight** above either image for the original colors. Long images open at the first change, and changed stories come first.
 - Comments and findings among skipped lines now appear as you drag over them, instead of an empty space. When you let go, they open or close completely.
+- **Shared type server (beta).** In **Cursor features**, turn on type and definition lookups that share one local server across reviews to use less memory. The beta is off by default.
 - Fixed the keyboard staying in the code when **Line history** is opened with its shortcut right after `Esc`.
+- Fixed the page losing the caret when a selection made with the arrow keys opened folded formatting changes at the edge of the screen on a slow computer.
 
 ## 0.17.0
 

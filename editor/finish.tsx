@@ -1,25 +1,20 @@
 /** @jsxImportSource ../vendor/react */
 // The finish dialog: what was decided, what is left, and the hand-off to an agent (cards.ts sends it). main.ts draws it (render).
 import type { KeyboardEvent, ReactNode } from '../vendor/react/react.js'
-import { createRoot, flushSync } from '../vendor/react/react-dom.js'
 import { finishSummary, needsDecision, orderFindings } from '../src/decisions'
 import type { Review, ReviewFile } from '../src/format'
 import { clause, coded, codeOf, locale, t, text as textOf } from '../src/i18n'
 import { again, blocked, checkHandoff, finish, lastHandoff, lastHere, nextUncheckedFile, presses, sendLabel, sendUnknownAgain, unknownNow, unsure } from './cards'
 import { FailNote } from './controls'
-import { h } from './diff'
 import { Counts } from './panel/panel'
 import { FoldArrow } from './icons'
 import { cancel, current, currentLine, flash, focusFinding, lineCounts, prefs, RETRY_IN_WORKSPACE, showFile } from './main'
 import { focusTerminal } from './pending'
 import { BusyBtn } from './ui'
 
+let made = 0
 /** New elements each time, as the zones around it: what gives the focus back (backOn) counts on that. */
-export function finishDialog(r: Review): HTMLElement {
-  const el = h('div', { class: 'overlay', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'sum-title' })
-  flushSync(() => createRoot(el).render(<Finish r={r} />))
-  return el
-}
+export const finishDialog = (r: Review) => <div key={++made} className="overlay" role="dialog" aria-modal="true" aria-labelledby="sum-title"><Finish r={r} /></div>
 
 function Finish({ r }: { r: Review }) {
   const s = finishSummary(r, new Set(prefs.opened))

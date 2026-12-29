@@ -82,7 +82,7 @@ const header = () => inside(document.body, '[data-anchor="header.github"]')
 const opened = async (button: string, close: string) => {
   inside(document.body, button).click()
   await until(close, () => document.querySelector(close))
-  const dialog = hub.overlay()!
+  const dialog = drawn(hub.overlay())
   inside(document.body, close).click()
   return dialog
 }
@@ -120,8 +120,8 @@ const PARTS: Record<string, Record<string, () => Drawn | Promise<Drawn>>> = {
     'Finding, folded to a row': () => [findings.Current, findings.Accepted, findings.Dismissed].map(row)
   },
   dialog: {
-    'Finish, with findings left': () => finishDialog(review!),
-    'Finish, all decided': () => finishDialog({ ...review!, files: [], findings: [findings.Accepted, findings.Dismissed] }),
+    'Finish, with findings left': () => drawn(finishDialog(review!)),
+    'Finish, all decided': () => drawn(finishDialog({ ...review!, files: [], findings: [findings.Accepted, findings.Dismissed] })),
     'Merge, asks once': () => opened('[data-anchor="btn.ghMerge"]', '[data-anchor="merge.cancel"]')
   },
   // Above the text field, which grows with the focus the scene gives it: the open menu would stay where its button was.
