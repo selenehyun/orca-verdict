@@ -8,7 +8,7 @@ The **Conversation** tab lists the PR's comments, review summaries and threads, 
 
 <img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.12.0/diagrams.gif" alt="A comment flowchart about returns switches to its Mermaid source and back." width="720">
 
-Mermaid flowcharts and sequence diagrams in GitHub comments render in place. **Show source** opens their code. Other diagram types stay as code.
+Supported Mermaid flowcharts and sequence diagrams render inside GitHub comments. **Show source** opens their code. Diagrams over 4,096 characters or with unsupported statements stay as code. See the [diagram limits](../reference.md#github-pull-requests).
 
 Attached PNG, JPEG, GIF and WebP images up to 5 MiB show in place. Select an image to open it in your browser. Other attachments and external images appear as links.
 

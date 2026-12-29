@@ -76,13 +76,13 @@ Approve the install, sign in to `gh`, and pick a pull request from **Verdict** i
       <a href="docs/features/types.md">Read a type on hover</a>
     </td>
     <td width="50%" valign="top">
-      <a href="docs/features/definitions.md"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.10.0/definitions.gif" alt="The diff jumps from taxFor to its definition and shows a list of its callers." width="480"></a><br>
+      <a href="docs/features/definitions.md"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.10.0/definitions.gif" alt="The diff jumps from taxFor to its definition and lists its confirmed usages." width="480"></a><br>
       <a href="docs/features/definitions.md">Follow definitions and usages</a>
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <a href="docs/features/line-history.md"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.15.1/history-timeline.gif" alt="Selecting a checkout line opens a timeline of the commits and review comments that changed it." width="480"></a><br>
+      <a href="docs/features/line-history.md"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.15.1/history-timeline.gif" alt="The clock button opens a line history timeline with a button showing the review comment count." width="480"></a><br>
       <a href="docs/features/line-history.md">Trace line history</a>
     </td>
     <td width="50%" valign="top">

@@ -16,8 +16,13 @@ const userFacing = files.some((path) =>
 ) || (files.includes('orca-plugin.json') &&
   JSON.stringify(contributes(mergeBase)) !== JSON.stringify(contributes(head)))
 
-const documentsChange = files.some((path) => path === 'README.md' || /^docs\/features\/[^/]+\.md$/.test(path))
-if (userFacing && !documentsChange && !hasReason(git('log', '-1', '--format=%B', head))) {
+const documentsChange = () => {
+  const patch = git('diff', '--no-ext-diff', '--no-textconv', '--find-renames', '--diff-filter=AMR',
+    '--ignore-blank-lines', '--ignore-space-at-eol', '--unified=0', mergeBase, head, '--',
+    'README.md', ':(glob)docs/features/*.md')
+  return /^@@ /m.test(patch)
+}
+if (userFacing && !documentsChange() && !hasReason(git('log', '-1', '--format=%B', head))) {
   let body = process.env.PR_BODY
   if (body === undefined && head === 'HEAD') {
     try {
