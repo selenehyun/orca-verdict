@@ -22,9 +22,9 @@ test('text is quoted inside the repository and state scope, with safe author and
     '(repo:example/cart OR repo:example/mail) AND is:pr AND is:closed AND ("Invoice OR repo outside repo is open" in:title) sort:updated-desc')
   assert.equal(textSearch('octo', repos, 'open'),
     '(repo:example/cart OR repo:example/mail) AND is:pr AND is:open AND ("octo" in:title OR author:octo) sort:updated-desc')
-  assert.equal(textSearch('Shop web', repos, 'open'),
+  assert.equal(textSearch('Shop web', [project], 'open', true),
     '(repo:example/cart) is:pr is:open sort:updated-desc')
-  assert.equal(textSearch('SHOP WEB', repos, 'closed'), '(repo:example/cart) is:pr is:closed sort:updated-desc')
+  assert.equal(textSearch('SHOP WEB', [project], 'closed', true), '(repo:example/cart) is:pr is:closed sort:updated-desc')
   assert.deepEqual(localHits([project, { ...project, key: 'example/other', name: 'Other', rows: [
     { number: 9, title: 'Shop web', author: 'octo' }
   ] }], 'Shop web').map(pr => pr.number), [5, 1284])

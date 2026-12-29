@@ -222,3 +222,14 @@ test('a fixed answer can add a merge-date filter without changing the saved open
   assert.deepEqual(next.slice(0, 2), filters)
   assert.deepEqual(next[2]?.terms, [{ field: 'state', values: ['merged'] }, { field: 'merged', values: ['newer 14 days'] }])
 })
+
+test('fixed answers distinguish only merged PRs from a word in the title', () => {
+  const only = changes({ do: 'change', id: 'requested', on: false },
+    { ...add, group: 'show', terms: [{ field: 'state', values: ['merged'] }] })
+  const title = changes({ ...add, group: 'show', terms: [{ field: 'title', values: ['merged'] }] })
+  assert.ok(only && title)
+  assert.deepEqual(applied(filters, only)?.filter(p => p.group === 'show' && p.on).map(p => p.terms),
+    [[{ field: 'state', values: ['merged'] }]])
+  assert.deepEqual(applied(filters, title)?.filter(p => p.group === 'show' && p.on).map(p => p.terms),
+    [[{ field: 'review-requested', values: ['@me'] }], [{ field: 'title', values: ['merged'] }]])
+})

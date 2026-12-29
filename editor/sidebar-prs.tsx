@@ -54,11 +54,12 @@ const more = atom('')
 const found = atom<{ query: string; account: string; result: PrSearchPage } | null>(null)
 const searchError = atom('')
 const searchPending = atom(false)
+const searchOffsets = atom({ exact: 0, open: 0, closed: 0 })
 type SearchRequest = { account: string; query: string; page?: { section: 'open' | 'closed'; after: string } }
 let wantedSearch = ''
 const requestSearch = currentSearch(async ({ account, query, page }: SearchRequest, signal) => {
   try {
-    const result = await plugin.request('prs.search', { account, query, ...(page && { page }) }, { signal, timeoutMs: 35_000 })
+    const result = await plugin.request('prs.search', { account, query, hidden: hidden.value() ?? [], ...(page && { page }) }, { signal, timeoutMs: 35_000 })
     if (signal.aborted || account !== read(state).account || query !== read(view).search.trim()) return
     if (!result.ok) {
       if (accountFailure(result.error)) fail(result.error)
@@ -67,15 +68,21 @@ const requestSearch = currentSearch(async ({ account, query, page }: SearchReque
     }
     const before = read(found)
     const next = result.value
-    if (page && before) {
+    if (page && before && !next.restarted) {
       const section = next[page.section]
       const previous = before.result[page.section]
       const rows = combineHits(section.rows, previous.rows)
       set(found, { account, query, result: {
         ...before.result, limited: before.result.limited || next.limited,
-        [page.section]: { ...section, count: previous.count, rows: rows.slice(-40) }
+        ...(next.truncated && { truncated: true }),
+        failed: [...new Map([...before.result.failed, ...next.failed].map(p => [p.key, p])).values()],
+        missing: [...(before.result.missing ?? []), ...(next.missing ?? [])],
+        [page.section]: { ...section, count: previous.count, rows }
       } })
-    } else set(found, { account, query, result: next })
+    } else {
+      set(searchOffsets, { exact: 0, open: 0, closed: 0 })
+      set(found, { account, query, result: next })
+    }
   } catch (e) {
     if (!signal.aborted) set(searchError, String(e))
   } finally {
@@ -87,10 +94,11 @@ function syncSearch(query: string, account: string) {
   const next = JSON.stringify([query, account, hidden.value()])
   if (next === wantedSearch) return
   wantedSearch = next
+  set(found, null)
+  set(searchOffsets, { exact: 0, open: 0, closed: 0 })
   set(searchError, '')
   set(searchPending, !!(account && query))
   requestSearch(account && query ? { account, query } : undefined)
-  if (!query || !account) set(found, null)
 }
 
 const moreError = atom<{ id: string; message: string } | null>(null)
@@ -1072,13 +1080,13 @@ function searchContent(value: PrRead, query: string) {
   const input = searchInput(query)
   const saved = read(found)
   const matching = saved?.account === account && saved.query === query
-  const pending = read(searchPending) || (!!account && !matching && !read(searchError))
+  const pending = read(searchPending) || (!matching && !read(searchError) && (!!account || read(busy)))
   const hiddenKeys = new Set((hidden.value() ?? []).map(p => p.key))
   const recent = [read(order).focused, ...read(order).recent]
   const rank = (key: string) => recent.indexOf(key) + 1 || recent.length + 1
-  const loaded = [value.list[keyNow()], ...Object.values(value.list)].flatMap(page => page?.projects ?? [])
-  const immediate = combineHits([], localHits(loaded.filter(project => !hiddenKeys.has(project.key)), query))
-  const answer = matching || (!immediate.length && pending && saved?.account === account) ? saved?.result : undefined
+  const loaded = Object.values(value.list).flatMap(page => page?.projects ?? [])
+  const immediate = combineHits([], localHits(loaded.filter(project => !hiddenKeys.has(project.key)), query)).sort((a, b) => rank(a.key) - rank(b.key))
+  const answer = matching ? saved.result : undefined
   const idOf = (pr: PrSearchHit) => `${pr.key}#${pr.number}`
   const remote = [...(answer?.exact ?? []), ...(answer?.open.rows ?? []), ...(answer?.closed.rows ?? [])]
   const states = new Map(remote.map(pr => [idOf(pr), pr.state]))
@@ -1102,48 +1110,59 @@ function searchContent(value: PrRead, query: string) {
       {rowDetails(pr, reason || (openingId === id ? t('prs.opening') : ''), !!reason, 2)}
     </ListItem>
   })}</List>
-  const groups = (hits: PrSearchHit[], budget: number, section: string) => {
-    const grouped = new Map<string, PrSearchHit[]>()
-    for (const pr of hits) {
-      if (!grouped.has(pr.key)) grouped.set(pr.key, [])
-      grouped.get(pr.key)!.push(pr)
+  const groups = (hits: PrSearchHit[], section: 'exact' | 'open' | 'closed') => {
+    const offset = read(searchOffsets)[section]
+    const size = section === 'open' ? 50 : section === 'closed' ? 40 : 25
+    const move = (to: number) => set(searchOffsets, { ...read(searchOffsets), [section]: to })
+    const after = section !== 'exact' && answer?.[section].next
+    const moreLabel = t(section === 'closed' ? 'prs.moreClosed' : 'prs.moreOpen')
+    const runs: PrSearchHit[][] = []
+    for (const hit of hits.slice(offset, offset + size)) {
+      if (runs.at(-1)?.[0]?.key !== hit.key) runs.push([])
+      runs.at(-1)!.push(hit)
     }
-    const limit = Math.max(1, Math.floor(budget / grouped.size))
-    return [...grouped].sort(([a], [b]) => rank(a) - rank(b)).slice(0, budget).map(([key, hits]) =>
-      <Stack key={`${section}:${key}`} gap="xs">
-        <Row justify="between"><Text muted truncate>{hits[0]!.project}</Text><Badge>{hits.length.toLocaleString(env.locale)}</Badge></Row>
-        {rows(hits.slice(0, limit), hits[0]!.project)}
-      </Stack>)
+    return <>
+      {runs.map((batch, i) => <Stack key={`${section}:${i}:${batch[0]!.key}`} gap="xs">
+        <Row justify="between"><Text muted truncate>{batch[0]!.project}</Text>
+          {section !== 'exact' && <Badge>{batch.length.toLocaleString(env.locale)}</Badge>}
+        </Row>
+        {rows(batch, batch[0]!.project)}
+      </Stack>)}
+      {(!!offset || hits.length > offset + size || after) && <Row gap="xs" wrap>
+        {!!offset && <Button size="sm" variant="ghost" onPress={() => move(offset - size)}>{t('prs.previous')}</Button>}
+        {hits.length > offset + size && <Button size="sm" variant="ghost" onPress={() => move(offset + size)}>{t('prs.next')}</Button>}
+        {after && <Button size="sm" variant="ghost" onPress={() => {
+          if (pending) return
+          set(searchError, '')
+          set(searchPending, true)
+          requestSearch({ account, query, page: { section, after } }, 0)
+        }}>{moreLabel}</Button>}
+      </Row>}
+    </>
   }
   const openHits = other('open')
   const closedHits = other('closed')
-  const more = (section: 'open' | 'closed') => {
-    const after = matching && answer?.[section].next
-    return after && <Row><Button size="sm" variant="ghost" disabled={pending} onPress={() => {
-      set(searchError, '')
-      set(searchPending, true)
-      requestSearch({ account, query, page: { section, after } }, 0)
-    }}>{t('prs.more')}</Button></Row>
-  }
-  const limited = answer?.limited || exact.length > 50
   const error = read(searchError)
   return <Stack gap="sm">
-    {!!exact.length && groups(exact.filter(pr => pr.key === input.key || !hiddenKeys.has(pr.key)), 50, 'exact')}
-    {!!openHits.length && groups(openHits, exact.length || closedHits.length ? 40 : 80, 'open')}
-    {more('open')}
-    {!!(closedHits.length || answer?.closed.count) && <Stack gap="xs">
+    {!!exact.length && groups(exact.filter(pr => pr.key === input.key || !hiddenKeys.has(pr.key)), 'exact')}
+    {groups(openHits, 'open')}
+    {!!(closedHits.length || answer?.closed.count || answer?.closed.next) && <Stack gap="xs">
       <Row justify="between"><Text muted>{t('prs.closedHeading')}</Text><Badge>{Math.max(closedHits.length, answer?.closed.count ?? 0).toLocaleString(env.locale)}</Badge></Row>
-      {closedHits.length <= 40 && closedHits.every(pr => pr.key === openHits[0]?.key) ? rows(closedHits, t('prs.closedHeading')) : groups(closedHits, 40, 'closed')}
-      {more('closed')}
+      {groups(closedHits, 'closed')}
     </Stack>}
-    {pending && read(busy) && !exact.length && !openHits.length && !closedHits.length && <Skeleton lines={1} label={t('prs.loading')} />}
+    {pending && <Row><Spinner label={t('prs.searching')} /></Row>}
     {matching && !pending && !exact.length && !openHits.length && !closedHits.length && !error &&
-      <EmptyState title={t('prs.noMatch')} />}
+      !answer?.truncated && !answer?.failed.length && !answer?.missing?.length && <EmptyState title={t('prs.noMatch')} />}
     {error && <Callout tone="warning" title={t('prs.searchFailed')}>{text(error)}</Callout>}
     {!!answer?.failed.length && <Callout tone="warning" title={t('prs.partial')}>
       {answer.failed.slice(0, 8).map(project => <Text key={project.key} size="sm" truncate>{project.name}</Text>)}
     </Callout>}
-    {limited && <Callout tone="warning">{t('prs.truncated')}</Callout>}
+    {answer?.missing?.map(({ section, projects }, i) => <Callout key={i} tone="warning"
+      title={t(section === 'open' ? 'prs.openMissing' : 'prs.closedMissing')}>
+      {projects.map(p => p.name).join(', ')}
+    </Callout>)}
+    {answer?.limited && <Callout tone="warning">{t('prs.resultLimit')}</Callout>}
+    {answer?.truncated && <Callout tone="warning">{t('prs.truncated')}</Callout>}
   </Stack>
 }
 

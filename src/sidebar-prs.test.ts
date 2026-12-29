@@ -51,7 +51,7 @@ const node = (number: number) => ({
 })
 const connection = (n: number, more = true) => ({ totalCount: 6537, issueCount: 1, nodes: [node(n)], pageInfo: { hasNextPage: more, endCursor: more ? 'seed-next' : null } })
 
-async function seed(options: { search?: (query: string, variables: Record<string, unknown>) => unknown; pause?: () => Promise<void>; focus?: string | null; many?: number; limited?: boolean; metadata?: boolean; readableDenied?: boolean; moreSignal?: AbortSignal; count?: number; onViewer?: () => Promise<void>; onRemote?: (path: string) => Promise<void>; storage?: Record<string, JsonValue>; localAccount?: string | null; onBatch?: (repos: string[]) => Promise<void>; /** What GitHub lists as open for Org/App, a page each. */ open?: () => number[][] } = {}) {
+async function seed(options: { filtered?: (query: string) => ReturnType<typeof node>[]; search?: (query: string, variables: Record<string, unknown>) => unknown; pause?: () => Promise<void>; focus?: string | null; many?: number; limited?: boolean; metadata?: boolean; readableDenied?: boolean; moreSignal?: AbortSignal; count?: number; onViewer?: () => Promise<void>; onRemote?: (path: string) => Promise<void>; storage?: Record<string, JsonValue>; localAccount?: string | null; onBatch?: (repos: string[]) => Promise<void>; /** What GitHub lists as open for Org/App, a page each. */ open?: () => number[][] } = {}) {
   const host = mockHost({ capabilities: ['workspace:read', 'storage:own', 'settings:own'], storage: options.storage, results: {
     'project.list': { projects: options.many ? Array.from({ length: options.many }, (_, i) => project(`p${i}`, `${"🧪".repeat(160)} ${i}`)) : projects, truncated: false },
     'workspace.list': { workspaces, truncated: false },
@@ -79,7 +79,7 @@ async function seed(options: { search?: (query: string, variables: Record<string
     const data: Record<string, unknown> = { viewer: { login } }
     if (variables.q0 && !variables.repo0) {
       counted.push(...Object.values(variables) as string[])
-      Object.keys(variables).forEach((_, i) => { data[`c${i}`] = { issueCount: 10 + i } })
+      Object.keys(variables).forEach((_, i) => { data[`c${i}`] = { issueCount: options.filtered?.(variables[`q${i}`]).length ?? 10 + i } })
       return answer({ data })
     }
     if (!variables.repo0) {
@@ -114,6 +114,10 @@ async function seed(options: { search?: (query: string, variables: Record<string
       const page = { totalCount: pages.flat().length, issueCount: pages.flat().length, nodes: pages[at]!.map(node), pageInfo: { hasNextPage: at + 1 < pages.length, endCursor: String(at + 1) } }
       if (all) data.r0 = { pullRequests: page }
       else data.p0 = page
+    }
+    if (options.filtered && !all) {
+      const nodes = options.filtered(variables.q0)
+      data.p0 = { ...connection(n, false), totalCount: undefined, issueCount: nodes.length, nodes }
     }
     if (options.metadata) {
       assert.match(query, /createdAt updatedAt/)
@@ -797,6 +801,11 @@ test('six lists are kept, the one read longest ago makes room, and a restart kee
   const second = await seed({ storage })
   try {
     assert.deepEqual(await list(second.worker), of('a', 'c', 'd', 'e', 'f', 'g'))
+    assert.ok((await second.worker.request('prs.read', {
+      filters: { show: [[{ field: 'state', values: ['merged'] }]], narrow: [] }
+    })).ok)
+    assert.deepEqual(await list(second.worker), of('a', 'c', 'd', 'e', 'f', 'g'))
+    assert.deepEqual(stored(second.host).sort(), of('a', 'c', 'd', 'e', 'f', 'g'))
     await read(second.worker, 'h')
     assert.deepEqual(await list(second.worker), of('a', 'd', 'e', 'f', 'g', 'h'))
   } finally {
@@ -1419,30 +1428,37 @@ test('after a worker restart a merge still reaches the open panel, and only the 
   }
 })
 
-test('an open filter and a merged filter count the same rows they contribute to their shared list', async () => {
-  const { worker, searches, counted } = await seed()
+test('a mixed state list shows the union and counts each filter separately', async () => {
+  const rows = [
+    { ...node(1), state: 'OPEN' }, { ...node(2), state: 'MERGED' }, { ...node(3), state: 'CLOSED' }
+  ]
+  const { worker } = await seed({ filtered: query => rows.filter(row =>
+    (row.state === 'OPEN' && query.includes('is:open author:dev')) ||
+    (row.state === 'MERGED' && query.includes('is:merged'))) })
   const merged: PrTerm[] = [{ field: 'state', values: ['merged'] }]
-  const filters = { show: [mine, merged], narrow: sets.review.narrow }
+  const filters = [...filtersOn('mine'), { id: 'merged', name: 'Merged', group: 'show' as const, on: true, kept: true, terms: merged }]
+  const view = await mount(sidebar, { locale: 'en', host: mockHost({
+    storage: { 'prs.filters': filters },
+    requests: {
+      'prs.account': () => worker.request('prs.account', {}),
+      'prs.read': input => worker.request('prs.read', input),
+      'prs.counts': input => worker.request('prs.counts', input)
+    }
+  }) })
   try {
-    const read = await worker.request('prs.read', { filters })
-    assert.ok(read.ok)
-    const [query] = searches
-    assert.match(query!, /\(\(is:open author:dev\) OR \(is:merged\)\) -label:"WIP","DMG"/)
-    const counts = await worker.request('prs.counts', { account: 'dev', lists: [
-      { show: [mine], narrow: filters.narrow }, { show: [merged], narrow: filters.narrow }
-    ] })
-    assert.deepEqual(counts, { ok: true, value: [10, 11] })
-    assert.match(counted[0]!, /is:pr is:open author:dev -label:"WIP","DMG"$/)
-    assert.match(counted[1]!, /is:pr \(\(is:merged\)\) -label:"WIP","DMG"$/)
+    assert.deepEqual(view.findAll({ type: 'ListItem' }).map(row => /Seed PR \d/.exec(row.text)?.[0]), ['Seed PR 1', 'Seed PR 2'])
+    assert.deepEqual(view.findAll({ type: 'Badge' }).map(badge => badge.text), ['2'])
+    assert.ok(view.find({ type: 'Button', text: 'Mine 1' }))
+    assert.ok(view.find({ type: 'Button', text: 'Merged 1' }))
   } finally {
+    view.unmount()
     worker.deactivate()
   }
 })
 
-
 test('an exact project name searches only that project and never reads the next page by itself', async () => {
   const requests: { query: string; variables: Record<string, unknown> }[] = []
-  const { worker } = await seed({ search: (query, variables) => {
+  const { worker, host } = await seed({ search: (query, variables) => {
     requests.push({ query, variables })
     const closed0 = {
       issueCount: 3_000,
@@ -1473,6 +1489,36 @@ test('an exact project name searches only that project and never reads the next 
     assert.deepEqual(requests[1]!.variables, {
       qclosed0: '(repo:org/app) is:pr is:closed sort:updated-desc', afterclosed0: 'closed-next'
     })
+    host.respond('project.list', { projects: [], truncated: false })
+    const restarted = await worker.request('prs.search', {
+      account: 'dev', query: 'App', page: { section: 'closed', after: found.value.closed.next }
+    })
+    assert.ok(restarted.ok)
+    assert.equal(restarted.value.restarted, true)
+    assert.deepEqual(restarted.value.closed.rows, [])
+    assert.equal(requests.length, 2)
+  } finally {
+    worker.deactivate()
+  }
+})
+
+test('a failed search part leaves the number result and the other section', async () => {
+  const { worker } = await seed({ search: (_, variables) => {
+    assert.equal(variables.name1, undefined)
+    return {
+      data: {
+        viewer: { login: 'dev' }, repo0: { pullRequest: { ...node(12), state: 'MERGED' } },
+        open0: { ...connection(19, false), nodes: [{ ...node(19), repository: { nameWithOwner: 'org/app' } }] }
+      },
+      errors: [{ path: ['closed0'], message: 'timeout' }]
+    }
+  } })
+  try {
+    const reply = await worker.request('prs.search', { account: 'dev', query: '#12', hidden: hide('org/denied') })
+    assert.ok(reply.ok)
+    assert.deepEqual(reply.value.exact.map(pr => pr.number), [12])
+    assert.deepEqual(reply.value.open.rows.map(pr => pr.number), [19])
+    assert.equal(reply.value.missing?.[0]?.section, 'closed')
   } finally {
     worker.deactivate()
   }

@@ -57,7 +57,7 @@ A term is {field, not, values}. A PR matches when any of the values fits; with "
 - title: whole words or phrases in the title; no parts of words, no patterns.
 - base: the branch it merges into, by its full name.
 - comments: one value, ">=5" or "<=0", "not": false.
-- state: "open", "closed" (includes merged), "merged", "unmerged" (closed without merging). Put an explicit request to see closed or merged PRs in "show", even if it says "only".
+- state: "open", "closed" (includes merged), "merged", "unmerged" (closed without merging). Put a request for closed or merged PRs in "show". If the person wants only that state, also turn off other active "show" filters that could show other states. When these words are requested as title text, use "title" and keep existing filters unless the person asks to change them.
 - created (opened), updated (last activity), merged (merge date), closed (close date): one value, "older 2 days" or "newer 12 hours", "not": false. Only hours or days, 1 to 999. "older 2 days" means more than two days ago.
 Nothing else can be checked: no size, files, repository, organisation, sorting, texts of comments, number of approvals, OR between different fields inside one filter (two "show" filters do that).
 

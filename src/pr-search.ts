@@ -24,12 +24,11 @@ export function namedProjects<T extends HiddenRepo>(input: string, projects: T[]
 
 const scope = (projects: HiddenRepo[]) => `(${projects.map(({ key }) => `repo:${key}`).join(' OR ')})`
 
-export function textSearch(input: string, projects: HiddenRepo[], section: 'open' | 'closed'): string | undefined {
+export function textSearch(input: string, projects: HiddenRepo[], section: 'open' | 'closed', projectOnly = false): string | undefined {
   // GitHub ignores most punctuation. Strip query syntax before quoting, including characters GitHub can't escape reliably.
   const words = Array.from(input.replace(/[^\p{L}\p{M}\p{N}_-]+/gu, ' ').trim()).slice(0, 120).join('')
   if (!projects.length || !/[\p{L}\p{N}]/u.test(words)) return
-  const named = searchInput(input).number === undefined ? namedProjects(input, projects) : []
-  if (named.length) return `${scope(named)} is:pr is:${section} sort:updated-desc`
+  if (projectOnly) return `${scope(projects)} is:pr is:${section} sort:updated-desc`
   const matched = projects.filter(p => `${p.name} ${p.key}`.toLowerCase().includes(input.toLowerCase()))
   const alternatives = [`"${words}" in:title`]
   const login = input.replace(/^@/, '')

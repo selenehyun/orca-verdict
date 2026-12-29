@@ -5,6 +5,7 @@
 // included) and the branch Orca made, now unused, is deleted.
 import type { HiddenRepo, PluginRequestInput, PluginRequestOutput, PrOrder, PrPart, PrProject, PrResult, PrSearchPage, PrSearchSection, PrListKey, PrSnapshot, PrView, SidebarPr } from 'orca'
 import type { OrcaWorkerApi } from 'orca/worker'
+import { createHash } from 'node:crypto'
 import { lstat, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { ReviewMdLook } from './protocol'
@@ -14,7 +15,7 @@ import { agentPicker, inWorkspace, launch, nothingTyped, removeWorktree, reviewM
 import { execProgram, FETCH_MS, gitFetch, lineOf, timeLeft, tooLate } from './git'
 import { GhError, ghExec, githubAccount, githubCom, prOfHead, type PrRef, viewerNow } from './github'
 import { explicitState, githubSearchOf, searchOf, validSet } from './pr-filters'
-import { byName, rehide, withoutMerged } from './pr-labels'
+import { byName, hiddenRepos, rehide, withoutMerged } from './pr-labels'
 import { SEARCH_LIMIT, SEARCH_PAGE, namedProjects, searchInput, textSearch } from './pr-search'
 import { isPrBranch, jsonSize, parsePrUrl, repoOfRemote, samePr } from './gh-model'
 import { coded, codeOf } from './i18n'
@@ -840,8 +841,9 @@ export function sidebarRequests(
   orca: OrcaWorkerApi,
   /** `verify` asks GitHub for the account and rejects when it is not `account`. */
   open: (ref: PrRef, projectPath: string | undefined, as: { account: string; verify: () => Promise<void> }) => Promise<unknown>,
-  io = {
+  io: { gh: ReturnType<typeof githubCom>; searchGh?: (signal: AbortSignal) => ReturnType<typeof githubCom>; localAccount: () => Promise<string | undefined>; remotes: (path: string) => Promise<string> } = {
     gh: githubCom(ghExec(undefined, 25_000)),
+    searchGh: signal => githubCom(ghExec(undefined, 25_000, undefined, signal)),
     localAccount: () => githubAccount(ghExec(undefined, 5_000)),
     remotes: (path: string) => run('git', ['remote', '-v'], path)
   }
@@ -872,10 +874,9 @@ export function sidebarRequests(
   // The sidebar run is disposable. Keep its last view and lists in worker memory, and the lists in storage for the next worker.
   let knownRemotes: Remotes = new Map()
   let discovery: Promise<Projects> | undefined
-  let discovered: Projects | undefined
   const discover = () => discovery ??= projectsOf(orca, io.remotes, knownRemotes).then(projects => {
     knownRemotes = projects.known
-    return discovered = projects
+    return projects
   }).finally(() => { discovery = undefined })
   let reviewRevision = 0
   /** PRs merged here. GitHub Search lists one as open for some seconds more, a read under way may hold it, and none ever opens again. */
@@ -888,6 +889,7 @@ export function sidebarRequests(
   let saves: Promise<unknown> = Promise.resolve()
   /** Stores what this slot holds once its turn comes, or empties it: a clear is never undone by a save before it. */
   const saveSlot = (slot: number) => {
+    if (slot < 0) return
     saves = saves.then(() => {
       const [key, kept] = [...cachedPages].find(([, kept]) => kept.slot === slot) ?? []
       const value = kept && !kept.memoryOnly && storedList(cachedAccount, key!, kept)
@@ -896,12 +898,17 @@ export function sidebarRequests(
   }
   /** Keeps a list just read. With every slot taken, the one read longest ago makes room. */
   const keepList = (key: PrListKey, page: PrSnapshot, offset: number, memoryOnly: boolean) => {
-    const [oldest, last] = [...cachedPages][0] ?? []
+    if (memoryOnly) {
+      for (const [name, kept] of cachedPages) if (kept.memoryOnly) cachedPages.delete(name)
+      cachedPages.set(key, { page, offset, slot: -1, memoryOnly: true })
+      return
+    }
+    const [oldest, last] = [...cachedPages].find(([, kept]) => !kept.memoryOnly) ?? []
     const taken = new Set([...cachedPages.values()].map(kept => kept.slot))
     const slot = cachedPages.get(key)?.slot ?? SLOTS.find(free => !taken.has(free)) ?? last!.slot
     if (!cachedPages.has(key) && taken.has(slot)) cachedPages.delete(oldest!)
     cachedPages.delete(key)
-    cachedPages.set(key, { page, offset, slot, ...(memoryOnly && { memoryOnly: true }) })
+    cachedPages.set(key, { page, offset, slot })
     saveSlot(slot)
   }
   /** Changes the pages of kept lists in their place. */
@@ -1175,7 +1182,7 @@ export function sidebarRequests(
     const login = safeLogin(account)
     return fetchCounts(io.gh, login, lists.map(filters => githubSearchOf(filters, login)), repos)
   }))
-  orca.panels.handle('prs.search', ({ account, query, page }, { signal }) => result(async (): Promise<PrSearchPage> => {
+  orca.panels.handle('prs.search', ({ account, query, page, hidden: searchHidden }, { signal }) => result(async (): Promise<PrSearchPage> => {
     if (typeof query !== 'string' || query.length > 2_048 || (page &&
       (!['open', 'closed'].includes(page.section) || typeof page.after !== 'string' || page.after.length > 16_384)))
       throw new Error(coded('prs.unreadable'))
@@ -1185,28 +1192,35 @@ export function sidebarRequests(
       exact: [], failed: [], limited: false
     }
     if (!input.query) return out
-    const registered = discovered ?? await discover()
-    const available = registered.groups.filter(group => !isHidden(group.key) || group.key === input.key)
+    const excluded = new Set(hiddenRepos(searchHidden ?? hidden).map(p => p.key))
+    const registered = await projectsOf(orca, io.remotes)
+    const available = registered.groups.filter(group => !excluded.has(group.key) || group.key === input.key)
       .map(group => ({ key: group.key, name: nameOf(group), unreadable: group.unreadable }))
     const failures = registered.failed.map(({ key, name }) => ({ key, name, unreadable: true }))
     const named = !input.key && input.number === undefined ? namedProjects(input.query, [...available, ...failures]) : []
-    if (named.length) out.projectKeys = named.map(p => p.key)
     const scope = named.length ? named : available
     const targets = input.key
       ? [available.find(p => p.key === input.key) ?? { key: input.key, name: input.key }]
       : scope.filter(p => !p.unreadable)
+    out.projectKeys = targets.map(p => p.key)
     const visible = new Map(targets.map(project => [project.key, project.name]))
     out.failed = input.key ? [] : (named.length ? named : [...scope, ...failures])
       .filter(p => p.unreadable).slice(0, GROUPS).map(({ key, name }) => ({ key, name }))
-    out.limited = !input.key && registered.truncated
-    const advance = page ? JSON.parse(page.after) as unknown : undefined
-    if (advance !== undefined && (!Array.isArray(advance) ||
-      !advance.every(value => value === null || typeof value === 'string' && value.length <= 1_024)))
+    if (!input.key && registered.truncated) out.truncated = true
+    const revision = createHash('sha256').update(JSON.stringify([query, account, available, failures, [...excluded].sort()])).digest('hex')
+    const cursor: unknown = page ? JSON.parse(page.after) : undefined
+    if (page && !Array.isArray(cursor)) throw new Error(coded('prs.unreadable'))
+    if (Array.isArray(cursor) && cursor[0] !== revision) {
+      page = undefined
+      out.restarted = true
+    }
+    const advance = page && Array.isArray(cursor) ? cursor.slice(1) : undefined
+    if (advance && !advance.every(value => value === null || typeof value === 'string' && value.length <= 1_024))
       throw new Error(coded('prs.unreadable'))
     const login = safeLogin(account)
     const sections = page ? [page.section] : ['open', 'closed'] as const
     const groups = Array.from({ length: Math.ceil(targets.length / COUNTED) }, (_, i) => targets.slice(i * COUNTED, (i + 1) * COUNTED))
-    if (Array.isArray(advance) && advance.length !== groups.length) throw new Error(coded('prs.unreadable'))
+    if (advance && advance.length !== groups.length) throw new Error(coded('prs.unreadable'))
     const first = Math.max(1, Math.floor(SEARCH_PAGE / Math.max(1, groups.length)))
     const definitions: string[] = []
     const selections: string[] = []
@@ -1225,8 +1239,8 @@ export function sidebarRequests(
       variables.number = input.number
     }
     const queries = sections.flatMap(section => input.key ? [] : groups.flatMap((part, i) => {
-      const after = Array.isArray(advance) ? advance[i] : undefined
-      const q = textSearch(input.query, part, section)
+      const after = advance?.[i]
+      const q = textSearch(input.query, part, section, named.length > 0)
       if (!q || after === null) return []
       const alias = `${section}${i}`
       definitions.push(`$q${alias}: String!, $after${alias}: String`)
@@ -1236,7 +1250,7 @@ export function sidebarRequests(
     }))
     if (signal.aborted) throw new Error(coded('prs.account'))
     if (!selections.length) return out
-    const { data, errors } = await readAs<{ pullRequest?: Node } & Connection>(io.gh, login,
+    const { data, errors } = await readAs<{ pullRequest?: Node } & Connection>(io.searchGh?.(signal) ?? io.gh, login,
       `query(${definitions.join(',')}) { viewer { login } ${selections.join(' ')} }`, variables)
     for (const [i, project] of repos.entries()) {
       const repo = data[repoAliases[i]!]
@@ -1251,23 +1265,22 @@ export function sidebarRequests(
       const next: (string | null)[] = groups.map(() => null)
       for (const { alias, i } of queries.filter(q => q.section === section)) {
         const connection = data[alias]
-        if (!connection || errors?.some(e => e.path?.[0] === alias))
-          throw new Error(coded('gh.err.graphql', { detail: errors?.find(e => e.path?.[0] === alias)?.message.slice(0, 300) ?? '' }))
+        if (!connection || errors?.some(e => e.path?.[0] === alias)) {
+          (out.missing ??= []).push({ section, projects: groups[i]!.map(({ key, name }) => ({ key, name })) })
+        }
+        if (!connection?.nodes) continue
         found.count += connection.issueCount ?? 0
         out.limited ||= (connection.issueCount ?? 0) > SEARCH_LIMIT
         next[i] = connection.pageInfo.hasNextPage ? connection.pageInfo.endCursor : null
         for (const pr of connection.nodes) {
           const key = pr?.repository?.nameWithOwner.toLowerCase()
           const project = key && visible.get(key)
-          if (pr && key && project && !isHidden(key)) found.rows.push({ ...row(pr), key, project })
+          if (pr && key && project && !excluded.has(key)) found.rows.push({ ...row(pr), key, project })
         }
       }
       found.rows.sort((a, b) => (b.updated ?? 0) - (a.updated ?? 0))
-      if (next.some(Boolean)) found.next = JSON.stringify(next)
+      if (next.some(Boolean)) found.next = JSON.stringify([revision, ...next])
     }
-    if (!input.key) out.exact = out.exact.filter(pr => !isHidden(pr.key))
-    out.limited ||= out.exact.length > GROUPS || out.failed.length > GROUPS
-    out.exact = out.exact.slice(0, GROUPS)
     out.failed = out.failed.slice(0, GROUPS)
     return out
   }))

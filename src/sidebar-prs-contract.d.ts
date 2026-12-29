@@ -53,6 +53,9 @@ declare module 'orca' {
     projectKeys?: string[]
     failed: HiddenRepo[]
     limited: boolean
+    truncated?: true
+    restarted?: true
+    missing?: { section: 'open' | 'closed'; projects: HiddenRepo[] }[]
   }
 
   interface PluginPanelEvents {
@@ -76,7 +79,7 @@ declare module 'orca' {
     /** The person's words for what to add, change or delete, turned into changes by their agent. The filters carry the names on screen. */
     'prs.ask': { input: { text: string; filters: PrFilter[] }; output: PrResult<{ changes: PrFilterChange[] } | { refusal: string }> }
     'prs.search': {
-      input: { account: string; query: string; page?: { section: 'open' | 'closed'; after: string } }
+      input: { account: string; query: string; hidden?: HiddenRepo[]; page?: { section: 'open' | 'closed'; after: string } }
       output: PrResult<PrSearchPage>
     }
     'prs.more': { input: { account: string; filters: PrFilterSet; key: string; after: string }; output: PrResult<PrProject> }

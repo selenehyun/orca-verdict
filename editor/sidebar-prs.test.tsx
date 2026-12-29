@@ -74,7 +74,7 @@ test('filters grouped pull requests, changes filters and opens a row through the
     assert.ok(view.find({ type: 'ListItem', text: /Handle expired payment methods/ }))
     await view.type(search, '#311', { replace: true })
     assert.ok(view.findAll({ type: 'Image' }).some(image => image.props.alt === 'Checks failed'))
-    assert.deepEqual(view.findAll({ type: 'Badge' }).map(badge => badge.text), ['1'])
+    assert.deepEqual(view.findAll({ type: 'Badge' }).map(badge => badge.text), [])
     await view.press({ type: 'ListItem', text: /Move checkout totals/ })
     assert.equal(view.find({ type: 'ListItem', text: /Move checkout totals/ })?.props.current, true)
     await view.type(search, '', { replace: true })
@@ -183,6 +183,7 @@ test('keeps 50 groups with 20 matches each within the render budget, including d
     assert.equal(view.findAll({ type: 'ListItem' }).length, 50)
     await view.type({ type: 'Input' }, 'Shared PR')
     assert.equal(view.findAll({ type: 'ListItem' }).length, 50)
+    for (let page = 1; page < 20; page++) await view.press({ type: 'Button', text: 'Next' })
     assert.ok(view.find({ type: 'List', label: 'Project 49' }))
     assert.deepEqual([...view.refusals, ...view.errors], [])
   } finally {
@@ -218,7 +219,7 @@ test('remote matches include unopened pages, order open before closed, and load 
     assert.match(found[2]!, /Format the invoice mails/)
     assert.match(found[3]!, /Try a new invoice layout/)
     assert.ok(view.find({ type: 'Text', text: 'Closed PRs' }))
-    await view.press({ type: 'Button', text: 'Load more' })
+    await view.press({ type: 'Button', text: 'Load more closed PRs' })
     assert.match(titles().at(-1)!, /Add invoice totals/)
     await view.type(input, '', { replace: true })
     assert.deepEqual(titles(), before)
@@ -273,6 +274,32 @@ test('a late sidebar search cannot replace the newer search results', async () =
     assert.equal(view.find({ type: 'ListItem', text: /Format the invoice mails/ }), null)
   } finally {
     releaseOld.open()
+    view.unmount()
+  }
+})
+
+test('clearing while a search waits keeps the original rows and ignores its answer', async () => {
+  const started = gate()
+  const release = gate()
+  const { mounting, change } = mountPending(mockHost({
+    requests: { ...listRequests, 'prs.search': async () => {
+      started.open()
+      await release.wait
+      return searchSample('invoice')
+    } }
+  }))
+  const view = await mounting
+  const titles = () => view.findAll({ type: 'ListItem' }).map(row => row.text)
+  const before = titles()
+  try {
+    change('Input', 'invoice')
+    await started.wait
+    change('Input', '')
+    release.open()
+    await view.settled()
+    assert.deepEqual(titles(), before)
+  } finally {
+    release.open()
     view.unmount()
   }
 })
@@ -1879,7 +1906,7 @@ test('projects show in their place while loading, arrived rows open meanwhile, a
     change('Input', 'nothing like it')
     for (let i = 0; i < 5; i++) await turn()
     assert.equal(nodes(now(), 'EmptyState').length, 0)
-    assert.equal(nodes(now(), 'Skeleton').length, 1)
+    assert.equal(nodes(now(), 'Spinner').some(row => row.props.label === 'Searching GitHub…'), true)
     change('Input', '')
     reads[0]!.answer([partProject('a/one', 0), partProject('b/two', 2), partProject('c/three', 1)])
     await again
