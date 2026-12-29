@@ -31,7 +31,7 @@ export async function answering({ ev, sleep, wait, logs, head, base }) {
       return new Promise((done, fail) => {
         options?.signal?.addEventListener('abort', () => (ask.open = false, fail(new Error('aborted'))))
         ask.answer = async ({ answer, rows = [] }) => {
-          while ((input.quiet || name === 'symbols.changed') && window.__hold?.(input) && ask.open) await new Promise((go) => setTimeout(go, 20))
+          while (ask.open && (((input.quiet || name === 'symbols.changed') && window.__hold?.(input)) || window.__holdReader?.(input))) await new Promise((go) => setTimeout(go, 20))
           if (!ask.open) return
           ask.open = false
           for (const batch of rows) for (const tell of __pon['symbols.live']) tell({ id: input.id, ...batch })
@@ -233,52 +233,65 @@ export async function scene({ ev, cdp, key, sleep, OUT, logs, mode, name }) {
   assert.equal(await ev(`[...document.querySelectorAll('.reach-note')].find((x) => x.textContent.startsWith('매개변수')).title`), 'taxFor: 매개변수 추가 · 이 PR 밖 4곳에서 사용')
 
   const to = (sha) => ev(`(() => { const r = JSON.parse(__text); r.github.headSha = '${sha}'.repeat(40); __replace(JSON.stringify(r)); return __asked.length })()`)
-  // An unreadable file leaves comparisons in other files running. An explicit lookup can make it readable again.
-  await ev(`window.__missing = true; window.__cancelSearch = true; window.__hold = undefined; window.__answer = (input) => {
-    if (input.now?.path === 'src/tax.ts' && __missing) return { missing: true }
-    if (input.spot?.word !== 'taxFor' || input.quiet) return
-    if (input.want === 'type') return { state: 'unknown' }
-    if (input.want === 'usages') {
-      __missing = false
-      if (__cancelSearch) return new Promise(() => {})
+  // A definition can lead to usages as part of the same F12 search.
+  for (const [sha, outcome] of [['e', 'complete'], ['f', 'cancel'], ['1', 'fail']]) {
+    await ev(`window.__missing = true; window.__waitForUsages = true; window.__hold = undefined
+      window.__holdReader = input => __waitForUsages && !input.quiet && input.want === 'usages' && input.spot.word === 'taxFor'
+      window.__answer = input => {
+        if (input.now?.path === 'src/tax.ts' && __missing) return { missing: true }
+        if (input.spot?.word !== 'taxFor' || input.quiet) return
+        if (input.want === 'type') return { state: 'unknown' }
+        if (input.want === 'definition') return { state: 'found', self: true }
+        if ('${outcome}' === 'fail') throw new Error('the usages search failed')
+        __missing = false
+      }`)
+    const missing = await to(sha)
+    await wait(`document.querySelector('.msg-line').textContent === '파일을 읽을 수 없어요.'`)
+    await down()
+    await wait(`__asked.slice(${missing}).some(x => x.input.spot?.word === 'total' && !x.open)`)
+    await ev(`document.querySelector('.diff').scrollTop = 0`)
+    await sleep(400)
+    await press(await ev(`(() => {
+      const row = [...document.querySelectorAll('.editor.modified .view-line')].find((x) => x.checkVisibility() && x.textContent.replaceAll('\\u00a0', ' ').includes('taxFor(region: string, date'))
+      const b = row.querySelector('span').getBoundingClientRect()
+      return [b.left + 130, b.top + b.height / 2]
+    })()`))
+    const comparisons = () => ev(`__asked.slice(${missing}).filter(x => x.input.now?.path === 'src/tax.ts').length`)
+    if (outcome === 'complete') {
+      for (let i = 0; i < 2; i++) {
+        const from = await ev('__asked.length')
+        await ev(`import('/vendor/monaco/monaco.js').then(({ editor }) => {
+          editor.getEditors().find((ed) => ed.hasTextFocus()).trigger('keyboard', 'editor.action.showHover', null)
+          return true
+        })`)
+        await wait(`__asked.slice(${from}).some(x => x.input.want === 'type' && !x.open)`)
+        await key('Escape', 'Escape')
+        await sleep(1300)
+      }
+      assert.equal(await comparisons(), 1, 'type lookups leave the comparison alone')
     }
-  }`)
-  const missing = await to('e')
-  await wait(`document.querySelector('.msg-line').textContent === '파일을 읽을 수 없어요.'`)
-  await down()
-  await wait(`__asked.slice(${missing}).some(x => x.input.spot?.word === 'total' && !x.open)`)
-  await ev(`document.querySelector('.diff').scrollTop = 0`)
-  await sleep(400)
-  await press(await ev(`(() => {
-    const row = [...document.querySelectorAll('.editor.modified .view-line')].find((x) => x.checkVisibility() && x.textContent.replaceAll('\\u00a0', ' ').includes('taxFor(region: string, date'))
-    const b = row.querySelector('span').getBoundingClientRect()
-    return [b.left + 130, b.top + b.height / 2]
-  })()`))
-  const comparisons = () => ev(`__asked.slice(${missing}).filter(x => x.input.now?.path === 'src/tax.ts').length`)
-  for (let i = 0; i < 2; i++) {
-    const from = await ev('__asked.length')
-    await ev(`import('/vendor/monaco/monaco.js').then(({ editor }) => {
-      editor.getEditors().find((ed) => ed.hasTextFocus()).trigger('keyboard', 'editor.action.showHover', null)
-      return true
-    })`)
-    await wait(`__asked.slice(${from}).some(x => x.input.want === 'type' && !x.open)`)
-    await key('Escape', 'Escape')
+    await key('F12', 'F12')
+    const search = `__asked.findLast(x => x.input.want === 'usages' && !x.input.quiet)`
+    await wait(`${search}?.open`)
     await sleep(1300)
+    assert.equal(await comparisons(), 1, 'the definition answer does not restart comparison while usages are pending')
+    if (outcome === 'cancel') {
+      await key('Escape', 'Escape')
+      await wait(`${search}?.aborted`)
+    } else {
+      await ev('window.__waitForUsages = false; true')
+      await wait(`!${search}?.open`)
+      if (outcome === 'complete') {
+        await wait(`${files}.length === 3`)
+        await key('Escape', 'Escape')
+        await wait(`${texts}.length === 6`)
+      }
+    }
+    await sleep(1300)
+    assert.equal(await comparisons(), outcome === 'complete' ? 2 : 1, `comparison count after a ${outcome} search`)
+    await key('Escape', 'Escape')
   }
-  assert.equal(await comparisons(), 1, 'type lookups leave the comparison alone')
-  await key('F12', 'F12', 8)
-  await wait('!__missing')
-  await key('Escape', 'Escape')
-  await wait(`__asked.findLast(x => x.input.want === 'usages')?.aborted`)
-  await sleep(1300)
-  assert.equal(await comparisons(), 1, 'a cancelled search leaves the comparison alone even if the file arrived')
-  await ev('window.__missing = true; window.__cancelSearch = false; true')
-  await key('F12', 'F12', 8)
-  await wait(`${files}.length === 3`)
-  await key('Escape', 'Escape')
-  await wait(`${texts}.length === 6`)
-  assert.equal(await comparisons(), 2, 'one new comparison after the completed search')
-  await ev('window.__answer = undefined, true')
+  await ev('window.__answer = window.__holdReader = undefined, true')
 
   // Another head: what was on its way for the last one ends. A failure is not the end of it for the session, only for a while.
   await ev('window.__hold = () => true, true')

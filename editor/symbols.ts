@@ -488,10 +488,6 @@ async function runSearch(l: Listing, signal: AbortSignal, { resume, quiet }: { r
   // By itself the review's files are not looked at first: a limit would leave the others out. For a package they come last.
   const end = await tab('symbols.find', { id: l.id, want: l.want, where: quiet && !PACKAGE_JSON.test(spot.path) ? { ...where, files: [] } : where, spot: { ...spot, path: gitPath(source, spot) }, ...(resume ? { resume } : {}), ...(quiet ? { quiet } : {}) }, { signal, timeoutMs: 110_000 })
     .catch((e: unknown) => ({ state: 'failed' as const, error: textOf(why(e)) }))
-  if (!quiet && !signal.aborted && end.state !== 'cancelled' && end.state !== 'failed' && end.state !== 'gone') {
-    searchReads++
-    seekReach()
-  }
   // The answer can overtake the rows, and "nothing found" must not be said of rows on their way.
   const sent = end.state === 'found' ? end.sent ?? 0 : 0
   for (const until = performance.now() + 3000; l.places.length - had < sent && !signal.aborted;) {
@@ -560,6 +556,10 @@ async function ask(spot: Spot, want: Listing['want'], { list, peek, apart = list
   if (stop.signal.aborted || search?.stop !== stop) return
   endSearch()
   if (!shows(source)) return shown?.close()
+  if (end?.state === 'found' || end?.state === 'none' || end?.state === 'library') {
+    searchReads++
+    seekReach()
+  }
   l.end = end
   if (end?.state === 'found' && l.want === 'definition') {
     l.places = end.places ?? []
