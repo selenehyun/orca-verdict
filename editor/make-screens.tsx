@@ -8,14 +8,15 @@ import type { MadeScreen, Making, ScreenBuild, ScreenProject, ScreenSetup, Symbo
 import type { Screen } from '../src/screens'
 import { sections } from './diff'
 import { announce, LONG } from './github'
-import { diffEl, flash, keepScreens, render, review } from './main'
+import { binding, diffEl, flash, keepScreens, keptFile, render, review } from './main'
 import { focusTerminal, onFrame, tab, why } from './pending'
 import { Btn } from './ui'
 import { whereOf } from './walk'
 
 type Found = { r: Review; ask: { base: string; where: SymbolWhere; paths: string[] }; projects: ScreenProject[]; lacks?: 'sandbox' | 'browser' | 'node'; mac?: true }
 let found: Found | undefined
-let asked = ''
+/** The last question which files have a story. `file`: the tab's file when it was sent, none before the tab has one. */
+let looked: { id: string; files: ReviewFile[]; file?: string; got?: 'none' | 'failed' } | undefined
 /** The file whose run the person started last: how far it is is said. */
 let pressed = ''
 /** What the person types about a Storybook's build, by its id, until it is kept. `refused`: they pressed Save on it. */
@@ -62,18 +63,21 @@ export function lookForStories(r: Review, files: ReviewFile[]) {
   // The run of other commits than those on the screen now: nobody could stop it any more, and it would be in the way.
   if (found && sameReview(found.r, r) && (found.ask.where.ref !== head?.ref || found.ask.base !== base?.ref)) for (const p of found.projects) if (p.making.state === 'running') stop(p)
   // Uncommitted lines are in no commit a run could take.
-  if (!head || !base || !paths.length || (!r.github && !r.repo?.headSha)) return void (found = undefined, asked = '')
+  if (!head || !base || !paths.length || (!r.github && !r.repo?.headSha)) return void (found = looked = undefined)
   const ask = { base: base.ref, where: { ref: head.ref, ...(head.github ? { github: head.github } : {}) }, paths }
   const id = JSON.stringify(ask)
-  if (asked === id) return
-  asked = id
+  if (looked?.id === id && looked.got !== 'failed') return
+  const mine: typeof looked = (looked = { id, files })
   found = undefined
   setTimeout(() => requestIdleCallback(async () => {
-    if (asked !== id) return
+    await binding
+    if (looked !== mine) return
+    mine.file = keptFile()
     try {
       const got = await tab('screens.find', ask, LONG)
+      if (looked !== mine) return
       // None to make, or a worker that does not know the question.
-      if (asked !== id || !got?.projects.length) return
+      if (!got?.projects.length) return void ((mine.got = 'none'), otherFile() && lookAgain())
       found = { r, ask, ...got }
       for (const { key, making } of got.projects) if (making.state === 'made') last.set(key, making.screens)
       else if (making.state === 'none') last.delete(key)
@@ -81,9 +85,19 @@ export function lookForStories(r: Review, files: ReviewFile[]) {
       void automatic()
     } catch (e) {
       console.warn('stories not looked for', e)
-      if (asked === id) asked = ''
+      if (looked !== mine) return
+      mine.got = 'failed'
+      if (otherFile()) lookAgain()
     }
   }), 1000)
+}
+const otherFile = () => !!keptFile() && keptFile() !== looked?.file
+/** Asks once more when the tab got its file or GitHub could be read: a question that failed, or that found none without this file. */
+export function lookAgain() {
+  if (!review || !looked?.got || (looked.got === 'none' && !otherFile())) return
+  const { files } = looked
+  looked = undefined
+  lookForStories(review, files)
 }
 const stop = (p: ScreenProject) => void tab('screens.stop', { key: p.key }).catch((e: unknown) => console.warn('not stopped', e))
 /** The setting that runs without a press; the worker looks at it again, and at whose pull request it is. */
@@ -135,8 +149,11 @@ function known(setup: ScreenSetup) {
 onFrame('screens.setup', known)
 // A new worker knows no run of the old one.
 onFrame('worker.started', () => {
-  asked = ''
-  if (review && found) lookForStories(review, review.files.filter((f) => found!.ask.paths.includes(f.path)))
+  if (!review || !looked) return
+  if (looked.got === 'none') return void (looked.id = '')
+  const { files } = looked
+  looked = undefined
+  lookForStories(review, files)
 })
 
 /** '' where the box shows the pictures of `path` or nothing has run. */

@@ -7,6 +7,7 @@
 - **Shared type server (beta).** In **Cursor features**, turn on type and definition lookups that share one local server across reviews to use less memory. The beta is off by default.
 - Fixed the keyboard staying in the code when **Line history** is opened with its shortcut right after `Esc`.
 - Fixed the page losing the caret when a selection made with the arrow keys opened folded formatting changes at the edge of the screen on a slow computer.
+- Fixed missing **Images** and **Make before/after images** buttons when a review was in two workspaces and its file was picked after the tab opened. They now appear without opening the tab again.
 
 ## 0.17.0
 
