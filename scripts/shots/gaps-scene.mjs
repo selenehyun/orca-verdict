@@ -777,6 +777,8 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
       { header: '@@ -1,1 +1,1 @@', lines: [{ type: 'ctx', oldNo: 1, newNo: 1, text: 'First' }] },
       { header: '@@ -10,1 +9,0 @@', lines: [{ type: 'del', oldNo: 10, text: 'Last' }] }
     ] })
+    const kept = ['First', ...Array.from({ length: 8 }, (_, i) => 'Skipped ' + (i + 2) + (i === 6 ? ' with a long line to wrap'.repeat(8) : ''))]
+    __texts['${deletion}'] = [[...kept, 'Last'].join('\\n'), kept.join('\\n')]
     __replace(JSON.stringify(r))
   })()`)
   await wait(`(() => { const d = document.querySelector('main.diff'), s = ${section(deletion)}; if (!s) return false; d.scrollTop += s.getBoundingClientRect().top - 220; return !!s.querySelector('[data-anchor="gap.${deletion}.1.bottom"]') })()`)
@@ -789,6 +791,34 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
   const checks = { terminal, focused, torn: torn.length }
   console.log('Gap review checks:', JSON.stringify(checks))
   assert.deepEqual(checks, { terminal: [0, -5], focused: [true, true, true], torn: 0 })
+  // Opening the final skipped line moves its card from the band to the line.
+  await ev(`(() => {
+    const r = JSON.parse(__text)
+    r.findings = [
+      { id: 'before-terminal', file: '${file}', line: 12, kind: 'pre-existing', severity: 'warning', title: 'Keep the earlier file open', message: 'Seeded.', thread: [] },
+      { id: 'terminal-card', file: '${deletion}', line: 9, kind: 'pre-existing', severity: 'warning', title: 'Check the final skipped line', message: 'Seeded card on the line next to the deletion.', thread: [] },
+      { id: 'after-terminal', file: '${plain}', line: 20, kind: 'pre-existing', severity: 'warning', title: 'Keep the later file open', message: 'Seeded.', thread: [] },
+    ]
+    __replace(JSON.stringify(r))
+  })()`)
+  await tall(700)
+  await wait(`(() => {
+    const d = document.querySelector('main.diff'), s = ${section(deletion)}
+    if (!s) return false
+    d.scrollTop += s.getBoundingClientRect().top - 180
+    return !!s.querySelector('#card-terminal-card')
+  })()`)
+  await sleep(300)
+  await ev(`(() => {
+    const d = document.querySelector('main.diff')
+    d.scrollTop += document.querySelector('[data-anchor="gap.${deletion}.1.bottom"]').getBoundingClientRect().top - 235
+  })()`)
+  await sleep(300)
+  assert.ok(await ev(`(() => { const d = document.querySelector('main.diff'); return d.scrollTop > 50 && d.scrollTop + d.clientHeight < d.scrollHeight - 50 })()`), 'terminal drag starts in the middle of the page')
+  const withCard = await gripDrag('bottom', [5, row + 6, 100, 170, 0], { path: deletion, k: 1 })
+  console.log('Terminal outward with card:', JSON.stringify(withCard))
+  assert.ok(withCard.some(([[, n]]) => n > 0 && n < 8), 'the terminal drag opens at least one whole line')
+  assert.deepEqual(withCard.map(([, band]) => band), withCard.map(() => 0), 'the terminal band stays in place as the card moves onto the opened line')
   await ev('__replace(__beforeDeletion)')
   await sleep(200)
   await ev('document.activeElement.blur()')

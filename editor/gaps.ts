@@ -102,6 +102,12 @@ function boundaryY(editor: monaco.editor.ICodeEditor, line: number) {
 function yOf(s: Section, line: number) {
   return s.track.getBoundingClientRect().top + boundaryY(s.editor!.getModifiedEditor(), line)
 }
+function bandAt(s: Section, k: number, edge: Edge) {
+  const editor = s.editor!.getModifiedEditor()
+  const line = s.sides.headers[k]!
+  // The painted band ends at the line itself, even when a deletion or card follows it.
+  return s.track.getBoundingClientRect().top + (edge === 'top' ? editor.getTopForLineNumber(line) : editor.getBottomForLineNumber(line))
+}
 /** The hunk that an edge opens from: where the one above ends, or the one below starts. */
 function hunkAt(s: Section, k: number, edge: Edge, size: number) {
   const row = s.sides.headers[k]!
@@ -169,19 +175,19 @@ function edgeAt(path: string, k: number, edge: Edge) {
   const below = edge === 'bottom'
   const [from, most] = below ? [bottom, gap.size - top] : [top, gap.size - bottom]
   const hunk = (now: Section) => hunkAt(now, k, edge, gap.size)
-  const gapEdge = (now: Section) => yOf(now, now.sides.headers[k]! + (below ? 1 : 0))
+  const band = (now: Section) => bandAt(now, k, edge)
   const show = (n: number, held?: true, way?: PullWay) => {
     const opened = new Map(looks.get(path)?.at === at ? looks.get(path)!.opened : [])
     if (n || held || top + bottom - from) opened.set(k, { ...openedEdge(open, edge, n, way), ...(held && { held }) })
     else opened.delete(k)
     // All open, the row goes above its lines: the line beside the edge stays.
     const no = below ? gap.new + gap.size - n : gap.new + n - 1
-    const anchor = way === outward(edge) ? gapEdge : hunk
+    const anchor = way === outward(edge) ? band : hunk
     if (!change(path, at, !held && n === most ? (now) => yOf(now, now.sides.newNos.indexOf(no) + 1) : anchor, { opened })) return false
     void read(path, k, at, anchor)
     return true
   }
-  return { s, at, from, most, open, show, hunk, fits: (n: number) => Math.max(0, Math.min(most, n)) }
+  return { s, at, from, most, open, show, band, hunk, fits: (n: number) => Math.max(0, Math.min(most, n)) }
 }
 /** As Monaco has it between unchanged regions: line by line with the pointer, and 20 lines for a press without a drag. But Monaco counts rows
  *  from where the drag began, and its edge leaves the pointer at the first line that wraps. Here every frame measures where the edge is and shows
@@ -220,7 +226,7 @@ function drag(e: PointerEvent, path: string, k: number, edge: Edge, bar: HTMLEle
   let zones: [monaco.editor.ICodeEditor, string][] = []
   const spacing = (px: number) => {
     if (spacer === px || !s.editor?.getModifiedEditor().getModel()) return
-    const anchor = apart() ? gapEdge : hunk
+    const anchor = apart() ? () => on.band(s) : hunk
     const still = sections.get(path) === s && s.sides.headers[k] ? anchor() : undefined
     for (const [ed, id] of zones) ed.changeViewZones((a) => a.removeZone(id))
     zones = []
