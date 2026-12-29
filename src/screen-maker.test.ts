@@ -177,15 +177,23 @@ jailTest('stopped in any step, it ends soon and leaves neither a process nor a f
     for (const at of ['install', 'build', 'pictures', 'writing']) {
       const stop = new AbortController()
       let t = 0
-      await assert.rejects(p.make(stop.signal, (step) => {
-        if (t || step !== (at === 'writing' ? 'pictures' : at)) return
-        t = 1
-        const now = () => ((t = Date.now()), stop.abort(new Error('stopped')))
-        // The pictures are being written: no wait for a file can end without this being asked in between.
-        const look = (): unknown => stop.signal.aborted || (existsSync(join(p.at, 'run/made')) ? now() : setImmediate(look))
-        if (at === 'writing') look()
-        else setTimeout(now, at === 'pictures' ? 300 : 2000)
-      }).finally(() => stop.abort()), /stopped/)
+      const now = () => ((t = Date.now()), stop.abort(new Error('stopped')))
+      const check = AbortSignal.prototype.throwIfAborted
+      if (at === 'writing') AbortSignal.prototype.throwIfAborted = function () {
+        // Stop at the commit boundary, after staging the manifest and before publishing it.
+        if (!stop.signal.aborted && existsSync(join(p.at, 'run/made/made.json'))) now()
+        check.call(this)
+      }
+      try {
+        await assert.rejects(p.make(stop.signal, (step) => {
+          if (t || at === 'writing' || step !== at) return
+          t = 1
+          setTimeout(now, at === 'pictures' ? 300 : 2000)
+        }), /stopped/)
+      } finally {
+        if (at === 'writing') AbortSignal.prototype.throwIfAborted = check
+        stop.abort()
+      }
       console.log('stopped in', at, Date.now() - t, 'ms')
       assert.ok(Date.now() - t < 10_000)
       assert.deepEqual([await kept(p.at), await readdir(join(p.at, 'made'))], [['made'], []])
