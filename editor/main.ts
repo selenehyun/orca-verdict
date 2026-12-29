@@ -706,7 +706,9 @@ const nowStyle = document.head.appendChild(document.createElement('style'))
 /** A rule for its name, not a mark on its element: a redrawn box has the outline from its first frame. Over any focus rule, Monaco's too. */
 function showNow() {
   const box = nowBox()
-  const css = box ? `[data-now="${CSS.escape(box)}"] { outline: 2px solid var(--now) !important; outline-offset: -2px !important; }` : ''
+  const target = box && `[data-now="${CSS.escape(box)}"]`
+  const css = target ? `${target} { outline: 2px solid var(--now) !important; outline-offset: -2px !important; --box-current-rail: var(--now); }
+    .conv-item:has(> .gh-thread${target}) { --thread-current: var(--now); }` : ''
   if (nowStyle.textContent !== css) nowStyle.textContent = css
   const row = box === 'step' ? cardBox(currentId) : box
   for (const el of slots.list.querySelectorAll<HTMLElement>('[data-now-row]')) el.setAttribute('aria-current', String(el.dataset.nowRow === row))

@@ -232,9 +232,8 @@ span.unverified-why { margin-left: 8px; }
 .more-row { display: inline-flex; align-items: center; gap: 10px; }
 .more-row .asked { font-size: 11px; color: var(--orca-muted-foreground); }
 .live-error { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; }
-.ask-more { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin: 4px 0 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--orca-radius); }
+.ask-more { margin: 4px 0 8px; }
 .ask-more .say { font-weight: 600; }
-.ask-more .hint { font-size: 11px; color: var(--orca-muted-foreground); }
 .ask-more .choices { display: flex; flex-wrap: wrap; gap: 8px; }
 .ask-more textarea { resize: none; min-height: 32px; max-height: 9.5em; overflow-y: auto; }
 /* The selected code the question is about: kept as code (its line breaks), a few lines then scroll. */
@@ -867,7 +866,7 @@ body:has(.gh :is(textarea, input):focus) .bar .msg-line.next { visibility: hidde
 .btn.sm { height: var(--ctl-h-sm); gap: 4px; padding: 0 8px; }
 /* A button that is only an icon: a square. */
 .btn.icon { width: var(--ctl-h); padding: 0; }
-.btn.icon.sm { width: var(--ctl-h-sm); } .gh-asked > .gh-th-head .btn.icon { width: var(--ctl-h); }
+.btn.icon.sm { width: var(--ctl-h-sm); }
 :is(.btn.icon, .skills-btn) svg { display: block; }
 /* Orca's ButtonGroup: joined buttons share one line. An error or a note may follow them. */
 .btn-group { display: inline-flex; }
@@ -905,7 +904,6 @@ body:has(.gh :is(textarea, input):focus) .bar .msg-line.next { visibility: hidde
 .gh { font: 13px/1.5 var(--orca-font-sans); color: var(--orca-foreground); white-space: normal; }
 .gh-thread, .gh-compose, .gh-asked { margin: 4px 0 8px; background: var(--surface); border: 1px solid var(--orca-border); border-left: 3px solid color-mix(in srgb, var(--orca-foreground) 35%, transparent); border-radius: 6px; padding: 8px 12px; }
 .gh-asked .gh-where { font-family: var(--orca-font-sans); }
-.gh-thread .gh-asked { margin: 8px 0 0; padding: 0; background: none; border: 0; }
 .gh-turn { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin-top: 8px; }
 .gh-change { margin-top: 8px; padding: 8px 10px; background: var(--surface-raised, var(--orca-background)); border: 1px solid var(--orca-border); border-radius: 6px; overflow-wrap: anywhere; }
 .gh-change ul, .gh-change ol { padding-inline-start: 1.25em; margin-block: 6px; }
@@ -935,9 +933,8 @@ body:has(.gh :is(textarea, input):focus) .bar .msg-line.next { visibility: hidde
 .gh-c { position: relative; padding: 4px 0 8px 28px; }
 .gh-c:has(+ .gh-c)::before { content: ''; position: absolute; left: 9.5px; top: 30px; bottom: -2px; width: 1px; background: var(--ctl-line); }
 /* The end of a thread: the reply box, then its buttons. */
-.gh-foot { margin: 8px -12px 0; padding: 4px 12px 0; border-top: 1px solid var(--line); }
+.gh-foot { border-top: 1px solid var(--line); }
 .gh-foot:has(> .gh-row:only-child:empty) { display: none; }
-.gh-foot > .gh-row:not(:empty) { margin-top: 4px; }
 .gh-meta { font-size: 12px; min-height: var(--ctl-h-sm); }
 .gh-avatar { margin-left: -28px; display: inline-grid; place-items: center; flex: none; width: 20px; height: 20px; border-radius: 50%; overflow: hidden; background: var(--orca-muted); color: var(--orca-muted-foreground); font: 600 11px/1 var(--orca-font-sans); }
 .gh-avatar img { display: block; width: 100%; height: 100%; }
@@ -1002,7 +999,6 @@ body:has(.gh :is(textarea, input):focus) .bar .msg-line.next { visibility: hidde
 .gh-hint { font-size: 11px; color: var(--orca-muted-foreground); }
 /* An empty reply box rests as one line (like GitHub's "Reply…"); it opens on focus. */
 .gh-reply:not(:focus-within, :has([data-suggestion], .gets-focus)):has(.gh-input:placeholder-shown) .gh-input { min-height: 0; height: var(--ctl-h); padding-block: 0; line-height: calc(var(--ctl-h) - 2px); resize: none; overflow: hidden; scrollbar-width: none; }
-.gh-reply:not(:focus-within, :has([data-suggestion], .gets-focus)):has(.gh-input:placeholder-shown) .gh-row { display: none; }
 .gh-input.one-line { width: 100%; min-height: 0; height: var(--ctl-h); padding-inline: var(--ctl-px); border: 1px solid color-mix(in oklab, var(--orca-muted-foreground) 75%, transparent); resize: none; overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; color: var(--orca-muted-foreground); }
 /* A suggested reply lies over the empty box, which grows with it; the placeholder under it is the same text, for screen readers. */
 .gh-box { display: grid; margin: 6px 0; }
@@ -1027,7 +1023,6 @@ body:has(.gh :is(textarea, input):focus) .bar .msg-line.next { visibility: hidde
 .gh-folder { grid-column: 1 / -1; font-family: var(--code-font); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 :is(.conv-item, .wide) .gh-thread { margin: 0; padding: 0; background: none; border: 0; }
 .conv-item .conv-wide { margin: 0 -8px 0 auto; white-space: nowrap; }
-.conv-item .gh-thread[data-now] { outline-offset: 10px !important; } /* main.ts showNow draws it inside, over the boxes: here along the entry's edge */
 .conv-item > .gh-c { padding-block: 0; }
 .conv-item > .gh-c ~ .gh-hint { margin-left: 28px; }
 .conv-item button.gh-where { font-family: var(--code-font); font-size: 12px; padding-inline: 0; color: var(--focus); text-align: left; }
@@ -1329,7 +1324,6 @@ html.dark .skill-chip:hover { background: var(--ghost-hover); } html.dark .skill
 .skill-chip.cancelled { text-decoration: line-through; }
 .gh-ask { margin: 6px 0; padding: 6px 8px; border-radius: 6px; background: var(--orca-muted); }
 .msg > :is(.gh-ask, .gh-row) { margin: 8px 0 0; padding: 0; background: none; }
-.gh-thread .gh-ask { padding: 0; background: none; } /* as wide as the reply box below it */
 .file-note { color: var(--orca-muted-foreground); padding: 8px 12px; }
 .file-status.renamed { font-family: var(--code-font); }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
@@ -1350,6 +1344,181 @@ html.dark .skill-chip:hover { background: var(--ghost-hover); } html.dark .skill
   .dot, .cdot, .agent-dot, .summary-dot, .selection-mark-point, .hot-edge, .gap-edge::after, .host [class*='form-edge'], .moved-bar, .host .gm::before, .zone-link::before, .zone-link::after, .panel .row::before, .meter span, .covbar i, .ac-swatches button, [role="switch"] > i { forced-color-adjust: none; }
   .host .form-row code span { color: inherit; }
 }
+:is(.gh-compose, .gh-thread:not(.gh-lost, .folded, [data-held]), .gh-asked, .conv-item:has(> .gh-thread), .ask-more) {
+  --box-space: 8px;
+  --box-inset: 12px;
+  --box-line: color-mix(in srgb, var(--orca-foreground) 10%, var(--orca-border));
+  border: 1px solid var(--box-line);
+  border-radius: 6px;
+  padding: var(--box-space) var(--box-inset);
+  background: var(--surface);
+}
+:is(.gh-compose, .gh-thread:not(.gh-lost, .folded, [data-held]), .gh-asked) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--box-space);
+}
+:is(.conv-item, .wide) .gh-thread:not(.gh-lost, .folded, [data-held]),
+.gh-thread .gh-asked {
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  background: transparent;
+}
+.gh-thread .gh-asked { margin: 0; padding-top: var(--box-space); border-top: 1px solid var(--line); }
+.conv-item > .gh-thread > .gh-th-head { margin: 0; padding: 0; background: transparent; border: 0; border-radius: 0; }
+.gh-thread > .wide-head { margin-inline: 0; padding-inline: 0; }
+.gh-compose > .gh-th-head > .gh-where { min-width: 0; font-weight: 600; }
+.gh-thread > .gh-c { padding: 0; }
+.gh-thread > .gh-c::before { content: none; }
+.gh-thread .gh-avatar { margin-inline-start: 0; }
+:is(.gh-compose, .gh-reply, .gh-edit, .gh-ask) > :is(.gh-input, .gh-box, .gh-row, .gh-banner) { margin: 0; }
+:is(.gh-edit, .gh-ask, .gh-reply, .gh-foot, .ask-more) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--box-space, 8px);
+}
+:is(.gh-ask, .msg > .gh-ask, .gh-thread .gh-ask) {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+:is(.gh-thread, .gh-asked) :is(.gh-ask, .gh-edit) { margin-top: 8px; }
+.gh-foot { margin: 0; padding: var(--box-space, 8px) 0 0; }
+:is(.gh-compose, .gh-ask, .gh-edit) > .gh-row { justify-content: end; }
+:is(.gh-compose, .gh-ask) > .gh-row > .gh-hint { flex: 1 1 180px; }
+:is(.gh-compose, .gh-edit) > .gh-row > .spacer { display: none; }
+.gh-ask > .gh-row > .spacer { flex: 1; }
+.gh-turn { margin: 0; }
+.gh-turn > .msg { padding: 0; border: 0; background: transparent; }
+.gh-turn .msg > .md { margin-top: 4px; }
+.gh-turn .msg > .gh-ask { margin-top: 8px; }
+.gh-turn .msg.agent > .who { display: flex; }
+:is(.gh-compose, .gh-thread, .gh-asked)[data-now] { outline-width: 1px !important; }
+:is(.gh-compose, .gh-thread, .gh-asked) :is(.gh-input:not(:focus), .one-line) {
+  border-color: var(--box-line);
+}
+:is(.gh-compose, .gh-thread, .gh-asked) :is(.gh-input, .gh-ghost) { --ctl-px: 8px; }
+:is(.gh-compose, .gh-thread, .gh-asked) .link:not(.danger) { color: var(--focus); }
+.card .thread > .msg { padding: 0; border: 0; background: transparent; }
+:is(.gh-compose, .gh-thread, .gh-asked) textarea.gh-input:focus-visible {
+  box-shadow: 0 0 0 2px color-mix(in oklab, var(--focus) 25%, transparent);
+}
+@media (max-width: 480px) {
+  :is(.gh-compose, .gh-thread:not(.gh-lost, .folded, [data-held]), .gh-asked, .conv-item:has(> .gh-thread), .ask-more) { --box-inset: 8px; }
+  .gh-compose > .gh-th-head > .gh-where { white-space: normal; overflow-wrap: anywhere; }
+  :is(.gh-compose, .gh-edit, .gh-ask) > .gh-row > .btn,
+  .ask-more .choices > .btn { max-width: 100%; min-height: var(--ctl-h-sm); height: auto; white-space: normal; text-align: center; }
+  .ask-more .choices > .btn { min-height: var(--ctl-h); }
+}
+
+.gh-compose > .gh-th-head { flex-wrap: nowrap; }
+.gh-compose > .gh-th-head > :is(.gh-mark, .ask-mark) { order: 0; margin: 0; flex: none; }
+.gh-compose > .gh-th-head > .gh-where { flex: 1; white-space: normal; overflow-wrap: anywhere; }
+.composer-close { order: 1; flex: none; width: var(--ctl-h-sm); padding-inline: 0; }
+.gh-asked > .gh-th-head .gh-where { flex: 1; min-width: 0; }
+.gh-asked > .gh-th-head .spacer { display: none; }
+.composer-label { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 600; min-height: 24px; }
+:is(.gh-compose, .gh-thread, .gh-asked) textarea.gh-input,
+.ask-more textarea {
+  border: 1px solid transparent;
+  background: transparent;
+  box-shadow: none;
+  padding-inline: 0;
+  border-radius: 0;
+  transition: none;
+}
+html :is(.gh-compose, .gh-thread, .gh-asked) textarea.gh-input:focus-visible,
+html .ask-more textarea:focus-visible {
+  border-color: transparent;
+  box-shadow: none;
+  outline: 2px solid transparent;
+}
+html :is(.gh-compose, .gh-thread:not(:where(.conv-item > .gh-thread, .diff .gh-thread)), .gh-asked, .ask-more):has(textarea:focus-visible) {
+  outline: 1px solid var(--focus) !important;
+  outline-offset: -1px !important;
+}
+.composer-thread-actions { justify-content: start; gap: 4px; }
+.composer-thread-actions .composer-reply-risk { flex: 1 0 100%; order: -1; }
+.gh-foot:not(:has(.gh-reply:focus-within, .gh-reply :is(.gets-focus, [data-suggestion], textarea:not(:placeholder-shown)))) :is(.composer-reply-risk, .composer-reply-spacer, .composer-reply-send) { display: none; }
+.gh-turn > .msg > .who { display: flex; margin: 0 0 4px; }
+.gh-turn + .gh-turn { padding-top: 8px; border-top: 1px solid var(--line); }
+.composer-own-actions { display: flex; align-items: center; }
+.composer-own-actions > button { width: 24px; min-width: 24px; padding-inline: 0; }
+.gh-meta { column-gap: 4px; }
+.gh-meta > .spacer { min-width: 0; }
+:is(.gh-compose, .gh-ask, .gh-edit) > .gh-row { border-top: 1px solid var(--line); padding-top: 4px; }
+:is(.gh-compose, .gh-ask, .gh-edit, .gh-foot, .ask-more) :is(.gh-row, .choices) .btn { height: auto; min-height: var(--ctl-h-sm); max-width: 100%; white-space: normal; padding-inline: var(--composer-button-inset, 8px); }
+@media (max-width: 480px) {
+  :is(.gh-compose, .gh-thread, .gh-asked, .ask-more) { --composer-button-inset: 6px; }
+  .ask-more .choices > .btn { height: auto; padding-block: 2px; }
+}
+.composer-thread-actions > .composer-reply-spacer { min-width: 0; }
+.gh-compose { container-type: inline-size; }
+.gh-compose > .gh-row { column-gap: 4px; }
+.composer-hint { display: none; }
+@container (min-width: 720px) {
+  .gh-compose[data-destination="github"] .composer-hint { display: block; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}
+@container (min-width: 340px) {
+  .gh-compose[data-destination="agent"] .composer-hint { display: block; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}
+@container (max-width: 174px) {
+  .gh-compose[data-destination="github"] .btn.primary kbd { display: none; }
+}
+
+/* A question and its public reply are two destinations within the same thread. */
+.gh-thread .gh-ask {
+  padding: var(--box-space) var(--box-inset);
+  border-radius: 6px;
+  box-shadow: inset 0 1px var(--line);
+}
+.gh-thread .gh-reply > .one-line,
+.gh-thread .gh-reply:not(:focus-within, :has([data-suggestion], .gets-focus)) > textarea.gh-input:placeholder-shown {
+  margin: 0;
+  background: var(--orca-muted);
+  border: 1px solid var(--box-line);
+  border-radius: 6px;
+}
+.gh-thread .gh-reply > .one-line { padding-inline: var(--box-inset); }
+.gh-thread .gh-reply :is(textarea.gh-input, .gh-ghost) { padding-inline: var(--box-inset); }
+.gh-thread .gh-asked > .gh-th-head { flex-wrap: wrap; }
+.gh-thread .gh-asked > .gh-th-head .gh-where {
+  flex: 1 0 min(100%, 16em);
+  white-space: normal;
+  word-break: keep-all;
+}
+.thread-answer-actions { display: flex; flex: none; max-width: 100%; align-items: center; gap: 8px; margin-inline-start: auto; }
+.thread-answer-actions > :first-child:not(.composer-close) { min-width: 0; height: auto; white-space: normal; }
+.conv-item:has(> .gh-thread) {
+  border-color: var(--thread-current, var(--box-line));
+  box-shadow: none;
+}
+.diff .gh-thread:not(.gh-lost, .folded, [data-held]) {
+  border-color: var(--box-current-rail, var(--box-line));
+}
+:is(.conv-item:has(> .gh-thread:focus-visible), .diff .gh-thread:focus-visible) { border-color: var(--focus); }
+html :is(.conv-item > .gh-thread, .diff .gh-thread:not(.gh-lost, .folded, [data-held])) {
+  outline: none !important;
+  box-shadow: none;
+}
+.conv-item:has(> .gh-thread textarea:focus-visible),
+.diff .gh-thread:has(textarea:focus-visible) { border-color: var(--box-line); }
+html .gh-thread .gh-asked:has(.gh-ask textarea:focus-visible) { outline: none !important; }
+html .gh-thread :is(.gh-ask, .gh-reply, .gh-edit):has(textarea:focus-visible) {
+  outline: 1px solid var(--focus);
+  outline-offset: -1px;
+  border-radius: 6px;
+}
+.gh-thread .composer-label { min-width: 0; }
+
+
+@media (forced-colors: active) {
+  html :is(.gh-compose, .gh-asked, .ask-more, .gh-ask, .gh-reply, .gh-edit):has(textarea:focus-visible) { outline: 1px solid Highlight !important; }
+  html :is(.conv-item:has(> .gh-thread:focus-visible), .diff .gh-thread:focus-visible) { outline: 1px solid Highlight !important; outline-offset: -1px !important; }
+}
+
 `
 
 export const reviewOrderCss = String.raw`

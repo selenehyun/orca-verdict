@@ -7965,7 +7965,7 @@ if (process.argv[5] === 'sent-composing') {
       await ev('window.__box = document.activeElement')
       if (waits) await until('window.__answered'), await sleep(200), assert.equal(await ev('window.__box === document.activeElement'), true, 'the redraw waits')
       if (['button', 'waited', 'changed'].includes(how)) {
-        const send = `[...window.__box.closest('.gh-compose, .gh-reply, .gh-ask, .gh-edit, .gh-submit, .ask-more').querySelectorAll('button')].filter((x) => x.matches('[data-send], .primary')).at(${name === 'findingQuestion' ? 0 : -1})`
+        const send = `[...window.__box.closest('.gh-compose, .gh-foot, .gh-ask, .gh-edit, .gh-submit, .ask-more').querySelectorAll('button')].filter((x) => x.matches('[data-send], .primary')).at(${name === 'findingQuestion' ? 0 : -1})`
         await ev(`${send}.scrollIntoView({ block: 'center' })`)
         await sleep(200)
         // Pressed once it stands still and nothing is over it. Scrolled to again while it is not: right after an opening the page goes back to its finding (settle).
@@ -15406,7 +15406,7 @@ if (process.argv[5] === 'gh') {
       const over = (el) => { const up = []; for (let e = el; e; e = e.parentElement) up.unshift(getComputedStyle(e).backgroundColor); return up }
       const lum = (colors) => { paint.clearRect(0, 0, 1, 1); for (const c of colors) { paint.fillStyle = c; paint.fillRect(0, 0, 1, 1) } return [...paint.getImageData(0, 0, 1, 1).data].slice(0, 3).map((v) => (v /= 255) <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4).reduce((sum, v, i) => sum + v * [.2126, .7152, .0722][i], 0) }
       const back = over(ta), [hi, lo] = [lum(back), lum([...back, getComputedStyle(ghost).color])].sort((x, y) => y - x)
-      return { fits: b.bottom <= a.bottom && b.right <= a.right && a.left >= 0 && a.right <= innerWidth, contrast: (hi + .05) / (lo + .05), about: ta.getAttribute('aria-description'), name: ta.getAttribute('aria-label'), hint: document.querySelector('${thread} .gh-reply .gh-hint').checkVisibility() }
+      return { fits: b.bottom <= a.bottom && b.right <= a.right && a.left >= 0 && a.right <= innerWidth, contrast: (hi + .05) / (lo + .05), about: ta.getAttribute('aria-description'), name: ta.getAttribute('aria-label'), hint: document.querySelector('${thread} .composer-reply-risk').checkVisibility() }
     })()`
     await stubs()
     await until(`!!${box}`)
@@ -15416,6 +15416,60 @@ if (process.argv[5] === 'gh') {
     assert.equal(await ev(`${box}.placeholder`), '답글 (바로 게시)')
     assert.equal(await suggested(), null)
     await shot('empty')
+    if (process.env.COMPOSER_LAYOUT) {
+      const fit = async (selector) => {
+        const measure = await ev(`(() => {
+          const frame = document.querySelector(${JSON.stringify(selector)});
+          const { padding, borderLeftWidth, outlineStyle } = getComputedStyle(frame);
+          const bounds = frame.getBoundingClientRect();
+          const inside = [...frame.querySelectorAll('button')].filter(e => e.checkVisibility()).every(e => {
+            const b = e.getBoundingClientRect();
+            return b.left >= bounds.left + 7 && b.right <= bounds.right - 7 && b.bottom <= bounds.bottom - 7;
+          });
+          return { padding, borderLeftWidth, outlineStyle, inside };
+        })()`)
+        return measure
+      }
+      await toHead()
+      await press(`${thread} [data-anchor^="ask:"]`)
+      await until(`document.activeElement.matches('${thread} .gh-ask textarea')`)
+      await type('할인 한도를 적용하는 이유가 뭔가요?')
+      const writing = `${thread} .gh-foot > .gh-ask`
+      const wide = [await fit(thread), await fit(writing)]
+      await shot('writing-1200')
+
+      // The Split zone becomes narrower than half the viewport after the code gutters.
+      await cdp('Emulation.setDeviceMetricsOverride', { width: 320, height: 1080, deviceScaleFactor: 1, mobile: false })
+      await sleep(450)
+      await key('End', 'End')
+      await until(`document.activeElement.matches('${writing} textarea')`)
+      const narrow = [await fit(thread), await fit(writing)]
+      await shot('writing-320')
+      await cdp('Emulation.setDeviceMetricsOverride', { width: 1200, height: 1080, deviceScaleFactor: 1, mobile: false })
+      await middle('.gh-ask button.primary')
+      await press(`${writing} button.primary`)
+      const id = await sentId()
+      await until(`!!document.querySelector('${thread} .gh-waiting')`)
+      const waiting = await ev(`(() => {
+        const root = document.querySelector('${thread}');
+        const field = getComputedStyle(root.querySelector('.gh-reply .gh-input'));
+        const row = getComputedStyle(root.querySelector('.gh-foot > .gh-row'));
+        return [field.borderTopWidth, field.borderRightWidth, field.borderBottomWidth, field.borderLeftWidth, row.borderTopWidth];
+      })()`)
+      await shot('waiting-1200')
+      await answer(id, '최종 금액을 0원 이상으로 유지해요.', '합계가 0원이 되는 경우를 테스트할게요.')
+      await openMore()
+      await shot('follow-up-1200')
+      assert.deepEqual(wide.map(m => m.padding), ['8px 12px', '8px 12px'])
+      assert.deepEqual(narrow.map(m => m.padding), ['8px', '8px'])
+      assert.deepEqual(wide.map(m => m.outlineStyle), ['none', 'solid'], 'only the writer has an outline')
+      assert.deepEqual(narrow.map(m => m.outlineStyle), ['none', 'solid'])
+      assert.ok([...wide, ...narrow].every(m => m.inside), 'the controls leave space inside the card')
+      assert.deepEqual(waiting, ['1px', '1px', '1px', '1px', '0px'], 'waiting keeps the reply frame without a second divider')
+      assert.equal(await ev('window.__gh.writes.length'), 0)
+      process.exit(0)
+    }
+
 
     // As a reviewer, on their own thread: a list and a suggestion block, whole and unchanged.
     await people('sample-author', [viewer, 'VIP 할인 결과가 소수가 될 수 있습니다.'], ['sample-author', '반올림이 꼭 필요할까요?'])
@@ -15604,7 +15658,7 @@ if (process.argv[5] === 'gh') {
     await ev(`(() => { const read = window.__handlers['gh.reload']; window.__handlers['gh.reload'] = async (x) => { await new Promise((go) => { window.__read = go }); return read(x) } })()`)
     await focus()
     await key('Tab', 'Tab')
-    await press(`${thread} .gh-reply .gh-row button`)
+    await press(`${thread} .composer-reply-send`)
     await until(`window.__gh.writes.length === 1 && ${box}?.value === '' && !!window.__read`)
     assert.equal(await ev(`[...document.querySelectorAll('${thread} .gh-c')].at(-1).innerText.includes('테스트를 추가한 뒤')`), true)
     assert.equal(await suggested(), null)
@@ -15619,7 +15673,7 @@ if (process.argv[5] === 'gh') {
     await ev(`(() => { window.__mutate = window.__handlers['gh.mutate']; window.__handlers['gh.mutate'] = async () => { window.__unknown = true; throw new Error('\\u2063i18n:gh.err.unknownOutcome{"detail":"sample"}') } })()`)
     await focus()
     await key('Tab', 'Tab')
-    await press(`${thread} .gh-reply .gh-row button`)
+    await press(`${thread} .composer-reply-send`)
     await until('window.__unknown')
     await sleep(700)
     assert.equal(await value(), '결과를 모르는 제안')
@@ -15637,7 +15691,7 @@ if (process.argv[5] === 'gh') {
     await toBox()
     await focus()
     await type('직접 쓴 답글')
-    await press(`${thread} .gh-reply .gh-row button`)
+    await press(`${thread} .composer-reply-send`)
     await until(`window.__gh.writes.length === 2 && ${box}?.value === ''`)
     await closeLast()
     await until(`!document.querySelector('${thread}').innerText.includes('아직 답이 없는 질문')`)
@@ -15648,7 +15702,7 @@ if (process.argv[5] === 'gh') {
     await toBox()
     await focus()
     await type('먼저 게시한 답글')
-    await press(`${thread} .gh-reply .gh-row button`)
+    await press(`${thread} .composer-reply-send`)
     await until(`window.__gh.writes.length === 3 && ${box}?.value === ''`)
     await answer(unaware, '게시한 답글을 모르는 답입니다.', '게시한 답글을 모르는 제안')
     await sleep(300)
@@ -15662,7 +15716,7 @@ if (process.argv[5] === 'gh') {
     await toBox()
     await focus()
     await type('바뀌기 전에 게시한 답글')
-    await press(`${thread} .gh-reply .gh-row button`)
+    await press(`${thread} .composer-reply-send`)
     await until(`window.__gh.writes.length === 4 && ${box}?.value === ''`)
     await ev(`window.__approved({ replacement: { text: '바뀐 답입니다.', githubReply: '게시한 답글을 모르는 새 제안' } })`)
     await until(`document.querySelector('${thread}').innerText.includes('바뀐 답입니다.')`)
@@ -18245,7 +18299,7 @@ if (process.argv[5] === 'gh') {
       await press(`${thread} button`, '질문')
       await press(`${thread} .gh-ask textarea`)
       await type('A question to the agent')
-      await press(`${file} button`, '수정')
+      await press(`${file} [data-anchor^="edit."]`)
       await type(' and here?')
       await open()
       await shot(`submit-unsent-${tag}`)
@@ -18283,10 +18337,10 @@ if (process.argv[5] === 'gh') {
     }
 
     // A changed edit counts, one left as it was does not, and its box opens again after the other took its place.
-    await press(`${thread} button`, '수정')
+    await press(`${thread} [data-anchor^="edit."]`)
     await type(' and more')
     const edited = await ev('document.activeElement.value')
-    await press(`${file} button`, '수정')
+    await press(`${file} [data-anchor^="edit."]`)
     await open()
     assert.equal(await said(), '보내지 않은 댓글 1개는 이 리뷰에 들어가지 않아요.')
     await press('[data-anchor="submit.unsent"]')
@@ -18301,7 +18355,7 @@ if (process.argv[5] === 'gh') {
     await open()
     await press('[data-anchor="submit.unsent"]')
     await inBox('.gh-compose textarea', 'About the whole file')
-    await press('.gh-compose button', '취소')
+    await press('.gh-compose .composer-close')
     await ev(`document.querySelector('#gh-away .fold-toggle').click()`)
     await ev(`document.querySelector('#gh-away [data-anchor*="new:"][data-anchor^="discard.away:"]').click()`)
 

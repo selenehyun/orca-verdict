@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Clearer comment and question boxes.** Close a new box with the top-right ×. A thread separates the agent question from the GitHub reply, with edit and delete icons beside your comments.
+
 - **Look for programs outside the checkout under review.** Verdict skips those folders when it searches your `PATH`.
 - **Keep scrolling when a thread closes.** In Split, scrolling as a thread folds moves the diff by the amount you scrolled.
 
