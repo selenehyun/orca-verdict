@@ -453,6 +453,8 @@ export function glideTo(place: () => number | undefined, arriving: () => void, d
         return void requestAnimationFrame(step)
       }
       if (veiled) {
+        // Chrome may spend the budget laying out the pictures after prepare has returned.
+        if (now - pressed > 240) return land(movedTop)
         diffEl.style.opacity = ''
         veiled = false
         return void requestAnimationFrame(step)
