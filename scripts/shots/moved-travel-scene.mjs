@@ -76,7 +76,44 @@ export async function scene({ ev, cdp, click, key, sleep, mode, logs }) {
   })()`)
   await place(from)
   await sleep(300)
-  const press = async (where) => {
+  await ev(`(() => {
+    const native = requestAnimationFrame
+    const now = performance.now.bind(performance)
+    let move
+    // Only the prepared picture uses a scene-driven clock. Input deadlines in the fallback use real time.
+    performance.now = () => move && !move.slow && !move.animating && document.querySelector('.moved-settled') ? (move.clock ??= now()) : now()
+    addEventListener('click', event => {
+      if (!event.target.closest('.moved-title')) return
+      move = window.__nextMove
+      if (move.slow) {
+        native(() => {
+          const until = now() + 125
+          while (now() < until) {}
+        })
+      } else {
+        // Exercise the prepared picture independently of the host's preparation speed.
+        Object.defineProperty(event, 'timeStamp', { value: now() + 1000 })
+      }
+    }, { capture: true })
+    new MutationObserver(records => {
+      if (!move) return
+      move.connected ||= records.some(r => [...r.addedNodes].some(node => node.querySelector?.('.moved-flight')))
+      if (!move.hold || move.started) return
+      const context = document.querySelector('.moved-context')
+      if (document.querySelector('.moved-flight')?.inert && Number(context.style.opacity) < 1
+        && Number(document.querySelector('.moved-context-wash').style.opacity) > 0) move.started = true
+    }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['style'] })
+    // Keep the first moving frame until the test can deliver its interruption.
+    window.requestAnimationFrame = callback => native(time => {
+      if (callback.name === 'move') {
+        if (move.hold && move.started) return
+        move.animating = true
+        move.clock += 42
+        callback(move.clock)
+      } else callback(time)
+    })
+  })()`)
+  const press = async (where, hold = false, slow = false) => {
     const point = await wait(`(() => {
       const b = ${where}
       if (!b) return
@@ -85,13 +122,37 @@ export async function scene({ ev, cdp, click, key, sleep, mode, logs }) {
       const x = r.left + r.width / 2, y = r.top + r.height / 2
       if ((go?.checkVisibility() ? go : b).contains(document.elementFromPoint(x, y))) return { x, y }
     })()`)
+    await ev(`window.__nextMove = { hold: ${hold}, slow: ${slow} }`)
     await click(point.x, point.y)
   }
   const moving = 'document.querySelector(".moved-flight")'
-  const started = `${moving}?.inert && Number(document.querySelector(".moved-context").style.opacity) < 1 && Number(document.querySelector(".moved-context-wash").style.opacity) > 0`
+
   const clean = async (focus) => {
     await wait(`!${moving} && !document.querySelector('.moved-context, .moved-context-wash, .moved-travel-ground')
       && !${pane}.style.overflowAnchor && !${pane}.style.opacity ${focus ? `&& ${focus} === document.activeElement` : ''}`)
+  }
+  const back = () => process.platform === 'darwin' ? key('-', 'Minus', 2) : key('ArrowLeft', 'ArrowLeft', 1)
+  if (kind === 'plain') {
+    const departed = await ev(`${pane}.scrollTop`)
+    await ev(`(() => {
+      const values = []
+      const observer = new PerformanceObserver(list => values.push(...list.getEntries()))
+      observer.observe({ type: 'layout-shift' })
+      window.__plainShifts = () => {
+        values.push(...observer.takeRecords())
+        observer.disconnect()
+        return values.map(entry => [entry.value, entry.sources.map(x => [x.node?.className, x.previousRect.toJSON(), x.currentRect.toJSON()])])
+      }
+    })()`)
+    await press(from, false, true)
+    await clean(to)
+    assert.equal(await ev('!!window.__nextMove.connected'), false, 'an expired press arrives without attaching a picture')
+    assert.equal(await ev(`${to}.closest('.moved-title').classList.contains('shown-line')`), true, 'plain arrival marks the real destination')
+    await ev('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))')
+    const shifts = await ev('window.__plainShifts()')
+    await back()
+    await clean(from)
+    assert.equal(await ev(`${pane}.scrollTop`), departed, 'Back restores the plain departure scroll')
   }
   if (kind === 'wheel') {
     // Reuse the reverse journey between interruptions so each uses a real button.
@@ -110,8 +171,8 @@ export async function scene({ ev, cdp, click, key, sleep, mode, logs }) {
       const { left, top } = await ev(`${pane}.getBoundingClientRect().toJSON()`)
       if (action === 'hidden-wait') await ev(`${from}.focus({ preventScroll: true })`)
       const departed = action === 'hidden-wait' ? await ev(`${pane}.scrollTop`) : undefined
-      await press(from)
-      if (action !== 'error') await wait(started)
+      await press(from, action !== 'error')
+      if (action !== 'error') await wait('window.__nextMove.started')
       if (action === 'wheel') await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: left + 20, y: top + 200, deltaX: 0, deltaY: -100 })
       if (action === 'key') await key('Escape', 'Escape')
       if (action === 'click') await click(left + 20, top + 200)
@@ -160,8 +221,7 @@ export async function scene({ ev, cdp, click, key, sleep, mode, logs }) {
       if (action === 'error') assert.equal(await ev('window.__travelError'), true)
       if (action === 'hidden') await ev("delete document.hidden; document.dispatchEvent(new Event('visibilitychange'))")
       if (action === 'hidden-wait') {
-        if (process.platform === 'darwin') await key('-', 'Minus', 2)
-        else await key('ArrowLeft', 'ArrowLeft', 1)
+        await back()
         await clean(from)
         assert.equal(await ev(`${pane}.scrollTop`), departed, 'Back restores the scroll before the interrupted move')
       } else if (action !== 'again') {
@@ -199,8 +259,11 @@ export async function scene({ ev, cdp, click, key, sleep, mode, logs }) {
       } })
     }
     window.requestAnimationFrame = callback => {
-      if (document.querySelector('.moved-settled[style*="opacity: 1"]')) return result.frozen.push(callback)
-      return schedule(time => {
+      if (document.querySelector('.moved-settled[style*="opacity: 1"]')) {
+        result.handover = true
+        return result.frozen.push(callback)
+      }
+      const trace = time => {
         audit = callback.name === 'move'
         if (audit) writes.observe(${pane}, { subtree: true, attributes: true, childList: true, characterData: true })
         try { callback(time) } finally {
@@ -210,20 +273,22 @@ export async function scene({ ev, cdp, click, key, sleep, mode, logs }) {
             const flight = ${moving}
             if (flight && !flight.querySelector('.moved-settled[style*="opacity: 1"]')) {
               const strips = [...flight.querySelectorAll('.moved-strip:not(.moved-settled)')].filter(x => x.style.opacity === '1')
-              const rows = strips.flatMap(x => [...x.querySelectorAll('.view-line')].filter(row => {
-                if (!row.checkVisibility({ visibilityProperty: true }) || (!${mode === 'split'} && row.closest('.editor.original'))) return false
-                const piece = rect.call(x), r = rect.call(row)
+              const bands = strips.map(strip => ({ strip, box: rect.call(strip) }))
+              const matched = bands.flatMap(({ strip, box: piece }) => [...strip.querySelectorAll('.view-line')].filter(row => {
+                if (row.textContent.trim().replace(/\\s+/g, ' ') !== 'return { subtotal, shipping: rate - discount }'
+                  || (!${mode === 'split'} && row.closest('.editor.original')) || !row.checkVisibility({ visibilityProperty: true })) return false
+                const r = rect.call(row)
                 return r.top < piece.bottom - 0.5 && r.bottom > piece.top + 0.5 && r.left < piece.right && r.right > piece.left
               }))
-              const matched = rows.filter(row => row.textContent.trim().replace(/\\s+/g, ' ') === 'return { subtotal, shipping: rate - discount }')
               result.counts.push(matched.length)
               result.frames.push({ row: matched.length === 1 ? box(matched[0]).slice(0, 2) : null, points: points.map(box),
-                bands: strips.map(x => { const r = rect.call(x); return [r.top, r.bottom] }).sort((a,b) => a[0] - b[0]) })
+                bands: bands.map(({ box }) => [box.top, box.bottom]).sort((a,b) => a[0] - b[0]) })
             }
           }
           audit = false
         }
-      })
+      }
+      return schedule(Object.defineProperty(trace, 'name', { value: callback.name }))
     }
     window.__releaseMoved = () => {
       window.requestAnimationFrame = schedule
@@ -234,7 +299,7 @@ export async function scene({ ev, cdp, click, key, sleep, mode, logs }) {
   })()`)
   await press(from)
   await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 10 })
-  await wait(`document.querySelector('.moved-settled[style*="opacity: 1"]')`)
+  await wait('window.__movedCheck.handover')
   const bounds = await ev(`(() => {
     const r = ${to}.closest('.moved-title').getBoundingClientRect()
     return [r.left, r.top, r.width, parseFloat(${to}.closest('.moved-title').style.getPropertyValue('--block'))].map(Math.round)
@@ -273,8 +338,8 @@ export async function scene({ ev, cdp, click, key, sleep, mode, logs }) {
     return a.reduce((n, x, i) => n + (x !== b[i]), 0)
   })()`), 0, 'exact hand-over to the real block')
   if (mode === 'split') {
-    await press(to)
-    await wait(started)
+    await press(to, true)
+    await wait('window.__nextMove.started')
     await cdp('Emulation.setDeviceMetricsOverride', { width: 680, height: 900, deviceScaleFactor: 1, mobile: false })
     await clean(from)
     assert.equal(await ev(`${from}.closest('.moved-layer').classList.contains('split')`), false)
