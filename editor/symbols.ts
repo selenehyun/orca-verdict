@@ -2,6 +2,7 @@
 // the type of a name the pointer rests on. The link, its preview, the hover, the peek and the message at the cursor are Monaco's
 // own, the parts VSCode uses. The meaning comes from the worker (src/symbols.ts): nothing here starts its TypeScript service before
 // a click, a key or a pointer that rests on a name; the usages of a changed export are counted by themselves (reach.ts).
+import type { PluginRequestInput, PluginRequestOptions } from 'orca'
 import { type CodeRef, type Review } from '../src/format'
 import { stillness } from '../src/diff-model'
 import { anchorLine } from '../src/gh-model'
@@ -269,7 +270,7 @@ async function definitionFor(model: monaco.editor.ITextModel, at: { lineNumber: 
   serveModels(views[0].editor)
   const stop = new AbortController()
   token.onCancellationRequested(() => stop.abort())
-  const found = await tab('symbols.find', { id: newId(), want: 'definition', loaded: true, where: { ...where, files: [] }, spot: { ...spot, path: gitPath(source, spot) } }, { signal: stop.signal, timeoutMs: 5000 }).catch(() => undefined)
+  const found = await findSymbol({ id: newId(), want: 'definition', loaded: true, where: { ...where, files: [] }, spot: { ...spot, path: gitPath(source, spot) } }, { signal: stop.signal, timeoutMs: 5000 }).catch(() => undefined)
   if (!found || found.state === 'gone' || found.state === 'library') return { uri: UNREAD, range: rangeAt(1, 1, 0) }
   // Nine lines: past eight, Monaco cuts the preview where the definition's indentation ends.
   return found.state === 'found' ? found.places?.map((p) => ({ uri: uriOf(spot.ref, p.path), range: { ...rangeAt(p.line, 1, 0), endLineNumber: p.line + 9 } })) : undefined
@@ -318,7 +319,7 @@ async function typeOf(spot: Spot, signal: AbortSignal): Promise<NameType | undef
   types.set(source.files, known)
   const key = JSON.stringify([where.ref, spot.path, spot.line, spot.col])
   // Without a clone the files are part of what the worker keeps its reads under.
-  const answer = known.get(key) ?? await tab('symbols.find', { id: newId(), want: 'type', where: where.github ? where : { ...where, files: [] }, spot: { ...spot, path: gitPath(source, spot) } }, { signal, timeoutMs: 75_000 }).catch((e: unknown) => {
+  const answer = known.get(key) ?? await findSymbol({ id: newId(), want: 'type', where: where.github ? where : { ...where, files: [] }, spot: { ...spot, path: gitPath(source, spot) } }, { signal, timeoutMs: 75_000 }).catch((e: unknown) => {
     if ((e as { code?: unknown } | null)?.code === 'timeout') return { state: 'unknown', limit: true, cause: 'limit' } as const
     // A refused tab says why itself.
     const error = textOf(why(e))
@@ -480,18 +481,23 @@ function endSearch() {
   document.documentElement.classList.remove('symbols-busy')
 }
 export let searchReads = 0
+function findSymbol(input: PluginRequestInput<'symbols.find'>, options: PluginRequestOptions) {
+  return tab('symbols.find', input, options).finally(() => {
+    // A type lookup or search may have fetched a missing blob.
+    if (!input.loaded && !input.quiet && !options.signal?.aborted) {
+      searchReads++
+      seekReach()
+    }
+  })
+}
 async function runSearch(l: Listing, signal: AbortSignal, { resume, quiet }: { resume?: number; quiet?: true } = {}): Promise<Listing['end']> {
   const { source, spot } = l
   const where = whereFor(source, spot)
   if (!where) return { state: 'failed', error: t('error.noSource') }
   const had = l.places.length
   // By itself the review's files are not looked at first: a limit would leave the others out. For a package they come last.
-  const end = await tab('symbols.find', { id: l.id, want: l.want, where: quiet && !PACKAGE_JSON.test(spot.path) ? { ...where, files: [] } : where, spot: { ...spot, path: gitPath(source, spot) }, ...(resume ? { resume } : {}), ...(quiet ? { quiet } : {}) }, { signal, timeoutMs: 110_000 })
+  const end = await findSymbol({ id: l.id, want: l.want, where: quiet && !PACKAGE_JSON.test(spot.path) ? { ...where, files: [] } : where, spot: { ...spot, path: gitPath(source, spot) }, ...(resume ? { resume } : {}), ...(quiet ? { quiet } : {}) }, { signal, timeoutMs: 110_000 })
     .catch((e: unknown) => ({ state: 'failed' as const, error: textOf(why(e)) }))
-  if (!quiet && !signal.aborted) {
-    searchReads++
-    seekReach()
-  }
   // The answer can overtake the rows, and "nothing found" must not be said of rows on their way.
   const sent = end.state === 'found' ? end.sent ?? 0 : 0
   for (const until = performance.now() + 3000; l.places.length - had < sent && !signal.aborted;) {

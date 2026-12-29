@@ -53,7 +53,7 @@ export async function answering({ ev, sleep, wait, logs, head, base }) {
       const compare = now?.path.endsWith('package.json') ? changedPackages : changedExports
       const answer = ask.name === 'symbols.changed' ? { changes: compare(ts, [was.path, base[was.path]], [now.path, head[now.path]]) }
         : ask.input.resume ? { state: 'found' }
-        : want === 'usages' ? await take(at.usages(spot, where.files), (x) => rows.push(x)) : await at.definition(spot)
+        : want === 'usages' ? await take(at.usages(spot, where.files), (x) => rows.push(x)) : want === 'type' ? await at.type(spot) : await at.definition(spot)
       if (rows.length) answer.sent = rows.flatMap((x) => x.rows).length
       await ev(`__asked[${n}].answer(${JSON.stringify({ answer, rows })}), true`)
     }
@@ -234,25 +234,32 @@ export async function scene({ ev, cdp, key, sleep, OUT, logs, mode, name }) {
 
   const to = (sha) => ev(`(() => { const r = JSON.parse(__text); r.github.headSha = '${sha}'.repeat(40); __replace(JSON.stringify(r)); return __asked.length })()`)
   // An unreadable file leaves comparisons in other files running. An explicit lookup can make it readable again.
-  await ev(`window.__missing = true; window.__hold = undefined; window.__answer = (input) => {
-    if (input.now?.path === 'src/tax.ts' && __missing) return { missing: true }
-    if (input.spot?.word === 'taxFor' && !input.quiet) __missing = false
-  }`)
-  const missing = await to('e')
-  await wait(`document.querySelector('.msg-line').textContent === '파일을 읽을 수 없어요.'`)
-  await down()
-  await wait(`__asked.slice(${missing}).some(x => x.input.spot?.word === 'total' && !x.open)`)
-  await ev(`document.querySelector('.diff').scrollTop = 0`)
-  await sleep(400)
-  await press(await ev(`(() => {
-    const row = [...document.querySelectorAll('.editor.modified .view-line')].find((x) => x.checkVisibility() && x.textContent.replaceAll('\\u00a0', ' ').includes('taxFor(region: string, date'))
-    const b = row.querySelector('span').getBoundingClientRect()
-    return [b.left + 130, b.top + b.height / 2]
-  })()`))
-  await key('F12', 'F12', 8)
-  await wait('!__missing')
-  await key('Escape', 'Escape')
-  await wait(`${texts}.length === 6`)
+  for (const want of ['type', 'usages']) {
+    await ev(`window.__missing = true; window.__hold = undefined; window.__answer = (input) => {
+      if (input.now?.path === 'src/tax.ts' && __missing) return { missing: true }
+      if (input.spot?.word === 'taxFor' && input.want === '${want}' && !input.quiet) __missing = false
+    }`)
+    const missing = await to(want === 'type' ? 'f' : 'e')
+    await wait(`document.querySelector('.msg-line').textContent === '파일을 읽을 수 없어요.'`)
+    await down()
+    await wait(`__asked.slice(${missing}).some(x => x.input.spot?.word === 'total' && !x.open)`)
+    await ev(`document.querySelector('.diff').scrollTop = 0`)
+    await sleep(400)
+    await press(await ev(`(() => {
+      const row = [...document.querySelectorAll('.editor.modified .view-line')].find((x) => x.checkVisibility() && x.textContent.replaceAll('\\u00a0', ' ').includes('taxFor(region: string, date'))
+      const b = row.querySelector('span').getBoundingClientRect()
+      return [b.left + 130, b.top + b.height / 2]
+    })()`))
+    if (want === 'type') {
+      await ev(`import('/vendor/monaco/monaco.js').then(({ editor }) => {
+        editor.getEditors().find((ed) => ed.hasTextFocus()).trigger('keyboard', 'editor.action.showHover', null)
+        return true
+      })`)
+    } else await key('F12', 'F12', 8)
+    await wait('!__missing')
+    await key('Escape', 'Escape')
+    await wait(`${texts}.length === 6`)
+  }
   await ev('window.__answer = undefined, true')
 
   // Another head: what was on its way for the last one ends. A failure is not the end of it for the session, only for a while.
