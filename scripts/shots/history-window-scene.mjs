@@ -150,6 +150,8 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, mode, name,
       if (b.width && row.contains(document.elementFromPoint(b.x + 30, y))) return [b.x + 30, y]
     }
   })()`)
+  // Record the first review after its code has arrived, before replacing that frame.
+  await code()
   // Last scrolled two hours before a commit is opened: the review still counts as left at that press.
   await load(reviewUrl, 'window.__now = Date.now; Date.now = () => __now() - 2 * 3600_000')
   if (narrow) {
