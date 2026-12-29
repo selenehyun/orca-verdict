@@ -6,10 +6,11 @@ import { createRoot, flushSync, type Root } from '../vendor/react/react-dom.js'
 import { MCP_NAME } from '../src/build.mjs'
 import { keyLabel, modEnter } from '../src/cursor/geometry'
 import { progress } from '../src/decisions'
+import { panelTurns, waitingCount } from '../src/panel-model'
 import type { CheckStatus, Review } from '../src/format'
 import { ariaKey, t, text as textOf, withKey } from '../src/i18n'
 import { appear } from './appear'
-import { againBusy, requestAgain, offersAgain, sentState } from './cards'
+import { againBusy, lastHandoff, requestAgain, offersAgain, sentState } from './cards'
 import { FailNote, StateChip } from './controls'
 import { agentMark } from './github'
 import { DraftRow, LookSpin } from './invite'
@@ -50,32 +51,44 @@ type Parts = {
 }
 function Header({ r, folded, gh, session, menu, chips, checks, gear }: Parts) {
   const p = progress(r)
+  const waiting = waitingCount(r, panelTurns(r, lastHandoff(r)))
+  const waitingText = waiting ? t('progress.waiting', { n: waiting }) : ''
+  const decided = p.decided ? t('progress.decided', { decided: p.decided, total: p.total }) : ''
+  const blocking = p.blockingLeft ? t('progress.left', { label: p.mustLabel, n: p.blockingLeft }) : ''
+  const text = [decided, blocking, waitingText].filter(Boolean).join(' · ')
   const listLabel = folded ? t('list.expand') : t('list.collapse')
-  const { sent, pill, done } = sentState(r)
+  const { sent, pill, done: roundDone } = sentState(r)
+  const done = p.total > 0 && p.decided === p.total
   return (
     // The gear is one element, never drawn again: it goes before the meter.
     <header className="top" data-anchor="header" ref={(el) => void (el && gear && el.insertBefore(gear, el.lastChild))}>
       <button type="button" className="icon-btn" data-anchor="header.list" aria-label={listLabel} title={withKey(listLabel, 'list')} aria-keyshortcuts={ariaKey('list')} aria-expanded={!folded} onClick={toggleList}>≡</button>
-      <h1 title={r.summary || r.title} data-anchor="header.title">{r.title}</h1>
+      <div className="top-title">
+        <h1 title={r.summary || r.title} data-anchor="header.title">{r.title}</h1>
+        {text && <span className="review-numbers" title={text} data-say="" data-anchor={sent || done ? undefined : 'header.status'}>
+          {decided && <span className="decided">{decided}</span>}
+          {blocking && <span className="blocking">{blocking}</span>}
+          {waitingText && <span className="waiting">{waitingText}</span>}
+        </span>}
+      </div>
       {gh && <Pr {...gh} />}
       {session && <Session {...session} />}
       {menu && <SkillsMenu {...menu} />}
       {chips && <Chips {...chips} />}
-      {(againBusy || done) && <button type="button" className="btn cta" title={t(againBusy ? 'again.busyHow' : 'again.offerHow')} disabled={againBusy || !offersAgain(r)} data-anchor="header.again" onClick={() => requestAgain(r)}>{againBusy ? t('again.busy') : t('again.offer')}</button>}
-      <Progress sent={sent} done={!!p.total && p.decided === p.total} text={p.text} />
+      {(againBusy || roundDone) && <button type="button" className="btn cta" title={t(againBusy ? 'again.busyHow' : 'again.offerHow')} disabled={againBusy || !offersAgain(r)} data-anchor="header.again" onClick={() => requestAgain(r)}>{againBusy ? t('again.busy') : t('again.offer')}</button>}
+      <Progress sent={sent} done={!!p.total && p.decided === p.total} />
       {checks && <Checks {...checks} />}
       {pill && <span className="st" aria-label={t('header.status', { status: pill })}><span className="dot" style={{ background: 'var(--add)' }} aria-hidden="true" />{pill}</span>}
-      <div className="meter" role="progressbar" aria-label={t('meter.aria')} aria-valuemin={0} aria-valuemax={p.total} aria-valuenow={p.decided}><span style={{ width: `${p.total ? (100 * p.decided) / p.total : 0}%` }} /></div>
+      <div className="meter" role={p.total ? 'progressbar' : undefined} aria-label={p.total ? t('meter.aria') : undefined} aria-valuemin={p.total ? 0 : undefined} aria-valuemax={p.total || undefined} aria-valuenow={p.total ? p.decided : undefined}>{p.total > 0 && <span style={{ width: `${(100 * p.decided) / p.total}%` }} />}</div>
     </header>
   )
 }
 
-/** How far the decisions are, the way to finish, or who has them and how many changed since. Nothing once the agent is done: the pill says it. */
-function Progress({ sent, done, text }: { sent: ReturnType<typeof sentState>['sent']; done: boolean; text: string }) {
+/** How far the decisions are, the way to finish, or who has them and how many changed since. */
+function Progress({ sent, done }: { sent: ReturnType<typeof sentState>['sent']; done: boolean }) {
   if (sent?.changed || (!sent && done))
     return <button type="button" className="btn primary cta" aria-keyshortcuts={modEnter()} data-anchor="header.status" onClick={() => openMode({ kind: 'finish' })}>{sent ? t('handoff.resend', { n: sent.changed }) : t('finish')}<kbd>{keyLabel('⌘↵')}</kbd></button>
-  if (sent && !sent.text) return null
-  return <span className="progress" data-say="" data-anchor="header.status">{sent ? sent.text : text}</span>
+  return sent?.text ? <span className="progress" data-say="" data-anchor="header.status">{sent.text}</span> : null
 }
 
 /** Octicons link-external-16 (MIT). The host only opens the default browser (shell.openExternal); it has no built-in-browser call. */
