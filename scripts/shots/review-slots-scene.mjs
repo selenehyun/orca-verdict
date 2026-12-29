@@ -30,6 +30,15 @@ export async function scene({ ev, cdp, sleep, OUT, logs, click, mode }) {
   const box = `${file} .ask-more textarea, ${file} .gh-compose textarea`
   const field = `document.querySelector(${JSON.stringify(box)})`
   const section = `document.querySelector(${JSON.stringify(file)})`
+  const codeLine = (n) => `[...${section}.querySelectorAll('.editor.modified .view-line')].find(line => line.textContent.replace(/\\s+/g, ' ').trim() === 'export const part = ${n}')`
+  const line = codeLine(276)
+  const card = `${section}.querySelector('#card-large-0')`
+  // Monaco inserts the deleted line above the added line after the first paint.
+  await until(`(() => {
+    const deleted = ${codeLine(275)}, added = ${line}
+    return deleted?.checkVisibility() && added?.checkVisibility() &&
+      deleted.getBoundingClientRect().top > 0 && deleted.getBoundingClientRect().bottom === added.getBoundingClientRect().top
+  })()`)
   const key = async (name, windowsVirtualKeyCode) => {
     const input = { key: name, code: name, windowsVirtualKeyCode }
     await cdp('Input.dispatchKeyEvent', { ...input, type: 'rawKeyDown' })
@@ -49,7 +58,8 @@ export async function scene({ ev, cdp, sleep, OUT, logs, click, mode }) {
   const state = () => ev(`(() => {
     const box = ${field}, diff = document.querySelector('.diff')
     return { text: box?.value, start: box?.selectionStart, end: box?.selectionEnd, focused: box === document.activeElement,
-      scroll: Math.round(diff.scrollTop), reading: Math.round(${section}.getBoundingClientRect().top - diff.getBoundingClientRect().top) }
+      scroll: Math.round(diff.scrollTop), reading: Math.round(${section}.getBoundingClientRect().top - diff.getBoundingClientRect().top),
+      lineY: ${line}?.getBoundingClientRect().top, cardY: ${card}?.getBoundingClientRect().top }
   })()`)
   const before = await state()
   const sameState = async (expected, why) => {
@@ -58,6 +68,7 @@ export async function scene({ ev, cdp, sleep, OUT, logs, click, mode }) {
   }
   assert.deepEqual([before.text, before.start, before.end, before.focused], ['Sample draft', 11, 11, true])
   assert.ok(before.scroll > 0, 'a scrolled review')
+  assert.ok(Number.isFinite(before.lineY) && Number.isFinite(before.cardY), 'the code line and finding card are laid out')
 
   const compose = (text) => cdp('Input.imeSetComposition', { text, selectionStart: 1, selectionEnd: 1 })
   for (const [why, change, updated] of [
@@ -66,6 +77,7 @@ export async function scene({ ev, cdp, sleep, OUT, logs, click, mode }) {
     ['language', `orca.locale = 'ko'; window.__on.theme.forEach((fn) => fn())`, 'document.querySelector(".diff").getAttribute("aria-label") !== "Changes"'],
     ['theme', `const page = document.documentElement; const dark = page.classList.toggle('dark'); page.style.setProperty('--orca-background', dark ? '#1e1e1e' : '#ffffff'); window.__on.theme.forEach((fn) => fn())`, 'document.querySelector(".top h1") !== window.__slotTitle'],
   ]) {
+    await sameState(before, `${why}: before update`)
     await ev(`window.__slotBox = ${field}; window.__slotTitle = document.querySelector('.top h1');
       window.__compositionEnded = false;
       window.__slotBox.addEventListener('compositionend', () => { window.__compositionEnded = true }, { once: true }); true`)
