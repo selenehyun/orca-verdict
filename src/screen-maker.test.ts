@@ -512,8 +512,8 @@ jailTest('a story side needs two successful pictures in three tries', async () =
   try {
     const shots = await p.make()
     assert.deepEqual(shots.map((s) => [s.name, s.errors, s.same, s.unstable]), [
-      ['broken', { head: 'freeze' }, undefined, undefined],
-      ['recovers', undefined, true, undefined], ['plain', undefined, true, undefined]
+      ['recovers', undefined, true, undefined],
+      ['broken', { head: 'freeze' }, undefined, undefined], ['plain', undefined, true, undefined]
     ])
     for (const shot of shots) {
       assert.ok(shot.base && (await readFile(join(p.at, 'made/k', shot.base))).length > 0)
