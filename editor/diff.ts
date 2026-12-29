@@ -738,6 +738,7 @@ function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>
   revealAnchors(s, file.path)
   ed.getOriginalEditor().updateOptions({ lineNumbers: numbers(s, 'old', sides.oldNos), tabIndex: split ? 0 : -1 }) // unified hides it
   ed.getModifiedEditor().updateOptions({ lineNumbers: numbers(s, 'new', sides.newNos) })
+  const turned = s.split !== split
   s.split = split
   s.narrow = narrow
   decorate(s, file.path, r, news)
@@ -745,8 +746,9 @@ function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>
   const before = split ? [original.getContentHeight(), modified.getContentHeight()] as const : undefined
   placeZones(s, file.path, r)
   // A shorter pane can clamp Monaco's scroll while the track still includes stale filler from the other pane.
+  // Between Split and Unified, Monaco's old room for a card and ours (besides) would both be drawn, or neither.
   let aligned = false
-  if (before && (original.getContentHeight() < before[0] || modified.getContentHeight() < before[1])) {
+  if (turned || before && (original.getContentHeight() < before[0] || modified.getContentHeight() < before[1])) {
     aligned = ed.flushViewZoneAlignment() && !!s.diffed && !s.stale
   }
   fitHeight(s, aligned)
