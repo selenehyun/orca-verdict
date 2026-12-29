@@ -52,7 +52,8 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, mode }) {
     ['an outside write', `const r = JSON.parse(window.__text); r.summary += ' again'; window.__replace(JSON.stringify(r))`],
     ['another language', `orca.locale = 'ko'; window.__on.theme.forEach((fn) => fn())`],
     ['another theme', `${flip}; window.__on.theme.forEach((fn) => fn())`],
-    ['back', `${flip}; orca.locale = 'en'; window.__on.theme.forEach((fn) => fn())`]
+    ['back', `${flip}; orca.locale = 'en'; window.__on.theme.forEach((fn) => fn())`],
+    ['its agent pressed again', `document.querySelector('.agent-picker-rail button')?.click()`] // draws the picker itself again
   ]
   for (const [name, opener, box, focus, open] of [
     ['picker', '.agent-picker-toggle', '.agent-picker', 'input[type=search]', ':popover-open'],
@@ -75,17 +76,18 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, mode }) {
     assert.equal(await ev(`${find(opener)}.getAttribute('aria-expanded')`), 'true', `${name}: its button says it is open`)
     if (mode !== 'picture') {
       const rows = name === 'picker' && '.agent-picker-rows'
-      if (rows) await ev(`${find(rows)}.scrollTop = 60; true`)
-      // Where the first row on show stands, not scrollTop: a line above it can be lower in another language, and the browser then keeps the rows in place.
-      const topRow = `(() => { const { top } = ${find(rows)}.getBoundingClientRect(); const row = [...document.querySelectorAll('.agent-picker-row')].find((x) => x.getBoundingClientRect().bottom > top); return row.textContent + ' ' + Math.round(row.getBoundingClientRect().top - top) })()`
+      // A row whole at the top, far from both ends. With one cut in half there, the browser keeps its letters in place, not the row: in Korean on Linux they are 2 px higher.
+      if (rows) await ev(`window.__rows = ${find(rows)}; __rows.scrollTop += document.querySelectorAll('.agent-picker-row')[4].getBoundingClientRect().top - __rows.getBoundingClientRect().top; true`)
+      const topRow = `(() => { const { top } = ${find(rows)}.getBoundingClientRect(); const row = [...document.querySelectorAll('.agent-picker-row')].find((x) => x.getBoundingClientRect().bottom - top >= 1); return row.textContent + ' ' + Math.round(row.getBoundingClientRect().top - top) + (__rows === ${find(rows)} ? '' : ', a new list') })()`
+      const sizes = () => rows && ev(`(() => { const list = ${find(rows)}, row = document.querySelectorAll('.agent-picker-row')[4], text = document.createRange(); text.selectNodeContents(row.firstElementChild); return JSON.stringify({ scrollTop: list.scrollTop, scrollHeight: list.scrollHeight, clientHeight: list.clientHeight, name: document.querySelector('.agent-picker-name').offsetHeight, row: row.offsetHeight, letters: text.getBoundingClientRect().height }) })()`)
       const state = () => ev(`(() => { const now = document.activeElement; return [${shown}, now.matches('${box} ${focus}'), now.value ?? null, now.selectionStart ?? null, now.selectionEnd ?? null, ${rows ? topRow : 0}, document.querySelector('.diff').scrollTop] })()`)
-      const first = await state()
+      const first = await state(), before = await sizes()
       assert.deepEqual([first[0], first[1], first[6]], [true, true, behind], `${name}: open, with the focus, and the page behind stands still`)
       await ev(`window.__box = ${find(box)}; true`)
       for (const [why, change] of redraws) {
         await ev(`(() => { ${change}; return true })()`)
         await sleep(300)
-        assert.deepEqual(await state(), first, `${name}, ${why}: open, with its focus, text and scroll`)
+        assert.deepEqual(await state(), first, `${name}, ${why}: open, with its focus, text and scroll${rows ? `\n${before}\n${await sizes()}` : ''}`)
         assert.equal(await ev(`${find(box)} === window.__box`), true, `${name}, ${why}: the same element`)
       }
       assert.deepEqual(await ev(`(() => { const { x, y, width, height } = ${find(box)}.getBoundingClientRect(); return [x, y, width, height] })()`), looks[name].box, `${name}: where it was`)
