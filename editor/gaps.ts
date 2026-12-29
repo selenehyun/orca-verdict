@@ -2,6 +2,7 @@
 // read, asked or counted before a press; how many lines are skipped is told by the hunks, once the file is near the screen.
 import type { ReviewFile } from '../src/format'
 import { shownOf } from '../src/form-spans'
+import { sameReview } from '../src/merge'
 import { allOpen, fits, type Gap, type GapEdge as Edge, gapsOf, openedEdge, openGaps, type Opened, outward, plainReason, pullWay, type PullWay, STEP } from '../src/gaps'
 import { coded, locale, t, text as textOf } from '../src/i18n'
 import * as monaco from '../vendor/monaco/monaco.js'
@@ -54,18 +55,12 @@ export function openedLines(s: Section, file: ReviewFile): [number, number][] {
 const NONE: Opened = { top: 0, bottom: 0 }
 const fileOf = (path: string) => review?.files.find((f) => f.path === path)
 /** The button: opens what is left of the gap, or folds it. It waits for the text. */
-async function press(path: string, k: number, byKey: boolean) {
+function press(path: string, k: number, byKey: boolean) {
   const file = fileOf(path)
   const row = sections.get(path)?.gapRows?.rows.get(k)
-  if (!file?.hunks || !row || row.own.ariaBusy) return
-  const at = versionOf(file)
-  if (!lookOf(file)?.text) {
-    const ready = await read(path, k, at, (s) => bandAt(s, k, 'top'))
-    if (!ready) return
-  }
+  if (!file?.hunks || !row) return
   const had = lookOf(file)
-  const text = had?.text
-  if (!text || dragged?.path === path) return
+  if (!had?.text) return waitForText(file, k, { run: () => press(path, k, byKey) })
   const opened = new Map(had.opened)
   const { top, bottom } = opened.get(k) ?? NONE
   const fold = top + bottom >= row.gap.size
@@ -75,7 +70,7 @@ async function press(path: string, k: number, byKey: boolean) {
   holdDiff()
   render()
   const s = sections.get(path)
-  if (!byKey || !text || fold || !s?.editor) return
+  if (!byKey || fold || !s?.editor) return
   // As with a row of formatting changes: the first of its lines takes the focus.
   const editor = s.editor.getModifiedEditor()
   editor.setPosition({ lineNumber: s.sides.newNos.indexOf(row.gap.new + top) + 1, column: 1 })
@@ -104,7 +99,7 @@ function hunkAt(s: Section, k: number, edge: Edge, size: number) {
   return yOf(s, edge === 'top' ? row - (all ? 0 : open.top) : row + (all ? size : open.bottom) + 1)
 }
 /** `room`: what is empty above the first file while an edge is dragged there: with nothing more to scroll, the edge would leave the pointer. */
-let dragged: { path: string; section: Section; room: number; refit(): void } | undefined
+let dragged: { section: Section; room: number; refit(): void } | undefined
 export const gapDragActive = (s: Section) => dragged?.section === s
 export function refitGapDrag(editor: monaco.editor.ICodeEditor) {
   const diff = dragged?.section.editor
@@ -134,42 +129,69 @@ function change(path: string, at: string, stays: (s: Section) => number, to: Par
   return true
 }
 
-const reading = new Map<string, Promise<boolean>>()
-/** Read and check the whole file before any control opens its lines. */
-function read(path: string, k: number, at: string, stays: (s: Section) => number): Promise<boolean> {
-  const key = JSON.stringify([path, at])
-  const pending = reading.get(key)
-  if (pending) return pending
-  const file = fileOf(path)
-  if (!file?.hunks || versionOf(file) !== at) return Promise.resolve(false)
-  const row = sections.get(path)?.gapRows?.rows.get(k)
-  const controls = row ? [row.own, row.twin, ...Object.values(row.bars)] : []
-  for (const control of controls) control.ariaBusy = 'true'
-  const source = sourceOf(file)
-  if ([...(lookOf(file)?.failed.values() ?? [])].includes(coded('gap.other'))) source.forget()
-  const load = source.load().then((got) => {
-    const now = fileOf(path)
-    if (!now?.hunks || versionOf(now) !== at) return false
-    const side = sideOf(now)
-    const text = got.text && !got.partial ? got.text.split('\n') : undefined
-    const had = lookOf(now)
-    const count = text ? text.length - Number(text.at(-1) === '') : 0
-    if (text && fits(text, now.hunks, side === 'old' ? 'oldNo' : 'newNo')
-      && gapsOf(now.hunks).every((gap) => !gap || gap[side] + gap.size - 1 <= count)) {
-      looks.set(path, { at, side, opened: new Map(), failed: new Map(), ...had, text })
-      return true
-    }
-    source.forget(got)
-    const error = got.error || coded(text ? 'gap.other' : 'error.noSource')
-    announce(failure(error))
-    change(path, at, stays, { failed: new Map(had?.failed).set(k, error) })
-    return false
-  }).finally(() => {
-    for (const control of controls) control.ariaBusy = null
-    reading.delete(key)
-  })
-  reading.set(key, load)
-  return load
+type Input = { run(): void; cancel?(): void }
+type Read = { at: string; review: NonNullable<typeof review>; section: Section; split: boolean; focus: boolean; typography: typeof typography; inputs: Map<number, Input> }
+const reading = new Map<string, Read>()
+function dropRead(path: string, read: Read) {
+  reading.delete(path)
+  for (const input of read.inputs.values()) input.cancel?.()
+  read.inputs.clear()
+}
+function sameView(read: Read, file: ReviewFile | undefined, s: Section | undefined) {
+  return !diffEl.hidden && review && file?.hunks && s === read.section && !s.track.hidden && s.split === read.split
+    && focusMode === read.focus && typography === read.typography && sameReview(read.review, review) && versionOf(file) === read.at
+}
+/** One read per file version. Each waiting band keeps its most recent input. */
+function waitForText(file: ReviewFile, k: number, input: Input) {
+  const { path } = file
+  const s = sections.get(path)
+  if (!review || !file.hunks || !s?.editor) return
+  let read = reading.get(path)
+  if (read && !sameView(read, file, s)) {
+    dropRead(path, read)
+    read = undefined
+  }
+  const prior = read?.inputs.get(k)
+  if (!read) {
+    const pending: Read = { at: versionOf(file), review, section: s, split: s.split, focus: focusMode, typography, inputs: new Map() }
+    reading.set(path, read = pending)
+    const source = sourceOf(file)
+    void source.load().then((got) => {
+      const side = sideOf(file)
+      const text = got.text && !got.partial ? got.text.split('\n') : undefined
+      const count = text ? text.length - Number(text.at(-1) === '') : 0
+      const valid = text && fits(text, file.hunks!, side === 'old' ? 'oldNo' : 'newNo')
+        && gapsOf(file.hunks!).every((gap) => !gap || gap[side] + gap.size - 1 <= count)
+      if (!valid) source.forget(got)
+      if (reading.get(path) !== pending) return
+      const now = fileOf(path)
+      if (!sameView(pending, now, sections.get(path)) || !pending.inputs.size) {
+        dropRead(path, pending)
+        showGaps()
+        return
+      }
+      reading.delete(path)
+      if (valid) {
+        looks.set(path, { at: pending.at, side, opened: new Map(), failed: new Map(), ...lookOf(now!), text })
+        for (const action of pending.inputs.values()) action.run()
+      } else {
+        const error = got.error || coded(text ? 'gap.other' : 'error.noSource')
+        const failed = new Map(lookOf(now!)?.failed)
+        for (const [band, action] of pending.inputs) {
+          action.cancel?.()
+          failed.set(band, error)
+        }
+        announce(failure(error))
+        const band = pending.inputs.keys().next().value!
+        change(path, pending.at, (s) => bandAt(s, band, 'top'), { failed })
+      }
+      showGaps()
+    })
+  }
+  prior?.cancel?.()
+  read.inputs.delete(k)
+  read.inputs.set(k, input)
+  showGaps()
 }
 
 /** An edge of a gap's row as it stands now. `show`: with so many lines open beside it; `held` while it is dragged. */
@@ -189,7 +211,6 @@ function edgeAt(path: string, k: number, edge: Edge) {
     const look = looks.get(path)
     return look?.at === at && !!look.text
   }
-  const load = () => read(path, k, at, band)
   const show = (n: number, held?: true, way?: PullWay) => {
     if (!ready()) return false
     const opened = new Map(looks.get(path)?.at === at ? looks.get(path)!.opened : [])
@@ -201,7 +222,7 @@ function edgeAt(path: string, k: number, edge: Edge) {
     if (!change(path, at, !held && n === most ? (now) => yOf(now, now.sides.newNos.indexOf(no) + 1) : anchor, { opened, failed: new Map() })) return false
     return true
   }
-  return { s, at, from, most, open, show, band, hunk, ready, load, fits: (n: number) => Math.max(0, Math.min(most, n)) }
+  return { s, file, at, from, most, open, show, band, hunk, ready, fits: (n: number) => Math.max(0, Math.min(most, n)) }
 }
 /** As Monaco has it between unchanged regions: line by line with the pointer, and 20 lines for a press without a drag. But Monaco counts rows
  *  from where the drag began, and its edge leaves the pointer at the first line that wraps. Here every frame measures where the edge is and shows
@@ -349,9 +370,11 @@ function drag(e: PointerEvent, path: string, k: number, edge: Edge, bar: HTMLEle
   /** Still the same row of the same version in the same view: the page can be drawn anew, or look otherwise, under the pointer. */
   const here = () => {
     if (!bar.checkVisibility() || sections.get(path) !== s || view().some((x, i) => x !== was[i])) return false
-    const file = shown !== review && fileOf(path)
-    if (file && file.hunks && versionOf(file) === at) shown = review
-    return shown === review
+    if (shown === review) return true
+    const file = fileOf(path)
+    if (!shown || !review || !file?.hunks || !sameReview(shown, review) || versionOf(file) !== at) return false
+    shown = review
+    return true
   }
   const tick = () => {
     frame = requestAnimationFrame(tick)
@@ -363,6 +386,7 @@ function drag(e: PointerEvent, path: string, k: number, edge: Edge, bar: HTMLEle
   const end = () => {
     stop.abort()
     cancelAnimationFrame(frame)
+    if (dragged !== tracking) return
     spacing(0)
     if (held.hasPointerCapture(e.pointerId)) held.releasePointerCapture(e.pointerId)
     bar.classList.remove('dragging')
@@ -388,29 +412,47 @@ function drag(e: PointerEvent, path: string, k: number, edge: Edge, bar: HTMLEle
       settle()
     })
   }
-  dragged = { path, section: s, room: 0, refit }
+  const tracking = { section: s, room: 0, refit }
+  dragged = tracking
   frame = requestAnimationFrame(tick)
   const listen = (type: 'pointermove' | 'pointerup' | 'lostpointercapture', then: (e: PointerEvent) => void) => held.addEventListener(type, (to) => { if (to.pointerId === e.pointerId) then(to) }, { signal: stop.signal })
   let released = false
-  let loading = false
+  let atRelease = 0
   const release = () => {
     settle()
     if (stop.signal.aborted) return
     end()
     on.show(moved ? n : on.fits(on.from + STEP), undefined, moved ? way : undefined)
   }
-  const load = () => {
-    if (loading) return
-    loading = true
-    void on.load().then((ready) => {
+  const input: Input = {
+    cancel: end,
+    run: () => {
       if (stop.signal.aborted) return
-      if (!ready) end()
-      else if (released) release()
-      else {
+      if (!released) {
         lateGrip = true
         settle()
+      } else if (!moved) {
+        end()
+        on.show(on.fits(on.from + STEP))
+      } else {
+        const active = dragged
+        const [margin, padding] = [top.style.marginTop, diffEl.style.paddingBottom]
+        // Another band or a scroll may have moved the row after this gesture ended.
+        pointer += handle() - atRelease
+        dragged = tracking
+        release()
+        dragged = active
+        top.style.marginTop = margin
+        diffEl.style.paddingBottom = padding
+        active?.refit()
       }
-    })
+    },
+  }
+  let waiting = false
+  const load = () => {
+    if (waiting) return
+    waiting = true
+    waitForText(on.file, k, input)
   }
   listen('pointermove', (to) => {
     if (released) return
@@ -429,13 +471,20 @@ function drag(e: PointerEvent, path: string, k: number, edge: Edge, bar: HTMLEle
     if (moved) pointer = to.clientY
     if (on.ready()) release()
     else {
-      const options = { capture: true, signal: stop.signal }
-      window.addEventListener('pointerdown', end, options)
-      window.addEventListener('keydown', end, options)
+      atRelease = handle()
+      cancelAnimationFrame(frame)
+      bar.classList.remove('dragging')
+      dragged = undefined
       load()
     }
   })
-  listen('lostpointercapture', () => { if (!released) leave() })
+  listen('lostpointercapture', () => {
+    if (released || stop.signal.aborted) return
+    const read = reading.get(path)
+    if (read?.inputs.get(k) === input) read.inputs.delete(k)
+    leave()
+    showGaps()
+  })
 }
 /** The same by keyboard: the arrows move the edge a line, Page Up and Down 20, Home and End show none or all of the lines. */
 function slide(e: KeyboardEvent, path: string, k: number, edge: Edge) {
@@ -443,16 +492,16 @@ function slide(e: KeyboardEvent, path: string, k: number, edge: Edge) {
   if (!by || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return
   e.preventDefault()
   e.stopPropagation()
-  const on = !dragged && edgeAt(path, k, edge)
+  if (!dragged || reading.has(path)) slideEdge(path, k, edge, by)
+}
+function slideEdge(path: string, k: number, edge: Edge, by: number) {
+  const on = edgeAt(path, k, edge)
   if (!on) return
   const n = on.fits(on.from + (Number.isFinite(by) ? by * -outward(edge) : by))
-  if (n === on.from) return
-  if (!on.ready()) {
-    const active = document.activeElement
-    void on.load().then((ready) => { if (ready && on.ready() && active === document.activeElement) slide(e, path, k, edge) })
-    return
+  if (!on.ready() && (n !== on.from || reading.get(path)?.inputs.has(k))) {
+    return waitForText(on.file, k, { run: () => slideEdge(path, k, edge, by) })
   }
-  if (!on.show(n)) return
+  if (n === on.from || !on.show(n)) return
   // End can move focus to the row button, and an extended handle can be far from its row.
   const active = document.activeElement
   if (!active || !on.s.gapRows?.rows.get(k)?.box.contains(active)) return
@@ -473,10 +522,10 @@ function rowOf(path: string, k: number): Omit<Row, 'gap' | 'line'> {
     el.addEventListener('pointerdown', (e) => drag(e, path, k, edge, el))
     el.addEventListener('keydown', (e) => slide(e, path, k, edge))
     el.addEventListener('click', (e) => { // a screen reader's press has no pointer
-      const on = !e.detail && !dragged && edgeAt(path, k, edge)
+      const on = !e.detail && (!dragged || reading.has(path)) && edgeAt(path, k, edge)
       if (!on) return
       if (on.ready()) on.show(on.fits(on.from + STEP))
-      else void on.load().then((ready) => { if (ready && on.ready() && !dragged && el.isConnected) el.click() })
+      else waitForText(on.file, k, { run: () => on.show(on.fits(on.from + STEP)) })
     })
     return el
   }
@@ -569,14 +618,19 @@ function follow(s: Section, rows: GapRows['rows']): NonNullable<GapRows['on']> {
 
 /** Draws the row of each gap: its band, its edges and its buttons. Cheap when nothing changed. */
 export function showGaps() {
-  if (!review) return
+  for (const [path, read] of reading) {
+    if (sameView(read, fileOf(path), sections.get(path))) continue
+    dropRead(path, read)
+  }
+  if (!review || diffEl.hidden) return
   for (const [path, s] of sections) {
     if (!s.editor) continue
     if (!seen.has(s.section)) {
       near().observe(s.section)
       continue
     }
-    const key = [s.sides, s.split, locale(), typography]
+    const waiting = reading.get(path)?.inputs
+    const key = [waiting ? [...waiting.keys()].join() : '', s.sides, s.split, locale(), typography]
     const drawn: GapRows = s.gapRows ??= { key: [], rows: new Map() }
     if (key.every((x, i) => x === drawn.key[i])) continue
     drawn.key = key
@@ -590,6 +644,8 @@ export function showGaps() {
       const row: Row = Object.assign(rows.get(k) ?? rowOf(path, k), { gap, line })
       if (!rows.has(k)) (rows.set(k, row), s.host.append(row.box))
       label(row, k, s.gaps, s.split)
+      const busy = waiting?.has(k) ? 'true' : null
+      for (const control of [row.own, row.twin, ...Object.values(row.bars)]) control.ariaBusy = busy
     })
     if (!rows.size && !drawn.on) continue
     const { bands, fold } = drawn.on ??= follow(s, rows)

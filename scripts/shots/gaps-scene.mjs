@@ -94,10 +94,10 @@ export function seed(github, late) {
     Object.defineProperty(window, '__handlers', { value: handlers, writable: true, configurable: true })
     handlers['file.read'] = async ({ path, ref }) => {
       __reads.push(path)
-      if (path === 'src/checkout.ts' && window.__gapRead) await window.__gapRead
+      if (path === 'src/checkout.ts' && window.__gapRead && (!window.__gapBase || ref === window.__gapBase)) await window.__gapRead
       if (path === 'docs/notes.txt') await window.__late
       if (window.__failRead && path === 'docs/notes.txt') throw new Error(__failRead)
-      return { text: __texts[path][ref.includes('...') || /^(b{40}|d{40}|9{40}|be5b)/.test(ref)${blank ? ' || /^[ac-f]{40}$/.test(ref)' : ''} ? 0 : 1] }
+      return { text: __texts[path][ref.includes('...') || /^(b{40}|d{40}|9{40}|be5b)/.test(ref)${blank ? ' || ref === window.__gapBase || /^[ac-f]{40}$/.test(ref)' : ''} ? 0 : 1] }
     }
     handlers['history.open'] = async () => (sessionStorage.commitOpened = '1', { ok: true })
     handlers['history.find'] = async ({ line }) => {
@@ -181,6 +181,7 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
     await ev(`window.__pon['worker.started']?.forEach((f) => f({ gen: 'restarted-test-worker' }))`)
     await sleep(300)
     const issues = []
+    const bring = (path, band, which) => ev(`document.querySelector('[data-anchor="gap.${path}.${band}.${which}"]').scrollIntoView({ block: 'center' })`)
     const busy = async (path, k, which) => ev(`(() => {
       const a = document.querySelector('[data-anchor="gap.${path}.${k}.${which}"]')
       return a.ariaBusy === 'true' && getComputedStyle(a).opacity === '0.5'
@@ -260,29 +261,13 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
     await folded()
     console.log('Empty source stayed folded')
     await ev('__restoreRead()')
-    await ev(`(() => {
-      const read = __handlers['file.read']
-      __handlers['file.read'] = async (input) => input.path === '${plain}' ? { text: 'wrong version' } : read(input)
-      window.__restoreRead = () => { __handlers['file.read'] = read }
-    })()`)
-    await press(plain, 1)
-    await folded()
-    await ev('__restoreRead()')
-    await press(plain, 1)
-    if (!(await numbers(plain)).includes(6)) {
-      issues.push('mismatched text is fetched again')
-      await ev(`(() => { const r = JSON.parse(__text); r.github.mergeBase = 'a'.repeat(40); __replace(JSON.stringify(r)) })()`)
-      await sleep(650)
-      await press(plain, 1)
-    }
-    for (const side of ['original', 'modified']) {
-      assert.deepEqual((await lines(plain, side)).find(([no]) => no === '6'), ['6', 'Note 6'])
-    }
-    const cold = async (sha) => {
+    const cold = async (sha, path = plain, newHead = false) => {
       await ev(`(() => {
         const r = JSON.parse(__text)
-        r.github.mergeBase = '${sha}'.repeat(40)
-        window.__late = new Promise((resolve) => window.__arrive = resolve)
+        r.findings = []
+        r.github.mergeBase = window.__gapBase = '${sha}'.repeat(40)
+        if (${newHead}) r.github.headSha = '2'.repeat(40)
+        window.${path === plain ? '__late' : '__gapRead'} = new Promise((resolve) => window.__arrive = resolve)
         __replace(JSON.stringify(r))
       })()`)
       await sleep(650)
@@ -292,32 +277,35 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
     if (!await busy(plain, 1, 'top')) issues.push('an edge key marks the edge and button busy')
     await ev('__arrive()')
     await sleep(500)
-    for (const [sha, by] of [['d', 6], ['e', 15]]) {
-      await cold(sha)
-      const [x, y] = await edge(plain, 1, 'top')
+    for (const [sha, path, band, which, by] of [
+      ['d', plain, 1, 'top', 6], ['e', plain, 1, 'top', 15], ['7', file, 0, 'bottom', 6], ['8', file, 2, 'bottom', -15],
+    ]) {
+      await cold(sha, path)
+      await bring(path, band, which)
+      const [x, y] = await edge(path, band, which)
       await move(x, y)
       await hand('mousePressed', [x, y])
       await ev(`addEventListener('pointermove', (e) => { window.__markerPointer = e.clientY }, { once: true, capture: true })`)
       await move(x, y + by, true)
-      if (!await busy(plain, 1, 'top')) issues.push('an edge drag marks the edge and button busy')
-      const actual = await ev(`new Promise((resolve) => {
-        const bar = document.querySelector('[data-anchor="gap.${plain}.1.top"]')
+      if (!await busy(path, band, which)) issues.push('an edge drag marks the edge and button busy')
+      const { actual, ready } = await ev(`new Promise((resolve) => {
+        const bar = document.querySelector('[data-anchor="gap.${path}.${band}.${which}"]')
         const at = () => {
           const r = bar.getBoundingClientRect()
-          return r.y + r.height / 2 + (parseFloat(bar.style.getPropertyValue('--grip')) || 0)
+          return r.y + r.height / 2 + new DOMMatrix(getComputedStyle(bar, '::after').transform).m42
         }
-        const start = at()
         const end = performance.now() + 2500
         const frame = () => {
-          if (at() !== start || performance.now() >= end) resolve(at())
+          const ready = bar.ariaBusy !== 'true'
+          if (ready || performance.now() >= end) resolve({ actual: at(), ready })
           else requestAnimationFrame(frame)
         }
         __arrive()
         requestAnimationFrame(frame)
       })`)
       const pointer = await ev('window.__markerPointer')
-      console.log('First marker frame:', JSON.stringify({ by, pointer, actual }))
-      if (actual !== pointer) issues.push(`${by}px pull: marker ${actual}, pointer ${pointer}`)
+      console.log('First marker frame:', JSON.stringify({ path, band, which, by, pointer, actual }))
+      if (!ready || actual !== pointer) issues.push(`${by}px pull: marker ${actual}, pointer ${pointer}, ready ${ready}`)
       await letGo([x, y + by])
     }
     await cold('f')
@@ -330,6 +318,99 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
     await ev('__arrive()')
     await sleep(500)
     if (!(await numbers(plain)).includes(6)) issues.push('a released drag keeps its distance')
+    const useEdge = async (path, band, which) => {
+      await bring(path, band, which)
+      await click(...await edge(path, band, which))
+    }
+    const openCount = (path, band) => ev(`[...document.querySelector('[data-anchor="gap.${path}.${band}.all"]').parentElement.querySelectorAll('.gap-edge')].reduce((n, edge) => n + Number(edge.ariaValueNow), 0)`)
+    await cold('9', file)
+    await useEdge(file, 2, 'top') // a click would open 20 of the 53 skipped lines
+    await press(file, 2)
+    await ev(`(() => {
+      const bar = document.querySelector('[data-anchor="gap.${file}.2.top"]')
+      window.__openedWhole = []
+      const watch = new MutationObserver((changes) => changes.forEach(({ oldValue }) => __openedWhole.push(Number(oldValue))))
+      watch.observe(bar, { attributes: true, attributeFilter: ['aria-valuenow'], attributeOldValue: true })
+      __arrive()
+    })()`)
+    await sleep(550)
+    const whole = await openCount(file, 2)
+    const intermediate = await ev('__openedWhole.some((count) => count > 0 && count < 53)')
+    console.log('Edge click then whole band:', whole, { intermediate })
+    if (whole !== 53 || intermediate) issues.push('the whole button replaces the earlier edge input')
+    else await shown(26, 78, 27)
+
+    await cold('a', file)
+    await useEdge(file, 0, 'bottom')
+    await keyAt(file, 1, 'top', 'ArrowDown')
+    const waiting = await Promise.all([busy(file, 0, 'bottom'), busy(file, 1, 'top')])
+    await ev('__arrive()')
+    await sleep(550)
+    const counts = await Promise.all([openCount(file, 0), openCount(file, 1)])
+    console.log('Two bands before and after one reply:', waiting, counts)
+    if (!waiting.every(Boolean) || counts[0] !== 7 || counts[1] !== 1) issues.push('two bands wait and open independently')
+    else { await shown(1, 7); await shown(15, 15) }
+
+    await cold('b', file)
+    await useEdge(file, 2, 'top')
+    await ev('window.__oldArrive = __arrive')
+    await cold('1', file, true)
+    const busyAfterCommit = await busy(file, 2, 'top')
+    await press(file, 2)
+    const busyAfterPress = await busy(file, 2, 'top')
+    await ev('__arrive()')
+    await sleep(550)
+    const afterCommit = await openCount(file, 2)
+    await ev('__oldArrive()')
+    await sleep(350)
+    console.log('New commit while the old answer waits:', busyAfterCommit, busyAfterPress, afterCommit, await openCount(file, 2))
+    if (busyAfterCommit || !busyAfterPress || afterCommit !== 53 || await openCount(file, 2) !== 53) issues.push('a new commit is neither busy nor locked by the old read')
+    else await shown(26, 78, 27)
+    const reads = () => ev(`__reads.filter((path) => path === '${plain}').length`)
+    const beforeRetry = await reads()
+    const plainButton = `document.querySelector('[data-anchor="gap.${plain}.1.all"]')`
+    await ev(`(() => {
+      const r = JSON.parse(__text)
+      r.github.mergeBase = window.__gapBase = '4'.repeat(40)
+      const read = __handlers['file.read']
+      let wrong = true
+      __handlers['file.read'] = async (input) => {
+        if (wrong && input.path === '${plain}' && input.ref === window.__gapBase) {
+          wrong = false
+          return { text: 'wrong version' }
+        }
+        return read(input)
+      }
+      __replace(JSON.stringify(r))
+    })()`)
+    await wait(`${plainButton}.title === 'Show 11 skipped lines'`)
+    await ev(`${plainButton}.click()`)
+    await wait(`${plainButton}.title.includes('another file version')`)
+    await folded()
+    // A finding validates a base citation through the same cache before the reader retries the gap.
+    await ev(`(() => {
+      const r = JSON.parse(__text)
+      r.findings.push({ id: 'note', file: '${file}', line: 10, kind: 'defect', severity: 'warning', title: 'Check the note',
+        message: 'Seeded.', thread: [], explain: { steps: [{ id: 'base', kind: 'code', ref: 'base', path: '${plain}', line: 10, note: 'Read the note.' }] } })
+      __replace(JSON.stringify(r))
+    })()`)
+    await wait(`document.querySelector('[data-anchor="row.note"]')`)
+    await ev(`document.querySelector('[data-anchor="row.note"]').click()`)
+    await wait(`document.querySelector('#card-note [data-anchor="btn.explain"]')`)
+    await ev(`document.querySelector('#card-note [data-anchor="btn.explain"]').click()`)
+    await wait(`document.querySelector('.walk-host')?.textContent.includes('Note\\u00a010')`)
+    await key('Escape', 'Escape')
+    await wait(`!document.querySelector('main.diff').hidden`)
+    await ev(`${section(plain)}.querySelector('.file-head .name[aria-expanded=false]')?.click()`)
+    await wait(`${plainButton}?.checkVisibility()`)
+    await bring(plain, 1, 'all')
+    await press(plain, 1)
+    const retryReads = await reads() - beforeRetry
+    console.log('Requests after mismatch, including the citation:', retryReads)
+    if (retryReads !== 1) issues.push('a retry uses the correct cached answer')
+    for (const side of ['original', 'modified']) {
+      assert.deepEqual((await lines(plain, side)).find(([no]) => no === '6'), ['6', 'Note 6'])
+    }
     assert.deepEqual(issues, [])
     console.log('PASS skipped lines have their text')
     process.exit(0)
