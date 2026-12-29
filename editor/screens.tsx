@@ -67,7 +67,7 @@ const compared = new Map<string, Compared | 'failed'>()
 const masks = new Map<string, { paint: string; shade: string; size: [number, number] }>()
 const failedMasks = new Set<string>()
 const jobs = new Map<string, { pair: string; stop: AbortController; r: Review }>()
-const orders = new Map<string, { key: string; list: Screen[]; first: string; sorted?: true }>()
+const orders = new Map<string, { key: string; list: Screen[]; first: string; settled?: string }>()
 let turn = Promise.resolve()
 /** Where the line of Swipe is, in per cent, by file. */
 const splits = new Map<string, number>()
@@ -277,7 +277,7 @@ async function compare(keys: (string | undefined)[], layout: [number, number] | 
   const want = layout && a?.img && b?.img && maskSize(Math.max(a.img.naturalWidth, b.img.naturalWidth), Math.max(a.img.naturalHeight, b.img.naturalHeight), layout)
   if (known === 'failed' || (known && (!known.n || !layout || failedMasks.has(pair) || (have && want?.every((n, i) => n === have.size[i]))))) return
   const [left, right] = [a && dataOf(a), b && dataOf(b)]
-  let result: Compared | 'failed' = 'failed'
+  let result: Compared | 'failed' = known ?? 'failed'
   if (a?.state === 'shown' && b?.state === 'shown' && left?.startsWith('data:image/') && right?.startsWith('data:image/')) {
     if (left === right) result = { n: 0, frames: a.moves || b.moves }
     else {
@@ -302,7 +302,7 @@ async function compare(keys: (string | undefined)[], layout: [number, number] | 
           if (paint && shade && size) {
             releaseMask(pair)
             masks.set(pair, { paint: URL.createObjectURL(paint), shade: URL.createObjectURL(shade), size })
-          } else if (layout && n) (releaseMask(pair), failedMasks.add(pair))
+          }
         }
       } catch (e) {
         console.warn('pictures not compared', e)
@@ -314,6 +314,10 @@ async function compare(keys: (string | undefined)[], layout: [number, number] | 
     }
   }
   if (signal.aborted) return
+  if (layout && typeof result === 'object' && result.n && masks.get(pair) === have) {
+    releaseMask(pair)
+    failedMasks.add(pair)
+  }
   compared.set(pair, result)
   if (compared.size > 512) compared.delete(compared.keys().next().value!)
   const shown = pressed && review ? now(review, pressed) : undefined
@@ -345,13 +349,16 @@ function now(r: Review, path: string) {
   if (order?.key !== key) {
     orders.set(path, order = { key, list: found, first: found[0]!.path })
   }
-  if (!order.sorted && found.every((shot) => rank(shot) !== 5)) {
+  const ranksInCommit = found.map(rank)
+  const settled = ranksInCommit.join()
+  if (!ranksInCommit.includes(5) && settled !== order.settled) {
     order.list = [...found].sort((a, b) => rank(a) - rank(b))
-    order.sorted = true
+    order.settled = settled
   }
   const list = order.list
   const ranks = list.map(rank)
-  const at = Math.max(0, list.findIndex((x) => x.path === (prefs.screens?.[path]?.shot ?? order.first)))
+  const chosen = list.findIndex((x) => x.path === prefs.screens?.[path]?.shot)
+  const at = chosen < 0 ? Math.max(0, list.findIndex((x) => x.path === order.first)) : chosen
   const file = path.slice(path.lastIndexOf('/') + 1)
   const { name } = list[at]!
   return { list, at, ranks, shot: list[at]!, title: name ? `${file.replace(/\.\w+$/, '')} / ${name}` : file }
@@ -465,8 +472,6 @@ function Screens({ r, path, list, at, ranks, title, keys, wide, scroll }: NonNul
     if (bad) return <p role="alert">{t('screens.failed')}{' '}<Btn className="btn sm" data-anchor={id('retry')} onClick={() => {
       for (const key of keys) if (key && pictures.get(key)?.state === 'failed') pictures.delete(key)
       compared.delete(keys.join())
-      const order = orders.get(path)
-      if (order) delete order.sorted
       stopReading(path)
       put({ shot: list[at]!.path })
     }}>{t('gh.retry')}</Btn></p>

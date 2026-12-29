@@ -62,6 +62,8 @@ if (mode === 'picture-diff') {
   if (sessionStorage.getItem('broken-picture')) {
     files.push({ path: 'src/ui/WorkspaceNotes.ts', hunks: [{ header: '@@ -1,0 +1,160 @@', lines: Array.from({ length: 160 }, (_, i) => added(i + 1)) }] })
   }
+  if (sessionStorage.getItem('shared-picture')) for (const name of ['same', 'retry'])
+    files.push({ path: `src/ui/Workspace.spec.tsx-snapshots/${name}.png`, note: 'binary', hunks: [] })
 }
 if (mode === 'make-screens') {
   const code = (n, last) => [...Array.from({ length: n }, (_, i) => added(i + 1)), { type: 'add', newNo: n + 1, text: last }]

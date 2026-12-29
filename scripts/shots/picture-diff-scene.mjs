@@ -127,8 +127,11 @@ function seed() {
   const objectURL = URL.createObjectURL.bind(URL)
   URL.createObjectURL = (blob) => {
     if (window.__failNextMask && blob.type === 'text/javascript') {
+      const failure = window.__failNextMask === 'decode'
+        ? 'self.createImageBitmap = () => Promise.reject(new Error("seeded decode failure"));'
+        : 'OffscreenCanvas.prototype.convertToBlob = () => Promise.reject(new Error("seeded mask failure"));'
       window.__failNextMask = false
-      return objectURL(new Blob(['OffscreenCanvas.prototype.convertToBlob = () => Promise.reject(new Error("seeded mask failure"));', blob], { type: blob.type }))
+      return objectURL(new Blob([failure, blob], { type: blob.type }))
     }
     return objectURL(blob)
   }
@@ -172,6 +175,12 @@ function seed() {
   let handlers
   Object.defineProperty(window, '__handlers', { get: () => handlers, set: (v) => {
     handlers = Object.assign(v, {
+      'file.picture': async ({ path, ref }) => {
+        const retry = path.endsWith('/retry.png')
+        const after = ref.startsWith('a')
+        if (retry && after && !window.__retryPicture) return {}
+        return { data: make(retry ? 0 : 3, retry && after).toDataURL() }
+      },
       'screens.find': async () => ({ projects: [{ key: 'k'.repeat(40), project: '', files: { [path]: [...new Set(screens.map((shot) => shot.path))] }, making: { state: 'made', screens } }] }),
       'screens.picture': async ({ name }) => {
         window.__pictureReads.push(name)
@@ -255,12 +264,12 @@ export async function scene({ ev, cdp, sleep, logs, OUT }) {
   assert.equal(await ev(`getComputedStyle(document.querySelector(${JSON.stringify(mask)})).display`), 'none')
   assert.ok(await ev(`window.__originalPictures.every((img, i) => img === document.querySelectorAll(${JSON.stringify(box + ' .screens-frame img')})[i])`))
   if (exportPictures) await shot('e-after-off')
-  await ev(`window.__failNextMask = true; true`)
+  await ev(`window.__failNextMask = ${JSON.stringify(process.env.PICTURE_DIFF_PROBE === 'shared' ? true : 'decode')}; true`)
   await space(control('next'))
   await at('Dialog')
-  await wait(`window.__pictureReplies.some((reply) => reply.layout && !reply.paint && reply.n > 0)`)
+  await wait(`window.__pictureReplies.some((reply) => reply.layout && !reply.paint)`)
   assert.equal(await ev(`!!document.querySelector(${JSON.stringify(mask)})`), false)
-  assert.match(await ev(`document.querySelector(${JSON.stringify(box)}).ariaLabel`), /바뀐 곳/)
+  await wait(`document.querySelector(${JSON.stringify(box)})?.ariaLabel.includes('바뀐 곳') && document.querySelector('.screens-position')?.title === '변경 3개 · 변경 없음 11개'`)
   await press(control('previous'))
   await at('Toolbar')
   await press(control('next'))
@@ -358,4 +367,23 @@ export async function scene({ ev, cdp, sleep, logs, OUT }) {
   await wheel(-10000)
   await at('Selected')
   await painted()
+
+  await ev(`sessionStorage.removeItem('broken-picture'); sessionStorage.setItem('shared-picture', '1'); true`)
+  await cdp('Page.reload')
+  await wait(`!!document.querySelector(${JSON.stringify(opener)})`)
+  if (await ev(`document.querySelector(${JSON.stringify(opener)}).ariaExpanded !== 'true'`)) await press(opener)
+  const position = `${box} .screens-position`
+  await wait(`document.querySelector(${JSON.stringify(position)})?.title === '변경 0개 · 변경 없음 1개 · 비교하지 못한 이미지 1개'`)
+  await at('Workspace / same')
+  assert.equal(await ev(`document.querySelector(${JSON.stringify(position)}).textContent`), '1 / 2')
+  const own = '.file[aria-label="src/ui/Workspace.spec.tsx-snapshots/retry.png"] .screens'
+  await ev(`document.querySelector(${JSON.stringify(own)}).scrollIntoView({ block: 'center' }); true`)
+  await wait(`!!document.querySelector(${JSON.stringify(control('retry', own))})`)
+  await ev('window.__retryPicture = true; true')
+  await press(control('retry', own))
+  await wait(`document.querySelector(${JSON.stringify(own)})?.ariaLabel.includes('바뀐 곳')`)
+  await ev(`document.querySelector(${JSON.stringify(box)}).scrollIntoView({ block: 'center' }); true`)
+  await at('Workspace / same')
+  await wait(`document.querySelector(${JSON.stringify(position)})?.title === '변경 1개 · 변경 없음 1개'`)
+  assert.equal(await ev(`document.querySelector(${JSON.stringify(position)}).textContent`), '2 / 2', 'a retry in the snapshot box also reorders its component box')
 }
