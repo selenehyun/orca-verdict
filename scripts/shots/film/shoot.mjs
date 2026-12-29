@@ -145,8 +145,15 @@ const jobs = {
     await until(`document.querySelectorAll('.line-history .lh-commit').length === 2 && document.querySelector('.line-history .lh-of [aria-expanded]')`)
     await p.ev(`document.querySelector('.line-history .lh-of [aria-expanded]').click()`); await until(`document.querySelector('.line-history .gh-c')`)
     await snap('t1', { history: `document.querySelector('.line-history')`, comment: `document.querySelector('.line-history .gh-c')` }, { text: ['Round once, on the invoice'] })
-    await press(`document.querySelector('[data-anchor^="screens:"]')`); await until(`[...document.querySelectorAll('.screens img')].filter((img) => img.naturalWidth > 0).length === 2 && document.querySelector('.screens').innerText.includes('changed area')`)
-    await snap('t2', { screens: `document.querySelector('.screens')`, open: `document.querySelector('[data-anchor^="screens:"]')` }, { text: ['Images 1'] })
+    const path = 'src/ui/OrderSummary.tsx'
+    const open = anchor(`screens:${path}`)
+    const screens = `document.querySelector('section[aria-label="${path}"] .screens')`
+    await press(open)
+    await until(`(() => {
+      const panel = ${screens}, images = panel?.querySelectorAll('img')
+      return images?.length === 2 && [...images].every((image) => image.naturalWidth > 0) && panel.innerText.includes('changed area')
+    })()`, `t2: loaded before and after images and changed area count for ${path}`)
+    await snap('t2', { screens, open }, { text: ['Images 1'] })
   }, { h: 3600 }),
   usages: () => screen(D.review({ skillRun: run('running', 'queued') }), async ({ p, until, word, click, press, snap }) => {
     await until(`document.querySelectorAll('.moved-title').length >= 2`); const serve = answers(p, until)
