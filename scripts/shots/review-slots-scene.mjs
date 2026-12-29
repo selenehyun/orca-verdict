@@ -23,6 +23,7 @@ export async function scene({ ev, cdp, sleep, OUT, logs, click, mode }) {
     .map((n) => [n.role.value, n.name?.value, n.description?.value, n.properties?.find((p) => p.name === 'keyshortcuts')?.value.value])
   writeFileSync(join(OUT, `${shot}.json`), JSON.stringify(ax, null, 2))
   if (mode === 'picture') return
+  await cdp('Emulation.setFocusEmulationEnabled', { enabled: true })
 
   const ask = '[data-anchor="ask-file:src/part275.ts"]'
   const file = '.file[aria-label="src/part275.ts"]'
@@ -51,31 +52,40 @@ export async function scene({ ev, cdp, sleep, OUT, logs, click, mode }) {
       scroll: Math.round(diff.scrollTop), reading: Math.round(${section}.getBoundingClientRect().top - diff.getBoundingClientRect().top) }
   })()`)
   const before = await state()
+  const sameState = async (expected, why) => {
+    const actual = await state()
+    for (const [name, value] of Object.entries(expected)) assert.equal(actual[name], value, `${why}: ${name}`)
+  }
   assert.deepEqual([before.text, before.start, before.end, before.focused], ['Sample draft', 11, 11, true])
   assert.ok(before.scroll > 0, 'a scrolled review')
 
   const compose = (text) => cdp('Input.imeSetComposition', { text, selectionStart: 1, selectionEnd: 1 })
   for (const [why, change, updated] of [
     ['another file', `const r = JSON.parse(window.__text); r.files[299].previousPath = 'src/prior.ts'; window.__replace(JSON.stringify(r))`, 'document.querySelector(\'.file[aria-label="src/part299.ts"] .renamed\')'],
-    ['a new commit', `const r = JSON.parse(window.__text); r.repo.head = 'new-head'; r.title = 'New head'; window.__replace(JSON.stringify(r))`, 'document.querySelector(".top h1")?.textContent === "New head"'],
+    ['a new commit', `const r = JSON.parse(window.__text); r.repo.headSha = 'a'.repeat(40); r.files[299].previousPath = 'src/before-commit.ts'; window.__replace(JSON.stringify(r))`, 'document.querySelector(\'.file[aria-label="src/part299.ts"] .renamed[title="src/before-commit.ts"]\')'],
     ['language', `orca.locale = 'ko'; window.__on.theme.forEach((fn) => fn())`, 'document.querySelector(".diff").getAttribute("aria-label") !== "Changes"'],
     ['theme', `const page = document.documentElement; const dark = page.classList.toggle('dark'); page.style.setProperty('--orca-background', dark ? '#1e1e1e' : '#ffffff'); window.__on.theme.forEach((fn) => fn())`, 'document.querySelector(".top h1") !== window.__slotTitle'],
   ]) {
-    await ev(`window.__slotBox = ${field}; window.__slotTitle = document.querySelector('.top h1'); true`)
+    await ev(`window.__slotBox = ${field}; window.__slotTitle = document.querySelector('.top h1');
+      window.__compositionEnded = false;
+      window.__slotBox.addEventListener('compositionend', () => { window.__compositionEnded = true }, { once: true }); true`)
     await compose('ㅎ')
     await ev(`(() => { ${change}; return true })()`)
     await sleep(250)
-    assert.equal(await ev(`window.__slotBox === document.activeElement && ${field}.value.includes('ㅎ') && document.querySelector('.top h1') === window.__slotTitle`), true, `${why}: redraw waits for Korean composition`)
+    assert.equal(await ev(`window.__slotBox === document.activeElement && ${field}.value === 'Sample drafㅎt' && !window.__compositionEnded && document.querySelector('.top h1') === window.__slotTitle`), true, `${why}: redraw waits for Korean composition`)
     await compose('한')
     await cdp('Input.insertText', { text: '한' })
     await until(updated)
     await sleep(350)
-    assert.deepEqual(await state(), { ...before, text: 'Sample draf한t', start: 12, end: 12 }, why)
+    assert.equal(await ev('window.__compositionEnded'), true, `${why}: the Korean syllable was committed`)
+    await sameState({ ...before, text: 'Sample draf한t', start: 12, end: 12 }, why)
     await key('Backspace', 8)
-    assert.deepEqual(await state(), before, `${why}: the focused editor still takes keys`)
+    await sameState(before, `${why}: the focused editor still takes keys`)
   }
 
   await ev(`(() => {
+    window.__slotList = document.querySelector('.panel .plist')
+    window.__slotSend = document.querySelector('.bar-wrap .send')
     const make = document.createElement
     document.createElement = function (tag, ...args) {
       if (tag === 'h1') throw new Error('seeded header failure')
@@ -85,12 +95,17 @@ export async function scene({ ev, cdp, sleep, OUT, logs, click, mode }) {
     orca.locale = 'en'; window.__on.theme.forEach((fn) => fn())
     return true
   })()`)
-  await until("!document.querySelector('.top h1') && document.querySelector('.diff').getAttribute('aria-label') === 'Changes'")
-  assert.equal(await ev("!!document.querySelector('.panel .plist') && !!document.querySelector('.bar-wrap .send')"), true, 'the list and bar survive a header error')
-  const { text, start, end, focused } = await state()
-  assert.deepEqual([text, start, end, focused], ['Sample draft', 11, 11, true], 'the question survives a header error')
+  assert.equal(await ev("!document.querySelector('.top h1') && document.querySelector('.diff')?.getAttribute('aria-label') === 'Changes'"), true, 'only the failed header is removed')
+  assert.equal(await ev("window.__slotList?.isConnected && window.__slotSend?.isConnected"), true, 'the list and bar survive a header error')
+  await sameState({ text: 'Sample draft', start: 11, end: 11, focused: true }, 'the question survives a header error')
   assert.deepEqual(logs.filter((line) => line.startsWith('EXC ')), [], 'the header failure is caught in its slot')
+  await ev('document.getElementById("tab-files").click(); true')
+  assert.equal(await ev('window.__slotList.getAttribute("aria-labelledby")'), 'tab-files', 'the list responds while the header is down')
+  await ev('window.__slotSend.click(); true')
+  assert.equal(await ev('!!document.querySelector(".summary")'), true, 'the bar responds while the header is down')
+  await key('Escape', 27)
+  await until('!document.querySelector(".summary")')
   await ev('window.__restoreHeader(); window.__on.theme.forEach((fn) => fn()); true')
-  await until('document.querySelector(".top h1")?.textContent === "New head"')
+  assert.equal(await ev('document.querySelector(".top h1")?.textContent'), 'Large', 'the header recovers on the next draw')
   console.log(`PASS review-slots ${theme}`)
 }
