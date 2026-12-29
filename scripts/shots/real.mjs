@@ -2461,7 +2461,7 @@ if (process.argv[5] === 'order') {
       const shown = () => ev(`!!document.querySelector('${box} b')`)
       const text = () => ev(`(() => { const b = document.querySelector('${box}'); return b?.querySelector('b') ? [b.querySelector('b').textContent, [...b.querySelectorAll('.skills-foot button')].map((x) => x.textContent)] : null })()`)
       const over = async (sel) => { await mouse('mouseMoved', ...await ev(`(() => { const r = document.querySelector('${sel}').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()`), 1, 0); await sleep(200) }
-      const away = () => over('.big')
+      const away = () => over('[data-anchor="header.list"]')
       const load = async () => {
         await cdp('Page.reload')
         await settled("document.querySelectorAll('.diff .file').length === 8 && document.querySelector('.diff').style.opacity !== '0'")
