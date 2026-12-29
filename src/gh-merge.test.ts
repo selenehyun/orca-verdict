@@ -173,15 +173,20 @@ test('optional failures do not block and are named, over every page of checks', 
 const seen: Seen = { expectedHead: HEAD, diff: { head: HEAD, baseSha: BASE, baseRef: 'main' }, pending: null, viewer: 'me' }
 const squash = { op: 'merge' as const, method: 'SQUASH' as const, base: 'main', methods: ['MERGE', 'SQUASH', 'REBASE'] as MergeMethod[] }
 /** Presses merge while GitHub is as `at` says; `last`: the policy in the read right before the write; `states`: the PR's state in each read after the write. */
-async function press(at: { pr?: object; viewer?: string; policy?: State; last?: State; answer?: Awaited<ReturnType<Exec>>; states?: string[] } = {}, m = squash) {
+async function press(at: { pr?: object; viewer?: string; policy?: State; last?: State; stacked?: boolean; answer?: Awaited<ReturnType<Exec>>; states?: string[] } = {}, m = squash) {
   const states = at.states ?? []
   const fake = github((query) => {
     if (query.startsWith('mutation')) return at.answer ?? ok({ mergePullRequest: { pullRequest: { state: 'MERGED' } } })
+    if (query.includes('bottom: entries') && at.stacked) return ok(policy({ pr: { stack: {
+      number: 4, size: 1, baseRefName: 'main',
+      bottom: { nodes: [{ pullRequest: { baseRef: { rules: { totalCount: 0, nodes: [] } } } }] },
+      entries: { nodes: [{ position: 1, pullRequest: { number: 7, headRefOid: HEAD, state: 'OPEN', mergeable: 'MERGEABLE' } }] }
+    } } }))
     if (query.includes('viewerDefaultMergeMethod')) return ok(policy(at.policy))
     if (query.includes('mergeStateStatus')) {
       const last = policy(at.last ?? at.policy)
       if (!query.includes('baseRefName')) last.repository.pullRequest.baseRefName = ''
-      return ok(last)
+      return ok({ ...last, repository: { ...last.repository, pullRequest: { ...last.repository.pullRequest, stack: at.stacked ? { number: 4 } : null } } })
     }
     return ok(meta(fake.merges().length ? { state: states.length > 1 ? states.shift() : states[0] } : at.pr, at.viewer))
   })
@@ -197,6 +202,7 @@ test('a merge sends the head under review, the method and nothing that bypasses 
 
 test('nothing is merged when what the person saw no longer holds', async () => {
   const refused = async (code: string, at: Parameters<typeof press>[0], m?: typeof squash) => assert.deepEqual(await press(at, m), { out: code, merges: [] }, code)
+  await refused('mergeChanged', { stacked: true })
   await refused('stale', { pr: { headRefOid: 'c'.repeat(40) } })
   await refused('stale', { policy: { pr: { headRefOid: 'c'.repeat(40) } } }) // pushed between the two reads
   await refused('account', { viewer: 'other' })
@@ -228,9 +234,9 @@ test('a lost answer reads the PR again and never merges twice', async () => {
   assert.equal((await press({ answer: said({ type: 'UNPROCESSABLE', message: 'Pull Request is not mergeable' }), states: ['OPEN'] })).out, 'graphql')
 })
 
-type Tabs = { send: (tab: number, id: string) => Promise<string | undefined>; info: (tab: number, lost?: { head: string; at: number }) => Promise<MergeInfo | undefined>; merges: () => Promise<string>; land: (state?: 'CLOSED') => Promise<void>; told: () => unknown[] }
+type Tabs = { poll(i: number, uuid: string): Promise<import('./gh-model').StackMergeResult>; reply(i: number): Promise<import('./github').Applied>; reopen(i: number): Promise<void>; stack(i: number, refresh?: true): Promise<{ unread?: true; stack?: import('./gh-model').PrStack; result?: import('./gh-model').StackMergeResult }>; sendStack(i: number, id: string, stack: import('./gh-model').PrStack): Promise<import('./github').Applied | string>; phase(name: string): Promise<void>; send: (tab: number, id: string) => Promise<string | undefined>; info: (tab: number, lost?: { head: string; at: number }) => Promise<MergeInfo | undefined>; merges: () => Promise<string>; land: (state?: 'CLOSED') => Promise<void>; told: () => unknown[] }
 /** Two tabs of one PR on the real worker, with a `gh` whose merge says so (or, `lost`, times out and lands only with `land`). */
-async function twoTabs(lost: boolean, go: (tabs: Tabs) => Promise<void>, pr = {}) {
+async function twoTabs(lost: boolean, go: (tabs: Tabs) => Promise<void>, pr = {}, stacked = false) {
   const { root } = await makeRepo()
   const bin = await mkdtemp(join(tmpdir(), 'fake-gh-'))
   const log = join(bin, 'merges'), merged = join(bin, 'merged')
@@ -238,17 +244,54 @@ async function twoTabs(lost: boolean, go: (tabs: Tabs) => Promise<void>, pr = {}
   await writeFile(join(bin, 'gh'), `#!${process.execPath}
 const fs = require('fs')
 if (process.argv[2] === 'config') { process.stdout.write('me'); process.exit() }
-const { query } = JSON.parse(fs.readFileSync(0, 'utf8'))
+const input = process.argv.includes('--input') ? JSON.parse(fs.readFileSync(0, 'utf8')) : {}
+const { query, variables } = input
+const stackMode = ${stacked}
+const uuid = '630b9d5e-3f2a-4f7e-8b0c-2d5f9a8c1e42'
+const phaseFile = ${JSON.stringify(join(bin,'phase'))}
+const phase = fs.existsSync(phaseFile) ? fs.readFileSync(phaseFile, 'utf8') : ''
+const reply = (status, payload) => { process.stdout.write('HTTP/2.0 ' + status + ' Test\\nX: 1\\n\\n' + JSON.stringify(payload)); process.exit(status >= 400 ? 1 : 0) }
+if (stackMode && process.argv.at(-1).endsWith('/merge-async')) {
+  fs.appendFileSync(${JSON.stringify(log)}, 'x')
+  if (phase === 'lost') process.exit(1)
+  if (phase === 'json') { process.stdout.write('HTTP/2.0 202 Test\\nX: 1\\n\\n{'); process.exit() }
+  if (phase === 'refused') reply(422, { message: 'Validation failed' })
+  if (phase === 'draft') reply(400, { status: 'failed', details: { message: 'Draft PR' } })
+  if (phase === '404') reply(404, { message: 'Not Found' })
+  if (phase === '200') reply(200, { status: 'merged', details: { message: 'Merged', sha: ${JSON.stringify(HEAD)} } })
+  reply(phase === '409' ? 409 : 202, { status: 'pending', details: { message: 'Accepted', uuid, expected_head_sha: input.sha } })
+}
+if (stackMode && process.argv.at(-1).endsWith(uuid)) {
+  if (phase === 'poll-refused' || phase === 'unstacked') reply(200, { status: 'failed', details: { message: 'The stack changed' } })
+  if (phase === 'expired') reply(404, { message: 'Not Found' })
+  if (phase === 'offline') process.exit(1)
+  reply(200, { status: ['landed', 'final-unread'].includes(phase) ? 'merged' : 'pending', details: { message: phase, uuid } })
+}
 const say = (data) => process.stdout.write('HTTP/2.0 200 OK\\nX: 1\\n\\n' + JSON.stringify({ data }))
 const empty = { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } }
 const merged = ${JSON.stringify(merged)}, state = fs.existsSync(merged) ? fs.readFileSync(merged, 'utf8') : 'OPEN'
-if (query.startsWith('mutation')) {
+if (stackMode && query.includes('entries(first: 100)')) {
+  if (phase === 'final-unread' || phase === 'unread') process.exit(1)
+  const p = ${JSON.stringify(policy())}
+  const layers = [6, 7].map((number) => ({ position: number - 5, pullRequest: {
+    number, title: 'Cart', headRefName: 'cart/' + number, baseRefName: number === 6 ? 'main' : 'cart/6',
+    headRefOid: phase === 'pushed' ? 'c'.repeat(40) : ${JSON.stringify(HEAD)}, state: number === 7 && phase === 'closed' ? 'CLOSED' : number === 7 && phase === 'landed' ? 'MERGED' : 'OPEN',
+    mergeStateStatus: 'CLEAN', isDraft: false, isInMergeQueue: false, isMergeQueueEnabled: false
+  } }))
+  p.repository.pullRequest.stack = phase === 'unstacked' ? null : { number: 4, size: 2, baseRefName: 'main', entries: { nodes: layers } }
+  say(p)
+}
+else if (stackMode && query.includes('p6: pullRequest')) say({ viewer: { login: 'me' }, repository: { p6: { state: 'OPEN' }, p7: { state: 'OPEN' } } })
+else if (query.includes('addPullRequestReviewThreadReply')) say({ addPullRequestReviewThreadReply: { comment: {
+  id: 'C1', body: variables.body, url: 'https://github.com/o/r/pull/7#discussion_r1', author: { login: 'me' }, state: 'SUBMITTED'
+} } })
+else if (query.startsWith('mutation')) {
   fs.appendFileSync(${JSON.stringify(log)}, 'x')
   if (${lost}) process.exit(1)
   fs.writeFileSync(merged, 'MERGED')
   setTimeout(() => say({ mergePullRequest: { pullRequest: { state: 'MERGED' } } }), 200)
 }
-else if (query.includes('mergeStateStatus')) { const p = ${JSON.stringify(policy({ pr }))}; p.repository.pullRequest.state = state; say(p) }
+else if (query.includes('mergeStateStatus')) { const p = ${JSON.stringify(policy({ pr }))}; p.repository.pullRequest.state = state; p.repository.pullRequest.stack = null; say(p) }
 else { const m = ${JSON.stringify(meta())}; Object.assign(m.repository.pullRequest, { state, reviewThreads: empty, files: empty }); say(m) }
 `)
   await chmod(join(bin, 'gh'), 0o755)
@@ -272,11 +315,25 @@ else { const m = ${JSON.stringify(meta())}; Object.assign(m.repository.pullReque
       assert.deepEqual(await worker.request('prs.account', {}), { ok: true, value: 'me' })
       const tabs = [{ verdictFrame: 'first-tab-frame' }, { verdictFrame: 'second-tab-frame' }]
       const keys: string[] = []
-      for (const tab of tabs) {
+      const load = async (i: number) => {
+        const tab = tabs[i]!
         await worker.request('review.bind', { ...tab, id: review.id, title: review.title, findingIds: [], tags: await tagsOf(file) }, editor)
-        keys.push((await worker.request('gh.load', { ...tab, github }, editor) as GhLoad).key)
+        const target = stacked && i ? { ...github, number: 6, url: 'https://github.com/o/r/pull/6' } : github
+        keys[i] = (await worker.request('gh.load', { ...tab, github: target }, editor) as GhLoad).key
       }
+      await load(0)
+      await load(1)
       await go({
+        reopen: async (i) => {
+          tabs[i] = { verdictFrame: `reopened-tab-${i}` }
+          await load(i)
+        },
+        poll: (i, uuid) => worker.request('gh.stackPoll', { ...tabs[i]!, key: keys[i]!, uuid }, editor),
+        stack: (i, refresh) => worker.request('gh.stack', { ...tabs[i]!, key: keys[i]!, ...(refresh ? { refresh } : {}) }, editor),
+        reply: (i) => worker.request('gh.mutate', { ...tabs[i]!, key: keys[i]!, id: 'reply', ...seen,
+          mutation: { op: 'reply', threadId: 'T1', body: 'Still reviewing this.' } }, editor),
+        phase: (name) => writeFile(join(bin, 'phase'), name),
+        sendStack: (i, id, stack) => worker.request('gh.mutate', { ...tabs[i]!, key: keys[i]!, id, ...seen, mutation: { op: 'mergeStack', stack } }, editor).catch((e: Error) => /gh\.err\.\w+/.exec(e.message)?.[0] ?? e.message),
         send: (i, id) => worker.request('gh.mutate', { ...tabs[i]!, key: keys[i]!, id, ...seen, mutation: squash }, editor).then(() => 'merged', (e: Error) => /gh\.err\.\w+/.exec(e.message)?.[0]),
         info: async (i, lost) => (await worker.request('gh.mergeInfo', { ...tabs[i]!, key: keys[i]!, ...(lost ? { lost } : {}) }, editor)).info,
         merges: () => readFile(log, 'utf8'),
@@ -378,3 +435,37 @@ test('a merge lost long ago, or of another head, locks nothing', () => twoTabs(f
   assert.equal((await info(0, { head: 'c'.repeat(40), at: Date.now() }))?.block, undefined)
   assert.equal((await info(0, { head: HEAD, at: Date.now() - 600_000 }))?.block, undefined)
 }))
+
+test('the sending tab can read a refusal after another tab reads the list and the stack is gone', () => twoTabs(false, async ({ stack, poll, sendStack, reply, phase, merges }) => {
+  const upper = (await stack(0)).stack!
+  await phase('409')
+  const accepted = await sendStack(0, 'stack-1', upper)
+  assert.ok(typeof accepted === 'object' && accepted.stackResult?.existing)
+  const uuid = accepted.stackResult.uuid!
+  await phase('poll-refused')
+  assert.equal('result' in await stack(1), false)
+  assert.equal((await reply(1)).saved?.comments?.[0]?.body, 'Still reviewing this.')
+  assert.deepEqual(await poll(0, uuid), { status: 'failed', message: 'The stack changed' })
+  await phase('unstacked')
+  assert.deepEqual(await stack(0), {})
+  assert.deepEqual(await poll(0, uuid), { status: 'failed', message: 'The stack changed' })
+  assert.equal(await merges(), 'x')
+}, {}, true))
+
+test('worker reports final async merge answers and holds broken or lost answers', async () => {
+  for (const [answer, expected] of [
+    ['404', 'gh.err.notFound'], ['refused', 'gh.err.invalid'],
+    ['draft', { status: 'failed', message: 'Draft PR' }], ['200', { status: 'merged' }],
+    ['202', { status: 'pending', uuid: '630b9d5e-3f2a-4f7e-8b0c-2d5f9a8c1e42' }],
+    ['json', { status: 'unknown' }], ['lost', { status: 'unknown' }]
+  ] as const) {
+    await twoTabs(false, async ({ stack, sendStack, phase, merges }) => {
+      const upper = (await stack(0)).stack!
+      await phase(answer)
+      const result = await sendStack(0, 'first', upper)
+      assert.deepEqual(typeof result === 'string' ? result : result.stackResult, expected)
+      assert.equal('result' in await stack(1), false)
+      assert.equal(await merges(), 'x')
+    }, {}, true)
+  }
+})

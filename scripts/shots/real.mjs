@@ -890,12 +890,21 @@ if (process.argv[5] === 'pr-read-state') {
   const tab = '[data-anchor="tab.conversation"]'
   const status = '#list-panel .gh-sub[data-say]'
   await until(`!!window.__failPr && !!document.querySelector('${tab}')`)
-  await ev(`document.querySelector('${tab}').click()`)
+  // A later draw can replace the live region while the PR read is still held.
+  await ev(`{
+    window.__prAnnouncements = []
+    new MutationObserver((changes) => {
+      for (const { addedNodes } of changes) for (const node of addedNodes)
+        if (node.dataset?.kind === 'drawn') window.__prAnnouncements.push(node.textContent.split(' · '))
+    }).observe(document.querySelector('.question-status'), { childList: true })
+    document.querySelector('${tab}').click()
+  }`)
   const checkStatus = async (text) => {
     await until(`document.querySelector('${status}')?.textContent === ${JSON.stringify(text)}`)
     assert.deepEqual(await ev(`[...document.querySelectorAll('${status}')].map(x => [x.dataset.say, x.textContent])`), [['', text]])
-    await until(`document.querySelector('.question-status [data-kind="drawn"]')?.textContent?.split(' · ').includes(${JSON.stringify(text)})`)
-    assert.equal(await ev(`document.querySelector('.question-status [data-kind="drawn"]').textContent.split(' · ').includes('true')`), false)
+    const said = `window.__prAnnouncements.find((parts) => parts.includes(${JSON.stringify(text)}))`
+    await until(`!!${said}`)
+    assert.equal(await ev(`${said}.includes('true')`), false)
   }
   await checkStatus('GitHub: loading the PR…')
   const shot = async (name) => {
@@ -9827,6 +9836,11 @@ if (process.argv[5] === 'finding-ask') {
 }
 // GitHub sync scenes (GH=remote node real.mjs quiet sandbox-pr1 unified gh <scene>): the recorded
 // verdict-sandbox PR replayed by gh-stub.js, driven with trusted input; each scene saves .shots/gh-<scene>-*.png.
+if (process.argv[5] === 'stack-review') {
+  await (await import('./stack-scene.mjs')).scene({ ev, cdp, conversation, sleep, OUT, mode })
+  ws.close()
+  process.exit(0)
+}
 if (process.argv[5] === 'gh') {
   const fs = await import('node:fs')
   const scene = process.argv[6]
