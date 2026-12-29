@@ -559,7 +559,8 @@ async function ask(spot: Spot, want: Listing['want'], { list, peek, apart = list
   const complete = end?.state === 'found' || end?.state === 'unknown'
     ? !end.stopped && (end.state === 'found' || end.limit)
     : end?.state === 'none' || end?.state === 'library'
-  if (complete && review && sidesOf(review)?.head === sidesOf(l.source)?.head) {
+  const open = review && sidesOf(review), searched = sidesOf(l.source)
+  if (complete && open && searched && open.base === searched.base && open.head === searched.head) {
     searchReads++
     seekReach()
   }

@@ -234,7 +234,7 @@ export async function scene({ ev, cdp, key, sleep, OUT, logs, mode, name }) {
 
   const to = (sha) => ev(`(() => { const r = JSON.parse(__text); r.github.headSha = '${sha}'.repeat(40); __replace(JSON.stringify(r)); return __asked.length })()`)
   // A definition can lead to usages as part of the same F12 search.
-  for (const [sha, outcome] of [['3', 'stopped'], ['2', 'head'], ['e', 'complete'], ['4', 'limit'], ['f', 'cancel'], ['1', 'fail']]) {
+  for (const [sha, outcome] of [['7', 'base'], ['3', 'stopped'], ['2', 'head'], ['e', 'complete'], ['4', 'limit'], ['f', 'cancel'], ['1', 'fail']]) {
     await ev(`window.__missing = true; window.__waitForUsages = true; window.__hold = undefined
       window.__holdReader = input => __waitForUsages && !input.quiet && input.want === 'usages' && input.spot.word === 'taxFor'
       window.__answer = (input, answer) => {
@@ -243,7 +243,7 @@ export async function scene({ ev, cdp, key, sleep, OUT, logs, mode, name }) {
         if (input.want === 'type') return { state: 'unknown' }
         if (input.want === 'definition') return { state: 'found', self: true }
         if ('${outcome}' === 'fail') throw new Error('the usages search failed')
-        if ('${outcome}' === 'head') return
+        if (['base', 'head'].includes('${outcome}')) return
         if ('${outcome}' === 'stopped') return { ...answer, limit: true, stopped: true }
         __missing = false
         if ('${outcome}' === 'limit') return { ...answer, limit: true }
@@ -279,8 +279,14 @@ export async function scene({ ev, cdp, key, sleep, OUT, logs, mode, name }) {
     await sleep(1300)
     assert.equal(await comparisons(), 1, 'the definition answer does not restart comparison while usages are pending')
     const completes = outcome === 'complete' || outcome === 'limit'
-    if (outcome === 'head') {
-      const from = await to('5')
+    const changedSide = outcome === 'base' || outcome === 'head'
+    if (changedSide) {
+      const from = outcome === 'head' ? await to('5') : await ev(`(() => {
+        const r = JSON.parse(__text)
+        r.github.mergeBase = '6'.repeat(40)
+        __replace(JSON.stringify(r))
+        return __asked.length
+      })()`)
       await wait(`__asked.slice(${from}).some(x => x.input.now?.path === 'src/tax.ts' && !x.open)`)
     }
     if (outcome === 'cancel') {
@@ -296,7 +302,7 @@ export async function scene({ ev, cdp, key, sleep, OUT, logs, mode, name }) {
       }
     }
     await sleep(1300)
-    assert.equal(await comparisons(), completes || outcome === 'head' ? 2 : 1, `comparison count after a ${outcome} search`)
+    assert.equal(await comparisons(), completes || changedSide ? 2 : 1, `comparison count after a ${outcome} search`)
     await key('Escape', 'Escape')
   }
   await ev('window.__answer = window.__holdReader = undefined, true')
