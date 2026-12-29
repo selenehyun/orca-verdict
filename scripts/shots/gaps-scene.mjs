@@ -621,6 +621,10 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
     const top = (side, text) => all(side).find((x) => x.textContent.replaceAll('\\u00a0', ' ').includes(text))?.getBoundingClientRect().top
     const near = (sel, y) => y === undefined || [...s.querySelectorAll(sel)].some((x) => Math.abs(x.getBoundingClientRect().top - y) < 2)
     const box = s.querySelector('[data-anchor="gap.${path}.${k}.all"]').parentElement
+    window.addEventListener('pointerdown', (e) => {
+      const rect = box.getBoundingClientRect()
+      window.__gapGrip = e.clientY - (${which === 'top'} ? rect.top : rect.bottom)
+    }, { once: true, capture: true })
     const bar = (x) => Number(s.querySelector('[data-anchor="gap.${path}.${k}.' + x + '"]').ariaValueNow)
     const look = () => {
       if (window.__frames !== frames) return
@@ -654,7 +658,8 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
     const frames = await ev('(() => { const x = __frames; window.__frames = 0; return x })()')
     if (!hold) await letGo([x, y + places.at(-1)])
     assert.deepEqual(frames.filter((x) => x.torn), [], `${name}: torn frames`)
-    const [grip, other] = [frames[0].at - frames[0].edge, (await open(k, path))[which === 'top' ? 1 : 0]]
+    const [grip, other] = [await ev('window.__gapGrip'), (await open(k, path))[which === 'top' ? 1 : 0]]
+    assert.ok(Number.isFinite(grip), `${name}: the pointer took the edge`)
     const high = heights.get(path + k) ?? []
     const size = high.length
     const far = frames.map(({ at, edge, n, view }) => {
@@ -670,9 +675,15 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
     return frames
   }
   /** Notes how high each line of a gap is, while all of it is open. */
-  const measure = async (path, k, from, size) => {
+  const measure = async (path, k, size) => {
     await press(path, k)
-    heights.set(path + k, await ev(`(() => { const y = new Map([...${section(path)}.querySelectorAll('.editor.modified .margin .line-numbers')].map((x) => [Number(x.textContent), x.getBoundingClientRect().top])); return Array.from({ length: ${size} }, (_, i) => y.get(${from} + i + 1) - y.get(${from} + i)) })()`))
+    heights.set(path + k, await ev(`import('/vendor/monaco/monaco.js').then(({ editor }) => {
+      const ed = editor.getDiffEditors().find((x) => ${section(path)}.contains(x.getContainerDomNode())).getModifiedEditor()
+      const label = document.querySelector('[data-anchor="gap.${path}.${k}.all"]').ariaLabel
+      const header = ed.getModel().getLinesContent().indexOf(label) + 1
+      if (!header) throw new Error('Cannot measure the opened gap: ' + label)
+      return Array.from({ length: ${size} }, (_, i) => ed.getTopForLineNumber(header + i + 2) - ed.getTopForLineNumber(header + i + 1))
+    })`))
     assert.ok(heights.get(path + k).every((x) => x >= row), 'every line measured')
     await press(path, k)
   }
@@ -682,7 +693,7 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
     await sleep(300)
     for (let i = 0; i < 3; i++) { await ev(`(() => { const d = document.querySelector('main.diff'); d.scrollTop += document.querySelector('[data-anchor="gap.${file}.${k}.all"]').getBoundingClientRect().top - ${y} })()`); await sleep(150) }
   }
-  await measure(file, 2, 27, 53)
+  await measure(file, 2, 53)
   if (split) assert.ok(heights.get(file + 2).some((x) => x > row), 'some lines wrap')
   const down = await follow('upper edge, slow, down and back', 'top', steps(9, 2, 6), { side: split ? 'original' : 'modified' })
   assert.ok(new Set(down.map((x) => x.n)).size >= 6, 'line by line')
@@ -701,6 +712,9 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
   await follow('upper edge, back over the start', 'top', steps(-20, 2, -20))
   assert.deepEqual(await fits(), [0, 0])
   // The lower edge leaves the code below it where it is: the page scrolls instead, also where it has nothing left to scroll.
+  // A shorter viewport can take width for a scrollbar. Measure wrapping at this height too.
+  await rowTo(900, 600)
+  await measure(file, 2, 53)
   await rowTo(900, 600)
   const up = await follow('lower edge, slow, up and back', 'bottom', steps(-9, -2, -6))
   assert.equal(new Set(up.map((x) => Math.round(x.below))).size, 1, 'the code below stands still')
@@ -829,8 +843,16 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
   assert.deepEqual(await ev(`[...${section(file)}.querySelectorAll('.plus, .minus')].slice(0, 2).map((x) => x.textContent).sort()`), ['+4', '−3'])
   // Its history is asked about by the number the line had.
   await ev("window.__of = []; window.__handlers['history.find'] = async (input) => (__of.push(input.line), { rows: [] })")
+  const reserve = await ev(`import('/vendor/monaco/monaco.js').then(({ editor }) => {
+    const ed = editor.getDiffEditors().find((x) => ${section(file)}.contains(x.getContainerDomNode())).getModifiedEditor()
+    const lineNumber = ed.getModel().getLinesContent().findIndex((line) => line.includes("post('/reserve'")) + 1
+    if (!lineNumber) return false
+    ed.setPosition({ lineNumber, column: 1 })
+    ed.focus()
+    return true
+  })`)
+  assert.ok(reserve, 'the opened line can take the keyboard')
   for (let i = 0; i < 5 && !(await ev('__of.length')); i++) { // the new card can still move the lines
-    await click(...await at("post('/reserve'"))
     await sleep(400)
     await key('t', 'KeyT')
     await sleep(600)
@@ -840,7 +862,7 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
 
   // A card stands on a line of the gap: the edge passes it as one high line, and it is under the pointer again behind it.
   for (let i = 0; i < 2; i++) { await ev(`document.querySelector('[data-anchor="gap.${file}.2.${i ? 'bottom' : 'top'}"]').focus()`); await type('Home') }
-  await measure(file, 2, 27, 53)
+  await measure(file, 2, 53)
   assert.ok(heights.get(file + 2)[4] > 3 * row, 'the card counts with its line')
   const card = heights.get(file + 2).slice(0, 9).reduce((a, b) => a + b, 0) / row
   await follow('upper edge over a card and back', 'top', steps(card, 0.5, card))
