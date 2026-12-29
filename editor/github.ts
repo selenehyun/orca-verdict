@@ -21,7 +21,7 @@ import { appear } from './appear'
 import { diskTags, held } from './sync'
 import { FoldArrow } from './icons'
 import { Btn, drawOver, Own, type ReactElement, type ReactNode } from './ui'
-import { cloneElement, createElement as jsx, Fragment, isValidElement, type MouseEvent as ReactMouseEvent, type ToggleEvent } from '../vendor/react/react.js'
+import { cloneElement, createElement as jsx, Fragment, isValidElement, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type ToggleEvent } from '../vendor/react/react.js'
 import { createPortal, createRoot, flushSync } from '../vendor/react/react-dom.js'
 import { Button } from '../vendor/orca-ui/orca-ui.js'
 import { AgentDisclosure, Effort, LaunchButton, Launcher, PickerLoading, PickerRow, PickerView, WelcomeAgent, WelcomeGitHub, WelcomeKeys } from './launcher'
@@ -395,7 +395,7 @@ export function markdownView({ jump, diagrams, paths, cardId, link, compact, sum
     const inline = (nodes: Inline[]) => inlineNodes(nodes, jump, paths, said, doc, old)
     const sub = (nested: Block) => render(nested, old)
     const mermaid = b.kind === 'code' && b.lang.toLowerCase() === 'mermaid'
-    if (mermaid && diagrams && !doc) return renderDiagram(b.text, jump, paths)
+    if (mermaid && diagrams && !doc) return jsx(Diagram, { source: b.text, jump, paths })
     if (b.kind === 'code') {
       const key = cardId && `${cardId}.${codeIndex++}`
       const syntax = b.lang === 'suggestion' || compact ? undefined : syntaxLanguage(b.lang)
@@ -407,9 +407,8 @@ export function markdownView({ jump, diagrams, paths, cardId, link, compact, sum
             summary ? null : jsx(Btn, { className: 'btn sm', 'data-anchor': key && `copy.${key}`, onClick: () => copyText(b.text) }, t('gh.copy'))),
           jsx('pre', {}, code))
       if (!mermaid || !(said || doc) || (doc && !diagramSource(b.text, true))) return el
-      const slot = h('div')
-      const diagram = renderDiagram(b.text, undefined, undefined, { key: key ?? `${prefix}${codeIndex++}`, code: slot, compact })
-      return jsx(Fragment, null, diagram, createPortal(el, slot))
+      const id = key ?? `${prefix}${codeIndex++}`
+      return jsx(Diagram, { source: b.text, said: { key: id, code: el, compact } })
     }
     if (b.kind === 'literal') return jsx('p', { className: 'md-literal' }, b.text)
     if (b.kind === 'frontMatter') return jsx('pre', { className: 'md-front-matter' }, jsx('code', {}, b.text))
@@ -548,124 +547,125 @@ async function drawDiagram(key: string, source: string, theme: 'dark' | 'default
   drawings.set(key, drawn)
 }
 
-/** `said`: the diagram is in a GitHub comment, with its code as other code there. It is drawn once near the screen; what cannot be is plain code. */
-function renderDiagram(source: string, jump?: Jump, paths?: ReadonlySet<string>, said?: { key: string; code: HTMLElement; compact?: boolean }) {
-  const code = said ? said.code : h('pre', {}, h('code', {}, ...(jump
-    ? refParts(source, mermaidSourceRefs(source, paths), ref => btn(ref.text, { class: 'link inline answer-ref' }, () => jump(ref.path, ref.line, ref.pathHint)))
-    : [source])))
-  const image = h('div', { class: 'diagram-image', hidden: true })
-  const toggle = h('button', { type: 'button', class: 'btn sm', hidden: true, 'data-anchor': said && `diagram.${said.key}` }, t('diagram.source'))
-  const box = h('figure', { class: 'answer-diagram' }, image, code, toggle)
-  const error = h('figcaption', { role: 'status', hidden: true }, t('diagram.error'))
-  box.append(error)
-  if (said?.compact) toggle.remove()
-  let retired = false
-  let showSource = !!said && sourceShown.has(said.key)
-  const display = () => {
-    box.classList.toggle('drawn', !toggle.hidden)
-    image.hidden = showSource || toggle.hidden
-    code.hidden = !image.hidden
-    toggle.textContent = t(showSource ? 'diagram.picture' : 'diagram.source')
-  }
-  toggle.onclick = () => {
-    showSource = !showSource
-    if (said) showSource ? sourceShown.add(said.key) : sourceShown.delete(said.key)
-    display()
-  }
-  const fail = () => {
-    if (retired) return
-    error.hidden = !!said
-    toggle.hidden = true
-    display()
-  }
-
-  function show(svg: string) {
-    // The same diagram can be on the page twice: each has its own ids, which its styles and arrow heads go by.
-    const id = /\bid="(verdict-diagram-\d+)"/.exec(svg)![1]!
-    const doc = new DOMParser().parseFromString(svg.replaceAll(id, `verdict-diagram-${nextId++}`), 'image/svg+xml')
-    const graphic = doc.documentElement
-    if (jump) {
-      const link = (label: Element, { path, line, pathHint }: ReturnType<typeof diagramRefs>[number]) => {
-        label.classList.add('diagram-ref')
-        label.setAttribute('role', 'link')
-        label.setAttribute('tabindex', '0')
-        label.addEventListener('click', () => jump(path, line, pathHint))
-        label.addEventListener('keydown', (event) => {
-          if ((event as KeyboardEvent).key === 'Enter') jump(path, line, pathHint)
+function diagramGraphic(svg: string, jump?: Jump, paths?: ReadonlySet<string>) {
+  // The same diagram can be on the page twice: each has its own ids, which its styles and arrow heads go by.
+  const id = /\bid="(verdict-diagram-\d+)"/.exec(svg)![1]!
+  const doc = new DOMParser().parseFromString(svg.replaceAll(id, `verdict-diagram-${nextId++}`), 'image/svg+xml')
+  const graphic = doc.documentElement
+  if (jump) {
+    const link = (label: Element, { path, line, pathHint }: ReturnType<typeof diagramRefs>[number]) => {
+      label.classList.add('diagram-ref')
+      label.setAttribute('role', 'link')
+      label.setAttribute('tabindex', '0')
+      label.addEventListener('click', () => jump(path, line, pathHint))
+      label.addEventListener('keydown', (event) => {
+        if ((event as KeyboardEvent).key === 'Enter') jump(path, line, pathHint)
+      })
+    }
+    for (const label of graphic.querySelectorAll('.node text, text.nodeLabel, text.messageText, text.noteText, text.actor, .label text')) {
+      const rows = [...label.querySelectorAll('tspan.text-outer-tspan')]
+      const cited = (rows.length ? rows : [label]).map((row) => ({ row, refs: diagramRefs(row.textContent ?? '', paths) }))
+      const refs = cited.flatMap((entry) => entry.refs)
+      if (refs.length === 1) link(label, refs[0])
+      else if (refs.length > 1) for (const { row, refs } of cited) {
+        const text = row.textContent ?? ''
+        let end = 0
+        const spans = refs.flatMap((ref) => {
+          const start = text.indexOf(ref.text, end)
+          const before = text.slice(end, start)
+          end = start + ref.text.length
+          const target = doc.createElementNS(graphic.namespaceURI, 'tspan')
+          target.textContent = ref.text
+          link(target, ref)
+          return [before, target]
         })
-      }
-      for (const label of graphic.querySelectorAll('.node text, text.nodeLabel, text.messageText, text.noteText, text.actor, .label text')) {
-        const rows = [...label.querySelectorAll('tspan.text-outer-tspan')]
-        const cited = (rows.length ? rows : [label]).map((row) => ({ row, refs: diagramRefs(row.textContent ?? '', paths) }))
-        const refs = cited.flatMap((entry) => entry.refs)
-        if (refs.length === 1) link(label, refs[0])
-        else if (refs.length > 1) for (const { row, refs } of cited) {
-          const text = row.textContent ?? ''
-          let end = 0
-          const spans = refs.flatMap((ref) => {
-            const start = text.indexOf(ref.text, end)
-            const before = text.slice(end, start)
-            end = start + ref.text.length
-            const target = doc.createElementNS(graphic.namespaceURI, 'tspan')
-            target.textContent = ref.text
-            link(target, ref)
-            return [before, target]
-          })
-          row.replaceChildren(...spans, text.slice(end))
-        }
+        row.replaceChildren(...spans, text.slice(end))
       }
     }
-    // Inside the code Monaco hears this too, and fails on an SVG element; the names go by click and Enter.
-    graphic.addEventListener('mouseup', (event) => event.stopPropagation())
-    image.replaceChildren(graphic)
-    error.hidden = true
-    toggle.hidden = false
-    display()
   }
+  // Inside the code Monaco hears this too, and fails on an SVG element; the names go by click and Enter.
+  graphic.addEventListener('mouseup', (event) => event.stopPropagation())
+  return graphic
+}
+
+/** `said`: the diagram is in a GitHub comment, with its code as other code there. It is drawn once near the screen; what cannot be is plain code. */
+function Diagram({ source, jump, paths, said }: { source: string; jump?: Jump; paths?: ReadonlySet<string>; said?: { key: string; code: ReactElement; compact?: boolean } }) {
+  const box = useRef<HTMLElement>(null)
+  const image = useRef<HTMLDivElement>(null)
+  const comment = !!said
   const now = () => {
-    const theme: 'dark' | 'default' = document.documentElement.classList.contains('dark') ? 'dark' : 'default'
-    return { theme, key: `${theme} ${!!said} ${source}` }
+    const theme = document.documentElement.classList.contains('dark') ? 'dark' : 'default'
+    return { theme, key: `${theme} ${comment} ${source}` } as const
   }
-  const place = () => {
-    if (retired) return
-    const svg = drawings.get(now().key)
-    if (svg !== undefined) svg ? show(svg) : fail() // undefined: the theme changed meanwhile, and that draws again
-  }
-  const draw = async () => {
-    const { theme, key } = now()
-    await drawDiagram(key, source, theme, !!said)
-  }
-  if (said) nearPicture.set(box, () => {
-    queue = queue.then(async () => {
-      await new Promise((go) => setTimeout(go)) // presses and scrolling go first
-      if (retired) return
-      const { top, bottom } = box.getBoundingClientRect()
-      // Pictures drawn above have moved it away, or its card is gone.
-      if (!box.getClientRects().length || bottom < -400 || top > innerHeight + 400) return pictureSeen.observe(box)
-      await draw()
-      if (retired) return
-      if (!drawings.has(now().key)) return pictureSeen.observe(box)
-      drawings.get(now().key) ? drawLate(box, place) : place()
-    }).catch(() => {}) // quiet: the code is there
-  })
-  else nearPicture.set(box, () => redraw())
-  const redraw = () => {
-    if (drawings.has(now().key)) place()
-    else if (said) pictureSeen.observe(box)
-    else queue = queue.then(async () => {
-      if (retired || !box.isConnected) return
-      if (drawingBoard.getClientRects().length) await draw() // not the box: Monaco hides a card outside its visible part too
-      if (!retired) drawings.has(now().key) ? place() : pictureSeen.observe(box)
-    }).catch(fail)
-  }
-  redrawDiagrams.set(box, redraw)
-  redraw()
-  return jsx(Own, { el: box, onRemove: () => {
-    retired = true
-    pictureSeen.unobserve(box)
-    nearPicture.delete(box)
-    redrawDiagrams.delete(box)
-  } })
+  const [svg, setSvg] = useState(() => drawings.get(now().key))
+  const [showSource, setShowSource] = useState(() => !!said && sourceShown.has(said.key))
+  const drawn = !!svg
+  const picture = drawn && !showSource
+
+  useLayoutEffect(() => {
+    if (svg) image.current!.replaceChildren(diagramGraphic(svg, jump, paths))
+  }, [svg, jump, paths])
+
+  useLayoutEffect(() => {
+    const el = box.current!
+    let retired = false
+    // The new height must be committed inside drawLate while it still holds the reading place.
+    const present = (result: string | null) => {
+      if (!retired) flushSync(() => setSvg(result))
+    }
+    const place = () => {
+      const result = drawings.get(now().key)
+      if (result !== undefined) present(result) // otherwise the theme changed meanwhile, and that draws again
+    }
+    const draw = async () => {
+      const { theme, key } = now()
+      await drawDiagram(key, source, theme, comment)
+    }
+    if (comment) nearPicture.set(el, () => {
+      queue = queue.then(async () => {
+        await new Promise((go) => setTimeout(go)) // presses and scrolling go first
+        if (retired) return
+        const { top, bottom } = el.getBoundingClientRect()
+        // Pictures drawn above have moved it away, or its card is gone.
+        if (!el.getClientRects().length || bottom < -400 || top > innerHeight + 400) return pictureSeen.observe(el)
+        await draw()
+        if (retired) return
+        if (!drawings.has(now().key)) return pictureSeen.observe(el)
+        drawings.get(now().key) ? drawLate(el, place) : place()
+      }).catch(() => {}) // quiet: the code is there
+    })
+    else nearPicture.set(el, () => redraw())
+    const redraw = () => {
+      if (drawings.has(now().key)) place()
+      else if (comment) pictureSeen.observe(el)
+      else queue = queue.then(async () => {
+        if (retired || !el.isConnected) return
+        if (drawingBoard.getClientRects().length) await draw() // not the box: Monaco can hide a card outside its visible part
+        if (!retired) drawings.has(now().key) ? place() : pictureSeen.observe(el)
+      }).catch(() => present(null))
+    }
+    redrawDiagrams.set(el, redraw)
+    if (!drawings.has(now().key)) redraw()
+    return () => {
+      retired = true
+      pictureSeen.unobserve(el)
+      nearPicture.delete(el)
+      redrawDiagrams.delete(el)
+    }
+  }, [source, comment])
+
+  const code = said ? jsx('div', { hidden: picture }, said.code) : jsx('pre', { hidden: picture }, jsx('code', {}, ...(jump
+    ? refParts(source, mermaidSourceRefs(source, paths), ref => answerRef(ref.text, () => jump(ref.path, ref.line, ref.pathHint)))
+    : [source])))
+  return jsx('figure', { className: drawn ? 'answer-diagram drawn' : 'answer-diagram', ref: box },
+    jsx('div', { className: 'diagram-image', hidden: !picture, ref: image }),
+    code,
+    said?.compact ? null : jsx('button', { type: 'button', className: 'btn sm', hidden: !drawn, 'data-anchor': said && `diagram.${said.key}`, onClick: () => {
+      const next = !showSource
+      if (said) next ? sourceShown.add(said.key) : sourceShown.delete(said.key)
+      setShowSource(next)
+    } }, t(showSource ? 'diagram.picture' : 'diagram.source')),
+    jsx('figcaption', { role: 'status', hidden: !!said || svg !== null }, t('diagram.error')))
 }
 
 // ---- state ----

@@ -5,13 +5,13 @@
 // asks the editor (PanelHost) to focus, decide and scroll; the document is never touched here. Its width
 // lives in orca.storage; "seen" is the editor's opened files.
 import { createRef, type CSSProperties, Fragment, type PointerEvent as Press, type ReactNode, useLayoutEffect } from '../../vendor/react/react.js'
-import { createRoot, flushSync, type Root } from '../../vendor/react/react-dom.js'
 import { type countsOf, type Finding, type Review, levelOf } from '../../src/format'
 import { inPopup } from '../../src/cursor/geometry'
 import { t, text as textOf } from '../../src/i18n'
 import { FoldArrow } from '../icons'
 import { store } from '../pending'
 import { bulkIds, cleanFiles, groupTargets, latestAgentAnswer, listTitle, panelModel, panelTurns, rowAt, stepRow, undecidedAfter, TURN_GLYPH, type Group, type PanelModel, type SevSection, type Turn } from '../../src/panel-model'
+import { drawSlot } from '../review-root'
 
 // The left panel's CSS (v5). Colours from --orca-* and the editor's --sev-* / --focus; the 3px severity
 // stripe on each row is the same colour as the open card's left rail.
@@ -187,7 +187,6 @@ let inviteWaits = false
 const openFolds: Record<string, boolean | undefined> = {}
 
 let at: HTMLElement
-let root: Root | undefined
 let made = 0
 const panel = createRef<HTMLElement>()
 const head = createRef<HTMLDivElement>()
@@ -249,9 +248,9 @@ function paint(r: Review, handoff = r.handoff) {
   const tab = host!.tab()
   const files = host!.files()
   // Each list keeps its own place while another one shows.
-  if (shownTab && shownTab !== tab) scrolls[shownTab] = list.current!.scrollTop
+  if (shownTab && shownTab !== tab && list.current) scrolls[shownTab] = list.current.scrollTop
   if (shownTab === 'files' && shownTab !== tab) inviteLeft = inviteRoom()
-  let scroll = shownTab && shownTab !== tab ? scrolls[tab] ?? 0 : list.current?.scrollTop ?? 0
+  let scroll = shownTab === tab ? list.current?.scrollTop ?? 0 : scrolls[tab] ?? 0
   const places = tab === 'findings' ? host!.behavior?.() ?? [] : []
   const behaviorReason = tab === 'findings' ? host!.behaviorReason?.() : undefined
   const draw = ++made
@@ -270,7 +269,7 @@ function paint(r: Review, handoff = r.handoff) {
     // goes or shrinks leaves its room until then; further down, the scroll makes up for it. One that goes while the pointer is on it
     // leaves none: no row is under the pointer, and the empty room would look like lost files.
     const onBox = !!list.current?.querySelector('.invite:not(:empty):hover') // empty: only the room it left
-    const hold = shownTab === tab && scroll <= was && list.current!.matches(':hover') && (!!wanted || !onBox)
+    const hold = shownTab === tab && scroll <= was && !!list.current?.matches(':hover') && (!!wanted || !onBox)
     const onRows = hold && !onBox
     inviteWaits = hold && !was && !!wanted
     content = <Fragment key={draw}>
@@ -300,8 +299,12 @@ function paint(r: Review, handoff = r.handoff) {
     )}
     <CleanFiles r={r} />
   </Fragment>
-  root ??= createRoot(at)
-  flushSync(() => root!.render(<Panel draw={draw} tab={tab} changed={places.length > 0} kept={kept} top={<Tabs r={r} cur={tab} talk={talk} />} foot={<Coverage files={files} pr={!!r.github} />}>{content}</Panel>))
+  drawSlot(at, <Panel draw={draw} tab={tab} changed={places.length > 0} kept={kept} top={<Tabs r={r} cur={tab} talk={talk} />} foot={<Coverage files={files} pr={!!r.github} />}>{content}</Panel>)
+  if (!list.current) {
+    scrolls[tab] = scroll
+    shownTab = undefined
+    return
+  }
   settle()
   if (tab !== 'conversation' || shownTab !== tab) list.current!.scrollTop = scroll
   shownTab = tab
@@ -311,9 +314,16 @@ function paint(r: Review, handoff = r.handoff) {
 function Panel({ draw, tab, changed, kept, top, foot, children }: { draw: number; tab: ListTab; changed: boolean; /** The conversation's element, which conversation.ts keeps: the list's only child then. */ kept?: HTMLElement; top: ReactNode; foot: ReactNode; children: ReactNode }) {
   useLayoutEffect(() => {
     // Not React's onPointerLeave: it goes by the element the pointer was on, which a redraw may have taken away.
-    list.current!.addEventListener('pointerleave', () => inviteWaits && host?.render())
+    const rows = list.current!
+    const leave = () => inviteWaits && host?.render()
+    rows.addEventListener('pointerleave', leave)
     // The width shown (the narrow-editor cap may hold it under the saved one), also after the window alone changed. 0: hidden.
-    new ResizeObserver(() => ((w) => w && handle.current!.setAttribute('aria-valuenow', String(w)))(Math.round(panel.current!.getBoundingClientRect().width))).observe(panel.current!)
+    const size = new ResizeObserver(() => ((w) => w && handle.current!.setAttribute('aria-valuenow', String(w)))(Math.round(panel.current!.getBoundingClientRect().width)))
+    size.observe(panel.current!)
+    return () => {
+      rows.removeEventListener('pointerleave', leave)
+      size.disconnect()
+    }
   }, [])
   // Here, not in a component inside the list: that one's effect would run before `list` is set at the first draw.
   useLayoutEffect(() => {

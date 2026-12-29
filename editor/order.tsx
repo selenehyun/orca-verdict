@@ -2,7 +2,6 @@
 // The review order: its line of steps and its map above the diff, and the groups of the files tab.
 import type { PluginRequestInput } from 'orca'
 import { createRef, type CSSProperties, Fragment, type ReactNode } from '../vendor/react/react.js'
-import { createRoot, flushSync, type Root } from '../vendor/react/react-dom.js'
 import type { Review } from '../src/format'
 import { codeOf, locale, t } from '../src/i18n'
 import { bundlesOf, byReason, guidedReason, guideOrder, type OrderStep, readFirst, requestOrder, restoreReviewOrder, type ReviewOrder, type ReviewRule, ruleOrder, skimmed } from '../src/panel-model'
@@ -11,6 +10,7 @@ import { FoldArrow } from './icons'
 import { changedPlaces, cursor, diffEl, restore } from './main'
 import type { FileRow } from './panel/panel'
 import { frameRequest, onFrame, sent, store, tab } from './pending'
+import { drawSlot } from './review-root'
 
 const GUIDE_KEY = 'verdict.reviewOrder.guide'
 const MAP_BOXES = 3
@@ -34,7 +34,6 @@ export function mountReviewOrder(slot: HTMLElement, host: {
   map(): { open: boolean; scroll: number } | undefined
   storeMap(open: boolean, scroll: number): void
 }) {
-  let root: Root | undefined
   let made = 0
   const toggle = createRef<HTMLButtonElement>()
   const clip = createRef<HTMLDivElement>()
@@ -364,15 +363,17 @@ export function mountReviewOrder(slot: HTMLElement, host: {
   }
 
   let graphWidth = 0
-  function watchWidth() {
-    const map = graph.current!
+  let graphSize: ResizeObserver | undefined
+  addEventListener('pagehide', () => graphSize?.disconnect(), { once: true })
+  function watchWidth(map: HTMLElement) {
+    graphWidth = 0
     const size = new ResizeObserver(() => {
       if (graphWidth === map.clientWidth) return
       graphWidth = map.clientWidth
       drawArrows()
     })
+    graphSize = size
     size.observe(map)
-    addEventListener('pagehide', () => size.disconnect(), { once: true })
   }
 
   // What the last draw put in the bar: the map keeps its boxes while it is shut.
@@ -381,10 +382,9 @@ export function mountReviewOrder(slot: HTMLElement, host: {
   let tip: ReactNode
   /** The bar, the toggle and the map with its scroll stay; the steps, the boxes and the guide's text are new at each draw (the key). */
   function show(hidden: boolean) {
-    const first = !root
-    root ??= createRoot(slot)
+    const before = graph.current
     const arrowsSoon = () => void requestAnimationFrame(drawArrows)
-    flushSync(() => root!.render(
+    drawSlot(slot,
       <section className="review-order" hidden={hidden} aria-label={t('order.title')} style={{ '--review-order-cols': String(order.steps.length) } as CSSProperties}>
         <div className="review-order-header">
           <div className="review-order-grid review-order-steps">{steps}</div>
@@ -404,8 +404,11 @@ export function mountReviewOrder(slot: HTMLElement, host: {
         </div>
         <div ref={bubble} className="review-order-guide" hidden={!tip} role="group">{tip}</div>
       </section>
-    ))
-    if (first) watchWidth()
+    )
+    if (graph.current !== before) {
+      graphSize?.disconnect()
+      if (graph.current) watchWidth(graph.current)
+    }
   }
 
   function draw() {
@@ -508,6 +511,7 @@ export function mountReviewOrder(slot: HTMLElement, host: {
     )
     show(false)
     mapTop = undefined
+    if (!clip.current) return
     if (open) {
       const mapScroll = host.map()?.scroll ?? 0
       drawArrows()

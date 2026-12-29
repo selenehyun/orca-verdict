@@ -2,7 +2,6 @@
 // The bottom bar, with the dismiss note and the cost popover. main.ts draws it (drawBar, render) from the state as it is then.
 import { Button, Input, Popover, PopoverContent, PopoverTrigger, ShortcutKeyCombo } from '../vendor/orca-ui/orca-ui.js'
 import { useState } from '../vendor/react/react.js'
-import { createRoot, flushSync, type Root } from '../vendor/react/react-dom.js'
 import { breakdown, usd } from '../src/cost'
 import { modEnter, keyLabel } from '../src/cursor/geometry'
 import { finishSummary, progress } from '../src/decisions'
@@ -10,16 +9,15 @@ import { type Action, keyOf, t } from '../src/i18n'
 import { again, blocked, handoffBusy, nextUncheckedFile, sendLabel } from './cards'
 import { boxKey, briefMessage, currentId, currentLine, draft, hub, message, mode, openMode, prefs, review, selected, setDraft, showFile, slots } from './main'
 import { costOpen, costTick, ledger, toggleCost } from './walk'
+import { drawSlot } from './review-root'
 
-let root: Root | undefined
 let made = 0
 /** On the page when it returns. Its elements stay from draw to draw, or an open popover would open anew. */
 export function showBar() {
-  root ??= createRoot(slots.bar)
   made++
-  flushSync(() => root!.render(<Bar />))
+  drawSlot(slots.bar, <Bar />)
 }
-export const clearBar = () => flushSync(() => root?.render(null))
+export const clearBar = () => drawSlot(slots.bar, null)
 
 export function Bar() {
   const p = review ? progress(review) : undefined
