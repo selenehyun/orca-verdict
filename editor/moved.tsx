@@ -374,7 +374,7 @@ function morph(source: HTMLElement, target: string, end: End) {
           paintRows = (part: number) => {
             const p = ease(Math.min(1, part / 0.94))
             const side = end.side === 'old' ? p : 1 - p
-            edge.style.background = `color-mix(in srgb, var(--add) ${side * 100}%, var(--del))`
+            edge.style.setProperty('--move-side', `color-mix(in srgb, var(--add) ${side * 100}%, var(--del))`)
             edge.hidden = p === 0 || p === 1
             const newTitle = p >= 0.5
             titlePair[0].hidden = newTitle
