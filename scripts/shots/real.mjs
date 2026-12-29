@@ -11104,12 +11104,19 @@ if (process.argv[5] === 'gh') {
     // Make the wide figure the first reader, so the import is pending when it is discarded.
     await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `{
       const observe = IntersectionObserver.prototype.observe
+      const unobserve = IntersectionObserver.prototype.unobserve
       const figures = new Map()
+      const unobserved = new WeakMap()
       IntersectionObserver.prototype.observe = function (el) {
         if (el.matches('figure.answer-diagram')) figures.set(el, this)
         else observe.call(this, el)
       }
+      IntersectionObserver.prototype.unobserve = function (el) {
+        if (figures.get(el) === this) unobserved.set(el, (unobserved.get(el) ?? 0) + 1)
+        unobserve.call(this, el)
+      }
       window.__watchDiagram = el => observe.call(figures.get(el), el)
+      window.__diagramUnobserves = el => unobserved.get(el) ?? 0
     }` })
     await hold()
     await cdp('Page.reload')
@@ -11144,6 +11151,7 @@ if (process.argv[5] === 'gh') {
       await wait(`!!document.querySelector('${figure} pre')?.getClientRects().length`)
       await ev(`window.__oldDiagram = document.querySelector('${figure}'); window.__watchDiagram(window.__oldDiagram)`)
       await Promise.race([held, sleep(10_000).then(() => { throw new Error('The diff diagram did not request Mermaid') })])
+      const unobserves = await ev('__diagramUnobserves(__oldDiagram)')
       if (outcome !== 'redraw') {
         await ev(`(() => {
           const path = window.__oldDiagram.closest('.file').getAttribute('aria-label')
@@ -11165,6 +11173,7 @@ if (process.argv[5] === 'gh') {
       }
       if (outcome === 'binary') await wait("window.__oldFile.querySelector('.host').hidden")
       else await wait('!window.__oldDiagram.isConnected')
+      assert.ok(await ev('__diagramUnobserves(__oldDiagram)') > unobserves, `${outcome} unobserves the retired figure`)
       await letGo()
       if (outcome === 'redraw') {
         await ev(`window.__currentDiagram = document.querySelector('${figure}'); window.__currentDiagram.scrollIntoView({ block: 'center' }); window.__watchDiagram(window.__currentDiagram)`)
