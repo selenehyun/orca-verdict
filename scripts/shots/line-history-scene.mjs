@@ -167,7 +167,20 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name, narro
     await ev(`__held[1]('Jonas Weber')`)
     await wait(`${note}?.checkVisibility({ visibilityProperty: true })`)
     assert.deepEqual(await ev(`[...document.querySelectorAll('.line-note')].map((x) => x.textContent.split(',')[0])`), ['Jonas Weber'])
+    // A late patch leaves the keyboard on the same author button and the code in place.
+    const where = () => ev(`${note}.getBoundingClientRect().top`)
+    const top = await where()
+    await ev(`window.__authorButton = ${note}`)
+    await real('Tab', 9)
+    for (let i = 0; i < 12 && !await ev(`document.activeElement === ${note}`); i++) await real('Tab', 9)
+    await wait(`!!window.__failNotePatch && document.activeElement === ${note}`)
+    await ev('__failNotePatch()')
+    await wait(`${card}?.querySelector('.gh-hint')?.textContent.includes('offline')`)
+    assert.deepEqual([await ev('document.activeElement === __authorButton'), await where()], [true, top])
+    await real('Escape', 27)
+    await wait(`!${card}`)
     // Its card says that the diff could not be read, not that there is none.
+    await ev('window.__notePatchFailed = true')
     await move(...await at(note))
     await wait(`${card}?.querySelector('.gh-hint')?.textContent.includes('offline')`)
     await move(x, y)
@@ -224,7 +237,13 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name, narro
     const { hunks, ...bare } = rows[0]
     window.__lines = []
     window.__handlers['history.line'] = async (input) => (__lines.push(input), window.__held ? new Promise((go) => { __held[input.line] = (author) => go({ row: { ...bare, lines: ['x'], author } }) }) : { row: rows[0] })
-    window.__handlers['history.patch'] = async () => window.__held ? Promise.reject(new Error('offline')) : (${JSON.stringify(patch)})
+    window.__handlers['history.patch'] = async () => window.__held
+      ? new Promise((_, reject) => {
+        const fail = () => reject(new Error('offline'))
+        if (window.__notePatchFailed) fail()
+        else window.__failNotePatch = fail
+      })
+      : (${JSON.stringify(patch)})
     window.__said = Promise.resolve()
     window.__fail = 0
     window.__handlers['history.threads'] = async (input) => (__asked.push(input), await __said, __fail === input.number && (await (__fail = 0, Promise.reject(new Error('offline')))), { threads: input.number === 187 ? ${JSON.stringify(threads)} : [] })
