@@ -282,24 +282,26 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string, fi
   })
   drawTogether(() => files.forEach((file) => sections.get(file.path)!.drawHead!()))
   for (const draw of bodies) draw()
-  for (const [path, s] of sections)
-    if (!files.some((f) => f.path === path)) {
-      removePreview(s.preview)
-      dropCardZones(s)
-      dropDraw(s.top)
-      dropDraw(s.loose)
-      dropSlot(s.head)
-      // Retire the pending comparison and the React tools before disposing their editor.
-      clearTimeout(s.formDiffTimer)
-      for (const clear of s.selectionTools ?? []) clear()
-      clearMarks(s)
-      s.editor?.dispose()
-      s.models?.original.dispose()
-      s.models?.modified.dispose()
-      s.section.remove()
-      sections.delete(path)
-      undrawn.delete(path)
-    }
+  drawTogether(() => {
+    for (const [path, s] of sections)
+      if (!files.some((f) => f.path === path)) {
+        removePreview(s.preview)
+        dropCardZones(s)
+        dropDraw(s.top)
+        dropDraw(s.loose)
+        dropSlot(s.head)
+        // Retire the pending comparison and the React tools before disposing their editor.
+        clearTimeout(s.formDiffTimer)
+        for (const clear of s.selectionTools ?? []) clear()
+        clearMarks(s)
+        s.editor?.dispose()
+        s.models?.original.dispose()
+        s.models?.modified.dispose()
+        s.section.remove()
+        sections.delete(path)
+        undrawn.delete(path)
+      }
+  })
   refreshBehaviorWidgets()
   if (keyed && keyed.at !== currentId) setKeyed()
   if (backToLine && hub.box() !== backToLine.box) { // closed, or another one took its place

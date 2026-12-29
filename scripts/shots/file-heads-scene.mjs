@@ -118,6 +118,22 @@ export async function scene({ ev, cdp, mouse, key, sleep, logs }) {
   await ev(`window.__mend(); ${theme}`)
   await until('the head is back', `${cart}.querySelector('.name')?.textContent === 'src/cart.ts' && ${opens}.length === window.__heads.length`)
 
+  // The parts of a head are also called to compare it. One that throws there keeps its head as it was, and every other head and the code of every file are drawn.
+  logs.length = 0
+  await ev(`(() => {
+    const { get } = Map.prototype
+    Map.prototype.get = function (key) { if (key === 'src/cart.ts' && new Error().stack.includes('ScreensButton')) throw new Error('seeded part failure'); return get.call(this, key) }
+    window.__mend = () => { Map.prototype.get = get }
+    orca.locale = 'en'; ${theme}
+  })()`)
+  const code = (path) => `[...document.querySelectorAll('.file[aria-label="${path}"] .view-line')].some((el) => el.textContent.includes('seededLine'))`
+  await change(`for (const f of r.files) for (const line of f.hunks.flatMap((h) => h.lines)) if (line.type === 'add') line.text = 'seededLine'; cart.previousPath = 'src/bag.ts'`)
+  await until('every file has its new code, and every other head the other language', `${code('src/cart.ts')} && ${code('src/text.ts')} && ${opens}.filter((el) => el.firstChild.data === '↗ Open file').length === window.__heads.length - 1`)
+  assert.equal(await ev(`${cart}.querySelector('.renamed')?.title`), 'src/basket.ts', 'the head with the part that threw is as before')
+  assert.ok(logs.length && logs.every((line) => line.startsWith('EXC Error: seeded part failure')), `the failure is reported: ${logs.join('\n')}`)
+  await ev(`window.__mend(); ${theme}`)
+  await until('the head follows again', `${cart}.querySelector('.renamed')?.title === 'src/bag.ts' && ${opens}.every((el) => el.firstChild.data === '↗ Open file')`)
+
   // The head of a file that left the review is let go of, and a new one stands there when it is back.
   await ev(`window.__gone = ${cart}; window.__full = window.__text; true`)
   await change(`r.files = r.files.filter((f) => f !== cart); r.findings = r.findings.filter((f) => f.file !== 'src/cart.ts'); r.notes = []`)

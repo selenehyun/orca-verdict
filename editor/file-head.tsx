@@ -30,15 +30,19 @@ const drawn = new WeakMap<HTMLElement, { shows: string; diffNote?: HTMLElement }
 /** Draws a head as a slot of the review root, and only when it shows something else than before, wherever that came from: everything it shows is
  *  compared, down to the elements its components make. They are called for that: none with hooks. What a press needs besides, it reads then. */
 export function drawHead(head: HTMLElement, ...[r, file, collapsed, away, marks, preview, diffNote]: Parameters<typeof fileHead>) {
-  const node = fileHead(r, file, collapsed, away, marks, preview, diffNote)
-  const shows = JSON.stringify(node, (_, x) => {
-    while (typeof x?.type === 'function') x = x.type(x.props)
-    return x
-  })
-  const was = drawn.get(head)
-  if (was?.shows === shows && was.diffNote === diffNote && head.firstChild) return // empty: it threw, and is tried again
-  drawn.set(head, { shows, diffNote })
-  drawSlot(head, node)
+  try {
+    const node = fileHead(r, file, collapsed, away, marks, preview, diffNote)
+    const shows = JSON.stringify(node, (_, x) => {
+      while (typeof x?.type === 'function') x = x.type(x.props)
+      return x
+    })
+    const was = drawn.get(head)
+    if (was?.shows === shows && was.diffNote === diffNote && head.firstChild) return // empty: it threw, and is tried again
+    drawn.set(head, { shows, diffNote })
+    drawSlot(head, node)
+  } catch (e) {
+    reportError(e) // Called outside React, so no slot catches it. The other files still have to be drawn; this head stays as it was until the next draw.
+  }
 }
 
 /** Drawn over the last one: new elements for every file at each draw made the browser lay out the whole page again. The key gives
