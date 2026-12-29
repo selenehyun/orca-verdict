@@ -6,7 +6,7 @@ import { createElement, Fragment } from '../vendor/react/react.js'
 import { createRoot, flushSync, type Root } from '../vendor/react/react-dom.js'
 import { Button as OrcaButton } from '../vendor/orca-ui/orca-ui.js'
 import { desk, focusKey, refused, startReason, waitsFor, wireBox } from './github'
-import { mountReviewRoot } from './review-root'
+import { drawAnew, drawSlot, drawTogether, dropSlot, mountReviewRoot } from './review-root'
 
 export function mountReviewSlots(top: HTMLElement[], body: HTMLElement[], bottom: HTMLElement[]) {
   const slots = (nodes: HTMLElement[]) => nodes.map((el, i) => <Own key={i} el={el} />)
@@ -14,7 +14,6 @@ export function mountReviewSlots(top: HTMLElement[], body: HTMLElement[], bottom
 }
 
 const roots = new WeakMap<Element, Root>()
-const outerRoots = new WeakMap<Element, HTMLElement>()
 let made = 0
 let thrown: { error: unknown } | undefined
 /** Draws `node` in `box`, an element that stays, at once. Each call makes new elements, as `replaceChildren` did: what gives back the
@@ -37,24 +36,21 @@ export function drawOver(box: Element, node: ReactNode) {
 export function dropDraw(box: Element) {
   roots.get(box)?.unmount()
   roots.delete(box)
-  const outer = outerRoots.get(box)
-  if (outer) {
-    outerRoots.delete(box)
-    outer.append(box) // React removes the element from the container that created it.
-    dropDraw(outer)
-  }
 }
 
-/** The other way round: an element of its own, to keep and to put anywhere. React hears a press only inside the box it draws in, so that box
- *  is the part's own outer element, whose own `on…` are never heard. Components are called to have it: none with hooks. */
+/** The other way round: an element of its own, to keep and to put anywhere, and what is in it a slot of the review root. React hears a press only
+ *  inside the element it draws in, so the outer one is a copy, whose own `on…` are never heard. Components are called to have it: none with hooks. */
 export function elementOf({ type, props }: ReactElement<any>): HTMLElement {
   while (typeof type === 'function') ({ type, props } = (type as (props: unknown) => ReactElement<any>)(props))
-  const { children, ...outer } = props
+  const { children, ref, ...outer } = props
   const box = document.createElement('div')
-  drawIn(box, createElement(type, outer))
-  const el = box.firstElementChild as HTMLElement
-  drawIn(el, children)
-  outerRoots.set(el, box)
+  drawSlot(box, createElement(type, outer))
+  const el = box.firstElementChild!.cloneNode() as HTMLElement
+  ref?.(el)
+  drawTogether(() => {
+    dropSlot(box)
+    drawAnew(el, children)
+  })
   return el
 }
 

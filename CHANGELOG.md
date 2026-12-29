@@ -4,6 +4,12 @@
 
 - Fixed the guide going back a step when you press the button that asks about a file. It now goes on after you ask.
 
+## 0.18.2
+
+- **The shared type server (beta) no longer updates itself.** Each Verdict version names the exact server version it downloads. When a later Verdict names a newer one, **Update** in **Cursor features** fetches it. If an automatic update left you with another version, Verdict asks before it downloads the named one. A server you installed with npm works as before.
+- Fixed the two sides of a Split diff jumping apart for a moment as you drag skipped lines past a finding that covers several lines. They now stay level.
+- **No new approval from 0.18.0 or 0.18.1.** This version asks for no new access and adds no settings, so Orca keeps the approval you gave. If you come from 0.17.0 or older, Orca asks you to approve it because of the two settings that 0.18.0 added.
+
 ## 0.18.1
 
 - **Comments and findings appear as you drag over them.** When you drag an edge of skipped lines past one, it is uncovered as far as you drag, instead of leaving an empty space. When you let go, it opens if at least half of it shows, and closes if not. One taller than the view opens once it fills half of the view.
