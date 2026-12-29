@@ -113,6 +113,7 @@ export function sharedTypeScript(life: AbortSignal, log: (text: string) => void,
   if (!binary && !release || !['darwin', 'linux'].includes(process.platform)) return
   const override = binary
   let active: SharedServerChoice | undefined
+  let warming: Promise<void> | undefined
   const launching = new Set<string>()
   async function connectServer(stop: AbortSignal, executable: string, home: string, existingOnly = false) {
     const path = join(home, '.shared-tsserver', 'run', 'server.sock')
@@ -168,11 +169,21 @@ export function sharedTypeScript(life: AbortSignal, log: (text: string) => void,
         if (choice.installed || attempt) throw error
         continue
       }
+      if (stop.aborted) {
+        conn.close()
+        stop.throwIfAborted()
+      }
       active = choice
       void release.started(choice).catch(() => {})
       return conn
     }
     throw new ServerError('NOT_READY')
+  }
+
+  let warmStop = new AbortController()
+  function warm() {
+    if (override || active || warming || !release?.enabled()) return
+    warming = client(AbortSignal.any([life, warmStop.signal])).then((conn) => conn.close(), () => {}).finally(() => { warming = undefined })
   }
 
   const configs = new WeakMap<Source, { tree: Promise<Set<string>>; selected: Map<string, Promise<string | null | undefined>> }>()
@@ -212,11 +223,21 @@ export function sharedTypeScript(life: AbortSignal, log: (text: string) => void,
 
   return {
     close,
-    disable() { active = undefined; for (const panel of panels.keys()) close(panel) },
+    warm,
+    disable() {
+      warmStop.abort()
+      warmStop = new AbortController()
+      active = undefined
+      for (const panel of panels.keys()) close(panel)
+    },
     enabled: () => !!override || release?.enabled() === true,
     loaded: (panel: string, key: string) => panels.get(panel)?.views.has(key),
     async find(panel: string, key: string, source: Source, want: 'type' | 'definition' | 'usages', spot: SymbolSpot, files: string[], stop: AbortSignal, loaded?: true, resume?: number, allowPackagesDiffer = false): Promise<{ answer: SymbolAnswer; rows?: SymbolPlace[] } | undefined> {
       if (!override && !release?.enabled() || !/\.(?:[jt]sx?|[cm][jt]s)$/.test(spot.path)) return
+      if (!override && !active) {
+        warm()
+        return
+      }
       if (!source.sha || !/^[0-9a-f]{40}$/.test(source.sha) || !source.gitRoot || !source.disk) {
         if (source.sha) log('NOT_READY')
         return

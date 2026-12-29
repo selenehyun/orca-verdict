@@ -156,15 +156,20 @@ export function sharedServerRelease(options: {
     updateAt = clock()
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(120_000)])
     checking = (async () => {
-      const state = await read()
-      if ((state.checked ?? 0) + DAY > updateAt) return
-      signal.throwIfAborted()
-      await save({ ...state, checked: updateAt })
+      const lock = join(directory, 'update.lock')
+      await mkdir(lock, { mode: 0o700 })
+      let state: State
+      try {
+        state = await read()
+        if ((state.checked ?? 0) + DAY > updateAt) return
+        signal.throwIfAborted()
+        await save({ ...state, checked: updateAt })
+      } finally { await rm(lock, { force: true, recursive: true }) }
       const release = await latest(signal)
       if (!newer(release.version, state.pending ?? current) || global()) return
       await install(release, signal)
       signal.throwIfAborted()
-      await save({ ...state, checked: updateAt, pending: release.version })
+      await save({ ...await read(), pending: release.version })
     })().catch(() => {}).finally(() => { checking = undefined })
   }
   return {
