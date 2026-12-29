@@ -13870,7 +13870,11 @@ if (process.argv[5] === 'gh') {
         if (JSON.stringify(got) !== JSON.stringify(want)) wrong.push(`${what}: ${JSON.stringify(got)}, not ${JSON.stringify(want)}`)
       }
       const pick = async (has, token, side = 'modified') => {
-        await scrollTo(`.editor.${side} .view-line`, has.replaceAll(' ', '\u00a0'))
+        await ev(`(() => {
+          const pane = document.querySelector('.diff')
+          const row = [...pane.querySelectorAll('.editor.${side} .view-line')].find(e => e.textContent.includes(${JSON.stringify(has.replaceAll(' ', '\u00a0'))}))
+          if (row) pane.scrollBy({ top: row.getBoundingClientRect().top - pane.getBoundingClientRect().top - pane.clientHeight / 2, behavior: 'instant' })
+        })()`)
         await sleep(500)
         const [a, b] = [await at(has, token, false, side), await at(has, token, true, side)]
         assert.ok(a && b, `${has} is on screen`)
