@@ -137,7 +137,7 @@ export function sharedServerRelease(options: {
       await closed
     }
   }
-  const owner = { pid: process.pid, started: Date.now() }
+  const owner = { pid: process.pid, started: Math.round(Date.now() - process.uptime() * 1000) }
   const read = async (): Promise<State> => {
     try {
       await privatePath(directory, true)
@@ -207,6 +207,8 @@ export function sharedServerRelease(options: {
     try {
       const path = join(temp, 'shared-tsserver')
       await writeFile(path, binary, { flag: 'wx', mode: 0o700 })
+      await privatePath(temp, true)
+      await privatePath(path, false)
       if ((await inspect(path, false)).version !== release.version) throw new Error('Release version differs')
       signal.throwIfAborted()
       await rename(temp, dirname(location(release.version)))

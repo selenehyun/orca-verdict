@@ -261,7 +261,7 @@ export const ja: Catalog = {
   'walk.liveTag': 'その場の説明',
   'walk.liveTagTitle': '質問を受けてその場で作った説明です。エージェントが書いたステップではありません。',
   'symbols.server.beta': "共有型サーバー（ベータ）",
-  'symbols.server.about': "コードの名前にカーソルを合わせると型を確認でき、定義や使用箇所も検索できます。1つのサーバーで複数のPRを処理し、メモリ使用量を抑えます。オフでもコード検索は使えます。",
+  'symbols.server.about': "型情報や定義、使用箇所を調べるための別のプログラムです。複数のPRを1つのプログラムで処理するため、同時に開いてもメモリ使用量を抑えられます。オフでもこれらの機能はこれまでどおり使えます。",
   'symbols.server.aboutOff': "オフにすると、Verdictがダウンロードしたサーバーを削除します。",
   'symbols.server.confirm': "GitHubからshared-tsserver {version}（{size} MiB）をダウンロードし、新しいバージョンに自動で更新します。レビューのコードはこのコンピューターに残ります。",
   'symbols.server.install': "自分でインストールするには npm install -g shared-tsserver を実行してください。",

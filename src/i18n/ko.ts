@@ -261,7 +261,7 @@ export const ko: Catalog = {
   'walk.liveTag': '즉석 설명',
   'walk.liveTagTitle': '질문에 맞춰 바로 만든 설명이에요. 에이전트가 작성한 설명 단계와는 별개예요.',
   'symbols.server.beta': "공유 타입 서버 (베타)",
-  'symbols.server.about': "코드 이름에 마우스를 올리면 타입을 확인할 수 있고, 정의와 사용처도 찾을 수 있어요. 서버 하나가 여러 PR을 처리해 메모리를 덜 써요. 끄더라도 기존 코드 검색은 계속 쓸 수 있어요.",
+  'symbols.server.about': "타입 정보와 정의, 사용처 찾기를 맡는 별도 프로그램이에요. 하나로 여러 PR을 함께 처리해서, PR을 여러 개 열어 두어도 메모리를 덜 써요. 켜지 않아도 이 기능들은 지금처럼 쓸 수 있어요.",
   'symbols.server.aboutOff': "끄면 Verdict가 다운로드한 서버를 삭제해요.",
   'symbols.server.confirm': "GitHub에서 shared-tsserver {version}({size} MiB)을 다운로드해요. 새 버전이 나오면 자동으로 업데이트하고, 리뷰 코드는 이 컴퓨터에 남아요.",
   'symbols.server.install': "직접 설치하려면 npm install -g shared-tsserver를 실행하세요.",

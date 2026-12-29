@@ -116,19 +116,20 @@ export function sharedTypeScript(life: AbortSignal, log: (text: string) => void,
     let conn = await dial(path, signal).catch(() => undefined)
     if (!conn) {
       if (existingOnly) throw new ServerError('NOT_READY')
-      signal.throwIfAborted()
-      if (!launching.has(path)) {
-        launching.add(path)
-        const child = spawn(executable, ['serve'], { cwd: homedir(), env: { ...release.launchEnv(executable), HOME: home }, detached: true, stdio: 'ignore' })
-        const closed = () => {
-          launching.delete(path)
-          if (active?.path === executable) active = undefined
-        }
-        child.on('error', closed)
-        child.on('exit', closed)
-        child.unref()
-      }
+      let started = false
       while (!conn && !signal.aborted) {
+        if (!started && !launching.has(path)) {
+          started = true
+          launching.add(path)
+          const child = spawn(executable, ['serve'], { cwd: homedir(), env: { ...release.launchEnv(executable), HOME: home }, detached: true, stdio: 'ignore' })
+          const closed = () => {
+            launching.delete(path)
+            if (active?.path === executable) active = undefined
+          }
+          child.on('error', closed)
+          child.on('exit', closed)
+          child.unref()
+        }
         await new Promise((done) => setTimeout(done, 50))
         conn = await dial(path, signal).catch(() => undefined)
       }

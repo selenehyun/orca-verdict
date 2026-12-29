@@ -261,7 +261,7 @@ export const es: Catalog = {
   'walk.liveTag': 'Explicación al momento',
   'walk.liveTagTitle': 'Creada al momento para tu pregunta. No es un paso que escribió el agente.',
   'symbols.server.beta': "Servidor de tipos compartido (beta)",
-  'symbols.server.about': "Pasa el puntero sobre un nombre para ver su tipo y busca su definición y sus usos. Un solo servidor atiende varias solicitudes de cambios y consume menos memoria. La búsqueda de código sigue funcionando con el servidor desactivado.",
+  'symbols.server.about': "Un programa separado busca información de tipos, definiciones y usos. Un solo programa atiende varias PR, así que puedes tener varias abiertas con menos consumo de memoria. Estas funciones siguen disponibles con el servidor desactivado.",
   'symbols.server.aboutOff': "Al desactivar esta opción, Verdict elimina el servidor que descargó.",
   'symbols.server.confirm': "Verdict descarga shared-tsserver {version} ({size} MiB) de GitHub y lo actualiza automáticamente. El código de la revisión permanece en este equipo.",
   'symbols.server.install': "Para instalarlo por tu cuenta, ejecuta npm install -g shared-tsserver.",

@@ -265,7 +265,7 @@ export const en = {
   'walk.liveTag': 'Instant explanation',
   'walk.liveTagTitle': 'Made on the spot for your question. Not a step the agent wrote.',
   'symbols.server.beta': "Shared type server (beta)",
-  'symbols.server.about': "Hover over a name to see its type, and find its definition and usages. One server handles several pull requests, using less memory. Code lookup still works with the server off.",
+  'symbols.server.about': "A separate program looks up types, definitions, and usages. One program handles several PRs, so opening multiple PRs uses less memory. These features still work with the server off.",
   'symbols.server.aboutOff': "Turning this off deletes the server Verdict downloaded.",
   'symbols.server.confirm': "Verdict downloads shared-tsserver {version} ({size} MiB) from GitHub and updates it automatically. Review code stays on this computer.",
   'symbols.server.install': "To install it yourself, run npm install -g shared-tsserver.",

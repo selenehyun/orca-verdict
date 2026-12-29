@@ -178,6 +178,7 @@ declare var process: {
   arch: string
   kill(pid: number, signal?: 'SIGTERM' | 'SIGKILL' | 0): true
   getuid?(): number
+  uptime(): number
   pid: number
   cwd(): string
   argv: string[]

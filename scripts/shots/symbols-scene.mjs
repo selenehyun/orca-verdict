@@ -24,8 +24,12 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
   }
   // The page asks; the engine here answers, its rows first. `__hold`: the end waits, as in a big repository.
   await wait('!!window.__handlers')
-  if (process.argv[6] === 'server-beta') {
-    await ev("window.__asked = []; window.__serverState = { state: 'off' }; window.__handlers['symbols.server'] = async ({action}) => action === 'cancel' ? (__serverState = { state: 'off' }) : __serverState; true")
+  if (['server-beta', 'server-copy'].includes(process.argv[6])) {
+    await ev(`window.__asked = []; window.__serverState = { state: 'off' }; window.__handlers['symbols.server'] = async ({action}) => {
+      if (action === 'enable') __serverState = { state: 'confirm', version: '1.2.3', size: 15728640 }
+      if (action === 'cancel') __serverState = { state: 'off' }
+      return __serverState
+    }; true`)
     await ev("document.querySelector('[data-anchor=\"header.settings\"]').click(), true")
     await wait("!!document.querySelector('[data-anchor=\"cursorSet.open\"]')")
     await ev("document.querySelector('[data-anchor=\"cursorSet.open\"]').click(), true")
@@ -40,6 +44,21 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
     await sleep(350)
     await selectServer()
     await capture('server-off')
+    if (process.argv[6] === 'server-copy') {
+      const about = await ev("document.querySelector('#cur-about-serverBeta').textContent")
+      await ev(`document.querySelector('${row}').click()`)
+      await wait("document.activeElement?.dataset.key === 'symbolServerBeta.cancel'")
+      assert.equal(await ev("document.querySelector('#cur-about-serverBeta').textContent"), about)
+      assert.equal(await ev(`(() => {
+        const paragraph = document.querySelector('#cur-about-serverBeta').getBoundingClientRect()
+        const download = document.querySelector('#cur-server-download').getBoundingClientRect()
+        const actions = document.querySelector('[role="alertdialog"] .gh-actions').getBoundingClientRect()
+        const pane = document.querySelector('.cur-show').getBoundingClientRect()
+        return paragraph.bottom < download.top && download.bottom < actions.top && actions.bottom <= pane.bottom
+      })()`), true)
+      await capture('server-confirmation')
+      return
+    }
     for (const [shot, state, text] of [
       ['checking', { state: 'checking' }, '서버를 확인하고'],
       ['confirmation', { state: 'confirm', version: '1.2.3', size: 15728640 }, '15 MiB'],

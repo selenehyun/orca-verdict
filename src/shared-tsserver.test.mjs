@@ -20,7 +20,7 @@ test('a review uses committed TS and JS over the shared socket and recovers with
   writeFileSync(join(home, 'bin', 'shared-tsserver'),
     `#!/bin/sh\nprintf '%s\\n' '{"name":"shared-tsserver","version":"1.2.3","protocol":1}'\n`, { mode: 0o700 })
   const sockets = new Set()
-  const accepted = []
+  const viewSockets = []
   const opened = []
   const fallback = []
   let reason
@@ -28,7 +28,6 @@ test('a review uses committed TS and JS over the shared socket and recovers with
   let alias = false
   const server = createServer((socket) => {
     sockets.add(socket)
-    accepted.push(socket)
     socket.on('close', () => sockets.delete(socket))
     let buffer = ''
     socket.setEncoding('utf8').on('data', (chunk) => {
@@ -38,10 +37,10 @@ test('a review uses committed TS and JS over the shared socket and recovers with
         const { id, method, params } = JSON.parse(buffer.slice(0, end))
         buffer = buffer.slice(end + 1)
         if (method === 'references') references++
-        if (method === 'openView') opened.push(params)
+        if (method === 'openView') { opened.push(params); viewSockets.push(socket) }
         if (params?.path === 'pkg/nested.ts') assert.equal(params.config, 'pkg/tsconfig.json')
         const at = { uri: 'file:///__tsd__/root/use.js', range: { start: { line: 0, character: 0 }, end: { line: 0, character: 5 } } }
-        const declaration = { uri: 'file:///__tsd__/root/main.ts', range: { start: { line: 0, character: 16 }, end: { line: 0, character: 21 } } }
+        const declaration = { uri: 'file:///__tsd__/root/main.ts', range: { start: { line: 0, character: 9 }, end: { line: 0, character: 14 } } }
         const result = method === 'hello' ? { version: 1 } : method === 'openView' ? { viewId: 'sample', packagesDiffer: false } : method === 'references' ? { items: params.cursor ? [{ ...at, uri: 'file:///__tsd__/root/second.js' }] : [at], nextCursor: null, truncated: false, incomplete: false, projects: [params.config, ...params.projects] } : method === 'definition' ? [params.path === 'main.ts' ? declaration : at] : { contents: { kind: 'markdown', value: '```typescript\n' + (alias ? '(alias) ' : '') + 'function label(): "committed"\n```\n\nA label.' } }
         const reply = reason && method === 'hover' ? { error: { code: -32001, data: { reason } } } : { result }
         socket.write(JSON.stringify({ jsonrpc: '2.0', id, ...reply }) + '\n')
@@ -65,7 +64,7 @@ test('a review uses committed TS and JS over the shared socket and recovers with
   let id = 0
   const ask = (want, path, panel = 'one', resume) => worker.find({
     id: String(++id), want, resume, where: { ref: worker.before, files: ['use.js'] },
-    spot: { path, line: 1, col: path.endsWith('.js') ? 1 : 17, word: 'label' }
+    spot: { path, line: 1, col: path.endsWith('.js') ? 1 : 10, word: 'label' }
   }, panel)
   assert.deepEqual((await ask('type', 'main.ts')).answer, { state: 'type', signature: 'function label(): "committed"', docs: 'A label.' })
   assert.equal(opened[0].commit, worker.before)
@@ -77,7 +76,7 @@ test('a review uses committed TS and JS over the shared socket and recovers with
   assert.equal(references, 0)
   alias = true
   assert.deepEqual((await ask('type', 'main.ts', 'two')).answer, { state: 'type', signature: '(alias) label(): "committed"\nimport label', docs: 'A label.' })
-  const closed = once(accepted[0], 'close')
+  const closed = once(viewSockets[0], 'close')
   worker.close('one')
   await closed
   assert.equal(sockets.size, 1)
@@ -95,7 +94,7 @@ test('a review uses committed TS and JS over the shared socket and recovers with
     id: 'nested', want: 'type', where: { ref: nested.after }, spot: { path: 'pkg/nested.ts', line: 1, col: 14, word: 'label' }
   })).answer, { state: 'type', signature: '(alias) label(): "committed"\nimport label', docs: 'A label.' })
   assert.equal(opened.length, viewCount + 1)
-  const left = once(accepted[1], 'close')
+  const left = once(viewSockets[1], 'close')
   await worker.server('off')
   await left
   assert.deepEqual((await ask('type', 'main.ts', 'two')).answer, { state: 'type', signature: 'function label(): number', docs: '' })

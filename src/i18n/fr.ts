@@ -261,7 +261,7 @@ export const fr: Catalog = {
   'walk.liveTag': 'Explication immédiate',
   'walk.liveTagTitle': "Créée sur le moment pour votre question. Ce n'est pas une étape écrite par l'agent.",
   'symbols.server.beta': "Serveur de types partagé (bêta)",
-  'symbols.server.about': "Survolez un nom pour voir son type, et retrouvez sa définition et ses usages. Un seul serveur traite plusieurs PR et utilise moins de mémoire. La recherche dans le code reste disponible sans le serveur.",
+  'symbols.server.about': "Un programme distinct recherche les types, les définitions et les usages. Un seul programme traite plusieurs PR et utilise moins de mémoire quand elles sont ouvertes en même temps. Ces fonctions restent disponibles sans activer le serveur.",
   'symbols.server.aboutOff': "Si vous désactivez cette option, Verdict supprime le serveur téléchargé.",
   'symbols.server.confirm': "Verdict télécharge shared-tsserver {version} ({size} MiB) depuis GitHub et le met à jour automatiquement. Le code de la revue reste sur cet ordinateur.",
   'symbols.server.install': "Pour l’installer vous-même, exécutez npm install -g shared-tsserver.",

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { access, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
+import { access, chmod, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -35,16 +35,20 @@ test('retries a racing hello through the npm launcher and rechecks after removal
   await symlink(process.execPath, join(bin, 'node'))
   await writeFile(launcher, '#!/bin/sh\nexec node "$(dirname "$0")/server.cjs" "$@"\n', { mode: 0o700 })
   await writeFile(join(bin, 'server.cjs'), `
-const { mkdirSync, writeFileSync } = require('node:fs')
+const { existsSync, mkdirSync, writeFileSync } = require('node:fs')
 const { createServer } = require('node:net')
 const path = process.env.HOME + '/.shared-tsserver/run'
 if (process.argv.slice(2).join(' ') === 'version --json') {
   console.log(JSON.stringify({ name: 'shared-tsserver', version: '1.2.3', protocol: 1 }))
 } else if (process.argv[2] === 'serve') {
   mkdirSync(path, { recursive: true })
-  let first = true
+  const raced = process.env.HOME + '/raced'
   const server = createServer((socket) => {
-    if (first) { first = false; return socket.destroy() }
+    if (!existsSync(raced)) {
+      writeFileSync(raced, 'EOF')
+      server.close()
+      return socket.destroy()
+    }
     socket.once('data', (data) => {
       const { id, method } = JSON.parse(data)
       if (method !== 'hello') return socket.destroy()
@@ -139,6 +143,9 @@ test('consent, one download, verified staging, update and rollback', async (t) =
   await client.failed(pending)
   assert.deepEqual(await client.action('status'), { state: 'failed', reason: 'start' })
   assert.equal((await client.choose()).version, old.version)
+  await chmod(old.path, 0o722)
+  assert.equal(await client.choose(), undefined)
+  await chmod(old.path, 0o700)
   await writeFile(old.path, 'changed bytes')
   assert.equal(await client.choose(), undefined)
   assert.equal((await client.action('enable')).state, 'confirm')
