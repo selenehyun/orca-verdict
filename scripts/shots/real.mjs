@@ -7400,8 +7400,14 @@ if (process.argv[5] === 'hidden-box') {
   const thread = '#ght-PRRT_kwDOWX9GK87F8EU-', reply = `${thread} .gh-reply textarea`
   const wheel = (dy) => cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 900, y: 420, deltaX: 0, deltaY: dy })
   const press = async (sel) => {
-    const [x, y] = await ev(`(() => { const r = document.querySelector('${sel}').getBoundingClientRect(); return [r.right - 12, r.y + 12] })()`)
-    await click(x, y)
+    const point = `(() => {
+      const field = document.querySelector('${sel}'), box = field.getBoundingClientRect(), pane = document.querySelector('.diff').getBoundingClientRect()
+      const top = Math.max(box.top, pane.top), bottom = Math.min(box.bottom, pane.bottom)
+      const x = box.right - 12, y = top + Math.min(12, (bottom - top) / 2)
+      return bottom > top && document.elementFromPoint(x, y) === field ? [x, y] : null
+    })()`
+    await until(point)
+    await click(...await ev(point))
     await until(`document.activeElement === document.querySelector('${sel}')`)
   }
   const type = async (text) => {
