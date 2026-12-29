@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Fixed the two sides of a Split diff jumping apart for a moment as you drag skipped lines past a finding that covers several lines. They now stay level.
+
 ## 0.18.1
 
 - **Comments and findings appear as you drag over them.** When you drag an edge of skipped lines past one, it is uncovered as far as you drag, instead of leaving an empty space. When you let go, it opens if at least half of it shows, and closes if not. One taller than the view opens once it fills half of the view.
