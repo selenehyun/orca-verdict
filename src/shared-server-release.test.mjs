@@ -103,6 +103,7 @@ test('consent, one download, verified staging, update and rollback', async (t) =
   }
   const client = sharedServerRelease(options)
   const other = sharedServerRelease(options)
+  const lagging = sharedServerRelease(options)
   async function until(fn) {
     for (let attempt = 0; attempt < 100; attempt++) {
       if (await fn()) return
@@ -112,6 +113,9 @@ test('consent, one download, verified staging, update and rollback', async (t) =
   }
   assert.equal(await client.choose(), undefined)
   assert.equal((await client.action('enable')).state, 'confirm')
+  assert.equal(assets, 0)
+  client.stop()
+  assert.equal((await client.action('accept')).state, 'off')
   assert.equal(assets, 0)
   assert.equal((await client.action('cancel')).state, 'off')
   foreign = true
@@ -124,7 +128,7 @@ test('consent, one download, verified staging, update and rollback', async (t) =
   await until(async () => (await client.action('status')).state === 'failed')
   await assert.rejects(access(join(directory, 'v1.0.0', 'shared-tsserver')))
   bad = false
-  await Promise.all([client.action('enable'), other.action('enable')])
+  await Promise.all([client.action('enable'), other.action('enable'), lagging.action('enable')])
   await writeFile(join(directory, 'lock'), JSON.stringify({ pid: 2147483647, started: 1 }))
   await Promise.all([client.action('accept'), other.action('accept')])
   await until(async () => (await other.action('status')).state === 'ready')
@@ -140,6 +144,9 @@ test('consent, one download, verified staging, update and rollback', async (t) =
   await client.tick()
   await until(async () => (await client.choose()).version === '1.1.0')
   const pending = await client.choose()
+  await lagging.action('accept')
+  await until(async () => (await lagging.action('status')).state === 'ready')
+  assert.equal((await lagging.choose()).version, '1.1.0')
   await client.failed(pending)
   assert.deepEqual(await client.action('status'), { state: 'failed', reason: 'start' })
   assert.equal((await client.choose()).version, old.version)

@@ -219,6 +219,8 @@ export function sharedServerRelease(options: {
     const a = next.split('.').map(Number), b = current.split('.').map(Number)
     return (a[0]! - b[0]! || a[1]! - b[1]! || a[2]! - b[2]!) > 0
   }
+  const selectedVersion = ({ pending, current }: State) =>
+    pending && (!current || newer(pending, current)) ? pending : current
   function background(current: string) {
     if (checking || updateAt + DAY > clock()) return
     updateAt = clock()
@@ -230,7 +232,7 @@ export function sharedServerRelease(options: {
       state.checked = updateAt
       await save(state)
       const release = await latest(signal)
-      if (!newer(release.version, state.pending ?? state.current ?? current) || global()) return
+      if (!newer(release.version, selectedVersion(state) ?? current) || global()) return
       await install(state, release, signal)
       state.pending = release.version
       await clean(state)
@@ -247,7 +249,7 @@ export function sharedServerRelease(options: {
         if (choice.installed || installed) return installed !== choice.path
         const state = await read()
         if (state.current && enabled) background(state.current)
-        return !state.consent || (state.pending ?? state.current) !== choice.version ||
+        return !state.consent || selectedVersion(state) !== choice.version ||
           !await lstat(choice.path).then((info) => info.isFile(), () => false)
       } catch { return true }
     },
@@ -265,7 +267,7 @@ export function sharedServerRelease(options: {
       }
       const state = await read()
       if (!state.consent) return
-      for (const v of [state.pending, state.current]) {
+      for (const v of new Set([selectedVersion(state), state.current])) {
         if (!v) continue
         try {
           const path = await verified(state, v)
@@ -283,7 +285,7 @@ export function sharedServerRelease(options: {
         if (choice.installed) {
           if (global() !== choice.path) throw new Error('Installed server changed')
         } else {
-          if (!state.consent || (state.pending ?? state.current) !== choice.version && state.current !== choice.version)
+          if (!state.consent || selectedVersion(state) !== choice.version && state.current !== choice.version)
             throw new Error('Downloaded server changed')
           await verified(state, choice.version)
           // Keep an unresolved launch until the socket is present, so off cannot remove its files.
@@ -315,6 +317,7 @@ export function sharedServerRelease(options: {
     },
     stop() {
       enabled = false
+      plan = undefined
       status = { state: available ? 'off' : 'unavailable' }
       controller.abort()
       controller = new AbortController()
@@ -359,10 +362,10 @@ export function sharedServerRelease(options: {
           return
         }
         if (consent) {
-          await locked(async () => {
+          const chosen = await locked(async () => {
             const state = await read()
             if (planEpoch !== (state.epoch ?? 0)) throw new Error('Please confirm the download again')
-            const selected = state.pending ?? state.current
+            const selected = selectedVersion(state)
             const existing = selected && await verified(state, selected).catch(() => undefined)
             if (!selected || newer(consent.version, selected) || !existing && selected === consent.version) {
               if (!existing && selected === consent.version) {
@@ -379,12 +382,13 @@ export function sharedServerRelease(options: {
             state.consent = true
             state.checked = clock()
             await save(state)
-            status = { state: 'ready', version: (state.pending ?? state.current)!, installed: false }
+            return selectedVersion(state)!
           })
           await options.onEnabled?.()
           signal.throwIfAborted()
           enabled = true
           plan = undefined
+          status = { state: 'ready', version: chosen, installed: false }
         } else {
           const state = await read()
           if (state.consent && state.current && await verified(state, state.current).catch(() => undefined)) {
