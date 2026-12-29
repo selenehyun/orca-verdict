@@ -12,11 +12,7 @@ import { gzipSync } from 'node:zlib'
 import { sharedServerRelease } from './shared-server-release.ts'
 import { sharedTypeScript } from './shared-tsserver.ts'
 
-const fixtureManifest = (platform, arch) => Response.json({
-  version: '1.0.0', protocol: 1, files: { [platform + '-' + arch]: {
-    name: `shared-tsserver-${platform}-${arch}.gz`, size: 1, sha256: 'a'.repeat(64)
-  } }
-})
+const noRequest = () => assert.fail('unexpected request')
 
 test('allows only the macOS admin group to write an installed server directory', {
   skip: process.platform !== 'darwin' || !process.getgroups().includes(80) || !process.getgroups().some((gid) => gid !== 80)
@@ -30,7 +26,7 @@ test('allows only the macOS admin group to write an installed server directory',
   await chown(bin, process.getuid(), 80)
   await chmod(bin, 0o770)
   const release = sharedServerRelease({
-    directory, global: () => launcher, request: async () => fixtureManifest('darwin', process.arch),
+    directory, global: () => launcher, request: noRequest,
     version: async () => ({ name: 'shared-tsserver', version: '1.2.3', protocol: 1 })
   })
   assert.deepEqual(await release.action('restore'), { state: 'ready', version: '1.2.3', installed: true })
@@ -69,7 +65,7 @@ test('accepts only a proven private Linux group without changing folder modes', 
   const logs = []
   const release = sharedServerRelease({
     global: () => launcher, linuxAccounts: async () => ({ passwd, group, nsswitch }), log: (message) => logs.push(message),
-    platform: 'linux', arch: 'x64', request: async () => fixtureManifest('linux', 'x64'),
+    platform: 'linux', arch: 'x64', request: noRequest,
     version: async () => ({ name: 'shared-tsserver', version: '1.2.3', protocol: 1 })
   })
   assert.equal((await release.action('restore')).state, 'ready')
@@ -130,8 +126,10 @@ test('accepts only a proven private Linux group without changing folder modes', 
     directory: root, global: () => undefined, request: async () => new Response('fixture-private-value'),
     log: (message) => logs.push(message),
   })
-  assert.deepEqual(await malformed.action('enable'), { state: 'failed', reason: 'download' })
-  assert.equal(logs.at(-1), 'shared-tsserver manifest: FAILED')
+  await malformed.action('accept', await malformed.action('enable'))
+  for (let i = 0; i < 200 && (await malformed.action('status')).state !== 'failed'; i++) await delay(10)
+  assert.deepEqual(await malformed.action('status'), { state: 'failed', reason: 'download' })
+  assert.equal(logs.at(-1), 'shared-tsserver download: FAILED')
 })
 
 test('retries a racing hello through the npm launcher and rechecks after removal', {
@@ -191,9 +189,9 @@ if (process.argv.slice(2).join(' ') === 'version --json') {
   const release = sharedServerRelease({
     onEnabled: async () => { writes++ },
     workspaces: async () => excluded,
-    request: () => assert.fail('unexpected download')
+    request: noRequest
   })
-  assert.equal((await release.action('restore')).state, 'failed')
+  assert.equal((await release.action('restore')).state, 'confirm')
   excluded = []
   assert.deepEqual(await release.action('restore'), { state: 'ready', version: '1.2.3', installed: true })
   assert.equal(writes, 0)
@@ -253,48 +251,48 @@ if (process.argv.slice(2).join(' ') === 'version --json') {
 test('consent, verified staging, independent review connections and rollback', { timeout: 20000 }, async (t) => {
   const directory = await mkdtemp(join(await realpath(process.env.VERDICT_TEST_ROOT ?? homedir()), 'vr-'))
   t.after(() => rm(directory, { recursive: true, force: true }))
-  let now = 100_000_000, elapsed = 0, release = '1.0.0', bad = false, foreign = false
-  let metadata = 0, assets = 0, pauseDownload, downloaded
+  let elapsed = 0, bad = false, foreign = false
+  let assets = 0, pauseDownload, downloaded
   const expected = (version) => ({ name: 'shared-tsserver', protocol: 1, version })
+  const pin = (version) => {
+    const packed = gzipSync(version)
+    return { version, files: { 'darwin-arm64': { name: 'shared-tsserver-darwin-arm64.gz', size: packed.length, sha256: createHash('sha256').update(packed).digest('hex') } } }
+  }
   const options = {
-    directory, platform: 'darwin', arch: 'arm64', global: () => undefined, clock: () => now, steadyClock: () => elapsed,
+    directory, platform: 'darwin', arch: 'arm64', global: () => undefined, steadyClock: () => elapsed,
     version: async (path) => expected(await readFile(path, 'utf8')),
     request: async (url, options) => {
       assert.equal(options.credentials, 'omit')
       assert.equal(options.redirect, 'manual')
-      assert.ok(url.startsWith('https://github.com/selenehyun/shared-tsserver/releases/'))
-      const packed = gzipSync(release)
-      if (url.endsWith('/latest.json')) {
-        metadata++
-        if (foreign) return new Response(null, { status: 302, headers: { location: 'https://example.invalid/release' } })
-        return Response.json({ version: release, protocol: 1, files: { 'darwin-arm64': {
-          name: 'shared-tsserver-darwin-arm64.gz', size: packed.length,
-          sha256: bad ? '0'.repeat(64) : createHash('sha256').update(packed).digest('hex')
-        } } })
-      }
+      // Never `latest`: only the file of a named version.
+      const [, version] = /^https:\/\/github\.com\/selenehyun\/shared-tsserver\/releases\/download\/v(\d+\.\d+\.\d+)\/shared-tsserver-darwin-arm64\.gz$/.exec(url) ?? assert.fail(url)
+      if (foreign) return new Response(null, { status: 302, headers: { location: 'https://example.invalid/release' } })
       assets++
       downloaded?.()
       if (pauseDownload) await pauseDownload
-      assert.match(url, /\/download\/v[\d.]+\/shared-tsserver-darwin-arm64.gz$/)
+      const packed = gzipSync(version)
+      if (bad) packed[9] ^= 1
       return new Response(packed)
     },
   }
+  /** Verdict with these pinned versions, newest first. */
+  const verdict = (versions, more) => sharedServerRelease({ ...options, pins: versions.map(pin), ...more })
   let setting = false
   let pause
   let finishing
-  const client = sharedServerRelease({ ...options, onEnabled: async () => {
+  const onEnabled = async () => {
     finishing?.()
     if (pause) await pause
     setting = true
-  } })
-  const turnOff = sharedServerRelease({ ...options, onDisabled: async () => { setting = false } })
+  }
+  let client = verdict(['1.0.0'], { onEnabled })
+  const turnOff = verdict(['1.0.0'], { onDisabled: async () => { setting = false } })
   const accept = async (manager) => {
     const { version, sha256 } = await manager.action('status')
     return manager.action('accept', { version, sha256 })
   }
-  const cannotSave = sharedServerRelease({ ...options, onEnabled: async () => { throw new Error('setting unavailable') } })
-  const other = sharedServerRelease(options)
-  const lagging = sharedServerRelease(options)
+  const cannotSave = verdict(['1.0.0'], { onEnabled: async () => { throw new Error('setting unavailable') } })
+  const other = verdict(['1.0.0'])
   async function until(fn) {
     for (let attempt = 0; attempt < 250; attempt++) {
       if (await fn()) return
@@ -310,21 +308,21 @@ test('consent, verified staging, independent review connections and rollback', {
   await until(async () => (await client.action('status')).state === 'confirm')
   assert.equal(assets, 0)
   assert.equal((await client.action('cancel')).state, 'off')
-  foreign = true
-  assert.deepEqual(await client.action('enable'), { state: 'failed', reason: 'download' })
-  assert.equal(assets, 0)
-  foreign = false
-  bad = true
-  await client.action('enable')
-  await accept(client)
-  await until(async () => (await client.action('status')).state === 'failed')
-
+  const agreed = { version: '1.0.0', sha256: pin('1.0.0').files['darwin-arm64'].sha256 }
+  for (const wrong of [() => { foreign = true }, () => { foreign = false; bad = true }]) {
+    wrong()
+    await client.action('enable')
+    await client.action('accept', agreed)
+    await until(async () => (await client.action('status')).state === 'failed')
+    assert.deepEqual(await client.action('status'), { state: 'failed', reason: 'download' })
+    assert.equal(client.enabled(), false)
+  }
   bad = false
   await client.action('enable')
   await client.action('accept', { version: '1.0.0', sha256: '0'.repeat(64) })
   await until(async () => (await client.action('status')).state === 'confirm')
   assert.equal(assets, 1)
-  await Promise.all([client.action('enable'), other.action('enable'), lagging.action('enable')])
+  await Promise.all([client.action('enable'), other.action('enable')])
   const orphan = join(directory, 'server-orphan')
   await mkdir(orphan)
   await client.tick()
@@ -337,28 +335,51 @@ test('consent, verified staging, independent review connections and rollback', {
   await until(async () => (await cannotSave.action('status')).state === 'failed')
   assert.deepEqual(await cannotSave.action('status'), { state: 'failed', reason: 'enable' })
   assert.equal(cannotSave.enabled(), false)
-  assert.equal((await sharedServerRelease(options).action('restore')).state, 'confirm')
+  assert.equal((await verdict(['1.0.0']).action('restore')).state, 'confirm')
   await Promise.all([accept(client), accept(other)])
   await until(async () => (await other.action('status')).state === 'ready')
   await until(async () => (await client.action('status')).state === 'ready')
   assert.ok(assets === 3 || assets === 4)
   const old = await client.choose()
   assert.equal(old.version, '1.0.0')
-  const before = metadata
-  release = '1.1.0'
-  await client.tick()
-  assert.equal(metadata, before)
-  now += 86_400_000
-  await client.tick()
-  await until(async () => (await client.choose()).version === '1.1.0')
-  const pending = await client.choose()
-  const { current: oldInstall } = JSON.parse(await readFile(join(directory, 'state.json'), 'utf8'))
-  await accept(lagging)
-  await until(async () => (await lagging.action('status')).state === 'ready')
-  assert.equal((await lagging.choose()).version, '1.1.0')
-  // A damaged newer candidate must not make an older consent replace the valid install.
-  await client.connect(pending, new AbortController().signal, async () => ({ close() {} }))
   const stateFile = join(directory, 'state.json')
+  const saved = async () => JSON.parse(await readFile(stateFile, 'utf8'))
+  let before = assets
+  // A later Verdict names 1.1.0. The copy of the earlier one goes on, and nothing is fetched until the person presses Update.
+  client = verdict(['1.1.0', '1.0.0'])
+  assert.deepEqual(await client.action('restore'), { state: 'ready', version: '1.0.0', installed: false, update: true })
+  await client.tick()
+  assert.equal((await client.choose()).path, old.path)
+  assert.equal(assets, before)
+  bad = true
+  assert.equal((await client.action('update')).update, true)
+  await until(async () => (await client.action('status')).state === 'failed')
+  assert.deepEqual(await client.action('status'), { state: 'failed', reason: 'download', update: true })
+  assert.equal(client.enabled(), true)
+  assert.equal((await client.choose()).path, old.path)
+  bad = false
+  let resume
+  const hold = () => {
+    pauseDownload = new Promise((done) => { resume = () => { pauseDownload = downloaded = undefined; done() } })
+    return new Promise((done) => { downloaded = done })
+  }
+  let started = hold()
+  await client.action('update')
+  await started
+  const cancelled = client.action('cancel-update')
+  resume()
+  await cancelled
+  assert.equal(client.enabled(), true)
+  assert.equal((await client.choose()).path, old.path)
+  await client.action('update')
+  await until(async () => (await client.action('status')).state === 'ready')
+  assert.deepEqual(await client.action('status'), { state: 'ready', version: '1.1.0', installed: false })
+  assert.equal(assets, before + 3)
+  const pending = await client.choose()
+  assert.equal(pending.version, '1.1.0')
+  const { current: oldInstall } = await saved()
+  assert.equal(oldInstall.version, '1.0.0')
+  await client.connect(pending, new AbortController().signal, async () => ({ close() {} }))
   if (process.platform === 'darwin') {
     const saved = await readFile(stateFile, 'utf8')
     const exec = childProcess.execFile
@@ -378,6 +399,8 @@ test('consent, verified staging, independent review connections and rollback', {
     await access(pending.path)
   }
   const life = new AbortController()
+  client = verdict(['1.2.0', '1.1.0', '1.0.0'], { onEnabled })
+  await client.action('restore')
   const shared = sharedTypeScript(life.signal, () => {}, client)
   t.after(() => life.abort())
   execFileSync('git', ['init', '--quiet', '--template=', directory])
@@ -414,12 +437,8 @@ test('consent, verified staging, independent review connections and rollback', {
   }
   const older = await serve(pending, 0)
   assert.equal((await definition()).places[0].line, 1)
-  release = '1.2.0'
-  now += 86_400_000
-  let resume
-  pauseDownload = new Promise((done) => { resume = done })
-  const started = new Promise((done) => { downloaded = done })
-  const update = client.tick()
+  started = hold()
+  await client.action('update')
   await started
   const during = AbortSignal.timeout(2000)
   try {
@@ -428,11 +447,12 @@ test('consent, verified staging, independent review connections and rollback', {
       new Promise((_, reject) => during.addEventListener('abort', () => reject(during.reason), { once: true })),
     ])
     assert.equal(lookup.places[0].line, 1)
-  } finally { resume(); pauseDownload = undefined; downloaded = undefined }
-  await update
+    // The lookup’s connection does not take the place of the download’s status.
+    assert.deepEqual(await client.action('status'), { state: 'checking', update: true })
+  } finally { resume() }
+  await until(async () => (await client.action('status')).state === 'ready')
   const newer = await client.choose()
   assert.equal(newer.version, '1.2.0')
-  const damagedPending = JSON.parse(await readFile(stateFile, 'utf8')).pending
   await assert.rejects(client.connect(newer, life.signal, async () => { throw new Error('startup failed') }), /startup failed/)
   assert.equal((await client.choose(newer)).path, pending.path)
   assert.equal((await client.choose()).path, newer.path)
@@ -442,21 +462,13 @@ test('consent, verified staging, independent review connections and rollback', {
   assert.equal((await client.choose()).path, pending.path)
   shared.close('during-download')
   shared.close('damaged-update')
-  release = '1.0.0'
-  const stale = sharedServerRelease(options)
-  const state = JSON.parse(await readFile(stateFile, 'utf8'))
+  assert.deepEqual(await client.action('status'), { state: 'ready', version: '1.1.0', installed: false, update: true })
+  const state = await saved()
   assert.equal(state.pending, undefined)
-  await writeFile(stateFile, JSON.stringify({ ...state, consent: false }))
-  await stale.action('enable')
-  await writeFile(stateFile, JSON.stringify({ ...state, pending: damagedPending }))
-  await accept(stale)
-  await until(async () => (await stale.action('status')).state === 'ready')
-  assert.equal((await stale.choose()).version, '1.1.0')
-  release = '1.2.0'
-  now += 86_400_000
-  await stale.tick()
-  await until(async () => (await stale.choose()).version === '1.2.0')
-  const replacement = await stale.choose()
+  await client.action('update')
+  await until(async () => (await client.action('status')).state === 'ready')
+  const replacement = await client.choose()
+  assert.equal(replacement.version, '1.2.0')
   assert.notEqual(replacement.path, newer.path)
   await serve(replacement, 1)
   assert.equal((await definition()).places[0].line, 1)
@@ -464,7 +476,14 @@ test('consent, verified staging, independent review connections and rollback', {
   assert.equal((await definition(true)).places[0].line, 1)
   shared.close('new-review')
   // Roll back the fixture setup for the existing failed-start and cleanup assertions.
-  await writeFile(stateFile, JSON.stringify({ ...state, checked: now, current: oldInstall }))
+  // `checked` is what 0.18.1 kept there.
+  await writeFile(stateFile, JSON.stringify({ ...state, checked: 1, current: { ...oldInstall, asset: 'f'.repeat(64) } }))
+  before = assets
+  const unknown = verdict(['1.2.0', '1.1.0', '1.0.0'])
+  assert.equal((await unknown.action('restore')).state, 'confirm')
+  assert.equal(await unknown.choose(), undefined)
+  assert.equal(await client.choose(), undefined)
+  await writeFile(stateFile, JSON.stringify({ ...state, checked: 1, current: oldInstall }))
   assert.equal((await client.choose()).version, old.version)
   const connection = new AbortController().signal
   await client.connect(old, connection, async () => ({ close() {} }))
@@ -472,16 +491,15 @@ test('consent, verified staging, independent review connections and rollback', {
   await assert.rejects(client.connect(old, connection, () => assert.fail('untrusted current dialed')))
   assert.equal(await client.choose(), undefined)
   await chmod(old.path, 0o700)
-  release = '1.0.0'
   assert.equal((await client.action('enable')).state, 'confirm')
-  assert.ok(metadata >= before + 2)
+  assert.equal(assets, before)
   let finish
   pause = new Promise((done) => { finish = done })
   const aboutToEnable = new Promise((done) => { finishing = done })
   await accept(client)
   await aboutToEnable
   const reinstalled = JSON.parse(await readFile(join(directory, 'state.json'), 'utf8')).current
-  assert.equal(reinstalled.version, old.version)
+  assert.equal(reinstalled.version, '1.2.0')
   assert.notEqual(join(directory, reinstalled.folder), old.home)
   const off = turnOff.action('off')
   finish()
@@ -519,9 +537,12 @@ test('consent, verified staging, independent review connections and rollback', {
   await accept(client)
   await until(async () => (await client.action('status')).state === 'ready')
   const current = await client.choose()
-  release = '1.3.0'
-  now += 86_400_000
-  await client.tick()
+  client = verdict(['1.3.0', '1.2.0'])
+  const second = verdict(['1.3.0', '1.2.0'])
+  await client.action('restore')
+  await second.action('restore')
+  await client.action('update')
+  await until(async () => (await client.action('status')).state === 'ready')
   const candidate = await client.choose()
   assert.equal(candidate.version, '1.3.0')
   let resumeStart, startedStart
@@ -538,8 +559,8 @@ test('consent, verified staging, independent review connections and rollback', {
   const within = (work) => Promise.race([work, delay(3000, undefined, { signal: deadline, ref: false })])
   let withdrawn
   try {
-    const second = { close() {} }
-    assert.equal(await within(other.connect(current, life.signal, async () => second)), second)
+    const socket = { close() {} }
+    assert.equal(await within(second.connect(current, life.signal, async () => socket)), socket)
     assert.equal((await within(turnOff.action('off'))).state, 'off')
     withdrawn = await readFile(stateFile, 'utf8')
     assert.deepEqual(Object.keys(JSON.parse(withdrawn)), ['epoch'])
@@ -556,8 +577,7 @@ test('global precedence, refused paths and unavailable platforms', async (t) => 
   const launcher = join(directory, 'launcher')
   await writeFile(launcher, '', { mode: 0o700 })
   let installedProtocol = 1, present = true
-  const request = () => { assert.fail('unexpected network request') }
-  const client = sharedServerRelease({ platform: 'linux', arch: 'x64', request,
+  const client = sharedServerRelease({ platform: 'linux', arch: 'x64', request: noRequest,
     directory, global: () => present ? launcher : undefined,
     version: async () => ({ name: 'shared-tsserver', protocol: installedProtocol, version: '1.0.0' }) })
   assert.deepEqual(await client.action('restore'), { state: 'ready', version: '1.0.0', installed: true })
@@ -571,9 +591,9 @@ test('global precedence, refused paths and unavailable platforms', async (t) => 
   t.after(() => rm(sticky, { recursive: true, force: true }))
   const candidate = join(sticky, 'shared-tsserver')
   await writeFile(candidate, '', { mode: 0o700 })
-  const rejected = sharedServerRelease({ directory, request: async () => fixtureManifest(process.platform, process.arch),
+  const rejected = sharedServerRelease({ directory, request: noRequest,
     global: () => candidate, version: () => assert.fail('unexpected version probe') })
   assert.equal((await rejected.action('enable')).state, 'confirm')
-  const windows = sharedServerRelease({ platform: 'win32', arch: 'x64', request })
+  const windows = sharedServerRelease({ platform: 'win32', arch: 'x64', request: noRequest })
   assert.equal((await windows.action('enable')).state, 'unavailable')
 })
