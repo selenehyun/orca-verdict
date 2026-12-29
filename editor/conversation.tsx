@@ -11,6 +11,7 @@ import { StackList } from './stack'
 import { FoldArrow, Icon } from './icons'
 import { screensEl } from './screens'
 import { commentCard, threadCard, threadStart } from './thread'
+import { drawAnew, drawTogether, dropSlot } from './review-root'
 import { Btn, drawIn, dropDraw, elementOf, Own, type ReactNode } from './ui'
 
 /** What the person opened: a comment (by id), a thread's whole code (`code:<id>`), the resolved threads. */
@@ -25,7 +26,8 @@ export const redrawEntries = () => { for (const entry of entries.values()) entry
 function dropEntry({ el }: Entry) {
   const old = el.querySelector('.wide-old')
   if (old) dropDraw(old)
-  dropDraw(el)
+  dropDraw(el) // at full width
+  dropSlot(el) // in the list
   el.remove()
 }
 let obsolete = false
@@ -33,7 +35,7 @@ export const obsoleteEntries = () => { obsolete = true }
 export function dropObsoleteEntries() {
   if (!obsolete) return
   obsolete = false
-  for (const entry of entries.values()) dropEntry(entry)
+  drawTogether(() => entries.forEach(dropEntry))
   entries.clear()
 }
 let root: HTMLElement | undefined
@@ -118,7 +120,7 @@ function item(x: GhThread | GhComment): HTMLElement {
   const el = h('div', { class: 'conv-item', role: 'listitem', 'data-id': x.id, ...(unnamed(x)
     ? { 'aria-label': `${x.comments[0]?.author ?? t('gh.ghost')}, ${t('gh.kind.thread')}, ${t('gh.state.resolved')}, ${commentTime(x.comments[0]?.createdAt ?? '')}` }
     : { 'aria-labelledby': ['who', 'kind', 'when'].map((part) => `conv-${part}-${x.id}`).join(' ') }) })
-  drawIn(el, <Item x={x} />)
+  drawAnew(el, <Item x={x} />)
   return el
 }
 
@@ -136,7 +138,7 @@ function entry(x: GhThread | GhComment, o: Draw): HTMLElement {
   // On the diff its replies and buttons are there: here only what is shown here counts.
   // The colours of its code are the theme's.
   const sig = `${document.documentElement.classList.contains('dark')}${wideAt?.id === x.id}` + (apart ? `${shownWhole.has(codeKey(x.id))}${threadSig(x)}` : JSON.stringify([isThread ? [x.comments[0], x.comments.length, x.path, x.line, x.startLine, x.diffSide, x.isResolved, x.isOutdated] : x, o.by, locale()]))
-  if (old?.sig === sig) {
+  if (old?.sig === sig && old.el.firstChild) { // empty: it threw, and is tried again
     for (const b of old.el.querySelectorAll<HTMLButtonElement>('[data-write]')) b.disabled = o.busy
     return old.el
   }
@@ -178,7 +180,7 @@ export function conversationEl(rows: ReturnType<typeof conversationOf>, failed: 
   const told = JSON.stringify([failed, !rows.count && !rows.open.length, locale()])
   if (note!.dataset.told !== told) {
     note!.dataset.told = told
-    drawIn(note!, unread.length ? (
+    drawAnew(note!, unread.length ? (
       <div className="gh-banner err" role="alert">
         <div>{unread.map((kind) => <p key={kind}><b>{t(`gh.unread.${kind}`)}</b>{' '}{textOf(failed[kind]!)}</p>)}</div>
         <Btn className="btn sm" data-anchor="conversation.retry" onClick={o.retry}>{t('gh.retry')}</Btn>
@@ -189,24 +191,26 @@ export function conversationEl(rows: ReturnType<typeof conversationOf>, failed: 
   done!.setAttribute('aria-label', t('gh.state.resolved'))
   const shown = showDone ? rows.resolved : []
   const live = new Set([...rows.open, ...shown].map((x) => x.id))
-  for (const [id, entry] of entries) if (!live.has(id)) {
-    dropEntry(entry)
-    entries.delete(id)
-  }
-  fill(open!, rows.open.map((x) => entry(x, o)))
+  drawTogether(() => {
+    for (const [id, entry] of entries) if (!live.has(id)) {
+      dropEntry(entry)
+      entries.delete(id)
+    }
+    fill(open!, rows.open.map((x) => entry(x, o)))
+    fill(done!, shown.map((x) => entry(x, o)))
+  })
   const label = `${t('gh.state.resolved')} ${rows.resolved.length}`
   const toggle = fold!.querySelector('button')
-  if (!rows.resolved.length) drawIn(fold!, null)
+  if (!rows.resolved.length) drawAnew(fold!, null)
   else if (toggle?.textContent !== label || toggle.getAttribute('aria-expanded') !== String(showDone)) {
     const focused = !!toggle && toggle === was
-    drawIn(fold!, (
+    drawAnew(fold!, (
       <div className={`fold${showDone ? ' open' : ''}`}>
         <Btn className="fold-toggle" aria-expanded={showDone} data-anchor="conversation.resolved" onClick={() => (shownWhole.has(RESOLVED) ? shownWhole.delete(RESOLVED) : shownWhole.add(RESOLVED), o.draw())}><FoldArrow /><span className="n">{label}</span></Btn>
       </div>
     ))
     if (focused) fold!.querySelector('button')!.focus({ preventScroll: true })
   }
-  fill(done!, shown.map((x) => entry(x, o)))
   const old = root.querySelector<HTMLElement>('.stack-merge-box')
   if (o.stackMerge) {
     const { stack, entries, current, note, off, method, pick, merge, retry } = o.stackMerge
@@ -216,7 +220,7 @@ export function conversationEl(rows: ReturnType<typeof conversationOf>, failed: 
     const main = entries.length > 0 && <Btn className="btn primary cta" data-anchor="stack.merge" aria-disabled={off || undefined} aria-describedby={note ? 'stack-merge-note' : undefined} onClick={merge}>
       {stack?.queue ? t('gh.stack.queue', { n: entries.length }) : method ? t('gh.stack.method', { n: entries.length, method: t(`gh.merge.${method}`) }) : t('gh.stack.merge', { n: entries.length })}
     </Btn>
-    drawIn(box, <>
+    drawAnew(box, <>
       {stack && <StackList base={stack.base} entries={stack.entries} current={current} mergeEntries={entries} />}
       <span className="gh-merge-line">
         {pick ? <span className="btn-group">{main}<Btn className="btn primary icon gh-merge-toggle" data-anchor="stack.mergeMethod" aria-label={t('gh.merge.choose')} aria-haspopup="menu" disabled={off} onClick={(e) => pick(e.currentTarget)}><Icon name="down" size={14} /></Btn></span> : main}
@@ -226,7 +230,7 @@ export function conversationEl(rows: ReturnType<typeof conversationOf>, failed: 
     </>)
     if (focused) box.querySelector('button')?.focus({ preventScroll: true })
   } else if (old) {
-    dropDraw(old)
+    dropSlot(old)
     old.remove()
   }
   markEntry(picked)

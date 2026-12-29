@@ -13,7 +13,7 @@ import { allDrawn, cancelAnswerJump, endRestore, foldFile, openFileSection, visi
 import { checksOf, delta, diffText, live, pendingAgentRequests, scrollToCurrent, walk } from './walk'
 import { deferFindingCardRedraw, earlierOpen, openSuggestions } from './cards'
 import { findingCard } from './finding-card'
-import { fileHead, noLines, underHead, type FileView } from './file-head'
+import { drawHead, noLines, underHead, type FileView } from './file-head'
 import { hasPreview, mountPreview, previewReview, previewsFile, removePreview, showFileCode, showFilePreview } from './preview'
 import { formLook, hiddenIn, holdForms, keptForm, onlyForm, openNew, openRows, rowsIn, shownFile, showForms, spacesSeen, standIns } from './forms'
 import { gapDragActive, type GapRows, gapSig, type Look, lookOf, openedFile, openedLines, refitGapDrag, showGaps } from './gaps'
@@ -25,6 +25,7 @@ import { hasHistory, HISTORY, historySig, historyZone, keepHistoryScroll, openHi
 import { noteHistory, noteLine, noteRemoved, yieldNote } from './line-note'
 import { noteCard } from './note'
 import { drawReach, seekReach, wireReach } from './reach'
+import { apart, drawAnew, drawSlot, drawTogether, dropSlot } from './review-root'
 import { drawIn, drawOver, dropDraw, type ReactElement } from './ui'
 import { createElement as jsx } from '../vendor/react/react.js'
 import { SelectionMarks, SelectionTools } from './line-tools'
@@ -223,7 +224,8 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string, fi
   const news = new Set(changes.answered)
   if (returning) undrawn.clear()
   const room = splitRoom() // once: asked again after each file, it lays out all files again
-  files.forEach((file, i) => {
+  const around: (() => void)[] = [] // the heads, and what stands above the code or in its place
+  const code = files.map((file, i) => {
     let s = sections.get(file.path)
     if (!s) {
       s = { section: h('section', { class: 'file', 'aria-label': file.path }), head: h('header', { class: 'file-head', 'data-anchor': `code-file.${file.path}` }), track: h('div', { class: 'track' }), host: h('div', { class: 'host' }), loose: h('div', { class: 'loose' }), top: h('div', { class: 'gh-top' }), layer: h('div', { class: 'zone-layer' }), sides: buildSides(file), key: '', zones: [], cardZones: [], twins: [], mates: [], inline: new Map(), split: false }
@@ -246,10 +248,9 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string, fi
     }
     const canPreview = !away && hasPreview(file.path)
     const preview = canPreview && previewsFile(file.path)
-    s.drawHead = () => drawOver(s.head, fileHead(r, file, collapsed, away, marks, canPreview ? {
+    s.drawHead = () => drawHead(s.head, r, file, collapsed, away, marks, canPreview ? {
       view: preview ? 'preview' : 'code', choose: (view) => switchFileView(file.path, view),
-    } : undefined, s.formDiffNote))
-    s.drawHead()
+    } : undefined, s.formDiffNote)
     // A file GitHub gave no lines for (binary, no patch, a pure rename) says so instead of an empty editor.
     const cards = () => [...findings.map(findingCard), ...r.notes.filter((n) => n.file === file.path).map(noteCard)]
     const note = away ? t('section.outside') : file.note && file.note !== 'rebuilt' && file.note !== 'emptied' && !file.hunks?.length ? t(`file.note.${file.note}`) : undefined
@@ -261,41 +262,52 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string, fi
       s.preview = undefined
     }
     const pictures = !collapsed && !away && screensShown(r, file.path)
-    drawOver(s.top, collapsed ? null : underHead(pictures ? file.path : undefined, hub.fileThreads(file.path)))
-    drawIn(s.loose, collapsed || showPreview ? null
-      : note ? [!pictures && noLines(note), ...cards()]
-      : !file.hunks ? [noLines(), ...cards()] : null)
-    if ((away || (note && (file.note === 'binary' || file.note === 'renamed'))) && s.cardZones.length) {
-      dropCardZones(s)
-      s.sig = undefined
-    }
-    if (!collapsed && !showPreview && file.hunks && !note) {
-      if (first && !s.editor) {
-        undrawn.add(file.path)
-        s.tall = first[r.files.indexOf(file)]
-        s.track.style.height = `${s.tall ?? s.sides.newNos.length * lineHeight()}px`
+    around.push(() => {
+      s.drawHead!()
+      drawSlot(s.top, collapsed ? null : underHead(pictures ? file.path : undefined, hub.fileThreads(file.path)))
+      drawAnew(s.loose, collapsed || showPreview ? null
+        : note ? apart([!pictures && noLines(note), ...cards()])
+        : !file.hunks ? apart([noLines(), ...cards()]) : null)
+    })
+    return () => {
+      if ((away || (note && (file.note === 'binary' || file.note === 'renamed'))) && s.cardZones.length) {
+        dropCardZones(s)
+        s.sig = undefined
       }
-      if (!undrawn.has(file.path)) drawFile(s, file, r, fixed, news, returning, room)
+      if (!collapsed && !showPreview && file.hunks && !note) {
+        if (first && !s.editor) {
+          undrawn.add(file.path)
+          s.tall = first[r.files.indexOf(file)]
+          s.track.style.height = `${s.tall ?? s.sides.newNos.length * lineHeight()}px`
+        }
+        if (!undrawn.has(file.path)) drawFile(s, file, r, fixed, news, returning, room)
+      }
     }
   })
-  for (const [path, s] of sections)
-    if (!files.some((f) => f.path === path)) {
-      removePreview(s.preview)
-      dropCardZones(s)
-      dropDraw(s.top)
-      dropDraw(s.loose)
-      dropDraw(s.head)
-      // Retire the pending comparison and the React tools before disposing their editor.
-      clearTimeout(s.formDiffTimer)
-      for (const clear of s.selectionTools ?? []) clear()
-      clearMarks(s)
-      s.editor?.dispose()
-      s.models?.original.dispose()
-      s.models?.modified.dispose()
-      s.section.remove()
-      sections.delete(path)
-      undrawn.delete(path)
-    }
+  drawTogether(() => around.forEach((draw) => {
+    try { draw() } catch (e) { reportError(e) } // as in drawFile: what is called outside React here has no slot to catch it
+  }))
+  for (const draw of code) draw()
+  drawTogether(() => {
+    for (const [path, s] of sections)
+      if (!files.some((f) => f.path === path)) {
+        removePreview(s.preview)
+        dropCardZones(s)
+        dropSlot(s.top)
+        dropSlot(s.loose)
+        dropSlot(s.head)
+        // Retire the pending comparison and the React tools before disposing their editor.
+        clearTimeout(s.formDiffTimer)
+        for (const clear of s.selectionTools ?? []) clear()
+        clearMarks(s)
+        s.editor?.dispose()
+        s.models?.original.dispose()
+        s.models?.modified.dispose()
+        s.section.remove()
+        sections.delete(path)
+        undrawn.delete(path)
+      }
+  })
   refreshBehaviorWidgets()
   if (keyed && keyed.at !== currentId) setKeyed()
   if (backToLine && hub.box() !== backToLine.box) { // closed, or another one took its place
@@ -369,7 +381,7 @@ function redrawOne(path: string) {
   if (!s || !file) return
   if (undrawn.delete(path) && !undrawn.size) window.setTimeout(allDrawn)
   const changes = delta()
-  drawOver(s.top, underHead(screensShown(review!, path) ? path : undefined, hub.fileThreads(path))) // a box goes there while its line is hidden
+  drawSlot(s.top, underHead(screensShown(review!, path) ? path : undefined, hub.fileThreads(path))) // a box goes there while its line is hidden
   drawFile(s, file, review!, new Set(changes.fixed), new Set(changes.answered))
   refreshBehaviorWidgets()
 }
