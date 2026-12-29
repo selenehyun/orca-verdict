@@ -218,6 +218,34 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
   }
   await capture("refolded")
 
+  // send.ts also deletes "return early", well below the formatting row. A compare that never
+  // answers must not leave that real deletion silently hidden.
+  assert.ok((await ev(painted)).some(([kind, , text]) => kind === 'removed' && text === 'return early'))
+  await ev(`(() => {
+    const post = Worker.prototype.postMessage
+    window.__heldFormDiffs = 0
+    window.__resumeFormDiffs = () => { Worker.prototype.postMessage = post }
+    Worker.prototype.postMessage = function (message, ...rest) {
+      if (message.method === '$computeDiff' && message.args[0].includes('src/send.ts')) {
+        window.__heldFormDiffs++
+        return
+      }
+      return post.call(this, message, ...rest)
+    }
+  })()`)
+  await ev(`document.querySelector(${JSON.stringify(call)}).click()`)
+  await expanded(call, true)
+  await wait('window.__heldFormDiffs > 0')
+  const failed = `document.querySelector(${JSON.stringify(call)}).closest('.host').querySelector('[role="alert"] .link')`
+  await wait(`${failed}?.checkVisibility()`)
+  assert.equal(await ev('window.__heldFormDiffs'), 2, 'one automatic retry')
+  await ev(`window.__resumeFormDiffs(); ${failed}.click()`)
+  await wait("!document.querySelector('.rediffing-forms')")
+  assert.ok((await ev(painted)).some(([kind, , text]) => kind === 'removed' && text === 'return early'))
+  await ev(`document.querySelector(${JSON.stringify(call)}).click()`)
+  await expanded(call, false)
+  await wait("!document.querySelector('.rediffing-forms')")
+
   // Editor settings: as they are shows every line, on again folds them all, also what was opened.
   const choose = async (anchor) => { await ev(`document.querySelector('[data-anchor="${anchor}"]').click()`); await sleep(500) }
   const flip = async (to) => {

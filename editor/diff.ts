@@ -5,7 +5,7 @@ import { needsDecision, orderFindings } from '../src/decisions'
 import { buildSides, findingLines, foldAround, hunkChanges, hunkOf, hunkRanges, modelLine, sameShared, type Sides, placeLine, splitAnchor, splitTwins, zoneAnchors } from '../src/diff-model'
 import { agentQuestionError, latestAgentAnswer, turnOf, waitingForAgent } from '../src/panel-model'
 import * as monaco from '../vendor/monaco/monaco.js'
-import { behaviorId, composerReturns, failNote, focusAnchor, focusSoon, type Composer, type HubHost } from './github'
+import { behaviorId, btn, composerReturns, failNote, focusAnchor, focusSoon, type Composer, type HubHost } from './github'
 import { anchorLine, type DiffSide, dragLines, type LineAnchor, oldAnchor, rangeAnchor, showsAnchor } from '../src/gh-model'
 import { type Action, ariaKey, keyOf, keyStamp, locale, mac, t, withKey } from '../src/i18n'
 import { quoteOf, selectionBase, selectionChanged, selectionHead } from '../src/cursor/interact'
@@ -106,6 +106,9 @@ export type Section = {
   diffed?: boolean
   /** Its text changed since that diff: the next one moves its lines once more. */
   stale?: boolean
+  formDiffTimer?: number
+  formDiffNote?: HTMLElement
+  formDiffLimit?: number
   /** The text was replaced: fold its unchanged lines anew once its diff is in, but not those that were unfolded, `lines` of `sides`. */
   refold?: { sides: Sides; lines: number[] }
   /** The height it had at the last visit, held until its diff is in. */
@@ -270,6 +273,7 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string, fi
       dropDraw(s.top)
       dropDraw(s.loose)
       dropDraw(s.head)
+      clearTimeout(s.formDiffTimer)
       s.editor?.dispose()
       s.models?.original.dispose()
       s.models?.modified.dispose()
@@ -485,6 +489,28 @@ function replaceLines(model: monaco.editor.ITextModel, text: string) {
   model.applyEdits([{ range: new monaco.Range(start + 1, 1, last, model.getLineMaxColumn(last)), text: now.slice(start, now.length - end).join('\n') }])
 }
 
+const FORM_DIFF_WAIT = 3_000
+
+function waitForFormDiff(s: Section, retry = false) {
+  clearTimeout(s.formDiffTimer)
+  s.formDiffTimer = window.setTimeout(() => {
+    if (!s.stale || !s.host.isConnected) return
+    const tryAgain = () => waitForFormDiff(s, true)
+    s.formDiffNote?.remove()
+    if (!retry) return tryAgain()
+    const failed = t('gap.failed', { error: t('live.timeout', { s: FORM_DIFF_WAIT / 1000 }) })
+    s.formDiffNote = h('div', { class: 'form-diff-note fail-note', role: 'alert' }, failed, ' ', btn(t('action.retry'), { class: 'link' }, tryAgain))
+    s.host.append(s.formDiffNote)
+  }, FORM_DIFF_WAIT)
+  if (!retry) return
+  s.formDiffNote?.remove()
+  s.formDiffNote = h('div', { class: 'form-diff-note', role: 'status' }, t('diff.loading'))
+  s.host.append(s.formDiffNote)
+  // Changing the comparison budget re-runs Monaco on the current models without resetting the editor.
+  s.formDiffLimit = s.formDiffLimit === 10_000 ? 5_000 : 10_000
+  s.editor?.updateOptions({ maxComputationTime: s.formDiffLimit })
+}
+
 /** The numbers of folded lines, for their row: the last one too when there is room. */
 const rowNos = ([from, to]: [number, number]) => (from === to ? `${from}` : `${from}–${`${from}${to}`.length > 6 ? '' : to}`)
 /** The number of each line. */
@@ -570,6 +596,9 @@ function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>
           ed.getOriginalEditor().render(true)
           mod.render(true)
           s.host.classList.remove('rediffing-forms')
+          clearTimeout(s.formDiffTimer)
+          s.formDiffNote?.remove()
+          s.formDiffNote = undefined
         }
         revealAnchors(s, file.path)
       })
@@ -619,6 +648,9 @@ function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>
       // Monaco's old change ranges still refer to the previous model lines.
       if (changedForms && (s.models!.original.getValue() !== s.sides.original || s.models!.modified.getValue() !== s.sides.modified)) {
         s.host.classList.add('rediffing-forms')
+        s.formDiffNote?.remove()
+        s.formDiffNote = undefined
+        waitForFormDiff(s)
       }
       replaceLines(s.models!.original, s.sides.original)
       replaceLines(s.models!.modified, s.sides.modified)
