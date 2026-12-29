@@ -12410,7 +12410,12 @@ if (process.argv[5] === 'gh') {
       ['widget-03.tsx:90', 'src/widget-03.tsx:90', 'src', 'src/widget-03.tsx'])
 
     // Becoming the current one moves nothing, and it looks different.
-    const looks = () => ev(`(() => { const e = document.querySelector('${item('apart-1')}'), s = getComputedStyle(e); return [e.getBoundingClientRect().height, s.borderTopColor, s.backgroundColor] })()`)
+    const looks = () => ev(`(() => {
+      const card = document.querySelector('${item('apart-1')}'), s = getComputedStyle(card)
+      const thread = getComputedStyle(card.querySelector(':scope > .gh-thread'))
+      const widths = ['Top', 'Right', 'Bottom', 'Left'].map((side) => thread['border' + side + 'Width'])
+      return [card.getBoundingClientRect().height, s.borderTopColor, s.backgroundColor, widths]
+    })()`)
     const idle = await looks()
     await ev(`document.querySelector('[data-anchor="ghrow.apart-1"]').click()`)
     await wait(`document.querySelector('${item('apart-1')}').ariaCurrent === 'true'`)
@@ -12418,6 +12423,7 @@ if (process.argv[5] === 'gh') {
     assert.equal(current[0], idle[0])
     assert.notEqual(current[1], idle[1], 'the single card border marks the current thread')
     assert.equal(current[2], idle[2], 'the marked thread keeps the same surface')
+    assert.deepEqual([idle[3], current[3]], Array.from({ length: 2 }, () => Array(4).fill('0px')), 'all four inner thread border widths stay zero')
     const frame = await ev(`(() => {
       const card = document.querySelector('${item('apart-1')}'), s = getComputedStyle(card), b = card.getBoundingClientRect()
       const content = {
@@ -12430,12 +12436,15 @@ if (process.argv[5] === 'gh') {
         const r = e.getBoundingClientRect()
         return e.checkVisibility({ visibilityProperty: true }) && r.left <= content.left && r.right >= content.right && r.top <= content.top && r.bottom >= content.bottom
       })]
+      const sides = ['Top', 'Right', 'Bottom', 'Left']
       return {
-        border: ['Top', 'Right', 'Bottom', 'Left'].map((side) => [s['border' + side + 'Width'], s['border' + side + 'Style']]),
+        border: sides.map((side) => [s['border' + side + 'Width'], s['border' + side + 'Style']]),
         extra: surrounds.flatMap((e) => {
           const style = getComputedStyle(e)
-          return style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) > 0 || style.boxShadow.includes('inset')
-            ? [{ element: e.className, outline: style.outline, shadow: style.boxShadow }] : []
+          const border = sides.map((side) => style['border' + side + 'Width'])
+          const innerBorder = e !== card && border.some((width) => parseFloat(width) > 0)
+          return innerBorder || style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) > 0 || style.boxShadow.includes('inset')
+            ? [{ element: e.className, border, outline: style.outline, shadow: style.boxShadow }] : []
         })
       }
     })()`)
