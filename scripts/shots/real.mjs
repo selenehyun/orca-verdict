@@ -12072,7 +12072,19 @@ if (process.argv[5] === 'gh') {
       await sendQuestion(`${at} button[data-send^="ask:"]`, asked + 1)
       await wait(`window.__asked?.length === ${++asked}`)
       // Every frame from the answer on: the block's size, and whether it has its colours.
-      await ev(`(() => { const sizes = (window.__sizes ??= {}).${name} = new Set(); const see = () => { const e = document.querySelector('${at} .gh-asked .md pre'); if (e?.offsetHeight) sizes.add(e.offsetWidth + 'x' + e.offsetHeight); requestAnimationFrame(see) }; see() })()`)
+      await ev(`(() => {
+        const panes = (window.__sizes ??= {}).${name} = new Map()
+        const see = () => {
+          const e = document.querySelector('${at} .gh-asked .md pre')
+          if (e?.offsetHeight) {
+            const width = innerWidth === 320 ? e.closest('.conv, .diff').clientWidth : 0
+            if (!panes.has(width)) panes.set(width, new Set())
+            panes.get(width).add(e.offsetWidth + 'x' + e.offsetHeight)
+          }
+          requestAnimationFrame(see)
+        }
+        see()
+      })()`)
       await ev(`window.__suggest[/review_reply \\{ id: "([^"]+)"/.exec(window.__asked.at(-1))[1]] = ${JSON.stringify({ text: answer, at: '', agentId: 'claude' })}`)
       await wait(`document.querySelectorAll('${at} .gh-asked .md pre').length === 4`)
       await sleep(800)
@@ -12129,7 +12141,9 @@ if (process.argv[5] === 'gh') {
       assert.equal(await ev(`document.activeElement.closest('.md-code')?.querySelector('pre').previousElementSibling.textContent`), 'HTML복사', `${name}: the focus stays on its own Copy`)
       assert.ok(await ev(`(() => { const e = document.querySelector('${at} .answer-diagram pre'); e.scrollLeft = 1e6; return e.scrollWidth > e.clientWidth && getComputedStyle(e).overflowX === 'auto' && e.scrollLeft > 0 })()`), `${name}: a long line of a diagram's source can be scrolled to`)
     }
-    assert.deepEqual(await ev('Object.values(window.__sizes).map((x) => x.size)'), [1, 1], 'the block has one size from its first frame')
+    const sizes = await ev(`Object.values(window.__sizes).map(panes => Array.from(panes, ([width, codes]) => [width, [...codes]]))`)
+    assert.ok(sizes.length === 2 && sizes.every((panes) => panes.length && panes.every(([, codes]) => codes.length === 1)),
+      'the block has one size from its first frame at each pane width: ' + JSON.stringify(sizes))
     // The other theme: its own colours, also for an entry that was out of sight meanwhile. The words and the link stay.
     const was = await colours(places.tab)
     await ev(`document.querySelector('[data-anchor="tab.files"]').click()`)
