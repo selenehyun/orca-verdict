@@ -3317,7 +3317,7 @@ export function travelToLine(path: string, side: 'old' | 'new', line: number, ar
   const revision = head(source)
   if (moved) moved.valid = () => !!review && !!source && sameReview(source, review) && revision === head(review)
   // Already open moved code needs no file-wide redraw before the snapshot lands.
-  const drawn = moved && !walk && lineAt(ref, true)?.s
+  const drawn = moved && !walk ? lineAt(ref, true)?.s : undefined
   if (drawn?.diffed && !drawn.stale && !showFileCode(path) && !openForm(path, side, line)) {
     hub.closeWide()
     endRestore()
