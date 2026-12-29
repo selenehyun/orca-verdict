@@ -424,6 +424,7 @@
 9 THEME=dark node scripts/shots/real.mjs off symbols unified symbols types-lifecycle
 7 THEME=dark W=320 node scripts/shots/real.mjs off symbols unified symbols types
 12 THEME=dark W=1200 node scripts/shots/real.mjs off moved split symbols server-beta
+12 THEME=light W=320 node scripts/shots/real.mjs off moved split symbols server-beta
 12 THEME=dark W=1200 node scripts/shots/real.mjs off symbols split symbols package-beta
 12 THEME=dark node scripts/shots/real.mjs off reach unified reach
 12 THEME=light W=1800 node scripts/shots/real.mjs off reach split reach
@@ -573,3 +574,4 @@
 20 GH=remote LOCAL=merge LOC=en W=1200 node scripts/shots/real.mjs off sandbox-pr1-finding unified review-dialogs
 20 GH=remote LOCAL=merge LOC=en W=1200 node scripts/shots/real.mjs off sandbox-pr1-finding unified review-popovers
 19 GH=remote node scripts/shots/real.mjs off sandbox-pr1 unified review-cards
+12 GH=remote node scripts/shots/real.mjs off sandbox-pr1 unified broken-cards
