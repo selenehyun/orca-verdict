@@ -28,7 +28,7 @@ Approve the install, sign in to `gh`, and pick a pull request from **Verdict** i
       <a href="docs/features/pull-requests.md">Filter pull requests</a>
     </td>
     <td width="50%" valign="top">
-      <a href="docs/features/review-order.md"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.12.1/skim.gif" alt="The Files tab expands Safe to skim to show a mock folder and a Storybook story." width="480"></a><br>
+      <a href="docs/features/review-order.md"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.18.1/skim.gif" alt="The Files tab opens Safe to skim to show a mock, a Storybook story and a lockfile." width="480"></a><br>
       <a href="docs/features/review-order.md">Find where to start</a>
     </td>
   </tr>
@@ -51,7 +51,7 @@ Approve the install, sign in to `gh`, and pick a pull request from **Verdict** i
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <a href="docs/features/skipped-lines.md"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.18.1/skipped-comment.gif" alt="Dragging the edge of skipped lines uncovers a finding under the pointer. Let go past half, it opens. Dragged back and let go before half, it closes." width="480"></a><br>
+      <a href="docs/features/skipped-lines.md"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.18.1/skipped-lines.gif" alt="Dragging a gap’s edge shows three of the lines a diff skips, a button shows all seven, and the same button folds them again." width="480"></a><br>
       <a href="docs/features/skipped-lines.md">Open skipped lines</a>
     </td>
     <td width="50%" valign="top">
@@ -101,11 +101,11 @@ Approve the install, sign in to `gh`, and pick a pull request from **Verdict** i
 <table width="100%">
   <tr>
     <td width="50%" valign="top">
-      <a href="docs/features/conversation.md"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.11.0/conversation-wide.gif" alt="A thread about refunds opens from the Conversation tab with the replies and reply box visible." width="480"></a><br>
+      <a href="docs/features/conversation.md"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.18.1/conversation-wide.gif" alt="Open wide in the Conversation tab shows a thread about refunds in place of the code, with every reply and the reply box." width="480"></a><br>
       <a href="docs/features/conversation.md">Read a thread in full</a>
     </td>
     <td width="50%" valign="top">
-      <a href="docs/features/submit-review.md"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.11.0/unsent-comments.gif" alt="Submit review flags one unsent comment, and View comment returns to its draft." width="480"></a><br>
+      <a href="docs/features/submit-review.md"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.18.1/unsent-comments.gif" alt="Submit review says one unsent comment is not part of the review, and View comment goes back to its draft." width="480"></a><br>
       <a href="docs/features/submit-review.md">Submit a review</a>
     </td>
   </tr>
@@ -116,11 +116,11 @@ Approve the install, sign in to `gh`, and pick a pull request from **Verdict** i
 <table width="100%">
   <tr>
     <td width="50%" valign="top">
-      <a href="docs/features/agent-questions.md"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.11.0/ask-selection.gif" alt="Dragging over the cart subtotal reveals the question button, which opens a box for the selected code." width="480"></a><br>
+      <a href="docs/features/agent-questions.md"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.18.1/ask-selection.gif" alt="Two lines of a cart total are selected, a question is typed in the box below them, and Claude’s answer appears there." width="480"></a><br>
       <a href="docs/features/agent-questions.md">Ask about selected code</a>
     </td>
     <td width="50%" valign="top">
-      <a href="docs/features/agent-questions.md#ask-about-a-whole-file"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.11.0/ask-file.gif" alt="The cart file’s question button opens an input, then the answer appears below the header." width="480"></a><br>
+      <a href="docs/features/agent-questions.md#ask-about-a-whole-file"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.18.1/ask-file.gif" alt="The question button in a file’s header opens a box, and Claude’s answer about the whole file appears above the code." width="480"></a><br>
       <a href="docs/features/agent-questions.md#ask-about-a-whole-file">Ask about a whole file</a>
     </td>
   </tr>

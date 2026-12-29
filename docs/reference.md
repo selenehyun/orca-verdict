@@ -1226,6 +1226,8 @@ Last, once the release is published, open a pull request that brings `README.md`
 - Give a new feature a cell in the README when a person would look for it, or let it take the place of a weaker one.
 - Update the alt texts and the feature page to match.
 
+If the release has no GIF for one of these, shoot it and attach it to the release first.
+
 Bug fixes and small improvements need nothing, unless a sentence or a GIF became untrue.
 
 ## Known limits
