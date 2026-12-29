@@ -8112,10 +8112,11 @@ if (process.argv[5] === 'sent-composing') {
         const send = `[...window.__box.closest('.gh-compose, .gh-foot, .gh-ask, .gh-edit, .gh-submit, .ask-more').querySelectorAll('button')].filter((x) => x.matches('[data-send], .primary')).at(${name === 'findingQuestion' ? 0 : -1})`
         await ev(`${send}.scrollIntoView({ block: 'center' })`)
         await sleep(200)
-        // Pressed once it stands still and nothing is over it. Scrolled to again while it is not: right after an opening the page goes back to its finding (settle).
+        // Pressed once it stands still for five frames and nothing is over it: right after an opening the page goes back to its finding (settle), which
+        // takes some frames, and a slow machine draws none for longer than two looks are apart. Scrolled to again while it is covered.
         const pressSend = async () => {
           await ev('window.__at = 0')
-          await until(`(() => { const b = ${send}, r = b.getBoundingClientRect(), was = String(window.__at); window.__at = [r.x + r.width / 2, r.y + r.height / 2]; const free = b.contains(document.elementFromPoint(...window.__at)); if (!free) b.scrollIntoView({ block: 'center' }); window.__sendButton = b; return free && was === String(window.__at) })()`)
+          await until(`(async () => { for (let i = 0; i < 5; i++) await new Promise(requestAnimationFrame); const b = ${send}, r = b.getBoundingClientRect(), was = String(window.__at); window.__at = [r.x + r.width / 2, r.y + r.height / 2]; const free = b.contains(document.elementFromPoint(...window.__at)); if (!free) b.scrollIntoView({ block: 'center' }); window.__sendButton = b; return free && was === String(window.__at) })()`)
           await click(...await ev('window.__at'))
         }
         await pressSend()
