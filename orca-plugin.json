@@ -130,7 +130,7 @@
       {
         "key": "symbolPackageBeta",
         "title": "Symbol lookup with mismatched packages (beta)",
-        "description": "Shows types, definitions and usages using installed packages when they differ from the pull request.",
+        "description": "Shows types and definitions using installed packages when they differ from the pull request.",
         "type": "boolean",
         "default": false
       },

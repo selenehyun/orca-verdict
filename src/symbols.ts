@@ -487,9 +487,16 @@ function engine(orca: OrcaWorkerApi, sources: Map<string, Source>, life: AbortSi
 export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSignal) {
   const sources = new Map<string, Source>()
   let wantsServer: boolean | undefined
+  let retryServerSetting = true
   const readServerSetting = async () => {
-    try { wantsServer = await orca.settings.get('symbolServerBeta') === true } catch { /* Retry on the next request. */ }
-    return wantsServer
+    try {
+      wantsServer = await orca.settings.get('symbolServerBeta') === true
+      retryServerSetting = false
+      return wantsServer
+    } catch {
+      retryServerSetting = true
+      return undefined
+    }
   }
   const release = sharedServerRelease({
     workspaces: deps.workspaces,
@@ -498,11 +505,14 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
   })
   const shared = sharedTypeScript(life, (reason) => orca.log(`symbols shared fallback: ${reason}`), release)
   const syncServer = async () => {
-    if (await readServerSetting()) {
+    const wasOn = wantsServer === true || release.enabled()
+    const value = await readServerSetting()
+    if (value === true) {
       if (!release.enabled() && (await release.action('enable')).state === 'ready') shared?.warm()
-    } else if (wantsServer === false) {
+    } else if (value === false) {
       shared?.disable()
       release.stop()
+      if (wasOn) await release.action('off', undefined, async () => await readServerSetting() === false)
     }
   }
   const watched = orca.settings.onDidChange(({ key }) => {
@@ -661,10 +671,11 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
     }
     const waiting = explicit && retry ? AbortSignal.any([stop, retry.signal]) : stop
     const useShared = want !== 'usages' && !!shared
-    if (useShared && wantsServer === undefined) await syncServer().catch(() => {})
-    if (useShared && await readServerSetting() === false && shared.enabled()) {
+    if (useShared && retryServerSetting) await syncServer().catch(() => {})
+    if (useShared && shared.enabled() && await readServerSetting() === false) {
       release.stop()
       shared.disable()
+      void release.action('off', undefined, async () => await readServerSetting() === false).catch(() => {})
     }
     if (useShared && shared.enabled() && !quiet && !loaded && want !== 'type') {
       sharedQuiet.abort()

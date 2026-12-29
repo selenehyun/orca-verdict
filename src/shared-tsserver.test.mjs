@@ -67,6 +67,9 @@ test('a review uses committed TS and JS over the shared socket and recovers with
     spot: { path, line: 1, col: path.endsWith('.js') ? 1 : 10, word: 'label' }
   }, panel)
   assert.deepEqual((await ask('type', 'main.ts')).answer, { state: 'type', signature: 'function label(): "committed"', docs: 'A label.' })
+  worker.failServerSetting(true)
+  assert.deepEqual((await ask('type', 'main.ts')).answer, { state: 'type', signature: 'function label(): "committed"', docs: 'A label.' })
+  worker.failServerSetting(false)
   assert.equal(opened[0].commit, worker.before)
   assert.ok(opened[0].gitDir.endsWith('/.git'))
   assert.deepEqual((await ask('definition', 'use.js', 'two')).answer, {

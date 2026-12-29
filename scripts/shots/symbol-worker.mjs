@@ -40,9 +40,14 @@ export function symbolWorker(base, head = base, log = () => {}, beta = false, be
   const calls = new Map()
   const review = { version: 3, title: 'Sample', summary: '', status: 'open', files: [], findings: [], notes: [], repo: { base: before, head: after, mergeBase: before, headSha: after } }
   let enabled = false
+  let settingReadFails = false
   const subscribers = new Set()
   const settings = {
-    get: async (key) => key === 'symbolServerBeta' ? enabled : betaEnabled(),
+    get: async (key) => {
+      if (key !== 'symbolServerBeta') return betaEnabled()
+      if (settingReadFails) throw new Error('setting unavailable')
+      return enabled
+    },
     set: async (key, value) => { enabled = value; for (const tell of subscribers) tell({ key }) },
     onDidChange: (tell) => { subscribers.add(tell); return { dispose: () => subscribers.delete(tell) } }
   }
@@ -52,6 +57,7 @@ export function symbolWorker(base, head = base, log = () => {}, beta = false, be
   } }, { tabWs: async () => ({ path: dir }), tabText: async () => JSON.stringify(review) }, life.signal)
   return {
     before, after,
+    failServerSetting: (fails) => { settingReadFails = fails },
     server: (action) => handlers.get('symbols.server')({ action }, { panel: { id: 'review' } }),
     async find(input, panel = 'review') {
       const rows = []

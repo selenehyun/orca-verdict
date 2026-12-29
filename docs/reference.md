@@ -184,7 +184,7 @@ Under Settings → Plugins → Verdict; the worker and editor read them with `se
 | `cursorDrag` | `true` | boolean | **Agent cursor: selection explanations.** Shows an explanation beside the code you drag over. When this is off, the buttons beside the selection still appear. Uses AI. |
 | `cursorNames` | `true` | boolean | **Agent cursor: usages and definition.** Double-click a name to highlight its usages, or click a changed value to see it before and after. Points to the definition only when selection explanations are off. Also shows where a changed export or package is used outside the pull request. |
 | `symbolServerBeta` | `false` | boolean | **Shared type server (beta).** Uses a local shared server for types and definitions. Turn it on in the review’s cursor settings. |
-| `symbolPackageBeta` | `false` | boolean | **Symbol lookup with mismatched packages (beta).** Shows types, definitions and usages using installed packages when they differ from the pull request. |
+| `symbolPackageBeta` | `false` | boolean | **Symbol lookup with mismatched packages (beta).** Shows types and definitions using installed packages when they differ from the pull request. |
 | `cursorAnswers` | `true` | boolean | **Agent cursor: answer bubbles.** Shows a waiting indicator at the line you asked about, then opens the answer in a bubble if its card is off screen. When this is off, the answer stays unread in its card. |
 | `cursorEvidence` | `true` | boolean | **Agent cursor: evidence location.** Highlights the lines a finding is about, and shows which way to go when they are off screen. |
 | `cursorSummary` | `true` | boolean | **Agent cursor: change summaries.** Summarizes a change in one line when you pause on it. Also points out risks and missing tests. Uses AI. |

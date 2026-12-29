@@ -375,7 +375,7 @@ export function sharedServerRelease(options: {
       controller.abort()
       controller = new AbortController()
     },
-    async action(action: SharedServerAction, agreement?: { version: string; sha256: string }): Promise<SharedServerStatus> {
+    async action(action: SharedServerAction, agreement?: { version: string; sha256: string }, stillOff?: () => Promise<boolean>): Promise<SharedServerStatus> {
       if (!available || action === 'status') return status
       if (action === 'off' || action === 'cancel') {
         enabled = false
@@ -383,9 +383,10 @@ export function sharedServerRelease(options: {
         controller.abort()
         if (action === 'cancel') await Promise.allSettled([running])
         if (action === 'off') await locked(async () => {
+          if (stillOff && !await stillOff()) return
           const state = await read()
           await save({ epoch: (state.epoch ?? 0) + 1 })
-          await options.onDisabled?.()
+          if (!stillOff) await options.onDisabled?.()
           await clean({})
         })
         controller = new AbortController()

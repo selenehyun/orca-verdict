@@ -53,9 +53,10 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
       assert.equal(await ev(`(() => {
         const paragraph = document.querySelector('#cur-about-serverBeta').getBoundingClientRect()
         const download = document.querySelector('#cur-server-download').getBoundingClientRect()
+        const digest = document.querySelector('.cur-server-hash').getBoundingClientRect()
         const actions = document.querySelector('[role="alertdialog"] .gh-actions').getBoundingClientRect()
         const pane = document.querySelector('.cur-show').getBoundingClientRect()
-        return paragraph.bottom < download.top && download.bottom < actions.top && actions.bottom <= pane.bottom
+        return paragraph.bottom < download.top && download.bottom <= digest.top && digest.bottom < actions.top && actions.bottom <= pane.bottom
       })()`), true)
       await capture('server-confirmation')
       return
