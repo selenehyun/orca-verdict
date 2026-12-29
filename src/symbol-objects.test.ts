@@ -67,9 +67,7 @@ async function prove({ cloned = false, held = false, partial = false, present = 
     await writeFile(join(bin, 'gh'), `#!${process.execPath}
 const path = process.argv.at(-1)
 const args = process.argv.slice(2)
-if (${account} && args[0] === 'config') { console.log('reviewer'); return }
 if (${account} && args.join(' ') === 'auth git-credential get') { console.log('username=reader\\npassword=test-token'); return }
-if (${account} && path === 'graphql') { console.log('HTTP/2.0 200 OK\\nX-Test: yes\\n\\n{"data":{"viewer":{"login":"reviewer"}}}'); return }
 const responses = {
   ['repos/demo/shop/git/commits/' + ${JSON.stringify(ref)}]: { tree: { sha: 'tree' } },
   'repos/demo/shop/git/trees/tree?recursive=1': { tree: [{ type: 'blob', path: 'sure.ts' }, { type: 'blob', path: 'total.ts' }] }
@@ -93,6 +91,7 @@ if (url >= 0) {
   }
   if (${account}) {
     const helper = args.find((a) => a.startsWith('credential.helper=!'))
+    if (!helper) process.exit(1)
     const got = spawnSync(${JSON.stringify(real)}, ['-c', 'credential.helper=', '-c', helper, 'credential', 'fill'], {
       env: { ...process.env, PATH: '/nonexistent' }, input: 'protocol=https\\nhost=github.com\\n\\n', encoding: 'utf8'
     })
@@ -114,6 +113,13 @@ if (url >= 0 && ${held}) {
 } else run()
 `, { mode: 0o755 })
     process.env.PATH = `${bin}:${parent}`
+    if (account) {
+      const stores = objectStores(stop.signal, () => false)
+      const store = await stores.start('demo/shop', ref, undefined, async () => 'reviewer', async () => {})
+      assert.ok(store && typeof store === 'object', 'Git read the credential helper and downloaded the commit')
+      assert.equal(store.account, 'reviewer')
+      return
+    }
     if (limit) {
       const stores = objectStores(stop.signal, () => false)
       const get = (top?: string) => stores.start('demo/shop', ref, top, async () => undefined, async () => {})
