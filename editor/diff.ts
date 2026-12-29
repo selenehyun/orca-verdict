@@ -9,7 +9,7 @@ import { behaviorId, composerReturns, failNote, focusAnchor, focusSoon, type Com
 import { anchorLine, type DiffSide, dragLines, type LineAnchor, oldAnchor, rangeAnchor, showsAnchor } from '../src/gh-model'
 import { type Action, ariaKey, keyOf, keyStamp, locale, mac, t, withKey } from '../src/i18n'
 import { quoteOf, selectionBase, selectionChanged, selectionHead } from '../src/cursor/interact'
-import { allDrawn, cancelAnswerJump, endRestore, foldFile, openFileSection, readingPlace, keepReadingScroll, render, foldForms, formKindsOff, hideForms, changedPlaces, fileSizes, focusBehavior, pickedBehavior, autoOpen, beforePress, cancelFarTravel, counts, cursor, explanationMarks, current, currentId, currentLine, diffEl, endedHold, farTravelActive, diffLoad, loadDiff, expanded, flash, focusFinding, focusMode, foldKept, holdDiff, holdZone, hub, isSplit, prefersSplit, lvl, mode, openInOrca, openSelectionAnswer, openTexts, putBack, readingOrder, restore, review, setCurrentLine, settleUntil, sevVar, splitRoom, typography } from './main'
+import { allDrawn, cancelAnswerJump, endRestore, foldFile, openFileSection, leaveReadingPlace, readingPlace, keepReadingScroll, render, foldForms, formKindsOff, hideForms, changedPlaces, fileSizes, focusBehavior, pickedBehavior, autoOpen, beforePress, cancelFarTravel, counts, cursor, explanationMarks, current, currentId, currentLine, diffEl, endedHold, farTravelActive, diffLoad, loadDiff, expanded, flash, focusFinding, focusMode, foldKept, holdDiff, holdZone, hub, isSplit, prefersSplit, lvl, mode, openInOrca, openSelectionAnswer, openTexts, putBack, readingOrder, restore, review, setCurrentLine, settleUntil, sevVar, splitRoom, typography } from './main'
 import { checksOf, delta, diffText, live, pendingAgentRequests, scrollToCurrent, walk } from './walk'
 import { deferFindingCardRedraw, earlierOpen, openSuggestions } from './cards'
 import { findingCard } from './finding-card'
@@ -1013,9 +1013,14 @@ function plusGutter(s: Section, path: string, ed: monaco.editor.ICodeEditor, vie
   }
   ed.onDidFocusEditorText(() => pressed === 'Tab' && byKey())
   ed.onDidBlurEditorText(() => document.hasFocus() && keyed?.ed === ed && setKeyed())
+  let caretLine = ed.getPosition()?.lineNumber
   ed.onDidChangeCursorSelection((e) => {
-    if (e.source === 'keyboard') /^(Arrow|Home|End|Page)/.test(pressed) && byKey()
-    else if (keyed?.ed === ed) setKeyed() // moved by code (new text): not a line the person chose
+    const line = e.selection.positionLineNumber
+    if (e.source === 'keyboard') {
+      if (line !== caretLine) leaveReadingPlace()
+      if (/^(Arrow|Home|End|Page)/.test(pressed)) byKey()
+    } else if (keyed?.ed === ed) setKeyed() // moved by code (new text): not a line the person chose
+    caretLine = line
   })
   const press = (e: PointerEvent | MouseEvent) => {
     if (e.button !== 0 || !(e.target as Element | null)?.closest?.('.gh-plus')) return

@@ -1617,6 +1617,7 @@ function placeRead(readCode = false): Place | undefined {
   return { file, y: yOf({ file, line, no })!, line, ...(no ? { no } : {}) }
 }
 let showing: ((own?: boolean) => boolean) | undefined, correcting = false
+export function leaveReadingPlace() { showing = undefined }
 /** A show request cannot take back a move, even after the reader returns. */
 export function readingPlace() {
   const nav = destination, source = review, from = document.activeElement
