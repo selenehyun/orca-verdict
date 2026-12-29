@@ -7,7 +7,7 @@ import { promisify } from 'node:util'
 import { assert, test } from 'orca/testing'
 import { pixels } from '../scripts/shots/compare.mjs'
 import { hostedTest, jailTest, MAC, NODE } from './test-jail'
-import { fromCheckout, lacks, make, MakeError, managerOf, tidy, type PictureTrace } from './screen-maker'
+import { fromCheckout, lacks, make, MakeError, managerOf, tidy } from './screen-maker'
 
 const folder = async () => realpath(await mkdtemp(join(tmpdir(), 'verdict-screens-')))
 const run = async (file: string, ...args: string[]) => (await promisify(execFile)(file, args)).stdout as string
@@ -198,7 +198,7 @@ jailTest('stopped in any step, it ends soon and leaves neither a process nor a f
 
 /** A project whose `storybook` is a program of its own (.storybook/main.mjs), so it needs no network and does what a hostile one could.
  *  `story`: what each story's page does. `also`: what the build does first, with `out`, its folder. */
-async function madeUp(o: { links?: Record<string, string>; output?: string; story: (side: 'before' | 'after') => Record<string, string>; also?: string; files?: Record<string, string>; lock?: string[]; trace?(attempt: PictureTrace): void }) {
+async function madeUp(o: { links?: Record<string, string>; output?: string; story: (side: 'before' | 'after') => Record<string, string>; also?: string; files?: Record<string, string>; lock?: string[] }) {
   const dir = await folder()
   const top = join(dir, 'repo')
   await mkdir(top)
@@ -236,7 +236,7 @@ export default async (out) => {
   const [base, head] = [await commit('before'), await commit('after')]
   const at = join(dir, 'screens')
   const steps: string[] = []
-  return { dir, top, at, steps, make: (checkouts: string[] = [], signal = AbortSignal.timeout(150_000)) => make({ key: 'k', base, head, project: '', stories: ['Card.stories.js'], build: { command: 'node node_modules/storybook/bin.mjs', output: o.output ?? 'out' }, scripts: false, checkouts, signal, trace: o.trace, say: (s) => { steps.push(s.step); console.log(s.step, s.side ?? '') } }, at) }
+  return { dir, top, at, steps, make: (checkouts: string[] = [], signal = AbortSignal.timeout(150_000)) => make({ key: 'k', base, head, project: '', stories: ['Card.stories.js'], build: { command: 'node node_modules/storybook/bin.mjs', output: o.output ?? 'out' }, scripts: false, checkouts, signal, say: (s) => { steps.push(s.step); console.log(s.step, s.side ?? '') } }, at) }
 }
 const plain = () => ({ plain: `document.body.textContent = 'card'` })
 const failure = (e: unknown) => (e instanceof MakeError ? { why: e.why, side: e.side, out: e.out } : Promise.reject(e))
@@ -347,23 +347,19 @@ jailTest('a long story is photographed whole', async () => {
   }
 })
 jailTest('pictures hold animations still while canvas drawing goes on', async () => {
-  const fade = (side: 'before' | 'after', slow = false, end = 1) => `
-    document.body.innerHTML = '<style>@keyframes fade { from { opacity: 0 } to { opacity: ${end} } }</style>' +
-      '<b style="animation:fade 10s both">card</b>' +
-      '<canvas width="512" height="1" style="position:fixed;top:0;left:0"></canvas>'
-    const card = document.querySelector('b')
-    const ctx = document.querySelector('canvas').getContext('2d')
-    if (${side === 'before'}) card.getAnimations().forEach((a) => a.finish())
-    if (${side === 'after' && slow}) requestAnimationFrame(() => {
-      const until = performance.now() + 250
-      while (performance.now() < until) {}
-    })
+  const record = `
+    const strip = document.createElement('canvas')
+    strip.width = 512
+    strip.height = 1
+    strip.style.cssText = 'position:fixed;top:0;left:0'
+    document.body.append(strip)
+    const ctx = strip.getContext('2d')
     // Carry the state in the first PNG row so it belongs to the captured frame.
     let previous
     const record = () => {
       const style = getComputedStyle(card)
       const json = JSON.stringify({ opacity: style.opacity, transform: style.transform,
-        animations: card.getAnimations().map((a) => ({ state: a.playState, pending: a.pending })) })
+        animations: document.getAnimations().map((a) => ({ state: a.playState, currentTime: a.currentTime, pending: a.pending })) })
       if (json !== previous) {
         const row = ctx.createImageData(512, 1)
         for (let i = 0; i < 512; i++) {
@@ -376,18 +372,46 @@ jailTest('pictures hold animations still while canvas drawing goes on', async ()
       requestAnimationFrame(record)
     }
     record()`
-  const traces: PictureTrace[] = []
-  const p = await madeUp({ trace: (attempt) => traces.push(attempt), story: (side) => ({
+  const fade = (side: 'before' | 'after', slow = false, end = 1) => `
+    document.body.innerHTML = '<style>@keyframes fade { from { opacity: 0 } to { opacity: ${end} } }</style>' +
+      '<b style="animation:fade 10s both">card</b>'
+    const card = document.querySelector('b')
+    if (${side === 'before'}) card.getAnimations().forEach((a) => a.finish())
+    if (${side === 'after' && slow}) requestAnimationFrame(() => {
+      const until = performance.now() + 250
+      while (performance.now() < until) {}
+    })
+    ${record}`
+  const p = await madeUp({ story: (side) => ({
     spinner: `
       document.body.innerHTML = '<style>@keyframes spin { to { transform: rotate(360deg) } }</style>' +
-        '<div id="spinner" style="width:80px;height:20px;background:blue"></div>'
+        '<div style="width:80px;height:20px;background:blue;animation:spin 700ms linear infinite"></div>'
+      const card = document.querySelector('div')
+      const fade = document.body.animate({ opacity: [0, 1] }, { duration: 10000, fill: 'both' })
+      const [spin] = card.getAnimations()
       if (${side === 'after'}) {
-        const fade = document.body.animate({ opacity: [0, 1] }, { duration: 10000, fill: 'both' })
         fade.finish = () => { throw new DOMException('Playback rate changed', 'InvalidStateError') }
-        setTimeout(() => {
-          document.querySelector('#spinner').style.animation = 'spin 700ms linear infinite'
-        }, 80)
-      }`,
+        card.style.background = 'red'
+        const ready = Object.getOwnPropertyDescriptor(Animation.prototype, 'ready').get
+        const time = Object.getOwnPropertyDescriptor(Animation.prototype, 'currentTime')
+        let resolved = false
+        Object.defineProperties(spin, {
+          ready: { get: () => ready.call(spin).then(() => new Promise((resolve) => requestAnimationFrame(() => {
+            resolved = true
+            resolve(spin)
+          }))) },
+          currentTime: { get: () => time.get.call(spin), set: (value) => {
+            time.set.call(spin, value)
+            if (resolved) card.style.background = 'blue'
+          } }
+        })
+      } else {
+        fade.pause()
+        fade.currentTime = 10000
+        spin.pause()
+        spin.currentTime = 0
+      }
+      ${record}`,
     fade: fade(side),
     slowFade: fade(side, true),
     changedFade: fade(side, true, side === 'after' ? 0.4 : 1),
@@ -414,21 +438,6 @@ jailTest('pictures hold animations still while canvas drawing goes on', async ()
   }) })
   try {
     const shots = await p.make()
-    const images = traces.map((x) => x.png && pixels(Buffer.from(Uint8Array.from(atob(x.png), (c) => c.charCodeAt(0)))))
-    const pairs = []
-    for (let i = 0; i < traces.length; i++) for (let j = i + 1; j < traces.length; j++) {
-      const a = images[i], b = images[j]
-      if (!a || !b) continue
-      const left = traces[i]!, right = traces[j]!
-      let count = 0, max = 0
-      if (a.width === b.width && a.height === b.height) for (let p = 0; p < a.width * a.height; p++) {
-        const delta = Math.max(...[0, 1, 2].map((c) => Math.abs(a.data[p * a.size + c] - b.data[p * b.size + c])))
-        if (delta) count++
-        max = Math.max(max, delta)
-      }
-      pairs.push({ left: `${left.side}/${left.try}`, right: `${right.side}/${right.try}`, count, max, identical: left.png === right.png })
-    }
-    console.log('Spinner capture diagnosis', JSON.stringify({ attempts: traces.map(({ png, ...rest }) => rest), pairs }))
     const diagnose = async (shot: (typeof shots)[number]) => {
       assert.ok(shot.base && shot.head, `${shot.name}: missing PNG`)
       const [base, head] = await Promise.all([shot.base, shot.head].map(async (name) => pixels(await readFile(join(p.at, 'made/k', name)))))
@@ -446,8 +455,8 @@ jailTest('pictures hold animations still while canvas drawing goes on', async ()
       }
       return { count, message: `${shot.name}: before ${state(base)}, after ${state(head)}, ${count} different pixels, max RGB delta ${max}/255` }
     }
-    const faded = shots.filter((s) => (s.name === 'fade' || s.name === 'slowFade') && !s.same)
-    if (faded.length) assert.fail((await Promise.all(faded.map(diagnose))).map((d) => d.message).join('\n'))
+    const different = shots.filter((s) => ['spinner', 'fade', 'slowFade'].includes(s.name) && (!s.same || s.unstable))
+    if (different.length) assert.fail((await Promise.all(different.map(diagnose))).map((d) => d.message).join('\n'))
     const changed = await diagnose(shots.find((s) => s.name === 'changedFade')!)
     assert.ok(changed.count > 0, changed.message)
     assert.deepEqual(Object.fromEntries(shots.map((s) => [s.name, [!!s.base && !!s.head, !!s.same, !!s.unstable]])), {

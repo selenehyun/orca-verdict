@@ -22,6 +22,7 @@ const KEEP_MS = 14 * 24 * 3600_000
 /** The most stories of one run. */
 const STORIES = 60
 const SIZE = [1280, 800] as const
+const SETTLE_MS = 15_000
 /** The most pixels of a side. */
 const MOST = 4000
 /** The most that is read of one file a build made. */
@@ -283,18 +284,23 @@ const STILL = `(() => {
   caret.replaceSync('* { caret-color: transparent !important; }')
   document.adoptedStyleSheets = [...document.adoptedStyleSheets, caret]
   let failed = false
+  const holding = new Map()
   const scan = () => {
     for (const a of document.getAnimations()) try {
-      if (a.playState === 'finished') continue
+      if (a.playState === 'finished' || holding.has(a)) continue
       const end = a.effect?.getComputedTiming().endTime
       if (end === undefined) continue
       const at = end === Infinity ? 0 : end
-      if (a.playState === 'paused' && a.currentTime === at) continue
+      if (!a.pending && a.playState === 'paused' && a.currentTime === at) continue
       if (end !== Infinity && a.playbackRate !== 0) {
         try { a.finish(); continue } catch {} // A pending playback rate can prevent finish().
       }
-      if (a.currentTime !== at) a.currentTime = at
       if (a.playState !== 'paused') a.pause()
+      holding.set(a, a.ready.then(() => {
+        if (a.playState === 'idle') return
+        a.currentTime = at
+        if (a.pending || a.playState !== 'paused' || a.currentTime !== at) failed = true
+      }).catch(() => { if (a.playState !== 'idle') failed = true }).finally(() => holding.delete(a)))
     } catch {
       failed = true
     }
@@ -310,13 +316,27 @@ const STILL = `(() => {
     try { scan() } catch { failed = true }
   }
   hold()
-  return () => { if (failed) throw new Error('Could not hold the story still') }
+  return async (before) => {
+    if (before && !failed) {
+      let timer
+      const limit = new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error('Could not hold the story still')), ${SETTLE_MS})
+      })
+      try {
+        scan()
+        while (!failed && holding.size) {
+          await Promise.race([Promise.all(holding.values()), limit])
+          scan()
+        }
+      } finally { clearTimeout(timer) }
+    }
+    if (failed) throw new Error('Could not hold the story still')
+  }
 })()`
 type Picture = { png: Uint8Array; sum: string; stable: boolean }
-export type PictureTrace = { story: string; side: 'before' | 'after'; try: number; png?: string; state?: unknown; error?: 'setup' | 'hold' }
 /** Each story of a build, twice, in a browser of its own that reaches nothing but the build: every request of it, this computer's
  *  own addresses too, goes through the proxy here, which serves only those files. */
-async function photograph(avoid: string[], out: string, stories: Story[], run: string, o: { signal: AbortSignal; side: 'before' | 'after'; done(): void; trace?: Order['trace'] }) {
+async function photograph(avoid: string[], out: string, stories: Story[], run: string, o: { signal: AbortSignal; side: 'before' | 'after'; done(): void }) {
   let origin = ''
   const server = createServer((q, r) => {
     let path = ''
@@ -388,7 +408,6 @@ async function photograph(avoid: string[], out: string, stories: Story[], run: s
     await call('Browser.setDownloadBehavior', { behavior: 'deny' })
     for (const story of stories) try {
       const takes: string[] = []
-      const trace = story.id === 'spinner' ? o.trace : undefined
       for (let take = 0; take < 3 && takes.length < 2; take++) {
         // A page of its own each time: nothing of the one before is left in it.
         const { targetId } = await call('Target.createTarget', { url: 'about:blank' })
@@ -400,7 +419,7 @@ async function photograph(avoid: string[], out: string, stories: Story[], run: s
         await page('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
         await page('Page.navigate', { url: `${origin}/iframe.html?viewMode=story&id=${encodeURIComponent(story.id)}` })
         const settled = async () => {
-          for (const until = Date.now() + 15_000; Date.now() < until; await new Promise((r) => setTimeout(r, 50))) {
+          for (const until = Date.now() + SETTLE_MS; Date.now() < until; await new Promise((r) => setTimeout(r, 50))) {
             const { result } = await page('Runtime.evaluate', { expression: SETTLED, returnByValue: true })
             if (result?.value) return result.value as unknown
           }
@@ -413,7 +432,6 @@ async function photograph(avoid: string[], out: string, stories: Story[], run: s
         }
         const freeze = await page('Runtime.evaluate', { expression: STILL })
         if (freeze.exceptionDetails || !freeze.result?.objectId) {
-          trace?.({ story: story.id, side: o.side, try: take + 1, error: 'setup' })
           await call('Target.closeTarget', { targetId })
           continue
         }
@@ -427,21 +445,13 @@ async function photograph(avoid: string[], out: string, stories: Story[], run: s
           await settled()
           await new Promise((r) => setTimeout(r, 150))
         }
-        const { data } = await page('Page.captureScreenshot') as { data: string }
-        const { exceptionDetails, result: observed } = await page('Runtime.callFunctionOn', {
-          objectId: freeze.result.objectId,
-          functionDeclaration: trace ? `function () {
-            const style = getComputedStyle(document.querySelector('#spinner'))
-            const animations = document.getAnimations().map((a) => ({ name: a.animationName, playState: a.playState, currentTime: a.currentTime, pending: a.pending }))
-            try { this() } catch { return { opacity: style.opacity, transform: style.transform, animations, failed: true } }
-            return { opacity: style.opacity, transform: style.transform, animations }
-          }` : 'function () { this() }',
-          ...(trace && { returnByValue: true })
-        })
+        const check = async (before: boolean) => !(await page('Runtime.callFunctionOn', {
+          objectId: freeze.result.objectId, functionDeclaration: 'function (before) { return this(before) }',
+          arguments: [{ value: before }], awaitPromise: true
+        })).exceptionDetails
+        const data = await check(true) && (await page('Page.captureScreenshot') as { data: string }).data
+        if (data && await check(false)) takes.push(data)
         await call('Target.closeTarget', { targetId })
-        const failed = exceptionDetails || (trace && observed?.value?.failed)
-        trace?.({ story: story.id, side: o.side, try: take + 1, png: data, state: observed?.value, ...(failed && { error: 'hold' }) })
-        if (!failed) takes.push(data)
       }
       // One too large to be shown is not kept, only what it was.
       const data = takes[1]
@@ -525,7 +535,6 @@ export type Order = {
   checkouts: string[]
   avoid?: string[]
   signal: AbortSignal
-  trace?(attempt: PictureTrace): void
   say(step: Extract<Making, { state: 'running' }>): void
 }
 /** Throws a MakeError, or what `signal` was aborted with. */
@@ -635,7 +644,7 @@ export async function make(o: Order, dir = screensDir()): Promise<MadeScreen[]> 
     const taken: Partial<Record<'before' | 'after', Awaited<ReturnType<typeof photograph>>>> = {}
     for (const b of lists) {
       o.say({ state: 'running', step: 'pictures', done, of })
-      taken[b.name] = await photograph(avoid, b.out, b.stories, run, { signal, side: b.name, trace: o.trace, done: () => o.say({ state: 'running', step: 'pictures', done: ++done, of }) })
+      taken[b.name] = await photograph(avoid, b.out, b.stories, run, { signal, side: b.name, done: () => o.say({ state: 'running', step: 'pictures', done: ++done, of }) })
     }
     signal.throwIfAborted()
     if (!Object.values(taken).some((side) => [...side.values()].some((x) => x.picture))) throw new MakeError('other')
