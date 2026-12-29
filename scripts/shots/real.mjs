@@ -804,7 +804,12 @@ new MutationObserver((all) => all.forEach((m) => m.target.nodeType === 1 && m.ta
 // The keys scene: Orca refuses the first read of the settings, until the scene lets it answer.
 // Changes outside every finding, from the first look on; the worker lists one too long to show without its lines.
 if (process.argv[5] === 'hint-line') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `Object.defineProperty(window, '__handlers', { configurable: true, set(handlers) {
-  Object.defineProperty(window, '__handlers', { value: Object.assign(handlers, { 'delta.snap': async () => ({ snap: 'f'.repeat(40) }), 'delta.changes': async () => ({ files: [
+  const news = ${process.argv[6] === 'news'}
+  const baseline = 'f'.repeat(40), worktree = 'e'.repeat(40)
+  let first = true
+  Object.defineProperty(window, '__handlers', { value: Object.assign(handlers, {
+    'delta.snap': async () => ({ snap: news && !first ? worktree : (first = false, baseline) }),
+    'delta.changes': async ({ snap }) => ({ files: snap === worktree ? [] : [
     { path: 'src/new.ts', hunks: [{ header: '@@ -3,1 +3,2 @@', lines: [{ type: 'del', oldNo: 3, text: 'const old = 1' }, { type: 'add', newNo: 3, text: 'const next = 1' }, { type: 'add', newNo: 4, text: 'const more = 2' }] }] },
     { path: 'src/long.ts', hunks: [{ header: '@@ -1,900 +1,900 @@', lines: [] }] }] }) }) })
 } })` })
@@ -6862,6 +6867,17 @@ if (process.argv[5] === 'hint-line') {
     assert.match(await hunk(), /src\/long\.ts/, 'then the long one')
     await press('.delta .link')
     await until(`!document.querySelector('.delta')`, 'Clear leaves the line')
+    await ev(`(() => {
+      const read = __handlers['delta.changes']
+      __handlers['delta.changes'] = async (input) => {
+        const answer = await read(input)
+        setTimeout(() => { window.__hintReadAfterFocus = true })
+        return answer
+      }
+      window.dispatchEvent(new Event('focus'))
+    })()`)
+    await until('window.__hintReadAfterFocus', 'focus checks for new changes')
+    assert.equal(await ev(`!!document.querySelector('.delta')`), false, 'Clear still leaves the line after focus')
     console.log('PASS N through the new things')
   } else if (process.argv[6] === 'came') {
     const theme = process.env.THEME ?? 'dark'
