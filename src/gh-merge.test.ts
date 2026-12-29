@@ -1,7 +1,6 @@
 // Merging an approved PR: the policy read from GitHub, why it cannot be merged now, and a write that merges once or not at all.
 import { assert, mountWorker, test } from 'orca/testing'
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
-import { setTimeout as sleep } from 'node:timers/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -352,7 +351,7 @@ else { const m = ${JSON.stringify(meta())}; Object.assign(m.repository.pullReque
         readingCreate: async () => {
           for (let attempt = 0; attempt < 200; attempt++) {
             if (await readFile(log + '.read', 'utf8').catch(() => '')) return true
-            await sleep(25)
+            await new Promise((resolve) => setTimeout(resolve, 25))
           }
           return false
         },
