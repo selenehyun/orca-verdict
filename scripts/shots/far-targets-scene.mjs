@@ -373,9 +373,33 @@ export async function scene({ ev, cdp, key, sleep, OUT }) {
   }
   const field = `document.querySelector('${last} textarea')`
   const closeLast = async () => {
-    await ev(`document.querySelector('${last} .gh-row button')?.click()`)
+    await ev(`document.body.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
+      document.querySelector('${last} .gh-row button')?.click()`)
     await wait(`!${field}`)
   }
+  await closeLast()
+  await start(end)
+  const correction = await ev(`(() => {
+    const pane = ${diff}, zone = document.querySelector('#card-move-0').closest('.zone-inner');
+    pane.scrollTop += zone.getBoundingClientRect().bottom - pane.getBoundingClientRect().top + 120;
+    ${openLast};
+    const live = document.querySelector('#card-move-0').closest('.zone-inner');
+    const top = pane.scrollTop;
+    live.style.paddingBottom = (parseFloat(getComputedStyle(live).paddingBottom) + 64) + 'px';
+    const resize = new Event('finding-card-resize');
+    let first;
+    Object.defineProperty(resize, 'detail', { get() {
+      pane.scrollTop = top + 20;
+      first = pane.scrollTop - top;
+      return 'above';
+    } });
+    live.dispatchEvent(resize);
+    return [first, pane.scrollTop - top];
+  })()`)
+  assert.equal(correction[0], 20, 'the first layout adjustment was applied inside the resize')
+  await sleep(400)
+  if (correction[1] !== 64 || !await ev(withinDiff(last))) failures.push('a two-step layout correction keeps the request: ' + correction.join(', '))
+
   const nearLast = async () => {
     await closeLast()
     await start(0)
@@ -442,7 +466,7 @@ export async function scene({ ev, cdp, key, sleep, OUT }) {
       box.style.display = 'none';
       window.__lateBox = new Promise(done => {
         setTimeout(() => { if (${left}) pane.scrollTop -= 100 }, 190);
-        setTimeout(() => { box.style.display = ''; done(pane.scrollTop) }, 240);
+        setTimeout(() => { box.style.display = ''; done(pane.scrollTop) }, ${left ? 240 : 1800});
       });
     })()`)
     const after = await ev('window.__lateBox')

@@ -390,6 +390,27 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name, narro
     window.__go = undefined`)
   await closed()
 
+  await select('apply(total: number)')
+  await real('ArrowLeft', 37)
+  await key('t', 'KeyT')
+  await wait('!!window.__go')
+  const [caretLine, pageTop] = await ev(`(async () => {
+    const { editor } = await import('/vendor/monaco/monaco.js');
+    window.__historyEditor = editor.getEditors().find(ed => ed.hasTextFocus());
+    window.__historyFrom = document.activeElement;
+    return [__historyEditor.getPosition().lineNumber, document.querySelector('.diff').scrollTop];
+  })()`)
+  await real('ArrowDown', 40)
+  assert.equal(await ev('__historyEditor.getPosition().lineNumber'), caretLine + 1, 'ArrowDown reached another visible line')
+  assert.equal(await ev(`document.querySelector('.diff').scrollTop`), pageTop, 'the page did not need to scroll')
+  await ev('__go()')
+  await wait(`!!document.querySelector('${box}')`)
+  await ev(`new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))`)
+  assert.equal(await ev('document.activeElement === __historyFrom'), true, 'the new caret line keeps the keyboard')
+  await ev(`document.querySelector('${box} .icon-btn').click(); window.__go = undefined`)
+  await closed()
+  await select('apply(total: number)')
+
   // An answer that comes late leaves the keyboard where they write by then.
   await ev('window.__late = true')
   await key('t', 'KeyT')
