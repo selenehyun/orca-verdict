@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { access, chmod, chown, mkdir, mkdtemp, readFile, realpath, rm, symlink, utimes, writeFile } from 'node:fs/promises'
+import { access, chmod, chown, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -69,6 +69,7 @@ const path = process.env.HOME + '/.shared-tsserver/run'
 if (process.argv.slice(2).join(' ') === 'version --json') {
   console.log(JSON.stringify({ name: 'shared-tsserver', version: '1.2.3', protocol: 1 }))
 } else if (process.argv[2] === 'serve') {
+  process.umask(0o077)
   mkdirSync(path, { recursive: true, mode: 0o700 })
   const raced = process.env.HOME + '/raced'
   const server = createServer((socket) => {
@@ -134,11 +135,11 @@ if (process.argv.slice(2).join(' ') === 'version --json') {
 test('consent, one download, verified staging, update and rollback', { timeout: 20000 }, async (t) => {
   const directory = await mkdtemp(join(await realpath(process.env.VERDICT_TEST_ROOT ?? homedir()), 'vr-'))
   t.after(() => rm(directory, { recursive: true, force: true }))
-  let now = 100_000_000, release = '1.0.0', bad = false, foreign = false
+  let now = 100_000_000, elapsed = 0, release = '1.0.0', bad = false, foreign = false
   let metadata = 0, assets = 0
   const expected = (version) => ({ name: 'shared-tsserver', protocol: 1, version })
   const options = {
-    directory, platform: 'darwin', arch: 'arm64', global: () => undefined, clock: () => now,
+    directory, platform: 'darwin', arch: 'arm64', global: () => undefined, clock: () => now, steadyClock: () => elapsed,
     version: async (path) => expected(await readFile(path, 'utf8')),
     request: async (url, options) => {
       assert.equal(options.credentials, 'omit')
@@ -208,8 +209,7 @@ test('consent, one download, verified staging, update and rollback', { timeout: 
   await mkdir(orphan)
   await client.tick()
   await access(orphan)
-  const cooled = new Date(Date.now() - 16 * 60_000)
-  await utimes(orphan, cooled, cooled)
+  elapsed += 16 * 60_000
   await client.tick()
   await assert.rejects(access(join(directory, 'server-orphan')))
   await cannotSave.action('enable')
@@ -243,14 +243,20 @@ test('consent, one download, verified staging, update and rollback', { timeout: 
   await client.tick()
   await until(async () => (await client.choose()).version === '1.2.0')
   const newer = await client.choose()
+  const damagedPending = JSON.parse(await readFile(join(directory, 'state.json'), 'utf8')).pending
   await writeFile(newer.path, 'damaged update')
+  assert.equal(await client.changed(pending), true)
+  await assert.rejects(client.connect(newer, new AbortController().signal, () => assert.fail('damaged update dialed')))
+  assert.equal((await client.choose()).path, pending.path)
+  for (let question = 0; question < 3; question++) assert.equal(await client.changed(pending), false)
   release = '1.0.0'
   const stale = sharedServerRelease(options)
   const stateFile = join(directory, 'state.json')
   const state = JSON.parse(await readFile(stateFile, 'utf8'))
+  assert.equal(state.pending, undefined)
   await writeFile(stateFile, JSON.stringify({ ...state, consent: false }))
   await stale.action('enable')
-  await writeFile(stateFile, JSON.stringify(state))
+  await writeFile(stateFile, JSON.stringify({ ...state, pending: damagedPending }))
   await accept(stale)
   await until(async () => (await stale.action('status')).state === 'ready')
   assert.equal((await stale.choose()).version, '1.1.0')
@@ -265,20 +271,15 @@ test('consent, one download, verified staging, update and rollback', { timeout: 
   await client.failed(pending)
   assert.deepEqual(await client.action('status'), { state: 'failed', reason: 'start' })
   assert.equal((await client.choose()).version, old.version)
+  const connection = new AbortController().signal
+  await client.connect(old, connection, async () => {})
   await chmod(old.path, 0o722)
+  await assert.rejects(client.connect(old, connection, () => assert.fail('untrusted current dialed')))
   assert.equal(await client.choose(), undefined)
   await chmod(old.path, 0o700)
-  await writeFile(old.path, 'changed bytes')
-  assert.equal(await client.choose(), undefined)
   release = '1.0.0'
   assert.equal((await client.action('enable')).state, 'confirm')
   assert.ok(metadata >= before + 2)
-  const socket = join(old.home, '.shared-tsserver', 'run', 'server.sock')
-  await mkdir(join(old.home, '.shared-tsserver', 'run'), { recursive: true })
-  const server = createServer((client) => client.end())
-  await new Promise((done) => server.listen(socket, done))
-  await utimes(old.home, cooled, cooled)
-  t.after(() => server.close())
   let finish
   pause = new Promise((done) => { finish = done })
   const aboutToEnable = new Promise((done) => { finishing = done })
@@ -291,10 +292,24 @@ test('consent, one download, verified staging, update and rollback', { timeout: 
   finish()
   assert.equal((await off).state, 'off')
   assert.equal(setting, false)
-  await access(old.path)
   assert.equal(await other.choose(), undefined)
+  // A launch was accepted under the lock, but its socket has not appeared yet.
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
+  try {
+    t.mock.timers.tick(60 * 60_000)
+    await turnOff.tick()
+    await access(old.path)
+  } finally { t.mock.timers.reset() }
+  const socket = join(old.home, '.shared-tsserver', 'run', 'server.sock')
+  await mkdir(join(old.home, '.shared-tsserver', 'run'), { recursive: true })
+  const server = createServer((client) => client.end())
+  await new Promise((done) => server.listen(socket, done))
+  t.after(() => server.close())
+  elapsed += 16 * 60_000
+  await turnOff.tick()
+  await access(old.path)
   await new Promise((done) => server.close(done))
-  await client.tick()
+  await turnOff.tick()
   await assert.rejects(access(old.path))
 
 })

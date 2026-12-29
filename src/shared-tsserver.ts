@@ -2,7 +2,7 @@ import type { SharedServerChoice, sharedServerRelease } from './shared-server-re
 import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { connect, type Socket } from 'node:net'
-import { lstat, utimes } from 'node:fs/promises'
+import { lstat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { isTreePath } from './format'
@@ -165,7 +165,7 @@ export function sharedTypeScript(life: AbortSignal, log: (text: string) => void,
   let active: SharedServerChoice | undefined
   let warming: Promise<void> | undefined
   const launching = new Set<string>()
-  async function connectServer(stop: AbortSignal, executable: string, home: string, installed: boolean) {
+  async function connectServer(stop: AbortSignal, executable: string, home: string) {
     const path = join(home, '.shared-tsserver', 'run', 'server.sock')
     const signal = AbortSignal.any([stop, AbortSignal.timeout(WAIT)])
     let conn = await dial(path, signal)
@@ -174,8 +174,6 @@ export function sharedTypeScript(life: AbortSignal, log: (text: string) => void,
       while (!conn && !signal.aborted) {
         if (!started && !launching.has(path)) {
           started = true
-          const now = new Date()
-          if (!installed) await utimes(home, now, now)
           signal.throwIfAborted()
           launching.add(path)
           const child = spawn(executable, ['serve'], { cwd: homedir(), env: { ...release.launchEnv(executable), HOME: home }, detached: true, stdio: 'ignore' })
@@ -209,10 +207,10 @@ export function sharedTypeScript(life: AbortSignal, log: (text: string) => void,
       let conn
       try {
         conn = await release.connect(choice, stop, async () => {
-          try { return await connectServer(stop, choice.path, choice.home, choice.installed) }
+          try { return await connectServer(stop, choice.path, choice.home) }
           catch (error) {
             if (!(error instanceof ServerError) || error.message !== 'STOPPED') throw error
-            return connectServer(stop, choice.path, choice.home, choice.installed)
+            return connectServer(stop, choice.path, choice.home)
           }
         })
       }

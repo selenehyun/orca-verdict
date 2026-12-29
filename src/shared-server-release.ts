@@ -65,7 +65,7 @@ async function bytes(address: string, max: number, signal: AbortSignal, request:
 
 export function sharedServerRelease(options: {
   directory?: string; platform?: string; arch?: string; request?: typeof fetch;
-  onEnabled?: () => Promise<unknown>; onDisabled?: () => Promise<unknown>; workspaces?: () => Promise<string[]>; global?: () => string | undefined; version?: (path: string) => Promise<unknown>; clock?: () => number
+  onEnabled?: () => Promise<unknown>; onDisabled?: () => Promise<unknown>; workspaces?: () => Promise<string[]>; global?: () => string | undefined; version?: (path: string) => Promise<unknown>; clock?: () => number; steadyClock?: () => number
 } = {}) {
   const directory = options.directory ?? join(homedir(), DATA_DIR, 'tsd')
   const platform = options.platform ?? process.platform
@@ -217,7 +217,6 @@ export function sharedServerRelease(options: {
     const info = await privatePath(path, false)
     if (info.size > MAX * 2 || digest(await readFile(path)) !== install.hash)
       throw new Error('Check the folder and the file before starting it')
-    return path
   }
   async function liveSocket(path: string) {
     if (!await lstat(path).then((info) => info.isSocket(), (error) => !['ENOENT', 'ENOTDIR'].includes(error.code))) return false
@@ -228,15 +227,27 @@ export function sharedServerRelease(options: {
       socket.on('error', (error) => finish(!['ENOENT', 'ECONNREFUSED'].includes((error as { code?: string }).code ?? '')))
     })
   }
+  const unnamedSince = new Map<string, number>()
+  const steadyClock = options.steadyClock ?? (() => performance.now())
   async function clean(state: State) {
-    for (const folder of await readdir(directory)) {
+    const now = steadyClock()
+    const folders = new Set(await readdir(directory))
+    for (const folder of unnamedSince.keys()) {
+      if (!folders.has(folder)) unnamedSince.delete(folder)
+    }
+    for (const folder of folders) {
       if (!/^(?:server-|download-|state-)[A-Za-z0-9]+$/.test(folder) && !(folder.startsWith('v') && VERSION.test(folder.slice(1)))) continue
-      if ([state.current?.folder, state.pending?.folder].includes(folder)) continue
+      if (folder === state.current?.folder || folder === state.pending?.folder) {
+        unnamedSince.delete(folder)
+        continue
+      }
+      const since = unnamedSince.get(folder) ?? now
+      unnamedSince.set(folder, since)
+      if (now - since < 15 * 60_000) continue
       const home = join(directory, folder)
-      const info = await lstat(home)
-      if (info.isDirectory() && Date.now() - info.mtimeMs < 15 * 60_000) continue
       if (await liveSocket(join(home, '.shared-tsserver', 'run', 'server.sock'))) continue
       await rm(home, { recursive: true, force: true })
+      unnamedSince.delete(folder)
     }
   }
   const inspect = async (path: string, installed: boolean): Promise<SharedServerChoice> => {
@@ -281,13 +292,25 @@ export function sharedServerRelease(options: {
     const a = next.split('.').map(Number), b = current.split('.').map(Number)
     return (a[0]! - b[0]! || a[1]! - b[1]! || a[2]! - b[2]!) > 0
   }
-  const valid = async (install?: Install) => install && await verified(install).then(() => install, () => undefined)
-  async function selected(state: State) {
-    const [pending, current] = await Promise.all([valid(state.pending), valid(state.current)])
+  function selected({ pending, current }: State) {
     return pending && (!current || newer(pending.version, current.version)) ? pending : current
   }
+  async function validate(state: State, install: Install) {
+    try { await verified(install); return true }
+    catch {
+      if (state.pending === install) delete state.pending
+      else delete state.current
+      await save(state)
+      return false
+    }
+  }
+  async function validSelection(state: State) {
+    for (let install = selected(state); install; install = selected(state)) {
+      if (await validate(state, install)) return install
+    }
+  }
   function background() {
-    if (checking || updateAt + DAY > clock()) return
+    if (checking || updateAt + DAY > clock()) return checking
     updateAt = clock()
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(120_000)])
     checking = locked(async () => {
@@ -297,12 +320,13 @@ export function sharedServerRelease(options: {
       state.checked = updateAt
       await save(state)
       const release = await latest(signal)
-      const newest = await selected(state)
+      const newest = await validSelection(state)
       if (newest && !newer(release.version, newest.version) || await global()) return
       state.pending = await install(release, signal)
       await save(state)
       await clean(state)
     }).catch(() => {}).finally(() => { checking = undefined })
+    return checking
   }
   return {
     enabled: () => enabled,
@@ -313,11 +337,8 @@ export function sharedServerRelease(options: {
         const installed = await global()
         if (choice.installed || installed) return installed !== choice.path
         const state = await read()
-        if (state.current && enabled) background()
-        if (!state.consent) return true
-        if (!state.pending && locationOf(state.current) === choice.path)
-          return !await lstat(choice.path).then((info) => info.isFile(), () => false)
-        return locationOf(await selected(state)) !== choice.path
+        return !state.consent || locationOf(selected(state)) !== choice.path ||
+          !await lstat(choice.path).then((info) => info.isFile(), () => false)
       } catch { return true }
     },
     async tick() {
@@ -327,7 +348,7 @@ export function sharedServerRelease(options: {
         await clean(state)
         return state
       })
-      if (state.current && enabled && !await global()) background()
+      if (state.consent && enabled && !await global()) await background()
     },
     async choose(): Promise<SharedServerChoice | undefined> {
       if (!available || !enabled) return
@@ -338,13 +359,10 @@ export function sharedServerRelease(options: {
       }
       const state = await read()
       if (!state.consent) return
-      for (const v of new Set([await selected(state), await valid(state.current)])) {
-        if (!v) continue
-        try {
-          const path = await verified(v)
-          background()
-          return { path, version: v.version, installed: false, home: dirname(path) }
-        } catch { /* A damaged executable cannot answer a review. */ }
+      const install = selected(state)
+      if (install) {
+        const path = location(install)
+        return { path, version: install.version, installed: false, home: dirname(path) }
       }
       status = { state: 'failed', reason: 'start' }
     },
@@ -356,10 +374,9 @@ export function sharedServerRelease(options: {
         if (choice.installed) {
           if (await global() !== choice.path) throw new Error('Installed server changed')
         } else {
-          const newest = await selected(state)
-          const install = [newest, state.current].find((entry) => locationOf(entry) === choice.path)
-          if (!state.consent || !install) throw new Error('Downloaded server changed')
-          await verified(install)
+          const install = selected(state)
+          if (!state.consent || !install || location(install) !== choice.path) throw new Error('Downloaded server changed')
+          if (!await validate(state, install)) throw new Error('Check the folder and the file before starting it')
         }
         const connection = await dial()
         status = { state: 'ready', version: choice.version, installed: choice.installed }
@@ -368,6 +385,7 @@ export function sharedServerRelease(options: {
           delete state.pending
           await save(state).catch(() => {})
         }
+        if (!choice.installed) background()
         return connection
       })
     },
@@ -431,7 +449,7 @@ export function sharedServerRelease(options: {
             localPlan = undefined
             status = { state: 'ready', version: choice.version, installed: choice.installed }
           }
-          const current = await selected(state)
+          const current = state.consent ? await validSelection(state) : undefined
           const installed = await global()
           const local = installed
             ? await inspect(installed, true).catch(() => undefined)
