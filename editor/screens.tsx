@@ -62,7 +62,7 @@ function weigh(path: string, keys: (string | undefined)[]) {
   changes.set(path, { pair: keys.join(), ...(lost ? {} : { change: pictureChange(before, after) }) })
 }
 /** What changed between two of them. */
-type Compared = { n: number; areas?: (Area & { thin?: boolean })[]; first?: number; frames?: boolean }
+type Compared = { n: number; first?: number; frames?: boolean }
 type Painted = Compared & { paint?: Blob; shade?: Blob; size?: [number, number]; ms: number }
 const compared = new Map<string, Compared | 'failed'>()
 const masks = new Map<string, { paint: string; shade: string; size: [number, number] }>()
@@ -184,7 +184,7 @@ function serve(find: typeof changedAreas, sizeOf: typeof maskSize) {
       if (image.width * image.height > 50_000_000) throw new Error('image too large')
       return image
     }
-    let areas: (Area & { thin?: boolean })[], first: number | undefined
+    let areas: Area[], first: number | undefined
     let mw = 0, mh = 0, width = 0, height = 0
     let flags: Uint8Array | undefined
     try {
@@ -239,7 +239,7 @@ function serve(find: typeof changedAreas, sizeOf: typeof maskSize) {
           }
           widest = Math.max(widest, across)
         }
-        const thin = area.thin = Math.min(widest, tallest) <= 2
+        const thin = Math.min(widest, tallest) <= 2
         for (let y = y1; y < y2; y++) for (let x = x1; x < x2; x++) {
           const p = y * mw + x, i = p * 4
           if (flags[p]) {
@@ -256,7 +256,7 @@ function serve(find: typeof changedAreas, sizeOf: typeof maskSize) {
     } catch {
       shade = undefined
     }
-    ;(self as unknown as Worker).postMessage({ n: areas.length, ...(layout ? { areas, first, size: [mw, mh] } : {}), paint, shade, ms: performance.now() - start } satisfies Painted)
+    ;(self as unknown as Worker).postMessage({ n: areas.length, ...(layout ? { first, size: [mw, mh] } : {}), paint, shade, ms: performance.now() - start } satisfies Painted)
   }
 }
 function releaseMask(pair: string) {
@@ -298,8 +298,8 @@ async function compare(keys: (string | undefined)[], layout: [number, number] | 
         })
         if (signal.aborted) return
         if (got) {
-          const { n, areas, first, paint, shade, size } = got
-          result = { n, areas, first, frames: a.moves || b.moves }
+          const { n, first, paint, shade, size } = got
+          result = { n, first, frames: a.moves || b.moves }
           if (paint && shade && size) {
             releaseMask(pair)
             masks.set(pair, { paint: URL.createObjectURL(paint), shade: URL.createObjectURL(shade), size })
@@ -494,7 +494,6 @@ function Screens({ r, path, list, at, ranks, title, keys, wide, scroll }: NonNul
     return <div className="screens-frame" data-emphasis={String(on(side))} style={frame}>
       {image(x, side)}
       {mask && <span className="screens-paint" aria-hidden="true" style={{ '--paint': `url(${mask})` } as CSSProperties} />}
-      {mask && side === 'head' && typeof areas === 'object' && areas.areas?.filter((area) => area.thin).map((area) => <i key={area.y * W + area.x} className="screens-pixel-guide" aria-hidden="true" style={{ top: `${area.y / H * 100}%` }} />)}
     </div>
   }
   const one = (x: Got | undefined, side: Side) => (x || errors?.[side]) && <figure data-picture-side={side}>
