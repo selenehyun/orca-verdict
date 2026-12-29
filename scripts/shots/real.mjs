@@ -12100,7 +12100,8 @@ if (process.argv[5] === 'gh') {
       })()`)
       assert.deepEqual(look, {
         text: [code, hostile, hostile, 'plain words'], names: ['TypeScript', 'HTML', 'nosuch', ''], copies: [true, true, true, true],
-        spans: [true, true, false, false], ran: null, foreign: 0, scrolls: [true, false, true], inside: true,
+        spans: [true, true, false, false], ran: null, foreign: 0,
+        scrolls: [true, name === 'diff' && process.env.W === '320', true], inside: true,
         boxes: [['human', '나'], ['agent', 'Claude']], link: name === 'diff' ? 'src/widget-00.tsx:3' : null
       }, name)
       const before = await colours(at)
