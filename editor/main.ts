@@ -513,7 +513,8 @@ let keysRead: Record<string, unknown> | undefined
 /** On their way to Orca: over what was read until it answers, so two quick changes never undo each other. */
 const keysSaving: Record<string, string> = {}
 // A refused first settings read can render before the module finishes loading.
-let showing: ((own?: boolean) => boolean) | undefined, correcting = false
+export let showing: ((own?: boolean) => boolean) | undefined
+let correcting = false
 function applyKeys() {
   if (setKeys(keysRead && { ...keysRead, ...keysSaving })) (cursor?.keysChanged(), refreshWelcomeKeys(), render())
 }
