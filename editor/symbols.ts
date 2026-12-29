@@ -359,9 +359,9 @@ function packageNote(answer?: { packagesDiffer?: SymbolAnswer['packagesDiffer'] 
   const warning = answer?.packagesDiffer
   return warning === true ? t('symbols.packagesDiffer') : warning ? t('symbols.packageVersion', warning) : ''
 }
-let sharedEnabled = false
+let sharedEnabled: boolean | undefined
+export function seedSharedEnabled(value: unknown) { sharedEnabled ??= value === true }
 const readSharedEnabled = () => void orca.settings.get('symbolServerBeta').then((value) => { sharedEnabled = value === true }, () => {})
-readSharedEnabled()
 orca.settings.onDidChange(({ key }) => {
   if (key === 'symbolServerBeta') readSharedEnabled()
   if (key === 'symbolServerBeta' || key === 'symbolPackageBeta') {
