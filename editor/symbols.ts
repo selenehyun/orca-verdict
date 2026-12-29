@@ -946,7 +946,7 @@ export function jumpToMoved(path: string, side: 'old' | 'new', line: number, lab
     if (button && inViewOfDiff(button)) {
       button.closest<HTMLElement>('.moved-title')!.style.visibility = ''
       button.focus({ preventScroll: true })
-    } else if (focusedLabel() !== label) focusLabel(label)
+    } else if (!moved && focusedLabel() !== label) focusLabel(label)
   }
   travelToLine(path, side, line, change ?? (() => lightMove(label)), moved && { ...moved, label, done })
   if (!moved) done()
@@ -965,7 +965,7 @@ function focusLabel(id: string) {
     if (went !== moves) return
     const label = document.querySelector<HTMLElement>(`[data-anchor="${CSS.escape(id)}"]`)
     if (label && still(String(diffEl.scrollTop), performance.now())) label.closest<HTMLElement>('.moved-title')!.style.visibility = ''
-    if (label?.checkVisibility({ visibilityProperty: true })) return label.focus({ preventScroll: true })
+    if (label?.checkVisibility({ visibilityProperty: true }) && inViewOfDiff(label)) return label.focus({ preventScroll: true })
     if (performance.now() < until) requestAnimationFrame(step)
   }
   requestAnimationFrame(step)

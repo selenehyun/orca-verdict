@@ -1,6 +1,4 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
 
 const file = (path, parts) => {
   let old = 1, now = 1
@@ -28,34 +26,23 @@ const fixture = (kind) => {
   const arrived = moved.map(line => line.replace('>= 80', '>= 95'))
   const from = file(source, [['ctx', rows(14, 'cart')], ['del', moved], ['ctx', rows(same ? 18 : 6, 'total')],
     ...(same ? [['add', edited], ['ctx', rows(70, 'coupon')]] : [])])
-  const between = far ? [file('src/catalog.ts', [['ctx', rows(process.env.TRAVEL_PERF ? 4999 : 8999, 'product')], ['add', ['export const catalog = readCatalog()']]]),
+  const between = far ? [file('src/catalog.ts', [['ctx', rows(4999, 'product')], ['add', ['export const catalog = readCatalog()']]]),
     ...(kind === 'many' ? Array.from({ length: 97 }, (_, i) => `warehouse${i}`) : ['inventory', 'orders', 'receipts']).map(name => file(`src/${name}.ts`, [['ctx', rows(kind === 'many' ? 3 : 66, name)], ['add', [`export const ${name} = refresh()`]]]))] : []
   return same ? [from] : [from, ...between, file(target, [['ctx', rows(12, 'zone')], ['add', arrived], ['ctx', rows(kind === 'bottom' ? 1 : 75, 'rate')]])]
 }
 
-export async function scene({ ev, cdp, click, key, sleep, OUT, listen, mode, logs }) {
+export async function scene({ ev, cdp, click, key, sleep, mode, logs }) {
   const width = Number(process.env.W ?? 1400)
   const kind = process.env.KIND ?? 'far'
-  const perf = !!process.env.TRAVEL_PERF
-  const proof = kind === 'far' && process.env.TRAVEL_JPEG !== '1' && !perf
-  const dest = join(OUT, ['travel', process.env.THEME, mode, kind, process.env.WRAP, process.env.TRAVEL_JPEG === '1' && 'film'].filter(Boolean).join('-'))
-  mkdirSync(dest, { recursive: true })
   const wait = async (expr) => {
     for (let i = 0; i < 150; i++) {
       const value = await ev(expr)
       if (value) return value
-      await sleep(50)
+      await sleep(30)
     }
     assert.fail(`Timed out: ${expr}\n${logs.join('\n')}`)
   }
-  const shot = async (name) => {
-    const { data } = await cdp('Page.captureScreenshot', { format: 'png' })
-    writeFileSync(join(dest, name + '.png'), Buffer.from(data, 'base64'))
-    return data
-  }
-  let handover
   await cdp('Emulation.setFocusEmulationEnabled', { enabled: true })
-  if (perf) await cdp('Emulation.setCPUThrottlingRate', { rate: Number(process.env.TRAVEL_CPU ?? 1) })
   if (kind === 'reduced') await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
   await wait('window.__text && document.querySelector("main.diff")')
   const existing = JSON.parse(await ev('window.__text'))
@@ -83,13 +70,11 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, listen, mode, log
     const r = await ev(`${pane}.getBoundingClientRect().toJSON()`)
     await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: r.left + 170, y: r.top + 320, deltaX: 85, deltaY: 0 })
   }
-  const targetFile = `document.querySelector('.file[aria-label="src/shipping.ts"]')`
-  const cold = kind === 'same' ? false : await ev(`!${targetFile}?.querySelector('.monaco-diff-editor') || !!${targetFile}?.querySelector('.host')?.hidden`)
-  const start = await ev(`(() => {
-    const b = ${from}, line = b.closest('.moved-title'), d = ${pane}
+  const place = (where) => ev(`(() => {
+    const line = ${where}.closest('.moved-title'), d = ${pane}
     d.scrollTop += line.getBoundingClientRect().top - d.getBoundingClientRect().top - ${kind === 'top' ? 68 : 250}
-    return d.scrollTop
   })()`)
+  await place(from)
   await sleep(300)
   const press = async (where) => {
     const point = await wait(`(() => {
@@ -102,169 +87,153 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, listen, mode, log
     })()`)
     await click(point.x, point.y)
   }
-  const crop = await ev(`(() => { const r = ${pane}.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(Math.round) })()`)
-  const blockRect = (anchor) => ev(`(() => {
-    const el = ${anchor}.closest('.moved-title')
-    const r = el.getBoundingClientRect(), view = ${pane}.getBoundingClientRect(), host = el.closest('.host').getBoundingClientRect()
-    return [r.left, r.top, r.width, Math.min(parseFloat(el.style.getPropertyValue('--block')), view.bottom-r.top, host.bottom-r.top)].map(Math.round)
-  })()`)
-  const sourceRect = await blockRect(from)
-  await shot('start')
-  const frames = []
-  const unlisten = listen(({ data, metadata, sessionId }) => {
-    void cdp('Page.screencastFrameAck', { sessionId })
-    frames.push({ data, time: metadata.timestamp })
-  })
-  const record = !process.env.STILL_ONLY && !perf && !proof
-  const jpeg = process.env.TRAVEL_JPEG === '1'
-  if (record) await cdp('Page.startScreencast', { format: jpeg ? 'jpeg' : 'png', ...(jpeg ? { quality: 90 } : {}), everyNthFrame: 1 })
-  await ev(`(() => {
-    const pane = ${pane}
-    window.__travelFrames = []
-    addEventListener('click', () => {
-      const start = performance.now()
-      window.__travelPress = performance.timeOrigin + start
-      const step = () => {
-        const time = performance.now() - start
-        window.__travelFrames.push([time, pane.scrollTop, document.activeElement?.dataset.anchor ?? '', !!document.querySelector('.moved-flight'), !!document.querySelector('.moved-peek'), document.querySelector('.moved-flight')?.style.opacity ?? null, document.querySelector('.moved-flight')?.style.translate ?? null, document.querySelectorAll('.moved-morph .moved-strip').length,
-          (${proof} ? [...document.querySelectorAll('.moved-morph .moved-strip')] : []).filter(x => x.style.opacity !== '0').map(x => { const r = (window.__travelRect ?? Element.prototype.getBoundingClientRect).call(x); return [r.top, r.bottom] })])
-        if (time < 1600) requestAnimationFrame(step)
+  const moving = 'document.querySelector(".moved-flight")'
+  const started = `${moving}?.inert && Number(document.querySelector(".moved-context").style.opacity) < 1 && Number(document.querySelector(".moved-context-wash").style.opacity) > 0`
+  const clean = async (focus) => {
+    await wait(`!${moving} && !document.querySelector('.moved-context, .moved-context-wash, .moved-travel-ground')
+      && !${pane}.style.overflowAnchor && !${pane}.style.opacity ${focus ? `&& ${focus} === document.activeElement` : ''}`)
+  }
+  if (kind === 'wheel') {
+    // Reuse the reverse journey between interruptions so each uses a real button.
+    for (const action of ['error', 'wheel', 'again', 'key', 'click', 'resize', 'hidden', 'revision']) {
+      if (action === 'error') await ev(`(() => {
+        const replace = Element.prototype.replaceChildren
+        Element.prototype.replaceChildren = function (...nodes) {
+          if (this.matches('.moved-flight')) {
+            Element.prototype.replaceChildren = replace
+            window.__travelError = this.isConnected && ${pane}.style.opacity === '0'
+            throw Error('Interrupted while preparing the connected copy')
+          }
+          return replace.apply(this, nodes)
+        }
+      })()`)
+      const { left, top } = await ev(`${pane}.getBoundingClientRect().toJSON()`)
+      await press(from)
+      if (action !== 'error') await wait(started)
+      if (action === 'wheel') await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: left + 20, y: top + 200, deltaX: 0, deltaY: -100 })
+      if (action === 'key') await key('Escape', 'Escape')
+      if (action === 'click') await click(left + 20, top + 200)
+      if (action === 'again') await press(to)
+      if (action === 'resize') await cdp('Emulation.setDeviceMetricsOverride', { width: width - 30, height: 900, deviceScaleFactor: 1, mobile: false })
+      if (action === 'hidden') await ev("Object.defineProperty(document, 'hidden', { value: true, configurable: true }); document.dispatchEvent(new Event('visibilitychange'))")
+      if (action === 'revision') await ev(`window.__replace(${JSON.stringify(JSON.stringify({
+        ...existing, findings: [], files: fixture(kind), repo: { ...existing.repo, head: 'b'.repeat(40), headSha: 'b'.repeat(40) }
+      }))})`)
+      if (action === 'revision') {
+        await clean()
+        assert.notEqual(await ev('document.activeElement?.dataset.anchor'), 'moved.new.src/shipping.ts:13')
+        break
       }
-      requestAnimationFrame(step)
-    }, { capture: true, once: true })
-  })()`)
-  if (proof) await ev(`(() => {
+      await clean(action === 'again' ? from : to)
+      if (action === 'error') assert.equal(await ev('window.__travelError'), true)
+      if (action === 'hidden') await ev("delete document.hidden; document.dispatchEvent(new Event('visibilitychange'))")
+      if (action !== 'again') {
+        await press(to)
+        await clean(from)
+      }
+      await place(from)
+      await sleep(120)
+    }
+    return
+  }
+  if (kind !== 'far') {
+    await press(from)
+    await clean(to)
+    return
+  }
+  await ev(`(() => {
+    const rect = Element.prototype.getBoundingClientRect
+    const points = [document.querySelector('header'), ${pane}, document.body].filter(Boolean)
+    const box = node => { const r = rect.call(node); return [r.x, r.y, r.width, r.height] }
+    const result = window.__movedCheck = { frames: [], counts: [], shifts: [], reads: 0, writes: [], frozen: [] }
+    const shift = new PerformanceObserver(list => result.shifts.push(...list.getEntries().map(e => e.value)))
+    const writes = new MutationObserver(records => result.writes.push(...records.filter(r => ${pane}.contains(r.target)).map(r => r.attributeName ?? r.type)))
     const schedule = requestAnimationFrame
-    const held = []
-    window.requestAnimationFrame = (callback) => {
-      if (!document.querySelector('.moved-settled[style*="opacity: 1"]')) return schedule(time => {
-        window.__auditMove = callback.name === 'step' && document.querySelector('.moved-settled')?.style.opacity === '0'
-        try { callback(time) } finally { window.__auditMove = false }
+    let audit = false
+    Element.prototype.getBoundingClientRect = function () {
+      if (audit) result.reads++
+      return rect.call(this)
+    }
+    for (const property of ['offsetHeight', 'offsetWidth', 'offsetTop', 'offsetLeft']) {
+      const descriptor = Object.getOwnPropertyDescriptor(HTMLElement.prototype, property)
+      Object.defineProperty(HTMLElement.prototype, property, { ...descriptor, get() {
+        if (audit) result.reads++
+        return descriptor.get.call(this)
+      } })
+    }
+    window.requestAnimationFrame = callback => {
+      if (document.querySelector('.moved-settled[style*="opacity: 1"]')) return result.frozen.push(callback)
+      return schedule(time => {
+        audit = callback.name === 'move'
+        if (audit) writes.observe(${pane}, { subtree: true, attributes: true, childList: true, characterData: true })
+        try { callback(time) } finally {
+          if (audit) {
+            result.writes.push(...writes.takeRecords().filter(r => ${pane}.contains(r.target)).map(r => r.attributeName ?? r.type))
+            writes.disconnect()
+            const flight = ${moving}
+            if (flight && !flight.querySelector('.moved-settled[style*="opacity: 1"]')) {
+              const strips = [...flight.querySelectorAll('.moved-strip:not(.moved-settled)')].filter(x => x.style.opacity === '1')
+              const rows = strips.flatMap(x => [...x.querySelectorAll('.view-line')].filter(row => {
+                if (!row.checkVisibility({ visibilityProperty: true }) || (!${mode === 'split'} && row.closest('.editor.original'))) return false
+                const piece = rect.call(x), r = rect.call(row)
+                return r.top < piece.bottom - 0.5 && r.bottom > piece.top + 0.5 && r.left < piece.right && r.right > piece.left
+              }))
+              const matched = rows.filter(row => row.textContent.trim().replace(/\\s+/g, ' ') === 'return { subtotal, shipping: rate - discount }')
+              result.counts.push(matched.length)
+              result.frames.push({ row: matched.length === 1 ? box(matched[0]).slice(0, 2) : null, points: points.map(box),
+                bands: strips.map(x => { const r = rect.call(x); return [r.top, r.bottom] }).sort((a,b) => a[0] - b[0]) })
+            }
+          }
+          audit = false
+        }
       })
-      return held.push(callback)
     }
     window.__releaseMoved = () => {
       window.requestAnimationFrame = schedule
-      held.forEach(callback => schedule(callback))
+      for (const callback of result.frozen) schedule(callback)
+      result.frozen = []
     }
+    addEventListener('click', () => shift.observe({ type: 'layout-shift' }), { capture: true, once: true })
   })()`)
-  const rendering = []
-  let traceDone
-  const stopTrace = perf && listen(({ value }) => {
-    for (const { name, ts, args } of value) if (['Layout', 'UpdateLayoutTree', 'moved copy started', 'moved copy ended', 'moved press', 'moved settled'].includes(name)) rendering.push({ name, ts, forced: name === 'Layout' && !!args?.beginData?.stackTrace?.length })
-  }, 'Tracing.dataCollected')
-  const stopComplete = perf && listen(() => traceDone?.(), 'Tracing.tracingComplete')
-  if (perf) await cdp('Tracing.start', { categories: 'devtools.timeline,blink.user_timing', transferMode: 'ReportEvents' })
-  if (perf || proof) await ev(`(() => {
-    window.__profile = { shifts: [], tasks: [], frames: [], reads: 0 }
-    const info = window.__profile
-    for (const [type, key] of [['layout-shift','shifts'], ['longtask','tasks']]) new PerformanceObserver(list => {
-      for (const e of list.getEntries()) info[key].push([e.startTime, e.duration, e.value ?? null, e.hadRecentInput ?? null, e.sources?.map(s => [s.node?.className, s.previousRect.toJSON(), s.currentRect.toJSON()])])
-    }).observe({ type })
-    const rect = window.__travelRect = Element.prototype.getBoundingClientRect
-    Element.prototype.getBoundingClientRect = function () {
-      if (window.__auditMove) info.reads++
-      return rect.call(this)
-    }
-    addEventListener('click', () => {
-      info.press = performance.now()
-      performance.mark('moved press')
-      const rim = [document.querySelector('header'), document.querySelector('main.diff'), document.querySelector('body')].filter(Boolean)
-      let copied = false, ended = false
-      const profile = (time) => {
-        const flight = document.querySelector('.moved-settled')
-        const moving = flight && Number(document.querySelector('.moved-context')?.style.opacity) < 1
-        if (!copied && moving) { copied = true; performance.mark('moved copy started') }
-        if (copied && !ended && (!flight || flight.style.opacity === '1')) { ended = true; performance.mark('moved copy ended') }
-        const points = rim.map(node => { const r = rect.call(node); return [r.x, r.y, r.width, r.height] })
-        info.frames.push([time, document.querySelector('main.diff').scrollTop, flight?.style.opacity ?? null, points])
-        if (time < info.press + 1050) requestAnimationFrame(profile)
-      }
-      requestAnimationFrame(profile)
-    }, { capture:true, once:true })
-  })()`)
-  const sourceY = await ev(`${from}.closest('.moved-title').getBoundingClientRect().top`)
   await press(from)
-  if (['escape', 'wheel', 'key', 'click', 'resize', 'hidden', 'again', 'revision'].includes(kind)) {
-    await wait(`${pane}.scrollTop > ${start} + 100`)
-    if (kind === 'wheel') await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: crop[0] + 20, y: crop[1] + 200, deltaX: 0, deltaY: -100 })
-    else if (kind === 'resize') await cdp('Emulation.setDeviceMetricsOverride', { width: width - 30, height: 900, deviceScaleFactor: 1, mobile: false })
-    else if (kind === 'hidden') await ev("Object.defineProperty(document, 'hidden', { value: true, configurable: true }); document.dispatchEvent(new Event('visibilitychange'))")
-    else if (kind === 'revision') {
-      const updated = { ...existing, findings: [], files: fixture(kind), repo: { ...existing.repo, head: 'b'.repeat(40), headSha: 'b'.repeat(40) } }
-      await ev(`window.__replace(${JSON.stringify(JSON.stringify(updated))})`)
-    } else if (kind === 'click' || kind === 'again') await ev(`(${kind === 'again' ? from : pane}).dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))`)
-    else await key(kind === 'escape' ? 'Escape' : 'q', kind === 'escape' ? 'Escape' : 'KeyQ')
-    await wait(`${pane}.style.overflowAnchor === '' && !document.querySelector('.moved-flight')`)
-    if (record) await cdp('Page.stopScreencast')
-    unlisten()
-    await sleep(500)
-    if (kind !== 'revision') await wait(`${to} === document.activeElement`)
-    assert.equal(await ev(`${pane}.style.overflowAnchor`), '')
-    console.log(`${kind}: animation ended at the real destination`)
-    return
-  }
-  if (proof) {
-    await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 10 })
-    await wait(`document.querySelector('.moved-settled')?.style.opacity === '1'`)
-    handover = await shot('handover-before')
-    await ev('window.__releaseMoved()')
-  }
-  await wait(`${to} === document.activeElement`)
-  if (perf) await ev("performance.mark('moved settled')")
-  await sleep(250)
-  const landedImage = await shot('end')
-  if (record) await cdp('Page.stopScreencast')
-  unlisten()
-  await sleep(850)
-  if (stopTrace && stopComplete) {
-    const complete = new Promise(resolve => { traceDone = resolve })
-    await cdp('Tracing.end')
-    await complete
-    stopTrace()
-    stopComplete()
-  }
-  const profile = (perf || proof) && await ev('window.__profile')
-  if (perf) writeFileSync(join(dest, 'profile.json'), JSON.stringify({ ...profile, rendering }))
-  const page = await ev('({ press: window.__travelPress, frames: window.__travelFrames })')
-  writeFileSync(join(dest, 'timing.json'), JSON.stringify(page))
-  assert.ok(page.frames.length > 10)
-  const end = await ev(`${pane}.scrollTop`)
-  const targetY = await ev(`${to}.closest('.moved-title').getBoundingClientRect().top`)
-  assert.ok(targetY > crop[1] && targetY < crop[1] + crop[3], `target is visible at ${targetY}`)
-  if (!perf && !['reduced', 'bottom', 'up'].includes(kind)) assert.ok(Math.abs(targetY - sourceY) <= 2, `handoff: ${sourceY} to ${targetY}`)
-  if (kind === 'reduced') {
-    assert.ok(!page.frames.some((f) => f[3]), 'no travelling copy')
-    assert.ok(page.frames.every((f) => f[1] === start || f[1] === end), 'no intermediate scroll')
-  }
-  const targetRect = await blockRect(to)
-  if (proof) {
-    assert.equal(profile.reads, 0, 'no layout read while the copy animates')
-    assert.deepEqual(profile.shifts.filter(x => x[0] >= profile.press), [], 'no layout shift including recent input')
-    assert.ok(profile.frames.every(f => JSON.stringify(f[3]) === JSON.stringify(profile.frames[0][3])), 'the viewport and surrounding controls stay fixed')
-    assert.ok(page.frames.some(f => f[7] > 2), 'native row bands travel')
-    assert.equal(await ev('document.querySelectorAll(".symbols-said[role=status]").length'), 1, 'one live announcement')
-    assert.match(await ev('document.querySelector(".symbols-said").textContent'), /shipping\.ts:13/, 'the status names the real arrival')
-    const bands = page.frames.filter(f => f[7] > 2).map(f => f[8].sort((a,b) => a[0] - b[0]))
-    assert.ok(bands.every(rows => rows.slice(1).every((r,i) => Math.abs(r[0] - rows[i][1]) < 1)), 'travelling bands remain contiguous and never overlap')
-    assert.equal(await ev(`(async () => {
-      const [left, top, width, height] = ${JSON.stringify(targetRect)}
-      async function pixels(encoded) {
-        const image = new Image()
-        image.src = 'data:image/png;base64,' + encoded
-        await image.decode()
-        const canvas = Object.assign(document.createElement('canvas'), { width, height })
-        const ctx = canvas.getContext('2d')
-        ctx.drawImage(image, left, top, width, height, 0, 0, width, height)
-        return ctx.getImageData(0, 0, width, height).data
-      }
-      const a = await pixels(${JSON.stringify(handover)}), b = await pixels(${JSON.stringify(landedImage)})
-      return a.reduce((n, x, i) => n + (x !== b[i]), 0)
-    })()`), 0, 'the real block and last travelling frame match')
-  }
-  const trace = { start, end, sourceRect, targetRect, sourceY, targetY, cold, crop, ...page, samples: frames.map((f) => f.time) }
-  writeFileSync(join(dest, 'trace.json'), JSON.stringify(trace))
-  for (const [i, frame] of frames.entries()) writeFileSync(join(dest, `frame-${i.toString().padStart(3, '0')}.${jpeg ? 'jpg' : 'png'}`), Buffer.from(frame.data, 'base64'))
-  assert.deepEqual(logs.filter((line) => line.startsWith('EXC')), [])
-  console.log(dest)
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 10 })
+  await wait(`document.querySelector('.moved-settled[style*="opacity: 1"]')`)
+  const bounds = await ev(`(() => {
+    const r = ${to}.closest('.moved-title').getBoundingClientRect()
+    return [r.left, r.top, r.width, parseFloat(${to}.closest('.moved-title').style.getPropertyValue('--block'))].map(Math.round)
+  })()`)
+  const shot = async () => (await cdp('Page.captureScreenshot', { format: 'png' })).data
+  const handover = await shot()
+  await ev('window.__releaseMoved()')
+  await clean(to)
+  const landed = await shot()
+  const result = await ev('window.__movedCheck')
+  assert.deepEqual(result.shifts, [], 'no layout shift even after recent input')
+  assert.deepEqual(result.writes, [], 'no mutation of the real diff inside a movement frame')
+  assert.equal(result.reads, 0, 'no layout read inside a movement frame')
+  assert.ok(result.frames.length >= 3, 'the code moved through intermediate pictures')
+  assert.ok(result.counts.every(n => n === 1), `matched return row visible exactly once in each frame: ${result.counts}`)
+  const first = result.frames[0], last = result.frames.at(-1)
+  assert.ok(result.frames.every(f => JSON.stringify(f.points) === JSON.stringify(first.points)), 'controls and pane stay fixed')
+  if (mode === 'unified') assert.ok(last.row[1] > first.row[1], 'the return row makes space for the edited line')
+  if (mode === 'split') assert.ok(last.row[0] > first.row[0], 'the return row crosses to the new column')
+  assert.ok(result.frames.slice(1).every((f, i) => f.row.every((axis, j) => axis >= result.frames[i].row[j] - 1)), 'the same return row never reverses')
+  assert.ok(result.frames.every(f => f.bands.length > 2 && f.bands.slice(1).every((r, i) => Math.abs(r[0] - f.bands[i][1]) < 1)), 'visible bands have no gaps or overlaps')
+  assert.equal(await ev('document.querySelectorAll(".symbols-said[role=status]").length'), 1, 'one live announcement')
+  assert.match(await ev('document.querySelector(".symbols-said").textContent'), /shipping\.ts:13/)
+  assert.equal(await ev(`(async () => {
+    const [x, y, width, height] = ${JSON.stringify(bounds)}
+    const pixels = async encoded => {
+      const image = new Image()
+      image.src = 'data:image/png;base64,' + encoded
+      await image.decode()
+      const canvas = Object.assign(document.createElement('canvas'), { width, height })
+      const ctx = canvas.getContext('2d')
+      ctx.drawImage(image, x, y, width, height, 0, 0, width, height)
+      return ctx.getImageData(0, 0, width, height).data
+    }
+    const a = await pixels(${JSON.stringify(handover)}), b = await pixels(${JSON.stringify(landed)})
+    return a.reduce((n, x, i) => n + (x !== b[i]), 0)
+  })()`), 0, 'exact hand-over to the real block')
+  assert.deepEqual(logs.filter(line => line.startsWith('EXC')), [])
 }

@@ -1029,12 +1029,7 @@ if (process.argv[5] === 'opening-press') {
   process.exit(0)
 }
 if (process.argv[5] === 'moved-travel') {
-  const listen = (fn, method = 'Page.screencastFrame') => {
-    const receive = (e) => { const d = JSON.parse(e.data); if (d.method === method) fn(d.params) }
-    ws.addEventListener('message', receive)
-    return () => ws.removeEventListener('message', receive)
-  }
-  await (await import('./moved-travel-scene.mjs')).scene({ ev, cdp, click, key, sleep, OUT, listen, mode, logs })
+  await (await import('./moved-travel-scene.mjs')).scene({ ev, cdp, click, key, sleep, mode, logs })
   process.exit(0)
 }
 if (process.argv[5] === 'moved') {

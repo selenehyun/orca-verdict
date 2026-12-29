@@ -353,6 +353,7 @@ export const scrollBehavior = (): ScrollBehavior => {
 }
 /** Ends the travel that is under way. */
 let travelling: (() => void) | undefined
+let reviewMoved: (() => void) | undefined
 let finishFarTravel: (() => boolean) | undefined
 let resumeFarTravel: (() => void) | undefined
 export const farTravelActive = () => !!finishFarTravel
@@ -361,45 +362,41 @@ const jumping = () => !!travelling || performance.now() - jumpedAt < 1600
 const TRAVEL_MS = 420
 export type MovedTravel = {
   label: string
-  prepare?(animate: boolean): ((part: number) => void) | undefined
-  screenTop?: number
-  cleanup(): void
+  pressed: number
+  picture?(): {
+    screenTop: number
+    cover(): void
+    prepare(section: Section): ((part: number) => void) | undefined
+    cleanup(): void
+  } | undefined
   done(): void
-  valid?(): boolean
 }
 /** Takes the page to `place` so that a person sees which way it goes: from afar only the last part of the way is travelled. It starts once the
  *  place holds still, as a file just opened has not its heights yet. Input takes over at once, except that a key that does not scroll
  *  the diff finishes a far jump. `arriving`: the page is near, or there with reduced motion. */
-export function glideTo(place: () => number | undefined, arriving: () => void, done?: () => void, far = false, moved?: MovedTravel) {
+export function glideTo(place: () => number | undefined, arriving: () => void, done?: () => void, far = false) {
   movesBegun++
   travelling?.()
   if (!far || restore) endRestore()
   const taken = new AbortController()
-  let veiled = false
   const end = () => {
     taken.abort()
     travelling = undefined
     finishFarTravel = undefined
     resumeFarTravel = undefined
     diffEl.style.overflowAnchor = ''
-    if (veiled) diffEl.style.opacity = ''
-    moved?.cleanup()
   }
   travelling = end
   diffEl.style.overflowAnchor = 'none' // it would correct for a growth on the way a second time
-  const still = stillness(moved ? 40 : 80, 3000)
+  const still = stillness(80, 3000)
   const pressed = performance.now()
-  // A late editor can finish opening without keeping a copy on screen.
-  const until = pressed + (moved ? 6000 : 5000)
+  const until = pressed + 5000
   let begun: number | undefined
-  let finalPaint = false
-  let movedTop: number | undefined
-  let movedPaint: ((part: number) => void) | undefined
   let left = 0
   let hidden = false
   const land = (to: number) => {
-    if (begun === undefined && movedTop === undefined) arriving()
-    if (movedTop === undefined) diffEl.scrollTop = to
+    if (begun === undefined) arriving()
+    diffEl.scrollTop = to
     end()
     done?.()
   }
@@ -409,7 +406,7 @@ export function glideTo(place: () => number | undefined, arriving: () => void, d
     if (want !== undefined) return Math.max(0, Math.min(want, diffEl.scrollHeight - diffEl.clientHeight))
   }
   const finish = () => {
-    const to = movedTop ?? target()
+    const to = target()
     hidden = true
     if (to === undefined) return false
     if (far) settleUntil = 0
@@ -417,68 +414,25 @@ export function glideTo(place: () => number | undefined, arriving: () => void, d
     return true
   }
   if (far) finishFarTravel = finish
-  const interrupted = () => { if (!moved?.valid?.() || !finish()) end() }
-  if (moved) {
-    addEventListener('resize', interrupted, { signal: taken.signal })
-    document.addEventListener('visibilitychange', () => { if (document.hidden) interrupted() }, { signal: taken.signal })
-  }
   for (const type of ['keydown', 'pointerdown', 'wheel'] as const) {
     addEventListener(type, (e) => {
       // A wheel can still be running out from before the press.
-      if (!moved && e.type === 'wheel' && begun === undefined && performance.now() - pressed <= 300) return
-      if (moved) {
-        interrupted()
-        if (e instanceof KeyboardEvent && e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation() }
-        return
-      }
+      if (e.type === 'wheel' && begun === undefined && performance.now() - pressed <= 300) return
       if (!far || scrollsDiff(e) || (e.type === 'pointerdown' && diffEl.contains(e.target as Node))) end()
       else if (e.type === 'keydown') finish()
-    }, { capture: true, passive: !moved || type !== 'keydown', signal: taken.signal })
+    }, { capture: true, passive: true, signal: taken.signal })
   }
   const step = () => {
     if (taken.signal.aborted) return
-    if (moved?.valid && !moved.valid()) return end()
     if (far && !diffEl.clientHeight) {
       hidden = true
       resumeFarTravel = step
       return
     }
     const now = performance.now()
-    if (movedTop !== undefined) {
-      if (!movedPaint) {
-        // Leave roughly 420 ms of the 650 ms budget for movement.
-        movedPaint = moved?.prepare?.(performance.now() - pressed <= 180)
-        if (!movedPaint || performance.now() - pressed > 200) return land(movedTop)
-        begun = undefined
-        return void requestAnimationFrame(step)
-      }
-      if (veiled) {
-        // Chrome may spend the budget laying out the pictures after prepare has returned.
-        if (now - pressed > 240) return land(movedTop)
-        diffEl.style.opacity = ''
-        veiled = false
-        return void requestAnimationFrame(step)
-      }
-      begun ??= now
-      const part = Math.min(1, (now - begun) / TRAVEL_MS)
-      if (finalPaint) return land(movedTop)
-      movedPaint(part)
-      finalPaint = part === 1
-      return void requestAnimationFrame(step)
-    }
     const to = target()
     if (to === undefined) return now < until && !walk ? void requestAnimationFrame(step) : end()
     if (hidden) return land(to)
-    if (moved) {
-      if (!reduceMotion.matches && !still(String(Math.round(to)), now)) return void requestAnimationFrame(step)
-      if (!moved.prepare || reduceMotion.matches || Math.abs(to - diffEl.scrollTop) < 1) return land(to)
-      arriving()
-      movedTop = to
-      veiled = true
-      diffEl.style.opacity = '0'
-      diffEl.scrollTop = to
-      return void requestAnimationFrame(step)
-    }
     if (begun === undefined) {
       if (!still(String(Math.round(to)), now)) return void requestAnimationFrame(step)
       begun = now
@@ -613,6 +567,7 @@ export function setReview(next: Review, own: string[] = []) {
   const was = review
   if (own.length) void sent('review.own', { marks: own }).then(() => came && askCame()).catch((e: unknown) => console.warn('not remembered as decided here', e))
   review = next
+  reviewMoved?.()
   if (was) followReview(was, next)
   docApi.change({ ok: true, review: next })
   render()
@@ -1800,7 +1755,12 @@ for (const type of ['wheel', 'pointerdown', 'keydown'] as const) addEventListene
   takePush(e)
 }, { capture: true, passive: true })
 // A key or a click (a screen reader sends only the click) can go to any file, so all of them are there first.
-for (const type of ['keydown', 'click'] as const) addEventListener(type, () => drawRest(true), { capture: true, passive: true })
+for (const type of ['keydown', 'click'] as const) addEventListener(type, (event) => {
+  // A moved-title button draws its own destination. Materializing the whole review delays it.
+  if (event.target instanceof Element && event.target.closest('.moved-place, .moved-go')
+    && (type === 'click' || ['Enter', ' '].includes((event as KeyboardEvent).key))) return
+  drawRest(true)
+}, { capture: true, passive: true })
 
 /** Makes room to scroll to `top` near the end of the diff as well. */
 export function roomBelow(top: number) {
@@ -3033,6 +2993,7 @@ function show(result: ParseResult, same = false) {
   // Only a carry that moved something makes the tab differ from the file.
   if (next !== result.review && serializeReview(next) === serializeReview(result.review)) next = result.review
   review = next
+  reviewMoved?.()
   const before = was
   if (before) followReview(before, review)
   if (next !== result.review && !(merged && submitting())) docApi.change({ ok: true, review: next })
@@ -3317,26 +3278,176 @@ export function travelToLine(path: string, side: 'old' | 'new', line: number, ar
   const source = review
   const head = (r?: Review) => r?.github?.headSha ?? readHead(r?.repo)
   const revision = head(source)
-  if (moved) moved.valid = () => !!review && !!source && sameReview(source, review) && revision === head(review)
-  // Already open moved code needs no file-wide redraw before the snapshot lands.
-  const drawn = moved && !walk ? lineAt(ref, true)?.s : undefined
-  if (drawn?.diffed && !drawn.stale && !showFileCode(path) && !openForm(path, side, line)) {
-    hub.closeWide()
-    endRestore()
-    currentLine = { file: path, line }
-  } else openLine(path, side, line)
-  ensureTarget(ref)
-  glideTo(() => {
+  const open = () => {
+    const drawn = moved && !walk ? lineAt(ref, true)?.s : undefined
+    if (drawn?.diffed && !drawn.stale && !showFileCode(path) && !openForm(path, side, line)) {
+      hub.closeWide()
+      endRestore()
+      currentLine = { file: path, line }
+    } else openLine(path, side, line)
+    ensureTarget(ref)
+  }
+  const ready = () => {
     const at = lineAt(ref, true)
-    if (!at?.s.diffed || at.s.stale) return
-    if (moved?.screenTop !== undefined) {
-      const selector = `[data-anchor="${CSS.escape(moved.label)}"]`
-      if (!document.querySelector(selector)) showMoves(path)
-      const row = document.querySelector(selector)?.closest<HTMLElement>('.moved-title')
-      if (row) return diffEl.scrollTop + at.s.track.getBoundingClientRect().top + parseFloat(row.style.top) - moved.screenTop
+    return at?.s.diffed && !at.s.stale ? at : undefined
+  }
+  if (!moved) {
+    open()
+    return glideTo(() => {
+      const at = ready()
+      return at && scrollFor(at.s, at.top())
+    }, () => arriving(lineAt(ref, true)!))
+  }
+
+  movesBegun++
+  travelling?.()
+  const taken = new AbortController()
+  let picture: ReturnType<NonNullable<MovedTravel['picture']>>
+  let frozen = false
+  let arriveOnly = false
+  let animated = false
+  let frame = 0
+  let timer = 0
+  const { overflowAnchor, opacity } = diffEl.style
+  const clean = () => {
+    picture?.cleanup()
+    picture = undefined
+    if (!frozen) return
+    diffEl.style.overflowAnchor = overflowAnchor
+    diffEl.style.opacity = opacity
+    frozen = false
+  }
+  const cancel = () => {
+    clean()
+    taken.abort()
+    cancelAnimationFrame(frame)
+    clearTimeout(timer)
+    if (travelling === cancel) travelling = undefined
+    if (reviewMoved === interrupt) reviewMoved = undefined
+  }
+  travelling = cancel
+  reviewMoved = interrupt
+  const valid = () => !!review && !!source && sameReview(source, review) && revision === head(review)
+  const selector = `[data-anchor="${CSS.escape(moved.label)}"]`
+  const target = () => {
+    const at = ready()
+    if (!at || walk || diffEl.hidden) return
+    let button = at.s.host.querySelector(selector)
+    if (!button) {
+      showMoves(path)
+      button = at.s.host.querySelector(selector)
     }
-    return scrollFor(at.s, at.top())
-  }, () => arriving(lineAt(ref, true)!), moved?.done, false, moved)
+    const row = button?.closest<HTMLElement>('.moved-title')
+    const want = row && screenTop !== undefined
+      ? diffEl.scrollTop + at.s.track.getBoundingClientRect().top + parseFloat(row.style.top) - screenTop
+      : scrollFor(at.s, at.top())
+    return { at, to: Math.max(0, Math.min(want, diffEl.scrollHeight - diffEl.clientHeight)) }
+  }
+  const scroll = ({ at, to }: NonNullable<ReturnType<typeof target>>) => {
+    diffEl.scrollTop = to
+    syncScroll(at.s)
+    at.s.editor!.getOriginalEditor().render(true)
+    at.s.editor!.getModifiedEditor().render(true)
+  }
+  const later = (fn: FrameRequestCallback) => {
+    if (document.hidden) timer = window.setTimeout(() => fn(performance.now()), 50)
+    else frame = requestAnimationFrame(fn)
+  }
+  const finish = () => {
+    clean()
+    if (!valid() || walk || performance.now() - moved.pressed > 6000) return cancel()
+    try {
+      const place = target()
+      if (!place) return later(finish)
+      if (!animated) arriving(place.at)
+      if (!animated || arriveOnly || diffEl.scrollTop !== place.to) scroll(place)
+      cancel()
+      moved.done()
+    } catch (error) {
+      cancel()
+      console.warn('Could not reach moved code', error)
+    }
+  }
+  function interrupt() {
+    if (!valid()) return cancel()
+    if (arriveOnly || taken.signal.aborted) return
+    arriveOnly = true
+    cancelAnimationFrame(frame)
+    clearTimeout(timer)
+    clean()
+    // The initiating input and any resize or review redraw get to finish before we measure.
+    later(finish)
+  }
+  let screenTop: number | undefined
+  try {
+    picture = moved.picture?.()
+    screenTop = picture?.screenTop
+    open()
+  } catch (error) {
+    console.warn('Could not prepare moved code', error)
+    interrupt()
+  }
+  if (arriveOnly || taken.signal.aborted) return
+  for (const type of ['keydown', 'wheel', 'pointerdown', 'click', 'resize'] as const) {
+    addEventListener(type, (e) => {
+      interrupt()
+      if (e instanceof KeyboardEvent && e.key === 'Escape') {
+        e.preventDefault()
+        e.stopImmediatePropagation()
+      }
+    }, { capture: true, passive: type !== 'keydown', signal: taken.signal })
+  }
+  document.addEventListener('visibilitychange', () => { if (document.hidden) interrupt() }, { signal: taken.signal })
+  const cover = () => {
+    picture!.cover()
+    frozen = true
+    diffEl.style.overflowAnchor = 'none'
+    diffEl.style.opacity = '0'
+  }
+  let previous: number | undefined
+  const step = (now: number) => {
+    if (!valid() || now - moved.pressed > 6000) return cancel()
+    if (!picture) return finish()
+    try {
+      const place = target()
+      const late = now - moved.pressed > 180
+      if (!place || (!late && place.to !== previous)) {
+        previous = place?.to
+        return later(step)
+      }
+      cover()
+      scroll(place)
+      // Keep the old picture for one paint if the full transition is over budget.
+      const paint = !late && performance.now() - moved.pressed <= 180 && picture.prepare(place.at.s)
+      if (!paint || performance.now() - moved.pressed > 200) return later(finish)
+      const start = performance.now()
+      animated = true
+      const move = (time: number) => {
+        if (!valid()) return cancel()
+        try {
+          const part = Math.max(0, Math.min(1, (time - start) / TRAVEL_MS))
+          paint(part)
+          later(part === 1 ? finish : move)
+        } catch (error) {
+          console.warn('Could not animate moved code', error)
+          interrupt()
+        }
+      }
+      later(time => {
+        // Leave the 420 ms budget to the compositor if painting the pictures was slow.
+        if (time - moved.pressed > 240) {
+          animated = false
+          return finish()
+        }
+        diffEl.style.opacity = opacity
+        move(time)
+      })
+    } catch (error) {
+      console.warn('Could not prepare moved code', error)
+      interrupt()
+    }
+  }
+  later(step)
 }
 function openLine(path: string, side: 'old' | 'new', line: number) {
   showFileCode(path)
