@@ -708,7 +708,8 @@ const nowStyle = document.head.appendChild(document.createElement('style'))
 /** A rule for its name, not a mark on its element: a redrawn box has the outline from its first frame. Over any focus rule, Monaco's too. */
 function showNow() {
   const box = nowBox()
-  const css = box ? `[data-now="${CSS.escape(box)}"] { outline: 2px solid var(--now) !important; outline-offset: -2px !important; }` : ''
+  const target = box && `[data-now="${CSS.escape(box)}"]`
+  const css = target ? `${target} { outline: 2px solid var(--now) !important; outline-offset: -2px !important; --box-current-rail: var(--now); }` : ''
   if (nowStyle.textContent !== css) nowStyle.textContent = css
   const row = box === 'step' ? cardBox(currentId) : box
   for (const el of slots.list.querySelectorAll<HTMLElement>('[data-now-row]')) el.setAttribute('aria-current', String(el.dataset.nowRow === row))
@@ -2266,7 +2267,11 @@ export function beforePress(event?: Event, replay?: (same: boolean, text?: strin
   if (!opening) flash(t('toast.pressAgain'), 4000)
   return true
 }
-const sendBox = (el: Element) => el.closest('.ask-more, .compose.in-card, .gh-reply, .gh-ask, .gh-compose, .gh-edit')?.querySelector('textarea')
+const sendBox = (el: HTMLElement) => {
+  const key = el.dataset.send
+  if (key?.startsWith('reply:')) return el.closest('.gh-foot')?.querySelector<HTMLTextAreaElement>(`.gh-reply textarea[data-key="${CSS.escape(key)}"]`)
+  return el.closest('.ask-more, .compose.in-card, .gh-ask, .gh-compose, .gh-edit')?.querySelector('textarea')
+}
 /** The comment an edit box replaces, as its Save names it. */
 const editOf = (box: Element) => box.closest('.gh-edit')?.querySelector<HTMLElement>('[data-send]')?.dataset.send
 /** The send button of the last click. */

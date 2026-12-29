@@ -1,13 +1,14 @@
 /** @jsxImportSource ../vendor/react */
 // A GitHub thread and a GitHub comment: on the diff, in the conversation tab and at full width. What they show and do is github.ts's
 // (desk, threads, write); they keep nothing of their own.
+import { useLayoutEffect, useRef, useState } from '../vendor/react/react.js'
 import { commentTime, type GhComment, type GhThread, threadState } from '../src/gh-model'
 import { textTag } from '../src/format'
 import { nameOf } from '../src/merge'
 import { t, text as textOf } from '../src/i18n'
 import { Cut, markEntry, wideId } from './conversation'
 import { active, askBoxes, avatarEl, busy, cards, checkCheckout, checkoutFailure, choose, desk, draftOf, editComment, focusAnchor, focusKey, fullTime, ghMark, hasCheckout, host, hover, keepFolded, lineLabel, load, loadSource, markdown, markdownSummary, nowAt, openResolved, picked, placementOf, r, remote, replyTurn, reveal, showBox, stateLabel, takesMore, threadContext, threads, write } from './github'
-import { FoldArrow } from './icons'
+import { FoldArrow, Icon } from './icons'
 import { Btn, BusyBtn, Own, type ReactElement, type ReactNode, TextBox } from './ui'
 import { AskBox, askedCard } from './questions'
 
@@ -23,8 +24,12 @@ type InTab = {
   end?: ReactNode
   wide?: boolean
 }
-export const commentCard = (c: GhComment, readOnly: boolean, tab?: InTab) => <Comment key={c.id} c={c} readOnly={readOnly} {...tab} />
-function Comment({ c, readOnly, short, names, twice, end, wide }: { c: GhComment; readOnly: boolean } & InTab) {
+export const commentCard = (c: GhComment, readOnly: boolean, tab?: InTab) => (
+  <div key={c.id} className="gh-c" id={tab?.twice ? undefined : `ghc-${c.id}`}>
+    <Comment c={c} readOnly={readOnly} {...tab} />
+  </div>
+)
+function Comment({ c, readOnly, short, names, end, wide }: { c: GhComment; readOnly: boolean } & InTab) {
   const on = desk
   const own = !readOnly && (c.viewerCanUpdate || c.viewerCanDelete)
   const key = `edit:${c.id}`
@@ -37,8 +42,32 @@ function Comment({ c, readOnly, short, names, twice, end, wide }: { c: GhComment
     const text = draftOf(key)
     if (text) void write(on, 'edit', { op: 'edit', commentId: c.id, body: text, was }, key, () => (on.editing = undefined))
   }
+  const [deleting, setDeleting] = useState(false)
+  const actions = useRef<HTMLSpanElement>(null)
+  const bin = `delete.${c.id}`
+  useLayoutEffect(() => {
+    if (deleting) actions.current?.querySelector<HTMLButtonElement>('[data-cancel-delete]')?.focus({ preventScroll: true })
+  }, [deleting])
+  const cancelDelete = () => {
+    setDeleting(false)
+    focusAnchor(bin)
+  }
+  const deleteComment = () => {
+    if (!deleting) return
+    const row = actions.current?.closest('.gh-c')
+    const thread = row?.closest('.gh-thread')
+    const threadId = thread?.id.slice('ght-'.length)
+    const next = [...(thread?.querySelectorAll<HTMLElement>('button[data-anchor]:not([inert] *)') ?? [])]
+      .filter((el) => row && !row.contains(el) && (row.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING))
+      .map((el) => el.dataset.anchor!)
+    const file = row?.closest('.file')?.getAttribute('aria-label')
+    const fallback = file ? [`comment-file:${file}`, `ask-file:${file}`] : ['tab.conversation', 'header.list']
+    setDeleting(false)
+    void write(on, 'delete', { op: 'delete', commentId: c.id, was }, undefined, undefined,
+      (failed, stillHere) => { if (stillHere) focusAnchor(...(failed ? [bin] : threads.some((x) => x.id === threadId) ? next : []), ...fallback) })
+  }
   return (
-    <div className="gh-c" id={twice ? undefined : `ghc-${c.id}`}>
+    <>
       <div className={`gh-meta${wide ? ' wide-head' : ''}`}>
         <Own el={avatarEl(c.author, c.avatarUrl)} />
         <b id={names && `conv-who-${names}`}>{c.author ?? t('gh.ghost')}</b>
@@ -48,8 +77,23 @@ function Comment({ c, readOnly, short, names, twice, end, wide }: { c: GhComment
         {c.review && <span className={`gh-badge${c.review === 'APPROVED' ? ' ok' : c.review === 'CHANGES_REQUESTED' ? ' warn' : ''}`}>{t(`gh.review.${c.review}`)}</span>}
         {c.state === 'PENDING' && <span className="gh-badge pending">{t('gh.pendingBadge')}</span>}
         <span className="spacer" />
-        {own && !isEditing && c.viewerCanUpdate && <Btn className="link" data-anchor={`edit.${c.id}`} disabled={!!busy} data-write="" onClick={() => editComment(c)}>{t('gh.edit')}</Btn>}
-        {own && !isEditing && c.viewerCanDelete && <Btn needs="pr" className="link danger" data-anchor={`delete.${c.id}`} disabled={!!busy} data-write="" onClick={() => void write(on, 'delete', { op: 'delete', commentId: c.id, was })}>{t('gh.delete')}</Btn>}
+        {own && !isEditing && <span className="composer-own-actions" ref={actions}
+          onBlur={(e) => { if (deleting && (e.target as HTMLElement).matches('[data-cancel-delete], [data-confirm-delete]') && !e.currentTarget.contains(e.relatedTarget)) setDeleting(false) }}
+          onKeyDown={(e) => {
+            if (!deleting || e.key !== 'Escape') return
+            e.preventDefault()
+            e.stopPropagation()
+            cancelDelete()
+          }}>
+          <span className="comment-actions" inert={!!deleting}>
+            {c.viewerCanUpdate && <Btn orca="ghost-muted" title={t('gh.edit')} aria-label={t('gh.edit')} data-anchor={`edit.${c.id}`} disabled={!!busy} data-write="" onClick={() => editComment(c)}><Icon name="edit" size={12} /></Btn>}
+            {c.viewerCanDelete && <Btn orca="ghost-muted" title={t('gh.delete')} aria-label={t('gh.delete')} needs="pr" data-anchor={bin} disabled={!!busy} data-write="" onClick={() => setDeleting(true)}><Icon name="trash" size={12} /></Btn>}
+          </span>
+          {c.viewerCanDelete && <span className="comment-delete" inert={!deleting} role="group" aria-label={t('gh.deleteConfirm')}>
+            <Btn needs="pr" className="btn sm danger" data-confirm-delete="" disabled={!!busy} data-write="" onClick={deleteComment}>{t('gh.delete')}</Btn>
+            <Btn className="btn sm" data-cancel-delete="" onClick={cancelDelete}>{t('action.cancel')}</Btn>
+          </span>}
+        </span>}
         {end}
       </div>
       {/* Edited on GitHub while its box is open here: that text too, as saving replaces it. */}
@@ -64,7 +108,7 @@ function Comment({ c, readOnly, short, names, twice, end, wide }: { c: GhComment
           </div>
         </div>
       ) : c.hidden !== undefined ? <details><summary><FoldArrow />{t('gh.hidden', { reason: c.hidden.toLowerCase() || '–' })}</summary>{words()}</details> : said()}
-    </div>
+    </>
   )
 }
 
@@ -88,7 +132,7 @@ function Thread({ x, tab }: { x: GhThread; tab?: Tab }) {
   const firstLine = (x.comments[0]?.body ?? '').split('\n')[0]!
   const firstWords = folded ? markdownSummary(firstLine) : undefined
   const heading = <>
-    {!tab && <><Own el={ghMark()} /><span className="gh-where">{lineLabel(x)}</span></>}
+    {!tab && <><Own el={ghMark()} /><span className="gh-where" title={lineLabel(x)}>{!folded ? t('gh.kind.comment') : lineLabel(x)}</span></>}
     {x.isOutdated && <span className="gh-badge">{t('gh.state.outdated')}</span>}
     {x.isResolved && <span className="gh-badge ok">{t('gh.state.resolved')}</span>}
     {tab?.reason && tab.reason !== 'outdated' && <span className="gh-badge">{t(`gh.apart.${tab.reason as 'unanchored' | 'headDiffers' | 'noFile'}`)}</span>}
@@ -159,9 +203,11 @@ function Foot({ x, tab, mine, canReply, children }: { x: GhThread; tab: boolean;
   // A card with no follow-up of its own (its last answer is late, or its change waits for the person) leaves asking to the foot.
   // Length first: a card whose only question just failed to send has none for one draw.
   const answered = mine.some((a) => takesMore(a) || (a.turns.length > 1 && a.turns.at(-1)!.answer === undefined && !a.turns.at(-1)!.late))
-  const reply = () => {
+  const reply = (button?: HTMLButtonElement) => {
     const text = draftOf(replyKey)
-    if (text) void write(on, 'reply', { op: 'reply', threadId: x.id, body: text }, replyKey)
+    if (!text) return
+    button?.focus({ preventScroll: true })
+    void write(on, 'reply', { op: 'reply', threadId: x.id, body: text }, replyKey)
   }
   const openAsk = () => {
     showBox(x.id, x.id, `ask:${x.id}`)
@@ -170,6 +216,14 @@ function Foot({ x, tab, mine, canReply, children }: { x: GhThread; tab: boolean;
   }
   const closeAsk = () => (showBox(x.id), focusAnchor(`ask:${x.id}`))
   const pending = load?.pr.pending
+  const controls = <>
+        {!answered && <Btn className="btn sm" title={t('agent.askTitle')} aria-expanded={on.askOpen.has(x.id)} data-anchor={`ask:${x.id}`} onClick={() => (on.askOpen.has(x.id) ? closeAsk() : openAsk())}>{t('agent.ask')}</Btn>}
+        {x.viewerCanResolve && !x.isResolved && <Btn needs="pr" className="btn sm" disabled={!!busy} data-write="" onClick={(e) => {
+          e.currentTarget.focus({ preventScroll: true }) // out of the reply box, or the keyboard would be held for it after it is gone
+          void write(on, 'resolve', { op: 'resolve', threadId: x.id }, undefined, tab ? undefined : () => keepFolded(x.id))
+        }}>{t('gh.resolve')}</Btn>}
+        {children}
+  </>
   return (
     <div className="gh-foot">
       {on.askOpen.has(x.id) && <AskBox id={x.id} placeholder={t('agent.askPlaceholder')} cancel={closeAsk} about={() => {
@@ -180,23 +234,19 @@ function Foot({ x, tab, mine, canReply, children }: { x: GhThread; tab: boolean;
         <div className="gh-reply">
           {oneLine
             ? <Btn className="gh-input one-line" data-kept={replyKey} data-box-scope={on.scope} onClick={() => showBox(x.id, undefined, replyKey)}>{t(draftOf(replyKey) ? 'gh.replyKept' : pending ? 'gh.replyPending' : 'gh.replyNow')}</Btn>
-            : <>
-              <ReplyBox box={replyKey} placeholder={t(pending ? 'gh.replyPending' : 'gh.replyNow')} onSubmit={reply} />
-              <div className="gh-row">
-                <span className="gh-hint">{t(pending ? 'gh.replyPendingHint' : 'gh.replyNowHint')}</span><span className="spacer" />
-                <BusyBtn needs="pr" className="btn sm" busy={on.inflight?.key === replyKey} disabled={!!busy} data-write="" data-send={replyKey} onClick={reply}>{t('gh.reply')}</BusyBtn>
-              </div>
-            </>}
+            : <ReplyBox box={replyKey} placeholder={t(pending ? 'gh.replyPending' : 'gh.replyNow')} onSubmit={reply} />}
         </div>
       )}
       {/* An empty reply box shrinks when it loses the focus: the button would move from under the pointer before the click. */}
-      <div className="gh-row" onMouseDown={(e) => { if (document.activeElement?.matches('textarea') && e.currentTarget.parentElement!.contains(document.activeElement)) e.preventDefault() }}>
-        {!answered && <Btn className="btn sm" title={t('agent.askTitle')} aria-expanded={on.askOpen.has(x.id)} data-anchor={`ask:${x.id}`} onClick={() => (on.askOpen.has(x.id) ? closeAsk() : openAsk())}>{t('agent.ask')}</Btn>}
-        {x.viewerCanResolve && !x.isResolved && <Btn needs="pr" className="btn sm" disabled={!!busy} data-write="" onClick={(e) => {
-          e.currentTarget.focus({ preventScroll: true }) // out of the reply box, or the keyboard would be held for it after it is gone
-          void write(on, 'resolve', { op: 'resolve', threadId: x.id }, undefined, tab ? undefined : () => keepFolded(x.id))
-        }}>{t('gh.resolve')}</Btn>}
-        {children}
+      <div className="gh-row composer-thread-actions" onMouseDown={(e) => { if (document.activeElement?.matches('textarea') && e.currentTarget.parentElement!.contains(document.activeElement)) e.preventDefault() }}>
+        {controls}
+        {canReply && !oneLine && <>
+          {!pending && <span className="gh-hint composer-reply-risk">{t('gh.replyNowHint')}</span>}
+          <span className="spacer composer-reply-spacer" />
+          <BusyBtn needs="pr" className="btn sm primary composer-reply-send" busy={on.inflight?.key === replyKey} disabled={!!busy} data-write="" data-send={replyKey}
+            title={t(pending ? 'gh.replyPendingHint' : 'gh.replyNowHint')} aria-description={t(pending ? 'gh.replyPendingHint' : 'gh.replyNowHint')}
+            onClick={(e) => reply(e.currentTarget)}>{t('gh.reply')}</BusyBtn>
+        </>}
       </div>
     </div>
   )

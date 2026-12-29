@@ -15,6 +15,7 @@ Severity names are not here: each review declares its own scale (`scale[].label`
 | accept / dismiss | Accept / Dismiss | 수락 / 기각 | 承認 / 却下 | 接受 / 驳回 | Aceptar / Descartar | Accepter / Rejeter | Aceitar / Descartar |
 | dismiss reasons | False positive / Intended / Out of scope | 오탐 / 의도된 동작 / 범위 밖 | 誤検知 / 意図した動作 / 範囲外 | 误报 / 预期行为 / 超出范围 | Falso positivo / Intencionado / Fuera de alcance | Faux positif / Voulu / Hors périmètre | Falso positivo / Intencional / Fora do escopo |
 | comment (one box) | Comment | 댓글 | コメント | 评论 | Comentar / comentario | Commenter / commentaire | Comentar / comentário |
+| deleting one GitHub comment | Delete this comment? | 이 댓글을 삭제할까요? | このコメントを削除しますか？ | 要删除这条评论吗？ | ¿Eliminar este comentario? | Supprimer ce commentaire ? | Excluir este comentário? |
 | note (PR export) | Note | 메모 | メモ | 备注 | Nota | Note | Nota |
 | hand over to the agent | hand over | 전달 | 引き渡し | 交付 | entregar | transmettre | entregar |
 | waiting for the agent (badge) | Waiting for the agent | 에이전트 답변 대기 | エージェントの回答待ち | 等待智能体回答 | Esperando al agente | En attente de l'agent | Aguardando o agente |
