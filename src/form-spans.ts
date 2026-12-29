@@ -297,6 +297,7 @@ export function lineForLine({ text, sure }: FormSpan) {
 
 /** What stands in the text for folded lines: one line of both sides without a number, so that whatever counts lines counts it too. */
 export const FOLDED = '⋯'
+export const OPEN_FORM = '⋯⋯'
 /** The brackets that these lines leave open or close, for the colours of the brackets below. */
 function brackets(lines: string[]) {
   const open: string[] = []
@@ -307,7 +308,7 @@ function brackets(lines: string[]) {
   return open.join('')
 }
 /** The file with each of `spans` as one line; `hide`: with its new lines as unchanged ones, which have no number (0) on the old side. */
-export function foldSpans(file: ReviewFile, spans: FormSpan[], hide = false): ReviewFile {
+export function foldSpans(file: ReviewFile, spans: FormSpan[], hide = false, open?: ReadonlySet<FormSpan>): ReviewFile {
   if (!spans.length) return file
   const at = spanAt(spans)
   return { ...file, hunks: file.hunks!.map((hunk) => {
@@ -320,9 +321,10 @@ export function foldSpans(file: ReviewFile, spans: FormSpan[], hide = false): Re
       const [del, add] = [run.filter((l) => l.type === 'del'), run.filter((l) => l.type === 'add')]
       for (const span of new Set(del.flatMap((l) => at(l) ?? []))) {
         lines.push(...del.splice(0, del.findIndex((l) => at(l) === span)), ...add.splice(0, add.findIndex((l) => at(l) === span)))
-        del.splice(0, span.old[1] - span.old[0] + 1)
+        const was = del.splice(0, span.old[1] - span.old[0] + 1)
         const now = add.splice(0, span.new[1] - span.new[0] + 1)
         if (hide) lines.push(...now.map((l) => ({ ...l, type: 'ctx' as const, oldNo: 0 })))
+        else if (open?.has(span)) lines.push({ type: 'ctx', oldNo: 0, newNo: 0, text: OPEN_FORM }, ...was, ...now)
         else lines.push({ type: 'ctx', text: `${FOLDED} ${brackets(now.map((l) => l.text))}`.trimEnd() })
       }
       lines.push(...del, ...add)

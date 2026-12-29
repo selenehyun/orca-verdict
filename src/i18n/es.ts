@@ -155,6 +155,7 @@ export const es: Catalog = {
   'narrow.folded': 'La ventana es estrecha, así que la lista está plegada · {button}{listKey, select, none {} other { o {listKey}}} para abrirla',
   'narrow.split': 'La vista dividida necesita una ventana más ancha · {button}{listKey, select, none {} other { o {listKey}}} para plegar la lista · {key.layout} para la vista unificada',
   'narrow.button': 'el botón «{name}»',
+  'diff.marksUnavailable': 'Aún no se pueden marcar los cambios de este archivo.',
   'diff.loading': 'Cargando los cambios…',
   'file.added': 'Archivo nuevo',
   'file.untracked': 'Archivo nuevo · sin seguimiento en Git',

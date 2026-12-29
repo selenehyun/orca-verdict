@@ -155,6 +155,7 @@ export const fr: Catalog = {
   'narrow.folded': 'La fenêtre est étroite : la liste est repliée · {button}{listKey, select, none {} other { ou {listKey}}} pour l’ouvrir',
   'narrow.split': 'La vue côte à côte demande une fenêtre plus large · {button}{listKey, select, none {} other { ou {listKey}}} pour replier la liste · {key.layout} pour la vue unifiée',
   'narrow.button': 'le bouton « {name} »',
+  'diff.marksUnavailable': 'Les modifications de ce fichier ne peuvent pas encore être signalées.',
   'diff.loading': 'Chargement des modifications…',
   'file.added': 'Nouveau fichier',
   'file.untracked': 'Nouveau fichier · non suivi par Git',

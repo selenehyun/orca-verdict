@@ -55,6 +55,87 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
   const counts = (path) => ev(`[...${section(path)}.querySelector('.file-head').querySelectorAll('.plus, .minus')].map((x) => x.textContent)`)
   const turn = (path) => `document.querySelector('[data-anchor="forms.turn.${path}"]')`
   const listed = (path) => ev(`[...document.querySelectorAll('[data-anchor="file.${path}"] :is(.plus, .minus, .form)')].map((x) => x.textContent)`)
+  if (kind === 'wrapped') {
+    const file = '.file[aria-label="src/send.ts"]'
+    const call = '[data-anchor="form.src/send.ts:8"]'
+    const selectAll = async () => {
+      for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: 'a', code: 'KeyA', windowsVirtualKeyCode: 65, modifiers: process.platform === 'darwin' ? 4 : 2, commands: type === 'keyDown' ? ['selectAll'] : [] })
+    }
+    const reading = 'const reading = 1'
+    const long = 'const wrapped = "' + 'long piece '.repeat(24) + 'Z9"'
+    const resize = (height) => cdp('Emulation.setDeviceMetricsOverride', { width: 320, height, deviceScaleFactor: 1, mobile: false })
+    await wait("window.__text && window.__on?.['editor.typography.changed']?.length")
+    await ev("window.__on['editor.typography.changed'].forEach((fn) => fn({ cssFontFamily: 'monospace', fontSize: 13, lineHeight: 18, fontLigatures: false, wordWrap: 'on' }))")
+    const geometry = `(async () => {
+      const { editor } = await import('/vendor/monaco/monaco.js')
+      const ed = editor.getDiffEditors().find((diff) => diff.getModifiedEditor().getDomNode().closest(${JSON.stringify(file)}))?.getModifiedEditor()
+      const model = ed?.getModel()
+      if (!model) return
+      const lines = model.getLinesContent()
+      const line = lines.findIndex((text) => text.includes('const wrapped =')) + 1
+      if (!line) return
+      const track = ed.getDomNode().closest('.track'), page = document.querySelector('main.diff'), bounds = page.getBoundingClientRect()
+      const column = model.getLineMaxColumn(line)
+      const y = (line, column) => track.getBoundingClientRect().top + ed.getTopForPosition(line, column)
+      return { ed, page, line, column, first: y(line, 1), caret: y(line, column),
+        read: y(lines.findIndex((text) => text.includes(${JSON.stringify(reading)})) + 1, 1),
+        top: bounds.top + track.closest('.file').querySelector('.file-head').offsetHeight, bottom: Math.min(bounds.bottom, innerHeight) }
+    })()`
+    const place = (where) => ev(`(async () => {
+      const g = await ${geometry}
+      g.page.scrollTop += (g.${where} - g.top - 10)
+    })()`)
+    const measure = () => ev(`(async () => {
+      const { first, caret, read, top, bottom } = await ${geometry}
+      return { first, caret, read, top, bottom }
+    })()`)
+    for (const kind of ['below', 'visible', 'cut']) {
+      await resize(900)
+      const base = ['export function example() {', reading, ...Array.from({ length: 5 }, (_, i) => '  ping(' + i + ')'),
+        '  ping(5, ' + kind + ')', long, '  ping(6, ' + kind + ')', ...Array.from({ length: 45 }, (_, i) => '  ping(' + (i + 7) + ')'), '}']
+      const head = base.map((line, i) => i === 7 || i === 9 ? '  ' + line : line)
+      const review = JSON.parse(await ev('window.__text'))
+      review.findings = []
+      review.notes = []
+      review.files = [{ path: 'src/send.ts', status: 'modified', content: { base: base.join('\n') + '\n', head: head.join('\n') + '\n' },
+        hunks: [{ header: '@@ -1,' + base.length + ' +1,' + head.length + ' @@', lines: base.flatMap((text, i) => text === head[i]
+          ? [{ type: 'ctx', oldNo: i + 1, newNo: i + 1, text }]
+          : [{ type: 'del', oldNo: i + 1, text }, { type: 'add', newNo: i + 1, text: head[i] }]) }] }]
+      await ev(`window.__replace(${JSON.stringify(JSON.stringify(review))})`)
+      await wait(`(async () => !!(await ${geometry}) && document.querySelector('${call}')?.ariaExpanded === 'false' && !document.querySelector('.rediffing-forms'))()`)
+      // Release the reading hold from replacing the fixture before positioning the caret.
+      await press('Shift', 'ShiftLeft', 16)
+      await ev(`(async () => {
+        const { ed, line, column } = await ${geometry}
+        ed.setPosition({ lineNumber: line, column })
+        ed.focus()
+      })()`)
+      await place(kind === 'visible' ? 'caret' : 'read')
+      if (kind !== 'visible') {
+        await sleep(250)
+        const { caret, bottom } = await measure()
+        await resize(Math.round(caret + (kind === 'cut' ? 9 : -12) + await ev('innerHeight') - bottom))
+        await sleep(250)
+        await place('read')
+      }
+      await sleep(150)
+      const before = await measure()
+      if (kind === 'visible') assert.ok(before.first < before.top && before.caret >= before.top && before.caret + 18 <= before.bottom, JSON.stringify({ kind, before }))
+      else assert.ok(before.read >= before.top && before.first < before.bottom && (kind === 'cut'
+        ? before.caret < before.bottom && before.caret + 18 > before.bottom : before.caret >= before.bottom), JSON.stringify({ kind, before }))
+      const text = kind === 'visible' ? 'Z9' : reading
+      const { top: stood } = await seen(text)
+      assert.ok(stood >= before.top && stood + 18 <= before.bottom, JSON.stringify({ kind, before, stood }))
+      if (kind === 'visible') assert.equal(stood, before.caret)
+      await selectAll()
+      await wait(`document.querySelector('${call}')?.ariaExpanded === 'true'`)
+      await wait("!document.querySelector('.rediffing-forms')")
+      const after = (await line(text))?.top
+      assert.ok(after !== undefined && Math.abs(after - stood) <= 1, `Select All kept ${text} still with the caret ${kind}: ${stood} → ${after}`)
+    }
+    console.log(`PASS formatting wrapped ${name}`)
+    process.exit(0)
+  }
   if (kind === 'point') {
     // The agent's cursor points at a line in a row, which opens for it: nobody pressed anything, so the code being read stays.
     await seen('retry_statuses')
@@ -63,7 +144,7 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
     await cdp('Emulation.setDeviceMetricsOverride', { width: await ev('innerWidth'), height: 244, deviceScaleFactor: 1, mobile: false })
     await sleep(700)
     await scrollTo('kept += 1', 112) // at the middle: the code being read, and the first line below the title
-    const row = `!!document.querySelector('[data-anchor="form.jobs/clean_up.py:7"]')`
+    const row = `!!document.querySelector('[data-anchor="form.jobs/clean_up.py:7"][aria-expanded="false"]')`
     assert.equal(await ev(row), true)
     const { top } = await seen('kept += 1')
     await capture('before')
