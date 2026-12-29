@@ -137,7 +137,10 @@ export const tours = {
       await t.mouse('mousePressed', [x + w / 2, y])
       for (const [end, steps, ms] of [[.2, 7, 480], [.8, 11, 800]]) {
         await r.drag([x + w * end, y], steps, ms)
-        await t.until(`Math.abs(parseFloat(getComputedStyle(${el('.swipe')}).getPropertyValue('--split')) - ${end}) < .08`, `Image split did not follow the drag to ${end * 100}%`)
+        await t.until(`(() => {
+          const line = ${el('.swipe-ornament')}, left = parseFloat(getComputedStyle(line, '::before').left)
+          return Math.abs(left / line.clientWidth - ${end}) < .08
+        })()`, `Image split did not follow the drag to ${end * 100}%`)
       }
       await t.mouse('mouseReleased', [x + w * .8, y])
       await r.glide(await go('changes'), 400); await r.tap(() => t.until(el('.screens-area')))
