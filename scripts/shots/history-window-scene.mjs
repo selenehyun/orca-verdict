@@ -152,7 +152,12 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, mode, name,
   })()`)
   // Last scrolled two hours before a commit is opened: the review still counts as left at that press.
   await load(reviewUrl, 'window.__now = Date.now; Date.now = () => __now() - 2 * 3600_000')
-  if (narrow) await wait(`(() => { const list = document.querySelector('header .icon-btn[aria-expanded]'); if (list?.ariaExpanded === 'true') list.click(); return list?.ariaExpanded === 'false' })()`)
+  if (narrow) {
+    const list = "document.querySelector('header .icon-btn[aria-expanded]')"
+    await wait(list)
+    if (await ev(`${list}.ariaExpanded === 'true'`)) await ev(`${list}.click()`)
+    await wait(`${list}.ariaExpanded === 'false'`)
+  }
   // The page may still be taking its places: a press that lands before that puts the caret nowhere.
   for (let i = 0; i < 20 && !(await ev(`!!document.activeElement?.closest('.monaco-editor')`)); i++) {
     const [was, now] = [await code(), (await sleep(150), await code())]
@@ -201,8 +206,10 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, mode, name,
   await capture('box-before')
   await ask(1)
   await ev('(Date.now = __now, 0)')
-  await ev(`(window.__openTab = async () => { setTimeout(() => { sessionStorage.setup = ''; location.href = ${JSON.stringify(tabUrl)} }) }, addEventListener('dblclick', () => { sessionStorage.pressed = Date.now() }, true))`)
+  await ev(`(window.__openTab = async () => { window.__tabReady = true }, addEventListener('dblclick', () => { sessionStorage.pressed = Date.now() }, true))`)
   await twice(...await middle(`${commit(1)}.querySelector('b')`))
+  await wait('window.__tabReady')
+  await load(tabUrl)
   const drawn = `(() => {
     if (!${win} || !window.__handlers) return
     const x = [...${win}.querySelectorAll('.modified .view-line')].find((x) => x.textContent.replaceAll('\\u00a0', ' ').includes('const tax ='))
