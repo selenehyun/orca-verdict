@@ -265,7 +265,7 @@ export function sharedTypeScript(life: AbortSignal, log: (text: string) => void,
     return config
   }
 
-  type View = { id: Promise<{ viewId: string; packagesDiffer: boolean }>; source: string }
+  type View = { id: Promise<{ viewId: string; packagesDiffer: boolean }>; commit: string }
   type Panel = { stop: AbortController; conn: ReturnType<typeof client>; views: Map<string, View> }
   const panels = new Map<string, Panel>()
   const close = (panel: string) => {
@@ -286,7 +286,7 @@ export function sharedTypeScript(life: AbortSignal, log: (text: string) => void,
       for (const panel of panels.keys()) close(panel)
     },
     enabled: () => release.enabled(),
-    loaded: (panel: string, key: string) => panels.get(panel)?.views.has(key),
+    loaded: (panel: string, key: string) => [...(panels.get(panel)?.views.values() ?? [])].some((view) => view.commit === key),
     async find(panel: string, key: string, source: Source, want: 'type' | 'definition', spot: SymbolSpot, stop: AbortSignal, loaded?: true, allowPackagesDiffer = false): Promise<SymbolAnswer | undefined> {
       // The server reports the projects it was asked to search, which does not prove coverage across the review.
       if (!release.enabled() || !/\.(?:[jt]sx?|[cm][jt]s)$/.test(spot.path)) return
@@ -297,19 +297,20 @@ export function sharedTypeScript(life: AbortSignal, log: (text: string) => void,
       const { sha, gitRoot, gitAlternate, disk } = source
       let p = panels.get(panel)
       let view: View | undefined
+      let viewKey: string | undefined
       const timeout = AbortSignal.timeout(30_000)
       try {
-        if (loaded && !p?.views.has(key)) return
+        if (loaded && !p) return
         const project = await projectOf(source, spot.path, stop)
         const config = project?.config
         const checkInstallation = async () => {
           if (project?.unchanged && !(await project.unchanged())) throw new ServerError('PROJECT_SCOPE')
         }
         await checkInstallation()
-        const viewSource = JSON.stringify([source.key, allowPackagesDiffer, project?.installation && config, project?.installation])
+        viewKey = JSON.stringify([key, source.key, allowPackagesDiffer, project?.installation && config, project?.installation])
         stop.throwIfAborted()
         p = panels.get(panel)
-        if (loaded && !p?.views.has(key)) return
+        if (loaded && !p) return
         if (!p) {
           const shutdown = new AbortController()
           const conn = client(shutdown.signal)
@@ -321,20 +322,20 @@ export function sharedTypeScript(life: AbortSignal, log: (text: string) => void,
         const signal = AbortSignal.any([stop, p.stop.signal, timeout])
         const conn = await p.conn
         signal.throwIfAborted()
-        view = p.views.get(key)
-        if (view?.source !== viewSource) {
+        view = p.views.get(viewKey)
+        if (!view) {
           if (loaded) return
-          if (view) void view.id.then(({ viewId }) => conn.ask('closeView', { viewId }, timeout)).catch(() => {})
           const views = p.views
+          const openingKey = viewKey
           const opening = AbortSignal.any([p.stop.signal, timeout])
           const id = run(gitRoot, ['rev-parse', '--absolute-git-dir'], [0], opening).then(async (dir) => {
             const opened = await conn.ask<{ viewId: string; packagesDiffer: boolean }>('openView', { gitDir: dir.trim(), commit: sha, checkout: disk, allowPackagesDiffer, ...(gitAlternate ? { alternate: gitAlternate } : {}) }, opening)
             if (!opened.viewId) throw new ServerError('PROTOCOL')
             return opened
           })
-          view = { id, source: viewSource }
-          views.set(key, view)
-          void id.catch(() => { if (views.get(key)?.id === id) views.delete(key) })
+          view = { id, commit: key }
+          views.set(viewKey, view)
+          void id.catch(() => { if (views.get(openingKey)?.id === id) views.delete(openingKey) })
           if (views.size > 2) {
             const oldest = views.keys().next().value!
             const past = views.get(oldest)!
@@ -374,13 +375,13 @@ export function sharedTypeScript(life: AbortSignal, log: (text: string) => void,
           }
           return { packagesDiffer: true }
         }
-        if (want === 'type') return confirmed({ ...hoverAnswer(await conn.ask('hover', params, signal), spot.word, !!config), ...await notice() })
+        if (want === 'type') return await confirmed({ ...hoverAnswer(await conn.ask('hover', params, signal), spot.word, !!config), ...await notice() })
         const locations = await definitions() ?? []
         const warning = await notice(locations)
-        if (!locations.length) return confirmed({ state: 'none', ...warning })
+        if (!locations.length) return await confirmed({ state: 'none', ...warning })
         const targets = locations.map(location)
         const paths = [...new Set(targets.filter((at) => !at.library).map((at) => at.path))]
-        if (targets.length && !paths.length) return confirmed(targets[0]?.library ? { state: 'library', name: targets[0].library, ...warning } : { state: 'none', ...warning })
+        if (targets.length && !paths.length) return await confirmed(targets[0]?.library ? { state: 'library', name: targets[0].library, ...warning } : { state: 'none', ...warning })
         const texts = new Map<string, string[]>()
         for (let i = 0; i < paths.length; i += 32) {
           const batch = paths.slice(i, i + 32)
@@ -398,13 +399,13 @@ export function sharedTypeScript(life: AbortSignal, log: (text: string) => void,
           self ||= path === spot.path && position.line === start.line && position.character >= start.character && (end.line > start.line || position.character < end.character)
         }
         const places = [...rows.values()]
-        return confirmed({ state: 'found', places, ...warning, ...(self ? { self: true } : {}) })
+        return await confirmed({ state: 'found', places, ...warning, ...(self ? { self: true } : {}) })
       } catch (error) {
         if (stop.aborted || p?.stop.signal.aborted) return { state: 'cancelled' }
         if (error instanceof ServerOff) return
         if (error instanceof ServerError && error.message === 'CANCELLED') return { state: 'cancelled' }
         if (error instanceof ServerError && error.message === 'STOPPED') {
-          if (p?.views.get(key) === view) p?.views.delete(key)
+          if (viewKey && p?.views.get(viewKey) === view) p?.views.delete(viewKey)
         }
         log(error instanceof ServerError ? error.message : timeout.aborted ? 'TIMEOUT' : 'UNAVAILABLE')
         return

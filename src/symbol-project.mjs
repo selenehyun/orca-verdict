@@ -58,7 +58,8 @@ async function installedConfig(root, checkout, path, tree, source, stat, signal)
       const bytes = Buffer.alloc(Number(info.size) + 1)
       const { bytesRead } = await fd.read(bytes, 0, bytes.length, 0)
       if (BigInt(bytesRead) !== info.size) throw new Error('Package config changed while reading')
-      return { path, text: bytes.toString('utf8', 0, bytesRead) }
+      const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes.subarray(0, bytesRead))
+      return { path, text }
     } finally {
       await fd.close()
     }
@@ -164,8 +165,11 @@ export async function committedProject(ts, source, tree, path, signal) {
       for (const name of candidates) {
         const loaded = await installedConfig(root, source.disk, name.slice(ROOT.length), tree, source, stat, signal)
         if (loaded?.text != null && name.endsWith('/package.json')) {
-          const { config, error } = ts.parseConfigFileTextToJson(name, loaded.text)
-          if (error || /"(?:typesVersions|types@[^"]*)":/.test(JSON.stringify(config))) return null
+          const config = JSON.parse(loaded.text)
+          const normalized = JSON.stringify(config)
+          // Match the server's strict JSON reader, including its rejection of unpaired surrogates.
+          if (!config || typeof config !== 'object' || Array.isArray(config) ||
+              /"(?:typesVersions|types@[^"]*)":|(?<!\\)(?:\\\\)*\\u[dD][89a-fA-F][0-9a-fA-F]{2}/.test(normalized)) return null
         }
         installed.set(name, loaded)
       }

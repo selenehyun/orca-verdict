@@ -26,6 +26,7 @@ test('a review uses committed TS and JS over the shared socket and recovers with
   let reason
   let references = 0
   let alias = false
+  let changeInstall
   const server = createServer((socket) => {
     sockets.add(socket)
     socket.on('close', () => sockets.delete(socket))
@@ -42,6 +43,10 @@ test('a review uses committed TS and JS over the shared socket and recovers with
         const at = { uri: 'file:///__tsd__/root/use.js', range: { start: { line: 0, character: 0 }, end: { line: 0, character: 5 } } }
         const declaration = { uri: 'file:///__tsd__/root/main.ts', range: { start: { line: 0, character: 9 }, end: { line: 0, character: 14 } } }
         const result = method === 'hello' ? { version: 1 } : method === 'openView' ? { viewId: 'sample', packagesDiffer: false } : method === 'references' ? { items: params.cursor ? [{ ...at, uri: 'file:///__tsd__/root/second.js' }] : [at], nextCursor: null, truncated: false, incomplete: false, projects: [params.config, ...params.projects] } : method === 'definition' ? [params.path === 'main.ts' ? declaration : at] : { contents: { kind: 'markdown', value: '```typescript\n' + (alias ? '(alias) ' : '') + 'function label(): "committed"\n```\n\nA label.' } }
+        if (method === 'hover' && changeInstall) {
+          changeInstall()
+          changeInstall = undefined
+        }
         const reply = reason && method === 'hover' ? { error: { code: -32001, data: { reason } } } : { result }
         socket.write(JSON.stringify({ jsonrpc: '2.0', id, ...reply }) + '\n')
       }
@@ -98,20 +103,38 @@ test('a review uses committed TS and JS over the shared socket and recovers with
   }
   reason = undefined
   const nested = symbolWorker({
-    'tsconfig.json': '{}', 'pkg/tsconfig.json': '{"files":["nested.ts"]}', 'pkg/nested.ts': 'export const label = 1\n'
+    'tsconfig.json': '{"files":["base.ts"]}', 'base.ts': 'export const label = 0\n',
+    'pkg/tsconfig.json': '{"extends":"fixture-preset"}', 'pkg/nested.ts': 'export const label = 1\n'
   }, undefined, (why) => fallback.push(why))
   t.after(() => nested.dispose())
   await enable(nested)
+  const nest = (path, want = 'type', loaded, panel) => nested.find({
+    id: String(++id), want, loaded, where: { ref: nested.after },
+    spot: { path, line: 1, col: 14, word: 'label' }
+  }, panel)
+  await nest('base.ts', 'type', undefined, 'seed')
+  const checkout = opened.at(-1).checkout
+  nested.close('seed')
+  const preset = join(checkout, 'node_modules', 'fixture-preset')
+  mkdirSync(preset)
+  const settings = join(preset, 'tsconfig.json')
+  writeFileSync(settings, '{"files":["${configDir}/nested.ts"]}')
+  const shared = { state: 'type', signature: '(alias) label(): "committed"\nimport label', docs: 'A label.' }
   const viewCount = opened.length
-  assert.deepEqual((await nested.find({
-    id: 'nested', want: 'type', where: { ref: nested.after }, spot: { path: 'pkg/nested.ts', line: 1, col: 14, word: 'label' }
-  })).answer, { state: 'type', signature: '(alias) label(): "committed"\nimport label', docs: 'A label.' })
-  assert.equal(opened.length, viewCount + 1)
+  assert.deepEqual((await nest('pkg/nested.ts')).answer, shared)
+  assert.deepEqual((await nest('base.ts')).answer, shared)
+  assert.deepEqual((await nest('pkg/nested.ts')).answer, shared)
+  assert.equal(opened.length, viewCount + 2)
+  assert.equal((await nest('pkg/nested.ts', 'definition', true)).answer.state, 'found')
+  assert.equal(opened.length, viewCount + 2)
+
+  changeInstall = () => writeFileSync(settings, '{"include":[]}')
+  assert.deepEqual((await nest('pkg/nested.ts')).answer, { state: 'type', signature: 'const label: 1', docs: '' })
   const left = once(viewSockets[1], 'close')
   await worker.server('off')
   await left
   assert.deepEqual((await ask('type', 'main.ts', 'two')).answer, { state: 'type', signature: 'function label(): number', docs: '' })
   assert.equal(references, 0)
   assert.ok(fallback.includes('symbols engine: existing type (type)'))
-  assert.deepEqual(fallback.filter((line) => line.startsWith('symbols shared fallback:')), ['PACKAGES_DIFFER', 'NOT_READY', 'MEMORY_LIMIT', 'STOPPED'].map((value) => 'symbols shared fallback: ' + value))
+  assert.deepEqual(fallback.filter((line) => line.startsWith('symbols shared fallback:')), ['PACKAGES_DIFFER', 'NOT_READY', 'MEMORY_LIMIT', 'STOPPED', 'PROJECT_SCOPE'].map((value) => 'symbols shared fallback: ' + value))
 })
