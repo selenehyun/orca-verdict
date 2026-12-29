@@ -7,6 +7,8 @@ tmp=$(mktemp -d)
 cp "$here/scripts/monaco-entry.js" "$tmp/entry.js"
 cd "$tmp"
 npm i --silent --no-save monaco-editor@0.55.1 esbuild@0.28.2 >/dev/null
+# Verdict can fit the outer scroll track in the same draw as a thread collapse.
+patch -s -d node_modules/monaco-editor -p1 < "$here/scripts/monaco-view-zones.patch"
 new="$tmp/out"
 # Keep Monaco's icon layout but omit the TTF, which the community catalog rejects.
 codicons=node_modules/monaco-editor/esm/vs/base/browser/ui/codicons/codicon/codicon.css

@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=1920, height=1080"><title>Verdict</title>
+<style>
+@font-face { font-family: 'Verdict Sans'; font-weight: 400; src: url(fonts/VerdictSans-Regular.woff2) }
+@font-face { font-family: 'Verdict Sans'; font-weight: 500; src: url(fonts/VerdictSans-Medium.woff2) }
+@font-face { font-family: 'Verdict Sans'; font-weight: 600 700; src: url(fonts/VerdictSans-SemiBold.woff2) }
+@font-face { font-family: 'Verdict Mono'; font-weight: 400 700; src: url(fonts/VerdictMono-Medium.woff2) }
+* { box-sizing: border-box } html, body { margin: 0; background: #0a0a0c }
+#root { position: relative; width: 1920px; height: 1080px; overflow: hidden; background: #0a0a0c; color: #f4f4f6; font-family: 'Verdict Sans'; -webkit-font-smoothing: antialiased }
+#title { position: absolute; left: 72px; top: 58px; height: 102px; font-size: 92px; line-height: 1.1; font-weight: 600; letter-spacing: -.032em } #title > span { position: absolute; left: 0; top: 0; white-space: nowrap } #title > .blue { color: #7db4ff; font-size: 72px; top: 17px }
+#brand { position: absolute; right: 72px; top: 76px; display: flex; gap: 18px; align-items: center; font-size: 42px; font-weight: 500; letter-spacing: -.02em } #brand img { width: 60px }
+#stage { position: absolute; left: 72px; top: 212px; width: 1776px; height: 868px } #panel { position: absolute; inset: 0; overflow: hidden; border-radius: 14px 14px 0 0; outline: 1px solid #2a2a2e }
+.orca-tab { position: absolute; z-index: 2; inset: 0 auto auto 0; width: 1776px; height: 68px }
+.tabs { position: relative; z-index: 1; height: 68px; display: flex; background: #0b0b0c; border-bottom: 1px solid #2a2a2e } .tab { display: flex; align-items: center; gap: 14px; padding: 0 30px; font-size: 30px; border-right: 1px solid #2a2a2e; color: #a5a5ad } .tab.on { background: #131316; color: #fff } .tab img { width: 32px }
+.st { position: relative; width: 140px; height: 36px; font-size: 28px; line-height: 36px } .st span { position: absolute; left: 0; top: 0; white-space: nowrap } .st b { display: inline-block; width: 16px; height: 16px; margin-right: 14px; border-radius: 50% }
+#view { position: absolute; left: 0; top: 68px; width: 1776px; height: 800px; overflow: hidden } #code { display: block }
+.agent { position: absolute; z-index: 3; right: 0; top: 0; bottom: 0; width: 716px; background: #282c34; border-left: 2px solid #45454d } .agent .out { padding: 26px 30px; font: 500 31px/1.42 'Verdict Mono'; color: #e6e6e6 } .agent p { margin: 0 0 20px } .agent .you { background: #3a3f4b; padding: 14px 18px; border-radius: 6px } .agent i { font-style: normal; color: #7fd08a } .agent .wait { color: #e08a6a }
+#later { position: absolute; right: 26px; top: 12px; z-index: 2; font-size: 30px; line-height: 44px; background: #2b2b31; border-radius: 30px; padding: 0 24px }
+#hand { position: absolute; left: 0; top: 68px; z-index: 5 } #ptr { position: absolute; left: 0; top: 0; width: 76px; transform-origin: 6px 6px; filter: drop-shadow(0 6px 10px rgb(0 0 0/.5)) } #ring { position: absolute; left: -48px; top: -48px; width: 96px; height: 96px; border-radius: 50%; border: 5px solid #fff }
+#end { position: absolute; inset: 0; text-align: center } #end h1 { margin: 0; position: absolute; left: 0; right: 0; top: 390px; font-size: 144px; line-height: 1.12; font-weight: 600; letter-spacing: -.035em } #end img { position: absolute; left: 885px; top: 190px; width: 150px } #end code { position: absolute; left: 50%; top: 800px; transform: translateX(-50%); white-space: nowrap; font: 500 50px 'Verdict Mono'; background: #131316; border: 2px solid #2a2a2e; border-radius: 14px; padding: 26px 40px }
+</style>
+</head>
+<body>
+<div id="root" data-composition-id="main" data-start="0" data-duration="40" data-width="1920" data-height="1080" data-fps="60" data-no-timeline>
+  <div id="title"><span id="was"></span><span id="now"></span><span id="was-blue" class="blue"></span><span id="now-blue" class="blue"></span></div>
+  <div id="brand"><img src="assets/icon.png" alt="">Verdict</div>
+  <div id="stage">
+    <div id="panel">
+      <div class="tabs"><div class="tab on"><img src="assets/icon.png" alt="">Review</div><div class="tab" id="behind"><svg class="mark" viewBox="0 0 24 24" width="30" height="30"></svg>Claude<div class="st"><span class="working"><b style="background:#e2b23f"></b>working</span><span class="done"><b style="background:#3fb950"></b>done</span></div></div></div>
+      <div id="view"><canvas id="code" width="1776" height="800"></canvas></div>
+      <div id="later">a few minutes later</div>
+      <!-- A plain stand-in for the agent's tab, after the look of Orca's own public pictures (stablyai/orca, MIT). Swap it for a real picture here. -->
+      <div id="agent" class="agent"><div class="tabs"><div class="tab on"><svg class="mark" viewBox="0 0 24 24" width="30" height="30"></svg>Claude<div class="st"><span class="working"><b style="background:#e2b23f"></b>working</span><span class="done"><b style="background:#3fb950"></b>done</span></div></div></div>
+        <div class="out"><p class="you">› [Verdict] Run the review skill "code-review" on the change of the review, reviewing only, without changing code.</p><p><i>●</i> Skill(code-review)</p><p><i>●</i> Read(src/checkout.ts)</p><p><i>●</i> Read(src/retry.ts)</p><p><i>●</i> Search("withRetry")</p><p><i>●</i> Read(src/CartPage.tsx)</p><p class="wait"></p></div></div>
+      <div id="agent2" class="agent"><div class="tabs"><div class="tab on"><svg class="mark" viewBox="0 0 24 24" width="30" height="30"></svg>Claude<div class="st"><span class="working"><b style="background:#e2b23f"></b>working</span><span class="done"><b style="background:#3fb950"></b>done</span></div></div></div>
+        <div class="out"><p class="you">› [Verdict] Fix only the findings whose state is "accepted".</p><p><i>●</i> review_get_decisions</p><p><i>●</i> Edit(src/checkout.ts)</p><p><i>●</i> Bash(npm test)</p><p><i>●</i> review_attach_fix</p><p class="wait"></p></div></div>
+    </div>
+    <div id="hand"><div id="ring"></div><svg id="ptr" viewBox="0 0 24 30"><path d="M2 2v21l5.5-5 3.6 8.6 4-1.7-3.6-8.4H19z" fill="#111" stroke="#fff" stroke-width="2" stroke-linejoin="round"/></svg></div>
+  </div>
+  <div id="end"><img src="assets/icon.png" alt=""><h1>All your review needs,<br>on one screen.</h1><code>orca plugin install selenehyun/orca-verdict</code></div>
+</div>
+<script>for (const e of document.querySelectorAll('.mark')) e.innerHTML = Array.from({ length: 11 }, (_, i) => { const a = i * Math.PI * 2 / 11, x = Math.cos(a), y = Math.sin(a); return `<path stroke="#d97757" stroke-width="2.3" stroke-linecap="round" d="M${12 + 2.5 * x} ${12 + 2.5 * y}L${12 + 10 * x} ${12 + 10 * y}"/>` }).join('')</script>
+<script src="marks.js"></script><script src="scenes.js"></script><script src="film.js"></script>
+</body>
+</html>
