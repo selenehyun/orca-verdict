@@ -21,7 +21,8 @@ export async function scene({ ev, cdp, key, sleep, OUT, logs }) {
   }
   const shift = (name, view) => ev(`${choice(name, view)}.dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true }))`)
   const openFile = (name) => `${head(name)}.querySelector('.name[aria-expanded="false"]')?.click()`
-  if (process.argv[6] === 'place') {
+  const mode = process.argv[6]
+  if (['place', 'wheel', 'file-keys'].includes(mode)) {
     const names = Array.from({ length: 8 }, (_, i) => `guide-${i + 1}.md`)
     const pressed = names[4]
     await wait(q(`${file('packing.md')} .view-lines`))
@@ -33,7 +34,8 @@ export async function scene({ ev, cdp, key, sleep, OUT, logs }) {
       const read = window.__handlers['file.read']
       window.__handlers['file.read'] = async (input) => {
         if (!guides.includes(input.path.split('/').at(-1))) return read(input)
-        await new Promise(resolve => setTimeout(resolve, 400))
+        if (${mode !== 'place'} && input.path.endsWith('/guide-1.md')) await new Promise(resolve => { window.__releaseGuide = resolve })
+        else await new Promise(resolve => setTimeout(resolve, 400))
         return { text: source(input.path.split('/').at(-1)).join('\\n') }
       }
       window.__replace(JSON.stringify(review))
@@ -41,16 +43,42 @@ export async function scene({ ev, cdp, key, sleep, OUT, logs }) {
     await wait(checked(pressed, 'code'))
     await ev(names.map(openFile).join(';'))
     await wait(q(`${file(pressed)} .view-lines`))
+    if (mode === 'file-keys') {
+      await ev(`${q('[data-anchor="tab.files"]')}.click()`)
+      const pick = q(`[data-anchor="file.docs/${pressed}"] .fname`)
+      await wait(pick)
+      await ev(`${pick}.click()`)
+      await sleep(1600)
+    }
     const scroller = q('.diff')
     const y = `${head(pressed)}.getBoundingClientRect().top`
     await ev(`${scroller}.scrollTop += ${y} - 450`)
     await wait(`Math.abs(${y} - 450) <= 1`)
-    const top = await ev(y)
+    let top = await ev(y)
     await shift(pressed, 'preview')
+    if (mode !== 'place') {
+      await wait('!!window.__releaseGuide')
+      await wait(names.slice(1).map(name => q(`${file(name)} .md-preview`)).join(' && '))
+      if (mode === 'wheel') {
+        const before = await ev(`${scroller}.scrollTop`)
+        await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 800, y: 600, deltaX: 0, deltaY: 300 })
+        await wait(`${scroller}.scrollTop >= ${before + 299}`)
+        await sleep(100)
+      } else {
+        const atTop = (name) => `Math.abs(${q(file(name))}.getBoundingClientRect().top - ${scroller}.getBoundingClientRect().top) < 80`
+        await key('K', 'KeyK', 8)
+        await wait(atTop(names[3]))
+        await key('J', 'KeyJ', 8)
+        await wait(atTop(pressed))
+        await sleep(500) // The smooth jump is still settling as it reaches the title.
+      }
+      top = await ev(y)
+      await ev('window.__releaseGuide()')
+    }
     await wait(names.map(name => q(`${file(name)} .md-preview`)).join(' && '))
     await sleep(150)
-    assert.ok(Math.abs((await ev(y)) - top) <= 1, 'the title stays in place after the previews above it fill in')
-    console.log('PASS preview-all place')
+    assert.ok(Math.abs((await ev(y)) - top) <= 1, 'late previews above do not move the reading place')
+    console.log(`PASS preview-all ${mode}`)
     return
   }
   const packing = 'packing.md', delivery = 'delivery.markdown'
