@@ -141,7 +141,9 @@ let prefsTimer = 0
 /** Paths as tags (loadPrefs), as in `folds`: of 1,000 files with long paths one list alone fills a frame message, and Orca refuses all of it.
  *  Still too much: without what is made again, the reading order (the worker keeps the agent's) and the files it holds in place. */
 function storedPrefs() {
-  const kept = { ...prefs, opened: prefs.opened.map(textTag), ...(prefs.orderSeen ? { orderSeen: prefs.orderSeen.map(textTag) } : {}) }
+  const folds = Object.entries(prefs.folds ?? {})
+  const recent = folds.length > FOLDS_MAX ? [...folds.filter(([, v]) => v[1] === ':'), ...folds.filter(([, v]) => v[1] !== ':')].slice(-FOLDS_MAX) : folds
+  const kept = { ...prefs, ...(prefs.folds && { folds: Object.fromEntries(recent) }), opened: prefs.opened.map(textTag), ...(prefs.orderSeen ? { orderSeen: prefs.orderSeen.map(textTag) } : {}) }
   for (const key of ['readingOrder', 'orderSeen'] as const) if (jsonSize(kept).bytes > PIECE) delete kept[key]
   return kept
 }
@@ -1446,8 +1448,6 @@ function putFold(path: string, fold: Fold | undefined) {
   const key = textTag(path)
   delete folds[key]
   if (fold) {
-    const keys = Object.keys(folds)
-    if (keys.length >= FOLDS_MAX) delete folds[keys.find((k) => folds[k]![1] === ':') ?? keys[0]!] // a choice is known only here
     folds[key] = `${fold.viewed ? 'v' : 'u'}${fold.open === undefined ? '' : fold.open ? 'o' : 'f'}:${fold.diff}`
   }
   savePrefs()
@@ -1461,13 +1461,13 @@ function viewedNow(r: Review, path: string) {
 }
 /** Folded or open by the person's choice, kept while the file's diff and Viewed state are the ones it was made on, else by the
  *  Viewed state. Undefined: neither says. */
-export function foldKept(r: Review, path: string): boolean | undefined {
+export function foldKept(r: Review, path: string) {
   if (Object.values(prefs.fixShown ?? {}).includes(path)) return false
   const fold = foldAt(path)
   const viewed = viewedNow(r, path)
   const same = fold && sameDiff(fold, fileOf(r, path))
-  if (same && fold.open !== undefined && fold.viewed === viewed) return !fold.open
-  if (viewed) return true
+  if (same && fold.open !== undefined && fold.viewed === viewed) return fold.open ? false : 'manual'
+  if (viewed) return 'viewed'
   const changed = hub.viewedOf(path) ? hub.viewedOf(path) === 'DISMISSED' : !!fold?.viewed && !same
   return changed && r.files.length <= FILES_OPEN_MAX ? false : undefined
 }
