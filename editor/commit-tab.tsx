@@ -119,7 +119,7 @@ function begin(file: CommitTab) {
   const w: Win = win = { file, o, order: view?.order ?? was?.order ?? 'line', list: { rows: [], n: 0 }, want: row, shown: { row }, turn: {}, stop, heard: new Set(), reads: new Map(), ...(left ? { left: { sha: row.sha, top: left.top } } : {}), ...(was?.ed ? { ed: was.ed } : {}), ...(was?.drop ? { drop: was.drop } : {}) }
   void readOn(w)
   drawTab()
-  if (document.activeElement === document.body) root.focus()
+  if (document.activeElement === document.body && isDrawn()) root.focus()
   void go(w, row)
 }
 async function readOn(w: Win) {
@@ -226,7 +226,7 @@ async function go(w: Win, row: HistoryRow) {
   dropUnwanted(w)
   drawTab()
   let next: Win['shown']
-  let put: (() => void) | undefined
+  let put: { show(): void; drop(): void } | undefined
   try {
     const version = await versionOf(w, row)
     if (late()) return
@@ -238,9 +238,10 @@ async function go(w: Win, row: HistoryRow) {
   if (late()) return
   w.shown = next
   drawTab()
+  if (!isDrawn()) return put?.drop()
   // What had the keyboard may be gone, or lie behind the message.
   if (document.activeElement === document.body || document.activeElement?.closest('.commit-tab [inert]')) root.focus()
-  put?.()
+  put?.show()
   keepView(w)
   const { at, of } = placeOf(w)
   announce([subjectOf(row), at && t('history.place', { at, of }), next.version?.still && t('history.still')].filter(Boolean).join(', '))
@@ -288,7 +289,7 @@ function step(w: Win, by: 1 | -1) {
 }
 
 /** Compares and colours both texts; what it returns shows them, at once. */
-async function prepare(w: Win, { before, after, lines, still }: Version, late: () => boolean): Promise<(() => void) | undefined> {
+async function prepare(w: Win, { before, after, lines, still }: Version, late: () => boolean): Promise<{ show(): void; drop(): void } | undefined> {
   const n = ++made
   const [original, modified] = ([['before', before], ['after', after]] as const).map(([name, side]) =>
     monaco.editor.createModel('text' in side ? side.text : '', undefined, monaco.Uri.parse(`history-${name}:/${n}/${side.path.split('/').map(encodeURIComponent).join('/')}`))) as [monaco.editor.ITextModel, monaco.editor.ITextModel]
@@ -300,7 +301,7 @@ async function prepare(w: Win, { before, after, lines, still }: Version, late: (
     const to = Math.min(model.getLineCount(), Math.max(0, ...nos) + 100)
     if (to <= COLOURED) model.tokenization.forceTokenization(to)
   }
-  return () => {
+  const show = () => {
     const ed = w.ed!
     const [old, now] = [ed.getOriginalEditor(), ed.getModifiedEditor()]
     const inCode = !!document.activeElement?.closest('.hw-code') || document.activeElement === root
@@ -323,6 +324,7 @@ async function prepare(w: Win, { before, after, lines, still }: Version, late: (
     for (const side of [old, now]) side.render(true) // in this frame, not in the next one: nothing blank between
     if (inCode) now.focus()
   }
+  return { show, drop }
 }
 const isSplit = (w: Win) => w.file.split && (document.querySelector<HTMLElement>('.hw-code')?.offsetWidth ?? 0) > SPLIT_ROOM
 
@@ -338,6 +340,8 @@ function setOptions(w: Win, box: HTMLElement) {
   } satisfies monaco.editor.IDiffEditorOptions
   const { overflowWidgetsDomNode: _, ...said } = options
   const opts = JSON.stringify(said)
+  // A draw that failed took its box away.
+  if (w.ed && !box.contains(w.ed.getModifiedEditor().getDomNode())) w.ed.dispose(), delete w.ed, delete w.opts
   if (w.opts === opts) return
   w.opts = opts
   if (w.ed) w.ed.updateOptions(options)
@@ -372,6 +376,8 @@ const Side = ({ name, side, other }: { name: string; side: HistorySide; other: H
   <b>{name}</b> <code>{side.shas.map(short).join(' + ')}</code>
   {'why' in side && side.why === 'none' ? <span>{t('history.noFile')}</span> : side.path !== other.path && <span className="where" title={side.path}>{side.path}</span>}
 </div>
+/** Not when the last draw threw: its slot is empty then (review-root.tsx). */
+const isDrawn = () => root.hasChildNodes()
 /** For main.ts too: another language, theme or font. */
 export const drawTab = () => void (text !== undefined && drawSlot(root, win ? <Commit w={win} /> : <div className="hw-none">
   <p className="gh-hint" role={failure ? 'alert' : 'status'}>{failure || t('history.fileReading')}</p>
