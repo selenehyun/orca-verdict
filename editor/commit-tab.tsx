@@ -342,7 +342,7 @@ function setOptions(w: Win, box: HTMLElement) {
   const { overflowWidgetsDomNode: _, ...said } = options
   const opts = JSON.stringify(said)
   // A draw that failed took its box away.
-  if (w.ed && !box.contains(w.ed.getModifiedEditor().getDomNode())) w.ed.dispose(), delete w.ed, delete w.opts
+  if (w.ed && !box.contains(w.ed.getModifiedEditor().getContainerDomNode())) w.ed.dispose(), delete w.ed, delete w.opts
   if (w.opts === opts) return
   w.opts = opts
   if (w.ed) w.ed.updateOptions(options)

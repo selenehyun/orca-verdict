@@ -224,6 +224,8 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, mode, name,
   await shows(1)
   const input = await ev(`JSON.parse(sessionStorage.opened).at(-1)`)
   assert.deepEqual([input.lines.path, input.lines.endLine - input.lines.line, input.row.subject, input.read, input.split], [path, 2, rows[1].subject, path, mode === 'split'])
+  await wait(`document.activeElement.closest('.hw-code .modified')`)
+  assert.match(await ev('document.activeElement.ariaLabel'), /^src\/checkout\.ts, ./, 'the code keeps its editor, and so its name')
   await older()
   await shows(2)
 
