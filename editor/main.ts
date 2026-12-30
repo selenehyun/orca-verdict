@@ -1724,7 +1724,7 @@ function yOf({ file, line, no }: Omit<Place, 'y'>) {
   return placeTop(s, placeLine(s.sides, { line, no })) - diffEl.getBoundingClientRect().top + edgeNow()
 }
 const placeTop = (s: Section, line?: number) => line && s.editor && !s.host.hidden ? s.track.getBoundingClientRect().top + s.editor.getModifiedEditor().getTopForLineNumber(line) : s.section.getBoundingClientRect().top
-function placeRead(readCode = false): Place | undefined {
+function placeRead({ readCode = false, adjust = readCode }: { readCode?: boolean; adjust?: boolean } = {}): Place | undefined {
   const file = diffEl.scrollTop > 0 && readingOrder.reading()?.getAttribute('aria-label') // the top of the page stays the top
   const s = file && sections.get(file)
   if (!s) return
@@ -1732,9 +1732,10 @@ function placeRead(readCode = false): Place | undefined {
   syncScroll(s)
   // The line before the first whole one: above a card at the top, so the card stays too.
   let first = Math.max(1, (s.editor.getModifiedEditor().getVisibleRanges()[0]?.startLineNumber ?? 1) - 1)
-  // A short editor can report its whole file visible while the page has scrolled part of it away.
+  // For an on-screen redraw, Monaco can report more lines visible than the page shows.
+  // Keep the editor's anchor for a saved place that may be restored before its lines are in.
   const top = diffEl.getBoundingClientRect().top
-  while (first < s.sides.newNos.length && placeTop(s, first + 1) < top) first++
+  while ((adjust || s.gaps?.opened.size) && first < s.sides.newNos.length && placeTop(s, first + 1) < top) first++
   // A row without a number of its own gives way to the next line.
   const line = s.sides.newNos.findIndex((n, i) => n && i >= first - 1) + 1 || first
   const no = s.sides.newNos[line - 1]
@@ -1747,7 +1748,7 @@ export function readingPlace(target?: () => HTMLElement | null | undefined) {
   const source = review, from = document.activeElement
   const sha = source && selectionHead(source)
   const expires = Date.now() + 30_000 // A slow file or quick tab switch can finish without keeping an old request alive.
-  let top = diffEl.scrollTop, at = placeRead(true), edge = edgeNow()
+  let top = diffEl.scrollTop, at = placeRead({ readCode: true }), edge = edgeNow()
   const here = (own = false) => {
     if (showing !== here) return false
     const now = diffEl.scrollTop, max = diffEl.scrollHeight - diffEl.clientHeight
@@ -1760,7 +1761,7 @@ export function readingPlace(target?: () => HTMLElement | null | undefined) {
       showing = undefined
       return false
     }
-    if (own || (!correcting && now !== top)) (top = now, at = placeRead(true), edge = edgeNow())
+    if (own || (!correcting && now !== top)) (top = now, at = placeRead({ readCode: true }), edge = edgeNow())
     return true
   }
   return { here: showing = here, done: () => { if (showing === here) showing = undefined } }
@@ -1811,7 +1812,7 @@ const edgeNow = () => Math.round(diffEl.getBoundingClientRect().top)
  *  the page, which stays the top, and during a jump, which goes on to its place. */
 function readFrom() {
   if (diffEl.hidden || diffEl.scrollTop <= 0 || jumping()) return
-  const read = placeRead(), at = diffEl.scrollTop
+  const read = placeRead({ adjust: true }), at = diffEl.scrollTop
   const s = read && sections.get(read.file)
   const look = () => `${s!.split} ${s!.key}`
   const looked = s && look()
