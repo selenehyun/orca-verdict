@@ -5876,7 +5876,7 @@ if (process.argv[5] === 'walk-glide') {
     window.__replace(JSON.stringify(r))
     document.querySelector('[data-anchor="row.post-not-idempotent"]').click()
     document.activeElement.blur()
-    window.sampleGlide = (line, button) => {
+    window.sampleGlide = (line, button) => new Promise((done) => {
       const host = document.querySelector('.walk-host')
       const ed = editor.getEditors().find(e => host.contains(e.getDomNode()))
       const cursor = document.querySelector('.ac')
@@ -5888,51 +5888,51 @@ if (process.argv[5] === 'walk-glide') {
         const box = new DOMMatrixReadOnly(getComputedStyle(cursor).transform)
         frames.push({at, x: box.m41, y: box.m42, anchor: y, scroll: ed.getScrollTop(), visible: !cursor.hidden && +getComputedStyle(cursor).opacity > .1})
         if (performance.now() - start < 520) requestAnimationFrame(sample)
+        else done(frames)
       }
       sample(start)
       document.querySelector(button).click()
-      return frames
-    }
+    })
   })()`)
   await key('e', 'KeyE')
   await sleep(2200)
   const results = []
   const next = [94, '[data-anchor="walk.next"]'], previous = [8, '.narration [aria-keyshortcuts="ArrowLeft"]']
+  // From here each frame takes the same time for the page, however long it really took. The cursor goes as far in a long frame
+  // as it would have in that time: after a real one of 385 ms it is right to be at its end at once, and a jump looks the same.
+  await ev(`(() => {
+    const frame = requestAnimationFrame.bind(window), day = Date.now() - performance.now()
+    let now = performance.now()
+    window.frameMs = 1000 / 60
+    ;(function next() { now += frameMs; frame(next) })()
+    performance.now = () => now
+    Date.now = () => Math.round(day + now)
+    window.requestAnimationFrame = (run) => frame(() => run(now))
+  })()`)
   for (const [name, line, button] of [['next', ...next], ['previous', ...previous], ['next-slow', ...next], ['previous-slow', ...previous]]) {
     // Every frame takes longer from here: the cursor still arrives in the same time.
-    if (name === 'next-slow') await ev(`(function busy() { for (const end = performance.now() + 30; performance.now() < end;); requestAnimationFrame(busy) })()`)
-    // A long frame can take most of the move and leave too few frames of it: then back, and once more, three times at most.
-    for (let tried = 1; ; tried++) {
-      await shot(name + '-start')
-      await ev(`window.glideFrames = sampleGlide(${line}, ${JSON.stringify(button)})`)
-      await sleep(100)
-      await shot(name + '-moving')
-      await sleep(440)
-      const frames = await ev('window.glideFrames')
-      await shot(name + '-end')
-      const start = frames[0]
-      const end = frames.at(-1)
-      // In the time of one frame at 60 Hz: a slower frame may go as much further. A sample can show the cursor as the frame before left it.
-      const took = frames.map((f, i) => i ? f.at - frames[i - 1].at : 0)
-      const maxStep = Math.max(...frames.slice(1).map((f, i) => Math.hypot(f.x - frames[i].x, f.y - frames[i].y) / Math.max(1, Math.max(took[i], took[i + 1]) * 60 / 1000)))
-      // Away from both ends, sideways too: after one long frame it can have the height of its end already and still come from the side.
-      const intermediate = frames.filter(f => [start, end].every(to => Math.hypot(f.x - to.x, f.y - to.y) > 8)).length
-      // Seen on its way in 3 frames, in fewer only when fewer than 21 were drawn in all.
-      const wanted = Math.min(3, Math.ceil(frames.length / 10))
-      const longest = Math.round(Math.max(...took))
-      const hidden = frames.filter(f => !f.visible).length
-      const anchorError = Math.abs(end.y - end.anchor)
-      const scrolled = Math.abs(start.scroll - end.scroll) > 50
-      results.push({name, tried, frames: frames.length, longest, maxStep, intermediate, wanted, hidden, anchorError, scrolled})
-      await sleep(850)
-      if (intermediate >= wanted || longest <= 100 || tried === 3) break
-      await ev(`document.querySelector(${JSON.stringify((line === 94 ? previous : next)[1])}).click()`)
-      await sleep(1400)
-    }
+    if (name === 'next-slow') await ev('window.frameMs = 50')
+    await shot(name + '-start')
+    await ev(`window.glide = sampleGlide(${line}, ${JSON.stringify(button)}), 0`)
+    await sleep(100)
+    await shot(name + '-moving')
+    const { frames, frameMs } = await ev('window.glide.then(frames => ({ frames, frameMs }))')
+    await shot(name + '-end')
+    const start = frames[0]
+    const end = frames.at(-1)
+    // In the time of one frame at 60 Hz: a slower frame may go as much further.
+    const maxStep = Math.max(...frames.slice(1).map((f, i) => Math.hypot(f.x - frames[i].x, f.y - frames[i].y))) / (frameMs * 60 / 1000)
+    // Away from both ends, sideways too: it can have the height of its end already and still come from the side.
+    const intermediate = frames.filter(f => [start, end].every(to => Math.hypot(f.x - to.x, f.y - to.y) > 8)).length
+    const hidden = frames.filter(f => !f.visible).length
+    const anchorError = Math.abs(end.y - end.anchor)
+    const scrolled = Math.abs(start.scroll - end.scroll) > 50
+    results.push({name, frames: frames.length, maxStep, intermediate, hidden, anchorError, scrolled})
+    await sleep(850)
   }
   console.log(JSON.stringify(results))
-  // Each try has to move right; the last one of a step has to show the cursor on its way.
-  process.exit(logs.some(l => l.startsWith('EXC')) || results.some((r, i) => r.maxStep > 34 || (r.intermediate < r.wanted && r.name !== results[i + 1]?.name) || r.hidden || r.anchorError > 5 || !r.scrolled) ? 1 : 0)
+  // Seen on its way in 3 frames, in fewer only when fewer than 21 were drawn in all.
+  process.exit(logs.some(l => l.startsWith('EXC')) || results.some(r => r.maxStep > 34 || r.intermediate < Math.min(3, Math.ceil(r.frames / 10)) || r.hidden || r.anchorError > 5 || !r.scrolled) ? 1 : 0)
 }
 // SHOTS_DIR=.shots/motion node scripts/shots/real.mjs active sample split walk-return
 // node scripts/shots/real.mjs active sample split walk-return
