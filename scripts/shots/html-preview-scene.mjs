@@ -6,7 +6,7 @@ import dgram from 'node:dgram'
 import { writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { join } from 'node:path'
-import { presser, rowsOf } from './html-modules-scene.mjs'
+import { framePaint, presser, rowsOf, watchFramePaint } from './html-modules-scene.mjs'
 
 const ORCA = "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' data: blob:; connect-src 'self' data: blob:; worker-src 'self' blob:; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
 const BASE = 'b'.repeat(40)
@@ -132,7 +132,11 @@ const triesPage = (O, mine, last) => `<!doctype html><head><link rel="preconnect
     if (window.ran || barred().length) got[name] = [window.ran, ...barred()]
   }
   addEventListener('securitypolicyviolation', (e) => e.effectiveDirective === 'form-action' && parent.postMessage({ refused: 'form' }, '*'))
-  for (let i = 0; i < 5000; i++) parent.postMessage({ blocked: 'flood ' + i }, '*')
+  addEventListener('message', (e) => {
+    if (e.source !== parent || e.data !== 'flood') return
+    for (let i = 0; i < 5000; i++) parent.postMessage({ blocked: 'flood ' + i }, '*')
+    parent.postMessage({ flooded: true }, '*')
+  })
   setTimeout(() => { parent.postMessage({ got, ran: window.ran }, '*'); ${last} }, 800)
 </script></body>`
 
@@ -148,7 +152,7 @@ function worker(files, libraries, sketch, BASE) {
   Object.assign(window, { __asked: [], __said: [], __parts: [], __ended: 0, __readers: [], __stops: [], __stopped: 0, __most: 0, __gate: undefined })
   let now = 0
   const allowed = new Set()
-  addEventListener('message', (e) => { if (e.data?.at) window.__at = e.data.at; if (['got', 'total', 'refused', 'reached', 'sketch'].some((x) => e.data?.[x] !== undefined)) window.__said.push(e.data) })
+  addEventListener('message', (e) => { if (e.data?.at) window.__at = e.data.at; if (['got', 'total', 'refused', 'reached', 'sketch', 'flooded'].some((x) => e.data?.[x] !== undefined)) window.__said.push(e.data) })
   const base64 = (text) => btoa(String.fromCharCode(...new TextEncoder().encode(text)))
   /** An answer that waits while the scene holds the gate, and is counted among those that wait. */
   const answer = async (what, make) => {
@@ -205,30 +209,42 @@ function worker(files, libraries, sketch, BASE) {
   } })
 }
 
-export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
-  const wide = name.endsWith('-1400')
+/** Stable names in the preview and separate ephemeral listeners for each Chrome. */
+export async function listeners() {
   const hits = [], calls = [], servers = []
   /** An address of its own for each try. A connection counts too, without a request on it. */
   const address = async (name) => {
     const server = createServer((q, r) => (hits.push(`${name} ${q.url}`), r.end())).on('connection', () => hits.push(name)).listen(0, '127.0.0.1')
     servers.push(server)
     await new Promise((ok) => server.once('listening', ok))
-    return `http://127.0.0.1:${server.address().port}`
+    const host = `${name.replaceAll(' ', '-')}.preview.localhost`
+    rules.push(`MAP ${host} 127.0.0.1:${server.address().port}`)
+    return `http://${host}`
   }
+  const rules = []
   const udp = dgram.createSocket('udp4').on('message', () => calls.push('udp')).bind(0)
   await new Promise((ok) => udp.once('listening', ok))
   const [O, pressed, moved] = await Promise.all(['page', 'press', 'moved'].map(address))
   const mine = Object.fromEntries(await Promise.all(Object.keys(tries('', 0)).map(async (name) => [name, tries(await address(name), udp.address().port)[name]])))
-  const files = {
-    'design/checkout.html': checkout, 'base:design/checkout.js': checkoutJs(false), 'head:design/checkout.js': checkoutJs(true),
-    ...Object.fromEntries(Object.entries(page).map(([path, text]) => [`design/${path}`, text])),
-    'design/receipt.html': `<!doctype html><title>Receipt</title><style>body { font: 16px sans-serif; padding: 24px } #end { margin-top: 1200px }</style><h1>Receipt</h1><a href="#end">Terms</a><p id="end">Terms of sale</p><script>addEventListener("scroll", () => parent.postMessage({ total: scrollY }, "*")); addEventListener("click", () => { const reached = []; if (open("${pressed}/window")) reached.push("window"); if (document.execCommand("copy")) reached.push("copy"); try { top.location = "${pressed}/top"; reached.push("top") } catch {} parent.postMessage({ reached }, "*") })</script>`,
-    ...heavy,
-    'design/tries.html': triesPage(O, mine, wide ? `location.href = '${moved}/moved'` : `box.innerHTML = '<form action="${moved}/form2" method="post"></form>'; box.firstChild.submit()`)
-  }
   const [loads, joined, live, liveJoined] = await Promise.all(['loads', 'loads joined', 'live', 'live joined'].map(address))
+  return { rules, hits, calls, servers, udp, O, pressed, moved, mine, loads, joined, live, liveJoined }
+}
+
+export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name, listening }) {
+  const wide = name.endsWith('-1400')
+  const { hits, calls, servers, udp, O, pressed, moved, mine, loads, joined, live, liveJoined } = listening
+  const files = {
+    'design/checkout.html': checkout + (process.env.TRACE ? '<style>input { caret-animation: manual }</style>' + framePaint : ''),
+    'base:design/checkout.js': checkoutJs(false), 'head:design/checkout.js': checkoutJs(true),
+    ...Object.fromEntries(Object.entries(page).map(([path, text]) => [`design/${path}`, text])),
+    'design/receipt.html': `<!doctype html><title>Receipt</title><style>body { font: 16px sans-serif; padding: 24px } #end { margin-top: 1200px }</style><h1>Receipt</h1><a href="#end">Terms</a><p id="end">Terms of sale</p><script>addEventListener("scroll", () => parent.postMessage({ total: scrollY }, "*")); addEventListener("click", () => { const reached = []; if (open("${pressed}/window")) reached.push("window"); if (document.execCommand("copy")) reached.push("copy"); try { top.location = "${pressed}/top"; reached.push("top") } catch {} parent.postMessage({ reached }, "*") })</script>${process.env.TRACE ? framePaint : ''}`,
+    ...heavy,
+    'design/tries.html': triesPage(O, mine, `addEventListener('message', (e) => { if (e.source !== parent || e.data !== 'leave') return; ${wide ? `location.href = '${moved}/moved'` : `box.innerHTML = '<form action="${moved}/form2" method="post"></form>'; box.firstChild.submit()`} })`)
+  }
   files['design/loads.html'] = loadsPage(loads, joined)
+  await watchFramePaint(cdp)
   await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `(${worker})(${JSON.stringify(files)}, ${JSON.stringify(LIBRARIES)}, ${JSON.stringify(SKETCH)}, ${JSON.stringify(BASE)})` })
+  await cdp.begins?.()
   await cdp('Page.reload')
 
   const shot = async (what) => writeFileSync(join(OUT, `html-${what}-${name}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
@@ -248,7 +264,8 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   const frame = `${at('checkout.html')} iframe`
   const text = (selector) => ev(`${query(selector)}?.innerText.replace(/\\s+/g, ' ').trim()`)
   const place = (what) => wait(`window.__at?.${what}`)
-  const last = (what) => ev(`window.__said.filter((x) => x.${what} !== undefined).at(-1)?.${what}`)
+  const newest = (what) => `window.__said.filter((x) => x.${what} !== undefined).at(-1)?.${what}`
+  const last = (what) => ev(newest(what))
   const total = () => last('total')
   /** A press at a place in a page, from the top left of its frame. */
   const inside = async ([x, y], of = frame) => {
@@ -298,7 +315,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   const [read, tall] = [await y(), await ev(`${query(at('checkout.html'))}.offsetHeight`)]
   await gate(false)
   await wait(query(frame))
-  await wait('window.__said.length')
+  await wait(`${newest('total')} === 48`)
   await sleep(300)
   assert.ok(await ev('document.querySelector(".diff").scrollTop') > 0)
   assert.ok(await ev(`${query(at('checkout.html'))}.offsetHeight`) > tall + 300, 'the page is taller than what was there')
@@ -370,7 +387,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
     await inside(await place('code'))
     await cdp('Input.insertText', { text: 'SPRING' })
     await inside(await place('apply'))
-    await wait('window.__said.at(-1).total < 48')
+    await wait(`${newest('total')} < 48`)
     assert.equal(Math.round(await total() * 100), 4320)
     const said = await ev('window.__said.length')
     await ev('window.__on.theme.forEach((fn) => fn())')
@@ -384,7 +401,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
     await inside(await place('code'), '.wide iframe')
     await cdp('Input.insertText', { text: '!' })
     await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' })
-    await wait('window.__said.at(-1).total === 48') // what was typed before is still there: SPRING! is no code
+    await wait(`${newest('total')} === 48`) // what was typed before is still there: SPRING! is no code
     await shot('wide-one')
     await press('[data-anchor="wide.close"]')
     await wait(`!document.querySelector('.wide iframe')`)
@@ -453,7 +470,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   assert.equal(await ev(`!!${query(`${at('receipt.html')} .file-preview .segmented`)}`), false)
   await sleep(500)
   await inside([50, 122], `${at('receipt.html')} iframe`)
-  await wait('window.__said.at(-1).total > 400')
+  await wait(`${newest('total')} > 400`)
   assert.deepEqual(await wait('window.__said.find((x) => x.reached)?.reached'), [], 'a press opens no window and moves no tab')
   await show('receipt.html', 'code')
 
@@ -492,15 +509,27 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   await show('heavy.html', 'code')
 
   // Every way out. The page itself says what it could do; the servers and the UDP port say what arrived.
+  const triesFrame = query(`${at('tries.html')} iframe`)
   await show('tries.html', 'preview')
   const tried = await wait('window.__said.find((x) => x.got)')
   assert.deepEqual(tried, { got: { static: [] }, ran: 0 })
-  if (!wide) await wait('window.__said.some((x) => x.refused)')
-  else { // it went to another address: the browser's own page about that is not shown, and the page can be started again
+  if (wide) { // it went to another address: the browser's own page about that is not shown, and the page can be started again
+    // Leave once on command, so the restarted document stays long enough to report that it ran.
+    await ev(`${triesFrame}.contentWindow.postMessage('leave', '*')`)
     await wait(`${query(`${at('tries.html')} .page-frames [role="alert"]`)} && !${query(`${at('tries.html')} iframe`)}`)
     await shot('left')
+    const reports = await ev('window.__said.filter((x) => x.got).length')
     await press(`${at('tries.html')} .page-frames .link`)
-    await wait(query(`${at('tries.html')} iframe`))
+    await wait(`${triesFrame} && window.__said.filter((x) => x.got).length > ${reports}`)
+  }
+  // Let the browser's own refusals arrive before testing the bound on extra messages.
+  await ev(`${triesFrame}.contentWindow.postMessage('flood', '*')`)
+  await wait('window.__said.some((x) => x.flooded)')
+  const floods = (await rows()).filter(([what]) => /^flood/.test(what)).length
+  assert.ok(floods > 0 && floods <= 20, `the list has an end: ${floods}`)
+  if (!wide) { // the refusal of its form takes the page away, and its list with it
+    await ev(`${triesFrame}.contentWindow.postMessage('leave', '*')`)
+    await wait('window.__said.some((x) => x.refused)')
   }
   await sleep(1000)
   // One is known: a page that sends itself to another address. Chrome opens an empty connection to it before it asks the policy whether the frame
@@ -509,7 +538,6 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   assert.ok(hits.length <= 1, `one connection at most, not ${hits.length}`)
   console.log('connections of the page that moves:', hits.length)
   assert.match(await ev('location.pathname'), /\/index\.html$/)
-  assert.equal((await rows()).filter(([what]) => /^flood/.test(what)).length <= 20, true)
   assert.deepEqual(logs.filter((line) => line.startsWith('EXC ')), [])
   for (const server of servers) server.close()
   udp.close()

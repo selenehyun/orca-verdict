@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { runInNewContext } from 'node:vm'
 import { deflateSync } from 'node:zlib'
-import { choose, differences, exitCode, later, pictureDiff, summary } from './compare.mjs'
+import { choose, differences, exitCode, later, pictureDiff, summary, told } from './compare.mjs'
 import { outline, traced } from './trace.mjs'
 
 // An RGB picture, 2 pixels wide: each row is its filter and 6 values.
@@ -18,7 +18,7 @@ const grey = (left, right = left) => png([0, left, left, left, right, right, rig
 const dark = grey(10), light = grey(90)
 
 const step = (over = {}) => ({ step: 'key j', picture: dark, tree: ['button "Accept"'], focus: 'button Accept', current: [], scroll: '0', said: [], sent: ['review.status {}'], ...over })
-const play = (...steps) => ({ exit: 'passes', steps })
+const play = (...steps) => ({ exit: 'passes', steps: [...steps, step({ step: 'the end', sent: [] })] })
 const names = (diff) => Object.fromEntries(Object.entries(diff).filter(([, list]) => list.length).map(([is, list]) => [is, list.map((d) => d.name)]))
 
 test('a difference in every play is found, one that a commit has with itself is not', () => {
@@ -77,6 +77,17 @@ test('a step that is missing is a difference, a record without its picture or tr
   assert.throws(() => differences([play(step({ tree: [] }))], [play(step({ tree: [] }))]), /No picture or tree/)
 })
 
+test('a recorder that failed is never the same, also when it did on both sides', () => {
+  const whole = play(step()), cut = { exit: 'passes', steps: [step()] }
+  assert.deepEqual(names(differences([cut], [cut])), { found: ['the recorder'] })
+  assert.ok(differences([whole, whole], [whole, cut]).found.some((d) => d.name === 'the recorder'))
+  // A scene that gives up at a width that is not its own still has its last record. A recorder that failed has none, or says so of another.
+  const both = (one) => names(differences([one], [one]))
+  assert.deepEqual(both({ ...whole, exit: 'fails: AssertionError' }), {})
+  assert.deepEqual(both({ ...cut, exit: 'fails: Error: the end of the scene was not recorded' }), { found: ['the recorder'] })
+  assert.deepEqual(both({ ...whole, exit: 'fails: Error: Not recorded, the picture: key j' }), { found: ['the recorder'] })
+})
+
 test('each draft counts by its own last value, and a deleted one too', () => {
   const save = (key, value) => ({ name: 'storage "draft:<id>"', key, value }), sent = (...list) => [play(step({ sent: list }))]
   const both = sent(save('a', 'f'), save('b', 'second'), save('a', 'first'))
@@ -123,6 +134,13 @@ test('the outline says a closed fold, a tab stop and a key', () => {
   assert.deepEqual([link('https://a.test/x'), link('http://127.0.0.1:5123/x')], [['link "docs" url=https://a.test/x'], ['link "docs" url=http://127.0.0.1/x']])
 })
 
+test('a scene asks a recorder for nothing that an older one has to have', () => {
+  // On GitHub the branch's scenes are played with the recorder of the branch the workflow runs from. One without `outside` threw in the
+  // request of the page, which then failed: every scene with an engine of its own stopped there.
+  const files = readdirSync(import.meta.dirname).filter((file) => /^(?:real|.*-scene)\.mjs$/.test(file)), must = /(?:__trace\??\.\w+|cdp\.(?:together|begins|server))\(/
+  assert.deepEqual(files.flatMap((file) => readFileSync(join(import.meta.dirname, file), 'utf8').split('\n').filter((line) => must.test(line)).map((line) => `${file}: ${line.trim()}`)), [])
+})
+
 test('records before and after a step, and fails when the page gives nothing', async () => {
   const folder = mkdtempSync(join(tmpdir(), 'verdict-trace-'))
   try {
@@ -154,7 +172,8 @@ async function recorded(over = {}) {
     sessionStorage: { getItem: (k) => kept[k] ?? null, setItem: (k, v) => { kept[k] = String(v) }, removeItem: (k) => { delete kept[k] } }, fetch: async () => new Response(''),
     MessageChannel: class { port1 = {}; port2 = { postMessage: () => setImmediate(() => this.port1.onmessage()) } }, MutationObserver: class { constructor(fn) { change = () => fn([]) } observe() {} },
     document: { readyState: 'complete', timeline: {}, querySelector: () => ({}), querySelectorAll: () => [], getAnimations: () => [] },
-    addEventListener: (type, fn) => (heard[type] ??= []).push(fn), requestAnimationFrame: (fn) => setImmediate(fn), ...over
+    addEventListener: (type, fn) => (heard[type] ??= []).push(fn), requestAnimationFrame: (fn) => setImmediate(fn), Worker: class {}, URL: class extends URL {},
+    MessageEvent: class { constructor(type, { data }) { Object.assign(this, { type, data }) } }, HTMLImageElement: class { get src() { return '' } set src(_) {} get complete() { return true } decode() {} }, ...over
   }
   runInNewContext(source, page)
   const tell = (type, target) => { let through = true; heard[type]?.forEach((fn) => fn({ isTrusted: true, target, stopImmediatePropagation: () => { through = false } })); return through }
@@ -197,6 +216,21 @@ test("the page's timers and frames come in the order of its own clock, which onl
   assert.deepEqual(ran, ['early 11', 'frame 17', 'late 60'])
   // A scene that keeps the page busy.
   for (const end = page.performance.now() + 1700; page.performance.now() < end;);
+})
+
+test('a text is heard when another takes its place two frames later, at whatever time that is, and not when one frame later', async () => {
+  const heard = async (frames, wait) => {
+    let tell
+    const { page } = await recorded({ MutationObserver: class { constructor(fn) { tell = fn } observe() {} } }), region = { nodeType: 1, closest: () => region, getAttribute: () => 'polite', checkVisibility: () => true }
+    const say = (textContent) => tell([{ target: region, addedNodes: [{ textContent, isConnected: false }], type: 'childList' }])
+    await page.__trace.pass(wait)
+    const after = (n) => page.requestAnimationFrame(() => (n ? after(n - 1) : say('second')))
+    page.requestAnimationFrame(() => { say('first'); after(frames - 1) })
+    return (await page.__trace.rest(true, false)).said.join()
+  }
+  const waits = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 50, 100, 200, 350, 700, 1050]
+  assert.deepEqual([...new Set(await Promise.all(waits.map((ms) => heard(2, ms))))], ['first,second'])
+  assert.deepEqual([...new Set(await Promise.all(waits.map((ms) => heard(1, ms))))], ['second'])
 })
 
 test('the page hears a scroll before its end, and one in a frame at once', async () => {
@@ -304,6 +338,78 @@ test('the second press of a double click comes at the time of the first, though 
   } finally { rmSync(folder, { recursive: true }) }
 })
 
+/** The recorder on a page of its own, whose tree is what `shows` says. */
+async function played(page, folder, shows, server) {
+  const cdp = await traced(folder, async (method, params) => {
+    if (method === 'Page.captureScreenshot') return { data: dark }
+    if (method === 'Accessibility.getFullAXTree') return { nodes: [{ nodeId: '1', role: { value: 'button' }, name: { value: shows() } }] }
+    if (method === 'Runtime.evaluate') return { result: { value: await runInNewContext(params.expression, page) } }
+  }, undefined, server)
+  return { cdp, steps: () => JSON.parse(readFileSync(join(folder, 'steps.json'))) }
+}
+
+test('records of inputs together show each moment as it stands, and move no clock and no motion', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'verdict-trace-'))
+  try {
+    let sweep
+    const { page } = await recorded({ document: { readyState: 'complete', timeline: {}, querySelector: () => ({}), querySelectorAll: () => [], getAnimations: () => sweep ? [sweep] : [] } })
+    const begin = () => { sweep = { playState: 'running', currentTime: 7, effect: { getComputedTiming: () => ({ endTime: 1000, delay: 0 }) }, finish() { this.playState = 'finished' } } }
+    const { cdp, steps } = await played(page, folder, () => `${sweep?.playState} ${Math.round(sweep?.currentTime)}`), at = []
+    const press = (type) => cdp('Input.dispatchMouseEvent', { type, clickCount: 1 }).then(() => at.push(page.performance.now()))
+    await cdp.together('a double click', async () => {
+      begin()
+      await press('mousePressed')
+      await press('mouseReleased')
+      await page.__trace.pass(320)
+      await cdp('Page.captureScreenshot')
+      await press('mousePressed')
+    })
+    assert.deepEqual(at.map((x) => x - at[0]), [0, 0, 320])
+    assert.deepEqual(steps().map((s) => `${s.step}: ${s.tree}`), ['the wait before a double click: button "undefined NaN"', 'the wait before mousePressed: button "running 0"', 'mouseReleased: button "running 0"',
+      'capture: button "running 320"', 'the wait before mousePressed: button "running 320"', 'a double click: button "finished 320"'])
+  } finally { rmSync(folder, { recursive: true }) }
+})
+
+test('what is sent is compared: also before a reload, but for a scene that begins there, and with every address, those of the play itself by what they are for', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'verdict-trace-'))
+  const orca = () => ({ plugin: { request() {} }, storage: { set() {}, delete() {} }, settings: { set() {} }, document: { session() {} } })
+  try {
+    // The page loads anew with what the tab keeps.
+    const sentBy = async (begins) => {
+      const first = await recorded()
+      first.page.orca = orca()
+      const { cdp } = await played(first.page, folder, () => 'Send', '127.0.0.1:7123')
+      cdp.server('press', '127.0.0.1:7200')
+      first.page.orca.plugin.request('open', { url: 'http://127.0.0.1:7123/a http://127.0.0.1:7200/b http://127.0.0.1:7124/c http://127.0.0.1:71234/d http://other127.0.0.1:7123/e\n127.0.0.1:7123/f https://a.test/127.0.0.1:7123.svg http://127.0.0.1:7123@a.test/g' })
+      if (begins) await cdp.begins()
+      await cdp('Page.reload')
+      const { page } = await recorded({ sessionStorage: first.page.sessionStorage })
+      const next = await played(page, folder, () => 'Send', '127.0.0.1:7123')
+      next.cdp.server('press', '127.0.0.1:7200')
+      await next.cdp('Page.captureScreenshot')
+      return next.steps()[0].sent
+    }
+    assert.deepEqual(await sentBy(false), ['open {"url":"http://<site>/a http://<press>/b http://127.0.0.1:7124/c http://127.0.0.1:71234/d http://other127.0.0.1:7123/e\\n<site>/f https://a.test/127.0.0.1:7123.svg http://127.0.0.1:7123@a.test/g"}'])
+    assert.deepEqual(await sentBy(true), [])
+  } finally { rmSync(folder, { recursive: true }) }
+})
+
+test('what shows while the scene holds a request back is recorded', async () => {
+  const sent = []
+  class Worker { addEventListener() {} terminate() {} postMessage(data) { sent.push(data) } }
+  const { page } = await recorded({ Worker }), post = page.Worker.prototype.postMessage
+  let shows = 'nothing', send
+  page.Worker.prototype.postMessage = function (data) { send = () => post.call(this, data) }
+  const worker = new page.Worker('blob:1')
+  worker.postMessage('compare')
+  page.setTimeout(() => { shows = 'Loading' }, 100)
+  assert.equal((await page.__trace.rest(true, false)).restless, undefined)
+  assert.deepEqual([shows, sent], ['Loading', []])
+  page.__trace.go()
+  send()
+  assert.deepEqual(sent, ['compare'])
+})
+
 test('a record waits from its step on, and says when the page did not come to rest', async () => {
   const { page, change } = await recorded(), { __trace: trace } = page, ran = []
   await trace.pass(700)
@@ -324,4 +430,138 @@ test('a record says when an answer is still out after 5 s', async () => {
   page.__trace.go()
   page.fetch('/slow')
   assert.equal((await page.__trace.rest(true, false)).restless, true)
+})
+
+test('a module that the page imports late comes at the page time it was asked, however long it takes, unless the scene holds it back', async () => {
+  assert.equal(told('const { default: m } = await import("../vendor/mermaid/mermaid.js"); out("import(…)")'),
+    'const { default: m } = await (globalThis.__trace?.module ?? ((loaded) => loaded))(import("../vendor/mermaid/mermaid.js")); out("import(…)")')
+  const folder = mkdtempSync(join(tmpdir(), 'compare-'))
+  try {
+    const { page } = await recorded(), { cdp } = await played(page, folder), came = []
+    const load = (name, loaded) => page.__trace.module(loaded).then(() => came.push(`${name} ${page.performance.now()}`))
+    page.setTimeout(() => load('diagram', new Promise((r) => setTimeout(r, 200))), 10)
+    page.setTimeout(() => came.push('timer 60'), 60)
+    await page.__trace.pass(100)
+    assert.deepEqual(came, ['diagram 10', 'timer 60'])
+    await cdp('Fetch.enable')
+    let letGo
+    page.setTimeout(() => load('held', new Promise((r) => (letGo = r))), 10)
+    page.setTimeout(() => came.push('timer 160'), 60)
+    await page.__trace.pass(100)
+    assert.deepEqual(came.slice(2), ['timer 160'])
+    // Chrome holds it back in the page after a reload too, so no record waits for it there.
+    const { page: next } = await recorded({ sessionStorage: page.sessionStorage })
+    next.__trace.module(new Promise(() => {}))
+    assert.equal((await next.__trace.rest(true, false)).restless, undefined)
+    await cdp('Fetch.disable')
+    setTimeout(letGo, 200)
+    await page.__trace.pass(100)
+    assert.equal(came.length, 4)
+  } finally { rmSync(folder, { recursive: true }) }
+})
+
+test('a late import that never comes is waited for once, not again at each wait of the scene, and every record says so', async () => {
+  // Each look at the clock takes 0.1 s.
+  let now = 0
+  const { page } = await recorded({ performance: { now: () => (now += 100) } }), { __trace: trace } = page, took = async (job) => { const from = now; await job(); return now - from }
+  trace.module(new Promise(() => {}))
+  assert.ok(await took(() => trace.pass(100)) >= 5000)
+  for (let i = 0; i < 3; i++) assert.ok(await took(() => trace.pass(100)) < 5000)
+  for (let i = 0; i < 2; i++) {
+    let record
+    assert.ok(await took(async () => { record = await trace.rest(true, false) }) < 5000)
+    assert.equal(record.restless, true)
+    trace.go()
+  }
+})
+
+test('answers of workers and pictures come in the order they were asked for, whichever is ready first', async () => {
+  const later = (ms, fn) => setTimeout(fn, ms), last = (text) => Number(/\d+$/.exec(text))
+  class Target {
+    #hear = []
+    addEventListener(type, fn, first) { this.#hear[first ? 'unshift' : 'push']([type, fn]) }
+    dispatchEvent(e) { let on = true; e.stopImmediatePropagation = () => { on = false }; Object.defineProperty(e, 'currentTarget', { value: this }); for (const [type, fn] of this.#hear) if (on && type === e.type) fn(e) }
+  }
+  // Each takes as long as the number at its end says; no picture comes from an address.
+  class Worker extends Target {
+    #ended = false
+    postMessage(text) { later(last(text), () => this.#ended || this.dispatchEvent({ type: 'message', data: text })) }
+    terminate() { this.#ended = true }
+  }
+  class HTMLImageElement extends Target {
+    #src = ''
+    #there = false
+    get src() { return this.#src }
+    set src(url) { this.#src = url; if (url.startsWith('data:')) later(last(url), () => { this.#there = true; this.dispatchEvent({ type: 'load', isTrusted: true }) }) }
+    get complete() { return this.#there }
+    decode() { return new Promise((r) => { if (this.#src.startsWith('data:')) later(last(this.#src), r) }) }
+  }
+  const { page } = await recorded({ Worker, HTMLImageElement }), came = []
+  const open = (src) => { const img = new page.HTMLImageElement(); img.addEventListener('load', () => came.push(`${src} ${img.complete}`)); img.src = src; return img }
+  const ask = (text) => { const worker = new page.Worker('blob:1'); worker.addEventListener('message', ({ data }) => came.push(data)); worker.postMessage(text); return worker }
+  page.setTimeout(() => {
+    ask('compare 120')
+    ask('ended 200').terminate()
+    open('data:,60').decode().then(() => came.push('decoded'))
+    ask('compare 1')
+    open('data:,2')
+    open('https://a.test/never').decode()
+  }, 10)
+  page.setTimeout(() => came.push('timer'), 11)
+  assert.equal((await page.__trace.rest(true, false)).restless, undefined, 'a picture that may never come is not waited for')
+  assert.deepEqual(came, ['compare 120', 'data:,60 true', 'decoded', 'compare 1', 'data:,2 true', 'timer'])
+})
+
+test('an answer that does not come leaves the line at the page time it was asked, and the others still come', async () => {
+  // Each look at the clock takes 0.1 s. So an answer comes in a next task, as all that the page waits for here: a real timer can be slower than those 50 s.
+  let now = 0
+  class Worker {
+    #hear = []
+    addEventListener(type, fn) { if (type === 'message') this.#hear.push(fn) }
+    dispatchEvent(e) { let on = true; e.stopImmediatePropagation = () => { on = false }; for (const fn of this.#hear) if (on) fn(e) }
+    postMessage(text) { if (text !== 'never') setImmediate(() => this.dispatchEvent({ data: text })) }
+    terminate() {}
+  }
+  const { page } = await recorded({ Worker, performance: { now: () => (now += 100) } }), came = []
+  const ask = (text, then) => { const worker = new page.Worker('blob:1'); worker.addEventListener('message', ({ data }) => { came.push(`${data} ${Math.round(page.performance.now())}`); then?.() }); worker.postMessage(text); return worker }
+  let silent
+  page.setTimeout(() => { silent = ask('never'); ask('second', () => ask('fourth')); ask('third') }, 10)
+  page.setTimeout(() => came.push('timer'), 20)
+  assert.equal((await page.__trace.rest(true, false)).restless, true)
+  assert.deepEqual(came, ['second 10', 'third 10', 'fourth 10', 'timer'])
+  page.__trace.go()
+  // It comes after all: once, and nothing is out any more.
+  silent.dispatchEvent({ data: 'late' })
+  assert.equal((await page.__trace.rest(true, false)).restless, undefined)
+  assert.deepEqual(came.slice(4).map((x) => x.split(' ')[0]), ['late'])
+})
+
+test("an answer from a worker or from the scene comes at the page time it was asked, however long it takes", async () => {
+  // Like the real ones: a script of ours takes a while to run, and each answers 200 ms later. Monaco's names the request in its answer, and says other things in between.
+  class Worker {
+    #hear = []
+    constructor(url) { if (url.startsWith('blob:')) setTimeout(() => this.tell('trace started'), 50) }
+    addEventListener(type, fn) { if (type === 'message') this.#hear.push(fn) }
+    tell(data) { this.dispatchEvent({ data }) }
+    dispatchEvent({ data }) { let on = true; for (const fn of this.#hear) if (on) fn({ data, stopImmediatePropagation: () => { on = false } }) }
+    postMessage(data) { if (data.type === 0) this.tell({ type: 3 }), setTimeout(() => this.tell({ type: 1, seq: data.req }), 200); else if (data === 'compare') setTimeout(() => this.tell('done'), 200) }
+    terminate() {}
+  }
+  const { page } = await recorded({ Worker, Blob }), came = [], note = (what) => () => came.push(`${what} ${Math.round(page.performance.now())}`)
+  const [ours, monaco] = [new page.Worker(page.URL.createObjectURL(new Blob([''], { type: 'text/javascript' }))), new page.Worker('/editor.worker.js', { type: 'module' })]
+  ours.addEventListener('message', ({ data }) => note(data)())
+  monaco.addEventListener('message', ({ data }) => data.type === 1 && note('monaco')())
+  page.setTimeout(() => ours.postMessage('compare'), 10)
+  page.setTimeout(() => monaco.postMessage({ type: 0, req: '1' }), 20)
+  page.setTimeout(() => page.__trace.outside(new Promise((r) => setTimeout(r, 200))).then(note('scene')), 30)
+  for (const ms of [25, 35]) page.setTimeout(note('timer'), ms)
+  assert.equal((await page.__trace.rest(true, false)).restless, undefined)
+  assert.deepEqual(came, ['done 10', 'monaco 20', 'timer 25', 'scene 30', 'timer 35'])
+  page.__trace.go()
+  // One that was ended answers no more.
+  ours.postMessage('no answer')
+  ours.terminate()
+  const began = performance.now()
+  await page.__trace.rest(true, false)
+  assert.ok(performance.now() - began < 5000)
 })

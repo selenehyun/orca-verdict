@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
+import { setTimeout as pause } from 'node:timers/promises'
 import { changedExports } from '../../src/changed-exports.mjs'
 import { changedPackages } from '../../src/changed-packages.mjs'
 import { Finder, take } from '../../src/symbols-thread.mjs'
@@ -15,7 +16,7 @@ const finder = (files) => new Finder({
   grep: async (names, within) => Object.keys(files).filter((p) => /\.[cm]?[jt]sx?$/.test(p) === (within !== false) && names.some((n) => files[p].includes(n)) && (!within || (Array.isArray(within) ? within.includes(p) : p.startsWith(within + '/'))))
 })
 /** Also for packages-scene.mjs. */
-export async function answering({ ev, sleep, wait, logs, head, base }) {
+export async function answering({ ev, wait, logs, head, base }) {
   const files = { a: head, b: base, [NEXT_BASE]: base }
   // The page asks; the engine here answers one after the other, as the worker does. `__hold`: answers wait.
   await wait('!!window.__handlers')
@@ -29,10 +30,13 @@ export async function answering({ ev, sleep, wait, logs, head, base }) {
       if (name !== 'symbols.find' && name !== 'symbols.changed') return request(name, input, options)
       const ask = { name, input, at: performance.now(), open: true }
       __asked.push(ask)
+      const engine = Promise.withResolvers()
+      window.__trace?.outside?.(engine.promise)
       options?.signal?.addEventListener('abort', () => { ask.aborted = true })
       return new Promise((done, fail) => {
         options?.signal?.addEventListener('abort', () => (ask.open = false, fail(new Error('aborted'))))
         ask.answer = async ({ answer, rows = [] }) => {
+          engine.resolve()
           while (ask.open && (((input.quiet || name === 'symbols.changed') && window.__hold?.(input)) || window.__holdReader?.(input))) await new Promise((go) => setTimeout(go, 20))
           if (!ask.open) return
           ask.open = false
@@ -47,7 +51,7 @@ export async function answering({ ev, sleep, wait, logs, head, base }) {
   const serve = (async () => {
     for (;;) {
       const ask = await ev(`(({ name, input } = {}) => name && { name, input })(__asked[${answered}])`)
-      if (!ask) { await sleep(30); continue }
+      if (!ask) { await pause(30); continue } // not the scene's wait, which moves the clock of a record (TRACE)
       const n = answered++
       const { was, now, where, want, spot } = ask.input
       const rows = []
@@ -79,7 +83,7 @@ export async function scene({ ev, cdp, key, sleep, OUT, logs, mode, name }) {
     // The rest before a search starts at the draw. The editor paints its lines later, on a slow computer by hundreds of ms.
     new MutationObserver((_, seen) => { if (document.querySelector('.diff .file')) (window.__filesAt = performance.now(), seen.disconnect()) }).observe(document, { childList: true, subtree: true })
   })()`)
-  await answering({ ev, sleep, wait, logs, head, base })
+  await answering({ ev, wait, logs, head, base })
   await cdp('Emulation.setFocusEmulationEnabled', { enabled: true })
 
   const split = mode === 'split'

@@ -238,8 +238,11 @@ const level = process.argv[2] ?? 'quiet'
 const input = process.argv[3] ?? 'sample'
 const file = extname(input) ? input : input + REVIEW_EXT
 const mode = process.argv[4] ?? 'unified'
+const htmlPreview = process.argv[5] === 'html-preview' ? await import('./html-preview-scene.mjs') : undefined
+const previewListeners = await htmlPreview?.listeners?.()
 const profile = mkdtempSync(join(tmpdir(), 'rt-'))
 const chrome = spawn('sh', [join(here, 'chrome.sh'), '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, `--window-size=${process.env.W ?? 1400},900`,
+  ...(previewListeners ? [`--host-resolver-rules=${previewListeners.rules.join(', ')}`] : []),
   // For a record, a round corner must always look the same: draw the whole tile again, and not on the GPU, which now and then draws one otherwise.
   ...(process.env.TRACE ? ['--disable-partial-raster', '--disable-gpu-rasterization'] : []), 'about:blank'], { stdio: 'ignore' })
 chrome.on('error', (e) => (console.error(`Chrome did not start (${e.message}); set CHROME to its binary`), process.exit(1)))
@@ -393,7 +396,7 @@ await cdp('Page.enable')
 if (process.env.TRACE) {
   const { passing, traced, traceEnd } = await import('./trace.mjs')
   sleep = passing(cdp, sleep)
-  cdp = await traced(process.env.TRACE, cdp, () => sessionId)
+  cdp = await traced(process.env.TRACE, cdp, () => sessionId, new URL(site).host)
   traceEnd(process.env.TRACE, ws, chrome)
 }
 if (process.env.SELECTION_REDUCED || process.argv[5] === 'parts') await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
@@ -816,6 +819,11 @@ if (process.argv[5] === 'hint-line') await cdp('Page.addScriptToEvaluateOnNewDoc
 if (process.argv[5] === 'formatting') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `window.__asked = []; Object.defineProperty(window, '__handlers', { configurable: true, set(handlers) {
   Object.defineProperty(window, '__handlers', { value: handlers, writable: true, configurable: true })
   handlers['forms.prove'] = (input) => new Promise((done) => __asked.push({ input, done }))
+  if (${['wrapped', 'gaps'].includes(process.argv[6])}) {
+    const load = handlers['gh.load']
+    const ready = new Promise((done) => { window.__releaseFormattingPr = done })
+    handlers['gh.load'] = async (input) => { await ready; return load(input) }
+  }
   if (${process.argv[6] === 'again'}) handlers['review.bind'] = () => new Promise((done) => (window.__bind = done))
 } })` })
 if (process.argv[5] === 'gh' && process.argv[6] === 'diagrams') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `Object.defineProperty(window, '__handlers', { configurable: true, set(handlers) {
@@ -1074,7 +1082,7 @@ if (process.argv[5] === 'markdown-preview') {
   process.exit(0)
 }
 if (process.argv[5] === 'html-preview') {
-  await (await import('./html-preview-scene.mjs')).scene({ ev, cdp, click, key, sleep, OUT, logs, name: [process.env.THEME ?? 'dark', process.env.W ?? 1400].join('-') })
+  await htmlPreview.scene({ ev, cdp, click, key, sleep, OUT, logs, name: [process.env.THEME ?? 'dark', process.env.W ?? 1400].join('-'), listening: previewListeners })
   process.exit(0)
 }
 if (process.argv[5] === 'html-modules') {
@@ -2592,6 +2600,7 @@ if (process.argv[5] === 'agent-picker-pr') {
 if (process.argv[5] === 'settling') {
   const assert = (await import('node:assert/strict')).default
   await cdp('Page.addScriptToEvaluateOnNewDocument', { source: 'const now = performance.now.bind(performance); performance.now = () => now() / 10' })
+  await cdp.begins?.()
   const top = () => ev("document.querySelector('.diff').scrollTop")
   /** Opens the review afresh, does `act` once the finding is in view, then lets its card grow: the scroll before and after that. */
   const run = async (act) => {
@@ -2694,6 +2703,7 @@ if (process.argv[5] === 'first-guide') {
       }
     } })
   }` })
+  await cdp.begins?.()
   await cdp('Page.reload')
   if (refused) {
     await until("window.__guideReadRefused && !!document.querySelector('.diff .view-line')")
@@ -4096,6 +4106,7 @@ if (process.argv[5] === 'agent-choice') {
   const redraw = () => ev('window.__on.theme.forEach((f) => f())')
   const key = (type, name, text, code, modifiers = 0) => cdp('Input.dispatchKeyEvent', { type, modifiers, key: text === ' ' ? text : name, code: name, windowsVirtualKeyCode: code, ...(text && type === 'keyDown' ? { text } : {}) })
   const REASON = 'The terminal could not be started', NOT_OPENED = `Codex을(를) 열지 못했어요: ${REASON}`
+  await cdp.begins?.()
   await reload()
 
   // The models of the agent on screen land between the press and its release.
@@ -7792,10 +7803,14 @@ if (process.argv[5] === 'walk-anchor') {
   await sleep(510)
   positions.push(await check(26, 'client.ts'))
   await shot('relayout')
-  await key('ArrowLeft', 'ArrowLeft')
-  for (let i = 0; i < 2; i++) await key('ArrowRight', 'ArrowRight')
-  await sleep(430)
-  positions.push(await check(8, 'retry.ts'))
+  const rapid = async () => {
+    await key('ArrowLeft', 'ArrowLeft')
+    for (let i = 0; i < 2; i++) await key('ArrowRight', 'ArrowRight')
+    await sleep(430)
+    positions.push(await check(8, 'retry.ts'))
+  }
+  // A record (TRACE) would end each hop before the next, and go on until the pointer has faded.
+  await (cdp.together?.('three quick hops', rapid) ?? rapid())
   await shot('rapid-cross-file')
   await ev('hideWalkLines()')
   await key('ArrowRight', 'ArrowRight')
@@ -19921,31 +19936,36 @@ if (process.argv[5] === 'restart') {
     window.__t0 = t0 })()`)
   await ev(`document.querySelector('[data-anchor="row.post-not-idempotent"]')?.click()`)
   await sleep(800)
-  await key('e', 'KeyE')
-  // Wait for the step's highlight to land, then act inside its range while it sweeps.
-  let landed = false
-  landed = await ev(`new Promise((r) => { const t = performance.now(); const f = () => { const a = document.querySelector('.ac'); if (a && /\\bhl\\b/.test(a.className)) { const b = a.getBoundingClientRect(); return r([b.left, b.top, b.width, b.height]) } if (performance.now() - t > 6000) return r(null); requestAnimationFrame(f) }; f() })`)
-  if (!landed) { console.error('FAIL: the walkthrough highlight never showed', JSON.stringify(await ev(`(() => { const o = []; for (const f of window.__frames) if (o[o.length-1]?.cls !== f.cls) o.push(f); return o })()`)), JSON.stringify(await ev(`(window.__log||[]).filter(e => e.ev === 'start' || e.ev === 'drop').map(e => e.ms + ' ' + e.ev + ' ' + e.id + ' ' + e.form + ' ' + (e.reason||''))`))); process.exit(1) }
-  // The painted range (the highlight hands off to a code decoration ~240 ms after landing): a word in it.
-  const range = await ev(`new Promise((r) => { const t = performance.now(); const f = () => { const h = [...document.querySelectorAll('.walk-host .ac-hl')].map((e) => e.getBoundingClientRect()); if (h.length) return r([Math.min(...h.map((b) => b.top)), Math.max(...h.map((b) => b.bottom))]); if (performance.now() - t > 3000) return r(null); requestAnimationFrame(f) }; f() })`)
-  const p = range && await ev(`(() => { for (const l of document.querySelectorAll('.walk-host .view-line')) { const b = l.getBoundingClientRect(); if (b.top + b.height / 2 < ${range[0]} || b.top + b.height / 2 > ${range[1]}) continue; const tw = document.createTreeWalker(l, NodeFilter.SHOW_TEXT); for (let n; (n = tw.nextNode());) { const m = /[A-Za-z_]\\w{3,}/.exec(n.data); if (!m) continue; const r = document.createRange(); r.setStart(n, m.index); r.setEnd(n, m.index + m[0].length); const rb = r.getBoundingClientRect(); return [rb.left + 2, rb.top + rb.height / 2, rb.right - 2, m[0]] } } return null })()`)
-  if (!p) { console.error('FAIL: no word inside the highlighted lines', JSON.stringify(await ev(`(() => { const a = document.querySelector('.ac').getBoundingClientRect(); return { a: [a.left, a.top, a.width, a.height], lines: [...document.querySelectorAll('.view-line')].map(l => { const b = l.getBoundingClientRect(); return [Math.round(b.top), l.closest('.walk-host') ? 'W' : '-', l.textContent.slice(0, 30)] }).filter(x => x[0] > 0 && x[0] < 900) } })()`))); process.exit(1) }
-  const actAt = await ev('performance.now() - window.__t0')
-  const hlBefore = await ev('window.__hl')
-  const instBefore = await ev(`(window.__log||[]).filter(e => e.ev === 'instant').length`)
-  if (how === 'drag') {
-    await mouse('mousePressed', p[0], p[1])
-    for (let i = 1; i <= 6; i++) { await mouse('mouseMoved', p[0] + ((p[2] - p[0]) * i) / 6, p[1], 1, 1); await sleep(16) }
-    await mouse('mouseReleased', p[2], p[1], 1, 0)
-    // The same hand double-clicks the word it just dragged over: still one gesture.
-    await sleep(120)
-    await click(p[0] + 2, p[1], 2)
-  } else {
-    // A person's unhurried double-click: the presses 320 ms apart (inside macOS' ~500 ms interval, past SETTLE_MS).
-    await mouse('mousePressed', p[0], p[1], 1); await mouse('mouseReleased', p[0], p[1], 1, 0)
-    await sleep(320)
-    await mouse('mousePressed', p[0], p[1], 2); await mouse('mouseReleased', p[0], p[1], 2, 0)
+  let p, actAt, hlBefore, instBefore
+  const inSweep = async () => {
+    await key('e', 'KeyE')
+    // Wait for the step's highlight to land, then act inside its range while it sweeps.
+    let landed = false
+    landed = await ev(`new Promise((r) => { const t = performance.now(); const f = () => { const a = document.querySelector('.ac'); if (a && /\\bhl\\b/.test(a.className)) { const b = a.getBoundingClientRect(); return r([b.left, b.top, b.width, b.height]) } if (performance.now() - t > 6000) return r(null); requestAnimationFrame(f) }; f() })`)
+    if (!landed) { console.error('FAIL: the walkthrough highlight never showed', JSON.stringify(await ev(`(() => { const o = []; for (const f of window.__frames) if (o[o.length-1]?.cls !== f.cls) o.push(f); return o })()`)), JSON.stringify(await ev(`(window.__log||[]).filter(e => e.ev === 'start' || e.ev === 'drop').map(e => e.ms + ' ' + e.ev + ' ' + e.id + ' ' + e.form + ' ' + (e.reason||''))`))); process.exit(1) }
+    // The painted range (the highlight hands off to a code decoration ~240 ms after landing): a word in it.
+    const range = await ev(`new Promise((r) => { const t = performance.now(); const f = () => { const h = [...document.querySelectorAll('.walk-host .ac-hl')].map((e) => e.getBoundingClientRect()); if (h.length) return r([Math.min(...h.map((b) => b.top)), Math.max(...h.map((b) => b.bottom))]); if (performance.now() - t > 3000) return r(null); requestAnimationFrame(f) }; f() })`)
+    p = range && await ev(`(() => { for (const l of document.querySelectorAll('.walk-host .view-line')) { const b = l.getBoundingClientRect(); if (b.top + b.height / 2 < ${range[0]} || b.top + b.height / 2 > ${range[1]}) continue; const tw = document.createTreeWalker(l, NodeFilter.SHOW_TEXT); for (let n; (n = tw.nextNode());) { const m = /[A-Za-z_]\\w{3,}/.exec(n.data); if (!m) continue; const r = document.createRange(); r.setStart(n, m.index); r.setEnd(n, m.index + m[0].length); const rb = r.getBoundingClientRect(); return [rb.left + 2, rb.top + rb.height / 2, rb.right - 2, m[0]] } } return null })()`)
+    if (!p) { console.error('FAIL: no word inside the highlighted lines', JSON.stringify(await ev(`(() => { const a = document.querySelector('.ac').getBoundingClientRect(); return { a: [a.left, a.top, a.width, a.height], lines: [...document.querySelectorAll('.view-line')].map(l => { const b = l.getBoundingClientRect(); return [Math.round(b.top), l.closest('.walk-host') ? 'W' : '-', l.textContent.slice(0, 30)] }).filter(x => x[0] > 0 && x[0] < 900) } })()`))); process.exit(1) }
+    actAt = await ev('performance.now() - window.__t0')
+    hlBefore = await ev('window.__hl')
+    instBefore = await ev(`(window.__log||[]).filter(e => e.ev === 'instant').length`)
+    if (how === 'drag') {
+      await mouse('mousePressed', p[0], p[1])
+      for (let i = 1; i <= 6; i++) { await mouse('mouseMoved', p[0] + ((p[2] - p[0]) * i) / 6, p[1], 1, 1); await sleep(16) }
+      await mouse('mouseReleased', p[2], p[1], 1, 0)
+      // The same hand double-clicks the word it just dragged over: still one gesture.
+      await sleep(120)
+      await click(p[0] + 2, p[1], 2)
+    } else {
+      // A person's unhurried double-click: the presses 320 ms apart (inside macOS' ~500 ms interval, past SETTLE_MS).
+      await mouse('mousePressed', p[0], p[1], 1); await mouse('mouseReleased', p[0], p[1], 1, 0)
+      await sleep(320)
+      await mouse('mousePressed', p[0], p[1], 2); await mouse('mouseReleased', p[0], p[1], 2, 0)
+    }
   }
+  // A record (TRACE) would bring the sweep to its end before the first press.
+  await (cdp.together?.(`the ${how} in the sweep`, inSweep) ?? inSweep())
   const shot = async (suffix) => { if (process.env.SHOT) { const s = await cdp('Page.captureScreenshot'); (await import('node:fs')).writeFileSync(process.env.SHOT.replace(/\.png$/, `-${suffix}.png`), Buffer.from(s.data, 'base64')) } }
   await sleep(150); await shot('during')
   await sleep(1200); await shot('after')

@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os'
 import { join, relative, resolve } from 'node:path'
 import { inflateSync } from 'node:zlib'
 import { parse } from './scenes.mjs'
+import { ended } from './trace.mjs'
 
 const root = join(import.meta.dirname, '..', '..')
 const TRIES = 4
@@ -112,6 +113,9 @@ export function differences(olds, news) {
   // After the last try: no two plays of one side are alike.
   const restless = (plays) => plays.length >= TRIES && !plays.some((v, i) => plays.some((w, j) => i < j && same(v, w)))
   const all = { found: [], varies: [], unsteady: [] }
+  // A record that is missing on both sides would be no difference, and what showed there was not seen. A scene that gives up has its last one.
+  const cut = [olds, news].map((plays) => plays.filter(({ exit, steps }) => !ended(steps) || exit.includes('Not recorded')).length)
+  if (cut.some(Boolean)) all.found.push({ name: 'the recorder', old: { value: `failed in ${cut[0]} of ${olds.length} plays` }, new: { value: `failed in ${cut[1]} of ${news.length}` } })
   for (const name of new Set([...a, ...b].flatMap((m) => [...m.keys()]))) {
     const [x, y] = [a, b].map((plays) => plays.map((m) => m.get(name)))
     if ([...x, ...y].every((v) => v?.kind === 'picture')) {
@@ -127,6 +131,9 @@ export function differences(olds, news) {
   return all
 }
 
+/** The bundled editor with the recorder told of each module that it imports only when it needs it: no page can see that by itself. */
+export const told = (main) => main.replace(/\bimport\(\s*("[^"]*\/vendor\/[^"]*")\s*\)/g, '(globalThis.__trace?.module ?? ((loaded) => loaded))(import($1))')
+
 function checkout(of, name, temp) {
   const dir = join(temp, name), folder = existsSync(join(of, 'orca-plugin.json'))
   if (!folder) execFileSync('git', ['rev-parse', '--verify', '--quiet', of + '^{commit}'], { cwd: root })
@@ -137,6 +144,8 @@ function checkout(of, name, temp) {
   } else execFileSync('sh', ['-c', 'git archive "$1" | tar x -C "$2"', '-', of, dir], { cwd: root })
   // Its own build script (the entry's name may change), then this checkout's scenes. Only the script of an older commit, with esbuild, reads the flags.
   execFileSync('sh', ['scripts/shots/build.sh', '--external:./vendor/monaco/monaco.js', '--log-override:tsconfig.json=silent'], { cwd: dir, stdio: 'inherit', env: { ...process.env, SHOTS_DIR: '.shots' } })
+  const main = join(dir, '.shots/main.js')
+  writeFileSync(main, told(readFileSync(main, 'utf8')))
   rmSync(join(dir, 'scripts/shots'), { recursive: true })
   cpSync(import.meta.dirname, join(dir, 'scripts/shots'), { recursive: true })
   return dir
