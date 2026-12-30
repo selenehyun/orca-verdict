@@ -759,6 +759,8 @@ export function mountCursor(host: CursorHost): CursorApi {
     placeSelection()
     saveSelection(answer, text)
   })
+  let pressing = false
+  for (const type of ['pointerdown', 'pointerup', 'pointercancel']) addEventListener(type, () => { pressing = type === 'pointerdown' }, true)
   // Keep the editor selection while using the card, and take Esc before the Monaco/review keys.
   addEventListener('pointerdown', (e) => {
     const target = e.target as Element
@@ -1922,12 +1924,14 @@ export function mountCursor(host: CursorHost): CursorApi {
       return true
     }
     if (cue.id === ask?.id && !box && !picked) {
-      // The press that opens the box drops the selection first: only what is still dropped after it goes back to the drag.
-      setTimeout(() => {
+      // The press that opens the box drops the selection first: only what is still dropped after it, however long it is held, goes back to the drag.
+      const after = () => setTimeout(() => {
         if (engine.current() !== cue || cue.id !== ask.id || answer) return
         if (!host.asking()) Object.assign(cue, { id: dragIt.id, text: dragIt.text })
         draw()
       })
+      if (pressing) addEventListener('pointerup', after, { once: true, capture: true })
+      else after()
       return false
     }
     const next = box ? example! : picked ? ask! : cue.id === show.id ? show : dragIt
