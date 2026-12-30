@@ -3011,7 +3011,7 @@ test('a capped oldest-first list explains the cap in the displayed order', async
     await view.select(sortSelect, 'updated-asc')
     const warning = view.find({ type: 'Callout', text: /1,000/ })
     assert.ok(warning)
-    assert.doesNotMatch(warning.text, /most recently updated/)
+    assert.match(warning.text, /first 1,000/)
   } finally { await view.unmount() }
 })
 
