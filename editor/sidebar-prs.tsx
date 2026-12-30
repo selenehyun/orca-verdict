@@ -1134,14 +1134,14 @@ function filterButtons(value: PrRead, showSort: boolean) {
         const active = value === current.value
         const key = value === triggerKey ? 'active-sort' : value
         return <Box key={key} width="100%" direction="row" justify="end">
-          <Box key="choice" width={284} maxWidth="100%" direction="row">
+          <Box key="choice" width={200} maxWidth="100%" direction="row">
             {!active && <Box key="mark" width={14} shrink={false} />}
             <Button key="pick" size="xs" variant="ghost" icon={active ? 'check' : undefined}
               tooltip={label} onPress={() => {
                 if (!active) editOrders(saved => validSort(value) || saved.made.some(({ id }) => id === value) ? { ...saved, selected: value } : saved)
                 set(sortAnchor, { value, key })
                 set(choosingSort, false)
-              }}>{shortName(label, 44)}</Button>
+              }}>{validSort(value) ? label : shortName(label, 28)}</Button>
           </Box>
         </Box>
       }) : [])
