@@ -20,7 +20,7 @@ import { changedPlaces, diffEl, explanationMarks, foldForms, foldMoves, formKind
 import { endsIn } from './moved'
 import { tab } from './pending'
 import { previewsFile } from './preview'
-import { apartByKey, drawSlot, dropSlot } from './review-root'
+import { apartByKey, broke, drawSlot, dropSlot } from './review-root'
 import { whereOf } from './walk'
 
 /** Rows the person opened: they stay open, also after a refresh, until the switch is turned. */
@@ -340,7 +340,7 @@ export function showForms() {
     const key = [s.sides, s.split, foldForms, locale(), typography, sure.join()]
     if (s.formRows?.key.every((x, i) => x === key[i])) continue
     const focused = s.host.contains(document.activeElement) ? document.activeElement?.closest<HTMLElement>('.form-row')?.dataset.anchor : undefined
-    if (spans.length) s.formRows = { key, clear: draw(s, path, spans, sure, focused, !!s.formRows && s.formRows.key[0] !== s.sides) }
+    if (spans.length) s.formRows = draw(s, path, spans, sure, focused, !!s.formRows && s.formRows.key[0] !== s.sides, key)
     else clearRows(s)
   }
 }
@@ -402,7 +402,7 @@ function Tip({ text, children }: { text: string | false; children: ReactNode }) 
   )
 }
 
-function draw(s: Section, path: string, spans: FormSpan[], sure: boolean[], focused: string | undefined, changedLines: boolean) {
+function draw(s: Section, path: string, spans: FormSpan[], sure: boolean[], focused: string | undefined, changedLines: boolean, key: unknown[]) {
   const [was, editor] = [s.editor!.getOriginalEditor(), s.editor!.getModifiedEditor()]
   const widgets: { on: monaco.editor.ICodeEditor; widget: monaco.editor.IContentWidget }[] = []
   const rows: ReactElement[] = []
@@ -452,8 +452,8 @@ function draw(s: Section, path: string, spans: FormSpan[], sure: boolean[], focu
     return on.onDidLayoutChange(room)
   })
   if (focused && document.activeElement === document.body) document.querySelector<HTMLElement>(`[data-anchor="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true })
-  return () => {
+  return { key: rows.some(broke) ? [NaN] : key, clear: () => {
     for (const { on, widget } of widgets) on.removeContentWidget(widget)
     for (const room of rooms) room.dispose()
-  }
+  } }
 }
