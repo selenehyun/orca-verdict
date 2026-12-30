@@ -105,10 +105,8 @@ function Compose({ c }: { c: Composer }) {
   const on = desk
   const drawnFor = r()!
   const diff = fileDiff(drawnFor, c.path)
-  // Without the guide's question: typing over it changes that on the open box.
-  const shapeOf = (x?: Composer) => JSON.stringify({ ...x, example: undefined })
-  const shape = shapeOf(c)
-  const sameBox = () => shapeOf(on.composer) === shape
+  const shape = JSON.stringify(c)
+  const sameBox = () => JSON.stringify(on.composer) === shape
   const here = () => on === desk && sameBox() && host.shows(drawnFor) && fileDiff(r()!, c.path) === diff
   const gh = !!c.gh
   /** Why a comment cannot go now: the box stays one, with its text, and its send does nothing. */
@@ -133,7 +131,7 @@ function Compose({ c }: { c: Composer }) {
   const canAsk = c.action === 'ask' && (!!c.quote || whole)
   const ask = async () => {
     const owner = on.drafts
-    const text = on.drafts.has(key) ? draftOf(key, on) : c.example ?? ''
+    const text = draftOf(key, on)
     if (!text || !canAsk || isAsking(key, owner) || !here()) return
     if (c.finding && c.quote) {
       if (host.ask(c.finding, c.quote, text)) dropSent(key, on), close()

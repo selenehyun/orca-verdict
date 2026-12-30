@@ -179,16 +179,21 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 ## Cursor
 
 - **Drawn by:** `editor/cursor/`: layers over the page, placed from `data-anchor` names and Monaco coordinates.
-- **Keys:** `H`, `M`, `L`, `Esc`; `Enter` jumps to what the guide points at; on a remark `Tab` opens it, then goes to its quote.
+- **Keys:** `M`, `L`, `Esc`; `Enter` jumps to what the guide points at; on a remark `Tab` opens it, then goes to its quote.
 - **Focus:** it takes none, except the quote of an opened remark and View settings.
-- **Kept:** tutorial and level in `orca.storage` and settings; the guide starts by itself only once, also when it was left early; the last shown cue is not said twice (`guideSaid`).
+- **Kept:** cursor level in settings.
 - **Shown once:** an answer is open in its card, or in the bubble while the card is out of sight, never in both (`inSight`). It counts as read only while the window has the focus.
 - **Turned off:** a feature that is off shows nothing and asks nothing, from the moment its setting changes (`setOff`); until the settings are read, all of them are off.
 - **Counted:** what comes up and what the person does with it, with `saw` and `did` ([usage record](reference.md#usage-record)).
-- **Said:** the tutorial's text.
 - **State:** its own only; it reads the review through `CursorHost`. **Every other zone owes it its `data-anchor` names.**
 - **Scenes:** `remark-keys`, `explanation-toggle-copy`, `view-settings`, `answer-place`, `cursor-off`, `keys`, `focus-view`, `gh selection-mark-group`.
-- **No scene:** the tutorial from its first to its last step (`tutorial-once` covers its start).
+
+## Feature guides
+
+- **Drawn by:** React in the review root (`editor/guide.tsx`). The map card anchors to **Expand map**, stays beside it on scroll, and waits while the first guide, another cue, a dialog or an input is active. The first guide points to the list, visible changed code, and the submit or finish button.
+- **Keys and focus:** H replays the first guide. Next advances it. Esc closes a visible card and stops there. The card leaves focus, scroll and the cursor in place. Its text is announced once.
+- **Kept:** `guides` in `orca.storage`. The worker serializes claims across review tabs and saves a claim before a card can appear.
+- **Scenes:** `first-guide`, `guide-card`.
 
 ## Order of the move
 

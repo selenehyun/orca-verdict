@@ -76,6 +76,8 @@ export async function scene({ ev, cdp, key, sleep, OUT, logs, mode, name }) {
   await ev(`(() => {
     const look = () => [...document.querySelectorAll('.view-line')].some((x) => x.textContent.includes('taxFor(region:')) ? (window.__drawn = performance.now()) : requestAnimationFrame(look)
     look()
+    // The rest before a search starts at the draw. The editor paints its lines later, on a slow computer by hundreds of ms.
+    new MutationObserver((_, seen) => { if (document.querySelector('.diff .file')) (window.__filesAt = performance.now(), seen.disconnect()) }).observe(document, { childList: true, subtree: true })
   })()`)
   await answering({ ev, sleep, wait, logs, head, base })
   await cdp('Emulation.setFocusEmulationEnabled', { enabled: true })
@@ -90,7 +92,8 @@ export async function scene({ ev, cdp, key, sleep, OUT, logs, mode, name }) {
 
   // The review is there first. Nothing is looked for until it has been still, and what is on its way shows nothing.
   await wait('__asked.length > 0')
-  assert.ok(await ev('__asked[0].at - __drawn') > 700, 'the review is drawn a while before anything is looked for')
+  assert.ok(await ev('__asked[0].at > __drawn'), 'the code is on screen before anything is looked for')
+  assert.ok(await ev('__asked[0].at - __filesAt') > 700, 'the review is drawn a while before anything is looked for')
   assert.deepEqual(await ev('__asked.map((x) => x.name)'), ['symbols.changed'], 'one at a time')
   await sleep(300)
   const before = await places()
