@@ -171,9 +171,16 @@ export function updateBehaviorPositions() {
       .map((el) => el.getBoundingClientRect()).filter((box) => box.height > 0)
     for (const s of sections.values()) for (const widget of s.behaviorWidgets?.widgets ?? []) widget.update(occupied)
     if (rowChanges.size) {
-      for (const [s, rows] of rowChanges) s.behaviorRows = rows
+      const changed = [...rowChanges]
       rowChanges.clear()
+      for (const [s, rows] of changed) s.behaviorRows = rows
       render()
+      // Paint the new zones at the scroll position the redraw just corrected.
+      for (const [s] of changed) {
+        syncScroll(s)
+        s.editor?.getModifiedEditor().render(true)
+        if (s.split) s.editor?.getOriginalEditor().render(true)
+      }
     }
     yieldNote()
   })

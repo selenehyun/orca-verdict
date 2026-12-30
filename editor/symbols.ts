@@ -14,7 +14,7 @@ import type { SymbolAnswer, SymbolPlace, SymbolWhere } from '../src/protocol'
 import * as monaco from '../vendor/monaco/monaco.js'
 import { button, h, newId, sections, syncScroll } from './diff'
 import { shownFile } from './forms'
-import { canOfferDefinitionGuide, cancelAnswerJump, cancelFarTravel, codeViews, diffEl, flash, glideTo, hub, type LineAt, type MovedTravel, mode, offerFeatureGuide, refusal, review, showInDiff, shows, travelToLine, usedFeatureGuide } from './main'
+import { canOfferDefinitionGuide, cancelAnswerJump, cancelFarTravel, codeViews, diffEl, flash, glideTo, hub, type LineAt, type MovedTravel, mode, offerFeatureGuide, refusal, render, review, showInDiff, shows, travelToLine, usedFeatureGuide } from './main'
 import { focusedLabel, lightMove } from './moved'
 import { frameRequest, onFrame, tab, whole, why } from './pending'
 import { seekReach } from './reach'
@@ -383,12 +383,42 @@ function forgetDefinitionGuide() {
   definitionGuide?.stop.abort()
   definitionGuide = undefined
 }
-let replayName: { source: Review; spot: Spot } | undefined
-export const definitionGuideSpot = () => {
-  if (!replayName || !shows(replayName.source) || !review) return
-  const was = sidesOf(replayName.source), now = sidesOf(review)
-  if (was && now && was.base === now.base && was.head === now.head) return replayName.spot
+type GuideName = { source: Review; spot: Spot }
+let replayName: GuideName | undefined
+let hoveredName: GuideName | undefined
+let replayRequested: Review | undefined
+function sameGuideSource(source?: Review) {
+  if (!source || !shows(source) || !review) return false
+  const was = sidesOf(source), now = sidesOf(review)
+  return !!was && !!now && was.base === now.base && was.head === now.head
 }
+export const definitionGuideSpot = () => sameGuideSource(replayName?.source) ? replayName?.spot : undefined
+
+async function verifyGuideName({ source, spot }: GuideName, signal: AbortSignal) {
+  const where = whereFor(source, spot)
+  if (!where) return false
+  const answer = await tab('symbols.find', {
+    id: newId(), want: 'definition', quiet: true, where: { ...where, files: [] }, spot: { ...spot, path: gitPath(source, spot) }
+  }, { signal, timeoutMs: 3000 }).catch(() => undefined)
+  if (signal.aborted || !sameGuideSource(source) || answer?.state !== 'found' || answer.self || !answer.places?.length) return false
+  replayName = { source, spot }
+  return true
+}
+export function requestDefinitionGuide() {
+  if (!review || sameGuideSource(replayRequested) || definitionGuideSpot()) return
+  replayRequested = review
+  const name = hoveredName
+  if (!name || !sameGuideSource(name.source) || definitionGuide?.spot === name.spot) return
+  forgetDefinitionGuide()
+  const stop = new AbortController()
+  definitionGuide = { spot: name.spot, stop }
+  void verifyGuideName(name, stop.signal).then((found) => {
+    if (stop.signal.aborted) return
+    forgetDefinitionGuide()
+    if (found) render()
+  })
+}
+
 function nameBox(editor: monaco.editor.ICodeEditor, lineNumber: number, spot: Spot) {
   const node = editor.getDomNode()
   const from = editor.getScrolledVisiblePosition({ lineNumber, column: spot.col })
@@ -416,16 +446,12 @@ function watchDefinitionGuide(spot: Spot, source: Review, box: HTMLElement, rect
     if (source !== review) return forgetDefinitionGuide()
     if (box.isConnected && box.checkVisibility({ visibilityProperty: true })) wasVisible = true
     else if (wasVisible) {
-      const where = whereFor(source, spot)
-      if (where && (!definitionGuideSpot() || canOfferDefinitionGuide(rect()))) {
-        const answer = await tab('symbols.find', {
-          id: newId(), want: 'definition', quiet: true, where: { ...where, files: [] }, spot: { ...spot, path: gitPath(source, spot) }
-        }, { signal: stop.signal, timeoutMs: 3000 }).catch(() => undefined)
-        if (!stop.signal.aborted && source === review && answer?.state === 'found' && !answer.self &&
-          answer.places?.length) {
-          replayName = { source, spot }
-          if (canOfferDefinitionGuide(rect())) offerFeatureGuide('definition', rect)
-        }
+      hoveredName = { source, spot }
+      const automatic = canOfferDefinitionGuide(rect())
+      const replay = sameGuideSource(replayRequested) && !definitionGuideSpot()
+      if ((automatic || replay) && await verifyGuideName(hoveredName, stop.signal)) {
+        if (canOfferDefinitionGuide(rect())) offerFeatureGuide('definition', rect)
+        if (sameGuideSource(replayRequested)) render()
       }
       if (!stop.signal.aborted) forgetDefinitionGuide()
       return
