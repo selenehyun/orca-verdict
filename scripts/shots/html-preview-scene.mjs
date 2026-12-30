@@ -239,7 +239,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name, liste
     ...Object.fromEntries(Object.entries(page).map(([path, text]) => [`design/${path}`, text])),
     'design/receipt.html': `<!doctype html><title>Receipt</title><style>body { font: 16px sans-serif; padding: 24px } #end { margin-top: 1200px }</style><h1>Receipt</h1><a href="#end">Terms</a><p id="end">Terms of sale</p><script>addEventListener("scroll", () => parent.postMessage({ total: scrollY }, "*")); addEventListener("click", () => { const reached = []; if (open("${pressed}/window")) reached.push("window"); if (document.execCommand("copy")) reached.push("copy"); try { top.location = "${pressed}/top"; reached.push("top") } catch {} parent.postMessage({ reached }, "*") })</script>${process.env.TRACE ? framePaint : ''}`,
     ...heavy,
-    'design/tries.html': triesPage(O, mine, wide ? `addEventListener('message', (e) => { if (e.source === parent && e.data === 'leave') location.href = '${moved}/moved' })` : `box.innerHTML = '<form action="${moved}/form2" method="post"></form>'; box.firstChild.submit()`)
+    'design/tries.html': triesPage(O, mine, `addEventListener('message', (e) => { if (e.source !== parent || e.data !== 'leave') return; ${wide ? `location.href = '${moved}/moved'` : `box.innerHTML = '<form action="${moved}/form2" method="post"></form>'; box.firstChild.submit()`} })`)
   }
   files['design/loads.html'] = loadsPage(loads, joined)
   await watchFramePaint(cdp)
@@ -513,8 +513,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name, liste
   await show('tries.html', 'preview')
   const tried = await wait('window.__said.find((x) => x.got)')
   assert.deepEqual(tried, { got: { static: [] }, ran: 0 })
-  if (!wide) await wait('window.__said.some((x) => x.refused)')
-  else { // it went to another address: the browser's own page about that is not shown, and the page can be started again
+  if (wide) { // it went to another address: the browser's own page about that is not shown, and the page can be started again
     // Leave once on command, so the restarted document stays long enough to report that it ran.
     await ev(`${triesFrame}.contentWindow.postMessage('leave', '*')`)
     await wait(`${query(`${at('tries.html')} .page-frames [role="alert"]`)} && !${query(`${at('tries.html')} iframe`)}`)
@@ -526,6 +525,12 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name, liste
   // Let the browser's own refusals arrive before testing the bound on extra messages.
   await ev(`${triesFrame}.contentWindow.postMessage('flood', '*')`)
   await wait('window.__said.some((x) => x.flooded)')
+  const floods = (await rows()).filter(([what]) => /^flood/.test(what)).length
+  assert.ok(floods > 0 && floods <= 20, `the list has an end: ${floods}`)
+  if (!wide) { // the refusal of its form takes the page away, and its list with it
+    await ev(`${triesFrame}.contentWindow.postMessage('leave', '*')`)
+    await wait('window.__said.some((x) => x.refused)')
+  }
   await sleep(1000)
   // One is known: a page that sends itself to another address. Chrome opens an empty connection to it before it asks the policy whether the frame
   // may go there, and no request follows (`moved /…` would be one). docs/reference.md says so.
@@ -533,7 +538,6 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name, liste
   assert.ok(hits.length <= 1, `one connection at most, not ${hits.length}`)
   console.log('connections of the page that moves:', hits.length)
   assert.match(await ev('location.pathname'), /\/index\.html$/)
-  assert.equal((await rows()).filter(([what]) => /^flood/.test(what)).length <= 20, true)
   assert.deepEqual(logs.filter((line) => line.startsWith('EXC ')), [])
   for (const server of servers) server.close()
   udp.close()
