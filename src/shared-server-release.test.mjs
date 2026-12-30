@@ -577,9 +577,17 @@ test('consent, verified staging, independent review connections and rollback', {
   assert.equal(setting, true)
   let checked, checking
   const hanging = new Promise((done) => { checking = done })
+  const installed = join(directory, 'installed')
+  await writeFile(installed, '', { mode: 0o700 })
+  let present = false, choosing, timeOut
   const updater = verdict(['1.1.0', '1.0.0'], {
     onDisabled: async () => { setting = false },
+    global: () => present ? installed : undefined,
     version: async (path) => {
+      if (path === installed) await new Promise((_, fail) => {
+        timeOut = () => fail(Object.assign(new Error('version check'), { code: null, killed: true }))
+        choosing()
+      })
       const version = await readFile(path, 'utf8')
       if (version === '1.1.0') await new Promise((done) => { checked = done; checking() })
       return expected(version)
@@ -588,13 +596,23 @@ test('consent, verified staging, independent review connections and rollback', {
   assert.equal((await updater.action('restore')).state, 'ready')
   await updater.action('update')
   await hanging
+  // Another review is choosing its server meanwhile, and its check of an installed one times out after the off.
+  present = true
+  const asked = new Promise((done) => { choosing = done })
+  const choice = updater.choose()
+  await asked
   try {
     updater.stop()
     assert.equal((await Promise.race([updater.action('off'), delay(3000, undefined, { ref: false })]))?.state, 'off')
     assert.equal(setting, false)
     assert.equal((await verdict(['1.0.0']).action('restore')).state, 'confirm')
+    timeOut()
+    assert.equal(await choice, undefined)
+    assert.deepEqual(await updater.action('status'), { state: 'failed', reason: 'start' })
   } finally { checked() }
-
+  // The update that ends last has no answer of its own.
+  await updater.action('cancel-update')
+  assert.deepEqual(await updater.action('status'), { state: 'failed', reason: 'start' })
 })
 
 test('global precedence, refused paths and unavailable platforms', async (t) => {

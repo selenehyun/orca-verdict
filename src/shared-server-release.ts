@@ -515,7 +515,7 @@ export function sharedServerRelease(options: {
       const activation = controller.signal
       const live = !activation.aborted
       // Shown only when the job has ended and the lock is free: a press on an answer always starts anew.
-      let answer: SharedServerStatus = status
+      let answer: SharedServerStatus | undefined
       running = (async () => {
         const snapshot = await read()
         let staged: Install | undefined
@@ -617,7 +617,7 @@ export function sharedServerRelease(options: {
         .finally(() => {
           running = updating = undefined
           // Turned off or cancelled since it started: that stays.
-          if (!live || !activation.aborted || status.state !== 'off') status = answer
+          if (answer && (!live || !activation.aborted || status.state !== 'off')) status = answer
         })
       if (action !== 'accept' && action !== 'update') await running
       return status
