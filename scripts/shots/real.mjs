@@ -6391,6 +6391,24 @@ if (process.argv[5] === 'walk-decide') {
 
   await walkTo('post-not-idempotent')
   assert.deepEqual(await state(), at('post-not-idempotent', 'walk.next'), 'the second step of another finding')
+  // Steps in a row, faster than their files are read, over two files: what is on screen is the last one's, once.
+  await ev(`(() => {
+    const review = JSON.parse(window.__ackBuffer())
+    for (const file of review.files) delete file.content
+    const texts = Object.fromEntries(JSON.parse(window.__text).files.map((file) => [file.path, file.content?.head]))
+    window.__handlers['file.read'] = async ({ path }) => { await new Promise((done) => setTimeout(done, 120)); return { text: texts[path] ?? '' } }
+    window.__replace(JSON.stringify(review))
+  })()`)
+  await sleep(600)
+  await ev(`window.__note = document.querySelector('.walk-note').parentElement; document.activeElement.blur()`)
+  for (const way of ['ArrowRight', 'ArrowRight', 'ArrowLeft', 'ArrowRight', 'ArrowRight', 'ArrowLeft', 'ArrowRight']) await key(way, way)
+  const now = `[...document.querySelectorAll('.walk .step')].findIndex((x) => x.getAttribute('aria-current') === 'true') + 1`
+  for (let i = 0; i < 60 && !await ev(`document.querySelector('.walk-note .loc')?.textContent.endsWith(' ' + (${now}) + '/' + document.querySelectorAll('.walk .step').length)`); i++) await sleep(50)
+  assert.deepEqual(await ev(`[${now}, ...['.narration .nav', '.narration .claim-line', '.walk-note'].map((x) => document.querySelectorAll(x).length), document.querySelector('.walk > .hintbar[role=status]').hidden, document.querySelector('.walk-patch').childNodes.length]`), [5, 1, 1, 1, true, 0], 'the last step, drawn once')
+  assert.match(await ev(`document.querySelector('.walk-location').textContent`), /src\/api\/retry\.ts:24/)
+  if (!process.env.TRACE) assert.deepEqual(await ev('[window.__note.isConnected, window.__note.hasChildNodes()]'), [false, false], 'the note of the file before is released')
+  await push('Escape', 'Escape')
+  await walkTo('post-not-idempotent')
   await push('a', 'KeyA')
   assert.deepEqual(await decision('post-not-idempotent'), ['accepted', null], 'A accepts it')
   assert.deepEqual(await state(), card('abort-listener-leak'), 'and the next finding has its card open')
@@ -9093,6 +9111,41 @@ if (['walk-question', 'walk-question-local'].includes(process.argv[5])) {
   await ev('window.__moveWalkHop()')
   await until(`document.querySelector('.walk .step[aria-current="true"]').textContent !== ${JSON.stringify(place)}`, 'the hop did not move while typing')
   await until(`document.activeElement.matches('.walk .ask-more textarea') && document.activeElement.value === ${JSON.stringify(question)}`, 'moving the hop lost the open question draft')
+  // A Korean syllable being written: the redraw waits for it, and the box stays the same element with its caret.
+  await ev(`window.__askBox = document.activeElement; window.__ended = 0; __askBox.addEventListener('compositionend', () => { window.__ended++ })`)
+  const kept = async (text, message) => {
+    const now = await ev(`[document.activeElement === __askBox, __askBox.isConnected, __askBox.value, __askBox.selectionStart]`)
+    if (JSON.stringify(now) !== JSON.stringify([true, true, text, text.length])) throw new Error(`${message}: ${JSON.stringify(now)}`)
+  }
+  const compose = (text) => cdp('Input.imeSetComposition', { text, selectionStart: 1, selectionEnd: 1 })
+  place = await ev(`document.querySelector('.walk .step[aria-current="true"]').textContent`)
+  await compose('ㅎ')
+  await ev('window.__moveWalkHop()')
+  await sleep(300)
+  await kept(question + 'ㅎ', 'a redraw did not wait for the syllable')
+  if (await ev('window.__ended')) throw new Error('a redraw ended the composition')
+  await compose('한')
+  await cdp('Input.insertText', { text: '한' })
+  await until(`document.querySelector('.walk .step[aria-current="true"]').textContent !== ${JSON.stringify(place)}`, 'the hop did not move after the syllable')
+  await kept(question + '한', 'the redraw after the syllable took the box')
+  if (!process.env.TRACE) {
+    // One part above the code fails: the others, the code's note and what is being typed stay, and the next draw brings it back.
+    await ev(`(() => {
+      const set = Element.prototype.setAttribute
+      Element.prototype.setAttribute = function (key, value) {
+        if (key === 'data-anchor' && value === 'walk.nav') throw new Error('seeded walkthrough failure')
+        return set.call(this, key, value)
+      }
+      window.__restoreNav = () => { Element.prototype.setAttribute = set }
+      window.__moveWalkHop()
+    })()`)
+    await until(`!document.querySelector('.walk .nav')`, 'the seeded failure did not reach the buttons')
+    if (!await ev(`!!document.querySelector('.narration .claim-line') && !!document.querySelector('.narration .step') && !!document.querySelector('.walk-note p')`)) throw new Error('a failed part took the ones beside it')
+    await kept(question + '한', 'a failed part took the open question box')
+    await ev(`window.__restoreNav(); window.__on.theme.forEach((fn) => fn())`)
+    await until(`document.querySelectorAll('.walk .nav').length === 1`, 'the failed part did not come back')
+    await kept(question + '한', 'the retry took the open question box')
+  }
   place = await ev(`document.querySelector('.walk .step[aria-current="true"]').textContent`)
   await key('Enter', 'Enter', MOD)
   await until('!!window.__answerWalkQuestion', 'the question was not delivered')

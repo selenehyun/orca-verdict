@@ -11,7 +11,8 @@ import { openFileButton } from './diff'
 import { AskMore, HunksDiff, sev, stepAsk, StopStrip } from './finding-card'
 import { announce, answerMarkdown } from './github'
 import { mode, review } from './main'
-import { drawIn, drawOver, Own } from './ui'
+import { apart, drawAnew, drawSlot } from './review-root'
+import { Own } from './ui'
 import { CIRCLED, closeWalk, type FileText, pickMatch, requestMore, stepOf, stopWhere, type Trail, walk, walkStep } from './walk'
 
 /** The finding's claim, or on an answer track the question and its answer. */
@@ -59,23 +60,21 @@ const AskBox = memo(AskMore, () => true)
 let made = 0
 /** What the ask box was drawn for, and its key. */
 let asked: { mode: unknown; locale: string; key: number } | undefined
-/** New elements each time, but for an open ask box: taken out of the page, even to be put back, it loses the focus and what is being composed. */
+/** New elements each time, but for an open ask box, each part on its own (`apart`): taken out of the page, even to be put back, it loses the focus and what is being composed. */
 export function showNarration(box: Element, f: Finding, stops: Stop[], at: number, chip: HTMLElement) {
   const { track, answer } = walk!
   if (asked?.mode !== mode || asked.locale !== locale()) asked = { mode, locale: locale(), key: ++made }
   const ask = answer ? undefined : stepAsk(f, stops[at])
   const draw = ++made
-  drawOver(box, <>
-    <Fragment key={`above${draw}`}>
-      {answer?.trail ? <TrailNav stop={stops[at]} trail={answer.trail} /> : <>
-        <Headline f={f} track={track} />
-        <StopStrip f={f} stops={stops} at={at} track={track} select={(i) => walkStep(i - at)} />
-        <Nav stops={stops} at={at} chip={chip} />
-      </>}
-    </Fragment>
-    {ask?.asking && <AskBox key={`ask${asked.key}`} atStep />}
-    <Fragment key={`below${draw}`}>{ask?.rest}</Fragment>
-  </>)
+  drawSlot(box, apart([
+    ...(answer?.trail ? [<TrailNav key={draw} stop={stops[at]} trail={answer.trail} />] : [
+      <Headline key={draw} f={f} track={track} />,
+      <StopStrip key={draw} f={f} stops={stops} at={at} track={track} select={(i) => walkStep(i - at)} />,
+      <Nav key={draw} stops={stops} at={at} chip={chip} />
+    ]),
+    ask?.asking && <AskBox key={asked.key} atStep />,
+    <Fragment key={draw}>{ask?.rest}</Fragment>
+  ]))
 }
 
 /** Which of several files is on screen, and the others to take instead. The list stays the same element, so it keeps the focus. */
@@ -85,7 +84,7 @@ export function showMatches(box: HTMLElement, { path, matches, partial }: FileTe
   box.hidden = !matches
   if (!matches) return
   const says = t(partial ? 'cited.partial' : 'cited.several', { n: matches.length, path: stop.path })
-  drawOver(box, (
+  drawSlot(box, (
     <Fragment key={JSON.stringify([says, matches])}>
       <span>{says}</span>
       {/* No `value`: React would put the old file back while the one just picked is read. */}
@@ -103,7 +102,7 @@ export function showMatches(box: HTMLElement, { path, matches, partial }: FileTe
 /** Why the step's file cannot be shown. `missingIn`: the review whose repository does not have it. */
 export function showUnreadable(box: Element, stop: Stop, error: string, { retry, missingIn }: { retry?(): void; missingIn?: Review }) {
   const url = missingIn && browseUrl(stop.ref, missingIn)
-  drawIn(box, <>
+  drawAnew(box, <>
     {t('walk.unreadable', { ref: stop.ref, path: stop.path, error: textOf(error) })}
     {retry && <button type="button" className="btn sm" onClick={retry}>{t('action.retry')}</button>}
     {url && <button type="button" className="btn sm" onClick={() => void orca.shell?.openExternal(url).catch(() => null)}>{t('cited.browse')}</button>}
@@ -133,7 +132,7 @@ export function showNote(box: Element, f: Finding, stop: Stop, { at, total, ref,
   const kind = t(stop.kind === 'claim' ? 'step.claim' : stop.kind === 'code' ? 'step.code' : 'step.path')
   const isLive = [...(f.explain?.steps ?? []), ...answersOf(f).flatMap((a) => a.steps)].find((x) => x.id === stop.stepId)?.live
   const suggestion = stop.kind === 'claim' && claimOf(f)?.suggestion
-  drawIn(box, (
+  drawAnew(box, (
     <div className={`walk-note${failed ? ' unverified' : ''}`} style={sev(f)} data-anchor="walk.note" data-now="step">
       <div className="walk-note-head">
         <span className="sev">{`${CIRCLED[at] ?? at + 1} ${kind}`}</span>
