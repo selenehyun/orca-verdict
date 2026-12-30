@@ -464,6 +464,8 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   const [boxTop, headBottom, now] = await ev(`[document.querySelector('${box}').getBoundingClientRect().top, document.querySelector('${button}').closest('header, .file-head').getBoundingClientRect().bottom, document.querySelector('${ui}').getBoundingClientRect().top]`)
   assert.ok(Math.abs(now - header) <= 1 && boxTop >= headBottom - 1, `the header stays and the box shows under it: ${header} ${now}, ${headBottom} ${boxTop}`)
 
+  console.log('GALLERY OPEN MS', JSON.stringify(await ev('window.__screenOpenMs')))
+
   // Pictures under their own headers: a pair, a new one, a deleted one, one that cannot show, one that could not be read.
   const go = async (path) => { await ev(`document.querySelector('${file(path)}').scrollIntoView({ block: 'center' })`); await sleep(400) }
   const added = 'src/ui/Receipt.spec.tsx-snapshots/default-chromium-linux.png'
@@ -621,6 +623,5 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   await wait(`document.querySelectorAll('${file(renamed)} img').length === 2`)
   await back('d', 'open')
   assert.deepEqual(await ev(`[...document.querySelectorAll('.screens')].filter((x) => x.scrollWidth > x.clientWidth).length`), 0, 'nothing runs out sideways')
-  console.log('GALLERY OPEN MS', JSON.stringify(await ev('window.__screenOpenMs')))
   assert.deepEqual(logs.filter((l) => l.startsWith('EXC') || l.includes('not compared')), [])
 }
