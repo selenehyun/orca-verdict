@@ -2600,6 +2600,7 @@ if (process.argv[5] === 'agent-picker-pr') {
 if (process.argv[5] === 'settling') {
   const assert = (await import('node:assert/strict')).default
   await cdp('Page.addScriptToEvaluateOnNewDocument', { source: 'const now = performance.now.bind(performance); performance.now = () => now() / 10' })
+  await cdp.begins?.()
   const top = () => ev("document.querySelector('.diff').scrollTop")
   /** Opens the review afresh, does `act` once the finding is in view, then lets its card grow: the scroll before and after that. */
   const run = async (act) => {
@@ -2702,6 +2703,7 @@ if (process.argv[5] === 'first-guide') {
       }
     } })
   }` })
+  await cdp.begins?.()
   await cdp('Page.reload')
   if (refused) {
     await until("window.__guideReadRefused && !!document.querySelector('.diff .view-line')")

@@ -239,6 +239,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name, liste
   }
   files['design/loads.html'] = loadsPage(loads, joined)
   await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `(${worker})(${JSON.stringify(files)}, ${JSON.stringify(LIBRARIES)}, ${JSON.stringify(SKETCH)}, ${JSON.stringify(BASE)})` })
+  await cdp.begins?.()
   await cdp('Page.reload')
 
   const shot = async (what) => writeFileSync(join(OUT, `html-${what}-${name}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
