@@ -1,7 +1,7 @@
 import { assert, test } from 'orca/testing'
 import type { ReviewFile } from './format'
 import { setLocale } from './i18n'
-import { changedAreas, isPicture, pastRoom, screensOf, sizeChange, storiesOf } from './screens'
+import { changedAreas, type Found, isPicture, pastRoom, roundOf, screensOf, seek, sizeChange, storiesOf } from './screens'
 
 const code = (path: string): ReviewFile => ({ path, hunks: [{ header: '@@ -1 +1 @@', lines: [{ type: 'add', newNo: 1, text: 'x' }] }] })
 const picture = (path: string): ReviewFile => ({ path, hunks: [], note: 'binary' })
@@ -141,4 +141,27 @@ test('the size of a binary file is written as GitHub writes it, in the language 
     assert.equal(said(74448, 78308).replace(/\s/g, ' '), '+3,77 Ko (110 %)')
     assert.equal(said(0, 1), '+1 octet')
   } finally { setLocale('en') }
+})
+
+test('the changed pictures leave out what is the same and what differs by itself, never one that could hide a change', () => {
+  const found: Found[] = ['same', 'changed', 'unstable', 'alone', 'failed', 'waiting', 'same']
+  const walk = (from: number, by: 1 | -1, all = false) => Array.from({ length: 4 }, () => (from = seek(found, from + by, by, all)))
+  assert.deepEqual(walk(0, 1), [1, 3, 4, 5])
+  assert.deepEqual(walk(4, 1), [5, 1, 3, 4], 'round the end')
+  assert.deepEqual(walk(1, -1), [5, 4, 3, 1], 'round the start')
+  assert.deepEqual(walk(5, 1, true), [6, 0, 1, 2], 'all of them')
+  assert.equal(seek(['same', 'unstable'], 1), -1)
+})
+
+test('full width goes on over the files in their order, each picture once', () => {
+  const pictures: Record<string, { path: string; name: string }[]> = {
+    'src/Cart.tsx': [{ path: 'b.png', name: 'full' }, { path: 'a.png', name: 'empty' }],
+    'src/Row.tsx': [{ path: 'a.png', name: 'empty' }, { path: 'c.png', name: 'one' }]
+  }
+  const files = ['a.png', 'logo.png', 'src/Row.tsx', 'notes.md', 'src/Cart.tsx'].map((path) => ({ path }))
+  const round = roundOf(files, (path) => pictures[path], (path) => path.endsWith('.png'))
+  assert.deepEqual(round.map((x) => [x.owner, x.shot.path, x.shot.name]), [
+    ['logo.png', 'logo.png', ''], // a.png belongs to a UI file: it comes there
+    ['src/Row.tsx', 'a.png', 'empty'], ['src/Row.tsx', 'c.png', 'one'], ['src/Cart.tsx', 'b.png', 'full']
+  ])
 })

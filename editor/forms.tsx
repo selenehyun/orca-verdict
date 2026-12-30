@@ -55,7 +55,7 @@ export const keptForm = (kind: FormKind) => (foldForms !== 'off' || hideForms) &
 
 type Look = { /** Those that show as a row. */ rows: FormSpan[]; open?: ReadonlySet<FormSpan>; /** Those that show as unchanged lines. */ hidden: FormSpan[]; /** Those that may be hidden, also while the person looks at them. */ able: FormSpan[]; /** Some are not proven yet. */ wait: boolean; /** How the ends of moved code show, while it folds or hides. */ ends: EndLook[] }
 const PLAIN: Look = { rows: [], hidden: [], able: [], wait: false, ends: [] }
-const fileAt = (path: string) => review?.files.find((x) => x.path === path)
+export const fileAt = (path: string) => review?.files.find((x) => x.path === path)
 const ids = new WeakMap<End, string>()
 /** A block that the person opened, told by its text. */
 function moveId(end: End) {

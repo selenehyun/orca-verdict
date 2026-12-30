@@ -1054,6 +1054,10 @@ if (process.argv[5] === 'file-heads') {
   await (await import('./file-heads-scene.mjs')).scene({ ev, cdp, mouse, key, sleep, logs })
   process.exit(0)
 }
+if (['review-cards', 'broken-cards'].includes(process.argv[5])) {
+  await (await import('./review-cards-scene.mjs')).scene({ ev, cdp, sleep, OUT, logs, mode: process.argv[6], throws: process.argv[5] === 'broken-cards' })
+  process.exit(0)
+}
 if (process.argv[5] === 'markdown-preview') {
   await (await import('./markdown-preview-scene.mjs')).scene({ ev, cdp, click, key, sleep, OUT, logs, name: [process.env.THEME ?? 'dark', process.env.W ?? 1400].join('-') })
   process.exit(0)
@@ -5084,7 +5088,8 @@ if (process.argv[5] === 'tutorial') {
       await drag([x1 + 2, y1], [x2 - 2, y2], false)
       await until(label('8/10'), 'the ask step')
     }
-    const press = async (anchor) => click(...await ev(`(({ x, y, width, height }) => [x + width / 2, y + height / 2])(document.querySelector('[data-anchor="${anchor}"]').getBoundingClientRect())`))
+    const middle = (anchor) => ev(`(({ x, y, width, height }) => [x + width / 2, y + height / 2])(document.querySelector('[data-anchor="${anchor}"]').getBoundingClientRect())`)
+    const press = async (anchor) => click(...await middle(anchor))
     const showFinding = async (id) => {
       await press(`row.${id}`)
       await sleep(1200)
@@ -5171,7 +5176,11 @@ if (process.argv[5] === 'tutorial') {
     await part('whole-file', async () => {
       await showFinding('abort-listener-leak')
       await select('const sleep =', 'const sleep =')
-      await press('ask-file:src/api/retry.ts')
+      const [x, y] = await middle('ask-file:src/api/retry.ts')
+      await mouse('mousePressed', x, y)
+      await sleep(150) // as long as a person's press, which drops the selection at once
+      assert.ok(await ev(label('8/10')), 'the guide waits for the release')
+      await mouse('mouseReleased', x, y, 1, 0)
       await until(`!!${box}`, 'the box about the file')
       await until(label('보내면 답이'), 'its words')
       assert.equal(await ev(`${box}.value`), '', 'the example is about lines, not a file')
@@ -9982,6 +9991,10 @@ if (process.argv[5] === 'gh') {
   const scene = process.argv[6]
   if (scene === 'picture-diff') {
     await (await import('./picture-diff-scene.mjs')).scene({ ev, cdp, sleep, logs, OUT })
+    process.exit(0)
+  }
+  if (scene === 'changed-pictures') {
+    await (await import('./changed-pictures-scene.mjs')).scene({ ev, cdp, key, sleep, logs, OUT, name: [process.env.THEME ?? 'dark', process.env.W ?? 1400].join('-') })
     process.exit(0)
   }
   const shot = async (name) => { const s = await cdp('Page.captureScreenshot'); fs.writeFileSync(join(OUT, `${process.env.PREFIX ?? 'gh-'}${name}.png`), Buffer.from(s.data, 'base64')); console.log('shot', `${process.env.PREFIX ?? 'gh-'}${name}.png`) }
