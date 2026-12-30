@@ -34,7 +34,7 @@ export async function scene({ ev, cdp, key, sleep, OUT, logs }) {
       window.__handlers['file.read'] = async (input) => {
         if (!guides.includes(input.path.split('/').at(-1))) return read(input)
         await new Promise(resolve => setTimeout(resolve, 400))
-        return { text: source(input.path.split('/').at(-1)).join('\n') }
+        return { text: source(input.path.split('/').at(-1)).join('\\n') }
       }
       window.__replace(JSON.stringify(review))
     }`)
