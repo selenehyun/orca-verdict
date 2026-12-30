@@ -90,15 +90,18 @@ export function mountPreview(on: Mounted | undefined, beside: HTMLElement, revie
       if (signal.aborted) return
       const controls = 'a, button, [tabindex]'
       const focused = sameText ? [...el.querySelectorAll(controls)].indexOf(document.activeElement!) : -1
-      if (sameText) {
-        const old = el.querySelectorAll('[data-preview-picture]')
-        stage.querySelectorAll('[data-preview-picture]').forEach((picture, i) => {
-          const image = old[i]?.querySelector('img')
-          if (image) picture.replaceChildren(image)
-        })
-      }
-      was?.cancel.abort()
-      keepRead(() => el.replaceChildren(...stage.childNodes))
+      // All of it in there: the old document gets shorter on the way, and measured then the page would scroll up to its end.
+      keepRead(() => {
+        if (sameText) {
+          const old = el.querySelectorAll('[data-preview-picture]')
+          stage.querySelectorAll('[data-preview-picture]').forEach((picture, i) => {
+            const image = old[i]?.querySelector('img')
+            if (image) picture.replaceChildren(image)
+          })
+        }
+        was?.cancel.abort()
+        el.replaceChildren(...stage.childNodes)
+      })
       if (focused >= 0) el.querySelectorAll<HTMLElement>(controls)[focused]?.focus({ preventScroll: true })
       mounted.drawn = { ...next, cancel }
     }).catch(() => {
