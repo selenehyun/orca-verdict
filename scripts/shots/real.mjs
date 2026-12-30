@@ -10092,6 +10092,29 @@ if (process.argv[5] === 'answer-place') {
   await sleep(500)
   assert.equal(await ev('window.__bubbles'), 0, 'an answer read in the card gets no bubble later')
 
+  // With the card read to its end, `?` shows its box whole with nothing typed, and the first press of a choice asks.
+  if (!process.env.TRACE) {
+    const body = `document.querySelector('.card .card-body')`
+    await show(fourth)
+    await ev(`document.activeElement.blur(); ${body}.scrollTop = 1e6`)
+    await sleep(300)
+    const read = await ev(`${body}.scrollTop`)
+    assert.ok(read > 150, `the card is long enough to scroll its question box away: ${read}`)
+    const asked = await ev(`document.querySelectorAll('.card .question-response').length`)
+    await key('?', 'Slash', 8)
+    await until(`document.activeElement.matches('.ask-more textarea')`, 'the question box opens')
+    await sleep(500)
+    const at = await ev(`(() => { const box = document.querySelector('.ask-more').getBoundingClientRect(), view = ${body}.getBoundingClientRect(); return [box.top - view.top, view.bottom - box.bottom].map(Math.round) })()`)
+    await shot('box')
+    assert.ok(at[0] >= 0 && at[1] >= 0, `the question box is in view in the card: ${at}`)
+    await key('1', 'Digit1')
+    await until(`document.querySelectorAll('.card .question-response').length > ${asked}`, 'the first press asks')
+    const chosen = await ev(`[...document.querySelectorAll('.card .question-response')].at(-1).dataset.question`)
+    await show(chosen)
+    await reply(chosen)
+    await until(landed(chosen), 'its answer lands')
+  }
+
   // 4. Under the finish dialog: nothing until it closes, then the card alone.
   const fifth = await ask('대화상자를 연 동안 온 답인가요?')
   await show(fifth)
