@@ -13598,6 +13598,28 @@ if (process.argv[5] === 'gh') {
     for (const index of [2, 4]) assert.equal(menu.traces[index][1][4], true, 'Space and Enter open on the first choice')
     for (const index of [1, 3, 5]) assert.deepEqual(menu.traces[index][1].slice(0, 2), ['설명 2개', false])
     assert.equal(await ev(`!!document.querySelector('${picker}')`), false)
+    if (!process.env.TRACE) {
+      const agentWrite = (step) => ev(`(() => {
+        const r = JSON.parse(window.__text)
+        r.notes = [{ id: 'agent-note', file: r.files[0].path, line: 1, text: 'Agent note ${step}', at: '2026-12-30T00:00:00Z' }]
+        if (${step} === 3) r.selectionExplanations.pop()
+        window.__replace(JSON.stringify(r))
+      })()`)
+      await press(stack)
+      await ev(`window.__pickerBeforeWrite = document.querySelector('${picker}'); window.__choiceBeforeWrite = [...window.__pickerBeforeWrite.querySelectorAll('.selection-mark-choice')].at(-1); window.__choiceBeforeWrite.focus()`)
+      assert.equal(await ev('document.activeElement === window.__choiceBeforeWrite'), true, 'the second choice has focus before the write')
+      await agentWrite(1)
+      await wait(`document.querySelector('.diff').textContent.includes('Agent note 1')`)
+      assert.deepEqual(await ev(`[window.__pickerBeforeWrite.isConnected, !!document.querySelector('${picker}'), document.activeElement === window.__choiceBeforeWrite]`), [true, true, true], 'an agent write keeps the picker and its focused choice')
+      await key('Escape', 'Escape')
+      await agentWrite(2)
+      await wait(`document.querySelector('.diff').textContent.includes('Agent note 2')`)
+      assert.equal(await ev(`!!document.querySelector('${picker}')`), false, 'the person closed the picker')
+      await press(stack)
+      await agentWrite(3)
+      await wait(`document.querySelector('.diff').textContent.includes('Agent note 3') && !document.querySelector('${stack}')`)
+      assert.equal(await ev(`!!document.querySelector('${picker}')`), false, 'the group left the review')
+    }
     const points = await wait(`(() => {
       const row = [...document.querySelectorAll('.editor.modified .view-line')].find(e => e.textContent.replaceAll('\\u00a0', ' ').includes('let x = 1'))
       const b = row?.firstElementChild?.getBoundingClientRect()
@@ -19272,6 +19294,27 @@ if (process.argv[5] === 'gh') {
     const times = (sel) => ev(`[...document.querySelectorAll('${sel} time')].map(e => e.textContent)`)
     const en = process.env.LOC === 'en'
     await wait(`!!document.querySelector('${open} time')`)
+    if (!process.env.TRACE) {
+      const detail = `${open} .gh-c > details`
+      await ev(`window.__gh.threads().find(t => 'ght-' + t.id === '${open.slice(1)}').comments[0].hidden = 'OUTDATED'; document.querySelector('[data-anchor="btn.ghRefresh"]').click()`)
+      await wait(`document.querySelector('${detail}')`)
+      const agentWrite = async (step) => {
+        await ev(`(() => {
+          const r = JSON.parse(window.__text)
+          r.notes = [{ id: 'agent-note', file: 'src/cart.ts', line: 11, text: 'Agent note ${step}', at: '2026-12-30T00:00:00Z' }]
+          window.__replace(JSON.stringify(r))
+        })()`)
+        await wait(`document.querySelector('.diff').textContent.includes('Agent note ${step}')`)
+      }
+      await press(`${detail} > summary`)
+      await agentWrite(1)
+      assert.equal(await ev(`document.querySelector('${detail}').open`), true, 'an agent write keeps the hidden comment open')
+      await press(`${detail} > summary`)
+      await agentWrite(2)
+      assert.equal(await ev(`document.querySelector('${detail}').open`), false, 'the person folded the comment')
+      await ev(`(() => { const r = JSON.parse(window.__text); r.notes = []; window.__replace(JSON.stringify(r)); delete window.__gh.threads().find(t => 'ght-' + t.id === '${open.slice(1)}').comments[0].hidden; document.querySelector('[data-anchor="btn.ghRefresh"]').click() })()`)
+      await wait(`!document.querySelector('${detail}')`)
+    }
     // Seeded ages in one open thread: another year, 3 days, 5 minutes, a clock 2 minutes ahead, and no time at all.
     await ev(`(() => {
       const [old, thread] = window.__gh.threads(), first = thread.comments[0]
