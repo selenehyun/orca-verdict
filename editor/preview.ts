@@ -20,7 +20,7 @@ export function previewReview(next: Review) {
   eligible = new Set(next.files.map(({ path }) => path).filter((path) => /\.(?:md|markdown)$/i.test(path) || (page && isPage(path))))
 }
 
-// One first build at a time: switching a review to Preview can open many pages in one draw.
+// Shift switching starts one new HTML preview at a time.
 export type PreviewBatch = { first: string; tail: Promise<void> }
 
 const isPage = (path: string) => /\.html?$/i.test(path)
@@ -97,8 +97,6 @@ export function mountPreview(on: Mounted | undefined, beside: HTMLElement, revie
       const stage = h('div')
       await drawMarkdownPreview(stage, signal, review, file, next.before, next.after)
       if (signal.aborted) return
-      const scroller = el.closest('.diff')
-      const top = scroller?.scrollTop
       const controls = 'a, button, [tabindex]'
       const focused = sameText ? [...el.querySelectorAll(controls)].indexOf(document.activeElement!) : -1
       if (sameText) {
@@ -109,8 +107,7 @@ export function mountPreview(on: Mounted | undefined, beside: HTMLElement, revie
         })
       }
       was?.cancel.abort()
-      el.replaceChildren(...stage.childNodes)
-      if (scroller && top !== undefined) scroller.scrollTop = top
+      keepRead(() => el.replaceChildren(...stage.childNodes))
       if (focused >= 0) el.querySelectorAll<HTMLElement>(controls)[focused]?.focus({ preventScroll: true })
       mounted.drawn = { ...next, cancel }
     }).catch(() => {

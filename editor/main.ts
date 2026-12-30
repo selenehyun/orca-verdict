@@ -1478,6 +1478,7 @@ const early = new Map<string, boolean>()
 const answered = () => hub.answered()
 export function foldFile(path: string, fold: boolean) {
   if (!review) return
+  if (fold && restore?.waiting) endRestore()
   if (!answered()) early.set(path, !fold)
   settleUntil = 0 // the person acts here: the opening's settling is over
   beforeViewed.delete(path)
@@ -1887,6 +1888,7 @@ function fileScrollTop(section: HTMLElement) {
 function scrollFile(path: string, far: boolean) {
   const s = sections.get(path)
   if (!s) return
+  if (restore?.waiting) endRestore()
   if (far && glideFar(() => fileScrollTop(s.section), () => markPlace(s.head))) return
   s.section.scrollIntoView({ block: 'start', behavior: scrollBehavior() })
 }
@@ -3653,6 +3655,7 @@ function revealDiffZone(path: string, target: () => HTMLElement | null, height: 
   requestAnimationFrame(reveal)
 }
 function revealTarget(ref: AnchorRef, mark = false, row = false, far = false) {
+  if (restore?.waiting) endRestore()
   if (ref.kind === 'element') {
     const el = document.querySelector(`[data-anchor="${CSS.escape(ref.id)}"]`)
     if (!el) return
