@@ -682,10 +682,49 @@ if (process.argv[5] === 'pr-launcher') {
         return { agents: [{ id: 'claude', name: 'Claude', default: true }], choice: choice ?? { id: 'claude', model: model.id } }
       }
     })()`
+    // A redraw while a syllable is composed: the field, its text and the caret stay.
+    const written = () => ev(`(() => { const i = document.activeElement; return [i === window.__field, i.value, i.selectionStart, document.querySelector('.gh-preview').textContent] })()`)
+    await ev(`(() => { window.__launcherReads.length = 0; (window.__field = document.querySelector('.gh-url')).focus() })()`)
+    await key('Escape', 'Escape')
+    await cdp('Input.insertText', { text: url })
+    await wait('window.__launcherReads.length === 1')
+    for (const text of ['ㅎ', '하', '한']) {
+      await cdp('Input.imeSetComposition', { text, selectionStart: 1, selectionEnd: 1 })
+      assert.deepEqual((await written()).slice(0, 3), [true, url + text, url.length + 1], 'the redraw leaves what is being composed')
+    }
+    await cdp('Input.insertText', { text: '한' })
+    const [, , , problem] = await written()
+    await ev(`window.__launcherReads[0].done(${JSON.stringify(info)})`)
+    await sleep(50)
+    assert.deepEqual(await written(), [true, url + '한', url.length + 1, problem], 'the late answer changes nothing')
+    // While it is on its way, neither Enter nor the button sends it again.
+    await ev(`(window.__sent = 0, window.__handlers['gh.openPr'] = () => new Promise((done) => { window.__sent++; window.__opened = done }))`)
+    await key('Escape', 'Escape')
+    await cdp('Input.insertText', { text: url })
+    await wait('window.__launcherReads.length === 2')
+    await ev(`window.__launcherReads[1].done(${JSON.stringify(info)})`)
+    await wait("document.querySelector('.gh-preview').textContent.includes('Seeded PR')")
+    await key('Enter', 'Enter')
+    await wait('window.__sent === 1')
+    await key('Enter', 'Enter')
+    await ev("document.querySelectorAll('.gh-actions button').forEach((b) => b.click())")
+    await sleep(50)
+    assert.deepEqual([await ev('window.__sent'), (await written()).slice(0, 2)], [1, [true, url]])
     await ev(seedPicker)
     const sample = readFileSync(join(here, 'sample' + REVIEW_EXT), 'utf8')
     await wait("!!document.querySelector('.gh-open')")
-    await ev(`window.__replace(${JSON.stringify(sample)})`)
+    // The answer comes after a review took the form's place, while that is still read: the form does not come back.
+    await ev(`(() => {
+      const peek = window.__handlers['agent.peek']
+      window.__releaseReview = undefined
+      window.__handlers['agent.peek'] = async (input) => { await new Promise((go) => { window.__releaseReview = go }); return peek?.(input) }
+      window.__replace(${JSON.stringify(sample)})
+    })()`)
+    await wait('!!window.__releaseReview')
+    await ev(`window.__opened({ file: 'opened' + ${JSON.stringify(REVIEW_EXT)} })`)
+    await sleep(100)
+    assert.deepEqual(await ev("['.gh-modal', '.gh-modal *'].map((x) => !!document.querySelector(x))"), [true, false], 'a late answer does not draw the form again')
+    await ev('window.__releaseReview()')
     await wait("!!document.querySelector('.agent-picker-toggle:not(:disabled)')")
     const toggle = await ev(`(() => {
       const r = document.querySelector('.agent-picker-toggle').getBoundingClientRect()

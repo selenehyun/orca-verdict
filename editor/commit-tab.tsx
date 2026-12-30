@@ -14,7 +14,8 @@ import { announce, avatarEl } from './github'
 import { Icon } from './icons'
 import { CommitHead, type Lines, readLines, rowsOf, subjectOf } from './line-history'
 import { frameRequest, onFrame, whole, why } from './pending'
-import { Btn, drawOver, Own } from './ui'
+import { drawSlot } from './review-root'
+import { Btn, Own } from './ui'
 
 /** Under this the two sides are one below the other, as in the review (main.ts splitRoom). The CSS has it too. */
 const SPLIT_ROOM = 720
@@ -372,7 +373,7 @@ const Side = ({ name, side, other }: { name: string; side: HistorySide; other: H
   {'why' in side && side.why === 'none' ? <span>{t('history.noFile')}</span> : side.path !== other.path && <span className="where" title={side.path}>{side.path}</span>}
 </div>
 /** For main.ts too: another language, theme or font. */
-export const drawTab = () => void (text !== undefined && drawOver(root, win ? <Commit w={win} /> : <div className="hw-none">
+export const drawTab = () => void (text !== undefined && drawSlot(root, win ? <Commit w={win} /> : <div className="hw-none">
   <p className="gh-hint" role={failure ? 'alert' : 'status'}>{failure || t('history.fileReading')}</p>
   {failure && <Btn className="btn sm" onClick={again}>{t('action.retry')}</Btn>}
 </div>))
