@@ -31,7 +31,7 @@ export async function answering({ ev, wait, logs, head, base }) {
       const ask = { name, input, at: performance.now(), open: true }
       __asked.push(ask)
       const engine = Promise.withResolvers()
-      window.__trace?.outside(engine.promise)
+      window.__trace?.outside?.(engine.promise)
       options?.signal?.addEventListener('abort', () => { ask.aborted = true })
       return new Promise((done, fail) => {
         options?.signal?.addEventListener('abort', () => (ask.open = false, fail(new Error('aborted'))))
