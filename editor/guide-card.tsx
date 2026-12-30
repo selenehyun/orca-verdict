@@ -9,9 +9,15 @@ export function GuideCard({ rect, title = t('order.startTitle'), text = t('order
   const left = Math.max(12, Math.min(rect.left, innerWidth - width - 12))
   const arrow = Math.max(14, Math.min(rect.left + rect.width / 2 - left, width - 14))
   const above = step !== undefined && innerHeight - rect.bottom < 160
-  const below = step === 1 ? Math.max(rect.bottom, document.querySelector('.top')?.getBoundingClientRect().bottom ?? 0) : rect.bottom
+  const header = step === 1 ? document.querySelector('header.top') : null
+  const below = Math.max(rect.bottom, header?.getBoundingClientRect().bottom ?? 0)
+  // Header padding leaves the arrow pointing at the list. Controls on a later row would intercept it.
+  const detached = !!header && Array.from(header.querySelectorAll('button')).some((button) => {
+    const row = button.getBoundingClientRect()
+    return row.height > 0 && row.top >= rect.bottom && row.bottom <= below
+  })
   const style = { left, ...(above ? { bottom: innerHeight - rect.top + 10 } : { top: below + 10 }), width, '--guide-arrow': `${arrow}px` }
-  return <aside className="feature-guide" data-above={above || undefined} data-detached={below > rect.bottom || undefined} data-first-step={step} style={style} aria-label={title}>
+  return <aside className="feature-guide" data-above={above || undefined} data-detached={detached || undefined} data-first-step={step} style={style} aria-label={title}>
     <strong>{title}</strong>
     <p>{text}</p>
     {step !== undefined && <footer><span>{step}/3</span><button className="btn sm primary" type="button" onClick={next ?? close}>{t(next ? 'first.next' : 'action.close')}</button></footer>}

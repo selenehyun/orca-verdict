@@ -147,9 +147,8 @@ export function uncaptioned(cues: Pick<Cue, 'form' | 'target' | 'text'>[], i: nu
   return next?.form === 'label' && anchorKey(next.target) === anchorKey(c.target) ? null : `a ${c.form} needs text (why this area) or a label on the same target right after it`
 }
 
-/** The design's order: user input (not a cue) > evidence off-screen > hesitation hint >
- *  recap > idle. The  answer to what the person just selected is their input's own response: it outranks both (the
- *  playing walkthrough label pauses and comes back after it, see CueEngine). */
+/** The order is selection answer > walkthrough > off-screen evidence > hesitation hint > recap > idle.
+ *  A walkthrough label pauses for a selection answer and comes back after it (see CueEngine). */
 export const PRIORITY = { answer: 90, walk: 70, offscreen: 60, done: 50, hint: 40, rest: 30, recap: 20, move: 10, idle: 0 } as const
 
 export const TEXT_MAX = 90

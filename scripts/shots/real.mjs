@@ -2295,14 +2295,29 @@ if (process.argv[5] === 'first-guide') {
   const fits = () => ev(`(() => { const r = document.querySelector('${mark}').getBoundingClientRect(); return r.width === Math.min(320, innerWidth - 24) && r.left >= 12 && r.right <= innerWidth - 12 && r.top >= 0 && r.bottom <= innerHeight })()`)
   const next = `${mark} footer button`
   assert.equal(await fits(), true)
-  if (width === 320) {
-    const correctlyPointed = await ev(`(() => {
+  const arrow = () => ev(`(() => {
       const card = document.querySelector('${mark}')
       const target = document.querySelector('[data-anchor="header.list"]').getBoundingClientRect()
-      return card.getBoundingClientRect().top - target.bottom <= 10 || getComputedStyle(card, '::before').display === 'none'
-    })()`)
-    assert.ok(correctlyPointed, 'the arrow does not point at a different header row')
+      return { buttonBottom: target.bottom, headerBottom: document.querySelector('header.top').getBoundingClientRect().bottom,
+        cardTop: card.getBoundingClientRect().top, shown: getComputedStyle(card, '::before').display !== 'none' }
+  })()`)
+  if (process.argv[6] === 'arrows') {
+    await until("!!document.querySelector('[data-anchor=\"btn.ghSubmit\"]')")
+    for (const [w, want] of [[700, false], [1200, true], [1500, true], [320, false]]) {
+      await cdp('Emulation.setDeviceMetricsOverride', { width: w, height: 900, deviceScaleFactor: 1, mobile: false })
+      await sleep(200)
+      if (!await ev("document.body.classList.contains('list-collapsed')")) await key('b', 'KeyB')
+      await until(`${step} === 1 && document.body.classList.contains('list-collapsed')`)
+      await sleep(200)
+      const state = await arrow()
+      console.log(w, state)
+      assert.equal(state.shown, want, `the arrow at ${w}px follows the header rows`)
+    }
+    assert.deepEqual(logs.filter((line) => line.startsWith('EXC ')), [])
+    console.log('PASS first-guide arrows')
+    process.exit(0)
   }
+  if (width === 320 || width === 1200) assert.equal((await arrow()).shown, width === 1200, 'the arrow is visible only beside its target')
   await shot(1)
   if (process.argv[6] === 'agent') {
     for (let i = 0; i < 80 && !logs.some((line) => line.endsWith('start-card-guide')); i++) await sleep(100)
