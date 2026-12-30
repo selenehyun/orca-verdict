@@ -662,7 +662,7 @@ test('only a proven failure of the installed server offers a download, and one t
   const sha256 = createHash('sha256').update(packed).digest('hex')
   const works = async () => ({ name: 'shared-tsserver', protocol: 1, version: '1.2.3' })
   const fails = (error) => async () => { throw Object.assign(new Error('version check'), error) }
-  const exited = fails({ code: 1, killed: false, signal: null })
+  const exited = fails({ code: 1, killed: false })
   let answer, online = false, requests = 0
   const release = sharedServerRelease({
     directory: join(root, 'tsd'), platform: 'linux', arch: 'x64', global: () => launcher,
@@ -676,7 +676,7 @@ test('only a proven failure of the installed server offers a download, and one t
   }
   const ready = { state: 'ready', version: '1.2.3', installed: true }
   const uncertain = [
-    fails({ code: null, killed: true, signal: 'SIGTERM' }), fails({ code: 143, killed: true, signal: null }),
+    fails({ code: null, killed: true }), fails({ code: 143, killed: true }),
     fails({ code: 'EAGAIN', syscall: 'spawn shared-tsserver' }), fails({ code: 'EMFILE', syscall: 'spawn shared-tsserver' })
   ]
   for (const failure of uncertain) {
