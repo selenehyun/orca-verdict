@@ -446,6 +446,8 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
     await wait(`document.querySelector('${call}')`)
     await sleep(400)
   }
+  /** The editor draws a scroll of the page one frame later: until then its lines are measured where they no longer are. */
+  const drawn = () => ev('new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))')
   const press = async (key, code, windowsVirtualKeyCode, modifiers = 0) => { for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key, code, windowsVirtualKeyCode, modifiers }) }
   const asked = async (from, to) => {
     await wait(`[...document.querySelectorAll('.gh-compose .gh-where')].some((x) => /\\b${from}\\b.*\\b${to}\\b/.test(x.textContent))`)
@@ -506,6 +508,7 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
       const d = document.querySelector('main.diff'), box = d.getBoundingClientRect(), row = document.querySelector('${body}').getBoundingClientRect()
       d.scrollTop += ${key === 'ArrowDown'} ? row.top - Math.min(box.bottom, innerHeight) + 50 : row.bottom - box.top - document.querySelector('.file-head').offsetHeight - 50
     })()`)
+    await drawn()
     await click(...await point(key === 'ArrowDown' ? 'export function schedule' : 'queue(invoice.email, text, early)', false, side, true))
     if (late) await ev('__late(true)')
     for (let i = 0; i < 4; i++) { await press(key, key, code, 8); await sleep(35) }
@@ -529,6 +532,7 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
   await cdp('Emulation.setDeviceMetricsOverride', { width: await ev('innerWidth'), height: 420, deviceScaleFactor: 1, mobile: false })
   await sleep(300)
   await ev(`(() => { const d = document.querySelector('main.diff'); d.scrollTop += document.querySelector('${body}').getBoundingClientRect().bottom - d.getBoundingClientRect().top })()`)
+  await drawn()
   await click(...await point("log('close'", false, 'modified', true))
   await sleep(300)
   const read = (await point("log('close'"))[1]
