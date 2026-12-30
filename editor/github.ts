@@ -43,7 +43,7 @@ import { answerAgentId, type AnswerAgentId, type ExplainRequest, fileStatus, typ
 export { active, askBoxes, avatarEl, busy, cards, checkoutFailure, choose, desk, draftOf, fullTime, ghMark, hasCheckout, host, hover, lineLabel, load, loadSource, r, remote, reveal, showBox, stateLabel, takesMore, threadContext, write }
 /** The same for questions.tsx. */
 export { askContext, askTitle, askTurn, asksHere, behaviorContext, behaviorTitle, canComment, changeCards, changeState, type Composer, composerKey, displayAgent, drop, dropSent, earlier, EARLIER_ROOM, fileDiff, isAsking, keepView, loadHere, moreId, nextOrder, noteId, placeOf, prepareChange, putBack, replyAsk, saidIn, session, sessionReady, showDelivery, startAsk, turnSources, unplace }
-export type BehaviorPlace = { path: string; line: number; side: 'old' | 'new'; text: string; open: boolean }
+export type BehaviorPlace = { path: string; line: number; side: 'old' | 'new'; text: string; before: string; after: string; open: boolean }
 export type HubHost = {
   review(): Review | undefined
   where(): { workspacePath?: string }

@@ -1656,6 +1656,34 @@ if (process.argv[5] === 'changed-behavior') {
   assert.equal(await position(), scroll)
   assert.equal(await ev("document.querySelector('[data-anchor=\"tab.findings\"]').textContent"), before)
   assert.equal(await ev("document.querySelectorAll('.changed-behavior-row').length"), ['ask-twins', 'column'].includes(scenario) ? 2 : 1)
+  if (scenario === 'note') {
+    const note = '.changed-behavior-box'
+    await key('Escape', 'Escape')
+    await key('j', 'KeyJ')
+    await wait(`!!document.querySelector('${note}')`)
+    await sleep(350)
+    const shot = async (width) => writeFileSync(join(OUT, `behavior-note-${width}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
+    await shot(1200)
+    const rows = () => ev(`[...document.querySelectorAll('${note} .behavior-change')].map((row) =>
+      [row.querySelector('[aria-hidden="true"]').textContent, row.lastElementChild.textContent])`)
+    const expected = [['−', 'TEN 할인 후 금액이 음수가 될 수 있었어요.'], ['+', 'TEN 할인 후 금액은 0 밑으로 내려가지 않아요.']]
+    assert.deepEqual(await rows(), expected)
+    assert.equal(await ev(`new Set([...document.querySelectorAll('${note} .behavior-change b')].map((label) =>
+      label.checkVisibility() && label.textContent.trim()).filter(Boolean)).size`), 2, 'both sides have distinct visible labels')
+    const fits = () => ev(`(() => {
+      const note = document.querySelector('${note}'), host = note.closest('.host')
+      const box = note.getBoundingClientRect(), edge = host.querySelector('.editor.modified .monaco-scrollable-element').getBoundingClientRect()
+      return note.dataset.side === 'new' && Math.abs(box.left - edge.left) <= 1 && box.right <= edge.right + 1
+        && [...note.querySelectorAll('.behavior-change')].every((row) => row.scrollWidth <= row.clientWidth)
+    })()`)
+    assert.equal(await fits(), true, 'note stays within the new side in Split')
+    await cdp('Emulation.setDeviceMetricsOverride', { width: 320, height: 900, deviceScaleFactor: 1, mobile: false })
+    await wait(`document.querySelector('${note}')?.closest('.host').style.getPropertyValue('--new-x') === '0px'`)
+    assert.deepEqual(await rows(), expected)
+    assert.equal(await fits(), true, 'both rows fit when Split collapses at 320px')
+    await shot(320)
+    finish()
+  }
   if (scenario === 'on' && process.argv[3] === 'sandbox-pr1-finding') {
     await wait(shown)
     await ev('document.activeElement.blur()')
@@ -1750,6 +1778,7 @@ if (process.argv[5] === 'changed-behavior') {
   if (scenario === 'delete') {
     assert.equal(await ev("document.querySelector('.changed-behavior-box').dataset.side"), 'old')
     assert.equal(await ev("document.querySelector('.changed-behavior-box').dataset.line"), '13')
+    assert.deepEqual(await ev("[...document.querySelectorAll('.changed-behavior-box .behavior-change > span:first-child')].map((el) => el.textContent)"), ['−'])
   }
   // The open note's 질문: its box, the card that takes its place, and how both outlive what is around them.
   if (scenario.startsWith('ask')) {

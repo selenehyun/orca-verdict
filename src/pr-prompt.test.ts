@@ -4,7 +4,7 @@ import { assert, test } from 'orca/testing'
 import { PLAN_SCHEMA } from './cursor/cue'
 import { startKey } from './cursor/pr-signals'
 import { cliArgs, systemPrompt, type ReviewBrief } from './director'
-import { prDigest, fenceFiles, fenceUntrusted, fitCode, intentText, PR_BODY_MAX, PR_SCHEMA, behaviorAnchor, prBriefOf, prChecksOf, systemPromptPr, validateChecks, validateWarm, type PrBrief } from './pr-digest'
+import { prDigest, fenceFiles, fenceUntrusted, fitCode, intentText, PR_BODY_MAX, PR_SCHEMA, behaviorAnchor, behaviorCacheKey, prBriefOf, prChecksOf, systemPromptPr, validateChecks, validateWarm, type PrBrief } from './pr-digest'
 
 const pr = {
   url: 'https://github.com/o/r/pull/7',
@@ -215,7 +215,7 @@ test('semantic checks keep three exact changed quotes and may stay empty', () =>
       { type: 'add' as const, text: '  next result' }] }]
   }))
   const { hunks } = prChecksOf(files)
-  const check = (hunk: string, basis = '  next result') => ({ hunk, basis, text: 'Check the fallback' })
+  const check = (hunk: string, basis = '  next result') => ({ hunk, basis, text: 'Check the fallback', before: 'The request failed.', after: 'The request uses a fallback.' })
   const raw = { checks: [
     check('unknown.ts#0'), check('a.ts#0', '  context'), check('a.ts#0', 'invented'),
     check('a.ts#0', 'next result'), check('a.ts#0'), check('a.ts#0'), check('b.ts#0'), check('c.ts#0'), check('d.ts#0')
@@ -224,9 +224,27 @@ test('semantic checks keep three exact changed quotes and may stay empty', () =>
   assert.deepEqual(validateChecks({ checks: [] }, hunks), [])
 })
 
+test('one-sided changes keep their content, and old or malformed suggestions drop out', () => {
+  const hunks = [{ hunk: 'a.ts#0', header: '@@ -4 +4 @@', lines: [['+', '  log()'] as [string, string]] }]
+  const base = { hunk: 'a.ts#0', basis: '  log()', text: 'The call is now logged.' }
+  const check = { ...base, before: '', after: 'The call is logged.' }
+  assert.deepEqual(validateChecks({ checks: [{ ...check, before: '  ', after: ' The call is logged.\n' }] }, hunks), [check])
+  for (const invalid of [base, { ...base, after: check.after }, { ...base, before: 'Was logged.' }, { ...check, after: ' ' },
+    { ...check, before: 'a'.repeat(101) }, { ...check, after: 'a'.repeat(101) }, { ...check, text: 'a'.repeat(101) }]) {
+    assert.deepEqual(validateChecks({ checks: [invalid] }, hunks), [])
+  }
+})
+
+test('the current cache lookup misses a stored suggestion with only the old sentence', async () => {
+  const store = new Map([['changed-behavior:v2:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08', [
+    { hunk: 'a.ts#0', basis: '  log()', text: 'The call is now logged.' }
+  ]]])
+  assert.equal(store.get(await behaviorCacheKey('test')), undefined)
+})
+
 test('a pure deletion keeps its exact old-side anchor', () => {
   const files = [{ path: 'a.ts', hunks: [{ header: '@@ -4 +3,0 @@', lines: [{ type: 'del' as const, oldNo: 4, text: '  audit()' }] }] }]
-  const check = { hunk: 'a.ts#0', basis: '  audit()', text: 'Previously audited every call; now skips that step.' }
+  const check = { hunk: 'a.ts#0', basis: '  audit()', text: 'Previously audited every call; now skips that step.', before: 'Audited every call.', after: '' }
   assert.deepEqual(validateChecks({ checks: [check] }, prChecksOf(files).hunks), [check])
   assert.deepEqual(behaviorAnchor(files, check), { path: 'a.ts', line: 4, side: 'old' })
 })

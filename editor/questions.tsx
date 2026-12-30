@@ -9,6 +9,7 @@ import { codeOf, t, text as textOf } from '../src/i18n'
 import { nameOf } from '../src/merge'
 import { agentWho, answerAgentName, answerMarkdown, answerPlaces, askBoxes, askContext, askMark, askTitle, askTurn, asksHere, behaviorContext, behaviorId, type BehaviorPlace, behaviorTitle, busy, canComment, changeCards, changeState, type Composer, composerKey, desk, displayAgent, draftOf, drop, dropSent, earlier, EARLIER_ROOM, elapsed, fileDiff, focusAnchor, focusOn, ghMark, host, isAsking, keepView, load, loadHere, LONG, moreId, nextOrder, noteId, placeOf, prepareChange, putBack, r, replyAsk, saidIn, session, sessionReady, showBox, showDelivery, startAsk, takesMore, threads, turnSources, unplace, write } from './github'
 import { Icon } from './icons'
+import { BehaviorChange } from './behavior-change'
 import { focusTerminal, sent as sentToWorker, tab, why } from './pending'
 import { Btn, BusyBtn, Own, type ReactElement, type ReactNode, TextBox } from './ui'
 
@@ -78,7 +79,7 @@ function BehaviorNote({ p }: { p: BehaviorPlace }) {
         <strong>{title}</strong><span className="spacer" />
         <Btn className="btn sm" title={t('behavior.ask')} aria-expanded={asking} data-anchor={`ask:${id}`} onClick={toggle}>{t('agent.ask')}</Btn>
       </header>
-      <div>{p.text}</div>
+      <BehaviorChange before={p.before} after={p.after} />
       {asking && <AskBox id={id} placeholder={t('behavior.ask')} about={about} onEscape={toggle} />}
     </section>
   )

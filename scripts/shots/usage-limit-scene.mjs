@@ -39,7 +39,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', (l
     const { hunks } = JSON.parse(prompt.slice(prompt.indexOf('\\n') + 1))
     const h = hunks[0]
     const basis = h.lines.find(([mark]) => mark !== ' ')[1]
-    console.log(JSON.stringify({ type: 'result', structured_output: { checks: [{ hunk: h.hunk, basis, text: 'Retry now stops at zero.' }] } }))
+    console.log(JSON.stringify({ type: 'result', structured_output: { checks: [{ hunk: h.hunk, basis, text: 'Retry now stops at zero.', before: 'Retry continued below zero.', after: 'Retry stops at zero.' }] } }))
     return
   }
   const limited = mode === 'limit' || (mode === 'selection' && selected)

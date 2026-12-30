@@ -14,7 +14,7 @@ import type { AnchorRef } from '../src/cursor/cue'
 import { invite } from './invite'
 import { mountReviewOrder } from './order'
 import { inviteRoom, mountPanel } from './panel/panel'
-import { announce, announceDrawn, awayDue, behaviorId, closeCodeQuestion, closeOpenForm, focusAnchor, focusSoon, keepOn, mountGithub, tickCommentTimes, refreshWelcomeKeys } from './github'
+import { announce, announceDrawn, awayDue, behaviorId, type BehaviorPlace, closeCodeQuestion, closeOpenForm, focusAnchor, focusSoon, keepOn, mountGithub, tickCommentTimes, refreshWelcomeKeys } from './github'
 import { mountSkills } from './skills'
 import { openKeys } from './keys'
 import { openCursorSettings } from './cursor-settings'
@@ -766,7 +766,7 @@ let onFile = false
 let returned = false
 /** Where J, K and the next one go on from: on such a file, the finding shown before it. */
 const lastId = () => currentId ?? prefs.lastFocused
-type Behavior = { path: string; line: number; side: 'old' | 'new'; text: string }
+type Behavior = Omit<BehaviorPlace, 'open'>
 let behavior: { review: Review; checks: PrCheck[]; reason?: string } | undefined
 export let pickedBehavior: Behavior | undefined
 const currentBehavior = () => review && behavior && sameReview(review, behavior.review) && review.github?.headSha === behavior.review.github?.headSha ? behavior : undefined
@@ -774,7 +774,8 @@ export function changedPlaces(): Behavior[] {
   return (currentBehavior()?.checks ?? []).flatMap((check) => {
     const at = behaviorAnchor(review!.files, check)
     if (!at || (at.side === 'new' && review!.findings.some((x) => x.file === at.path && at.line >= x.line && at.line <= (x.endLine ?? x.line)))) return []
-    return [{ ...at, text: check.text }]
+    const { text, before, after } = check
+    return [{ ...at, text, before, after }]
   })
 }
 const sameBehavior = (a: Behavior | undefined, b: Behavior) => a?.path === b.path && a.line === b.line && a.side === b.side
