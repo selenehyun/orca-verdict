@@ -1769,6 +1769,7 @@ function placeZones(s: Section, path: string, r: Review) {
   const cardId = current()?.file === path ? `card-${currentId}` : undefined
   const oldBody = cardId ? document.getElementById(cardId)?.querySelector('.card-body') : undefined
   const cardScroll = oldBody?.scrollTop ?? 0
+  const asking = oldBody?.contains(document.activeElement) && document.activeElement!.closest('.ask-more')
   // Keep the answer visible when the reviewer is already reading the waiting row at the bottom.
   const waitingAtEnd = oldBody && oldBody.scrollHeight - oldBody.clientHeight - cardScroll < 2
     ? oldBody.querySelector<HTMLElement>('.thread .question-response:last-child:has(.question-elapsed)')?.dataset.question
@@ -1921,6 +1922,13 @@ function placeZones(s: Section, path: string, r: Review) {
     const body = document.getElementById(cardId)?.querySelector('.card-body')
     if (!body) return
     body.scrollTop = cardScroll
+    // A box opened by this draw is shown whole. One that had the focus before stays where the person scrolled it.
+    const opened = !asking && body.contains(document.activeElement) && document.activeElement!.closest('.ask-more')
+    if (opened) {
+      const at = opened.getBoundingClientRect(), view = body.getBoundingClientRect()
+      body.scrollTop += Math.min(at.top - view.top, Math.max(0, at.bottom - view.bottom))
+      return
+    }
     const answer = waitingAtEnd && body.querySelector(`.question-response[data-question="${CSS.escape(waitingAtEnd)}"] .answer-text`)
     if (!answer) return
     const box = body.getBoundingClientRect(), text = answer.getBoundingClientRect()
