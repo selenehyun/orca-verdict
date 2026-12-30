@@ -514,13 +514,13 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
     }
   })
   const shared = sharedTypeScript(life, (reason) => orca.log(`symbols shared fallback: ${reason}`), release)
-  const syncServer = async (notice?: 'settings' | 'panel') => {
-    const reading = ++settingSync
+  const syncServer = async (changed = false) => {
+    const reading = settingSync
     const wasOn = wantsServer === true || release.enabled()
     const value = await readServerSetting(() => reading === settingSync)
     if (value === true) {
       if (!release.enabled() && (await release.action('restore')).state === 'ready') shared?.warm()
-    } else if (value === false && notice !== 'panel' && (notice === 'settings' || wasOn)) {
+    } else if (value === false && (changed || wasOn)) {
       shared?.disable()
       release.stop()
       await release.action('off', undefined, async () => await readServerSetting() === false)
@@ -528,9 +528,14 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
   }
   const watched = orca.settings.onDidChange(({ key }) => {
     if (key !== 'symbolServerBeta') return
-    const savedOff = panelOffNotice
-    panelOffNotice = false
-    return syncServer(savedOff ? 'panel' : 'settings').catch(() => {})
+    settingSync++
+    if (panelOffNotice) {
+      panelOffNotice = false
+      wantsServer = false
+      release.stop()
+      return
+    }
+    return syncServer(true).catch(() => {})
   })
   void syncServer().catch(() => {})
   void release.tick().catch(() => {})
