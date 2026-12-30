@@ -13,6 +13,7 @@ import type { CodeView } from './cursor/anchors'
 import type { AnchorRef } from '../src/cursor/cue'
 import { invite } from './invite'
 import { mountReviewOrder } from './order'
+import type { FeatureGuide } from '../src/guide'
 import { mountGuide } from './guide'
 import { inviteRoom, mountPanel } from './panel/panel'
 import { announce, announceDrawn, awayDue, behaviorId, type BehaviorPlace, closeCodeQuestion, closeOpenForm, focusAnchor, focusSoon, keepOn, mountGithub, tickCommentTimes, refreshWelcomeKeys } from './github'
@@ -1632,9 +1633,13 @@ export const readingOrder = mountReviewOrder(orderSlot, {
     savePrefs()
   }
 })
+export const offerFeatureGuide = (id: FeatureGuide, rect: () => DOMRect | undefined) => guide.offer(id, rect)
+export const usedFeatureGuide = (id: FeatureGuide) => guide.used(id)
 const guideSlot = h('div', { class: 'feature-guide-slot' })
 mountReviewSlots([slots.top, orderSlot, slots.hint], [slots.list, diffEl, walkEl], [slots.bar, guideSlot, slots.overlay])
 const guide = mountGuide(guideSlot, {
+  diff: diffEl,
+  file: listFile,
   target: () => review && !diffEl.hidden ? readingOrder.guideTarget() : null,
   scope: () => review ? viewKey(review) : '',
   off: () => cursor?.automaticGuides() !== true,
@@ -2087,7 +2092,8 @@ export function lineCounts(file: ReviewFile, picture = review && pictureOf(revie
 // GitHub PR sync (editor/github.ts): the PR's threads, Viewed and pending review, beside the findings.
 export const hub = mountGithub({
   sessionLooked: (pressed) => skills.sessionLooked(pressed),
-  submitted: (pr) => skills.reviewed(pr),
+  pendingStarted: () => offerFeatureGuide('pending', () => document.querySelector('[data-anchor="btn.ghSubmit"]')?.getBoundingClientRect()),
+  submitted: (pr) => { usedFeatureGuide('pending'); skills.reviewed(pr) },
   behaviors,
   viewed: () => cursor?.viewed(),
   sent: (key, scope) => void (typed?.dataset.key === key && typed.dataset.boxScope === scope && (typed.dataset.sent = '')),

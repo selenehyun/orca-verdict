@@ -14,7 +14,7 @@ import type { SymbolAnswer, SymbolPlace, SymbolWhere } from '../src/protocol'
 import * as monaco from '../vendor/monaco/monaco.js'
 import { button, h, newId, sections, syncScroll } from './diff'
 import { shownFile } from './forms'
-import { cancelAnswerJump, cancelFarTravel, codeViews, diffEl, flash, glideTo, hub, type LineAt, type MovedTravel, mode, refusal, review, showInDiff, shows, travelToLine } from './main'
+import { cancelAnswerJump, cancelFarTravel, codeViews, diffEl, flash, glideTo, hub, type LineAt, type MovedTravel, mode, offerFeatureGuide, refusal, review, showInDiff, shows, travelToLine, usedFeatureGuide } from './main'
 import { focusedLabel, lightMove } from './moved'
 import { frameRequest, onFrame, tab, whole, why } from './pending'
 import { seekReach } from './reach'
@@ -378,6 +378,12 @@ function sideAt(y: number): 'above' | 'below' | undefined {
   return !near.some((b) => b.top < y - 6) ? 'above' : near.some((b) => b.top > y + 6) ? undefined : 'below'
 }
 /** Monaco asks this once the pointer rests on a name, and for the key that shows the hover at the caret. */
+let dismissedType: (() => void) | undefined
+function closedType() {
+  const offer = dismissedType
+  dismissedType = undefined
+  offer?.()
+}
 async function hoverFor(model: monaco.editor.ITextModel, at: { lineNumber: number; column: number }, token: { onCancellationRequested(listener: () => void): unknown }) {
   const virtual = removed?.editor.getModel() === model && at.lineNumber === removed.line && at.column === 1 ? removed : undefined
   const views = virtual ? [] : [...previewView(), ...codeViews()].filter((v) => v.editor.getModel() === model)
@@ -393,6 +399,21 @@ async function hoverFor(model: monaco.editor.ITextModel, at: { lineNumber: numbe
   const scheduler = operation?._loadingMessageScheduler
   const keyed = operation?.options?.source === KEYBOARD
   const range = virtual ? rangeAt(virtual.line, 1, 0) : rangeAt(at.lineNumber, spot.col, spot.word.length)
+  const source = review
+  const offerDefinition = () => {
+    if (source !== review || widget?.getDomNode().closest('.peekview-widget')) return
+    offerFeatureGuide('definition', () => {
+      if (source !== review || editor.getModel() !== model) return
+      if (virtual) return virtual.range.startContainer.isConnected ? virtual.range.getBoundingClientRect() : undefined
+      const node = editor.getDomNode()
+      const from = editor.getScrolledVisiblePosition({ lineNumber: at.lineNumber, column: spot.col })
+      const to = editor.getScrolledVisiblePosition({ lineNumber: at.lineNumber, column: spot.col + spot.word.length })
+      if (!node?.isConnected || !from || !to || from.top !== to.top) return
+      const box = node.getBoundingClientRect()
+      return new DOMRect(box.left + from.left, box.top + from.top, to.left - from.left, from.height)
+    })
+  }
+  dismissedType = undefined
   const stop = virtual?.stop ?? new AbortController()
   if (activeType !== stop) activeType?.abort()
   activeType = stop
@@ -400,6 +421,7 @@ async function hoverFor(model: monaco.editor.ITextModel, at: { lineNumber: numbe
     stop.abort()
     if (activeType === stop) activeType = undefined
     if (virtual) releaseRemoved(virtual)
+    if (dismissedType === offerDefinition) closedType()
   })
   let shownAt: number | undefined
   let pending = true
@@ -432,6 +454,7 @@ async function hoverFor(model: monaco.editor.ITextModel, at: { lineNumber: numbe
   if (virtual && type) virtual.ready = true
   if (!type) return void (keyed && say(t('symbols.noType', { name: spot.word })))
   if (keyed) say(type.state === 'unknown' ? whyType(type) : [type.signature, type.docs].filter(Boolean).join('. '))
+  if (type.state === 'type') dismissedType = offerDefinition
   return { range, contents: contentsOf(type) }
 }
 /** Monaco does not hear the pointer on a removed line in unified view. Anchor its box at the next model line and move it to the name. */
@@ -451,6 +474,7 @@ export function hideTypeHover() {
   activeType?.abort()
   activeType = undefined
   hovered?.hideContentHover?.()
+  closedType()
 }
 function overRemoved(target: Element | null) {
   const { x, y } = pointer
@@ -553,6 +577,7 @@ export function openUsages(l: Listing, anchor: Spot) {
 async function ask(spot: Spot, want: Listing['want'], { list, peek, apart = list?.apart, anchor = spot }: { list?: Listing; peek?: boolean; apart?: true; anchor?: Spot } = {}) {
   const source = review
   if (!source) return
+  if (!list && (want === 'definition' || want === 'usages')) usedFeatureGuide('definition')
   cancelAnswerJump()
   onceWalkShown()
   endSearch()

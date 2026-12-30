@@ -853,6 +853,10 @@ if (['large-open', 'review-slots'].includes(process.argv[5])) {
   }` })
 }
 if (process.argv[5] === 'margin') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `sessionStorage.setItem('review-document', ${JSON.stringify((await import('./margin-scene.mjs')).seed())})` })
+if (process.argv[5] === 'feature-guide') {
+  await cdp('Page.addScriptToEvaluateOnNewDocument', { source: (await import('./feature-guide-scene.mjs')).seed })
+  if (process.argv[6] === 'gap') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: (await import('./gaps-scene.mjs')).seed(false, false) })
+}
 if (process.argv[5] === 'gaps') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: (await import('./gaps-scene.mjs')).seed(!!process.env.GH, process.argv[6] === 'late') })
 if (process.argv[5] === 'reading-place') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `sessionStorage.setItem('review-document', ${JSON.stringify((await import('./reading-place-scene.mjs')).seed(process.argv[6]))})` })
 if (process.argv[5] === 'comment-return') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `sessionStorage.setItem('review-document', ${JSON.stringify((await import('./comment-return-scene.mjs')).seed(mode, process.argv[6]))})` })
@@ -1088,6 +1092,10 @@ if (process.argv[5] === 'moved') {
 }
 if (process.argv[5] === 'markup') {
   await (await import('./markup-scene.mjs')).scene({ ev, cdp, sleep, OUT, logs, name: process.env.THEME ?? 'dark' })
+  process.exit(0)
+}
+if (process.argv[5] === 'feature-guide') {
+  await (await import('./feature-guide-scene.mjs')).scene({ ev, cdp, click, drag, mouse, key, sleep, MOD, OUT, logs, kind: process.argv[6] })
   process.exit(0)
 }
 if (process.argv[5] === 'gaps') {
@@ -2542,6 +2550,7 @@ if (process.argv[5] === 'guide-card') {
   const closing = await place()
   await key('Escape', 'Escape')
   await wait(`!(${card})`)
+  await sleep(300)
   assert.deepEqual(await place(), closing)
   assert.equal(await ev('window.__reviewEscape'), 0, 'Escape stops at the guide')
   await key('Escape', 'Escape')

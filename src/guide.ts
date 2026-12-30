@@ -1,4 +1,9 @@
-export type Guides = { mapSeen: boolean; firstSeen?: boolean; legacy?: boolean; day?: number }
+export const FEATURE_GUIDES = ['pending', 'moved', 'gap', 'definition'] as const
+export type FeatureGuide = typeof FEATURE_GUIDES[number]
+export type Guides = { mapSeen: boolean; firstSeen?: boolean; legacy?: boolean; day?: number; seen?: string[] }
+
+export const featureSeen = (state: Guides, feature: FeatureGuide) =>
+  (feature === 'pending' && !!state.legacy) || !!state.seen?.includes(feature)
 
 type GuideCheck = {
   saved: Guides | null
@@ -42,7 +47,9 @@ export function guideQueue(storage: GuideStorage, welcome: Promise<{ keys: strin
   let saved = Promise.all([storage.get(key), storage.get(tourKey), storage.get(mapKey), welcome])
     .then(async ([value, oldTour, oldMap, { keys, seen, used }]): Promise<Guides | null> => {
       if ((value == null && keys.includes(key)) || (oldTour == null && keys.includes(tourKey)) || (oldMap == null && keys.includes(mapKey))) return null
-      const v = value as Guides | null | undefined
+      const raw = value as Guides | null | undefined
+      const v = raw?.seen !== undefined && (!Array.isArray(raw.seen) || !raw.seen.every((id) => typeof id === 'string'))
+        ? { ...raw, seen: undefined } : raw
       if (v != null && (typeof v.mapSeen !== 'boolean' || (v.day !== undefined && !Number.isSafeInteger(v.day)) ||
         (v.firstSeen !== undefined && typeof v.firstSeen !== 'boolean') || (v.legacy !== undefined && typeof v.legacy !== 'boolean'))) return null
       if (v?.legacy !== undefined && v.firstSeen !== undefined) return v
@@ -53,11 +60,12 @@ export function guideQueue(storage: GuideStorage, welcome: Promise<{ keys: strin
       return initial
     }).catch(() => null)
 
-  function take(used: boolean, first = false) {
+  function take(used: boolean, first = false, feature?: FeatureGuide) {
     const claim = saved.then(async (state) => {
       const day = guideDay(now())
-      if (!state || (first ? state.firstSeen : state.mapSeen || (!used && !state.firstSeen)) || (!used && state.day === day)) return { state, accepted: false }
-      const next = { ...state, ...(first ? { firstSeen: true } : { mapSeen: true }), ...(!used && { day }) }
+      if (!state || (feature ? featureSeen(state, feature) : first ? state.firstSeen : state.mapSeen) ||
+        (!used && (state.day === day || (!first && !state.firstSeen)))) return { state, accepted: false }
+      const next = { ...state, ...(feature ? { seen: [...(state.seen ?? []), feature] } : first ? { firstSeen: true } : { mapSeen: true }), ...(!used && { day }) }
       await storage.set(key, next)
       return { state: next, accepted: true }
     }).catch(() => ({ state: null, accepted: false }))
@@ -65,5 +73,5 @@ export function guideQueue(storage: GuideStorage, welcome: Promise<{ keys: strin
     return claim
   }
 
-  return { state: () => saved, claim: (first = false) => take(false, first), used: (first = false) => take(true, first) }
+  return { state: () => saved, claim: (first = false, feature?: FeatureGuide) => take(false, first, feature), used: (first = false, feature?: FeatureGuide) => take(true, first, feature) }
 }

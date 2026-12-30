@@ -10,7 +10,7 @@ import type { ReactPortal } from '../vendor/react/react.js'
 import { type CardZone, cutCards, fitHeight, foldsOf, h, lineHeight, redrawFile, roomIn, type Section, sections, syncScroll, wholeCard } from './diff'
 import { drawRows, rowsOf } from './gap-row'
 import { announce, lessMotion } from './github'
-import { diffEl, focusMode, holdDiff, render, review, roomBelow, roomNow, setRoom, typography } from './main'
+import { diffEl, focusMode, holdDiff, offerFeatureGuide, render, review, roomBelow, roomNow, setRoom, typography, usedFeatureGuide } from './main'
 import { diffText, whereOf } from './walk'
 
 /** What the person opened in a file, by gap. A new one for each change. `at`: the version of the file, `failed`: why a gap did not open, as it was told. */
@@ -244,6 +244,14 @@ function edgeAt(path: string, k: number, edge: Edge) {
     return true
   }
   return { s, file, at, from, most, open, show, lineNo, band, hunk, ready, fits: (n: number) => Math.max(0, Math.min(most, n)) }
+}
+function openedByPress(path: string, k: number, edge: Edge, on: NonNullable<ReturnType<typeof edgeAt>>) {
+  const n = on.fits(on.from + STEP)
+  if (n === on.from || !on.show(n) || n === on.most) return
+  offerFeatureGuide('gap', () => {
+    const bar = sections.get(path)?.gapRows?.rows.get(k)?.bars[edge]
+    return bar?.isConnected && !bar.hidden ? bar.getBoundingClientRect() : undefined
+  })
 }
 /** As Monaco has it between unchanged regions: line by line with the pointer, and 20 lines for a press without a drag. But Monaco counts rows
  *  from where the drag began, and its edge leaves the pointer at the first line that wraps. Here every frame measures where the edge is and shows
@@ -514,9 +522,12 @@ export function drag(e: PointerEvent, path: string, k: number, edge: Edge, bar: 
   const release = () => {
     settle()
     if (stop.signal.aborted) return
-    if (moved) return leave()
+    if (moved) {
+      if (n !== on.from) usedFeatureGuide('gap')
+      return leave()
+    }
     end()
-    on.show(on.fits(on.from + STEP))
+    openedByPress(path, k, edge, on)
   }
   const input: Input = {
     cancel: end,
@@ -527,7 +538,7 @@ export function drag(e: PointerEvent, path: string, k: number, edge: Edge, bar: 
         settle()
       } else if (!moved) {
         end()
-        on.show(on.fits(on.from + STEP))
+        openedByPress(path, k, edge, on)
       } else {
         const active = dragged
         const [margin, room] = [top.style.marginTop, roomNow()]
@@ -590,6 +601,7 @@ function slideEdge(path: string, k: number, edge: Edge, by: number) {
     return waitForText(on.file, k, { run: () => slideEdge(path, k, edge, by) })
   }
   if (n === on.from || !on.show(n)) return
+  usedFeatureGuide('gap')
   // End can move focus to the row button, and an extended handle can be far from its row.
   const active = document.activeElement
   if (!active || !on.s.gapRows?.rows.get(k)?.box.contains(active)) return
@@ -602,8 +614,8 @@ function slideEdge(path: string, k: number, edge: Edge, by: number) {
 export function step(path: string, k: number, edge: Edge) {
   const on = (!dragged || reading.has(path)) && edgeAt(path, k, edge)
   if (!on) return
-  if (on.ready()) on.show(on.fits(on.from + STEP))
-  else waitForText(on.file, k, { run: () => on.show(on.fits(on.from + STEP)) })
+  if (on.ready()) openedByPress(path, k, edge, on)
+  else waitForText(on.file, k, { run: () => openedByPress(path, k, edge, on) })
 }
 
 /** What stands on the row of a gap (gap-row.tsx): its elements stay as long as the row does. */

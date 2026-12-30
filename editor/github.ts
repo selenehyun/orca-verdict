@@ -107,6 +107,7 @@ export type HubHost = {
   sessionLooked?(pressed: boolean): void
   /** The review of a pull request was submitted (`pr`: its address, when it is someone else's). */
   submitted?(pr?: string): void
+  pendingStarted?(): void
   /** The text of the box `key` went out: the box closes, or stays for another one. */
   sent?(key: string, scope: string): void
   /** A file was just checked Viewed (V, the files tab or its header box): the person is reviewing. */
@@ -1901,6 +1902,7 @@ async function send(from: Desk, m: Mutation, draftKey?: string, done?: () => voi
     if (out.reconciled) host.flash(t('gh.reconciled'))
     if (from === desk) host.afterText(keepBox)
     if (!put(out, saw)) await refresh(false)
+    if (from === desk && m.op === 'thread' && !saw.pending && out.pendingId && loadHere()?.pr.pending?.count) host.pendingStarted?.()
   } catch (e) {
     const merged = () => from === desk && loadHere()?.pr.state === 'MERGED'
     if (m.op === 'createStack' && from === desk) {

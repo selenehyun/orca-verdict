@@ -28,7 +28,7 @@ import { marksOf, newsSince, resend, roundDone, type Marks } from './decisions'
 import { askRequests } from './pr-ask'
 import { sidebarRequests } from './pr-local'
 import { reviewRecords } from './storage'
-import { guideQueue, type Guides } from './guide'
+import { FEATURE_GUIDES, guideQueue, type FeatureGuide, type Guides } from './guide'
 import { startKey } from './cursor/pr-signals'
 import { screenRequests } from './screen-requests'
 import { commitTabRequests } from './history-tab'
@@ -209,16 +209,18 @@ export default function activate(host: OrcaWorkerApi): void {
       key.startsWith('view:') || key.startsWith('draft:'))
   }))
   const guides = guideQueue(orca.storage, welcomeRead)
-  const guideTaken = (id: string, state: Guides | null) => orca.panels.post('guide.claimed', { owner: id.slice(id.lastIndexOf('/') + 1), state })
+  const guideTaken = (id: string, state: Guides | null, used?: FeatureGuide) => orca.panels.post('guide.claimed', { owner: id.slice(id.lastIndexOf('/') + 1), state, used })
   orca.panels.handle('guide.state', async () => ({ state: await guides.state() }))
-  orca.panels.handle('guide.claim', async ({ first }, { panel }) => {
-    const claim = await guides.claim(first === true)
+  orca.panels.handle('guide.claim', async ({ first, feature }, { panel }) => {
+    if (feature !== undefined && !FEATURE_GUIDES.includes(feature)) return { state: await guides.state(), accepted: false }
+    const claim = await guides.claim(first === true, feature)
     if (claim.accepted) guideTaken(panel.id, claim.state)
     return claim
   })
-  orca.panels.handle('guide.used', async ({ first }, { panel }) => {
-    const claim = await guides.used(first === true)
-    if (claim.accepted) guideTaken(panel.id, claim.state)
+  orca.panels.handle('guide.used', async ({ first, feature }, { panel }) => {
+    if (feature !== undefined && !FEATURE_GUIDES.includes(feature)) return
+    const claim = await guides.used(first === true, feature)
+    if (claim.accepted) guideTaken(panel.id, claim.state, feature)
   })
   const eligible = welcomeRead.then(async ({ seen, used }) => {
     if (seen) return false

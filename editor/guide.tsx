@@ -1,5 +1,6 @@
 /** @jsxImportSource ../vendor/react */
-import { guideBlock, guideDay, type Guides } from '../src/guide'
+import { FEATURE_GUIDES, featureSeen, guideBlock, guideDay, type FeatureGuide, type Guides } from '../src/guide'
+import { keyLabel } from '../src/cursor/geometry'
 import { t } from '../src/i18n'
 import { announce } from './github'
 import { GuideCard } from './guide-card'
@@ -8,7 +9,9 @@ import { drawSlot } from './review-root'
 
 export function mountGuide(slot: HTMLElement, host: {
   target(): HTMLElement | null
+  diff: HTMLElement
   scope(): string
+  file(): string | undefined
   off(): boolean
   first(step: number): { rect?: DOMRect; title: string; text: string }
   resumed(): void
@@ -16,6 +19,12 @@ export function mountGuide(slot: HTMLElement, host: {
   writing(): boolean
   selection(): boolean
 }) {
+  type Tip = { id: FeatureGuide; rect: () => DOMRect | undefined; scope: string }
+  let offered: Tip | undefined
+  let active: Tip | undefined
+  let activeFile: string | undefined
+  let dwell: { target: HTMLElement; tip: Tip; ready: boolean; timer: number } | undefined
+  const usedFeatures = new Set<FeatureGuide>()
   let saved: Guides | null = null
   let claimed: string | undefined
   let pending = false
@@ -29,7 +38,8 @@ export function mountGuide(slot: HTMLElement, host: {
   let manual = false
   let escaped = false
   let superseded = 0
-  const watching = () => claimed !== undefined || !!saved && (!saved.firstSeen || (!saved.mapSeen && !used))
+  const available = (id: FeatureGuide) => !!saved && !featureSeen(saved, id) && !usedFeatures.has(id)
+  const watching = () => claimed !== undefined || !!saved && (!saved.firstSeen || (!saved.mapSeen && !used) || FEATURE_GUIDES.some(available))
   const visibleRect = (r?: DOMRect): r is DOMRect => !!r?.width && !!r.height && r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth
   const nextStep = (from: number) => {
     for (let i = from + 1; i <= 3; i++) if (visibleRect(host.first(i).rect)) return i
@@ -39,19 +49,58 @@ export function mountGuide(slot: HTMLElement, host: {
   const schedule = () => {
     if (watching() && !pending) paint ||= requestAnimationFrame(() => { paint = 0; draw() })
   }
-  function show(rect?: DOMRect, first?: { title: string; text: string }) {
-    const next = first && nextStep(step)
-    if (rect || shown) drawSlot(slot, rect ? <GuideCard rect={rect} close={close} {...(first && { ...first, step, next: next ? advance : undefined })} /> : null)
+  const inDiff = (rect?: DOMRect): rect is DOMRect => {
+    const view = host.diff.getBoundingClientRect()
+    return visibleRect(rect) && rect.top >= view.top && rect.bottom <= view.bottom && rect.left >= view.left && rect.right <= view.right
+  }
+  function moved(): Tip | undefined {
+    const target = available('moved') && Array.from(host.diff.querySelectorAll<HTMLElement>('[data-move-side=new] .moved-place'))
+      .find((el) => inDiff(el.getBoundingClientRect()) && el.checkVisibility({ visibilityProperty: true }))
+    if (target !== dwell?.target) {
+      clearTimeout(dwell?.timer)
+      dwell = undefined
+      if (target) {
+        const anchor = target.dataset.anchor
+        const rect = () => {
+          const place = host.diff.querySelector(`[data-anchor="${CSS.escape(anchor!)}"]`)
+          const button = place?.closest('.moved-title')?.querySelector('.moved-go')
+          if (button?.checkVisibility({ visibilityProperty: true })) return button.getBoundingClientRect()
+          return place?.checkVisibility({ visibilityProperty: true }) ? place.getBoundingClientRect() : undefined
+        }
+        const timer = window.setTimeout(() => { if (dwell?.target === target) { dwell.ready = true; schedule() } }, 1000)
+        dwell = { target, tip: { id: 'moved', rect, scope: host.scope() }, ready: false, timer }
+      }
+    }
+    return dwell?.ready ? dwell.tip : undefined
+  }
+  function sideFor(id: FeatureGuide, rect: DOMRect): 'above' | 'below' | undefined {
+    const width = Math.min(320, innerWidth - 24)
+    const left = Math.max(12, Math.min(rect.left, innerWidth - width - 12))
+    const labels = Array.from(host.diff.querySelectorAll('.changed-behavior-inline, .reach-note, .line-note'))
+      .map((el) => el.getBoundingClientRect())
+      .filter((r) => r.height && r.width && r.left < left + width && r.right > left)
+    // Leave room for the longest localized card and all line labels in its column.
+    const height = 176
+    const fits = (top: number) => top >= 12 && top + height <= innerHeight - 12 &&
+      !labels.some((r) => r.top < top + height && r.bottom > top)
+    const below = id === 'pending' ? Math.max(rect.bottom, document.querySelector('header.top')?.getBoundingClientRect().bottom ?? 0) : rect.bottom
+    return id !== 'pending' && fits(rect.top - 10 - height) ? 'above' : fits(below + 10) ? 'below' : undefined
+  }
+  function show(rect?: DOMRect, content?: { title: string; text: string }, side?: 'above' | 'below') {
+    const next = step && nextStep(step)
+    if (rect || shown) drawSlot(slot, rect ? <GuideCard rect={rect} close={close} {...content} step={step || undefined} next={next ? advance : undefined} side={side} feature={active?.id} /> : null)
     shown = !!rect
-    const id = first ? String(step) : 'map'
+    const id = active?.id ?? (step ? String(step) : 'map')
     if (shown && said !== id) {
       said = id
-      announce(first ? `${first.title}. ${first.text}` : `${t('order.startTitle')}. ${t('order.intro')}`, 'guide')
+      announce(content ? `${content.title}. ${content.text}` : `${t('order.startTitle')}. ${t('order.intro')}`, 'guide')
     }
   }
   function close() {
     const had = claimed !== undefined
     claimed = undefined
+    active = undefined
+    activeFile = undefined
     step = 0
     manual = false
     said = ''
@@ -74,29 +123,46 @@ export function mountGuide(slot: HTMLElement, host: {
     }
     const first = claimed ? step : !saved?.firstSeen ? nextStep(0) : 0
     if (!claimed && !saved?.firstSeen && !first) return
-    const target = first ? undefined : host.target()
-    if ((!first && !target) || (claimed && claimed !== host.scope())) {
+    if (offered && offered.scope !== host.scope()) offered = undefined
+    const tip = claimed ? active : !first ? (offered && available(offered.id) ? offered : moved()) : undefined
+    const target = first || tip ? undefined : host.target()
+    const introduction = first ? host.first(first) : undefined
+    const content = introduction ?? (tip ? {
+      title: t(`featureGuide.${tip.id}.title`),
+      text: tip.id === 'definition' ? t('featureGuide.definition.body', { modifier: keyLabel('⌘').replace(/\+$/, '') })
+        : t(`featureGuide.${tip.id}.body`)
+    } : undefined)
+    const rect = introduction?.rect ?? (tip ? tip.rect() : target?.getBoundingClientRect())
+    if ((!first && !target && !rect) || (claimed && (claimed !== host.scope() || (!!active && activeFile !== host.file())))) {
       if (claimed) close()
+      else if (offered === tip) offered = undefined
       return
     }
-    const content = first ? host.first(first) : undefined
-    const rect = first ? content?.rect : target?.getBoundingClientRect()
+    const inView = tip && tip.id !== 'pending' ? inDiff(rect) : visibleRect(rect)
+    const side = tip && inView && rect ? sideFor(tip.id, rect) : undefined
     const block = guideBlock({
-      saved: claimed || first ? { mapSeen: false } : saved,
-      off: off && !manual, used: !first && used, other: host.other(),
-      popup: !!document.querySelector(':is([role="dialog"], [role="menu"]):not([hidden], .monaco-editor *), :popover-open, .peekview-widget, .line-history:not([hidden])'),
-      writing: host.writing(), selecting: (!claimed && pressing) || host.selection(), scrolling: !claimed && !!scroll,
-      inactive: document.hidden || !document.hasFocus(), outside: !visibleRect(rect)
+      saved: claimed || first || tip ? { mapSeen: false } : saved,
+      off: off && !manual, used: !first && !tip && used, other: host.other(),
+      popup: !!document.querySelector(':is([role="dialog"], [role="menu"]):not([hidden], .monaco-editor *), :popover-open, .peekview-widget, .line-history:not([hidden])') ||
+        !!tip && Array.from(document.querySelectorAll('.monaco-hover')).some((el) => el.checkVisibility({ visibilityProperty: true })),
+      writing: host.writing(), selecting: ((!claimed || !!tip) && pressing) || host.selection(), scrolling: !claimed && !!scroll,
+      inactive: document.hidden || !document.hasFocus(), outside: !inView || (!!tip && !side)
     })
-    if (block) return show()
-    if (claimed) return show(rect, content)
+    if (block) {
+      if (tip && !claimed && offered === tip && block !== 'scroll' && block !== 'writing' && block !== 'popup') offered = undefined
+      return show()
+    }
+    if (claimed) return show(rect, content, side)
     const scope = host.scope()
     const turn = superseded
     pending = true
-    void frameRequest('guide.claim', first ? { first: true } : {}).then((result) => {
+    void frameRequest('guide.claim', first ? { first: true } : tip ? { feature: tip.id } : {}).then((result) => {
       saved = result?.state ?? null
-      if (result?.accepted && turn === superseded && !manual && (first || !used) && scope === host.scope()) {
+      if (result?.accepted && turn === superseded && !manual && (first || (tip ? !usedFeatures.has(tip.id) : !used)) && scope === host.scope()) {
         claimed = scope
+        active = tip
+        activeFile = tip ? host.file() : undefined
+        if (offered === tip) offered = undefined
         step = first ? nextStep(0) : 0
         if (first && !step) close()
       }
@@ -112,7 +178,14 @@ export function mountGuide(slot: HTMLElement, host: {
     if (watching()) observe()
     schedule()
   }).catch(() => {})
-  onFrame('guide.claimed', ({ owner, state }) => {
+  onFrame('guide.claimed', ({ owner, state, used }) => {
+    if (used) {
+      saved = state
+      usedFeatures.add(used)
+      if (active?.id === used) close()
+      schedule()
+      return
+    }
     if (owner === frame) return
     superseded++
     saved = state
@@ -151,10 +224,23 @@ export function mountGuide(slot: HTMLElement, host: {
 
   return {
     schedule, visible: () => shown,
-    used() {
+    offer(id: FeatureGuide, rect: Tip['rect']) {
+      if (!available(id) || !saved?.firstSeen || claimed || pending || saved.day === guideDay() || host.off()) return
+      offered = { id, rect, scope: host.scope() }
+      schedule()
+    },
+    used(feature?: FeatureGuide) {
+      if (feature) {
+        if (active?.id === feature) close()
+        if (offered?.id === feature) offered = undefined
+        if (usedFeatures.has(feature) || (saved && featureSeen(saved, feature))) return
+        usedFeatures.add(feature)
+        void frameRequest('guide.used', { feature }).catch(() => {})
+        return
+      }
       if (used) return
       used = true
-      if (!step) close()
+      if (!step && !active) close()
       void frameRequest('guide.used', {}).catch(() => {})
     },
     step: () => step,
@@ -163,6 +249,7 @@ export function mountGuide(slot: HTMLElement, host: {
       if (!first) return
       show()
       claimed = host.scope()
+      active = undefined
       superseded++
       manual = true
       step = first

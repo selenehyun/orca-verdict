@@ -9,7 +9,7 @@ import { locale, t } from '../src/i18n'
 import * as monaco from '../vendor/monaco/monaco.js'
 import { foldsOf, h, lineHeight, type Section, sections } from './diff'
 import { turnMove } from './forms'
-import { diffEl, focusMode, foldMoves, holdDiff, markLine, typography } from './main'
+import { diffEl, focusMode, foldMoves, holdDiff, markLine, typography, usedFeatureGuide } from './main'
 import { jumpToMoved } from './symbols'
 import { type CSSProperties, Fragment } from '../vendor/react/react.js'
 import { apart, broke, drawSlot, dropSlot } from './review-root'
@@ -402,6 +402,7 @@ function morph(source: HTMLElement, target: string, end: End) {
 }
 
 function goToEnd(end: End, pressed: HTMLElement, time: number) {
+  usedFeatureGuide('moved')
   const { side, other } = end
   const back = side === 'old' ? 'new' : 'old'
   const label = labelId(back, other)
