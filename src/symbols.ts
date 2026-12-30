@@ -488,13 +488,17 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
   const sources = new Map<string, Source>()
   let wantsServer: boolean | undefined
   let retryServerSetting = true
-  const readServerSetting = async () => {
+  let settingSync = 0
+  let panelOffNotice = false
+  const readServerSetting = async (current = () => true) => {
     try {
-      wantsServer = await orca.settings.get('symbolServerBeta') === true
+      const value = await orca.settings.get('symbolServerBeta') === true
+      if (!current()) return
+      wantsServer = value
       retryServerSetting = false
       return wantsServer
     } catch {
-      retryServerSetting = true
+      if (current()) retryServerSetting = true
       return undefined
     }
   }
@@ -502,22 +506,31 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
     log: (message) => orca.log(message),
     workspaces: deps.workspaces,
     onEnabled: async () => { await orca.settings.set('symbolServerBeta', true); wantsServer = true },
-    onDisabled: async () => { await orca.settings.set('symbolServerBeta', false); wantsServer = false }
+    onDisabled: async () => {
+      // Orca sends the write's notification before replying to settings.set.
+      panelOffNotice = true
+      try { await orca.settings.set('symbolServerBeta', false) }
+      finally { panelOffNotice = false }
+    }
   })
   const shared = sharedTypeScript(life, (reason) => orca.log(`symbols shared fallback: ${reason}`), release)
-  const syncServer = async () => {
+  const syncServer = async (notice?: 'settings' | 'panel') => {
+    const reading = ++settingSync
     const wasOn = wantsServer === true || release.enabled()
-    const value = await readServerSetting()
+    const value = await readServerSetting(() => reading === settingSync)
     if (value === true) {
       if (!release.enabled() && (await release.action('restore')).state === 'ready') shared?.warm()
-    } else if (value === false) {
+    } else if (value === false && notice !== 'panel' && (notice === 'settings' || wasOn)) {
       shared?.disable()
       release.stop()
-      if (wasOn) await release.action('off', undefined, async () => await readServerSetting() === false)
+      await release.action('off', undefined, async () => await readServerSetting() === false)
     }
   }
   const watched = orca.settings.onDidChange(({ key }) => {
-    if (key === 'symbolServerBeta') void syncServer().catch(() => {})
+    if (key !== 'symbolServerBeta') return
+    const savedOff = panelOffNotice
+    panelOffNotice = false
+    return syncServer(savedOff ? 'panel' : 'settings').catch(() => {})
   })
   void syncServer().catch(() => {})
   void release.tick().catch(() => {})
@@ -538,6 +551,7 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
       return { ...await release.action('status'), enabled: release.enabled() }
     }
     if (action === 'off' || action === 'cancel') {
+      if (action === 'off') settingSync++
       shared?.disable()
       release.stop()
     }
