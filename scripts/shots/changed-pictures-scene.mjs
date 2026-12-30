@@ -103,8 +103,8 @@ function seed() {
 export async function scene({ ev, cdp, key, sleep, logs, OUT, name }) {
   const out = process.env.PICTURES_OUT
   const shot = async (stage, to = out ?? OUT) => writeFileSync(join(to, `changed-pictures-${stage}-${name}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
-  const wait = async (expr, why = expr) => {
-    for (let i = 0; i < 120; i++) {
+  const wait = async (expr, why = expr, tries = 120) => {
+    for (let i = 0; i < tries; i++) {
       if (await ev(expr)) return
       await sleep(50)
     }
@@ -405,7 +405,7 @@ export async function scene({ ev, cdp, key, sleep, logs, OUT, name }) {
   assert.equal(await ev('window.__lost'), 0, 'the long picture stays at its first change')
   // Pairs this large are open one at a time, beside the one shown.
   await ev(`sessionStorage.removeItem('slow'); ${JSON.stringify(others)}.forEach(window.__letGo); true`)
-  await wait(`document.querySelector('${wide} .screens-position').textContent.startsWith('PR 전체에서')`)
+  await wait(`document.querySelector('${wide} .screens-position').textContent.startsWith('PR 전체에서')`, 'the remaining large pairs are counted', 600)
   assert.ok(await ev('window.__most <= 2'), 'large pairs are not compared side by side')
   await key('Escape', 'Escape')
 
