@@ -98,6 +98,8 @@ Severity names are not here: each review declares its own scale (`scale[].label`
 
 | tooltip for applying a file view to all files | {view} (Shift: apply to all files) | {view} (Shift: 모든 파일에 적용) | {view}（Shift：すべてのファイルに適用） | {view}（Shift：应用到所有文件） | {view} (Shift: aplicar a todos los archivos) | {view} (Maj : appliquer à tous les fichiers) | {view} (Shift: aplicar a todos os arquivos) |
 
+| default view for Markdown and HTML | Markdown / HTML default view / Last chosen | Markdown / HTML 기본 보기 / 마지막으로 고른 상태 | Markdown / HTML の既定の表示 / 最後に選んだ表示 | Markdown / HTML 默认视图 / 上次选择 | Vista predeterminada de Markdown / HTML / Última opción | Vue par défaut de Markdown / HTML / Dernier choix | Visualização padrão de Markdown / HTML / Última escolha |
+
 Register: ko 해요체; ja です/ます; zh neutral written Mandarin; es tú; fr vous; pt você (Brazil).
 
 ## Replaced words

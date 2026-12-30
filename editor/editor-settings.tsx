@@ -7,6 +7,8 @@ import { actionOf, ariaKey, locale, t } from '../src/i18n'
 import { Fragment, type ReactNode, useState } from '../vendor/react/react.js'
 import { type FORMS, MARKS } from './cursor/index'
 import { Kbd, moveRadio, Radios, Row } from './cursor/settings'
+import { DefaultFileViewRow } from './file-view-switch'
+import type { DefaultFileView } from './file-views'
 import { RowText, why } from './forms'
 import { SettingsPreviewMark } from './settings-preview-mark'
 import { openWindow, Window } from './window'
@@ -17,8 +19,9 @@ type Mark = (typeof MARKS)[number]
 export const MODES = ['off', 'fold', 'hide'] as const
 type Mode = (typeof MODES)[number]
 type Host = {
-  view(): { forms: Shape; hide: boolean; kindsOff: ReadonlySet<FormKind>; moves: Mode; focus: boolean; notes: boolean; marks: Mark }
+  view(): { forms: Shape; hide: boolean; kindsOff: ReadonlySet<FormKind>; moves: Mode; focus: boolean; notes: boolean; marks: Mark; fileView: DefaultFileView }
   setForms(next: { forms?: Shape; hide?: boolean; kindsOff?: ReadonlySet<FormKind>; moves?: Mode }): void
+  setDefaultFileView(view: DefaultFileView): void
   toggleFocus(): void
   toggleNotes(): void
   setMarks(next: Mark): void
@@ -133,7 +136,7 @@ function Reading({ of, view }: { of: 'focus' | 'notes' | 'marks'; view: ReturnTy
   )
 }
 
-type Part = 'forms' | 'moves' | 'focus' | 'notes' | 'marks'
+type Part = 'forms' | 'moves' | 'fileView' | 'focus' | 'notes' | 'marks'
 function Settings({ host }: { host: Host }) {
   const [at, setAt] = useState<Part>('forms')
   const view = host.view()
@@ -145,6 +148,7 @@ function Settings({ host }: { host: Host }) {
   const about: [string, string, string][] = [
     ...MODES.map((x): [string, string, string] => [`forms.${x}`, t(`editorSet.forms.${x}`), t(`editorSet.forms.${x}.about`)]),
     ...MODES.map((x): [string, string, string] => [`moves.${x}`, t(`editorSet.moves.${x}`), t(`editorSet.moves.${x}.about`)]),
+    ['fileView', t('file.view.default'), t('file.view.defaultHelp')],
     ['focus', t('focus.label'), t('focus.title')],
     ['notes', t('history.note'), t('history.noteHelp')],
     ['marks', t('selectionMarks.title'), t('selectionMarks.about')]
@@ -177,6 +181,7 @@ function Settings({ host }: { host: Host }) {
           </section>
           <section aria-labelledby="ed-reading">
             <h3 id="ed-reading">{t('editorSet.reading')}</h3>
+            {part('fileView', <DefaultFileViewRow view={view.fileView} choose={host.setDefaultFileView} />)}
             {part('focus', <button type="button" className="ac-row" role="switch" data-anchor="settings.focus" aria-label={t('focus.label')} aria-describedby="ed-about-focus" aria-keyshortcuts={ariaKey('focusView')} aria-checked={view.focus} onClick={() => host.toggleFocus()}>
               <span>{t('focus.label')}<Kbd a="focusView" /></span><i />
             </button>)}
@@ -189,7 +194,7 @@ function Settings({ host }: { host: Host }) {
           </section>
         </div>
         <div className="cur-show">
-          <div className="cur-stage ed-stage lh-diff" aria-hidden="true" data-of={shown}>{at === 'forms' ? <Forms mode={mode} off={view.kindsOff} /> : at === 'moves' ? <Moves mode={view.moves} /> : <Reading of={at} view={view} />}</div>
+          {at !== 'fileView' && <div className="cur-stage ed-stage lh-diff" aria-hidden="true" data-of={shown}>{at === 'forms' ? <Forms mode={mode} off={view.kindsOff} /> : at === 'moves' ? <Moves mode={view.moves} /> : <Reading of={at} view={view} />}</div>}
           <div className="cur-about">
             {about.map(([of, name, text]) => <div key={of} hidden={of !== shown}><b>{name}</b><p id={`ed-about-${of}`}>{text}</p></div>)}
           </div>

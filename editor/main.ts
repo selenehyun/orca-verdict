@@ -19,6 +19,7 @@ import { mountSkills } from './skills'
 import { openKeys } from './keys'
 import { openCursorSettings } from './cursor-settings'
 import { MODES, openEditorSettings } from './editor-settings'
+import type { DefaultFileView, FileView } from './file-views'
 import { createElement as jsx } from '../vendor/react/react.js'
 import { ReviewLoadError } from './launcher'
 import { drawWindow, dropWindow, windowDialog } from './window'
@@ -40,7 +41,7 @@ import { foldAgain, hiddenLines, hiddenMoves, openForm, shownFile, standIns } fr
 import { addLive, askLive, cachedFileText, fixPending, focusCurrent, costKey, keepRemovedAgentQuestions, hasStop, layoutWalk, leaveReview, leaveWalk, delta, pendingAgentRequests, questionOf, dropFailedChecks, gh, listenExplain, live, type Live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, stopKey, stopNow, trailFile, walk, openAnswerWalk, readCitation, walkAtShownStop, walkFinding, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
 import { drawRest, drawSeen, redrawFile, undrawn } from './diff'
 import { ofEdge, showGaps } from './gaps'
-import { showFileCode } from './preview'
+import { fileViews, showFileCode } from './preview'
 import { modKey } from '../src/cursor/geometry'
 import { commitTab, drawTab, wireCommitTab } from './commit-tab'
 import { followHistory, type LeftHistory, reopenHistory, wireHistory } from './line-history'
@@ -93,6 +94,17 @@ HTMLElement.prototype.focus = function (this: HTMLElement, o?: FocusOptions) {
 // only seeds it until the person picks one.
 type Prefs = { overrides: Record<string, DiffMode>; history?: LeftHistory; listCollapsed: boolean; lastFocused?: string; /** No card was open when the tab was left: none opens by itself. */ closed?: boolean; /** The waiting fixes that were shown (fixKey): a return goes to each once. With the file open for it, whatever `folds` says, until it is judged; '' once the person folds that. */ fixShown?: Record<string, string>; opened: string[]; folds?: Record<string, string>; orderSeen?: string[]; readingOrder?: { head: string; order: ReviewOrder }; orderExpanded?: Record<string, boolean>; orderMap?: { open: boolean; scroll: number }; /** The boxes of before and after pictures, by file (screens.tsx). */ screens?: Record<string, ScreensState>; screenHighlight?: Partial<Record<'base' | 'head', boolean>>; /** Which pictures show: the changed ones unless `all`. */ screenChoice?: ScreenChoice; tab?: 'findings' | 'files'; /** The conversation shows in the list, over that tab: what is open in the diff goes by that one. */ conversation?: true; scroll?: Scroll }
 const DIFF_MODE_KEY = 'diffMode'
+const DEFAULT_FILE_VIEW_KEY = 'defaultFileView'
+const LAST_FILE_VIEW_KEY = 'lastFileView'
+export function rememberFileView(view: FileView) {
+  fileViews.last = view
+  void store(LAST_FILE_VIEW_KEY, view).catch((e: unknown) => console.warn('last file view not saved', e))
+}
+function setDefaultFileView(view: DefaultFileView) {
+  fileViews.setDefault(view)
+  void store(DEFAULT_FILE_VIEW_KEY, view).catch((e: unknown) => console.warn('default file view not saved', e))
+  render()
+}
 const MARKS_KEY = 'selectionExplanationMarks'
 export let explanationMarks: typeof MARKS[number] = 'dot'
 function setMarks(next: typeof MARKS[number]) {
@@ -189,7 +201,7 @@ document.addEventListener('visibilitychange', () => {
 async function loadPrefs(r: Review, still: () => boolean) {
   const key = viewKey(r)
   const get = (key: string) => orca.storage.get(key).catch(() => null)
-  const [saved, focus, layout, marks, forms, notes, hide, kindsOff, moves] = (await Promise.all([get(key).then(async (value) => value ?? (r.id ? await get(`view-migrated:${r.id}`) : null)), get(FOCUS_KEY), get(DIFF_MODE_KEY), get(MARKS_KEY), get(FORMS_KEY), get(NOTES_KEY), get(HIDE_FORMS_KEY), get(FORM_KINDS_KEY), get(MOVES_KEY)])) as [Partial<Prefs> | null, ...unknown[]]
+  const [saved, focus, layout, marks, forms, notes, hide, kindsOff, moves, fileView, lastFileView] = (await Promise.all([get(key).then(async (value) => value ?? (r.id ? await get(`view-migrated:${r.id}`) : null)), get(FOCUS_KEY), get(DIFF_MODE_KEY), get(MARKS_KEY), get(FORMS_KEY), get(NOTES_KEY), get(HIDE_FORMS_KEY), get(FORM_KINDS_KEY), get(MOVES_KEY), get(DEFAULT_FILE_VIEW_KEY), get(LAST_FILE_VIEW_KEY)])) as [Partial<Prefs> | null, ...unknown[]]
   const split = asMode(layout) ?? asMode(await orca.settings.get('defaultDiffMode').catch(() => null)) ?? 'unified'
   if (!still()) return
   prefsKey = key
@@ -214,6 +226,7 @@ async function loadPrefs(r: Review, still: () => boolean) {
   formKindsOff = new Set(KINDS.filter((x) => Array.isArray(kindsOff) && kindsOff.includes(x)))
   lineNotes = notes !== false
   diffMode = split
+  fileViews.restore(fileView, lastFileView)
   explanationMarks = MARKS.find((m) => m === marks) ?? 'dot'
 }
 export const viewState = (): ViewState => ({ mode: diffMode, overrides: prefs.overrides })
@@ -3692,7 +3705,7 @@ cursor = mountCursor({
   toggleFocus: () => toggleFocus(),
   setMarks,
   openKeys,
-  openEditor: () => openEditorSettings({ view: () => ({ forms: foldForms, hide: hideForms, kindsOff: formKindsOff, moves: foldMoves, focus: focusMode, notes: lineNotes, marks: explanationMarks }), setForms, toggleFocus: () => toggleFocus(), toggleNotes, setMarks }),
+  openEditor: () => openEditorSettings({ view: () => ({ forms: foldForms, hide: hideForms, kindsOff: formKindsOff, moves: foldMoves, focus: focusMode, notes: lineNotes, marks: explanationMarks, fileView: fileViews.mode }), setForms, setDefaultFileView, toggleFocus: () => toggleFocus(), toggleNotes, setMarks }),
   openSettings: openCursorSettings,
   settingsChanged: drawWindow,
   cost: () => costKey,

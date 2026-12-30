@@ -7,3 +7,5 @@ An HTML file, such as a wireframe, runs as a page when you choose **Preview** in
 The preview needs a review with a repository or pull request. Embedded pages and Alpine or Vue templates stay out of the preview.
 
 Hold **Shift** when clicking **Code** or **Preview**, or use **Shift+Enter** or **Shift+Space** on the focused choice, to switch all files with a preview in this review. Folded files stay folded.
+
+To change the default, open **View settings → Editor settings** and choose **Code**, **Preview**, or **Last chosen** under **Markdown / HTML default view**. The last view you pick in a header, including with Shift, is shared by both formats the next time you open a review. A choice in the current review’s header takes precedence over the default.

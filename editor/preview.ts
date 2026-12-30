@@ -2,28 +2,37 @@ import { fileStatus, sidesOf, type Review, type ReviewFile } from '../src/format
 import { t } from '../src/i18n'
 import { sameReview } from '../src/merge'
 import { button, h } from './diff'
+import { FileViews, type FileView } from './file-views'
 import { keepRead } from './main'
 import { drawMarkdownPreview } from './markdown-preview'
 import { drawPage } from './page'
 import { diffText } from './walk'
 
-const picked = new Set<string>()
+export const fileViews = new FileViews()
+let eligible = new Set<string>()
 let source: Review | undefined
 
 export function previewReview(next: Review) {
-  if (source && source !== next && !sameReview(source, next)) picked.clear()
+  if (source === next) return
+  if (!source || !sameReview(source, next)) fileViews.newReview()
   source = next
+  const page = !!sidesOf(next)
+  eligible = new Set(next.files.map(({ path }) => path).filter((path) => /\.(?:md|markdown)$/i.test(path) || (page && isPage(path))))
 }
 
 // One first build at a time: switching a review to Preview can open many pages in one draw.
 let pageStarts = Promise.resolve()
 
 const isPage = (path: string) => /\.html?$/i.test(path)
-/** A page needs its other files, which a review with only the text in it does not say where to read. */
-export const hasPreview = (path: string) => /\.(?:md|markdown)$/i.test(path) || (isPage(path) && !!source && !!sidesOf(source))
-export const previewsFile = (path: string) => picked.has(path)
-export const showFileCode = (path: string) => picked.delete(path)
-export const showFilePreview = (path: string) => picked.add(path)
+/** An HTML page needs the review's original files and their commits. */
+export const hasPreview = (path: string) => eligible.has(path)
+export const previewsFile = (path: string) => hasPreview(path) && fileViews.of(path) === 'preview'
+/** Going to a line shows its code without changing the last view chosen in a header. */
+export function showFileCode(path: string) {
+  if (!previewsFile(path)) return false
+  fileViews.pick(path, 'code')
+  return true
+}
 
 type Mounted = {
   key: string; el: HTMLElement; cancel: AbortController

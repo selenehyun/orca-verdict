@@ -7,3 +7,5 @@ Choose **Preview** in a Markdown file's header to read its formatted changes. Th
 The preview supports `.md` and `.markdown` files. External pictures appear as links, and large Mermaid diagrams stay as code. See [Markdown previews in pull requests](../reference.md#github-pull-requests).
 
 Hold **Shift** when clicking **Code** or **Preview**, or use **Shift+Enter** or **Shift+Space** on the focused choice, to switch all files with a preview in this review. Folded files stay folded.
+
+To change the default, open **View settings → Editor settings** and choose **Code**, **Preview**, or **Last chosen** under **Markdown / HTML default view**. The last view you pick in a header, including with Shift, is shared by both formats the next time you open a review. A choice in the current review’s header takes precedence over the default.
