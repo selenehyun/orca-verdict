@@ -14759,6 +14759,9 @@ if (process.argv[5] === 'gh') {
       const has = (sel) => `!!document.querySelector(${JSON.stringify(sel)})`
       const diagram = `${saved} .diagram-image svg`
       await until(`${has(dot)} && ${has(diagram)}`, 3000)
+      const leftover = await ev(`[...document.querySelector('${saved}').childNodes]
+        .filter(node => node.nodeType === Node.TEXT_NODE).map(node => node.textContent).join('').trim()`)
+      if (leftover) throw new Error('The diagram left the previous explanation text: ' + leftover)
       await ev('window.__finishSelectionPlan()')
       await sleep(250)
       await until(has(diagram), 3000)

@@ -716,6 +716,7 @@ export function mountCursor(host: CursorHost): CursorApi {
       const source = saved
         ? current && (saved.side === 'new' || saved.baseRevision) && !selectionChanged(current, saved) ? current : null
         : answer?.source ?? current
+      if (meaning.firstChild?.nodeType === Node.TEXT_NODE) meaningText('') // a slot leaves text written by hand
       drawAnew(meaning, answerMarkdown(text, undefined, source, answer?.origin, `selection-meaning:${saved?.id ?? answer?.id}`))
       diagramSize.observe(meaning)
     } else meaningText(text)
