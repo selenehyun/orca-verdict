@@ -336,7 +336,7 @@ test('records of inputs together show each moment as it stands, and move no cloc
   } finally { rmSync(folder, { recursive: true }) }
 })
 
-test('what is sent is compared: also before a reload, but for a scene that begins there, and with every port but those of the play itself', async () => {
+test('what is sent is compared: also before a reload, but for a scene that begins there, and with every address, those of the play itself by what they are for', async () => {
   const folder = mkdtempSync(join(tmpdir(), 'verdict-trace-'))
   const orca = () => ({ plugin: { request() {} }, storage: { set() {}, delete() {} }, settings: { set() {} }, document: { session() {} } })
   try {
@@ -345,17 +345,17 @@ test('what is sent is compared: also before a reload, but for a scene that begin
       const first = await recorded()
       first.page.orca = orca()
       const { cdp } = await played(first.page, folder, () => 'Send', '127.0.0.1:7123')
-      cdp.server('127.0.0.1:7200')
-      first.page.orca.plugin.request('open', { url: 'http://127.0.0.1:7123/a http://127.0.0.1:7200/b http://127.0.0.1:7124/c http://127.0.0.1:71234/d' })
+      cdp.server('press', '127.0.0.1:7200')
+      first.page.orca.plugin.request('open', { url: 'http://127.0.0.1:7123/a http://127.0.0.1:7200/b http://127.0.0.1:7124/c http://127.0.0.1:71234/d http://other127.0.0.1:7123/e\n127.0.0.1:7123/f' })
       if (begins) await cdp.begins()
       await cdp('Page.reload')
       const { page } = await recorded({ sessionStorage: first.page.sessionStorage })
       const next = await played(page, folder, () => 'Send', '127.0.0.1:7123')
-      next.cdp.server('127.0.0.1:7200')
+      next.cdp.server('press', '127.0.0.1:7200')
       await next.cdp('Page.captureScreenshot')
       return next.steps()[0].sent
     }
-    assert.deepEqual(await sentBy(false), ['open {"url":"http://server/a http://server/b http://127.0.0.1:7124/c http://127.0.0.1:71234/d"}'])
+    assert.deepEqual(await sentBy(false), ['open {"url":"http://<site>/a http://<press>/b http://127.0.0.1:7124/c http://127.0.0.1:71234/d http://other127.0.0.1:7123/e\\n<site>/f"}'])
     assert.deepEqual(await sentBy(true), [])
   } finally { rmSync(folder, { recursive: true }) }
 })

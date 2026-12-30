@@ -213,7 +213,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
     const server = createServer((q, r) => (hits.push(`${name} ${q.url}`), r.end())).on('connection', () => hits.push(name)).listen(0, '127.0.0.1')
     servers.push(server)
     await new Promise((ok) => server.once('listening', ok))
-    cdp.server?.(`127.0.0.1:${server.address().port}`)
+    cdp.server?.(name, `127.0.0.1:${server.address().port}`)
     return `http://127.0.0.1:${server.address().port}`
   }
   const udp = dgram.createSocket('udp4').on('message', () => calls.push('udp')).bind(0)

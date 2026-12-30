@@ -382,7 +382,7 @@ export function outline(nodes) {
   return lines.map(({ depth, text, line }) => '  '.repeat(depth) + (line ?? 'text ' + JSON.stringify(text)))
 }
 
-/** The addresses of the servers that this play started, as host:port. */
+/** The servers that this play started: what each is for, and its host:port. */
 const servers = []
 
 /** Adds one record to the folder. A record with a part missing would be like any other such record, so the scene fails instead. */
@@ -394,8 +394,9 @@ async function save(folder, steps, send, step, after = true, end = false, tab = 
   await call('globalThis.__trace?.go()')
   if (!state || !data || !tree.length) throw new Error(`Not recorded, ${!state ? 'the state' : !data ? 'the picture' : 'the tree'}: ${step}`)
   writeFileSync(join(folder, steps.length + '.png'), Buffer.from(data, 'base64'))
-  // Each play has servers of its own, at ports of their own. Any other port is compared.
-  if (state.sent) state.sent = JSON.parse(servers.reduce((text, host) => text.replace(new RegExp(host.replaceAll('.', '\\.') + '(?!\\d)', 'g'), 'server'), JSON.stringify(state.sent)))
+  // Each play has them at other ports, so their addresses go by what they are for. Any other address is compared as it is, also a longer one
+  // that holds one of these: the letter before counts, unless it is that of an escape (\n).
+  if (state.sent) state.sent = JSON.parse(servers.reduce((text, [name, host]) => text.replace(new RegExp(`(?<!(?<!\\\\)[\\w.-])${host.replaceAll('.', '\\.')}(?!\\d)`, 'g'), `<${name}>`), JSON.stringify(state.sent)))
   steps.push({ step, tab, ...state, tree })
   // Written each time: a scene ends with process.exit.
   writeFileSync(join(folder, 'steps.json'), JSON.stringify(steps))
@@ -414,7 +415,7 @@ const during = (params) => (params.awaitPromise ? { ...params, expression: `(glo
 
 export async function traced(folder, send, currentTab = () => undefined, server) {
   mkdirSync(folder, { recursive: true })
-  servers.splice(0, Infinity, ...(server ? [server] : []))
+  servers.splice(0, Infinity, ...(server ? [['site', server]] : []))
   const steps = []
   const tabs = new Map([[null, 1]]), before = new Map()
   await tracePage(send)
@@ -458,8 +459,8 @@ export async function traced(folder, send, currentTab = () => undefined, server)
   }
   /** The scene begins with the reload that comes next: what the page sent until then is not compared. */
   cdp.begins = () => send('Runtime.evaluate', { expression: "sessionStorage.setItem('trace.first', '1')" }, currentTab() ?? null)
-  /** A server that the scene started: its port is another in each play. */
-  cdp.server = (host) => void servers.push(host)
+  /** A server that the scene started. `name`: what it is for, the same in each play. */
+  cdp.server = (name, host) => void servers.push([name, host])
   return cdp
 }
 
@@ -472,7 +473,7 @@ export function traceEnd(folder, ws, chrome) {
   const end = () => {
     if (done) return
     done = true
-    try { execFileSync(process.execPath, [import.meta.filename, folder, ws.url, ...servers], { stdio: ['ignore', 'inherit', 'inherit'], timeout: LAST_MS }) } catch {
+    try { execFileSync(process.execPath, [import.meta.filename, folder, ws.url, JSON.stringify(servers)], { stdio: ['ignore', 'inherit', 'inherit'], timeout: LAST_MS }) } catch {
       console.error('Error: the end of the scene was not recorded')
       process.on('exit', () => { process.exitCode = 1 })
       process.exitCode = 1
@@ -485,8 +486,8 @@ export function traceEnd(folder, ws, chrome) {
 }
 
 if (import.meta.main) {
-  const [folder, url, ...hosts] = process.argv.slice(2)
-  servers.push(...hosts)
+  const [folder, url, started] = process.argv.slice(2)
+  servers.push(...JSON.parse(started))
   const ws = new WebSocket(url)
   await new Promise((r, j) => ((ws.onopen = r), (ws.onerror = j)))
   const waits = new Map()
