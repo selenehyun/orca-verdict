@@ -69,7 +69,7 @@ export class CursorRenderer {
   private selectionFlight = false
   private answerWidth = 0
 
-  constructor() {
+  constructor(private readonly settled?: () => void) {
     this.el.className = 'ac'
     this.el.setAttribute('aria-hidden', 'true')
     this.el.hidden = true
@@ -118,6 +118,11 @@ export class CursorRenderer {
   }
   get visible() {
     return this.shown
+  }
+
+  /** The words, shape or dim left by a cue can still be on screen while it leaves. */
+  get cueVisible() {
+    return !this.el.hidden && (this.form !== 'idle' || this.s.w.v > this.s.w.t + 1) || Number(getComputedStyle(this.dimEl).opacity) > 0
   }
 
   /** Morphs to a form. `shape` comes from geometry.shapeFor. */
@@ -431,6 +436,7 @@ export class CursorRenderer {
     // Stop the loop once everything rests; the next show/shift/near change starts it again.
     this.frame = moving ? requestAnimationFrame(this.tick) : 0
     if (!moving && !this.shown) this.el.hidden = true
+    if (!moving) this.settled?.()
   }
 
   private draw() {

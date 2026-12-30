@@ -28,6 +28,7 @@ import { marksOf, newsSince, resend, roundDone, type Marks } from './decisions'
 import { askRequests } from './pr-ask'
 import { sidebarRequests } from './pr-local'
 import { reviewRecords } from './storage'
+import { guideQueue } from './guide'
 import { startKey } from './cursor/pr-signals'
 import { screenRequests } from './screen-requests'
 import { commitTabRequests } from './history-tab'
@@ -201,10 +202,25 @@ export default function activate(host: OrcaWorkerApi): void {
   const orca = { ...host, panels, storage: { ...host.storage, set: records.set } }
   orca.panels.handle('gh.isPrLauncher', (_, { panel }) => panel.contributionId === 'pr-launcher')
   const welcomeKey = 'welcome.seen'
-  const eligible = orca.storage.keys().then(async (keys) => {
-    if (await orca.storage.get(welcomeKey) === true) return false
-    const used = keys.some((key) => [BOUND_KEY, 'skills.drives', 'director.prWarm', 'openPrMode', 'gh.recent'].includes(key) ||
+  const welcomeRead = Promise.all([orca.storage.keys(), orca.storage.get(welcomeKey)]).then(([keys, value]) => ({
+    keys,
+    seen: value === true,
+    used: keys.some((key) => [BOUND_KEY, 'skills.drives', 'director.prWarm', 'openPrMode', 'gh.recent'].includes(key) ||
       key.startsWith('view:') || key.startsWith('draft:'))
+  }))
+  const guides = guideQueue(orca.storage, welcomeRead)
+  const guideTaken = (id: string) => orca.panels.post('guide.claimed', { owner: id.slice(id.lastIndexOf('/') + 1) })
+  orca.panels.handle('guide.state', async () => ({ state: await guides.state() }))
+  orca.panels.handle('guide.claim', async (_, { panel }) => {
+    const claim = await guides.claim()
+    if (claim.accepted) guideTaken(panel.id)
+    return claim
+  })
+  orca.panels.handle('guide.used', async (_, { panel }) => {
+    if ((await guides.used()).accepted) guideTaken(panel.id)
+  })
+  const eligible = welcomeRead.then(async ({ seen, used }) => {
+    if (seen) return false
     // Orca returns an empty key list for an unreadable store. A write then fails; false keeps the next start eligible.
     await orca.storage.set(welcomeKey, used)
     return !used
