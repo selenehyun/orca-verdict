@@ -2561,7 +2561,7 @@ function sameControl({ el, own, boxes }: Held) {
 /** Where the person goes on when the control is gone, nearest first. */
 function boxesOf({ el, own, boxes, layer }: Held) {
   const near = [...(own ? [own] : []), ...boxes].filter((x, _, all) => isId(x) || !all.some(isId)).map((x) => firstSeen(x)?.closest<HTMLElement>('[tabindex], section, header, [role="group"], button'))
-  const count = el.matches('.behavior-under') && el.closest('.file')?.querySelector<HTMLElement>('.behavior-count')
+  const count = el.matches('.behavior-under') && sections.get(el.dataset.file!)?.head.querySelector<HTMLElement>('.behavior-count')
   const folded = !el.matches('.chip') // its finding was decided, and the card is the next one's
   // .summary, not the dialog around it: the finish dialog's keys work only in there.
   return [firstSeen('.summary') ?? firstSeen(DIALOGS.includes(layer!) ? layer! : DIALOGS[0]), count, ...near.filter((x) => !(folded && x?.matches('.chip'))), el.closest('.row') && firstSeen('.row[aria-current="true"]'), firstSeen('.narration'), document.getElementById(`card-${currentId ?? justDecided}`)]

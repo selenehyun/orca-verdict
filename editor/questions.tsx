@@ -8,6 +8,7 @@ import { keyLabel } from '../src/cursor/geometry'
 import { codeOf, t, text as textOf } from '../src/i18n'
 import { nameOf } from '../src/merge'
 import { agentWho, answerAgentName, answerMarkdown, answerPlaces, askBoxes, askContext, askMark, askTitle, askTurn, asksHere, behaviorContext, behaviorDescriptions, behaviorId, type BehaviorPlace, behaviorTitle, busy, canComment, changeCards, changeState, type Composer, composerKey, desk, displayAgent, draftOf, drop, dropSent, earlier, EARLIER_ROOM, elapsed, fileDiff, focusAnchor, focusOn, focusSoon, ghMark, host, isAsking, keepView, load, loadHere, LONG, moreId, nextOrder, noteId, placeOf, prepareChange, putBack, r, replyAsk, saidIn, session, sessionReady, showBox, showDelivery, startAsk, takesMore, threads, turnSources, unplace, write } from './github'
+import { layOut } from './diff'
 import { Icon } from './icons'
 import { BehaviorChange } from './behavior-change'
 import { BehaviorLine } from './behavior-line'
@@ -61,7 +62,10 @@ export const behaviorRow = (p: BehaviorPlace, deleted: boolean) => {
     focusBehavior(p)
     if (keyboard) focusSoon(() => {
       const ask = document.querySelector<HTMLElement>(`[data-anchor="${CSS.escape(`ask:${id}`)}"]`)
-      if (ask) host.focusUnseen(ask)
+      if (ask) {
+        layOut(ask)
+        host.focusUnseen(ask)
+      }
     })
   }} />
 }

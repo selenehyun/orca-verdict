@@ -1665,7 +1665,7 @@ if (process.argv[5] === 'changed-behavior') {
     }
     const removed = find(`[aria-label="src/cart.ts"] .editor.${mode === 'split' ? 'original' : 'modified .line-delete'} .view-line`, 'The old calculation')
     const end = find(code, '10)', true)
-    if (['line-end-key', 'line-end-focus'].includes(scenario)) {
+    if (scenario === 'line-end-key') {
       const { room, need } = await space(end, "'Changed behavior'")
       await cdp('Emulation.setDeviceMetricsOverride', { width: Math.round(width - room + need / 2), height: 910, deviceScaleFactor: 1, mobile: false })
       await sleep(250)
@@ -1744,7 +1744,7 @@ if (process.argv[5] === 'changed-behavior') {
       await wait(visible(name))
       finish()
     }
-    if (['line-end-key', 'line-end-focus'].includes(scenario)) assert.ok(thin, 'only the shortened open label would fit')
+    if (scenario === 'line-end-key') assert.ok(thin, 'only the shortened open label would fit')
     await shot('answered')
     if (thin) {
       // A resize that still leaves the line on screen must not release a held row.
@@ -1797,23 +1797,60 @@ if (process.argv[5] === 'changed-behavior') {
       assert.equal(await y(), before)
       finish()
     }
-    if (scenario === 'line-end-focus') {
-      assert.ok(await ev(`(() => {
+    if (scenario === 'line-end-key') {
+      const note = '.changed-behavior-box[data-line="10"]'
+      const rowPoint = `(() => {
+        const button = document.querySelector('${row}'), r = button?.getBoundingClientRect();
+        const x = r?.left + 28, y = r?.top + 8;
+        return button?.contains(document.elementFromPoint(x, y)) ? [x, y] : null;
+      })()`
+      const restoreRow = async () => {
+        await ev(`${scroller}.scrollTop = 1800`)
+        await wait(`!!document.querySelector('${row}')`)
+        await ev(`${scroller}.scrollTop = 0`)
+        await wait(rowPoint)
+      }
+      assert.equal(await ev(`(() => {
         const button = document.querySelector('${row}');
-        return [...document.querySelectorAll('[data-anchor]')].filter(el => el.dataset.anchor === button.dataset.anchor).length === 1;
-      })()`), 'the thin row has an anchor of its own')
-      await ev(`window.__oldBehaviorRow = document.querySelector('${row}'); window.__oldBehaviorRow.focus({ preventScroll: true })`)
-      await ev('window.__replace(window.__text)')
-      await wait(`document.querySelector('${row}') !== window.__oldBehaviorRow`)
-      await wait(`document.activeElement === document.querySelector('${row}')`)
-      await ev("document.activeElement.blur()")
-      const point = await ev(`(() => { const r = document.querySelector('${row}').getBoundingClientRect(); return [r.left + 28, r.top + 8] })()`)
-      await click(...point)
-      await wait("!!document.querySelector('.changed-behavior-box')")
-      await key('Escape', 'Escape')
-      await wait("!document.querySelector('.changed-behavior-box')")
-      await sleep(250)
-      assert.equal(await ev('document.activeElement === document.body'), true, 'Escape after a pointer click leaves keys with the review')
+        return [...document.querySelectorAll('[data-anchor]')].filter(el => el.dataset.anchor === button.dataset.anchor).length;
+      })()`), 1, 'the thin row has an anchor of its own')
+      const lost = []
+      for (let attempt = 1; attempt <= 12; attempt++) {
+        await restoreRow()
+        await ev('document.activeElement.blur()')
+        await click(...await ev(rowPoint))
+        await wait(`!!document.querySelector('${note}')`)
+        await sleep(120)
+        await key('Escape', 'Escape')
+        await wait(`!document.querySelector('${note}')`)
+        await sleep(100)
+        assert.equal(await ev('document.activeElement === document.body ? null : document.activeElement.dataset.anchor ?? document.activeElement.tagName'), null, `Escape after a pointer click leaves keys with the review (attempt ${attempt})`)
+
+        await restoreRow()
+        // Return to keyboard navigation before focusing the row to test restoration across the redraw.
+        await key('Tab', 'Tab')
+        await ev(`window.__oldBehaviorRow = document.querySelector('${row}'); window.__oldBehaviorRow.focus({ preventScroll: true })`)
+        await ev('window.__replace(window.__text)')
+        await wait(`document.querySelector('${row}') !== window.__oldBehaviorRow && document.activeElement === document.querySelector('${row}')`)
+        await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' })
+        await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 })
+        await wait(visible(note))
+        await sleep(100)
+        assert.equal(await ev(visible(inline)), false, 'opening cannot make the full label fit')
+        const opened = await ev(`document.activeElement === document.querySelector('${note} header button')`)
+        await key('Escape', 'Escape')
+        await wait(`!document.querySelector('${note}')`)
+        await sleep(100)
+        const closed = await ev("document.activeElement.matches('.behavior-count, .behavior-under')")
+        if (!opened || !closed) lost.push({ attempt, opened, closed })
+      }
+      console.log('THIN ROW FOCUS', JSON.stringify({ attempts: 12, lost }))
+      assert.deepEqual(lost, [], 'Enter focuses the note and Escape returns to the behavior')
+      await restoreRow()
+      await ev(`document.querySelector('${row}').focus({ preventScroll: true }); ${scroller}.scrollTop = 1800`)
+      await cdp('Emulation.setDeviceMetricsOverride', { width: 2300, height: 910, deviceScaleFactor: 1, mobile: false })
+      await wait(`!document.querySelector('${row}')`)
+      await wait(`document.activeElement === document.querySelector('[aria-label="src/cart.ts"] .behavior-count')`)
       finish()
     }
     const target = thin ? row : inline
@@ -1832,10 +1869,6 @@ if (process.argv[5] === 'changed-behavior') {
     assert.equal(await ev(`!!document.querySelector('${row}')`), false)
     await sleep(350)
     await shot('opened')
-    if (scenario === 'line-end-key') {
-      assert.equal(await ev(visible(inline)), false, 'opening cannot make the full label fit')
-      assert.ok(await ev("!!document.activeElement.closest('.changed-behavior-box')"), 'Enter focuses the opened note')
-    }
     if (process.env.LOC === 'en') {
       await key('Escape', 'Escape')
       await wait("!document.querySelector('.changed-behavior-box')")
