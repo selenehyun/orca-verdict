@@ -1548,5 +1548,5 @@ export const en = {
   'prs.previous': "Previous",
   'prs.next': "Next",
   'prs.truncated': "Orca returned only part of the project list.",
-  'prs.searchLimit': "GitHub lists only the 1,000 most recently updated pull requests per project here.",
+  'prs.searchLimit': "GitHub lists only the first 1,000 pull requests per project in this order.",
 } as const

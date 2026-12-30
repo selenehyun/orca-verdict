@@ -1536,5 +1536,5 @@ export const ja: Catalog = {
   'prs.previous': "前へ",
   'prs.next': "次へ",
   'prs.truncated': "Orca がプロジェクト一覧の一部だけを返しました。",
-  'prs.searchLimit': "ここでは、GitHub はプロジェクトごとに最近更新された PR を 1,000 件までしか返しません。",
+  'prs.searchLimit': "GitHub はこの並べ替え順で、プロジェクトごとに先頭の PR を 1,000 件まで表示します。",
 }

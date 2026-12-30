@@ -4,6 +4,7 @@ import { assert, mockHost, mount, mountWorker, test, type MockHost, type TreeSna
 import * as sidebar from './sidebar-prs'
 import scenarios, { answer, asked, filtersOn, keys, listRequests, samples, searchSample, seeded, type Seeded } from './sidebar-prs.check.ts'
 import { searchOf } from '../src/pr-filters'
+import { sortedListKey } from '../src/pr-sort'
 import { githubCom } from '../src/github'
 import { sidebarRequests } from '../src/pr-local'
 
@@ -3008,6 +3009,71 @@ test('of two repositories with one name only the pressed one is hidden, and the 
     assert.deepEqual(shownGroups(), ['(…) app', '(1) app'])
   } finally {
     for (const read of reads) read.answer(both)
+    await view.unmount()
+  }
+})
+
+
+const sortSelect = { type: 'Select', label: 'Sort' }
+
+function sortedAnswer(input: { filters: Parameters<typeof searchOf>[0]; sort?: Parameters<typeof sortedListKey>[1] }, projects: PrProject[], warning: string | null = null) {
+  return { ok: true as const, value: { account: 'dev', current: null, list: {
+    [sortedListKey(searchOf(input.filters), input.sort ?? 'updated-desc')]: { at: Date.now(), projects, warning }
+  } } }
+}
+
+test('sorting an empty unfiltered list does not tell the reader to change filters', async () => {
+  const { host } = countedHost({ storage: { 'prs.filters': filtersOn() }, requests: {
+    'prs.read': input => sortedAnswer(input, [])
+  } })
+  const view = await mount(sidebar, { host, locale: 'en' })
+  try {
+    await view.select(sortSelect, 'created-asc')
+    assert.ok(view.find({ type: 'EmptyState', text: /No open pull requests/ }))
+  } finally { await view.unmount() }
+})
+
+test('a capped oldest-first list explains the cap in the displayed order', async () => {
+  const { host } = countedHost({ requests: {
+    'prs.read': input => sortedAnswer(input, [partProject('a/one', 1)], '\u2063i18n:prs.searchLimit')
+  } })
+  const view = await mount(sidebar, { host, locale: 'en' })
+  try {
+    await view.select(sortSelect, 'updated-asc')
+    const warning = view.find({ type: 'Callout', text: /1,000/ })
+    assert.ok(warning)
+    assert.doesNotMatch(warning.text, /most recently updated/)
+  } finally { await view.unmount() }
+})
+
+test('sort selection reaches the worker and only the newest answer replaces the list', async () => {
+  const reads: { sort?: string; answer: (projects: PrProject[]) => void }[] = []
+  const { host } = countedHost({ requests: {
+    'prs.read': input => new Promise(resolve => reads.push({
+      sort: input.sort, answer: projects => resolve(sortedAnswer(input, projects))
+    }))
+  } })
+  const { mounting, change } = mountPending(host)
+  await reading(reads, 1)
+  reads[0]!.answer([partProject('a/one', 1)])
+  const view = await mounting
+  const before = shownRows()
+  try {
+    change('Select', 'updated-asc', 'Sort')
+    await reading(reads, 2)
+    assert.equal(reads[1]!.sort, 'updated-asc')
+    assert.deepEqual(shownRows(), before)
+    change('Select', 'created-asc', 'Sort')
+    await reading(reads, 3)
+    assert.equal(reads[2]!.sort, 'created-asc')
+    reads[1]!.answer([partProject('x/late', 1)])
+    await turn()
+    assert.deepEqual(shownRows(), before)
+    reads[2]!.answer([partProject('a/one', 2, 'new')])
+    await view.settled()
+    assert.deepEqual(shownRows(), ['a/one new 1', 'a/one new 2'])
+  } finally {
+    for (const read of reads) read.answer([])
     await view.unmount()
   }
 })

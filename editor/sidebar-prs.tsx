@@ -1066,7 +1066,7 @@ function changesIn(before: PrFilter[], after: PrFilter[]) {
 const total = (page: PrSnapshot) => page.projects.reduce((n, project) => n + project.count, 0)
 /** How many PRs a filter of the first group has by itself: from its own list when that is the newest to say so. */
 function countOf(filter: PrFilter, value: PrRead) {
-  const key = searchOf({ show: [filter.terms], narrow: setNow().narrow })
+  const key = sortedListKey(searchOf({ show: [filter.terms], narrow: setNow().narrow }), sortNow())
   const page = value.list[key]
   const { at, of } = read(counts)
   if (page?.at && !page.more && !read(view).groups[key] && !loading(page) && (key === keyNow() || page.at > at)) return total(page).toLocaleString(env.locale)
@@ -1364,7 +1364,7 @@ function content(key: PrListKey, value: PrRead) {
       {page.more && <Button size="sm" variant="ghost" onPress={() => refresh(true, groupOffset + 50)}>{t('prs.more')}</Button>}
     </Row>}
     {groups.length ? rendered : !!page.at && !unread && <EmptyState description={allHidden ? t('prs.allHiddenHint') : undefined}
-      title={t(allHidden ? 'prs.allHidden' : key ? 'prs.noneLeft' : 'prs.noAll')} />}
+      title={t(allHidden ? 'prs.allHidden' : searchOf(setNow()) ? 'prs.noneLeft' : 'prs.noAll')} />}
     {page.warning && <Callout tone="warning">{text(page.warning)}</Callout>}
     {!!failed.length && <Callout tone="warning" title={t('prs.partial')}>
       {failed.map(project => <Text key={project.key} size="sm">{project.name} · {text(project.error ?? '')}</Text>)}
