@@ -14723,11 +14723,17 @@ if (process.argv[5] === 'gh') {
         })
       }
     })()`)
-    // A SELECTION_SANDBOX checkout answers this from git.
-    if (!sandbox) await ev(`window.__handlers['cursor.selectionTrace'] = async () => ({
-      commits: [{ sha: 'b2b6a19efede89fc0a0c473b46cc38c4828a4d1b', author: 'A', date: '2026-12-18', subject: 'Ignore negative quantities' }],
-      decisions: [], notes: [{ line: 4, text: 'Quantities below zero count as zero.' }]
-    })`)
+    // A SELECTION_SANDBOX checkout answers from git. In selection, release the fixture once the history is open.
+    if (!sandbox) await ev(`(() => {
+      const ready = ${scene === 'selection'} ? new Promise(resolve => { window.__finishTrace = resolve }) : Promise.resolve()
+      window.__handlers['cursor.selectionTrace'] = async () => {
+        await ready
+        return {
+          commits: [{ sha: 'b2b6a19efede89fc0a0c473b46cc38c4828a4d1b', author: 'A', date: '2026-12-18', subject: 'Ignore negative quantities' }],
+          decisions: [], notes: [{ line: 4, text: 'Quantities below zero count as zero.' }]
+        }
+      }
+    })()`)
     await shot('selection-before')
     await drag(a, b, !busy)
     const started = await ev('performance.now()')
@@ -14882,8 +14888,13 @@ if (process.argv[5] === 'gh') {
     const kept = await ev(`document.activeElement === document.querySelector('${summary}') && getSelection().toString() === ${JSON.stringify(selectedText)}`)
     await mouse('mouseReleased', ...summaryPoint, 1, 0)
     if (!kept || !(await ev(`document.querySelector('${summary}').parentElement.open`))) throw new Error('Pressing history must keep focus and the selected explanation text')
+    await ev('window.__finishTrace?.()')
+    const details = `document.querySelector('${summary}')?.parentElement`
+    await until(`${details}?.textContent.includes('Ignore negative quantities') && ${details}.textContent.includes('Quantities below zero count as zero')`, 9000)
+    if (!(await ev(`${details}.open && document.activeElement === document.querySelector('${summary}') && getSelection().toString() === ${JSON.stringify(selectedText)}`))) {
+      throw new Error('History that arrives must leave it open, with the focus and the selected explanation text')
+    }
     await ev(`getSelection().removeAllRanges(); document.querySelector('${summary}').blur()`)
-    await until("document.querySelector('.ac-selection details').innerText.includes('Ignore negative quantities') && document.querySelector('.ac-selection details').innerText.includes('Quantities below zero count as zero')", 9000)
     console.log('SELECTION history', await ev("document.querySelector('.ac-selection').innerText"))
     if (!(await ev("!!document.querySelector('.ac-answer:not([hidden])')"))) throw new Error('Opening history hid the answer')
     await shot('selection-history')
