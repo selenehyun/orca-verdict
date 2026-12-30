@@ -336,7 +336,19 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
     })()`)
     const y = await wait(`${row}?.getBoundingClientRect().top`)
     const note = inFile('[role="alert"]'), retry = inFile('[role="alert"] .link')
+    // The warning grows the sticky header. Read the line before the first paint with that new height.
+    await ev(`(() => {
+      window.__firstWarningTop = null
+      const observer = new ResizeObserver(() => {
+        if (!${retry}?.checkVisibility()) return
+        window.__firstWarningTop = ${row}?.getBoundingClientRect().top ?? null
+        observer.disconnect()
+      })
+      observer.observe(${inFile('.file-head')})
+    })()`)
     await wait(`${retry}?.checkVisibility()`, 175)
+    await wait('window.__firstWarningTop !== null')
+    assert.equal(await ev('window.__firstWarningTop'), y, 'the code stays in place in the first frame with the alert')
     assert.ok(await ev(`[${note}, ${retry}].every(el => {
       const main = document.querySelector('main.diff').getBoundingClientRect(), r = el.getBoundingClientRect()
       return r.width > 0 && r.height > 0 && r.top >= main.top && r.bottom <= main.bottom && r.left >= main.left && r.right <= main.right

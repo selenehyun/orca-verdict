@@ -729,6 +729,9 @@ function formDiff(s: Section, state: 'shown' | 'waiting' | 'retrying' | 'failed'
       btn(t('action.retry'), { class: 'link' }, () => formDiff(s, 'retrying'))) : undefined
     s.drawHead?.()
     fitHeight(s, true)
+    // The warning changes the sticky header's height. Paint the lines at the corrected scroll in this frame.
+    s.editor?.getModifiedEditor().render(true)
+    if (s.split) s.editor?.getOriginalEditor().render(true)
   }
   if (state === 'shown' || state === 'failed') return
   s.formDiffTimer = window.setTimeout(() => {
