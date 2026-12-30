@@ -1270,6 +1270,7 @@ export const en = {
   'guideMenu.gap': "Skipped lines",
   'guideMenu.definition': "Go to definition",
   'guideMenu.missing': "Not in this review",
+  'guideMenu.noDefinition': "No definition found yet",
   'featureGuide.pending.title': "Your comment is pending",
   'featureGuide.pending.body': "Only you can see it. Submit the review to post your pending comments.",
   'featureGuide.moved.title': "Blue lines are moved code",

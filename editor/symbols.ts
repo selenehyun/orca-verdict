@@ -417,7 +417,7 @@ function watchDefinitionGuide(spot: Spot, source: Review, box: HTMLElement, rect
     if (box.isConnected && box.checkVisibility({ visibilityProperty: true })) wasVisible = true
     else if (wasVisible) {
       const where = whereFor(source, spot)
-      if (where && canOfferDefinitionGuide(rect())) {
+      if (where && (!definitionGuideSpot() || canOfferDefinitionGuide(rect()))) {
         const answer = await tab('symbols.find', {
           id: newId(), want: 'definition', quiet: true, where: { ...where, files: [] }, spot: { ...spot, path: gitPath(source, spot) }
         }, { signal: stop.signal, timeoutMs: 3000 }).catch(() => undefined)

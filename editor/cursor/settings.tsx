@@ -14,7 +14,8 @@ import { drawSlot } from '../review-root'
 import type { CursorHost } from './index'
 
 type Settings = {
-  host: Pick<CursorHost, 'view' | 'toggleLayout' | 'openKeys' | 'openEditor' | 'guideAvailable' | 'reopenGuide'>
+  host: Pick<CursorHost, 'view' | 'toggleLayout' | 'openKeys' | 'openEditor' | 'guideAvailable'>
+  reopenGuide: CursorHost['reopenGuide']
   level(): Level
   setLevel(next: Level): void
   color(): CursorColor
@@ -25,7 +26,7 @@ type Settings = {
   off(): string | undefined
 }
 
-export function viewSettings({ host, level, setLevel, color, setColor, details, off }: Settings) {
+export function viewSettings({ host, level, setLevel, color, setColor, reopenGuide, details, off }: Settings) {
   let shown = false
   let levelsShown = false
   let guidesShown = false
@@ -84,7 +85,7 @@ export function viewSettings({ host, level, setLevel, color, setColor, details, 
           <GuideMenu shown={guidesShown} toggle={() => { guidesShown = !guidesShown; draw() }}
             available={(id) => shown && host.guideAvailable(id)} choose={(id) => {
               open(false)
-              host.reopenGuide(id, () => gear().focus({ preventScroll: true }))
+              reopenGuide(id, () => gear().focus({ preventScroll: true }))
             }} />
           <button type="button" className="ac-row" data-anchor="keys.open" onClick={() => { open(false); host.openKeys() }}><span>{t('keys.open')}</span></button>
           {lostKeys().map(({ action, key, to }) => <small key={action} className="ac-keys">{t('keys.taken', { action: t(ACTIONS[action][1]), key, other: t(ACTIONS[to][1]) })}</small>)}
@@ -113,7 +114,7 @@ export function GuideMenu({ shown, toggle, available, choose }: {
           const enabled = available(id)
           return <button key={id} type="button" className="ac-row" data-anchor={`guide.replay.${id}`}
             aria-keyshortcuts={id === 'first' ? ariaKey('guide') : undefined} disabled={!enabled} onClick={() => choose(id)}>
-            <span>{t(`guideMenu.${id}`)}</span>{!enabled && <small>{t('guideMenu.missing')}</small>}
+            <span>{t(`guideMenu.${id}`)}</span>{!enabled && <small>{t(id === 'definition' ? 'guideMenu.noDefinition' : 'guideMenu.missing')}</small>}
           </button>
         })}
       </div>

@@ -129,7 +129,7 @@ export function mountGuide(slot: HTMLElement, host: {
     said = ''
     show()
     if (!watching()) popups.disconnect()
-    if (focus) restore?.()
+    if (focus && document.activeElement === document.body) restore?.()
     if (had) requestAnimationFrame(host.resumed)
   }
   function advance() {
@@ -279,9 +279,9 @@ export function mountGuide(slot: HTMLElement, host: {
         void frameRequest('guide.used', { feature }).catch(() => {})
         return
       }
+      if (!step && !active) close()
       if (used) return
       used = true
-      if (!step && !active) close()
       void frameRequest('guide.used', {}).catch(() => {})
     },
     step: () => step,

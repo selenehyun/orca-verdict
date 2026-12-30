@@ -1258,6 +1258,7 @@ export const pt: Catalog = {
   'guideMenu.gap': "Linhas omitidas",
   'guideMenu.definition': "Ir para a definição",
   'guideMenu.missing': "Não está nesta revisão",
+  'guideMenu.noDefinition': "Nenhuma encontrada ainda",
   'featureGuide.pending.title': "Seu comentário está pendente",
   'featureGuide.pending.body': "Só você pode vê-lo. Envie a revisão para publicar seus comentários pendentes.",
   'featureGuide.moved.title': "As linhas azuis são código movido",

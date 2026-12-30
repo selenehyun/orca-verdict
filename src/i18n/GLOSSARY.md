@@ -70,8 +70,8 @@ Severity names are not here: each review declares its own scale (`scale[].label`
 | guide for pending comments | Pending comments | 보류 중 댓글 | 保留中のコメント | 待提交评论 | Comentarios pendientes | Commentaires en attente | Comentários pendentes |
 | guide for moved code | Moved code | 옮긴 코드 | 移動したコード | 移动的代码 | Código movido | Code déplacé | Código movido |
 | guide for skipped lines | Skipped lines | 건너뛴 줄 | 省略された行 | 省略的行 | Líneas omitidas | Lignes omises | Linhas omitidas |
-| guide for going to a definition | Go to definition | 정의로 이동 | 定義へ移動 | 转到定义 | Ir a la definición | Aller à la définition | Ir para a definição |
 | guide has no target in this review | Not in this review | 이 리뷰에 없음 | このレビューにはありません | 此评审中没有 | No está en esta revisión | Absent de cette revue | Não está nesta revisão |
+| definition guide has no verified name yet | No definition found yet | 정의를 확인한 이름 없음 | 確認した定義はまだありません | 尚未找到定义 | Aún no se encontró ninguna | Aucune définition trouvée | Nenhuma encontrada ainda |
 | agent | Agent | 에이전트 | エージェント | 智能体 | Agente | Agent | Agente |
 | usage limit | usage limit | 사용 한도 | 利用上限 | 使用上限 | límite de uso | limite d’utilisation | limite de uso |
 | estimated cost | Est. cost | 예상 비용 | 推定費用 | 预估费用 | Costo est. | Coût est. | Custo est. |

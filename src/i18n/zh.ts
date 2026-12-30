@@ -1258,6 +1258,7 @@ export const zh: Catalog = {
   'guideMenu.gap': "省略的行",
   'guideMenu.definition': "转到定义",
   'guideMenu.missing': "此评审中没有",
+  'guideMenu.noDefinition': "尚未找到定义",
   'featureGuide.pending.title': "评论待提交",
   'featureGuide.pending.body': "现在只有你能看到。提交评审时会一并发布待提交的评论。",
   'featureGuide.moved.title': "蓝色行是移动的代码",

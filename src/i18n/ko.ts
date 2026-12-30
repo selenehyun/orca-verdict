@@ -1258,6 +1258,7 @@ export const ko: Catalog = {
   'guideMenu.gap': "건너뛴 줄",
   'guideMenu.definition': "정의로 이동",
   'guideMenu.missing': "이 리뷰에 없음",
+  'guideMenu.noDefinition': "정의를 확인한 이름 없음",
   'featureGuide.pending.title': "댓글이 보류 중이에요",
   'featureGuide.pending.body': "아직 나만 볼 수 있어요. 리뷰를 제출하면 보류 중인 댓글이 함께 올라가요.",
   'featureGuide.moved.title': "파란 줄은 옮긴 코드예요",

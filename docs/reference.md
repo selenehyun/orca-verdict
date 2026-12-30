@@ -808,7 +808,7 @@ The first guide shows where to find files or findings, how to drag over code, an
 
 A feature card can appear when you save the first pending comment in a review, see a moved block for a second, expand part of a band of skipped lines with a press, or close a name’s type box. Each card appears once. Using its action also marks it seen. People who used an earlier version can get the moved code, skipped lines and definition cards. The cards follow their targets, wait for other guidance and editing to finish, and close with Esc, their close button or use of the feature.
 
-To reopen a feature card, choose it under **View settings → Guides**. A card can reopen after it was seen or its feature was used, and replay does not count toward the daily limit. Verdict takes you to an off-screen target if needed. A guide without a target in the review is disabled. The definition card uses a name whose definition Verdict has already found in this review. Closing a guide from the menu returns focus to the View settings button.
+To reopen a feature card, choose it under **View settings → Guides**. A card can reopen after it was seen or its feature was used, and replay does not count toward the daily limit. Verdict takes you to an off-screen target if needed. A guide without a target in the review is disabled. Rest the pointer on a name to show its type, then move away. The definition guide becomes available when Verdict finds a definition to point to. Closing a guide from the menu returns focus to the View settings button when focus has not moved elsewhere.
 
 ```mermaid
 flowchart LR

@@ -1905,6 +1905,11 @@ export function mountCursor(host: CursorHost): CursorApi {
 
   const settings = viewSettings({
     host, level: () => level, setLevel, color: () => color, setColor,
+    reopenGuide(choice, focus) {
+      engine.cancelActive()
+      draw()
+      host.reopenGuide(choice, focus)
+    },
     details: () => { unsaved = false; host.openSettings({ level: () => level, off: () => off, set: setFeature, unsaved: () => unsaved, sendUse }) },
     off: () => (director && !director.available && codeOf(director.reason) !== 'cursor.preparing' ? (director.reason ? textOf(director.reason) : t('cursor.noCli')) : undefined)
   })

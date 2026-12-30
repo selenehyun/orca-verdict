@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { writeFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 export const seed = `{
@@ -70,7 +70,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, kind }) {
   assert.equal(await ev("document.querySelectorAll('#ac-guides button').length"), 6)
   for (const id of ['pending', 'definition']) {
     assert.equal(await ev(`document.querySelector('${row(id)}').disabled`), true)
-    assert.match(await ev(`document.querySelector('${row(id)}').textContent`), /이 리뷰에 없음/)
+    if (id === 'pending') assert.match(await ev(`document.querySelector('${row(id)}').textContent`), /이 리뷰에 없음/)
     await press(row(id))
     assert.equal(await ev("document.querySelector('.ac-menu').hidden"), false)
     assert.equal(await ev(`!!document.querySelector('${card}')`), false)
@@ -82,25 +82,65 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, kind }) {
   assert.match(nodes[0].name.value, /이 리뷰에 없음/, 'the disabled button exposes the reason to assistive technology')
   assert.ok(nodes[0].properties.some(({ name, value }) => name === 'disabled' && value.value))
 
-  if (kind === 'definition') {
+  if (kind === 'moved') {
+    const moved = `${card}[data-feature="moved"]`
+    const cue = "!!document.querySelector('.ac.go:not([hidden])')?.checkVisibility({visibilityProperty:true, opacityProperty:true})"
+    await press(row('moved'))
+    await wait(`!!document.querySelector('${moved}')`)
     await close()
+    await wait(cue)
+    await open()
+    await press(row('moved'))
+    await wait(`!!document.querySelector('${moved}')`)
+    assert.equal(await ev(cue), false)
+  } else if (kind === 'definition') {
+    const why = await ev(`document.querySelector('${row('definition')} small').textContent`)
+    await shot('definition-unavailable')
+    await close()
+    const narrow = process.env.W === '320'
+    if (narrow) {
+      // Use a fully visible Split name for the F12 check after the narrow menu shot.
+      await cdp('Emulation.setDeviceMetricsOverride', { width: 1200, height: 900, deviceScaleFactor: 1, mobile: false })
+    }
     await ev(`__handlers['symbols.find'] = async ({ want }) => {
+      if (want === 'type') return { state: 'type', signature: 'cart: Cart', docs: '' }
       if (want !== 'definition') return { state: 'none' }
       window.__foundDefinition = true
+      if (window.__checkDefinitionFocus) window.__definitionFocus = document.activeElement.matches('.ac-gear')
       return { state: 'found', places: [{ path: 'src/cart.ts', line: 3, col: 1, name: 'cart', text: 'const cart' }] }
     }`)
     const at = await wait(`[...document.querySelectorAll('.editor.modified .view-line span')].find(el => el.textContent === 'cart' && (() => {
       const r = el.getBoundingClientRect()
       return el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2))
     })())?.getBoundingClientRect().toJSON()`)
-    await click(at.x + at.width / 2, at.y + at.height / 2)
-    await key('F12', 'F12')
+    if (narrow) {
+      await click(at.x + at.width / 2, at.y + at.height / 2)
+      await key('F12', 'F12')
+    } else {
+      await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x + at.width / 2, y: at.y + at.height / 2 })
+      await wait("[...document.querySelectorAll('.monaco-hover')].some(el => el.checkVisibility({visibilityProperty:true}) && el.textContent.includes('cart: Cart'))")
+      await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 5, y: 5 })
+    }
     await wait('window.__foundDefinition')
-    await sleep(650)
+    if (narrow) await sleep(650)
+    else assert.equal(why, '정의를 확인한 이름 없음')
     await open()
     assert.equal(await ev(`document.querySelector('${row('definition')}').disabled`), false)
     await press(row('definition'))
     await wait(`!!document.querySelector('${card}[data-feature="definition"]')`)
+    if (narrow) {
+      await click(at.x + at.width / 2, at.y + at.height / 2)
+      await wait("!!document.activeElement?.closest('.monaco-editor')")
+      await ev('window.__checkDefinitionFocus = true')
+      await key('F12', 'F12')
+      await wait('window.__definitionFocus !== undefined')
+      await wait(`!document.querySelector('${card}')`)
+      assert.equal(await ev('window.__definitionFocus'), false, 'F12 in the code leaves focus away from View settings')
+      assert.deepEqual(await ev('window.__guideWrites'), [])
+      assert.equal(why, '정의를 확인한 이름 없음')
+      console.log('PASS guide-menu definition')
+      return
+    }
   } else if (kind === 'gap') {
     const edge = '[data-anchor="gap.src/checkout.ts.0.bottom"]'
     await close()
@@ -130,6 +170,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, kind }) {
     await close()
     await press('[data-order-focus="toggle"]')
     await wait("__guideWrites.some(([name]) => name === 'guide.used')")
+    await press('[data-order-focus="toggle"]')
     await ev('__guideWrites.length = 0')
     await open()
     await press(row('map'))
@@ -139,5 +180,25 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, kind }) {
   await wait(`!document.querySelector('${card}')`)
   assert.equal(await ev(`document.activeElement === document.querySelector('${gear}')`), true)
   assert.deepEqual(await ev('window.__guideWrites'), [], 'manual replay changes no guide state')
+  if (!kind && process.env.W === '1200') {
+    const glossary = readFileSync(new URL('../../src/i18n/GLOSSARY.md', import.meta.url), 'utf8')
+    const words = glossary.split('\n').find(line => line.startsWith('| jump from a name to its declaration |')).split('|').map(cell => cell.trim())
+    const names = []
+    for (const lang of ['ja', 'fr']) {
+      url.searchParams.set('locale', lang)
+      await cdp('Page.navigate', { url: url.href })
+      await wait("!!document.querySelector('.diff:not([hidden]) .view-line')")
+      await open()
+      names.push(await ev(`document.querySelector('${row('definition')} span').textContent`))
+    }
+    assert.deepEqual(names, [words[4], words[7]], 'Japanese and French use the glossary name')
+  } else if (!kind) {
+    await open()
+    await press(row('map'))
+    await wait(`!!document.querySelector('${card}')`)
+    await press('[data-order-focus="toggle"]')
+    await wait(`!document.querySelector('${card}')`)
+    assert.deepEqual(await ev('window.__guideWrites'), [])
+  }
   console.log('PASS guide-menu', kind ?? 'map')
 }
