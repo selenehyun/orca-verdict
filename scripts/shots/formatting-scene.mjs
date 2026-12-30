@@ -337,6 +337,7 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
     const y = await wait(`${row}?.getBoundingClientRect().top`)
     const note = inFile('[role="alert"]'), retry = inFile('[role="alert"] .link')
     await wait(`${retry}?.checkVisibility()`, 175)
+    await sleep(50) // The code follows the taller header in the page's next frame, which a record's clock has still to run.
     assert.ok(await ev(`[${note}, ${retry}].every(el => {
       const main = document.querySelector('main.diff').getBoundingClientRect(), r = el.getBoundingClientRect()
       return r.width > 0 && r.height > 0 && r.top >= main.top && r.bottom <= main.bottom && r.left >= main.left && r.right <= main.right
