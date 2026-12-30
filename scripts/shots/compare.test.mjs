@@ -300,20 +300,80 @@ test('the second press of a double click comes at the time of the first, though 
     })
     for (const clickCount of [1, 2, 1]) for (const type of ['mousePressed', 'mouseReleased']) await cdp('Input.dispatchMouseEvent', { type, clickCount })
     assert.deepEqual(presses.map((at) => at - presses[0]), [0, 0, 1000])
-    const steps = () => JSON.parse(readFileSync(join(folder, 'steps.json'))).map((s) => s.step)
-    assert.equal(steps().length, 6)
-    // In one step no record comes between, so the page's clock moves only by what the scene waits.
-    const at = []
-    await cdp.together('a double click', async () => {
-      for (const clickCount of [1, 2]) {
-        await cdp('Input.dispatchMouseEvent', { type: 'mousePressed', clickCount })
-        at.push(page.performance.now())
-        await page.__trace.pass(320)
-      }
-    })
-    assert.equal(at[1] - at[0], 320)
-    assert.deepEqual(steps().slice(6), ['the wait before a double click', 'a double click'])
+    assert.equal(JSON.parse(readFileSync(join(folder, 'steps.json'))).length, 6)
   } finally { rmSync(folder, { recursive: true }) }
+})
+
+/** The recorder on a page of its own, whose tree is what `shows` says. */
+async function played(page, folder, shows, server) {
+  const cdp = await traced(folder, async (method, params) => {
+    if (method === 'Page.captureScreenshot') return { data: dark }
+    if (method === 'Accessibility.getFullAXTree') return { nodes: [{ nodeId: '1', role: { value: 'button' }, name: { value: shows() } }] }
+    if (method === 'Runtime.evaluate') return { result: { value: await runInNewContext(params.expression, page) } }
+  }, undefined, server)
+  return { cdp, steps: () => JSON.parse(readFileSync(join(folder, 'steps.json'))) }
+}
+
+test('records of inputs together show each moment as it stands, and move no clock and no motion', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'verdict-trace-'))
+  try {
+    let sweep
+    const { page } = await recorded({ document: { readyState: 'complete', timeline: {}, querySelector: () => ({}), querySelectorAll: () => [], getAnimations: () => sweep ? [sweep] : [] } })
+    const begin = () => { sweep = { playState: 'running', currentTime: 7, effect: { getComputedTiming: () => ({ endTime: 1000, delay: 0 }) }, finish() { this.playState = 'finished' } } }
+    const { cdp, steps } = await played(page, folder, () => `${sweep?.playState} ${Math.round(sweep?.currentTime)}`), at = []
+    const press = (type) => cdp('Input.dispatchMouseEvent', { type, clickCount: 1 }).then(() => at.push(page.performance.now()))
+    await cdp.together('a double click', async () => {
+      begin()
+      await press('mousePressed')
+      await press('mouseReleased')
+      await page.__trace.pass(320)
+      await cdp('Page.captureScreenshot')
+      await press('mousePressed')
+    })
+    assert.deepEqual(at.map((x) => x - at[0]), [0, 0, 320])
+    assert.deepEqual(steps().map((s) => `${s.step}: ${s.tree}`), ['the wait before a double click: button "undefined NaN"', 'the wait before mousePressed: button "running 0"', 'mouseReleased: button "running 0"',
+      'capture: button "running 320"', 'the wait before mousePressed: button "running 320"', 'a double click: button "finished 320"'])
+  } finally { rmSync(folder, { recursive: true }) }
+})
+
+test('what is sent is compared: also before a reload, but for a scene that begins there, and with every address, those of the play itself by what they are for', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'verdict-trace-'))
+  const orca = () => ({ plugin: { request() {} }, storage: { set() {}, delete() {} }, settings: { set() {} }, document: { session() {} } })
+  try {
+    // The page loads anew with what the tab keeps.
+    const sentBy = async (begins) => {
+      const first = await recorded()
+      first.page.orca = orca()
+      const { cdp } = await played(first.page, folder, () => 'Send', '127.0.0.1:7123')
+      cdp.server('press', '127.0.0.1:7200')
+      first.page.orca.plugin.request('open', { url: 'http://127.0.0.1:7123/a http://127.0.0.1:7200/b http://127.0.0.1:7124/c http://127.0.0.1:71234/d http://other127.0.0.1:7123/e\n127.0.0.1:7123/f https://a.test/127.0.0.1:7123.svg http://127.0.0.1:7123@a.test/g' })
+      if (begins) await cdp.begins()
+      await cdp('Page.reload')
+      const { page } = await recorded({ sessionStorage: first.page.sessionStorage })
+      const next = await played(page, folder, () => 'Send', '127.0.0.1:7123')
+      next.cdp.server('press', '127.0.0.1:7200')
+      await next.cdp('Page.captureScreenshot')
+      return next.steps()[0].sent
+    }
+    assert.deepEqual(await sentBy(false), ['open {"url":"http://<site>/a http://<press>/b http://127.0.0.1:7124/c http://127.0.0.1:71234/d http://other127.0.0.1:7123/e\\n<site>/f https://a.test/127.0.0.1:7123.svg http://127.0.0.1:7123@a.test/g"}'])
+    assert.deepEqual(await sentBy(true), [])
+  } finally { rmSync(folder, { recursive: true }) }
+})
+
+test('what shows while the scene holds a request back is recorded', async () => {
+  const sent = []
+  class Worker { addEventListener() {} terminate() {} postMessage(data) { sent.push(data) } }
+  const { page } = await recorded({ Worker }), post = page.Worker.prototype.postMessage
+  let shows = 'nothing', send
+  page.Worker.prototype.postMessage = function (data) { send = () => post.call(this, data) }
+  const worker = new page.Worker('blob:1')
+  worker.postMessage('compare')
+  page.setTimeout(() => { shows = 'Loading' }, 100)
+  assert.equal((await page.__trace.rest(true, false)).restless, undefined)
+  assert.deepEqual([shows, sent], ['Loading', []])
+  page.__trace.go()
+  send()
+  assert.deepEqual(sent, ['compare'])
 })
 
 test('a record waits from its step on, and says when the page did not come to rest', async () => {
