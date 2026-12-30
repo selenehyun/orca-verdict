@@ -66,6 +66,33 @@ async function asking(answer: unknown, known: string[] = []) {
   return { worker, searched, prompts, ask: (text: string) => worker.request('prs.ask', { text, filters }) }
 }
 
+test('a checked date order can accompany a filter, and a bad order refuses both', async () => {
+  const filter = { do: 'change', id: 'own-1', on: true }
+  for (const sort of ['updated-asc', 'review-requested-first']) {
+    const { worker, ask } = await asking({ changes: [filter], order: { do: 'add', name: 'Waiting', sort }, refusal: '' })
+    try {
+      const result = await ask('Include small talk and put the longest wait first')
+      if (sort === 'updated-asc') {
+        assert.ok(result.ok && 'changes' in result.value)
+        assert.deepEqual(result.value.changes, [{ id: 'own-1', change: { on: true } }])
+        assert.equal(result.value.order?.order?.sort, 'updated-asc')
+      } else assert.equal(result.ok, false)
+    } finally { worker.deactivate() }
+  }
+  for (const [name, orders, issue] of [
+    ['Least recently updated', [], 'prs.sortNameTaken'],
+    ['Waiting', [{ id: 'order-prior', name: 'waiting', sort: 'updated-asc' }], 'prs.sortNameTaken'],
+    ['Waiting', Array.from({ length: 20 }, (_, i) => ({ id: `order-${i}`, name: `Sort ${i}`, sort: 'updated-asc' as const })), 'prs.sortLimit']
+  ] as const) {
+    const { worker } = await asking({ changes: [filter], order: { do: 'add', name, sort: 'updated-asc' }, refusal: '' })
+    try {
+      const result = await worker.request('prs.ask', { text: 'Save this order', filters, orders: [...orders] })
+      assert.equal(result.ok, false)
+      if (!result.ok) assert.match(result.error, new RegExp(issue))
+    } finally { worker.deactivate() }
+  }
+})
+
 test('a refusal is passed on and changes nothing, also beside changes, and an unusable answer says so', async () => {
   for (const [answer, result] of [
     [{ changes: [add], refusal: ' GitHub cannot search by size. ' }, { ok: true, value: { refusal: 'GitHub cannot search by size.' } }],

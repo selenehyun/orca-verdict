@@ -28,6 +28,28 @@ export const pastRoom = (kept: { data?: string; img?: { src: string } }[], room:
 /** One snapshot picture of a UI file: its path in the review, and the name of its test or story. */
 export type Screen = { path: string; name: string }
 
+/** What is known of a picture: `alone` has one side, `failed` can't be compared, `waiting` was not compared yet. */
+export type Found = 'changed' | 'alone' | 'failed' | 'waiting' | 'same' | 'unstable'
+/** Whether the choice of changed pictures leaves it out. A failed one stays in: it can hide a change. */
+export const leftOut = (x: Found) => x === 'same' || x === 'unstable'
+/** The first picture of the choice (`all` or the changed ones) from `from` on, round the end, or -1. */
+export function seek(found: Found[], from: number, by: 1 | -1 = 1, all = false) {
+  const n = found.length
+  for (let i = 0; i < n; i++) {
+    const at = (((from + by * i) % n) + n) % n
+    if (all || !leftOut(found[at]!)) return at
+  }
+  return -1
+}
+/** Every picture of the review once, in the order of its files. One that belongs to a UI file is with that file. */
+export function roundOf(files: { path: string }[], picturesOf: (path: string) => Screen[] | undefined, isOwn: (path: string) => boolean): { owner: string; shot: Screen }[] {
+  const lists = files.map(({ path }) => ({ path, list: picturesOf(path) }))
+  const owned = new Set(lists.flatMap(({ list }) => list?.map((shot) => shot.path) ?? []))
+  const seen = new Set<string>()
+  return lists.flatMap(({ path, list = isOwn(path) && !owned.has(path) ? [{ path, name: '' }] : [] }) =>
+    list.filter((shot) => !seen.has(shot.path) && seen.add(shot.path)).map((shot) => ({ owner: path, shot })))
+}
+
 const TEST = /^(.+)\.(?:test|spec|stories|story)\.(?:[cm]?[jt]sx?|vue|svelte)$/
 const TEST_KINDS = ['test', 'spec', 'stories', 'story'].flatMap((kind) => ['tsx', 'ts', 'jsx', 'js'].map((ext) => `.${kind}.${ext}`))
 /** As lodash's kebabCase, which names the pictures of jest-image-snapshot. */

@@ -623,6 +623,45 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
   .wide .screens-compare > .btn { max-width: 14ch; }
   .wide .screens-compare > .btn kbd { display: none; }
 }
+.screens-about { flex: 1 1 0; display: grid; min-width: 0; }
+.screens-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 20px; }
+/* Room for the widest it can be: what the comparison finds moves no button. */
+.screens-n, .screens-position { display: inline-grid; font-variant-numeric: tabular-nums; }
+.screens-n { text-align: start; }
+.screens-position { text-align: center; }
+.screens [data-most]::after { content: attr(data-most); height: 0; overflow: hidden; visibility: hidden; white-space: pre; }
+/* With a choice of pictures: two rows, then three, then four, whatever controls this picture has. */
+@container (max-width: 900px) {
+  .screens-compare.many { display: grid; grid-template: minmax(var(--ctl-h), auto) var(--ctl-h) / auto auto minmax(0, 1fr) auto; }
+  .many > :is(.screens-name, .screens-about) { grid-area: 1 / 1 / 2 / 4; }
+  .many > .btn { grid-area: 1 / 4; justify-self: end; }
+  .many > .screens-choice { grid-area: 2 / 1; }
+  .many > .screens-views { grid-area: 2 / 2; }
+  .many > .screens-step { grid-area: 2 / 3 / 3 / 5; justify-self: end; }
+}
+@container (max-width: 620px) {
+  .screens-compare.many { grid-template: minmax(var(--ctl-h), auto) repeat(2, var(--ctl-h)) / minmax(0, 1fr) auto; }
+  .many > :is(.screens-name, .screens-about) { grid-area: 1 / 1 / 2 / 3; }
+  .many > .screens-views { grid-area: 2 / 1; }
+  .many > .btn { grid-area: 2 / 2; }
+  .many > .screens-choice { grid-area: 3 / 1; }
+  .many > .screens-step { grid-area: 3 / 2; }
+}
+@container (max-width: 400px) {
+  .screens-compare.many { grid-template: minmax(var(--ctl-h), auto) repeat(3, var(--ctl-h)) / minmax(min-content, 1fr) fit-content(9ch); }
+  .wide .screens-compare.many { grid-template-columns: minmax(min-content, 1fr) fit-content(14ch); }
+  .many .seg { overflow-wrap: normal; }
+  /* Not what the first column is made wider for. */
+  .many > :is(.screens-name, .screens-about) { contain: inline-size; }
+  .many > .screens-choice { grid-area: 3 / 1 / 4 / 3; }
+  .many > .screens-step { grid-area: 4 / 1 / 5 / 3; }
+}
+/* No changed picture: the sentence stands in the room a pair takes. */
+.screens-pair.none { position: relative; }
+.none > figure { visibility: hidden; }
+.screens-none { position: absolute; inset: 12px; display: grid; place-items: center; margin: 0; border-radius: 4px; background: var(--well); }
+.screens-foot { margin: 0; padding: 6px 12px; line-height: 20px; border-top: 1px solid var(--line); }
+.screens-foot[data-off] { visibility: hidden; }
 .screens-switch { gap: 6px; }
 .screens-pair > figure { padding-top: 4px; }
 .screens .screens-caption { height: var(--ctl-h-sm); align-items: center; }
