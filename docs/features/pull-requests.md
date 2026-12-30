@@ -20,6 +20,8 @@ Enter a PR number or GitHub URL to find it even when it is closed. Search the pr
 
 The filter button at the end lists all filters. A star puts a filter among the buttons. Use the pencil to change its name or description or delete it. In the box under them you write in your own words what to add, change or remove, such as “PRs merged in the last two weeks”. Your agent CLI turns it into filters, and **Undo** takes it back. The **X** at the right of a project's row hides its repository from lists and text search. Bring it back from **Hidden repositories** below the list.
 
+Use the same box to add a saved order, for example “Show the PRs waiting longest first”. Verdict uses the oldest last update for “waiting longest” and shows the criterion next to the saved name. Your agent can change filters and add an order in one request. Use **Undo** to take the changes back. In the expanded filter list, use the pencil to rename or delete a saved order, or describe the correction in the box. Select any saved order again without an agent. Saved orders use the opened or last updated date.
+
 ## When you return
 
 The last lists, including titles and authors of private PRs, are stored unencrypted on this computer so they show at once after a restart. After you switch GitHub accounts or sign out, the sidebar's next account check deletes them.

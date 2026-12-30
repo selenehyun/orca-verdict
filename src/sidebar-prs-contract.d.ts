@@ -1,5 +1,5 @@
 import 'orca'
-import type { PrSort } from './pr-sort'
+import type { MadeOrder, OrderChange, PrSort } from './pr-sort'
 
 declare module 'orca' {
   /** One qualifier of a GitHub search, checked in src/pr-filters.ts. Several values: any of them. `@me` is the person. */
@@ -79,7 +79,7 @@ declare module 'orca' {
     /** How many PRs each of these lists has, in every repository that is not hidden. */
     'prs.counts': { input: { account: string; lists: PrFilterSet[]; hidden?: HiddenRepo[] }; output: PrResult<number[]> }
     /** The person's words for what to add, change or delete, turned into changes by their agent. The filters carry the names on screen. */
-    'prs.ask': { input: { text: string; filters: PrFilter[] }; output: PrResult<{ changes: PrFilterChange[] } | { refusal: string }> }
+    'prs.ask': { input: { text: string; filters: PrFilter[]; orders?: MadeOrder[]; selectedOrder?: string }; output: PrResult<{ changes: PrFilterChange[]; order?: OrderChange } | { refusal: string }> }
     'prs.search': {
       input: { account: string; query: string; read?: number; hidden?: HiddenRepo[]; page?: { section: 'open' | 'closed'; after: string } }
       output: PrResult<PrSearchPage>

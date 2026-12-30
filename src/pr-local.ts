@@ -793,8 +793,8 @@ async function fetchBatch(gh: ReturnType<typeof githubCom>, account: string, sea
     definitions.push(`$owner${i}: String!, $repo${i}: String!, $after${i}: String`)
     Object.assign(variables, { [`owner${i}`]: owner, [`repo${i}`]: repo, [`after${i}`]: after })
     const repository = `r${i}: repository(owner: $owner${i}, name: $repo${i})`
-    const field = sort === 'created-asc' ? 'CREATED_AT' : 'UPDATED_AT'
-    const direction = sort === 'updated-desc' ? 'DESC' : 'ASC'
+    const field = sort.startsWith('created-') ? 'CREATED_AT' : 'UPDATED_AT'
+    const direction = sort.endsWith('-desc') ? 'DESC' : 'ASC'
     if (!search) return `${repository} { pullRequests(first: ${first}, after: $after${i}, states: OPEN, orderBy: {field: ${field}, direction: ${direction}}) { totalCount ${PAGE_INFO} nodes { ${FIELDS} } } }`
     definitions.push(`$q${i}: String!`)
     // shortcut: GitHub Search stops at SEARCH_LIMIT results and the list says so, use the repository cursor if a project needs more.

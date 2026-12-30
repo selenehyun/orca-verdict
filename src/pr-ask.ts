@@ -11,6 +11,7 @@ import { cliProblem, EXPLAIN_MODEL } from './explainer'
 import { ghExec, githubCom } from './github'
 import { coded, codeOf, LANGUAGE_NAME, locale } from './i18n'
 import { applied, atFirst, FIELDS, MOST, MOST_ASKED, MOST_FILTERS, PEOPLE, savedFilters, validTerms, wordsOf } from './pr-filters'
+import { applyOrder, DATE_SORTS, savedOrders, validSort, type MadeOrder, type OrderChange } from './pr-sort'
 
 const ASK_MS = 60_000
 const MOST_CHANGES = 20
@@ -37,11 +38,18 @@ const ANSWER = {
         before: string
       }
     } },
-    refusal: string
+    refusal: string,
+    order: {
+      type: 'object', additionalProperties: false, required: ['do'],
+      properties: { do: { type: 'string', enum: ['none', 'add', 'change', 'delete'] }, id: string, name: string, sort: { type: 'string', enum: DATE_SORTS } }
+    }
   }
 }
 
-const SYSTEM = `You change the filters of a list of GitHub pull requests as the person asks. You answer with data; you cannot search or see any pull request.
+const SYSTEM = `You change the filters and saved sort orders of a list of GitHub pull requests as the person asks. You answer with data; you cannot search or see any pull request.
+
+For sorting, return one order operation and any filter changes together. Use order.do = "add" with a short name in the request language and a sort value to save a new order, even if that criterion is already a built-in choice. A new order never overwrites one. Use "change" with the saved order id and only the new name and/or sort when the person corrects an existing order, and "delete" with its id to remove it. An explicit correction with no name refers to the selected saved order if there is one. When no order changes, omit order or return { "do": "none" }.
+Valid sort values: updated-desc (latest activity first), updated-asc (least recent activity first), created-asc (oldest opened first), created-desc (newest opened first). Interpret "waiting longest" as updated-asc unless the person specifies some other event. Review-request priority, the time a review was requested, and sorting by multiple criteria are unavailable. A request for any unsupported sort must return an explanation with no changes to orders or filters. Never turn a sorting request into a filter.
 
 A filter has terms, and all of them must hold. Two groups:
 - "show": which PRs the list has. A PR is listed when ANY filter of this group that is on matches. Each show filter sees open PRs unless it asks about a state or a merge/close date. With none on, every open PR is listed unless a narrow filter expressly asks about a state or merge/close date.
@@ -59,7 +67,7 @@ A term is {field, not, values}. A PR matches when any of the values fits; with "
 - comments: one value, ">=5" or "<=0", "not": false.
 - state: "open", "closed" (includes merged), "merged", "unmerged" (closed without merging). Put a request for closed or merged PRs in "show". If the person wants only that state, also turn off other active "show" filters that could show other states. When these words are requested as title text, use "title" and keep existing filters unless the person asks to change them.
 - created (opened), updated (last activity), merged (merge date), closed (close date): one value, "older 2 days" or "newer 12 hours", "not": false. Only hours or days, 1 to 999. "older 2 days" means more than two days ago.
-Nothing else can be checked: no size, files, repository, organisation, sorting, texts of comments, number of approvals, OR between different fields inside one filter (two "show" filters do that).
+Nothing else can be checked by filters: no size, files, repository, organisation, texts of comments, number of approvals, OR between different fields inside one filter (two "show" filters do that).
 
 Changes, made in the order you give them:
 - "add": a new filter. "id": a short word of your own, to name it in "before". Give name, description, group and terms. It is on and kept unless the person wants otherwise.
@@ -70,12 +78,13 @@ Changes, made in the order you give them:
 "name": at most ${MOST.name} characters, a few plain words, different from the other names. "description": one short sentence of at most ${MOST.description} characters on which PRs it leaves in or out. Write both in the language of the request.
 Do not change what was not asked for. When an existing filter already does what is asked, turn it on or keep it instead of adding a second one. There can be at most ${MOST_FILTERS} filters.
 
-When any part of the request cannot be done with these fields, is not about these filters, or is too unclear to act on, make no change at all: give an empty "changes" and in "refusal" say in one or two short sentences why, and what is possible instead. Write it in the language of the request, for a person who does not know the field names. Otherwise "refusal" is "".`
+When any part of the request cannot be done with these filters or sort orders, or is too unclear to act on, make no change at all: give an empty "changes", leave out the order, and in "refusal" say in one or two short sentences why, and what is possible instead. Write it in the language of the request, for a person who does not know the field names. Otherwise "refusal" is "".`
 
 const shown = ({ id, name, description, group, on, kept, terms }: PrFilter) => ({ id, ...(name && { name }), ...(description && { description }), group, on, kept, terms })
-const promptOf = (text: string, filters: PrFilter[], language: string) => [
+const promptOf = (text: string, filters: PrFilter[], orders: MadeOrder[], selected: string, language: string) => [
   `The person's filters, in order:\n${JSON.stringify(filters.map(shown))}`,
   `The built-in filters as they were at first:\n${JSON.stringify(atFirst())}`,
+  `Saved sort orders and the selected id:\n${JSON.stringify({ orders, selected })}`,
   `The language of their screen, for a request that is in none: ${language}`,
   `Their request:\n${text}`
 ].join('\n\n')
@@ -181,22 +190,38 @@ export function askRequests(orca: OrcaWorkerApi, io = {
   gh: githubCom(ghExec(undefined, 25_000)),
   ask: (prompt: string, signal: AbortSignal) => askAgent(orca, prompt, signal)
 }) {
-  orca.panels.handle('prs.ask', async (input, { signal }): Promise<PrResult<{ changes: PrFilterChange[] } | { refusal: string }>> => {
+  orca.panels.handle('prs.ask', async (input, { signal }): Promise<PrResult<{ changes: PrFilterChange[]; order?: OrderChange } | { refusal: string }>> => {
     const started = Date.now()
     let outcome = 'refused'
     try {
       const text = typeof input.text === 'string' ? input.text.trim() : ''
       const filters = Array.isArray(input.filters) ? savedFilters(input.filters) : []
+      const orders = savedOrders({ made: input.orders, selected: input.selectedOrder })
       if (!text || text.length > MOST_ASKED) throw new Error(coded('prs.askUnusable'))
-      const answer = await io.ask(promptOf(text, filters, LANGUAGE_NAME[locale()]), signal)
+      const answer = await io.ask(promptOf(text, filters, orders.made, orders.selected, LANGUAGE_NAME[locale()]), signal)
       const refusal = line((answer as { refusal?: unknown } | null | undefined)?.refusal, 400)
       if (refusal) return { ok: true, value: { refusal } }
-      const changes = changesOf(answer, filters)
+      const proposed = (answer as { order?: { do?: unknown; id?: unknown; name?: unknown; sort?: unknown } } | null)?.order
+      let order: OrderChange | undefined
+      if (proposed !== undefined && proposed?.do !== 'none') {
+        const { do: action, id, name, sort } = proposed ?? {}
+        const existing = orders.made.find(order => order.id === id)
+        if (action === 'delete' && existing) order = { id: existing.id, order: null }
+        else if (action === 'add' || (action === 'change' && existing)) {
+          const nextId = action === 'add' ? `order-${randomUUID()}` : existing!.id
+          const nextName = wordsOf({ name: line(name, MOST.name) }).name ?? existing?.name
+          const nextSort = sort ?? existing?.sort
+          if (nextName && validSort(nextSort)) order = { id: nextId, order: { id: nextId, name: nextName, sort: nextSort } }
+        }
+        if (!order || !applyOrder(orders, order)) throw new Error(coded('prs.askUnusable'))
+      }
+      const raw = (answer as { changes?: unknown } | null)?.changes
+      const changes = order && Array.isArray(raw) && !raw.length ? [] : changesOf(answer, filters)
       if (!changes) throw new Error(coded('prs.askUnusable'))
       const unknown = await unknownPeople(io.gh, changes)
       if (unknown.length) throw new Error(coded('prs.askUnknown', { people: unknown.join(', ') }))
       outcome = `${changes.length} changes`
-      return { ok: true, value: { changes } }
+      return { ok: true, value: { changes, ...(order && { order }) } }
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e)
       outcome = codeOf(message) ?? 'failed'

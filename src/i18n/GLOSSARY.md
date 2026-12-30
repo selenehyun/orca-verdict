@@ -7,6 +7,7 @@ Severity names are not here: each review declares its own scale (`scale[].label`
 | Concept | en | ko | ja | zh | es | fr | pt |
 |---|---|---|---|---|---|---|---|
 | order of pull requests | Sort | 정렬 | 並べ替え | 排序 | Orden | Tri | Ordenação |
+| remove a saved PR sort order | Delete order | 정렬 삭제 | 並べ替えを削除 | 删除排序 | Eliminar orden | Supprimer le tri | Excluir ordenação |
 | product name (never translated) | Verdict | Verdict | Verdict | Verdict | Verdict | Verdict | Verdict |
 | saved answer attached to dragged code | Explanation | 설명 | 説明 | 解释 | explicación | explication | explicação |
 | finding | finding | 지적 | 指摘 | 意见 | observación | remarque | apontamento |

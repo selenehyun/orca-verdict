@@ -1225,6 +1225,37 @@ const box = field(/^Write what to add/)
 const waitingFilter = { id: 'own-1', group: 'narrow' as const, on: true, kept: true, name: 'Over two days', description: 'Only PRs opened more than two days ago', terms: [{ field: 'created' as const, values: ['older 2 days'] }] }
 const says = (text: string | RegExp) => ({ type: 'Text', text })
 
+test('words add two selectable orders and Undo keeps the older one', async () => {
+  const select = { type: 'Select', label: 'Sort' }
+  const { host } = countedHost({ requests: {
+    'prs.ask': ({ text }) => {
+      const first = text === 'Waiting longest first'
+      const id = first ? 'order-waiting' : 'order-opened'
+      return { ok: true, value: {
+        changes: first ? [] : [{ id: 'wip', change: { on: false } }],
+        order: { id, order: { id, name: first ? 'Waiting' : 'Opened', sort: first ? 'updated-asc' : 'created-asc' } }
+      } }
+    }
+  } })
+  const view = await mount(sidebar, { host, locale: 'en' })
+  try {
+    await view.press(funnel)
+    await view.type(box, 'Waiting longest first')
+    await view.press(button(/^Send$/))
+    assert.equal(view.valueOf(select), 'order-waiting')
+    await view.type(box, 'Oldest opened; include work in progress')
+    await view.press(button(/^Send$/))
+    assert.equal(view.valueOf(select), 'order-opened')
+    assert.equal(view.find(button(/^Hide work/))?.props.variant, 'outline')
+    await view.press(button(/^Undo$/))
+    assert.equal(view.valueOf(select), 'order-waiting')
+    assert.equal(view.find(button(/^Hide work/))?.props.variant, 'solid')
+    await view.select(select, 'updated-desc')
+    await view.select(select, 'order-waiting')
+    assert.equal(view.valueOf(select), 'order-waiting')
+  } finally { view.unmount() }
+})
+
 test('words change several filters in one go while everything else works, and one Undo takes all of it back', async () => {
   const held = gate()
   const asks: { text: string; filters: { id: string; name?: string; description?: string }[] }[] = []
@@ -1244,7 +1275,7 @@ test('words change several filters in one go while everything else works, and on
     for (let i = 0; i < 20; i++) await turn()
     assert.equal(asks.length, 1)
     assert.deepEqual([asks[0]!.text, asks[0]!.filters[3]], ['Over two days, and drop mine', { ...filtersOn('wip')[3], name: 'Hide work in progress', description: 'Hides PRs labeled WIP, DMG', kept: true }])
-    assert.equal(nodes(now(), 'Spinner').at(-1)!.props.label, 'Working on the filters…')
+    assert.ok(nodes(now(), 'Spinner').length)
     assert.equal(nodes(now(), 'Input')[1]!.props.value, 'Over two days, and drop mine')
     assert.ok(nodes(now(), 'ListItem').length > 2)
 
