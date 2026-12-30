@@ -828,3 +828,43 @@ test('a press on an answer is never lost, and a later off or cancel stays', asyn
   assert.notEqual((await release.action('status')).state, 'checking')
   assert.deepEqual(await release.action('enable'), offer)
 })
+
+test('a press in another worker can offer consent while an earlier off saves', { timeout: 5000 }, async (t) => {
+  const root = await mkdtemp(join(await realpath(process.env.VERDICT_TEST_ROOT ?? homedir()), 've-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const launcher = join(root, 'installed')
+  await writeFile(launcher, '', { mode: 0o700 })
+  const options = {
+    directory: join(root, 'tsd'), platform: 'linux', arch: 'x64', global: () => launcher, request: noRequest,
+    version: async () => ({ name: 'shared-tsserver', protocol: 1, version: '1.2.3' })
+  }
+  const old = sharedServerRelease(options)
+  const panel = sharedServerRelease(options)
+  const saving = Promise.withResolvers()
+  const finishSave = Promise.withResolvers()
+  const off = old.action('off', undefined, async () => {
+    saving.resolve()
+    await finishSave.promise
+    return true
+  })
+  const locking = Promise.withResolvers()
+  try {
+    await saving.promise
+    const spawn = childProcess.spawn
+    t.mock.method(childProcess, 'spawn', (...args) => {
+      locking.resolve()
+      return spawn(...args)
+    })
+    syncBuiltinESMExports()
+    const enable = panel.action('enable')
+    // The enable has reached the lock while the off still holds it, before the epoch changes.
+    await Promise.race([locking.promise, enable.then(() => assert.fail('enable finished before taking the lock'))])
+    finishSave.resolve()
+    assert.deepEqual(await enable, { state: 'confirm-local', version: '1.2.3', installed: true })
+  } finally {
+    finishSave.resolve()
+    await off
+    t.mock.restoreAll()
+    syncBuiltinESMExports()
+  }
+})
