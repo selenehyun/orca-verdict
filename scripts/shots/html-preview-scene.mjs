@@ -205,21 +205,30 @@ function worker(files, libraries, sketch, BASE) {
   } })
 }
 
-export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
-  const wide = name.endsWith('-1400')
+/** Stable names in the preview and separate ephemeral listeners for each Chrome. */
+export async function listeners() {
   const hits = [], calls = [], servers = []
   /** An address of its own for each try. A connection counts too, without a request on it. */
   const address = async (name) => {
     const server = createServer((q, r) => (hits.push(`${name} ${q.url}`), r.end())).on('connection', () => hits.push(name)).listen(0, '127.0.0.1')
     servers.push(server)
     await new Promise((ok) => server.once('listening', ok))
-    cdp.server?.(name, `127.0.0.1:${server.address().port}`)
-    return `http://127.0.0.1:${server.address().port}`
+    const host = `${name.replaceAll(' ', '-')}.preview.localhost`
+    rules.push(`MAP ${host} 127.0.0.1:${server.address().port}`)
+    return `http://${host}`
   }
+  const rules = []
   const udp = dgram.createSocket('udp4').on('message', () => calls.push('udp')).bind(0)
   await new Promise((ok) => udp.once('listening', ok))
   const [O, pressed, moved] = await Promise.all(['page', 'press', 'moved'].map(address))
   const mine = Object.fromEntries(await Promise.all(Object.keys(tries('', 0)).map(async (name) => [name, tries(await address(name), udp.address().port)[name]])))
+  const [loads, joined, live, liveJoined] = await Promise.all(['loads', 'loads joined', 'live', 'live joined'].map(address))
+  return { rules, hits, calls, servers, udp, O, pressed, moved, mine, loads, joined, live, liveJoined }
+}
+
+export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name, listening }) {
+  const wide = name.endsWith('-1400')
+  const { hits, calls, servers, udp, O, pressed, moved, mine, loads, joined, live, liveJoined } = listening
   const files = {
     'design/checkout.html': checkout + (process.env.TRACE ? '<style>input { caret-animation: manual }</style>' : ''),
     'base:design/checkout.js': checkoutJs(false), 'head:design/checkout.js': checkoutJs(true),
@@ -228,7 +237,6 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
     ...heavy,
     'design/tries.html': triesPage(O, mine, wide ? `addEventListener('message', (e) => { if (e.source === parent && e.data === 'leave') location.href = '${moved}/moved' })` : `box.innerHTML = '<form action="${moved}/form2" method="post"></form>'; box.firstChild.submit()`)
   }
-  const [loads, joined, live, liveJoined] = await Promise.all(['loads', 'loads joined', 'live', 'live joined'].map(address))
   files['design/loads.html'] = loadsPage(loads, joined)
   await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `(${worker})(${JSON.stringify(files)}, ${JSON.stringify(LIBRARIES)}, ${JSON.stringify(SKETCH)}, ${JSON.stringify(BASE)})` })
   await cdp('Page.reload')

@@ -56,9 +56,34 @@ const PAGE = `<!doctype html>
 <main><section>${PICTURES.slice(2).map((x) => `<img src="${x}" alt="">`).join(' ')}</section><section><video muted width="160" height="90" src="https://media.example/tour.webm" oncanplaythrough="this.controls = true; log('video ' + videoWidth)"></video><audio src="https://media.example/ping.wav" preload="auto" onloadeddata="log('sound ' + duration)"></audio></section></main>
 <img src="https://192.168.0.10/team.png" alt=""><img src="old/plan.png" alt="">
 <script type="module" src="https://esm.sh/acme-scale@1.0.3"></script>
-<script>log('parsed')</script>`
+<script>log('parsed'); const ready = () => document.fonts.ready.then(() => log('paint ready')); if (document.readyState === 'complete') ready(); else addEventListener('load', ready)</script>`
+
+/** The recorder's parent page cannot see an opaque frame's fonts and media loading. */
+function waitForFrames() {
+  const waiting = new Map()
+  const seen = new WeakSet()
+  new MutationObserver(() => {
+    for (const [frame, done] of waiting) if (!frame.isConnected) { waiting.delete(frame); done() }
+    for (const frame of document.querySelectorAll('.page-frames iframe')) {
+      if (seen.has(frame) || !frame.srcdoc.includes('paint ready')) continue
+      seen.add(frame)
+      void window.__trace?.outside?.(new Promise((done) => waiting.set(frame, done)))
+    }
+  }).observe(document, { childList: true, subtree: true })
+  addEventListener('message', ({ source, data }) => {
+    if (!Array.isArray(data?.said)) return
+    for (const [frame, done] of waiting) {
+      if (frame.contentWindow !== source || !data.said.includes('paint ready')) continue
+      if (frame.srcdoc.includes('data:video/webm;') && !data.said.includes('video 160')) continue
+      if (frame.srcdoc.includes('data:audio/wav;') && !data.said.includes('sound 0.1')) continue
+      waiting.delete(frame)
+      done()
+    }
+  })
+}
 export async function scene(o) {
   const { ev, cdp, key, sleep, logs } = o
+  if (process.env.TRACE) await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `(${waitForFrames})()` })
   const { shot, wait, query, press, rows, commit, page, preview } = await stage(o, 'html-sites', { 'design/board.html': PAGE }, SITES)
   const at = (name) => `[data-anchor="${name}"]`
   const frame = query('.page-frames iframe')

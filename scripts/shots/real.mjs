@@ -238,8 +238,11 @@ const level = process.argv[2] ?? 'quiet'
 const input = process.argv[3] ?? 'sample'
 const file = extname(input) ? input : input + REVIEW_EXT
 const mode = process.argv[4] ?? 'unified'
+const htmlPreview = process.argv[5] === 'html-preview' ? await import('./html-preview-scene.mjs') : undefined
+const previewListeners = await htmlPreview?.listeners?.()
 const profile = mkdtempSync(join(tmpdir(), 'rt-'))
 const chrome = spawn('sh', [join(here, 'chrome.sh'), '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, `--window-size=${process.env.W ?? 1400},900`,
+  ...(previewListeners ? [`--host-resolver-rules=${previewListeners.rules.join(', ')}`] : []),
   // For a record, a round corner must always look the same: draw the whole tile again, and not on the GPU, which now and then draws one otherwise.
   ...(process.env.TRACE ? ['--disable-partial-raster', '--disable-gpu-rasterization'] : []), 'about:blank'], { stdio: 'ignore' })
 chrome.on('error', (e) => (console.error(`Chrome did not start (${e.message}); set CHROME to its binary`), process.exit(1)))
@@ -1079,7 +1082,7 @@ if (process.argv[5] === 'markdown-preview') {
   process.exit(0)
 }
 if (process.argv[5] === 'html-preview') {
-  await (await import('./html-preview-scene.mjs')).scene({ ev, cdp, click, key, sleep, OUT, logs, name: [process.env.THEME ?? 'dark', process.env.W ?? 1400].join('-') })
+  await htmlPreview.scene({ ev, cdp, click, key, sleep, OUT, logs, name: [process.env.THEME ?? 'dark', process.env.W ?? 1400].join('-'), listening: previewListeners })
   process.exit(0)
 }
 if (process.argv[5] === 'html-modules') {
