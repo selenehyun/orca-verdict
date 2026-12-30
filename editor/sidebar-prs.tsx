@@ -17,7 +17,7 @@ const lastFilters = atom<PrFilter[] | null>('prs.lastFilters', null, { persist: 
 const filters = savedChoice('prs.filters', lastFilters, savedFilters, filtersChanged, loadFilters)
 /** The list of filters is open. */
 const choosing = atom(false)
-const choosingSort = atom('prs.choosingSort', false, { persist: 'plugin' })
+const choosingSort = atom(false)
 const sortAnchor = atom<{ value: string; key: string } | null>(null)
 const lastSort = atom<Orders | null>('prs.lastSort', null, { persist: 'plugin' })
 let applyingChoices = false
@@ -1086,10 +1086,10 @@ function countOf(filter: PrFilter, value: PrRead) {
 }
 
 /** A name cut to fit a button in the narrowest sidebar, as a Button does not cut its text. A Korean, Japanese or Chinese letter takes the room of two. */
-function shortName(name: string) {
+function shortName(name: string, limit = 24) {
   const letters = Array.from(name)
   let width = 0
-  const end = letters.findIndex(letter => (width += letter > '\u2e7f' ? 2 : 1) > 24)
+  const end = letters.findIndex(letter => (width += letter > '\u2e7f' ? 2 : 1) > limit)
   return end < 0 ? name : `${letters.slice(0, end - 1).join('').trimEnd()}…`
 }
 
@@ -1119,25 +1119,27 @@ function filterButtons(value: PrRead, showSort: boolean) {
       set(choosingSort, false)
       set(choosing, !read(choosing))
     }} />}
-    {showSort && <Box key={triggerKey} direction="row"><Button key="pick" size="xs" variant="ghost" icon={open ? 'collapse' : 'expand'}
-      tooltip={`${t('prs.sort')} · ${current.label}`} onPress={() => {
-        set(choosing, false)
-        set(choosingSort, !open)
-      }}>{shortName(current.label)}</Button></Box>}
-    {open && choices.map(({ value, label }) => {
-      const active = value === current.value
-      const key = value === triggerKey ? 'active-sort' : value
-      // Keep the activated row and button when it becomes the closed trigger.
-      return <Box key={key} width="100%" direction="row" scroll="x">
-        {!active && <Box key="mark" width={14} shrink={false} />}
-        <Button key="pick" size="xs" variant="ghost" icon={active ? 'check' : undefined}
-          tooltip={label} onPress={() => {
-            if (!active) editOrders(saved => validSort(value) || saved.made.some(({ id }) => id === value) ? { ...saved, selected: value } : saved)
-            set(sortAnchor, { value, key })
-            set(choosingSort, false)
-          }}>{label}</Button>
-      </Box>
-    })}
+    {/* Orca prefixes array positions to keys. The activated choice and trigger share one array. */}
+    {[
+      showSort && <Box key={triggerKey} direction="row"><Button key="pick" size="xs" variant="ghost" icon={open ? 'collapse' : 'expand'}
+        tooltip={`${t('prs.sort')} · ${current.label}`} onPress={() => {
+          set(choosing, false)
+          set(choosingSort, !read(choosingSort))
+        }}>{shortName(current.label)}</Button></Box>,
+      ...(open ? choices.map(({ value, label }) => {
+        const active = value === current.value
+        const key = value === triggerKey ? 'active-sort' : value
+        return <Box key={key} width="100%" direction="row">
+          {!active && <Box key="mark" width={14} shrink={false} />}
+          <Button key="pick" size="xs" variant="ghost" icon={active ? 'check' : undefined}
+            tooltip={label} onPress={() => {
+              if (!active) editOrders(saved => validSort(value) || saved.made.some(({ id }) => id === value) ? { ...saved, selected: value } : saved)
+              set(sortAnchor, { value, key })
+              set(choosingSort, false)
+            }}>{shortName(label, 44)}</Button>
+        </Box>
+      }) : [])
+    ]}
   </Row>
 }
 
@@ -1421,7 +1423,7 @@ export default function Sidebar() {
       request?.abort()
       requestSearch()
       wantedSearch = ''
-      queueMicrotask(() => { set(manual, false); set(hiddenOpen, false); loadHiddenOrder() })
+      queueMicrotask(() => { set(manual, false); set(hiddenOpen, false); set(choosingSort, false); loadHiddenOrder() })
     }
     else queueMicrotask(() => { if (visible) void refresh() })
   }

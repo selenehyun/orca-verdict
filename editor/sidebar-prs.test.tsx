@@ -3037,6 +3037,65 @@ function chooseSortNow(choice: RegExp) {
   pressNow(choice)
 }
 
+function drawnButtonPath(node: TreeSnapshot | string, label: string): string[] | undefined {
+  if (typeof node === 'string') return
+  if (node.type === 'Button' && node.children?.includes(label)) return [node.key ?? '']
+  for (const child of node.children ?? []) {
+    const tail = drawnButtonPath(child, label)
+    if (tail) return [node.key ?? '', ...tail]
+  }
+}
+
+test('the chosen sort keeps its Orca renderer keys when the list closes', async () => {
+  const { host } = countedHost({ requests: {
+    'prs.read': input => sortedAnswer(input, [partProject('a/one', 1)])
+  } })
+  const view = await mount(sidebar, { host, locale: 'en' })
+  // The installed test kit returns the serialized tree with its array key prefixes.
+  const drawn = view as typeof view & { drawnTree(): TreeSnapshot }
+  const label = 'Oldest opened'
+  try {
+    await view.press(sortButton())
+    const before = drawnButtonPath(drawn.drawnTree(), label)
+    assert.ok(before)
+    await view.press({ type: 'Button', text: label })
+    assert.deepEqual(drawnButtonPath(drawn.drawnTree(), label), before)
+  } finally { await view.unmount() }
+})
+
+test('the sort list is closed after reopening the panel', async () => {
+  const { host } = countedHost()
+  let view = await mount(sidebar, { host, locale: 'en' })
+  try {
+    await view.press(sortButton())
+    assert.ok(view.find(button(/^Oldest opened$/)))
+    const persisted = view.persisted
+    await view.unmount()
+    view = await mount(sidebar, { host, locale: 'en', persisted })
+    assert.equal(view.find(button(/^Oldest opened$/)), null)
+    await view.press(sortButton())
+    await view.setVisible(false)
+    await view.setVisible(true)
+    assert.equal(view.find(button(/^Oldest opened$/)), null)
+  } finally { await view.unmount() }
+})
+
+test('a long open sort choice fits without a scroll container and keeps the full tooltip', async () => {
+  const name = '이번 주에 다시 살펴볼 결제 수단과 주문 확인 및 배송 안내 변경 순서'
+  const { host } = countedHost({ storage: { 'prs.sort': { selected: 'order-long', made: [
+    { id: 'order-long', name, sort: 'updated-desc' }
+  ] } } })
+  const view = await mount(sidebar, { host, locale: 'ko' })
+  try {
+    await view.press(sortButton())
+    const row = nodes(now(), 'Box').find(({ key }) => key === 'active-sort')!
+    const choice = nodes(row, 'Button')[0]!
+    assert.equal(row.props.scroll, undefined)
+    assert.equal(choice.props.children, '이번 주에 다시 살펴볼 결제 수단과 주문 확인…')
+    assert.equal(choice.props.tooltip, name)
+  } finally { await view.unmount() }
+})
+
 test('the compact sort shares the filter row and the picked button stays when choices close', async () => {
   const { host } = countedHost({ requests: {
     'prs.read': input => sortedAnswer(input, [partProject('a/one', 1)])
