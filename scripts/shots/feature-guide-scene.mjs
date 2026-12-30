@@ -295,8 +295,14 @@ export async function scene({ ev, cdp, click, drag, mouse, key, sleep, MOD, OUT,
   await position()
   if (kind === 'moved') await click(...await hit(target))
   if (kind === 'gap') {
+    const opened = `Number(document.querySelector(${JSON.stringify(edge)})?.ariaValueNow)`
+    // The priming click opens lines and can move the handle before the drag starts.
+    await click(...await hit(edge + ' > i'))
+    const beforeDrag = await wait(`${opened} > 0 && ${opened}`)
+    await position()
     const point = await hit(edge + ' > i')
-    await drag(point, [point[0], point[1] + 44])
+    await drag(point, [point[0], point[1] + 44], false)
+    await wait(`${opened} > ${beforeDrag}`)
   }
   if (kind === 'definition') {
     const [x, y] = await namePoint()
