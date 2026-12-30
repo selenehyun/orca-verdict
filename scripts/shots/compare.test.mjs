@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { runInNewContext } from 'node:vm'
 import { deflateSync } from 'node:zlib'
-import { choose, differences, exitCode, later, pictureDiff, summary } from './compare.mjs'
+import { choose, differences, exitCode, later, pictureDiff, summary, told } from './compare.mjs'
 import { outline, traced } from './trace.mjs'
 
 // An RGB picture, 2 pixels wide: each row is its filter and 6 values.
@@ -218,6 +218,21 @@ test("the page's timers and frames come in the order of its own clock, which onl
   for (const end = page.performance.now() + 1700; page.performance.now() < end;);
 })
 
+test('a text is heard when another takes its place two frames later, at whatever time that is, and not when one frame later', async () => {
+  const heard = async (frames, wait) => {
+    let tell
+    const { page } = await recorded({ MutationObserver: class { constructor(fn) { tell = fn } observe() {} } }), region = { nodeType: 1, closest: () => region, getAttribute: () => 'polite', checkVisibility: () => true }
+    const say = (textContent) => tell([{ target: region, addedNodes: [{ textContent, isConnected: false }], type: 'childList' }])
+    await page.__trace.pass(wait)
+    const after = (n) => page.requestAnimationFrame(() => (n ? after(n - 1) : say('second')))
+    page.requestAnimationFrame(() => { say('first'); after(frames - 1) })
+    return (await page.__trace.rest(true, false)).said.join()
+  }
+  const waits = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 50, 100, 200, 350, 700, 1050]
+  assert.deepEqual([...new Set(await Promise.all(waits.map((ms) => heard(2, ms))))], ['first,second'])
+  assert.deepEqual([...new Set(await Promise.all(waits.map((ms) => heard(1, ms))))], ['second'])
+})
+
 test('the page hears a scroll before its end, and one in a frame at once', async () => {
   const heard = [], box = { dispatchEvent: (e) => heard.push(e.type) }
   const { page, tell } = await recorded()
@@ -415,6 +430,32 @@ test('a record says when an answer is still out after 5 s', async () => {
   page.__trace.go()
   page.fetch('/slow')
   assert.equal((await page.__trace.rest(true, false)).restless, true)
+})
+
+test('a module that the page imports late comes at the page time it was asked, however long it takes, unless the scene holds it back', async () => {
+  assert.equal(told('const { default: m } = await import("../vendor/mermaid/mermaid.js"); out("import(…)")'),
+    'const { default: m } = await (globalThis.__trace?.module ?? ((loaded) => loaded))(import("../vendor/mermaid/mermaid.js")); out("import(…)")')
+  const folder = mkdtempSync(join(tmpdir(), 'compare-'))
+  try {
+    const { page } = await recorded(), { cdp } = await played(page, folder), came = []
+    const load = (name) => page.__trace.module(new Promise((r) => setTimeout(r, 200))).then(() => came.push(`${name} ${page.performance.now()}`))
+    page.setTimeout(() => load('diagram'), 10)
+    page.setTimeout(() => came.push('timer 60'), 60)
+    await page.__trace.pass(100)
+    assert.deepEqual(came, ['diagram 10', 'timer 60'])
+    await cdp('Fetch.enable')
+    page.setTimeout(() => load('held'), 10)
+    page.setTimeout(() => came.push('timer 160'), 60)
+    await page.__trace.pass(100)
+    assert.deepEqual(came.slice(2), ['timer 160'])
+    // Chrome holds it back in the page after a reload too, so no record waits for it there.
+    const { page: next } = await recorded({ sessionStorage: page.sessionStorage })
+    next.__trace.module(new Promise(() => {}))
+    assert.equal((await next.__trace.rest(true, false)).restless, undefined)
+    await cdp('Fetch.disable')
+    await page.__trace.pass(100)
+    assert.equal(came.length, 4)
+  } finally { rmSync(folder, { recursive: true }) }
 })
 
 test('answers of workers and pictures come in the order they were asked for, whichever is ready first', async () => {

@@ -89,7 +89,10 @@ function page() {
       clearTimeout: drop, clearInterval: drop, cancelIdleCallback: drop, cancelAnimationFrame: (key) => void frames.delete(key)
     })
   }
-  // An answer takes real time, also its body.
+  // A module that the page imports only when it needs it takes real time (compare.mjs puts `module` around the import), unless the scene holds it back.
+  let modules = 0, holds = !!sessionStorage.getItem('trace.held')
+  const loading = () => loads > 0 || (modules > 0 && !holds)
+  // So does an answer, also its body.
   globalThis.fetch = async (...args) => {
     loads++
     try {
@@ -189,7 +192,7 @@ function page() {
     const waiting = () => {
       for (const it of answers) if (!it.late && !it.give && real() - Math.max(began, it.since) >= 30_000) it.late = true, skip(it)
       // Chrome's own answer to the scene must come within 60 s.
-      return real() - began < 5000 && (loads > 0 || drawing()) || real() - began < 50_000 && [...answers].some((it) => !it.late)
+      return real() - began < 5000 && (loading() || drawing()) || real() - began < 50_000 && [...answers].some((it) => !it.late)
     }
     for (let drew = false, fresh = false, busy = false, shown = -Infinity, heard = -1; ;) {
       const next = [...timers.values()].reduce((a, b) => ((all || !b.long) && b.at < (a?.at ?? Infinity) ? b : a), undefined)
@@ -240,9 +243,10 @@ function page() {
   const LIVE = '[role=status],[role=alert],[role=log],[aria-live]'
   const mute = (el) => !el || el.getAttribute('aria-live') === 'off' || !el.checkVisibility()
   // A text that another takes the place of within two frames is not heard: whether it comes at all is up to when Chrome finds what is under the pointer.
+  // Half a frame of room: two frames are more or less than two by a rounding error, which depends on the time they begin.
   const say = (text, node) => {
     if (!text?.trim()) return
-    said = said.filter((s) => clock - s.at >= 2 * FRAME || (s.node.isConnected && s.node !== node))
+    said = said.filter((s) => clock - s.at > 1.5 * FRAME || (s.node.isConnected && s.node !== node))
     said.push({ text: text.trim().replace(/\s+/g, ' '), node, at: clock })
   }
   new MutationObserver((list) => {
@@ -346,7 +350,7 @@ function page() {
       await pump(limit, { all: end, settle: stands ? undefined : () => moving().filter((a) => !endless(a) && (a.finish(), true)).length > 0 })
       clock = Math.max(clock, limit())
       // Also when an answer is still out: the pump waits 5 s for a load, 30 s for a worker or the scene.
-      const restless = clock >= most || loads > 0 || answers.size > 0 || undefined
+      const restless = clock >= most || loading() || answers.size > 0 || undefined
       if (!end) for (const t of timers.values()) if (t.long) t.at += clock - Math.max(from, t.from)
       if (step && !stands) now += 1000
       sessionStorage.setItem('trace.clock', now - RealDate.parse('2026-12-21T09:00:00Z'))
@@ -375,6 +379,12 @@ function page() {
       const it = counted()
       try { return await answer } finally { answers.delete(it) }
     },
+    async module(loaded) {
+      modules++
+      try { return await loaded } finally { modules-- }
+    },
+    /** The scene holds back what Chrome asks for, or lets it go. Kept over a reload, as Chrome does. */
+    hold(on) { holds = on; on ? sessionStorage.setItem('trace.held', '1') : sessionStorage.removeItem('trace.held') },
     /** The scene waits. */
     async pass(ms) {
       const done = await mine(), until = clock + ms
@@ -479,6 +489,7 @@ export async function traced(folder, send, currentTab = () => undefined, server)
       if (!before.has(tab)) before.set(tab, record('the wait before ' + step, false).finally(() => before.delete(tab)))
       await before.get(tab)
     }
+    if (/^Fetch\.(?:en|dis)able$/.test(method)) await inTab('Runtime.evaluate', { expression: `globalThis.__trace?.hold(${method === 'Fetch.enable'})` })
     if (!together && params.type === 'mousePressed' && params.clickCount > 1) await inTab('Runtime.evaluate', { expression: 'globalThis.__trace?.again()' })
     const result = await inTab(method, during(params))
     if (scripted || INPUT[method]?.includes(params.type)) await record(step)

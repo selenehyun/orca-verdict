@@ -131,6 +131,9 @@ export function differences(olds, news) {
   return all
 }
 
+/** The bundled editor with the recorder told of each module that it imports only when it needs it: no page can see that by itself. */
+export const told = (main) => main.replace(/\bimport\(\s*("[^"]*\/vendor\/[^"]*")\s*\)/g, '(globalThis.__trace?.module ?? ((loaded) => loaded))(import($1))')
+
 function checkout(of, name, temp) {
   const dir = join(temp, name), folder = existsSync(join(of, 'orca-plugin.json'))
   if (!folder) execFileSync('git', ['rev-parse', '--verify', '--quiet', of + '^{commit}'], { cwd: root })
@@ -141,6 +144,8 @@ function checkout(of, name, temp) {
   } else execFileSync('sh', ['-c', 'git archive "$1" | tar x -C "$2"', '-', of, dir], { cwd: root })
   // Its own build script (the entry's name may change), then this checkout's scenes. Only the script of an older commit, with esbuild, reads the flags.
   execFileSync('sh', ['scripts/shots/build.sh', '--external:./vendor/monaco/monaco.js', '--log-override:tsconfig.json=silent'], { cwd: dir, stdio: 'inherit', env: { ...process.env, SHOTS_DIR: '.shots' } })
+  const main = join(dir, '.shots/main.js')
+  writeFileSync(main, told(readFileSync(main, 'utf8')))
   rmSync(join(dir, 'scripts/shots'), { recursive: true })
   cpSync(import.meta.dirname, join(dir, 'scripts/shots'), { recursive: true })
   return dir
