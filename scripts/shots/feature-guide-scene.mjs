@@ -71,8 +71,9 @@ export async function scene({ ev, cdp, click, drag, mouse, key, sleep, MOD, OUT,
       await settled()
     }
   }
-  const namePoint = async (word = 'cart') => {
+  const namePoint = async (word = 'cart', direction, point) => {
     await ev(`__handlers['symbols.find'] = async ({ want, quiet, spot }) => {
+      if (want === 'type') (window.__typedNames ??= []).push(spot.word)
       if (want === 'type') return spot.word === 'cart' ? { state: 'type', signature: 'cart: Cart', docs: 'A seeded value.' } : { state: 'none' }
       if (quiet) (window.__quietDefinitions ??= []).push(spot.word)
       if (quiet && window.__holdDefinition) await new Promise(done => { window.__finishDefinition = done })
@@ -86,6 +87,9 @@ export async function scene({ ev, cdp, click, drag, mouse, key, sleep, MOD, OUT,
     }).find(([el, x, y]) => el.contains(document.elementFromPoint(x, y)))?.slice(1)`)
     return wait(`(() => {
       const word = ${JSON.stringify(word)}
+      const direction = ${JSON.stringify(direction)}
+      const origin = ${JSON.stringify(point)}
+      const hits = []
       for (const row of document.querySelectorAll('.editor.modified .view-line')) {
         const nodes = document.createTreeWalker(row, NodeFilter.SHOW_TEXT)
         for (let node; node = nodes.nextNode();) {
@@ -96,19 +100,33 @@ export async function scene({ ev, cdp, click, drag, mouse, key, sleep, MOD, OUT,
           range.setEnd(node, at + word.length)
           const r = range.getBoundingClientRect()
           const x = r.left + r.width / 2, y = r.top + r.height / 2
-          if (row.contains(document.elementFromPoint(x, y))) return [x, y]
+          if (!row.contains(document.elementFromPoint(x, y))) continue
+          if (origin && !(direction === 'down' ? y > origin[1] : direction === 'up' ? y < origin[1]
+            : direction === 'left' ? x < origin[0] : x > origin[0])) continue
+          hits.push([x, y])
         }
       }
+      if (!origin) return hits[0]
+      const distance = ([x, y]) => Math.hypot(x - origin[0], y - origin[1])
+      return hits.sort((a, b) => distance(a) - distance(b))[0]
     })()`)
   }
-  const definition = async () => {
+  const movePath = async (from, to) => {
+    for (let step = 1; step <= 6; step++) {
+      const [x, y] = from.map((at, i) => at + (to[i] - at) * step / 6)
+      await mouse('mouseMoved', x, y, 0, 0)
+      await sleep(12)
+    }
+  }
+  const definition = async (crossing, endpoint) => {
     const point = await namePoint()
     await mouse('mouseMoved', point[0], point[1] + 1, 0, 0)
     await mouse('mouseMoved', ...point, 0, 0)
     await wait("[...document.querySelectorAll('.monaco-hover')].some(el => el.checkVisibility({visibilityProperty:true}) && el.textContent.includes('cart: Cart'))")
     assert.equal(await ev(any), false, 'no guide while the type box is open')
     const bottom = await ev("document.querySelector('.diff').getBoundingClientRect().bottom")
-    await mouse('mouseMoved', point[0], bottom + 4, 0, 0)
+    if (crossing) await movePath(point, crossing)
+    await movePath(crossing ?? point, endpoint ?? [point[0], bottom + 4])
     await wait("![...document.querySelectorAll('.monaco-hover')].some(el => el.checkVisibility({visibilityProperty:true}) && el.textContent.includes('cart: Cart'))")
   }
   const pending = async () => {
@@ -150,6 +168,31 @@ export async function scene({ ev, cdp, click, drag, mouse, key, sleep, MOD, OUT,
       await setup()
       await sleep(250)
     }
+    if (await ev('innerWidth >= 1000')) {
+      const offered = []
+      for (const [direction, word] of [['down', 'taxFor'], ['up', 'Mode'], ['left', 'checkout'], ['right', 'Cart']]) {
+        const point = await namePoint()
+        const crossing = await namePoint(word, direction, point)
+        const bounds = await ev(`(() => {
+          const r = document.querySelector('.diff').getBoundingClientRect()
+          return [r.left + 4, r.top - 4, r.right - 4, r.bottom + 4]
+        })()`)
+        const endpoint = direction === 'down' ? [crossing[0], bounds[3]] : direction === 'up' ? [crossing[0], bounds[1]]
+          : [bounds[direction === 'left' ? 0 : 2], crossing[1]]
+        assert.ok(direction === 'down' ? crossing[1] > point[1] : direction === 'up' ? crossing[1] < point[1]
+          : direction === 'left' ? crossing[0] < point[0] : crossing[0] > point[0], direction)
+        await definition(crossing, endpoint)
+        // The pointer crosses the second name without waiting for its type.
+        assert.deepEqual(await ev('__typedNames'), ['cart'], direction)
+        if (await wait("typeof window.__grantFeature === 'function'").catch(() => false)) {
+          await ev('window.__grantFeature()')
+          await wait(shown)
+          offered.push(direction)
+        }
+        await fresh()
+      }
+      assert.deepEqual(offered, ['down', 'up', 'left', 'right'], 'passing over a name does not cancel the guide')
+    }
     for (const switchName of [false, true]) {
       await ev('window.__holdDefinition = true; window.__finishDefinition = undefined')
       await definition()
@@ -157,6 +200,7 @@ export async function scene({ ev, cdp, click, drag, mouse, key, sleep, MOD, OUT,
       if (switchName) {
         const another = await namePoint('Coupon')
         await mouse('mouseMoved', ...another, 0, 0)
+        await wait("__typedNames.includes('Coupon')")
         await ev('window.__finishDefinition()')
         await sleep(250)
         assert.equal(await ev(any), false, 'moving to a different name cancels the first definition')

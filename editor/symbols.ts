@@ -416,6 +416,8 @@ async function hoverFor(model: monaco.editor.ITextModel, at: { lineNumber: numbe
   if (!virtual && removed) releaseRemoved(removed)
   if (!spot || (!virtual && isKeyword(model.getLineContent(at.lineNumber), spot.col - 1, spot.word))) return
   const editor = virtual?.editor ?? views[0].editor
+  const before = definitionGuide?.spot
+  if (before && (spot.path !== before.path || spot.ref !== before.ref || spot.line !== before.line || spot.col !== before.col)) forgetDefinitionGuide()
   const side = sideAt(virtual?.range.getBoundingClientRect().top ?? (editor.getDomNode()!.getBoundingClientRect().top + (editor.getScrolledVisiblePosition(at)?.top ?? 0)))
   if (!side) return
   editor.updateOptions({ hover: { above: side === 'above' } })
@@ -1111,11 +1113,6 @@ export function wireSymbols() {
   onFrame('symbols.live', receive)
   addEventListener('pointermove', (e) => {
     pointer = { x: e.clientX, y: e.clientY, down: e.buttons > 0 }
-    if (definitionGuide && (e.target as Element).closest?.('.monaco-editor .view-line')) {
-      const before = definitionGuide.spot
-      const next = spotAt(e.clientX, e.clientY)?.spot
-      if (next && (next.path !== before.path || next.ref !== before.ref || next.line !== before.line || next.col !== before.col)) forgetDefinitionGuide()
-    }
     if (modKey(e) || highlight.size) hover(e)
     overRemoved(e.target as Element)
   }, { passive: true })
