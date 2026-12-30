@@ -163,7 +163,7 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
     window.__handlers['symbols.find'] = (input) => new Promise((done) => {
       __asked.push(input)
       const engine = Promise.withResolvers()
-      window.__trace?.outside(engine.promise)
+      window.__trace?.outside?.(engine.promise)
       __answers[__asked.length - 1] = async ({ answer, rows }) => {
         engine.resolve()
         if (window.__hold) await new Promise((go) => { window.__go = go })

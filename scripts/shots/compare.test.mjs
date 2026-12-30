@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -129,6 +129,13 @@ test('the outline says a closed fold, a tab stop and a key', () => {
   assert.deepEqual(line(), ['button "Files"'])
   const link = (url) => outline([{ nodeId: '1', role: { value: 'link' }, name: { value: 'docs' }, properties: [{ name: 'url', value: { value: url } }] }])
   assert.deepEqual([link('https://a.test/x'), link('http://127.0.0.1:5123/x')], [['link "docs" url=https://a.test/x'], ['link "docs" url=http://127.0.0.1/x']])
+})
+
+test('a scene asks a recorder for nothing that an older one has to have', () => {
+  // On GitHub the branch's scenes are played with the recorder of the branch the workflow runs from. One without `outside` threw in the
+  // request of the page, which then failed: every scene with an engine of its own stopped there.
+  const files = readdirSync(import.meta.dirname).filter((file) => /^(?:real|.*-scene)\.mjs$/.test(file)), must = /(?:__trace\??\.\w+|cdp\.(?:together|begins|server))\(/
+  assert.deepEqual(files.flatMap((file) => readFileSync(join(import.meta.dirname, file), 'utf8').split('\n').filter((line) => must.test(line)).map((line) => `${file}: ${line.trim()}`)), [])
 })
 
 test('records before and after a step, and fails when the page gives nothing', async () => {
