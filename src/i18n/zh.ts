@@ -279,7 +279,7 @@ export const zh: Catalog = {
   'symbols.server.failed.download': "无法下载服务器。请重试。",
   'symbols.server.failed.enable': '无法开启共享类型服务器，现已关闭。请重试。',
   'symbols.server.failed.start': "无法启动服务器。请重试。",
-  'symbols.server.incompatible': "已安装的 shared-tsserver 版本不匹配。请更新后重新开启。",
+  'symbols.server.incompatible': "你安装的 shared-tsserver 无法启动，或与此版本的 Verdict 不兼容。",
   'symbols.packageBeta': "依赖包不一致时的代码查询（测试版）",
   'symbols.packageBeta.about': "即使依赖包与此 PR 不一致，也会使用已安装的包查找类型和定义。",
   'symbols.packagesDiffer': "已安装的包与此 PR 不一致，结果可能不准确。",

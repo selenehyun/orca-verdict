@@ -279,7 +279,7 @@ export const es: Catalog = {
   'symbols.server.failed.download': "No se pudo descargar el servidor. Inténtalo de nuevo.",
   'symbols.server.failed.enable': 'No se pudo activar el servidor de tipos compartido. Sigue desactivado. Inténtalo de nuevo.',
   'symbols.server.failed.start': "No se pudo iniciar el servidor. Inténtalo de nuevo.",
-  'symbols.server.incompatible': "La versión instalada de shared-tsserver no es compatible. Actualízala y vuelve a activarlo.",
+  'symbols.server.incompatible': "El shared-tsserver que instalaste no se inicia o no es compatible con esta versión de Verdict.",
   'symbols.packageBeta': "Búsqueda de símbolos con paquetes distintos (beta)",
   'symbols.packageBeta.about': "Usa los paquetes instalados para consultar tipos y definiciones aunque difieran de los de esta solicitud de cambios.",
   'symbols.packagesDiffer': "Los paquetes instalados difieren de los de esta solicitud de cambios. El resultado puede ser impreciso.",

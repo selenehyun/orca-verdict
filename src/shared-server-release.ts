@@ -33,8 +33,9 @@ const PINNED: Pin[] = [{
 }]
 type Install = { folder: string; version: string; hash: string; asset: string }
 type State = { current?: Install; pending?: Install; consent?: boolean; epoch?: number }
-/** `update`: the downloaded copy goes on while a newer pinned one is offered, on its way or failed. */
-export type SharedServerStatus = { enabled?: boolean; update?: true } & (
+/** `update`: the downloaded copy goes on while a newer pinned one is offered, on its way or failed.
+ *  `unusable`: the downloaded copy is offered or used because the installed one does not run or does not fit. */
+export type SharedServerStatus = { enabled?: boolean; update?: true; unusable?: true } & (
   | { state: 'off' | 'checking' | 'unavailable' | 'incompatible' }
   | { state: 'failed'; reason: 'download' | 'start' | 'enable' }
   | { state: 'download'; version: string; size: number; received: number }
@@ -164,6 +165,7 @@ export function sharedServerRelease(options: {
   let running: Promise<void> | undefined
   let updating: AbortController | undefined
   let enabled = false
+  let unusable = false
   let controller = new AbortController()
   const location = (install: Install) => join(directory, install.folder, 'shared-tsserver')
   const locationOf = (install?: Install) => install && location(install)
@@ -323,6 +325,19 @@ export function sharedServerRelease(options: {
       throw new Error('Incompatible server')
     return { path, version: info.version, installed, home: installed ? homedir() : dirname(path) }
   }
+  /** The installed server, unless it does not run or does not fit. Asked anew each time, so a repaired one is used again. */
+  async function usableGlobal(failed?: string, reportRefusal?: (error: InvalidInstall) => void) {
+    const path = await global(reportRefusal)
+    try {
+      const choice = path && path !== failed ? await inspect(path, true) : undefined
+      unusable = false
+      return choice
+    } catch (error) {
+      unusable = true
+      if (error instanceof InvalidInstall) reportRefusal?.(error)
+    }
+  }
+  const because = (installed: boolean) => !installed && unusable ? { unusable: true } as const : {}
   async function download(release: Release, signal: AbortSignal, progress?: (n: number) => void) {
     const contents = await bytes(ROOT + '/download/v' + release.version + '/' + release.name, release.size, signal, request, progress)
     if (contents.length !== release.size || digest(contents) !== release.sha256)
@@ -374,7 +389,7 @@ export function sharedServerRelease(options: {
     }
   }
   const ready = ({ version, installed }: { version: string; installed: boolean }): SharedServerStatus =>
-    ({ state: 'ready', version, installed, ...(!installed && version !== newest.version ? { update: true } : {}) })
+    ({ state: 'ready', version, installed, ...(!installed && version !== newest.version ? { update: true } : {}), ...because(installed) })
   return {
     enabled: () => enabled,
     exclude(checkout: string) { if (checkouts.size < 64) checkouts.add(checkout) },
@@ -385,13 +400,13 @@ export function sharedServerRelease(options: {
     },
     async choose(failed?: SharedServerChoice): Promise<SharedServerChoice | undefined> {
       if (!available || !enabled) return
-      const installed = await global()
-      if (installed && installed !== failed?.path) {
-        try { return await inspect(installed, true) }
-        catch { status = { state: 'incompatible' } }
-      }
+      const installed = await usableGlobal(failed?.path)
+      if (installed) return installed
       const state = await read()
-      if (!state.consent) return
+      if (!state.consent) {
+        if (unusable) status = { state: 'incompatible' }
+        return
+      }
       const preferred = selected(state)
       const install = locationOf(preferred) === failed?.path ? state.current : preferred
       if (install && location(install) !== failed?.path) {
@@ -502,7 +517,7 @@ export function sharedServerRelease(options: {
           const confirm = () => {
             localPlan = undefined
             planEpoch = state.epoch ?? 0
-            status = { state: 'confirm', version: newest.version, size: newest.size, sha256: newest.sha256 }
+            status = { state: 'confirm', version: newest.version, size: newest.size, sha256: newest.sha256, ...because(false) }
           }
           const start = (choice: { version: string; installed: boolean }) => {
             signal.throwIfAborted()
@@ -511,20 +526,13 @@ export function sharedServerRelease(options: {
             status = ready(choice)
           }
           const current = state.consent ? await validSelection(state) : undefined
-          let installed = await global(reportRefusal)
-          const installedChoice = installed ? await inspect(installed, true).catch((error) => {
-            if (error instanceof InvalidInstall) {
-              reportRefusal(error)
-              installed = undefined
-            }
-          }) : undefined
-          const local = installedChoice ?? (!installed && state.consent && current
+          const local = await usableGlobal(undefined, reportRefusal) ?? (current
             ? { path: location(current), version: current.version, installed: false, home: dirname(location(current)) }
             : undefined)
           const confirmLocal = (choice: SharedServerChoice) => {
             localPlan = choice
             planEpoch = state.epoch ?? 0
-            status = { state: 'confirm-local', version: choice.version, installed: choice.installed }
+            status = { state: 'confirm-local', version: choice.version, installed: choice.installed, ...because(choice.installed) }
           }
           const accept = async (choice: { version: string; installed: boolean }, previous?: State) => {
             signal.throwIfAborted()
@@ -558,7 +566,6 @@ export function sharedServerRelease(options: {
             status = { state: 'off' }
             return
           }
-          if (installed && !local) { status = { state: 'incompatible' }; return }
           if (local) {
             if (action === 'update' && !local.installed && current?.asset !== newest.sha256) {
               if (!staged) return 'download'

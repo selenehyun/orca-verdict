@@ -597,3 +597,56 @@ test('global precedence, refused paths and unavailable platforms', async (t) => 
   const windows = sharedServerRelease({ platform: 'win32', arch: 'x64', request: noRequest })
   assert.equal((await windows.action('enable')).state, 'unavailable')
 })
+
+test('an installed server that does not work gives way to the pinned download until it is repaired', {
+  skip: !['darwin', 'linux'].includes(process.platform)
+}, async (t) => {
+  const root = await mkdtemp(join(await realpath(process.env.VERDICT_TEST_ROOT ?? homedir()), 'vb-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const program = (version, protocol = 1) => `#!/bin/sh\necho '{"name":"shared-tsserver","protocol":${protocol},"version":"${version}"}'\n`
+  const launcher = join(root, 'installed')
+  const install = (text) => writeFile(launcher, text, { mode: 0o700 })
+  const packed = gzipSync(program('1.0.0'))
+  const sha256 = createHash('sha256').update(packed).digest('hex')
+  const file = { name: 'shared-tsserver-linux-x64.gz', size: packed.length, sha256 }
+  let requests = 0
+  const release = sharedServerRelease({
+    directory: join(root, 'tsd'), platform: 'linux', arch: 'x64', global: () => launcher,
+    pins: [{ version: '1.0.0', files: { 'linux-x64': file } }], request: async () => { requests++; return new Response(packed) }
+  })
+  const settled = async () => {
+    for (let i = 0; i < 500 && ['checking', 'download'].includes((await release.action('status')).state); i++) await delay(10)
+    return release.action('status')
+  }
+  const offer = { state: 'confirm', version: '1.0.0', size: packed.length, sha256, unusable: true }
+  // What the npm launcher does when it finds no program for this computer.
+  const broken = '#!/bin/sh\nexit 1\n'
+  for (const text of [broken, program('2.0.0', 2)]) {
+    await install(text)
+    assert.deepEqual(await release.action('enable'), offer)
+    assert.deepEqual(await release.action('restore'), offer)
+  }
+  assert.equal(release.enabled(), false)
+  assert.equal(requests, 0)
+  await release.action('accept', { version: '1.0.0', sha256 })
+  const copy = { state: 'ready', version: '1.0.0', installed: false, unusable: true }
+  assert.deepEqual(await settled(), copy)
+  assert.equal(requests, 1)
+  const chosen = await release.choose()
+  assert.equal(chosen.installed, false)
+  await release.connect(chosen, new AbortController().signal, async () => ({ close() {} }))
+  assert.deepEqual(await release.action('status'), copy)
+
+  release.stop()
+  assert.deepEqual(await release.action('enable'), { state: 'confirm-local', version: '1.0.0', installed: false, unusable: true })
+  await release.action('accept', { version: '1.0.0', sha256: '' })
+  assert.deepEqual(await settled(), copy)
+  assert.equal(requests, 1)
+
+  await install(program('1.2.3'))
+  const repaired = await release.choose()
+  assert.deepEqual([repaired.path, repaired.version, repaired.installed], [launcher, '1.2.3', true])
+  assert.deepEqual(await release.action('restore'), { state: 'ready', version: '1.2.3', installed: true })
+  await install(broken)
+  assert.equal((await release.choose()).path, chosen.path)
+})

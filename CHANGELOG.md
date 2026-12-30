@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- If the shared-tsserver you installed doesn’t start or doesn’t work with this version of Verdict, turning on the shared type server (beta) now offers Verdict’s own download. Before, it only asked you to update your version. Once you repair your installation, Verdict uses it again.
+
 ## 0.18.2
 
 - **The shared type server (beta) no longer updates itself.** Each Verdict version names the exact server version it downloads. When a later Verdict names a newer one, **Update** in **Cursor features** fetches it. If an automatic update left you with another version, Verdict asks before it downloads the named one. A server you installed with npm works as before.

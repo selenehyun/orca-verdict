@@ -283,7 +283,7 @@ export const en = {
   'symbols.server.failed.download': "Couldn’t download the server. Try again.",
   'symbols.server.failed.enable': 'Couldn’t turn on the shared type server. It’s off. Try again.',
   'symbols.server.failed.start': "Couldn’t start the server. Try again.",
-  'symbols.server.incompatible': "The installed version of shared-tsserver doesn’t match. Update it, then turn it on again.",
+  'symbols.server.incompatible': "The shared-tsserver you installed doesn’t start or doesn’t work with this version of Verdict.",
   'symbols.packageBeta': "Symbol lookup with mismatched packages (beta)",
   'symbols.packageBeta.about': "Uses installed packages for types and definitions when they differ from this pull request.",
   'symbols.packagesDiffer': "Installed packages differ from this pull request, so this result may be inaccurate.",
