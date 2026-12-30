@@ -212,6 +212,16 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
       await wait(tip)
     }
     await keyboardTitle()
+    // The review draws the header under the pointer again, also while the pointer stays: the text of the control with the focus stays too.
+    await ev(`{
+      const cover = window.__cover = Object.assign(document.createElement('i'), { style: 'position: fixed; inset: 0; z-index: 99999' })
+      cover.addEventListener('pointerover', () => { window.__covered = true })
+      document.body.append(cover)
+    }`)
+    await wait('window.__covered')
+    await sleep(500) // a text that is closed stays for its motion
+    assert.equal(await ev(tip), true, 'the title stays readable when something else comes under a pointer that does not move')
+    await ev('window.__cover.remove()')
     for (const { ways, title } of [normal, wide]) {
       assert.equal(ways.length, 4)
       for (const [name, width, room, height, tall] of ways) assert.ok(width <= room && height <= tall, `${name}: ${width}×${height} in ${room}×${tall}`)

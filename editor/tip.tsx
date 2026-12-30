@@ -80,7 +80,7 @@ export function wireTips() {
     const was = under
     leave()
     const el = target.closest<HTMLElement>('[title]:not([title=""])')
-    if (!el) return show(undefined)
+    if (!el) return quiet ? undefined : show(undefined) // drawn again under a pointer that stays: the text is the focused control's
     under = { el, text: el.title }
     take(under)
     redrawn.observe(el, { attributeFilter: ['title'] })
