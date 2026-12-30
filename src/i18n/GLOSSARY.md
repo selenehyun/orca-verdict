@@ -65,6 +65,13 @@ Severity names are not here: each review declares its own scale (`scale[].label`
 | the window with the cursor's switches | Cursor features | 커서 기능 | カーソルの機能 | 光标功能 | Funciones del cursor | Fonctions du curseur | Recursos do cursor |
 | evidence (a finding's lines; the cursor's words never name a file or line number, the header and gutter show both) | evidence | 근거 | 根拠 | 依据 | evidencia | lignes concernées | evidência |
 | tutorial | Guide | 사용법 | 使い方 | 使用说明 | Guía | Guide | Guia |
+| replay the introductory guide | First look | 처음 둘러보기 | 最初の案内 | 初次浏览 | Primer vistazo | Premier aperçu | Primeiro olhar |
+| guide for the review order map | Review order map | 리뷰 순서 지도 | レビュー順序マップ | 审阅顺序关系图 | Mapa del orden de revisión | Carte de l’ordre de revue | Mapa da ordem de revisão |
+| guide for pending comments | Pending comments | 보류 중 댓글 | 保留中のコメント | 待提交评论 | Comentarios pendientes | Commentaires en attente | Comentários pendentes |
+| guide for moved code | Moved code | 옮긴 코드 | 移動したコード | 移动的代码 | Código movido | Code déplacé | Código movido |
+| guide for skipped lines | Skipped lines | 건너뛴 줄 | 省略された行 | 省略的行 | Líneas omitidas | Lignes omises | Linhas omitidas |
+| guide for going to a definition | Go to definition | 정의로 이동 | 定義へ移動 | 转到定义 | Ir a la definición | Aller à la définition | Ir para a definição |
+| guide has no target in this review | Not in this review | 이 리뷰에 없음 | このレビューにはありません | 此评审中没有 | No está en esta revisión | Absent de cette revue | Não está nesta revisão |
 | agent | Agent | 에이전트 | エージェント | 智能体 | Agente | Agent | Agente |
 | usage limit | usage limit | 사용 한도 | 利用上限 | 使用上限 | límite de uso | limite d’utilisation | limite de uso |
 | estimated cost | Est. cost | 예상 비용 | 推定費用 | 预估费用 | Costo est. | Coût est. | Custo est. |

@@ -857,6 +857,13 @@ if (process.argv[5] === 'feature-guide' || process.argv[6] === 'line-end-guide')
   await cdp('Page.addScriptToEvaluateOnNewDocument', { source: (await import('./feature-guide-scene.mjs')).seed })
   if (process.argv[6] === 'gap') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: (await import('./gaps-scene.mjs')).seed(false, false) })
 }
+if (process.argv[5] === 'guide-menu') {
+  const { seed, farGap } = await import('./guide-menu-scene.mjs')
+  await cdp('Page.addScriptToEvaluateOnNewDocument', { source: seed })
+  if (process.argv[6] === 'gap') {
+    await cdp('Page.addScriptToEvaluateOnNewDocument', { source: (await import('./gaps-scene.mjs')).seed(false, false) + '\n' + farGap })
+  }
+}
 if (process.argv[5] === 'gaps') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: (await import('./gaps-scene.mjs')).seed(!!process.env.GH, process.argv[6] === 'late') })
 if (process.argv[5] === 'reading-place') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `sessionStorage.setItem('review-document', ${JSON.stringify((await import('./reading-place-scene.mjs')).seed(process.argv[6]))})` })
 if (process.argv[5] === 'comment-return') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `sessionStorage.setItem('review-document', ${JSON.stringify((await import('./comment-return-scene.mjs')).seed(mode, process.argv[6]))})` })
@@ -1096,6 +1103,10 @@ if (process.argv[5] === 'markup') {
 }
 if (process.argv[5] === 'feature-guide') {
   await (await import('./feature-guide-scene.mjs')).scene({ ev, cdp, click, drag, mouse, key, sleep, MOD, OUT, logs, kind: process.argv[6] })
+  process.exit(0)
+}
+if (process.argv[5] === 'guide-menu') {
+  await (await import('./guide-menu-scene.mjs')).scene({ ev, cdp, click, key, sleep, OUT, logs, kind: process.argv[6] })
   process.exit(0)
 }
 if (process.argv[5] === 'gaps') {
@@ -20831,7 +20842,7 @@ if (process.argv[5] === 'view-settings') {
     await type('Tab', 'Tab', 9)
   }
   assert.deepEqual(stops, ['S', 'ac-row', 'L', 'ac-levels', 'ac-row', 'ac-swatches'], 'Tab goes through the menu, one stop for each group')
-  assert.equal(await ev(`document.activeElement.getAttribute('aria-keyshortcuts')`), 'H')
+  assert.equal(await ev(`document.activeElement.getAttribute('aria-controls')`), 'ac-guides', 'Tab reaches the guide disclosure')
   await press('header.top h1')
   assert.ok(!(await isOpen()) && (await onGear()), 'a press outside closes it and the focus goes back to the gear')
 
@@ -20843,7 +20854,10 @@ if (process.argv[5] === 'view-settings') {
   }
   assert.deepEqual(await saved(), ['unified', false, 'off', 'active', 'green'])
 
-  for (const start of [() => key('h', 'KeyH'), () => press('.ac-menu [aria-keyshortcuts="H"]')]) {
+  for (const start of [() => key('h', 'KeyH'), async () => {
+    await press('[aria-controls="ac-guides"]')
+    await press('[data-anchor="guide.replay.first"]')
+  }]) {
     await press(gear)
     await start()
     await sleep(1200)

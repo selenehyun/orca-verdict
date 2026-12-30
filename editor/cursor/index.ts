@@ -2,6 +2,7 @@
 // editor/main.ts only reports what happened (`signal`), places the header controls and calls
 // `refresh` after it renders; everything else about the cursor lives here.
 import { AI_FEATURES, anchorKey, BASIS_MAX, type Feature, FEATURES, featureSetting, hasMermaidFence, inHunk, isBox, PRIORITY, type AnchorRef, type Cue } from '../../src/cursor/cue'
+import type { GuideChoice } from '../guide'
 import type { CursorSettings } from '../cursor-settings'
 import { COALESCE_MS, CueEngine, RESPONSE_GAP_MS, type Planned, type UserKind } from '../../src/cursor/engine'
 import { inPopup, edgeOf, followStep, keyLabel, overlaps, placeBeside, placeClear, POINTER, shapeFor, type Beside, type Rect, type Shape, guideFrame, isJumpKey, asColor, paletteOf, paletteVars, type CursorColor } from '../../src/cursor/geometry'
@@ -50,6 +51,8 @@ export type CursorHost = AnchorHost & {
   guideVisible(): boolean
   guideChanged(): void
   openGuide(): void
+  guideAvailable(choice: GuideChoice): boolean
+  reopenGuide(choice: GuideChoice, focus: () => void): void
   guideStep(): number
   review(): Review | undefined
   cachedFileText(ref: CodeRef, path: string, source: Review): string | undefined
@@ -1901,7 +1904,7 @@ export function mountCursor(host: CursorHost): CursorApi {
   }
 
   const settings = viewSettings({
-    host, level: () => level, setLevel, color: () => color, setColor, guide: () => (settings.open(false), host.openGuide()),
+    host, level: () => level, setLevel, color: () => color, setColor,
     details: () => { unsaved = false; host.openSettings({ level: () => level, off: () => off, set: setFeature, unsaved: () => unsaved, sendUse }) },
     off: () => (director && !director.available && codeOf(director.reason) !== 'cursor.preparing' ? (director.reason ? textOf(director.reason) : t('cursor.noCli')) : undefined)
   })

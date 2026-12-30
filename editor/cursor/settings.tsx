@@ -5,6 +5,8 @@ import type { ComponentProps, ReactNode } from '../../vendor/react/react.js'
 import { COLORS, type CursorColor, PALETTES } from '../../src/cursor/geometry'
 import { type Level, levelLabel, LEVELS } from '../../src/cursor/screen'
 import { type Action, ACTIONS, ariaKey, clause, keyOf, lostKeys, t, unreadKeys } from '../../src/i18n'
+import { FEATURE_GUIDES } from '../../src/guide'
+import type { GuideChoice } from '../guide'
 import { appear } from '../appear'
 import { h } from '../diff'
 import { Icon } from '../icons'
@@ -12,22 +14,21 @@ import { drawSlot } from '../review-root'
 import type { CursorHost } from './index'
 
 type Settings = {
-  host: Pick<CursorHost, 'view' | 'toggleLayout' | 'openKeys' | 'openEditor'>
+  host: Pick<CursorHost, 'view' | 'toggleLayout' | 'openKeys' | 'openEditor' | 'guideAvailable' | 'reopenGuide'>
   level(): Level
   setLevel(next: Level): void
   color(): CursorColor
   setColor(next: CursorColor): void
-  /** Starts the guide again. */
-  guide(): void
   /** Opens the window with a switch for each thing the cursor does. */
   details(): void
   /** Why the cursor has only its rules; nothing while its agent runs. */
   off(): string | undefined
 }
 
-export function viewSettings({ host, level, setLevel, color, setColor, guide, details, off }: Settings) {
+export function viewSettings({ host, level, setLevel, color, setColor, details, off }: Settings) {
   let shown = false
   let levelsShown = false
+  let guidesShown = false
   const el = h('span', { class: 'ac-ctl' })
   const gear = () => el.querySelector<HTMLElement>('.ac-gear')!
   const place = () => {
@@ -45,7 +46,7 @@ export function viewSettings({ host, level, setLevel, color, setColor, guide, de
     shown = on
     draw()
     if (on) appear(el.querySelector('.ac-menu')!)
-    ;(on ? el.querySelector<HTMLElement>('.ac-menu [aria-checked="true"]') : gear())?.focus()
+    ;(on ? el.querySelector<HTMLElement>('.ac-menu [aria-checked="true"]') : gear())?.focus({ preventScroll: true })
   }
   addEventListener('resize', place)
   document.addEventListener('pointerdown', (e) => {
@@ -80,7 +81,11 @@ export function viewSettings({ host, level, setLevel, color, setColor, guide, de
             <Radios className="ac-swatches" label={t('color.title')} values={COLORS} chosen={color} choose={setColor} item={(c) => ({ title: t(`color.${c}`), 'aria-label': t(`color.${c}`), style: { background: c === 'accent' ? 'var(--orca-primary, #a78bfa)' : PALETTES[c].fill } })} />
           </Row>
           <hr />
-          <button type="button" className="ac-row" aria-keyshortcuts={ariaKey('guide')} onClick={guide}><span>{t('help.again')}</span><Kbd a="guide" /></button>
+          <GuideMenu shown={guidesShown} toggle={() => { guidesShown = !guidesShown; draw() }}
+            available={(id) => shown && host.guideAvailable(id)} choose={(id) => {
+              open(false)
+              host.reopenGuide(id, () => gear().focus({ preventScroll: true }))
+            }} />
           <button type="button" className="ac-row" data-anchor="keys.open" onClick={() => { open(false); host.openKeys() }}><span>{t('keys.open')}</span></button>
           {lostKeys().map(({ action, key, to }) => <small key={action} className="ac-keys">{t('keys.taken', { action: t(ACTIONS[action][1]), key, other: t(ACTIONS[to][1]) })}</small>)}
           {unreadKeys().map((u) => <small key={`unread ${u.id}`} className="ac-keys">{t('keys.unread', u)}</small>)}
@@ -90,6 +95,30 @@ export function viewSettings({ host, level, setLevel, color, setColor, guide, de
   }
   draw()
   return { el, draw, place, open, isOpen: () => shown }
+}
+
+const GUIDES: readonly GuideChoice[] = ['first', 'map', ...FEATURE_GUIDES]
+export function GuideMenu({ shown, toggle, available, choose }: {
+  shown: boolean; toggle(): void; available(id: GuideChoice): boolean; choose(id: GuideChoice): void
+}) {
+  const label = t('guideMenu.label'), count = t('guideMenu.count', { n: GUIDES.length })
+  return (
+    <>
+      <Row label={label} a="guide">
+        <button type="button" className="btn" aria-controls="ac-guides" aria-expanded={shown}
+          aria-label={`${label} · ${count}`} onClick={toggle}>{count}<Icon name="down" size={14} /></button>
+      </Row>
+      <div id="ac-guides" hidden={!shown}>
+        {shown && GUIDES.map((id) => {
+          const enabled = available(id)
+          return <button key={id} type="button" className="ac-row" data-anchor={`guide.replay.${id}`}
+            aria-keyshortcuts={id === 'first' ? ariaKey('guide') : undefined} disabled={!enabled} onClick={() => choose(id)}>
+            <span>{t(`guideMenu.${id}`)}</span>{!enabled && <small>{t('guideMenu.missing')}</small>}
+          </button>
+        })}
+      </div>
+    </>
+  )
 }
 
 export const Kbd = ({ a }: { a: Action }) => keyOf(a) && <kbd aria-hidden="true">{keyOf(a)}</kbd>
