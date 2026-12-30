@@ -12,7 +12,7 @@ import { turnMove } from './forms'
 import { diffEl, focusMode, foldMoves, holdDiff, markLine, typography } from './main'
 import { jumpToMoved } from './symbols'
 import { type CSSProperties, Fragment } from '../vendor/react/react.js'
-import { drawIn } from './ui'
+import { apart, broke, drawSlot, dropSlot } from './review-root'
 
 let found: { hunks: (Hunk[] | undefined)[]; ends: Map<string, End[]> } | undefined
 /** Looks through the files again only when a file's lines are other ones. Before their editors get their text, which has a line for each title. */
@@ -487,21 +487,33 @@ const drawLit = () => { for (const x of document.querySelectorAll<HTMLElement>('
 let observer: IntersectionObserver | undefined
 /** Made at its first use: main.ts, which has `diffEl`, runs after this file. */
 const near = () => observer ??= new IntersectionObserver((seen) => seen.some((x) => x.isIntersecting) && showMoves(), { root: diffEl, rootMargin: '100% 0px' })
+export function forgetMoves(s: Section) {
+  observer?.unobserve(s.section)
+  s.moves?.clear()
+  s.moves = undefined
+}
 /** Draws the moved blocks of the files that have their editor, each once it is a screen away: an opening waits for no other. Cheap when nothing changed. */
 export function showMoves(target?: string) {
   const focused = focusedLabel()
   const wait = [...sections.values()].filter((s) => {
     if (target !== undefined && s.section.getAttribute('aria-label') !== target) return false
-    if (s.moves && (!s.moved?.length || [s.moved, s.sides, s.split, foldMoves, locale(), typography].some((x, i) => x !== s.moves!.key[i]))) (s.moves.clear(), s.moves = undefined)
-    return s.editor && s.moved?.length && !s.moves
+    if (!s.moved?.length) {
+      forgetMoves(s)
+      return false
+    }
+    return s.editor && (!s.moves || [s.moved, s.sides, s.split, foldMoves, locale(), typography].some((x, i) => x !== s.moves!.key[i]))
   })
   if (!wait.length) return
   const screen = diffEl.getBoundingClientRect()
   const boxes = wait.map((s) => s.section.getBoundingClientRect()) // before any is drawn, or each would be a layout of its own
   for (const [i, s] of wait.entries()) {
-    if (s.section.getAttribute('aria-label') !== target && (!boxes[i].height || boxes[i].bottom < screen.top - screen.height || boxes[i].top > screen.bottom + screen.height)) { near().observe(s.section); continue }
+    if (s.section.getAttribute('aria-label') !== target && (!boxes[i].height || boxes[i].bottom < screen.top - screen.height || boxes[i].top > screen.bottom + screen.height)) {
+      forgetMoves(s)
+      near().observe(s.section)
+      continue
+    }
     near().unobserve(s.section)
-    s.moves = { key: [s.moved, s.sides, s.split, foldMoves, locale(), typography], ...draw(s, s.moved!) }
+    s.moves = draw(s, s.moved!)
   }
   if (lit) drawLit()
   if (focused && document.activeElement === document.body) document.querySelector<HTMLElement>(`[data-anchor="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true })
@@ -533,7 +545,8 @@ function draw(s: Section, ends: End[]) {
   })
   // All of a file at once: each drawing of its own takes its time from an opening.
   const cuts = s.sides.cuts.filter(({ look: { end: { at }, out } }) => foldMoves === 'hide' || sizeOf(out) <= at.end - at.start)
-  drawIn(layer, [...blocks.map(({ end, on }) => <Fragment key={labelId(end.side, end.at)}><div className={`moved-beside ${on}`} /><div className={`moved-title ${on}`} data-move-side={end.side}><Title end={end} look={looks.get(end)} /></div><div className={`moved-bar ${on}`} data-move-side={end.side} /></Fragment>),
+  const heads = blocks.map(({ end }) => <Title end={end} look={looks.get(end)} />)
+  drawSlot(layer, [...blocks.map(({ end, on }, i) => <Fragment key={labelId(end.side, end.at)}><div className={`moved-beside ${on}`} /><div className={`moved-title ${on}`} data-move-side={end.side}>{apart([heads[i]])}</div><div className={`moved-bar ${on}`} data-move-side={end.side} /></Fragment>),
     // Folded to its title alone, the title says why the numbers jump.
     ...cuts.map((_, i) => <div key={i} className="moved-cut" />)])
   const parts = blocks.map((x, i) => ({ ...x, beside: layer.children[i * 3] as HTMLElement, title: layer.children[i * 3 + 1] as HTMLElement, bar: layer.children[i * 3 + 2] as HTMLElement }))
@@ -582,15 +595,17 @@ function draw(s: Section, ends: End[]) {
     }
     scroll()
   }
+  s.moves?.clear()
   const marks = [orig.createDecorationsCollection(deco.old), mod.createDecorationsCollection(deco.new)]
   s.host.append(layer)
   const repaint = () => s.sides === sides && (rows = markGone(s, gone) ?? rows, place())
   repaint()
   const heard = [mod.onDidChangeViewZones(repaint), orig.onDidChangeViewZones(place), s.editor!.onDidUpdateDiff(repaint), mod.onDidLayoutChange(place), mod.onDidContentSizeChange(place), mod.onDidScrollChange(scroll)]
-  return { paint: repaint, clear: () => {
+  return { key: heads.some(broke) ? [] : [s.moved, s.sides, s.split, foldMoves, locale(), typography], paint: repaint, clear: () => {
     for (const x of heard) x.dispose()
     for (const mark of marks) mark.clear()
     layer.remove()
+    dropSlot(layer)
     markGone(s, new Set())
   } }
 }
