@@ -270,6 +270,7 @@ async function definitionFor(model: monaco.editor.ITextModel, at: { lineNumber: 
   const stop = new AbortController()
   token.onCancellationRequested(() => stop.abort())
   const found = await tab('symbols.find', { id: newId(), want: 'definition', loaded: true, where: { ...where, files: [] }, spot: { ...spot, path: gitPath(source, spot) } }, { signal: stop.signal, timeoutMs: 5000 }).catch(() => undefined)
+  if (!stop.signal.aborted && source === review && found?.state === 'found' && !found.self && found.places?.length) replayName = { source, spot }
   if (found?.packagesDiffer && !stop.signal.aborted) {
     const editor = views[0].editor
     const widget = hoverOf(editor)?._getOrCreateContentWidget?.()
@@ -382,6 +383,28 @@ function forgetDefinitionGuide() {
   definitionGuide?.stop.abort()
   definitionGuide = undefined
 }
+let replayName: { source: Review; spot: Spot } | undefined
+export const definitionGuideSpot = () => {
+  if (!replayName || !shows(replayName.source) || !review) return
+  const was = sidesOf(replayName.source), now = sidesOf(review)
+  if (was && now && was.base === now.base && was.head === now.head) return replayName.spot
+}
+function nameBox(editor: monaco.editor.ICodeEditor, lineNumber: number, spot: Spot) {
+  const node = editor.getDomNode()
+  const from = editor.getScrolledVisiblePosition({ lineNumber, column: spot.col })
+  const to = editor.getScrolledVisiblePosition({ lineNumber, column: spot.col + spot.word.length })
+  if (!node?.isConnected || !from || !to || from.top !== to.top) return
+  const box = node.getBoundingClientRect()
+  return new DOMRect(box.left + from.left, box.top + from.top, to.left - from.left, from.height)
+}
+export function definitionGuideRect(spot: Spot) {
+  const view = codeViews().find((v) => v.path === spot.path && v.side === (spot.ref === 'base' ? 'old' : 'new'))
+  const line = view?.toModel(spot.line)
+  if (view && line && view.editor.getModel()?.getLineContent(line).slice(spot.col - 1, spot.col - 1 + spot.word.length) === spot.word) {
+    return nameBox(view.editor, line, spot)
+  }
+}
+
 function watchDefinitionGuide(spot: Spot, source: Review, box: HTMLElement, rect: () => DOMRect | undefined) {
   forgetDefinitionGuide()
   const stop = new AbortController()
@@ -394,12 +417,15 @@ function watchDefinitionGuide(spot: Spot, source: Review, box: HTMLElement, rect
     if (box.isConnected && box.checkVisibility({ visibilityProperty: true })) wasVisible = true
     else if (wasVisible) {
       const where = whereFor(source, spot)
-      if (where && canOfferDefinitionGuide(rect())) {
+      if (where && (!definitionGuideSpot() || canOfferDefinitionGuide(rect()))) {
         const answer = await tab('symbols.find', {
           id: newId(), want: 'definition', quiet: true, where: { ...where, files: [] }, spot: { ...spot, path: gitPath(source, spot) }
         }, { signal: stop.signal, timeoutMs: 3000 }).catch(() => undefined)
         if (!stop.signal.aborted && source === review && answer?.state === 'found' && !answer.self &&
-          !!answer.places?.length && canOfferDefinitionGuide(rect())) offerFeatureGuide('definition', rect)
+          answer.places?.length) {
+          replayName = { source, spot }
+          if (canOfferDefinitionGuide(rect())) offerFeatureGuide('definition', rect)
+        }
       }
       if (!stop.signal.aborted) forgetDefinitionGuide()
       return
@@ -430,12 +456,7 @@ async function hoverFor(model: monaco.editor.ITextModel, at: { lineNumber: numbe
   const nameRect = () => {
     if (source !== review || editor.getModel() !== model) return
     if (virtual) return virtual.range.startContainer.isConnected ? virtual.range.getBoundingClientRect() : undefined
-    const node = editor.getDomNode()
-    const from = editor.getScrolledVisiblePosition({ lineNumber: at.lineNumber, column: spot.col })
-    const to = editor.getScrolledVisiblePosition({ lineNumber: at.lineNumber, column: spot.col + spot.word.length })
-    if (!node?.isConnected || !from || !to || from.top !== to.top) return
-    const box = node.getBoundingClientRect()
-    return new DOMRect(box.left + from.left, box.top + from.top, to.left - from.left, from.height)
+    return nameBox(editor, at.lineNumber, spot)
   }
   const stop = virtual?.stop ?? new AbortController()
   if (activeType !== stop) activeType?.abort()
@@ -648,6 +669,7 @@ async function ask(spot: Spot, want: Listing['want'], { list, peek, apart = list
   l.end = end
   if (end?.state === 'found' && l.want === 'definition') {
     l.places = end.places ?? []
+    if (!end.self && l.places.length) replayName = { source, spot }
     if (l.places.length === 1 && !peek && !end.packagesDiffer) return void go(l.places[0], l)
   }
   if (end?.state === 'found' && end.unsure) l.unsure = end.unsure

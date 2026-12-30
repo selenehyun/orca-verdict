@@ -572,6 +572,8 @@ html:not(.dark) .ac-det .ac-basis { color: rgb(var(--agent-deep)); }
 .ac-row small { display: block; }
 button.ac-row { flex-wrap: nowrap; }
 .ac-menu :is(button.ac-row, .ac-levels button):is(:hover, :focus-visible) { background: var(--ctl-hover); }
+#ac-guides .ac-row { padding-inline-start: 16px; }
+#ac-guides .ac-row:disabled { opacity: .65; background: none; cursor: default; }
 .ac-menu small { color: var(--orca-muted-foreground); font-size: 11px; overflow-wrap: anywhere; }
 .ac-menu:lang(ko) small { word-break: keep-all; }
 .ac-menu .ac-keys { display: block; padding: 4px 8px; }

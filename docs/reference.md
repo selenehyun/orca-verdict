@@ -260,7 +260,7 @@ Open any `.orcareview` file, or run **Verdict: open latest review** (also the st
 | `?` | 묻기: a text box that grows to a few lines (⌘↵ sends, ↵ is a new line, ↵ in an empty box = more detail, as the hint under it says), "이 지적에 대해 묻거나 확인을 맡기세요" in the card, "이 단계에 대해 …" in the walkthrough (the answer attaches to the step on screen), with chips 1 왜 문제인지 · 2 어떤 경로로 터지는지 · 3 어떻게 고치는지. Explained or checked on the spot (below) |
 | `T` on selected code or a clicked line | The [line history](#line-history): the commits that changed these lines, under them |
 | `M` | Cycle Explanations through dots (default), highlight and off (also in Editor settings) |
-| `H` | Replay the first guide (also in View settings) |
+| `H` | Replay the first guide (also under Guides in View settings) |
 | `L` | Cycle the agent cursor's guidance level: Off, Minimal (`quiet`), Normal, Detailed (`active`) (also in View settings, with the cursor's color) |
 | `⌘↵` | Finish: summary, then **에이전트에게 전달** (marks every decision `submitted`, status `submitted`). It is the main button also with files left unopened; while a finding is undecided, the main button jumps to that finding. `⌘↵` or `Enter` presses the main button, and a held key does not |
 
@@ -287,7 +287,7 @@ Each action also has a `Key: …` setting under Settings → Plugins → Verdict
 - **Not changeable:** `Esc`, `Tab`, `Enter`, `Space`, the arrows, `1`–`9`, `⌘↵`, `⇧⌘↵`, and the keys for [definitions and usages](#definitions-and-usages): `F12`, `⇧F12`, `⌥F12`, `F4`, `⇧F4`, and on macOS `⌃-` and `⌃⇧-`.
 - Keys that Orca uses itself, such as `Cmd+B` and `Cmd+P`, never reach the review.
 
-**View settings** (`보기 설정`) is the gear at the right end of the header. Its menu holds Unified / Split, **Editor settings…**, Cursor guide (each level with what it does), the cursor's color and **Show the guide again**. **Change shortcuts…** opens the window for [changing keys](#changing-keys); below it the menu says which actions lost their key and which settings can't be used. A change applies at once and the menu stays open; `S`, `F`, `M`, `L` and `H` work in it too. `Esc` or a press outside closes it.
+**View settings** (`보기 설정`) is the gear at the right end of the header. Its menu holds Unified / Split, **Editor settings…**, Cursor guide (each level with what it does), the cursor's color and **Guides**. **Change shortcuts…** opens the window for [changing keys](#changing-keys); below it the menu says which actions lost their key and which settings can't be used. A change applies at once and the menu stays open; `S`, `F`, `M`, `L` and `H` work in it too. `Esc` or a press outside closes it.
 
 **Verdict: finish review…** opens the summary when one review has recently reported from the current workspace. With several candidates, use the finish button in the review you want. If there are none, the status item points to **Verdict: open latest review**. It opens nothing while the dialog that submits to GitHub or merges is open.
 
@@ -804,9 +804,11 @@ Claude Code's own code review also reads `REVIEW.md`, so one file can guide both
 
 A purple guide (one element, never the person's pointer) that shows where to look; it never says what is right. It moves only on discrete events: a finding focused, a decision, the pointer resting 600 ms on a control or line, the card in view with no action for 8 s or 20 s, the evidence lines off screen for 1.5 s, a walkthrough step. Typing hides it; any key or click ends a hint.
 
-The first guide shows where to find files or findings, how to drag over code, and where to submit or finish the review. Use **Next** to advance or Esc to close. Steps whose targets are outside the visible page are skipped. Cards leave the cursor, focus and scroll in place and hide while a dialog or input is active. Press **H** or choose **Show the guide again** in **View settings** to replay the steps. The first guide uses that day's automatic slot. People who used an earlier version can replay it with H.
+The first guide shows where to find files or findings, how to drag over code, and where to submit or finish the review. Use **Next** to advance or Esc to close. Steps whose targets are outside the visible page are skipped. Cards leave the cursor, focus and scroll in place and hide while a dialog or input is active. Press **H** or choose **First look** under **View settings → Guides** to replay the steps. The first guide uses that day's automatic slot. People who used an earlier version can replay it with H.
 
 A feature card can appear when you save the first pending comment in a review, see a moved block for a second, expand part of a band of skipped lines with a press, or close a name’s type box. Each card appears once. Using its action also marks it seen. People who used an earlier version can get the moved code, skipped lines and definition cards. The cards follow their targets, wait for other guidance and editing to finish, and close with Esc, their close button or use of the feature.
+
+To reopen a feature card, choose it under **View settings → Guides**. A card can reopen after it was seen or its feature was used, and replay does not count toward the daily limit. Verdict takes you to an off-screen target if needed. A guide without a target in the review is disabled. Rest the pointer on a name to show its type, then move away. The definition guide becomes available when Verdict finds a definition to point to. Closing a guide from the menu returns focus to the View settings button when focus has not moved elsewhere.
 
 ```mermaid
 flowchart LR

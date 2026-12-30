@@ -280,7 +280,11 @@ export async function scene({ ev, cdp, click, drag, mouse, key, sleep, MOD, OUT,
     await sleep(1300)
     assert.equal(await ev(any), false, reason)
     assert.deepEqual(await ev('__featureClaims'), [])
-    if (kind === 'definition') assert.deepEqual(await ev('window.__quietDefinitions ?? []'), [])
+    if (kind === 'definition') {
+      await definition()
+      await sleep(150)
+      assert.deepEqual(await ev('window.__quietDefinitions'), ['cart'], 'one lookup enables replay without offering the guide again')
+    }
   }
   // Another day can offer a different card, but it cannot give this one back.
   await reload({ reset: false, nextDay: true })

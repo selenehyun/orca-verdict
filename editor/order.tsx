@@ -475,7 +475,7 @@ export function mountReviewOrder(slot: HTMLElement, host: {
       visibleFile = path
       draw()
     },
-    guideTarget: () => order.steps.length > 1 && !open ? toggle.current : null,
+    guideTarget: (includeOpen = false) => order.steps.length > 1 && (includeOpen || !open) ? toggle.current : null,
     first: () => readFirst(order),
     orderedFiles(r: Review) {
       const ordered = files === r.files ? order : ruleOrder(r.files, locale(), keptUp(r))
