@@ -14,6 +14,7 @@ import { checksOf, delta, diffText, live, pendingAgentRequests, scrollToCurrent,
 import { deferFindingCardRedraw, earlierOpen, openSuggestions } from './cards'
 import { findingCard } from './finding-card'
 import { drawHead, noLines, underHead, type FileView } from './file-head'
+import { FileFoldToggle } from './file-fold'
 import { type PreviewBatch, hasPreview, mountPreview, previewReview, previewsFile, removePreview, showFileCode, showFilePreview } from './preview'
 import { formLook, hiddenIn, holdForms, keptForm, onlyForm, openNew, openRows, rowsIn, shownFile, showForms, spacesSeen, standIns } from './forms'
 import { gapDragActive, type GapRows, gapSig, type Look, lookOf, openedFile, openedLines, refitGapDrag, showGaps } from './gaps'
@@ -213,7 +214,9 @@ export const filesToReadFirst = () => readingOrder.first()
 /** Open by itself: every file in the files tab, one outside the diff and one with findings. The others open on a click. */
 const opensItself = (r: Review, path: string) => autoOpen(r) || !r.files.some((f) => f.path === path) || r.findings.some((f) => f.file === path)
 /** Whether a file shows its head only: the person's choice, else its Viewed state, else whether it opens by itself. */
-export const fileFolded = (r: Review, path: string) => foldKept(r, path) ?? !(opensItself(r, path) || expanded.has(path))
+const fileFoldReason = (r: Review, path: string) =>
+  foldKept(r, path) ?? (!(opensItself(r, path) || expanded.has(path)) && 'automatic')
+export const fileFolded = (r: Review, path: string) => !!fileFoldReason(r, path)
 
 /** `first`: a return's first draw, given the heights the files had. Only what is on screen gets its editor. */
 export function renderDiff(r: Review, returning = false, resizeCard?: string, first?: Record<string, number>) {
@@ -228,6 +231,10 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string, fi
   const news = new Set(changes.answered)
   if (returning) undrawn.clear()
   const room = splitRoom() // once: asked again after each file, it lays out all files again
+  const folds = files.map(({ path }) => fileFoldReason(r, path))
+  const anyFolded = folds.some(Boolean)
+  const toolbar = diffEl.querySelector<HTMLElement>(':scope > .file-fold-toolbar') ?? h('div', { class: 'file-fold-toolbar' })
+  if (!toolbar.isConnected) diffEl.prepend(toolbar)
   const around: (() => void)[] = [] // the heads, and what stands above the code or in its place
   const code = files.map((file, i) => {
     let s = sections.get(file.path)
@@ -238,10 +245,11 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string, fi
       sections.set(file.path, s)
       fileSizes.observe(s.section)
     }
-    if (diffEl.children[i] !== s.section) diffEl.insertBefore(s.section, diffEl.children[i] ?? null)
+    if (diffEl.children[i + 1] !== s.section) diffEl.insertBefore(s.section, diffEl.children[i + 1] ?? null)
     const findings = r.findings.filter((f) => f.file === file.path)
     const away = i >= r.files.length
-    const collapsed = fileFolded(r, file.path)
+    const reason = folds[i]!
+    const collapsed = !!reason
     const status = fileStatus(file)
     s.section.className = `file${collapsed ? ' collapsed' : ''}${cur?.file === file.path ? ' current' : ''}${status === 'modified' ? '' : ` one-sided ${status === 'deleted' ? 'deleted' : 'added'}`}`
     let marks = explanationMarks === 'off' ? [] : (r.selectionExplanations ?? []).filter((x) => x.path === file.path)
@@ -252,7 +260,7 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string, fi
     }
     const canPreview = !away && hasPreview(file.path)
     const preview = canPreview && previewsFile(file.path)
-    s.drawHead = () => drawHead(s.head, r, file, collapsed, away, marks, canPreview ? {
+    s.drawHead = () => drawHead(s.head, r, file, reason, away, marks, canPreview ? {
       view: preview ? 'preview' : 'code', choose: (view, all) => switchFileView(file.path, view, all),
     } : undefined, s.formDiffNote)
     // A file GitHub gave no lines for (binary, no patch, a pure rename) says so instead of an empty editor.
@@ -288,9 +296,16 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string, fi
       }
     }
   })
-  drawTogether(() => around.forEach((draw) => {
-    try { draw() } catch (e) { reportError(e) } // as in drawFile: what is called outside React here has no slot to catch it
-  }))
+  drawTogether(() => {
+    drawSlot(toolbar, files.length ? jsx(FileFoldToggle, { anyFolded, toggle: () => {
+      endRestore()
+      for (const { path } of files) foldFile(path, !anyFolded)
+      render()
+    } }) : null)
+    around.forEach((draw) => {
+      try { draw() } catch (e) { reportError(e) } // as in drawFile: what is called outside React here has no slot to catch it
+    })
+  })
   for (const draw of code) draw()
   drawTogether(() => {
     for (const [path, s] of sections)

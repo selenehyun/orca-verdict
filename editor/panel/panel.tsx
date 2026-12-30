@@ -53,7 +53,7 @@ html.dark .panel .row .m .badge.waiting { color: #a78bfa; }
 .panel .row .m .badge.agreed { font: 11px var(--code-font); padding: 0 4px; border-radius: 3px; box-shadow: inset 0 0 0 1px var(--ctl-line); }
 .panel .row.outside::before { background: var(--orca-muted-foreground); opacity: .4; }
 .panel .row.outside .m { grid-column: 3; font: 11px var(--code-font); }
-.panel .row[aria-current="true"] { background: color-mix(in srgb, var(--focus) 14%, var(--orca-card)); box-shadow: inset 0 0 0 1px var(--focus); }
+.panel .row[aria-current="true"] { border-radius: 0; background: color-mix(in srgb, var(--focus) 14%, var(--orca-card)); box-shadow: inset 0 0 0 1px var(--focus); }
 .panel .row[aria-current="true"] .m .badge:is(.unverified, .revisit) { color: color-mix(in srgb, var(--tone-caution) 80%, var(--orca-foreground)); }
 .panel .row.dup .x { color: var(--orca-foreground); font-weight: 600; }
 .panel .row.mute .t { color: var(--orca-muted-foreground); }
@@ -100,7 +100,7 @@ html.dark .panel .row .m .badge.waiting { color: #a78bfa; }
 .files .dir { font-family: var(--orca-font-mono); }
 .frow { display: flex; align-items: center; gap: 4px; margin: 0 6px; padding: 0 6px 0 5px; border-radius: var(--btn-radius); }
 .panel .frow:hover:not(.cur) { background: var(--ctl-hover); }
-.frow.cur { background: var(--orca-accent); }
+.frow.cur { border-radius: 0; background: var(--orca-accent); }
 .frow.mute .t { color: var(--orca-muted-foreground); }
 /* The checkbox sits in a 24px label so the hit target is not just the 14px box. */
 .frow .cb { display: inline-grid; place-items: center; width: 24px; height: 24px; flex: none; border-radius: var(--ctl-radius); cursor: pointer; }
