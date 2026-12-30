@@ -45,7 +45,7 @@ test('two claims serialize through the saved day and seen flag', async () => {
   const both = await Promise.all([worker.claim(), worker.claim()])
   assert.deepEqual(both.map(({ accepted }) => accepted), [true, false])
   assert.deepEqual(worker.data.get('guides'), { mapSeen: true, day: 20261230 })
-  assert.deepEqual(worker.writes, ['guides'])
+  assert.deepEqual(worker.writes, ['guides', 'guides'])
   assert.equal((await queue({ guides: { mapSeen: false, day: 20261230 } }).claim()).accepted, false)
   assert.equal((await queue({ guides: { mapSeen: false, day: 20261230 } }, { day: 31 }).claim()).accepted, true)
 })
@@ -68,11 +68,12 @@ test('checking the old tour, map or prior use takes no storage slot', async () =
   assert.equal((await opened.claim()).accepted, false)
 })
 
-test('a fresh user can read guide state without taking a storage slot', async () => {
-  const worker = queue({}, { refuseWrite: true })
-  assert.deepEqual(await worker.state(), { mapSeen: false })
-  assert.equal(worker.data.has('guides'), false)
-  assert.deepEqual(worker.writes, [])
+test('a restart after opening Get Started still grants the first map card', async () => {
+  const first = queue()
+  await first.state()
+  first.data.set('welcome.seen', true)
+  const restarted = queue(Object.fromEntries(first.data))
+  assert.equal((await restarted.claim()).accepted, true)
 })
 
 test('a failed read or write grants no card', async () => {

@@ -42,13 +42,15 @@ export function guideQueue(storage: GuideStorage, welcome: Promise<{ keys: strin
   const tourKey = 'cursor.tutorial'
   const mapKey = 'verdict.reviewOrder.guide'
   let saved = Promise.all([storage.get(key), storage.get(tourKey), storage.get(mapKey), welcome])
-    .then(([value, oldTour, oldMap, { keys, seen, used }]): Guides | null => {
+    .then(async ([value, oldTour, oldMap, { keys, seen, used }]): Promise<Guides | null> => {
       if (value != null) {
         const v = value as Partial<Guides>
         return typeof v.mapSeen === 'boolean' && (v.day === undefined || Number.isSafeInteger(v.day)) ? v as Guides : null
       }
       if (keys.includes(key) || (oldTour == null && keys.includes(tourKey)) || (oldMap == null && keys.includes(mapKey))) return null
-      return { mapSeen: seen || used || oldMap === true || oldTour === 'done' || oldTour === 'skipped' || oldTour === 'told' }
+      const initial = { mapSeen: seen || used || oldMap === true || oldTour === 'done' || oldTour === 'skipped' || oldTour === 'told' }
+      if (!initial.mapSeen) await storage.set(key, initial)
+      return initial
     }).catch(() => null)
 
   function take(used: boolean) {
