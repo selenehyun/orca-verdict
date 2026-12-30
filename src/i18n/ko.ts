@@ -279,7 +279,7 @@ export const ko: Catalog = {
   'symbols.server.failed.download': "서버를 다운로드하지 못했어요. 다시 시도하세요.",
   'symbols.server.failed.enable': '공유 타입 서버를 켜지 못해 꺼져 있어요. 다시 시도하세요.',
   'symbols.server.failed.start': "서버를 시작하지 못했어요. 다시 시도하세요.",
-  'symbols.server.incompatible': "설치된 shared-tsserver 버전이 맞지 않아요. 업데이트한 뒤 다시 켜세요.",
+  'symbols.server.incompatible': "직접 설치한 shared-tsserver가 실행되지 않거나 이 Verdict 버전과 맞지 않아요.",
   'symbols.packageBeta': "패키지가 다른 PR의 코드 검색 (베타)",
   'symbols.packageBeta.about': "이 PR과 설치된 패키지가 달라도 설치된 패키지로 타입과 정의를 확인해요.",
   'symbols.packagesDiffer': "설치된 패키지가 이 PR과 달라 정확하지 않을 수 있어요.",

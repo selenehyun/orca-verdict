@@ -279,7 +279,7 @@ export const ja: Catalog = {
   'symbols.server.failed.download': "サーバーをダウンロードできませんでした。もう一度お試しください。",
   'symbols.server.failed.enable': '共有型サーバーをオンにできませんでした。オフのままです。もう一度お試しください。',
   'symbols.server.failed.start': "サーバーを起動できませんでした。もう一度お試しください。",
-  'symbols.server.incompatible': "インストール済みのshared-tsserverのバージョンが合いません。更新してから、もう一度オンにしてください。",
+  'symbols.server.incompatible': "手動でインストールしたshared-tsserverは、起動しないか、このバージョンのVerdictに対応していません。",
   'symbols.packageBeta': "パッケージが異なるPRのコード検索（ベータ）",
   'symbols.packageBeta.about': "このPRとインストール済みパッケージが異なる場合も、インストール済みパッケージで型と定義を確認します。",
   'symbols.packagesDiffer': "インストール済みパッケージがこのPRと異なるため、結果が正確でない場合があります。",
