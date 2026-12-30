@@ -1657,32 +1657,42 @@ if (process.argv[5] === 'changed-behavior') {
     await key('Escape', 'Escape')
     assert.equal(await ev(`document.querySelectorAll('${count}').length`), 0, 'no count while the answer waits')
     await shot('before')
-    // Exercise the header's reflow in Split as well as the naturally narrow view.
+    // Give the arriving count its own flex row regardless of the platform's font metrics.
+    const forcedWrap = 'title-test-wrap'
     await ev(`(() => {
-      const diff = document.querySelector('main.diff'), file = document.querySelector('${money}')
-      if (innerWidth > 320) file.querySelector('.file-head').style.maxWidth = '286px'
-      diff.style.paddingBottom = '900px'
+      const diff = document.querySelector('main.diff')
+      const style = document.createElement('style')
+      style.id = '${forcedWrap}'
+      style.textContent = '${cart} > .file-head > ${count} { flex: 0 0 100%; margin-inline: 0; }'
+      document.head.append(style)
       diff.style.overflowAnchor = 'none'
-      diff.scrollTop += file.getBoundingClientRect().top - diff.getBoundingClientRect().top + 12
     })()`)
-    await wait(`!!document.querySelector('${money} .editor.modified .view-line')`)
-    await sleep(400)
+    await wait(`(() => {
+      const diff = document.querySelector('main.diff'), file = document.querySelector('${cart}')
+      const offset = file.getBoundingClientRect().top - diff.getBoundingClientRect().top + 12
+      if (Math.abs(offset) > 1) {
+        diff.scrollTop += offset
+        return false
+      }
+      return !!file.querySelector('.editor.modified .view-line') && diff.scrollTop > 0
+    })()`)
     const read = () => ev(`(() => {
-      const file = document.querySelector('${money}'), head = file.querySelector('.file-head'), track = file.querySelector('.track')
+      const file = document.querySelector('${cart}'), head = file.querySelector('.file-head'), track = file.querySelector('.track')
       return { height: head.offsetHeight, top: Math.round(track.getBoundingClientRect().top) }
     })()`)
     const prior = await read()
+    assert.ok(prior.top > 0 && prior.top < await ev('innerHeight'), 'the measured code is on screen before the answer')
     await ev('window.__finishBehavior()')
     await wait(present)
+    assert.equal(await ev(`getComputedStyle(document.querySelector('${cart} ${count}')).flexBasis`), '100%', 'the count has its own flex row')
     assert.deepEqual(await ev(`['${cart}', '${money}'].map(file => Number(document.querySelector(file + ' ${count}')?.textContent.match(/\\d+/)?.[0] ?? 0))`), [2, 1])
     const after = await read()
-    if (Number(process.env.W) === 320) assert.ok(after.height > prior.height, `the title grew: ${JSON.stringify({ prior, after })}`)
-    else if (process.env.LOC !== 'en') assert.notEqual(after.height, prior.height, 'the title reflows in Split')
+    assert.ok(after.height > prior.height, `the title grew: ${JSON.stringify({ prior, after })}`)
     assert.equal(after.top, prior.top, 'the code stays at the same screen position when the title reflows')
     assert.equal(await ev("document.querySelectorAll('.changed-behavior-row').length"), 3)
     assert.equal(await ev(`!!document.querySelector('.file[aria-label="src/checkout.ts"] ${count}')`), false)
     if (scenario === 'title-scroll') finish()
-    await ev(`document.querySelector('${money} .file-head').style.maxWidth = ''; document.querySelector('main.diff').style.overflowAnchor = ''; document.querySelector('main.diff').scrollTop = 0`)
+    await ev(`document.getElementById('${forcedWrap}').remove(); document.querySelector('main.diff').style.overflowAnchor = ''; document.querySelector('main.diff').scrollTop = 0`)
     await sleep(350)
     await shot('after')
     const opened = (file, line) => wait(`document.querySelector('${file} .changed-behavior-box')?.dataset.line === '${line}'`)
