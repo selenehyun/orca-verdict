@@ -12,12 +12,14 @@ import { historyKey, inPopup, modKey } from '../src/cursor/geometry'
 import { t, text as textOf } from '../src/i18n'
 import type { SymbolAnswer, SymbolPlace, SymbolWhere } from '../src/protocol'
 import * as monaco from '../vendor/monaco/monaco.js'
-import { button, h, newId, sections, syncScroll } from './diff'
+import { h, newId, sections, syncScroll } from './diff'
 import { shownFile } from './forms'
 import { cancelAnswerJump, cancelFarTravel, codeViews, diffEl, flash, glideTo, hub, type LineAt, type MovedTravel, mode, refusal, review, showInDiff, shows, travelToLine } from './main'
 import { focusedLabel, lightMove } from './moved'
 import { frameRequest, onFrame, tab, whole, why } from './pending'
+import { drawPeekNote } from './peek-note'
 import { seekReach } from './reach'
+import { drawAnew, dropSlot } from './review-root'
 import { diffText, onceWalkShown, openTrail, resumeWalk, walk, walkEditor, whereOf } from './walk'
 
 const LANGUAGE = /\.[cm]?[jt]sx?$/
@@ -275,10 +277,15 @@ async function definitionFor(model: monaco.editor.ITextModel, at: { lineNumber: 
     const widget = hoverOf(editor)?._getOrCreateContentWidget?.()
     if (widget) {
       const root = widget.getDomNode()
-      const note = h('p', { class: 'peek-note' }, packageNote(found))
-      root.querySelector('.peek-note')?.remove()
-      root.append(note)
-      stop.signal.addEventListener('abort', () => note.remove(), { once: true })
+      let note = root.querySelector<HTMLElement>('.peek-note')
+      const drop = () => { note!.remove(); dropSlot(note!) }
+      if (!note) {
+        root.append(note = h('p', { class: 'peek-note' }))
+        // Once answered, Monaco cancels nothing: the box keeps it for as long as its editor lives.
+        ;(editor as typeof editor & { onDidDispose(listener: () => void): unknown }).onDidDispose(drop)
+      }
+      drawAnew(note, packageNote(found))
+      stop.signal.addEventListener('abort', drop, { once: true })
     }
   }
   if (!found || found.state === 'gone' || found.state === 'library') return { uri: UNREAD, range: rangeAt(1, 1, 0) }
@@ -697,11 +704,10 @@ function open(l: Listing) {
       bar.classList.toggle('active', !l.end)
       const again = l.end?.state === 'found' && l.end.more ? t('symbols.keepSearching') : l.end?.state === 'stopped' || l.end?.state === 'failed' ? t('action.retry') : undefined
       const warning = packageNote(l.end && 'packagesDiffer' in l.end ? l.end : undefined)
-      foot.replaceChildren(h('span', {}, noteOf(l)), ...(warning ? [h('span', { class: 'symbol-package-note' }, warning)] : []), ...(again ? [button(again, { class: 'btn sm' }, () => {
+      drawPeekNote(foot, { note: noteOf(l), warning, again: again ? { text: again, press() {
         const whole = l.end?.state === 'found'
         void ask(l.spot, l.want, { anchor: l.anchor, apart: l.apart, ...(whole ? { list: l } : {}) })
-      })] : []))
-      foot.hidden = !noteOf(l) && !warning
+      } } : undefined })
       // Closed meanwhile, the tree gives up what it was drawing.
       added = added.then(() => add(l.places.slice(drawn))).catch((e: unknown) => { if (shown === me) console.error(e) })
       const { width, height } = me.size
@@ -760,6 +766,7 @@ function open(l: Listing) {
     controller.openReference = controller._gotoReference = (ref) => void pick(l, ref)
     widget._uriLabel.getUriLabel = (uri) => uri.path.replace(/^\//, '')
     widget.onDidClose(() => {
+      dropSlot(foot)
       if (shown !== me) return
       // Its own ×.
       shown = undefined
