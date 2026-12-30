@@ -333,7 +333,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   const commit = (sha) => ev(`{ const doc = JSON.parse(window.__text); doc.github.headSha = '${sha}'; window.__gh.pr.headSha = '${sha}'; window.__replace(JSON.stringify(doc)) }`)
   const sketches = () => ev(`window.__asked.filter((x) => x.includes('acme-sketch'))`)
   const load = '[data-anchor="page.load:acme-sketch 1.0.0"]'
-  const told = `document.body.innerText.includes('리뷰가 바뀌었어요. 다시 눌러 주세요.')`
+  const told = `document.querySelector('[data-anchor="bar.message"]')?.textContent.includes('리뷰가 바뀌었어요. 다시 눌러 주세요.')`
   await ev('window.__asked = []; window.__readers = []; window.__own = new Promise((go) => { window.__give = go }); 0')
   await gate(true)
   await press(load)

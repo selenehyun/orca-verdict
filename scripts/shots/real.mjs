@@ -1703,6 +1703,15 @@ if (process.argv[5] === 'changed-behavior') {
       await sleep(250)
     }
     const prior = late || scenario === 'line-end-down' ? await y() : undefined
+    // Where the line is in each frame a person sees: a message sent in a frame arrives once that frame is painted.
+    if (prior !== undefined) await ev(`(() => {
+      const { port1, port2 } = new MessageChannel()
+      window.__painted = []
+      port1.onmessage = () => window.__painted.push(${reading}?.getBoundingClientRect().top)
+      const look = () => { port2.postMessage(0); requestAnimationFrame(look) }
+      look()
+    })()`)
+    const painted = async (...places) => assert.deepEqual((await ev('window.__painted.splice(0)')).filter((at) => !places.includes(at)), [], 'no painted frame shows the line elsewhere')
     await ev('window.__finishBehavior()')
     await wait(present)
     await sleep(250)
@@ -1710,6 +1719,7 @@ if (process.argv[5] === 'changed-behavior') {
       assert.ok(prior >= await ev(`${scroller}.getBoundingClientRect().top`), 'the anchor is below the top of the same file')
       await wait(`!!document.querySelector('${row}')`)
       assert.equal(await y(), prior, 'late answer leaves the lower part of the same file in place')
+      await painted(prior)
       finish()
     }
     assert.equal(await ev(`!!document.querySelector('${row}')`), false, 'a row whose line is being read is deferred')
@@ -1721,6 +1731,7 @@ if (process.argv[5] === 'changed-behavior') {
         await ev(`${scroller}.dispatchEvent(new WheelEvent('wheel')); ${scroller}.scrollTop += 16`)
         await sleep(80)
         assert.equal(await y(), prior - 16, 'reading down moves code only by the amount scrolled')
+        await painted(prior, prior - 16)
       }
       assert.ok(await ev(`!!document.querySelector('${row}')`), 'the deferred row entered after scrolling past it')
       finish()
@@ -11420,7 +11431,8 @@ if (process.argv[5] === 'gh') {
     assert.deepEqual(open, { byHand: rest, refreshed: rest, added: rest, removed: rest, again: [folded, false] })
     assert.deepEqual(finding, { come: around, switchedOn: around, walked: around })
     // A long stretch opened by hand: the code being read stays put in every painted frame of a refresh, and moves once when lines come above it.
-    const long = (text, top = 0) => ev(`(() => {
+    const long = (text, top = 0, observe = '') => ev(`(() => {
+      ${observe}
       const doc = JSON.parse(window.__text)
       doc.findings = doc.findings.filter((f) => f.id !== 'folded')
       const some = (n, type, text) => Array.from({ length: n }, (_, i) => ({ type, text: text + i }))
@@ -11445,14 +11457,17 @@ if (process.argv[5] === 'gh') {
     const [reading, lineHeight] = await ev(`(() => { const line = ${codeLines}.find((e) => { const { top } = e.getBoundingClientRect(); return top > 300 && top < 600 }); return [line.textContent, line.offsetHeight] })()`)
     /** Where the line is in the frames of a refresh, each place once with its count. A ResizeObserver reports right before the paint. */
     const frames = async (text, top) => {
-      await ev(`new Promise((ready) => {
-        const tops = []
+      // Start observing in the refresh itself. A TRACE record before the replace can use up the observation window.
+      await long(text, top, `{
+        const read = () => {
+          const line = ${codeLines}.find((e) => e.textContent === ${JSON.stringify(reading)})
+          return line ? Math.round(line.getBoundingClientRect().top) : 'gone'
+        }
+        const tops = [read()]
         const probe = document.body.appendChild(document.createElement('div'))
         probe.style.cssText = 'position:fixed;width:1px'
         const observer = new ResizeObserver(() => {
-          const line = ${codeLines}.find((e) => e.textContent === ${JSON.stringify(reading)})
-          tops.push(line ? Math.round(line.getBoundingClientRect().top) : 'gone')
-          ready(true)
+          tops.push(read())
         })
         observer.observe(probe)
         let k = 0, frame
@@ -11463,8 +11478,7 @@ if (process.argv[5] === 'gh') {
           return tops.reduce((all, x) => (all.at(-1)?.[0] === x ? all.at(-1)[1]++ : all.push([x, 1]), all), [])
         }
         next()
-      })`)
-      await long(text, top)
+      }`)
       await sleep(1900)
       return ev('window.readRefreshFrames()')
     }
