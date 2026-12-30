@@ -569,6 +569,32 @@ test('consent, verified staging, independent review connections and rollback', {
   assert.equal(closed, true)
   assert.equal(await readFile(stateFile, 'utf8'), withdrawn)
 
+  // Off is saved at once, also while the check of a downloaded update hangs.
+  client = verdict(['1.0.0'], { onEnabled })
+  await client.action('enable')
+  await accept(client)
+  await until(async () => (await client.action('status')).state === 'ready')
+  assert.equal(setting, true)
+  let checked, checking
+  const hanging = new Promise((done) => { checking = done })
+  const updater = verdict(['1.1.0', '1.0.0'], {
+    onDisabled: async () => { setting = false },
+    version: async (path) => {
+      const version = await readFile(path, 'utf8')
+      if (version === '1.1.0') await new Promise((done) => { checked = done; checking() })
+      return expected(version)
+    }
+  })
+  assert.equal((await updater.action('restore')).state, 'ready')
+  await updater.action('update')
+  await hanging
+  try {
+    updater.stop()
+    assert.equal((await Promise.race([updater.action('off'), delay(3000, undefined, { ref: false })]))?.state, 'off')
+    assert.equal(setting, false)
+    assert.equal((await verdict(['1.0.0']).action('restore')).state, 'confirm')
+  } finally { checked() }
+
 })
 
 test('global precedence, refused paths and unavailable platforms', async (t) => {
@@ -720,63 +746,67 @@ test('only a proven failure of the installed server offers a download, and one t
   assert.deepEqual(await release.action('status'), { state: 'ready', version: '1.0.0', installed: false })
 })
 
-test('the last press wins, whatever is still at work', async (t) => {
+test('a press on an answer is never lost, and a later off or cancel stays', async (t) => {
   const root = await mkdtemp(join(await realpath(process.env.VERDICT_TEST_ROOT ?? homedir()), 'vp-'))
   t.after(() => rm(root, { recursive: true, force: true }))
   const launcher = join(root, 'installed')
   await writeFile(launcher, '', { mode: 0o700 })
-  // The helper that holds the state lock takes a moment to leave, as on a busy computer.
+  // A busy computer: the helper that holds the state lock takes its time to leave, and at times to come.
   const spawn = childProcess.spawn
-  childProcess.spawn = (file, args, options) => spawn(file, args.map((arg) => arg.startsWith('printf ready') ? arg + '; sleep 0.03' : arg), options)
+  let late
+  childProcess.spawn = (file, args, options) => {
+    const slow = args.map((arg) => arg.startsWith('printf ready') ? arg + '; sleep 0.2' : arg)
+    if (!late) return spawn(file, slow, options)
+    late()
+    late = undefined
+    return spawn('/bin/sh', ['-c', 'sleep 0.3; exec "$0" "$@"', file, ...slow], options)
+  }
   syncBuiltinESMExports()
   t.after(() => { childProcess.spawn = spawn; syncBuiltinESMExports() })
-  let works, saves, saving
+  let works = true, saving, saved
   const release = sharedServerRelease({
     directory: join(root, 'tsd'), platform: 'linux', arch: 'x64', global: () => launcher, request: noRequest,
     version: async () => {
       if (!works) throw Object.assign(new Error('version check'), { code: null, killed: true })
       return { name: 'shared-tsserver', protocol: 1, version: '1.2.3' }
     },
-    onDisabled: async () => {
-      saving = true
-      await delay(5)
-      if (!saves.shift()) throw new Error('settings')
-    }
+    onDisabled: async () => { saving?.(); await saved }
   })
+  const offer = { state: 'confirm-local', version: '1.2.3', installed: true }
   const off = { state: 'off' }
-  const answers = {
-    on: { state: 'confirm-local', version: '1.2.3', installed: true },
-    'on, check fails': { state: 'failed', reason: 'start' },
-    cancel: off, off, 'off, save fails': off
+  const fail = async () => {
+    works = true
+    assert.deepEqual(await release.action('enable'), offer)
+    works = false
+    await release.action('accept', { version: '1.2.3', sha256: '' })
+    while ((await release.action('status')).state === 'checking') await delay(1)
+    assert.deepEqual(await release.action('status'), { state: 'failed', reason: 'start' })
+    works = true
   }
-  const names = Object.keys(answers)
-  const press = (name) => {
-    if (name.startsWith('on')) works = name === 'on'
-    if (name.startsWith('off')) saves.push(name === 'off')
-    return release.action(name.startsWith('on') ? 'enable' : name.split(',')[0])
+  await fail()
+  assert.deepEqual(await release.action('enable'), offer)
+
+  for (const later of ['cancel', 'off']) for (const behind of [false, true]) {
+    await fail()
+    const asked = behind && new Promise((done) => { late = done })
+    const retry = release.action('enable')
+    await asked
+    release.stop()
+    assert.deepEqual(await release.action(later), off, later)
+    await retry
+    assert.deepEqual(await release.action('status'), off, later)
   }
-  const check = async (order, between) => {
-    saves = []
-    saving = false
-    const pressed = []
-    for (const name of order) {
-      if (pressed.length) await between(order[0])
-      pressed.push(press(name))
-    }
-    const results = await Promise.allSettled(pressed)
-    const last = order.at(-1), label = order.join(' > ')
-    assert.deepEqual(await release.action('status'), answers[last], label)
-    if (last === 'off, save fails') assert.equal(results.at(-1).reason?.message, 'settings', label)
-    // The same press again joins the one at work, whose answer is the status above.
-    else if (!last.startsWith('on') || !order.at(-2).startsWith('on')) assert.deepEqual(results.at(-1).value, answers[last], label)
-    // Each off is saved, also when a later press follows.
-    assert.equal(saves.length, 0, label)
-  }
-  for (const first of names) for (const second of names) {
-    // As soon as the first one shows its answer, or is saving it.
-    await check([first, second], async () => {
-      while (first.startsWith('off') ? !saving : (await release.action('status')).state === 'checking') await delay(1)
-    })
-    for (const third of names) await check([first, second, third], async () => {})
-  }
+
+  // On again while an off is being saved may have to be pressed again, but it never stays busy.
+  let done
+  saved = new Promise((resolve) => { done = resolve })
+  const started = new Promise((resolve) => { saving = resolve })
+  release.stop()
+  const turnedOff = release.action('off')
+  await started
+  const again = release.action('enable')
+  done()
+  await Promise.all([turnedOff, again])
+  assert.notEqual((await release.action('status')).state, 'checking')
+  assert.deepEqual(await release.action('enable'), offer)
 })

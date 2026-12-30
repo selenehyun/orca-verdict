@@ -502,11 +502,7 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
     log: (message) => orca.log(message),
     workspaces: deps.workspaces,
     onEnabled: async () => { await orca.settings.set('symbolServerBeta', true); wantsServer = true },
-    onDisabled: async () => {
-      // Known before the change is announced: it is no news, and must not end a press that came after this off.
-      wantsServer = false
-      await orca.settings.set('symbolServerBeta', false).catch((error) => { wantsServer = true; throw error })
-    }
+    onDisabled: async () => { await orca.settings.set('symbolServerBeta', false); wantsServer = false }
   })
   const shared = sharedTypeScript(life, (reason) => orca.log(`symbols shared fallback: ${reason}`), release)
   const syncServer = async () => {
@@ -514,10 +510,10 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
     const value = await readServerSetting()
     if (value === true) {
       if (!release.enabled() && (await release.action('restore')).state === 'ready') shared?.warm()
-    } else if (value === false && wasOn) {
+    } else if (value === false) {
       shared?.disable()
       release.stop()
-      await release.action('off', undefined, async () => await readServerSetting() === false)
+      if (wasOn) await release.action('off', undefined, async () => await readServerSetting() === false)
     }
   }
   const watched = orca.settings.onDidChange(({ key }) => {
