@@ -14,7 +14,8 @@ import { SANDBOX } from './page-guard'
 import { hostsOf, isKept, PageList, reason } from './page-list'
 import { type Compiled, compiler } from './page-modules'
 import { frameRequest, onFrame, whole } from './pending'
-import { Btn, drawOver } from './ui'
+import { drawSlot, dropSlot } from './review-root'
+import { Btn } from './ui'
 import { whereOf } from './walk'
 
 const VIEWS = ['before', 'after', 'side'] as const
@@ -316,7 +317,8 @@ export async function drawPage(el: HTMLElement, signal: AbortSignal, r: Review, 
   }
   const pagesOn = () => sidesOf(view).map((side) => made[side]).filter((x) => typeof x === 'object')
   function draw() {
-    const now = () => drawOver(el, <Body />)
+    if (signal.aborted) return
+    const now = () => drawSlot(el, <Body />)
     if (wide) now()
     else keepRead(now)
   }
@@ -383,7 +385,10 @@ export async function drawPage(el: HTMLElement, signal: AbortSignal, r: Review, 
     }
     draw()
   })
-  signal.addEventListener('abort', () => listener.dispose(), { once: true })
+  signal.addEventListener('abort', () => {
+    listener.dispose()
+    dropSlot(el)
+  }, { once: true })
   addEventListener('pagehide', () => commits.end.abort(), { signal })
 
   /** The first read of what the person lets load at the newest commits. */
