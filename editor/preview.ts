@@ -2,28 +2,40 @@ import { fileStatus, sidesOf, type Review, type ReviewFile } from '../src/format
 import { t } from '../src/i18n'
 import { sameReview } from '../src/merge'
 import { button, h } from './diff'
+import { FileViews, type FileView } from './file-views'
 import { keepRead } from './main'
 import { drawMarkdownPreview } from './markdown-preview'
 import { drawPage } from './page'
 import { diffText } from './walk'
 
-const picked = new Set<string>()
+export const fileViews = new FileViews()
+let eligible = new Set<string>()
 let source: Review | undefined
 
 export function previewReview(next: Review) {
-  if (source && source !== next && !sameReview(source, next)) picked.clear()
+  if (source === next) return
+  if (!source || !sameReview(source, next)) fileViews.newReview()
   source = next
+  const page = !!sidesOf(next)
+  eligible = new Set(next.files.map(({ path }) => path).filter((path) => /\.(?:md|markdown)$/i.test(path) || (page && isPage(path))))
 }
 
+// Shift switching starts one new HTML preview at a time.
+export type PreviewBatch = { first: string; tail: Promise<void> }
+
 const isPage = (path: string) => /\.html?$/i.test(path)
-/** A page needs its other files, which a review with only the text in it does not say where to read. */
-export const hasPreview = (path: string) => /\.(?:md|markdown)$/i.test(path) || (isPage(path) && !!source && !!sidesOf(source))
-export const previewsFile = (path: string) => picked.has(path)
-export const showFileCode = (path: string) => picked.delete(path)
-export const showFilePreview = (path: string) => picked.add(path)
+/** An HTML page needs the review's original files and their commits. */
+export const hasPreview = (path: string) => eligible.has(path)
+export const previewsFile = (path: string) => hasPreview(path) && fileViews.of(path) === 'preview'
+/** Going to a line shows its code without changing the last view chosen in a header. */
+export function showFileCode(path: string) {
+  if (!previewsFile(path)) return false
+  fileViews.pick(path, 'code')
+  return true
+}
 
 type Mounted = {
-  key: string; el: HTMLElement; cancel: AbortController
+  key: string; el: HTMLElement; cancel: AbortController; pending: boolean
   drawn?: { cancel: AbortController; before?: string; after?: string; path: string; /** A page (page.tsx) takes a newer review in itself. */ update?: Awaited<ReturnType<typeof drawPage>> }
 }
 
@@ -48,13 +60,13 @@ export function removePreview(on?: Mounted) {
   on?.el.remove()
 }
 
-export function mountPreview(on: Mounted | undefined, beside: HTMLElement, review: Review, file: ReviewFile): Mounted {
+export function mountPreview(on: Mounted | undefined, beside: HTMLElement, review: Review, file: ReviewFile, batch?: PreviewBatch): Mounted {
   const body = previewBody(review, file)
   if (on?.key === body.key) return on
   if (on && on.cancel !== on.drawn?.cancel) on.cancel.abort()
   const el = on?.el ?? h('div', { class: 'file-preview' })
   if (!on) beside.before(el)
-  const mounted: Mounted = { key: body.key, el, cancel: new AbortController(), drawn: on?.drawn }
+  const mounted: Mounted = { key: body.key, el, cancel: new AbortController(), drawn: on?.drawn, pending: true }
   function load() {
     if (!mounted.drawn) el.replaceChildren()
     const cancel = mounted.cancel
@@ -62,7 +74,20 @@ export function mountPreview(on: Mounted | undefined, beside: HTMLElement, revie
     const timer = window.setTimeout(() => {
       if (!signal.aborted && !el.hasChildNodes()) el.append(h('p', { class: 'preview-status', role: 'status' }, t('preview.loading')))
     }, 400)
-    if (isPage(file.path)) return void loadPage(signal).finally(() => clearTimeout(timer))
+    mounted.pending = true
+    const done = () => { mounted.pending = false; clearTimeout(timer) }
+    if (isPage(file.path)) {
+      const start = () => signal.aborted ? Promise.resolve() : loadPage(signal)
+      if (!batch || mounted.drawn?.update) {
+        void start().catch(reportError).finally(done)
+      } else if (batch.first === file.path) {
+        batch.tail = start().catch(reportError).finally(done)
+      } else {
+        // All files mount in document order; enqueue after the pressed file has started.
+        queueMicrotask(() => { batch.tail = batch.tail.then(start).catch(reportError).finally(done) })
+      }
+      return
+    }
     void body.read().then(async next => {
       if (signal.aborted) return
       el.querySelector('.preview-error')?.remove()
@@ -72,20 +97,20 @@ export function mountPreview(on: Mounted | undefined, beside: HTMLElement, revie
       const stage = h('div')
       await drawMarkdownPreview(stage, signal, review, file, next.before, next.after)
       if (signal.aborted) return
-      const scroller = el.closest('.diff')
-      const top = scroller?.scrollTop
       const controls = 'a, button, [tabindex]'
       const focused = sameText ? [...el.querySelectorAll(controls)].indexOf(document.activeElement!) : -1
-      if (sameText) {
-        const old = el.querySelectorAll('[data-preview-picture]')
-        stage.querySelectorAll('[data-preview-picture]').forEach((picture, i) => {
-          const image = old[i]?.querySelector('img')
-          if (image) picture.replaceChildren(image)
-        })
-      }
-      was?.cancel.abort()
-      el.replaceChildren(...stage.childNodes)
-      if (scroller && top !== undefined) scroller.scrollTop = top
+      // All of it in there: the old document gets shorter on the way, and measured then the page would scroll up to its end.
+      keepRead(() => {
+        if (sameText) {
+          const old = el.querySelectorAll('[data-preview-picture]')
+          stage.querySelectorAll('[data-preview-picture]').forEach((picture, i) => {
+            const image = old[i]?.querySelector('img')
+            if (image) picture.replaceChildren(image)
+          })
+        }
+        was?.cancel.abort()
+        el.replaceChildren(...stage.childNodes)
+      })
       if (focused >= 0) el.querySelectorAll<HTMLElement>(controls)[focused]?.focus({ preventScroll: true })
       mounted.drawn = { ...next, cancel }
     }).catch(() => {
@@ -95,7 +120,7 @@ export function mountPreview(on: Mounted | undefined, beside: HTMLElement, revie
         t('preview.failed'), ' ', button(t('action.retry'), { class: 'link inline' }, load))
       if (mounted.drawn) el.prepend(error)
       else el.replaceChildren(error)
-    }).finally(() => clearTimeout(timer))
+    }).finally(done)
   }
   async function loadPage(signal: AbortSignal) {
     if (mounted.drawn?.update) return mounted.drawn.update(review, file) // at once: what the old commit still reads ends here

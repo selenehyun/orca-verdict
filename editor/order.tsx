@@ -9,10 +9,9 @@ import { DIFF_PAD, inView } from './diff'
 import { FoldArrow } from './icons'
 import { changedPlaces, cursor, diffEl, restore } from './main'
 import type { FileRow } from './panel/panel'
-import { frameRequest, onFrame, sent, store, tab } from './pending'
+import { frameRequest, onFrame, sent, tab } from './pending'
 import { drawSlot } from './review-root'
 
-const GUIDE_KEY = 'verdict.reviewOrder.guide'
 const MAP_BOXES = 3
 /** Rules this soon after the diff is drawn, before any input, order it as if they had been there first. */
 const SETTLE_MS = 1500
@@ -33,6 +32,7 @@ export function mountReviewOrder(slot: HTMLElement, host: {
   expand(key: string, open: boolean): void
   map(): { open: boolean; scroll: number } | undefined
   storeMap(open: boolean, scroll: number): void
+  usedMap(): void
 }) {
   let made = 0
   const toggle = createRef<HTMLButtonElement>()
@@ -40,7 +40,6 @@ export function mountReviewOrder(slot: HTMLElement, host: {
   const graph = createRef<HTMLDivElement>()
   const arrows = createRef<SVGSVGElement>()
   const relationText = createRef<HTMLDivElement>()
-  const bubble = createRef<HTMLDivElement>()
   /** The map glides open and shut only at a press. */
   let animate = false
   let open = false
@@ -232,10 +231,6 @@ export function mountReviewOrder(slot: HTMLElement, host: {
     })
   }
   let turn = 0
-  let done: boolean | undefined
-  let guide: 'offer' | 'start' | undefined
-  let eligible = false
-  let guidePoint: HTMLElement | undefined
   let mapBoxes = new Map<string, HTMLElement>()
   let pendingScroll: string | undefined
   let lastCurrent: string | undefined
@@ -256,37 +251,14 @@ export function mountReviewOrder(slot: HTMLElement, host: {
     host.storeMap(next, host.map()?.scroll ?? 0)
   }
 
-  function endGuide() {
-    done = true
-    guide = undefined
-    void store(GUIDE_KEY, true).catch(() => {})
-  }
-
   function changeMap(next: boolean) {
-    if (guide === 'offer' && next) {
-      endGuide()
-      guide = 'start'
-    } else if (guide === 'start') guide = undefined
+    if (next) host.usedMap()
     storeMap(next)
     open = next
     animate = true
     host.draw()
     toggle.current!.focus({ preventScroll: true })
   }
-
-  orca.storage.onDidChange(({ key }) => {
-    if (key !== GUIDE_KEY || done) return
-    void orca.storage.get(GUIDE_KEY).then((value) => {
-      if (value !== true) return
-      done = true
-      if (guide === 'offer') guide = undefined
-      host.draw()
-    }).catch(() => {})
-  })
-  void orca.storage.get(GUIDE_KEY).catch(() => null).then((value) => {
-    if (done === undefined) done = value === true
-    host.draw()
-  })
 
   const currentPath = () => host.current() ?? order.steps[0]?.paths[0]
   const seen = () => new Set(host.seen())
@@ -379,8 +351,7 @@ export function mountReviewOrder(slot: HTMLElement, host: {
   // What the last draw put in the bar: the map keeps its boxes while it is shut.
   let steps: ReactNode
   let columns: ReactNode
-  let tip: ReactNode
-  /** The bar, the toggle and the map with its scroll stay; the steps, the boxes and the guide's text are new at each draw (the key). */
+  /** The bar, the toggle and the map with its scroll stay; the steps and boxes are new at each draw (the key). */
   function show(hidden: boolean) {
     const before = graph.current
     const arrowsSoon = () => void requestAnimationFrame(drawArrows)
@@ -402,7 +373,6 @@ export function mountReviewOrder(slot: HTMLElement, host: {
             <div ref={relationText} className="review-order-relations" role="status" hidden />
           </div>
         </div>
-        <div ref={bubble} className="review-order-guide" hidden={!tip} role="group">{tip}</div>
       </section>
     )
     if (graph.current !== before) {
@@ -419,7 +389,6 @@ export function mountReviewOrder(slot: HTMLElement, host: {
     lastCurrent = current
     const reading = visibleFile ?? current
     const looked = seen()
-    guidePoint = undefined
     if (order.steps.length < 2) return show(true)
     const active = order.steps.find(({ paths }) => current && paths.includes(current)) ?? order.steps[0]
     const key = ++made
@@ -481,34 +450,6 @@ export function mountReviewOrder(slot: HTMLElement, host: {
         })}</div>
       })}</Fragment>
     }
-    const leading = order.steps[0]!
-    const path = leading.paths[0]!
-    const offer = guide === 'offer'
-    tip = eligible && (offer || (guide === 'start' && open)) && (
-      <Fragment key={key}>
-        <strong>{offer ? t('order.startTitle') : short(path)}</strong>
-        <p>{offer ? t('order.intro') : guidedReason(order, [path]) ?? leading.reason}</p>
-        <div className="review-order-guide-actions">
-          <button type="button" className="btn sm review-order-guide-primary" data-order-focus="guide-action" onClick={() => {
-            if (offer) {
-              changeMap(true)
-              bubble.current!.querySelector('button')?.focus({ preventScroll: true })
-              return
-            }
-            endGuide()
-            storeMap(false)
-            open = false
-            host.show(path)
-            toggle.current!.focus()
-          }}>{offer ? t('order.show') : t('order.start')}</button>
-          {offer && <button type="button" className="btn sm" data-order-focus="guide-later" onClick={() => {
-            endGuide()
-            host.draw()
-            toggle.current!.focus()
-          }}>{t('order.later')}</button>}
-        </div>
-      </Fragment>
-    )
     show(false)
     mapTop = undefined
     if (!clip.current) return
@@ -517,12 +458,6 @@ export function mountReviewOrder(slot: HTMLElement, host: {
       drawArrows()
       if (clip.current!.scrollTop !== mapScroll) clip.current!.scrollTop = mapScroll
       mapTop = clip.current!.scrollTop
-    }
-    if (tip) {
-      guidePoint = (offer ? toggle.current : mapBoxes.get(path))!
-      const rect = guidePoint.getBoundingClientRect()
-      bubble.current!.style.top = `${rect.bottom + 12}px`
-      bubble.current!.style.left = `${Math.max(8, Math.min(rect.left, innerWidth - bubble.current!.offsetWidth - 8))}px`
     }
     if (focused) slot.querySelector<HTMLElement>(`[data-order-focus="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true })
   }
@@ -540,14 +475,14 @@ export function mountReviewOrder(slot: HTMLElement, host: {
       visibleFile = path
       draw()
     },
-    point: () => guidePoint,
+    guideTarget: () => order.steps.length > 1 && !open ? toggle.current : null,
     first: () => readFirst(order),
     orderedFiles(r: Review) {
       const ordered = files === r.files ? order : ruleOrder(r.files, locale(), keptUp(r))
       const byPath = new Map(r.files.map((file) => [file.path, file]))
       return ordered.steps.flatMap(({ paths }) => paths.flatMap((path) => byPath.get(path) ?? []))
     },
-    update(r: Review, head: string, cursorMode: 'loading' | 'off' | 'enabled', hasSource: boolean, cursorReady: boolean, cost?: string) {
+    update(r: Review, head: string, cursorMode: 'loading' | 'off' | 'enabled', hasSource: boolean, cost?: string) {
       if (key !== head) {
         // Another review, not a new diff of the one on screen.
         if (JSON.parse(key || '[]')[0] !== JSON.parse(head)[0]) (held.clear(), (lastCurrent = undefined))
@@ -567,7 +502,6 @@ export function mountReviewOrder(slot: HTMLElement, host: {
         animate = false
         mapTop = undefined
         visibleFile = undefined
-        guide = undefined
       }
       if (files !== r.files || language !== locale()) {
         if (files && (files.length !== r.files.length || files.some((file, i) => file.path !== r.files[i]?.path))) {
@@ -590,7 +524,6 @@ export function mountReviewOrder(slot: HTMLElement, host: {
         }
       }
       lift(r)
-      eligible = cursorReady
       const asking = `${key}\n${cursorMode}`
       if (asked !== asking && cursorMode !== 'loading' && hasSource && basis.steps.length) {
         asked = asking
@@ -603,7 +536,6 @@ export function mountReviewOrder(slot: HTMLElement, host: {
         }
         void read.then(() => over(false), () => over(true))
       }
-      if (eligible && done === false && basis.steps.length > 1 && !guide && !host.map()) guide = 'offer'
       draw()
       if (requested === key || cursorMode === 'loading') return
       if (cursorMode === 'off') return logOrder('cursor_off', r.files.length)

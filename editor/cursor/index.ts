@@ -45,8 +45,10 @@ export type CursorHost = AnchorHost & {
   changedBehavior(r: Review, checks: PrCheck[], reason?: string): void
   hideChangedBehavior(): void
   behaviorDiffReady(): boolean
-  orderPoint?(): HTMLElement | undefined
   orderModeChanged?(): void
+  guideVisible(): boolean
+  guideChanged(): void
+  hideGuideForTutorial(): void
   review(): Review | undefined
   cachedFileText(ref: CodeRef, path: string, source: Review): string | undefined
   saveExplanation(entry: SelectionExplanation, source: Review): void
@@ -102,6 +104,8 @@ export type CursorHost = AnchorHost & {
 }
 export type CursorApi = {
   orderMode(): 'loading' | 'off' | 'enabled'
+  tutorialPending(): boolean
+  guideBlocked(): boolean
   signal(e: CursorEvent): void
   reopenExplanation(entry: SelectionExplanation, fallback?: HTMLElement): boolean | void
   /** The header's gear and its menu (the same element each time, so an open menu survives renders). */
@@ -159,7 +163,7 @@ export function mountCursor(host: CursorHost): CursorApi {
   document.head.append(style)
 
   const anchors = new Anchors(host)
-  const renderer = new CursorRenderer()
+  const renderer = new CursorRenderer(host.guideChanged)
   let level = DEFAULT_LEVEL
   /** What the person turned off. All of it until that is read: nothing they do not want shows or is paid for. */
   let off: ReadonlySet<Feature> = new Set(FEATURES)
@@ -1171,6 +1175,7 @@ export function mountCursor(host: CursorHost): CursorApi {
   }
 
   function draw() {
+    host.guideChanged()
     const { cue, hidden, ended } = engine.update()
     for (const e of ended) {
       onEnded(e.cue, e.reason)
@@ -1190,11 +1195,6 @@ export function mountCursor(host: CursorHost): CursorApi {
     if ((!(cue?.source === 'tutorial' && cue.durationMs && bubble.hidden) && placeQuestion()) || (answer && answerRenderer === renderer && !card.hidden)) return
     if (hidden || (level === 'off' && !cue) || tutorial === undefined) return hide()
     if (!cue) {
-      const point = level !== 'off' && host.orderPoint?.()
-      if (point && !host.blocked()) {
-        const rect = toRect(point.getBoundingClientRect())
-        return present(null, 'pointer', { ...rect, h: rect.h + 10 })
-      }
       if (host.blocked()) return hide()
       // The next cue is about to start: stay where we are rather than going home and straight back.
       if (shown?.cue && engine.waiting && at !== null && at - performance.now() <= RESPONSE_GAP_MS) return
@@ -1204,6 +1204,7 @@ export function mountCursor(host: CursorHost): CursorApi {
       present(null, 'idle', r)
       return
     }
+    if (host.guideVisible() && (cue.source === 'rule' || cue.source === 'director')) return
     if ((cue.source === 'rule' || cue.source === 'director') && (cue.kind ? holdBack() : !cue.phase && (busy() || host.composing()))) {
       // The composer or the ask box came up under a cue, or a fast scroll under a remark: it goes. The engine ends the other
       // cues at a fast scroll, but not the mark of a finding just opened: that scroll is Verdict's own.
@@ -1949,6 +1950,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     const r = host.review()
     if (!r) return
     if (settings.isOpen()) settings.open(false) // it would cover the guide
+    host.hideGuideForTutorial()
     const f = host.current()
     // A pull-request review may have no findings: its guide shows the GitHub controls instead.
     const plus = r.github ? r.files.flatMap((x) => (x.hunks ?? []).flatMap((hk) => hk.lines.filter((l) => l.type === 'add' && l.newNo).map((l) => ({ file: x.path, line: l.newNo! }))))[0] : undefined
@@ -2219,6 +2221,7 @@ export function mountCursor(host: CursorHost): CursorApi {
       },
       // A modal or another key mode: the card's 1-3 and Esc step back.
       blocked: () => host.blocked() || host.composing() || engine.typing || !!host.walk(),
+      guideVisible: host.guideVisible,
       fast: () => fast,
       debug,
       view: () => anchors.view(),
@@ -2236,6 +2239,8 @@ export function mountCursor(host: CursorHost): CursorApi {
 
   return {
     orderMode: () => tutorial === undefined ? 'loading' : level === 'off' ? 'off' : 'enabled',
+    tutorialPending: () => tutorial == null || engine.has('tutorial'),
+    guideBlocked: () => !card.hidden || !bubble.hidden || !!start?.visible() || renderer.cueVisible,
     signal(e) {
       if (e.kind === 'review-opened') {
         if (opened) return
@@ -2373,6 +2378,7 @@ type StartCardHost = {
   point(ref: AnchorRef): void
   /** A modal (the finish summary) or another key mode (ask, comment) is up: the card steps back for good. */
   blocked(): boolean
+  guideVisible(): boolean
   fast(): boolean
   debug(reason: string): void
   /** The code view's box: the card sits at its top-right. */
@@ -2390,6 +2396,7 @@ type StartCardApi = {
   ready(level: Level): void
   suppress(): void
   check(): void
+  visible(): boolean
   /** The review shows other code: the rows were about the one before. A card on screen goes, and is back with the new order. */
   renew(): void
   /** Removes the card and its listeners (the review closed). */
@@ -2452,6 +2459,7 @@ function mountStartCard(host: StartCardHost): StartCardApi {
     if (!r) return suppress('no-review')
     const mine = turn
     const withFindings = r.findings.length > 0
+    if (host.guideVisible()) return gate.wait()
     if (host.blocked()) {
       if (!withFindings) return suppress('blocked')
       host.debug('start-card-finding-blocked')
@@ -2465,6 +2473,7 @@ function mountStartCard(host: StartCardHost): StartCardApi {
     const key = r.github && !withFindings ? startKey(r.github) : `cursor-start:${withFindings ? 'finding' : 'files'}:${ledgerKey(r)}`
     const was = await orca.storage.get(key).catch(() => null)
     if (mine !== turn || !gate.shown) return
+    if (host.guideVisible()) return gate.wait()
     if (host.blocked()) {
       if (!withFindings) return suppress('blocked')
       host.debug('start-card-finding-blocked')
@@ -2582,6 +2591,7 @@ function mountStartCard(host: StartCardHost): StartCardApi {
       if (gate.shown || back) suppress('off')
     },
     check,
+    visible: () => !el.hidden,
     renew() {
       turn++
       if (host.review()?.findings.length && !el.hidden) return hide()

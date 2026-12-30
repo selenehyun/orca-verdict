@@ -76,6 +76,8 @@ export async function scene({ ev, cdp, key, sleep, OUT, logs, mode, name }) {
   await ev(`(() => {
     const look = () => [...document.querySelectorAll('.view-line')].some((x) => x.textContent.includes('taxFor(region:')) ? (window.__drawn = performance.now()) : requestAnimationFrame(look)
     look()
+    // The rest before a search starts at the draw. The editor paints its lines later, on a slow computer by hundreds of ms.
+    new MutationObserver((_, seen) => { if (document.querySelector('.diff .file')) (window.__filesAt = performance.now(), seen.disconnect()) }).observe(document, { childList: true, subtree: true })
   })()`)
   await answering({ ev, sleep, wait, logs, head, base })
   await cdp('Emulation.setFocusEmulationEnabled', { enabled: true })
@@ -90,7 +92,8 @@ export async function scene({ ev, cdp, key, sleep, OUT, logs, mode, name }) {
 
   // The review is there first. Nothing is looked for until it has been still, and what is on its way shows nothing.
   await wait('__asked.length > 0')
-  assert.ok(await ev('__asked[0].at - __drawn') > 700, 'the review is drawn a while before anything is looked for')
+  assert.ok(await ev('__asked[0].at > __drawn'), 'the code is on screen before anything is looked for')
+  assert.ok(await ev('__asked[0].at - __filesAt') > 700, 'the review is drawn a while before anything is looked for')
   assert.deepEqual(await ev('__asked.map((x) => x.name)'), ['symbols.changed'], 'one at a time')
   await sleep(300)
   const before = await places()
@@ -214,7 +217,7 @@ export async function scene({ ev, cdp, key, sleep, OUT, logs, mode, name }) {
   assert.equal(await ev('__asked.length'), asked)
 
   // A changed behavior has the end of its line first, and the text is back once it is gone.
-  await ev(`window.__handlers['explain.changedBehavior'] = async () => ({ checks: [{ hunk: 'src/tax.ts#0', basis: 'export function taxFor(region: string, date: Date): number {', text: '전에는 날짜를 보지 않았지만 이제 2025년까지는 19%예요.' }] }), orca.settings.set('changedBehavior', true), true`)
+  await ev(`window.__handlers['explain.changedBehavior'] = async () => ({ checks: [{ hunk: 'src/tax.ts#0', basis: 'export function taxFor(region: string, date: Date): number {', text: '전에는 날짜를 보지 않았지만 이제 2025년까지는 19%예요.', before: '날짜를 보지 않았어요.', after: '2025년까지는 19%예요.' }] }), orca.settings.set('changedBehavior', true), true`)
   await wait(`!!document.querySelector('.changed-behavior-inline')`)
   await wait(`${texts}.length === 5`)
   assert.ok(!(await ev(texts)).some((x) => x.includes('매개변수')))

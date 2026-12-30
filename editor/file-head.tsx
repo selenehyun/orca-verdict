@@ -8,30 +8,21 @@ import { selectionChanged } from '../src/cursor/interact'
 import { fileAt, hiddenLines, hiddenMoves, onlyForm, turnHidden, turnMoves, whyOnly } from './forms'
 import { linesNote, markTitle, pressMark, sections, selIcon } from './diff'
 import { canComment, headMatches, refused, snapshotHead, startReason, viewed, viewedToggle, waitsFor } from './github'
-import { foldFile, hub, lineCounts, openFileSection, openInOrca, render, review } from './main'
+import { focusFileBehavior, foldFile, hub, lineCounts, openFileSection, openInOrca, pickedBehavior, render, review } from './main'
+import { FileBehaviorCount } from './file-behavior-count'
 import { Counts } from './panel/panel'
 import { drawSlot } from './review-root'
 import { pictureOf, screensIn, ScreensButton } from './screens'
 import { Own, type ReactElement } from './ui'
-import { Radios } from './cursor/settings'
-
-export type FileView = 'code' | 'preview'
-type FileViewChoice = { view: FileView; choose(view: FileView): void }
-const FILE_VIEWS = ['code', 'preview'] as const
-
-function FileViewSwitch({ path, view, choose }: FileViewChoice & { path: string }) {
-  return <Radios className="segmented file-view" label={t('file.view')} values={FILE_VIEWS}
-    chosen={() => view} choose={choose} item={(value) => ({
-      className: 'seg', children: t(`file.view.${value}`), ...{ 'data-anchor': `file-view:${value}:${path}` },
-    })} />
-}
+import { FileViewSwitch, type FileViewChoice } from './file-view-switch'
+export type { FileView } from './file-view-switch'
 
 const drawn = new WeakMap<HTMLElement, { shows: string; diffNote?: HTMLElement }>()
 /** Draws a head as a slot of the review root, and only when it shows something else than before, wherever that came from: everything it shows is
  *  compared, down to the elements its components make. They are called for that: none with hooks. What a press needs besides, it reads then. */
-export function drawHead(head: HTMLElement, ...[r, file, reason, away, marks, preview, diffNote]: Parameters<typeof fileHead>) {
+export function drawHead(head: HTMLElement, ...[r, file, reason, away, marks, behaviorCount, preview, diffNote]: Parameters<typeof fileHead>) {
   try {
-    const node = fileHead(r, file, reason, away, marks, preview, diffNote)
+    const node = fileHead(r, file, reason, away, marks, behaviorCount, preview, diffNote)
     const shows = JSON.stringify(node, (_, x) => {
       while (typeof x?.type === 'function') x = x.type(x.props)
       return x
@@ -48,7 +39,7 @@ export function drawHead(head: HTMLElement, ...[r, file, reason, away, marks, pr
 /** Drawn over the last one: new elements for every file at each draw made the browser lay out the whole page again. The key gives
  *  new ones where a press means something else than before: a click that comes with a draw then still does what it was pressed for.
  *  `away`: outside the change, with no line counts and nothing on GitHub to mark viewed. `marks`: the explanations that have no line on screen. */
-function fileHead(r: Review, file: ReviewFile, reason: false | 'automatic' | 'viewed' | 'manual', away: boolean, marks: SelectionExplanation[], preview?: FileViewChoice, diffNote?: HTMLElement) {
+function fileHead(r: Review, file: ReviewFile, reason: false | 'automatic' | 'viewed' | 'manual', away: boolean, marks: SelectionExplanation[], behaviorCount: number, preview?: FileViewChoice, diffNote?: HTMLElement) {
   const collapsed = !!reason
   const { path, previousPath, note } = file
   const status = fileStatus(file)
@@ -74,7 +65,7 @@ function fileHead(r: Review, file: ReviewFile, reason: false | 'automatic' | 'vi
     {hidden ? <button type="button" className="btn forms-turn" data-anchor={`forms.turn.${path}`} title={[whyOnly(file, hidden.of), t(hidden.plus ? 'forms.show' : 'forms.hide')].filter(Boolean).join('. ')} onClick={() => turnHidden(fileAt(path)!)}>{t(!hidden.plus ? 'forms.shown' : only ? 'forms.fileHidden' : 'forms.hidden', { n: hidden.all })}</button>
       : only && <span className="file-status" title={whyOnly(file)}>{t('forms.file')}</span>}
     {!!moves?.all && <button type="button" className="btn forms-turn" data-anchor={`moved.turn.${path}`} title={t(moves.hides ? 'forms.show' : 'forms.hide')} onClick={() => turnMoves(fileAt(path)!)}>{t(!moves.hides ? 'moved.shown' : counts === 'moved' ? 'moved.fileHidden' : 'moved.hidden', { n: moves.all })}</button>}
-    {!away && <><span className={`counts${picture ? ' picture' : ''}${size || picture === 'reading' ? ` sized${status === 'modified' ? ' both' : ''}` : ''}`}><Counts of={counts === 'form' || counts === 'moved' ? { plus: 0, minus: 0 } : counts} />{size && <span className={`size ${size[0] === '+' ? 'plus' : 'minus'}`}>{size}</span>}</span><ScreensButton r={r} path={path} collapsed={collapsed} />{hub.active() && <Viewed path={path} />}</>}
+    {!away && <><span className={`counts${picture ? ' picture' : ''}${size || picture === 'reading' ? ` sized${status === 'modified' ? ' both' : ''}` : ''}`}><Counts of={counts === 'form' || counts === 'moved' ? { plus: 0, minus: 0 } : counts} />{size && <span className={`size ${size[0] === '+' ? 'plus' : 'minus'}`}>{size}</span>}</span><FileBehaviorCount count={behaviorCount} open={!collapsed && pickedBehavior?.path === path} activate={() => focusFileBehavior(path)} /><ScreensButton r={r} path={path} collapsed={collapsed} />{hub.active() && <Viewed path={path} />}</>}
     {preview && <FileViewSwitch path={path} {...preview} />}
     <span className="gh-pair btn-group">
       {(hub.active() && !away ? ['comment', 'ask'] as const : ['ask'] as const).map((x) => {

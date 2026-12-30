@@ -50,7 +50,7 @@ async function file(id: string, change: Partial<Review> = {}) {
   await writeFile(path, serializeReview({ ...r, findings: r.findings.map((f) => ({ ...f, thread: [], explain: undefined })), ...change, id }))
   return path
 }
-async function mount(store: Store) {
+async function mount(store: Store, refuseGuide = false) {
   root ||= (await makeRepo()).root
   const host = mockHost({
     results: {
@@ -58,7 +58,11 @@ async function mount(store: Store) {
       'workspace.readContext': { workspaceId: 'ws', branch: 'feature', displayName: 'feature', terminals: [] },
       'statusBar.update': { ok: true }, 'agents.list': { agents: [] },
       'storage.get': ({ key }: { key: string }) => ({ value: store.get(key) ?? null }),
-      'storage.set': ({ key, value }: { key: string; value: unknown }) => (put(store, key, value), { ok: true }),
+      'storage.set': ({ key, value }: { key: string; value: unknown }) => {
+        if (refuseGuide && key === 'guides') throw new Error('storage unavailable')
+        put(store, key, value)
+        return { ok: true }
+      },
       'storage.delete': ({ key }: { key: string }) => (store.delete(key), { ok: true }),
       'storage.keys': () => ({ keys: [...store.keys()] })
     }
@@ -73,6 +77,15 @@ async function open(worker: TestWorker, path: string) {
   await worker.request('review.bind', { title: r.review.title, findingIds: r.review.findings.map((f) => f.id), id: r.review.id, tags: await tagsOf(path) }, { panel: 'review-tour' })
 }
 const swept = (worker: TestWorker) => until(() => worker.logs.some((l) => /^storage: \d+ old records removed/.test(l)), 'a sweep')
+
+test('the worker opens a review when the first guide record cannot be saved', async () => {
+  const store: Store = new Map()
+  const worker = await mount(store, true)
+  assert.deepEqual(await worker.request('guide.state', {}), { state: null })
+  await open(worker, await file('new'))
+  await until(() => store.has('used:new'), 'its use noted')
+  assert.equal(store.has('guides'), false)
+})
 
 test('at 1,024 keys a new review is saved, and the oldest reviews went whole', async () => {
   const store: Store = new Map([...settings, ...old(145)])

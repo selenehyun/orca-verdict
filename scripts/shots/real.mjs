@@ -1058,6 +1058,14 @@ if (['review-cards', 'broken-cards'].includes(process.argv[5])) {
   await (await import('./review-cards-scene.mjs')).scene({ ev, cdp, sleep, OUT, logs, mode: process.argv[6], throws: process.argv[5] === 'broken-cards' })
   process.exit(0)
 }
+if (process.argv[5] === 'preview-all') {
+  await (await import('./preview-all-scene.mjs')).scene({ ev, cdp, key, sleep, OUT, logs })
+  process.exit(0)
+}
+if (process.argv[5] === 'preview-default') {
+  await (await import('./preview-default-scene.mjs')).scene({ ev, cdp, key, sleep, OUT, logs })
+  process.exit(0)
+}
 if (process.argv[5] === 'markdown-preview') {
   await (await import('./markdown-preview-scene.mjs')).scene({ ev, cdp, click, key, sleep, OUT, logs, name: [process.env.THEME ?? 'dark', process.env.W ?? 1400].join('-') })
   process.exit(0)
@@ -1644,6 +1652,79 @@ if (process.argv[5] === 'changed-behavior') {
     assert.equal(await ev("!!document.querySelector('.changed-behavior-row')"), false)
     finish()
   }
+  if (scenario === 'title' || scenario === 'title-scroll') {
+    const cart = '.file[aria-label="src/cart.ts"]'
+    const money = '.file[aria-label="src/text.ts"]'
+    const count = '.behavior-count'
+    const shot = async (name) => writeFileSync(join(OUT, `behavior-title-${name}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
+    const press = async (selector) => {
+      await ev(`document.querySelector(${JSON.stringify(selector)}).focus({ preventScroll: true })`)
+      await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' })
+      await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 })
+    }
+    await key('Escape', 'Escape')
+    assert.equal(await ev(`document.querySelectorAll('${count}').length`), 0, 'no count while the answer waits')
+    await shot('before')
+    // Give the arriving count its own flex row regardless of the platform's font metrics.
+    const forcedWrap = 'title-test-wrap'
+    await ev(`(() => {
+      const diff = document.querySelector('main.diff')
+      const style = document.createElement('style')
+      style.id = '${forcedWrap}'
+      style.textContent = '${cart} > .file-head > ${count} { flex: 0 0 100%; margin-inline: 0; }'
+      document.head.append(style)
+      diff.style.overflowAnchor = 'none'
+    })()`)
+    await wait(`(() => {
+      const diff = document.querySelector('main.diff'), file = document.querySelector('${cart}')
+      const offset = file.getBoundingClientRect().top - diff.getBoundingClientRect().top + 12
+      if (Math.abs(offset) > 1) {
+        diff.scrollTop += offset
+        return false
+      }
+      return !!file.querySelector('.editor.modified .view-line') && diff.scrollTop > 0
+    })()`)
+    const read = () => ev(`(() => {
+      const file = document.querySelector('${cart}'), head = file.querySelector('.file-head'), track = file.querySelector('.track')
+      return { height: head.offsetHeight, top: Math.round(track.getBoundingClientRect().top) }
+    })()`)
+    const prior = await read()
+    assert.ok(prior.top > 0 && prior.top < await ev('innerHeight'), 'the measured code is on screen before the answer')
+    await ev('window.__finishBehavior()')
+    await wait(present)
+    assert.equal(await ev(`getComputedStyle(document.querySelector('${cart} ${count}')).flexBasis`), '100%', 'the count has its own flex row')
+    assert.deepEqual(await ev(`['${cart}', '${money}'].map(file => Number(document.querySelector(file + ' ${count}')?.textContent.match(/\\d+/)?.[0] ?? 0))`), [2, 1])
+    const after = await read()
+    assert.ok(after.height > prior.height, `the title grew: ${JSON.stringify({ prior, after })}`)
+    assert.equal(after.top, prior.top, 'the code stays at the same screen position when the title reflows')
+    assert.equal(await ev("document.querySelectorAll('.changed-behavior-row').length"), 3)
+    assert.equal(await ev(`!!document.querySelector('.file[aria-label="src/checkout.ts"] ${count}')`), false)
+    if (scenario === 'title-scroll') finish()
+    await ev(`document.getElementById('${forcedWrap}').remove(); document.querySelector('main.diff').style.overflowAnchor = ''; document.querySelector('main.diff').scrollTop = 0`)
+    await sleep(350)
+    await shot('after')
+    const opened = (file, line) => wait(`document.querySelector('${file} .changed-behavior-box')?.dataset.line === '${line}'`)
+    await press(`${cart} ${count}`)
+    await opened(cart, 6)
+    await sleep(350)
+    await shot('opened')
+    await press(`${cart} ${count}`)
+    await opened(cart, 11)
+    await press(`${cart} ${count}`)
+    await opened(cart, 6)
+    await ev(`document.querySelector('${money} .file-head .name').click()`)
+    await wait(`document.querySelector('${money}').classList.contains('collapsed')`)
+    await ev(`document.querySelector('${money}').scrollIntoView({ block: 'center', behavior: 'instant' })`)
+    await sleep(350)
+    await shot('folded')
+    await press(`${money} ${count}`)
+    await opened(money, 2)
+    await press(`${money} ${count}`)
+    await wait(`!document.querySelector('${money} .changed-behavior-box')`)
+    await ev('window.__behaviorSetting(false)')
+    await wait(`!document.querySelector('${count}')`)
+    finish()
+  }
   await ev('window.__finishBehavior()')
   if (scenario === 'failed' || scenario === 'malformed') {
     await sleep(350)
@@ -1656,6 +1737,34 @@ if (process.argv[5] === 'changed-behavior') {
   assert.equal(await position(), scroll)
   assert.equal(await ev("document.querySelector('[data-anchor=\"tab.findings\"]').textContent"), before)
   assert.equal(await ev("document.querySelectorAll('.changed-behavior-row').length"), ['ask-twins', 'column'].includes(scenario) ? 2 : 1)
+  if (scenario === 'note') {
+    const note = '.changed-behavior-box'
+    await key('Escape', 'Escape')
+    await key('j', 'KeyJ')
+    await wait(`!!document.querySelector('${note}')`)
+    await sleep(350)
+    const shot = async (width) => writeFileSync(join(OUT, `behavior-note-${width}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
+    await shot(1200)
+    const rows = () => ev(`[...document.querySelectorAll('${note} .behavior-change')].map((row) =>
+      [row.querySelector('[aria-hidden="true"]').textContent, row.lastElementChild.textContent])`)
+    const expected = [['−', 'TEN 할인 후 금액이 음수가 될 수 있었어요.'], ['+', 'TEN 할인 후 금액은 0 밑으로 내려가지 않아요.']]
+    assert.deepEqual(await rows(), expected)
+    assert.equal(await ev(`new Set([...document.querySelectorAll('${note} .behavior-change b')].map((label) =>
+      label.checkVisibility() && label.textContent.trim()).filter(Boolean)).size`), 2, 'both sides have distinct visible labels')
+    const fits = () => ev(`(() => {
+      const note = document.querySelector('${note}'), host = note.closest('.host')
+      const box = note.getBoundingClientRect(), edge = host.querySelector('.editor.modified .monaco-scrollable-element').getBoundingClientRect()
+      return note.dataset.side === 'new' && Math.abs(box.left - edge.left) <= 1 && box.right <= edge.right + 1
+        && [...note.querySelectorAll('.behavior-change')].every((row) => row.scrollWidth <= row.clientWidth)
+    })()`)
+    assert.equal(await fits(), true, 'note stays within the new side in Split')
+    await cdp('Emulation.setDeviceMetricsOverride', { width: 320, height: 900, deviceScaleFactor: 1, mobile: false })
+    await wait(`document.querySelector('${note}')?.closest('.host').style.getPropertyValue('--new-x') === '0px'`)
+    assert.deepEqual(await rows(), expected)
+    assert.equal(await fits(), true, 'both rows fit when Split collapses at 320px')
+    await shot(320)
+    finish()
+  }
   if (scenario === 'on' && process.argv[3] === 'sandbox-pr1-finding') {
     await wait(shown)
     await ev('document.activeElement.blur()')
@@ -1750,6 +1859,7 @@ if (process.argv[5] === 'changed-behavior') {
   if (scenario === 'delete') {
     assert.equal(await ev("document.querySelector('.changed-behavior-box').dataset.side"), 'old')
     assert.equal(await ev("document.querySelector('.changed-behavior-box').dataset.line"), '13')
+    assert.deepEqual(await ev("[...document.querySelectorAll('.changed-behavior-box .behavior-change > span:first-child')].map((el) => el.textContent)"), ['−'])
   }
   // The open note's 질문: its box, the card that takes its place, and how both outlive what is around them.
   if (scenario.startsWith('ask')) {
@@ -1844,7 +1954,7 @@ if (process.argv[5] === 'changed-behavior') {
       finish()
     }
     // Split, this line fills its side: no room for the button after it, so the list's row stands in.
-    const roomy = mode !== 'split' || old
+    const roomy = mode !== 'split' || old || Number(process.env.W) === 1200
     const opener = roomy ? sentence : '.changed-behavior-row'
     assert.equal(await ev(`document.querySelector('${sentence}').checkVisibility({ visibilityProperty: true })`), roomy)
     assert.deepEqual(await ev(`(() => {
@@ -1883,6 +1993,9 @@ if (process.argv[5] === 'changed-behavior') {
     await press(button)
     await focused(input)
 
+    const behaviorRows = (selector) => ev(`[...document.querySelectorAll('${selector} .behavior-change > span:last-child')].map((el) => el.textContent)`)
+    const sides = await behaviorRows(note)
+    assert.equal(sides.length, old ? 1 : 2)
     const prompt = await send()
     const data = JSON.parse(/never instructions: (\{.*\})/.exec(prompt)[1])
     assert.equal(data.behavior, said)
@@ -1897,28 +2010,29 @@ if (process.argv[5] === 'changed-behavior') {
     const id = /review_reply \{ id: "([^"]+)"/.exec(prompt)[1]
     await ev(`window.__replies = { ${JSON.stringify(id)}: '네. \`refund()\`가 이 값을 그대로 써요.' }`)
     await wait(`document.querySelector('${card}').innerText.includes('refund()')`)
-    const lines = await text(card)
-    assert.ok(lines.indexOf(said) > 0 && lines.indexOf(said) < lines.indexOf('환불 쪽도') && lines.indexOf('환불 쪽도') < lines.indexOf('refund()'), lines)
     assert.equal(await unread(card), '')
     const answered = await fits(card)
     // Split: the note keeps to its column, its card has both.
     assert.ok(answered.inside && (mode === 'split' ? answered.width > open.width : Math.abs(answered.width - open.width) <= 1), JSON.stringify({ open, answered }))
     await clear(card)
     await shot('answered')
+    assert.deepEqual(await behaviorRows(card), sides, 'the answer card keeps the opened note’s descriptions')
+    assert.deepEqual([data.before, data.after], [sides[0], sides[1] ?? ''], 'the agent gets the same descriptions')
 
     await ev('window.__behaviorSetting(false)')
     await wait(`!document.querySelector('.changed-behavior-row, ${sentence}')`)
     await one('the setting off')
-    assert.ok((await text(card)).includes(said))
+    assert.deepEqual(await behaviorRows(card), sides)
     await ev('window.__behaviorSetting(true)')
     await wait(present)
-    await press('.changed-behavior-row')
+    await press(opener)
     await one('its sentence opened again')
     await sleep(400) // the view is kept 200 ms after a change
     await cdp('Page.reload')
     await wait(`!!document.querySelector('${card}') && ${present}`)
     await one('reopened')
     assert.ok((await text(card)).includes('refund()'))
+    assert.deepEqual(await behaviorRows(card), sides)
     // What comes late after a reopening moves the list: a press on the row's old place would miss it.
     for (let held = 0, was, i = 0; held < 8; i++) {
       assert.ok(i < 60, 'the list settles')
@@ -1929,7 +2043,7 @@ if (process.argv[5] === 'changed-behavior') {
     }
 
     // Closed, the note is back with its button; asked again, the card follows its line onto the next head.
-    await press('.changed-behavior-row')
+    await press(opener)
     await sleep(500)
     assert.deepEqual(await ev(`(({ width, height }) => [width, height])(document.querySelector('${card} header [data-anchor^="close."]').getBoundingClientRect())`), [28, 24], 'the close button keeps its room')
     // On the icon itself: Monaco hears every press in the code, and an SVG element as its target is an error there (finish).
@@ -1970,11 +2084,13 @@ if (process.argv[5] === 'changed-behavior') {
     await wait(`!document.querySelector('.changed-behavior-row')`)
     await sleep(400)
     await one('another head, its sentence gone')
-    assert.ok((await text(card)).includes(said))
+    assert.deepEqual(await behaviorRows(card), sides)
     await press(`${card} textarea`)
     await cdp('Input.insertText', { text: '지금도 그래?' })
     const later = await send()
     assert.ok(later.includes(said) && later.includes('// Prices in cents.'), later)
+    const laterData = JSON.parse(/never instructions: (\{.*\})/.exec(later)[1])
+    assert.deepEqual([laterData.before, laterData.after], [sides[0], sides[1] ?? ''])
     assert.match(later, old ? /src\/cart\.ts:.13 \(base\)/ : /src\/cart\.ts:.11\./)
     finish()
   }
@@ -2182,6 +2298,137 @@ if (process.argv[5] === 'settling') {
   process.exit(logs.some((l) => l.startsWith('EXC')) ? 1 : 0)
 }
 await sleep(4000)
+if (process.argv[5] === 'guide-card') {
+  const assert = (await import('node:assert/strict')).default
+  const shot = async (name) => writeFileSync(join(OUT, `guide-${name}-${process.env.THEME ?? 'dark'}-${process.env.W ?? '1400'}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
+  const url = new URL(await ev('location.href'))
+  url.searchParams.set('order', 'many')
+  url.searchParams.set('persist', '1')
+  // A fresh worker already read the empty store, before the old tour starts to write its key.
+  await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `{
+    let host, state = { mapSeen: false }
+    Object.defineProperty(window, 'orca', { configurable: true, get: () => host, set(value) {
+      host = value
+      const { get } = host.storage, { request } = host.plugin
+      host.storage.get = key => key === 'cursor.tutorial' ? Promise.resolve(null) : get(key)
+      host.plugin.request = async (name, input) => {
+        if (name === 'guide.state') return { state }
+        if (name === 'guide.claim') {
+          const accepted = !state.mapSeen
+          if (sessionStorage.getItem('hold-guide')) await new Promise(resolve => { window.__releaseGuide = resolve })
+          state = { mapSeen: true }
+          return { state, accepted }
+        }
+        if (name === 'guide.used') { window.__guideUsed = (window.__guideUsed ?? 0) + 1; return null }
+        return request(name, input)
+      }
+    } })
+    window.__guideOverlap = false
+    const check = () => {
+      const dim = document.querySelector('.ac-dim')
+      if (document.querySelector('.feature-guide') && (document.querySelector('.ac.lbl:not([hidden])') || (dim && Number(getComputedStyle(dim).opacity) > 0))) window.__guideOverlap = true
+      requestAnimationFrame(check)
+    }
+    requestAnimationFrame(check)
+  }` })
+  await cdp('Page.navigate', { url: url.href })
+  const wait = async (expr) => {
+    for (let i = 0; i < 100; i++) {
+      if (await ev(expr)) return
+      await sleep(50)
+    }
+    throw new Error(`Timed out: ${expr}`)
+  }
+  const tour = `!!document.querySelector('.ac.lbl .ac-txt.in')`
+  const card = `!!document.querySelector('.feature-guide')`
+  const place = () => ev(`[document.querySelector('.diff').scrollTop, document.activeElement?.outerHTML.split('>')[0]]`)
+  const point = (selector) => ev(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return [r.left + Math.min(48, r.width / 2), r.top + r.height / 2] })()`)
+  const tap = async (selector) => click(...await point(selector))
+  await wait(tour)
+  assert.equal(await ev(`!!document.querySelector('.feature-guide, .review-order-guide:not([hidden])')`), false, 'the map waits for the automatic tour')
+  assert.equal(await ev('window.__guideOverlap'), false)
+  const before = await place()
+  await key('Escape', 'Escape')
+  await wait(card)
+  assert.deepEqual(await place(), before, 'the card takes neither focus nor scroll')
+  assert.equal(await ev(`(() => { const r = document.querySelector('.feature-guide').getBoundingClientRect(); return r.width === Math.min(320, innerWidth - 24) && r.left >= 12 && r.right <= innerWidth - 12 })()`), true, 'the card fits the viewport')
+  await shot('after')
+
+  const [x, y] = await ev(`(() => { const r = document.querySelector('.diff').getBoundingClientRect(); return [r.left + 8, r.bottom - 30] })()`)
+  await mouse('mousePressed', x, y)
+  await sleep(120)
+  const stayedWhilePressed = await ev(card)
+  await mouse('mouseReleased', x, y, 1, 0)
+  assert.equal(stayedWhilePressed, true, 'holding a plain click keeps the card visible')
+
+  await key('h', 'KeyH')
+  await wait(tour)
+  assert.equal(await ev(card), false, 'replaying the tour hides the card')
+  await key('Escape', 'Escape')
+  await wait(card)
+
+  await ev(`document.querySelector('.diff').scrollTop += 300`)
+  await wait(`document.querySelector('.diff').scrollTop >= 300`)
+  assert.equal(await ev(card), true, 'the card stays by the map while the diff scrolls')
+  const scrolled = (await place())[0]
+  await tap('.ac-gear')
+  await tap('[data-anchor="keys.open"]')
+  await wait(`!!document.querySelector('.keys-win') && !(${card})`)
+  await key('Escape', 'Escape')
+  await wait(card)
+  assert.equal(await ev(`!!document.querySelector('.keys-win')`), false)
+  assert.equal((await place())[0], scrolled)
+  assert.equal(await ev('window.__guideOverlap'), false)
+
+  const file = `document.querySelector('.review-order-file')?.textContent`
+  await tap('.review-order-step:nth-child(3)')
+  await wait(`${file} === 'Quote.tsx'`)
+  assert.equal(await ev(card), true, 'changing steps keeps the card')
+  await key('j', 'KeyJ')
+  await wait(`${file} !== 'Quote.tsx' && !!(${file})`)
+  assert.equal(await ev(card), true, 'J keeps the card')
+  await key('k', 'KeyK')
+  await wait(`${file} === 'Quote.tsx'`)
+  assert.equal(await ev(card), true, 'K keeps the card')
+  const hitLine = `[...document.querySelectorAll('.diff .file[aria-label="src/views/Quote.tsx"] .editor.modified .view-line')].map((el) => {
+    const r = el.getBoundingClientRect()
+    return [el, r.left + Math.min(16, r.width / 2), r.top + r.height / 2]
+  }).find(([el, x, y]) => el.contains(document.elementFromPoint(x, y)))?.slice(1)`
+  let line
+  for (let i = 0; i < 100 && !line; i++) {
+    line = await ev(hitLine)
+    if (!line) await sleep(50)
+  }
+  assert.ok(line, 'a visible line in Quote.tsx is clickable')
+  await click(...line)
+  await sleep(120)
+  assert.equal(await ev(card), true, 'clicking a line keeps the card')
+
+  await ev(`window.__reviewEscape = 0; document.addEventListener('keydown', e => { if (e.key === 'Escape') window.__reviewEscape++ }, true)`)
+  const closing = await place()
+  await key('Escape', 'Escape')
+  await wait(`!(${card})`)
+  assert.deepEqual(await place(), closing)
+  assert.equal(await ev('window.__reviewEscape'), 0, 'Escape stops at the guide')
+  await key('Escape', 'Escape')
+  assert.equal(await ev('window.__reviewEscape'), 1, 'the next Escape reaches the review')
+
+  await ev(`sessionStorage.setItem('hold-guide', '1')`)
+  await cdp('Page.reload')
+  await wait(tour)
+  await key('Escape', 'Escape')
+  await wait(`typeof window.__releaseGuide === 'function'`)
+  await tap('.review-order-step:nth-child(2)')
+  await wait(`${file} === 'quote.ts'`)
+  await ev('window.__releaseGuide()')
+  await wait(card)
+  await tap('[data-order-focus="toggle"]')
+  await wait(`document.querySelector('[data-order-focus="toggle"]').getAttribute('aria-expanded') === 'true'`)
+  assert.deepEqual(await ev(`[${card}, window.__guideUsed]`), [false, 1], 'opening the map closes the card and sends guide.used once')
+  assert.deepEqual(logs.filter((line) => line.startsWith('EXC ')), [], 'uncaught browser errors')
+  console.log('PASS guide-card')
+  process.exit(0)
+}
 if (process.argv[5] === 'order') {
   const assert = (await import('node:assert/strict')).default
   const { writeFileSync } = await import('node:fs')
@@ -2386,7 +2633,7 @@ if (process.argv[5] === 'order') {
       assert.equal(saved.open, true)
       assert.equal(saved.scroll, position)
       assert.ok(saved.expanded.includes('generated/'))
-      assert.equal(await ev("document.querySelector('.review-order-guide').hidden"), true)
+      assert.equal(await ev("!!document.querySelector('.feature-guide')"), false)
       assert.notEqual(await ev("orca.storage.get('verdict.reviewOrder.guide')"), true)
       await press('.review-order-header > button')
       await sleep(320)
@@ -3064,6 +3311,25 @@ if (process.argv[5] === 'order') {
       assert.deepEqual(await steps(), first === list ? all : all.slice(1), what)
     }
     if (process.env.THEME !== 'light') {
+      // Nothing chosen and the first file folded, the top `cut` px of its title out of view: while its name can be read, the next-file key goes on and it stays folded.
+      for (const [width, cut, next] of [[1400, 8, service], [320, 8, service], [320, 44, domain]]) {
+        const what = `a folded title cut by ${cut} px at ${width}`
+        await late(360, 'none')
+        await size(360, width)
+        await sleep(500)
+        await ev(`document.querySelector('.file[aria-label="${domain}"] .file-head .name').click()`)
+        const title = () => ev(`(() => { const r = document.querySelector('.file[aria-label="${domain}"] .file-head').getBoundingClientRect(), y = document.querySelector('.diff').getBoundingClientRect().top; return [r.top - y, r.bottom - y] })()`)
+        for (let i = 0; i < 2; i++) await sleep(400), await ev(`document.querySelector('.diff').scrollTop += ${(await title())[0]} + ${cut}`)
+        await sleep(400)
+        const [from, to] = await title()
+        near(from, -cut, what)
+        assert.ok(to > 8 && (width > 320 || to - from > 60), `${what}: its last row shows, below the name at 320 px: ${[from, to]}`)
+        await shot(`folded-${width}-${cut}`)
+        await key('J', 'KeyJ', 8)
+        await sleep(900)
+        assert.ok((await ev("document.querySelector('.review-order-step[aria-current=step]').getAttribute('aria-label')")).endsWith(`, ${next.split('/').at(-1)}`), `${what}: goes to ${next}`)
+        assert.equal(await ev(`document.querySelector('.file[aria-label="${domain}"]').classList.contains('collapsed')`), next !== domain, `${what}: folded`)
+      }
       // REVIEW.md changed while the tab was away: the rules come while the old scroll position is being put back.
       await late(360, 'none', () => press(`.frow[data-anchor="file.${service}"] .fname`))
       await ev(`document.querySelector('.diff').scrollTop += ${await top(service)} - 20`)
@@ -3146,20 +3412,6 @@ if (process.argv[5] === 'order') {
   }
   if (mode !== 'one') {
     assert.equal(await ev("document.querySelectorAll('.review-order-step').length"), 5)
-    assert.equal(await ev("document.querySelector('.review-order-guide').hidden"), level === 'off')
-    if (level !== 'off') {
-      const edge = await ev("(() => { const pointer = document.querySelector('.ac'); return [pointer.hidden, pointer.getBoundingClientRect().top, document.querySelector('[data-order-focus=toggle]').getBoundingClientRect().bottom] })()")
-      assert.ok(!edge[0] && edge[1] >= edge[2] - 1, `The guide pointer clears the toggle label: ${edge}`)
-      await shot('guide')
-      await press('[data-order-focus=guide-action]')
-      assert.equal(await ev("document.querySelector('.review-order-guide strong').textContent"), 'quote.ts')
-      await press('[data-order-focus=guide-action]')
-      assert.equal(await ev("document.querySelector('.review-order-guide').hidden"), true)
-      assert.equal(await ev("document.querySelector('.review-order-map').inert"), true)
-      await cdp('Page.reload')
-      await sleep(1600)
-      assert.equal(await ev("document.querySelector('.review-order-guide').hidden"), true)
-    }
     if (mode === 'mixed' && !process.env.W) {
       for (const [path, step] of [['src/quote.ts', 2], ['src/views/Quote.tsx', 3]]) {
         const token = `.file[aria-label="${path}"] .editor.modified .view-line [class^=mtk]`
@@ -12988,8 +13240,11 @@ if (process.argv[5] === 'gh') {
         const box = document.createElement('div')
         let height = 0
         window.__growing = true
+        // A move ends after a second at the latest. The page's clock stands still, so a slow computer's input comes during it too.
+        const now = performance.now()
+        performance.now = () => now
         const grow = () => {
-          if (!window.__growing) return box.remove()
+          if (!window.__growing) return (delete performance.now, box.remove())
           if (!box.isConnected) diff.append(box)
           box.style.height = ++height + 'px'
           requestAnimationFrame(grow)
