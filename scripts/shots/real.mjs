@@ -13008,7 +13008,7 @@ if (process.argv[5] === 'gh') {
     const until = async (expr) => { for (let i = 0; i < 100; i++) { if (await ev(expr)) return; await sleep(50) } assert.fail(expr) }
     const look = () => ev(`(() => {
       const diff = document.querySelector('.diff'), top = diff.getBoundingClientRect().top
-      return { pane: diff.clientHeight, room: parseFloat(getComputedStyle(diff).paddingBottom), filesEnd: Math.round([...diff.querySelectorAll('.file')].at(-1).getBoundingClientRect().bottom - top) }
+      return { pane: diff.clientHeight, filesEnd: Math.round([...diff.querySelectorAll('.file')].at(-1).getBoundingClientRect().bottom - top) }
     })()`)
     const last = '.file[aria-label="src/widget-01.tsx"]'
     // The last file folds by a click before GitHub is read again, or with that same read, as Viewed there.
@@ -13043,6 +13043,32 @@ if (process.argv[5] === 'gh') {
         assert.ok(now.filesEnd > 200, `code is on screen: ${JSON.stringify(now)}`)
       }
     }
+    // Fold a long last file from the list while reading its code. The heading stays in place.
+    await ev(`(() => {
+      const r = JSON.parse(window.__text), hunk = r.files.find((f) => f.path === 'src/widget-01.tsx').hunks[0]
+      hunk.lines = Array.from({ length: 140 }, (_, i) => ({ type: 'add', newNo: i + 1, text: 'const widget' + i + ' = ' + i }))
+      window.__replace(JSON.stringify(r))
+    })()`)
+    await click(...await rectOf('[data-anchor="tab.files"]'))
+    const viewed = '[data-anchor="file.viewed.src/widget-01.tsx"]'
+    await click(...await rectOf(viewed)) // Unmark Viewed to open the file.
+    await until(`document.querySelector('${last} .track').offsetHeight > 2000`)
+    await ev(`document.querySelector('.diff').scrollTop += document.querySelector('${last}').getBoundingClientRect().top - document.querySelector('.diff').getBoundingClientRect().top + 100`)
+    await until(`document.querySelector('${last} .file-head').getBoundingClientRect().top <= document.querySelector('.diff').getBoundingClientRect().top + 1`)
+    await click(...await rectOf(viewed))
+    await until(`document.querySelector('${last}').classList.contains('collapsed')`)
+    // Shortening the window leaves the diff above the bar, even with more room below than a pane can hold.
+    await cdp('Emulation.setDeviceMetricsOverride', { width: await ev('innerWidth'), height: 420, deviceScaleFactor: 1, mobile: false })
+    await until('innerHeight === 420')
+    const [end, bar, gap, paneHeight] = await ev(`(() => {
+      const pane = document.querySelector('.diff'), file = document.querySelector('${last}')
+      const box = pane.getBoundingClientRect(), bar = document.querySelector('.bar-wrap').getBoundingClientRect().top
+      return [box.bottom, bar, pane.scrollHeight - pane.scrollTop - (file.getBoundingClientRect().bottom - box.top), bar - box.top]
+    })()`)
+    console.log('LOWER', JSON.stringify({ end, bar, gap }))
+    await shot(`held-file-${mode}-short`)
+    assert.ok(gap > paneHeight, `more room below the last file than the window gives the diff: ${gap} / ${paneHeight}`)
+    assert.ok(end <= bar + 1, `the diff ends above the bar: ${end} / ${bar}`)
     console.log('PASS held-file')
     process.exit(logs.some((l) => l.startsWith('EXC')) ? 1 : 0)
   }

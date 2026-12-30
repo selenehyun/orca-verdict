@@ -10,7 +10,7 @@ import type { ReactPortal } from '../vendor/react/react.js'
 import { type CardZone, cutCards, fitHeight, foldsOf, h, lineHeight, redrawFile, roomIn, type Section, sections, syncScroll, wholeCard } from './diff'
 import { drawRows, rowsOf } from './gap-row'
 import { announce, lessMotion } from './github'
-import { diffEl, focusMode, holdDiff, render, review, roomBelow, typography } from './main'
+import { diffEl, focusMode, holdDiff, render, review, roomBelow, roomNow, setRoom, typography } from './main'
 import { diffText, whereOf } from './walk'
 
 /** What the person opened in a file, by gap. A new one for each change. `at`: the version of the file, `failed`: why a gap did not open, as it was told. */
@@ -257,7 +257,7 @@ export function drag(e: PointerEvent, path: string, k: number, edge: Edge, bar: 
   let way = pullWay(on.open, edge, 0)
   const apart = () => way === outward(edge)
   const held = e.target as HTMLElement
-  const [top, page] = [diffEl.firstElementChild as HTMLElement, diffEl.style.paddingBottom]
+  const [top, page] = [diffEl.firstElementChild as HTMLElement, roomNow()]
   let shown = review
   const view = () => [typography, focusMode, s.split]
   const was = view()
@@ -442,7 +442,7 @@ export function drag(e: PointerEvent, path: string, k: number, edge: Edge, bar: 
     hold(path, k)
     bar.style.removeProperty('--grip')
     top.style.marginTop = ''
-    diffEl.style.paddingBottom = below
+    setRoom(below)
     dragged = undefined
   }
   /** The drag is over and the lines that are open stay. A cut card opens when half of it shows, or half of the pane where it is taller, and else
@@ -451,7 +451,7 @@ export function drag(e: PointerEvent, path: string, k: number, edge: Edge, bar: 
     const [line, height, out, to] = [cardsOf(n)[0]?.at, tall(cardsOf(n)), hidden(), moved ? way : undefined]
     const opens = height - out >= Math.min(height, roomIn(s, true).height) / 2
     const row = out && s.editor!.getModifiedEditor().getBottomForLineNumber(line!) - s.editor!.getModifiedEditor().getTopForLineNumber(line!)
-    end(out ? diffEl.style.paddingBottom : page) // the way to a whole card still needs that room
+    end(out ? roomNow() : page) // the way to a whole card still needs that room
     if (!out) return void on.show(n, undefined, to)
     const no = on.lineNo(n)
     /** All open, the row goes above its lines. */
@@ -530,14 +530,14 @@ export function drag(e: PointerEvent, path: string, k: number, edge: Edge, bar: 
         on.show(on.fits(on.from + STEP))
       } else {
         const active = dragged
-        const [margin, padding] = [top.style.marginTop, diffEl.style.paddingBottom]
+        const [margin, room] = [top.style.marginTop, roomNow()]
         // Another band or a scroll may have moved the row after this gesture ended.
         pointer += handle() - atRelease
         dragged = tracking
         release()
         dragged = active
         top.style.marginTop = margin
-        diffEl.style.paddingBottom = padding
+        setRoom(room)
         active?.refit()
       }
     },
