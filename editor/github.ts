@@ -441,22 +441,7 @@ export function markdownView({ jump, diagrams, paths, cardId, link, compact, sum
     }))
     if (b.kind === 'details') {
       const key = cardId && `${scope}:${cardId}:${detailIndex++}`
-      const saved = key ? openMarkdownDetails.get(key) : undefined
-      const content = b.raw.trimEnd()
-      if (key && saved && saved.content !== content) openMarkdownDetails.delete(key)
-      let open = saved?.content === content ? saved.open : b.open
-      const onToggle = key ? (event: ToggleEvent<HTMLDetailsElement>) => {
-        const el = event.currentTarget
-        if (event.target !== el || !el.isConnected || open === el.open) return
-        open = el.open
-        openMarkdownDetails.delete(key)
-        if (open !== b.open) openMarkdownDetails.set(key, { content, open })
-        if (openMarkdownDetails.size > 128) {
-          const oldest = openMarkdownDetails.keys().next()
-          if (!oldest.done) openMarkdownDetails.delete(oldest.value)
-        }
-      } : undefined
-      return jsx('details', { open, onToggle }, jsx('summary', {}, jsx(FoldArrow), ...(b.summary ? inline(b.summary) : [t('preview.details')])), ...b.blocks.map(sub))
+      return jsx('details', detailsState(key, b.raw.trimEnd(), b.open), jsx('summary', {}, jsx(FoldArrow), ...(b.summary ? inline(b.summary) : [t('preview.details')])), ...b.blocks.map(sub))
     }
     if (b.kind === 'table') {
       const row = (cells: Inline[][], tag: 'th' | 'td', mark?: MarkdownMark) => jsx('tr', { 'data-md-change': mark }, ...cells.map((cell, col) =>
@@ -706,7 +691,26 @@ const turnSources = new WeakMap<Turn, { review: Review | null; origin?: Citation
 
 const REPLY_WAIT_MS = 60_000
 export const openResolved = new Set<string>()
-const openMarkdownDetails = new Map<string, { content: string; open: boolean }>()
+const openDetails = new Map<string, { content: string; open: boolean }>()
+/** The user's disclosure follows the same content while its card is drawn again. */
+export function detailsState(key: string | undefined, content: string | undefined, startsOpen = false): { open: boolean; onToggle?: (event: ToggleEvent<HTMLDetailsElement>) => void } {
+  if (!key) return { open: startsOpen }
+  const saved = openDetails.get(key)
+  if (content === undefined || (saved && saved.content !== content)) openDetails.delete(key)
+  if (content === undefined) return { open: startsOpen }
+  let open = saved && saved.content === content ? saved.open : startsOpen
+  return { open, onToggle: (event: ToggleEvent<HTMLDetailsElement>) => {
+    const el = event.currentTarget
+    if (event.target !== el || !el.isConnected || open === el.open) return
+    open = el.open
+    openDetails.delete(key)
+    if (open !== startsOpen) openDetails.set(key, { content, open })
+    if (openDetails.size > 128) {
+      const oldest = openDetails.keys().next()
+      if (!oldest.done) openDetails.delete(oldest.value)
+    }
+  } }
+}
 type Inflight = { key: string; sent: string }
 const unsentPart = (text: string, sent: string) => text.split('').filter((_, i) => sent[i] !== '1').join('')
 /** Open and unsent text for one review, PR and account. The desk of the loaded PR is the only one that can write. */
