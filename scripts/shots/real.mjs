@@ -1698,6 +1698,15 @@ if (process.argv[5] === 'changed-behavior') {
       await sleep(250)
     }
     const prior = late || scenario === 'line-end-down' ? await y() : undefined
+    // Where the line is in each frame a person sees: a message sent in a frame arrives once that frame is painted.
+    if (prior !== undefined) await ev(`(() => {
+      const { port1, port2 } = new MessageChannel()
+      window.__painted = []
+      port1.onmessage = () => window.__painted.push(${reading}?.getBoundingClientRect().top)
+      const look = () => { port2.postMessage(0); requestAnimationFrame(look) }
+      look()
+    })()`)
+    const painted = async (...places) => assert.deepEqual((await ev('window.__painted.splice(0)')).filter((at) => !places.includes(at)), [], 'no painted frame shows the line elsewhere')
     await ev('window.__finishBehavior()')
     await wait(present)
     await sleep(250)
@@ -1705,6 +1714,7 @@ if (process.argv[5] === 'changed-behavior') {
       assert.ok(prior >= await ev(`${scroller}.getBoundingClientRect().top`), 'the anchor is below the top of the same file')
       await wait(`!!document.querySelector('${row}')`)
       assert.equal(await y(), prior, 'late answer leaves the lower part of the same file in place')
+      await painted(prior)
       finish()
     }
     assert.equal(await ev(`!!document.querySelector('${row}')`), false, 'a row whose line is being read is deferred')
@@ -1716,6 +1726,7 @@ if (process.argv[5] === 'changed-behavior') {
         await ev(`${scroller}.dispatchEvent(new WheelEvent('wheel')); ${scroller}.scrollTop += 16`)
         await sleep(80)
         assert.equal(await y(), prior - 16, 'reading down moves code only by the amount scrolled')
+        await painted(prior, prior - 16)
       }
       assert.ok(await ev(`!!document.querySelector('${row}')`), 'the deferred row entered after scrolling past it')
       finish()
