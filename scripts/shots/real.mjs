@@ -1621,6 +1621,68 @@ if (process.argv[5] === 'changed-behavior') {
   assert.equal(await ev(present), false)
   const position = () => ev("document.querySelector('main.diff').scrollTop")
   const scroll = await position()
+  if (scenario.startsWith('line-end')) {
+    const deleted = scenario === 'line-end-delete'
+    const width = Number(process.env.W ?? 1200)
+    const thin = scenario !== 'line-end-wrap' && (mode === 'split' || width === 320 || deleted)
+    const side = deleted ? 'old' : 'new'
+    const line = deleted ? 6 : 10
+    const row = `.behavior-under[data-side="${side}"][data-line="${line}"]`
+    const inline = `.changed-behavior-inline[data-side="${side}"][data-line="${line}"]`
+    const shot = async (name) => writeFileSync(join(OUT, `line-end-${name}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
+    const visible = (selector) => `!![...document.querySelectorAll(${JSON.stringify(selector)})].find(el => el.checkVisibility({ visibilityProperty: true }) && el.getBoundingClientRect().width > 0)`
+    await key('Escape', 'Escape')
+    await ev("document.querySelector('main.diff').scrollTop = 0")
+    await sleep(250)
+    await shot('before')
+    const code = '[aria-label="src/cart.ts"] .editor.modified .view-line'
+    if (scenario === 'line-end-preceding') {
+      await ev(`(() => {
+        const diff = document.querySelector('main.diff')
+        const line = [...document.querySelectorAll(${JSON.stringify(code)})].find(el => el.textContent.includes('MINIMUM_TOTAL_FOR_THE_ORDER'))
+        diff.scrollTop += line.getBoundingClientRect().bottom - diff.getBoundingClientRect().top + 1
+      })()`)
+      await sleep(250)
+    }
+    const y = () => ev(`[...document.querySelectorAll(${JSON.stringify(code)})].find(el => el.textContent.includes('return total'))?.getBoundingClientRect().top`)
+    const prior = await y()
+    await ev('window.__finishBehavior()')
+    await wait(present)
+    await sleep(250)
+    assert.equal(await ev(`!!document.querySelector('${row}')`), false, 'a row whose line is being read is deferred')
+    if (prior !== undefined) assert.equal(await y(), prior, 'late answer leaves the code on screen in place')
+    if (scenario === 'line-end-preceding') finish()
+    await shot('answered')
+    if (thin) {
+      // A resize that still leaves the line on screen must not release a held row.
+      await cdp('Emulation.setDeviceMetricsOverride', { width: width + 4, height: 910, deviceScaleFactor: 1, mobile: false })
+      await sleep(300)
+      assert.equal(await ev(`!!document.querySelector('${row}')`), false, 'resizing does not release a visible row')
+      await ev("document.querySelector('main.diff').scrollTop = 1800")
+      await wait(`!!document.querySelector('${row}')`)
+      await ev("document.querySelector('main.diff').scrollTop = 0")
+      await wait(visible(row))
+      assert.equal(await ev(visible(inline)), false)
+      assert.equal(await ev(`document.querySelector('${row}').offsetHeight`), 16)
+    } else await wait(visible(inline))
+    const target = thin ? row : inline
+    await sleep(200)
+    await shot('closed')
+    assert.ok(await ev(`document.querySelector('${target}').getAttribute('aria-label').includes(document.querySelector('${target}').textContent.trim())`))
+    if (process.env.LOC === 'en') {
+      await ev(`document.querySelector('${target}').focus({ preventScroll: true })`)
+      await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' })
+      await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 })
+    } else {
+      const point = await ev(`(() => { const r = document.querySelector('${target}').getBoundingClientRect(); return [r.left + Math.min(r.width / 2, 28), r.top + r.height / 2] })()`)
+      await click(...point)
+    }
+    await wait(`!!document.querySelector('.changed-behavior-box[data-side="${side}"][data-line="${line}"]')`)
+    assert.equal(await ev(`!!document.querySelector('${row}')`), false)
+    await sleep(350)
+    await shot('opened')
+    finish()
+  }
   if (scenario === 'toggle-slow') {
     await ev('window.__behaviorSetting(false)')
     await sleep(100)
@@ -1938,6 +2000,14 @@ if (process.argv[5] === 'changed-behavior') {
     // Split, this line fills its side: no room for the button after it, so the list's row stands in.
     const roomy = mode !== 'split' || old || Number(process.env.W) === 1200
     const opener = roomy ? sentence : '.changed-behavior-row'
+    const reopen = async () => {
+      const selector = await ev(`['${opener}', '.behavior-under', '.changed-behavior-row', '.file[aria-label="src/cart.ts"] .behavior-count'].find(s => {
+        const el = document.querySelector(s), b = el?.getBoundingClientRect()
+        return el?.checkVisibility({ visibilityProperty: true }) && b.width && b.height && el.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2))
+      })`)
+      assert.ok(selector, 'the note can be opened from a visible control')
+      await press(selector)
+    }
     assert.equal(await ev(`document.querySelector('${sentence}').checkVisibility({ visibilityProperty: true })`), roomy)
     assert.deepEqual(await ev(`(() => {
       const at = document.querySelector('${sentence}'), box = document.querySelector('${note}')
@@ -1967,11 +2037,11 @@ if (process.argv[5] === 'changed-behavior') {
     assert.deepEqual(await ev(`[!!document.querySelector('${note}'), !!document.querySelector('${input}')]`), [true, false], 'Esc closes the box first')
     await key('Escape', 'Escape')
     await wait(`!document.querySelector('${note}')`)
-    await focused(opener)
+    await wait(`document.activeElement.matches('${opener}, .changed-behavior-row, .behavior-under, .behavior-count')`)
     await sleep(400) // the bar for unsent text pushes the diff down
     assert.equal(await ev("document.querySelector('.changed-behavior-row').getAttribute('aria-expanded')"), 'false')
-    if (roomy) assert.ok(await ev(`(() => { const b = document.querySelector('${sentence}'); return b.getBoundingClientRect().right <= b.closest('.monaco-editor').getBoundingClientRect().right })()`), 'the sentence button stays on its side')
-    await press(opener)
+    if (roomy) assert.ok(await ev(`(() => { const b = document.querySelector('${sentence}'); return !b || b.getBoundingClientRect().right <= b.closest('.monaco-editor').getBoundingClientRect().right })()`), 'the line button stays on its side')
+    await reopen()
     await press(button)
     await focused(input)
 
@@ -2007,7 +2077,7 @@ if (process.argv[5] === 'changed-behavior') {
     assert.deepEqual(await behaviorRows(card), sides)
     await ev('window.__behaviorSetting(true)')
     await wait(present)
-    await press(opener)
+    await reopen()
     await one('its sentence opened again')
     await sleep(400) // the view is kept 200 ms after a change
     await cdp('Page.reload')
@@ -2025,7 +2095,7 @@ if (process.argv[5] === 'changed-behavior') {
     }
 
     // Closed, the note is back with its button; asked again, the card follows its line onto the next head.
-    await press(opener)
+    await reopen()
     await sleep(500)
     assert.deepEqual(await ev(`(({ width, height }) => [width, height])(document.querySelector('${card} header [data-anchor^="close."]').getBoundingClientRect())`), [28, 24], 'the close button keeps its room')
     // On the icon itself: Monaco hears every press in the code, and an SVG element as its target is an error there (finish).

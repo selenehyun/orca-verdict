@@ -784,10 +784,16 @@ const sameBehavior = (a: Behavior | undefined, b: Behavior) => a?.path === b.pat
 const behaviors = () => changedPlaces().map((p) => ({ ...p, open: sameBehavior(pickedBehavior, p), id: behaviorId(p) }))
 export function closeBehavior() {
   if (!pickedBehavior) return false
+  const { path, side } = pickedBehavior
   const inNote = document.activeElement?.closest('.changed-behavior-box') && behaviorId(pickedBehavior)
   pickedBehavior = undefined
   render()
-  if (inNote) focusAnchor(inNote, `row:${inNote}`) // a line that fills its side has no sentence button
+  if (inNote) {
+    const count = `behavior-count:${path}`
+    // Monaco rebuilds its Unified deleted block independently of the note's close.
+    if (side === 'old' && !sections.get(path)?.split) focusAnchor(count, `row:${inNote}`)
+    else focusAnchor(inNote, `row:${inNote}`, count)
+  }
   return true
 }
 export function focusBehavior(place: Behavior, toggle = true) {

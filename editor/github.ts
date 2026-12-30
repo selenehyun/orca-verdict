@@ -5,7 +5,7 @@
 // PR head first; a refused or unsure write keeps the text the person wrote.
 import { shownFile } from './forms'
 import { openedFile } from './gaps'
-import { syntaxLanguage } from './diff'
+import { hasBehaviorRow, syntaxLanguage } from './diff'
 import type { AgentChoice, AgentModel, AgentPicker, ChangeDelivery, ChangeStep, ChangeTarget, GhQuestion as Asked, GhSending, GhTurn as Turn, GhView } from '../src/protocol'
 import { MCP_NAME } from '../src/build.mjs'
 import { anchorLine, ASKS_DESK, carryReview, changedFiles, codeLink, diffKey, diffSource, editSpan, replyRequest, samePr, showsAnchor, commentTime, conversationOf, fitted, hunkTail, lineNow, usedPaths, whichPrs, carryAnchor, carryReturnLine, diffAt, diffDiffers, findingDraft, isOwn, joinThreads, jsonSize, sideText, hunkView, oldAnchor, parsePrInput, placeThread, rangeEnds, threadLines, unsentComments, type GhComment, type GhLoad, type GhThread, type LineAnchor, type Placement, type DiffSide, type PostsFailed, type LostMerge, type MergeInfo, type MergeMethod, type PrChoice, type ThreadState, type ViewedState, withSaved, isAsk } from '../src/gh-model'
@@ -27,7 +27,7 @@ import { createPortal, createRoot, flushSync } from '../vendor/react/react-dom.j
 import { Button } from '../vendor/orca-ui/orca-ui.js'
 import { lookAgain } from './make-screens'
 import { AgentDisclosure, Effort, LaunchButton, Launcher, PickerLoading, PickerRow, PickerView, WelcomeAgent, WelcomeGitHub, WelcomeKeys } from './launcher'
-import { askedCard, behaviorNote, composeBox } from './questions'
+import { askedCard, behaviorNote, behaviorRow, composeBox } from './questions'
 import { overlay } from './pr-dialogs'
 import { fileCards, threadCard } from './thread'
 import type { LostText } from './hint'
@@ -2527,17 +2527,21 @@ function findingComment(f: Finding): (() => void) | undefined {
 
 /** Line threads and the composer as cards under their line (afterLine is a modified-model line).
  *  `own`: the box being written stays under its last line in split too (a card moves to the change end). */
-function zones(file: ReviewFile): { afterLine: number; fromLine: number; oldLine?: number; own?: boolean; node: ReactElement }[] {
-  const out: { afterLine: number; fromLine: number; oldLine?: number; own?: boolean; node: ReactElement }[] = []
-  const place = (a: LineAnchor, node: ReactElement) => {
+function zones(file: ReviewFile, split: boolean) {
+  const out: { afterLine: number; fromLine: number; oldLine?: number; own?: boolean; afterDeleted?: boolean; node: ReactElement }[] = []
+  const place = (a: LineAnchor, node: ReactElement, afterDeleted?: boolean) => {
     const at = anchorLine(shownFile(file), a.side, a.line)
     const oldLine = oldAnchor(shownFile(file), a.side, a.line)
-    if (at) out.push({ afterLine: at, fromLine: at, ...(oldLine ? { oldLine } : {}), own: true, node })
+    if (at) out.push({ afterLine: at, fromLine: at, ...(oldLine ? { oldLine } : {}), own: true, afterDeleted, node })
   }
   // A card without lines sits under the file's header (looseAsks).
   const mine = cards().filter((x) => x.path === file.path && !x.thread && x.anchor)
   // Above the threads of its line, a note and then its card in the same place.
   for (const p of host.behaviors()) if (p.open && p.path === file.path && !mine.some((a) => a.behavior && noteId({ ...a, text: a.behavior }) === behaviorId(p))) place({ line: p.line, side: p.side === 'old' ? 'LEFT' : 'RIGHT' }, behaviorNote(p))
+  for (const p of host.behaviors()) if (!p.open && p.path === file.path && hasBehaviorRow(p)) {
+    const afterDeleted = !split && p.side === 'old' && fileStatus(file) !== 'deleted'
+    place({ line: p.line, side: p.side === 'old' ? 'LEFT' : 'RIGHT' }, behaviorRow(p, afterDeleted), afterDeleted)
+  }
   for (const a of mine) if (a.behavior) place(a.anchor!, askedCard(a))
   for (const x of active() ? threads.filter((y) => y.path === file.path) : []) {
     const p = placementOf(x)
