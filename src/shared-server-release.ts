@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path'
 import { readdirSync } from 'node:fs'
 import { gunzip } from 'node:zlib'
 import { DATA_DIR } from './build.mjs'
-import { execProgram, findPrograms, pathOr, programEnv } from './git'
+import { execProgram, findPrograms, pathOr, programEnv, unstartable } from './git'
 
 const ROOT = 'https://github.com/selenehyun/shared-tsserver/releases'
 const PROTOCOL = 1
@@ -15,6 +15,8 @@ const MAX = 64 * 1024 * 1024
 class InvalidInstall extends Error {
   constructor(message: string, readonly refusedPath?: string) { super(message) }
 }
+/** The version check proved that the program does not run or does not fit; a time-out or a lack of resources proves nothing. */
+class UnusableServer extends Error {}
 export class ServerOff extends Error {}
 const VERSION = /^(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})$/
 export function sharedServerEnv(path: string) {
@@ -43,7 +45,7 @@ export type SharedServerStatus = { enabled?: boolean; update?: true; unusable?: 
   | { state: 'confirm-local'; version: string; installed: boolean }
   | { state: 'ready'; version: string; installed: boolean }
 )
-export type SharedServerChoice = { path: string; version: string; installed: boolean; home: string }
+export type SharedServerChoice = { path: string; version: string; installed: boolean; home: string; unusable?: true }
 export type SharedServerAction = 'open' | 'status' | 'restore' | 'enable' | 'accept' | 'cancel' | 'off' | 'update' | 'cancel-update'
 
 async function bytes(address: string, max: number, signal: AbortSignal, request: typeof fetch, progress?: (n: number) => void) {
@@ -165,7 +167,6 @@ export function sharedServerRelease(options: {
   let running: Promise<void> | undefined
   let updating: AbortController | undefined
   let enabled = false
-  let unusable = false
   let controller = new AbortController()
   const location = (install: Install) => join(directory, install.folder, 'shared-tsserver')
   const locationOf = (install?: Install) => install && location(install)
@@ -320,24 +321,26 @@ export function sharedServerRelease(options: {
   }
   const inspect = async (path: string, installed: boolean): Promise<SharedServerChoice> => {
     await trusted(path)
-    const info = await version(path) as { name?: unknown; protocol?: unknown; version?: unknown }
+    const info = await version(path).catch((error) => {
+      throw !error.killed && (typeof error.code === 'number' || error instanceof SyntaxError || unstartable(error)) ? new UnusableServer('Server does not run', { cause: error }) : error
+    }) as { name?: unknown; protocol?: unknown; version?: unknown }
     if (info?.name !== 'shared-tsserver' || info.protocol !== PROTOCOL || typeof info.version !== 'string' || !VERSION.test(info.version))
-      throw new Error('Incompatible server')
+      throw new UnusableServer('Incompatible server')
     return { path, version: info.version, installed, home: installed ? homedir() : dirname(path) }
   }
-  /** The installed server, unless it does not run or does not fit. Asked anew each time, so a repaired one is used again. */
-  async function usableGlobal(failed?: string, reportRefusal?: (error: InvalidInstall) => void) {
+  /** The installed server, or why it is not used. Asked anew each time, so a repaired one is used again. */
+  async function findInstalled(failed?: string, reportRefusal?: (error: InvalidInstall) => void): Promise<{ choice?: SharedServerChoice; unusable?: true; unknown?: true }> {
     const path = await global(reportRefusal)
     try {
-      const choice = path && path !== failed ? await inspect(path, true) : undefined
-      unusable = false
-      return choice
+      return path && path !== failed ? { choice: await inspect(path, true) } : {}
     } catch (error) {
-      unusable = true
-      if (error instanceof InvalidInstall) reportRefusal?.(error)
+      if (error instanceof UnusableServer) return { unusable: true }
+      if (!(error instanceof InvalidInstall)) return { unknown: true }
+      reportRefusal?.(error)
+      return {}
     }
   }
-  const because = (installed: boolean) => !installed && unusable ? { unusable: true } as const : {}
+  const because = ({ unusable }: { unusable?: true }) => unusable ? { unusable } : {}
   async function download(release: Release, signal: AbortSignal, progress?: (n: number) => void) {
     const contents = await bytes(ROOT + '/download/v' + release.version + '/' + release.name, release.size, signal, request, progress)
     if (contents.length !== release.size || digest(contents) !== release.sha256)
@@ -388,8 +391,8 @@ export function sharedServerRelease(options: {
       if (await validate(state, install)) return install
     }
   }
-  const ready = ({ version, installed }: { version: string; installed: boolean }): SharedServerStatus =>
-    ({ state: 'ready', version, installed, ...(!installed && version !== newest.version ? { update: true } : {}), ...because(installed) })
+  const ready = ({ version, installed, unusable }: Pick<SharedServerChoice, 'version' | 'installed' | 'unusable'>): SharedServerStatus =>
+    ({ state: 'ready', version, installed, ...(!installed && version !== newest.version ? { update: true } : {}), ...because({ unusable }) })
   return {
     enabled: () => enabled,
     exclude(checkout: string) { if (checkouts.size < 64) checkouts.add(checkout) },
@@ -400,18 +403,19 @@ export function sharedServerRelease(options: {
     },
     async choose(failed?: SharedServerChoice): Promise<SharedServerChoice | undefined> {
       if (!available || !enabled) return
-      const installed = await usableGlobal(failed?.path)
-      if (installed) return installed
+      const found = await findInstalled(failed?.path)
+      if (found.choice) return found.choice
       const state = await read()
       if (!state.consent) {
-        if (unusable) status = { state: 'incompatible' }
+        if (found.unusable) status = { state: 'incompatible' }
+        if (found.unknown) status = { state: 'failed', reason: 'start' }
         return
       }
       const preferred = selected(state)
       const install = locationOf(preferred) === failed?.path ? state.current : preferred
       if (install && location(install) !== failed?.path) {
         const path = location(install)
-        return { path, version: install.version, installed: false, home: dirname(path) }
+        return { path, version: install.version, installed: false, home: dirname(path), ...because(found) }
       }
       status = { state: 'failed', reason: 'start' }
     },
@@ -517,38 +521,44 @@ export function sharedServerRelease(options: {
           const confirm = () => {
             localPlan = undefined
             planEpoch = state.epoch ?? 0
-            status = { state: 'confirm', version: newest.version, size: newest.size, sha256: newest.sha256, ...because(false) }
+            status = { state: 'confirm', version: newest.version, size: newest.size, sha256: newest.sha256, ...because(found) }
           }
-          const start = (choice: { version: string; installed: boolean }) => {
+          const start = (choice: Pick<SharedServerChoice, 'version' | 'installed' | 'unusable'>) => {
             signal.throwIfAborted()
             enabled = true
             localPlan = undefined
             status = ready(choice)
           }
           const current = state.consent ? await validSelection(state) : undefined
-          const local = await usableGlobal(undefined, reportRefusal) ?? (current
-            ? { path: location(current), version: current.version, installed: false, home: dirname(location(current)) }
+          const found = await findInstalled(undefined, reportRefusal)
+          const local: SharedServerChoice | undefined = found.choice ?? (current
+            ? { path: location(current), version: current.version, installed: false, home: dirname(location(current)), ...because(found) }
             : undefined)
           const confirmLocal = (choice: SharedServerChoice) => {
             localPlan = choice
             planEpoch = state.epoch ?? 0
-            status = { state: 'confirm-local', version: choice.version, installed: choice.installed, ...because(choice.installed) }
+            status = { state: 'confirm-local', version: choice.version, installed: choice.installed, ...because(choice) }
           }
-          const accept = async (choice: { version: string; installed: boolean }, previous?: State) => {
+          const accept = async (choice: Parameters<typeof start>[0], previous?: State) => {
             signal.throwIfAborted()
             reason = 'enable'
             try { await options.onEnabled?.() }
             catch (error) { if (previous) await save(previous); throw error }
             return start(choice)
           }
+          // Nothing is known about the installed one, and there is no copy: neither a reason nor an offer.
+          const unknown = () => { status = { state: 'failed', reason: 'start' } }
           if (action === 'accept') {
             if (localPlan) {
+              if (!local && found.unknown) return unknown()
               if (!local || local.path !== localPlan.path || local.version !== agreement?.version ||
                   agreement.sha256 !== '' || planEpoch !== (state.epoch ?? 0)) return local ? confirmLocal(local) : confirm()
               return accept(local)
             }
             if (agreement?.version !== newest.version || agreement.sha256 !== newest.sha256 ||
                 planEpoch !== (state.epoch ?? 0)) return confirm()
+            // It works by now: nothing to download.
+            if (found.choice) return accept(found.choice)
             let chosen = current
             if (current?.asset !== newest.sha256) {
               if (!staged) return 'download'
@@ -560,7 +570,7 @@ export function sharedServerRelease(options: {
             state.consent = true
             reason = 'enable'
             await save(state)
-            return accept({ version: chosen!.version, installed: false }, previous)
+            return accept({ version: chosen!.version, installed: false, ...because(found) }, previous)
           }
           if ((snapshot.epoch ?? 0) !== (state.epoch ?? 0)) {
             status = { state: 'off' }
@@ -572,11 +582,14 @@ export function sharedServerRelease(options: {
               // The copy in use stays the current one until this one has answered (connect).
               state.pending = await publish(staged)
               await save(state)
-              return start({ version: newest.version, installed: false })
+              return start({ version: newest.version, installed: false, ...because(found) })
             }
             if (action !== 'restore' && action !== 'update') return confirmLocal(local)
             return start(local)
           }
+          if (found.unknown) return unknown()
+          // The feature is on already: say what is wrong, and leave the offer to the person's press.
+          if (action === 'restore' && found.unusable) { status = { state: 'incompatible' }; return }
           return confirm()
         })
         if (await apply() === 'download') {

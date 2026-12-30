@@ -624,7 +624,9 @@ test('an installed server that does not work gives way to the pinned download un
   for (const text of [broken, program('2.0.0', 2)]) {
     await install(text)
     assert.deepEqual(await release.action('enable'), offer)
-    assert.deepEqual(await release.action('restore'), offer)
+    // With the feature on, a start or another window only says so: the person asks for the offer.
+    assert.deepEqual(await release.action('restore'), { state: 'incompatible' })
+    assert.deepEqual(await release.action('enable'), offer)
   }
   assert.equal(release.enabled(), false)
   assert.equal(requests, 0)
@@ -649,4 +651,71 @@ test('an installed server that does not work gives way to the pinned download un
   assert.deepEqual(await release.action('restore'), { state: 'ready', version: '1.2.3', installed: true })
   await install(broken)
   assert.equal((await release.choose()).path, chosen.path)
+})
+
+test('only a proven failure of the installed server offers a download, and one that works by then is used', async (t) => {
+  const root = await mkdtemp(join(await realpath(process.env.VERDICT_TEST_ROOT ?? homedir()), 'vt-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const launcher = join(root, 'installed')
+  await writeFile(launcher, '', { mode: 0o700 })
+  const packed = gzipSync('copy')
+  const sha256 = createHash('sha256').update(packed).digest('hex')
+  const works = async () => ({ name: 'shared-tsserver', protocol: 1, version: '1.2.3' })
+  const fails = (error) => async () => { throw Object.assign(new Error('version check'), error) }
+  const exited = fails({ code: 1, killed: false, signal: null })
+  let answer, online = false, requests = 0
+  const release = sharedServerRelease({
+    directory: join(root, 'tsd'), platform: 'linux', arch: 'x64', global: () => launcher,
+    pins: [{ version: '1.0.0', files: { 'linux-x64': { name: 'shared-tsserver-linux-x64.gz', size: packed.length, sha256 } } }],
+    version: async (path) => path === launcher ? answer() : { name: 'shared-tsserver', protocol: 1, version: '1.0.0' },
+    request: async () => { requests++; if (!online) throw new Error('offline'); return new Response(packed) }
+  })
+  const settled = async () => {
+    for (let i = 0; i < 500 && ['checking', 'download'].includes((await release.action('status')).state); i++) await delay(10)
+    return release.action('status')
+  }
+  const ready = { state: 'ready', version: '1.2.3', installed: true }
+  const uncertain = [
+    fails({ code: null, killed: true, signal: 'SIGTERM' }), fails({ code: 143, killed: true, signal: null }),
+    fails({ code: 'EAGAIN', syscall: 'spawn shared-tsserver' }), fails({ code: 'EMFILE', syscall: 'spawn shared-tsserver' })
+  ]
+  for (const failure of uncertain) {
+    answer = failure
+    for (const action of ['enable', 'restore']) assert.deepEqual(await release.action(action), { state: 'failed', reason: 'start' })
+    // The same after the person was asked about the installed one.
+    answer = works
+    assert.equal((await release.action('enable')).state, 'confirm-local')
+    answer = failure
+    await release.action('accept', { version: '1.2.3', sha256: '' })
+    assert.deepEqual(await settled(), { state: 'failed', reason: 'start' })
+  }
+  answer = fails({ code: 'EACCES', syscall: 'spawn shared-tsserver' })
+  assert.equal((await release.action('enable')).state, 'confirm')
+  answer = exited
+  assert.equal((await release.action('enable')).state, 'confirm')
+  answer = works
+  await release.action('accept', { version: '1.0.0', sha256 })
+  assert.deepEqual(await settled(), ready)
+  assert.equal(requests, 0)
+
+  release.stop()
+  answer = exited
+  online = true
+  await release.action('enable')
+  await release.action('accept', { version: '1.0.0', sha256 })
+  assert.equal((await settled()).unusable, true)
+  assert.equal(requests, 1)
+  // The reason stays with the choice it explains, whatever a later check finds.
+  const because = await release.choose()
+  answer = works
+  assert.equal((await release.choose()).installed, true)
+  const connect = (choice) => release.connect(choice, new AbortController().signal, async () => ({ close() {} }))
+  await connect(because)
+  assert.deepEqual(await release.action('status'), { state: 'ready', version: '1.0.0', installed: false, unusable: true })
+  answer = uncertain[0]
+  const without = await release.choose()
+  answer = exited
+  await release.choose()
+  await connect(without)
+  assert.deepEqual(await release.action('status'), { state: 'ready', version: '1.0.0', installed: false })
 })
