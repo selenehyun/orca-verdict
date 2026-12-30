@@ -896,10 +896,10 @@ export function mountCursor(host: CursorHost): CursorApi {
     const ref = old ? mergeBase || (base ? head : '') : r?.repo?.readAt && !r.repo.headSha && !r.github ? '' : head
     void tab('cursor.selectionTrace', { path: old ? f?.previousPath ?? sel.path : sel.path, side: sel.side, line: sel.line, endLine: sel.endLine ?? sel.line, ref, ...(base ? { base } : {}) }, { timeoutMs: 9000 })
       .then((found) => { if (answer === a) showHistory(found) })
-      .catch(() => { if (answer === a) showHistory({ commits: [], decisions: [], notes: [] }) })
+      .catch(() => { if (answer === a) showHistory() })
   }
-  function showHistory(found: SelectionTrace) {
-    selectionCard.trace = found
+  function showHistory(found?: SelectionTrace | null) {
+    selectionCard.trace = found ?? { commits: [], decisions: [], notes: [] }
     drawSelection()
     placeSelection()
   }

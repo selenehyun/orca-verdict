@@ -14911,10 +14911,12 @@ if (process.argv[5] === 'gh') {
       const card = document.querySelector('.ac-selection:not(.ac-question):not([hidden])')
       window.__selectionHost = { card, cursor: card.parentElement, status: card.querySelector('[role=status]') }
     })()`)
+      if (!sandbox) await ev("window.__handlers['cursor.selectionTrace'] = async () => null")
     await key('Escape', 'Escape')
     await shot('selection-closing')
     if (busy) process.exit(0)
     if (!(await ev("document.querySelector('.ac-selection').hidden"))) throw new Error('Esc did not close the selection card')
+      if (!sandbox) await until("!!document.querySelector('.ac-answer details > div > p')", 2500)
     if (process.env.SELECTION_LIVE) await drag(a, b)
     else {
       await key('h', 'KeyH')
