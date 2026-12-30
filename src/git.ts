@@ -107,7 +107,7 @@ function* programs(name: string, path: string, more: string[], tops: string[]) {
 }
 
 /** The file itself would not start: not a program that ran and failed, nor a machine out of processes or memory. */
-const unstartable = (e: Error | null): e is Error => !!e && !!(e as { syscall?: string }).syscall?.startsWith('spawn') && !['EAGAIN', 'EMFILE', 'ENFILE', 'ENOMEM', 'E2BIG'].includes(String((e as { code?: unknown }).code))
+export const unstartable = (e: Error | null): e is Error => !!e && !!(e as { syscall?: string }).syscall?.startsWith('spawn') && !['EAGAIN', 'EMFILE', 'ENFILE', 'ENOMEM', 'E2BIG'].includes(String((e as { code?: unknown }).code))
 /** Where a bare name is looked up with no PATH, as Node does. */
 export const pathOr = (path: string | undefined) => path ?? (WIN ? '' : '/usr/bin:/bin')
 /** execFile for git and gh; every call of them goes through here. A bare name is looked up as findPrograms does, away from
