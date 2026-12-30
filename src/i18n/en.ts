@@ -1259,6 +1259,7 @@ export const en = {
   'gh.opened': "Opened in a new tab.",
   'tabs.aria': "List",
   'behavior.title': 'Changed behavior',
+  'behavior.count': 'Changed behavior {n}',
   'behavior.ask': "Ask the agent about this change",
   'tabs.findings': "{n, plural, =0 {Findings} other {Findings #}}",
   'tabs.files': "{n, plural, =0 {Files} other {Files #}}",

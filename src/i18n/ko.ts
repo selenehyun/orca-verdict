@@ -1247,6 +1247,7 @@ export const ko: Catalog = {
   'gh.opened': "새 탭에서 열었어요.",
   'tabs.aria': "목록",
   'behavior.title': '달라진 동작',
+  'behavior.count': '달라진 동작 {n}',
   'behavior.ask': "이 변화에 대해 에이전트에게 질문하세요",
   'tabs.findings': "{n, plural, =0 {지적} other {지적 #}}",
   'tabs.files': "{n, plural, =0 {파일} other {파일 #}}",

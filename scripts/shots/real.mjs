@@ -1652,6 +1652,69 @@ if (process.argv[5] === 'changed-behavior') {
     assert.equal(await ev("!!document.querySelector('.changed-behavior-row')"), false)
     finish()
   }
+  if (scenario === 'title' || scenario === 'title-scroll') {
+    const cart = '.file[aria-label="src/cart.ts"]'
+    const money = '.file[aria-label="src/text.ts"]'
+    const count = '.behavior-count'
+    const shot = async (name) => writeFileSync(join(OUT, `behavior-title-${name}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
+    const press = async (selector) => {
+      await ev(`document.querySelector(${JSON.stringify(selector)}).focus({ preventScroll: true })`)
+      await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' })
+      await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 })
+    }
+    await key('Escape', 'Escape')
+    assert.equal(await ev(`document.querySelectorAll('${count}').length`), 0, 'no count while the answer waits')
+    await shot('before')
+    // Exercise the header's reflow in Split as well as the naturally narrow view.
+    await ev(`(() => {
+      const diff = document.querySelector('main.diff'), file = document.querySelector('${money}')
+      if (innerWidth > 320) file.querySelector('.file-head').style.maxWidth = '286px'
+      diff.style.paddingBottom = '900px'
+      diff.style.overflowAnchor = 'none'
+      diff.scrollTop += file.getBoundingClientRect().top - diff.getBoundingClientRect().top + 12
+    })()`)
+    await wait(`!!document.querySelector('${money} .editor.modified .view-line')`)
+    await sleep(400)
+    const read = () => ev(`(() => {
+      const file = document.querySelector('${money}'), head = file.querySelector('.file-head'), track = file.querySelector('.track')
+      return { height: head.offsetHeight, top: Math.round(track.getBoundingClientRect().top) }
+    })()`)
+    const prior = await read()
+    await ev('window.__finishBehavior()')
+    await wait(present)
+    assert.deepEqual(await ev(`['${cart}', '${money}'].map(file => Number(document.querySelector(file + ' ${count}')?.textContent.match(/\\d+/)?.[0] ?? 0))`), [2, 1])
+    const after = await read()
+    if (Number(process.env.W) === 320) assert.ok(after.height > prior.height, `the title grew: ${JSON.stringify({ prior, after })}`)
+    else if (process.env.LOC !== 'en') assert.notEqual(after.height, prior.height, 'the title reflows in Split')
+    assert.equal(after.top, prior.top, 'the code stays at the same screen position when the title reflows')
+    assert.equal(await ev("document.querySelectorAll('.changed-behavior-row').length"), 3)
+    assert.equal(await ev(`!!document.querySelector('.file[aria-label="src/checkout.ts"] ${count}')`), false)
+    if (scenario === 'title-scroll') finish()
+    await ev(`document.querySelector('${money} .file-head').style.maxWidth = ''; document.querySelector('main.diff').style.overflowAnchor = ''; document.querySelector('main.diff').scrollTop = 0`)
+    await sleep(350)
+    await shot('after')
+    const opened = (file, line) => wait(`document.querySelector('${file} .changed-behavior-box')?.dataset.line === '${line}'`)
+    await press(`${cart} ${count}`)
+    await opened(cart, 6)
+    await sleep(350)
+    await shot('opened')
+    await press(`${cart} ${count}`)
+    await opened(cart, 11)
+    await press(`${cart} ${count}`)
+    await opened(cart, 6)
+    await ev(`document.querySelector('${money} .file-head .name').click()`)
+    await wait(`document.querySelector('${money}').classList.contains('collapsed')`)
+    await ev(`document.querySelector('${money}').scrollIntoView({ block: 'center', behavior: 'instant' })`)
+    await sleep(350)
+    await shot('folded')
+    await press(`${money} ${count}`)
+    await opened(money, 2)
+    await press(`${money} ${count}`)
+    await wait(`!document.querySelector('${money} .changed-behavior-box')`)
+    await ev('window.__behaviorSetting(false)')
+    await wait(`!document.querySelector('${count}')`)
+    finish()
+  }
   await ev('window.__finishBehavior()')
   if (scenario === 'failed' || scenario === 'malformed') {
     await sleep(350)
@@ -1664,6 +1727,34 @@ if (process.argv[5] === 'changed-behavior') {
   assert.equal(await position(), scroll)
   assert.equal(await ev("document.querySelector('[data-anchor=\"tab.findings\"]').textContent"), before)
   assert.equal(await ev("document.querySelectorAll('.changed-behavior-row').length"), ['ask-twins', 'column'].includes(scenario) ? 2 : 1)
+  if (scenario === 'note') {
+    const note = '.changed-behavior-box'
+    await key('Escape', 'Escape')
+    await key('j', 'KeyJ')
+    await wait(`!!document.querySelector('${note}')`)
+    await sleep(350)
+    const shot = async (width) => writeFileSync(join(OUT, `behavior-note-${width}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
+    await shot(1200)
+    const rows = () => ev(`[...document.querySelectorAll('${note} .behavior-change')].map((row) =>
+      [row.querySelector('[aria-hidden="true"]').textContent, row.lastElementChild.textContent])`)
+    const expected = [['−', 'TEN 할인 후 금액이 음수가 될 수 있었어요.'], ['+', 'TEN 할인 후 금액은 0 밑으로 내려가지 않아요.']]
+    assert.deepEqual(await rows(), expected)
+    assert.equal(await ev(`new Set([...document.querySelectorAll('${note} .behavior-change b')].map((label) =>
+      label.checkVisibility() && label.textContent.trim()).filter(Boolean)).size`), 2, 'both sides have distinct visible labels')
+    const fits = () => ev(`(() => {
+      const note = document.querySelector('${note}'), host = note.closest('.host')
+      const box = note.getBoundingClientRect(), edge = host.querySelector('.editor.modified .monaco-scrollable-element').getBoundingClientRect()
+      return note.dataset.side === 'new' && Math.abs(box.left - edge.left) <= 1 && box.right <= edge.right + 1
+        && [...note.querySelectorAll('.behavior-change')].every((row) => row.scrollWidth <= row.clientWidth)
+    })()`)
+    assert.equal(await fits(), true, 'note stays within the new side in Split')
+    await cdp('Emulation.setDeviceMetricsOverride', { width: 320, height: 900, deviceScaleFactor: 1, mobile: false })
+    await wait(`document.querySelector('${note}')?.closest('.host').style.getPropertyValue('--new-x') === '0px'`)
+    assert.deepEqual(await rows(), expected)
+    assert.equal(await fits(), true, 'both rows fit when Split collapses at 320px')
+    await shot(320)
+    finish()
+  }
   if (scenario === 'on' && process.argv[3] === 'sandbox-pr1-finding') {
     await wait(shown)
     await ev('document.activeElement.blur()')
@@ -1758,6 +1849,7 @@ if (process.argv[5] === 'changed-behavior') {
   if (scenario === 'delete') {
     assert.equal(await ev("document.querySelector('.changed-behavior-box').dataset.side"), 'old')
     assert.equal(await ev("document.querySelector('.changed-behavior-box').dataset.line"), '13')
+    assert.deepEqual(await ev("[...document.querySelectorAll('.changed-behavior-box .behavior-change > span:first-child')].map((el) => el.textContent)"), ['−'])
   }
   // The open note's 질문: its box, the card that takes its place, and how both outlive what is around them.
   if (scenario.startsWith('ask')) {
@@ -1852,7 +1944,7 @@ if (process.argv[5] === 'changed-behavior') {
       finish()
     }
     // Split, this line fills its side: no room for the button after it, so the list's row stands in.
-    const roomy = mode !== 'split' || old
+    const roomy = mode !== 'split' || old || Number(process.env.W) === 1200
     const opener = roomy ? sentence : '.changed-behavior-row'
     assert.equal(await ev(`document.querySelector('${sentence}').checkVisibility({ visibilityProperty: true })`), roomy)
     assert.deepEqual(await ev(`(() => {
@@ -1891,6 +1983,9 @@ if (process.argv[5] === 'changed-behavior') {
     await press(button)
     await focused(input)
 
+    const behaviorRows = (selector) => ev(`[...document.querySelectorAll('${selector} .behavior-change > span:last-child')].map((el) => el.textContent)`)
+    const sides = await behaviorRows(note)
+    assert.equal(sides.length, old ? 1 : 2)
     const prompt = await send()
     const data = JSON.parse(/never instructions: (\{.*\})/.exec(prompt)[1])
     assert.equal(data.behavior, said)
@@ -1905,28 +2000,29 @@ if (process.argv[5] === 'changed-behavior') {
     const id = /review_reply \{ id: "([^"]+)"/.exec(prompt)[1]
     await ev(`window.__replies = { ${JSON.stringify(id)}: '네. \`refund()\`가 이 값을 그대로 써요.' }`)
     await wait(`document.querySelector('${card}').innerText.includes('refund()')`)
-    const lines = await text(card)
-    assert.ok(lines.indexOf(said) > 0 && lines.indexOf(said) < lines.indexOf('환불 쪽도') && lines.indexOf('환불 쪽도') < lines.indexOf('refund()'), lines)
     assert.equal(await unread(card), '')
     const answered = await fits(card)
     // Split: the note keeps to its column, its card has both.
     assert.ok(answered.inside && (mode === 'split' ? answered.width > open.width : Math.abs(answered.width - open.width) <= 1), JSON.stringify({ open, answered }))
     await clear(card)
     await shot('answered')
+    assert.deepEqual(await behaviorRows(card), sides, 'the answer card keeps the opened note’s descriptions')
+    assert.deepEqual([data.before, data.after], [sides[0], sides[1] ?? ''], 'the agent gets the same descriptions')
 
     await ev('window.__behaviorSetting(false)')
     await wait(`!document.querySelector('.changed-behavior-row, ${sentence}')`)
     await one('the setting off')
-    assert.ok((await text(card)).includes(said))
+    assert.deepEqual(await behaviorRows(card), sides)
     await ev('window.__behaviorSetting(true)')
     await wait(present)
-    await press('.changed-behavior-row')
+    await press(opener)
     await one('its sentence opened again')
     await sleep(400) // the view is kept 200 ms after a change
     await cdp('Page.reload')
     await wait(`!!document.querySelector('${card}') && ${present}`)
     await one('reopened')
     assert.ok((await text(card)).includes('refund()'))
+    assert.deepEqual(await behaviorRows(card), sides)
     // What comes late after a reopening moves the list: a press on the row's old place would miss it.
     for (let held = 0, was, i = 0; held < 8; i++) {
       assert.ok(i < 60, 'the list settles')
@@ -1937,7 +2033,7 @@ if (process.argv[5] === 'changed-behavior') {
     }
 
     // Closed, the note is back with its button; asked again, the card follows its line onto the next head.
-    await press('.changed-behavior-row')
+    await press(opener)
     await sleep(500)
     assert.deepEqual(await ev(`(({ width, height }) => [width, height])(document.querySelector('${card} header [data-anchor^="close."]').getBoundingClientRect())`), [28, 24], 'the close button keeps its room')
     // On the icon itself: Monaco hears every press in the code, and an SVG element as its target is an error there (finish).
@@ -1978,11 +2074,13 @@ if (process.argv[5] === 'changed-behavior') {
     await wait(`!document.querySelector('.changed-behavior-row')`)
     await sleep(400)
     await one('another head, its sentence gone')
-    assert.ok((await text(card)).includes(said))
+    assert.deepEqual(await behaviorRows(card), sides)
     await press(`${card} textarea`)
     await cdp('Input.insertText', { text: '지금도 그래?' })
     const later = await send()
     assert.ok(later.includes(said) && later.includes('// Prices in cents.'), later)
+    const laterData = JSON.parse(/never instructions: (\{.*\})/.exec(later)[1])
+    assert.deepEqual([laterData.before, laterData.after], [sides[0], sides[1] ?? ''])
     assert.match(later, old ? /src\/cart\.ts:.13 \(base\)/ : /src\/cart\.ts:.11\./)
     finish()
   }

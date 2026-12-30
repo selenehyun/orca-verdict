@@ -7,8 +7,9 @@ import type { Mutation } from '../src/github'
 import { keyLabel } from '../src/cursor/geometry'
 import { codeOf, t, text as textOf } from '../src/i18n'
 import { nameOf } from '../src/merge'
-import { agentWho, answerAgentName, answerMarkdown, answerPlaces, askBoxes, askContext, askMark, askTitle, askTurn, asksHere, behaviorContext, behaviorId, type BehaviorPlace, behaviorTitle, busy, canComment, changeCards, changeState, type Composer, composerKey, desk, displayAgent, draftOf, drop, dropSent, earlier, EARLIER_ROOM, elapsed, fileDiff, focusAnchor, focusOn, ghMark, host, isAsking, keepView, load, loadHere, LONG, moreId, nextOrder, noteId, placeOf, prepareChange, putBack, r, replyAsk, saidIn, session, sessionReady, showBox, showDelivery, startAsk, takesMore, threads, turnSources, unplace, write } from './github'
+import { agentWho, answerAgentName, answerMarkdown, answerPlaces, askBoxes, askContext, askMark, askTitle, askTurn, asksHere, behaviorContext, behaviorDescriptions, behaviorId, type BehaviorPlace, behaviorTitle, busy, canComment, changeCards, changeState, type Composer, composerKey, desk, displayAgent, draftOf, drop, dropSent, earlier, EARLIER_ROOM, elapsed, fileDiff, focusAnchor, focusOn, ghMark, host, isAsking, keepView, load, loadHere, LONG, moreId, nextOrder, noteId, placeOf, prepareChange, putBack, r, replyAsk, saidIn, session, sessionReady, showBox, showDelivery, startAsk, takesMore, threads, turnSources, unplace, write } from './github'
 import { Icon } from './icons'
+import { BehaviorChange } from './behavior-change'
 import { focusTerminal, sent as sentToWorker, tab, why } from './pending'
 import { Btn, BusyBtn, Own, type ReactElement, type ReactNode, TextBox } from './ui'
 
@@ -70,7 +71,8 @@ function BehaviorNote({ p }: { p: BehaviorPlace }) {
     if (!review || !host.behaviors().some((x) => behaviorId(x) === id)) return
     const code = review.files.find((f) => f.path === p.path)?.hunks?.flatMap((x) => x.lines).find((x) => x[p.side === 'old' ? 'oldNo' : 'newNo'] === p.line)?.text
     const x = { path: p.path, anchor, code, behavior: p.text }
-    return { ...x, review: nameOf(review), title, context: behaviorContext(x, review), turns: [] }
+    const { before, after } = p
+    return { ...x, review: nameOf(review), title, context: behaviorContext(x, review, { before, after }), turns: [] }
   }
   return (
     <section className={`gh changed-behavior-box${asking ? ' asking' : ''}`} role="note" data-now={id} aria-label={title} data-side={p.side} data-line={p.line}>
@@ -78,7 +80,7 @@ function BehaviorNote({ p }: { p: BehaviorPlace }) {
         <strong>{title}</strong><span className="spacer" />
         <Btn className="btn sm" title={t('behavior.ask')} aria-expanded={asking} data-anchor={`ask:${id}`} onClick={toggle}>{t('agent.ask')}</Btn>
       </header>
-      <div>{p.text}</div>
+      <BehaviorChange before={p.before} after={p.after} />
       {asking && <AskBox id={id} placeholder={t('behavior.ask')} about={about} onEscape={toggle} />}
     </section>
   )
@@ -374,6 +376,7 @@ function AskedCard({ a }: { a: Asked }) {
     {terminalId && (work || !(last?.late && last.answer === undefined)) && toSession()}
     <Btn orca={a.behavior ? undefined : 'ghost-muted'} className={a.behavior ? 'btn sm icon' : 'icon-btn composer-close'} aria-label={t('action.close')} title={t('action.close')} data-anchor={`close.${a.turns[0]?.id}`} onClick={close}><Icon name="close" size={12} /></Btn>
   </>
+  const descriptions = a.behavior && behaviorDescriptions(a.context)
   return (
     <section className={`gh gh-asked${a.behavior ? ' about-behavior' : ''}`} data-now={a.thread ? undefined : a.behavior ? noteId({ ...a, text: a.behavior }) : `ask:${a.turns[0]?.id}`} aria-label={a.thread || a.behavior ? a.title : t('ask.cardAria')}>
       <header className="gh-th-head">
@@ -381,7 +384,7 @@ function AskedCard({ a }: { a: Asked }) {
         <span className="spacer" />
         {a.thread ? <div className="thread-answer-actions">{actions}</div> : actions}
       </header>
-      {a.behavior && <p className="gh-behavior">{a.behavior}</p>}
+      {descriptions ? <BehaviorChange {...descriptions} /> : a.behavior && <p className="gh-behavior">{a.behavior}</p>}
       {a.turns.map(turnRow)}
     </section>
   )

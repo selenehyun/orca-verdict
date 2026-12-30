@@ -16,6 +16,11 @@ export const css = String.raw`
 .changed-behavior-box { width: 380px; box-sizing: border-box; padding: 8px 12px; background: var(--orca-card); border: 1px solid var(--orca-border); border-radius: 6px; overflow-wrap: anywhere; }
 .changed-behavior-box.asking { width: auto; margin: 4px 0 8px; }
 .changed-behavior-box strong { color: var(--orca-muted-foreground); font-size: 11px; }
+.behavior-change { padding: 2px 4px; margin-top: 4px; border-radius: 4px; background: color-mix(in srgb, var(--behavior-tone) 4%, transparent); overflow-wrap: anywhere; }
+.behavior-change.before { --behavior-tone: var(--del); }
+.behavior-change.after { --behavior-tone: var(--add); }
+.behavior-change > span:first-child { color: color-mix(in srgb, var(--behavior-tone) 45%, var(--orca-foreground)); }
+.behavior-change b { color: var(--orca-muted-foreground); font-size: var(--ctl-font); font-weight: 500; }
 .gh-asked.about-behavior { box-sizing: border-box; }
 .gh-behavior { margin: 4px 0; overflow-wrap: anywhere; }
 
@@ -478,6 +483,8 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 .file-head .name { flex: 1 1 120px; min-width: 0; min-height: var(--ctl-h-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; font-weight: 600; }
 .file-head .plus { color: var(--add); } .file-head .minus { color: var(--del); margin-right: 4px; }
 .file-head .plus, .file-head .minus { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.file-head .behavior-count { padding: 0 4px; margin-inline: -4px; font-family: var(--orca-font-sans); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.file-head .behavior-count:hover { background: transparent; color: var(--orca-foreground); text-decoration: underline; }
 /* The size of a picture comes once it is read: until then its room is kept, so that the row does not wrap for it. A narrow row leaves it to the
    picture's box: both widths are the same file's, without its padding here and its border there. */
 .file-head { container-type: inline-size; } .file-head .counts { display: contents; }

@@ -1247,6 +1247,7 @@ export const zh: Catalog = {
   'gh.opened': "已在新标签页打开。",
   'tabs.aria': "列表",
   'behavior.title': '行为变化',
+  'behavior.count': '行为变化 {n} 项',
   'behavior.ask': "就此变化向智能体提问",
   'tabs.findings': "{n, plural, =0 {意见} other {意见 #}}",
   'tabs.files': "{n, plural, =0 {文件} other {文件 #}}",

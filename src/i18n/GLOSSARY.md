@@ -13,6 +13,8 @@ Severity names are not here: each review declares its own scale (`scale[].label`
 | the choice between the pictures that changed and every one | Changed / All | 변경 / 전체 | 変更あり / すべて | 有改动 / 全部 | Con cambios / Todas | Modifiées / Toutes | Com mudanças / Todas |
 | saved answer attached to dragged code | Explanation | 설명 | 説明 | 解释 | explicación | explication | explicação |
 | finding | finding | 지적 | 指摘 | 意见 | observación | remarque | apontamento |
+| sides of a code change and its changed-behavior note | Before / After | 변경 전 / 변경 후 | 変更前 / 変更後 | 变更前 / 变更后 | Antes / Después | Avant / Après | Antes / Depois |
+| changed behavior count in a file header | Changed behavior {n} | 달라진 동작 {n} | 変わった動作 {n}件 | 行为变化 {n} 项 | Cambios de comportamiento {n} | Comportement modifié {n} | Comportamento alterado {n} |
 | decide (the act) | decide / decision | 판정 | 判断 | 判断 | decidir / decisión | décider / décision | decidir / decisão |
 | undecided | Undecided | 판정 전 | 判断前 | 待判断 | Sin decidir | Non décidée | Não decidido |
 | decided | Decided | 판정 완료 | 判断済み | 已判断 | Decididas | Décidées | Decididos |

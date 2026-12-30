@@ -14,7 +14,7 @@ import type { AnchorRef } from '../src/cursor/cue'
 import { invite } from './invite'
 import { mountReviewOrder } from './order'
 import { inviteRoom, mountPanel } from './panel/panel'
-import { announce, announceDrawn, awayDue, behaviorId, closeCodeQuestion, closeOpenForm, focusAnchor, focusSoon, keepOn, mountGithub, tickCommentTimes, refreshWelcomeKeys } from './github'
+import { announce, announceDrawn, awayDue, behaviorId, type BehaviorPlace, closeCodeQuestion, closeOpenForm, focusAnchor, focusSoon, keepOn, mountGithub, tickCommentTimes, refreshWelcomeKeys } from './github'
 import { mountSkills } from './skills'
 import { openKeys } from './keys'
 import { openCursorSettings } from './cursor-settings'
@@ -782,7 +782,7 @@ let onFile = false
 let returned = false
 /** Where J, K and the next one go on from: on such a file, the finding shown before it. */
 const lastId = () => currentId ?? prefs.lastFocused
-type Behavior = { path: string; line: number; side: 'old' | 'new'; text: string }
+type Behavior = Omit<BehaviorPlace, 'open'>
 let behavior: { review: Review; checks: PrCheck[]; reason?: string } | undefined
 export let pickedBehavior: Behavior | undefined
 const currentBehavior = () => review && behavior && sameReview(review, behavior.review) && review.github?.headSha === behavior.review.github?.headSha ? behavior : undefined
@@ -790,7 +790,8 @@ export function changedPlaces(): Behavior[] {
   return (currentBehavior()?.checks ?? []).flatMap((check) => {
     const at = behaviorAnchor(review!.files, check)
     if (!at || (at.side === 'new' && review!.findings.some((x) => x.file === at.path && at.line >= x.line && at.line <= (x.endLine ?? x.line)))) return []
-    return [{ ...at, text: check.text }]
+    const { text, before, after } = check
+    return [{ ...at, text, before, after }]
   })
 }
 const sameBehavior = (a: Behavior | undefined, b: Behavior) => a?.path === b.path && a.line === b.line && a.side === b.side
@@ -805,13 +806,22 @@ export function closeBehavior() {
 }
 export function focusBehavior(place: Behavior, toggle = true) {
   if (!review) return
-  if (sameBehavior(pickedBehavior, place)) {
+  if (sameBehavior(pickedBehavior, place) && !sections.get(place.path)?.host.hidden) {
     if (toggle) closeBehavior()
     return
   }
   showFile(place.path, true, place)
   announce(place.text, 'finding')
   revealTarget({ kind: 'lines', path: place.path, side: place.side, line: place.line, endLine: place.line })
+}
+export function focusFileBehavior(path: string) {
+  const places = changedPlaces().filter((p) => p.path === path)
+  if (!places.length) return
+  const section = sections.get(path)
+  const fromCount = document.activeElement === section?.head.querySelector('.behavior-count')
+  const at = section?.host.hidden ? -1 : places.findIndex((p) => sameBehavior(pickedBehavior, p))
+  focusBehavior(places[(at + 1) % places.length]!, places.length === 1)
+  if (fromCount) section?.head.querySelector<HTMLElement>('.behavior-count')?.focus({ preventScroll: true })
 }
 export function stepFinding(by: 1 | -1) {
   const places = changedPlaces()
@@ -3712,11 +3722,9 @@ cursor = mountCursor({
   },
   hideChangedBehavior: () => keepReadingScroll(() => {
     if (!review || !behavior) return
-    const scroll = diffEl.scrollTop
     behavior = pickedBehavior = undefined
     render()
     refreshBehaviorWidgets()
-    diffEl.scrollTop = scroll
   }),
   orderPoint: readingOrder.point,
   orderModeChanged: render,
