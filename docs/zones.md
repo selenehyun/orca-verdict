@@ -178,7 +178,7 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 
 ## Cursor
 
-- **Drawn by:** `editor/cursor/`: layers over the page, placed from `data-anchor` names and Monaco coordinates. `answer-bubble.tsx` draws the answer in one slot. `selection-card.tsx` draws the selection explanation in one slot inside the section that moves between cursors.
+- **Drawn by:** `editor/cursor/`: layers over the page, placed from `data-anchor` names and Monaco coordinates. `answer-bubble.tsx` draws the answer in one slot. `selection-card.tsx` draws the selection explanation in one slot inside the section that moves between cursors. The start card, question offer and remark detail draw through slots too.
 - **Keys:** `M`, `L`, `Esc`; `Enter` jumps to what the guide points at; on a remark `Tab` opens it, then goes to its quote.
 - **Focus:** it takes none, except the quote of an opened remark and View settings.
 - **Kept:** cursor level in settings.

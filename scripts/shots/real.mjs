@@ -1634,6 +1634,7 @@ if (process.argv[5] === 'changed-behavior') {
     assert.equal(await ev(present), false)
     assert.equal(await ev("!!document.querySelector('.changed-behavior-inline, .changed-behavior-box')"), false)
     if (scenario === 'off') {
+      writeFileSync(join(OUT, 'cursor-start.png'), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
       await key('Tab', 'Tab')
       assert.ok(await ev("!!document.activeElement.closest('.ac-start')"), 'the start card is the first stop of Tab')
       finish()
@@ -6307,6 +6308,22 @@ if (process.argv[5] === 'remark-keys') {
   await ev('document.activeElement.blur()')
   await key('Tab', 'Tab')
   assert.ok(await ev("document.activeElement.matches('.ac-basis')"), 'Tab goes to the quote')
+  const { width, height } = await ev(`(() => {
+    const quote = document.activeElement
+    window.__remarkQuote = quote
+    window.__remarkPainted = false
+    const observer = new MutationObserver(() => { window.__remarkPainted = true; observer.disconnect() })
+    observer.observe(quote.closest('.ac-det'), { attributes: true, attributeFilter: ['class'] })
+    return { width: innerWidth, height: innerHeight }
+  })()`)
+  writeFileSync(join(OUT, 'cursor-remark-detail.png'), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
+  const resize = (w) => cdp('Emulation.setDeviceMetricsOverride', { width: w, height, deviceScaleFactor: 1, mobile: false })
+  await resize(width > 640 ? width - 80 : width + 40)
+  await until("window.__remarkPainted && !!document.querySelector('.ac-det.in')", 'the open remark redraws after resize')
+  assert.ok(await ev("document.activeElement.matches('.ac-basis')"), 'a redrawn remark keeps focus on the quote')
+  // The old renderer replaced the quote and restored focus. Compare the visible behavior in same-screen.
+  if (!process.env.TRACE) assert.ok(await ev('document.activeElement === window.__remarkQuote'), 'a redrawn remark keeps the same quote')
+  await resize(width)
   await opens('Enter', () => key('Enter', 'Enter'))
   await opens('Space', () => key(' ', 'Space'))
   await key('Tab', 'Tab')
@@ -15045,7 +15062,10 @@ if (process.argv[5] === 'gh') {
     check('the card text and its ask button', said, [words, true])
     await shot('redraw-text')
     await landed('a drag over a card')
-    await click(...await ev("(() => { const r = [...document.querySelectorAll('.ac-ask')].find(e => e.checkVisibility()).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()")); await sleep(500)
+    const offer = await ev("(() => { window.__offerFocus = document.activeElement; const r = [...document.querySelectorAll('.ac-ask')].find(e => e.checkVisibility()).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()")
+    await mouse('mousePressed', ...offer)
+    check('holding Ask keeps focus and selected text', await ev('[document.activeElement === window.__offerFocus, getSelection().toString()]'), [true, words])
+    await mouse('mouseReleased', ...offer, 1, 0); await sleep(500)
     check('the ask box after the drag over a card', await ev(`document.querySelector('${card} .ask-more')?.textContent.includes(${JSON.stringify(words)})`), true)
     await key('Escape', 'Escape'); await sleep(400)
 

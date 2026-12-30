@@ -20,18 +20,19 @@ import { diffSource } from '../../src/gh-model'
 import { type Action, actionOf, changedKeys, coded, codeOf, locale, t, text as textOf } from '../../src/i18n'
 import type { DirectorStatus, SelectionTrace } from '../../src/protocol'
 import type { DiffMode } from '../../src/diff-model'
-import { drawButtons, h, keyTag, newId, scrollIntoDiffView, showInZone } from '../diff'
+import { drawButtons, newId, scrollIntoDiffView, showInZone } from '../diff'
 import { answerPlaces, answerAgentName, answerMarkdown } from '../github'
 import { onFrame, paced, sent, tab, store } from '../pending'
 import { isUsageLimit } from '../../src/usage-limit'
 import { limitNoticeText } from '../agent-limit'
 import { Btn } from '../ui'
-import { drawSlot, dropSlot } from '../review-root'
+import { drawAnew, drawSlot, dropSlot } from '../review-root'
 import { createElement, createRef, type ReactElement } from '../../vendor/react/react.js'
 import { Anchors, DWELL_S, Signals, toRect, type AnchorHost } from './anchors'
 import { CursorRenderer, cursorCss } from './renderer'
 import { viewSettings } from './settings'
 import { AnswerBubble } from './answer-bubble'
+import { AskOffer, StartCard } from './cards'
 import { SelectionCard, type SelectionCardState } from './selection-card'
 import * as monaco from '../../vendor/monaco/monaco.js'
 
@@ -349,22 +350,21 @@ export function mountCursor(host: CursorHost): CursorApi {
       }))
     }
   }
-  const offer = document.createElement('button')
-  offer.type = 'button'
-  offer.className = 'ac-ask'
-  offer.hidden = true
-  // Keep the selection: a press here must not move focus or collapse it.
-  offer.addEventListener('mousedown', (e) => e.preventDefault())
-  offer.addEventListener('click', () => {
+  const offerHost = document.createElement('div')
+  offerHost.style.display = 'contents'
+  document.body.append(offerHost)
+  const offerRef = createRef<HTMLButtonElement>()
+  function askFromOffer() {
     const q = quote()
     if (!q) return
     hideOffer()
     host.ask(q)
-  })
-  document.body.append(offer)
+  }
+  const drawOffer = (hidden: boolean) => drawSlot(offerHost, createElement(AskOffer, { button: offerRef, hidden, ask: askFromOffer }))
+  drawOffer(true)
+  const offer = offerRef.current!
   function showOffer() {
-    offer.replaceChildren(t('select.ask'), keyTag('ask') ?? '')
-    offer.title = t('select.askTitle')
+    drawOffer(false)
     offer.hidden = false
     placeOffer()
   }
@@ -2274,24 +2274,12 @@ function mountStartCard(host: StartCardHost): StartCardApi {
     void store(key, 'shown').catch(() => {})
     targets = rows.map((f) => f.target)
     const title = finding ? t('start.finding') : t('start.title')
-    el.replaceChildren()
-    const h = Object.assign(document.createElement('h3'), { textContent: title })
-    const ol = document.createElement('ol')
-    rows.forEach((f, i) => {
-      const b = document.createElement('button')
-      b.type = 'button'
-      const name = Object.assign(document.createElement('b'), { textContent: f.name })
-      b.title = finding ? `${finding.title} · ${finding.file}:${finding.line}` : f.path
-      b.append(Object.assign(document.createElement('kbd'), { textContent: String(i + 1) }), name)
-      if (f.reason) b.append(Object.assign(document.createElement('span'), { textContent: ` — ${f.reason}` }))
-      b.addEventListener('click', () => pick(i))
-      const li = document.createElement('li')
-      li.append(b)
-      ol.append(li)
-    })
-    const foot = Object.assign(document.createElement('p'), { textContent: t('start.keys', { n: rows.length }) })
     el.setAttribute('aria-label', title)
-    el.append(h, ol, foot)
+    drawAnew(el, createElement(StartCard, {
+      title, rows: rows.map(({ name, reason, path }) => ({ name, reason,
+        title: finding ? `${finding.title} · ${finding.file}:${finding.line}` : path })),
+      pick,
+    }))
     // Shown (still transparent) first: place() measures it.
     el.hidden = false
     place()
