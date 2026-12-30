@@ -1,7 +1,7 @@
 // What an HTML preview did not load, chosen on the real screen: one file, one kind, one site, all, a site that is always allowed, and taking that back.
 // The page, its sites and the worker's answers are invented: src/libraries.test.ts has what the worker keeps and lets.
 import assert from 'node:assert/strict'
-import { stage } from './html-modules-scene.mjs'
+import { framePaint, stage } from './html-modules-scene.mjs'
 
 const FONTS = 'https://fonts.googleapis.com/css2?family=Acme+Mono', FONT = 'https://fonts.gstatic.com/s/acmemono/v1/a.woff2'
 const BOARD = 'https://cdn.example/board.js', CHAT = 'https://chat.example/chat.js'
@@ -56,7 +56,8 @@ const PAGE = `<!doctype html>
 <main><section>${PICTURES.slice(2).map((x) => `<img src="${x}" alt="">`).join(' ')}</section><section><video muted width="160" height="90" src="https://media.example/tour.webm" oncanplaythrough="this.controls = true; log('video ' + videoWidth)"></video><audio src="https://media.example/ping.wav" preload="auto" onloadeddata="log('sound ' + duration)"></audio></section></main>
 <img src="https://192.168.0.10/team.png" alt=""><img src="old/plan.png" alt="">
 <script type="module" src="https://esm.sh/acme-scale@1.0.3"></script>
-<script>log('parsed')</script>`
+<script>log('parsed')</script>${framePaint}`
+
 export async function scene(o) {
   const { ev, cdp, key, sleep, logs } = o
   const { shot, wait, query, press, rows, commit, page, preview } = await stage(o, 'html-sites', { 'design/board.html': PAGE }, SITES)
