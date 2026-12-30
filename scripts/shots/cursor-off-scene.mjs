@@ -30,7 +30,11 @@ export async function scene({ ev, cdp, mouse, click, drag, key, sleep, MOD, OUT,
   await cdp('Emulation.setFocusEmulationEnabled', { enabled: true })
   await wait("document.querySelector('.diff .view-line') && document.querySelector('.ac-gear') && true", 'the review is drawn')
 
-  if (only === 'window') return settingsWindow({ ev, cdp, mouse, click, key, sleep, wait, shot, set })
+  if (only === 'window') {
+    const run = () => settingsWindow({ ev, cdp, mouse, click, key, sleep, wait, shot, set })
+    // The preview loops until the window closes, so its frames never settle.
+    return cdp.together?.('cursor settings window', run) ?? run()
+  }
   if (only === 'use') return usageRecord({ ev, click, key, sleep, wait, shot })
   if (only === 'drag') {
     /** The two ends of `token` on the new side's line that has `line`. */
