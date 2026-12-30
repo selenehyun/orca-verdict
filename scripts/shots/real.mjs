@@ -2007,17 +2007,21 @@ if (process.argv[5] === 'changed-behavior') {
     assert.deepEqual(await rows(), expected)
     assert.equal(await ev(`new Set([...document.querySelectorAll('${note} .behavior-change b')].map((label) =>
       label.checkVisibility() && label.textContent.trim()).filter(Boolean)).size`), 2, 'both sides have distinct visible labels')
-    const fits = () => ev(`(() => {
-      const note = document.querySelector('${note}'), host = note.closest('.host')
-      const box = note.getBoundingClientRect(), edge = host.querySelector('.editor.modified .monaco-scrollable-element').getBoundingClientRect()
+    const fits = `(() => {
+      const note = document.querySelector('${note}')
+      const edge = note?.closest('.host')?.querySelector('.editor.modified .monaco-scrollable-element')?.getBoundingClientRect()
+      if (!edge) return false
+      const box = note.getBoundingClientRect()
       return note.dataset.side === 'new' && Math.abs(box.left - edge.left) <= 1 && box.right <= edge.right + 1
         && [...note.querySelectorAll('.behavior-change')].every((row) => row.scrollWidth <= row.clientWidth)
-    })()`)
-    assert.equal(await fits(), true, 'note stays within the new side in Split')
+    })()`
+    assert.equal(await ev(fits), true, 'note stays within the new side in Split')
     await cdp('Emulation.setDeviceMetricsOverride', { width: 320, height: 900, deviceScaleFactor: 1, mobile: false })
     await wait(`document.querySelector('${note}')?.closest('.host').style.getPropertyValue('--new-x') === '0px'`)
+    // The pane offset updates before Monaco has necessarily laid out the resized note.
+    await wait(fits)
     assert.deepEqual(await rows(), expected)
-    assert.equal(await fits(), true, 'both rows fit when Split collapses at 320px')
+    assert.equal(await ev(fits), true, 'both rows fit when Split collapses at 320px')
     await shot(320)
     finish()
   }
