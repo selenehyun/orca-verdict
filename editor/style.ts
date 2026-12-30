@@ -500,7 +500,7 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
   margin-block: 8px; padding-inline-start: 8px; background: var(--md-edge) left / 2px 100% no-repeat;
 }
 .md-preview tr[data-md-change] > :first-child { background: var(--md-edge) left / 2px 100% no-repeat; }
-.md-preview [data-md-word] { background-color: color-mix(in srgb, var(--md-change) 22%, transparent); }
+.md-preview [data-md-word] { position: relative; /* holds its hidden label: outside the diff's scroll it makes the whole page scroll */ background-color: color-mix(in srgb, var(--md-change) 22%, transparent); }
 .md-preview ins[data-md-word] { text-decoration: none; }
 .md-preview :is(p, th, td, h1, h2, h3, h4, h5, h6) > [data-md-word] { padding-inline: 2px; border-radius: 4px; }
 .md-preview [data-md-word] + [data-md-word] { margin-inline-start: 2px; }

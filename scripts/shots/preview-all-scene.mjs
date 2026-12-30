@@ -71,6 +71,7 @@ export async function scene({ ev, cdp, key, sleep, OUT, logs }) {
         await key('J', 'KeyJ', 8)
         await wait(atTop(pressed))
         await sleep(500) // The smooth jump is still settling as it reaches the title.
+        assert.equal(await ev('document.scrollingElement.scrollTop'), 0, 'going to a file scrolls the diff, not the whole screen')
       }
       top = await ev(y)
       await ev('window.__releaseGuide()')
