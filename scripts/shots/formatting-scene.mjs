@@ -21,7 +21,13 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
   }
   const capture = async (stage) => writeFileSync(join(OUT, `formatting-${name}-${stage}.png`), Buffer.from((await cdp('Page.captureScreenshot', { format: 'png' })).data, 'base64'))
   await cdp('Emulation.setFocusEmulationEnabled', { enabled: true })
-  if (await ev('innerWidth < 600')) await wait(`(() => { const list = document.querySelector('header .icon-btn[aria-expanded]'); if (list?.ariaExpanded === 'true') list.click(); return list?.ariaExpanded === 'false' })()`)
+  if (await ev('innerWidth < 600')) {
+    await wait(`document.querySelector('section.file .view-line') &&
+      document.querySelector('[data-anchor="header.agent"]:not([aria-disabled="true"])') &&
+      !document.querySelector('.starting')`)
+    await ev(`document.querySelector('header .icon-btn[aria-expanded="true"]')?.click()`)
+    await wait(`document.querySelector('header .icon-btn[aria-expanded="false"]')`)
+  }
   /** Each row of a file: its text, and whether it lies whole in the file's box, on one line, open to a screen reader. */
   const rows = (path) => ev(`[...[...document.querySelectorAll('section.file')].find((x) => x.ariaLabel === '${path}').querySelectorAll('button.form-row')].filter((b) => b.checkVisibility({ visibilityProperty: true })).map((b) => {
     const at = b.getBoundingClientRect(), host = b.closest('.host').getBoundingClientRect()
