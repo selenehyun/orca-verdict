@@ -261,7 +261,8 @@ export async function stage({ ev, cdp, click, sleep, OUT, logs, name }, scene, f
 export async function scene(o) {
   const { cdp, ev, sleep, logs } = o
   // The seeded files already have their bytes. Decode those text URLs in order without racing Chrome's data URL loader.
-  await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `{
+  // Only while a scene is recorded: else the real loader answers, under Orca's policy.
+  if (process.env.TRACE) await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `{
     const fetch = window.fetch
     const prefix = 'data:text/plain;charset=utf-8;base64,'
     window.fetch = async (url, ...options) => {
