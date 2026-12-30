@@ -509,9 +509,9 @@ export async function scene({ ev, cdp, key, sleep, OUT }) {
   if (!await ev(`document.activeElement === ${lateField}`)) failures.push('the box takes focus after the long restore')
   const picture = '#ght-seed-thread [data-anchor^="pic."]'
   const firstBox = '.file[aria-label="src/widget-01.tsx"] .gh-compose'
-  await ev(`(async () => {
-    const main = await import(${bundle});
-    main.hub.closeBox();
+  await press(`.file[aria-label="${latePath}"] .gh-compose .composer-close`)
+  await wait(`!${lateField}`)
+  await ev(`(() => {
     __handlers['gh.picture'] = () => new Promise(done => { __gh.finishPicture = done });
     __gh.threads().find(t => t.id === 'seed-thread').comments[0].body += ${JSON.stringify('\n\n![Widget](https://github.com/user-attachments/assets/aaaaaaaa-1111-4111-8111-111111111111)')};
     document.querySelector('[data-anchor="btn.ghRefresh"]').click();
