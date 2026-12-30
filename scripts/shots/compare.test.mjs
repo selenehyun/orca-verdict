@@ -458,6 +458,21 @@ test('a module that the page imports late comes at the page time it was asked, h
   } finally { rmSync(folder, { recursive: true }) }
 })
 
+test('a late import that never comes is waited for once, not again at each wait of the scene, and every record says so', async () => {
+  // Each look at the clock takes 0.1 s.
+  let now = 0
+  const { page } = await recorded({ performance: { now: () => (now += 100) } }), { __trace: trace } = page, took = async (job) => { const from = now; await job(); return now - from }
+  trace.module(new Promise(() => {}))
+  assert.ok(await took(() => trace.pass(100)) >= 5000)
+  for (let i = 0; i < 3; i++) assert.ok(await took(() => trace.pass(100)) < 5000)
+  for (let i = 0; i < 2; i++) {
+    let record
+    assert.ok(await took(async () => { record = await trace.rest(true, false) }) < 5000)
+    assert.equal(record.restless, true)
+    trace.go()
+  }
+})
+
 test('answers of workers and pictures come in the order they were asked for, whichever is ready first', async () => {
   const later = (ms, fn) => setTimeout(fn, ms), last = (text) => Number(/\d+$/.exec(text))
   class Target {

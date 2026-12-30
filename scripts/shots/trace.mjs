@@ -89,10 +89,7 @@ function page() {
       clearTimeout: drop, clearInterval: drop, cancelIdleCallback: drop, cancelAnimationFrame: (key) => void frames.delete(key)
     })
   }
-  // A module that the page imports only when it needs it takes real time (compare.mjs puts `module` around the import), unless the scene holds it back.
-  let modules = 0, holds = !!sessionStorage.getItem('trace.held')
-  const loading = () => loads > 0 || (modules > 0 && !holds)
-  // So does an answer, also its body.
+  // An answer takes real time, also its body.
   globalThis.fetch = async (...args) => {
     loads++
     try {
@@ -112,6 +109,9 @@ function page() {
   // others go on without it.
   const line = [], turns = new MessageChannel()
   const counted = () => { const it = { since: real() }; answers.add(it); return it }
+  // A module that the page imports only when it needs it too (compare.mjs puts `module` around the import), unless the scene holds it back.
+  let holds = !!sessionStorage.getItem('trace.held')
+  const missing = () => [...answers].filter((it) => !(it.module && holds))
   const queued = () => { const it = counted(); line.push(it); return it }
   const skip = (it) => { if (line.includes(it)) line.splice(line.indexOf(it), 1), turns.port2.postMessage(0) }
   const leave = (it) => { answers.delete(it); skip(it) }
@@ -190,9 +190,9 @@ function page() {
   async function pump(limit, { all = true, settle, wait = 0 } = {}) {
     const began = real()
     const waiting = () => {
-      for (const it of answers) if (!it.late && !it.give && real() - Math.max(began, it.since) >= 30_000) it.late = true, skip(it)
+      for (const it of missing()) if (!it.late && !it.give && real() - Math.max(began, it.since) >= 30_000) it.late = true, skip(it)
       // Chrome's own answer to the scene must come within 60 s.
-      return real() - began < 5000 && (loading() || drawing()) || real() - began < 50_000 && [...answers].some((it) => !it.late)
+      return real() - began < 5000 && (loads > 0 || drawing()) || real() - began < 50_000 && missing().some((it) => !it.late)
     }
     for (let drew = false, fresh = false, busy = false, shown = -Infinity, heard = -1; ;) {
       const next = [...timers.values()].reduce((a, b) => ((all || !b.long) && b.at < (a?.at ?? Infinity) ? b : a), undefined)
@@ -350,7 +350,7 @@ function page() {
       await pump(limit, { all: end, settle: stands ? undefined : () => moving().filter((a) => !endless(a) && (a.finish(), true)).length > 0 })
       clock = Math.max(clock, limit())
       // Also when an answer is still out: the pump waits 5 s for a load, 30 s for a worker or the scene.
-      const restless = clock >= most || loading() || answers.size > 0 || undefined
+      const restless = clock >= most || loads > 0 || missing().length > 0 || undefined
       if (!end) for (const t of timers.values()) if (t.long) t.at += clock - Math.max(from, t.from)
       if (step && !stands) now += 1000
       sessionStorage.setItem('trace.clock', now - RealDate.parse('2026-12-21T09:00:00Z'))
@@ -380,8 +380,8 @@ function page() {
       try { return await answer } finally { answers.delete(it) }
     },
     async module(loaded) {
-      modules++
-      try { return await loaded } finally { modules-- }
+      const it = Object.assign(counted(), { module: true })
+      try { return await loaded } finally { answers.delete(it) }
     },
     /** The scene holds back what Chrome asks for, or lets it go. Kept over a reload, as Chrome does. */
     hold(on) { holds = on; on ? sessionStorage.setItem('trace.held', '1') : sessionStorage.removeItem('trace.held') },
