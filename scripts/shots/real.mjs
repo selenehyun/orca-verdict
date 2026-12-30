@@ -2106,26 +2106,22 @@ if (process.argv[5] === 'changed-behavior') {
   await key('j', 'KeyJ')
   await wait("!!document.querySelector('.changed-behavior-box')")
   await sleep(250)
-  const ask = scenario.startsWith('ask') && scenario !== 'ask-twins'
-  let roomy
-  if (ask) {
-    const old = scenario === 'ask-delete'
-    const part = old ? 'return total - 10' : process.argv[3].includes('-finding') ? 'Quantities below zero'
-      : Number(process.env.W ?? 1400) < 900 ? 'return total * 0.8' : 'Math.max(0, total - 10)'
-    const pane = old ? mode === 'split' ? '.editor.original' : '.editor.modified .line-delete' : '.editor.modified'
-    const selector = `[aria-label="src/cart.ts"] ${pane} .view-line`
-    const line = `[...document.querySelectorAll(${JSON.stringify(selector)})].find(el => el.textContent.replaceAll('\u00a0', ' ').includes(${JSON.stringify(part)}))`
-    const label = "document.querySelector('[aria-label=\"src/cart.ts\"] .behavior-count').textContent.trim().replace(/\\s+\\d+$/, '')"
-    const dimensions = await space(line, old && mode !== 'split' ? `'−L13 · ' + (${label})` : label)
-    assert.ok(dimensions, 'the behavior code exists for measuring its remaining room')
-    roomy = dimensions.room >= dimensions.need
-    console.log('ASK room', dimensions, roomy)
-  }
+  const old = ['delete', 'ask-delete'].includes(scenario)
+  const part = old ? 'return total - 10' : process.argv[3].includes('-finding') ? 'Quantities below zero'
+    : Number(process.env.W ?? 1400) < 900 ? 'return total * 0.8' : 'Math.max(0, total - 10)'
+  const pane = old ? mode === 'split' ? '.editor.original' : '.editor.modified .line-delete' : '.editor.modified'
+  const selector = `[aria-label="src/cart.ts"] ${pane} .view-line`
+  const line = `[...document.querySelectorAll(${JSON.stringify(selector)})].find(el => el.textContent.replaceAll('\u00a0', ' ').includes(${JSON.stringify(part)}))`
+  const label = "document.querySelector('[aria-label=\"src/cart.ts\"] .behavior-count').textContent.trim().replace(/\\s+\\d+$/, '')"
+  const dimensions = await space(line, old && mode !== 'split' ? `'−L13 · ' + (${label})` : label)
+  assert.ok(dimensions, 'the behavior code exists for measuring its remaining room')
+  const roomy = dimensions.room >= dimensions.need
+  console.log('NOTE room', dimensions, roomy)
   assert.deepEqual(await ev(`({
     overflowX: getComputedStyle(document.querySelector('.plist')).overflowX,
     expandedInline: [...document.querySelectorAll('.changed-behavior-inline[aria-expanded=true]')]
       .find(el => el.checkVisibility({ visibilityProperty: true }))?.textContent ?? null
-  })`), { overflowX: 'hidden', expandedInline: roomy === false ? null : '…' })
+  })`), { overflowX: 'hidden', expandedInline: roomy ? '…' : null })
   for (const box of ['.changed-behavior-box', '.gh-thread']) assert.equal(await unread(box), '', `a screen reader reads ${box}`)
   if (scenario === 'on' && process.argv[3] === 'sandbox-pr1-finding') await currentBox(assert)
   if (scenario === 'delete') {
