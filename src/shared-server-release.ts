@@ -512,6 +512,10 @@ export function sharedServerRelease(options: {
       }
       let reason: 'download' | 'enable' = 'download'
       status = { state: 'checking', ...update }
+      const activation = controller.signal
+      const live = !activation.aborted
+      // Shown only when the job has ended and the lock is free: a press on an answer always starts anew.
+      let answer: SharedServerStatus | undefined
       running = (async () => {
         const snapshot = await read()
         let staged: Install | undefined
@@ -521,13 +525,13 @@ export function sharedServerRelease(options: {
           const confirm = () => {
             localPlan = undefined
             planEpoch = state.epoch ?? 0
-            status = { state: 'confirm', version: newest.version, size: newest.size, sha256: newest.sha256, ...because(found) }
+            answer = { state: 'confirm', version: newest.version, size: newest.size, sha256: newest.sha256, ...because(found) }
           }
           const start = (choice: Pick<SharedServerChoice, 'version' | 'installed' | 'unusable'>) => {
             signal.throwIfAborted()
             enabled = true
             localPlan = undefined
-            status = ready(choice)
+            answer = ready(choice)
           }
           const current = state.consent ? await validSelection(state) : undefined
           const found = await findInstalled(undefined, reportRefusal)
@@ -537,7 +541,7 @@ export function sharedServerRelease(options: {
           const confirmLocal = (choice: SharedServerChoice) => {
             localPlan = choice
             planEpoch = state.epoch ?? 0
-            status = { state: 'confirm-local', version: choice.version, installed: choice.installed, ...because(choice) }
+            answer = { state: 'confirm-local', version: choice.version, installed: choice.installed, ...because(choice) }
           }
           const accept = async (choice: Parameters<typeof start>[0], previous?: State) => {
             signal.throwIfAborted()
@@ -547,7 +551,7 @@ export function sharedServerRelease(options: {
             return start(choice)
           }
           // Nothing is known about the installed one, and there is no copy: neither a reason nor an offer.
-          const unknown = () => { status = { state: 'failed', reason: 'start' } }
+          const unknown = () => { answer = { state: 'failed', reason: 'start' } }
           if (action === 'accept') {
             if (localPlan) {
               if (!local && found.unknown) return unknown()
@@ -573,7 +577,7 @@ export function sharedServerRelease(options: {
             return accept({ version: chosen!.version, installed: false, ...because(found) }, previous)
           }
           if ((snapshot.epoch ?? 0) !== (state.epoch ?? 0)) {
-            status = { state: 'off' }
+            answer = { state: 'off' }
             return
           }
           if (local) {
@@ -589,7 +593,7 @@ export function sharedServerRelease(options: {
           }
           if (found.unknown) return unknown()
           // The feature is on already: say what is wrong, and leave the offer to the person's press.
-          if (action === 'restore' && found.unusable) { status = { state: 'incompatible' }; return }
+          if (action === 'restore' && found.unusable) { answer = { state: 'incompatible' }; return }
           return confirm()
         })
         if (await apply() === 'download') {
@@ -603,14 +607,18 @@ export function sharedServerRelease(options: {
       })().catch((error) => {
         if (!signal.aborted) logFailure(reason === 'enable' ? 'enable' : step, error)
         if (updating) {
-          if (enabled) status = updating.signal.aborted ? before : { state: 'failed', reason: 'download', ...update }
+          if (enabled) answer = updating.signal.aborted ? before : { state: 'failed', reason: 'download', ...update }
           return
         }
         enabled = false
         if (error instanceof InvalidInstall) reason = 'enable'
-        status = { state: 'failed', reason }
+        answer = { state: 'failed', reason }
       })
-        .finally(() => { running = updating = undefined })
+        .finally(() => {
+          running = updating = undefined
+          // Turned off or cancelled since it started: that stays.
+          if (answer && (!live || !activation.aborted || status.state !== 'off')) status = answer
+        })
       if (action !== 'accept' && action !== 'update') await running
       return status
     },
