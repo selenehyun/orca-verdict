@@ -438,13 +438,14 @@ test('a module that the page imports late comes at the page time it was asked, h
   const folder = mkdtempSync(join(tmpdir(), 'compare-'))
   try {
     const { page } = await recorded(), { cdp } = await played(page, folder), came = []
-    const load = (name) => page.__trace.module(new Promise((r) => setTimeout(r, 200))).then(() => came.push(`${name} ${page.performance.now()}`))
-    page.setTimeout(() => load('diagram'), 10)
+    const load = (name, loaded) => page.__trace.module(loaded).then(() => came.push(`${name} ${page.performance.now()}`))
+    page.setTimeout(() => load('diagram', new Promise((r) => setTimeout(r, 200))), 10)
     page.setTimeout(() => came.push('timer 60'), 60)
     await page.__trace.pass(100)
     assert.deepEqual(came, ['diagram 10', 'timer 60'])
     await cdp('Fetch.enable')
-    page.setTimeout(() => load('held'), 10)
+    let letGo
+    page.setTimeout(() => load('held', new Promise((r) => (letGo = r))), 10)
     page.setTimeout(() => came.push('timer 160'), 60)
     await page.__trace.pass(100)
     assert.deepEqual(came.slice(2), ['timer 160'])
@@ -453,6 +454,7 @@ test('a module that the page imports late comes at the page time it was asked, h
     next.__trace.module(new Promise(() => {}))
     assert.equal((await next.__trace.rest(true, false)).restless, undefined)
     await cdp('Fetch.disable')
+    setTimeout(letGo, 200)
     await page.__trace.pass(100)
     assert.equal(came.length, 4)
   } finally { rmSync(folder, { recursive: true }) }
@@ -481,7 +483,11 @@ test('answers of workers and pictures come in the order they were asked for, whi
     dispatchEvent(e) { let on = true; e.stopImmediatePropagation = () => { on = false }; Object.defineProperty(e, 'currentTarget', { value: this }); for (const [type, fn] of this.#hear) if (on && type === e.type) fn(e) }
   }
   // Each takes as long as the number at its end says; no picture comes from an address.
-  class Worker extends Target { postMessage(text) { later(last(text), () => this.dispatchEvent({ type: 'message', data: text })) } terminate() {} }
+  class Worker extends Target {
+    #ended = false
+    postMessage(text) { later(last(text), () => this.#ended || this.dispatchEvent({ type: 'message', data: text })) }
+    terminate() { this.#ended = true }
+  }
   class HTMLImageElement extends Target {
     #src = ''
     #there = false
@@ -493,7 +499,6 @@ test('answers of workers and pictures come in the order they were asked for, whi
   const { page } = await recorded({ Worker, HTMLImageElement }), came = []
   const open = (src) => { const img = new page.HTMLImageElement(); img.addEventListener('load', () => came.push(`${src} ${img.complete}`)); img.src = src; return img }
   const ask = (text) => { const worker = new page.Worker('blob:1'); worker.addEventListener('message', ({ data }) => came.push(data)); worker.postMessage(text); return worker }
-  const began = performance.now()
   page.setTimeout(() => {
     ask('compare 120')
     ask('ended 200').terminate()
@@ -503,19 +508,18 @@ test('answers of workers and pictures come in the order they were asked for, whi
     open('https://a.test/never').decode()
   }, 10)
   page.setTimeout(() => came.push('timer'), 11)
-  assert.equal((await page.__trace.rest(true, false)).restless, undefined)
+  assert.equal((await page.__trace.rest(true, false)).restless, undefined, 'a picture that may never come is not waited for')
   assert.deepEqual(came, ['compare 120', 'data:,60 true', 'decoded', 'compare 1', 'data:,2 true', 'timer'])
-  assert.ok(performance.now() - began < 4000, 'a picture that may never come is not waited for')
 })
 
 test('an answer that does not come leaves the line at the page time it was asked, and the others still come', async () => {
-  // Each look at the clock takes 0.1 s.
+  // Each look at the clock takes 0.1 s. So an answer comes in a next task, as all that the page waits for here: a real timer can be slower than those 50 s.
   let now = 0
   class Worker {
     #hear = []
     addEventListener(type, fn) { if (type === 'message') this.#hear.push(fn) }
     dispatchEvent(e) { let on = true; e.stopImmediatePropagation = () => { on = false }; for (const fn of this.#hear) if (on) fn(e) }
-    postMessage(text) { if (text !== 'never') setTimeout(() => this.dispatchEvent({ data: text }), 1) }
+    postMessage(text) { if (text !== 'never') setImmediate(() => this.dispatchEvent({ data: text })) }
     terminate() {}
   }
   const { page } = await recorded({ Worker, performance: { now: () => (now += 100) } }), came = []
