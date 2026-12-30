@@ -18,7 +18,7 @@ const grey = (left, right = left) => png([0, left, left, left, right, right, rig
 const dark = grey(10), light = grey(90)
 
 const step = (over = {}) => ({ step: 'key j', picture: dark, tree: ['button "Accept"'], focus: 'button Accept', current: [], scroll: '0', said: [], sent: ['review.status {}'], ...over })
-const play = (...steps) => ({ exit: 'passes', steps })
+const play = (...steps) => ({ exit: 'passes', steps: [...steps, step({ step: 'the end', sent: [] })] })
 const names = (diff) => Object.fromEntries(Object.entries(diff).filter(([, list]) => list.length).map(([is, list]) => [is, list.map((d) => d.name)]))
 
 test('a difference in every play is found, one that a commit has with itself is not', () => {
@@ -75,6 +75,14 @@ test('a step that is missing is a difference, a record without its picture or tr
   assert.ok(differences([play(step(), step())], [play(step())]).found.some((d) => d.name === 'focus after key j #2'))
   assert.throws(() => differences([play(step({ picture: undefined }))], [play(step({ picture: undefined }))]), /No picture/)
   assert.throws(() => differences([play(step({ tree: [] }))], [play(step({ tree: [] }))]), /No picture or tree/)
+})
+
+test('a scene that passes without its last record is never the same, also when neither side has it', () => {
+  const whole = play(step()), cut = { exit: 'passes', steps: [step()] }
+  assert.deepEqual(names(differences([cut], [cut])), { found: ['the last record'] })
+  assert.ok(differences([whole, whole], [whole, cut]).found.some((d) => d.name === 'the last record'))
+  // One that fails says so by itself.
+  assert.deepEqual(names(differences([{ ...cut, exit: 'fails: exit 1' }], [{ ...cut, exit: 'fails: exit 1' }])), {})
 })
 
 test('each draft counts by its own last value, and a deleted one too', () => {
@@ -154,7 +162,8 @@ async function recorded(over = {}) {
     sessionStorage: { getItem: (k) => kept[k] ?? null, setItem: (k, v) => { kept[k] = String(v) }, removeItem: (k) => { delete kept[k] } }, fetch: async () => new Response(''),
     MessageChannel: class { port1 = {}; port2 = { postMessage: () => setImmediate(() => this.port1.onmessage()) } }, MutationObserver: class { constructor(fn) { change = () => fn([]) } observe() {} },
     document: { readyState: 'complete', timeline: {}, querySelector: () => ({}), querySelectorAll: () => [], getAnimations: () => [] },
-    addEventListener: (type, fn) => (heard[type] ??= []).push(fn), requestAnimationFrame: (fn) => setImmediate(fn), Worker: class {}, URL: class extends URL {}, ...over
+    addEventListener: (type, fn) => (heard[type] ??= []).push(fn), requestAnimationFrame: (fn) => setImmediate(fn), Worker: class {}, URL: class extends URL {},
+    MessageEvent: class { constructor(type, { data }) { Object.assign(this, { type, data }) } }, HTMLImageElement: class { get src() { return '' } set src(_) {} get complete() { return true } decode() {} }, ...over
   }
   runInNewContext(source, page)
   const tell = (type, target) => { let through = true; heard[type]?.forEach((fn) => fn({ isTrusted: true, target, stopImmediatePropagation: () => { through = false } })); return through }
@@ -398,13 +407,49 @@ test('a record says when an answer is still out after 5 s', async () => {
   assert.equal((await page.__trace.rest(true, false)).restless, true)
 })
 
+test('answers of workers and pictures come in the order they were asked for, whichever is ready first', async () => {
+  const later = (ms, fn) => setTimeout(fn, ms), last = (text) => Number(/\d+$/.exec(text))
+  class Target {
+    #hear = []
+    addEventListener(type, fn, first) { this.#hear[first ? 'unshift' : 'push']([type, fn]) }
+    dispatchEvent(e) { let on = true; e.stopImmediatePropagation = () => { on = false }; Object.defineProperty(e, 'currentTarget', { value: this }); for (const [type, fn] of this.#hear) if (on && type === e.type) fn(e) }
+  }
+  // Each takes as long as the number at its end says; no picture comes from an address.
+  class Worker extends Target { postMessage(text) { later(last(text), () => this.dispatchEvent({ type: 'message', data: text })) } terminate() {} }
+  class HTMLImageElement extends Target {
+    #src = ''
+    #there = false
+    get src() { return this.#src }
+    set src(url) { this.#src = url; if (url.startsWith('data:')) later(last(url), () => { this.#there = true; this.dispatchEvent({ type: 'load', isTrusted: true }) }) }
+    get complete() { return this.#there }
+    decode() { return new Promise((r) => { if (this.#src.startsWith('data:')) later(last(this.#src), r) }) }
+  }
+  const { page } = await recorded({ Worker, HTMLImageElement }), came = []
+  const open = (src) => { const img = new page.HTMLImageElement(); img.addEventListener('load', () => came.push(`${src} ${img.complete}`)); img.src = src; return img }
+  const ask = (text) => { const worker = new page.Worker('blob:1'); worker.addEventListener('message', ({ data }) => came.push(data)); worker.postMessage(text); return worker }
+  const began = performance.now()
+  page.setTimeout(() => {
+    ask('compare 120')
+    ask('ended 200').terminate()
+    open('data:,60').decode().then(() => came.push('decoded'))
+    ask('compare 1')
+    open('data:,2')
+    open('https://a.test/never').decode()
+  }, 10)
+  page.setTimeout(() => came.push('timer'), 11)
+  assert.equal((await page.__trace.rest(true, false)).restless, undefined)
+  assert.deepEqual(came, ['compare 120', 'data:,60 true', 'decoded', 'compare 1', 'data:,2 true', 'timer'])
+  assert.ok(performance.now() - began < 4000, 'a picture that may never come is not waited for')
+})
+
 test("an answer from a worker or from the scene comes at the page time it was asked, however long it takes", async () => {
   // Like the real ones: a script of ours takes a while to run, and each answers 200 ms later. Monaco's names the request in its answer, and says other things in between.
   class Worker {
     #hear = []
     constructor(url) { if (url.startsWith('blob:')) setTimeout(() => this.tell('trace started'), 50) }
     addEventListener(type, fn) { if (type === 'message') this.#hear.push(fn) }
-    tell(data) { let on = true; for (const fn of this.#hear) if (on) fn({ data, stopImmediatePropagation: () => { on = false } }) }
+    tell(data) { this.dispatchEvent({ data }) }
+    dispatchEvent({ data }) { let on = true; for (const fn of this.#hear) if (on) fn({ data, stopImmediatePropagation: () => { on = false } }) }
     postMessage(data) { if (data.type === 0) this.tell({ type: 3 }), setTimeout(() => this.tell({ type: 1, seq: data.req }), 200); else if (data === 'compare') setTimeout(() => this.tell('done'), 200) }
     terminate() {}
   }

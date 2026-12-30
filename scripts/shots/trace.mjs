@@ -102,8 +102,16 @@ function page() {
   // Answers on their way from a worker of the page: only of what was given to it, as a scene can hold a request back. Monaco's names the
   // request it answers, one of ours answers the last text. One of ours also tells when its own script has run, which can take seconds.
   const answers = new Set(), given = new WeakMap(), monacos = new WeakSet()
-  const ask = (worker, key) => { told(worker, key); const it = {}; given.get(worker)?.set(key, it); if (given.has(worker)) answers.add(it) }
-  const told = (worker, key) => { answers.delete(given.get(worker)?.get(key)); given.get(worker)?.delete(key) }
+  const ask = (worker, key) => { told(worker, key); if (given.has(worker)) given.get(worker).set(key, key === 'text' ? queued() : counted()) }
+  const told = (worker, key) => { leave(given.get(worker)?.get(key)); given.get(worker)?.delete(key) }
+  // Of several answers of our workers and pictures, the machine says which is ready first, and the page can tell how many it has. So it gets
+  // them in the order it asked for them, each in a task of its own.
+  const line = [], turns = new MessageChannel()
+  const counted = () => { const it = {}; answers.add(it); return it }
+  const queued = () => { const it = counted(); line.push(it); return it }
+  const leave = (it) => { answers.delete(it); if (line.includes(it)) line.splice(line.indexOf(it), 1), turns.port2.postMessage(0) }
+  const ready = (it, give) => { it.give = give; turns.port2.postMessage(0) }
+  turns.port1.onmessage = () => { const [it] = line; if (it?.give) run(it.give), leave(it) }
   const over = (worker) => { for (const key of [...given.get(worker)?.keys() ?? []]) told(worker, key) }
   if (top) {
     const STARTED = 'trace started', { postMessage, terminate } = Worker.prototype, { createObjectURL } = URL, blobs = new Map()
@@ -119,7 +127,10 @@ function page() {
       if (script) ask(worker, STARTED)
       worker.addEventListener('message', (e) => {
         if (script && e.data === STARTED) return told(worker, STARTED), URL.revokeObjectURL(from), e.stopImmediatePropagation()
-        told(worker, monaco ? e.data?.type === 1 && e.data.seq : 'text')
+        const it = !monaco && given.get(worker).get('text')
+        if (!it) return told(worker, monaco && e.data?.type === 1 && e.data.seq)
+        e.stopImmediatePropagation()
+        ready(it, () => { given.get(worker).delete('text'); worker.dispatchEvent(new MessageEvent('message', { data: e.data })) })
       })
       worker.addEventListener('error', () => over(worker))
       return worker
@@ -130,6 +141,30 @@ function page() {
       return postMessage.call(this, data, ...rest)
     }
     Worker.prototype.terminate = function () { over(this); return terminate.call(this) }
+    // A picture that a script opens, from what the page has: that always comes. One from an address may never.
+    const { prototype: picture } = HTMLImageElement, { decode } = picture, opening = new WeakMap(), here = (img) => /^(?:data|blob):/.test(img.src)
+    const src = Object.getOwnPropertyDescriptor(picture, 'src'), complete = Object.getOwnPropertyDescriptor(picture, 'complete')
+    const opened = (e) => {
+      const img = e.currentTarget, it = opening.get(img)
+      if (!e.isTrusted || !it) return
+      e.stopImmediatePropagation()
+      ready(it, () => { opening.delete(img); img.dispatchEvent(new Event(e.type)) })
+    }
+    Object.defineProperty(picture, 'src', { ...src, set(url) {
+      leave(opening.get(this))
+      opening.delete(this)
+      src.set.call(this, url)
+      if (!here(this) || this.loading === 'lazy') return
+      opening.set(this, queued())
+      for (const type of ['load', 'error']) this.addEventListener(type, opened, true)
+    } })
+    Object.defineProperty(picture, 'complete', { ...complete, get() { return !opening.has(this) && complete.get.call(this) } })
+    picture.decode = function () {
+      const work = decode.call(this)
+      if (!here(this)) return work
+      const it = queued()
+      return new Promise((ok, no) => work.then(() => ready(it, ok), (e) => ready(it, () => no(e))))
+    }
   }
   // Chrome finds what is under the pointer in the frame after it drew a change: the page's clock waits for both.
   const touch = () => { last = clock; if (own) still = Math.min(still, 1); else stirred = real() }
@@ -142,12 +177,14 @@ function page() {
   })
   const channel = new MessageChannel(), FRAME = 1000 / 60
   const task = () => new Promise((r) => { channel.port1.onmessage = r; channel.port2.postMessage(0) })
+  // A picture in the page, from what the page has.
+  const drawing = () => [...document.querySelectorAll('img:is([src^="data:"], [src^="blob:"]):not([loading=lazy])')].some((img) => !img.complete)
   /** Runs what is due until limit(), in order, and lets the page draw once in each frame's time. What the clock does not move is waited
    *  for where it was asked: a load, an answer from a worker or from the scene (`outside`), a scroll that glides, and with `wait` that
    *  many real ms for what else comes from outside the page. */
   async function pump(limit, { all = true, settle, wait = 0 } = {}) {
     const began = real()
-    const waiting = () => real() - began < 5000 && loads > 0 || real() - began < 30_000 && answers.size > 0
+    const waiting = () => real() - began < 5000 && (loads > 0 || drawing()) || real() - began < 30_000 && answers.size > 0
     for (let drew = false, fresh = false, busy = false, shown = -Infinity, heard = -1; ;) {
       const next = [...timers.values()].reduce((a, b) => ((all || !b.long) && b.at < (a?.at ?? Infinity) ? b : a), undefined)
       const paints = frames.size ? Math.max(painted + FRAME, asked + 1) : Infinity, draws = paints < (next?.at ?? Infinity)
@@ -467,13 +504,21 @@ export async function traced(folder, send, currentTab = () => undefined, server)
 /** Longer than the 30 s that a record waits for an answer, the time for the page to come to rest and for the picture. */
 const LAST_MS = 90_000
 
+const LAST = 'the end'
+/** Whether the scene was recorded to its end. */
+export const ended = (steps) => steps.at(-1)?.step === LAST
+
 /** The last record, taken before Chrome goes. A scene ends in process.exit, which waits for nothing: another process does it. */
 export function traceEnd(folder, ws, chrome) {
   let done = false
   const end = () => {
     if (done) return
     done = true
-    try { execFileSync(process.execPath, [import.meta.filename, folder, ws.url, JSON.stringify(servers)], { stdio: ['ignore', 'inherit', 'inherit'], timeout: LAST_MS }) } catch {
+    try {
+      execFileSync(process.execPath, [import.meta.filename, folder, ws.url, JSON.stringify(servers)], { stdio: ['ignore', 'inherit', 'inherit'], timeout: LAST_MS })
+      // An older Node knows no import.meta.main: that process ends well and has done nothing.
+      if (!ended(JSON.parse(readFileSync(join(folder, 'steps.json'), 'utf8')))) throw new Error('no last record')
+    } catch {
       console.error('Error: the end of the scene was not recorded')
       process.on('exit', () => { process.exitCode = 1 })
       process.exitCode = 1
@@ -495,6 +540,6 @@ if (import.meta.main) {
   const send = (method, params = {}) => new Promise((r) => { const id = waits.size + 1; waits.set(id, r); ws.send(JSON.stringify({ id, method, params })) })
   let steps = []
   try { steps = JSON.parse(readFileSync(join(folder, 'steps.json'), 'utf8')) } catch {} // a scene of no step
-  await save(folder, steps, send, 'the end', true, true)
+  await save(folder, steps, send, LAST, true, true)
   ws.close()
 }

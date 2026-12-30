@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os'
 import { join, relative, resolve } from 'node:path'
 import { inflateSync } from 'node:zlib'
 import { parse } from './scenes.mjs'
+import { ended } from './trace.mjs'
 
 const root = join(import.meta.dirname, '..', '..')
 const TRIES = 4
@@ -112,6 +113,9 @@ export function differences(olds, news) {
   // After the last try: no two plays of one side are alike.
   const restless = (plays) => plays.length >= TRIES && !plays.some((v, i) => plays.some((w, j) => i < j && same(v, w)))
   const all = { found: [], varies: [], unsteady: [] }
+  // Missing on both sides it would be no difference, and what the scene came to was not seen.
+  const cut = [olds, news].map((plays) => plays.filter(({ exit, steps }) => exit === 'passes' && !ended(steps)).length)
+  if (cut.some(Boolean)) all.found.push({ name: 'the last record', old: { value: `missing in ${cut[0]} of ${olds.length} plays` }, new: { value: `missing in ${cut[1]} of ${news.length}` } })
   for (const name of new Set([...a, ...b].flatMap((m) => [...m.keys()]))) {
     const [x, y] = [a, b].map((plays) => plays.map((m) => m.get(name)))
     if ([...x, ...y].every((v) => v?.kind === 'picture')) {
