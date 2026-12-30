@@ -1,4 +1,5 @@
 import 'orca'
+import type { PrSort } from './pr-sort'
 
 declare module 'orca' {
   /** One qualifier of a GitHub search, checked in src/pr-filters.ts. Several values: any of them. `@me` is the person. */
@@ -13,7 +14,7 @@ declare module 'orca' {
   export type PrFilterChange = { id: string; gone?: true; filter?: PrFilter; change?: Partial<Omit<PrFilter, 'id'>>; before?: string }
   /** The filters of a list: PRs of any in `show` (every open PR without one) that pass all in `narrow`. */
   export type PrFilterSet = { show: PrTerm[][]; narrow: PrTerm[][] }
-  /** A list's name: the search of its filters (`searchOf`). */
+  /** A list's name: its filter search and sort order. */
   export type PrListKey = string
   export type SidebarPr = {
     number: number
@@ -74,7 +75,7 @@ declare module 'orca' {
     }
     'prs.account': { input: {}; output: PrResult<string> }
     /** `hidden` projects are not read. `missing`: the kept list is fresh, so read only the projects it lacks. */
-    'prs.read': { input: { filters: PrFilterSet; account?: string; offset?: number; read?: number; hidden?: HiddenRepo[]; missing?: boolean }; output: PrResult<PrRead> }
+    'prs.read': { input: { filters: PrFilterSet; sort?: PrSort; account?: string; offset?: number; read?: number; hidden?: HiddenRepo[]; missing?: boolean }; output: PrResult<PrRead> }
     /** How many PRs each of these lists has, in every repository that is not hidden. */
     'prs.counts': { input: { account: string; lists: PrFilterSet[]; hidden?: HiddenRepo[] }; output: PrResult<number[]> }
     /** The person's words for what to add, change or delete, turned into changes by their agent. The filters carry the names on screen. */
@@ -83,7 +84,7 @@ declare module 'orca' {
       input: { account: string; query: string; read?: number; hidden?: HiddenRepo[]; page?: { section: 'open' | 'closed'; after: string } }
       output: PrResult<PrSearchPage>
     }
-    'prs.more': { input: { account: string; filters: PrFilterSet; key: string; after: string }; output: PrResult<PrProject> }
+    'prs.more': { input: { account: string; filters: PrFilterSet; sort?: PrSort; key: string; after: string }; output: PrResult<PrProject> }
     'prs.open': { input: { account: string; key: string; number: number; address?: true }; output: PrResult<string> }
     'prs.order': { input: {}; output: PrOrder }
     'prs.current': { input: {}; output: string | null }

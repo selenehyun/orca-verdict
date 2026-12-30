@@ -26,6 +26,38 @@ async function choose(view: { settled(): Promise<unknown> }, name: Seeded) {
   await view.settled()
 }
 const button = (text: RegExp) => ({ type: 'Button', text })
+
+test('oldest opened starts at the first GitHub row and keeps that order on the next page', async () => {
+  const worker = await mountWorker({ default: orca => {
+    sidebarRequests(orca, async () => {}, {
+      localAccount: async () => 'dev',
+      remotes: async () => 'origin https://github.com/example/web (fetch)',
+      gh: githubCom(async (_, stdin) => {
+        const { query, variables } = JSON.parse(stdin!)
+        const ordered = query.includes('field: CREATED_AT, direction: ASC')
+        const after = variables.after0
+        const number = ordered ? (after ? 2 : 1) : 40
+        const pullRequests = { totalCount: 40, nodes: [{ number, title: `PR ${number}` }],
+          pageInfo: { hasNextPage: !after, endCursor: !after ? 'page-2' : null } }
+        const data = { viewer: { login: 'dev' }, r0: { pullRequests } }
+        return { code: 0, stdout: `HTTP/2.0 200 OK\nContent-Type: application/json\n\n${JSON.stringify({ data })}`, stderr: '' }
+      })
+    })
+  } }, { host: mockHost({ capabilities: ['workspace:read'], results: {
+    'project.list': { projects: [{ id: 'web', name: 'web', path: '/seed/web', hostId: 'local', kind: 'git' }], truncated: false }
+  } }) })
+  const filters = { show: [], narrow: [] }
+  try {
+    const first = await worker.request('prs.read', { filters, sort: 'created-asc', account: 'dev' })
+    assert.ok(first.ok)
+    const project = Object.values(first.value.list)[0]!.projects[0]!
+    assert.equal(project.count, 40)
+    assert.equal(project.rows[0]?.number, 1)
+    const next = await worker.request('prs.more', { filters, sort: 'created-asc', account: 'dev', key: project.key, after: project.next! })
+    assert.ok(next.ok)
+    assert.equal(next.value.rows[0]?.number, 2)
+  } finally { worker.deactivate() }
+})
 /** The row of filters above the list, as text. */
 const filterRow = () => JSON.stringify(nodes(now(), 'Row').find(row => nodes(row, 'IconButton').some(({ props }) => props.icon === 'filter')))
 

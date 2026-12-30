@@ -6,6 +6,7 @@ Severity names are not here: each review declares its own scale (`scale[].label`
 
 | Concept | en | ko | ja | zh | es | fr | pt |
 |---|---|---|---|---|---|---|---|
+| order of pull requests | Sort | 정렬 | 並べ替え | 排序 | Orden | Tri | Ordenação |
 | product name (never translated) | Verdict | Verdict | Verdict | Verdict | Verdict | Verdict | Verdict |
 | saved answer attached to dragged code | Explanation | 설명 | 説明 | 解释 | explicación | explication | explicação |
 | finding | finding | 지적 | 指摘 | 意见 | observación | remarque | apontamento |
