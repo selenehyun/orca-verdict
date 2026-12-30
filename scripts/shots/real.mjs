@@ -19312,6 +19312,14 @@ if (process.argv[5] === 'gh') {
       await press(`${detail} > summary`)
       await agentWrite(2)
       assert.equal(await ev(`document.querySelector('${detail}').open`), false, 'the person folded the comment')
+      await conversation(true)
+      const listed = `.conv-item[data-id="${open.slice(5)}"] .gh-c > details`
+      await wait(`document.querySelector('${listed}:not([open])')`)
+      await ev(`document.querySelector('${listed} > summary').click()`)
+      await wait(`document.querySelector('${listed}[open]')`)
+      await agentWrite(3)
+      assert.equal(await ev(`document.querySelector('${detail}').open`), false, 'opening the comment in the list keeps the code comment folded after an agent write')
+      await ev(`document.querySelector('[data-anchor="tab.findings"]').click()`)
       await ev(`(() => { const r = JSON.parse(window.__text); r.notes = []; window.__replace(JSON.stringify(r)); delete window.__gh.threads().find(t => 'ght-' + t.id === '${open.slice(1)}').comments[0].hidden; document.querySelector('[data-anchor="btn.ghRefresh"]').click() })()`)
       await wait(`!document.querySelector('${detail}')`)
     }

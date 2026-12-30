@@ -36,7 +36,7 @@ function Comment({ c, readOnly, short, names, end, wide }: { c: GhComment; readO
   const own = !readOnly && (c.viewerCanUpdate || c.viewerCanDelete)
   const key = `edit:${c.id}`
   const isEditing = !readOnly && on.editing === c.id
-  const disclosure = `hidden-comment:${on.scope}:${c.id}`
+  const disclosure = `hidden-comment:${on.scope}:${short ? 'list:' : ''}${c.id}`
   const hidden = detailsState(disclosure, c.hidden)
   const words = () => markdown(c.body, { cardId: `comment:${c.id}`, compact: short })
   const said = () => short ? <Cut c={c} words={words()} /> : words()
