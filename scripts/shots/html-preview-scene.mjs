@@ -132,7 +132,11 @@ const triesPage = (O, mine, last) => `<!doctype html><head><link rel="preconnect
     if (window.ran || barred().length) got[name] = [window.ran, ...barred()]
   }
   addEventListener('securitypolicyviolation', (e) => e.effectiveDirective === 'form-action' && parent.postMessage({ refused: 'form' }, '*'))
-  for (let i = 0; i < 5000; i++) parent.postMessage({ blocked: 'flood ' + i }, '*')
+  addEventListener('message', (e) => {
+    if (e.source !== parent || e.data !== 'flood') return
+    for (let i = 0; i < 5000; i++) parent.postMessage({ blocked: 'flood ' + i }, '*')
+    parent.postMessage({ flooded: true }, '*')
+  })
   setTimeout(() => { parent.postMessage({ got, ran: window.ran }, '*'); ${last} }, 800)
 </script></body>`
 
@@ -148,7 +152,7 @@ function worker(files, libraries, sketch, BASE) {
   Object.assign(window, { __asked: [], __said: [], __parts: [], __ended: 0, __readers: [], __stops: [], __stopped: 0, __most: 0, __gate: undefined })
   let now = 0
   const allowed = new Set()
-  addEventListener('message', (e) => { if (e.data?.at) window.__at = e.data.at; if (['got', 'total', 'refused', 'reached', 'sketch'].some((x) => e.data?.[x] !== undefined)) window.__said.push(e.data) })
+  addEventListener('message', (e) => { if (e.data?.at) window.__at = e.data.at; if (['got', 'total', 'refused', 'reached', 'sketch', 'flooded'].some((x) => e.data?.[x] !== undefined)) window.__said.push(e.data) })
   const base64 = (text) => btoa(String.fromCharCode(...new TextEncoder().encode(text)))
   /** An answer that waits while the scene holds the gate, and is counted among those that wait. */
   const answer = async (what, make) => {
@@ -260,7 +264,8 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name, liste
   const frame = `${at('checkout.html')} iframe`
   const text = (selector) => ev(`${query(selector)}?.innerText.replace(/\\s+/g, ' ').trim()`)
   const place = (what) => wait(`window.__at?.${what}`)
-  const last = (what) => ev(`window.__said.filter((x) => x.${what} !== undefined).at(-1)?.${what}`)
+  const newest = (what) => `window.__said.filter((x) => x.${what} !== undefined).at(-1)?.${what}`
+  const last = (what) => ev(newest(what))
   const total = () => last('total')
   /** A press at a place in a page, from the top left of its frame. */
   const inside = async ([x, y], of = frame) => {
@@ -310,7 +315,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name, liste
   const [read, tall] = [await y(), await ev(`${query(at('checkout.html'))}.offsetHeight`)]
   await gate(false)
   await wait(query(frame))
-  await wait('window.__said.length')
+  await wait(`${newest('total')} === 48`)
   await sleep(300)
   assert.ok(await ev('document.querySelector(".diff").scrollTop') > 0)
   assert.ok(await ev(`${query(at('checkout.html'))}.offsetHeight`) > tall + 300, 'the page is taller than what was there')
@@ -382,7 +387,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name, liste
     await inside(await place('code'))
     await cdp('Input.insertText', { text: 'SPRING' })
     await inside(await place('apply'))
-    await wait('window.__said.at(-1).total < 48')
+    await wait(`${newest('total')} < 48`)
     assert.equal(Math.round(await total() * 100), 4320)
     const said = await ev('window.__said.length')
     await ev('window.__on.theme.forEach((fn) => fn())')
@@ -396,7 +401,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name, liste
     await inside(await place('code'), '.wide iframe')
     await cdp('Input.insertText', { text: '!' })
     await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' })
-    await wait('window.__said.at(-1).total === 48') // what was typed before is still there: SPRING! is no code
+    await wait(`${newest('total')} === 48`) // what was typed before is still there: SPRING! is no code
     await shot('wide-one')
     await press('[data-anchor="wide.close"]')
     await wait(`!document.querySelector('.wide iframe')`)
@@ -465,7 +470,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name, liste
   assert.equal(await ev(`!!${query(`${at('receipt.html')} .file-preview .segmented`)}`), false)
   await sleep(500)
   await inside([50, 122], `${at('receipt.html')} iframe`)
-  await wait('window.__said.at(-1).total > 400')
+  await wait(`${newest('total')} > 400`)
   assert.deepEqual(await wait('window.__said.find((x) => x.reached)?.reached'), [], 'a press opens no window and moves no tab')
   await show('receipt.html', 'code')
 
@@ -504,20 +509,23 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name, liste
   await show('heavy.html', 'code')
 
   // Every way out. The page itself says what it could do; the servers and the UDP port say what arrived.
+  const triesFrame = query(`${at('tries.html')} iframe`)
   await show('tries.html', 'preview')
   const tried = await wait('window.__said.find((x) => x.got)')
   assert.deepEqual(tried, { got: { static: [] }, ran: 0 })
   if (!wide) await wait('window.__said.some((x) => x.refused)')
   else { // it went to another address: the browser's own page about that is not shown, and the page can be started again
     // Leave once on command, so the restarted document stays long enough to report that it ran.
-    const frame = query(`${at('tries.html')} iframe`)
-    await ev(`${frame}.contentWindow.postMessage('leave', '*')`)
+    await ev(`${triesFrame}.contentWindow.postMessage('leave', '*')`)
     await wait(`${query(`${at('tries.html')} .page-frames [role="alert"]`)} && !${query(`${at('tries.html')} iframe`)}`)
     await shot('left')
     const reports = await ev('window.__said.filter((x) => x.got).length')
     await press(`${at('tries.html')} .page-frames .link`)
-    await wait(`${frame} && window.__said.filter((x) => x.got).length > ${reports}`)
+    await wait(`${triesFrame} && window.__said.filter((x) => x.got).length > ${reports}`)
   }
+  // Let the browser's own refusals arrive before testing the bound on extra messages.
+  await ev(`${triesFrame}.contentWindow.postMessage('flood', '*')`)
+  await wait('window.__said.some((x) => x.flooded)')
   await sleep(1000)
   // One is known: a page that sends itself to another address. Chrome opens an empty connection to it before it asks the policy whether the frame
   // may go there, and no request follows (`moved /…` would be one). docs/reference.md says so.
