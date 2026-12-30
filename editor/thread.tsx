@@ -8,7 +8,7 @@ import { textTag } from '../src/format'
 import { nameOf } from '../src/merge'
 import { t, text as textOf } from '../src/i18n'
 import { Cut, markEntry, wideId } from './conversation'
-import { active, askBoxes, avatarEl, busy, cards, checkCheckout, checkoutFailure, choose, desk, draftOf, editComment, focusAnchor, focusKey, fullTime, ghMark, hasCheckout, host, hover, keepFolded, lineLabel, load, loadSource, markdown, markdownSummary, nowAt, openResolved, picked, placementOf, r, remote, replyTurn, reveal, showBox, stateLabel, takesMore, threadContext, threads, write } from './github'
+import { active, askBoxes, avatarEl, busy, cards, checkCheckout, checkoutFailure, choose, desk, detailsState, draftOf, editComment, focusAnchor, focusKey, fullTime, ghMark, hasCheckout, host, hover, keepFolded, lineLabel, load, loadSource, markdown, markdownSummary, nowAt, openResolved, picked, placementOf, r, remote, replyTurn, reveal, showBox, stateLabel, takesMore, threadContext, threads, write } from './github'
 import { FoldArrow, Icon } from './icons'
 import { apart } from './review-root'
 import { Btn, BusyBtn, Own, type ReactElement, type ReactNode, TextBox } from './ui'
@@ -36,6 +36,8 @@ function Comment({ c, readOnly, short, names, end, wide }: { c: GhComment; readO
   const own = !readOnly && (c.viewerCanUpdate || c.viewerCanDelete)
   const key = `edit:${c.id}`
   const isEditing = !readOnly && on.editing === c.id
+  const disclosure = `hidden-comment:${on.scope}:${c.id}`
+  const hidden = detailsState(disclosure, c.hidden)
   const words = () => markdown(c.body, { cardId: `comment:${c.id}`, compact: short })
   const said = () => short ? <Cut c={c} words={words()} /> : words()
   // What an edit or a delete goes by: the comment as this card shows it.
@@ -111,7 +113,7 @@ function Comment({ c, readOnly, short, names, end, wide }: { c: GhComment; readO
             <Btn className="btn sm" onClick={() => { desk.editing = undefined; desk.drafts.delete(key); host.render() }}>{t('action.cancel')}</Btn>
           </div>
         </div>
-      ) : c.hidden !== undefined ? <details><summary><FoldArrow />{t('gh.hidden', { reason: c.hidden.toLowerCase() || '–' })}</summary>{words()}</details> : said()}
+      ) : c.hidden !== undefined ? <details {...hidden}><summary data-anchor={disclosure}><FoldArrow />{t('gh.hidden', { reason: c.hidden.toLowerCase() || '–' })}</summary>{words()}</details> : said()}
     </>
   )
 }

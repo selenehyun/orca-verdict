@@ -355,6 +355,18 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name, narro
   await capture('open')
   await ev(`${said}.click()`)
   await wait(`document.querySelectorAll('${box} .gh-c').length === 2 && ${said}.ariaExpanded === 'true'`)
+  if (!process.env.TRACE) {
+    await ev(`(() => {
+      const r = JSON.parse(window.__text)
+      r.notes.push({ id: 'history-agent-note', file: '${path}', line: 5, text: 'Agent history note', at: '2026-12-30T00:00:00Z' })
+      window.__historyBeforeWrite = document.querySelector('${box}')
+      ${said}.focus()
+      window.__replace(JSON.stringify(r))
+    })()`)
+    await wait(`document.querySelector('.diff').textContent.includes('Agent history note')`)
+    assert.equal(await ev(`window.__historyBeforeWrite === document.querySelector('${box}') && ${said}.ariaExpanded === 'true'`), true, 'an agent write keeps line history and its expanded comments')
+    await wait(`document.activeElement === ${said}`)
+  }
   await into(said)
   await capture('comments')
   assert.deepEqual(await ev(`(() => { const b = document.querySelector('${box}'), { right } = b.getBoundingClientRect(); return [...b.querySelectorAll('button')].filter((x) => x.getBoundingClientRect().right > Math.min(right, innerWidth)).map((x) => x.ariaLabel ?? x.textContent) })()`), [], 'no button is cut at the side')
