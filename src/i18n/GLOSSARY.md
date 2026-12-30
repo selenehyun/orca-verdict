@@ -84,6 +84,8 @@ Severity names are not here: each review declares its own scale (`scale[].label`
 | resolve / unresolve a thread | Resolve / Reopen | 해결 / 해결 취소 | 解決 / 解決を取り消す | 解决 / 取消解决 | Resolver / Reabrir | Résoudre / Rouvrir | Resolver / Reabrir |
 | outdated thread (its line is gone) | Outdated | 이전 코드 | 古いコード | 已过时 | Desactualizados | Obsolètes | Desatualizadas |
 | GitHub Viewed (the "seen file" check when a PR is linked) / changed since | Viewed / Changed since | 확인 / 확인 후 변경됨 | 確認済み / 確認後に変更あり | 已查看 / 查看后有改动 | Visto / Cambió tras verlo | Vu / Modifié depuis | Visto / Mudou desde então |
+| all changed file sections | Expand all files / Collapse all files | 모든 파일 펼치기 / 모든 파일 접기 | すべてのファイルを展開 / すべてのファイルを折りたたむ | 展开所有文件 / 折叠所有文件 | Expandir todos los archivos / Plegar todos los archivos | Déplier tous les fichiers / Replier tous les fichiers | Expandir todos os arquivos / Recolher todos os arquivos |
+| why a file section is folded | Automatically folded / Viewed on GitHub / Folded by you | 자동으로 접힘 / GitHub에서 확인함 / 직접 접음 | 自動で折りたたみ / GitHub で確認済み / 手動で折りたたみ | 自动折叠 / 已在 GitHub 查看 / 手动折叠 | Plegado automático / Visto en GitHub / Plegado manual | Replié automatiquement / Vu sur GitHub / Replié manuellement | Recolhido automaticamente / Visto no GitHub / Recolhido manualmente |
 | open the tab listing changed files | Open the Files tab | 파일 탭 열기 | ファイルタブを開く | 打开“文件”选项卡 | Abrir la pestaña Archivos | Ouvrir l’onglet Fichiers | Abrir a aba Arquivos |
 | agent session (the one questions go to) | Open agent | 에이전트 열기 | エージェントを開く | 打开智能体 | Abrir agente | Ouvrir l'agent | Abrir agente |
 | closed PR group | Closed PRs | 닫힌 PR | 閉じたPR | 已关闭的 PR | PR cerradas | PR fermées | PRs fechadas |

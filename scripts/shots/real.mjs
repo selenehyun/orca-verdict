@@ -18455,6 +18455,52 @@ if (process.argv[5] === 'gh') {
     process.exit(0)
     }
   }
+  if (scene === 'file-fold-all') {
+    const assert = (await import('node:assert/strict')).default
+    const wait = async (expr) => {
+      for (let i = 0; i < 120; i++) {
+        if (await ev(expr)) return
+        await sleep(50)
+      }
+      assert.fail(expr)
+    }
+    const section = (n) => `.file[aria-label="src/widget-${String(n).padStart(2, '0')}.tsx"]`
+    const viewed = `${section(1)} .gh-viewed input`
+    const find = (sel) => `document.querySelector(${JSON.stringify(sel)})`
+    const press = (sel) => ev(`${find(sel)}.click()`)
+    const reason = (n) => ev(`${find(section(n) + ' [data-fold-reason]')}?.dataset.foldReason ?? null`)
+    const folded = () => ev("document.querySelectorAll('.file.collapsed').length")
+    const tab = (id) => `[data-anchor="tab.${id}"]`
+    const toggle = '[data-anchor="file-fold-all"]'
+
+    await wait(`document.querySelectorAll('.file').length === 61 && ${find(viewed)}?.checked`)
+    await press(tab('files'))
+    await shot('file-fold-all-initial')
+    assert.deepEqual(await Promise.all([reason(0), reason(1), reason(60)]), [null, 'viewed', 'automatic'])
+    await press(section(0) + ' .name')
+    assert.equal(await reason(0), 'manual')
+    await press(tab('conversation'))
+    await shot('file-fold-all-mixed')
+    await press(toggle)
+    assert.equal(await folded(), 0)
+    assert.equal(await ev("document.querySelectorAll('[data-fold-reason]').length"), 0)
+    assert.equal(await ev(`${find(viewed)}.checked`), true)
+    await press(tab('files'))
+    assert.equal(await folded(), 0, 'the file tab keeps manual opens over the limit')
+    await shot('file-fold-all-open')
+    await press(toggle)
+    assert.equal(await folded(), 61)
+    assert.equal(await reason(1), 'manual', 'the manual reason takes priority over Viewed')
+    assert.equal(await ev(`${find(viewed)}.checked`), true)
+    await wait(`Object.values(JSON.parse(sessionStorage.getItem('mem') ?? '{}')).some((v) =>
+      Object.values(v?.folds ?? {}).filter((fold) => /^.f:/.test(fold)).length === 61)`)
+    await cdp('Page.reload')
+    await wait(`document.querySelectorAll('.file.collapsed').length === 61 && ${find(viewed)}?.checked`)
+    assert.equal(await reason(60), 'manual')
+    await shot('file-fold-all-closed')
+    console.log('PASS file-fold-all')
+    process.exit(0)
+  }
   if (scene === 'viewed-fold') {
     // GH=remote PERSIST=1 LOCAL=viewed ... thread-scroll: the PR cases. PERSIST=1 ... sample: a review without a PR.
     // Every case starts from a fresh load and runs, so one failure does not hide the next.
