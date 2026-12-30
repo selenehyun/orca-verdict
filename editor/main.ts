@@ -14,7 +14,7 @@ import type { AnchorRef } from '../src/cursor/cue'
 import { invite } from './invite'
 import { mountReviewOrder } from './order'
 import type { FeatureGuide } from '../src/guide'
-import { mountGuide } from './guide'
+import { mountGuide, movedGuideRect, type GuideChoice, type GuideTarget } from './guide'
 import { inviteRoom, mountPanel } from './panel/panel'
 import { announce, announceDrawn, awayDue, behaviorId, type BehaviorPlace, closeCodeQuestion, closeOpenForm, focusAnchor, focusSoon, keepOn, mountGithub, tickCommentTimes, refreshWelcomeKeys } from './github'
 import { mountSkills } from './skills'
@@ -27,7 +27,7 @@ import { ReviewLoadError } from './launcher'
 import { drawWindow, dropWindow, windowDialog } from './window'
 import { onFrame, onFull, PIECE, bindSettles, frameRequest, ofTab, pendingActions, sent, tab, waits, whole, why, store } from './pending'
 import { lookAgain } from './make-screens'
-import { showMoves } from './moved'
+import { endsIn, labelId as moveLabelId, showMoves } from './moved'
 import { css, featureGuideCss, reviewOrderCss } from './style'
 import { type Action as KeyAction, actionOf, coded, codeOf, isKeySetting, type Key, locale, setKeys, setLocale, t, text as textOf } from '../src/i18n'
 import { acceptDiskUpdate, adoptKept, diskTags, draftSlot, readDrafts, giveBack, held, merged as mergedWith, mergedHere, mergesFor, recallSubmission, revertToDisk, sameAsShown, start, submitting, withSubmission } from './sync'
@@ -42,13 +42,14 @@ import { type FormKind, KINDS } from '../src/form-spans'
 import { foldAgain, hiddenLines, hiddenMoves, openForm, shownFile, standIns } from './forms'
 import { addLive, askLive, cachedFileText, fixPending, focusCurrent, costKey, keepRemovedAgentQuestions, hasStop, layoutWalk, leaveReview, leaveWalk, delta, pendingAgentRequests, questionOf, dropFailedChecks, gh, listenExplain, live, type Live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, stopKey, stopNow, trailFile, walk, openAnswerWalk, readCitation, walkAtShownStop, walkFinding, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
 import { drawRest, drawSeen, redrawFile, undrawn } from './diff'
+import { gapsOf } from '../src/gaps'
 import { ofEdge, showGaps } from './gaps'
 import { fileViews, previewReview, showFileCode } from './preview'
 import { modKey } from '../src/cursor/geometry'
 import { commitTab, drawTab, wireCommitTab } from './commit-tab'
 import { followHistory, type LeftHistory, reopenHistory, wireHistory } from './line-history'
 import { hideNote } from './line-note'
-import { hideTypeHover, jumpToMoved, seedSharedEnabled, wireSymbols } from './symbols'
+import { definitionGuideRect, definitionGuideSpot, requestDefinitionGuide, hideTypeHover, jumpToMoved, seedSharedEnabled, wireSymbols } from './symbols'
 import { appearDialog } from './appear'
 import { wireTips } from './tip'
 import { orcaCss } from '../vendor/orca-ui/orca-ui.js'
@@ -476,6 +477,7 @@ export function glideTo(place: () => number | undefined, arriving: () => void, d
     }
   }
   requestAnimationFrame(step)
+  return { signal: taken.signal, cancel: () => { if (!taken.signal.aborted) end() } }
 }
 /** A regular jump keeps its existing behavior within one diff pane or with reduced motion. */
 export function glideFar(place: () => number | undefined, mark?: () => void, done?: () => void, estimate = place) {
@@ -1684,6 +1686,65 @@ const guide = mountGuide(guideSlot, {
   writing: () => !!cursor && (keyMode() !== 'none' || writing() || !!composing || hub.composing() || !!document.activeElement?.matches('input:not(.inputarea), [contenteditable="true"]')),
   selection: () => selHere() || !!document.getSelection()?.toString()
 })
+
+function replayGuideTarget(choice: GuideChoice): GuideTarget | undefined {
+  if (!review || choice === 'first') return
+  const anchor = (id: string) => document.querySelector<HTMLElement>(`[data-anchor="${CSS.escape(id)}"]`)
+  if (choice === 'map') {
+    if (readingOrder.guideTarget(true)) return { rect: () => readingOrder.guideTarget(true)?.getBoundingClientRect() }
+    return
+  }
+  if (choice === 'pending') {
+    if (hub.loadedPr()?.pending?.count && anchor('btn.ghSubmit')) return { rect: () => anchor('btn.ghSubmit')?.getBoundingClientRect() }
+    return
+  }
+  const code = (path: string, side: 'old' | 'new', line: number, rect: GuideTarget['rect']): GuideTarget => ({
+    rect,
+    reveal(done) {
+      openLine(path, side, line)
+      if (undrawn.has(path)) redrawFile(path)
+      const ref = { kind: 'lines' as const, path, side, line, endLine: line }
+      ensureTarget(ref)
+      const flight = glideTo(() => {
+        const at = rect()
+        // A far gap is drawn only when its file comes near the viewport.
+        const top = at?.height ? (at.top + at.bottom) / 2 : lineAt(ref, true)?.top()
+        if (top !== undefined) return diffEl.scrollTop + top - (diffEl.getBoundingClientRect().top + diffEl.clientHeight / 2)
+      }, () => {})
+      flight.signal.addEventListener('abort', done, { once: true })
+      return flight.cancel
+    }
+  })
+  const files = filesShown(review)
+  if (choice === 'definition') {
+    const spot = definitionGuideSpot()
+    if (spot && files.some((file) => file.path === spot.path)) {
+      return code(spot.path, spot.ref === 'base' ? 'old' : 'new', spot.line, () => definitionGuideRect(spot))
+    }
+    return
+  }
+  for (const file of files) {
+    if (choice === 'moved') {
+      const end = endsIn(file.path).find((end) => end.side === 'new')
+      if (end) return code(file.path, end.side, end.at.start, () => movedGuideRect(anchor(moveLabelId(end.side, end.at))))
+    } else if (file.hunks) {
+      const gaps = gapsOf(file.hunks)
+      const k = gaps.findIndex(Boolean)
+      const gap = gaps[k]
+      if (gap) {
+        const side = fileStatus(file) === 'deleted' ? 'old' : 'new'
+        return code(file.path, side, gap[side] + gap.size, () => {
+          const bar = anchor(`gap.${file.path}.${k}.bottom`)
+          if (bar?.checkVisibility({ visibilityProperty: true })) {
+            const r = bar.getBoundingClientRect()
+            return new DOMRect(r.right - 20, r.top, 20, r.height)
+          }
+          return anchor(`gap.${file.path}.${k}.all`)?.getBoundingClientRect()
+        })
+      }
+    }
+  }
+}
 
 // ---- coming back to the tab ----
 // Orca mounts only the shown file tab's editor, so switching tabs drops this frame and coming back is a fresh
@@ -3787,7 +3848,12 @@ cursor = mountCursor({
   orderModeChanged: render,
   guideVisible: guide.visible,
   guideChanged: guide.schedule,
-  openGuide: guide.replay,
+  openGuide: () => guide.replay(),
+  guideAvailable: (choice) => {
+    if (choice === 'definition') requestDefinitionGuide()
+    return choice === 'first' ? !!review : !!replayGuideTarget(choice)
+  },
+  reopenGuide: (choice, focus) => guide.replay(choice, replayGuideTarget(choice), focus),
   guideStep: guide.step,
   review: () => review,
   cachedFileText,

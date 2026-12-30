@@ -21,7 +21,13 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
   }
   const capture = async (stage) => writeFileSync(join(OUT, `formatting-${name}-${stage}.png`), Buffer.from((await cdp('Page.captureScreenshot', { format: 'png' })).data, 'base64'))
   await cdp('Emulation.setFocusEmulationEnabled', { enabled: true })
-  if (await ev('innerWidth < 600')) await wait(`(() => { const list = document.querySelector('header .icon-btn[aria-expanded]'); if (list?.ariaExpanded === 'true') list.click(); return list?.ariaExpanded === 'false' })()`)
+  if (await ev('innerWidth < 600')) {
+    await wait(`document.querySelector('section.file .view-line') &&
+      (${process.argv[6] === 'again'} || // there the bind is held, and the look for an agent waits for it
+        document.querySelector('[data-anchor="header.agent"]:not([aria-disabled="true"])') && !document.querySelector('.starting'))`)
+    await ev(`document.querySelector('header .icon-btn[aria-expanded="true"]')?.click()`)
+    await wait(`document.querySelector('header .icon-btn[aria-expanded="false"]')`)
+  }
   /** Each row of a file: its text, and whether it lies whole in the file's box, on one line, open to a screen reader. */
   const rows = (path) => ev(`[...[...document.querySelectorAll('section.file')].find((x) => x.ariaLabel === '${path}').querySelectorAll('button.form-row')].filter((b) => b.checkVisibility({ visibilityProperty: true })).map((b) => {
     const at = b.getBoundingClientRect(), host = b.closest('.host').getBoundingClientRect()
@@ -357,6 +363,7 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
     const y = await wait(`${row}?.getBoundingClientRect().top`)
     const note = inFile('[role="alert"]'), retry = inFile('[role="alert"] .link')
     await wait(`${retry}?.checkVisibility()`, 175)
+    await sleep(50) // The code follows the taller header in the page's next frame, which a record's clock has still to run.
     assert.ok(await ev(`[${note}, ${retry}].every(el => {
       const main = document.querySelector('main.diff').getBoundingClientRect(), r = el.getBoundingClientRect()
       return r.width > 0 && r.height > 0 && r.top >= main.top && r.bottom <= main.bottom && r.left >= main.left && r.right <= main.right
@@ -480,7 +487,9 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
   await wait(`document.querySelector('${call}')`)
   await sleep(500)
   const below = await point('const sent', true)
-  await drag(await point('export async function send'), below)
+  const select = async () => drag(await point('export async function send'), below)
+  // Keep the priming click and the drag on the same clock as when played without the recorder.
+  await (cdp.together?.('select across the folded row', select) ?? select())
   await expanded(call, true)
   await wait(`document.querySelector('.gh-sel button[aria-keyshortcuts="?"]')?.checkVisibility()`)
   await sleep(700)

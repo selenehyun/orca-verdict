@@ -17,7 +17,7 @@ export async function scene({ ev, cdp, key, sleep, OUT, logs, name }) {
     await capture('timeout')
     throw new Error(`Timed out: ${expr}\nasked: ${await ev('JSON.stringify(__asked.map((x) => x.input))')}\n${logs.join('\n')}`)
   }
-  await answering({ ev, sleep, wait, logs, head, base })
+  await answering({ ev, wait, logs, head, base })
   await cdp('Emulation.setFocusEmulationEnabled', { enabled: true })
   const texts = `[...document.querySelectorAll('.reach-note')].filter((x) => x.checkVisibility({ visibilityProperty: true })).map((x) => x.textContent)`
   const places = () => ev(`[...document.querySelectorAll('.host .view-line, .file-head')].filter((x) => x.checkVisibility()).map((x) => { const b = x.getBoundingClientRect(); return [x.textContent.slice(0, 40), Math.round(b.top * 10), Math.round(b.height * 10)].join('|') }).sort()`)

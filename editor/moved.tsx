@@ -184,7 +184,7 @@ export function copyCodeOnly(ed: monaco.editor.ICodeEditor) {
   Object.defineProperty(service, 'writeText', { value: async (text: string, type?: string) => { if (!text || withoutTitles(text)) await write(withoutTitles(text), type) } })
 }
 
-const labelId = (side: End['side'], at: MoveEnd) => `moved.${side}.${at.path}:${at.start}`
+export const labelId = (side: End['side'], at: MoveEnd) => `moved.${side}.${at.path}:${at.start}`
 /** Lucide's icons (ISC). */
 const icon = (d: string) => <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d} /></svg>
 const UNFOLD = 'M12 22v-6M12 8V2M4 12H2M10 12H8M16 12h-2M22 12h-2M15 19l-3 3-3-3M15 5l-3-3-3 3', FOLD = 'M12 22v-6m0-8V2M4 12H2m8 0H8m8 0h-2m8 0h-2m-5 7-3-3-3 3m6-14-3 3-3-3'

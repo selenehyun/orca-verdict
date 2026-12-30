@@ -191,7 +191,7 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 ## Feature guides
 
 - **Drawn by:** React in the review root (`editor/guide.tsx`). The map card anchors to **Expand map**, stays beside it on scroll, and waits while the first guide, another cue, a dialog or an input is active. The first guide points to the list, visible changed code, and the submit or finish button. Feature cards use the same slot and anchor to the pending review button, the original place of moved code, a skipped-line edge, or the name whose type box closed.
-- **Keys and focus:** H replays the first guide. Next advances it. Esc closes a visible card and stops there. The card leaves focus, scroll and the cursor in place. Its text is announced once.
+- **Keys and focus:** H replays the first guide. Next advances it. Esc closes a visible card and stops there. Automatic cards leave focus, scroll and the cursor in place. View settings → Guides can reopen a card and go to its target. Closing a card from that list returns focus to the settings button. Its text is announced once.
 - **Kept:** `guides` in `orca.storage`. The worker serializes claims across review tabs and saves a claim before a card can appear.
 - **Scenes:** `first-guide`, `guide-card`.
 

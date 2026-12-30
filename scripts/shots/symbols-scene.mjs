@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { setTimeout as pause } from 'node:timers/promises'
 import { Finder, take } from '../../src/symbols-thread.mjs'
 import { base, head, review } from './symbols.js'
 
@@ -161,7 +162,10 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
     window.__handlers['file.read'] = async ({ ref, path }) => ({ text: files[ref[0]][path] })
     window.__handlers['symbols.find'] = (input) => new Promise((done) => {
       __asked.push(input)
+      const engine = Promise.withResolvers()
+      window.__trace?.outside?.(engine.promise)
       __answers[__asked.length - 1] = async ({ answer, rows }) => {
+        engine.resolve()
         if (window.__hold) await new Promise((go) => { window.__go = go })
         const send = () => { for (const batch of rows) for (const tell of __pon['symbols.live']) tell({ id: input.id, ...batch }) }
         if (window.__late) return done(answer), setTimeout(send, 100)
@@ -184,7 +188,7 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
   const serve = (async () => {
     for (;;) {
       const input = await ev(`__asked[${answered}]`)
-      if (!input) { await sleep(30); continue }
+      if (!input) { await pause(30); continue } // not the scene's wait, which moves the clock of a record (TRACE)
       const n = answered++
       if (worker) {
         const from = input.where.ref[0]
@@ -252,7 +256,13 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
   })()`)
   const onName = async (word) => { for (let i = 0; i < 60; i++) { if (await caret() === word) return; await sleep(50) } assert.fail(`the keyboard is on ${await caret()}, not ${word}`) }
   await cdp('Emulation.setFocusEmulationEnabled', { enabled: true })
-  if (await ev('innerWidth < 600')) await wait(`(() => { const list = document.querySelector('header .icon-btn[aria-expanded]'); if (list?.ariaExpanded === 'true') list.click(); return list?.ariaExpanded === 'false' })()`)
+  if (await ev('innerWidth < 600')) {
+    const list = `document.querySelector('header .icon-btn[aria-expanded]')`
+    // Pressed once: in the wait itself, each look would be a step of its own in a record (TRACE), as many as the page is slow.
+    await wait(`!!${list}`)
+    if (await ev(`${list}.ariaExpanded === 'true'`)) await ev(`${list}.click()`)
+    await wait(`${list}?.ariaExpanded === 'false'`)
+  }
   await at('taxFor(cart.region)', 'taxFor')
   await sleep(500)
 
