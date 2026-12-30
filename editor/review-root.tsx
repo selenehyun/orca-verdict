@@ -19,7 +19,7 @@ export const broke = (node: ReactElement) => threw.has(node)
 class Slot extends Component<{ node: ReactNode }, { node: ReactNode; given: ReactNode; failed: boolean }> {
   state = { node: this.props.node, given: this.props.node, failed: false }
   static getDerivedStateFromError() { return { failed: true } }
-  componentDidCatch() { threw.add(this.props.node as object) }
+  componentDidCatch() { threw.add(this.state.node as object) }
   static getDerivedStateFromProps({ node }: { node: ReactNode }, { given }: { given: ReactNode }) { return node === given ? null : { node, given: node, failed: false } }
   render() { return this.state.failed ? null : this.state.node }
 }
