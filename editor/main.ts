@@ -1812,13 +1812,16 @@ for (const type of ['keydown', 'click'] as const) addEventListener(type, (event)
   drawRest(true)
 }, { capture: true, passive: true })
 
+/** The room to scroll below the files, as the style has it. */
+export const roomNow = () => diffEl.style.getPropertyValue('--room')
+export const setRoom = (room: string) => diffEl.style.setProperty('--room', room)
 /** Makes room to scroll to `top` near the end of the diff as well. */
 export function roomBelow(top: number) {
   // A diff shorter than the pane gives the pane's height as its own, but not with this much below it.
-  if (diffEl.scrollHeight <= diffEl.clientHeight) diffEl.style.paddingBottom = `${top + diffEl.clientHeight}px`
-  const pad = Number.parseFloat(diffEl.style.paddingBottom) || 48
-  const needed = Math.max(48, top + diffEl.clientHeight - diffEl.scrollHeight + pad)
-  if (Math.abs(needed - pad) > 0.5) diffEl.style.paddingBottom = `${needed}px`
+  if (diffEl.scrollHeight <= diffEl.clientHeight) setRoom(`${top + diffEl.clientHeight}px`)
+  const room = Number.parseFloat(roomNow()) || 0
+  const needed = Math.max(0, top + diffEl.clientHeight - diffEl.scrollHeight + room)
+  if (Math.abs(needed - room) > 0.5) setRoom(`${needed}px`)
 }
 /** Before a redraw that folds or opens files: afterwards the first file on screen is put back where it was, by its head
  *  (which may be stuck to the top) when it is the one that folds. */
@@ -3062,7 +3065,7 @@ function show(result: ParseResult, same = false) {
   if (!same || came) askCame() // the same text is the tab's own edit, saved: a decision that came may be another one now
   if (another) {
     mapArrival = undefined
-    diffEl.style.paddingBottom = ''
+    setRoom('')
     if (prefsTimer) writePrefs()
     prefsKey = ''
     early.clear()
