@@ -12996,8 +12996,11 @@ if (process.argv[5] === 'gh') {
         const box = document.createElement('div')
         let height = 0
         window.__growing = true
+        // A move ends after a second at the latest. The page's clock stands still, so a slow computer's input comes during it too.
+        const now = performance.now()
+        performance.now = () => now
         const grow = () => {
-          if (!window.__growing) return box.remove()
+          if (!window.__growing) return (delete performance.now, box.remove())
           if (!box.isConnected) diff.append(box)
           box.style.height = ++height + 'px'
           requestAnimationFrame(grow)
