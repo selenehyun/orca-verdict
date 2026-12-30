@@ -482,16 +482,22 @@ export function sharedServerRelease(options: {
         enabled = false
         localPlan = undefined
         controller.abort()
-        if (action === 'cancel') await Promise.allSettled([running])
-        if (action === 'off') await locked(async () => {
+        if (action === 'cancel') {
+          await Promise.allSettled([running])
+          controller = new AbortController()
+          return status = { state: 'off' }
+        }
+        // A later Settings change can restore while this off is still saving.
+        controller = new AbortController()
+        status = { state: 'off' }
+        await locked(async () => {
           if (stillOff && !await stillOff()) return
           const state = await read()
           await save({ epoch: (state.epoch ?? 0) + 1 })
           if (!stillOff) await options.onDisabled?.()
           await clean({})
         })
-        controller = new AbortController()
-        return status = { state: 'off' }
+        return status
       }
       if (action === 'cancel-update') {
         updating?.abort()
