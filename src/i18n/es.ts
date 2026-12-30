@@ -1532,5 +1532,5 @@ export const es: Catalog = {
   'prs.previous': "Anterior",
   'prs.next': "Siguiente",
   'prs.truncated': "Orca devolvió solo parte de la lista de proyectos.",
-  'prs.searchLimit': "Aquí GitHub solo muestra las 1000 pull requests actualizadas más recientemente de cada proyecto.",
+  'prs.searchLimit': "GitHub solo muestra las primeras 1000 pull requests de cada proyecto en este orden.",
 }

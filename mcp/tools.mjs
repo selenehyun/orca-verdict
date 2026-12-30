@@ -1539,7 +1539,7 @@ var en = {
   "prs.previous": "Previous",
   "prs.next": "Next",
   "prs.truncated": "Orca returned only part of the project list.",
-  "prs.searchLimit": "GitHub lists only the 1,000 most recently updated pull requests per project here."
+  "prs.searchLimit": "GitHub lists only the first 1,000 pull requests per project in this order."
 };
 
 // src/i18n/es.ts
@@ -3063,7 +3063,7 @@ var es = {
   "prs.previous": "Anterior",
   "prs.next": "Siguiente",
   "prs.truncated": "Orca devolvi\xF3 solo parte de la lista de proyectos.",
-  "prs.searchLimit": "Aqu\xED GitHub solo muestra las 1000 pull requests actualizadas m\xE1s recientemente de cada proyecto."
+  "prs.searchLimit": "GitHub solo muestra las primeras 1000 pull requests de cada proyecto en este orden."
 };
 
 // src/i18n/fr.ts
@@ -4587,7 +4587,7 @@ var fr = {
   "prs.previous": "Pr\xE9c\xE9dent",
   "prs.next": "Suivant",
   "prs.truncated": "Orca n\u2019a renvoy\xE9 qu\u2019une partie des projets.",
-  "prs.searchLimit": "Ici, GitHub ne renvoie que les 1 000 pull requests mises \xE0 jour le plus r\xE9cemment par projet."
+  "prs.searchLimit": "GitHub affiche les 1 000 premi\xE8res pull requests par projet dans cet ordre."
 };
 
 // src/i18n/ja.ts
@@ -6111,7 +6111,7 @@ var ja = {
   "prs.previous": "\u524D\u3078",
   "prs.next": "\u6B21\u3078",
   "prs.truncated": "Orca \u304C\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u4E00\u89A7\u306E\u4E00\u90E8\u3060\u3051\u3092\u8FD4\u3057\u307E\u3057\u305F\u3002",
-  "prs.searchLimit": "\u3053\u3053\u3067\u306F\u3001GitHub \u306F\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u3054\u3068\u306B\u6700\u8FD1\u66F4\u65B0\u3055\u308C\u305F PR \u3092 1,000 \u4EF6\u307E\u3067\u3057\u304B\u8FD4\u3057\u307E\u305B\u3093\u3002"
+  "prs.searchLimit": "GitHub \u306F\u3053\u306E\u4E26\u3079\u66FF\u3048\u9806\u3067\u3001\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u3054\u3068\u306B\u5148\u982D\u306E PR \u3092 1,000 \u4EF6\u307E\u3067\u8868\u793A\u3057\u307E\u3059\u3002"
 };
 
 // src/i18n/ko.ts
@@ -7635,7 +7635,7 @@ var ko = {
   "prs.previous": "\uC774\uC804",
   "prs.next": "\uB2E4\uC74C",
   "prs.truncated": "Orca\uAC00 \uD504\uB85C\uC81D\uD2B8 \uBAA9\uB85D\uC758 \uC77C\uBD80\uB9CC \uBC18\uD658\uD588\uC5B4\uC694.",
-  "prs.searchLimit": "GitHub\uAC00 \uD504\uB85C\uC81D\uD2B8\uB9C8\uB2E4 \uCD5C\uADFC\uC5D0 \uC5C5\uB370\uC774\uD2B8\uB41C PR 1,000\uAC1C\uAE4C\uC9C0\uB9CC \uD45C\uC2DC\uD574\uC694."
+  "prs.searchLimit": "GitHub\uB294 \uC774 \uC815\uB82C \uC21C\uC11C\uC5D0\uC11C \uD504\uB85C\uC81D\uD2B8\uB9C8\uB2E4 \uC55E\uC758 PR 1,000\uAC1C\uAE4C\uC9C0\uB9CC \uD45C\uC2DC\uD574\uC694."
 };
 
 // src/i18n/pt.ts
@@ -9159,7 +9159,7 @@ var pt = {
   "prs.previous": "Anterior",
   "prs.next": "Pr\xF3ximo",
   "prs.truncated": "O Orca retornou apenas parte da lista de projetos.",
-  "prs.searchLimit": "Aqui, o GitHub retorna apenas os 1.000 pull requests atualizados mais recentemente de cada projeto."
+  "prs.searchLimit": "O GitHub mostra apenas os 1.000 primeiros pull requests de cada projeto nesta ordem."
 };
 
 // src/i18n/zh.ts
@@ -10683,7 +10683,7 @@ var zh = {
   "prs.previous": "\u4E0A\u4E00\u9875",
   "prs.next": "\u4E0B\u4E00\u9875",
   "prs.truncated": "Orca \u4EC5\u8FD4\u56DE\u4E86\u90E8\u5206\u9879\u76EE\u3002",
-  "prs.searchLimit": "GitHub \u5728\u6B64\u4EC5\u8FD4\u56DE\u6BCF\u4E2A\u9879\u76EE\u6700\u8FD1\u66F4\u65B0\u7684 1,000 \u4E2A PR\u3002"
+  "prs.searchLimit": "GitHub \u6309\u6B64\u987A\u5E8F\u4EC5\u663E\u793A\u6BCF\u4E2A\u9879\u76EE\u7684\u524D 1,000 \u4E2A PR\u3002"
 };
 
 // src/i18n.ts

@@ -835,7 +835,7 @@ function fitsPrAnswer(value: unknown, most = 500_000) {
   return values <= 9_900 && bytes <= most
 }
 
-/** A list as it is stored. Rows come newest first, so the oldest of each project are left out until it fits. */
+/** A list as it is stored. Drops the tail of each project until the leading rows in the chosen order fit. */
 function storedList(account: string, key: PrListKey, { page, offset }: Kept): StoredList | undefined {
   for (const most of [Infinity, 20, 10, 5, 2, 1, 0]) {
     const projects = page.projects.map(p => p.rows.length > most ? { ...p, rows: p.rows.slice(0, most), next: null } : p)
