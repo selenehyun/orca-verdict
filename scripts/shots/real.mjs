@@ -4041,9 +4041,43 @@ if (process.argv[5] === 'explanation-dot-stack') {
       assert.equal(actual.title, label)
       await click(...actual.point)
       await until(`document.querySelectorAll('.selection-mark-picker:popover-open .selection-mark-choice').length === ${count}`)
-      await key('Escape', 'Escape')
     }
+    const names = (await cdp('Accessibility.getFullAXTree')).nodes.filter((n) => !n.ignored &&
+      (n.name?.value === actual.label || n.name?.value?.startsWith('Saved ')))
+    writeFileSync(join(OUT, `explanation-dots-${count}.json`), JSON.stringify(names.map((n) => [n.role.value, n.name.value, n.description?.value])))
+    if (count > 1) await key('Escape', 'Escape')
   }
+  if (!process.env.TRACE) {
+    // A failed mark must leave its neighbour drawn. React commits the new marks before Monaco retires the old ones.
+    const neighbour = `${editor} .selection-mark-dot[data-line="6"]`
+    const replaceMarks = (first, second) => ev(`(() => {
+      const review = JSON.parse(window.__text)
+      const mark = review.selectionExplanations[0]
+      const text = review.files.find(f => f.path === mark.path).hunks.flatMap(h => h.lines).find(x => x.newNo === 6).text
+      review.selectionExplanations = [
+        { ...mark, summary: ${JSON.stringify(first)} },
+        { ...mark, id: 'neighbour', line: 6, endLine: 6, col: 1, endCol: 2, code: text[0], summary: ${JSON.stringify(second)} }
+      ]
+      window.__replace(JSON.stringify(review))
+    })()`)
+    await ev(`(() => {
+      const set = Element.prototype.setAttribute
+      window.__oldMark = document.querySelector('${mark}').closest('.selection-mark-gutter')
+      Element.prototype.setAttribute = function (key, value) {
+        if (key === 'title' && value === 'Seeded mark failure') throw new Error('seeded mark failure')
+        if (key === 'title' && value === 'Seeded neighbour') window.__paintedBeforeRemoval = window.__oldMark.isConnected
+        return set.call(this, key, value)
+      }
+      window.__restoreMarkDraw = () => { Element.prototype.setAttribute = set }
+    })()`)
+    await replaceMarks('Seeded mark failure', 'Seeded neighbour')
+    await until(`document.querySelector('${neighbour}')?.getAttribute('aria-label')?.endsWith('Seeded neighbour')`)
+    assert.equal(await ev('window.__paintedBeforeRemoval && !window.__oldMark.isConnected && !window.__oldMark.firstChild'), true, 'replacement drawn before the old mark is disconnected and released')
+    assert.equal(await ev(`!!document.querySelector('${mark}')`), false, 'only the failed mark is empty')
+    await ev('window.__restoreMarkDraw(); window.__on.theme.forEach(fn => fn())')
+    await until(`document.querySelector('${mark}')?.getAttribute('aria-label')?.endsWith('Seeded mark failure')`)
+  }
+
   // The keyboard on the code and on the dot, with a finding for C to fall back on.
   await ev(`(() => {
     const review = JSON.parse(window.__text)
@@ -13545,6 +13579,8 @@ if (process.argv[5] === 'gh') {
     await press(stack)
     await wait(`document.activeElement === document.querySelector('${picker} button')`)
     await shot('line-tools-picker')
+    await ev(`window.__pickerChoice = document.activeElement; window.__on.theme.forEach(fn => fn())`)
+    assert.equal(await ev(`window.__pickerChoice === document.activeElement && document.activeElement.matches('${picker} button')`), true, 'a page redraw keeps the open picker and its focused choice')
     const menu = await lineToolsSnapshot('line-tools-picker', `${stack}, ${picker}, ${picker} button`, [
       [null, 'Tab', 'Tab'], [null, 'Escape', 'Escape'], [stack, ' ', 'Space'], [null, 'Escape', 'Escape'],
       [stack, 'Enter', 'Enter'], [null, 'Escape', 'Escape'], [stack, 'F10', 'F10', 8]
@@ -13568,6 +13604,13 @@ if (process.argv[5] === 'gh') {
     const buttons = '.gh-sel button', ask = `${buttons}[aria-keyshortcuts="?"]`
     await wait(`!!document.querySelector('${ask}')?.getClientRects().length`)
     await shot('line-tools-selection')
+    if (!process.env.TRACE) {
+      await ev(`document.querySelector('${ask}').focus(); window.__askTool = document.activeElement; orca.settings.set('keyAsk', 'Q')`)
+      await wait(`document.querySelector('${buttons}[aria-keyshortcuts="Q"]')`)
+      assert.equal(await ev('window.__askTool === document.activeElement'), true, 'the selection button keeps focus when its shortcut is redrawn')
+      await ev(`orca.settings.set('keyAsk', '')`)
+      await wait(`document.querySelector('${ask}')`)
+    }
     const toolbar = await lineToolsSnapshot('line-tools-selection', buttons, [
       [buttons, 'Tab', 'Tab'], [ask, 'F10', 'F10', 8], [ask, 'Enter', 'Enter'], [null, 'Escape', 'Escape']
     ])
