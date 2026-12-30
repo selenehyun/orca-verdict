@@ -8,4 +8,6 @@ A project can use a [`REVIEW.md` at the top of its repository](../reference.md#r
 
 Generated files, lockfiles, mocks and stories can go under **Safe to skim**. Files with findings or a **Changed behavior** entry stay out of that group. Mark a changed file **Viewed** in a GitHub PR to fold it away. Files keep the folded or open state you chose until their code changes.
 
+Above the diff, **Expand all files** opens every file section. Once all are open, **Collapse all files** closes them. Both actions keep the GitHub Viewed marks. Each folded file’s title says why it is folded.
+
 See [review order and the change map](../reference.md#review-order).
