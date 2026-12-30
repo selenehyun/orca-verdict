@@ -45,12 +45,12 @@ test('two claims serialize through the saved day and seen flag', async () => {
   const both = await Promise.all([worker.claim(), worker.claim()])
   assert.deepEqual(both.map(({ accepted }) => accepted), [true, false])
   assert.deepEqual(worker.data.get('guides'), { mapSeen: true, day: 20261230 })
-  assert.deepEqual(worker.writes, ['guides', 'guides'])
+  assert.deepEqual(worker.writes, ['guides'])
   assert.equal((await queue({ guides: { mapSeen: false, day: 20261230 } }).claim()).accepted, false)
   assert.equal((await queue({ guides: { mapSeen: false, day: 20261230 } }, { day: 31 }).claim()).accepted, true)
 })
 
-test('only the new key is written when migrating the old tour, map or prior use', async () => {
+test('checking the old tour, map or prior use takes no storage slot', async () => {
   for (const legacy of [
     { 'cursor.tutorial': 'done' }, { 'cursor.tutorial': 'skipped' }, { 'cursor.tutorial': 'told' },
     { 'verdict.reviewOrder.guide': true }, { 'welcome.seen': true }
@@ -58,7 +58,7 @@ test('only the new key is written when migrating the old tour, map or prior use'
     const worker = queue(legacy)
     assert.deepEqual(await worker.state(), { mapSeen: true })
     assert.equal((await worker.claim()).accepted, false)
-    assert.deepEqual(worker.writes, ['guides'])
+    assert.deepEqual(worker.writes, [])
   }
   assert.deepEqual(await queue({}, { used: true }).state(), { mapSeen: true })
   assert.deepEqual(await queue({ 'cursor.tutorial': 'skipped', guides: { mapSeen: false } }).state(), { mapSeen: false })
@@ -66,6 +66,13 @@ test('only the new key is written when migrating the old tour, map or prior use'
   assert.equal((await opened.used()).accepted, true)
   assert.deepEqual(await opened.state(), { mapSeen: true })
   assert.equal((await opened.claim()).accepted, false)
+})
+
+test('a fresh user can read guide state without taking a storage slot', async () => {
+  const worker = queue({}, { refuseWrite: true })
+  assert.deepEqual(await worker.state(), { mapSeen: false })
+  assert.equal(worker.data.has('guides'), false)
+  assert.deepEqual(worker.writes, [])
 })
 
 test('a failed read or write grants no card', async () => {

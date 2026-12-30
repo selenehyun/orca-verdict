@@ -2309,8 +2309,16 @@ if (process.argv[5] === 'guide-card') {
   await key('k', 'KeyK')
   await wait(`${file} === 'Quote.tsx'`)
   assert.equal(await ev(card), true, 'K keeps the card')
-  const line = await point('.diff .file[aria-label="src/views/Quote.tsx"] .editor.modified .view-line')
-  await wait(`!!document.elementFromPoint(${line.join(',')})?.closest('.view-line')`)
+  const hitLine = `[...document.querySelectorAll('.diff .file[aria-label="src/views/Quote.tsx"] .editor.modified .view-line')].map((el) => {
+    const r = el.getBoundingClientRect()
+    return [el, r.left + Math.min(16, r.width / 2), r.top + r.height / 2]
+  }).find(([el, x, y]) => el.contains(document.elementFromPoint(x, y)))?.slice(1)`
+  let line
+  for (let i = 0; i < 100 && !line; i++) {
+    line = await ev(hitLine)
+    if (!line) await sleep(50)
+  }
+  assert.ok(line, 'a visible line in Quote.tsx is clickable')
   await click(...line)
   await sleep(120)
   assert.equal(await ev(card), true, 'clicking a line keeps the card')
