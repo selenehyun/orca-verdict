@@ -1054,8 +1054,8 @@ if (process.argv[5] === 'file-heads') {
   await (await import('./file-heads-scene.mjs')).scene({ ev, cdp, mouse, key, sleep, logs })
   process.exit(0)
 }
-if (process.argv[5] === 'review-cards') {
-  await (await import('./review-cards-scene.mjs')).scene({ ev, cdp, sleep, OUT, logs, mode: process.argv[6] })
+if (['review-cards', 'broken-cards'].includes(process.argv[5])) {
+  await (await import('./review-cards-scene.mjs')).scene({ ev, cdp, sleep, OUT, logs, mode: process.argv[6], throws: process.argv[5] === 'broken-cards' })
   process.exit(0)
 }
 if (process.argv[5] === 'markdown-preview') {
@@ -3949,34 +3949,36 @@ if (process.argv[5] === 'explanation-dot-stack') {
     writeFileSync(join(OUT, `explanation-dots-${count}.json`), JSON.stringify(names.map((n) => [n.role.value, n.name.value, n.description?.value])))
     if (count > 1) await key('Escape', 'Escape')
   }
-  // A failed mark must leave its neighbour drawn. React commits the new marks before Monaco retires the old ones.
-  const neighbour = `${editor} .selection-mark-dot[data-line="6"]`
-  const replaceMarks = (first, second) => ev(`(() => {
-    const review = JSON.parse(window.__text)
-    const mark = review.selectionExplanations[0]
-    const text = review.files.find(f => f.path === mark.path).hunks.flatMap(h => h.lines).find(x => x.newNo === 6).text
-    review.selectionExplanations = [
-      { ...mark, summary: ${JSON.stringify(first)} },
-      { ...mark, id: 'neighbour', line: 6, endLine: 6, col: 1, endCol: 2, code: text[0], summary: ${JSON.stringify(second)} }
-    ]
-    window.__replace(JSON.stringify(review))
-  })()`)
-  await ev(`(() => {
-    const set = Element.prototype.setAttribute
-    window.__oldMark = document.querySelector('${mark}').closest('.selection-mark-gutter')
-    Element.prototype.setAttribute = function (key, value) {
-      if (key === 'title' && value === 'Seeded mark failure') throw new Error('seeded mark failure')
-      if (key === 'title' && value === 'Seeded neighbour') window.__paintedBeforeRemoval = window.__oldMark.isConnected
-      return set.call(this, key, value)
-    }
-    window.__restoreMarkDraw = () => { Element.prototype.setAttribute = set }
-  })()`)
-  await replaceMarks('Seeded mark failure', 'Seeded neighbour')
-  await until(`document.querySelector('${neighbour}')?.getAttribute('aria-label')?.endsWith('Seeded neighbour')`)
-  assert.equal(await ev('window.__paintedBeforeRemoval && !window.__oldMark.isConnected && !window.__oldMark.firstChild'), true, 'replacement drawn before the old mark is disconnected and released')
-  assert.equal(await ev(`!!document.querySelector('${mark}')`), false, 'only the failed mark is empty')
-  await ev('window.__restoreMarkDraw(); window.__on.theme.forEach(fn => fn())')
-  await until(`document.querySelector('${mark}')?.getAttribute('aria-label')?.endsWith('Seeded mark failure')`)
+  if (!process.env.TRACE) {
+    // A failed mark must leave its neighbour drawn. React commits the new marks before Monaco retires the old ones.
+    const neighbour = `${editor} .selection-mark-dot[data-line="6"]`
+    const replaceMarks = (first, second) => ev(`(() => {
+      const review = JSON.parse(window.__text)
+      const mark = review.selectionExplanations[0]
+      const text = review.files.find(f => f.path === mark.path).hunks.flatMap(h => h.lines).find(x => x.newNo === 6).text
+      review.selectionExplanations = [
+        { ...mark, summary: ${JSON.stringify(first)} },
+        { ...mark, id: 'neighbour', line: 6, endLine: 6, col: 1, endCol: 2, code: text[0], summary: ${JSON.stringify(second)} }
+      ]
+      window.__replace(JSON.stringify(review))
+    })()`)
+    await ev(`(() => {
+      const set = Element.prototype.setAttribute
+      window.__oldMark = document.querySelector('${mark}').closest('.selection-mark-gutter')
+      Element.prototype.setAttribute = function (key, value) {
+        if (key === 'title' && value === 'Seeded mark failure') throw new Error('seeded mark failure')
+        if (key === 'title' && value === 'Seeded neighbour') window.__paintedBeforeRemoval = window.__oldMark.isConnected
+        return set.call(this, key, value)
+      }
+      window.__restoreMarkDraw = () => { Element.prototype.setAttribute = set }
+    })()`)
+    await replaceMarks('Seeded mark failure', 'Seeded neighbour')
+    await until(`document.querySelector('${neighbour}')?.getAttribute('aria-label')?.endsWith('Seeded neighbour')`)
+    assert.equal(await ev('window.__paintedBeforeRemoval && !window.__oldMark.isConnected && !window.__oldMark.firstChild'), true, 'replacement drawn before the old mark is disconnected and released')
+    assert.equal(await ev(`!!document.querySelector('${mark}')`), false, 'only the failed mark is empty')
+    await ev('window.__restoreMarkDraw(); window.__on.theme.forEach(fn => fn())')
+    await until(`document.querySelector('${mark}')?.getAttribute('aria-label')?.endsWith('Seeded mark failure')`)
+  }
 
   // The keyboard on the code and on the dot, with a finding for C to fall back on.
   await ev(`(() => {
@@ -5120,7 +5122,8 @@ if (process.argv[5] === 'tutorial') {
       await drag([x1 + 2, y1], [x2 - 2, y2], false)
       await until(label('8/10'), 'the ask step')
     }
-    const press = async (anchor) => click(...await ev(`(({ x, y, width, height }) => [x + width / 2, y + height / 2])(document.querySelector('[data-anchor="${anchor}"]').getBoundingClientRect())`))
+    const middle = (anchor) => ev(`(({ x, y, width, height }) => [x + width / 2, y + height / 2])(document.querySelector('[data-anchor="${anchor}"]').getBoundingClientRect())`)
+    const press = async (anchor) => click(...await middle(anchor))
     const showFinding = async (id) => {
       await press(`row.${id}`)
       await sleep(1200)
@@ -5207,7 +5210,11 @@ if (process.argv[5] === 'tutorial') {
     await part('whole-file', async () => {
       await showFinding('abort-listener-leak')
       await select('const sleep =', 'const sleep =')
-      await press('ask-file:src/api/retry.ts')
+      const [x, y] = await middle('ask-file:src/api/retry.ts')
+      await mouse('mousePressed', x, y)
+      await sleep(150) // as long as a person's press, which drops the selection at once
+      assert.ok(await ev(label('8/10')), 'the guide waits for the release')
+      await mouse('mouseReleased', x, y, 1, 0)
       await until(`!!${box}`, 'the box about the file')
       await until(label('보내면 답이'), 'its words')
       assert.equal(await ev(`${box}.value`), '', 'the example is about lines, not a file')
@@ -8148,10 +8155,11 @@ if (process.argv[5] === 'sent-composing') {
         const send = `[...window.__box.closest('.gh-compose, .gh-foot, .gh-ask, .gh-edit, .gh-submit, .ask-more').querySelectorAll('button')].filter((x) => x.matches('[data-send], .primary')).at(${name === 'findingQuestion' ? 0 : -1})`
         await ev(`${send}.scrollIntoView({ block: 'center' })`)
         await sleep(200)
-        // Pressed once it stands still and nothing is over it. Scrolled to again while it is not: right after an opening the page goes back to its finding (settle).
+        // Pressed once it stands still for five frames and nothing is over it: right after an opening the page goes back to its finding (settle), which
+        // takes some frames, and a slow machine draws none for longer than two looks are apart. Scrolled to again while it is covered.
         const pressSend = async () => {
           await ev('window.__at = 0')
-          await until(`(() => { const b = ${send}, r = b.getBoundingClientRect(), was = String(window.__at); window.__at = [r.x + r.width / 2, r.y + r.height / 2]; const free = b.contains(document.elementFromPoint(...window.__at)); if (!free) b.scrollIntoView({ block: 'center' }); window.__sendButton = b; return free && was === String(window.__at) })()`)
+          await until(`(async () => { for (let i = 0; i < 5; i++) await new Promise(requestAnimationFrame); const b = ${send}, r = b.getBoundingClientRect(), was = String(window.__at); window.__at = [r.x + r.width / 2, r.y + r.height / 2]; const free = b.contains(document.elementFromPoint(...window.__at)); if (!free) b.scrollIntoView({ block: 'center' }); window.__sendButton = b; return free && was === String(window.__at) })()`)
           await click(...await ev('window.__at'))
         }
         await pressSend()
@@ -10017,6 +10025,10 @@ if (process.argv[5] === 'gh') {
   const scene = process.argv[6]
   if (scene === 'picture-diff') {
     await (await import('./picture-diff-scene.mjs')).scene({ ev, cdp, sleep, logs, OUT })
+    process.exit(0)
+  }
+  if (scene === 'changed-pictures') {
+    await (await import('./changed-pictures-scene.mjs')).scene({ ev, cdp, key, sleep, logs, OUT, name: [process.env.THEME ?? 'dark', process.env.W ?? 1400].join('-') })
     process.exit(0)
   }
   const shot = async (name) => { const s = await cdp('Page.captureScreenshot'); fs.writeFileSync(join(OUT, `${process.env.PREFIX ?? 'gh-'}${name}.png`), Buffer.from(s.data, 'base64')); console.log('shot', `${process.env.PREFIX ?? 'gh-'}${name}.png`) }
@@ -13448,11 +13460,13 @@ if (process.argv[5] === 'gh') {
     const buttons = '.gh-sel button', ask = `${buttons}[aria-keyshortcuts="?"]`
     await wait(`!!document.querySelector('${ask}')?.getClientRects().length`)
     await shot('line-tools-selection')
-    await ev(`document.querySelector('${ask}').focus(); window.__askTool = document.activeElement; orca.settings.set('keyAsk', 'Q')`)
-    await wait(`document.querySelector('${buttons}[aria-keyshortcuts="Q"]')`)
-    assert.equal(await ev('window.__askTool === document.activeElement'), true, 'the selection button keeps focus when its shortcut is redrawn')
-    await ev(`orca.settings.set('keyAsk', '')`)
-    await wait(`document.querySelector('${ask}')`)
+    if (!process.env.TRACE) {
+      await ev(`document.querySelector('${ask}').focus(); window.__askTool = document.activeElement; orca.settings.set('keyAsk', 'Q')`)
+      await wait(`document.querySelector('${buttons}[aria-keyshortcuts="Q"]')`)
+      assert.equal(await ev('window.__askTool === document.activeElement'), true, 'the selection button keeps focus when its shortcut is redrawn')
+      await ev(`orca.settings.set('keyAsk', '')`)
+      await wait(`document.querySelector('${ask}')`)
+    }
     const toolbar = await lineToolsSnapshot('line-tools-selection', buttons, [
       [buttons, 'Tab', 'Tab'], [ask, 'F10', 'F10', 8], [ask, 'Enter', 'Enter'], [null, 'Escape', 'Escape']
     ])
@@ -15941,12 +15955,30 @@ if (process.argv[5] === 'gh') {
         await until("document.activeElement.matches('[data-cancel-delete]')")
         assert.equal(await row(), height, 'confirming deletion keeps the comment row height')
         await shot(`delete-${width}`)
+        // An agent writes the review meanwhile: every card is made anew, and the question stays, with the focus on the same button.
+        for (const button of ['cancel', 'confirm']) {
+          if (button === 'confirm') await ev(`document.querySelector('${thread} [data-confirm-delete]').focus()`)
+          await until(`document.activeElement.matches('[data-${button}-delete]')`)
+          await ev(`window.__card = document.querySelector('${thread}'); window.__replace(window.__text)`)
+          await sleep(700)
+          assert.deepEqual(await ev(`[window.__card.isConnected, document.activeElement.matches('${thread} .comment-delete:not([inert]) [data-${button}-delete]')]`), [false, true], `a redraw keeps the delete question and its ${button} button`)
+        }
         await key('Escape', 'Escape')
         await until(`document.activeElement.matches('${trash}')`)
         assert.equal(await ev('window.__gh.writes.length'), 0)
       }
       const viewport = width => cdp('Emulation.setDeviceMetricsOverride', { width, height: 1080, deviceScaleFactor: 1, mobile: false })
       await deleteRow(1200)
+      // Edited elsewhere meanwhile: the question was about the text before, so it closes.
+      await press(trash)
+      await until("document.activeElement.matches('[data-cancel-delete]')")
+      await ev(`(() => {
+        window.__gh.threads().find((x) => 'ght-' + x.id === '${thread.slice(1)}').comments[0].body = '할인이 합계보다 큰 경우를 확인해 주세요.'
+        document.querySelector('[data-anchor="btn.ghRefresh"]').click()
+      })()`)
+      await until(`document.querySelector('${thread}').innerText.includes('경우를')`)
+      await sleep(700)
+      assert.equal(await ev(`!!document.querySelector('${thread} .comment-delete:not([inert])')`), false, 'an edited comment is asked about anew')
       for (const action of ['comment', 'ask']) {
         await press(`[data-anchor="${action}-file:src/cart.ts"]`)
         await until("document.activeElement.matches('.gh-compose textarea')")

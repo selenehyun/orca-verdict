@@ -34,6 +34,8 @@ export const madeKeys = (path: string) => {
   return x && [x.shot.base, x.shot.head].map((name) => name && JSON.stringify({ made: x.key, name, time: times.get(x.key) ?? 0 }))
 }
 export const unstable = (path: string) => !!shots.get(path)?.shot.unstable
+/** Both sides are the same file: known before they are read. */
+export const madeSame = (path: string) => !!shots.get(path)?.shot.same
 export const madeErrors = (path: string) => shots.get(path)?.shot.errors
 export function madeOf(path: string): Screen[] | undefined {
   const p = projectOf(path)

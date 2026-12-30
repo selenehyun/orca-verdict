@@ -12,7 +12,7 @@ import { turnMove } from './forms'
 import { diffEl, focusMode, foldMoves, holdDiff, markLine, typography } from './main'
 import { jumpToMoved } from './symbols'
 import { type CSSProperties, Fragment } from '../vendor/react/react.js'
-import { apart, drawSlot, drawTogether, dropSlot } from './review-root'
+import { apart, broke, drawSlot, dropSlot } from './review-root'
 
 let found: { hunks: (Hunk[] | undefined)[]; ends: Map<string, End[]> } | undefined
 /** Looks through the files again only when a file's lines are other ones. Before their editors get their text, which has a line for each title. */
@@ -545,9 +545,10 @@ function draw(s: Section, ends: End[]) {
   })
   // All of a file at once: each drawing of its own takes its time from an opening.
   const cuts = s.sides.cuts.filter(({ look: { end: { at }, out } }) => foldMoves === 'hide' || sizeOf(out) <= at.end - at.start)
-  const whole = drawTogether(() => drawSlot(layer, [...blocks.map(({ end, on }) => <Fragment key={labelId(end.side, end.at)}><div className={`moved-beside ${on}`} /><div className={`moved-title ${on}`} data-move-side={end.side}>{apart([<Title end={end} look={looks.get(end)} />])}</div><div className={`moved-bar ${on}`} data-move-side={end.side} /></Fragment>),
+  const heads = blocks.map(({ end }) => <Title end={end} look={looks.get(end)} />)
+  drawSlot(layer, [...blocks.map(({ end, on }, i) => <Fragment key={labelId(end.side, end.at)}><div className={`moved-beside ${on}`} /><div className={`moved-title ${on}`} data-move-side={end.side}>{apart([heads[i]])}</div><div className={`moved-bar ${on}`} data-move-side={end.side} /></Fragment>),
     // Folded to its title alone, the title says why the numbers jump.
-    ...cuts.map((_, i) => <div key={i} className="moved-cut" />)]))
+    ...cuts.map((_, i) => <div key={i} className="moved-cut" />)])
   const parts = blocks.map((x, i) => ({ ...x, beside: layer.children[i * 3] as HTMLElement, title: layer.children[i * 3 + 1] as HTMLElement, bar: layer.children[i * 3 + 2] as HTMLElement }))
   const lines = cuts.map((x, i) => ({ ...x, el: layer.children[blocks.length * 3 + i] as HTMLElement }))
   const scroll = () => {
@@ -600,7 +601,7 @@ function draw(s: Section, ends: End[]) {
   const repaint = () => s.sides === sides && (rows = markGone(s, gone) ?? rows, place())
   repaint()
   const heard = [mod.onDidChangeViewZones(repaint), orig.onDidChangeViewZones(place), s.editor!.onDidUpdateDiff(repaint), mod.onDidLayoutChange(place), mod.onDidContentSizeChange(place), mod.onDidScrollChange(scroll)]
-  return { key: whole ? [s.moved, s.sides, s.split, foldMoves, locale(), typography] : [], paint: repaint, clear: () => {
+  return { key: heads.some(broke) ? [] : [s.moved, s.sides, s.split, foldMoves, locale(), typography], paint: repaint, clear: () => {
     for (const x of heard) x.dispose()
     for (const mark of marks) mark.clear()
     layer.remove()

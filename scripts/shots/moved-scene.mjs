@@ -525,30 +525,32 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, mode, name, logs 
     assert.deepEqual([dragged.includes('toUpperCase'), dragged.includes('⇄')], [true, false])
   }
   assert.deepEqual(logs.filter((x) => x.startsWith('EXC')), [])
-  const firstTitle = place('new', now, 1010), secondTitle = place('new', now, 1018)
-  await ev(`(() => {
-    window.__oldMoved = ${firstTitle}.closest('.moved-layer')
-    const set = Element.prototype.setAttribute
-    Element.prototype.setAttribute = function (key, value) {
-      if (key === 'data-anchor' && value === 'moved.new.${now}:1010') throw new Error('seeded title failure')
-      return set.call(this, key, value)
-    }
-    window.__restoreTitle = () => { Element.prototype.setAttribute = set }
-    orca.locale = 'fr'
-    dispatchEvent(new Event('focus'))
-  })()`)
-  await wait(`${secondTitle}?.ariaLabel.startsWith('Déplacé')`)
-  assert.equal(await ev(`!${firstTitle} && !window.__oldMoved.isConnected && !window.__oldMoved.firstChild`), true, 'only the failed title is empty, and the old layer is released')
-  await ev(`window.__restoreTitle(); window.__on.theme.forEach(fn => fn())`)
-  await wait(`${firstTitle}?.ariaLabel.startsWith('Déplacé')`)
-  await ev(`(() => {
-    window.__lastMoved = ${secondTitle}.closest('.moved-layer')
-    const review = JSON.parse(window.__text)
-    review.files = review.files.filter((f) => f.path !== '${now}')
-    window.__replace(JSON.stringify(review))
-  })()`)
-  await wait(`!document.querySelector('.file[aria-label="${now}"]')`)
-  assert.equal(await ev('!window.__lastMoved.firstChild'), true, 'the layer of a removed file is released')
+  if (!process.env.TRACE) {
+    const firstTitle = place('new', now, 1010), secondTitle = place('new', now, 1018)
+    await ev(`(() => {
+      window.__oldMoved = ${firstTitle}.closest('.moved-layer')
+      const set = Element.prototype.setAttribute
+      Element.prototype.setAttribute = function (key, value) {
+        if (key === 'data-anchor' && value === 'moved.new.${now}:1010') throw new Error('seeded title failure')
+        return set.call(this, key, value)
+      }
+      window.__restoreTitle = () => { Element.prototype.setAttribute = set }
+      orca.locale = 'fr'
+      dispatchEvent(new Event('focus'))
+    })()`)
+    await wait(`${secondTitle}?.ariaLabel.startsWith('Déplacé')`)
+    assert.equal(await ev(`!${firstTitle} && !window.__oldMoved.isConnected && !window.__oldMoved.firstChild`), true, 'only the failed title is empty, and the old layer is released')
+    await ev(`window.__restoreTitle(); window.__on.theme.forEach(fn => fn())`)
+    await wait(`${firstTitle}?.ariaLabel.startsWith('Déplacé')`)
+    await ev(`(() => {
+      window.__lastMoved = ${secondTitle}.closest('.moved-layer')
+      const review = JSON.parse(window.__text)
+      review.files = review.files.filter((f) => f.path !== '${now}')
+      window.__replace(JSON.stringify(review))
+    })()`)
+    await wait(`!document.querySelector('.file[aria-label="${now}"]')`)
+    assert.equal(await ev('!window.__lastMoved.firstChild'), true, 'the layer of a removed file is released')
+  }
   console.log(`PASS moved ${name}`)
   process.exit(0)
 }

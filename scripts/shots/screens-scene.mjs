@@ -213,7 +213,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
     }
     await keyboardTitle()
     for (const { ways, title } of [normal, wide]) {
-      assert.equal(ways.length, 2)
+      assert.equal(ways.length, 4)
       for (const [name, width, room, height, tall] of ways) assert.ok(width <= room && height <= tall, `${name}: ${width}×${height} in ${room}×${tall}`)
       assert.ok(title > 0)
     }
@@ -253,7 +253,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
     const added = file('src/ui/Receipt.spec.tsx-snapshots/default-chromium-linux.png') + ' .screens'
     await ev(`document.querySelector('${added}').scrollIntoView(); true`)
     await wait(`document.querySelectorAll('${added} img').length === 1`)
-    assert.equal((await header(added)).height, normal.height)
+    assert.equal((await header(added)).height, Number(process.env.W) <= 620 ? 73 : normal.height, 'one image has no choice and no arrows, which take a row each in a narrow box')
     await ev(`document.querySelector('${added} [data-anchor^="screens.wide"]').click(); true`)
     await wait(`document.querySelectorAll('.wide .screens img').length === 1`)
     assert.equal((await header('.wide .screens')).height, wide.height)
@@ -437,7 +437,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   assert.ok(Math.abs(await at(words) - was) <= 1, `closed, the code stays: ${words} ${was} ${await at(words)}, before ${JSON.stringify(before)}, after ${JSON.stringify(place)}`)
   await press(button)
   await sleep(300)
-  assert.ok(await ev(`(() => { const r = document.querySelector('${box}').getBoundingClientRect(), d = document.querySelector('.diff').getBoundingClientRect(); return r.top >= d.top && r.bottom <= d.bottom })()`), 'opened, the box shows')
+  assert.ok(await ev(`(() => { const r = document.querySelector('${box}').getBoundingClientRect(), d = document.querySelector('.diff').getBoundingClientRect(); return r.top >= d.top && document.querySelector('${box}${narrow ? ' figure' : ''}').getBoundingClientRect().bottom <= d.bottom })()`), 'opened, the box shows, narrow as far as its first image')
   // The same from a header that came to the top just now and sticks to nothing yet: it stays, and the box opens under it.
   await press(button)
   await ev(`document.querySelector('.diff').scrollTop += document.querySelector('${ui}').getBoundingClientRect().top - document.querySelector('.diff').getBoundingClientRect().top; true`)
@@ -519,11 +519,11 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   await ev('window.__letGo(); true')
   await wait(`!!document.querySelector('${retry}') && document.querySelectorAll('${box} img').length === 1`)
   assert.deepEqual([await comparisonHeight('src/ui/OrderSummary.tsx'), await top(`${ui} .track`)], [loadingHeight, failedCode], 'a failed read keeps the header height and moves no code')
-  assert.equal(addedHeight, headerHeight, 'one image and a pair use the same header height')
+  assert.equal(headerHeight - addedHeight, narrow ? 64 : 0, 'one image has no choice and no arrows, which take a row each in a narrow box')
   await ev(`window.__broken = ['empty-cart.png head', 'poster.png head']; true`)
   await ev(`document.querySelector('${retry}').click(); true`)
   await wait(`document.querySelectorAll('${box} img').length === 2`)
-  assert.equal(await ev(`document.querySelector('${box} [role="radio"][aria-checked="true"]').innerText`), '나란히', 'as it was left')
+  assert.equal(await ev(`document.querySelector('${box} .screens-views [aria-checked="true"]').innerText`), '나란히', 'as it was left')
   await go('assets/empty-cart.png')
   const own = `${file('assets/empty-cart.png')} .screens`
   await wait(`!!document.querySelector('${own} [role="alert"] button')`)

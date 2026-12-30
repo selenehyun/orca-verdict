@@ -93,6 +93,7 @@ function Features({ settings }: { settings: CursorSettings }) {
   const [server, setServer] = useState<SharedServerStatus>()
   const serverAction = (action: SharedServerAction) => {
     if (action === 'enable' || action === 'accept') setServer({ state: 'checking' })
+    if (action === 'update') setServer({ state: 'checking', enabled: true, update: true })
     void tab('symbols.server', { action, ...(action === 'accept' && (server?.state === 'confirm' || server?.state === 'confirm-local') ? { agreement: { version: server.version, sha256: server.state === 'confirm' ? server.sha256 : '' } } : {}) }).then(setServer, () => setServer({ state: 'failed', reason: 'start' }))
   }
   useEffect(() => { serverAction('open') }, [])
@@ -147,8 +148,10 @@ function Features({ settings }: { settings: CursorSettings }) {
                       </button>
                       {serverLine && <p id="cur-server-status" className="gh-hint cur-server-status" role="status">{serverLine}</p>}
                       {(server.state === 'failed' || on && server.state === 'incompatible') &&
-                        <button type="button" className="btn sm" onClick={() => serverAction('enable')}>{t('action.retry')}</button>}
-                      {busy && <button type="button" className="btn sm" onClick={() => serverAction('off')}>{t('action.cancel')}</button>}
+                        <button type="button" className="btn sm" onClick={() => serverAction(server.update ? 'update' : 'enable')}>{t('action.retry')}</button>}
+                      {server.state === 'ready' && server.update &&
+                        <button type="button" className="btn sm" data-key="symbolServerBeta.update" onClick={() => serverAction('update')}>{t('symbols.server.update')}</button>}
+                      {busy && <button type="button" className="btn sm" onClick={() => serverAction(server.update ? 'cancel-update' : 'off')}>{t('action.cancel')}</button>}
                     </div>
                   )}
                   {f === 'names' && on && (

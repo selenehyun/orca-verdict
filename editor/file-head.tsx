@@ -11,7 +11,7 @@ import { canComment, headMatches, refused, snapshotHead, startReason, viewed, vi
 import { foldFile, hub, lineCounts, openFileSection, openInOrca, render, review } from './main'
 import { Counts } from './panel/panel'
 import { drawSlot } from './review-root'
-import { pictureOf, screensEl, ScreensButton } from './screens'
+import { pictureOf, screensIn, ScreensButton } from './screens'
 import { Own, type ReactElement } from './ui'
 import { Radios } from './cursor/settings'
 
@@ -60,7 +60,7 @@ function fileHead(r: Review, file: ReviewFile, collapsed: boolean, away: boolean
   const size = typeof picture === 'object' && !picture.same && sizeChange(picture)
   const counts = previewed ? countsOf(file) : lineCounts(file, picture)
   return <Fragment key={JSON.stringify([collapsed, snapshotHead, viewed[path]])}>
-    <span role="heading" aria-level={2} style={{ display: 'contents' }}><button type="button" className="name" aria-expanded={!collapsed} onClick={() => {
+    <span role="heading" aria-level={2} style={{ display: 'contents' }}><button type="button" className="name" data-anchor={`file-name.${path}`} aria-expanded={!collapsed} onClick={() => {
       foldFile(path, !collapsed)
       if (collapsed) openFileSection(path)
       render()
@@ -112,10 +112,10 @@ function Viewed({ path }: { path: string }) {
   </>
 }
 
-/** Right under the head: the before and after pictures of `path`, then the threads and questions on the whole file. */
+let made = 0
+/** Right under the head: the before and after pictures of `path`, then the threads and questions on the whole file, which are new elements each time (review-root.tsx drawAnew). */
 export function underHead(path: string | undefined, threads: ReactElement | null) {
-  const pictures = path && screensEl(path)
-  return pictures ? <><Own el={pictures} />{threads}</> : threads
+  return <>{path && screensIn(path)}<Fragment key={++made}>{threads}</Fragment></>
 }
 
 /** In place of the code: why a file has none (`why`), or that its lines are still read, or could not be, with Retry. */
