@@ -1156,6 +1156,7 @@ function followReview(was: Review, now: Review) {
   selected = new Set()
   undoStack = []
   if (restore) endRestore()
+  cancelAnswerJump()
   shownAt = undefined
   hub.closeWide()
   leaveReview(was)
@@ -1846,7 +1847,7 @@ addEventListener('focusin', () => {
   if (document.activeElement !== document.body) pendingMoved = undefined
   showing?.()
 })
-diffEl.addEventListener('scroll', () => (showing?.(), (lineLate = false), undrawn.size && drawSeen(), keepScroll()), { passive: true })
+diffEl.addEventListener('scroll', () => (leaveHeld(), showing?.(), (lineLate = false), undrawn.size && drawSeen(), keepScroll()), { passive: true })
 slots.list.addEventListener('scroll', keepScroll, { capture: true, passive: true })
 /** Scrolls the diff until `read` is at its place on screen again. False: its file is gone, or would end above the screen, as without
  *  the comment that was read: nothing of it is left to show there. */
@@ -1858,27 +1859,38 @@ function putRead(read: Place) {
   keepReadingScroll(() => { diffEl.scrollTop = top })
   return true
 }
-/** What a return put back, while it is held (holdZone): GitHub's comments come after it, and open files and grow cards around it. */
-let readHeld: { read: Place; hold: typeof holdZone } | undefined
-const heldRead = () => holdZone && holdZone === readHeld?.hold ? readHeld.read : undefined
+/** What holdPlace holds, for as long as that is the `holdZone`. `top`: the scroll it left. `read`: what a return put back; GitHub's comments
+ *  come after it, and open files and grow cards around it. */
+let placeHeld: { hold: typeof holdZone; top: number; read?: Place } | undefined
+/** Nothing is left of a place: its file went, or all code from its line on (before later code it is only a skipped line). Not told while the file's lines are read. */
+function gone({ file, no }: Place) {
+  const f = review && filesShown(review).find((f) => f.path === file)
+  if (!f) return true
+  const side = fileStatus(f) === 'deleted' ? 'oldNo' : 'newNo'
+  return !!no && !!f.hunks && !f.hunks.some((h) => h.lines.some((l) => (l[side] ?? 0) >= no))
+}
+/** The place of a return that is still held. One that is gone is let go here, so it is neither saved nor gone back to. */
+function heldRead() {
+  const read = holdZone && holdZone === placeHeld?.hold ? placeHeld.read : undefined
+  if (!read || !gone(read)) return read
+  cancelAnswerJump()
+}
+/** Something else scrolled the diff (a screen reader sends no input): the hold ends, before the new place is kept. */
+function leaveHeld() {
+  if (holdZone && holdZone === placeHeld?.hold && diffEl.scrollTop !== placeHeld.top) cancelAnswerJump()
+}
 /** Holds what `place` puts in place, through the layout changes that follow, until the person's next input or a scroll by anything else. */
-function holdPlace(place: () => void) {
-  let at = 0
+function holdPlace(place: () => void, read?: Place) {
   const put = () => {
     place()
-    at = diffEl.scrollTop
+    now.top = diffEl.scrollTop
   }
-  const hold = (was: number) => { if (was === at) put() }
+  const now = { top: 0, read, hold: (was: number) => { if (was === now.top) put() } }
   put()
   // An opened file gets its height some frames later, and the browser would keep the file below it in place.
   diffEl.style.overflowAnchor = 'none'
-  holdZone = hold
-  diffEl.addEventListener('scroll', function moved() {
-    if (holdZone === hold && diffEl.scrollTop === at) return
-    diffEl.removeEventListener('scroll', moved)
-    if (holdZone === hold) cancelAnswerJump()
-  })
-  return hold
+  placeHeld = now
+  holdZone = now.hold
 }
 export function putBack(at: ScrollRestore | undefined = restore) {
   if (!at) return
@@ -2004,8 +2016,8 @@ function keepTopFile(r: Review) {
   const files = new Set(filesShown(r).map((f) => f.path)) // the others go with this redraw
   const stay = [...sections].filter(([path]) => files.has(path))
   const turns = stay.filter(([path, s]) => s.section.classList.contains('collapsed') !== fileFolded(r, path)).map(([path]) => path)
-  const held = heldRead()
-  if (held && turns.includes(held.file) && fileFolded(r, held.file)) cancelAnswerJump()
+  const back = heldRead()
+  if (back && turns.includes(back.file) && fileFolded(r, back.file)) cancelAnswerJump()
   // An opening still settles on the current finding, until that one's file folds.
   if (jumps || restore || !turns.length || heldRead() || (performance.now() < settleUntil && current() && !turns.includes(current()!.file))) return
   const edge = () => diffEl.getBoundingClientRect().top
@@ -2016,7 +2028,7 @@ function keepTopFile(r: Review) {
   const { path, x } = first
   // A comment can come above that line with the redraw that opens another file.
   const read = turns.includes(path) ? undefined : placeRead({ adjust: true, file: path })
-  if (read) return () => void holdPlace(() => putRead(read))
+  if (read) return () => holdPlace(() => putRead(read))
   const head = x.head.getBoundingClientRect().top
   return () => {
     // On screen, as the line of unsent texts may have moved the diff itself. A head stuck to the diff's top stays stuck, also when that line goes.
@@ -2118,7 +2130,7 @@ function restoreScroll(from: ScrollRestore) {
     if (!saved.placed && (same >= 3 || (quiet && saved.anchor))) {
       saved.placed = true
       const { read } = saved
-      if (read && !saved.anchor) readHeld = { read, hold: holdPlace(() => putRead(read)) }
+      if (read && !saved.anchor && !gone(read)) holdPlace(() => putRead(read), read)
     }
     if (diffEl.style.opacity && (saved.placed || now - begun > 1500)) (diffEl.style.opacity = ''), drawRest()
     if ((saved.placed && quiet && listed) || (now - begun > 10_000 && !saved.waiting?.())) return endRestore()

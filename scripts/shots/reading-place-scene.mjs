@@ -241,14 +241,18 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, what }) {
     const wrong = []
     const same = (got, want, about) => { if (!got || Math.abs(got - want) > 1) wrong.push(`${about}: ${got}, not ${want}`) }
     const diff = "document.querySelector('.diff')"
-    /** Until neither the scroll nor any height changes for 12 frames. */
-    const still = async () => {
-      for (let last; ;) {
-        const now = await ev(`new Promise((done) => { let n = 12; const next = () => n-- ? requestAnimationFrame(next) : done(${diff}.scrollTop + ':' + ${diff}.scrollHeight); next() })`)
-        if (now === last) return
+    /** Until neither the scroll nor any height changed in 12 frames in a row, of 600 at most. */
+    const still = async () => assert.ok(await ev(`new Promise((done) => {
+      let last, same = 0, left = 600
+      const next = () => {
+        const now = ${diff}.scrollTop + ':' + ${diff}.scrollHeight
+        same = now === last ? same + 1 : 0
         last = now
+        if (same >= 12 || !left--) done(same >= 12)
+        else requestAnimationFrame(next)
       }
-    }
+      next()
+    })`), 'the diff comes to rest')
     const threads = "[...document.querySelectorAll('.diff .gh-thread')].filter((x) => x.offsetHeight).length"
     const come = async () => { await ev('window.__loadPr()'); await wait(`${threads} >= 2`); await still() }
     const file = (path) => `document.querySelector('.file[aria-label="${path}"]')`
@@ -265,12 +269,16 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, what }) {
       return x && [x.textContent.replaceAll('\\u00a0', ' '), Math.round(x.getBoundingClientRect().top)]
     })()`)
     const to = async (px) => { await ev(`${diff}.scrollTop = ${px}`); await still(); await sleep(500) }
-    /** The tab is opened again: the place is put back, and that is over. GitHub has not answered. */
-    const back = async () => {
+    const open = async () => {
       await ev('window.__left = true')
       await cdp('Page.reload')
       await wait(`!window.__left && !!document.querySelector('.diff .file') && ${diff}.style.opacity !== '0'`)
-      await sleep(1000)
+    }
+    /** The tab is opened again: the place is put back and held (the browser's own anchoring is off from then on). GitHub has not answered. */
+    const back = async () => {
+      await open()
+      await wait(`${diff}.style.overflowAnchor === 'none'`)
+      await still()
     }
     await sleep(1500)
     await come()
@@ -345,6 +353,61 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, what }) {
     await come()
     if (await folded('src/cart.ts')) await fold('src/cart.ts')
     await still()
+    // Scrolled without input, as by a screen reader: the first place Orca gets is already the new one.
+    await to(871)
+    await back()
+    const [first, settled] = await ev(`new Promise((done) => {
+      const places = []
+      orca.document.setViewState = ({ scroll }) => { if (scroll.diff === Math.round(${diff}.scrollTop)) places.push(JSON.stringify(scroll.read)) }
+      setTimeout(() => done([places[0], places.at(-1)]), 800)
+      ${diff}.scrollTop -= 200
+    })`)
+    assert.ok(first, 'Orca gets the place')
+    if (first !== settled) wrong.push(`the place after a scroll without input: ${first}, then ${settled}`)
+    await come()
+    // The agent writes the review again without the file, or the lines, being read: that place is not kept, nor gone back to.
+    const stored = () => ev(`(() => { const mem = JSON.parse(sessionStorage.getItem('mem')); return mem[Object.keys(mem).find((x) => x.startsWith('view:'))].scroll.read })()`)
+    for (const [what, left] of [['file', () => []], ['line', (cart) => [{ ...cart, hunks: [{ ...cart.hunks[0], header: '@@ -1 +1 @@', lines: cart.hunks[0].lines.filter((x) => x.type === 'ctx').slice(0, 1) }] }]]]) {
+      await to(871)
+      const { file: path, no } = await stored()
+      assert.ok(path === 'src/cart.ts' && no > 1, `a line of the file is read: ${path}:${no}`)
+      await back()
+      const was = JSON.parse(await ev('window.__text'))
+      const cart = was.files.find((x) => x.path === path)
+      const long = { path: 'src/long.ts', status: 'added', hunks: [{ header: '@@ -0,0 +1,200 @@', lines: Array.from({ length: 200 }, (_, i) => ({ type: 'add', newNo: i + 1, text: `export const long${i + 1} = ${i + 1}` })) }] }
+      const write = async (files) => {
+        await ev(`window.__replace(${JSON.stringify(JSON.stringify({ ...was, files, findings: files.map((x) => ({ ...was.findings[0], id: x.path, file: x.path, line: 1, endLine: 1 })) }))})`)
+        await wait(`!!${file(long.path)} && !!${file(path)} === ${files.some((x) => x.path === path)}`)
+        await still()
+        await sleep(500)
+      }
+      await write([...left(cart), long])
+      const kept = await stored()
+      if (kept?.file === path && (what === 'file' || kept.no > 1)) wrong.push(`the ${what} is gone, but kept: ${JSON.stringify(kept)}`)
+      if (what === 'file') {
+        const [line, y] = await seen(long.path)
+        await write([cart, long])
+        same(await lineAt(line), y, `the file comes back: ${line}`)
+      }
+      await open()
+      await come()
+    }
+    // Gone before the tab is opened again, and another review in the same tab.
+    await to(871)
+    const was = JSON.parse(await ev('window.__text'))
+    await ev(`sessionStorage.setItem('review-document', ${JSON.stringify(JSON.stringify({ ...was, files: was.files.filter((x) => x.path !== 'src/cart.ts'), findings: [] }))})`)
+    await open()
+    for (let i = 0; i < 60 && (await stored())?.file === 'src/cart.ts'; i++) await sleep(50)
+    if ((await stored())?.file === 'src/cart.ts') wrong.push('the file was gone on the return, but kept')
+    await ev("sessionStorage.removeItem('review-document')")
+    await open()
+    await come()
+    await to(871)
+    await back()
+    if (await ev(`window.__replace(${JSON.stringify(JSON.stringify({ ...was, id: 'another', title: 'Another review' }))}); ${diff}.style.overflowAnchor`) === 'none') wrong.push('another review is still held at the place of the one before')
+    await open()
+    await come()
+    assert.deepEqual(wrong, [])
     // Where the person went meanwhile.
     const { x, top, width, height } = await ev(`(({ x, y: top, width }) => ({ x: x + width / 2, top, width: innerWidth, height: innerHeight }))(${diff}.getBoundingClientRect())`)
     const wheel = (deltaY) => cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y: top + 300, deltaX: 0, deltaY })
