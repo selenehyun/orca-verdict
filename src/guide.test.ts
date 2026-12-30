@@ -3,7 +3,7 @@ import { guideBlock, guideQueue } from './guide'
 
 test('the first blocked condition wins', () => {
   let check = {
-    saved: null as { mapSeen: boolean } | null, off: true, used: true, tutorial: true, other: true,
+    saved: null as { mapSeen: boolean } | null, off: true, used: true, other: true,
     popup: true, writing: true, selecting: true, scrolling: true, inactive: true, outside: true
   }
   assert.equal(guideBlock(check), 'storage')
@@ -13,7 +13,7 @@ test('the first blocked condition wins', () => {
   assert.equal(guideBlock(check), 'seen')
   check.saved = { mapSeen: false }
   const reasons = [
-    ['used', 'used'], ['tutorial', 'tutorial'], ['other', 'other'], ['popup', 'popup'], ['writing', 'writing'],
+    ['used', 'used'], ['other', 'other'], ['popup', 'popup'], ['writing', 'writing'],
     ['selecting', 'selection'], ['scrolling', 'scroll'], ['inactive', 'inactive'], ['outside', 'target']
   ] as const
   for (const [field, reason] of reasons) {
@@ -42,12 +42,14 @@ function queue(entries: Record<string, unknown> = {}, options: { unreadable?: st
 
 test('two claims serialize through the saved day and seen flag', async () => {
   const worker = queue()
-  const both = await Promise.all([worker.claim(), worker.claim()])
+  const both = await Promise.all([worker.claim(true), worker.claim(true)])
   assert.deepEqual(both.map(({ accepted }) => accepted), [true, false])
-  assert.deepEqual(worker.data.get('guides'), { mapSeen: true, day: 20261230 })
-  assert.deepEqual(worker.writes, ['guides', 'guides'])
-  assert.equal((await queue({ guides: { mapSeen: false, day: 20261230 } }).claim()).accepted, false)
-  assert.equal((await queue({ guides: { mapSeen: false, day: 20261230 } }, { day: 31 }).claim()).accepted, true)
+  assert.deepEqual(worker.data.get("guides"), { mapSeen: false, legacy: false, firstSeen: true, day: 20261230 })
+  assert.deepEqual(worker.writes, ["guides", "guides"])
+  assert.equal((await worker.claim()).accepted, false)
+  const nextDay = queue({ guides: worker.data.get("guides") }, { day: 31 })
+  assert.equal((await nextDay.claim()).accepted, true)
+  assert.equal((await nextDay.claim(true)).accepted, false)
 })
 
 test('checking the old tour, map or prior use takes no storage slot', async () => {
@@ -56,24 +58,16 @@ test('checking the old tour, map or prior use takes no storage slot', async () =
     { 'verdict.reviewOrder.guide': true }, { 'welcome.seen': true }
   ]) {
     const worker = queue(legacy)
-    assert.deepEqual(await worker.state(), { mapSeen: true })
-    assert.equal((await worker.claim()).accepted, false)
+    assert.deepEqual(await worker.state(), { mapSeen: true, legacy: true, firstSeen: true })
+    assert.equal((await worker.claim(true)).accepted, false)
     assert.deepEqual(worker.writes, [])
   }
-  assert.deepEqual(await queue({}, { used: true }).state(), { mapSeen: true })
-  assert.deepEqual(await queue({ 'cursor.tutorial': 'skipped', guides: { mapSeen: false } }).state(), { mapSeen: false })
+  assert.deepEqual(await queue({}, { used: true }).state(), { mapSeen: true, legacy: true, firstSeen: true })
+  assert.deepEqual(await queue({ "cursor.tutorial": "skipped", guides: { mapSeen: false } }).state(), { mapSeen: true, legacy: true, firstSeen: true })
   const opened = queue()
   assert.equal((await opened.used()).accepted, true)
-  assert.deepEqual(await opened.state(), { mapSeen: true })
+  assert.equal((await opened.claim(true)).accepted, true)
   assert.equal((await opened.claim()).accepted, false)
-})
-
-test('a restart after opening Get Started still grants the first map card', async () => {
-  const first = queue()
-  await first.state()
-  first.data.set('welcome.seen', true)
-  const restarted = queue(Object.fromEntries(first.data))
-  assert.equal((await restarted.claim()).accepted, true)
 })
 
 test('a failed read or write grants no card', async () => {
@@ -82,7 +76,16 @@ test('a failed read or write grants no card', async () => {
     queue({ guides: { mapSeen: true } }, { empty: 'guides' }),
     queue({ guides: { mapSeen: false } }, { refuseWrite: true })
   ]) {
-    assert.deepEqual(await worker.claim(), { accepted: false, state: null })
+    assert.deepEqual(await worker.claim(true), { accepted: false, state: null })
     assert.deepEqual(worker.writes, [])
   }
+})
+
+test("a restart after opening Get Started still grants the first guide", async () => {
+  const first = queue()
+  await first.state()
+  first.data.set("welcome.seen", true)
+  const restarted = queue(Object.fromEntries(first.data))
+  assert.equal((await restarted.claim(true)).accepted, true)
+  assert.equal((await restarted.state())?.legacy, false)
 })

@@ -109,6 +109,7 @@ Register: ko 해요체; ja です/ます; zh neutral written Mandarin; es tú; f
 | Concept | en | ko | ja | zh | es | fr | pt |
 |---|---|---|---|---|---|---|---|
 | open the review-order map | Expand map | 지도 펼치기 | マップを開く | 展开关系图 | Expandir mapa | Déplier la carte | Expandir mapa |
+| advance the first guide | Next | 다음 | 次へ | 下一步 | Siguiente | Suivant | Próximo |
 | dismiss a feature guide | Close | 닫기 | 閉じる | 关闭 | Cerrar | Fermer | Fechar |
 
 ## Replaced words
@@ -139,7 +140,7 @@ Register: ko 해요체; ja です/ます; zh neutral written Mandarin; es tú; f
 | ko | 무시 | `지나침` | | |
 | en | image | `picture` | | |
 | en | Images | `Screens` | `screens.*`, `make.*` | |
-| en | explanation, Explanations | `explains`, `# explain`, `an explain`, `the explain` | | the button and the verb stay Explain; `tut.drag`: the verb, the agent explains it; `explainModel description`: the verb, the model explains a finding |
+| en | explanation, Explanations | `explains`, `# explain`, `an explain`, `the explain` | | the button and the verb stay Explain; `explainModel description`: the verb, the model explains a finding |
 | en | Line history | `Code history` | | |
 | en | Suggested change | `Exact edit` | | |
 | en | color | `colour` | | |

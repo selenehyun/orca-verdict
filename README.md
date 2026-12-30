@@ -19,6 +19,8 @@ orca plugin install selenehyun/orca-verdict
 
 Approve the install, sign in to `gh`, and pick a pull request from **Verdict** in Orca’s right sidebar.
 
+On your first review, a short guide points out the list, code selection, and where to submit. Press **H** to see it again.
+
 ## Find and start a review
 
 <table width="100%">

@@ -801,14 +801,6 @@ if (process.argv[6] === 'thread-reopen') {
       }
     }` })
 }
-// How wide the guide's shown drag was, frame by frame, and what was spoken: it plays before a scene can look.
-if (process.argv[5] === 'tutorial') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `window.__shown = new Set(); window.__said = []
-new MutationObserver((all) => all.forEach((m) => m.target.nodeType === 1 && m.target.closest('[aria-live], [role=status]') && window.__said.push(m.target.textContent))).observe(document, { subtree: true, childList: true })
-;(function look() {
-  const w = [...document.querySelectorAll('.editor.modified .ac-hl')].reduce((sum, e) => sum + e.getBoundingClientRect().width, 0)
-  if (w) window.__shown.add(Math.round(w) + ' ' + document.querySelector('.ac').style.transform)
-  requestAnimationFrame(look)
-})()` })
 // The keys scene: Orca refuses the first read of the settings, until the scene lets it answer.
 // Changes outside every finding, from the first look on; the worker lists one too long to show without its lines.
 if (process.argv[5] === 'hint-line') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `Object.defineProperty(window, '__handlers', { configurable: true, set(handlers) {
@@ -2298,38 +2290,184 @@ if (process.argv[5] === 'settling') {
   process.exit(logs.some((l) => l.startsWith('EXC')) ? 1 : 0)
 }
 await sleep(4000)
+if (process.argv[5] === 'first-guide') {
+  const assert = (await import('node:assert/strict')).default
+  const width = Number(process.env.W ?? 1400)
+  const theme = process.env.THEME ?? 'dark'
+  const refused = process.argv[6] === 'refused'
+  const traffic = process.argv[6] === 'traffic'
+  const mark = '.feature-guide[data-first-step]'
+  const step = `Number(document.querySelector('${mark}')?.dataset.firstStep ?? 0)`
+  const at = () => ev(`[document.querySelector('.diff').scrollTop, document.activeElement?.getAttribute('data-anchor')]`)
+  const until = async (expr) => {
+    for (let i = 0; i < 120; i++) {
+      if (await ev(expr)) return
+      await sleep(50)
+    }
+    assert.fail(expr)
+  }
+  const tap = async (selector) => {
+    const point = await ev(`(() => { const r = document.querySelector(${JSON.stringify(selector)})?.getBoundingClientRect(); return r?.width && [r.x + r.width / 2, r.y + r.height / 2] })()`)
+    assert.ok(point, selector)
+    await click(...point)
+  }
+  await cdp('Emulation.setFocusEmulationEnabled', { enabled: true })
+  await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `{
+    let host
+    if (${process.argv[6] === 'agent'}) {
+      const clock = performance.now.bind(performance), later = window.setTimeout.bind(window)
+      let elapsed = 0
+      performance.now = () => clock() + elapsed
+      window.setTimeout = (fn, ms, ...args) => ms >= 43_000 && ms <= 46_000
+        ? later(() => { elapsed += 45_000; fn(...args) }, 2600)
+        : later(fn, ms, ...args)
+    }
+    Object.defineProperty(window, 'orca', { configurable: true, get: () => host, set(value) {
+      host = value
+      const { request } = host.plugin
+      if (${refused}) {
+        const get = host.settings.get
+        host.settings.get = (key) => {
+          if (key !== 'cursorLevel' || window.__guideReadRefused) return get(key)
+          window.__guideReadRefused = true
+          return Promise.reject(Object.assign(new Error('rate limited'), { retryAfterMs: 30 }))
+        }
+      }
+      host.plugin.request = (name, input) => {
+        const day = new Date()
+        const today = day.getFullYear() * 10000 + (day.getMonth() + 1) * 100 + day.getDate()
+        let state = JSON.parse(sessionStorage.getItem('first-guide')) ?? { mapSeen: false, firstSeen: false, legacy: false }
+        if (name === 'guide.state') return Promise.resolve({ state })
+        if (name === 'guide.claim') {
+          const accepted = state.day !== today && (input.first ? !state.firstSeen : state.firstSeen && !state.mapSeen)
+          if (accepted) {
+            state = { ...state, [input.first ? 'firstSeen' : 'mapSeen']: true, day: today }
+            sessionStorage.setItem('first-guide', JSON.stringify(state))
+          }
+          return Promise.resolve({ state, accepted })
+        }
+        return request(name, input)
+      }
+    } })
+  }` })
+  await cdp('Page.reload')
+  if (refused) {
+    await until("window.__guideReadRefused && !!document.querySelector('.diff .view-line')")
+    await sleep(300)
+    const automatic = await ev(step)
+    await tap('.ac-gear')
+    await until("!!document.querySelector('.ac-menu:not([hidden]) button[aria-controls=ac-levels]')")
+    assert.match(await ev("document.querySelector('.ac-menu button[aria-controls=ac-levels]').textContent"), /자세히/, 'a refused level read keeps the default guidance')
+    assert.equal(automatic, 0, 'a refused read suppresses the automatic guide')
+    console.log('PASS first-guide refused')
+    process.exit(0)
+  }
+  await until(`${step} === 1`)
+  if (traffic) {
+    await until('window.__opens > 0')
+    await sleep(8500)
+    assert.equal(await ev(step), 1)
+    assert.deepEqual(await ev("window.__log.filter(e => e.plan && e.plan !== 'select').map(e => e.plan)"), [], 'the director is not asked for hidden remarks')
+    console.log('PASS first-guide traffic')
+    process.exit(0)
+  }
+  assert.equal((await at())[1], null, 'the first card takes no focus')
+  const shot = async (n) => writeFileSync(join(OUT, `first-${process.argv[6] ?? 'pr'}-${n}-${theme}-${width}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
+  const fits = () => ev(`(() => { const r = document.querySelector('${mark}').getBoundingClientRect(); return r.width === Math.min(320, innerWidth - 24) && r.left >= 12 && r.right <= innerWidth - 12 && r.top >= 0 && r.bottom <= innerHeight })()`)
+  const next = `${mark} footer button`
+  assert.equal(await fits(), true)
+  const arrow = () => ev(`(() => {
+      const card = document.querySelector('${mark}')
+      const target = document.querySelector('[data-anchor="header.list"]').getBoundingClientRect()
+      return { buttonBottom: target.bottom, headerBottom: document.querySelector('header.top').getBoundingClientRect().bottom,
+        cardTop: card.getBoundingClientRect().top, shown: getComputedStyle(card, '::before').display !== 'none' }
+  })()`)
+  if (process.argv[6] === 'arrows') {
+    await until("!!document.querySelector('[data-anchor=\"btn.ghSubmit\"]')")
+    for (const [w, want] of [[700, false], [1200, true], [1500, true], [320, false]]) {
+      await cdp('Emulation.setDeviceMetricsOverride', { width: w, height: 900, deviceScaleFactor: 1, mobile: false })
+      await sleep(200)
+      if (!await ev("document.body.classList.contains('list-collapsed')")) await key('b', 'KeyB')
+      await until(`${step} === 1 && document.body.classList.contains('list-collapsed')`)
+      await sleep(200)
+      const state = await arrow()
+      console.log(w, state)
+      assert.equal(state.shown, want, `the arrow at ${w}px follows the header rows`)
+    }
+    assert.deepEqual(logs.filter((line) => line.startsWith('EXC ')), [])
+    console.log('PASS first-guide arrows')
+    process.exit(0)
+  }
+  if (width === 320 || width === 1200) assert.equal((await arrow()).shown, width === 1200, 'the arrow is visible only beside its target')
+  await shot(1)
+  if (process.argv[6] === 'agent') {
+    for (let i = 0; i < 80 && !logs.some((line) => line.endsWith('start-card-guide')); i++) await sleep(100)
+    assert.ok(logs.some((line) => line.endsWith('start-card-guide')), 'the idle start card waited behind the first guide')
+    assert.equal(await ev(`${step} === 1 && !document.querySelector('.ac-start:not([hidden])')`), true)
+    await key('Escape', 'Escape')
+    await until(`!!document.querySelector('.ac-start:not([hidden])')`)
+  } else {
+    const before = await at()
+    assert.equal(await ev(`document.body.classList.contains('list-collapsed')`), true, 'the narrow layout starts with the list folded')
+    await tap('.ac-gear')
+    await until(`!!document.querySelector('.ac-menu:not([hidden]) [data-anchor="keys.open"]')?.getBoundingClientRect().width`)
+    await tap('[data-anchor="keys.open"]')
+    await until(`!!document.querySelector('.keys-win') && ${step} === 0`)
+    if (width === 1200) await sleep(25_000)
+    await key('Escape', 'Escape')
+    await until(`${step} === 1`)
+    assert.equal((await at())[0], before[0], 'the dialog preserves the scroll')
+    assert.equal(await ev("!!document.querySelector('.ac-dim.in')"), false, 'the guide leaves the review undimmed')
+    await tap(next)
+    await until(`${step} === 2`)
+    assert.equal(await fits(), true)
+    await shot(2)
+    await tap(next)
+    await until(`${step} === 3`)
+    assert.equal(await fits(), true)
+    await shot(3)
+    await tap(next)
+    await until(`${step} === 0`)
+    assert.equal(await ev(`!!document.querySelector('.feature-guide')`), false, 'the map does not follow the first guide')
+    await cdp('Page.reload')
+    await until(`!!document.querySelector('.diff .view-line')`)
+    assert.equal(await ev(step), 0, 'the first guide stays seen across reload')
+    const replayAt = await at()
+    await key('h', 'KeyH')
+    await until(`${step} === 1`)
+    assert.deepEqual(await at(), replayAt, 'replay leaves focus and scroll in place')
+    await key('Escape', 'Escape')
+    await until(`${step} === 0`)
+  }
+  assert.deepEqual(logs.filter((line) => line.startsWith('EXC ')), [])
+  console.log('PASS first-guide')
+  process.exit(0)
+}
 if (process.argv[5] === 'guide-card') {
   const assert = (await import('node:assert/strict')).default
+  await cdp('Emulation.setFocusEmulationEnabled', { enabled: true })
   const shot = async (name) => writeFileSync(join(OUT, `guide-${name}-${process.env.THEME ?? 'dark'}-${process.env.W ?? '1400'}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
   const url = new URL(await ev('location.href'))
   url.searchParams.set('order', 'many')
   url.searchParams.set('persist', '1')
-  // A fresh worker already read the empty store, before the old tour starts to write its key.
+  // It is a later day for a person who already saw the first guide.
   await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `{
-    let host, state = { mapSeen: false }
+    let host, state = { mapSeen: false, firstSeen: true }
     Object.defineProperty(window, 'orca', { configurable: true, get: () => host, set(value) {
       host = value
-      const { get } = host.storage, { request } = host.plugin
-      host.storage.get = key => key === 'cursor.tutorial' ? Promise.resolve(null) : get(key)
+      const { request } = host.plugin
       host.plugin.request = async (name, input) => {
         if (name === 'guide.state') return { state }
         if (name === 'guide.claim') {
           const accepted = !state.mapSeen
           if (sessionStorage.getItem('hold-guide')) await new Promise(resolve => { window.__releaseGuide = resolve })
-          state = { mapSeen: true }
+          state = { ...state, mapSeen: true }
           return { state, accepted }
         }
         if (name === 'guide.used') { window.__guideUsed = (window.__guideUsed ?? 0) + 1; return null }
         return request(name, input)
       }
     } })
-    window.__guideOverlap = false
-    const check = () => {
-      const dim = document.querySelector('.ac-dim')
-      if (document.querySelector('.feature-guide') && (document.querySelector('.ac.lbl:not([hidden])') || (dim && Number(getComputedStyle(dim).opacity) > 0))) window.__guideOverlap = true
-      requestAnimationFrame(check)
-    }
-    requestAnimationFrame(check)
   }` })
   await cdp('Page.navigate', { url: url.href })
   const wait = async (expr) => {
@@ -2339,16 +2477,12 @@ if (process.argv[5] === 'guide-card') {
     }
     throw new Error(`Timed out: ${expr}`)
   }
-  const tour = `!!document.querySelector('.ac.lbl .ac-txt.in')`
   const card = `!!document.querySelector('.feature-guide')`
   const place = () => ev(`[document.querySelector('.diff').scrollTop, document.activeElement?.outerHTML.split('>')[0]]`)
   const point = (selector) => ev(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return [r.left + Math.min(48, r.width / 2), r.top + r.height / 2] })()`)
   const tap = async (selector) => click(...await point(selector))
-  await wait(tour)
-  assert.equal(await ev(`!!document.querySelector('.feature-guide, .review-order-guide:not([hidden])')`), false, 'the map waits for the automatic tour')
-  assert.equal(await ev('window.__guideOverlap'), false)
+  await wait(`!!document.querySelector('.review-order:not([hidden])')`)
   const before = await place()
-  await key('Escape', 'Escape')
   await wait(card)
   assert.deepEqual(await place(), before, 'the card takes neither focus nor scroll')
   assert.equal(await ev(`(() => { const r = document.querySelector('.feature-guide').getBoundingClientRect(); return r.width === Math.min(320, innerWidth - 24) && r.left >= 12 && r.right <= innerWidth - 12 })()`), true, 'the card fits the viewport')
@@ -2361,12 +2495,6 @@ if (process.argv[5] === 'guide-card') {
   await mouse('mouseReleased', x, y, 1, 0)
   assert.equal(stayedWhilePressed, true, 'holding a plain click keeps the card visible')
 
-  await key('h', 'KeyH')
-  await wait(tour)
-  assert.equal(await ev(card), false, 'replaying the tour hides the card')
-  await key('Escape', 'Escape')
-  await wait(card)
-
   await ev(`document.querySelector('.diff').scrollTop += 300`)
   await wait(`document.querySelector('.diff').scrollTop >= 300`)
   assert.equal(await ev(card), true, 'the card stays by the map while the diff scrolls')
@@ -2378,7 +2506,6 @@ if (process.argv[5] === 'guide-card') {
   await wait(card)
   assert.equal(await ev(`!!document.querySelector('.keys-win')`), false)
   assert.equal((await place())[0], scrolled)
-  assert.equal(await ev('window.__guideOverlap'), false)
 
   const file = `document.querySelector('.review-order-file')?.textContent`
   await tap('.review-order-step:nth-child(3)')
@@ -2415,8 +2542,6 @@ if (process.argv[5] === 'guide-card') {
 
   await ev(`sessionStorage.setItem('hold-guide', '1')`)
   await cdp('Page.reload')
-  await wait(tour)
-  await key('Escape', 'Escape')
   await wait(`typeof window.__releaseGuide === 'function'`)
   await tap('.review-order-step:nth-child(2)')
   await wait(`${file} === 'quote.ts'`)
@@ -5297,281 +5422,6 @@ if (process.argv[5] === 'drag-explain') {
     window.__dragPlans.length === window.__beforeSignOut[1] + 1 &&
     ${bubble}?.includes('CLI에 로그인하지 않았어요') && !${retry}?.hidden`), 'signed out shows reason and Retry')
   assert.deepEqual(failures, [])
-  process.exit(0)
-}
-// The guide's drag and ask steps, with a real drag, `?` and send. `full` (PERSIST=1): a new person's guide starts by itself, and the example is sent.
-// The others start it with H. `close`: Esc on the card and on the box. `draft`: the person's own text on those lines stays. `reduced` (with SELECTION_REDUCED=1):
-// the lines are marked at once, and the code is selected with the keyboard.
-// `edges` (on sample): what the person does instead of the step, each on a fresh page; all, or those named after it, are run before it fails.
-if (process.argv[5] === 'tutorial') {
-  const assert = (await import('node:assert/strict')).default
-  const what = process.argv[6]
-  const example = '이 코드는 왜 필요한가요?'
-  const until = async (expr, name) => {
-    for (let i = 0; i < 300; i++) { if (await ev(expr)) return; await sleep(30) }
-    assert.fail(`${name}: ${await shown()}\n${logs.slice(-8).join('\n')}`)
-  }
-  const shot = async (name) => { await sleep(500); writeFileSync(join(OUT, `tutorial-${name}-${process.env.THEME ?? 'dark'}-${process.env.W ?? 1400}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64')) }
-  const label = (text) => `[...document.querySelectorAll('.ac.lbl .ac-txt.in')].some((e) => e.textContent.includes(${JSON.stringify(text)}))`
-  const box = `document.querySelector('.gh-compose textarea, .ask-more textarea')`
-  const sent = () => ev('window.__asked?.length ?? 0')
-  const line = (text) => ev(`(() => { const r = [...document.querySelectorAll('.editor.modified .view-line > span')].find((e) => e.textContent.replaceAll('\\u00a0', ' ').includes(${JSON.stringify(text)})).getBoundingClientRect(); return [r.left, r.top + r.height / 2, r.right] })()`)
-  const dragCode = async () => {
-    const [x1, y1] = await line('// Quantities below zero'), [, y2, x2] = await line('return items.reduce')
-    await drag([x1 + 16, y1], [Math.min(x2 - 2, (process.env.W ?? 1400) - 80), y2], false) // past the view it would scroll sideways
-  }
-  const clear = async (name) => {
-    const hits = await ev(`(() => {
-      const r = (e) => e.getBoundingClientRect()
-      const l = r([...document.querySelectorAll('.ac.lbl')].find((e) => !e.hidden))
-      return [...document.querySelectorAll('.ac-selection:not([hidden]), .gh-sel, .editor.modified .selected-text, .gh-compose')].filter((e) => {
-        const a = r(e)
-        return a.width && a.height && a.left < l.right - 1 && l.left < a.right - 1 && a.top < l.bottom - 1 && l.top < a.bottom - 1
-      }).map((e) => e.className)
-    })()`)
-    assert.deepEqual(hits, [], `${name}: the label covers nothing it speaks about`)
-  }
-  if (what === 'edges') {
-    const failed = []
-    const guide = "[...document.querySelectorAll('.ac.lbl .ac-txt.in')].map((e) => e.textContent).join(' ')"
-    const mine = 'Is the key kept?'
-    const select = async (from, to) => {
-      const [x1, y1] = await line(from), [, y2, x2] = await line(to)
-      await drag([x1 + 2, y1], [x2 - 2, y2], false)
-      await until(label('8/10'), 'the ask step')
-    }
-    const middle = (anchor) => ev(`(({ x, y, width, height }) => [x + width / 2, y + height / 2])(document.querySelector('[data-anchor="${anchor}"]').getBoundingClientRect())`)
-    const press = async (anchor) => click(...await middle(anchor))
-    const showFinding = async (id) => {
-      await press(`row.${id}`)
-      await sleep(1200)
-    }
-    const askFinding = async () => {
-      await ev('document.activeElement.blur()')
-      await key('?', 'Slash', 8)
-      await until("document.activeElement.matches('.ask-more textarea')", "the finding's box")
-    }
-    const part = async (name, run) => {
-      if (process.argv[7] && !process.argv[7].split(',').includes(name)) return
-      await cdp('Page.reload')
-      await sleep(1000)
-      try {
-        await until("!!document.querySelector('.editor.modified .view-line')", 'code')
-        await showFinding('magic-retries') // the guide's decision is on one the parts do not use
-        await key('h', 'KeyH')
-        await until(label('1/10'), 'the guide')
-        if (name !== 'off') {
-          for (const n of [1, 2, 3]) { await until(label(`${n}/10`), `step ${n}`); await key('z', 'KeyZ') }
-          await until(label('4/10'), 'the decision')
-          await key('a', 'KeyA')
-          await until(label('6/10'), 'the comment step')
-          await until(label('7/10'), 'the drag step')
-          await until("!!document.querySelector('.editor.modified .ac-hl')", 'the shown drag')
-          await showFinding('post-not-idempotent')
-        }
-        await run()
-        console.log('ok  ', name)
-      } catch (e) {
-        failed.push(name)
-        console.log('FAIL', name, e.message.split('\n')[0])
-        await shot(`edges-${name}`)
-      }
-    }
-    await part('returned-box', async () => {
-      await askFinding()
-      await cdp('Input.insertText', { text: mine })
-      await press('row.abort-listener-leak')
-      await until("!document.querySelector('.ask-more')", 'the box steps aside')
-      await press('row.post-not-idempotent')
-      await until("!!document.querySelector('.ask-more')", 'the box is back')
-      await sleep(600)
-      await until(label('7/10'), 'the drag step waits')
-      await key('Escape', 'Escape')
-      await sleep(400)
-      assert.equal(await ev(guide), '', 'Esc skips the guide')
-      assert.equal(await ev("document.querySelector('.ask-more textarea')?.value"), mine, 'the question stays')
-    })
-    await part('put-aside', async () => {
-      await askFinding()
-      await cdp('Input.insertText', { text: mine })
-      await ev("[...document.querySelectorAll('.editor.modified .view-line')].find((e) => e.textContent.replaceAll('\\u00a0', ' ').includes('{ retries: 5 }')).scrollIntoView({ block: 'center' })")
-      await sleep(600)
-      const [x1, y, x2] = await line('{ retries: 5 }') // no card while a question is open: the drag step waits
-      await drag([x1 + 2, y], [x2 - 2, y], false)
-      await key('?', 'Slash', 8)
-      await until("document.activeElement.matches('.gh-compose textarea')", 'the box on the code')
-      await until(label('보내면 답이'), 'its words')
-      assert.ok(await ev("!document.querySelector('.ask-more')"), "the finding's question steps aside")
-      await key('Escape', 'Escape')
-      await until(`!document.querySelector('.gh-compose') && document.querySelector('.ask-more textarea')?.value === '${mine}'`, "the finding's question is back")
-      await until(label('9/10'), 'the guide goes on')
-      await ev('document.activeElement.blur()')
-      await key('Escape', 'Escape')
-      await sleep(400)
-      assert.equal(await ev(guide), '', 'Esc skips it')
-      assert.equal(await ev("document.querySelector('.ask-more textarea')?.value"), mine, 'the question stays')
-    })
-    await part('quick-choice', async () => {
-      await select('{ retries: 5 }', '{ retries: 5 }')
-      await until("!!document.querySelector('.ac-selection:not([hidden]) .ac-selection-actions button.primary')", 'the card')
-      await ev("document.querySelector('.ac-selection:not([hidden]) .ac-selection-actions button.primary').click()")
-      await until(`document.querySelector('.ask-more textarea')?.value === '${example}'`, 'the example in the finding\'s box')
-      await ev("window.__handlers['explain.ask'] = (data) => (window.__live = JSON.stringify(data), new Promise(() => {}))")
-      await sleep(300)
-      const words = await ev(guide)
-      await ev("document.querySelectorAll('.ask-more .choices button')[1].click()")
-      await until('window.__live', 'the choice is sent')
-      assert.ok(!(await ev('window.__live')).includes(example), 'the example is not sent with a quick choice')
-      assert.ok(words.includes('예시 질문을'), `the words follow the box: ${words}`)
-      await until(label('9/10'), 'sent: the guide goes on')
-    })
-    await part('whole-file', async () => {
-      await showFinding('abort-listener-leak')
-      await select('const sleep =', 'const sleep =')
-      const [x, y] = await middle('ask-file:src/api/retry.ts')
-      await mouse('mousePressed', x, y)
-      await sleep(150) // as long as a person's press, which drops the selection at once
-      assert.ok(await ev(label('8/10')), 'the guide waits for the release')
-      await mouse('mouseReleased', x, y, 1, 0)
-      await until(`!!${box}`, 'the box about the file')
-      await until(label('보내면 답이'), 'its words')
-      assert.equal(await ev(`${box}.value`), '', 'the example is about lines, not a file')
-      await key('Escape', 'Escape')
-      await until(label('9/10'), 'the guide goes on')
-    })
-    await part('walkthrough', async () => {
-      await key('e', 'KeyE')
-      await until("!!document.querySelector('.walk')", 'the walkthrough')
-      await until(label('9/10'), 'the drag and ask steps are over')
-    })
-    await part('answer', async () => {
-      await cdp('Emulation.setFocusEmulationEnabled', { enabled: true })
-      await ev(`(() => {
-        const edit = (change) => { const r = JSON.parse(window.__text); change(r.findings.find((f) => f.id === 'post-not-idempotent')); window.__replace(JSON.stringify(r)) }
-        const at = { workspace: { id: 'ws1', name: 'sample' } }
-        window.__handlers['agent.attach'] = async () => ({ ...at, agent: { terminalId: 't1', agent: 'claude', state: 'done' } })
-        window.__handlers['agent.ask'] = async ({ request }) => (edit((f) => { f.explain.requests.push(request) }), { ...at, terminalId: 't1', agent: 'claude' })
-        document.querySelector('[data-anchor="header.agent"]').click()
-      })()`)
-      await until(`document.querySelector('[data-anchor="header.agent"] .agent-dot')`, 'the agent is attached')
-      await askFinding()
-      await cdp('Input.insertText', { text: mine })
-      await key('Enter', 'Enter', MOD)
-      await until("!!document.querySelector('.ac-question.waiting:not([hidden])')", 'the question waits at the cursor')
-    })
-    await part('off', async () => {
-      for (let i = 0; i < 4 && await ev("orca.settings.get('cursorLevel')") !== 'off'; i++) { await key('l', 'KeyL'); await sleep(100) }
-      const seen = new Set()
-      for (let i = 0; i < 120 && !seen.has('9/10') && !seen.has('7/10'); i++) {
-        const now = /\d+\/10/.exec(await ev(guide))?.[0]
-        if (now) seen.add(now)
-        await sleep(200)
-        if (['1/10', '2/10', '3/10'].includes(now)) await key('z', 'KeyZ')
-        if (now === '4/10') await key('a', 'KeyA')
-      }
-      assert.ok(seen.has('9/10') && !seen.has('7/10'), `off leaves the drag and ask steps out: ${[...seen]}`)
-    })
-    for (const way of ['send', 'cancel']) await part(`own-words-${way}`, async () => {
-      await showFinding('abort-listener-leak')
-      await select('const sleep =', 'const sleep =')
-      await key('?', 'Slash', 8)
-      await cdp('Input.insertText', { text: mine })
-      assert.equal(await ev(`${box}?.value`), mine, 'the first letters replace the selected example')
-      await sleep(600)
-      assert.ok(await ev(`${label('보내면 답이')} && !${label('예시 질문을')}`), 'the words follow the box')
-      await ev(`window.__handlers['agent.ask'] = async ({ prompt }) => (window.__asked = [...(window.__asked ?? []), prompt], { terminalId: 't1', agent: 'claude', workspace: { id: 'ws1', name: 'sample' } })`)
-      await key(...(way === 'send' ? ['Enter', 'Enter', MOD] : ['Escape', 'Escape']))
-      await until(`!${box}`, 'the box closes')
-      if (way === 'send') await until(`window.__asked?.length === 1 && window.__asked[0].includes('${mine}') && !window.__asked[0].includes('${example}')`, 'the own words are sent')
-      await until(label('9/10'), 'the guide goes on')
-    })
-    assert.deepEqual(failed, [])
-    console.log('PASS tutorial', what)
-    process.exit(0)
-  }
-  await ev(`window.__views = []; window.__handlers['gh.view'] = async ({ view }) => (window.__views.push(view), { ok: true })`)
-  await until("!!document.querySelector('.editor.modified .view-line')", 'code')
-  if (what === 'full') {
-    await ev("orca.storage.delete('cursor.tutorial')")
-    await cdp('Page.reload')
-    await sleep(1000)
-    await ev(`window.__handlers['gh.view'] = async ({ view }) => ((window.__views ??= []).push(view), { ok: true })`)
-  }
-  if (what === 'draft') {
-    await dragCode()
-    await until("!!document.querySelector('.ac-selection:not([hidden])')", 'card')
-    await key('?', 'Slash', 8)
-    await until(`document.activeElement === ${box}`, 'own box')
-    await cdp('Input.insertText', { text: 'My own question' })
-    await key('Escape', 'Escape')
-    await until(`!${box}`, 'own box closed')
-    await ev('document.activeElement.blur()')
-  }
-  await ev(keepUsed)
-  if (what !== 'full') await key('h', 'KeyH')
-  for (const step of ['1/10', '2/10']) { await until(label(step), step); await key('z', 'KeyZ') }
-  await until(label('3/10'), 'the drag step')
-  assert.ok(await ev(`${label('드래그해 보세요')} && !!document.querySelector('.editor.modified .ac-hl') ${what === 'draft' ? '' : "&& !document.querySelector('.editor.modified .selected-text')"}`), 'the lines are marked, not selected')
-  const widths = new Set((await ev('[...window.__shown]')).map((e) => e.split(' ')[0]))
-  if (what === 'reduced') assert.equal(widths.size, 1, 'the lines are marked at once')
-  if (what === 'close') assert.ok(widths.size > 5 && await ev('new Set([...window.__shown].map((e) => e.slice(e.indexOf(" ")))).size > 5'), 'the cursor moves along the drag')
-  assert.equal(await ev(`window.__log.filter((e) => e.plan === 'select').length`), what === 'draft' ? 1 : 0, 'the show asks no model')
-  if (what !== 'draft') await clear('drag') // its own first selection is still there
-  await shot(`${what}-1`)
-  if (what === 'reduced') {
-    await ev(`document.querySelector('.editor.modified textarea.inputarea, .editor.modified .native-edit-context').focus()`)
-    // Past the @@ row, then two lines.
-    for (const modifiers of [0, 8, 8]) for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40, modifiers })
-  } else await dragCode()
-  await until(label('4/10'), 'the ask step')
-  assert.ok(await ev(label('?를 눌러')))
-  await until(`document.querySelector('.ac-selection:not([hidden]) [aria-busy=false]')`, 'the explanation')
-  await sleep(600)
-  await clear('ask')
-  assert.ok(await ev(`+getComputedStyle([...document.querySelectorAll('.ac.lbl')].find((e) => !e.hidden)).opacity === 1`), 'the pointer the drag ended with does not fade the label')
-  await shot(`${what}-2`)
-  if (what === 'close') {
-    await key('Escape', 'Escape')
-    await until(label('3/10'), 'Esc on the card closes it: the drag step is back')
-    await dragCode()
-    await until(label('4/10'), 'the ask step again')
-  }
-  await key('?', 'Slash', 8)
-  await until(`document.activeElement === ${box}`, 'the ask box')
-  const text = await ev(`(({ value, selectionStart: a, selectionEnd: b }) => [value, value.slice(a, b)])(${box})`)
-  if (what === 'draft') {
-    assert.equal(text[0], 'My own question', 'the own draft is kept')
-    await until(label('보내면 답이'), 'its words')
-    assert.ok(!(await ev(label('예시 질문'))))
-    console.log('PASS tutorial', what)
-    process.exit(0)
-  }
-  assert.deepEqual(text, [example, example], 'the example is there, selected')
-  await until(label('예시 질문을'), 'the box words')
-  await sleep(400)
-  await clear('box')
-  await shot(`${what}-3`)
-  assert.equal(await sent(), 0, 'nothing is sent without a press')
-  assert.ok(!(await ev('JSON.stringify(window.__views ?? [])')).includes(example), 'the example is no draft')
-  if (what === 'full') {
-    await key('Enter', 'Enter', MOD)
-    await until('window.__asked?.length === 1', 'sent')
-    assert.ok((await ev('window.__asked[0]')).includes(example))
-    await until(label('5/10'), 'sending goes on to the next step')
-    console.log('PASS tutorial', what)
-    process.exit(0)
-  }
-  await key('Escape', 'Escape')
-  await until(`!${box}`, 'Esc closes the box')
-  await until(label('5/10'), 'closing goes on to the next step')
-  assert.equal(await sent(), 0)
-  const said = await ev('window.__said.join()')
-  for (const words of ['드래그해 보세요', '?를 눌러', '예시 질문을']) assert.ok(said.includes(words), `spoken: ${words}`)
-  // The guide asked for those drags: the usage record has none of them.
-  await ev("dispatchEvent(new Event('pagehide')); true")
-  await sleep(300)
-  assert.deepEqual(await ev("(window.__used ?? []).filter((e) => ['drag', 'names'].includes(e.kind))"), [])
-  console.log('PASS tutorial', what)
   process.exit(0)
 }
 if (process.argv[5] === 'step-selection') {
@@ -10098,12 +9948,12 @@ if (process.argv[5] === 'finding-answers') {
     assert.ok(Number(nth) >= 1 && Number(nth) <= Number(total) && card.includes(level) && card.includes(title), `${went[0]} | ${card}`)
     assert.equal(heard.filter((x) => x === `새 답변 1: ${f.title}`).length, 1, heard.join(' | '))
     assert.equal(await ev('document.activeElement === document.body'), true, 'Speaking moves no focus')
-    // H: the guide's own sentence, once, though its label is redrawn as it moves.
+    // H announces the visible card once, without making its contents a second live region.
     await key('h', 'KeyH')
     await sleep(2500)
-    const guide = (await said()).filter((x) => /1\/\d/.test(x))
-    assert.equal(guide.length, 1, guide.join(' | '))
-    assert.ok(guide[0].startsWith(await ev("document.querySelector('.ac .ac-txt').firstChild.textContent.trim()")), guide[0])
+    const guideTitle = await ev("document.querySelector('.feature-guide strong')?.textContent")
+    assert.ok(guideTitle)
+    assert.equal((await said()).filter((x) => x.startsWith(guideTitle)).length, 1)
     await key('Escape', 'Escape')
     assert.equal(await ev("window.__status.isConnected && window.__status.getAttribute('role') === 'status'"), true)
     assert.deepEqual(await ev("[...document.querySelectorAll('.top [role=status], .bar [role=status], .list-slot [role=status], .card [role=status]')].map((x) => x.className)"), [], 'Nothing redrawn is a live region of its own')
@@ -14338,7 +14188,7 @@ if (process.argv[5] === 'gh') {
     console.log('SELECTION loading in', Math.round(await ev('performance.now()') - started), 'ms after release')
     const owners = await ev("(() => { const original = document.querySelector('.ac'); const answer = document.querySelector('.ac-answer'); return { reused: original === answer, originalVisible: !original?.hidden } })()")
     if (process.env.SELECTION_REDUCED && !(await ev("document.querySelector('.ac-answer').offsetWidth > 300"))) throw new Error('Reduced motion did not immediately open the box')
-    if (owners.reused === busy || !owners.originalVisible) throw new Error('Unexpected cursor ownership: ' + JSON.stringify(owners))
+    if (owners.reused === busy || (!busy && !owners.originalVisible)) throw new Error('Unexpected cursor ownership: ' + JSON.stringify(owners))
     await shot('selection-flight')
     await sleep(140)
     await shot('selection-reading')
@@ -20128,28 +19978,12 @@ if (process.argv[5] === 'focus-view') {
     if (seen !== want) failed.push(name)
   }
   assert.deepEqual(failed, [], 'focus view is off unless it was saved on')
-  // The last page: never set. The guide, up to the Focus view step.
-  const label = () => ev(`[...document.querySelectorAll('.ac .ac-txt')].map((e) => e.textContent.trim()).join(' ')`)
+  // The last page: never set. The first guide leaves Focus view under the person's control.
+  const label = () => ev("document.querySelector('.feature-guide strong')?.textContent")
   await key('h', 'KeyH')
-  const step = async () => (await label()).match(/(\d+)\/(\d+)/)?.slice(1).map(Number) ?? []
-  for (let i = 0; ; i++) {
-    const [at, total] = await step()
-    if (at && at === total - 1) break
-    assert.ok(i < 60, 'the guide never reached the step before the last: ' + (await label()))
-    if ((await label()).includes('드래그해 보세요')) { // done as a person does it: drag, ask, close the box
-      const [x1, x2, y] = await ev(`(() => { const r = [...document.querySelectorAll('.editor.modified .ac-hl')].at(-1).getBoundingClientRect(); return [r.left + 2, r.right - 2, r.top + r.height / 2] })()`)
-      await drag([x1, y], [x2, y], false)
-      for (let n = 0; n < 60 && !(await label()).includes('?를 눌러'); n++) await sleep(100)
-      await key('?', 'Slash', 8)
-      for (let n = 0; n < 60 && !(await label()).includes('예시 질문을'); n++) await sleep(100)
-      await key('Escape', 'Escape')
-    } else await key(at === 4 ? 'a' : 'ArrowDown', at === 4 ? 'KeyA' : 'ArrowDown') // the finding's step waits for a decision
-    await sleep(500)
-  }
+  for (let i = 0; i < 60 && !await label(); i++) await sleep(100)
   const text = await label()
-  assert.match(text, /\bF\b|F를/)
-  const near = await ev(`(() => { const b = document.querySelector('[data-anchor="header.settings"]').getBoundingClientRect(), a = [...document.querySelectorAll('.ac .ac-txt')].find((e) => e.textContent.trim()).getBoundingClientRect(); return Math.max(a.left - b.right, b.left - a.right, a.top - b.bottom, 0) })()`)
-  assert.ok(near < 80, `the step points at the gear (${near}px away)`)
+  assert.ok(text)
   const shot = async (name) => writeFileSync(join(OUT, `${process.env.PREFIX ?? ''}focus-view-${name}-${process.env.THEME ?? 'dark'}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
   await shot('guide')
   for (const on of ['true', 'false']) {
@@ -20159,10 +19993,8 @@ if (process.argv[5] === 'focus-view') {
     assert.equal(await label(), text, `the step stays after F (${on})`)
     if (on === 'true') await shot('guide-on')
   }
-  for (let i = 0; i < 100 && (await label()) === text; i++) await sleep(100)
-  await sleep(1200)
-  const [at, total] = await step()
-  assert.ok(at && at === total, 'the last step follows by itself: ' + (await label()))
+  await key('Escape', 'Escape')
+  assert.equal(await label(), undefined)
   console.log('PASS focus-view:', text)
   process.exit(0)
 }
@@ -20592,7 +20424,7 @@ if (process.argv[5] === 'view-settings') {
     await start()
     await sleep(1200)
     assert.ok(!(await isOpen()), 'the guide closes the menu, by its key and by its row')
-    assert.match(await shown(), /보기 설정.*1\/\d/, 'and starts, at the gear')
+    assert.equal(await ev("document.querySelector('.feature-guide')?.dataset.firstStep"), '1', 'and starts at the list')
   }
   await shot('guide')
 
@@ -20667,16 +20499,12 @@ if (process.argv[5] === 'view-settings') {
     for (const w of [1000, 320]) {
       await width(w)
       await key('h', 'KeyH')
-      const size = () => ev("(() => { const b = [...document.querySelectorAll('.ac.lbl')].find((e) => e.textContent)?.getBoundingClientRect(); return b && [b.width, b.height].join() })()")
-      for (let i = 0, was; i < 40 && !(was && was === await size()); i++) (was = await size(), await sleep(100)) // it has stopped growing
-      // In its box as well: a box with too few rows cuts the first and the last one.
-      const label = await ev(`(() => {
-        const x = [...document.querySelectorAll('.ac.lbl .ac-txt')].find((e) => e.textContent)
-        if (!x) return
-        const text = x.getBoundingClientRect(), box = x.parentElement.getBoundingClientRect()
-        return { text: x.textContent, whole: x.scrollHeight <= x.clientHeight, inBox: text.top >= box.top && text.bottom <= box.bottom, heights: [text.height, box.height], inPane: box.left >= 0 && box.right <= innerWidth }
+      for (let i = 0; i < 40 && !(await ev("!!document.querySelector('.feature-guide')")); i++) await sleep(100)
+      const fits = await ev(`(() => {
+        const el = document.querySelector('.feature-guide'), r = el?.getBoundingClientRect()
+        return r && r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight && el.scrollWidth <= el.clientWidth
       })()`)
-      if (!label || !/[(（]M[)）].*1\/10/.test(label.text) || !label.whole || !label.inBox || !label.inPane) cut.push(`${locale} ${w} guide: ${JSON.stringify(label)}`)
+      if (!fits) cut.push(`${locale} ${w} guide outside its viewport`)
       if (['ja', 'zh'].includes(locale) || w === 320) await shot(`guide-${locale}`, w)
       await key('Escape', 'Escape')
     }
@@ -22762,219 +22590,6 @@ if (process.argv[5] === 'tabswitch-first') {
   ws.close(); chrome.kill(); process.exit(0)
 }
 // The guide starts by itself at most once, and never on a doubt (PERSIST=1): a reload stands for leaving the tab and
-// coming back. `storage` says what Orca does on the next load, `state` what is stored before it.
-if (process.argv[5] === 'tutorial-once') {
-  await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `{
-    let host, reads = 0
-    const how = sessionStorage.getItem('storage')
-    Object.defineProperty(window, 'orca', { configurable: true, get: () => host, set(value) {
-      host = value
-      const { get, set } = host.storage
-      const level = host.settings.get
-      host.storage.get = async (key) => {
-        if (key === 'cursor.tutorial' && how === 'read refused') throw Object.assign(new Error('too many panel requests'), { code: 'rate_limited' })
-        // Orca answers null, with no error, when it cannot open its storage file for a moment.
-        if (key === 'cursor.tutorial' && how === 'first read empty' && !reads++) return null
-        if (key === 'cursor.tutorial' && how === 'later reads refused' && reads++) throw Object.assign(new Error('too many panel requests'), { code: 'rate_limited' })
-        if (key === 'cursor.tutorial' && how === 'first read slow' && !reads++) {
-          const was = await get(key)
-          return new Promise((go) => (window.__answerTutorial = () => go(was)))
-        }
-        return get(key)
-      }
-      host.storage.set = async (key, value) => {
-        if (key === 'cursor.tutorial' && how === 'save refused') throw new Error('storage full')
-        return set(key, value)
-      }
-      host.settings.get = async (key) => {
-        if (key === 'cursorLevel' && how === 'level refused') throw Object.assign(new Error('too many panel requests'), { code: 'rate_limited' })
-        if (key === 'cursorLevel' && how === 'guidance off') return 'off'
-        return level(key)
-      }
-    } })
-  }` })
-  const fails = []
-  const check = (ok, name, seen) => { console.log(ok ? 'ok  ' : 'FAIL', name); if (!ok) fails.push(`${name}: ${JSON.stringify(seen)}`) }
-  // Every label of the first seconds of a review.
-  const open = async (storage, state, tenths = 30) => {
-    if (state !== undefined) await ev(state ? `orca.storage.set('cursor.tutorial', '${state}')` : `orca.storage.delete('cursor.tutorial')`)
-    await ev(`sessionStorage.setItem('storage', '${storage}')`)
-    await cdp('Page.reload')
-    await sleep(300)
-    for (let i = 0; i < 100 && !(await ev(`!!document.querySelector('.editor.modified .view-line')`)); i++) await sleep(100)
-    check(await ev(`!!document.querySelector('.editor.modified .view-line')`), `the review opens (${storage})`)
-    const seen = new Set()
-    for (let i = 0; i < tenths; i++) {
-      await sleep(100)
-      for (const text of (await ev(`[...document.querySelectorAll('.ac.lbl .ac-txt.in')].map((e) => e.textContent)`)) ?? []) seen.add(text)
-    }
-    return [...seen].join('\n')
-  }
-  const guide = /\d+\/\d+$/m, pointer = /커서 안내 빈도는 보기 설정에서/
-  // `hand`: a guide started with H is seen too, however it was left, and does not go along into another review.
-  if (process.argv[6] === 'hand') {
-    const label = () => ev(`[...document.querySelectorAll('.ac.lbl .ac-txt.in')].map((e) => e.textContent).join()`)
-    const stored = () => ev(`JSON.parse(sessionStorage.getItem('mem'))['cursor.tutorial']`)
-    const plays = async (name) => {
-      for (let i = 0; i < 50 && !(await label()).includes('1/'); i++) await sleep(100)
-      check((await label()).includes('1/'), `${name}: the guide plays`, await label())
-    }
-    for (const how of ['guidance off', 'level refused', 'later reads refused', 'first read slow']) {
-      const before = await open(how, null, 10)
-      check(!/\d+\/\d+/.test(before) && !(await stored()), `${how}: nothing by itself yet`, [before, await stored()])
-      await key('h', 'KeyH')
-      await ev('window.__answerTutorial?.()')
-      await plays(how)
-      const text = await open('works', undefined, 40)
-      check(!/\d+\/\d+/.test(text), `${how}, H and left: no guide on return`, text)
-    }
-    await open('first read slow', null, 10)
-    await key('h', 'KeyH')
-    await sleep(200)
-    await key('Escape', 'Escape')
-    await ev('window.__answerTutorial()')
-    const after = new Set()
-    for (let i = 0; i < 30; i++) { after.add(await label()); await sleep(100) }
-    check(!/\d+\/\d+/.test([...after].join()), 'H and Esc before the first read: no guide after it', [...after])
-    await open('works', 'done', 10)
-    const round = (id) => ev(`window.__replace(JSON.stringify({ ...JSON.parse(window.__text), id: '${id}', title: '${id}' }))`)
-    await round('first-round') // without an id the next text would be the same review
-    await sleep(1000)
-    await key('h', 'KeyH')
-    await plays('finished')
-    for (const at of [1, 2, 3]) {
-      for (let i = 0; i < 50 && !(await label()).includes(`${at}/`); i++) await sleep(100)
-      await key('z', 'KeyZ')
-    }
-    for (let i = 0; i < 50 && !(await label()).includes('4/'); i++) await sleep(100)
-    check((await label()).includes('4/'), 'it waits for a decision', await label())
-    await round('second-round')
-    await sleep(1000)
-    const seen = new Set()
-    for (let i = 0; i < 30; i++) { seen.add(await label()); await sleep(100) }
-    check(await ev(`document.body.textContent.includes('second-round')`), 'the other review is on screen')
-    check(!/\d+\/\d+/.test([...seen].join()), 'the guide does not go along into another review', [...seen])
-    if (fails.length) { console.error('FAIL:\n- ' + fails.join('\n- ')); process.exit(1) }
-    console.log('PASS tutorial-once hand')
-    process.exit(0)
-  }
-  // `steps`: nor for its drag and ask steps, whatever a person did before. 'asked' stands for a word no version writes.
-  if (process.argv[6] === 'steps') {
-    const labelText = `[...document.querySelectorAll('.ac.lbl .ac-txt.in')].map((e) => e.textContent).join()`
-    const label = () => ev(labelText)
-    await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `{
-      const steps = window.__tutorialSteps = []
-      let deadline
-      window.beginTutorialWait = () => { deadline = performance.now() + 40_000 }
-      window.watchTutorialStep = (step) => new Promise((done) => {
-        const check = () => {
-          if (/\\d+\\/10/.exec(${labelText})?.[0] === step) finish(true)
-        }
-        const finish = (found) => { clearTimeout(timer); observer.disconnect(); done(found) }
-        const observer = new MutationObserver(check)
-        const timer = setTimeout(() => finish(false), Math.max(0, deadline - performance.now()))
-        observe(observer)
-        check()
-      })
-      const observe = (observer) => observer.observe(document, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['class'] })
-      observe(new MutationObserver(() => {
-        const label = ${labelText}
-        if (steps.at(-1)?.[1] !== label) steps.push([Math.round(performance.now()), label])
-      }))
-    }` })
-    const stored = () => ev(`JSON.parse(sessionStorage.getItem('mem'))['cursor.tutorial']`)
-    const quiet = async (name, state, saved = state) => {
-      const text = await open('works', state, 60)
-      check(!/\d+\/\d+/.test(text) && !pointer.test(text) && (await stored()) === saved, `${name}: nothing starts`, [text, await stored()])
-    }
-    // Not the place kept from before: the guide's third and fourth steps show on the finding and its card.
-    const show = async (id) => {
-      await ev(`document.querySelector('[data-anchor="row.${id}"]').click()`)
-      await sleep(1200)
-    }
-    const toDrag = async (name) => {
-      await ev('window.beginTutorialWait()')
-      let missing
-      for (const [step, k, code] of [[1, 'z', 'KeyZ'], [2, 'z', 'KeyZ'], [3, 'z', 'KeyZ'], [4, 'a', 'KeyA'], [7]]) {
-        if (!await ev(`window.watchTutorialStep('${step}/10')`)) {
-          missing = step
-          break
-        }
-        if (k) await key(k, code)
-      }
-      if (!missing) await sleep(200)
-      const seen = await ev('window.__tutorialSteps')
-      console.log('Tutorial steps', name, JSON.stringify(seen))
-      check(!missing, `${name}: the guide gets to the drag step`, { missing, seen })
-    }
-    await quiet('an unknown word', 'asked')
-    await quiet('finished', 'done')
-    await show('post-not-idempotent')
-    await key('h', 'KeyH')
-    await toDrag('H')
-    await quiet('finished, H and left', undefined, 'done')
-    await quiet('skipped, after the pointer', 'told')
-    await key('h', 'KeyH')
-    for (let i = 0; i < 50 && !(await label()).includes('1/10'); i++) await sleep(100)
-    await key('Escape', 'Escape')
-    await sleep(300)
-    await quiet('skipped, H and Esc', undefined, 'told')
-    for (const way of ['left at the drag step', 'a walkthrough opened at the drag step']) {
-      // The guide captures its finding at startup. Let the scene select it before releasing the first read.
-      await open('first read slow', null, 5)
-      await show('post-not-idempotent')
-      check(await ev(`!!document.querySelector('[data-anchor="row.post-not-idempotent"][aria-current="true"]') && typeof window.__answerTutorial === 'function'`), 'the finding is selected before the guide starts')
-      await ev('window.__answerTutorial()')
-      await toDrag(way)
-      if (way.startsWith('left')) {
-        const text = await open('works', undefined, 60)
-        check(!/\d+\/\d+/.test(text) && pointer.test(text), `${way}: only the one pointer to the settings menu`, text)
-        await quiet(way, undefined, 'told')
-        continue
-      }
-      await show('sleep-already-aborted') // one with steps: the guide's A moved on to a finding without
-      const walks = () => ev(`!!document.querySelector('.walk:not([hidden])')`)
-      for (let i = 0; i < 5 && !(await walks()); i++) { await key('e', 'KeyE'); await sleep(1000) } // the first press may only go back to the finding
-      check(await walks(), 'the walkthrough opens')
-      for (let i = 0; i < 250 && (await stored()) !== 'done'; i++) await sleep(100)
-      await ev("document.querySelector('.walk').hidden || document.activeElement.blur()")
-      await key('Escape', 'Escape') // out of the walkthrough, or its own step count shows on return
-      await sleep(500)
-      await quiet(way, undefined, 'done')
-    }
-    if (fails.length) { console.error('FAIL:\n- ' + fails.join('\n- ')); process.exit(1) }
-    console.log('PASS tutorial-once steps')
-    process.exit(0)
-  }
-  let text = await open('works', null)
-  check(guide.test(text), 'the first review ever plays the guide', text)
-  text = await open('works')
-  check(!guide.test(text), 'left in the middle: no guide on return', text)
-  check(pointer.test(text), 'the one pointer to the settings menu instead', text)
-  text = await open('works')
-  check(!guide.test(text) && !pointer.test(text), 'then neither', text)
-  for (const storage of ['read refused', 'first read empty']) {
-    text = await open(storage, 'done')
-    check(!guide.test(text), `finished long ago, ${storage}: no guide`, text)
-  }
-  for (const storage of ['save refused', 'level refused']) {
-    text = await open(storage, null)
-    check(!guide.test(text), `never seen, ${storage}: no guide`, text)
-  }
-  // Started by hand and skipped after a refused read: what is stored stays.
-  await open('read refused', 'done')
-  await key('h', 'KeyH')
-  await sleep(1500)
-  text = await ev(`document.querySelector('.ac.lbl .ac-txt.in')?.textContent`)
-  check(guide.test(text), 'H still plays it', text)
-  await key('Escape', 'Escape')
-  await sleep(300)
-  text = await ev(`JSON.parse(sessionStorage.getItem('mem'))['cursor.tutorial']`)
-  check(text === 'done', 'skipping that one keeps what is stored', text)
-  if (fails.length) { console.error('FAIL:\n- ' + fails.join('\n- ')); process.exit(1) }
-  console.log('PASS tutorial-once')
-  process.exit(0)
-}
 // Tab switch (PERSIST=1 node real.mjs quiet sample unified tabswitch <prefix> [outdir]): the owner's
 // case. Orca unmounts a custom editor's frame when another file tab is shown, so coming back is a fresh load
 // with only orca.storage kept: here a reload with the stub's storage kept. The person scrolls the diff and the

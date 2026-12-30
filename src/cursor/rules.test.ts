@@ -1,7 +1,7 @@
 import { assert, test } from 'orca/testing'
 import { isBox, uncaptioned, validateCue, type Cue } from './cue'
 import { CueEngine } from './engine'
-import { lookAt, rulesFor, shorten, tutorialCues, tutorialStep, type RuleContext, screenKey, summarize, type ScreenState } from './screen'
+import { lookAt, rulesFor, shorten, type RuleContext, screenKey, summarize, type ScreenState } from './screen'
 import { setLocale } from '../i18n'
 
 // These tests read the Korean catalog (design/copy-v1.md wording).
@@ -98,7 +98,7 @@ test('every rule cue passes the cue validator', () => {
   for (const e of events) for (const c of rulesFor(e, ctx('active'))) assert.equal(typeof validateCue(c), 'object', `${e.kind}: ${JSON.stringify(c)}`)
 })
 
-test('every box and coach mark in the rules and the tutorial says why that area, or a label on it follows', () => {
+test('every box and coach mark in the rules says why that area, or a label on it follows', () => {
   const walk = { path: 'src/api/retry.ts', side: 'new' as const, line: 20, endLine: 22, note: '여기서 다시 부릅니다', at: 0, total: 3 }
   const events = [
     { kind: 'review-opened', returning: true },
@@ -117,7 +117,6 @@ test('every box and coach mark in the rules and the tutorial says why that area,
     for (const e of events) plans.push([`${e.kind}@${level}`, rulesFor(e, ctx(level, { walk }))])
     plans.push([`looseFix@${level}`, rulesFor({ kind: 'finding-focused', id: 'f1' }, ctx(level, { finding: { ...finding, looseFix: true } }))])
   }
-  plans.push(['tutorial', tutorialCues({ todo: 4, finding })], ['tutorial pr', tutorialCues({ todo: 0, pr: { line: { file: 'a.ts', line: 3 } } })], ['tutorial pr finding', tutorialCues({ todo: 1, finding, pr: {} })])
   let boxes = 0
   for (const [name, cues] of plans)
     for (const [i, c] of cues.entries()) {
@@ -134,69 +133,6 @@ test('every box and coach mark in the rules and the tutorial says why that area,
 test('labels stay one short line', () => {
   assert.equal(shorten('첫 문장이에요. 두 번째 문장은 버려요.'), '첫 문장이에요.')
   assert.equal(shorten('x'.repeat(60), 10), 'xxxxxxxxx…')
-})
-
-test('the local guide highlights the cursor control before the review steps', () => {
-  const cues = tutorialCues({ todo: 4, finding: { file: 'src/api/client.ts', line: 20, endLine: 28 } })
-  assert.deepEqual(cues.slice(0, 2).map(({ form, target, dim }) => ({ form, target, dim })), [
-    { form: 'spotlight', target: { kind: 'element', id: 'header.settings' }, dim: { kind: 'element', id: 'header.settings' } },
-    { form: 'label', target: { kind: 'element', id: 'header.settings' }, dim: { kind: 'element', id: 'header.settings' } }
-  ])
-  const decision = cues.find((c) => c.until === 'decision')
-  assert.equal(decision?.id, 'tutorial:4:1')
-  assert.equal(decision?.durationMs, 0)
-  assert.equal(cues.find((c) => c.id === 'tutorial:6:1')?.target.kind, 'element')
-  for (const c of cues) {
-    assert.equal(typeof validateCue(c), 'object', c.id)
-    if (c.form === 'label') assert.match(c.text!, new RegExp(` ${tutorialStep(c.id)}/8`), c.id)
-  }
-})
-
-test('the pull-request guide: files, the gutter +, threads, submit, agent, open PR; finding steps only with a finding', () => {
-  const steps = (cues: Cue[]) => cues.filter((c) => c.form === 'label').map((c) => (c.target.kind === 'element' ? c.target.id : c.target.kind))
-  const bare = tutorialCues({ todo: 0, pr: { line: { file: 'src/cart.ts', line: 3 } } })
-  assert.deepEqual(steps(bare), ['header.settings', 'tab.files', 'lines', 'tab.conversation', 'btn.ghSubmit', 'header.agent', 'header.settings', 'header.github'])
-  for (const c of bare) if (c.form === 'label') assert.match(c.text!, new RegExp(` ${tutorialStep(c.id)}/8`), c.id)
-  assert.match(bare.at(-1)!.text!, /⌘⌥G/)
-  assert.deepEqual(steps(tutorialCues({ todo: 0, pr: {} })), ['header.settings', 'tab.files', 'tab.conversation', 'btn.ghSubmit', 'header.agent', 'header.settings', 'header.github'], 'no changed line: no + step')
-  const withFinding = tutorialCues({ todo: 1, finding: { file: 'src/cart.ts', line: 9 }, pr: {} })
-  assert.deepEqual(steps(withFinding), ['header.settings', 'tab.files', 'lines', 'card.actions', 'tab.conversation', 'btn.ghSubmit', 'header.agent', 'header.settings', 'header.github'])
-  assert.equal(withFinding.find((c) => c.until === 'decision')?.id, 'tutorial:4:1')
-  for (const c of [...bare, ...withFinding]) assert.equal(typeof validateCue(c), 'object', c.id)
-  assert.deepEqual(steps(tutorialCues({ todo: 0 })), ['header.settings', 'header.settings', 'bar.send'], 'a local review with no findings skips the progress and finding steps')
-})
-
-test('the drag and ask steps: after the finding steps, or the files step without one; none without code', () => {
-  const code = { kind: 'lines' as const, path: 'src/cart.ts', side: 'new' as const, line: 4, endLine: 5 }
-  const talk = (ctx: Parameters<typeof tutorialCues>[0]) => tutorialCues(ctx).filter((c) => c.target === code).map((c) => [c.id, c.form, c.durationMs, / (\d+\/\d+)/.exec(c.text ?? '')?.[1]])
-  const steps = (step: number, total: number) => [
-    [`tutorial:${step}:0`, 'pointer', 1600, undefined], [`tutorial:${step}:1`, 'label', 0, `${step}/${total}`],
-    [`tutorial:${step + 1}:0`, 'label', 0, `${step + 1}/${total}`], [`tutorial:${step + 1}:1`, 'label', 0, `${step + 1}/${total}`]
-  ]
-  const where = { file: 'src/cart.ts', line: 9 }
-  assert.deepEqual(talk({ todo: 1, finding: where, code, ask: true }), steps(7, 10))
-  assert.deepEqual(talk({ todo: 1, finding: where, pr: { line: where }, code, ask: true }), steps(5, 12))
-  assert.deepEqual(talk({ todo: 0, pr: { line: where }, code, ask: true }), steps(3, 10))
-  assert.deepEqual(talk({ todo: 0, code }), steps(2, 4).slice(0, 2), 'no agent to ask: the drag alone')
-  assert.equal(tutorialStep(tutorialCues({ todo: 0, pr: {}, ask: true }).at(-1)!.id), 7)
-})
-
-test('both guides show Focus view just before the last step, and pressing F there does not move them on', () => {
-  for (const ctx of [{ todo: 4, finding: { file: 'a.ts', line: 3 } }, { todo: 0, pr: {} }]) {
-    const cues = tutorialCues(ctx)
-    const at = cues.findIndex((c) => c.id.startsWith(`tutorial:${tutorialStep(cues.at(-1)!.id) - 1}:`) && c.form === 'label')
-    assert.deepEqual(cues[at]!.target, { kind: 'element', id: 'header.settings' })
-    assert.match(cues[at]!.text!, /\bF\b/)
-    let now = 0
-    const engine = new CueEngine(() => now, 'normal')
-    engine.offer(cues.slice(at), 'tutorial')
-    engine.update()
-    for (let i = 0; i < 2; i++) {
-      now += 1000
-      engine.user('key')
-      assert.equal(engine.update().cue?.id, cues[at]!.id)
-    }
-  }
 })
 
 const screen = (extra: Partial<ScreenState> = {}): ScreenState => ({

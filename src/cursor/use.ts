@@ -82,7 +82,7 @@ export function useOf(use: Use, f: Feature, now: Date) {
 
 /** What a cue counts as. None: what the person started (the guide, the walkthrough), and the pointer that goes with the start card. */
 export function kindOf(c: Planned): Kind | undefined {
-  if (c.source === 'tutorial' || c.source === 'walk' || c.id === 'start-finding') return undefined
+  if (c.source === 'walk' || c.id === 'start-finding') return undefined
   switch (c.feature) {
     case 'evidence': return c.form === 'scroll-hint' ? 'evidence.away' : c.target.kind === 'element' && ['btn.ask', 'card.actions'].includes(c.target.id) ? 'evidence.stuck' : 'evidence.mark'
     case 'summary': return `summary.${c.kind ?? 'summary'}`

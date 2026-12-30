@@ -435,7 +435,7 @@ function AnswerRows({ f }: { f: Finding }) {
  *  ("배포된 번들에 이 값이 있는지 확인해 봐"); empty ↵ = more detail. */
 export function AskMore({ atStep = false }: { atStep?: boolean }) {
   const say = atStep ? t('ask.sayStep') : t('ask.sayFinding')
-  const { example, quote: q } = mode.kind === 'more' ? mode : {}
+  const { quote: q } = mode.kind === 'more' ? mode : {}
   // Grows with its lines up to the CSS max-height, then scrolls.
   const grow = (input: HTMLTextAreaElement) => ((input.style.height = 'auto'), (input.style.height = `${input.scrollHeight + 2}px`))
   const dropQuote = () => {
@@ -452,15 +452,12 @@ export function AskMore({ atStep = false }: { atStep?: boolean }) {
       <textarea rows={1} aria-label={say} placeholder={say} aria-describedby="ask-keys" data-autofocus="" data-box={boxKey()}
         ref={(input) => {
           if (!input) return
-          input.value = draft || example || ''
+          input.value = draft
           keepScroll(input)
-          if (example) input.addEventListener('focus', () => input.select(), { once: true })
           requestAnimationFrame(() => grow(input))
         }}
         onInput={({ currentTarget: input }) => {
-          const same = !!example && input.value === example // undone back to it
-          if (mode.kind === 'more') mode.example = same ? example : undefined
-          setDraft(same ? '' : input.value)
+          setDraft(input.value)
           grow(input)
         }} />
       <div className="gh-row">
