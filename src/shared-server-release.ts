@@ -498,6 +498,8 @@ export function sharedServerRelease(options: {
         if (updating) await running
         return status
       }
+      // Its answer is out, and only the lock is still closing: a new press waits instead of getting the old answer.
+      if (running && !['checking', 'download'].includes(status.state)) await running
       if (running || action === 'update' && !enabled) return status
       const before = status
       const update = action === 'update' ? { update: true } as const : {}

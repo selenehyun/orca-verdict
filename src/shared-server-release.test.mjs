@@ -719,3 +719,31 @@ test('only a proven failure of the installed server offers a download, and one t
   await connect(without)
   assert.deepEqual(await release.action('status'), { state: 'ready', version: '1.0.0', installed: false })
 })
+
+test('a press right after an answer is not lost while the state lock is still closing', async (t) => {
+  const root = await mkdtemp(join(await realpath(process.env.VERDICT_TEST_ROOT ?? homedir()), 'vp-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const launcher = join(root, 'installed')
+  await writeFile(launcher, '', { mode: 0o700 })
+  // A busy computer: the helper that holds the lock takes its time to leave.
+  const spawn = childProcess.spawn
+  childProcess.spawn = (file, args, options) => spawn(file, args.map((arg) => arg.startsWith('printf ready') ? arg + '; sleep 0.3' : arg), options)
+  syncBuiltinESMExports()
+  t.after(() => { childProcess.spawn = spawn; syncBuiltinESMExports() })
+  let works = true
+  const release = sharedServerRelease({
+    directory: join(root, 'tsd'), platform: 'linux', arch: 'x64', global: () => launcher, request: noRequest,
+    version: async () => {
+      if (!works) throw Object.assign(new Error('version check'), { code: null, killed: true })
+      return { name: 'shared-tsserver', protocol: 1, version: '1.2.3' }
+    }
+  })
+  const offer = { state: 'confirm-local', version: '1.2.3', installed: true }
+  assert.deepEqual(await release.action('enable'), offer)
+  works = false
+  await release.action('accept', { version: '1.2.3', sha256: '' })
+  while ((await release.action('status')).state === 'checking') await delay(5)
+  assert.deepEqual(await release.action('status'), { state: 'failed', reason: 'start' })
+  works = true
+  assert.deepEqual(await release.action('enable'), offer)
+})
