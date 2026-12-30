@@ -49,7 +49,7 @@ import { modKey } from '../src/cursor/geometry'
 import { commitTab, drawTab, wireCommitTab } from './commit-tab'
 import { followHistory, type LeftHistory, reopenHistory, wireHistory } from './line-history'
 import { hideNote } from './line-note'
-import { definitionGuideRect, definitionGuideSpot, hideTypeHover, jumpToMoved, seedSharedEnabled, wireSymbols } from './symbols'
+import { definitionGuideRect, definitionGuideSpot, requestDefinitionGuide, hideTypeHover, jumpToMoved, seedSharedEnabled, wireSymbols } from './symbols'
 import { appearDialog } from './appear'
 import { wireTips } from './tip'
 import { orcaCss } from '../vendor/orca-ui/orca-ui.js'
@@ -3849,7 +3849,10 @@ cursor = mountCursor({
   guideVisible: guide.visible,
   guideChanged: guide.schedule,
   openGuide: () => guide.replay(),
-  guideAvailable: (choice) => choice === 'first' ? !!review : !!replayGuideTarget(choice),
+  guideAvailable: (choice) => {
+    if (choice === 'definition') requestDefinitionGuide()
+    return choice === 'first' ? !!review : !!replayGuideTarget(choice)
+  },
   reopenGuide: (choice, focus) => guide.replay(choice, replayGuideTarget(choice), focus),
   guideStep: guide.step,
   review: () => review,
