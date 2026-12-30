@@ -1621,6 +1621,24 @@ if (process.argv[5] === 'changed-behavior') {
   assert.equal(await ev(present), false)
   const position = () => ev("document.querySelector('main.diff').scrollTop")
   const scroll = await position()
+  const space = (where, label) => ev(`(() => {
+      const line = ${where};
+      if (!line) return null;
+      const range = document.createRange();
+      range.selectNodeContents(line);
+      const code = [...range.getClientRects()].at(-1).right;
+      const clip = line.closest('.monaco-editor').querySelector('.editor-scrollable').getBoundingClientRect().right;
+      const button = document.createElement('button');
+      button.className = 'changed-behavior-inline';
+      const span = document.createElement('span');
+      span.textContent = ${label};
+      button.append(span);
+      Object.assign(button.style, { position: 'fixed', visibility: 'hidden' });
+      document.body.append(button);
+      const need = button.getBoundingClientRect().width + 8;
+      button.remove();
+      return { room: clip - code, need };
+    })()`)
   if (scenario.startsWith('line-end')) {
     const deleted = scenario === 'line-end-delete'
     const width = Number(process.env.W ?? 1200)
@@ -1646,26 +1664,8 @@ if (process.argv[5] === 'changed-behavior') {
       return top
     }
     const removed = find(`[aria-label="src/cart.ts"] .editor.${mode === 'split' ? 'original' : 'modified .line-delete'} .view-line`, 'The old calculation')
-    const space = (where, label) => ev(`(() => {
-      const line = ${where};
-      if (!line) return null;
-      const range = document.createRange();
-      range.selectNodeContents(line);
-      const code = [...range.getClientRects()].at(-1).right;
-      const clip = line.closest('.monaco-editor').querySelector('.editor-scrollable').getBoundingClientRect().right;
-      const button = document.createElement('button');
-      button.className = 'changed-behavior-inline';
-      const span = document.createElement('span');
-      span.textContent = ${label};
-      button.append(span);
-      Object.assign(button.style, { position: 'fixed', visibility: 'hidden' });
-      document.body.append(button);
-      const need = button.getBoundingClientRect().width + 8;
-      button.remove();
-      return { room: clip - code, need };
-    })()`)
     const end = find(code, '10)', true)
-    if (scenario === 'line-end-key') {
+    if (['line-end-key', 'line-end-focus'].includes(scenario)) {
       const { room, need } = await space(end, "'Changed behavior'")
       await cdp('Emulation.setDeviceMetricsOverride', { width: Math.round(width - room + need / 2), height: 910, deviceScaleFactor: 1, mobile: false })
       await sleep(250)
@@ -1744,7 +1744,7 @@ if (process.argv[5] === 'changed-behavior') {
       await wait(visible(name))
       finish()
     }
-    if (scenario === 'line-end-key') assert.ok(thin, 'only the shortened open label would fit')
+    if (['line-end-key', 'line-end-focus'].includes(scenario)) assert.ok(thin, 'only the shortened open label would fit')
     await shot('answered')
     if (thin) {
       // A resize that still leaves the line on screen must not release a held row.
@@ -1769,6 +1769,53 @@ if (process.argv[5] === 'changed-behavior') {
         assert.deepEqual(aligned, [0, true], 'the old number aligns with its code and the thin row sits below the deletion')
       }
     } else await wait(visible(inline))
+    if (scenario === 'line-end-guide') {
+      const name = '.changed-behavior-inline[data-line="4"]'
+      assert.ok(thin, 'the guide fixture has a thin row')
+      await wait(visible(name))
+      const before = await y()
+      // Put the real guide over both controls independently of the platform's title and code font.
+      await ev(`(() => {
+        const name = document.querySelector('${name}').getBoundingClientRect();
+        const row = document.querySelector('${row}').getBoundingClientRect();
+        const style = document.createElement('style');
+        style.textContent = '.feature-guide { left: ' + name.x + 'px !important; top: ' + name.y + 'px !important; min-height: ' + (row.bottom - name.y + 8) + 'px; }';
+        document.head.append(style);
+      })()`)
+      await key('h', 'KeyH')
+      await wait(visible('.feature-guide'))
+      await sleep(200)
+      assert.equal(await ev(visible(name)), false, 'the line name steps aside when the guide covers it')
+      assert.ok(await ev(`(() => {
+        const b = document.querySelector('${row}').getBoundingClientRect();
+        const guide = document.querySelector('.feature-guide').getBoundingClientRect();
+        return !!document.elementFromPoint(Math.max(b.left, guide.left) + 2, b.top + 8)?.closest('.feature-guide');
+      })()`), 'the guide is above the thin row')
+      assert.equal(await y(), before, 'the guide leaves the row and code in place')
+      await key('Escape', 'Escape')
+      await wait(visible(name))
+      assert.equal(await y(), before)
+      finish()
+    }
+    if (scenario === 'line-end-focus') {
+      assert.ok(await ev(`(() => {
+        const button = document.querySelector('${row}');
+        return [...document.querySelectorAll('[data-anchor]')].filter(el => el.dataset.anchor === button.dataset.anchor).length === 1;
+      })()`), 'the thin row has an anchor of its own')
+      await ev(`window.__oldBehaviorRow = document.querySelector('${row}'); window.__oldBehaviorRow.focus({ preventScroll: true })`)
+      await ev('window.__replace(window.__text)')
+      await wait(`document.querySelector('${row}') !== window.__oldBehaviorRow`)
+      await wait(`document.activeElement === document.querySelector('${row}')`)
+      await ev("document.activeElement.blur()")
+      const point = await ev(`(() => { const r = document.querySelector('${row}').getBoundingClientRect(); return [r.left + 28, r.top + 8] })()`)
+      await click(...point)
+      await wait("!!document.querySelector('.changed-behavior-box')")
+      await key('Escape', 'Escape')
+      await wait("!document.querySelector('.changed-behavior-box')")
+      await sleep(250)
+      assert.equal(await ev('document.activeElement === document.body'), true, 'Escape after a pointer click leaves keys with the review')
+      finish()
+    }
     const target = thin ? row : inline
     await sleep(200)
     await shot('closed')
@@ -2026,10 +2073,26 @@ if (process.argv[5] === 'changed-behavior') {
   await key('j', 'KeyJ')
   await wait("!!document.querySelector('.changed-behavior-box')")
   await sleep(250)
+  const ask = scenario.startsWith('ask') && scenario !== 'ask-twins'
+  let roomy
+  if (ask) {
+    const old = scenario === 'ask-delete'
+    const part = old ? 'return total - 10' : process.argv[3].includes('-finding') ? 'Quantities below zero'
+      : Number(process.env.W ?? 1400) < 900 ? 'return total * 0.8' : 'Math.max(0, total - 10)'
+    const pane = old ? mode === 'split' ? '.editor.original' : '.editor.modified .line-delete' : '.editor.modified'
+    const selector = `[aria-label="src/cart.ts"] ${pane} .view-line`
+    const line = `[...document.querySelectorAll(${JSON.stringify(selector)})].find(el => el.textContent.replaceAll('\u00a0', ' ').includes(${JSON.stringify(part)}))`
+    const label = "document.querySelector('[aria-label=\"src/cart.ts\"] .behavior-count').textContent.trim().replace(/\\s+\\d+$/, '')"
+    const dimensions = await space(line, old && mode !== 'split' ? `'−L13 · ' + (${label})` : label)
+    assert.ok(dimensions, 'the behavior code exists for measuring its remaining room')
+    roomy = dimensions.room >= dimensions.need
+    console.log('ASK room', dimensions, roomy)
+  }
   assert.deepEqual(await ev(`({
     overflowX: getComputedStyle(document.querySelector('.plist')).overflowX,
-    expandedInline: document.querySelector('.changed-behavior-inline[aria-expanded=true]').textContent
-  })`), { overflowX: 'hidden', expandedInline: '…' })
+    expandedInline: [...document.querySelectorAll('.changed-behavior-inline[aria-expanded=true]')]
+      .find(el => el.checkVisibility({ visibilityProperty: true }))?.textContent ?? null
+  })`), { overflowX: 'hidden', expandedInline: roomy === false ? null : '…' })
   for (const box of ['.changed-behavior-box', '.gh-thread']) assert.equal(await unread(box), '', `a screen reader reads ${box}`)
   if (scenario === 'on' && process.argv[3] === 'sandbox-pr1-finding') await currentBox(assert)
   if (scenario === 'delete') {
@@ -2129,8 +2192,6 @@ if (process.argv[5] === 'changed-behavior') {
       assert.equal(await claims(), false, 'a talk too long to go whole is not promised')
       finish()
     }
-    // Split, this line fills its side: no room for the button after it, so the list's row stands in.
-    const roomy = mode !== 'split' || old || Number(process.env.W) === 1200
     const opener = roomy ? sentence : '.changed-behavior-row'
     const reopen = async () => {
       const selector = await ev(`['${opener}', '.behavior-under', '.changed-behavior-row', '.file[aria-label="src/cart.ts"] .behavior-count'].find(s => {
@@ -2140,10 +2201,10 @@ if (process.argv[5] === 'changed-behavior') {
       assert.ok(selector, 'the note can be opened from a visible control')
       await press(selector)
     }
-    assert.equal(await ev(`document.querySelector('${sentence}').checkVisibility({ visibilityProperty: true })`), roomy)
+    assert.equal(await ev(`document.querySelector('${sentence}')?.checkVisibility({ visibilityProperty: true }) ?? false`), roomy)
     assert.deepEqual(await ev(`(() => {
       const at = document.querySelector('${sentence}'), box = document.querySelector('${note}')
-      return [at.getAttribute('aria-label').endsWith(${JSON.stringify(said)}), !${roomy} || at.offsetHeight >= 24 && at.offsetWidth >= 24, document.querySelector('.changed-behavior-row').getAttribute('aria-expanded'), !!box.getAttribute('aria-label'), document.querySelector('${button}').textContent, document.querySelector('${button}').getAttribute('aria-expanded')]
+      return [!${roomy} || at.getAttribute('aria-label').endsWith(${JSON.stringify(said)}), !${roomy} || at.offsetHeight >= 24 && at.offsetWidth >= 24, document.querySelector('.changed-behavior-row').getAttribute('aria-expanded'), !!box.getAttribute('aria-label'), document.querySelector('${button}').textContent, document.querySelector('${button}').getAttribute('aria-expanded')]
     })()`), [true, true, 'true', true, '질문', 'false'])
     const closed = await fits(note)
     assert.ok(closed.inside && closed.width <= 380, JSON.stringify(closed))
@@ -2172,7 +2233,7 @@ if (process.argv[5] === 'changed-behavior') {
     await wait(`document.activeElement.matches('${opener}, .changed-behavior-row, .behavior-under, .behavior-count')`)
     await sleep(400) // the bar for unsent text pushes the diff down
     assert.equal(await ev("document.querySelector('.changed-behavior-row').getAttribute('aria-expanded')"), 'false')
-    if (roomy) assert.ok(await ev(`(() => { const b = document.querySelector('${sentence}'); return !b || b.getBoundingClientRect().right <= b.closest('.monaco-editor').getBoundingClientRect().right })()`), 'the line button stays on its side')
+    if (roomy) assert.ok(await ev(`(() => { const b = document.querySelector('${sentence}'); return !!b && b.checkVisibility({ visibilityProperty: true }) && b.getBoundingClientRect().right <= b.closest('.monaco-editor').getBoundingClientRect().right })()`), 'the line button stays on its side')
     await reopen()
     await press(button)
     await focused(input)

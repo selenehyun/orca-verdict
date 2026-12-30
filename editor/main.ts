@@ -802,7 +802,7 @@ export function closeBehavior() {
   const { path, side } = pickedBehavior
   const id = behaviorId(pickedBehavior)
   const active = document.activeElement
-  const returnFocus = active === document.body || active?.closest('.changed-behavior-box, .changed-behavior-inline, .behavior-under')
+  const returnFocus = !lastOn?.pointer && active?.closest('.changed-behavior-box, .changed-behavior-inline, .behavior-under')
   const inline = document.querySelector(`.changed-behavior-inline[data-anchor="${CSS.escape(id)}"]`)
   const inlineShown = inline?.checkVisibility({ visibilityProperty: true }) && !!inline.getBoundingClientRect().width
   pickedBehavior = undefined
@@ -810,8 +810,8 @@ export function closeBehavior() {
   if (returnFocus) {
     const count = `behavior-count:${path}`
     // A deferred row is gone while its note is open, and Monaco redraws Unified deletion widgets separately.
-    if (!inlineShown || side === 'old' && !sections.get(path)?.split) focusAnchor(count, `row:${id}`)
-    else focusAnchor(id, `row:${id}`, count)
+    if (!inlineShown || side === 'old' && !sections.get(path)?.split) focusAnchor(count, `under:${id}`)
+    else focusAnchor(id, `under:${id}`, count)
   }
   return true
 }
@@ -1645,6 +1645,7 @@ export const readingOrder = mountReviewOrder(orderSlot, {
 const guideSlot = h('div', { class: 'feature-guide-slot' })
 mountReviewSlots([slots.top, orderSlot, slots.hint], [slots.list, diffEl, walkEl], [slots.bar, guideSlot, slots.overlay])
 const guide = mountGuide(guideSlot, {
+  overlaysChanged: updateBehaviorPositions,
   target: () => review && !diffEl.hidden ? readingOrder.guideTarget() : null,
   scope: () => review ? viewKey(review) : '',
   off: () => cursor?.automaticGuides() !== true,
@@ -2560,9 +2561,10 @@ function sameControl({ el, own, boxes }: Held) {
 /** Where the person goes on when the control is gone, nearest first. */
 function boxesOf({ el, own, boxes, layer }: Held) {
   const near = [...(own ? [own] : []), ...boxes].filter((x, _, all) => isId(x) || !all.some(isId)).map((x) => firstSeen(x)?.closest<HTMLElement>('[tabindex], section, header, [role="group"], button'))
+  const count = el.matches('.behavior-under') && el.closest('.file')?.querySelector<HTMLElement>('.behavior-count')
   const folded = !el.matches('.chip') // its finding was decided, and the card is the next one's
   // .summary, not the dialog around it: the finish dialog's keys work only in there.
-  return [firstSeen('.summary') ?? firstSeen(DIALOGS.includes(layer!) ? layer! : DIALOGS[0]), ...near.filter((x) => !(folded && x?.matches('.chip'))), el.closest('.row') && firstSeen('.row[aria-current="true"]'), firstSeen('.narration'), document.getElementById(`card-${currentId ?? justDecided}`)]
+  return [firstSeen('.summary') ?? firstSeen(DIALOGS.includes(layer!) ? layer! : DIALOGS[0]), count, ...near.filter((x) => !(folded && x?.matches('.chip'))), el.closest('.row') && firstSeen('.row[aria-current="true"]'), firstSeen('.narration'), document.getElementById(`card-${currentId ?? justDecided}`)]
     .filter((x): x is HTMLElement => !!x && seen(x))
 }
 /** After a redraw: the focus is on the same control, else on what opened the box that closed, else on the nearest box. Never a

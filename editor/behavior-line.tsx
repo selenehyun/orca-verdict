@@ -8,7 +8,7 @@ export function BehaviorLine({ id, place, row, deleted, activate }: {
   const label = (deleted ? `−L${place.line} · ` : '') + t('behavior.title')
   const detail = `${label}: ${place.text}`
   return <button /* own-control: Monaco line label */ type="button" className={row ? 'behavior-under' : 'changed-behavior-inline'}
-    data-anchor={row ? `row:${id}` : id} data-side={place.side} data-line={place.line}
+    data-anchor={row ? `under:${id}` : id} data-side={place.side} data-line={place.line}
     aria-expanded={place.open} aria-label={detail} title={detail} onMouseDown={e => e.stopPropagation()} onClick={e => activate(e.detail === 0)}>
     <span>{place.open ? '…' : label}</span>
   </button>

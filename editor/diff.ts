@@ -166,7 +166,7 @@ export function updateBehaviorPositions() {
   if (!hasBehaviorWidgets) return
   behaviorFrame ||= requestAnimationFrame(() => {
     behaviorFrame = 0
-    const occupied = [...document.querySelectorAll('.ac:is(.lbl, .go, .ac-answer):not([hidden]), .ac-cap.in, .ac-det.in, .ac-selection:not([hidden]), .moved-title, .gh-sel')]
+    const occupied = [...document.querySelectorAll('.ac:is(.lbl, .go, .ac-answer):not([hidden]), .ac-cap.in, .ac-det.in, .ac-selection:not([hidden]), .moved-title, .gh-sel, .feature-guide')]
       .filter((el) => el.checkVisibility({ visibilityProperty: true, opacityProperty: true }))
       .map((el) => el.getBoundingClientRect()).filter((box) => box.height > 0)
     for (const s of sections.values()) for (const widget of s.behaviorWidgets?.widgets ?? []) widget.update(occupied)

@@ -7,6 +7,7 @@ import { frame, frameRequest, onFrame } from './pending'
 import { drawSlot } from './review-root'
 
 export function mountGuide(slot: HTMLElement, host: {
+  overlaysChanged(): void
   target(): HTMLElement | null
   scope(): string
   off(): boolean
@@ -41,7 +42,10 @@ export function mountGuide(slot: HTMLElement, host: {
   }
   function show(rect?: DOMRect, first?: { title: string; text: string }) {
     const next = first && nextStep(step)
-    if (rect || shown) drawSlot(slot, rect ? <GuideCard rect={rect} close={close} {...(first && { ...first, step, next: next ? advance : undefined })} /> : null)
+    if (rect || shown) {
+      drawSlot(slot, rect ? <GuideCard rect={rect} close={close} {...(first && { ...first, step, next: next ? advance : undefined })} /> : null)
+      host.overlaysChanged()
+    }
     shown = !!rect
     const id = first ? String(step) : 'map'
     if (shown && said !== id) {

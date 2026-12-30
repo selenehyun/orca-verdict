@@ -380,7 +380,7 @@ function AskedCard({ a }: { a: Asked }) {
     drop(a)
     host.render()
     const id = a.behavior && noteId({ ...a, text: a.behavior })
-    if (id) focusAnchor(`ask:${id}`, id, `row:${id}`, `behavior-count:${a.path}`)
+    if (id) focusAnchor(`ask:${id}`, id, `under:${id}`, `behavior-count:${a.path}`)
   }
   const actions = <>
     {terminalId && (work || !(last?.late && last.answer === undefined)) && toSession()}
