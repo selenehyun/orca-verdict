@@ -19,7 +19,8 @@ import { FoldArrow, Icon } from './icons'
 import { codeViews, keepHistory, readingPlace, prefersSplit, render, review } from './main'
 import { onFrame, tab, whole, why } from './pending'
 import { commentCard } from './thread'
-import { Btn, drawOver, dropDraw, Own, type ReactElement, type ReactNode } from './ui'
+import { apartByKey, drawSlot, dropSlot } from './review-root'
+import { Btn, Own, type ReactElement, type ReactNode } from './ui'
 import { whereOf } from './walk'
 
 /** Its key among the cards of a line. */
@@ -121,12 +122,12 @@ export function openHistory(path: string, anchor: LineAnchor, back: () => void, 
   o.stop.signal.onabort = () => {
     view.disconnect()
     near.disconnect()
-    if (!el.isConnected) return dropDraw(el)
+    if (!el.isConnected) return dropSlot(el)
     // The old zone stays visible if a held press or composition defers the next draw.
     const removed = new MutationObserver(() => {
       if (el.isConnected) return
       removed.disconnect()
-      dropDraw(el)
+      dropSlot(el)
     })
     removed.observe(document.body, { childList: true, subtree: true })
   }
@@ -306,7 +307,7 @@ function draw() {
   const inView = commitsOf(o).filter((el) => el.getBoundingClientRect().bottom > from && el.getBoundingClientRect().top < to)
   const looked = inView.find((el) => el.matches(':focus-visible, :has(:focus-visible)')) ?? inView.find((el) => el.matches(':hover')) ?? inView[0]
   const top = looked?.getBoundingClientRect().top
-  drawOver(o.el, <History o={o} />)
+  drawSlot(o.el, <History o={o} />)
   if (looked?.isConnected) body!.scrollTop += looked.getBoundingClientRect().top - top!
   const commits = commitsOf(o)
   for (const el of commits) o.view.observe(el), o.near.observe(el)
@@ -352,7 +353,7 @@ function History({ o }: { o: Open }) {
       next.focus({ preventScroll: true })
       e.currentTarget.scrollTop = next.offsetTop
     }}>
-      {rows.map((r, i) => <Commit key={r.sha} o={o} row={r} at={i + 1} of={end && !failed && end.next === undefined ? rows.length : -1} />)}
+      {apartByKey(rows.map((r, i) => <Commit key={r.sha} o={o} row={r} at={i + 1} of={end && !failed && end.next === undefined ? rows.length : -1} />))}
       {end && !failed && end.next !== undefined && <Btn className="btn sm lh-more" onClick={() => void read(o)}>{t('history.more')}</Btn>}
     </div>}
     <div className="peek-note" hidden={!note}>
