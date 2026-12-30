@@ -1,13 +1,12 @@
 // The cue queue and scheduler: which cue the cursor shows now. Pure (the clock is injected), so the
 // timing rules are tested without a screen.
 //
-// - Higher priority interrupts lower; equal priority waits its turn (FIFO). An interrupted tutorial or
-//   walkthrough label is paused, not ended: it comes back for what was left of its time once the
-//   interruption is over. A passing move of theirs (pointer, highlight, spotlight) already played its
+// - Higher priority interrupts lower; equal priority waits its turn (FIFO). An interrupted walkthrough
+//   label is paused and comes back for what was left of its time. A passing move of theirs (pointer, highlight, spotlight) already played its
 //   entrance: it ends instead of replaying from the start. The answer to a selection is not ended by
 //   the click that may start the next selection: the next answer replaces it in place.
-// - The quietness level sets how often the cursor may step in (POLICY); the tutorial and the
-//   walkthrough the person asked for are exempt, and so are idle and scroll-hint (they point at
+// - The quietness level sets how often the cursor may step in (POLICY); the
+//   walkthrough the person asked for is exempt, and so are idle and scroll-hint (they point at
 //   where the work is, not at what to think).
 // - A label's text is never said twice for the same target in a session.
 // - Typing hides the cursor and drops what was waiting; the person's input outranks every cue.
@@ -29,7 +28,7 @@
 import { anchorKey, DEFAULT_MS, isBox, isGuide, PRIORITY, type Cue, type Feature } from './cue'
 import { DEFAULT_LEVEL, type Level } from './screen'
 
-export type Source = 'rule' | 'director' | 'tutorial' | 'walk'
+export type Source = 'rule' | 'director' | 'walk'
 export type Phase = 'hint' | 'arrive' | 'say'
 export type Planned = Cue & { source: Source; screen: number; batch: number; /** Guides only: where the chain is. */ phase?: Phase }
 export type EndReason = 'done' | 'until' | 'input' | 'preempted' | 'replaced' | 'stale' | 'cancelled' | 'typing' | 'off' | 'dismissed' | /** Scrolled away from a guide's target. */ 'away'
@@ -78,7 +77,7 @@ export const AWAY_MS = 3000
  *  the cues of that screen are its answer, not something those follow-ups end. */
 export const NAV_MS = 1000
 
-const manual = (c: Planned) => c.source === 'tutorial' || c.source === 'walk'
+const manual = (c: Planned) => c.source === 'walk'
 /** The same thing on screen: one form on the same target (lines that overlap). A guide is the same as
  *  the form it lands as. */
 function sameCue(a: Cue, b: Cue): boolean {
@@ -100,7 +99,7 @@ export class CueEngine {
   private active: { cue: Planned; start: number; end: number | null; holdUntil: number; replaced?: boolean } | null = null
   private ended: Ended[] = []
   private said = new Set<string>()
-  /** A paused tutorial or walkthrough label and the time it had left (null: it waits on its `until`). */
+  /** A paused walkthrough label and the time it had left (null: it waits on its `until`). */
   private paused = new WeakMap<Planned, number | null>()
   private lastSpeak = -Infinity
   /** PR remarks: when the last one started, Esc on them in a row, whether the level was dropped for it. */
@@ -185,7 +184,7 @@ export class CueEngine {
   offer(cues: Cue[], source: Source, screen = this.screen, askedAt?: number, append = false): number {
     const batch = ++this.batches
     const t = this.now()
-    if ((screen !== this.screen && source !== 'tutorial') || (askedAt !== undefined && askedAt < this.lastAct)) {
+    if (screen !== this.screen || (askedAt !== undefined && askedAt < this.lastAct)) {
       for (const c of cues) this.onDrop({ ...c, source, screen, batch }, 'stale')
       return 0
     }
@@ -241,7 +240,7 @@ export class CueEngine {
     return batch
   }
 
-  /** Typing hides the cursor and drops what waits (the tutorial only pauses). */
+  /** Typing hides the cursor and drops what waits. */
   setTyping(on: boolean) {
     this.typingNow = on
     if (on) this.drop((c) => !manual(c), 'typing')
@@ -267,7 +266,6 @@ export class CueEngine {
       if (match) this.finish('until')
       else if (!manual(a) && acted && a.form !== 'idle' && a.form !== 'scroll-hint' && !(kind === 'click' && a.priority >= PRIORITY.answer)) this.finish('input')
     }
-    if (kind === 'decision') this.drop((c) => c.source === 'tutorial' && c.until === 'decision', 'input')
     // An act drops what waited from before it, not the answer to the screen it just brought.
     if (acted) this.drop((c) => !manual(c) && c !== this.active?.cue && !this.fresh(c), 'input')
   }
@@ -277,7 +275,7 @@ export class CueEngine {
     return c.screen === this.screen && this.now() - this.screenAt < NAV_MS
   }
 
-  /** Ends every cue of a source (the tutorial skipped with Esc, the walkthrough closed). A fast
+  /** Ends every cue of a source (the walkthrough closed). A fast
    *  scroll passes `keepGuides`: a guide is what helps the person scrolling, and the cues of a screen
    *  just brought stay (that scroll is the app taking the person there). */
   cancel(source: Source, keepGuides = false) {
@@ -377,7 +375,7 @@ export class CueEngine {
         continue
       }
       if (this.active) {
-        // The person's tutorial or walkthrough label pauses (back at the front of its turn) with the time it had left.
+        // The person's walkthrough label pauses (back at the front of its turn) with the time it had left.
         const a = this.active
         if (manual(a.cue) && !a.cue.phase && (a.cue.form === 'label' || (a.cue.until && a.cue.until !== 'time'))) {
           this.paused.set(a.cue, a.end === null ? null : Math.max(MIN_HOLD_MS, a.end - t))
@@ -390,7 +388,7 @@ export class CueEngine {
     const ended = this.ended
     this.ended = []
     const cue = this.active?.cue ?? null
-    return { cue, hidden: (this.typingNow && !(cue && cue.source === 'tutorial')) || (this.level === 'off' && !(cue && manual(cue))), ended }
+    return { cue, hidden: this.typingNow || (this.level === 'off' && !(cue && manual(cue))), ended }
   }
 
   /** When update() should run next, or null when nothing is timed. */
@@ -414,7 +412,7 @@ export class CueEngine {
   }
 
   /** When a queued cue may start: after a burst settles and one gap after the last automatic cue. The
-   *  person's own tutorial and walkthrough, and later members of the playing plan, do not wait. */
+   *  person's own walkthrough, and later members of the playing plan, do not wait. */
   private readyAt(c: Planned): number {
     if (manual(c) || c.batch === this.liveBatch) return -Infinity
     const gap = c.screen !== this.startedScreen ? RESPONSE_GAP_MS : this.level === 'off' ? 0 : POLICY[this.level].moveGapMs
@@ -450,7 +448,7 @@ export class CueEngine {
       this.best = Infinity
       this.awaySince = null
     }
-    // The tutorial and walkthrough keep their own pace (the person steps them); automatic cues stay readable.
+    // The walkthrough keep their own pace (the person steps them); automatic cues stay readable.
     const hold = manual(c) ? 0 : holdFor(c)
     const left = this.paused.get(c)
     this.paused.delete(c)

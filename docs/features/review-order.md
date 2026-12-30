@@ -4,7 +4,7 @@
 
 The review-order bar shows where to start and what you’ve seen. Open the change map to see the current file’s connections. Point to a box or focus it with the keyboard to see its connections, and select it to jump to the code. In narrow windows, the map lists the connections as text. The map keeps its open state and scroll position when you switch tabs. The grouped **Files** tab follows the same order.
 
-If you’re new to Verdict, a card can appear beside **Expand map** after the tour. Open the map, click the card’s close button or press Esc to dismiss it. Set the cursor guide to **Off** to skip automatic cards.
+If you’re new to Verdict, a card can appear beside **Expand map** on a later day after the first guide. Open the map, click the card’s close button or press Esc to dismiss it. Set the cursor guide to **Off** to skip automatic cards.
 
 A project can use a [`REVIEW.md` at the top of its repository](../reference.md#reviewmd) to say what to look at first and what is safe to skim.
 

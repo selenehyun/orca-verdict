@@ -117,7 +117,7 @@ test('rate limits follow the level: quiet lets one label through per 45 s, activ
   }
 })
 
-test('idle, scroll-hint and automatic moves wait their gap; the tutorial and the walkthrough do not', () => {
+test('idle, scroll-hint and automatic moves wait their gap; the walkthrough does not', () => {
   const s = setup('quiet')
   s.e.offer([cue('pointer', 10, { id: 'm1', durationMs: 300 })], 'rule')
   s.now()
@@ -125,11 +125,7 @@ test('idle, scroll-hint and automatic moves wait their gap; the tutorial and the
   assert.equal(s.at(MIN_HOLD_MS).cue, null) // m1 is over; sh waits out the quiet gap
   assert.equal(s.at(POLICY.quiet.moveGapMs).cue?.id, 'sh')
   s.e.user('scroll')
-  s.e.offer([cue('label', 80, { id: 't1', durationMs: 500 }), cue('label', 80, { id: 't2', durationMs: 500 })], 'tutorial')
-  assert.equal(s.now().cue?.id, 't1') // the tutorial is the person's: no hold before it, no gap
-  assert.equal(s.at(500).cue?.id, 't2')
   s.e.offer([cue('pointer', 70, { id: 'w' })], 'walk')
-  assert.equal(s.at(100).cue?.id, 't2') // the tutorial outranks the walkthrough
   assert.equal(s.at(100).cue?.id, 'w')
 })
 
@@ -149,15 +145,12 @@ test('the same words for the same target are never said twice in a session', () 
   s.e.offer([said('y')], 'director')
   assert.equal(s.now().cue, null)
   assert.ok(s.drops.includes('y:repeat'))
-  // The tutorial may repeat itself (a replay).
-  s.e.offer([{ ...said('t'), priority: 80 }], 'tutorial')
-  assert.equal(s.now().cue?.id, 't')
 })
 
-test('the answer to a selection wins over a playing walkthrough or tutorial label at once, which then comes back', () => {
-  for (const source of ['walk', 'tutorial'] as const) {
+test('the answer to a selection wins over a playing walkthrough label at once, which then comes back', () => {
+  for (const source of ['walk'] as const) {
     const s = setup('active')
-    const step = cue('label', source === 'walk' ? 70 : 80, { id: 'step', text: '1/6 · 주장', until: 'key', durationMs: 7000 })
+    const step = cue('label', 70, { id: 'step', text: '1/6 · 주장', until: 'key', durationMs: 7000 })
     s.e.offer([step], source)
     assert.equal(s.now().cue?.id, 'step')
     s.at(2000)
@@ -200,7 +193,7 @@ test('a walkthrough highlight interrupted by an answer is not replayed; a step w
   assert.equal(s.e.nextWakeAt(), null)
 })
 
-test('typing hides the cursor and drops what waits; the tutorial only pauses', () => {
+test('typing hides the cursor and drops what waits', () => {
   const s = setup('active')
   s.e.offer([cue('label', 40, { id: 'hint', durationMs: 4000 }), cue('pointer', 40, { id: 'after' })], 'rule')
   s.now()
@@ -214,10 +207,6 @@ test('typing hides the cursor and drops what waits; the tutorial only pauses', (
   assert.equal(s.at(MIN_HOLD_MS).cue, null)
   assert.ok(s.drops.includes('late:typing'))
   assert.equal(s.e.budget().speak, false)
-  s.e.offer([cue('label', 80, { id: 'tut', until: 'decision', durationMs: 0 })], 'tutorial')
-  const t = s.now()
-  assert.equal(t.cue?.id, 'tut')
-  assert.equal(t.hidden, false)
   s.e.setTyping(false)
   assert.equal(s.now().hidden, false)
 })
@@ -296,14 +285,7 @@ test('coalescing: offers and screen changes within COALESCE_MS are decided once,
   assert.ok(s.drops.includes('g1:stale'))
 })
 
-test('cues waiting for an event end on it; any click or key ends a hint', () => {
-  const s = setup('active')
-  s.e.offer([cue('label', 80, { id: 'step3', until: 'decision', durationMs: 0 }), cue('label', 80, { id: 'step4', durationMs: 3000 })], 'tutorial')
-  assert.equal(s.now().cue?.id, 'step3')
-  s.e.user('key')
-  assert.equal(s.at(60_000).cue?.id, 'step3') // waits for a real decision, no timeout
-  s.e.user('decision')
-  assert.equal(s.now().cue?.id, 'step4')
+test('any click or key ends a hint', () => {
   const h = setup('active')
   h.e.offer([cue('label', 40, { id: 'hint', durationMs: 4000 }), cue('pointer', 40, { id: 'next' })], 'director')
   h.now()
@@ -312,18 +294,6 @@ test('cues waiting for an event end on it; any click or key ends a hint', () => 
   assert.equal(r.cue, null)
   assert.deepEqual(r.ended.map((x) => `${x.cue.id}:${x.reason}`), ['hint:input'])
   assert.ok(h.drops.includes('next:input'))
-})
-
-test('an early decision satisfies the tutorial step that would wait for it', () => {
-  const s = setup('active')
-  s.e.offer([
-    cue('label', 80, { id: 'intro', durationMs: 3000 }),
-    cue('label', 80, { id: 'decision', until: 'decision', durationMs: 0 }),
-    cue('label', 80, { id: 'next', durationMs: 3000 })
-  ], 'tutorial')
-  assert.equal(s.now().cue?.id, 'intro')
-  s.e.user('decision')
-  assert.equal(s.at(3000).cue?.id, 'next')
 })
 
 test('a director plan whose first cue may not start leaves the rule remark its time', () => {
@@ -341,29 +311,6 @@ test('a ring that takes the director’s longer caption stays long enough to rea
   s.now()
   s.e.offer([ring('dir', '다시 시도하는 조건이 응답 코드를 보지 않아서 5xx도 성공으로 끝나요')], 'director')
   assert.equal(s.at(2000).cue?.text, '다시 시도하는 조건이 응답 코드를 보지 않아서 5xx도 성공으로 끝나요')
-})
-
-test('off shows nothing but a tutorial the person asked for; Esc cancels the tutorial', () => {
-  const s = setup('off')
-  s.e.offer([cue('scroll-hint', 60, { id: 'sh' })], 'rule')
-  const r = s.now()
-  assert.equal(r.cue, null)
-  assert.equal(r.hidden, true)
-  assert.deepEqual(s.e.budget(), { speak: false, move: false })
-  s.e.offer([cue('label', 80, { id: 't1', durationMs: 1000 }), cue('label', 80, { id: 't2' })], 'tutorial')
-  assert.equal(s.now().cue?.id, 't1')
-  assert.equal(s.now().hidden, false)
-  s.e.cancel('tutorial')
-  const c = s.now()
-  assert.equal(c.cue, null)
-  assert.deepEqual(c.ended.map((x) => `${x.cue.id}:${x.reason}`), ['t1:cancelled'])
-  assert.equal(s.e.has('tutorial'), false)
-  // Turning a level off mid-hint ends it.
-  const a = setup('active')
-  a.e.offer([cue('label', 40, { id: 'h', durationMs: 4000 })], 'rule')
-  a.now()
-  a.e.setLevel('off')
-  assert.deepEqual(a.now().ended.map((x) => `${x.cue.id}:${x.reason}`), ['h:off'])
 })
 
 // ---- guides: scroll-hint → arrive → say, as one cue ----

@@ -240,7 +240,7 @@ type Mode =
   | { kind: 'dismiss'; ids: string[]; reason: number; review?: string; /** The targets' decisions when it opened. */ seen?: (Decision | undefined)[] }
   /** `review`: the one a box was written in (reviewKey; openMode fills it in): another review can have the same finding ids. */
   | { kind: 'comment'; id: string; review?: string }
-  | { kind: 'more'; id: string; review?: string; stepId?: string; /** Which step (stopKey): a step without an id of its own takes the next one's when one before it goes. */ stop?: string; quote?: Quote; /** The guide's question: in the box until the person types, never a draft. */ example?: string }
+  | { kind: 'more'; id: string; review?: string; stepId?: string; /** Which step (stopKey): a step without an id of its own takes the next one's when one before it goes. */ stop?: string; quote?: Quote }
   | { kind: 'finish' }
 export let review: Review | undefined
 /** Its view state is read (open); until then nothing draws it. */
@@ -1157,7 +1157,6 @@ document.addEventListener('focusin', (e) => void (inBox(e.target as Element) && 
 export const keyMode = (): Mode['kind'] => (cameBack && !inBox(document.activeElement) ? 'none' : mode.kind)
 /** Ends the mode; a question, comment or dismiss note neither sent nor cancelled (those clear `mode` themselves) is kept, its text with its quote. */
 function putAside() {
-  if (mode.kind === 'more') delete mode.example
   if (((mode.kind === 'comment' || mode.kind === 'dismiss') && draft.trim()) || (mode.kind === 'more' && (draft.trim() || mode.quote))) asideBoxes.unshift({ mode, draft })
   else discardBox(mode)
   mode = { kind: 'none' }
@@ -1255,7 +1254,6 @@ export function openMode(next: Mode) {
       draft = prior.draft
     }
   } else if (!f || !bringBack((m) => m.kind === next.kind && (!quote || (m.kind === 'more' && JSON.stringify(m.quote) === quote)))) mode = box ?? next
-  if (mode.kind === 'more' && mode.quote && !draft.trim()) mode.example = cursor?.example()
   cameBack = false
   // Asking or noting counts as acting on the card (the tutorial's "press one now" step passes).
   if (next.kind === 'comment') cursor?.user('decision')
@@ -1614,7 +1612,30 @@ const guide = mountGuide(guideSlot, {
   target: () => review && !diffEl.hidden ? readingOrder.guideTarget() : null,
   scope: () => review ? viewKey(review) : '',
   off: () => cursor?.orderMode() !== 'enabled',
-  tutorial: () => cursor?.tutorialPending() ?? true,
+  first(step) {
+    const pr = !!review?.github
+    const anchor = (id: string) => document.querySelector<HTMLElement>(`[data-anchor="${id}"]`)?.getBoundingClientRect()
+    if (step === 1) return {
+      rect: anchor(document.body.classList.contains('list-collapsed') ? 'header.list' : pr ? 'tab.files' : 'tab.findings') ?? anchor('header.list'),
+      title: t(pr ? 'first.files' : 'first.findings'),
+      text: t(pr ? 'first.filesBody' : 'first.findingsBody')
+    }
+    if (step === 2) {
+      const view = diffEl.getBoundingClientRect()
+      const rect = Array.from(diffEl.querySelectorAll('.monaco-editor .view-overlays :is(.line-insert, .line-delete), .monaco-editor .view-zones .line-delete'))
+        .map((line) => line.getBoundingClientRect())
+        .filter((r) => r.width && r.height && r.top >= view.top && r.bottom <= view.bottom && r.right > view.left && r.left < view.right)
+        .sort((a, b) => a.top - b.top)[0]
+      const left = Math.max(view.left, rect?.left ?? 0)
+      return { rect: rect && new DOMRect(left, rect.y, Math.min(view.right, rect.right) - left, rect.height), title: t('first.drag'), text: [cursor?.dragEnabled() && t('first.dragExplain'), t('first.dragBody')].filter(Boolean).join(' ') }
+    }
+    return {
+      rect: pr ? anchor('btn.ghSubmit') : anchor('header.status') ?? anchor('bar.send'),
+      title: t(pr ? 'first.submit' : 'first.finish'),
+      text: t(pr ? 'first.submitBody' : 'first.finishBody')
+    }
+  },
+  resumed: () => cursor?.resumeHints(),
   other: () => cursor?.guideBlocked() ?? false,
   // The review shell can be drawn while the cursor and its writing controls are still being set up.
   writing: () => !!cursor && (keyMode() !== 'none' || writing() || !!composing || hub.composing() || !!document.activeElement?.matches('input:not(.inputarea), [contenteditable="true"]')),
@@ -2090,7 +2111,6 @@ export const hub = mountGithub({
   })),
   // The inline box's 질문: about the finding in view, at the current stop when walking.
   finding: () => current()?.id,
-  example: () => cursor?.example(),
   shows,
   follow: openAnswerWalk,
   jump: jumpToAnswerRef,
@@ -3700,7 +3720,8 @@ cursor = mountCursor({
   orderModeChanged: render,
   guideVisible: guide.visible,
   guideChanged: guide.schedule,
-  hideGuideForTutorial: guide.hideForTutorial,
+  openGuide: guide.replay,
+  guideStep: guide.step,
   review: () => review,
   cachedFileText,
   saveExplanation,
@@ -3750,13 +3771,6 @@ cursor = mountCursor({
     const line = sel.endLine
     hub.compose(sel.path, { side, line, ...(line === sel.line ? {} : { startLine: sel.line, startSide: side }) }, undefined, quote, 'ask', false, sel)
   },
-  asking: () => {
-    // One that came back by itself is not the one the guide asked for, and Esc leaves it.
-    const box = mode.kind === 'more' && !cameBack ? mode : hub.box()?.action === 'ask' ? hub.box() : undefined
-    return box && { code: !!box.quote, example: !!box.example }
-  },
-  closeAsk: hub.closeBox,
-  canAsk: () => !hub.noAgent(),
   flash: (text) => flash(text, 3000),
   codeViews,
   viewport: () => (walk ? walkHost : diffEl)

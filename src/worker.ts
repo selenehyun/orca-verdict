@@ -28,7 +28,7 @@ import { marksOf, newsSince, resend, roundDone, type Marks } from './decisions'
 import { askRequests } from './pr-ask'
 import { sidebarRequests } from './pr-local'
 import { reviewRecords } from './storage'
-import { guideQueue } from './guide'
+import { guideQueue, type Guides } from './guide'
 import { startKey } from './cursor/pr-signals'
 import { screenRequests } from './screen-requests'
 import { commitTabRequests } from './history-tab'
@@ -209,15 +209,16 @@ export default function activate(host: OrcaWorkerApi): void {
       key.startsWith('view:') || key.startsWith('draft:'))
   }))
   const guides = guideQueue(orca.storage, welcomeRead)
-  const guideTaken = (id: string) => orca.panels.post('guide.claimed', { owner: id.slice(id.lastIndexOf('/') + 1) })
+  const guideTaken = (id: string, state: Guides | null) => orca.panels.post('guide.claimed', { owner: id.slice(id.lastIndexOf('/') + 1), state })
   orca.panels.handle('guide.state', async () => ({ state: await guides.state() }))
-  orca.panels.handle('guide.claim', async (_, { panel }) => {
-    const claim = await guides.claim()
-    if (claim.accepted) guideTaken(panel.id)
+  orca.panels.handle('guide.claim', async ({ first }, { panel }) => {
+    const claim = await guides.claim(first === true)
+    if (claim.accepted) guideTaken(panel.id, claim.state)
     return claim
   })
-  orca.panels.handle('guide.used', async (_, { panel }) => {
-    if ((await guides.used()).accepted) guideTaken(panel.id)
+  orca.panels.handle('guide.used', async ({ first }, { panel }) => {
+    const claim = await guides.used(first === true)
+    if (claim.accepted) guideTaken(panel.id, claim.state)
   })
   const eligible = welcomeRead.then(async ({ seen, used }) => {
     if (seen) return false

@@ -42,12 +42,14 @@ function queue(entries: Record<string, unknown> = {}, options: { unreadable?: st
 
 test('two claims serialize through the saved day and seen flag', async () => {
   const worker = queue()
-  const both = await Promise.all([worker.claim(), worker.claim()])
+  const both = await Promise.all([worker.claim(true), worker.claim(true)])
   assert.deepEqual(both.map(({ accepted }) => accepted), [true, false])
-  assert.deepEqual(worker.data.get('guides'), { mapSeen: true, day: 20261230 })
-  assert.deepEqual(worker.writes, ['guides', 'guides'])
-  assert.equal((await queue({ guides: { mapSeen: false, day: 20261230 } }).claim()).accepted, false)
-  assert.equal((await queue({ guides: { mapSeen: false, day: 20261230 } }, { day: 31 }).claim()).accepted, true)
+  assert.deepEqual(worker.data.get("guides"), { mapSeen: false, legacy: false, firstSeen: true, day: 20261230 })
+  assert.deepEqual(worker.writes, ["guides", "guides"])
+  assert.equal((await worker.claim()).accepted, false)
+  const nextDay = queue({ guides: worker.data.get("guides") }, { day: 31 })
+  assert.equal((await nextDay.claim()).accepted, true)
+  assert.equal((await nextDay.claim(true)).accepted, false)
 })
 
 test('only the new key is written when migrating the old tour, map or prior use', async () => {
@@ -56,15 +58,15 @@ test('only the new key is written when migrating the old tour, map or prior use'
     { 'verdict.reviewOrder.guide': true }, { 'welcome.seen': true }
   ]) {
     const worker = queue(legacy)
-    assert.deepEqual(await worker.state(), { mapSeen: true })
-    assert.equal((await worker.claim()).accepted, false)
+    assert.deepEqual(await worker.state(), { mapSeen: true, legacy: true, firstSeen: true })
+    assert.equal((await worker.claim(true)).accepted, false)
     assert.deepEqual(worker.writes, ['guides'])
   }
-  assert.deepEqual(await queue({}, { used: true }).state(), { mapSeen: true })
-  assert.deepEqual(await queue({ 'cursor.tutorial': 'skipped', guides: { mapSeen: false } }).state(), { mapSeen: false })
+  assert.deepEqual(await queue({}, { used: true }).state(), { mapSeen: true, legacy: true, firstSeen: true })
+  assert.deepEqual(await queue({ "cursor.tutorial": "skipped", guides: { mapSeen: false } }).state(), { mapSeen: true, legacy: true, firstSeen: true })
   const opened = queue()
   assert.equal((await opened.used()).accepted, true)
-  assert.deepEqual(await opened.state(), { mapSeen: true })
+  assert.equal((await opened.claim(true)).accepted, true)
   assert.equal((await opened.claim()).accepted, false)
 })
 

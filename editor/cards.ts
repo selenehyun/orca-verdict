@@ -563,8 +563,8 @@ export function bindKeys() {
       once(() => ((kind === 'comment' || kind === 'more') && showUnseen() ? undefined : kind === 'comment' ? send(e.shiftKey) : kind === 'more' ? sendMore() : kind !== 'finish' ? openFinish() : document.querySelector<HTMLButtonElement>('.summary .primary')?.click()))
     } else if (typing) {
       if (mode.kind === 'dismiss' && t.closest('.compose') && e.key === 'Enter' && !e.isComposing) once(() => backToFinding(reasonsOpen) ? document.querySelector<HTMLElement>('.bar-wrap .compose input')?.focus({ preventScroll: true }) : mode.kind === 'dismiss' && dismiss(mode.reason, draft))
-      else if (mode.kind === 'more' && inBox(t) && e.key === 'Enter' && !e.isComposing && !e.shiftKey && !draft.trim() && !mode.example) once(sendMore)
-      else if (mode.kind === 'more' && inBox(t) && /^[123]$/.test(e.key) && !draft && !mode.example) once(() => sendMore(CHOICES[Number(e.key) - 1].choice))
+      else if (mode.kind === 'more' && inBox(t) && e.key === 'Enter' && !e.isComposing && !e.shiftKey && !draft.trim()) once(sendMore)
+      else if (mode.kind === 'more' && inBox(t) && /^[123]$/.test(e.key) && !draft) once(() => sendMore(CHOICES[Number(e.key) - 1].choice))
       else return
     } else if (!plain && !action) return
     else if (plain && mode.kind === 'dismiss' && /^[123]$/.test(e.key)) once(() => backToFinding(reasonsOpen) || dismiss(Number(e.key) - 1, draft))

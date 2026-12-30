@@ -119,7 +119,7 @@ function Compose({ c }: { c: Composer }) {
   const canAsk = c.action === 'ask' && (!!c.quote || whole)
   const ask = async () => {
     const owner = on.drafts
-    const text = on.drafts.has(key) ? draftOf(key, on) : c.example ?? ''
+    const text = draftOf(key, on)
     if (!text || !canAsk || isAsking(key, owner) || !here()) return
     if (c.finding && c.quote) {
       if (host.ask(c.finding, c.quote, text)) dropSent(key, on), close()

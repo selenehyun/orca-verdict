@@ -10,7 +10,8 @@ export function mountGuide(slot: HTMLElement, host: {
   target(): HTMLElement | null
   scope(): string
   off(): boolean
-  tutorial(): boolean
+  first(step: number): { rect?: DOMRect; title: string; text: string }
+  resumed(): void
   other(): boolean
   writing(): boolean
   selection(): boolean
@@ -23,53 +24,82 @@ export function mountGuide(slot: HTMLElement, host: {
   let paint = 0
   let scroll = 0
   let shown = false
-  let said = false
+  let said = ''
+  let step = 0
+  let manual = false
   let escaped = false
-  let superseded = false
-  const watching = () => claimed !== undefined || !!saved && !saved.mapSeen && !used
+  let superseded = 0
+  const watching = () => claimed !== undefined || !!saved && (!saved.firstSeen || (!saved.mapSeen && !used))
+  const visibleRect = (r?: DOMRect): r is DOMRect => !!r?.width && !!r.height && r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth
+  const nextStep = (from: number) => {
+    for (let i = from + 1; i <= 3; i++) if (visibleRect(host.first(i).rect)) return i
+    return 0
+  }
 
   const schedule = () => {
     if (watching() && !pending) paint ||= requestAnimationFrame(() => { paint = 0; draw() })
   }
-  function show(rect?: DOMRect) {
-    if (rect || shown) drawSlot(slot, rect ? <GuideCard rect={rect} close={close} /> : null)
+  function show(rect?: DOMRect, first?: { title: string; text: string }) {
+    const next = first && nextStep(step)
+    if (rect || shown) drawSlot(slot, rect ? <GuideCard rect={rect} close={close} {...(first && { ...first, step, next: next ? advance : undefined })} /> : null)
     shown = !!rect
-    if (shown && !said) {
-      said = true
-      announce(`${t('order.startTitle')}. ${t('order.intro')}`, 'guide')
+    const id = first ? String(step) : 'map'
+    if (shown && said !== id) {
+      said = id
+      announce(first ? `${first.title}. ${first.text}` : `${t('order.startTitle')}. ${t('order.intro')}`, 'guide')
     }
   }
   function close() {
+    const had = claimed !== undefined
     claimed = undefined
+    step = 0
+    manual = false
+    said = ''
     show()
     if (!watching()) popups.disconnect()
+    if (had) requestAnimationFrame(host.resumed)
+  }
+  function advance() {
+    step = nextStep(step)
+    if (step) draw()
+    else close()
   }
 
   function draw() {
-    if (!claimed && (!saved || saved.mapSeen || pending)) return
-    const target = host.target()
+    if (!claimed && (!watching() || pending || saved?.day === guideDay())) return
     const off = host.off()
-    if (!target || off || (claimed && claimed !== host.scope())) {
+    if (off && !manual) {
       if (claimed) close()
       return
     }
-    if (!claimed && saved?.day === guideDay()) return
-    const rect = target.getBoundingClientRect()
-    const outside = !rect.width || !rect.height || rect.top < 0 || rect.bottom > innerHeight || rect.left < 0 || rect.right > innerWidth
+    const first = claimed ? step : !saved?.firstSeen ? nextStep(0) : 0
+    if (!claimed && !saved?.firstSeen && !first) return
+    const target = first ? undefined : host.target()
+    if ((!first && !target) || (claimed && claimed !== host.scope())) {
+      if (claimed) close()
+      return
+    }
+    const content = first ? host.first(first) : undefined
+    const rect = first ? content?.rect : target?.getBoundingClientRect()
     const block = guideBlock({
-      saved: claimed ? { mapSeen: false } : saved,
-      off, used, tutorial: host.tutorial(), other: host.other(),
+      saved: claimed || first ? { mapSeen: false } : saved,
+      off: off && !manual, used: !first && used, tutorial: false, other: host.other(),
       popup: !!document.querySelector(':is([role="dialog"], [role="menu"]):not([hidden], .monaco-editor *), :popover-open, .peekview-widget, .line-history:not([hidden])'),
       writing: host.writing(), selecting: (!claimed && pressing) || host.selection(), scrolling: !claimed && !!scroll,
-      inactive: document.hidden || !document.hasFocus(), outside
+      inactive: document.hidden || !document.hasFocus(), outside: !visibleRect(rect)
     })
     if (block) return show()
-    if (claimed) return show(rect)
+    if (claimed) return show(rect, content)
     const scope = host.scope()
+    const turn = superseded
     pending = true
-    void frameRequest('guide.claim', {}).then((result) => {
+    void frameRequest('guide.claim', first ? { first: true } : {}).then((result) => {
       saved = result?.state ?? null
-      if (result?.accepted && !superseded && !used && scope === host.scope()) claimed = scope
+      if (result?.accepted && turn === superseded && !manual && (first || !used) && scope === host.scope()) {
+        claimed = scope
+        step = first ? nextStep(0) : 0
+        if (first && !step) close()
+      }
     }).catch(() => { saved = null }).finally(() => {
       pending = false
       if (!watching()) popups.disconnect()
@@ -79,14 +109,15 @@ export function mountGuide(slot: HTMLElement, host: {
 
   void frameRequest('guide.state', {}).then((result) => {
     if (!superseded) saved = result?.state ?? null
-    if (watching()) popups.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['hidden', 'open', 'inert', 'aria-expanded'] })
+    if (watching()) observe()
     schedule()
   }).catch(() => {})
-  onFrame('guide.claimed', ({ owner }) => {
+  onFrame('guide.claimed', ({ owner, state }) => {
     if (owner === frame) return
-    superseded = true
-    if (saved) saved = { ...saved, mapSeen: true }
-    close()
+    superseded++
+    saved = state
+    if (!manual) close()
+    schedule()
   })
 
   // Window capture runs before the review's Escape handlers. A dialog keeps its own Escape.
@@ -115,6 +146,7 @@ export function mountGuide(slot: HTMLElement, host: {
     schedule()
   }, { capture: true, passive: true })
   const popups = new MutationObserver(schedule)
+  const observe = () => popups.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['hidden', 'open', 'inert', 'aria-expanded'] })
   addEventListener('pagehide', () => popups.disconnect(), { once: true })
 
   return {
@@ -122,9 +154,25 @@ export function mountGuide(slot: HTMLElement, host: {
     used() {
       if (used) return
       used = true
-      close()
+      if (!step) close()
       void frameRequest('guide.used', {}).catch(() => {})
     },
-    hideForTutorial: () => show()
+    step: () => step,
+    replay() {
+      const first = nextStep(0)
+      if (!first) return
+      show()
+      claimed = host.scope()
+      superseded++
+      manual = true
+      step = first
+      said = ''
+      observe()
+      if (saved && !saved.firstSeen) {
+        saved = { ...saved, firstSeen: true }
+        void frameRequest('guide.used', { first: true }).catch(() => {})
+      }
+      schedule()
+    }
   }
 }

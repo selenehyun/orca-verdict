@@ -44,7 +44,6 @@ export class CursorRenderer {
   private txt = document.createElement('span')
   /** Never seen: a label's words in the label's own CSS, for their size. */
   private sizeEl = document.createElement('div')
-  private dimEl = document.createElement('div')
   private tagEl = document.createElement('div')
   /** A box's caption: why this area. Its own bubble beside the box (the box keeps its outline). */
   private capEl = document.createElement('div')
@@ -76,13 +75,12 @@ export class CursorRenderer {
     this.el.append(this.txt)
     this.sizeEl.className = 'ac-size'
     this.sizeEl.setAttribute('aria-hidden', 'true')
-    this.dimEl.className = 'ac-dim'
     this.tagEl.className = 'ac-tag'
     this.tagEl.textContent = t('cursor.tag')
     this.tagEl.hidden = true
     this.capEl.className = 'ac-cap'
     this.detEl.className = 'ac-det'
-    document.body.append(this.dimEl, this.el, this.tagEl, this.capEl, this.detEl, this.sizeEl)
+    document.body.append(this.el, this.tagEl, this.capEl, this.detEl, this.sizeEl)
     this.el.addEventListener('wheel', (e) => this.passWheel(e), { passive: true })
     // The only per-move work: one distance check against the spring values (no layout read).
     document.addEventListener('mousemove', (e) => this.pointerAt(e.clientX, e.clientY), { passive: true })
@@ -122,7 +120,7 @@ export class CursorRenderer {
 
   /** The words, shape or dim left by a cue can still be on screen while it leaves. */
   get cueVisible() {
-    return !this.el.hidden && (this.form !== 'idle' || this.s.w.v > this.s.w.t + 1) || Number(getComputedStyle(this.dimEl).opacity) > 0
+    return !this.el.hidden && (this.form !== 'idle' || this.s.w.v > this.s.w.t + 1)
   }
 
   /** Morphs to a form. `shape` comes from geometry.shapeFor. */
@@ -181,7 +179,6 @@ export class CursorRenderer {
       this.clearTimers()
       this.caption(null)
       this.detail(null)
-      this.dim(null)
       this.tagEl.hidden = true
       this.txt.className = ''
       this.txt.textContent = ''
@@ -303,15 +300,8 @@ export class CursorRenderer {
     this.caption(null)
     this.detail(null)
     this.set({ op: 0 })
-    this.dim(null)
   }
 
-  /** The tutorial's backdrop: everything but `r` darkened. Null lifts it. */
-  dim(r: Rect | null) {
-    if (!r) return this.dimEl.classList.remove('in')
-    Object.assign(this.dimEl.style, { transform: `translate(${r.x - 6}px, ${r.y - 6}px)`, width: `${r.w + 12}px`, height: `${r.h + 12}px` })
-    this.dimEl.classList.add('in')
-  }
 
   /** When the bubble's own text last took the wheel: a turn that reaches its end stops there, the next one goes to the code. */
   private wheeled = -Infinity
@@ -492,7 +482,7 @@ export class CursorRenderer {
 export const cursorCss = String.raw`
 :root { --agent: 167, 139, 250; --agent-ink: 27, 20, 51; --agent-deep: 109, 40, 217; --agent-line: var(--agent-deep); }
 html.dark { --agent-line: var(--agent); }
-.ac, .ac-dim, .ac-tag, .ac-cap, .ac-det { position: fixed; left: 0; top: 0; pointer-events: none; }
+.ac, .ac-tag, .ac-cap, .ac-det { position: fixed; left: 0; top: 0; pointer-events: none; }
 .ac { z-index: 30; will-change: transform, width, height, border-radius; box-sizing: border-box; border: 1.5px solid rgba(255,255,255,.92); box-shadow: 0 2px 8px rgba(0,0,0,.35); overflow: hidden; display: flex; align-items: center; color: rgb(var(--agent-ink)); font: 600 13px/1 var(--orca-font-sans); white-space: nowrap; }
 .ac[hidden], .ac-tag[hidden] { display: none; }
 .ac.spot { border: 2px solid rgb(var(--agent-line)); box-shadow: 0 0 0 1px rgba(255,255,255,.35), 0 2px 8px rgba(0,0,0,.25); }
@@ -529,8 +519,6 @@ html:not(.dark) .ac-det .ac-basis { color: rgb(var(--agent-deep)); }
 .ac.idle { animation: ac-breathe 2.4s ease-in-out 3; }
 @keyframes ac-breathe { 0%, 100% { filter: none; } 25% { filter: brightness(.85); } 75% { filter: brightness(1.15); } }
 /* The dim is its own layer, not the cursor: it stays on the target while the cursor turns from ring into label. */
-.ac-dim { z-index: 29; border-radius: 10px; box-shadow: 0 0 0 200vmax rgba(0,0,0,.45); opacity: 0; transition: opacity 180ms ease, transform 260ms cubic-bezier(.2,.8,.2,1), width 260ms cubic-bezier(.2,.8,.2,1), height 260ms cubic-bezier(.2,.8,.2,1); }
-.ac-dim.in { opacity: 1; }
 .ac-tag { z-index: 31; font: 600 10px/1 var(--orca-font-sans); letter-spacing: .02em; color: rgb(var(--agent-line)); opacity: 0; transition: opacity 150ms; }
 .ac-tag.in { opacity: 1; }
 /* The highlighter on code is a Monaco decoration (it scrolls, folds and wraps with the lines): it sweeps in, holds, fades (anchors.paint swaps the classes). */
@@ -617,7 +605,6 @@ button.ac-row { flex-wrap: nowrap; }
 @media (prefers-reduced-motion: reduce) {
   .ac .ac-txt.busy::before { animation: none; }
   .ac.idle, .ac .ac-arrow.in { animation: none; }
-  .ac-dim { transition: opacity 120ms; }
   .ac-start { transform: none; transition: opacity 120ms; }
   .monaco-editor .ac-hl.in { animation: none; }
 }

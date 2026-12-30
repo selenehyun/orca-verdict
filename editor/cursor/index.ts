@@ -6,7 +6,7 @@ import type { CursorSettings } from '../cursor-settings'
 import { COALESCE_MS, CueEngine, RESPONSE_GAP_MS, type Planned, type UserKind } from '../../src/cursor/engine'
 import { inPopup, edgeOf, followStep, keyLabel, overlaps, placeBeside, placeClear, POINTER, shapeFor, type Beside, type Rect, type Shape, guideFrame, isJumpKey, asColor, paletteOf, paletteVars, type CursorColor } from '../../src/cursor/geometry'
 import { instantFor, MAX_EXPLAIN_SELECTION, nearestFinding, quoteOf, rangeCode, repeatsCard, selectionBase, selectionChanged, selectionHead, selKey, sideLines, type Place, type Quote, type Selected } from '../../src/cursor/interact'
-import { atLeast, lookAt, rulesFor, tutorialCues, tutorialStep, asLevel, DEFAULT_LEVEL, describeEvent, featureOf, levelLabel, LEVELS, screenKey, type CursorEvent, type Level, type ScreenState } from '../../src/cursor/screen'
+import { atLeast, lookAt, rulesFor, asLevel, DEFAULT_LEVEL, describeEvent, featureOf, levelLabel, LEVELS, screenKey, type CursorEvent, type Level, type ScreenState } from '../../src/cursor/screen'
 import { kindOf, passedBy, tells, type Kind, type Outcome, type Used } from '../../src/cursor/use'
 import { codeKey, firstChange, HUNK_LINES, hunkAt, hunkDiff, hunkKey, startKey, startRows, StartGate, type HunkInView } from '../../src/cursor/pr-signals'
 import { codeLine, prDigest, type PrDigest, prBriefOf, type PrFacts, type PrIntent, behaviorAnchor, behaviorCacheKey, behaviorIdentity, BEHAVIOR_SETTING, prChecksOf, validateChecks, type PrCheck, type StartRow } from '../../src/pr-digest'
@@ -20,7 +20,7 @@ import { type Action, actionOf, changedKeys, coded, codeOf, locale, t, text as t
 import type { DirectorStatus, SelectionTrace } from '../../src/protocol'
 import type { DiffMode } from '../../src/diff-model'
 import { drawButtons, h, keyTag, newId, scrollIntoDiffView, showInZone } from '../diff'
-import { announce, answerPlaces, answerAgentName, answerMarkdown } from '../github'
+import { answerPlaces, answerAgentName, answerMarkdown } from '../github'
 import { FoldArrow, Icon } from '../icons'
 import { onFrame, paced, sent, tab, store } from '../pending'
 import { isUsageLimit } from '../../src/usage-limit'
@@ -48,7 +48,8 @@ export type CursorHost = AnchorHost & {
   orderModeChanged?(): void
   guideVisible(): boolean
   guideChanged(): void
-  hideGuideForTutorial(): void
+  openGuide(): void
+  guideStep(): number
   review(): Review | undefined
   cachedFileText(ref: CodeRef, path: string, source: Review): string | undefined
   saveExplanation(entry: SelectionExplanation, source: Review): void
@@ -88,11 +89,8 @@ export type CursorHost = AnchorHost & {
   /** Opens the ask box (the card's, or the step's in the walkthrough) with this code quoted in it. */
   ask(quote: Quote, selection?: SelectionRange): void
   /** The open ask box; `code`: about quoted code, `example`: the guide's question was put in it. */
-  asking(): { code: boolean; example: boolean } | undefined
   /** Closes the inline ask box. */
-  closeAsk(): void
   /** An agent can take a question (or may: the list is not read yet). */
-  canAsk(): boolean
   /** A short message in the bottom bar. */
   flash(text: string): void
   questionAnswer(finding: Finding, request: ExplainRequest): HTMLElement | undefined
@@ -104,7 +102,8 @@ export type CursorHost = AnchorHost & {
 }
 export type CursorApi = {
   orderMode(): 'loading' | 'off' | 'enabled'
-  tutorialPending(): boolean
+  resumeHints(): void
+  dragEnabled(): boolean
   guideBlocked(): boolean
   signal(e: CursorEvent): void
   reopenExplanation(entry: SelectionExplanation, fallback?: HTMLElement): boolean | void
@@ -126,7 +125,6 @@ export type CursorApi = {
   /** The settled selection as a quote for the ask box, while its ask offer shows. */
   selectionQuote(): Quote | undefined
   /** The guide's question for an ask box opened now, while it asks the person to open one. */
-  example(): string | undefined
   /** What was selected left the screen (another walkthrough step): no offer, no quote. */
   dropSelection(): void
   /** The person begins a question about the selection by its own button or key: for the usage record. */
@@ -143,7 +141,6 @@ let asks = 0
 
 const LEVEL_KEY = 'cursorLevel'
 const COLOR_KEY = 'cursorColor'
-const TUTORIAL_KEY = 'cursor.tutorial' // 'done' | 'skipped' | 'told'; absent = never seen
 const TAG_KEY = 'cursor.tagSeen'
 const TAG_TIMES = 3
 /** Events the director is asked about; the rest are handled by rules alone. PR mode's idle and skim are
@@ -155,7 +152,6 @@ const PR_FACTS_WAIT_MS = 5000
 const PR_WARM_WAIT_MS = 90_000
 const PREFETCH_AFTER_MS = 2000
 /** The guide's label under selected code: far enough that the pointer the drag ended with does not fade it. */
-const TALK_GAP = 52 // over the renderer's NEAR_PX
 
 export function mountCursor(host: CursorHost): CursorApi {
   const style = document.createElement('style')
@@ -165,6 +161,7 @@ export function mountCursor(host: CursorHost): CursorApi {
   const anchors = new Anchors(host)
   const renderer = new CursorRenderer(host.guideChanged)
   let level = DEFAULT_LEVEL
+  let levelReady = false
   /** What the person turned off. All of it until that is read: nothing they do not want shows or is paid for. */
   let off: ReadonlySet<Feature> = new Set(FEATURES)
   const wants = (e: CursorEvent) => ((f) => !f || !off.has(f))(featureOf(e))
@@ -175,15 +172,6 @@ export function mountCursor(host: CursorHost): CursorApi {
     log({ ev: 'drop', id: c.id, source: c.source, form: c.form, reason: why })
   })
   engine.setOff(off)
-  let tutorial: string | null | undefined // undefined until loaded
-  /** The guide's sentences spoken so far: its label is hidden from screen readers. */
-  const guideSaid = new Set<string>()
-  /** The running guide's step count and last cue (the script depends on the review), and its drag and ask cues: show, drag, ask, example. */
-  let tut = { total: 0, last: '', manual: false, talk: [] as Cue[] }
-  /** The drag being shown: its lines and where the cursor is on them. */
-  let drag: { at: AnchorRef; tip: Rect | null } | undefined
-  /** The explanation card's place: the guide's label keeps off it. */
-  let cardBox: Rect | undefined
   let tagSeen = TAG_TIMES
   let director: DirectorStatus | null = null
   /** The warm-up's summaries, by the hunk each was written about (hunkKey). */
@@ -245,7 +233,7 @@ export function mountCursor(host: CursorHost): CursorApi {
   /** What came up and was counted: a cue, the explanation of a selection, a question's answer, the start card. */
   const cameUp = new WeakMap<object, { kind: Kind; at: number; finding?: string; told?: true }>()
   /** With the window in the background nobody sees it, and in the guide the guide asks for it: not counted. */
-  const counting = () => document.hasFocus() && !engine.has('tutorial')
+  const counting = () => document.hasFocus()
   /** Not counted: nor is what becomes of it. `known`: counted already. */
   function saw(it: object, kind: Kind | undefined, known = false) {
     if (!kind || !tells(kind, 'shown') || cameUp.has(it) || !counting()) return
@@ -810,7 +798,6 @@ export function mountCursor(host: CursorHost): CursorApi {
   function closeSelectionAnswer(byPerson = true) {
     if (byPerson && answer && answer.phase !== 'done' && !answer.streamed) did(answer, 'passed')
     answer = undefined
-    cardBox = undefined
     card.hidden = true
     diagramSize.disconnect()
     dropDraw(meaning)
@@ -874,8 +861,6 @@ export function mountCursor(host: CursorHost): CursorApi {
     answerDot = dot
     const shape = { x, y, w, h, r1: !above && !right ? 0 : 12, r2: !above && right ? 0 : 12, r3: above && right ? 0 : 12, r4: above && !right ? 0 : 12, fill: 1, op: 1 }
     answerRenderer.selection(shape, dot, { x: tx, y: ty, w: 0, h: 0 }, answerRenderer === fork && renderer.visible ? renderer.box() : undefined)
-    cardBox = { x, y, w, h }
-    if (talking()) draw()
   }
   function selectionMark(sel: Selected, r: Review) {
     const { path, side, line, endLine = line, col, endCol } = sel
@@ -898,7 +883,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     const picked = old ? sel : !sel.side && stop?.ref === 'base' ? stop : undefined
     const origin = picked?.path && picked.line ? { path: picked.path, ref: 'base' as const, line: picked.line, endLine: picked.endLine } : undefined
     const head = r ? headOf(r) : ''
-    const busy = questions.length || engine.has('tutorial') || (renderer.visible && ((!!shown?.cue && shown.form !== 'idle') || !!host.walk()))
+    const busy = questions.length || host.guideStep() || (renderer.visible && ((!!shown?.cue && shown.form !== 'idle') || !!host.walk()))
     answerRenderer ??= busy ? (fork ??= new CursorRenderer()) : renderer
     if (card.parentElement !== answerRenderer.el) answerRenderer.el.append(card)
     const a: SelectionAnswer = answer = { event: e, id: newId(), head, phase: saved ? 'done' : 'queued', saved, fallback, source: r, origin, asks: !!own || sel.where !== 'code' || !!host.walk() }
@@ -1145,10 +1130,10 @@ export function mountCursor(host: CursorHost): CursorApi {
    *  step's label keeps only its counter (`1/6`): the step card beside it already says the rest. */
   function fresh(cue: Planned): string | undefined {
     const own = freshText(cue)
-    return own && keyLabel(own) // the rules, the tutorial and the director all write macOS's keys
+    return own && keyLabel(own) // the rules and the director all write macOS's keys
   }
   function freshText(cue: Planned): string | undefined {
-    if (!cue.text || cue.source === 'tutorial') return cue.text
+    if (!cue.text) return cue.text
     const step = cue.source === 'walk' ? /^(\d+\/\d+) · (.+)$/s.exec(cue.text) : null
     if (cue.source === 'walk' && !step) return cue.text
     if (!repeatsCard(step ? step[2] : cue.text, cardWords())) return cue.text
@@ -1178,22 +1163,15 @@ export function mountCursor(host: CursorHost): CursorApi {
     host.guideChanged()
     const { cue, hidden, ended } = engine.update()
     for (const e of ended) {
-      onEnded(e.cue, e.reason)
       const t = startedAt.get(e.cue)
       if (t !== undefined && passedBy(e.cue, e.reason, performance.now() - t)) did(e.cue, 'passed')
       log({ ev: 'end', id: e.cue.id, source: e.cue.source, form: e.cue.form, reason: e.reason, heldMs: t === undefined ? null : Math.round(performance.now() - t), by: cue?.id ?? null })
     }
-    if (followTalk(cue)) return draw()
     clearTimeout(wake)
     const at = engine.nextWakeAt()
     if (at !== null) wake = window.setTimeout(draw, Math.max(0, at - performance.now()))
-    if (cue?.source === 'tutorial' && cue.text && !guideSaid.has(cue.text)) {
-      announce(keyLabel(cue.text), 'guide')
-      guideSaid.add(cue.text)
-    }
-    // An answer on its way waits for the guide's timed steps to end, unless its bubble is already there. A step that waits for the person could hold it forever.
-    if ((!(cue?.source === 'tutorial' && cue.durationMs && bubble.hidden) && placeQuestion()) || (answer && answerRenderer === renderer && !card.hidden)) return
-    if (hidden || (level === 'off' && !cue) || tutorial === undefined) return hide()
+    if (placeQuestion() || (answer && answerRenderer === renderer && !card.hidden)) return
+    if (hidden || (level === 'off' && !cue) || !levelReady) return hide()
     if (!cue) {
       if (host.blocked()) return hide()
       // The next cue is about to start: stay where we are rather than going home and straight back.
@@ -1219,14 +1197,14 @@ export function mountCursor(host: CursorHost): CursorApi {
       return draw()
     }
     if (shown?.cue === cue && track()) return
-    if (!cue.phase && isBox(cue.form) && cue.text && !fresh(cue) && cue.source !== 'tutorial' && cue.source !== 'walk') {
+    if (!cue.phase && isBox(cue.form) && cue.text && !fresh(cue) && cue.source !== 'walk') {
       // Its caption would only repeat the card: a mark with nothing to say is left out.
       engine.cancelActive()
       return draw()
     }
     const target = resolve(cue)
     // Tutorial and walk targets are often laid out a frame later: wait (refresh/layout retries) until the cue's time ends.
-    if (!target && (cue.source === 'tutorial' || cue.source === 'walk')) return hide()
+    if (!target && cue.source === 'walk') return hide()
     if (!target) {
       console.info(`cursor: ${anchorKey(cue.target)} is not on screen; ${cue.source} cue ${cue.id} dropped`)
       engine.cancelActive()
@@ -1236,10 +1214,10 @@ export function mountCursor(host: CursorHost): CursorApi {
   }
 
   const offscreenLines = (c: Planned) => {
-    if (c.source === 'walk' || talking() || c.target.kind !== 'lines' || c.form === 'idle' || c.form === 'scroll-hint') return false
+    if (c.source === 'walk' || c.target.kind !== 'lines' || c.form === 'idle' || c.form === 'scroll-hint') return false
     const r = anchors.rect(c.target)
-    // A tutorial target with no layout yet waits for the editor.
-    return r ? !!edgeOf(r, anchors.view()) : c.source !== 'tutorial'
+    // A target with no layout yet waits for the editor.
+    return !r || !!edgeOf(r, anchors.view())
   }
 
   type Words = { text: string; aside?: string }
@@ -1250,7 +1228,6 @@ export function mountCursor(host: CursorHost): CursorApi {
   /** Where a cue lands: its target's box (a guide: the view's edge until its target is reached). */
   function resolve(cue: Planned): Resolved | null {
     if (cue.phase) return guide(cue)
-    if (cue.id === tut.talk[0]?.id && drag?.tip) return { form: 'pointer', rect: drag.tip }
     if (cue.form === 'scroll-hint') {
       const edge = cue.target.kind === 'viewport' ? cue.target.edge : (anchors.offscreen(cue.target) ?? 'bottom')
       return { form: 'scroll-hint', rect: anchors.view(), edge }
@@ -1348,7 +1325,6 @@ export function mountCursor(host: CursorHost): CursorApi {
       sweepTo: held ? undefined : rect.w + 4,
       handoff: form === 'highlight' && lines && !held ? () => anchors.paint(lines) : undefined
     })
-    renderer.dim(cue?.dim ? anchors.rect(cue.dim) : null)
     captionFor(isBox(form) && words ? words.text : null, shape, cue?.target)
     const d = form === 'label' && cue && expanded === cue ? cue.detail : undefined
     renderer.detail(d ? { head: t('cursor.basisHead'), basis: d.basis, reason: d.reason, keys: t('cursor.detailKeys'), reveal: () => showLines(cue!.target) } : null, shape)
@@ -1391,7 +1367,6 @@ export function mountCursor(host: CursorHost): CursorApi {
   }
   /** The form's box; a label moves above or below what it would cover, or null when nothing is clear. */
   function place(form: Cue['form'], rect: Rect, label?: { w: number; h: number }, edge?: 'top' | 'bottom', ref?: AnchorRef) {
-    if (form === 'label' && label && ref && talking()) return placeTalk(rect, label, ref)
     const beside = form === 'label' && ref?.kind === 'lines' ? besideFor(ref) : undefined
     const view = form === 'scroll-hint' || form === 'idle' ? anchors.view() : windowRect()
     const s = shapeFor(form, rect, view, { labelWidth: label?.w, labelHeight: label?.h || undefined, edge, beside })
@@ -1401,23 +1376,6 @@ export function mountCursor(host: CursorHost): CursorApi {
     const spots = [{ x: s.x, y: rect.y - s.h - 8 }, { x: s.x, y: rect.y + rect.h + 8 }, ...avoid.flatMap((a) => [{ x: s.x, y: a.y - s.h - 6 }, { x: s.x, y: a.y + a.h + 6 }])]
     const p = placeClear(spots, s.w, s.h, anchors.view(), avoid)
     return avoid.some((a) => overlaps({ ...s, ...p }, a)) ? null : { ...s, ...p }
-  }
-
-  /** The drag and ask steps wait for the person, so their label always has a place: the nearest one under the code or the ask box
-   *  that leaves these, the explanation card and the selection's button clear. */
-  function placeTalk(rect: Rect, label: { w: number; h: number }, ref: AnchorRef) {
-    const at = anchors.text(ref)?.text ?? rect
-    const view = anchors.view()
-    const avoid = [at, ...(cardBox ? [cardBox] : []), ...[...document.querySelectorAll('.gh-sel')].map((el) => toRect(el.getBoundingClientRect()))]
-    const s = shapeFor('label', rect, view, { labelWidth: label.w, labelHeight: label.h || undefined })
-    const x = at.x + at.w / 2
-    const y = at.y + at.h + TALK_GAP
-    const near = placeClear([{ x, y }], s.w, s.h, view, avoid)
-    if (!avoid.some((a) => overlaps({ ...s, ...near }, a))) return { ...s, ...near }
-    const spots = [{ x, y }]
-    for (let i = view.x + 4; i < view.x + view.w; i += 16) for (let j = view.y + 4; j < view.y + view.h; j += 8) spots.push({ x: i, y: j })
-    spots.sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y))
-    return { ...s, ...placeClear(spots, s.w, s.h, view, avoid) }
   }
 
   function hide() {
@@ -1457,7 +1415,6 @@ export function mountCursor(host: CursorHost): CursorApi {
     }
     renderer.shift(at.x - shown.at.x, at.y - shown.at.y, now.rect)
     shown.at = { x: at.x, y: at.y }
-    if (shown.cue?.dim) renderer.dim(anchors.rect(shown.cue.dim))
     shown.rect = now.rect
     return true
   }
@@ -1590,7 +1547,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     const h = studied(e)
     const hunk = h && { key: h.key, path: h.path, header: h.header, index: h.index, diff: h.diff, more: h.more }
     const p = r ? progress(r) : { decided: 0, total: 0, blockingLeft: 0 }
-    const step = engine.current()?.source === 'tutorial' ? tutorialStep(engine.current()!.id) : 0
+    const step = host.guideStep()
     const head = r ? headOf(r) : ''
     const revision = r && e.kind === 'select' ? citationRevision(r, (e.sel.side ?? (w?.stop.ref === 'base' ? 'old' : 'new')) === 'old' ? 'base' : 'head') : undefined
     return {
@@ -1605,7 +1562,7 @@ export function mountCursor(host: CursorHost): CursorApi {
       recent: [...recent],
       progress: { decided: p.decided, total: p.total, blockingLeft: p.blockingLeft },
       ...(w ? { walk: { at: w.at, total: w.total, path: w.stop.path, side: w.stop.ref === 'base' ? ('old' as const) : ('new' as const), line: w.stop.line, ...(w.stop.endLine ? { endLine: w.stop.endLine } : {}), note: w.stop.note } } : {}),
-      ...(step ? { tutorial: { step, total: tut.total } } : {}),
+      ...(step ? { tutorial: { step, total: 3 } } : {}),
       anchors: anchors.present()
     }
   }
@@ -1615,7 +1572,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     sent('director.plan', { screen, key, ...(prefetch ? { prefetch } : {}), ...toldPr(), turn: [frame, gen], cost: host.cost() }, { timeoutMs: prefetch ? 30_000 : 10_000, signal: sending.signal })
 
   async function ask(e: CursorEvent) {
-    if (answer || (!director?.available && !isUsageLimit(director?.reason)) || level === 'off' || !wants(e) || !ASK.has(e.kind) || engine.has('tutorial') || engine.typing) return
+    if (answer || (!director?.available && !isUsageLimit(director?.reason)) || level === 'off' || !wants(e) || !ASK.has(e.kind) || engine.typing) return
     if (director?.prWarm && !prWorthAsking(e)) return
     const b = engine.budget()
     // A selection's meaning rides on its instant answer's slot (the engine still rate-limits a lone label).
@@ -1822,7 +1779,7 @@ export function mountCursor(host: CursorHost): CursorApi {
   async function openDirector() {
     const r = host.review()
     // Off (or its setting not read yet), or nothing on that calls the model: no paid call. setLevel and setOff open it once there is.
-    if (!r || director || !opened || tutorial === undefined || !usesDirector()) return
+    if (!r || director || !opened || !levelReady || !usesDirector()) return
     // Taken with the review, before any wait: what is paid for it is booked on it, and endDirector() ends it.
     const gen = ++opening
     const cost = host.cost()
@@ -1866,138 +1823,6 @@ export function mountCursor(host: CursorHost): CursorApi {
     if (gen === opening && warm.available === got.available) setDirector(warm, r)
   }
 
-  // ---- tutorial ----
-  /** The guide is at its drag or ask step. */
-  const talking = () => tut.talk.some((c) => c.id === engine.current()?.id)
-  /** Changed code to show a drag on: two short lines on screen, else one, else the review's first. */
-  function codeToDrag(): LineTarget | undefined {
-    const lines = (host.review()?.files ?? []).flatMap((f) => {
-      const old = fileStatus(f) === 'deleted'
-      return (f.hunks ?? []).flatMap((x) => x.lines).flatMap((l) => {
-        const line = old ? l.oldNo : l.type === 'add' ? l.newNo : undefined
-        return line && l.text.trim() ? [{ path: f.path, side: old ? ('old' as const) : ('new' as const), line, short: l.text.length <= 60 }] : []
-      })
-    })
-    const seen = anchors.visible()
-    const here = lines.filter((l) => seen.some((v) => v.path === l.path && v.side === l.side && l.line > v.from && l.line < v.to))
-    const two = here.find((l, i) => l.short && here[i + 1]?.short && here[i + 1]!.path === l.path && here[i + 1]!.line === l.line + 1)
-    const at = two ?? here.find((l) => l.short) ?? here[0] ?? lines[0]
-    return at && { kind: 'lines', path: at.path, side: at.side, line: at.line, endLine: at.line + (two ? 1 : 0) }
-  }
-  /** Shows a drag over changed code: the cursor moves along it, or (reduced motion, or shown before) it is marked at once. */
-  function showDrag(cue: Planned) {
-    const at = codeToDrag() ?? cue.target
-    const moves = cue.id === tut.talk[0]!.id
-    if (moves && (!anchors.rect(at) || anchors.offscreen(at))) host.reveal(at)
-    const mine = (drag = { at, tip: null as Rect | null })
-    const t0 = performance.now()
-    const step = () => {
-      if (drag !== mine) return
-      const ms = performance.now() - t0
-      const k = moves && !renderer.reduced ? Math.max(0, Math.min(1, (ms - 350) / 1000)) : 1
-      mine.tip = anchors.drag(at, k)
-      draw()
-      if (k < 1 || (!mine.tip && ms < 5000)) requestAnimationFrame(step)
-    }
-    requestAnimationFrame(step)
-  }
-  /** The drag and ask steps' label follows what is on screen: the person's selection, its card, the ask box. True: it moved on. */
-  function followTalk(cue: Planned | null): boolean {
-    const [show, dragIt, ask, example] = tut.talk
-    if (!cue || !show || !dragIt || !talking()) {
-      if (drag) anchors.drag()
-      drag = undefined
-      return false
-    }
-    // A walkthrough has its own code and cues, and with the guidance or its explanations off a selection gets no card.
-    if (host.walking() || level === 'off' || off.has('drag')) {
-      engine.pass()
-      return true
-    }
-    const open = host.asking()
-    const sel = answer?.event.sel
-    const picked = sel?.where === 'code' && sel.how !== 'click' && sel.path && sel.side && sel.line ? sel : undefined
-    // One without code (a finding's own, open before the drag) is not the guide's.
-    const box = open?.code || cue.id === ask?.id || cue.id === example?.id ? open : undefined
-    // Sent or closed: the ask step is done. Without an agent the drag is the last of the two.
-    if (cue.id === example?.id ? !box : (box || picked) && (cue.id === show.id || !ask)) {
-      engine.pass()
-      return true
-    }
-    if (cue.id === ask?.id && !box && !picked) {
-      // The press that opens the box drops the selection first: only what is still dropped after it, however long it is held, goes back to the drag.
-      const after = () => setTimeout(() => {
-        if (engine.current() !== cue || cue.id !== ask.id || answer) return
-        if (!host.asking()) Object.assign(cue, { id: dragIt.id, text: dragIt.text })
-        draw()
-      })
-      if (pressing) addEventListener('pointerup', after, { once: true, capture: true })
-      else after()
-      return false
-    }
-    const next = box ? example! : picked ? ask! : cue.id === show.id ? show : dragIt
-    if (next === show || next === dragIt) drag ?? showDrag(cue)
-    else if (drag) (anchors.drag(), (drag = undefined))
-    cue.target = box ? { kind: 'element', id: 'ask.box' } : picked ? { kind: 'lines', path: picked.path!, side: picked.side!, line: picked.line!, endLine: picked.endLine ?? picked.line! } : drag!.at
-    const text = box && !box.example ? t('tut.own', { step: `${tutorialStep(next.id)}/${tut.total}` }) : next.text!
-    if (cue.id === next.id && cue.text === text) return false
-    if (cue.id === next.id) guideSaid.add(text) // the person's own question took the example's place: the step was spoken
-    Object.assign(cue, { id: next.id, text })
-    return true
-  }
-  function startTutorial(manual: boolean) {
-    if (level === 'off' && !manual) return
-    const r = host.review()
-    if (!r) return
-    if (settings.isOpen()) settings.open(false) // it would cover the guide
-    host.hideGuideForTutorial()
-    const f = host.current()
-    // A pull-request review may have no findings: its guide shows the GitHub controls instead.
-    const plus = r.github ? r.files.flatMap((x) => (x.hunks ?? []).flatMap((hk) => hk.lines.filter((l) => l.type === 'add' && l.newNo).map((l) => ({ file: x.path, line: l.newNo! }))))[0] : undefined
-    // The drag and ask steps need a selection to get its card (not with the cursor or that off) and the review's own code (not a walkthrough's).
-    const code = level !== 'off' && !off.has('drag') && !host.walking() && (host.canAsk() || director?.available) ? codeToDrag() : undefined
-    const cues = tutorialCues({
-      ask: host.canAsk(),
-      ...(code ? { code } : {}),
-      todo: progress(r).total - progress(r).decided,
-      ...(f ? { finding: { file: f.file, line: f.line, endLine: f.endLine } } : {}),
-      ...(r.github ? { pr: plus ? { line: plus } : {} } : {})
-    })
-    const talk = cues.filter((c) => code && c.target === code)
-    tut = { total: tutorialStep(cues.at(-1)!.id), last: cues.at(-1)!.id, manual, talk }
-    engine.cancel('tutorial')
-    guideSaid.clear()
-    engine.offer(cues.filter((c) => !talk.slice(2).includes(c)), 'tutorial') // the drag's label turns into these (followTalk)
-    draw()
-    // Started with H: seen, however it ends. Asked of the storage, as `tutorial` does not tell a refused or empty first read from a stored word.
-    if (manual) void orca.storage.get(TUTORIAL_KEY).catch(() => tutorial).then((seen) => typeof seen !== 'string' && saveTutorial('skipped'))
-  }
-
-  /** Starts by itself at most once. Saved before it plays: Orca can remove this tab at any moment. Read again first: an empty
-   *  answer can also mean that Orca could not open its storage, or that another tab played it since. Not saved: not played.
-   *  shortcut: two tabs that open for the first time within milliseconds can both play it. */
-  async function startTutorialOnce() {
-    try {
-      const seen = await orca.storage.get(TUTORIAL_KEY)
-      if (typeof seen === 'string') return void (tutorial = seen)
-      await store(TUTORIAL_KEY, 'skipped') // until the last step: leaving in the middle is skipping
-    } catch (e) {
-      return console.warn('tutorial not started: its state was not saved', e)
-    }
-    if (tutorial !== null || engine.has('tutorial')) return // started by hand meanwhile
-    tutorial = 'skipped'
-    startTutorial(false)
-  }
-
-  function onEnded(cue: Planned, reason: string) {
-    if (cue.source !== 'tutorial') return
-    if (cue.id === tut.last && (reason === 'done' || reason === 'until')) saveTutorial('done')
-  }
-  function saveTutorial(v: string) {
-    tutorial = v
-    void store(TUTORIAL_KEY, v).catch((e: unknown) => console.warn('tutorial state not saved', e))
-  }
-
   // ---- colour (the cursorColor setting; `accent` follows the theme's primary colour) ----
   let color: CursorColor = 'purple'
   function applyColor() {
@@ -2017,7 +1842,6 @@ export function mountCursor(host: CursorHost): CursorApi {
   function setLevel(next: Level, save = true) {
     level = next
     if (next === 'off') {
-      if (!tut.manual) engine.cancel('tutorial')
       clearSelection(false)
       start?.suppress()
     }
@@ -2076,7 +1900,7 @@ export function mountCursor(host: CursorHost): CursorApi {
   }
 
   const settings = viewSettings({
-    host, level: () => level, setLevel, color: () => color, setColor, guide: () => startTutorial(true),
+    host, level: () => level, setLevel, color: () => color, setColor, guide: () => (settings.open(false), host.openGuide()),
     details: () => { unsaved = false; host.openSettings({ level: () => level, off: () => off, set: setFeature, unsaved: () => unsaved, sendUse }) },
     off: () => (director && !director.available && codeOf(director.reason) !== 'cursor.preparing' ? (director.reason ? textOf(director.reason) : t('cursor.noCli')) : undefined)
   })
@@ -2134,7 +1958,10 @@ export function mountCursor(host: CursorHost): CursorApi {
   function runKey(action: Action, repeat: boolean) {
     if (host.blocked() || !['marks', 'guide', 'guideLevel'].includes(action)) return false
     if (repeat) return true
-    if (action === 'guide') startTutorial(true)
+    if (action === 'guide') {
+      if (settings.isOpen()) settings.open(false)
+      host.openGuide()
+    }
     else if (action === 'marks') {
       host.setMarks(MARKS[(MARKS.indexOf(host.view().marks) + 1) % MARKS.length])
       say(t('selectionMarks.label', { mode: t(`selectionMarks.${host.view().marks}`) }))
@@ -2144,7 +1971,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     }
     return true
   }
-  // The guide, its level and the marks, and Esc: skip the tutorial. Only when the review keys did not take the key:
+  // The guide, its level and the marks. Only when the review keys did not take the key:
   // with the menu open they leave the layout and focus view too.
   document.addEventListener('keydown', (e) => {
     const el = e.target as HTMLElement
@@ -2155,11 +1982,7 @@ export function mountCursor(host: CursorHost): CursorApi {
       if (e.repeat) return
       clearSelection()
       if (settings.isOpen()) settings.open(false)
-      else if (talking() && host.asking()) host.closeAsk()
-      else if (engine.has('tutorial')) {
-        engine.cancel('tutorial')
-        draw()
-      } else if (engine.current()?.phase && !e.defaultPrevented) {
+      else if (engine.current()?.phase && !e.defaultPrevented) {
         if (engine.current()!.phase === 'hint') did(engine.current()!, 'closed')
         engine.cancelActive()
         draw()
@@ -2178,9 +2001,8 @@ export function mountCursor(host: CursorHost): CursorApi {
   void updateBehaviorSetting()
   void (async () => {
     let refused = false
-    const [lv, tut, tags, col] = await Promise.all([
+    const [lv, tags, col] = await Promise.all([
       orca.settings.get(LEVEL_KEY).catch(() => void (refused = true)),
-      orca.storage.get(TUTORIAL_KEY).catch(() => void (refused = true)),
       orca.storage.get(TAG_KEY).catch(() => null),
       orca.settings.get(COLOR_KEY).catch(() => undefined),
       readOff().then((read) => void (refused ||= !read))
@@ -2188,8 +2010,8 @@ export function mountCursor(host: CursorHost): CursorApi {
     setColor(asColor(col), false)
     tagSeen = typeof tags === 'number' ? tags : 0
     // A refused read (Orca's call limit, say) is not "never seen", nor is the cursor known to be on: nothing starts by itself.
-    tutorial = refused ? 'done' : typeof tut === 'string' ? tut : null
-    savedLevel = asLevel(lv) ?? DEFAULT_LEVEL
+    levelReady = true
+    savedLevel = refused ? 'off' : asLevel(lv) ?? DEFAULT_LEVEL
     setLevel(savedLevel, false)
   })()
   orca.settings.onDidChange(({ key }) => {
@@ -2238,8 +2060,9 @@ export function mountCursor(host: CursorHost): CursorApi {
   })
 
   return {
-    orderMode: () => tutorial === undefined ? 'loading' : level === 'off' ? 'off' : 'enabled',
-    tutorialPending: () => tutorial == null || engine.has('tutorial'),
+    orderMode: () => !levelReady ? 'loading' : level === 'off' ? 'off' : 'enabled',
+    resumeHints: () => { draw(); start?.ready(startLevel()) },
+    dragEnabled: () => level !== 'off' && !off.has('drag'),
     guideBlocked: () => !card.hidden || !bubble.hidden || !!start?.visible() || renderer.cueVisible,
     signal(e) {
       if (e.kind === 'review-opened') {
@@ -2249,17 +2072,6 @@ export function mountCursor(host: CursorHost): CursorApi {
         changedBehavior()
         told = codeNow()
         void openDirector()
-        // First open: the tutorial, once the page has settled. Skipped before: one pointer to the settings menu.
-        window.setTimeout(function first() {
-          if (tutorial === undefined) return void window.setTimeout(first, 100)
-          if (engine.has('tutorial')) return
-          if (tutorial === null && level !== 'off') void startTutorialOnce()
-          else if (tutorial === 'skipped' && level !== 'off') {
-            engine.offer([{ id: 'rule:level', form: 'label', target: { kind: 'element', id: 'header.settings' }, dim: { kind: 'element', id: 'header.settings' }, text: t('cue.levelGuide'), durationMs: 6000, priority: 40 }], 'rule')
-            saveTutorial('told')
-            draw()
-          }
-        }, 700)
       }
       onEvent(e)
     },
@@ -2287,13 +2099,11 @@ export function mountCursor(host: CursorHost): CursorApi {
       keys = changedKeys()
       if (!offer.hidden) showOffer()
       drawButtons?.()
-      if (engine.has('tutorial')) startTutorial(tut.manual)
-      else engine.cancelActive()
+      engine.cancelActive()
       draw()
       if (director) reopenDirector()
     },
     user: onUser,
-    example: () => (tut.talk[2] && engine.current()?.id === tut.talk[2].id ? t('tut.question') : undefined),
     dropSelection: () => (signals.drop(), clearSelection()),
     askedSelection,
     selectionQuote: () => {
@@ -2338,7 +2148,6 @@ export function mountCursor(host: CursorHost): CursorApi {
       signals.close()
       lastStudied = undefined
       fast = false
-      engine.cancel('tutorial')
       engine.resetReview()
       opened = false
       told = undefined // the next draw opens one, also for a review without a head
@@ -2437,6 +2246,7 @@ function mountStartCard(host: StartCardHost): StartCardApi {
   let targets: AnchorRef[] = []
   let turn = 0 // counts renew()
   let back = false // it was on screen when the code changed: not a second showing
+  let waitingForGuide = false
 
   /** Top-right under the sticky head, else just under a file head below it, else the bottom-right: never over
    *  a file head's Viewed box (the next file's head can sit right under the sticky one). `stay`: where it is,
@@ -2455,11 +2265,16 @@ function mountStartCard(host: StartCardHost): StartCardApi {
   }
 
   async function show() {
+    waitingForGuide = false
     const r = host.review()
     if (!r) return suppress('no-review')
     const mine = turn
     const withFindings = r.findings.length > 0
-    if (host.guideVisible()) return gate.wait()
+    if (host.guideVisible()) {
+      waitingForGuide = true
+      host.debug('start-card-guide')
+      return
+    }
     if (host.blocked()) {
       if (!withFindings) return suppress('blocked')
       host.debug('start-card-finding-blocked')
@@ -2473,7 +2288,11 @@ function mountStartCard(host: StartCardHost): StartCardApi {
     const key = r.github && !withFindings ? startKey(r.github) : `cursor-start:${withFindings ? 'finding' : 'files'}:${ledgerKey(r)}`
     const was = await orca.storage.get(key).catch(() => null)
     if (mine !== turn || !gate.shown) return
-    if (host.guideVisible()) return gate.wait()
+    if (host.guideVisible()) {
+      waitingForGuide = true
+      host.debug('start-card-guide')
+      return
+    }
     if (host.blocked()) {
       if (!withFindings) return suppress('blocked')
       host.debug('start-card-finding-blocked')
@@ -2586,7 +2405,7 @@ function mountStartCard(host: StartCardHost): StartCardApi {
     viewed() {
       if (gate.viewed()) host.did(el, 'passed'), hide()
     },
-    ready: (level) => void (gate.ready(level) && show()),
+    ready: (level) => void (((waitingForGuide && gate.shown) || gate.ready(level)) && show()),
     suppress: () => {
       if (gate.shown || back) suppress('off')
     },
@@ -2594,6 +2413,7 @@ function mountStartCard(host: StartCardHost): StartCardApi {
     visible: () => !el.hidden,
     renew() {
       turn++
+      waitingForGuide = false
       if (host.review()?.findings.length && !el.hidden) return hide()
       back ||= gate.shown
       gate.wait()

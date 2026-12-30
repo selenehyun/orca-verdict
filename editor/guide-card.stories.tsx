@@ -8,6 +8,6 @@ export default { title: 'Review/Guide card', component: GuideCard }
 export const ReviewOrderMap = {
   render() {
     const [open, setOpen] = useState(true)
-    return <><style>{css + featureGuideCss}</style>{open && <GuideCard rect={{ left: 24, bottom: 40, width: 104 }} close={() => setOpen(false)} />}</>
+    return <><style>{css + featureGuideCss}</style>{open && <GuideCard rect={{ left: 24, top: 12, bottom: 40, width: 104 }} close={() => setOpen(false)} />}</>
   }
 }

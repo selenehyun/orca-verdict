@@ -90,8 +90,6 @@ export type Cue = {
   until?: Until
   /** Higher interrupts lower. See PRIORITY. */
   priority: number
-  /** Tutorial only: dim everything but this, under the cue. */
-  dim?: AnchorRef
   /** A scroll-hint aimed at a place (not a viewport edge) is a guide: it leads there while the
    *  place is off screen, turns into this form on it, then says `text` there as a label. */
   arrive?: Arrive
@@ -102,6 +100,8 @@ export type Cue = {
   hunk?: string
   /** PR mode: what Tab expands under the label: the diff lines it rests on, verbatim, and one reason. */
   detail?: CueDetail
+  /** Accepted in older cue payloads. */
+  dim?: AnchorRef
   /** The switch that stops it. None: the walkthrough and the tutorial, which the person starts. */
   feature?: Feature
 }
@@ -151,7 +151,7 @@ export function uncaptioned(cues: Pick<Cue, 'form' | 'target' | 'text'>[], i: nu
  *  recap > idle. Walkthrough pointing sits just under the tutorial: the person asked for it. The
  *  answer to what the person just selected is their input's own response: it outranks both (the
  *  playing tutorial or walkthrough label pauses and comes back after it, see CueEngine). */
-export const PRIORITY = { answer: 90, tutorial: 80, walk: 70, offscreen: 60, done: 50, hint: 40, rest: 30, recap: 20, move: 10, idle: 0 } as const
+export const PRIORITY = { answer: 90, walk: 70, offscreen: 60, done: 50, hint: 40, rest: 30, recap: 20, move: 10, idle: 0 } as const
 
 export const TEXT_MAX = 90
 export const SELECTION_DIAGRAM_MAX = 4096

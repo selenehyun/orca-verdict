@@ -34,7 +34,6 @@ test('usage record: a mark and the guide it turns into count apart; what the per
   assert.equal(kindOf(cue({ ...evidence, form: 'scroll-hint' })), 'evidence.away')
   assert.equal(kindOf(cue({ ...evidence, target: { kind: 'element', id: 'btn.ask' } })), 'evidence.stuck')
   assert.equal(kindOf(cue({ kind: 'test-gap' })), 'summary.test-gap')
-  assert.equal(kindOf(cue({ source: 'tutorial' })), undefined)
   assert.equal(kindOf(cue({ id: 'start-finding', feature: 'next' })), undefined)
 })
 

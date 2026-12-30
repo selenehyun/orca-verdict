@@ -123,7 +123,6 @@
 20 THEME=light W=420 node scripts/shots/real.mjs off sample unified keys-window
 29! GH=remote HOME_WS=1 DIRECTOR=off PERSIST=1 node scripts/shots/real.mjs quiet sandbox-pr1 unified tabswitch-cache
 15! PERSIST=1 node scripts/shots/real.mjs quiet sample unified tabswitch-first
-36 PERSIST=1 node scripts/shots/real.mjs normal sample unified tutorial-once
 8 GH=remote HOME_WS=1 DIRECTOR=off node scripts/shots/real.mjs quiet sandbox-pr1 unified reopened
 53 GH=remote HOME_WS=1 DIRECTOR=off node scripts/shots/real.mjs quiet sandbox-pr1 unified return-read
 60! GH=remote HOME_WS=1 node scripts/shots/real.mjs off sandbox-pr1-finding unified sent-composing question,fileQuestion,threadQuestion,findingQuestion,edit,submit
@@ -170,6 +169,9 @@
 6 GH=remote node scripts/shots/real.mjs normal sandbox-pr1 unified order model-pr
 5 GH=checkout node scripts/shots/real.mjs off sandbox-pr1 unified order model-pr
 6 GH=checkout node scripts/shots/real.mjs normal sandbox-pr1 unified order model-pr
+39 W=1200 THEME=dark GH=remote node scripts/shots/real.mjs normal sandbox-pr1 split first-guide
+13 W=320 THEME=light GH=remote node scripts/shots/real.mjs normal sandbox-pr1 split first-guide
+10 W=1200 THEME=dark node scripts/shots/real.mjs normal sample split first-guide agent
 10 W=1200 THEME=dark node scripts/shots/real.mjs normal sample split guide-card
 10 W=320 THEME=light node scripts/shots/real.mjs normal sample split guide-card
 2 LOC=en node scripts/shots/real.mjs off syntax split syntax missing
@@ -244,15 +246,6 @@
 4 node scripts/shots/real.mjs quiet sample unified walk-first
 4 node scripts/shots/real.mjs active sample unified walk-first-retry
 3 GH=remote HOME_WS=1 node scripts/shots/real.mjs off sandbox-pr1-finding unified failed-read
-15 GH=remote AGENT=working node scripts/shots/real.mjs normal sandbox-pr1 unified tutorial close
-15 GH=remote AGENT=working THEME=light W=760 node scripts/shots/real.mjs normal sandbox-pr1 unified tutorial close
-13 GH=remote AGENT=working PERSIST=1 node scripts/shots/real.mjs normal sandbox-pr1 unified tutorial full
-13 GH=remote AGENT=working PERSIST=1 node scripts/shots/real.mjs normal sandbox-pr1 unified tutorial draft
-13 GH=remote AGENT=working SELECTION_REDUCED=1 node scripts/shots/real.mjs normal sandbox-pr1 unified tutorial reduced
-110 AGENT=working node scripts/shots/real.mjs normal sample unified tutorial edges returned-box,put-aside,quick-choice,whole-file,walkthrough
-85 AGENT=working node scripts/shots/real.mjs normal sample unified tutorial edges answer,off,own-words-send,own-words-cancel
-110 PERSIST=1 node scripts/shots/real.mjs normal sample unified tutorial-once steps
-45! PERSIST=1 node scripts/shots/real.mjs normal sample unified tutorial-once hand
 87 GH=remote node scripts/shots/real.mjs off sandbox-pr1-finding unified gh finding-ghost
 11 GH=remote node scripts/shots/real.mjs off sandbox-pr1-finding split gh finding-answer-refresh
 7 GH=remote W=650 node scripts/shots/real.mjs off sandbox-pr1-finding split gh narrow-deleted-citation
