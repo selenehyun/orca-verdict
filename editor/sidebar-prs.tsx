@@ -1,6 +1,6 @@
 import { atom, Badge, Box, Button, Callout, Checkbox, Collapsible, EmptyState, env, Heading, IconButton, Image, Input, List, ListItem, on, plugin, read, RelativeTime, Row, Select, Separator, set, settings, Skeleton, Spinner, Stack, storage, Text, update, type Atom, type JsonValue, type OrcaNode, type PanelContext } from 'orca'
 import { applied, atFirst, builtIns, MOST, MOST_ASKED, savedFilters, searchOf, setOf, undone, wordsOf } from '../src/pr-filters'
-import { applyOrder, savedOrders, SORTS, sortedListKey, sortOf, validSort, type MadeOrder, type OrderChange, type Orders } from '../src/pr-sort'
+import { applyOrder, savedOrders, SORTS, sortedListKey, sortOf, validSort, type OrderChange, type Orders } from '../src/pr-sort'
 import { hiddenRepos, IN_PROGRESS_SETTING, inProgressLabels, rehide, withoutMerged } from '../src/pr-labels'
 import { combineHits, currentSearch, localHits, searchInput } from '../src/pr-search'
 import { codeOf, setLocale, t, text } from '../src/i18n'
