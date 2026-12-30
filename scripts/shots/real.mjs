@@ -15153,8 +15153,24 @@ if (process.argv[5] === 'gh') {
     await ev(`window.__replace(${JSON.stringify(JSON.stringify({ ...JSON.parse(saved), id: 'second-selection-review' }))})`)
     await ev(`window.__replace(${JSON.stringify(saved)})`)
     await cdp('Page.reload')
-    await until(`[...document.querySelectorAll('.selection-mark-dot')].some(el => el.title === ${JSON.stringify(question)})`)
-    await press(`.selection-mark-dot[title="${question}"]`)
+    const mark = `${checkout} .selection-mark-dot[title="${question}"]`
+    // The file comment arrives after reload and moves the saved mark down.
+    await until(`(async () => {
+      const place = () => {
+        const card = document.querySelector('${checkout} .gh-top .gh-thread')
+        const dot = document.querySelector('${mark}')
+        if (!card?.offsetHeight || !dot?.offsetHeight) return
+        const { left, top, width, height } = dot.getBoundingClientRect()
+        return dot.contains(document.elementFromPoint(left + width / 2, top + height / 2)) && \`\${left},\${top}\`
+      }
+      const at = place()
+      if (!at) return false
+      await new Promise(requestAnimationFrame)
+      if (place() !== at) return false
+      await new Promise(requestAnimationFrame)
+      return place() === at
+    })()`)
+    await click(...await rectOf(mark))
     await until("document.querySelector('.ac-question:not([hidden]) strong')?.textContent === '전체 답변'")
     assert.ok(await ev(`document.querySelector('.ac-question:not([hidden])').textContent.includes(${JSON.stringify(question)})`))
     assert.ok(await ev(`[...document.querySelectorAll('.ac-question:not([hidden]) button')].some(button => button.textContent.includes('따라가기'))`))
