@@ -171,6 +171,7 @@ export const en = {
   'file.view': 'File view',
   'file.view.code': 'Code',
   'file.view.preview': 'Preview',
+  'file.view.all': '{view} (Shift: apply to all files)',
   'preview.sourceOnly': 'This change is visible only in Code.',
   'preview.tooLong': 'This document is too long to preview.',
   'preview.loading': 'Loading preview…',

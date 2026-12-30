@@ -253,7 +253,7 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string, fi
     const canPreview = !away && hasPreview(file.path)
     const preview = canPreview && previewsFile(file.path)
     s.drawHead = () => drawHead(s.head, r, file, collapsed, away, marks, canPreview ? {
-      view: preview ? 'preview' : 'code', choose: (view) => switchFileView(file.path, view),
+      view: preview ? 'preview' : 'code', choose: (view, all) => switchFileView(file.path, view, all),
     } : undefined, s.formDiffNote)
     // A file GitHub gave no lines for (binary, no patch, a pure rename) says so instead of an empty editor.
     const cards = () => [...findings.map(findingCard), ...r.notes.filter((n) => n.file === file.path).map(noteCard)]
@@ -327,15 +327,22 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string, fi
 }
 
 /** Keep the title in place when a long editor gives way to a shorter document. */
-const switchFileView = (path: string, view: FileView) => keepReadingScroll(() => {
+const switchFileView = (path: string, view: FileView, all?: boolean) => keepReadingScroll(() => {
   const s = sections.get(path)
   if (!s) return
   const top = s.head.getBoundingClientRect().top
   const inBody = s.section.getBoundingClientRect().top < top
-  view === 'preview' ? showFilePreview(path) : showFileCode(path)
-  foldFile(path, false)
-  openFileSection(path)
-  undrawn.delete(path)
+  const choose = view === 'preview' ? showFilePreview : showFileCode
+  if (all && review) {
+    for (const { path: file } of filesShown(review).slice(0, review.files.length)) {
+      if (hasPreview(file)) choose(file)
+    }
+  } else {
+    choose(path)
+    foldFile(path, false)
+    openFileSection(path)
+    undrawn.delete(path)
+  }
   cancelAnswerJump()
   endRestore()
   render()

@@ -1058,6 +1058,10 @@ if (['review-cards', 'broken-cards'].includes(process.argv[5])) {
   await (await import('./review-cards-scene.mjs')).scene({ ev, cdp, sleep, OUT, logs, mode: process.argv[6], throws: process.argv[5] === 'broken-cards' })
   process.exit(0)
 }
+if (process.argv[5] === 'preview-all') {
+  await (await import('./preview-all-scene.mjs')).scene({ ev, cdp, key, sleep, OUT, logs })
+  process.exit(0)
+}
 if (process.argv[5] === 'markdown-preview') {
   await (await import('./markdown-preview-scene.mjs')).scene({ ev, cdp, click, key, sleep, OUT, logs, name: [process.env.THEME ?? 'dark', process.env.W ?? 1400].join('-') })
   process.exit(0)

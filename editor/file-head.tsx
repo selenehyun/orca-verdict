@@ -13,18 +13,8 @@ import { Counts } from './panel/panel'
 import { drawSlot } from './review-root'
 import { pictureOf, screensIn, ScreensButton } from './screens'
 import { Own, type ReactElement } from './ui'
-import { Radios } from './cursor/settings'
-
-export type FileView = 'code' | 'preview'
-type FileViewChoice = { view: FileView; choose(view: FileView): void }
-const FILE_VIEWS = ['code', 'preview'] as const
-
-function FileViewSwitch({ path, view, choose }: FileViewChoice & { path: string }) {
-  return <Radios className="segmented file-view" label={t('file.view')} values={FILE_VIEWS}
-    chosen={() => view} choose={choose} item={(value) => ({
-      className: 'seg', children: t(`file.view.${value}`), ...{ 'data-anchor': `file-view:${value}:${path}` },
-    })} />
-}
+import { FileViewSwitch, type FileViewChoice } from './file-view-switch'
+export type { FileView } from './file-view-switch'
 
 const drawn = new WeakMap<HTMLElement, { shows: string; diffNote?: HTMLElement }>()
 /** Draws a head as a slot of the review root, and only when it shows something else than before, wherever that came from: everything it shows is

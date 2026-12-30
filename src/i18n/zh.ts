@@ -168,6 +168,7 @@ export const zh: Catalog = {
   'file.view': '文件视图',
   'file.view.code': '代码',
   'file.view.preview': '预览',
+  'file.view.all': '{view}（Shift：应用到所有文件）',
   'preview.sourceOnly': '此更改只能在代码视图中查看。',
   'preview.tooLong': '文档过长，无法预览。',
   'preview.loading': '正在加载预览…',

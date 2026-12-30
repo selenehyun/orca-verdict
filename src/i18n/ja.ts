@@ -168,6 +168,7 @@ export const ja: Catalog = {
   'file.view': 'ファイル表示',
   'file.view.code': 'コード',
   'file.view.preview': 'プレビュー',
+  'file.view.all': '{view}（Shift：すべてのファイルに適用）',
   'preview.sourceOnly': 'この変更はコード表示でのみ確認できます。',
   'preview.tooLong': '文書が長すぎるためプレビューできません。',
   'preview.loading': 'プレビューを読み込み中…',

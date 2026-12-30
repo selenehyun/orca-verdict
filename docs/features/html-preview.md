@@ -5,3 +5,5 @@
 An HTML file, such as a wireframe, runs as a page when you choose **Preview** in its header. Press its buttons, compare before and after side by side, or choose **Open wide**. Eligible npm libraries can load automatically. Load one file, one kind, one site or everything waiting for your choice. You can always allow a site for this repository. When a preview learns you used **Stop allowing** under **Loaded** to take back a permission its page used, it removes the page at once and shows a loading message until the rebuilt page is ready. See the [HTML preview rules](../reference.md#html-preview).
 
 The preview needs a review with a repository or pull request. Embedded pages and Alpine or Vue templates stay out of the preview.
+
+Hold **Shift** when clicking **Code** or **Preview**, or use **Shift+Enter** or **Shift+Space** on the focused choice, to switch all files with a preview in this review. Folded files stay folded.

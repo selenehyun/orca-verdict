@@ -15,6 +15,9 @@ export function previewReview(next: Review) {
   source = next
 }
 
+// One first build at a time: switching a review to Preview can open many pages in one draw.
+let pageStarts = Promise.resolve()
+
 const isPage = (path: string) => /\.html?$/i.test(path)
 /** A page needs its other files, which a review with only the text in it does not say where to read. */
 export const hasPreview = (path: string) => /\.(?:md|markdown)$/i.test(path) || (isPage(path) && !!source && !!sidesOf(source))
@@ -62,7 +65,13 @@ export function mountPreview(on: Mounted | undefined, beside: HTMLElement, revie
     const timer = window.setTimeout(() => {
       if (!signal.aborted && !el.hasChildNodes()) el.append(h('p', { class: 'preview-status', role: 'status' }, t('preview.loading')))
     }, 400)
-    if (isPage(file.path)) return void loadPage(signal).finally(() => clearTimeout(timer))
+    if (isPage(file.path)) {
+      if (mounted.drawn?.update) return void loadPage(signal).finally(() => clearTimeout(timer))
+      pageStarts = pageStarts.then(() => {
+        if (!signal.aborted) return loadPage(signal)
+      }).catch(reportError).finally(() => clearTimeout(timer))
+      return
+    }
     void body.read().then(async next => {
       if (signal.aborted) return
       el.querySelector('.preview-error')?.remove()

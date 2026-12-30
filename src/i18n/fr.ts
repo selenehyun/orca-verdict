@@ -168,6 +168,7 @@ export const fr: Catalog = {
   'file.view': 'Vue du fichier',
   'file.view.code': 'Code',
   'file.view.preview': 'Aperçu',
+  'file.view.all': '{view} (Maj : appliquer à tous les fichiers)',
   'preview.sourceOnly': 'Ce changement est visible uniquement en mode Code.',
   'preview.tooLong': 'Le document est trop long pour être prévisualisé.',
   'preview.loading': 'Chargement de l’aperçu…',
