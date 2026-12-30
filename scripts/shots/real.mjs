@@ -1050,6 +1050,14 @@ if (['review-cards', 'broken-cards'].includes(process.argv[5])) {
   await (await import('./review-cards-scene.mjs')).scene({ ev, cdp, sleep, OUT, logs, mode: process.argv[6], throws: process.argv[5] === 'broken-cards' })
   process.exit(0)
 }
+if (process.argv[5] === 'preview-all') {
+  await (await import('./preview-all-scene.mjs')).scene({ ev, cdp, key, sleep, OUT, logs })
+  process.exit(0)
+}
+if (process.argv[5] === 'preview-default') {
+  await (await import('./preview-default-scene.mjs')).scene({ ev, cdp, key, sleep, OUT, logs })
+  process.exit(0)
+}
 if (process.argv[5] === 'markdown-preview') {
   await (await import('./markdown-preview-scene.mjs')).scene({ ev, cdp, click, key, sleep, OUT, logs, name: [process.env.THEME ?? 'dark', process.env.W ?? 1400].join('-') })
   process.exit(0)
@@ -1634,6 +1642,69 @@ if (process.argv[5] === 'changed-behavior') {
     await ev('window.__finishOldBehavior()')
     await sleep(300)
     assert.equal(await ev("!!document.querySelector('.changed-behavior-row')"), false)
+    finish()
+  }
+  if (scenario === 'title' || scenario === 'title-scroll') {
+    const cart = '.file[aria-label="src/cart.ts"]'
+    const money = '.file[aria-label="src/text.ts"]'
+    const count = '.behavior-count'
+    const shot = async (name) => writeFileSync(join(OUT, `behavior-title-${name}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
+    const press = async (selector) => {
+      await ev(`document.querySelector(${JSON.stringify(selector)}).focus({ preventScroll: true })`)
+      await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' })
+      await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 })
+    }
+    await key('Escape', 'Escape')
+    assert.equal(await ev(`document.querySelectorAll('${count}').length`), 0, 'no count while the answer waits')
+    await shot('before')
+    // Exercise the header's reflow in Split as well as the naturally narrow view.
+    await ev(`(() => {
+      const diff = document.querySelector('main.diff'), file = document.querySelector('${money}')
+      if (innerWidth > 320) file.querySelector('.file-head').style.maxWidth = '286px'
+      diff.style.paddingBottom = '900px'
+      diff.style.overflowAnchor = 'none'
+      diff.scrollTop += file.getBoundingClientRect().top - diff.getBoundingClientRect().top + 12
+    })()`)
+    await wait(`!!document.querySelector('${money} .editor.modified .view-line')`)
+    await sleep(400)
+    const read = () => ev(`(() => {
+      const file = document.querySelector('${money}'), head = file.querySelector('.file-head'), track = file.querySelector('.track')
+      return { height: head.offsetHeight, top: Math.round(track.getBoundingClientRect().top) }
+    })()`)
+    const prior = await read()
+    await ev('window.__finishBehavior()')
+    await wait(present)
+    assert.deepEqual(await ev(`['${cart}', '${money}'].map(file => Number(document.querySelector(file + ' ${count}')?.textContent.match(/\\d+/)?.[0] ?? 0))`), [2, 1])
+    const after = await read()
+    if (Number(process.env.W) === 320) assert.ok(after.height > prior.height, `the title grew: ${JSON.stringify({ prior, after })}`)
+    else if (process.env.LOC !== 'en') assert.notEqual(after.height, prior.height, 'the title reflows in Split')
+    assert.equal(after.top, prior.top, 'the code stays at the same screen position when the title reflows')
+    assert.equal(await ev("document.querySelectorAll('.changed-behavior-row').length"), 3)
+    assert.equal(await ev(`!!document.querySelector('.file[aria-label="src/checkout.ts"] ${count}')`), false)
+    if (scenario === 'title-scroll') finish()
+    await ev(`document.querySelector('${money} .file-head').style.maxWidth = ''; document.querySelector('main.diff').style.overflowAnchor = ''; document.querySelector('main.diff').scrollTop = 0`)
+    await sleep(350)
+    await shot('after')
+    const opened = (file, line) => wait(`document.querySelector('${file} .changed-behavior-box')?.dataset.line === '${line}'`)
+    await press(`${cart} ${count}`)
+    await opened(cart, 6)
+    await sleep(350)
+    await shot('opened')
+    await press(`${cart} ${count}`)
+    await opened(cart, 11)
+    await press(`${cart} ${count}`)
+    await opened(cart, 6)
+    await ev(`document.querySelector('${money} .file-head .name').click()`)
+    await wait(`document.querySelector('${money}').classList.contains('collapsed')`)
+    await ev(`document.querySelector('${money}').scrollIntoView({ block: 'center', behavior: 'instant' })`)
+    await sleep(350)
+    await shot('folded')
+    await press(`${money} ${count}`)
+    await opened(money, 2)
+    await press(`${money} ${count}`)
+    await wait(`!document.querySelector('${money} .changed-behavior-box')`)
+    await ev('window.__behaviorSetting(false)')
+    await wait(`!document.querySelector('${count}')`)
     finish()
   }
   await ev('window.__finishBehavior()')
@@ -3355,6 +3426,25 @@ if (process.argv[5] === 'order') {
       assert.deepEqual(await steps(), first === list ? all : all.slice(1), what)
     }
     if (process.env.THEME !== 'light') {
+      // Nothing chosen and the first file folded, the top `cut` px of its title out of view: while its name can be read, the next-file key goes on and it stays folded.
+      for (const [width, cut, next] of [[1400, 8, service], [320, 8, service], [320, 44, domain]]) {
+        const what = `a folded title cut by ${cut} px at ${width}`
+        await late(360, 'none')
+        await size(360, width)
+        await sleep(500)
+        await ev(`document.querySelector('.file[aria-label="${domain}"] .file-head .name').click()`)
+        const title = () => ev(`(() => { const r = document.querySelector('.file[aria-label="${domain}"] .file-head').getBoundingClientRect(), y = document.querySelector('.diff').getBoundingClientRect().top; return [r.top - y, r.bottom - y] })()`)
+        for (let i = 0; i < 2; i++) await sleep(400), await ev(`document.querySelector('.diff').scrollTop += ${(await title())[0]} + ${cut}`)
+        await sleep(400)
+        const [from, to] = await title()
+        near(from, -cut, what)
+        assert.ok(to > 8 && (width > 320 || to - from > 60), `${what}: its last row shows, below the name at 320 px: ${[from, to]}`)
+        await shot(`folded-${width}-${cut}`)
+        await key('J', 'KeyJ', 8)
+        await sleep(900)
+        assert.ok((await ev("document.querySelector('.review-order-step[aria-current=step]').getAttribute('aria-label')")).endsWith(`, ${next.split('/').at(-1)}`), `${what}: goes to ${next}`)
+        assert.equal(await ev(`document.querySelector('.file[aria-label="${domain}"]').classList.contains('collapsed')`), next !== domain, `${what}: folded`)
+      }
       // REVIEW.md changed while the tab was away: the rules come while the old scroll position is being put back.
       await late(360, 'none', () => press(`.frow[data-anchor="file.${service}"] .fname`))
       await ev(`document.querySelector('.diff').scrollTop += ${await top(service)} - 20`)
@@ -12990,8 +13080,11 @@ if (process.argv[5] === 'gh') {
         const box = document.createElement('div')
         let height = 0
         window.__growing = true
+        // A move ends after a second at the latest. The page's clock stands still, so a slow computer's input comes during it too.
+        const now = performance.now()
+        performance.now = () => now
         const grow = () => {
-          if (!window.__growing) return box.remove()
+          if (!window.__growing) return (delete performance.now, box.remove())
           if (!box.isConnected) diff.append(box)
           box.style.height = ++height + 'px'
           requestAnimationFrame(grow)

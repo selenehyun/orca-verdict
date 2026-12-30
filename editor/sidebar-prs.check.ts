@@ -118,7 +118,30 @@ const mergedPage = { ...review, projects: [{
   rows: [invoiceMerged, { ...merged, number: 1298, title: 'Keep the cart after sign-in', ended: now - 8 * 86_400_000 }, // i18n-exempt: seeded GitHub title
     { ...merged, number: 1291, title: 'Drop the old price field', ended: now - 13 * 86_400_000 }] // i18n-exempt: seeded GitHub title
 }] }
+const sortStudy = (name: string) => ({
+  ...saved('mine', 'wip'),
+  requests: {
+    ...listRequests,
+    'prs.counts': { ok: true as const, value: [10, 4, 7] },
+    'prs.read': ({ filters, sort = 'updated-desc' }: { filters: PrFilterSet; sort?: PrSort }) => ({
+      ok: true as const,
+      value: { ...seeded.value, list: { [sortedListKey(searchOf(filters), sort)]: review } }
+    })
+  },
+  storage: {
+    'prs.filters': filtersOn('mine', 'wip').map(filter => ({ ...filter, kept: true })),
+    'prs.sort': {
+      selected: 'order-study',
+      made: [{ id: 'order-study', name, sort: 'updated-desc' }]
+    }
+  }
+})
+
 export default defineCheck({
+  sortToday: sortStudy('최근에 바뀐 PR'), // i18n-exempt: seeded sort order
+  sortClosed: sortStudy('최근에 바뀐 PR'), // i18n-exempt: seeded sort order
+  sortLongName: sortStudy('이번 주에 다시 살펴볼 결제 수단과 주문 확인 및 배송 안내 변경 순서'), // i18n-exempt: seeded sort order
+  sortFrench: sortStudy('Demandes à relire cette semaine'), // i18n-exempt: seeded sort order
   searchNumber: pickSearch('#1284'),
   searchText: pickSearch('invoice'),
   searchEmpty: pickSearch('zebra cutoff'),
