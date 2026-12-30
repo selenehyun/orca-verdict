@@ -1414,6 +1414,17 @@ var en = {
   "ask.followUp": "Ask a follow-up",
   "ask.cardAria": "Question about the selected lines",
   "agent.explainFinding": "Explain this finding.",
+  "prs.sort": "Sort",
+  "prs.sort.updated-desc": "Recently updated",
+  "prs.sort.updated-asc": "Least recently updated",
+  "prs.sort.created-asc": "Oldest opened",
+  "prs.sort.created-desc": "Newest opened",
+  "prs.deleteSort": "Delete order",
+  "prs.sortApplied": "{name} \xB7 {criterion}",
+  "prs.sortDeleted": "Deleted the order \u201C{name}\u201D.",
+  "prs.sortNameTaken": "That order name is already in use. Choose another name.",
+  "prs.sortLimit": "You can save up to {count} orders. Delete an order before adding another.",
+  "prs.askSortStale": "The saved orders changed meanwhile, so nothing changed. Send the request again.",
   "prs.title": "Pull requests",
   "prs.requested": "Review requested",
   "prs.requestedHint": "PRs waiting for a review from you or your team",
@@ -1452,7 +1463,7 @@ var en = {
   "prs.condNoLabel": "It has none of these labels: {labels}",
   "prs.ask": "Write what to add, change or remove",
   "prs.askShort": "What to change?",
-  "prs.asking": "Working on the filters\u2026",
+  "prs.asking": "Working on your request\u2026",
   "prs.askUnusable": "The agent's answer could not be used, so nothing changed. Try other words.",
   "prs.askUnknown": "GitHub does not know this account, so nothing changed: {people}",
   "prs.askStale": "The filters changed meanwhile, so nothing was done. Send it again.",
@@ -1543,7 +1554,7 @@ var en = {
   "prs.previous": "Previous",
   "prs.next": "Next",
   "prs.truncated": "Orca returned only part of the project list.",
-  "prs.searchLimit": "GitHub lists only the 1,000 most recently updated pull requests per project here."
+  "prs.searchLimit": "GitHub lists only the first 1,000 pull requests per project in this order."
 };
 
 // src/i18n/es.ts
@@ -2942,6 +2953,17 @@ var es = {
   "ask.followUp": "Seguir preguntando",
   "ask.cardAria": "Pregunta sobre las l\xEDneas seleccionadas",
   "agent.explainFinding": "Explica esta observaci\xF3n.",
+  "prs.sort": "Orden",
+  "prs.sort.updated-desc": "Actualizaci\xF3n m\xE1s reciente",
+  "prs.sort.updated-asc": "Actualizaci\xF3n m\xE1s antigua",
+  "prs.sort.created-asc": "Apertura m\xE1s antigua",
+  "prs.sort.created-desc": "Apertura m\xE1s reciente",
+  "prs.deleteSort": "Eliminar orden",
+  "prs.sortApplied": "{name} \xB7 {criterion}",
+  "prs.sortDeleted": "Se elimin\xF3 el orden \xAB{name}\xBB.",
+  "prs.sortNameTaken": "Ese nombre de orden ya est\xE1 en uso. Elige otro nombre.",
+  "prs.sortLimit": "Puedes guardar hasta {count} \xF3rdenes. Elimina uno antes de a\xF1adir otro.",
+  "prs.askSortStale": "Los \xF3rdenes guardados cambiaron y no se aplic\xF3 ning\xFAn cambio. Env\xEDa la solicitud de nuevo.",
   "prs.title": "Pull requests",
   "prs.requested": "Revisi\xF3n pedida",
   "prs.requestedHint": "PR que esperan tu revisi\xF3n o la de tu equipo",
@@ -2980,7 +3002,7 @@ var es = {
   "prs.condNoLabel": "No tiene ninguna de estas etiquetas: {labels}",
   "prs.ask": "Escribe qu\xE9 a\xF1adir, cambiar o quitar",
   "prs.askShort": "\xBFQu\xE9 cambiar?",
-  "prs.asking": "Cambiando los filtros\u2026",
+  "prs.asking": "Procesando tu solicitud\u2026",
   "prs.askUnusable": "No se pudo usar la respuesta del agente, as\xED que no cambi\xF3 nada. Prueba con otras palabras.",
   "prs.askUnknown": "GitHub no conoce esta cuenta, as\xED que no cambi\xF3 nada: {people}",
   "prs.askStale": "Los filtros cambiaron mientras tanto, as\xED que no se hizo nada. Env\xEDalo otra vez.",
@@ -3071,7 +3093,7 @@ var es = {
   "prs.previous": "Anterior",
   "prs.next": "Siguiente",
   "prs.truncated": "Orca devolvi\xF3 solo parte de la lista de proyectos.",
-  "prs.searchLimit": "Aqu\xED GitHub solo muestra las 1000 pull requests actualizadas m\xE1s recientemente de cada proyecto."
+  "prs.searchLimit": "GitHub solo muestra las primeras 1000 pull requests de cada proyecto en este orden."
 };
 
 // src/i18n/fr.ts
@@ -4470,6 +4492,17 @@ var fr = {
   "ask.followUp": "Poser une autre question",
   "ask.cardAria": "Question sur les lignes s\xE9lectionn\xE9es",
   "agent.explainFinding": "Explique cette remarque.",
+  "prs.sort": "Tri",
+  "prs.sort.updated-desc": "Derni\xE8re mise \xE0 jour",
+  "prs.sort.updated-asc": "Mise \xE0 jour la plus ancienne",
+  "prs.sort.created-asc": "Ouverture la plus ancienne",
+  "prs.sort.created-desc": "Ouverture la plus r\xE9cente",
+  "prs.deleteSort": "Supprimer le tri",
+  "prs.sortApplied": "{name} \xB7 {criterion}",
+  "prs.sortDeleted": "Le tri \xAB {name} \xBB a \xE9t\xE9 supprim\xE9.",
+  "prs.sortNameTaken": "Ce nom de tri est d\xE9j\xE0 utilis\xE9. Choisissez un autre nom.",
+  "prs.sortLimit": "Vous pouvez enregistrer jusqu\u2019\xE0 {count} tris. Supprimez-en un avant d\u2019en ajouter un autre.",
+  "prs.askSortStale": "Les tris enregistr\xE9s ont chang\xE9. Aucune modification n\u2019a \xE9t\xE9 appliqu\xE9e. Renvoyez la demande.",
   "prs.title": "Pull requests",
   "prs.requested": "R\xE9vision demand\xE9e",
   "prs.requestedHint": "PR en attente de votre r\xE9vision ou de celle de votre \xE9quipe",
@@ -4508,7 +4541,7 @@ var fr = {
   "prs.condNoLabel": "Elle n\u2019a aucun de ces labels : {labels}",
   "prs.ask": "\xC9crivez ce qu\u2019il faut ajouter, modifier ou supprimer",
   "prs.askShort": "Que changer ?",
-  "prs.asking": "Modification des filtres\u2026",
+  "prs.asking": "Traitement de la demande\u2026",
   "prs.askUnusable": "La r\xE9ponse de l\u2019agent est inutilisable, rien n\u2019a donc chang\xE9. Essayez avec d\u2019autres mots.",
   "prs.askUnknown": "GitHub ne conna\xEEt pas ce compte, rien n\u2019a donc chang\xE9 : {people}",
   "prs.askStale": "Les filtres ont chang\xE9 entre-temps, rien n\u2019a donc \xE9t\xE9 fait. Renvoyez la demande.",
@@ -4599,7 +4632,7 @@ var fr = {
   "prs.previous": "Pr\xE9c\xE9dent",
   "prs.next": "Suivant",
   "prs.truncated": "Orca n\u2019a renvoy\xE9 qu\u2019une partie des projets.",
-  "prs.searchLimit": "Ici, GitHub ne renvoie que les 1 000 pull requests mises \xE0 jour le plus r\xE9cemment par projet."
+  "prs.searchLimit": "GitHub affiche les 1 000 premi\xE8res pull requests par projet dans cet ordre."
 };
 
 // src/i18n/ja.ts
@@ -5998,6 +6031,17 @@ var ja = {
   "ask.followUp": "\u7D9A\u3051\u3066\u8CEA\u554F",
   "ask.cardAria": "\u9078\u629E\u3057\u305F\u884C\u306B\u3064\u3044\u3066\u306E\u8CEA\u554F",
   "agent.explainFinding": "\u3053\u306E\u6307\u6458\u3092\u8AAC\u660E\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
+  "prs.sort": "\u4E26\u3079\u66FF\u3048",
+  "prs.sort.updated-desc": "\u66F4\u65B0\u304C\u65B0\u3057\u3044\u9806",
+  "prs.sort.updated-asc": "\u66F4\u65B0\u304C\u53E4\u3044\u9806",
+  "prs.sort.created-asc": "\u4F5C\u6210\u304C\u53E4\u3044\u9806",
+  "prs.sort.created-desc": "\u4F5C\u6210\u304C\u65B0\u3057\u3044\u9806",
+  "prs.deleteSort": "\u4E26\u3079\u66FF\u3048\u3092\u524A\u9664",
+  "prs.sortApplied": "{name} \xB7 {criterion}",
+  "prs.sortDeleted": "\u4E26\u3079\u66FF\u3048\u300C{name}\u300D\u3092\u524A\u9664\u3057\u307E\u3057\u305F\u3002",
+  "prs.sortNameTaken": "\u305D\u306E\u4E26\u3079\u66FF\u3048\u540D\u306F\u3059\u3067\u306B\u4F7F\u308F\u308C\u3066\u3044\u307E\u3059\u3002\u5225\u306E\u540D\u524D\u3092\u9078\u3093\u3067\u304F\u3060\u3055\u3044\u3002",
+  "prs.sortLimit": "\u4E26\u3079\u66FF\u3048\u306F {count} \u4EF6\u307E\u3067\u4FDD\u5B58\u3067\u304D\u307E\u3059\u3002\u8FFD\u52A0\u3059\u308B\u524D\u306B 1 \u4EF6\u524A\u9664\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
+  "prs.askSortStale": "\u4FDD\u5B58\u6E08\u307F\u306E\u4E26\u3079\u66FF\u3048\u304C\u5909\u308F\u3063\u305F\u305F\u3081\u3001\u4F55\u3082\u5909\u66F4\u3057\u307E\u305B\u3093\u3067\u3057\u305F\u3002\u3082\u3046\u4E00\u5EA6\u9001\u4FE1\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
   "prs.title": "\u30D7\u30EB\u30EA\u30AF\u30A8\u30B9\u30C8",
   "prs.requested": "\u30EC\u30D3\u30E5\u30FC\u4F9D\u983C",
   "prs.requestedHint": "\u3042\u306A\u305F\u304B\u30C1\u30FC\u30E0\u306E\u30EC\u30D3\u30E5\u30FC\u3092\u5F85\u3064 PR",
@@ -6036,7 +6080,7 @@ var ja = {
   "prs.condNoLabel": "\u6B21\u306E\u30E9\u30D9\u30EB\u304C\u3069\u308C\u3082\u306A\u3044\uFF1A{labels}",
   "prs.ask": "\u8FFD\u52A0\u3001\u5909\u66F4\u3001\u524A\u9664\u3057\u305F\u3044\u5185\u5BB9\u3092\u66F8\u3044\u3066\u304F\u3060\u3055\u3044",
   "prs.askShort": "\u4F55\u3092\u5909\u3048\u307E\u3059\u304B\uFF1F",
-  "prs.asking": "\u30D5\u30A3\u30EB\u30BF\u30FC\u3092\u5909\u66F4\u4E2D\u2026",
+  "prs.asking": "\u30EA\u30AF\u30A8\u30B9\u30C8\u3092\u51E6\u7406\u4E2D\u2026",
   "prs.askUnusable": "\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u306E\u56DE\u7B54\u3092\u4F7F\u3048\u306A\u304B\u3063\u305F\u305F\u3081\u3001\u4F55\u3082\u5909\u66F4\u3057\u3066\u3044\u307E\u305B\u3093\u3002\u5225\u306E\u8A00\u3044\u65B9\u3067\u8A66\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
   "prs.askUnknown": "GitHub \u306B\u306A\u3044\u30A2\u30AB\u30A6\u30F3\u30C8\u306E\u305F\u3081\u3001\u4F55\u3082\u5909\u66F4\u3057\u3066\u3044\u307E\u305B\u3093\uFF1A{people}",
   "prs.askStale": "\u305D\u306E\u9593\u306B\u30D5\u30A3\u30EB\u30BF\u30FC\u304C\u5909\u308F\u3063\u305F\u305F\u3081\u3001\u4F55\u3082\u5909\u66F4\u3057\u3066\u3044\u307E\u305B\u3093\u3002\u3082\u3046\u4E00\u5EA6\u9001\u4FE1\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
@@ -6127,7 +6171,7 @@ var ja = {
   "prs.previous": "\u524D\u3078",
   "prs.next": "\u6B21\u3078",
   "prs.truncated": "Orca \u304C\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u4E00\u89A7\u306E\u4E00\u90E8\u3060\u3051\u3092\u8FD4\u3057\u307E\u3057\u305F\u3002",
-  "prs.searchLimit": "\u3053\u3053\u3067\u306F\u3001GitHub \u306F\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u3054\u3068\u306B\u6700\u8FD1\u66F4\u65B0\u3055\u308C\u305F PR \u3092 1,000 \u4EF6\u307E\u3067\u3057\u304B\u8FD4\u3057\u307E\u305B\u3093\u3002"
+  "prs.searchLimit": "GitHub \u306F\u3053\u306E\u4E26\u3079\u66FF\u3048\u9806\u3067\u3001\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u3054\u3068\u306B\u5148\u982D\u306E PR \u3092 1,000 \u4EF6\u307E\u3067\u8868\u793A\u3057\u307E\u3059\u3002"
 };
 
 // src/i18n/ko.ts
@@ -7526,6 +7570,17 @@ var ko = {
   "ask.followUp": "\uC774\uC5B4\uC11C \uC9C8\uBB38",
   "ask.cardAria": "\uC120\uD0DD\uD55C \uC904\uC5D0 \uB300\uD55C \uC9C8\uBB38",
   "agent.explainFinding": "\uC774 \uC9C0\uC801\uC744 \uC124\uBA85\uD574 \uC8FC\uC138\uC694.",
+  "prs.sort": "\uC815\uB82C",
+  "prs.sort.updated-desc": "\uCD5C\uADFC \uC5C5\uB370\uC774\uD2B8 \uC21C",
+  "prs.sort.updated-asc": "\uC5C5\uB370\uC774\uD2B8\uAC00 \uC624\uB798\uB41C \uC21C",
+  "prs.sort.created-asc": "\uBA3C\uC800 \uC5F4\uB9B0 \uC21C",
+  "prs.sort.created-desc": "\uB098\uC911\uC5D0 \uC5F4\uB9B0 \uC21C",
+  "prs.deleteSort": "\uC815\uB82C \uC0AD\uC81C",
+  "prs.sortApplied": "{name} \xB7 {criterion}",
+  "prs.sortDeleted": "\u2018{name}\u2019 \uC815\uB82C\uC744 \uC0AD\uC81C\uD588\uC5B4\uC694.",
+  "prs.sortNameTaken": "\uC774\uBBF8 \uC4F0\uB294 \uC815\uB82C \uC774\uB984\uC774\uC5D0\uC694. \uB2E4\uB978 \uC774\uB984\uC744 \uACE0\uB974\uC138\uC694.",
+  "prs.sortLimit": "\uC815\uB82C\uC740 {count}\uAC1C\uAE4C\uC9C0 \uC800\uC7A5\uD560 \uC218 \uC788\uC5B4\uC694. \uD558\uB098\uB97C \uC0AD\uC81C\uD55C \uB4A4 \uB2E4\uC2DC \uCD94\uAC00\uD558\uC138\uC694.",
+  "prs.askSortStale": "\uC800\uC7A5\uD55C \uC815\uB82C\uC774 \uBC14\uB00C\uC5B4\uC11C \uC544\uBB34\uAC83\uB3C4 \uBC14\uAFB8\uC9C0 \uC54A\uC558\uC5B4\uC694. \uC694\uCCAD\uC744 \uB2E4\uC2DC \uBCF4\uB0B4\uC138\uC694.",
   "prs.title": "Pull requests",
   "prs.requested": "\uB9AC\uBDF0 \uC694\uCCAD",
   "prs.requestedHint": "\uB098\uB098 \uC6B0\uB9AC \uD300\uC758 \uB9AC\uBDF0\uB97C \uAE30\uB2E4\uB9AC\uB294 PR\uC774\uC5D0\uC694",
@@ -7564,7 +7619,7 @@ var ko = {
   "prs.condNoLabel": "\uC81C\uC678\uD560 \uB77C\uBCA8: {labels}",
   "prs.ask": "\uCD94\uAC00, \uC218\uC815, \uC0AD\uC81C\uD560 \uB0B4\uC6A9\uC744 \uC801\uC5B4 \uC8FC\uC138\uC694",
   "prs.askShort": "\uBB34\uC5C7\uC744 \uBC14\uAFC0\uAE4C\uC694?",
-  "prs.asking": "\uD544\uD130\uB97C \uBC14\uAFB8\uB294 \uC911\u2026",
+  "prs.asking": "\uC694\uCCAD\uC744 \uCC98\uB9AC\uD558\uACE0 \uC788\uC5B4\uC694",
   "prs.askUnusable": "\uC5D0\uC774\uC804\uD2B8\uC758 \uB2F5\uC744 \uC4F8 \uC218 \uC5C6\uC5B4\uC11C \uC544\uBB34\uAC83\uB3C4 \uBC14\uAFB8\uC9C0 \uC54A\uC558\uC5B4\uC694. \uB2E4\uB978 \uB9D0\uB85C \uC801\uC5B4 \uBCF4\uC138\uC694.",
   "prs.askUnknown": "GitHub\uC5D0 \uC5C6\uB294 \uACC4\uC815\uC774\uB77C \uC544\uBB34\uAC83\uB3C4 \uBC14\uAFB8\uC9C0 \uC54A\uC558\uC5B4\uC694: {people}",
   "prs.askStale": "\uADF8\uC0AC\uC774 \uD544\uD130\uAC00 \uBC14\uB00C\uC5B4\uC11C \uC544\uBB34\uAC83\uB3C4 \uBC14\uAFB8\uC9C0 \uC54A\uC558\uC5B4\uC694. \uB2E4\uC2DC \uBCF4\uB0B4 \uC8FC\uC138\uC694.",
@@ -7655,7 +7710,7 @@ var ko = {
   "prs.previous": "\uC774\uC804",
   "prs.next": "\uB2E4\uC74C",
   "prs.truncated": "Orca\uAC00 \uD504\uB85C\uC81D\uD2B8 \uBAA9\uB85D\uC758 \uC77C\uBD80\uB9CC \uBC18\uD658\uD588\uC5B4\uC694.",
-  "prs.searchLimit": "GitHub\uAC00 \uD504\uB85C\uC81D\uD2B8\uB9C8\uB2E4 \uCD5C\uADFC\uC5D0 \uC5C5\uB370\uC774\uD2B8\uB41C PR 1,000\uAC1C\uAE4C\uC9C0\uB9CC \uD45C\uC2DC\uD574\uC694."
+  "prs.searchLimit": "GitHub\uB294 \uC774 \uC815\uB82C \uC21C\uC11C\uC5D0\uC11C \uD504\uB85C\uC81D\uD2B8\uB9C8\uB2E4 \uC55E\uC758 PR 1,000\uAC1C\uAE4C\uC9C0\uB9CC \uD45C\uC2DC\uD574\uC694."
 };
 
 // src/i18n/pt.ts
@@ -9054,6 +9109,17 @@ var pt = {
   "ask.followUp": "Continuar perguntando",
   "ask.cardAria": "Pergunta sobre as linhas selecionadas",
   "agent.explainFinding": "Explique este apontamento.",
+  "prs.sort": "Ordena\xE7\xE3o",
+  "prs.sort.updated-desc": "Atualizados recentemente",
+  "prs.sort.updated-asc": "Atualizados h\xE1 mais tempo",
+  "prs.sort.created-asc": "Abertos h\xE1 mais tempo",
+  "prs.sort.created-desc": "Abertos recentemente",
+  "prs.deleteSort": "Excluir ordena\xE7\xE3o",
+  "prs.sortApplied": "{name} \xB7 {criterion}",
+  "prs.sortDeleted": "A ordena\xE7\xE3o \u201C{name}\u201D foi exclu\xEDda.",
+  "prs.sortNameTaken": "Esse nome de ordena\xE7\xE3o j\xE1 est\xE1 em uso. Escolha outro nome.",
+  "prs.sortLimit": "Voc\xEA pode salvar at\xE9 {count} ordena\xE7\xF5es. Exclua uma antes de adicionar outra.",
+  "prs.askSortStale": "As ordena\xE7\xF5es salvas mudaram e nenhuma altera\xE7\xE3o foi aplicada. Envie a solicita\xE7\xE3o novamente.",
   "prs.title": "Pull requests",
   "prs.requested": "Revis\xE3o pedida",
   "prs.requestedHint": "PRs que aguardam a sua revis\xE3o ou a da sua equipe",
@@ -9092,7 +9158,7 @@ var pt = {
   "prs.condNoLabel": "N\xE3o tem nenhuma destas etiquetas: {labels}",
   "prs.ask": "Escreva o que adicionar, mudar ou remover",
   "prs.askShort": "O que mudar?",
-  "prs.asking": "Mudando os filtros\u2026",
+  "prs.asking": "Processando a solicita\xE7\xE3o\u2026",
   "prs.askUnusable": "N\xE3o foi poss\xEDvel usar a resposta do agente, ent\xE3o nada mudou. Tente com outras palavras.",
   "prs.askUnknown": "O GitHub n\xE3o conhece esta conta, ent\xE3o nada mudou: {people}",
   "prs.askStale": "Os filtros mudaram nesse meio-tempo, ent\xE3o nada foi feito. Envie de novo.",
@@ -9183,7 +9249,7 @@ var pt = {
   "prs.previous": "Anterior",
   "prs.next": "Pr\xF3ximo",
   "prs.truncated": "O Orca retornou apenas parte da lista de projetos.",
-  "prs.searchLimit": "Aqui, o GitHub retorna apenas os 1.000 pull requests atualizados mais recentemente de cada projeto."
+  "prs.searchLimit": "O GitHub mostra apenas os 1.000 primeiros pull requests de cada projeto nesta ordem."
 };
 
 // src/i18n/zh.ts
@@ -10582,6 +10648,17 @@ var zh = {
   "ask.followUp": "\u7EE7\u7EED\u63D0\u95EE",
   "ask.cardAria": "\u5173\u4E8E\u6240\u9009\u884C\u7684\u63D0\u95EE",
   "agent.explainFinding": "\u8BF7\u89E3\u91CA\u8FD9\u6761\u610F\u89C1\u3002",
+  "prs.sort": "\u6392\u5E8F",
+  "prs.sort.updated-desc": "\u6700\u8FD1\u66F4\u65B0\u4F18\u5148",
+  "prs.sort.updated-asc": "\u6700\u4E45\u672A\u66F4\u65B0\u4F18\u5148",
+  "prs.sort.created-asc": "\u6700\u65E9\u521B\u5EFA\u4F18\u5148",
+  "prs.sort.created-desc": "\u6700\u8FD1\u521B\u5EFA\u4F18\u5148",
+  "prs.deleteSort": "\u5220\u9664\u6392\u5E8F",
+  "prs.sortApplied": "{name} \xB7 {criterion}",
+  "prs.sortDeleted": "\u5DF2\u5220\u9664\u6392\u5E8F\u201C{name}\u201D\u3002",
+  "prs.sortNameTaken": "\u6B64\u6392\u5E8F\u540D\u79F0\u5DF2\u88AB\u4F7F\u7528\u3002\u8BF7\u9009\u62E9\u5176\u4ED6\u540D\u79F0\u3002",
+  "prs.sortLimit": "\u6700\u591A\u53EF\u4EE5\u4FDD\u5B58 {count} \u4E2A\u6392\u5E8F\u3002\u8BF7\u5148\u5220\u9664\u4E00\u4E2A\u518D\u6DFB\u52A0\u3002",
+  "prs.askSortStale": "\u5DF2\u4FDD\u5B58\u7684\u6392\u5E8F\u53D1\u751F\u4E86\u53D8\u5316\uFF0C\u56E0\u6B64\u672A\u4F5C\u4EFB\u4F55\u66F4\u6539\u3002\u8BF7\u91CD\u65B0\u53D1\u9001\u8BF7\u6C42\u3002",
   "prs.title": "\u62C9\u53D6\u8BF7\u6C42",
   "prs.requested": "\u8BF7\u6C42\u6211\u5BA1\u67E5",
   "prs.requestedHint": "\u7B49\u5F85\u4F60\u6216\u4F60\u7684\u56E2\u961F\u5BA1\u67E5\u7684 PR",
@@ -10620,7 +10697,7 @@ var zh = {
   "prs.condNoLabel": "\u4E0D\u5E26\u4EE5\u4E0B\u4EFB\u4F55\u6807\u7B7E\uFF1A{labels}",
   "prs.ask": "\u5199\u4E0B\u8981\u6DFB\u52A0\u3001\u66F4\u6539\u6216\u5220\u9664\u7684\u5185\u5BB9",
   "prs.askShort": "\u8981\u6539\u4EC0\u4E48\uFF1F",
-  "prs.asking": "\u6B63\u5728\u66F4\u6539\u7B5B\u9009\u5668\u2026",
+  "prs.asking": "\u6B63\u5728\u5904\u7406\u8BF7\u6C42\u2026",
   "prs.askUnusable": "\u667A\u80FD\u4F53\u7684\u56DE\u7B54\u65E0\u6CD5\u4F7F\u7528\uFF0C\u56E0\u6B64\u6CA1\u6709\u4EFB\u4F55\u66F4\u6539\u3002\u8BF7\u6362\u4E2A\u8BF4\u6CD5\u518D\u8BD5\u3002",
   "prs.askUnknown": "GitHub \u4E0A\u6CA1\u6709\u6B64\u8D26\u53F7\uFF0C\u56E0\u6B64\u6CA1\u6709\u4EFB\u4F55\u66F4\u6539\uFF1A{people}",
   "prs.askStale": "\u7B5B\u9009\u5668\u5728\u6B64\u671F\u95F4\u5DF2\u66F4\u6539\uFF0C\u56E0\u6B64\u6CA1\u6709\u6267\u884C\u3002\u8BF7\u91CD\u65B0\u53D1\u9001\u3002",
@@ -10711,7 +10788,7 @@ var zh = {
   "prs.previous": "\u4E0A\u4E00\u9875",
   "prs.next": "\u4E0B\u4E00\u9875",
   "prs.truncated": "Orca \u4EC5\u8FD4\u56DE\u4E86\u90E8\u5206\u9879\u76EE\u3002",
-  "prs.searchLimit": "GitHub \u5728\u6B64\u4EC5\u8FD4\u56DE\u6BCF\u4E2A\u9879\u76EE\u6700\u8FD1\u66F4\u65B0\u7684 1,000 \u4E2A PR\u3002"
+  "prs.searchLimit": "GitHub \u6309\u6B64\u987A\u5E8F\u4EC5\u663E\u793A\u6BCF\u4E2A\u9879\u76EE\u7684\u524D 1,000 \u4E2A PR\u3002"
 };
 
 // src/i18n.ts

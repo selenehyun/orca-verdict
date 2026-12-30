@@ -14,6 +14,7 @@ import { MCP_NAME } from './build.mjs'
 import { agentPicker, inWorkspace, launch, nothingTyped, removeWorktree, reviewMdDraft, sessionIn, STARTING_MS } from './handoff'
 import { execProgram, FETCH_MS, gitFetch, lineOf, timeLeft, tooLate } from './git'
 import { GhError, ghExec, githubAccount, githubCom, prOfHead, type GitHub, type PrRef, viewerNow } from './github'
+import { sortedListKey, validSort, type PrSort } from './pr-sort'
 import { explicitState, githubSearchOf, searchOf, validSet } from './pr-filters'
 import { byName, hiddenRepos, rehide, withoutMerged } from './pr-labels'
 import { SEARCH_LIMIT, SEARCH_PAGE, namedProjects, searchInput, textSearch } from './pr-search'
@@ -784,7 +785,7 @@ async function readAs<T>(gh: ReturnType<typeof githubCom>, account: string, quer
 }
 
 /** Searches for the filters. Without any, `search` is empty: the repository cursor has no 1,000-result cap as GitHub Search does. */
-async function fetchBatch(gh: ReturnType<typeof githubCom>, account: string, search: string, batch: PageQuery[], first = PAGE): Promise<PrProject[]> {
+async function fetchBatch(gh: ReturnType<typeof githubCom>, account: string, search: string, sort: PrSort, batch: PageQuery[], first = PAGE): Promise<PrProject[]> {
   const definitions = ['$viewer: String!']
   const variables: Record<string, string | null> = { viewer: account }
   const selections = batch.map(({ group, after }, i) => {
@@ -792,10 +793,12 @@ async function fetchBatch(gh: ReturnType<typeof githubCom>, account: string, sea
     definitions.push(`$owner${i}: String!, $repo${i}: String!, $after${i}: String`)
     Object.assign(variables, { [`owner${i}`]: owner, [`repo${i}`]: repo, [`after${i}`]: after })
     const repository = `r${i}: repository(owner: $owner${i}, name: $repo${i})`
-    if (!search) return `${repository} { pullRequests(first: ${first}, after: $after${i}, states: OPEN, orderBy: {field: UPDATED_AT, direction: DESC}) { totalCount ${PAGE_INFO} nodes { ${FIELDS} } } }`
+    const field = sort.startsWith('created-') ? 'CREATED_AT' : 'UPDATED_AT'
+    const direction = sort.endsWith('-desc') ? 'DESC' : 'ASC'
+    if (!search) return `${repository} { pullRequests(first: ${first}, after: $after${i}, states: OPEN, orderBy: {field: ${field}, direction: ${direction}}) { totalCount ${PAGE_INFO} nodes { ${FIELDS} } } }`
     definitions.push(`$q${i}: String!`)
     // shortcut: GitHub Search stops at SEARCH_LIMIT results and the list says so, use the repository cursor if a project needs more.
-    variables[`q${i}`] = `repo:${group.key} is:pr ${search} sort:updated-desc`
+    variables[`q${i}`] = `repo:${group.key} is:pr ${search} sort:${sort}`
     // ISSUE has no OR, and a label ending in a backslash breaks its query.
     return `${repository} { id } p${i}: search(type: ISSUE_ADVANCED, query: $q${i}, first: ${first}, after: $after${i}) { issueCount ${PAGE_INFO} nodes { ... on PullRequest { ${FIELDS} } } }`
   })
@@ -832,7 +835,7 @@ function fitsPrAnswer(value: unknown, most = 500_000) {
   return values <= 9_900 && bytes <= most
 }
 
-/** A list as it is stored. Rows come newest first, so the oldest of each project are left out until it fits. */
+/** A list as it is stored. Drops the tail of each project until the leading rows in the chosen order fit. */
 function storedList(account: string, key: PrListKey, { page, offset }: Kept): StoredList | undefined {
   for (const most of [Infinity, 20, 10, 5, 2, 1, 0]) {
     const projects = page.projects.map(p => p.rows.length > most ? { ...p, rows: p.rows.slice(0, most), next: null } : p)
@@ -1051,8 +1054,8 @@ export function sidebarRequests(
     }
     return checked
   })
-  orca.panels.handle('prs.read', ({ filters, account: expected, offset = 0, read: id, hidden: hide, missing }, { signal, panel }) => result(async () => {
-    if (!validSet(filters) || !Number.isSafeInteger(offset) || offset < 0) throw new Error(coded('prs.unreadable'))
+  orca.panels.handle('prs.read', ({ filters, sort = 'updated-desc', account: expected, offset = 0, read: id, hidden: hide, missing }, { signal, panel }) => result(async () => {
+    if (!validSet(filters) || !validSort(sort) || !Number.isSafeInteger(offset) || offset < 0) throw new Error(coded('prs.unreadable'))
     if (hide) setHidden(hide)
     const hiddenAtStart = hidden
     const turn = ++nextRead
@@ -1064,8 +1067,9 @@ export function sidebarRequests(
       if (stopped || signal.aborted || turn !== reads.get(panel.id)) throw new Error(coded('prs.account'))
     }
     guard()
-    const key = searchOf(filters)
-    const search = key ? githubSearchOf(filters, account) : ''
+    const filterKey = searchOf(filters)
+    const key = sortedListKey(filterKey, sort)
+    const search = filterKey ? githubSearchOf(filters, account) : ''
     const revision = reviewRevision
     const { groups: all, failed, truncated } = await discover()
     guard()
@@ -1110,7 +1114,7 @@ export function sidebarRequests(
       if (!items.length) return
       let slow: ReturnType<typeof setTimeout> | undefined
       try {
-        const answer = fetchBatch(ghFor(...items.flatMap(({ group }) => group.projects.map(({ path }) => path))), account, search, items.map(({ group }) => ({ group, after: null })), first)
+        const answer = fetchBatch(ghFor(...items.flatMap(({ group }) => group.projects.map(({ path }) => path))), account, search, sort, items.map(({ group }) => ({ group, after: null })), first)
           .then(projects => projects.map(unmerged))
         const projects = items.length === 1 ? await answer :
           await Promise.race([answer, new Promise<null>(resolve => { slow = setTimeout(resolve, SLOW_MS, null) })])
@@ -1168,7 +1172,7 @@ export function sidebarRequests(
       while (!loaded.error && loaded.next && loaded.rows.length < target && !cursors.has(loaded.next) && !isHidden(group.key)) {
         guard()
         cursors.add(loaded.next)
-        const [answer] = await fetchBatch(ghFor(...group.projects.map(({ path }) => path)), account, search, [{ group, after: loaded.next }])
+        const [answer] = await fetchBatch(ghFor(...group.projects.map(({ path }) => path)), account, search, sort, [{ group, after: loaded.next }])
         if (!answer || answer.error) throw new Error(answer?.error ?? coded('prs.unreadable'))
         const next = unmerged(answer)
         // The merged PR may be on one page only, and GitHub counts it on each.
@@ -1311,17 +1315,18 @@ export function sidebarRequests(
     out.failed = out.failed.slice(0, GROUPS)
     return out
   }))
-  orca.panels.handle('prs.more', ({ account, filters, key, after }, { signal }) => result(async () => {
-    if (!validSet(filters) || !parsePrUrl(`${key}#1`) || typeof after !== 'string' || !after || after.length > 1024)
+  orca.panels.handle('prs.more', ({ account, filters, sort = 'updated-desc', key, after }, { signal }) => result(async () => {
+    if (!validSet(filters) || !validSort(sort) || !parsePrUrl(`${key}#1`) || typeof after !== 'string' || !after || after.length > 1024)
       throw new Error(coded('prs.unreadable'))
     if (!knownRemotes.size) await discover()
     const checkouts = checkoutsOf(new Set([key]))
     if (await accountNow(...checkouts) !== account || signal.aborted) throw new Error(coded('prs.account'))
-    const list = searchOf(filters)
-    const search = list ? githubSearchOf(filters, account) : ''
+    const filterKey = searchOf(filters)
+    const list = sortedListKey(filterKey, sort)
+    const search = filterKey ? githubSearchOf(filters, account) : ''
     const kept = cachedAccount === account ? cachedPages.get(list) : undefined
     const group = { key, projects: [{ id: '', name: key, path: '' }] }
-    const [answer] = await fetchBatch(ghFor(...checkouts), account, search, [{ group, after }])
+    const [answer] = await fetchBatch(ghFor(...checkouts), account, search, sort, [{ group, after }])
     if (!answer || answer.error) throw new Error(answer?.error ?? coded('prs.unreadable'))
     if (await accountNow(...checkouts) !== account || signal.aborted) throw new Error(coded('prs.account'))
     const next = unmerged(answer)

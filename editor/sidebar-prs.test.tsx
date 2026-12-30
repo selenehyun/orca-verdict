@@ -4,6 +4,7 @@ import { assert, mockHost, mount, mountWorker, test, type MockHost, type TreeSna
 import * as sidebar from './sidebar-prs'
 import scenarios, { answer, asked, filtersOn, keys, listRequests, samples, searchSample, seeded, type Seeded } from './sidebar-prs.check.ts'
 import { searchOf } from '../src/pr-filters'
+import { sortedListKey } from '../src/pr-sort'
 import { githubCom } from '../src/github'
 import { sidebarRequests } from '../src/pr-local'
 
@@ -26,6 +27,38 @@ async function choose(view: { settled(): Promise<unknown> }, name: Seeded) {
   await view.settled()
 }
 const button = (text: RegExp) => ({ type: 'Button', text })
+
+test('oldest opened starts at the first GitHub row and keeps that order on the next page', async () => {
+  const worker = await mountWorker({ default: orca => {
+    sidebarRequests(orca, async () => {}, {
+      localAccount: async () => 'dev',
+      remotes: async () => 'origin https://github.com/example/web (fetch)',
+      gh: githubCom(async (_, stdin) => {
+        const { query, variables } = JSON.parse(stdin!)
+        const ordered = query.includes('field: CREATED_AT, direction: ASC')
+        const after = variables.after0
+        const number = ordered ? (after ? 2 : 1) : 40
+        const pullRequests = { totalCount: 40, nodes: [{ number, title: `PR ${number}` }],
+          pageInfo: { hasNextPage: !after, endCursor: !after ? 'page-2' : null } }
+        const data = { viewer: { login: 'dev' }, r0: { pullRequests } }
+        return { code: 0, stdout: `HTTP/2.0 200 OK\nContent-Type: application/json\n\n${JSON.stringify({ data })}`, stderr: '' }
+      })
+    })
+  } }, { host: mockHost({ capabilities: ['workspace:read'], results: {
+    'project.list': { projects: [{ id: 'web', name: 'web', path: '/seed/web', hostId: 'local', kind: 'git' }], truncated: false }
+  } }) })
+  const filters = { show: [], narrow: [] }
+  try {
+    const first = await worker.request('prs.read', { filters, sort: 'created-asc', account: 'dev' })
+    assert.ok(first.ok)
+    const project = Object.values(first.value.list)[0]!.projects[0]!
+    assert.equal(project.count, 40)
+    assert.equal(project.rows[0]?.number, 1)
+    const next = await worker.request('prs.more', { filters, sort: 'created-asc', account: 'dev', key: project.key, after: project.next! })
+    assert.ok(next.ok)
+    assert.equal(next.value.rows[0]?.number, 2)
+  } finally { worker.deactivate() }
+})
 /** The row of filters above the list, as text. */
 const filterRow = () => JSON.stringify(nodes(now(), 'Row').find(row => nodes(row, 'IconButton').some(({ props }) => props.icon === 'filter')))
 
@@ -1193,6 +1226,44 @@ const box = field(/^Write what to add/)
 const waitingFilter = { id: 'own-1', group: 'narrow' as const, on: true, kept: true, name: 'Over two days', description: 'Only PRs opened more than two days ago', terms: [{ field: 'created' as const, values: ['older 2 days'] }] }
 const says = (text: string | RegExp) => ({ type: 'Text', text })
 
+test('words add two selectable orders and Undo keeps the older one', async () => {
+  const select = { type: 'Select', label: 'Sort' }
+  const sorts: (string | undefined)[] = []
+  const { host } = countedHost({ requests: {
+    'prs.read': input => {
+      sorts.push(input.sort)
+      return sortedAnswer(input, [partProject('a/one', 1)])
+    },
+    'prs.ask': ({ text }) => {
+      const first = text === 'Waiting longest first'
+      const id = first ? 'order-waiting' : 'order-opened'
+      return { ok: true, value: {
+        changes: first ? [] : [{ id: 'wip', change: { on: false } }],
+        order: { id, order: { id, name: first ? 'Waiting' : 'Opened', sort: first ? 'updated-asc' : 'created-asc' } }
+      } }
+    }
+  } })
+  const view = await mount(sidebar, { host, locale: 'en' })
+  try {
+    await view.press(funnel)
+    await view.type(box, 'Waiting longest first')
+    await view.press(button(/^Send$/))
+    assert.equal(view.valueOf(select), 'order-waiting')
+    assert.equal(sorts.at(-1), 'updated-asc')
+    await view.type(box, 'Oldest opened; include work in progress')
+    await view.press(button(/^Send$/))
+    assert.equal(view.valueOf(select), 'order-opened')
+    assert.equal(sorts.at(-1), 'created-asc')
+    assert.equal(view.find(button(/^Hide work/))?.props.variant, 'outline')
+    await view.press(button(/^Undo$/))
+    assert.equal(view.valueOf(select), 'order-waiting')
+    assert.equal(view.find(button(/^Hide work/))?.props.variant, 'solid')
+    await view.select(select, 'updated-desc')
+    await view.select(select, 'order-waiting')
+    assert.equal(view.valueOf(select), 'order-waiting')
+  } finally { view.unmount() }
+})
+
 test('words change several filters in one go while everything else works, and one Undo takes all of it back', async () => {
   const held = gate()
   const asks: { text: string; filters: { id: string; name?: string; description?: string }[] }[] = []
@@ -1212,7 +1283,7 @@ test('words change several filters in one go while everything else works, and on
     for (let i = 0; i < 20; i++) await turn()
     assert.equal(asks.length, 1)
     assert.deepEqual([asks[0]!.text, asks[0]!.filters[3]], ['Over two days, and drop mine', { ...filtersOn('wip')[3], name: 'Hide work in progress', description: 'Hides PRs labeled WIP, DMG', kept: true }])
-    assert.equal(nodes(now(), 'Spinner').at(-1)!.props.label, 'Working on the filters…')
+    assert.ok(nodes(now(), 'Spinner').length)
     assert.equal(nodes(now(), 'Input')[1]!.props.value, 'Over two days, and drop mine')
     assert.ok(nodes(now(), 'ListItem').length > 2)
 
@@ -2947,4 +3018,137 @@ test('of two repositories with one name only the pressed one is hidden, and the 
     for (const read of reads) read.answer(both)
     await view.unmount()
   }
+})
+
+
+const sortSelect = { type: 'Select', label: 'Sort' }
+
+function sortedAnswer(input: { filters: Parameters<typeof searchOf>[0]; sort?: Parameters<typeof sortedListKey>[1] }, projects: PrProject[], warning: string | null = null) {
+  return { ok: true as const, value: { account: 'dev', current: null, list: {
+    [sortedListKey(searchOf(input.filters), input.sort ?? 'updated-desc')]: { at: Date.now(), projects, warning }
+  } } }
+}
+
+test('sorting an empty unfiltered list does not tell the reader to change filters', async () => {
+  const { host } = countedHost({ storage: { 'prs.filters': filtersOn() }, requests: {
+    'prs.read': input => sortedAnswer(input, [])
+  } })
+  const view = await mount(sidebar, { host, locale: 'en' })
+  try {
+    await view.select(sortSelect, 'created-asc')
+    assert.ok(view.find({ type: 'EmptyState', text: /No open pull requests/ }))
+  } finally { await view.unmount() }
+})
+
+test('a capped oldest-first list explains the cap in the displayed order', async () => {
+  const { host } = countedHost({ requests: {
+    'prs.read': input => sortedAnswer(input, [partProject('a/one', 1)], '\u2063i18n:prs.searchLimit')
+  } })
+  const view = await mount(sidebar, { host, locale: 'en' })
+  try {
+    await view.select(sortSelect, 'updated-asc')
+    const warning = view.find({ type: 'Callout', text: /1,000/ })
+    assert.ok(warning)
+    assert.match(warning.text, /first 1,000/)
+  } finally { await view.unmount() }
+})
+
+test('sort selection reaches the worker and only the newest answer replaces the list', async () => {
+  const reads: { sort?: string; answer: (projects: PrProject[]) => void }[] = []
+  const { host } = countedHost({ requests: {
+    'prs.read': input => new Promise(resolve => reads.push({
+      sort: input.sort, answer: projects => resolve(sortedAnswer(input, projects))
+    }))
+  } })
+  const { mounting, change } = mountPending(host)
+  await reading(reads, 1)
+  reads[0]!.answer([partProject('a/one', 1)])
+  const view = await mounting
+  const before = shownRows()
+  try {
+    change('Select', 'updated-asc', 'Sort')
+    await reading(reads, 2)
+    assert.equal(reads[1]!.sort, 'updated-asc')
+    assert.deepEqual(shownRows(), before)
+    change('Select', 'created-asc', 'Sort')
+    await reading(reads, 3)
+    assert.equal(reads[2]!.sort, 'created-asc')
+    reads[1]!.answer([partProject('x/late', 1)])
+    await turn()
+    assert.deepEqual(shownRows(), before)
+    reads[2]!.answer([partProject('a/one', 2, 'new')])
+    await view.settled()
+    assert.deepEqual(shownRows(), ['a/one new 1', 'a/one new 2'])
+  } finally {
+    for (const read of reads) read.answer([])
+    await view.unmount()
+  }
+})
+
+const savedPair = [
+  { id: 'order-a', name: 'Alpha', sort: 'updated-asc' },
+  { id: 'order-b', name: 'Beta', sort: 'created-asc' }
+]
+
+test('a sort cached by the previous version draws and reaches the worker', async () => {
+  const sorts: (string | undefined)[] = []
+  const host = mockHost({ storage: { 'prs.sort': 'updated-asc' }, requests: {
+    ...listRequests, 'prs.read': input => {
+      sorts.push(input.sort)
+      return sortedAnswer(input, [partProject('a/one', 1)])
+    }
+  } })
+  const view = await mount(sidebar, { host, locale: 'en', persisted: { plugin: { 'prs.lastSort': 'updated-asc' } } })
+  try {
+    assert.deepEqual(view.errors, [])
+    assert.deepEqual(sorts, ['updated-asc'])
+    assert.deepEqual(shownRows(), ['a/one row 1'])
+  } finally { await view.unmount() }
+})
+
+test('selecting before saved orders arrive preserves the unseen orders', async () => {
+  const held = gate()
+  let value: unknown = { selected: 'order-a', made: savedPair }
+  const { host } = countedHost({ results: {
+    'storage.get': async ({ key }: { key: string }) => {
+      if (key !== 'prs.sort') return { value: null }
+      await held.wait
+      return { value }
+    },
+    'storage.set': ({ key, value: saved }: { key: string; value: unknown }) => {
+      if (key === 'prs.sort') value = saved
+      return { ok: true }
+    }
+  } })
+  const { firstFrame, mounting, change } = mountPending(host, { 'prs.lastSort': { selected: 'order-a', made: savedPair.slice(0, 1) } })
+  try {
+    await firstFrame
+    change('Select', 'created-asc', 'Sort')
+    held.open()
+    await (await mounting).settled()
+    assert.deepEqual(value, { selected: 'created-asc', made: savedPair })
+  } finally {
+    held.open()
+    await (await mounting).unmount()
+  }
+})
+
+test('deleting an active order says what was removed in Korean and Undo restores its place', async () => {
+  const reads: (string | undefined)[] = []
+  const { host } = countedHost({ storage: { 'prs.sort': { selected: 'order-a', made: savedPair } }, requests: {
+    'prs.read': input => {
+      reads.push(input.sort)
+      return sortedAnswer(input, [partProject('a/one', 1)])
+    }
+  } })
+  const view = await mount(sidebar, { host, locale: 'ko' })
+  try {
+    await view.press({ type: 'IconButton', label: '필터' })
+    await view.press({ type: 'IconButton', label: /Alpha/ })
+    await view.press(button(/^정렬 삭제$/))
+    assert.ok(view.find(says(/Alpha.*정렬을 삭제했어요/)))
+    await view.press(button(/^실행 취소|되돌리기$/))
+    assert.deepEqual(await storage.get('prs.sort'), { selected: 'order-a', made: savedPair })
+    assert.deepEqual(reads, ['updated-asc', undefined])
+  } finally { await view.unmount() }
 })

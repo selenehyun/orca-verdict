@@ -1,5 +1,6 @@
 import { defineCheck } from 'orca/testing'
 import { searchOf } from '../src/pr-filters'
+import { sortedListKey, type PrSort } from '../src/pr-sort'
 import type { PrFilter, PrFilterSet, PrRead, PrResult, PrSearchPage, PrSnapshot } from 'orca'
 
 const noWip = '-label:"WIP","DMG"'
@@ -128,6 +129,19 @@ export default defineCheck({
     storage: { 'prs.filters': [...searchFilters().filter(filter => filter.id !== 'wip'), recentMerged] }
   },
   grouped: { requests: listRequests },
+  savedOrders: {
+    ...saved('requested', 'wip'),
+    storage: { ...saved('requested', 'wip').storage, 'prs.sort': {
+      selected: 'order-waiting', made: [
+        { id: 'order-waiting', name: '오래 기다린 PR', sort: 'updated-asc' }, // i18n-exempt: seeded sort order
+        { id: 'order-opened', name: '먼저 열린 PR', sort: 'created-asc' } // i18n-exempt: seeded sort order
+      ]
+    } },
+    requests: { ...listRequests, 'prs.read': ({ sort = 'updated-desc' }: { sort?: PrSort }) => {
+      const page = { ...review, projects: review.projects.map(project => ({ ...project, rows: [...project.rows].reverse() })) }
+      return { ok: true, value: { ...seeded.value, list: { [sortedListKey(keys.review, sort)]: page } } }
+    } }
+  },
   needsReview: saved('requested', 'unapproved', 'wip'),
   withInProgress: saved('requested'),
   movedLabels: { requests: listRequests, settings: { inProgressLabels: 'WIP, DMG, On hold, Blocked, Later' } },
