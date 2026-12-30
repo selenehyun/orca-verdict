@@ -34,7 +34,7 @@ export const farGap = `{
 export async function scene({ ev, cdp, click, key, sleep, OUT, logs, kind }) {
   const wait = async (expr) => {
     for (let i = 0; i < 120; i++) {
-      const result = await ev(expr)
+      const result = await (typeof expr === 'function' ? expr() : ev(expr))
       if (result) return result
       await sleep(50)
     }
@@ -109,17 +109,29 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, kind }) {
       if (window.__checkDefinitionFocus) window.__definitionFocus = document.activeElement.matches('.ac-gear')
       return { state: 'found', places: [{ path: 'src/cart.ts', line: 3, col: 1, name: 'cart', text: 'const cart' }] }
     }`)
-    const at = await wait(`[...document.querySelectorAll('.editor.modified .view-line span')].find(el => el.textContent === 'cart' && (() => {
+    const name = `[...document.querySelectorAll('.editor.modified .view-line span')].find(el => el.textContent === 'cart' && (() => {
       const r = el.getBoundingClientRect()
       return el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2))
-    })())?.getBoundingClientRect().toJSON()`)
+    })())?.getBoundingClientRect().toJSON()`
+    let previous
+    const at = narrow ? await wait(async () => {
+      const rect = await ev(name)
+      // The new column puts the name beyond the old viewport. Wait for two matching positions there.
+      const position = rect?.x > 320 ? [rect.x, rect.y, rect.width, rect.height].join() : undefined
+      const settled = position && position === previous
+      previous = position
+      return settled && rect
+    }) : await wait(name)
     if (narrow) {
       await click(at.x + at.width / 2, at.y + at.height / 2)
       await key('F12', 'F12')
     } else {
       await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x + at.width / 2, y: at.y + at.height / 2 })
       await wait("[...document.querySelectorAll('.monaco-hover')].some(el => el.checkVisibility({visibilityProperty:true}) && el.textContent.includes('cart: Cart'))")
-      await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 5, y: 5 })
+      // Give the hover observer a frame while the type box is still visible.
+      await ev('new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))')
+      const bottom = await ev("document.querySelector('.diff').getBoundingClientRect().bottom")
+      await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x + at.width / 2, y: bottom + 4 })
     }
     await wait('window.__foundDefinition')
     if (narrow) await sleep(650)
