@@ -581,3 +581,4 @@
 4 GH=remote PERSIST=1 node scripts/shots/real.mjs off markdown-preview split preview-default
 4 GH=remote node scripts/shots/real.mjs off markdown-preview split preview-all wheel
 4 GH=remote node scripts/shots/real.mjs off markdown-preview split preview-all file-keys
+4 GH=remote node scripts/shots/real.mjs off markdown-preview split preview-all fold
