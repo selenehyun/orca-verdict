@@ -155,7 +155,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   assert.deepEqual([await text(button), await focused()], ['이미지 3', 'screens:src/ui/OrderSummary.tsx'])
   assert.equal(await top(`${ui} .track`), code, 'the pictures move no code')
   assert.equal(await ev(`!!document.querySelector('${other} [data-anchor^="screens:"]')`), true, 'a file whose story made no picture keeps its button')
-  console.log('DETACHED MAKING CHILDREN', JSON.stringify(await ev('[window.__makingGallery.isConnected, window.__makingGallery.childElementCount]')))
+  if (!process.env.TRACE) assert.deepEqual(await ev('[window.__makingGallery.isConnected, window.__makingGallery.childElementCount]'), [false, 0], 'the box the pictures took the place of is let go')
   await shot('made')
   // The file whose story made none says so, and a press there takes it first. What comes then is read again, under the same names.
   await ev(`document.querySelector('${other} [data-anchor^="screens:"]').click(); true`)

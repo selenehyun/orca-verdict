@@ -357,18 +357,6 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   assert.deepEqual([await ev(`document.querySelectorAll('.screens').length > 0 && !document.querySelector('${box}')`), (await asked()).filter((x) => /snap|chromium/.test(x))], [true, []], 'the pictures of a UI file wait for its button')
 
   // Its box opens above the code at once, in the room its pictures will take.
-  await ev(`{
-    let started
-    window.__screenOpenMs = []
-    addEventListener('click', (e) => {
-      if (e.target.closest('${button}') && !document.querySelector('${box}')) started = performance.now()
-    }, true)
-    new MutationObserver(() => {
-      if (started === undefined || !document.querySelector('${box}')?.firstChild) return
-      window.__screenOpenMs.push(performance.now() - started)
-      started = undefined
-    }).observe(document.body, { childList: true, subtree: true })
-  }`)
   await ev('window.__held = new Promise((go) => { window.__letGo = go }); true')
   await press(button)
   await wait(`document.querySelector('${box}').innerText.includes('이미지를 읽는 중')`)
@@ -448,7 +436,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   await press(button)
   await sleep(300)
   assert.equal(await ev(`!!document.querySelector('${box}')`), false)
-  console.log('DETACHED GALLERY CHILDREN', JSON.stringify(await ev('[window.__firstGallery, window.__wideGallery].map(el => [el.isConnected, el.childElementCount])')))
+  if (!process.env.TRACE) assert.deepEqual(await ev('[window.__firstGallery, window.__wideGallery].map((el) => [el.isConnected, el.childElementCount])'), [[false, 0], [false, 0]], 'a closed box is let go')
   const place = await ev(`({ scroll: document.querySelector('.diff').scrollTop, code: document.querySelector('${ui} .track').getBoundingClientRect().top, lines: [...document.querySelectorAll('${ui} .view-line')].map((x) => [x.textContent, Math.round(x.getBoundingClientRect().top)]) })`)
   assert.ok(Math.abs(await at(words) - was) <= 1, `closed, the code stays: ${words} ${was} ${await at(words)}, before ${JSON.stringify(before)}, after ${JSON.stringify(place)}`)
   await press(button)
@@ -463,8 +451,6 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   await sleep(300)
   const [boxTop, headBottom, now] = await ev(`[document.querySelector('${box}').getBoundingClientRect().top, document.querySelector('${button}').closest('header, .file-head').getBoundingClientRect().bottom, document.querySelector('${ui}').getBoundingClientRect().top]`)
   assert.ok(Math.abs(now - header) <= 1 && boxTop >= headBottom - 1, `the header stays and the box shows under it: ${header} ${now}, ${headBottom} ${boxTop}`)
-
-  console.log('GALLERY OPEN MS', JSON.stringify(await ev('window.__screenOpenMs')))
 
   // Pictures under their own headers: a pair, a new one, a deleted one, one that cannot show, one that could not be read.
   const go = async (path) => { await ev(`document.querySelector('${file(path)}').scrollIntoView({ block: 'center' })`); await sleep(400) }

@@ -503,12 +503,17 @@ document.addEventListener('scroll', syncScreens, true)
 /** `pair` is what it reads; `since`: when it began to look for a changed picture. */
 type Box = { el: HTMLElement; sig: string; pair?: string; keys?: (string | undefined)[]; path?: string; wide?: boolean; since?: number }
 const boxes = new Map<string, Box>()
-const retired = new Set<HTMLElement>()
 function keepBox(id: string, box: Box) {
   const old = boxes.get(id)?.el
-  if (old && old !== box.el) retired.add(old)
   boxes.set(id, box)
-  syncScreens()
+  // Only the making box and its gallery replace each other, in the same draw.
+  if (old && old !== box.el) letGo(old)
+}
+function letGo(el: HTMLElement) {
+  seen.unobserve(el)
+  resized.unobserve(el)
+  nearby.delete(el)
+  dropSlot(el)
 }
 let checking = 0
 export function syncScreens() {
@@ -518,17 +523,9 @@ export function syncScreens() {
     drawTogether(() => {
       for (const [id, box] of boxes) {
         if (!box.el.isConnected) {
-          retired.add(box.el)
           boxes.delete(id)
+          letGo(box.el)
         } else if (box.path && withinReach(box.el)) active.set(box.path, box)
-      }
-      for (const el of retired) {
-        if (el.isConnected) continue
-        retired.delete(el)
-        seen.unobserve(el)
-        resized.unobserve(el)
-        nearby.delete(el)
-        dropSlot(el)
       }
     })
     for (const [path, job] of jobs) if (active.get(path)?.pair !== job.pair || job.r !== review) stopReading(path)
