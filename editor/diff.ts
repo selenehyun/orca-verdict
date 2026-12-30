@@ -16,7 +16,7 @@ import { findingCard } from './finding-card'
 import { drawHead, noLines, underHead, type FileView } from './file-head'
 import { FileFoldToggle } from './file-fold'
 import { type PreviewBatch, fileViews, hasPreview, mountPreview, previewReview, previewsFile, removePreview } from './preview'
-import { formLook, hiddenIn, holdForms, keptForm, onlyForm, openNew, openRows, rowsIn, shownFile, showForms, spacesSeen, standIns } from './forms'
+import { forgetForms, formLook, hiddenIn, holdForms, keptForm, onlyForm, openNew, openRows, rowsIn, shownFile, showForms, spacesSeen, standIns } from './forms'
 import { gapDragActive, type GapRows, gapSig, type Look, lookOf, openedFile, openedLines, refitGapDrag, showGaps } from './gaps'
 import { codeNos, copyCodeOnly, endsIn, findMoved, forgetMoves, keepMoves, showMoves } from './moved'
 import { foldSpans, type FormSpan, lineForLine } from '../src/form-spans'
@@ -436,6 +436,7 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string, fi
         dropSlot(s.head)
         // Retire the pending comparison and the React tools before disposing their editor.
         clearTimeout(s.formDiffTimer)
+        forgetForms(s)
         for (const clear of s.selectionTools ?? []) clear()
         clearMarks(s.marks)
         forgetMoves(s)

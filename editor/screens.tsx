@@ -13,8 +13,9 @@ import { Icon } from './icons'
 import { lookForStories, madeErrors, madeKeys, madeOf, madeSame, MakeScreens, projectOf, unstable } from './make-screens'
 import { diffEl, foldFile, keepScreenChoice, keepScreenHighlight, keepScreens, openFileSection, prefs, render, review } from './main'
 import { whole } from './pending'
+import { drawAnew, drawSlot, drawTogether, dropSlot } from './review-root'
 import { touchTip } from './tip'
-import { Btn, drawIn, drawOver, Own } from './ui'
+import { Btn, Own } from './ui'
 import { whereOf } from './walk'
 
 const VIEWS = ['side', 'swipe'] as const
@@ -477,6 +478,7 @@ function openFull(path: string, shot?: string) {
     const { owner, opener, stop } = full!
     stop.abort()
     full = undefined
+    syncScreens()
     if (back && owner !== opener) sections.get(owner)?.section.scrollIntoView({ block: 'start', behavior: 'instant' })
   })
   pressed = path
@@ -501,19 +503,31 @@ document.addEventListener('scroll', syncScreens, true)
 /** `pair` is what it reads; `since`: when it began to look for a changed picture. */
 type Box = { el: HTMLElement; sig: string; pair?: string; keys?: (string | undefined)[]; path?: string; wide?: boolean; since?: number }
 const boxes = new Map<string, Box>()
+function keepBox(id: string, box: Box) {
+  const old = boxes.get(id)?.el
+  boxes.set(id, box)
+  // Only the making box and its gallery replace each other, in the same draw.
+  if (old && old !== box.el) letGo(old)
+}
+function letGo(el: HTMLElement) {
+  seen.unobserve(el)
+  resized.unobserve(el)
+  nearby.delete(el)
+  dropSlot(el)
+}
 let checking = 0
 export function syncScreens() {
   checking ||= requestAnimationFrame(() => {
     checking = 0
     const active = new Map<string, Box>()
-    for (const [id, box] of boxes) {
-      if (!box.el.isConnected) {
-        seen.unobserve(box.el)
-        resized.unobserve(box.el)
-        nearby.delete(box.el)
-        boxes.delete(id)
-      } else if (box.path && withinReach(box.el)) active.set(box.path, box)
-    }
+    drawTogether(() => {
+      for (const [id, box] of boxes) {
+        if (!box.el.isConnected) {
+          boxes.delete(id)
+          letGo(box.el)
+        } else if (box.path && withinReach(box.el)) active.set(box.path, box)
+      }
+    })
     for (const [path, job] of jobs) if (active.get(path)?.pair !== job.pair || job.r !== review) stopReading(path)
     const showing = new Set([...active].flatMap(([path, box]) => prefs.screens?.[path]?.view !== 'swipe' ? [box.pair] : []))
     for (const pair of masks.keys()) if (!showing.has(pair)) releaseMask(pair)
@@ -525,8 +539,8 @@ export function syncScreens() {
 /** The box while there are no pictures yet. */
 function makeEl(path: string) {
   const el = boxes.get(path)?.el.classList.contains('making') ? boxes.get(path)!.el : h('div', { class: 'screens making', role: 'group', 'aria-label': t('make.title') })
-  boxes.set(path, { el, sig: 'making' })
-  drawIn(el, <MakeScreens path={path} />)
+  keepBox(path, { el, sig: 'making' })
+  drawAnew(el, <MakeScreens path={path} />)
   return el
 }
 /** The box of a file; `wide`: the one at full width. It is one element, drawn again in place: a press on it is not lost to a result that comes in. */
@@ -546,13 +560,13 @@ export function screensEl(path: string, wide = false): HTMLElement | undefined {
   const since = looking ? old?.since ?? Date.now() : undefined
   const isLate = !!since && Date.now() - since >= LATE_MS
   const sig = JSON.stringify([keys, keys.map((key) => key && [pictures.get(key)?.state, !!pictures.get(key)?.img, late([pictures.get(key)])]), pair, isLate, shot && madeErrors(shot), shot && changes.get(shot), locale(), compared.get(pair), masks.get(pair), rest, title, owner, at, list.length, screenCount(found), prefs.screens?.[owner], r.github?.baseRef ?? r.repo?.base])
-  if (old?.sig === sig) return old.el
+  if (old?.sig === sig && old.el.firstChild) return old.el
   const el = old && !old.el.classList.contains('making') ? old.el : h('div', { class: 'screens', role: 'group' })
   el.setAttribute('aria-label', [title, wide && owner, shot ? unstable(shot) ? t('make.unstable') : areasText(compared.get(pair)) : looking ? '' : t('screens.none')].filter(Boolean).join(', '))
   el.dataset.shot = shot ?? ''
   el.dataset.owner = owner
-  boxes.set(id, { el, sig, pair, keys, path: owner, wide, since })
-  drawOver(el, <Screens r={r} shown={shown} path={owner} shot={shot} keys={keys} isLate={isLate} />)
+  keepBox(id, { el, sig, pair, keys, path: owner, wide, since })
+  drawSlot(el, <Screens r={r} shown={shown} path={owner} shot={shot} keys={keys} isLate={isLate} />)
   seen.observe(el)
   resized.observe(el)
   return el
@@ -562,7 +576,7 @@ const places = new WeakMap<HTMLElement, ReactElement>()
 /** The box of a file in its place in a component. React leaves the same node where it is: taken out and put back, the box would lose the scroll of a long picture and a press on it. */
 export function screensIn(path: string) {
   const el = screensEl(path)
-  if (el && !places.has(el)) places.set(el, <Own el={el} />)
+  if (el && !places.has(el)) places.set(el, <Own el={el} onRemove={syncScreens} />)
   return el && places.get(el)
 }
 

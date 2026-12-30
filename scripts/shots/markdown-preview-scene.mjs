@@ -174,6 +174,34 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   }
   await measure(false)
   if (name.endsWith('-1400')) {
+    if (!process.env.TRACE) {
+      await select(long, 'code')
+      // Force slices even on a fast computer, then fail near the end of the document.
+      await ev(`{
+        const now = performance.now.bind(performance), make = document.createElement
+        let calls = 0, paragraphs = 0
+        window.__failedMarkdownParagraphs = 0
+        window.__restoreMarkdownDraw = () => { delete performance.now; document.createElement = make }
+        performance.now = () => now() + 0.1 * calls++
+        document.createElement = function (tag, ...args) {
+          if (tag === 'p' && ++paragraphs >= 2495 && window.__failedMarkdownParagraphs < 2) {
+            window.__failedMarkdownParagraphs++
+            throw new Error('fixture: later Markdown slice failed')
+          }
+          return make.call(this, tag, ...args)
+        }
+      }`)
+      const retry = `${file(long)} .preview-error button`
+      try {
+        await select(long, 'preview')
+        await wait(query(retry))
+        assert.equal(await ev('window.__failedMarkdownParagraphs'), 2)
+      } finally {
+        await ev('window.__restoreMarkdownDraw()')
+      }
+      await press(retry)
+      await wait(`${preview(long)}?.querySelectorAll('p').length === 2500`)
+    }
     await select(long, 'code')
     await nextHead('e')
     await measure(true)

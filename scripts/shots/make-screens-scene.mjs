@@ -149,11 +149,13 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
 
   // The pictures, and one that differs from itself is not compared.
   const story = (n, name, more) => ({ path: 'src/ui/OrderSummary.stories.tsx', name, base: `${n}.base.png`, head: `${n}.head.png`, ...more })
+  await ev(`window.__makingGallery = document.querySelector('${box}')`)
   await say({ state: 'made', screens: [story(1, 'Vip'), story(2, 'With clock', { unstable: true }), story(0, 'Default', { same: true })] })
   await wait(`document.querySelectorAll('${box} img').length === 2 && document.querySelector('${box}').ariaLabel === 'OrderSummary / Vip, 바뀐 곳 2'`)
   assert.deepEqual([await text(button), await focused()], ['이미지 3', 'screens:src/ui/OrderSummary.tsx'])
   assert.equal(await top(`${ui} .track`), code, 'the pictures move no code')
   assert.equal(await ev(`!!document.querySelector('${other} [data-anchor^="screens:"]')`), true, 'a file whose story made no picture keeps its button')
+  if (!process.env.TRACE) assert.deepEqual(await ev('[window.__makingGallery.isConnected, window.__makingGallery.childElementCount]'), [false, 0], 'the box the pictures took the place of is let go')
   await shot('made')
   // The file whose story made none says so, and a press there takes it first. What comes then is read again, under the same names.
   await ev(`document.querySelector('${other} [data-anchor^="screens:"]').click(); true`)

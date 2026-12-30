@@ -14,8 +14,8 @@ import { onFrame, frameRequest, ofTab, sent, tab, waits, whole, why, store } fro
 import { asLedger, emptyLedger, type Ledger, ledgerKey } from '../src/cost'
 import { act, bound, boundIn, cancelAnswerJump, cancelFarTravel, endBatch, endRestore, current, currentId, cursor, diffEl, discardBox, discarded, draft, drawBar, drawn, flash, focusBox, focusFinding, glideFar, heldQuestion, hub, intoReview, inWorkspace, listFile, markLine, mode, notKept, openMode, openSelectionAnswer, render, review, selectWalkFile, scrollBehavior, setDraft, setMode, setReview, sevVar, shows, syncDisk, typography, walkEl } from './main'
 import { addZone, exposeZones, fitHeight, h, measureAgain, measureZones, newId, now, overflow, scrollDiffTo, scrollFor, sections, syncScroll } from './diff'
+import { drawAnew, drawSlot, dropSlot } from './review-root'
 import { previewStop, showMatches, showNarration, showNote, showUnreadable } from './walkthrough'
-import { drawIn } from './ui'
 import type { AnswerOrigin } from '../src/protocol'
 
 import { sameReview } from '../src/merge'
@@ -478,6 +478,7 @@ export function leaveReview(was: Review) {
   // Its whole files: nothing shows them any more.
   fileCache.clear()
   walkViews.clear()
+  dropNote()
   walkEditor?.setModel(null)
   for (const model of walkTexts.keys()) model.dispose()
   walkTexts.clear()
@@ -791,7 +792,7 @@ export function renderWalk() {
     endWalk()
     if (!walkEl.hidden) {
       const narration = walkEl.querySelector('.narration')
-      if (narration) drawIn(narration, null)
+      if (narration) drawSlot(narration, null)
     }
     walkEl.hidden = true
     if (!diffEl.hidden) return
@@ -855,12 +856,19 @@ export function renderWalk() {
   void showStop(f, stop, at, stops.length)
 }
 
+function dropNote() {
+  if (!walkZone) return
+  const { id, zone } = walkZone
+  walkEditor!.changeViewZones((acc) => acc.removeZone(id))
+  dropSlot(zone.domNode.firstElementChild!)
+  walkZone = undefined
+}
 function showCode(on: boolean) {
   walkHost.style.visibility = on ? '' : 'hidden'
   walkHost.inert = !on
   walkHost.style.opacity = on ? '' : '0' // Monaco's layers set their own visibility
   walkWait.hidden = on
-  drawIn(walkWait, on ? null : t('diff.loading'))
+  drawAnew(walkWait, on ? null : t('diff.loading'))
 }
 /** Fits the code to its room. If the step's line was in view, as much of its note as showed stays in view too. When both no
  *  longer fit, the line stays at the top and the end of the note is cut. */
@@ -921,7 +929,7 @@ async function showStop(f: Finding, stop: Stop, at: number, total: number) {
     if (walkMatches.dataset.step !== stepOf(f, stop)) walkMatches.hidden = true
     showCode(false)
     const patch = !stop.preferred && previewStop(stop)
-    drawIn(walkPatch, patch || null)
+    drawAnew(walkPatch, patch || null)
     walkPatch.hidden = !patch
   }
   if (!alreadyShown) dropSelection()
@@ -940,7 +948,7 @@ async function showStop(f: Finding, stop: Stop, at: number, total: number) {
     return
   }
   walkPatch.hidden = true
-  drawIn(walkPatch, null)
+  drawAnew(walkPatch, null)
   walkShown = step
   walkSource = source
   const { text: _, ...resolved } = ft
@@ -975,11 +983,7 @@ async function showStop(f: Finding, stop: Stop, at: number, total: number) {
   const prev = ed.getModel()
   const left = lastWalkStop
   if (prev !== model) {
-    if (walkZone) {
-      const { id } = walkZone
-      ed.changeViewZones((acc) => acc.removeZone(id))
-      walkZone = undefined
-    }
+    dropNote()
     if (prev) walkViews.set(prev.uri.toString(), ed.saveViewState())
     ed.setModel(model)
     const saved = walkViews.get(uri.toString())
@@ -996,11 +1000,7 @@ async function showStop(f: Finding, stop: Stop, at: number, total: number) {
   const place = JSON.stringify([f.id, walk?.track, stop.key, uri.toString()])
   // Keep the zone the viewport is rendering. Step and answer updates replace its contents in place.
   if (trail) {
-    if (walkZone) {
-      const { id } = walkZone
-      ed.changeViewZones((acc) => acc.removeZone(id))
-      walkZone = undefined
-    }
+    dropNote()
   } else if (walkZone) {
     const { id, zone } = walkZone
     drawNote(zone.domNode.firstElementChild!)

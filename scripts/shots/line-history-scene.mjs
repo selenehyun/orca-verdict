@@ -620,6 +620,16 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name, narro
   assert.equal(await ev(chosen), 'Commit 9')
   assert.ok(Math.abs(await ev(firstTop) - read) < 1, `what is read stays: ${read}, ${await ev(firstTop)}`)
   // A box opened right after another one closed reads too. Without that the race is lost about every third time.
+  await ev(`{
+    let started
+    window.__historyOpenMs = []
+    addEventListener('keydown', (e) => { if (e.code === 'KeyT') started = performance.now() }, true)
+    new MutationObserver(() => {
+      if (started === undefined || !document.querySelector('.line-history .lh-head')) return
+      window.__historyOpenMs.push(performance.now() - started)
+      started = undefined
+    }).observe(document.body, { childList: true, subtree: true })
+  }`)
   for (let i = 0; i < 8; i++) {
     const before = await ev('__asked.filter((x) => x.number === 301).length')
     await real('Escape', 27)
@@ -627,6 +637,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name, narro
     await key('t', 'KeyT')
     await wait(`__asked.filter((x) => x.number === 301).length > ${before}`)
   }
+  console.log('HISTORY OPEN MS', JSON.stringify(await ev('window.__historyOpenMs')))
   // A listed file with a missing patch keeps the same history while the checkout read is pending.
   await ev(`(() => {
     const old = JSON.parse(window.__text)
@@ -671,10 +682,14 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name, narro
     }
     const old = JSON.parse(window.__text)
     window.__retiredHistory = document.querySelector('.line-history')
+    window.__retiredHistory.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, isPrimary: true }))
     window.__replace(JSON.stringify(${another}
       ? { ...old, id: 'binary-review', title: 'Binary review', findings: [], notes: [], files: [{ path: 'sample.bin', note: 'binary' }] }
       : { ...old, findings: [], notes: [], files: old.files.filter(f => f.path !== ${JSON.stringify(path)}) }))
   })`)
+  await wait('window.__patchSignal.aborted')
+  assert.equal(await ev('window.__retiredHistory.isConnected && !!window.__retiredHistory.querySelector(".lh-head")'), true, 'the held press keeps the retiring zone drawn')
+  await ev(`window.__retiredHistory.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0, isPrimary: true }))`)
   await wait(`!document.querySelector('.file[aria-label="${path}"]')`)
   await closed()
   assert.equal(await ev('window.__patchSignal.aborted'), true, another ? 'replacing the review aborts the pending history patch' : 'removing the file at the same head aborts the pending history patch')

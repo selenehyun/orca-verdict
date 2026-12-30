@@ -23,7 +23,7 @@ import { FoldArrow } from './icons'
 import { drawSlot, dropSlot } from './review-root'
 import { Btn, Own, type ReactElement, type ReactNode } from './ui'
 import { cloneElement, createElement as jsx, Fragment, isValidElement, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type ToggleEvent } from '../vendor/react/react.js'
-import { createPortal, createRoot, flushSync } from '../vendor/react/react-dom.js'
+import { createPortal, flushSync } from '../vendor/react/react-dom.js'
 import { Button } from '../vendor/orca-ui/orca-ui.js'
 import { lookAgain } from './make-screens'
 import { AgentDisclosure, Effort, LaunchButton, Launcher, PickerLoading, PickerRow, PickerView, WelcomeAgent, WelcomeGitHub, WelcomeKeys } from './launcher'
@@ -4130,14 +4130,15 @@ function openForm(text: string): HTMLElement {
   const { which, workspacePath } = launcher(text)
   const welcome = welcomeWorkspace(text)
   const el = h('div', welcome ? { style: 'display: contents' } : { class: 'overlay gh-modal' })
-  const root = createRoot(el)
+  let closed = false
   closeLauncher = () => {
+    closed = true
     clearTimeout(timer)
     if (welcome) {
       dismissPicker?.()
       welcomePicker = undefined
     }
-    root.unmount()
+    dropSlot(el)
   }
   let input: HTMLInputElement | null = null
   let info: PrInfo | undefined
@@ -4161,7 +4162,8 @@ function openForm(text: string): HTMLElement {
   })
 
   function paint() {
-    flushSync(() => root.render(jsx(Launcher, {
+    if (closed) return // an answer that comes late, while the review that takes its place is read
+    drawSlot(el, jsx(Launcher, {
       container: el, welcome,
       field: {
         ref: (node: HTMLInputElement | null) => { input = node },
@@ -4188,7 +4190,7 @@ function openForm(text: string): HTMLElement {
       keys: welcome && jsx(WelcomeKeys, { keys: [[keyOf('accept'), t('action.accept')], [keyOf('dismiss'), t('action.dismiss')], [keyOf('comment'), t('keys.comment')], [keyOf('ask'), t('agent.ask')], [keyLabel('⌘↵'), t('finish')]] }),
       picker: welcome && pickerPage,
       docs: () => void orca.shell?.openExternal('https://github.com/selenehyun/orca-verdict#readme').catch(() => null)
-    })))
+    }))
   }
 
   function changed() {
