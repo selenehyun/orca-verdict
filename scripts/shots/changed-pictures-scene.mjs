@@ -64,11 +64,19 @@ function seed() {
     terminate() { this.done(); this.real.terminate() }
   }
   const gates = {}
+  const drawn = {}
   window.__hold = (name) => { gates[name] = {}; gates[name].wait = new Promise((go) => { gates[name].go = go }) }
   window.__letGo = (name) => { gates[name]?.go(); delete gates[name] }
+  const decode = HTMLImageElement.prototype.decode
+  HTMLImageElement.prototype.decode = async function () {
+    if (gates['soldout decode'] && this.src === drawn['ProductCard/soldout/same.head']?.data) {
+      window.__decodingSoldout = true
+      await gates['soldout decode'].wait
+    }
+    return decode.call(this)
+  }
   for (const name of JSON.parse(sessionStorage.getItem('hold') ?? '[]')) window.__hold(name)
   window.__reads = []
-  const drawn = {}
   let handlers
   Object.defineProperty(window, '__handlers', { get: () => handlers, set: (v) => {
     handlers = Object.assign(v, {
@@ -255,7 +263,7 @@ export async function scene({ ev, cdp, key, sleep, logs, OUT, name }) {
 
   // ---- Results that arrive late ----
   await sleep(500) // the choices are saved 300 ms after a change
-  await load(['OrderSummary/vip', 'ProductCard/soldout'])
+  await load(['OrderSummary/vip', 'ProductCard/soldout.base', 'ProductCard/soldout.head'])
   await ev(`document.querySelector('.diff').scrollTop = 0; true`)
   await wait(`!!document.querySelector('${order}')`)
   await press(at(order, 'wide'))
@@ -272,8 +280,20 @@ export async function scene({ ev, cdp, key, sleep, logs, OUT, name }) {
   await is(wide, 'ProductCard / soldout', '비교 중 19 / 21', '변경 | 전체 21')
   const places = () => ev(`[...document.querySelectorAll('${wide} .screens-head :is(.btn, .segmented)')].filter((x) => !x.matches('.screens-views')).map((x) => { const r = x.getBoundingClientRect(); return [r.x, r.y, r.width].map(Math.round).join() }).join(' ')`)
   const were = await places()
-  await ev(`window.__arrow = document.querySelector(${JSON.stringify(arrow)}); window.__letGo('ProductCard/soldout'); window.__letGo('OrderSummary/vip'); true`)
-  await is(wide, 'ProductCard / soldout', 'PR 전체에서 – / 5', '변경 5 | 전체 21')
+  await ev(`window.__letGo('OrderSummary/vip'); true`)
+  await is(wide, 'ProductCard / soldout', '비교 중 20 / 21', '변경 | 전체 21')
+  // Start showing the head while the count still waits for the base. Keep the decode pending through the count.
+  await wait(`['base', 'head'].every((side) => window.__reads.includes('ProductCard/soldout/same.' + side))`)
+  await ev(`window.__arrow = document.querySelector(${JSON.stringify(arrow)}); window.__hold('soldout decode'); window.__letGo('ProductCard/soldout.head'); true`)
+  await wait('window.__decodingSoldout', 'the head is being decoded for display')
+  await ev(`window.__letGo('ProductCard/soldout.base'); true`)
+  await wait(`document.querySelector('${wide} .screens-position').textContent.startsWith('PR 전체에서')`)
+  const counted = await state(wide)
+  await ev(`window.__letGo('soldout decode'); true`)
+  await pictures(wide, 2)
+  await shot('settled')
+  const settled = ['ProductCard / soldout', 'PR 전체에서 – / 5', '변경 5 | 전체 21']
+  assert.deepEqual([counted, await state(wide)], [settled, settled], 'the count is correct during and after decoding')
   assert.equal(await places(), were, 'no control moves when the counts come')
   assert.equal(await ev(`window.__arrow === document.querySelector(${JSON.stringify(arrow)})`), true, 'a press on the arrow is not lost to a result')
   await press(at(wide, 'next'))

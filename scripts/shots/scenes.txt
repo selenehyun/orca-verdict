@@ -1,6 +1,7 @@
 # Every scene of scripts/check.sh, one command per line, after its measured seconds.
 # scenes.mjs runs them all, or one shard of them in CI. A new scene goes here, with the seconds that scenes.mjs prints for it.
 # $SCENE_HOME is an empty folder of that run. Add ! after the seconds for a scene that must run alone. Add @ for a private HOME.
+4 GH=remote HOME_WS=1 PERSIST=1 THEME=dark LOC=ko W=1200 node scripts/shots/real.mjs normal sandbox-pr1 split changed-behavior note
 3 GH=remote HOME_WS=1 PERSIST=1 THEME=dark node scripts/shots/real.mjs normal sandbox-pr1 unified changed-behavior reopen
 3 GH=remote HOME_WS=1 PERSIST=1 THEME=light LOC=en node scripts/shots/real.mjs normal sandbox-pr1-finding unified changed-behavior
 3 GH=remote HOME_WS=1 PERSIST=1 W=760 node scripts/shots/real.mjs normal sandbox-pr1 unified changed-behavior

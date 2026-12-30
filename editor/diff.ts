@@ -178,7 +178,7 @@ export function refreshBehaviorWidgets() {
       // Unified deletions sit in Monaco's own zone. Use the same adjacent anchor as GitHub left-side threads.
       const prefix = side === 'LEFT' && !original ? `−L${place.line} · ` : ''
       const label = h('span', {}, open ? '…' : prefix + place.text)
-      const note = button(label, { class: 'changed-behavior-inline', title: t('behavior.title'),
+      const note = button(label, { class: 'changed-behavior-inline', title: prefix + place.text,
         // 24px to press, centred on a line that is often lower.
         style: `margin-top: ${(lineHeight() - 24) / 2}px`,
         'aria-label': prefix + place.text, 'data-anchor': behaviorId(place), 'aria-expanded': String(open), 'data-side': place.side, 'data-line': String(place.line) }, () => focusBehavior(place))

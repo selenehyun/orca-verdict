@@ -217,26 +217,32 @@ const handlers = {
     if (behaviorScenario === 'malformed') return { checks: { notAnArray: true } }
     const eng = q.get('locale') === 'en'
     const hasFinding = file.includes('-finding')
+    const quantity = eng ? { before: 'Negative quantities lowered the subtotal.', after: 'Negative quantities count as zero.' }
+      : { before: '음수 수량은 소계를 낮췄어요.', after: '음수 수량은 0으로 계산돼요.' }
+    const ten = eng ? { before: 'The total could go negative after the TEN discount.', after: 'The TEN discount never takes the total below zero.' }
+      : { before: 'TEN 할인 후 금액이 음수가 될 수 있었어요.', after: 'TEN 할인 후 금액은 0 밑으로 내려가지 않아요.' }
+    const vip = eng ? { before: 'The VIP code gave no discount.', after: 'The VIP code takes 20% off.' }
+      : { before: 'VIP 코드에 할인이 없었어요.', after: 'VIP 코드로 20% 할인해요.' }
     const checks = [
-      ['delete', 'ask-delete'].includes(behaviorScenario) ? { hunk: 'src/cart.ts#0', basis: "  if (code === 'TEN') return total - 10", text: 'The old TEN path subtracted ten without a floor.' }
-      : hasFinding ? { hunk: 'src/cart.ts#0', basis: '  // Quantities below zero count as zero.', text: eng ? 'Negative quantities used to lower the subtotal, but now count as zero.' : '전에는 음수 수량이 소계를 낮췄지만 이제 0으로 계산돼요.' }
-      : innerWidth < 900 ? { hunk: 'src/cart.ts#0', basis: "  if (code === 'VIP') return total * 0.8", text: '전에는 VIP 코드에 할인이 없었지만 이제 20% 할인해요.' }
-      : { hunk: 'src/cart.ts#0', basis: "  if (code === 'TEN') return Math.max(0, total - 10)", text: eng ? 'The TEN discount could go negative before, but now stops at zero.' : '전에는 TEN 할인 후 음수가 됐지만 이제 0에서 멈춰요.' },
+      ['delete', 'ask-delete'].includes(behaviorScenario) ? { hunk: 'src/cart.ts#0', basis: "  if (code === 'TEN') return total - 10", text: 'The old TEN path subtracted ten without a floor.', before: 'The TEN path subtracted ten without a floor.', after: '' }
+      : hasFinding ? { hunk: 'src/cart.ts#0', basis: '  // Quantities below zero count as zero.', text: eng ? 'Negative quantities used to lower the subtotal, but now count as zero.' : '전에는 음수 수량이 소계를 낮췄지만 이제 0으로 계산돼요.', ...quantity }
+      : innerWidth < 900 && behaviorScenario !== 'note' ? { hunk: 'src/cart.ts#0', basis: "  if (code === 'VIP') return total * 0.8", text: '전에는 VIP 코드에 할인이 없었지만 이제 20% 할인해요.', ...vip }
+      : { hunk: 'src/cart.ts#0', basis: "  if (code === 'TEN') return Math.max(0, total - 10)", text: eng ? 'The TEN discount could go negative before, but now stops at zero.' : '전에는 TEN 할인 후 음수가 됐지만 이제 0에서 멈춰요.', ...ten },
       { hunk: 'src/cart.ts#0', basis: '  return invented', text: 'Invalid quote' }
     ]
     // A note on the finding's own new line is not shown, so the note that shares its row is the old side's (old 13, new 10).
     if (behaviorScenario === 'column') checks.splice(0, 2, ...hasFinding ? [
-      { hunk: 'src/cart.ts#1', basis: "  if (code === 'TEN') return total - 10", text: 'The TEN discount could go negative before, but now stops at zero.' },
-      { hunk: 'src/cart.ts#0', basis: '  // Quantities below zero count as zero.', text: 'Negative quantities used to lower the subtotal, but now count as zero.' }
+      { hunk: 'src/cart.ts#1', basis: "  if (code === 'TEN') return total - 10", text: 'The TEN discount could go negative before, but now stops at zero.', ...ten },
+      { hunk: 'src/cart.ts#0', basis: '  // Quantities below zero count as zero.', text: 'Negative quantities used to lower the subtotal, but now count as zero.', ...quantity }
     ] : [
-      { hunk: 'src/cart.ts#0', basis: '    sum += item.price * item.qty', text: 'Negative quantities used to lower the subtotal, but now count as zero.' },
-      { hunk: 'src/cart.ts#1', basis: "  if (code === 'VIP') return total * 0.8", text: 'The VIP code had no discount before, but now takes twenty percent off.' }
+      { hunk: 'src/cart.ts#0', basis: '    sum += item.price * item.qty', text: 'Negative quantities used to lower the subtotal, but now count as zero.', ...quantity },
+      { hunk: 'src/cart.ts#1', basis: "  if (code === 'VIP') return total * 0.8", text: 'The VIP code had no discount before, but now takes twenty percent off.', ...vip }
     ])
     if (behaviorScenario === 'ask-twins') checks[1] = { ...checks[0], hunk: 'src/cart.ts#1' }
     const identity = JSON.stringify([url, head, hunks.map(({ hunk, header, lines }) => [hunk, header, lines])])
     const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(identity))
     const hex = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')
-    mem[`changed-behavior:v2:${hex}`] = checks
+    mem[`changed-behavior:v3:${hex}`] = checks
     sessionStorage.setItem('mem', JSON.stringify(mem))
     return { checks }
   },

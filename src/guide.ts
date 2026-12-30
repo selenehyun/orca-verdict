@@ -42,7 +42,7 @@ export function guideQueue(storage: GuideStorage, welcome: Promise<{ keys: strin
   const tourKey = 'cursor.tutorial'
   const mapKey = 'verdict.reviewOrder.guide'
   let saved = Promise.all([storage.get(key), storage.get(tourKey), storage.get(mapKey), welcome])
-    .then(async ([value, oldTour, oldMap, { keys, seen, used }]): Promise<Guides | null> => {
+    .then(([value, oldTour, oldMap, { keys, seen, used }]): Guides | null => {
       if ((value == null && keys.includes(key)) || (oldTour == null && keys.includes(tourKey)) || (oldMap == null && keys.includes(mapKey))) return null
       const v = value as Guides | null | undefined
       if (v != null && (typeof v.mapSeen !== 'boolean' || (v.day !== undefined && !Number.isSafeInteger(v.day)) ||
@@ -50,9 +50,7 @@ export function guideQueue(storage: GuideStorage, welcome: Promise<{ keys: strin
       if (v?.legacy !== undefined && v.firstSeen !== undefined) return v
       const legacy = v?.legacy ?? (oldTour === 'done' || oldTour === 'skipped' || oldTour === 'told' ||
         oldMap === true || (v ? v.mapSeen : seen || used))
-      const initial = { ...v, mapSeen: legacy || !!v?.mapSeen, legacy, firstSeen: legacy || !!v?.firstSeen }
-      await storage.set(key, initial)
-      return initial
+      return { ...v, mapSeen: legacy || !!v?.mapSeen, legacy, firstSeen: legacy || !!v?.firstSeen }
     }).catch(() => null)
 
   function take(used: boolean, first = false) {
