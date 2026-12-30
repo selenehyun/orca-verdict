@@ -720,77 +720,63 @@ test('only a proven failure of the installed server offers a download, and one t
   assert.deepEqual(await release.action('status'), { state: 'ready', version: '1.0.0', installed: false })
 })
 
-test('a press right after an answer is not lost while the state lock is still closing', async (t) => {
+test('the last press wins, whatever is still at work', async (t) => {
   const root = await mkdtemp(join(await realpath(process.env.VERDICT_TEST_ROOT ?? homedir()), 'vp-'))
   t.after(() => rm(root, { recursive: true, force: true }))
   const launcher = join(root, 'installed')
   await writeFile(launcher, '', { mode: 0o700 })
-  // A busy computer: the helper that holds the lock takes its time to leave.
+  // The helper that holds the state lock takes a moment to leave, as on a busy computer.
   const spawn = childProcess.spawn
-  childProcess.spawn = (file, args, options) => spawn(file, args.map((arg) => arg.startsWith('printf ready') ? arg + '; sleep 0.3' : arg), options)
+  childProcess.spawn = (file, args, options) => spawn(file, args.map((arg) => arg.startsWith('printf ready') ? arg + '; sleep 0.03' : arg), options)
   syncBuiltinESMExports()
   t.after(() => { childProcess.spawn = spawn; syncBuiltinESMExports() })
-  let works = true
+  let works, saves, saving
   const release = sharedServerRelease({
     directory: join(root, 'tsd'), platform: 'linux', arch: 'x64', global: () => launcher, request: noRequest,
     version: async () => {
       if (!works) throw Object.assign(new Error('version check'), { code: null, killed: true })
       return { name: 'shared-tsserver', protocol: 1, version: '1.2.3' }
+    },
+    onDisabled: async () => {
+      saving = true
+      await delay(5)
+      if (!saves.shift()) throw new Error('settings')
     }
   })
-  const offer = { state: 'confirm-local', version: '1.2.3', installed: true }
-  assert.deepEqual(await release.action('enable'), offer)
-  works = false
-  await release.action('accept', { version: '1.2.3', sha256: '' })
-  while ((await release.action('status')).state === 'checking') await delay(5)
-  assert.deepEqual(await release.action('status'), { state: 'failed', reason: 'start' })
-  works = true
-  assert.deepEqual(await release.action('enable'), offer)
-
-  // Another press at the same moment, after the switch went off: the later one stays.
-  for (const [later, answer] of [['off', { state: 'off' }], ['cancel', { state: 'off' }], ['enable', offer]]) {
-    assert.deepEqual(await release.action('enable'), offer)
-    works = false
-    await release.action('accept', { version: '1.2.3', sha256: '' })
-    while ((await release.action('status')).state === 'checking') await delay(5)
-    assert.deepEqual(await release.action('status'), { state: 'failed', reason: 'start' })
-    works = true
-    const retry = release.action('enable')
-    release.stop()
-    assert.deepEqual(await release.action(later), answer, later)
-    await retry
-    assert.deepEqual(await release.action('status'), answer, later)
+  const off = { state: 'off' }
+  const answers = {
+    on: { state: 'confirm-local', version: '1.2.3', installed: true },
+    'on, check fails': { state: 'failed', reason: 'start' },
+    cancel: off, off, 'off, save fails': off
   }
-})
-
-test('an off that gets the state lock before an earlier press stays off, and a failed off leaves the switch usable', async (t) => {
-  const root = await mkdtemp(join(await realpath(process.env.VERDICT_TEST_ROOT ?? homedir()), 'vp-'))
-  t.after(() => rm(root, { recursive: true, force: true }))
-  const launcher = join(root, 'installed')
-  await writeFile(launcher, '', { mode: 0o700 })
-  // The press asks for the lock first and gets it last.
-  const spawn = childProcess.spawn
-  let asked = false
-  childProcess.spawn = (file, args, options) => {
-    if (asked) return spawn(file, args, options)
-    asked = true
-    return spawn('/bin/sh', ['-c', 'sleep 0.3; exec "$0" "$@"', file, ...args], options)
+  const names = Object.keys(answers)
+  const press = (name) => {
+    if (name.startsWith('on')) works = name === 'on'
+    if (name.startsWith('off')) saves.push(name === 'off')
+    return release.action(name.startsWith('on') ? 'enable' : name.split(',')[0])
   }
-  syncBuiltinESMExports()
-  t.after(() => { childProcess.spawn = spawn; syncBuiltinESMExports() })
-  let saves = true
-  const release = sharedServerRelease({
-    directory: join(root, 'tsd'), platform: 'linux', arch: 'x64', global: () => launcher, request: noRequest,
-    version: async () => ({ name: 'shared-tsserver', protocol: 1, version: '1.2.3' }),
-    onDisabled: async () => { if (!saves) throw new Error('settings') }
-  })
-  const press = release.action('enable')
-  while (!asked) await delay(1)
-  release.stop()
-  assert.deepEqual(await release.action('off'), { state: 'off' })
-  await press
-  assert.deepEqual(await release.action('status'), { state: 'off' })
-  saves = false
-  await assert.rejects(release.action('off'), /settings/)
-  assert.deepEqual(await release.action('enable'), { state: 'confirm-local', version: '1.2.3', installed: true })
+  const check = async (order, between) => {
+    saves = []
+    saving = false
+    const pressed = []
+    for (const name of order) {
+      if (pressed.length) await between(order[0])
+      pressed.push(press(name))
+    }
+    const results = await Promise.allSettled(pressed)
+    const last = order.at(-1), label = order.join(' > ')
+    assert.deepEqual(await release.action('status'), answers[last], label)
+    if (last === 'off, save fails') assert.equal(results.at(-1).reason?.message, 'settings', label)
+    // The same press again joins the one at work, whose answer is the status above.
+    else if (!last.startsWith('on') || !order.at(-2).startsWith('on')) assert.deepEqual(results.at(-1).value, answers[last], label)
+    // Each off is saved, also when a later press follows.
+    assert.equal(saves.length, 0, label)
+  }
+  for (const first of names) for (const second of names) {
+    // As soon as the first one shows its answer, or is saving it.
+    await check([first, second], async () => {
+      while (first.startsWith('off') ? !saving : (await release.action('status')).state === 'checking') await delay(1)
+    })
+    for (const third of names) await check([first, second, third], async () => {})
+  }
 })

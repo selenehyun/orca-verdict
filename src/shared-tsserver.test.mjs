@@ -155,6 +155,11 @@ test('a review uses committed TS and JS over the shared socket and recovers with
   await worker.server('off')
   await left
   assert.deepEqual((await ask('type', 'main.ts', 'two')).answer, { state: 'type', signature: 'function label(): number', docs: '' })
+  // The change of the setting that this off saves does not undo the press after it.
+  const turnedOff = worker.server('off')
+  const again = worker.server('enable')
+  await turnedOff
+  assert.equal((await again).state, 'confirm-local')
   assert.equal(references, 0)
   assert.ok(fallback.includes('symbols engine: existing type (type)'))
   assert.deepEqual(fallback.filter((line) => line.startsWith('symbols shared fallback:')), ['PACKAGES_DIFFER', 'NOT_READY', 'MEMORY_LIMIT', 'STOPPED', 'PROJECT_SCOPE', 'PROJECT_SCOPE'].map((value) => 'symbols shared fallback: ' + value))

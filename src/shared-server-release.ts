@@ -168,6 +168,19 @@ export function sharedServerRelease(options: {
   let updating: AbortController | undefined
   let enabled = false
   let controller = new AbortController()
+  // One place in line for each action, in the order they came.
+  const inLine = (run: () => Promise<void>) => {
+    const turn: Promise<void> = Promise.allSettled([running]).then(run).finally(() => { if (running === turn) running = undefined })
+    return running = turn
+  }
+  // The last action wins: what is running or waiting is out of date from here on.
+  const stop = () => {
+    enabled = false
+    localPlan = undefined
+    status = { state: available ? 'off' : 'unavailable' }
+    controller.abort()
+    controller = new AbortController()
+  }
   const location = (install: Install) => join(directory, install.folder, 'shared-tsserver')
   const locationOf = (install?: Install) => install && location(install)
   const digest = (data: Uint8Array) => createHash('sha256').update(data).digest('hex')
@@ -403,9 +416,11 @@ export function sharedServerRelease(options: {
     },
     async choose(failed?: SharedServerChoice): Promise<SharedServerChoice | undefined> {
       if (!available || !enabled) return
+      const activation = controller.signal
       const found = await findInstalled(failed?.path)
       if (found.choice) return found.choice
       const state = await read()
+      if (activation.aborted) return
       if (!state.consent) {
         if (found.unusable) status = { state: 'incompatible' }
         if (found.unknown) status = { state: 'failed', reason: 'start' }
@@ -469,44 +484,34 @@ export function sharedServerRelease(options: {
     failed() {
       if (enabled && !updating) status = { state: 'failed', reason: 'start' }
     },
-    stop() {
-      enabled = false
-      localPlan = undefined
-      status = { state: available ? 'off' : 'unavailable' }
-      controller.abort()
-      controller = new AbortController()
-    },
+    stop,
     async action(action: SharedServerAction, agreement?: { version: string; sha256: string }, stillOff?: () => Promise<boolean>): Promise<SharedServerStatus> {
       if (!available || action === 'status') return status
       if (action === 'off' || action === 'cancel') {
-        enabled = false
-        localPlan = undefined
-        controller.abort()
-        await (action === 'cancel' ? Promise.allSettled([running]) : locked(async () => {
-          if (stillOff && !await stillOff()) return
-          const state = await read()
-          await save({ epoch: (state.epoch ?? 0) + 1 })
-          if (!stillOff) await options.onDisabled?.()
-          await clean({})
-        })).finally(() => { controller = new AbortController() })
-        return status = { state: 'off' }
+        stop()
+        await inLine(async () => {
+          if (action === 'off') await locked(async () => {
+            if (stillOff && !await stillOff()) return
+            const state = await read()
+            await save({ epoch: (state.epoch ?? 0) + 1 })
+            if (!stillOff) await options.onDisabled?.()
+            await clean({})
+          })
+        })
+        return status
       }
       if (action === 'cancel-update') {
         updating?.abort()
         if (updating) await running
         return status
       }
-      const activation = controller.signal
-      // Its answer is out, and only the lock is still closing: a new press waits instead of getting the old answer.
-      if (running && !['checking', 'download'].includes(status.state)) {
-        await running
-        if (activation.aborted) return status
-      }
-      if (running || action === 'update' && !enabled) return status
+      // The same press again joins the one at work, and a restore, which nobody pressed, gives way to any.
+      if (running && (action === 'restore' || ['checking', 'download'].includes(status.state)) || action === 'update' && !enabled) return status
       const before = status
       const update = action === 'update' ? { update: true } as const : {}
-      if (action === 'update') updating = new AbortController()
-      const signal = AbortSignal.any([activation, ...(updating ? [updating.signal] : []), AbortSignal.timeout(120_000)])
+      const own = action === 'update' ? updating = new AbortController() : undefined
+      const activation = controller.signal
+      const signal = AbortSignal.any([activation, ...(own ? [own.signal] : []), AbortSignal.timeout(120_000)])
       let step = 'setup'
       let refusalLogged = false
       const reportRefusal = (error: InvalidInstall) => {
@@ -516,7 +521,8 @@ export function sharedServerRelease(options: {
       }
       let reason: 'download' | 'enable' = 'download'
       status = { state: 'checking', ...update }
-      running = (async () => {
+      const turn = inLine(() => (async () => {
+        signal.throwIfAborted()
         const snapshot = await read()
         let staged: Install | undefined
         const apply = () => locked(async (): Promise<'download' | void> => {
@@ -535,6 +541,7 @@ export function sharedServerRelease(options: {
           }
           const current = state.consent ? await validSelection(state) : undefined
           const found = await findInstalled(undefined, reportRefusal)
+          signal.throwIfAborted()
           const local: SharedServerChoice | undefined = found.choice ?? (current
             ? { path: location(current), version: current.version, installed: false, home: dirname(location(current)), ...because(found) }
             : undefined)
@@ -598,26 +605,24 @@ export function sharedServerRelease(options: {
         })
         if (await apply() === 'download') {
           step = 'download'
-          const binary = await download(newest, signal, (received) => { status = { state: 'download', version: newest.version, size: newest.size, received, ...update } })
+          const binary = await download(newest, signal, (received) => { if (!signal.aborted) status = { state: 'download', version: newest.version, size: newest.size, received, ...update } })
           step = 'verify'
           staged = await install(newest, binary, signal)
           step = 'setup'
           await apply()
         }
       })().catch((error) => {
-        // Turned off or cancelled meanwhile: that is the newer answer, not a failure.
-        if (activation.aborted) { status = { state: 'off' }; return }
+        if (activation.aborted) return
         if (!signal.aborted) logFailure(reason === 'enable' ? 'enable' : step, error)
-        if (updating) {
-          if (enabled) status = updating.signal.aborted ? before : { state: 'failed', reason: 'download', ...update }
+        if (own) {
+          if (enabled) status = own.signal.aborted ? before : { state: 'failed', reason: 'download', ...update }
           return
         }
         enabled = false
         if (error instanceof InvalidInstall) reason = 'enable'
         status = { state: 'failed', reason }
-      })
-        .finally(() => { running = updating = undefined })
-      if (action !== 'accept' && action !== 'update') await running
+      }).finally(() => { if (updating === own) updating = undefined }))
+      if (action !== 'accept' && action !== 'update') await turn
       return status
     },
   }
