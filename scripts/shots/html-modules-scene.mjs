@@ -222,6 +222,7 @@ export async function rowsOf(ev) {
 /** The review with `files` and what `sites` answer, and what a scene does with it. */
 export async function stage({ ev, cdp, click, sleep, OUT, logs, name }, scene, files, sites) {
   await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `(${worker})(${JSON.stringify(files)}, ${JSON.stringify(sites)})` })
+  await cdp.begins?.()
   await cdp('Page.reload')
   const shot = async (what) => writeFileSync(join(OUT, `${scene}-${what}-${name}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
   const wait = async (expr) => {

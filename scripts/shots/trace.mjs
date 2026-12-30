@@ -12,7 +12,7 @@ const SCRIPTED = /\.(?:click|focus|blur|select|requestSubmit|scrollIntoView|scro
 function page() {
   if (location.protocol === 'about:') return
   let said = []
-  // What the page sent before a scene reloaded it as its first step: how far it had come depends on the machine.
+  // What the page sent before the scene began (`cdp.begins`): how far it had come depends on the machine.
   if (sessionStorage.getItem('trace.first')) for (const key of ['trace.first', 'trace.sent']) sessionStorage.removeItem(key)
   // Kept over a reload: the editor saves as its page goes.
   const send = (text) => sessionStorage.setItem('trace.sent', JSON.stringify([...JSON.parse(sessionStorage.getItem('trace.sent') ?? '[]'), text]))
@@ -241,8 +241,8 @@ function page() {
   const body = (value) => (JSON.stringify(value) ?? '').replace(/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/g, '<id>').replace(/("(?:\w*[mM]s|at)":)[\d.]+/g, '$1<time>').replace(/\b1[78]\d{11}(\.\d+)?\b/g, '<time>')
     // Ids from newSend (the page's clock in base 36 starts with mx), and hashes of texts that hold one (textTag).
     .replace(/\bmx[0-9a-z]{6}-[0-9a-z]{4,6}\b/g, '<id>').replace(/("tags":)\[[^\]]*\]/g, '$1<tags>').replace(/("tag":"[0-9a-z]+\.)[0-9a-z]+"/g, '$1<hash>"')
-    // Ports and folders made for one play.
-    .replace(/\b(127\.0\.0\.1):\d+/g, '$1').replace(/\b(verdict-(?:play|refresh))-[A-Za-z0-9]{6}(?=\/)/g, '$1-<id>')
+    // Folders made for one play.
+    .replace(/\b(verdict-(?:play|refresh))-[A-Za-z0-9]{6}(?=\/)/g, '$1-<id>')
   let orca
   Object.defineProperty(globalThis, 'orca', { configurable: true, get: () => orca, set(value) {
     const { plugin, storage, settings, document: doc } = value
@@ -271,7 +271,17 @@ function page() {
   const slow = new Map()
   // A spinner turns by the page's clock too: a slow machine would turn it further than the page thinks.
   const turning = new Map()
+  // Within `cdp.together` Chrome's own time for motions stands still from before they begin, and each that begins goes by the page's clock: so it is
+  // as far in every play. Paused here instead, a slow machine still drew it further on.
+  const driven = new Map()
+  let drives = false
   const breathe = () => {
+    if (drives) for (const a of moving()) if (!endless(a) && !driven.has(a)) driven.set(a, clock)
+    for (const [a, from] of driven) {
+      if (a.playState !== 'running') driven.delete(a)
+      else if (clock - from < a.effect.getComputedTiming().endTime) a.currentTime = clock - from
+      else { driven.delete(a); a.finish(); still = Math.min(still, 1) }
+    }
     for (const a of moving()) if (a.effect?.getComputedTiming().endTime === Infinity) { a.pause(); turning.set(a, clock - (a.currentTime ?? 0)) }
     for (const [a, from] of turning) if (a.playState === 'paused') a.currentTime = clock - from; else turning.delete(a)
     for (const a of moving()) if (endless(a) && a.effect.getComputedTiming().endTime < Infinity) { a.pause(); a.currentTime = a.effect.getComputedTiming().delay; slow.set(a, clock) }
@@ -285,16 +295,17 @@ function page() {
   globalThis.__trace = {
     // At rest: nothing changed for longer than the short timers: 300 ms until the view state is saved, 400 ms until a slow start is said.
     // At the end the long timers go on too, and what a scene did not wait for gets the time to come. Below 1 s: a wait counts its seconds.
-    async rest(step, end) {
+    // `stands`: what shows now, in the middle of a motion. The clock stays where it is.
+    async rest(step, end, stands) {
       free = await mine()
-      if (step) stirred = real(), last = clock // from the step on, also when nothing changed for long before it
-      const from = clock, most = from + (end ? 4000 : 3300), limit = () => Math.min(most, last + (end ? 900 : 600))
-      await pump(limit, { all: end, settle: () => moving().filter((a) => !endless(a) && (a.finish(), true)).length > 0 })
+      if (step || stands) stirred = real(), last = clock // from the step on, also when nothing changed for long before it
+      const from = clock, most = from + (end ? 4000 : 3300), limit = () => stands ? from : Math.min(most, last + (end ? 900 : 600))
+      await pump(limit, { all: end, settle: stands ? undefined : () => moving().filter((a) => !endless(a) && (a.finish(), true)).length > 0 })
       clock = Math.max(clock, limit())
       // Also when an answer is still out: the pump waits 5 s for a load, 30 s for a worker or the scene.
       const restless = clock >= most || loads > 0 || answers.size > 0 || undefined
       if (!end) for (const t of timers.values()) if (t.long) t.at += clock - Math.max(from, t.from)
-      if (step) now += 1000
+      if (step && !stands) now += 1000
       sessionStorage.setItem('trace.clock', now - RealDate.parse('2026-12-21T09:00:00Z'))
       // A spinner stands still on its first frame for the picture, also one that started part way (a negative delay).
       held = [...[...turning.keys()].filter((a) => a.playState === 'paused'), ...moving().filter(endless)].map((a) => [a, a.currentTime])
@@ -309,6 +320,11 @@ function page() {
       return { focus, current, drawn, restless, said: said.splice(0).map((s) => s.text), sent: taken(), scroll: [...document.querySelectorAll('.diff, .plist')].map((el) => Math.round(el.scrollTop)).join(' ') }
     },
     go() { for (const [a, at] of held) { if (turning.has(a)) a.currentTime = clock - turning.get(a); else a.currentTime = at, a.play() } held = []; free?.() },
+    /** Motions that begin go by the page's clock, until this is switched off. */
+    drive(on) {
+      drives = on
+      driven.clear()
+    },
     /** The next press is the second of a double click, so it comes at the time of the first: Monaco takes two within 400 ms for one. */
     again() { now -= 1000 },
     /** An answer that the scene makes outside the page takes real time: the page's clock stands until it is there. */
@@ -366,15 +382,20 @@ export function outline(nodes) {
   return lines.map(({ depth, text, line }) => '  '.repeat(depth) + (line ?? 'text ' + JSON.stringify(text)))
 }
 
+/** The addresses of the servers that this play started, as host:port. */
+const servers = []
+
 /** Adds one record to the folder. A record with a part missing would be like any other such record, so the scene fails instead. */
-async function save(folder, steps, send, step, after = true, end = false, tab = 1) {
+async function save(folder, steps, send, step, after = true, end = false, tab = 1, stands = false) {
   const call = async (expression) => (await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }))?.result?.value
-  const state = await call(`globalThis.__trace?.rest(${after}, ${end})`)
+  const state = await call(`globalThis.__trace?.rest(${after}, ${end}, ${stands})`)
   const { data } = await send('Page.captureScreenshot') ?? {}
   const tree = outline((await send('Accessibility.getFullAXTree'))?.nodes ?? [])
   await call('globalThis.__trace?.go()')
   if (!state || !data || !tree.length) throw new Error(`Not recorded, ${!state ? 'the state' : !data ? 'the picture' : 'the tree'}: ${step}`)
   writeFileSync(join(folder, steps.length + '.png'), Buffer.from(data, 'base64'))
+  // Each play has servers of its own, at ports of their own. Any other port is compared.
+  if (state.sent) state.sent = JSON.parse(servers.reduce((text, host) => text.replace(new RegExp(host.replaceAll('.', '\\.') + '(?!\\d)', 'g'), 'server'), JSON.stringify(state.sent)))
   steps.push({ step, tab, ...state, tree })
   // Written each time: a scene ends with process.exit.
   writeFileSync(join(folder, 'steps.json'), JSON.stringify(steps))
@@ -391,8 +412,9 @@ export const tracePage = (send) => send('Page.addScriptToEvaluateOnNewDocument',
 
 const during = (params) => (params.awaitPromise ? { ...params, expression: `(globalThis.__trace?.during ?? ((x) => x))((0, eval)(${JSON.stringify(params.expression)}))` } : params)
 
-export async function traced(folder, send, currentTab = () => undefined) {
+export async function traced(folder, send, currentTab = () => undefined, server) {
   mkdirSync(folder, { recursive: true })
+  servers.splice(0, Infinity, ...(server ? [server] : []))
   const steps = []
   const tabs = new Map([[null, 1]]), before = new Map()
   await tracePage(send)
@@ -401,38 +423,48 @@ export async function traced(folder, send, currentTab = () => undefined) {
     const session = currentTab() ?? null
     if (!tabs.has(session)) tabs.set(session, tabs.size + 1)
     const tab = tabs.get(session), inTab = (name, args) => send(name, args, session)
-    const record = (step, after = true) => save(folder, steps, inTab, step, after, false, tab)
-    if (together) return inTab(method, during(params))
+    const record = (step, after = true) => save(folder, steps, inTab, step, after, false, tab, together)
     const scripted = method === 'Runtime.evaluate' && SCRIPTED.test(params.expression)
     const step = scripted ? 'script ' + params.expression.trim().replace(/\s+/g, ' ')
       // Folders made for one play (mkdtemp): macOS has them further back than the name is long, Linux has not.
       .replace(/-[A-Za-z0-9]{6}(?=\/)/g, '-<id>').replace(NEW_ID, '<id>').slice(0, 80) : method === 'Page.reload' ? 'reload' : params.key ? 'key ' + params.key : params.type ?? 'text ' + params.text
     if (method === 'Page.captureScreenshot') await record('capture')
-    else if (method === 'Page.reload' && !steps.length) await inTab('Runtime.evaluate', { expression: "sessionStorage.setItem('trace.first', '1')" })
     // What the scene waited for since the last step.
     // A reload too: how far the page before it came depends on the machine, and what that page sends as it goes on that.
     // Keys that a scene presses at once share it: else the second would come after all that the first one does.
-    else if (!params.autoRepeat && (scripted || method === 'Page.reload' || FIRST[method]?.includes(params.type))) {
+    else if (!params.autoRepeat && (scripted || (method === 'Page.reload' && steps.length) || FIRST[method]?.includes(params.type))) {
       if (!before.has(tab)) before.set(tab, record('the wait before ' + step, false).finally(() => before.delete(tab)))
       await before.get(tab)
     }
-    if (params.type === 'mousePressed' && params.clickCount > 1) await inTab('Runtime.evaluate', { expression: 'globalThis.__trace?.again()' })
+    if (!together && params.type === 'mousePressed' && params.clickCount > 1) await inTab('Runtime.evaluate', { expression: 'globalThis.__trace?.again()' })
     const result = await inTab(method, during(params))
     if (scripted || INPUT[method]?.includes(params.type)) await record(step)
     return result
   }
-  /** One step of all that job() does, for what has to come in the middle of a motion: a record brings each motion to its end. The page's
-   *  clock moves only by what the job waits. */
+  /** What job() does has to come in the middle of a motion, and a record brings each motion to its end. So those within it show the page
+   *  as it stands: the clock and each motion move only by what the job waits. */
   cdp.together = async (step, job) => {
-    const session = currentTab() ?? null, tab = tabs.get(session) ?? 1, record = (name, after) => save(folder, steps, (method, args) => send(method, args, session), name, after, false, tab)
-    await record('the wait before ' + step, false)
+    const session = currentTab() ?? null, drive = async (on) => {
+      await send('Animation.setPlaybackRate', { playbackRate: on ? 0 : 1 }, session)
+      await send('Runtime.evaluate', { expression: `globalThis.__trace?.drive(${on})` }, session)
+    }
+    await save(folder, steps, (method, args) => send(method, args, session), 'the wait before ' + step, false, false, tabs.get(session) ?? 1)
+    await drive(true)
     together = true
     const done = await Promise.resolve(job()).finally(() => (together = false))
-    await record(step, true)
+    await drive(false)
+    await save(folder, steps, (method, args) => send(method, args, session), step, true, false, tabs.get(session) ?? 1)
     return done
   }
+  /** The scene begins with the reload that comes next: what the page sent until then is not compared. */
+  cdp.begins = () => send('Runtime.evaluate', { expression: "sessionStorage.setItem('trace.first', '1')" }, currentTab() ?? null)
+  /** A server that the scene started: its port is another in each play. */
+  cdp.server = (host) => void servers.push(host)
   return cdp
 }
+
+/** Longer than the 30 s that a record waits for an answer, the time for the page to come to rest and for the picture. */
+const LAST_MS = 90_000
 
 /** The last record, taken before Chrome goes. A scene ends in process.exit, which waits for nothing: another process does it. */
 export function traceEnd(folder, ws, chrome) {
@@ -440,7 +472,7 @@ export function traceEnd(folder, ws, chrome) {
   const end = () => {
     if (done) return
     done = true
-    try { execFileSync(process.execPath, [import.meta.filename, folder, ws.url], { stdio: ['ignore', 'inherit', 'inherit'], timeout: 30_000 }) } catch {
+    try { execFileSync(process.execPath, [import.meta.filename, folder, ws.url, ...servers], { stdio: ['ignore', 'inherit', 'inherit'], timeout: LAST_MS }) } catch {
       console.error('Error: the end of the scene was not recorded')
       process.on('exit', () => { process.exitCode = 1 })
       process.exitCode = 1
@@ -453,7 +485,8 @@ export function traceEnd(folder, ws, chrome) {
 }
 
 if (import.meta.main) {
-  const [folder, url] = process.argv.slice(2)
+  const [folder, url, ...hosts] = process.argv.slice(2)
+  servers.push(...hosts)
   const ws = new WebSocket(url)
   await new Promise((r, j) => ((ws.onopen = r), (ws.onerror = j)))
   const waits = new Map()

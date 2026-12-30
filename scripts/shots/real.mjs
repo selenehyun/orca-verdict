@@ -393,7 +393,7 @@ await cdp('Page.enable')
 if (process.env.TRACE) {
   const { passing, traced, traceEnd } = await import('./trace.mjs')
   sleep = passing(cdp, sleep)
-  cdp = await traced(process.env.TRACE, cdp, () => sessionId)
+  cdp = await traced(process.env.TRACE, cdp, () => sessionId, new URL(site).host)
   traceEnd(process.env.TRACE, ws, chrome)
 }
 if (process.env.SELECTION_REDUCED || process.argv[5] === 'parts') await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
@@ -4085,6 +4085,7 @@ if (process.argv[5] === 'agent-choice') {
   const redraw = () => ev('window.__on.theme.forEach((f) => f())')
   const key = (type, name, text, code, modifiers = 0) => cdp('Input.dispatchKeyEvent', { type, modifiers, key: text === ' ' ? text : name, code: name, windowsVirtualKeyCode: code, ...(text && type === 'keyDown' ? { text } : {}) })
   const REASON = 'The terminal could not be started', NOT_OPENED = `Codex을(를) 열지 못했어요: ${REASON}`
+  await cdp.begins?.()
   await reload()
 
   // The models of the agent on screen land between the press and its release.
@@ -7787,7 +7788,7 @@ if (process.argv[5] === 'walk-anchor') {
     await sleep(430)
     positions.push(await check(8, 'retry.ts'))
   }
-  // One step for a record (TRACE), which would end each hop before the next and go on until the pointer has faded.
+  // A record (TRACE) would end each hop before the next, and go on until the pointer has faded.
   await (cdp.together?.('three quick hops', rapid) ?? rapid())
   await shot('rapid-cross-file')
   await ev('hideWalkLines()')
@@ -19939,7 +19940,7 @@ if (process.argv[5] === 'restart') {
       await mouse('mousePressed', p[0], p[1], 2); await mouse('mouseReleased', p[0], p[1], 2, 0)
     }
   }
-  // One step for a record (TRACE): it would bring the sweep to its end before the first press.
+  // A record (TRACE) would bring the sweep to its end before the first press.
   await (cdp.together?.(`the ${how} in the sweep`, inSweep) ?? inSweep())
   const shot = async (suffix) => { if (process.env.SHOT) { const s = await cdp('Page.captureScreenshot'); (await import('node:fs')).writeFileSync(process.env.SHOT.replace(/\.png$/, `-${suffix}.png`), Buffer.from(s.data, 'base64')) } }
   await sleep(150); await shot('during')
