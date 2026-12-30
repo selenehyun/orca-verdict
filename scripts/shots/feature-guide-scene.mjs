@@ -236,7 +236,7 @@ export async function scene({ ev, cdp, click, drag, mouse, key, sleep, MOD, OUT,
   assert.equal(await ev(`(() => {
     const r = document.querySelector('${card}').getBoundingClientRect()
     return r.left >= 12 && r.right <= innerWidth - 12 && r.top >= 0 && r.bottom <= innerHeight &&
-      ![...document.querySelectorAll('.changed-behavior-inline,.reach-note,.line-note')].some(el => {
+      ![...document.querySelectorAll('.changed-behavior-inline,.behavior-under,.reach-note,.line-note')].some(el => {
         const label = el.getBoundingClientRect()
         return label.width && label.height && label.left < r.right && label.right > r.left && label.top < r.bottom && label.bottom > r.top
       })

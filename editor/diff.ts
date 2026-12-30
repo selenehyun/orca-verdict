@@ -5,7 +5,7 @@ import { needsDecision, orderFindings } from '../src/decisions'
 import { buildSides, findingLines, foldAround, hunkChanges, hunkOf, hunkRanges, modelLine, sameShared, type Sides, placeLine, splitAnchor, splitTwins, zoneAnchors } from '../src/diff-model'
 import { agentQuestionError, latestAgentAnswer, turnOf, waitingForAgent } from '../src/panel-model'
 import * as monaco from '../vendor/monaco/monaco.js'
-import { behaviorId, btn, composerReturns, failNote, focusAnchor, focusSoon, type Composer, type HubHost } from './github'
+import { behaviorId, btn, composerReturns, failNote, focusAnchor, focusSoon, type BehaviorPlace, type Composer, type HubHost } from './github'
 import { anchorLine, type DiffSide, dragLines, type LineAnchor, oldAnchor, rangeAnchor, showsAnchor } from '../src/gh-model'
 import { type Action, ariaKey, keyOf, keyStamp, locale, mac, t, withKey } from '../src/i18n'
 import { quoteOf, selectionBase, selectionChanged, selectionHead } from '../src/cursor/interact'
@@ -30,6 +30,8 @@ import { apart, apartByKey, broke, drawAnew, drawSlot, drawTogether, dropSlot } 
 import type { ReactElement } from './ui'
 import { createElement as jsx } from '../vendor/react/react.js'
 import { SelectionMarks, SelectionTools } from './line-tools'
+import { BehaviorLine } from './behavior-line'
+import { removedLine } from './symbols'
 
 type Child = Node | string | false | undefined | null
 export function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string, string | boolean | undefined> = {}, ...children: Child[]) {
@@ -91,7 +93,8 @@ export type Section = {
   /** The room on the original side for each of those between shared lines, by the original line it is under. */
   besides: Map<number, { card: CardZone; zone: monaco.editor.IViewZone; id: string }>
   deco?: { original: monaco.editor.IEditorDecorationsCollection; modified: monaco.editor.IEditorDecorationsCollection }
-  behaviorWidgets?: { widgets: { editor: monaco.editor.ICodeEditor; widget: monaco.editor.IContentWidget }[]; key: string }
+  behaviorWidgets?: { widgets: { update(occupied: DOMRect[]): void; dispose(): void }[]; key: string }
+  behaviorRows?: Set<string>
   marks?: { editor: monaco.editor.ICodeEditor; widget: monaco.editor.IGlyphMarginWidget }[]
   selectionTools?: (() => void)[]
   /** The moved code it shows (moved.tsx), and what that was drawn for. */
@@ -149,9 +152,53 @@ export function lineHeight() {
   return Math.round(height < 8 ? height * (typography.fontSize ?? 13) : height)
 }
 
+/** Existing card anchors keep a deferred row on the correct side of a split diff. */
+export const hasBehaviorRow = (place: BehaviorPlace) => sections.get(place.path)?.behaviorRows?.has(behaviorId(place)) === true
+
+let behaviorFrame = 0
+let hasBehaviorWidgets = false
+const rowChanges = new Map<Section, Set<string>>()
+export function clearBehaviorRows() {
+  rowChanges.clear()
+  for (const s of sections.values()) s.behaviorRows?.clear()
+}
+export function updateBehaviorPositions() {
+  if (!hasBehaviorWidgets) return
+  behaviorFrame ||= requestAnimationFrame(() => {
+    behaviorFrame = 0
+    const occupied = [...document.querySelectorAll('.ac:is(.lbl, .go, .ac-answer):not([hidden]), .ac-cap.in, .ac-det.in, .ac-selection:not([hidden]), .moved-title, .gh-sel, .feature-guide')]
+      .filter((el) => el.checkVisibility({ visibilityProperty: true, opacityProperty: true }))
+      .map((el) => el.getBoundingClientRect()).filter((box) => box.height > 0)
+    for (const s of sections.values()) for (const widget of s.behaviorWidgets?.widgets ?? []) widget.update(occupied)
+    if (rowChanges.size) {
+      for (const [s, rows] of rowChanges) s.behaviorRows = rows
+      rowChanges.clear()
+      render()
+    }
+    yieldNote()
+  })
+}
+
+function rowWanted(s: Section, editor: monaco.editor.ICodeEditor, line: number, id: string, wants: boolean, open: boolean) {
+  const rows = rowChanges.get(s) ?? new Set(s.behaviorRows)
+  if (rows.has(id) === wants) return
+  const viewport = diffEl.getBoundingClientRect()
+  const y = s.track.getBoundingClientRect().top
+  const bottom = Math.min(viewport.bottom, innerHeight)
+  // The reading anchor is one row before the first visible line. Its trailing space must wait too.
+  const following = Math.min(line + 1, editor.getModel()!.getLineCount())
+  const onScreen = y + editor.getTopForLineNumber(line) < bottom &&
+    y + editor.getBottomForLineNumber(following, true) > viewport.top
+  if (!open && onScreen) return
+  if (wants) rows.add(id)
+  else rows.delete(id)
+  rowChanges.set(s, rows)
+}
+
 export function refreshBehaviorWidgets() {
   const focused = document.activeElement?.closest<HTMLElement>('.changed-behavior-inline')?.dataset.anchor
   const places = changedPlaces()
+  hasBehaviorWidgets = places.length > 0
   showForms()
   showGaps()
   showMoves()
@@ -159,44 +206,104 @@ export function refreshBehaviorWidgets() {
     const selected = pickedBehavior?.path === path ? pickedBehavior : undefined
     const entries = places.filter((p) => p.path === path)
     if (!entries.length && !s.behaviorWidgets) continue
-    const key = JSON.stringify([selected ?? null, entries, s.split])
+    const key = JSON.stringify([selected ?? null, entries, s.split, locale(), s.host.hidden])
     if (s.behaviorWidgets?.key === key) continue
-    for (const { editor, widget } of s.behaviorWidgets?.widgets ?? []) editor.removeContentWidget(widget)
+    const ids = new Set(entries.map(behaviorId))
+    for (const id of s.behaviorRows ?? []) if (!ids.has(id)) s.behaviorRows!.delete(id)
+    for (const widget of s.behaviorWidgets?.widgets ?? []) widget.dispose()
     const widgets: NonNullable<Section['behaviorWidgets']>['widgets'] = []
     s.behaviorWidgets = { widgets, key }
     const raw = review?.files.find((f) => f.path === path)
-    if (!s.editor || !s.models || !raw) continue
+    if (!s.editor || !s.models || !raw || s.host.hidden) continue
     const file = shownFile(raw)
-    for (const place of entries) {
-      const side = place.side === 'old' ? 'LEFT' : 'RIGHT'
-      const original = s.split ? oldAnchor(file, side, place.line) : undefined
+    for (const entry of entries) {
+      const side = entry.side === 'old' ? 'LEFT' : 'RIGHT'
+      const old = oldAnchor(file, side, entry.line)
+      const original = s.split ? old : undefined
+      const deleted = !s.split && old !== undefined && fileStatus(file) !== 'deleted'
       const editor = original ? s.editor.getOriginalEditor() : s.editor.getModifiedEditor()
-      const lineNumber = original ?? anchorLine(file, side, place.line)
-      if (!lineNumber) continue
-      const column = (original ? s.models.original : s.models.modified).getLineContent(lineNumber).length + 1
-      const open = selected?.line === place.line && selected.side === place.side
-      // Unified deletions sit in Monaco's own zone. Use the same adjacent anchor as GitHub left-side threads.
-      const prefix = side === 'LEFT' && !original ? `−L${place.line} · ` : ''
-      const label = h('span', {}, open ? '…' : prefix + place.text)
-      const note = button(label, { class: 'changed-behavior-inline', title: prefix + place.text,
-        // 24px to press, centred on a line that is often lower.
-        style: `margin-top: ${(lineHeight() - 24) / 2}px`,
-        'aria-label': prefix + place.text, 'data-anchor': behaviorId(place), 'aria-expanded': String(open), 'data-side': place.side, 'data-line': String(place.line) }, () => focusBehavior(place))
-      note.addEventListener('mousedown', (event) => event.stopPropagation())
-      const widget = {
-        getId: () => `behavior-${place.side}-${place.line}`, getDomNode: () => note,
-        getPosition: () => {
-          const position = { lineNumber, column }
-          const at = editor.getScrolledVisiblePosition(position)
-          const available = (editor.getDomNode()?.clientWidth ?? 0) - (at?.left ?? 0) - 15
-          label.style.maxWidth = `${Math.max(0, available)}px` // Monaco sets its own on the button
-          return at && available >= 24 ? { position, preference: [0] } : null
+      const line = original ?? anchorLine(file, side, entry.line)
+      if (!line) continue
+      const id = behaviorId(entry)
+      const open = selected?.line === entry.line && selected.side === entry.side
+      const place = { ...entry, open }
+      const node = h('div', { class: deleted ? 'behavior-deleted-inline' : 'behavior-line-widget', style: `margin-top: ${(lineHeight() - 24) / 2}px` })
+      drawSlot(node, jsx(BehaviorLine, { id, place, deleted, activate: () => focusBehavior(place) }))
+      const label = (deleted ? `−L${entry.line} · ` : '') + t('behavior.title')
+      let pos: monaco.editor.IContentWidgetPosition | null = null
+      let wrappedEnd: { width: number; offset: number } | undefined
+      const widget = { getId: () => id, getDomNode: () => node, getPosition: () => pos }
+      if (!deleted) editor.addContentWidget(widget)
+      const update = (occupied: DOMRect[]) => {
+        const model = editor.getModel()
+        const pane = editor.getDomNode()
+        if (!model || !pane || s.host.hidden || line > model.getLineCount()) return
+        const column = model.getLineMaxColumn(line)
+        const point = { lineNumber: line, column }
+        const at = editor.getScrolledVisiblePosition(point)
+        const lay = editor.getLayoutInfo()
+        const box = pane.getBoundingClientRect()
+        const text = deleted ? s.models!.original.getLineContent(old!) : model.getLineContent(line)
+        const font = editor.getOption(monaco.editor.EditorOption.fontInfo)
+        ctx2d.font = `${font.fontWeight} ${font.fontSize}px ${font.fontFamily}`
+        const measured = ctx2d.measureText(text.replace(/\t/g, '    ')).width
+        const scrolled = editor.getScrollLeft()
+        const offset = at && at.left + scrolled - lay.contentLeft
+        const wrapped = !deleted && editor.getTopForPosition(line, column) > editor.getTopForLineNumber(line)
+        if (wrapped && offset !== null && offset >= 0) wrappedEnd = { width: lay.contentWidth, offset }
+        if (wrapped && wrappedEnd?.width !== lay.contentWidth) return
+        let left = lay.contentLeft + (wrapped ? wrappedEnd!.offset : !deleted && offset !== null && offset >= 0 ? offset : measured) - scrolled
+        let top = box.top + (at?.top ?? 0)
+        let row: HTMLElement | undefined
+        if (deleted) {
+          const candidates = [...pane.querySelectorAll<HTMLElement>('.line-delete > .view-line')].reverse()
+          // The hidden original editor can briefly have different geometry while the zones redraw.
+          const plain = (value: string) => value.replace(/\s+/g, ' ').trim()
+          const exact = candidates.filter((el) => plain(el.textContent ?? '') === plain(text))
+          row = exact.length === 1 ? exact[0] : candidates.find((el) => {
+            const bounds = el.getBoundingClientRect()
+            return removedLine(el, bounds.top + bounds.height / 2)?.line === entry.line
+          })
+          if (row) {
+            const range = document.createRange()
+            range.selectNodeContents(row)
+            left = range.getBoundingClientRect().right - box.left
+            top = row.getBoundingClientRect().top
+          }
+        }
+        ctx2d.font = `11px ${getComputedStyle(document.body).getPropertyValue('--orca-font-sans')}`
+        const width = Math.max(24, ctx2d.measureText(label).width + 4)
+        const start = box.left + left + 8
+        const overlaps = occupied.some((b) => b.right > start && b.left < start + width && b.bottom > top && b.top < top + lineHeight())
+        const hasRoom = left >= lay.contentLeft &&
+          left + 8 + width <= lay.contentLeft + lay.contentWidth - lay.verticalScrollbarWidth && !overlaps
+        rowWanted(s, editor, line, id, !open && !hasRoom, open)
+        const show = hasRoom && !s.behaviorRows?.has(id) && (!deleted || !!row)
+        if (deleted) {
+          if (!show || !row?.parentElement) node.remove()
+          else {
+            const zone = row.parentElement
+            node.style.left = `${start - zone.getBoundingClientRect().left - 8}px`
+            node.style.top = row.style.top
+            zone.removeAttribute('aria-hidden')
+            for (const line of zone.querySelectorAll('.view-line')) line.setAttribute('aria-hidden', 'true')
+            if (node.parentElement !== zone) zone.append(node)
+          }
+        } else {
+          if (show !== !!pos) {
+            pos = show ? { position: point, preference: [monaco.editor.ContentWidgetPositionPreference.EXACT] } : null
+            editor.layoutContentWidget(widget)
+          }
         }
       }
-      widgets.push({ editor, widget })
-      editor.addContentWidget(widget)
+      widgets.push({ update, dispose: () => {
+        if (!deleted) editor.removeContentWidget(widget)
+        node.remove()
+        dropSlot(node)
+      } })
     }
   }
+  updateBehaviorPositions()
   if (focused && document.activeElement === document.body) focusAnchor(focused)
   drawReach()
   seekReach()
@@ -485,6 +592,7 @@ function sectionSig(file: ReviewFile, r: Review, fixed: Set<string>, news: Set<s
     file.previousPath, r.repo?.base, r.repo?.mergeBase, r.github?.baseSha, r.github?.mergeBase,
     explanationMarks, selectionHead(r), r.selectionExplanations?.filter((x) => x.path === file.path),
     pickedBehavior?.path === file.path ? pickedBehavior : null,
+    [...(sections.get(file.path)?.behaviorRows ?? [])],
     split,
     narrow,
     focusMode,
@@ -692,7 +800,7 @@ function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>
     ed.getOriginalEditor().onDidContentSizeChange(fit)
     mod.onDidContentSizeChange(fit)
     const positionBehavior = () => {
-      for (const { editor, widget } of s.behaviorWidgets?.widgets ?? []) editor.layoutContentWidget(widget)
+      updateBehaviorPositions()
       placeColumns(s)
       fitBehaviorBox(s)
     }
@@ -947,7 +1055,10 @@ function commentWidget(s: Section, path: string, ed: monaco.editor.ICodeEditor, 
   let release: (() => void) | undefined
   let opened = 0
   const hide = () => {
-    if (shown) ed.removeContentWidget(widget)
+    if (shown) {
+      ed.removeContentWidget(widget)
+      updateBehaviorPositions()
+    }
     shown = false
     dropSlot(node)
     if (buttonsEd === ed) drawButtons = undefined
@@ -1073,6 +1184,7 @@ function commentWidget(s: Section, path: string, ed: monaco.editor.ICodeEditor, 
     pos = { position: { lineNumber: end, column: ed.getModel()?.getLineMaxColumn(end) ?? 1 }, preference: [monaco.editor.ContentWidgetPositionPreference.EXACT] }
     if (shown) ed.layoutContentWidget(widget)
     else (ed.addContentWidget(widget), (shown = true))
+    updateBehaviorPositions()
     if (before) previous!.setPosition(before)
   })
 }
@@ -1653,7 +1765,7 @@ function placeZones(s: Section, path: string, r: Review) {
     : undefined
   type Cards = Map<number, ReactElement[]>
   const add = (to: Cards, line: number, ...cards: ReactElement[]) => to.set(line, [...(to.get(line) ?? []), ...cards])
-  const [byLine, inline, underOld, beingWritten, placed]: Cards[] = [new Map(), new Map(), new Map(), new Map(), new Map()]
+  const [byLine, inline, underOld, beingWritten, placed, underDeleted]: Cards[] = [new Map(), new Map(), new Map(), new Map(), new Map(), new Map()]
   const from = new Map<number, number>()
   for (const { id, afterLine } of zoneAnchors(s.sides, findings)) {
     const f = findings.find((f) => f.id === id)!
@@ -1669,8 +1781,9 @@ function placeZones(s: Section, path: string, r: Review) {
   const ghFile = r.files.find((f) => f.path === path)
   requestAnimationFrame(() => fitBehaviorBox(s))
   if (ghFile)
-    for (const z of [...historyZone(ghFile), ...hub.zones(ghFile)])
-      if (z.oldLine && s.split) add(underOld, z.oldLine, z.node)
+    for (const z of [...historyZone(ghFile), ...hub.zones(ghFile, s.split)])
+      if ('afterDeleted' in z && z.afterDeleted) add(underDeleted, z.afterLine, z.node)
+      else if (z.oldLine && s.split) add(underOld, z.oldLine, z.node)
       else if (z.own && s.split) add(beingWritten, z.afterLine, z.node)
       else add(byLine, z.afterLine, z.node)
   for (const [line, cards] of byLine) add(placed, s.split ? splitAnchor(s.sides, line) : line, ...cards)
@@ -1701,7 +1814,7 @@ function placeZones(s: Section, path: string, r: Review) {
   })
   let zones: ReturnType<typeof draw>[] = []
   // Drawn while the zones before them are still on the page: a thread open at full width leaves a card as high as that one.
-  drawTogether(() => { zones = [underOld, inline, placed].map(draw) })
+  drawTogether(() => { zones = [underOld, inline, placed, underDeleted].map(draw) })
   s.broken = zones.flat().some(({ inner }) => cardsIn.get(inner)!.some(broke))
   const drawn = (at: typeof zones[number]) => at.map(({ line, inner }) => {
     // The waiting row replaces the question card while neighboring threads can still fold.
@@ -1709,7 +1822,7 @@ function placeZones(s: Section, path: string, r: Review) {
     if (sendingCard) sendingCard.style.setProperty('--finding-card-sending-height', `${sendingHeight}px`)
     return { line, inner, sort: [...inner.children].map((e) => e.className).join(), guess: inner.childElementCount * 40 }
   })
-  const [onOld, beside, under] = zones.map(drawn) as [ReturnType<typeof drawn>, ReturnType<typeof drawn>, ReturnType<typeof drawn>]
+  const [onOld, beside, under, afterDeleted] = zones.map(drawn) as [ReturnType<typeof drawn>, ReturnType<typeof drawn>, ReturnType<typeof drawn>, ReturnType<typeof drawn>]
   const cur = current()
   const lay = mod.getLayoutInfo()
   const ranged = cur && (cur.endLine ?? cur.line) > cur.line
@@ -1763,13 +1876,15 @@ function placeZones(s: Section, path: string, r: Review) {
       s.inline.set(afterLine, card.zone)
       s.zones.push(card.id)
     }
-    for (const { line: afterLine, inner, sort, guess } of under) {
+    for (const { line: afterLine, inner, sort, guess } of [...under, ...afterDeleted]) {
       const key = `${path}:${s.split}:${afterLine}:${sort}`
       // Unified: the evidence lines' left edge runs on down the margin into the open card's rail.
       const margin = !s.split && inner.firstElementChild?.id === cardId ? link(ranged ? 11 : 30) : undefined
       const card = addZone(mod, acc, afterLine, inner, zoneHeights.get(key) ?? guess, (px) => (zoneHeights.set(key, px), layTwins(s)),
         // The history goes over the numbers where the window is narrow: Monaco's own zones end at the code.
-        { layer: s.split || inner.querySelector('.line-history') ? s.layer : undefined, margin, ordinal: 1, from: from.get(afterLine), preceding: () => s.inline.get(afterLine)?.heightInPx ?? 0 })
+        // Monaco aligns ordinal 10001 after a Unified deleted block (see monaco-view-zones.patch).
+        { layer: s.split || inner.querySelector('.line-history, .behavior-under') ? s.layer : undefined, margin,
+          ordinal: afterDeleted.some((z) => z.inner === inner) ? 10001 : 1, from: from.get(afterLine), preceding: () => s.inline.get(afterLine)?.heightInPx ?? 0 })
       s.cardZones.push(card)
       added.push(card)
       s.zones.push(card.id)
@@ -2065,6 +2180,7 @@ export function wireDiff() {
   diffEl.addEventListener('scroll', () => {
     for (const s of sections.values()) syncScroll(s)
     readingOrder.followScroll()
+    updateBehaviorPositions()
   }, { passive: true })
   // From a covered button (a redraw gives the focus back without a scroll) the browser takes the next one for already in view.
   addEventListener('keydown', (e) => {

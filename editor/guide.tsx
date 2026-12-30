@@ -8,6 +8,7 @@ import { frame, frameRequest, onFrame } from './pending'
 import { drawSlot } from './review-root'
 
 export function mountGuide(slot: HTMLElement, host: {
+  overlaysChanged(): void
   target(): HTMLElement | null
   diff: HTMLElement
   scope(): string
@@ -79,7 +80,7 @@ export function mountGuide(slot: HTMLElement, host: {
   function sideFor(id: FeatureGuide, rect: DOMRect): 'above' | 'below' | undefined {
     const width = Math.min(320, innerWidth - 24)
     const left = Math.max(12, Math.min(rect.left, innerWidth - width - 12))
-    const labels = Array.from(host.diff.querySelectorAll('.changed-behavior-inline, .reach-note, .line-note'))
+    const labels = Array.from(host.diff.querySelectorAll('.changed-behavior-inline, .behavior-under, .reach-note, .line-note'))
       .map((el) => el.getBoundingClientRect())
       .filter((r) => r.height && r.width && r.left < left + width && r.right > left)
     // Leave room for the longest localized card and all line labels in its column.
@@ -92,7 +93,10 @@ export function mountGuide(slot: HTMLElement, host: {
   }
   function show(rect?: DOMRect, content?: { title: string; text: string }, side?: 'above' | 'below') {
     const next = step && nextStep(step)
-    if (rect || shown) drawSlot(slot, rect ? <GuideCard rect={rect} close={close} {...content} step={step || undefined} next={next ? advance : undefined} side={side} feature={active?.id} /> : null)
+    if (rect || shown) {
+      drawSlot(slot, rect ? <GuideCard rect={rect} close={close} {...content} step={step || undefined} next={next ? advance : undefined} side={side} feature={active?.id} /> : null)
+      host.overlaysChanged()
+    }
     shown = !!rect
     const id = active?.id ?? (step ? String(step) : 'map')
     if (shown && said !== id) {
