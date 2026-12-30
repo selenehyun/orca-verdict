@@ -13,7 +13,7 @@ import { allDrawn, cancelAnswerJump, endRestore, foldFile, openFileSection, visi
 import { checksOf, delta, diffText, live, pendingAgentRequests, scrollToCurrent, walk } from './walk'
 import { deferFindingCardRedraw, earlierOpen, openSuggestions } from './cards'
 import { findingCard } from './finding-card'
-import { fileHead, noLines, underHead, type FileView } from './file-head'
+import { drawHead, noLines, underHead, type FileView } from './file-head'
 import { hasPreview, mountPreview, previewReview, previewsFile, removePreview, showFileCode, showFilePreview } from './preview'
 import { formLook, hiddenIn, holdForms, keptForm, onlyForm, openNew, openRows, rowsIn, shownFile, showForms, spacesSeen, standIns } from './forms'
 import { gapDragActive, type GapRows, gapSig, type Look, lookOf, openedFile, openedLines, refitGapDrag, showGaps } from './gaps'
@@ -25,7 +25,8 @@ import { hasHistory, HISTORY, historySig, historyZone, keepHistoryScroll, openHi
 import { noteHistory, noteLine, noteRemoved, yieldNote } from './line-note'
 import { noteCard } from './note'
 import { drawReach, seekReach, wireReach } from './reach'
-import { drawIn, drawOver, dropDraw, type ReactElement } from './ui'
+import { apart, apartByKey, broke, drawAnew, drawSlot, drawTogether, dropSlot } from './review-root'
+import { drawIn, dropDraw, type ReactElement } from './ui'
 import { createElement as jsx } from '../vendor/react/react.js'
 import { SelectionMarks, SelectionTools } from './line-tools'
 
@@ -76,6 +77,8 @@ export type Section = {
   key: string
   zones: string[]
   cardZones: Added[]
+  /** One of its cards threw: it is drawn again on the next draw. */
+  broken?: boolean
   /** Split view: the empty zones on the original side that keep each card's place there. Monaco's diff editor
    *  lines the two sides up itself, counting these zones and wrapped lines; padding of our own on top made it
    *  pad back, and the space grew with every layout (a file thousands of pixels tall, mostly blank). */
@@ -225,7 +228,8 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string, fi
   const news = new Set(changes.answered)
   if (returning) undrawn.clear()
   const room = splitRoom() // once: asked again after each file, it lays out all files again
-  files.forEach((file, i) => {
+  const around: (() => void)[] = [] // the heads, and what stands above the code or in its place
+  const code = files.map((file, i) => {
     let s = sections.get(file.path)
     if (!s) {
       s = { section: h('section', { class: 'file', 'aria-label': file.path }), head: h('header', { class: 'file-head', 'data-anchor': `code-file.${file.path}` }), track: h('div', { class: 'track' }), host: h('div', { class: 'host' }), loose: h('div', { class: 'loose' }), top: h('div', { class: 'gh-top' }), layer: h('div', { class: 'zone-layer' }), sides: buildSides(file), key: '', zones: [], cardZones: [], twins: [], mates: [], inline: new Map(), besides: new Map(), split: false }
@@ -248,10 +252,9 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string, fi
     }
     const canPreview = !away && hasPreview(file.path)
     const preview = canPreview && previewsFile(file.path)
-    s.drawHead = () => drawOver(s.head, fileHead(r, file, collapsed, away, marks, canPreview ? {
+    s.drawHead = () => drawHead(s.head, r, file, collapsed, away, marks, canPreview ? {
       view: preview ? 'preview' : 'code', choose: (view) => switchFileView(file.path, view),
-    } : undefined, s.formDiffNote))
-    s.drawHead()
+    } : undefined, s.formDiffNote)
     // A file GitHub gave no lines for (binary, no patch, a pure rename) says so instead of an empty editor.
     const cards = () => [...findings.map(findingCard), ...r.notes.filter((n) => n.file === file.path).map(noteCard)]
     const note = away ? t('section.outside') : file.note && file.note !== 'rebuilt' && file.note !== 'emptied' && !file.hunks?.length ? t(`file.note.${file.note}`) : undefined
@@ -263,41 +266,52 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string, fi
       s.preview = undefined
     }
     const pictures = !collapsed && !away && screensShown(r, file.path)
-    drawIn(s.top, collapsed ? null : underHead(pictures ? file.path : undefined, hub.fileThreads(file.path)))
-    drawIn(s.loose, collapsed || showPreview ? null
-      : note ? [!pictures && noLines(note), ...cards()]
-      : !file.hunks ? [noLines(), ...cards()] : null)
-    if ((away || (note && (file.note === 'binary' || file.note === 'renamed'))) && s.cardZones.length) {
-      dropCardZones(s)
-      s.sig = undefined
-    }
-    if (!collapsed && !showPreview && file.hunks && !note) {
-      if (first && !s.editor) {
-        undrawn.add(file.path)
-        s.tall = first[r.files.indexOf(file)]
-        s.track.style.height = `${s.tall ?? s.sides.newNos.length * lineHeight()}px`
+    around.push(() => {
+      s.drawHead!()
+      drawSlot(s.top, collapsed ? null : underHead(pictures ? file.path : undefined, hub.fileThreads(file.path)))
+      drawAnew(s.loose, collapsed || showPreview ? null
+        : note ? apart([!pictures && noLines(note), ...cards()])
+        : !file.hunks ? apart([noLines(), ...cards()]) : null)
+    })
+    return () => {
+      if ((away || (note && (file.note === 'binary' || file.note === 'renamed'))) && s.cardZones.length) {
+        dropCardZones(s)
+        s.sig = undefined
       }
-      if (!undrawn.has(file.path)) drawFile(s, file, r, fixed, news, returning, room)
+      if (!collapsed && !showPreview && file.hunks && !note) {
+        if (first && !s.editor) {
+          undrawn.add(file.path)
+          s.tall = first[r.files.indexOf(file)]
+          s.track.style.height = `${s.tall ?? s.sides.newNos.length * lineHeight()}px`
+        }
+        if (!undrawn.has(file.path)) drawFile(s, file, r, fixed, news, returning, room)
+      }
     }
   })
-  for (const [path, s] of sections)
-    if (!files.some((f) => f.path === path)) {
-      removePreview(s.preview)
-      dropCardZones(s)
-      dropDraw(s.top)
-      dropDraw(s.loose)
-      dropDraw(s.head)
-      // Retire the pending comparison and the React tools before disposing their editor.
-      clearTimeout(s.formDiffTimer)
-      for (const clear of s.selectionTools ?? []) clear()
-      clearMarks(s)
-      s.editor?.dispose()
-      s.models?.original.dispose()
-      s.models?.modified.dispose()
-      s.section.remove()
-      sections.delete(path)
-      undrawn.delete(path)
-    }
+  drawTogether(() => around.forEach((draw) => {
+    try { draw() } catch (e) { reportError(e) } // as in drawFile: what is called outside React here has no slot to catch it
+  }))
+  for (const draw of code) draw()
+  drawTogether(() => {
+    for (const [path, s] of sections)
+      if (!files.some((f) => f.path === path)) {
+        removePreview(s.preview)
+        dropCardZones(s)
+        dropSlot(s.top)
+        dropSlot(s.loose)
+        dropSlot(s.head)
+        // Retire the pending comparison and the React tools before disposing their editor.
+        clearTimeout(s.formDiffTimer)
+        for (const clear of s.selectionTools ?? []) clear()
+        clearMarks(s)
+        s.editor?.dispose()
+        s.models?.original.dispose()
+        s.models?.modified.dispose()
+        s.section.remove()
+        sections.delete(path)
+        undrawn.delete(path)
+      }
+  })
   refreshBehaviorWidgets()
   if (keyed && keyed.at !== currentId) setKeyed()
   if (backToLine && hub.box() !== backToLine.box) { // closed, or another one took its place
@@ -335,7 +349,7 @@ function drawFile(s: Section, file: ReviewFile, r: Review, fixed: Set<string>, n
   const narrow = room && prefersSplit(file.path) && !split
   const sig = sectionSig(file, r, fixed, news, split, narrow)
   const gapsSig = JSON.stringify(gapSig(file))
-  if (s.sig !== sig || s.gapsSig !== gapsSig || !s.editor || s.drawn !== file.hunks || s.syntaxContent !== file.content) {
+  if (s.broken || s.sig !== sig || s.gapsSig !== gapsSig || !s.editor || s.drawn !== file.hunks || s.syntaxContent !== file.content) {
     // Monaco replaces the zones with the cards inside them, which would cancel pointer capture.
     if (deferFindingCardRedraw(s.host, r)) return
     const made = !s.editor
@@ -371,7 +385,7 @@ function redrawOne(path: string) {
   if (!s || !file) return
   if (undrawn.delete(path) && !undrawn.size) window.setTimeout(allDrawn)
   const changes = delta()
-  drawIn(s.top, underHead(screensShown(review!, path) ? path : undefined, hub.fileThreads(path))) // a box goes there while its line is hidden
+  drawSlot(s.top, underHead(screensShown(review!, path) ? path : undefined, hub.fileThreads(path))) // a box goes there while its line is hidden
   drawFile(s, file, review!, new Set(changes.fixed), new Set(changes.answered))
   refreshBehaviorWidgets()
 }
@@ -1553,11 +1567,18 @@ function fitBehaviorBox(s: Section) {
 }
 
 function dropCardZones(s: Section, kept?: Set<HTMLElement>) {
-  for (const card of s.cardZones) card.dispose(kept?.has(card.inner))
+  drawTogether(() => {
+    for (const { inner, dispose } of s.cardZones) {
+      dispose()
+      if (!kept?.has(inner)) dropSlot(inner)
+    }
+  })
   s.cardZones = []
 }
 /** What each .zone-inner was drawn with. */
 const cardsIn = new WeakMap<HTMLElement, ReactElement[]>()
+/** Its cards that are on the page, one element each. */
+const standing = (inner: HTMLElement) => cardsIn.get(inner)!.filter((x) => !broke(x))
 
 /** Cards and notes as view zones under their line, in the modified editor. */
 function placeZones(s: Section, path: string, r: Review) {
@@ -1602,27 +1623,33 @@ function placeZones(s: Section, path: string, r: Review) {
   // part: then the one with the focus keeps its place on the page, or else the first.
   const had = new Map(keepCards ? s.cardZones.map(({ inner }) => {
     const on = [...inner.children].findIndex((el) => el.contains(document.activeElement))
-    return [cardsIn.get(inner)![Math.max(0, on)]?.key, inner]
+    return [standing(inner)[Math.max(0, on)]?.key, inner]
   }) : [])
   const kept = new Set<HTMLElement>()
-  // Drawn while the zones before them are still on the page: a thread open at full width leaves a card as high as that one.
-  const drawn = (at: Cards) => [...at].map(([line, cards]) => {
+  const draw = (at: Cards) => [...at].map(([line, cards]) => {
     cards.sort((a, b) => first(b) - first(a))
     const own = cards.flatMap((x) => had.get(x.key) ?? [])
     const same = own.find((x) => x.contains(document.activeElement)) ?? own[0]
     const inner = same ?? h('div', { class: 'zone-inner' })
     if (same) kept.add(same), setReach(same, true)
     // React leaves alone what is drawn with the very element it had. Not when the cards have something new to show.
-    const were = same && sameCards ? cardsIn.get(same)! : []
+    const were = same && sameCards ? standing(same) : []
     cards = cards.map((x) => were.find(({ key }) => key === x.key) ?? x)
     cardsIn.set(inner, cards)
-    drawOver(inner, cards)
+    drawSlot(inner, apartByKey(cards))
+    return { line, inner }
+  })
+  let zones: ReturnType<typeof draw>[] = []
+  // Drawn while the zones before them are still on the page: a thread open at full width leaves a card as high as that one.
+  drawTogether(() => { zones = [underOld, inline, placed].map(draw) })
+  s.broken = zones.flat().some(({ inner }) => cardsIn.get(inner)!.some(broke))
+  const drawn = (at: typeof zones[number]) => at.map(({ line, inner }) => {
     // The waiting row replaces the question card while neighboring threads can still fold.
     const sendingCard = sendingHeight && [...inner.children].find((el): el is HTMLElement => el instanceof HTMLElement && el.id === cardId)
     if (sendingCard) sendingCard.style.setProperty('--finding-card-sending-height', `${sendingHeight}px`)
     return { line, inner, sort: [...inner.children].map((e) => e.className).join(), guess: inner.childElementCount * 40 }
   })
-  const [onOld, beside, under] = [underOld, inline, placed].map(drawn) as [ReturnType<typeof drawn>, ReturnType<typeof drawn>, ReturnType<typeof drawn>]
+  const [onOld, beside, under] = zones.map(drawn) as [ReturnType<typeof drawn>, ReturnType<typeof drawn>, ReturnType<typeof drawn>]
   const cur = current()
   const lay = mod.getLayoutInfo()
   const ranged = cur && (cur.endLine ?? cur.line) > cur.line
@@ -1790,7 +1817,7 @@ export function cutCards(s: Section, cards: CardZone[], px: number) {
   layTwins(s)
 }
 
-type Added = { id: string; ed: monaco.editor.ICodeEditor; zone: CardZone; inner: HTMLElement; measured?: (px: number) => void; dispose(keep?: boolean): void }
+type Added = { id: string; ed: monaco.editor.ICodeEditor; zone: CardZone; inner: HTMLElement; measured?: (px: number) => void; dispose(): void }
 /** Gives new zones their real height before the page is drawn: one too short for a frame loses its place. All in one pass, as each
  *  read after a write is a layout of its own. A hidden file's zones keep their guess until the file is shown. */
 export function measureZones(acc: monaco.editor.IViewZoneChangeAccessor, added: Added[]) {
@@ -1859,10 +1886,9 @@ export function addZone(
     else resize()
   })))
   observer.observe(inner)
-  return { id, ed, zone, inner, measured, dispose: (keep) => {
+  return { id, ed, zone, inner, measured, dispose: () => {
     retired.abort()
     observer.disconnect()
-    if (!keep) dropDraw(inner)
   } }
 }
 

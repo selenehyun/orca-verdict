@@ -65,6 +65,11 @@ if (mode === 'picture-diff') {
   if (sessionStorage.getItem('shared-picture')) for (const name of ['same', 'retry'])
     files.push({ path: `src/ui/Workspace.spec.tsx-snapshots/${name}.png`, note: 'binary', hunks: [] })
 }
+// LOCAL=changed-pictures (changed-pictures-scene.mjs): three UI files whose stories have pictures, with a picture of its own between them.
+if (mode === 'changed-pictures') {
+  const ui = (name, n) => ({ path: `src/${name}.tsx`, hunks: [{ header: `@@ -1,0 +1,${n} @@`, lines: Array.from({ length: n }, (_, i) => added(i + 1)) }] })
+  files.splice(0, 28, ui('OrderSummary', 60), ui('Receipt', 40), { path: 'assets/empty-cart.png', note: 'binary', hunks: [] }, ui('ProductCard', 60))
+}
 if (mode === 'make-screens') {
   const code = (n, last) => [...Array.from({ length: n }, (_, i) => added(i + 1)), { type: 'add', newNo: n + 1, text: last }]
   files.splice(0, 28,

@@ -19,6 +19,7 @@ type Shown = {
 let open: { shown: Shown; el: HTMLElement; own: ReactNode } | undefined
 
 export function openWindow(shown: Shown) {
+  dropWindow() // one that threw is still kept, for the next draw
   const el = h('div', { class: 'overlay' })
   open = { shown, el, own: <Own el={el} /> }
   render()

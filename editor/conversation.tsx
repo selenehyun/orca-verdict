@@ -11,7 +11,8 @@ import { StackList } from './stack'
 import { FoldArrow, Icon } from './icons'
 import { screensEl } from './screens'
 import { commentCard, threadCard, threadStart } from './thread'
-import { Btn, drawIn, dropDraw, elementOf, Own, type ReactNode } from './ui'
+import { drawAnew, drawTogether, dropSlot } from './review-root'
+import { Btn, elementOf, Own, type ReactNode } from './ui'
 
 /** What the person opened: a comment (by id), a thread's whole code (`code:<id>`), the resolved threads. */
 export const shownWhole = new Set<string>()
@@ -24,8 +25,8 @@ export const redrawEntries = () => { for (const entry of entries.values()) entry
 
 function dropEntry({ el }: Entry) {
   const old = el.querySelector('.wide-old')
-  if (old) dropDraw(old)
-  dropDraw(el)
+  if (old) dropSlot(old)
+  dropSlot(el)
   el.remove()
 }
 let obsolete = false
@@ -33,7 +34,7 @@ export const obsoleteEntries = () => { obsolete = true }
 export function dropObsoleteEntries() {
   if (!obsolete) return
   obsolete = false
-  for (const entry of entries.values()) dropEntry(entry)
+  drawTogether(() => entries.forEach(dropEntry))
   entries.clear()
 }
 let root: HTMLElement | undefined
@@ -118,7 +119,7 @@ function item(x: GhThread | GhComment): HTMLElement {
   const el = h('div', { class: 'conv-item', role: 'listitem', 'data-id': x.id, ...(unnamed(x)
     ? { 'aria-label': `${x.comments[0]?.author ?? t('gh.ghost')}, ${t('gh.kind.thread')}, ${t('gh.state.resolved')}, ${commentTime(x.comments[0]?.createdAt ?? '')}` }
     : { 'aria-labelledby': ['who', 'kind', 'when'].map((part) => `conv-${part}-${x.id}`).join(' ') }) })
-  drawIn(el, <Item x={x} />)
+  drawAnew(el, <Item x={x} />)
   return el
 }
 
@@ -129,19 +130,19 @@ function fill(box: HTMLElement, next: HTMLElement[]) {
   next.forEach((el, i) => box.children[i] !== el && box.insertBefore(el, box.children[i] ?? null))
 }
 
-function entry(x: GhThread | GhComment, o: Draw): HTMLElement {
+function entry(x: GhThread | GhComment, o: Draw, gone: Entry[]): HTMLElement {
   const isThread = 'comments' in x
   const old = entries.get(x.id)
   const apart = isThread && placementOf(x).kind === 'apart'
   // On the diff its replies and buttons are there: here only what is shown here counts.
   // The colours of its code are the theme's.
   const sig = `${document.documentElement.classList.contains('dark')}${wideAt?.id === x.id}` + (apart ? `${shownWhole.has(codeKey(x.id))}${threadSig(x)}` : JSON.stringify([isThread ? [x.comments[0], x.comments.length, x.path, x.line, x.startLine, x.diffSide, x.isResolved, x.isOutdated] : x, o.by, locale()]))
-  if (old?.sig === sig) {
+  if (old?.sig === sig && old.el.firstChild) { // empty: it threw, and is tried again
     for (const b of old.el.querySelectorAll<HTMLButtonElement>('[data-write]')) b.disabled = o.busy
     return old.el
   }
   const el = item(x)
-  if (old) dropEntry(old)
+  if (old) gone.push(old)
   entries.set(x.id, { el, sig })
   return el
 }
@@ -178,7 +179,7 @@ export function conversationEl(rows: ReturnType<typeof conversationOf>, failed: 
   const told = JSON.stringify([failed, !rows.count && !rows.open.length, locale()])
   if (note!.dataset.told !== told) {
     note!.dataset.told = told
-    drawIn(note!, unread.length ? (
+    drawAnew(note!, unread.length ? (
       <div className="gh-banner err" role="alert">
         <div>{unread.map((kind) => <p key={kind}><b>{t(`gh.unread.${kind}`)}</b>{' '}{textOf(failed[kind]!)}</p>)}</div>
         <Btn className="btn sm" data-anchor="conversation.retry" onClick={o.retry}>{t('gh.retry')}</Btn>
@@ -189,24 +190,29 @@ export function conversationEl(rows: ReturnType<typeof conversationOf>, failed: 
   done!.setAttribute('aria-label', t('gh.state.resolved'))
   const shown = showDone ? rows.resolved : []
   const live = new Set([...rows.open, ...shown].map((x) => x.id))
+  const gone: Entry[] = []
   for (const [id, entry] of entries) if (!live.has(id)) {
-    dropEntry(entry)
+    gone.push(entry)
     entries.delete(id)
   }
-  fill(open!, rows.open.map((x) => entry(x, o)))
+  let lists: HTMLElement[][] = []
+  drawTogether(() => { lists = [rows.open, shown].map((xs) => xs.map((x) => entry(x, o, gone))) })
+  // Only now: a text box that leaves the page blurs and clears `focusKey`, by which the new ones know that it is being written in.
+  drawTogether(() => gone.forEach(dropEntry))
+  fill(open!, lists[0]!)
+  fill(done!, lists[1]!)
   const label = `${t('gh.state.resolved')} ${rows.resolved.length}`
   const toggle = fold!.querySelector('button')
-  if (!rows.resolved.length) drawIn(fold!, null)
+  if (!rows.resolved.length) drawAnew(fold!, null)
   else if (toggle?.textContent !== label || toggle.getAttribute('aria-expanded') !== String(showDone)) {
     const focused = !!toggle && toggle === was
-    drawIn(fold!, (
+    drawAnew(fold!, (
       <div className={`fold${showDone ? ' open' : ''}`}>
         <Btn className="fold-toggle" aria-expanded={showDone} data-anchor="conversation.resolved" onClick={() => (shownWhole.has(RESOLVED) ? shownWhole.delete(RESOLVED) : shownWhole.add(RESOLVED), o.draw())}><FoldArrow /><span className="n">{label}</span></Btn>
       </div>
     ))
     if (focused) fold!.querySelector('button')!.focus({ preventScroll: true })
   }
-  fill(done!, shown.map((x) => entry(x, o)))
   const old = root.querySelector<HTMLElement>('.stack-merge-box')
   if (o.stackMerge) {
     const { stack, entries, current, note, off, method, pick, merge, retry } = o.stackMerge
@@ -216,7 +222,7 @@ export function conversationEl(rows: ReturnType<typeof conversationOf>, failed: 
     const main = entries.length > 0 && <Btn className="btn primary cta" data-anchor="stack.merge" aria-disabled={off || undefined} aria-describedby={note ? 'stack-merge-note' : undefined} onClick={merge}>
       {stack?.queue ? t('gh.stack.queue', { n: entries.length }) : method ? t('gh.stack.method', { n: entries.length, method: t(`gh.merge.${method}`) }) : t('gh.stack.merge', { n: entries.length })}
     </Btn>
-    drawIn(box, <>
+    drawAnew(box, <>
       {stack && <StackList base={stack.base} entries={stack.entries} current={current} mergeEntries={entries} />}
       <span className="gh-merge-line">
         {pick ? <span className="btn-group">{main}<Btn className="btn primary icon gh-merge-toggle" data-anchor="stack.mergeMethod" aria-label={t('gh.merge.choose')} aria-haspopup="menu" disabled={off} onClick={(e) => pick(e.currentTarget)}><Icon name="down" size={14} /></Btn></span> : main}
@@ -226,7 +232,7 @@ export function conversationEl(rows: ReturnType<typeof conversationOf>, failed: 
     </>)
     if (focused) box.querySelector('button')?.focus({ preventScroll: true })
   } else if (old) {
-    dropDraw(old)
+    dropSlot(old)
     old.remove()
   }
   markEntry(picked)
@@ -247,16 +253,20 @@ export function markEntry(id: string | undefined, show = false) {
 // ---- One entry at full width, over the diff: that stays as it is below, only out of reach (main.ts render) ----
 export const wideEl = h('main', { class: 'wide', hidden: true, tabindex: '-1' })
 /** The entry shown there; `go`: pressed just now, so the next draw goes there. */
-let wideAt: { id: string; go?: boolean; /** The id is a file's path, and this draws it. */ screens?: (path: string, wide: true) => HTMLElement | undefined; /** Takes that element out again. */ back?: () => void } | undefined
+let wideAt: { id: string; go?: boolean; /** The id is a file's path, and this draws it. */ screens?: (path: string, wide: true) => HTMLElement | undefined; /** Takes that element out again; `back`: the person closed it. */ back?: (back: boolean) => void } | undefined
 export const wideId = () => wideAt?.screens ? undefined : wideAt?.id
 /** The entries shown there since it opened, by id, and what the button under a thread's old code (`more`) goes by. Each is drawn again only when
  *  it changed: the places in long lines and what is unfolded stay, also when another entry was shown meanwhile. */
 const wides = new Map<string, Entry & { more?: string }>()
 
 /** The pictures of a file (screens.tsx), or the page it is (page.tsx), at full width, in the same place. */
-export function wideScreens(path: string, screens: NonNullable<typeof wideAt>['screens'] = screensEl, back?: () => void) {
+export function wideScreens(path: string, screens: NonNullable<typeof wideAt>['screens'] = screensEl, back?: (back: boolean) => void) {
   closeWide()
   wideAt = { id: path, screens, back, go: true }
+}
+/** They are of another file now: that is where the person comes back to. */
+export function wideTo(path: string) {
+  if (wideAt?.screens) wideAt.id = path
 }
 /** True while they are what is open there. */
 export function drawWideScreens(): boolean {
@@ -285,15 +295,15 @@ export function closeWide(back = false) {
   const inside = back || wideEl.contains(document.activeElement)
   const { id, screens, back: takeOut } = wideAt
   wideAt = undefined
-  takeOut?.()
+  takeOut?.(back)
   wideEl.hidden = true
   delete wideEl.dataset.now
-  for (const entry of wides.values()) dropEntry(entry)
+  drawTogether(() => wides.forEach(dropEntry))
   wides.clear()
   wideEl.replaceChildren()
   markEntry(picked)
   if (!inside) return
-  if (screens) focusAnchor(`screens.wide:${id}`, `screens:${id}`) // after the draw, which gives the code back
+  if (screens) focusAnchor(`screens.wide:${id}`, `screens:${id}`, `file-name.${id}`) // after the draw, which gives the code back; a folded file has only its name
   else if (document.body.classList.contains('list-collapsed')) focusAnchor('header.list') // the button is hidden
   else if (button?.checkVisibility()) button.focus({ preventScroll: true })
   else focusAnchor('tab.conversation') // after the draw, which makes the tab again
@@ -315,23 +325,27 @@ export function drawWide(rows: ReturnType<typeof conversationOf>, busy: boolean,
   const within = !!was && wideEl.contains(was)
   const sig = JSON.stringify([isThread ? threadSig(x) : x, by, locale()])
   let kept = wides.get(id)
-  if (kept?.sig !== sig) {
+  if (kept?.sig !== sig || !kept.el.firstChild) { // empty: it threw, and is tried again
     if (isThread && x.isResolved) void checkCheckout() // as when it is unfolded: whether it can be written in
     // A thread as on the diff or in the list, with all its boxes and buttons. A comment has its id in the list.
-    const el = elementOf(isThread
-      ? threadCard(x, { reason: placed && placed.kind === 'apart' ? placed.reason : undefined, code: <div className="wide-old" />, close })
-      : commentCard(x, true, { twice: true, wide: true, end: close }))
-    if (kept) dropEntry(kept)
-    wides.set(id, kept = { el, sig })
+    try {
+      const el = elementOf(isThread
+        ? threadCard(x, { reason: placed && placed.kind === 'apart' ? placed.reason : undefined, code: <div className="wide-old" />, close })
+        : commentCard(x, true, { twice: true, wide: true, end: close }))
+      if (kept) dropEntry(kept)
+      wides.set(id, kept = { el, sig })
+    } catch (e) {
+      reportError(e) // Called outside React: what was here stays, the rest of the page is still drawn, and this is tried again.
+    }
   }
-  fill(wideEl, [kept.el])
-  for (const b of kept.el.querySelectorAll<HTMLButtonElement>('[data-write]')) b.disabled = busy
+  fill(wideEl, kept ? [kept.el] : [])
+  for (const b of wideEl.querySelectorAll<HTMLButtonElement>('[data-write]')) b.disabled = busy
   // Its code is kept beside it: a new comment does not draw that again.
-  const old = kept.el.querySelector<HTMLElement>('.wide-old')
-  if (old) {
+  const old = kept?.el.querySelector<HTMLElement>('.wide-old')
+  if (kept && old) {
     const sig = JSON.stringify([whole, code?.more, locale()])
     if (kept.more !== sig) {
-      drawIn(old, code?.more && <Btn className="link" aria-expanded={whole} data-anchor="wide.more" onClick={() => (whole ? shownWhole.delete(key) : shownWhole.add(key), draw())}>{t(whole ? 'gh.lessCode' : 'gh.moreCode')}</Btn>)
+      drawAnew(old, code?.more && <Btn className="link" aria-expanded={whole} data-anchor="wide.more" onClick={() => (whole ? shownWhole.delete(key) : shownWhole.add(key), draw())}>{t(whole ? 'gh.lessCode' : 'gh.moreCode')}</Btn>)
       kept.more = sig
     }
     // Before the button, and moved only when it is another.

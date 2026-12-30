@@ -10,6 +10,7 @@ import { t, text as textOf } from '../src/i18n'
 import { Cut, markEntry, wideId } from './conversation'
 import { active, askBoxes, avatarEl, busy, cards, checkCheckout, checkoutFailure, choose, desk, draftOf, editComment, focusAnchor, focusKey, fullTime, ghMark, hasCheckout, host, hover, keepFolded, lineLabel, load, loadSource, markdown, markdownSummary, nowAt, openResolved, picked, placementOf, r, remote, replyTurn, reveal, showBox, stateLabel, takesMore, threadContext, threads, write } from './github'
 import { FoldArrow, Icon } from './icons'
+import { apart } from './review-root'
 import { Btn, BusyBtn, Own, type ReactElement, type ReactNode, TextBox } from './ui'
 import { AskBox, askedCard } from './questions'
 
@@ -286,6 +287,6 @@ function PlaceHead({ x, open }: { x: GhThread; open?: ReactNode }) {
 }
 
 /** Under a file's header: the threads on the whole file, then `rest`: question cards and the box being written. */
-export const fileCards = (list: GhThread[], rest: ReactElement[]) => <div className="gh-file-threads">{list.map((x) => threadCard(x))}{rest}</div>
+export const fileCards = (list: GhThread[], rest: ReactElement[]) => <div className="gh-file-threads">{apart([...list.map((x) => threadCard(x)), ...rest])}</div>
 /** In the conversation tab, a thread that is read on the diff: its place and its first comment. */
 export const threadStart = (x: GhThread, open: ReactNode) => <><div className="gh-th-head"><PlaceHead x={x} open={open} /></div>{commentCard(x.comments[0]!, true, { short: true, names: x.id, twice: true })}</>

@@ -517,6 +517,8 @@
 13 HOME_WS=ambiguous GH=checkout LOCAL=make-screens THEME=light node scripts/shots/real.mjs off thread-scroll unified gh find-stories
 14 PERSIST=1 GH=remote LOCAL=picture-diff THEME=dark W=1200 node scripts/shots/real.mjs off thread-scroll unified gh picture-diff
 14 PERSIST=1 GH=remote LOCAL=picture-diff THEME=light W=1200 node scripts/shots/real.mjs off thread-scroll unified gh picture-diff
+12 PERSIST=1 GH=remote LOCAL=changed-pictures THEME=dark W=1200 node scripts/shots/real.mjs off thread-scroll unified gh changed-pictures
+12 PERSIST=1 GH=remote LOCAL=changed-pictures THEME=light W=320 node scripts/shots/real.mjs off thread-scroll unified gh changed-pictures
 8 PERSIST=1 GH=remote LOCAL=make-screens THEME=dark node scripts/shots/real.mjs off thread-scroll unified gh make-setup
 8 PERSIST=1 GH=remote LOCAL=make-screens THEME=light W=320 node scripts/shots/real.mjs off thread-scroll unified gh make-setup
 7 node scripts/shots/real.mjs off sample unified direction
@@ -571,3 +573,5 @@
 25 GH=remote LOCAL=merge W=320 node scripts/shots/real.mjs quiet sandbox-pr1 split stack-create
 20 GH=remote LOCAL=merge LOC=en W=1200 node scripts/shots/real.mjs off sandbox-pr1-finding unified review-dialogs
 20 GH=remote LOCAL=merge LOC=en W=1200 node scripts/shots/real.mjs off sandbox-pr1-finding unified review-popovers
+19 GH=remote node scripts/shots/real.mjs off sandbox-pr1 unified review-cards
+12 GH=remote node scripts/shots/real.mjs off sandbox-pr1 unified broken-cards

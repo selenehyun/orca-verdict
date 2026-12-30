@@ -11,7 +11,7 @@ function seed() {
     story('Toolbar', 0, 'board'),
     ...['Wide toolbar', 'Search', 'Filters', 'Empty', 'Read only'].map((name, i) => story(name, i + 3, 'board', i !== 0)),
     story('Dialog', 1, 'views'), story('Task list', 2, 'views'),
-    ...['Archived', 'Mine', 'Priority', 'Loading', 'Selected', 'Overview'].map((name, i) => story(name, i + 8, 'views', true))
+    ...['Archived', 'Mine', 'Priority', 'Loading', 'Selected', 'Overview'].map((name, i) => story(name, i + 8, 'views', name !== 'Selected'))
   ]
   if (sessionStorage.getItem('thin-picture')) screens.splice(0, screens.length, ...JSON.parse(sessionStorage.getItem('thin-picture')).map(({ name }, i) => story(name, 20 + i, 'board')))
   if (sessionStorage.getItem('broken-picture')) {
@@ -247,13 +247,15 @@ export async function scene({ ev, cdp, sleep, logs, OUT }) {
   const mask = `${box} [data-picture-side="head"] .screens-paint`
   const painted = () => wait(`!!document.querySelector(${JSON.stringify(mask)})`)
   await painted()
+  /** The name and the way to full width are in one row, what chooses and steps in the one under it. */
   const header = async (where = box) => {
-    const rows = await ev(`[...document.querySelector(${JSON.stringify(where + ' .screens-head')}).children].map((el) => { const r = el.getBoundingClientRect(); return r.y + r.height / 2 })`)
-    assert.ok(Math.max(...rows) - Math.min(...rows) < 1, JSON.stringify(rows))
+    const rows = await ev(`[...document.querySelector(${JSON.stringify(where + ' .screens-head')}).children].map((el) => { const r = el.getBoundingClientRect(); return [Math.round(r.y + r.height / 2), el.matches('.segmented, .screens-step')] })`)
+    const [first, second] = [false, true].map((under) => rows.filter((row) => row[1] === under).map(([y]) => y))
+    assert.ok(Math.max(...first) - Math.min(...first) <= 1 && Math.max(...second) - Math.min(...second) <= 1 && first[0] < second[0], JSON.stringify(rows))
   }
   if (Number(process.env.W ?? 1400) >= 1200) await header()
   await wait(`document.querySelector('.screens-position')?.title.includes('11개')`)
-  assert.deepEqual(await ev(`(() => { const p = document.querySelector('.screens-position'); return [p.textContent, p.title] })()`), ['1 / 14', '변경 3개 · 변경 없음 11개'])
+  assert.deepEqual(await ev(`(() => { const p = document.querySelector('.screens-position'); return [p.textContent, p.title] })()`), ['1 / 3', '변경 3개 · 변경 없음 11개'])
   const maskPixels = (points, selector = mask, width = 1200, height = 800) => ev(`(async () => {
     const mask = document.querySelector(${JSON.stringify(selector)})
     const url = mask.style.getPropertyValue('--paint').slice(4, -1)
@@ -296,7 +298,7 @@ export async function scene({ ev, cdp, sleep, logs, OUT }) {
   await at('Dialog')
   await painted()
   assert.equal(await ev(`getComputedStyle(document.querySelector(${JSON.stringify(mask)})).display`), 'none')
-  await wait(`document.querySelector('.question-status')?.textContent.includes('이미지 14개 중 2번째') && document.querySelector('.question-status')?.textContent.includes('변경 3개')`)
+  await wait(`document.querySelector('.question-status')?.textContent.includes('이미지 3개 중 2번째') && document.querySelector('.question-status')?.textContent.includes('변경 3개')`)
   await press(control('highlight.head'))
   await press(control('next'))
   await at('Task list')
@@ -318,13 +320,14 @@ export async function scene({ ev, cdp, sleep, logs, OUT }) {
   assert.equal(await scroll(), first)
   await press(control('full.highlight.head', wide))
   await press('[data-anchor="wide.close"]')
-  await press(control('next'))
+  await press(control('all'))
+  for (let i = 0; i < 6; i++) await press(control('previous'))
   await at('Wide toolbar')
   await wait(`document.querySelector(${JSON.stringify(box)})?.ariaLabel.includes('눈에 보이는 차이가 없어요')`)
   assert.equal(await ev(`!!document.querySelector(${JSON.stringify(mask)})`), false)
   assert.equal(await ev(`!!document.querySelector(${JSON.stringify(box + ' [role="switch"]')})`), false)
   if (!exportPictures) await shot('product-none')
-  for (let i = 0; i < 3; i++) await press(control('previous'))
+  await press(control('previous'))
   await at('Toolbar')
   await cdp('Emulation.setDeviceMetricsOverride', { width: 320, height: 900, deviceScaleFactor: 1, mobile: false })
   await painted()
@@ -358,7 +361,7 @@ export async function scene({ ev, cdp, sleep, logs, OUT }) {
   assert.equal(await ev('window.__pictureReads.length'), beforeExit, 'leaving the neighbourhood stops the rest of the queue')
   await wheel(-10000)
   await at('Added')
-  await wait(`document.querySelector('.screens-position')?.title === '변경 3개 · 변경 없음 10개 · 비교하지 못한 이미지 1개'`)
+  await wait(`document.querySelector('.screens-position')?.title === '변경 5개 (비교하지 못한 이미지 1개) · 변경 없음 10개'`)
   const events = await ev('window.__pictureEvents')
   const off = events.findIndex((event) => event.visibility === false && event.current && event.top < -400)
   const abort = events.findIndex((event) => event.abort === gateSignal)
@@ -367,19 +370,20 @@ export async function scene({ ev, cdp, sleep, logs, OUT }) {
   assert.ok(off >= 0 && abort >= 0 && Math.max(off, abort) < resume)
   assert.deepEqual([events[resume].pair, events[resume].side, events[resume].attempt], ['1', 'base', 2])
   assert.notEqual(events[resume].signal, gateSignal)
-  assert.equal(await ev(`document.querySelector('.screens-position').textContent`), '4 / 15', 'apply the order once without switching away from the shown picture')
+  assert.equal(await ev(`document.querySelector('.screens-position').textContent`), '1 / 15', 'no result moves the shown picture to another place')
   assert.equal(await ev(`document.querySelectorAll(${JSON.stringify(box + ' [role="switch"]')}).length`), 0)
-  for (const name of ['Task list', 'Dialog', 'Toolbar', 'Selected']) {
+  await press(control('changed'))
+  for (const name of ['Selected', 'Task list', 'Dialog', 'Toolbar', 'Added', 'Selected']) {
     await press(control('previous'))
     await at(name)
   }
   await wait(`document.querySelector(${JSON.stringify(box)})?.ariaLabel.includes('비교하지 못했어요')`)
-  assert.equal(await ev(`document.querySelectorAll(${JSON.stringify(box + ' [role="switch"], ' + box + ' [role="radio"]')}).length`), 0)
+  assert.equal(await ev(`document.querySelectorAll(${JSON.stringify(box + ' [role="switch"], ' + box + ' .screens-views')}).length`), 0)
   await ev(`window.__retryPicture = true; true`)
   await press(control('retry'))
-  await wait(`document.querySelector('.screens-position')?.title === '변경 4개 · 변경 없음 10개'`)
+  await wait(`document.querySelector('.screens-position')?.title === '변경 5개 · 변경 없음 10개'`)
   await at('Selected')
-  assert.equal(await ev(`document.querySelector('.screens-position')?.textContent`), '4 / 15')
+  assert.equal(await ev(`document.querySelector('.screens-position')?.textContent`), '5 / 5')
   await painted()
   await wheel(2200)
   await wait(`document.querySelector(${JSON.stringify(box)})?.getBoundingClientRect().bottom < -400 && !document.querySelector(${JSON.stringify(mask)})`)
@@ -392,9 +396,9 @@ export async function scene({ ev, cdp, sleep, logs, OUT }) {
   await wait(`!!document.querySelector(${JSON.stringify(opener)})`)
   if (await ev(`document.querySelector(${JSON.stringify(opener)}).ariaExpanded !== 'true'`)) await press(opener)
   const position = `${box} .screens-position`
-  await wait(`document.querySelector(${JSON.stringify(position)})?.title === '변경 0개 · 변경 없음 1개 · 비교하지 못한 이미지 1개'`)
-  await at('Workspace / same')
-  assert.equal(await ev(`document.querySelector(${JSON.stringify(position)}).textContent`), '1 / 2')
+  await wait(`document.querySelector(${JSON.stringify(position)})?.title === '변경 1개 (비교하지 못한 이미지 1개) · 변경 없음 1개'`)
+  await at('Workspace / retry')
+  assert.equal(await ev(`document.querySelector(${JSON.stringify(position)}).textContent`), '1 / 1')
   const own = '.file[aria-label="src/ui/Workspace.spec.tsx-snapshots/retry.png"] .screens'
   await ev(`document.querySelector(${JSON.stringify(own)}).scrollIntoView({ block: 'center' }); true`)
   await wait(`!!document.querySelector(${JSON.stringify(control('retry', own))})`)
@@ -402,9 +406,9 @@ export async function scene({ ev, cdp, sleep, logs, OUT }) {
   await press(control('retry', own))
   await wait(`document.querySelector(${JSON.stringify(own)})?.ariaLabel.includes('바뀐 곳')`)
   await ev(`document.querySelector(${JSON.stringify(box)}).scrollIntoView({ block: 'center' }); true`)
-  await at('Workspace / same')
+  await at('Workspace / retry')
   await wait(`document.querySelector(${JSON.stringify(position)})?.title === '변경 1개 · 변경 없음 1개'`)
-  assert.equal(await ev(`document.querySelector(${JSON.stringify(position)}).textContent`), '2 / 2', 'a retry in the snapshot box also reorders its component box')
+  assert.equal(await ev(`document.querySelector(${JSON.stringify(position)}).textContent`), '1 / 1', 'a retry in the snapshot box also counts in its component box')
 
   // A changed line one pixel thick shows in green at its own place, and nothing else is green.
   const lines = [
