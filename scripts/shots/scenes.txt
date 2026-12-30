@@ -307,6 +307,7 @@
 15 GH=remote LOCAL=merge node scripts/shots/real.mjs quiet sandbox-pr1 unified gh merge-ends
 13 GH=remote node scripts/shots/real.mjs off sandbox-pr1 unified gh thread-in-folded-file
 67 GH=remote PERSIST=1 LOCAL=viewed node scripts/shots/real.mjs off thread-scroll unified gh viewed-fold
+16 GH=remote PERSIST=1 LOCAL=file-fold-all node scripts/shots/real.mjs off thread-scroll unified gh file-fold-all
 15 PERSIST=1 node scripts/shots/real.mjs off sample unified gh viewed-fold
 9 GH=remote node scripts/shots/real.mjs off sandbox-pr1 unified gh comment-times
 20 GH=checkout THEME=dark node scripts/shots/real.mjs off sandbox-pr1 unified gh submit-unsent
