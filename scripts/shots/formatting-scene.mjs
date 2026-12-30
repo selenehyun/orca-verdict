@@ -93,7 +93,27 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
       paths.push(now.path)
     }
   }
-  await answer()
+  if (split && look === 'lines' && !process.argv[6] && !process.env.TRACE) {
+    await ev(`{
+      const set = Element.prototype.setAttribute
+      window.__restoreFormAttribute = () => { Element.prototype.setAttribute = set }
+      Element.prototype.setAttribute = function (key, value) {
+        if (key === 'data-anchor' && value === 'form.src/send.ts:8') {
+          window.__formRowThrew = true
+          throw new Error('fixture: formatting row failed')
+        }
+        return set.call(this, key, value)
+      }
+    }`)
+    try {
+      await answer()
+      await wait(`window.__formRowThrew && !document.querySelector('${call}') && document.querySelector('${body} .form-why')?.textContent === 'Only indentation changed'`)
+    } finally {
+      await ev('window.__restoreFormAttribute()')
+    }
+    // The theme redraw leaves the file, layout and proof unchanged.
+    await ev('window.__on.theme.forEach(fn => fn())')
+  } else await answer()
   await wait(`document.querySelector('${call} .form-why')?.textContent === 'Only line breaks, commas, semicolons changed'`)
   await sleep(700)
   // The third one, further down, is there when the screen has room for it.

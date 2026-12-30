@@ -10,7 +10,8 @@ import type { Sides } from '../src/diff-model'
 import { locale, t } from '../src/i18n'
 import { addTitles, type End, type EndLook, leftOut, sizeOf } from '../src/moved'
 import * as monaco from '../vendor/monaco/monaco.js'
-import type { ReactElement, ReactNode } from '../vendor/react/react.js'
+import { Fragment, type ReactElement, type ReactNode } from '../vendor/react/react.js'
+import { createPortal } from '../vendor/react/react-dom.js'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '../vendor/orca-ui/orca-ui.js'
 import { colour, fileFolded, h, lineHeight, type Section, sections } from './diff'
 import { openedFile } from './gaps'
@@ -19,7 +20,7 @@ import { changedPlaces, diffEl, explanationMarks, foldForms, foldMoves, formKind
 import { endsIn } from './moved'
 import { tab } from './pending'
 import { previewsFile } from './preview'
-import { drawIn } from './ui'
+import { apartByKey, broke, drawSlot, dropSlot } from './review-root'
 import { whereOf } from './walk'
 
 /** Rows the person opened: they stay open, also after a refresh, until the switch is turned. */
@@ -295,6 +296,18 @@ const near = () => observer ??= new IntersectionObserver((entries) => {
   for (const { target, isIntersecting } of entries) if (isIntersecting) void prove(target.getAttribute('aria-label')!)
 }, { root: diffEl, rootMargin: '100% 0px' })
 
+function clearRows(s: Section) {
+  if (!s.formRows) return
+  dropSlot(s.host)
+  s.formRows.clear()
+  s.formRows = undefined
+}
+
+export function forgetForms(s: Section) {
+  observer?.unobserve(s.section)
+  clearRows(s)
+}
+
 function toggle(s: Section, path: string, span: FormSpan, row: HTMLElement, byKey = false) {
   const lineAfter = () => s.sides.folds[s.forms!.indexOf(span)]
   const { top, bottom } = diffEl.getBoundingClientRect()
@@ -327,8 +340,8 @@ export function showForms() {
     const key = [s.sides, s.split, foldForms, locale(), typography, sure.join()]
     if (s.formRows?.key.every((x, i) => x === key[i])) continue
     const focused = s.host.contains(document.activeElement) ? document.activeElement?.closest<HTMLElement>('.form-row')?.dataset.anchor : undefined
-    s.formRows?.clear()
-    s.formRows = spans.length ? { key, clear: draw(s, path, spans, sure, focused, !!s.formRows && s.formRows.key[0] !== s.sides) } : undefined
+    if (spans.length) s.formRows = draw(s, path, spans, sure, focused, !!s.formRows && s.formRows.key[0] !== s.sides, key)
+    else clearRows(s)
   }
 }
 
@@ -389,12 +402,13 @@ function Tip({ text, children }: { text: string | false; children: ReactNode }) 
   )
 }
 
-function draw(s: Section, path: string, spans: FormSpan[], sure: boolean[], focused: string | undefined, changedLines: boolean) {
+function draw(s: Section, path: string, spans: FormSpan[], sure: boolean[], focused: string | undefined, changedLines: boolean, key: unknown[]) {
   const [was, editor] = [s.editor!.getOriginalEditor(), s.editor!.getModifiedEditor()]
   const widgets: { on: monaco.editor.ICodeEditor; widget: monaco.editor.IContentWidget }[] = []
+  const rows: ReactElement[] = []
   const add = (on: monaco.editor.ICodeEditor, id: string, line: number, row: ReactElement, tip?: string) => {
     const box = h('div', { class: 'form-at', style: `--row: ${lineHeight()}px` })
-    drawIn(box, tip ? <TooltipProvider><Tip text={tip}>{row}</Tip></TooltipProvider> : row)
+    rows.push(<Fragment key={id}>{createPortal(tip ? <TooltipProvider><Tip text={tip}>{row}</Tip></TooltipProvider> : row, box)}</Fragment>)
     widgets.push({ on, widget: { getId: () => id, getDomNode: () => box, getPosition: () => ({ position: { lineNumber: line, column: 1 }, preference: [monaco.editor.ContentWidgetPositionPreference.EXACT] }) } })
   }
   s.sides.folds.forEach((line, i) => {
@@ -421,6 +435,8 @@ function draw(s: Section, path: string, spans: FormSpan[], sure: boolean[], focu
     const old = oldFormLine(s.sides, line)
     add(was, `old ${id}`, old, <div className="form-row" aria-hidden="true" onMouseDown={(e) => { e.stopPropagation(); e.preventDefault() }} onClick={(e) => toggle(s, path, span, e.currentTarget)}>{code ? start('old') : minus}</div>, sure[i] ? tip : undefined)
   })
+  drawSlot(s.host, apartByKey(rows))
+  s.formRows?.clear()
   for (const { on, widget } of widgets) on.addContentWidget(widget)
   // Monaco places a new widget at the top until its first render.
   if (changedLines) {
@@ -436,8 +452,8 @@ function draw(s: Section, path: string, spans: FormSpan[], sure: boolean[], focu
     return on.onDidLayoutChange(room)
   })
   if (focused && document.activeElement === document.body) document.querySelector<HTMLElement>(`[data-anchor="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true })
-  return () => {
+  return { key: rows.some(broke) ? [NaN] : key, clear: () => {
     for (const { on, widget } of widgets) on.removeContentWidget(widget)
     for (const room of rooms) room.dispose()
-  }
+  } }
 }
