@@ -3022,11 +3022,37 @@ test('of two repositories with one name only the pressed one is hidden, and the 
 
 
 const sortTrigger = () => {
-  const anchor = nodes(now(), 'Box').find(({ props }) => (props.children as Node | undefined)?.type === 'Button' &&
-    ['expand', 'collapse'].includes(String((props.children as Node).props.icon)))
-  return anchor && { ...(anchor.props.children as Node), key: anchor.key }
+  const anchor = nodes(now(), 'Box').find(({ props }) => props.grow === true &&
+    nodes(props.children, 'Button').some(({ props }) => ['expand', 'collapse'].includes(String(props.icon))))
+  return anchor && { ...nodes(anchor, 'Button')[0]!, key: anchor.key }
 }
 const sortButton = () => ({ type: 'Button', text: String(sortTrigger()!.props.children) })
+
+test('the sort grows towards the right edge of its wrapped line in each locale', async () => {
+  for (const locale of ['en', 'ko', 'ja', 'zh', 'es', 'fr', 'pt']) {
+    const { host } = countedHost()
+    const view = await mount(sidebar, { host, locale })
+    try {
+      const row = () => nodes(now(), 'Row').find(item => nodes(item, 'IconButton').some(({ props }) => props.icon === 'filter'))
+      assert.equal(row()?.props.wrap, true)
+      const trigger = nodes(row(), 'Box').find(item => item.props.grow === true &&
+        nodes(item, 'Button').some(({ props }) => props.icon === 'expand'))
+      assert.equal(trigger?.props.justify, 'end', locale)
+      await view.press(sortButton())
+      const options = nodes(row(), 'Box').filter(item => item.props.width === '100%' &&
+        nodes(item, 'Button').some(({ key }) => key === 'pick'))
+      assert.equal(options.length, 3, locale)
+      const widths = options.map(option => nodes(option.props.children, 'Box').find(({ key }) => key === 'choice')?.props.width)
+      assert.ok(widths.every(width => typeof width === 'number' && width <= 200 && width === widths[0]), locale)
+      for (const option of options) {
+        assert.equal(option.props.justify, 'end', locale)
+        const choice = nodes(option, 'Button')[0]!
+        assert.equal(choice.props.children, choice.props.tooltip, locale)
+      }
+    } finally { await view.unmount() }
+  }
+})
+
 async function chooseSort(view: Awaited<ReturnType<typeof mount>>, choice: RegExp) {
   await view.press(sortButton())
   await view.press(button(choice))
@@ -3091,7 +3117,7 @@ test('a long open sort choice fits without a scroll container and keeps the full
     const row = nodes(now(), 'Box').find(({ key }) => key === 'active-sort')!
     const choice = nodes(row, 'Button')[0]!
     assert.equal(row.props.scroll, undefined)
-    assert.equal(choice.props.children, '이번 주에 다시 살펴볼 결제 수단과 주문 확인…')
+    assert.equal(choice.props.children, '이번 주에 다시 살펴볼 결제…')
     assert.equal(choice.props.tooltip, name)
   } finally { await view.unmount() }
 })
@@ -3123,14 +3149,14 @@ test('the compact sort shares the filter row and the picked button stays when ch
 })
 
 test('every sort choice has its row and the checked choice keeps its full name and can close it', async () => {
-  const name = 'Pull requests to check after the release'
+  const name = 'Pull requests after release'
   const { host } = countedHost({ storage: { 'prs.sort': { selected: 'order-long', made: [
     { id: 'order-long', name, sort: 'updated-desc' }
   ] } } })
   const view = await mount(sidebar, { host, locale: 'en' })
   try {
     assert.notEqual(sortTrigger()?.props.children, name)
-    await view.press(button(/^Pull requests to check/))
+    await view.press(sortButton())
     const rows = nodes(now(), 'Box').filter(({ props }) => props.width === '100%' &&
       nodes(props.children, 'Button').some(({ props }) => ['Recently updated', 'Least recently updated', 'Oldest opened', name].includes(String(props.children))))
     assert.deepEqual(rows.map(row => nodes(row, 'Button')[0]?.props.children),

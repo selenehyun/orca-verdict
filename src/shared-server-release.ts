@@ -517,7 +517,8 @@ export function sharedServerRelease(options: {
       // Shown only when the job has ended and the lock is free: a press on an answer always starts anew.
       let answer: SharedServerStatus | undefined
       running = (async () => {
-        const snapshot = await read()
+        // Enable only makes a new offer, from the state after earlier writes have finished.
+        const snapshot = action === 'enable' ? undefined : await read()
         let staged: Install | undefined
         const apply = () => locked(async (): Promise<'download' | void> => {
           const state = await read()
@@ -576,7 +577,7 @@ export function sharedServerRelease(options: {
             await save(state)
             return accept({ version: chosen!.version, installed: false, ...because(found) }, previous)
           }
-          if ((snapshot.epoch ?? 0) !== (state.epoch ?? 0)) {
+          if (snapshot && (snapshot.epoch ?? 0) !== (state.epoch ?? 0)) {
             answer = { state: 'off' }
             return
           }

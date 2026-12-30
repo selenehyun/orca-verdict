@@ -1121,22 +1121,28 @@ function filterButtons(value: PrRead, showSort: boolean) {
     }} />}
     {/* Orca prefixes array positions to keys. The activated choice and trigger share one array. */}
     {[
-      showSort && <Box key={triggerKey} direction="row"><Button key="pick" size="xs" variant="ghost" icon={open ? 'collapse' : 'expand'}
-        tooltip={`${t('prs.sort')} · ${current.label}`} onPress={() => {
-          set(choosing, false)
-          set(choosingSort, !read(choosingSort))
-        }}>{shortName(current.label)}</Button></Box>,
+      showSort && <Box key={triggerKey} direction="row" grow justify="end">
+        <Box key="choice" direction="row">
+          <Button key="pick" size="xs" variant="ghost" icon={open ? 'collapse' : 'expand'}
+            tooltip={`${t('prs.sort')} · ${current.label}`} onPress={() => {
+              set(choosing, false)
+              set(choosingSort, !read(choosingSort))
+            }}>{shortName(current.label)}</Button>
+        </Box>
+      </Box>,
       ...(open ? choices.map(({ value, label }) => {
         const active = value === current.value
         const key = value === triggerKey ? 'active-sort' : value
-        return <Box key={key} width="100%" direction="row">
-          {!active && <Box key="mark" width={14} shrink={false} />}
-          <Button key="pick" size="xs" variant="ghost" icon={active ? 'check' : undefined}
-            tooltip={label} onPress={() => {
-              if (!active) editOrders(saved => validSort(value) || saved.made.some(({ id }) => id === value) ? { ...saved, selected: value } : saved)
-              set(sortAnchor, { value, key })
-              set(choosingSort, false)
-            }}>{shortName(label, 44)}</Button>
+        return <Box key={key} width="100%" direction="row" justify="end">
+          <Box key="choice" width={200} maxWidth="100%" direction="row">
+            {!active && <Box key="mark" width={14} shrink={false} />}
+            <Button key="pick" size="xs" variant="ghost" icon={active ? 'check' : undefined}
+              tooltip={label} onPress={() => {
+                if (!active) editOrders(saved => validSort(value) || saved.made.some(({ id }) => id === value) ? { ...saved, selected: value } : saved)
+                set(sortAnchor, { value, key })
+                set(choosingSort, false)
+              }}>{validSort(value) ? label : shortName(label, 28)}</Button>
+          </Box>
         </Box>
       }) : [])
     ]}
