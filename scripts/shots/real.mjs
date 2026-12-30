@@ -723,7 +723,8 @@ if (process.argv[5] === 'pr-launcher') {
     await wait('!!window.__releaseReview')
     await ev(`window.__opened({ file: 'opened' + ${JSON.stringify(REVIEW_EXT)} })`)
     await sleep(100)
-    assert.deepEqual(await ev("['.gh-modal', '.gh-modal *'].map((x) => !!document.querySelector(x))"), [true, false], 'a late answer does not draw the form again')
+    // In a record (TRACE) the page's clock goes on, and the review may be drawn by now.
+    if (!process.env.TRACE) assert.deepEqual(await ev("['.gh-modal', '.gh-modal *'].map((x) => !!document.querySelector(x))"), [true, false], 'a late answer does not draw the form again')
     await ev('window.__releaseReview()')
     await wait("!!document.querySelector('.agent-picker-toggle:not(:disabled)')")
     const toggle = await ev(`(() => {
