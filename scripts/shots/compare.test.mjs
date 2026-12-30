@@ -154,7 +154,7 @@ async function recorded(over = {}) {
     sessionStorage: { getItem: (k) => kept[k] ?? null, setItem: (k, v) => { kept[k] = String(v) }, removeItem: (k) => { delete kept[k] } }, fetch: async () => new Response(''),
     MessageChannel: class { port1 = {}; port2 = { postMessage: () => setImmediate(() => this.port1.onmessage()) } }, MutationObserver: class { constructor(fn) { change = () => fn([]) } observe() {} },
     document: { readyState: 'complete', timeline: {}, querySelector: () => ({}), querySelectorAll: () => [], getAnimations: () => [] },
-    addEventListener: (type, fn) => (heard[type] ??= []).push(fn), requestAnimationFrame: (fn) => setImmediate(fn), ...over
+    addEventListener: (type, fn) => (heard[type] ??= []).push(fn), requestAnimationFrame: (fn) => setImmediate(fn), Worker: class {}, URL: class extends URL {}, ...over
   }
   runInNewContext(source, page)
   const tell = (type, target) => { let through = true; heard[type]?.forEach((fn) => fn({ isTrusted: true, target, stopImmediatePropagation: () => { through = false } })); return through }
@@ -300,7 +300,19 @@ test('the second press of a double click comes at the time of the first, though 
     })
     for (const clickCount of [1, 2, 1]) for (const type of ['mousePressed', 'mouseReleased']) await cdp('Input.dispatchMouseEvent', { type, clickCount })
     assert.deepEqual(presses.map((at) => at - presses[0]), [0, 0, 1000])
-    assert.equal(JSON.parse(readFileSync(join(folder, 'steps.json'))).length, 6)
+    const steps = () => JSON.parse(readFileSync(join(folder, 'steps.json'))).map((s) => s.step)
+    assert.equal(steps().length, 6)
+    // In one step no record comes between, so the page's clock moves only by what the scene waits.
+    const at = []
+    await cdp.together('a double click', async () => {
+      for (const clickCount of [1, 2]) {
+        await cdp('Input.dispatchMouseEvent', { type: 'mousePressed', clickCount })
+        at.push(page.performance.now())
+        await page.__trace.pass(320)
+      }
+    })
+    assert.equal(at[1] - at[0], 320)
+    assert.deepEqual(steps().slice(6), ['the wait before a double click', 'a double click'])
   } finally { rmSync(folder, { recursive: true }) }
 })
 
@@ -324,4 +336,33 @@ test('a record says when an answer is still out after 5 s', async () => {
   page.__trace.go()
   page.fetch('/slow')
   assert.equal((await page.__trace.rest(true, false)).restless, true)
+})
+
+test("an answer from a worker or from the scene comes at the page time it was asked, however long it takes", async () => {
+  // Like the real ones: a script of ours takes a while to run, and each answers 200 ms later. Monaco's names the request in its answer, and says other things in between.
+  class Worker {
+    #hear = []
+    constructor(url) { if (url.startsWith('blob:')) setTimeout(() => this.tell('trace started'), 50) }
+    addEventListener(type, fn) { if (type === 'message') this.#hear.push(fn) }
+    tell(data) { let on = true; for (const fn of this.#hear) if (on) fn({ data, stopImmediatePropagation: () => { on = false } }) }
+    postMessage(data) { if (data.type === 0) this.tell({ type: 3 }), setTimeout(() => this.tell({ type: 1, seq: data.req }), 200); else if (data === 'compare') setTimeout(() => this.tell('done'), 200) }
+    terminate() {}
+  }
+  const { page } = await recorded({ Worker, Blob }), came = [], note = (what) => () => came.push(`${what} ${Math.round(page.performance.now())}`)
+  const [ours, monaco] = [new page.Worker(page.URL.createObjectURL(new Blob([''], { type: 'text/javascript' }))), new page.Worker('/editor.worker.js', { type: 'module' })]
+  ours.addEventListener('message', ({ data }) => note(data)())
+  monaco.addEventListener('message', ({ data }) => data.type === 1 && note('monaco')())
+  page.setTimeout(() => ours.postMessage('compare'), 10)
+  page.setTimeout(() => monaco.postMessage({ type: 0, req: '1' }), 20)
+  page.setTimeout(() => page.__trace.outside(new Promise((r) => setTimeout(r, 200))).then(note('scene')), 30)
+  for (const ms of [25, 35]) page.setTimeout(note('timer'), ms)
+  assert.equal((await page.__trace.rest(true, false)).restless, undefined)
+  assert.deepEqual(came, ['done 10', 'monaco 20', 'timer 25', 'scene 30', 'timer 35'])
+  page.__trace.go()
+  // One that was ended answers no more.
+  ours.postMessage('no answer')
+  ours.terminate()
+  const began = performance.now()
+  await page.__trace.rest(true, false)
+  assert.ok(performance.now() - began < 5000)
 })

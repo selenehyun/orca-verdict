@@ -12,6 +12,8 @@ const SCRIPTED = /\.(?:click|focus|blur|select|requestSubmit|scrollIntoView|scro
 function page() {
   if (location.protocol === 'about:') return
   let said = []
+  // What the page sent before a scene reloaded it as its first step: how far it had come depends on the machine.
+  if (sessionStorage.getItem('trace.first')) for (const key of ['trace.first', 'trace.sent']) sessionStorage.removeItem(key)
   // Kept over a reload: the editor saves as its page goes.
   const send = (text) => sessionStorage.setItem('trace.sent', JSON.stringify([...JSON.parse(sessionStorage.getItem('trace.sent') ?? '[]'), text]))
   const taken = () => { const all = JSON.parse(sessionStorage.getItem('trace.sent') ?? '[]'); sessionStorage.removeItem('trace.sent'); return all }
@@ -97,6 +99,38 @@ function page() {
       return answer
     } finally { loads-- }
   }
+  // Answers on their way from a worker of the page: only of what was given to it, as a scene can hold a request back. Monaco's names the
+  // request it answers, one of ours answers the last text. One of ours also tells when its own script has run, which can take seconds.
+  const answers = new Set(), given = new WeakMap(), monacos = new WeakSet()
+  const ask = (worker, key) => { told(worker, key); const it = {}; given.get(worker)?.set(key, it); if (given.has(worker)) answers.add(it) }
+  const told = (worker, key) => { answers.delete(given.get(worker)?.get(key)); given.get(worker)?.delete(key) }
+  const over = (worker) => { for (const key of [...given.get(worker)?.keys() ?? []]) told(worker, key) }
+  if (top) {
+    const STARTED = 'trace started', { postMessage, terminate } = Worker.prototype, { createObjectURL } = URL, blobs = new Map()
+    URL.createObjectURL = (blob) => { const url = createObjectURL.call(URL, blob); if (blob.type === 'text/javascript') blobs.set(url, blob); return url }
+    // Not a class of its own: scenes change what the real one's prototype does.
+    globalThis.Worker = new Proxy(Worker, { construct(of, [url, options], as) {
+      const monaco = options?.type === 'module'
+      // Its own text with a last line of ours: a scene's CSP refuses importScripts.
+      const script = blobs.get(String(url)), from = script ? createObjectURL.call(URL, new Blob([script, `\n;postMessage('${STARTED}')`])) : url
+      const worker = Reflect.construct(of, [from, options], as)
+      given.set(worker, new Map())
+      if (monaco) monacos.add(worker)
+      if (script) ask(worker, STARTED)
+      worker.addEventListener('message', (e) => {
+        if (script && e.data === STARTED) return told(worker, STARTED), URL.revokeObjectURL(from), e.stopImmediatePropagation()
+        told(worker, monaco ? e.data?.type === 1 && e.data.seq : 'text')
+      })
+      worker.addEventListener('error', () => over(worker))
+      return worker
+    } })
+    Worker.prototype.postMessage = function (data, ...rest) {
+      if (!monacos.has(this)) ask(this, 'text')
+      else if (data?.type === 0) ask(this, data.req)
+      return postMessage.call(this, data, ...rest)
+    }
+    Worker.prototype.terminate = function () { over(this); return terminate.call(this) }
+  }
   // Chrome finds what is under the pointer in the frame after it drew a change: the page's clock waits for both.
   const touch = () => { last = clock; if (own) still = Math.min(still, 1); else stirred = real() }
   const run = (fn) => { try { fn(clock) } catch (e) { reportError(e) } }
@@ -109,9 +143,11 @@ function page() {
   const channel = new MessageChannel(), FRAME = 1000 / 60
   const task = () => new Promise((r) => { channel.port1.onmessage = r; channel.port2.postMessage(0) })
   /** Runs what is due until limit(), in order, and lets the page draw once in each frame's time. What the clock does not move is waited
-   *  for: a load, a scroll that glides, Monaco's worker, and with `wait` that many real ms for what comes from outside the page. */
+   *  for where it was asked: a load, an answer from a worker or from the scene (`outside`), a scroll that glides, and with `wait` that
+   *  many real ms for what else comes from outside the page. */
   async function pump(limit, { all = true, settle, wait = 0 } = {}) {
     const began = real()
+    const waiting = () => real() - began < 5000 && loads > 0 || real() - began < 30_000 && answers.size > 0
     for (let drew = false, fresh = false, busy = false, shown = -Infinity, heard = -1; ;) {
       const next = [...timers.values()].reduce((a, b) => ((all || !b.long) && b.at < (a?.at ?? Infinity) ? b : a), undefined)
       const paints = frames.size ? Math.max(painted + FRAME, asked + 1) : Infinity, draws = paints < (next?.at ?? Infinity)
@@ -122,10 +158,11 @@ function page() {
         own = false
         still++
         breathe()
-        settle?.()
+        // The end of a motion can put something else under the pointer, whose own motion then starts some frames later.
+        if (settle?.() && real() - began < 5000) still = Math.min(still, 1)
         shown = clock
         // The frames after a scroll come to an end by themselves: a long record on a slow machine waits for them too.
-        busy = still < 3 || real() - began < 5000 && (loads || document.readyState !== 'complete' || real() - stirred < 60)
+        busy = still < 3 || waiting() || real() - began < 5000 && (document.readyState !== 'complete' || real() - stirred < 60)
         fresh = !busy
         // Of a scroll that hearing the last one made, in the next frame, as in Chrome: else two that answer each other would never end.
         if (fresh && scrolled.size && heard === clock) requestAnimationFrame(() => {})
@@ -151,7 +188,7 @@ function page() {
       else { next.every ? next.at = clock + next.every : timers.delete(next.key); run(next.fn) }
       await task()
       reads = 0
-      busy = still < 3
+      busy = still < 3 || waiting()
     }
   }
   // One moves the clock at a time, and none while a record is taken.
@@ -204,8 +241,8 @@ function page() {
   const body = (value) => (JSON.stringify(value) ?? '').replace(/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/g, '<id>').replace(/("(?:\w*[mM]s|at)":)[\d.]+/g, '$1<time>').replace(/\b1[78]\d{11}(\.\d+)?\b/g, '<time>')
     // Ids from newSend (the page's clock in base 36 starts with mx), and hashes of texts that hold one (textTag).
     .replace(/\bmx[0-9a-z]{6}-[0-9a-z]{4,6}\b/g, '<id>').replace(/("tags":)\[[^\]]*\]/g, '$1<tags>').replace(/("tag":"[0-9a-z]+\.)[0-9a-z]+"/g, '$1<hash>"')
-    // Folders made for one play.
-    .replace(/\b(verdict-(?:play|refresh))-[A-Za-z0-9]{6}(?=\/)/g, '$1-<id>')
+    // Ports and folders made for one play.
+    .replace(/\b(127\.0\.0\.1):\d+/g, '$1').replace(/\b(verdict-(?:play|refresh))-[A-Za-z0-9]{6}(?=\/)/g, '$1-<id>')
   let orca
   Object.defineProperty(globalThis, 'orca', { configurable: true, get: () => orca, set(value) {
     const { plugin, storage, settings, document: doc } = value
@@ -252,10 +289,10 @@ function page() {
       free = await mine()
       if (step) stirred = real(), last = clock // from the step on, also when nothing changed for long before it
       const from = clock, most = from + (end ? 4000 : 3300), limit = () => Math.min(most, last + (end ? 900 : 600))
-      await pump(limit, { all: end, settle: () => { for (const a of moving()) if (!endless(a)) a.finish() } })
+      await pump(limit, { all: end, settle: () => moving().filter((a) => !endless(a) && (a.finish(), true)).length > 0 })
       clock = Math.max(clock, limit())
-      // Also when an answer is still out: the pump waits 5 s for it.
-      const restless = clock >= most || loads > 0 || undefined
+      // Also when an answer is still out: the pump waits 5 s for a load, 30 s for a worker or the scene.
+      const restless = clock >= most || loads > 0 || answers.size > 0 || undefined
       if (!end) for (const t of timers.values()) if (t.long) t.at += clock - Math.max(from, t.from)
       if (step) now += 1000
       sessionStorage.setItem('trace.clock', now - RealDate.parse('2026-12-21T09:00:00Z'))
@@ -274,6 +311,12 @@ function page() {
     go() { for (const [a, at] of held) { if (turning.has(a)) a.currentTime = clock - turning.get(a); else a.currentTime = at, a.play() } held = []; free?.() },
     /** The next press is the second of a double click, so it comes at the time of the first: Monaco takes two within 400 ms for one. */
     again() { now -= 1000 },
+    /** An answer that the scene makes outside the page takes real time: the page's clock stands until it is there. */
+    async outside(answer) {
+      const it = {}
+      answers.add(it)
+      try { return await answer } finally { answers.delete(it) }
+    },
     /** The scene waits. */
     async pass(ms) {
       const done = await mine(), until = clock + ms
@@ -346,32 +389,49 @@ const NEW_ID = /[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/g
 /** `send` with a record before and after each step, for real.mjs to use as its own. */
 export const tracePage = (send) => send('Page.addScriptToEvaluateOnNewDocument', { source: `(${page})()` })
 
+const during = (params) => (params.awaitPromise ? { ...params, expression: `(globalThis.__trace?.during ?? ((x) => x))((0, eval)(${JSON.stringify(params.expression)}))` } : params)
+
 export async function traced(folder, send, currentTab = () => undefined) {
   mkdirSync(folder, { recursive: true })
   const steps = []
   const tabs = new Map([[null, 1]]), before = new Map()
   await tracePage(send)
-  return async (method, params = {}) => {
+  let together = false
+  const cdp = async (method, params = {}) => {
     const session = currentTab() ?? null
     if (!tabs.has(session)) tabs.set(session, tabs.size + 1)
     const tab = tabs.get(session), inTab = (name, args) => send(name, args, session)
     const record = (step, after = true) => save(folder, steps, inTab, step, after, false, tab)
+    if (together) return inTab(method, during(params))
     const scripted = method === 'Runtime.evaluate' && SCRIPTED.test(params.expression)
     const step = scripted ? 'script ' + params.expression.trim().replace(/\s+/g, ' ')
       // Folders made for one play (mkdtemp): macOS has them further back than the name is long, Linux has not.
-      .replace(/-[A-Za-z0-9]{6}(?=\/)/g, '-<id>').replace(NEW_ID, '<id>').slice(0, 80) : params.key ? 'key ' + params.key : params.type ?? 'text ' + params.text
+      .replace(/-[A-Za-z0-9]{6}(?=\/)/g, '-<id>').replace(NEW_ID, '<id>').slice(0, 80) : method === 'Page.reload' ? 'reload' : params.key ? 'key ' + params.key : params.type ?? 'text ' + params.text
     if (method === 'Page.captureScreenshot') await record('capture')
+    else if (method === 'Page.reload' && !steps.length) await inTab('Runtime.evaluate', { expression: "sessionStorage.setItem('trace.first', '1')" })
     // What the scene waited for since the last step.
+    // A reload too: how far the page before it came depends on the machine, and what that page sends as it goes on that.
     // Keys that a scene presses at once share it: else the second would come after all that the first one does.
-    else if (!params.autoRepeat && (scripted || FIRST[method]?.includes(params.type))) {
+    else if (!params.autoRepeat && (scripted || method === 'Page.reload' || FIRST[method]?.includes(params.type))) {
       if (!before.has(tab)) before.set(tab, record('the wait before ' + step, false).finally(() => before.delete(tab)))
       await before.get(tab)
     }
     if (params.type === 'mousePressed' && params.clickCount > 1) await inTab('Runtime.evaluate', { expression: 'globalThis.__trace?.again()' })
-    const result = await inTab(method, params.awaitPromise ? { ...params, expression: `(globalThis.__trace?.during ?? ((x) => x))((0, eval)(${JSON.stringify(params.expression)}))` } : params)
+    const result = await inTab(method, during(params))
     if (scripted || INPUT[method]?.includes(params.type)) await record(step)
     return result
   }
+  /** One step of all that job() does, for what has to come in the middle of a motion: a record brings each motion to its end. The page's
+   *  clock moves only by what the job waits. */
+  cdp.together = async (step, job) => {
+    const session = currentTab() ?? null, tab = tabs.get(session) ?? 1, record = (name, after) => save(folder, steps, (method, args) => send(method, args, session), name, after, false, tab)
+    await record('the wait before ' + step, false)
+    together = true
+    const done = await Promise.resolve(job()).finally(() => (together = false))
+    await record(step, true)
+    return done
+  }
+  return cdp
 }
 
 /** The last record, taken before Chrome goes. A scene ends in process.exit, which waits for nothing: another process does it. */
