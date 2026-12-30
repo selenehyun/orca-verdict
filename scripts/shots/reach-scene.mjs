@@ -214,7 +214,7 @@ export async function scene({ ev, cdp, key, sleep, OUT, logs, mode, name }) {
   assert.equal(await ev('__asked.length'), asked)
 
   // A changed behavior has the end of its line first, and the text is back once it is gone.
-  await ev(`window.__handlers['explain.changedBehavior'] = async () => ({ checks: [{ hunk: 'src/tax.ts#0', basis: 'export function taxFor(region: string, date: Date): number {', text: '전에는 날짜를 보지 않았지만 이제 2025년까지는 19%예요.' }] }), orca.settings.set('changedBehavior', true), true`)
+  await ev(`window.__handlers['explain.changedBehavior'] = async () => ({ checks: [{ hunk: 'src/tax.ts#0', basis: 'export function taxFor(region: string, date: Date): number {', text: '전에는 날짜를 보지 않았지만 이제 2025년까지는 19%예요.', before: '날짜를 보지 않았어요.', after: '2025년까지는 19%예요.' }] }), orca.settings.set('changedBehavior', true), true`)
   await wait(`!!document.querySelector('.changed-behavior-inline')`)
   await wait(`${texts}.length === 5`)
   assert.ok(!(await ev(texts)).some((x) => x.includes('매개변수')))
