@@ -93,7 +93,7 @@ export type Section = {
   /** The room on the original side for each of those between shared lines, by the original line it is under. */
   besides: Map<number, { card: CardZone; zone: monaco.editor.IViewZone; id: string }>
   deco?: { original: monaco.editor.IEditorDecorationsCollection; modified: monaco.editor.IEditorDecorationsCollection }
-  behaviorWidgets?: { widgets: { update(): void; dispose(): void }[]; key: string }
+  behaviorWidgets?: { widgets: { update(occupied: DOMRect[]): void; dispose(): void }[]; key: string }
   behaviorRows?: Set<string>
   marks?: { editor: monaco.editor.ICodeEditor; widget: monaco.editor.IGlyphMarginWidget }[]
   selectionTools?: (() => void)[]
@@ -158,11 +158,18 @@ export const hasBehaviorRow = (place: BehaviorPlace) => sections.get(place.path)
 let behaviorFrame = 0
 let hasBehaviorWidgets = false
 const rowChanges = new Map<Section, Set<string>>()
-function updateBehaviorPositions() {
+export function clearBehaviorRows() {
+  rowChanges.clear()
+  for (const s of sections.values()) s.behaviorRows?.clear()
+}
+export function updateBehaviorPositions() {
   if (!hasBehaviorWidgets) return
   behaviorFrame ||= requestAnimationFrame(() => {
     behaviorFrame = 0
-    for (const s of sections.values()) for (const widget of s.behaviorWidgets?.widgets ?? []) widget.update()
+    const occupied = [...document.querySelectorAll('.ac:is(.lbl, .go, .ac-answer):not([hidden]), .ac-cap.in, .ac-det.in, .ac-selection:not([hidden]), .moved-title, .gh-sel')]
+      .filter((el) => el.checkVisibility({ visibilityProperty: true, opacityProperty: true }))
+      .map((el) => el.getBoundingClientRect()).filter((box) => box.height > 0)
+    for (const s of sections.values()) for (const widget of s.behaviorWidgets?.widgets ?? []) widget.update(occupied)
     if (rowChanges.size) {
       for (const [s, rows] of rowChanges) s.behaviorRows = rows
       rowChanges.clear()
@@ -227,7 +234,7 @@ export function refreshBehaviorWidgets() {
       let wrappedEnd: { width: number; offset: number } | undefined
       const widget = { getId: () => id, getDomNode: () => node, getPosition: () => pos }
       if (!deleted) editor.addContentWidget(widget)
-      const update = () => {
+      const update = (occupied: DOMRect[]) => {
         const model = editor.getModel()
         const pane = editor.getDomNode()
         if (!model || !pane || s.host.hidden || line > model.getLineCount()) return
@@ -265,13 +272,9 @@ export function refreshBehaviorWidgets() {
           }
         }
         ctx2d.font = `11px ${getComputedStyle(document.body).getPropertyValue('--orca-font-sans')}`
-        const width = Math.max(24, ctx2d.measureText(open ? '…' : label).width + 4)
+        const width = Math.max(24, ctx2d.measureText(label).width + 4)
         const start = box.left + left + 8
-        const overlaps = [...document.querySelectorAll<HTMLElement>('.ac:is(.lbl, .go, .ac-answer):not([hidden]), .ac-cap.in, .ac-det.in, .ac-selection:not([hidden]), .moved-title, .gh-sel')].some((el) => {
-          const b = el.getBoundingClientRect()
-          return b.height > 0 && el.checkVisibility({ visibilityProperty: true }) &&
-            b.right > start && b.left < start + width && b.bottom > top && b.top < top + lineHeight()
-        })
+        const overlaps = occupied.some((b) => b.right > start && b.left < start + width && b.bottom > top && b.top < top + lineHeight())
         const hasRoom = left >= lay.contentLeft &&
           left + 8 + width <= lay.contentLeft + lay.contentWidth - lay.verticalScrollbarWidth && !overlaps
         rowWanted(s, editor, line, id, !open && !hasRoom, open)
@@ -1035,7 +1038,10 @@ function commentWidget(s: Section, path: string, ed: monaco.editor.ICodeEditor, 
   let release: (() => void) | undefined
   let opened = 0
   const hide = () => {
-    if (shown) ed.removeContentWidget(widget)
+    if (shown) {
+      ed.removeContentWidget(widget)
+      updateBehaviorPositions()
+    }
     shown = false
     dropSlot(node)
     if (buttonsEd === ed) drawButtons = undefined
@@ -1161,6 +1167,7 @@ function commentWidget(s: Section, path: string, ed: monaco.editor.ICodeEditor, 
     pos = { position: { lineNumber: end, column: ed.getModel()?.getLineMaxColumn(end) ?? 1 }, preference: [monaco.editor.ContentWidgetPositionPreference.EXACT] }
     if (shown) ed.layoutContentWidget(widget)
     else (ed.addContentWidget(widget), (shown = true))
+    updateBehaviorPositions()
     if (before) previous!.setPosition(before)
   })
 }
@@ -1858,7 +1865,7 @@ function placeZones(s: Section, path: string, r: Review) {
       const margin = !s.split && inner.firstElementChild?.id === cardId ? link(ranged ? 11 : 30) : undefined
       const card = addZone(mod, acc, afterLine, inner, zoneHeights.get(key) ?? guess, (px) => (zoneHeights.set(key, px), layTwins(s)),
         // The history goes over the numbers where the window is narrow: Monaco's own zones end at the code.
-        // A deleted block in Unified is one Monaco zone (default ordinal 10000).
+        // Monaco aligns ordinal 10001 after a Unified deleted block (see monaco-view-zones.patch).
         { layer: s.split || inner.querySelector('.line-history, .behavior-under') ? s.layer : undefined, margin,
           ordinal: afterDeleted.some((z) => z.inner === inner) ? 10001 : 1, from: from.get(afterLine), preceding: () => s.inline.get(afterLine)?.heightInPx ?? 0 })
       s.cardZones.push(card)
@@ -2165,8 +2172,6 @@ export function wireDiff() {
       if (!e.defaultPrevented && !el.matches('[tabindex="-1"]')) showInZone(el)
     })
   })
-  const cursorLabels = new MutationObserver(updateBehaviorPositions)
-  for (const el of document.querySelectorAll('.ac, .ac-cap, .ac-det, .ac-selection')) cursorLabels.observe(el, { attributeFilter: ['style', 'class', 'hidden'] })
   document.body.append(probe, overflow.overflowWidgetsDomNode)
 }
 const ctx2d = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true })!

@@ -34,7 +34,7 @@ import { anchorLine, diffKey, type DiffSide, diffSource, fitted, jsonSize, oldAn
 import { ledgerKey } from '../src/cost'
 import { NOTED_MS } from '../src/storage'
 import { type ReviewOrder, latestAgentAnswer } from '../src/panel-model'
-import { refreshBehaviorWidgets, applyTheme, backToBox, colour, DIFF_PAD, DIFF_ZONE_WAIT, fileFolded, filesShown, fitHeight, focusUnseen, h, inView, layOut, newId, now, offPlace, outOfView, renderDiff, scrollDiffTo, scrollFor, scrollIntoDiffView, scrollToZone, showFirst, showOpened, type Section, sections, snippet, snipsShown, sweepSnips, syncScroll, wireDiff, zoneIsDrawn } from './diff'
+import { clearBehaviorRows, refreshBehaviorWidgets, updateBehaviorPositions, applyTheme, backToBox, colour, DIFF_PAD, DIFF_ZONE_WAIT, fileFolded, filesShown, fitHeight, focusUnseen, h, inView, layOut, newId, now, offPlace, outOfView, renderDiff, scrollDiffTo, scrollFor, scrollIntoDiffView, scrollToZone, showFirst, showOpened, type Section, sections, snippet, snipsShown, sweepSnips, syncScroll, wireDiff, zoneIsDrawn } from './diff'
 import { type FormKind, KINDS } from '../src/form-spans'
 import { foldAgain, hiddenLines, hiddenMoves, openForm, shownFile, standIns } from './forms'
 import { addLive, askLive, cachedFileText, fixPending, focusCurrent, costKey, keepRemovedAgentQuestions, hasStop, layoutWalk, leaveReview, leaveWalk, delta, pendingAgentRequests, questionOf, dropFailedChecks, gh, listenExplain, live, type Live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, stopKey, stopNow, trailFile, walk, openAnswerWalk, readCitation, walkAtShownStop, walkFinding, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
@@ -785,14 +785,18 @@ const behaviors = () => changedPlaces().map((p) => ({ ...p, open: sameBehavior(p
 export function closeBehavior() {
   if (!pickedBehavior) return false
   const { path, side } = pickedBehavior
-  const inNote = document.activeElement?.closest('.changed-behavior-box') && behaviorId(pickedBehavior)
+  const id = behaviorId(pickedBehavior)
+  const active = document.activeElement
+  const returnFocus = active === document.body || active?.closest('.changed-behavior-box, .changed-behavior-inline, .behavior-under')
+  const inline = document.querySelector(`.changed-behavior-inline[data-anchor="${CSS.escape(id)}"]`)
+  const inlineShown = inline?.checkVisibility({ visibilityProperty: true }) && !!inline.getBoundingClientRect().width
   pickedBehavior = undefined
   render()
-  if (inNote) {
+  if (returnFocus) {
     const count = `behavior-count:${path}`
-    // Monaco rebuilds its Unified deleted block independently of the note's close.
-    if (side === 'old' && !sections.get(path)?.split) focusAnchor(count, `row:${inNote}`)
-    else focusAnchor(inNote, `row:${inNote}`, count)
+    // A deferred row is gone while its note is open, and Monaco redraws Unified deletion widgets separately.
+    if (!inlineShown || side === 'old' && !sections.get(path)?.split) focusAnchor(count, `row:${id}`)
+    else focusAnchor(id, `row:${id}`, count)
   }
   return true
 }
@@ -1677,8 +1681,9 @@ function placeRead(readCode = false): Place | undefined {
   syncScroll(s)
   // The line before the first whole one: above a card at the top, so the card stays too.
   let first = Math.max(1, (s.editor.getModifiedEditor().getVisibleRanges()[0]?.startLineNumber ?? 1) - 1)
-  // At the end of a file its editor scrolls no further, and starts above the screen. Among opened lines that line can be hidden on the return; elsewhere it stays the place.
-  while (s.gaps?.opened.size && first < s.sides.newNos.length && placeTop(s, first + 1) < diffEl.getBoundingClientRect().top) first++
+  // A short editor can report its whole file visible while the page has scrolled part of it away.
+  const top = diffEl.getBoundingClientRect().top
+  while (first < s.sides.newNos.length && placeTop(s, first + 1) < top) first++
   // A row without a number of its own gives way to the next line.
   const line = s.sides.newNos.findIndex((n, i) => n && i >= first - 1) + 1 || first
   const no = s.sides.newNos[line - 1]
@@ -3680,6 +3685,7 @@ function revealTarget(ref: AnchorRef, mark = false, row = false, far = false) {
 }
 const writing = () => (mode.kind !== 'none' && mode.kind !== 'finish') || !!document.activeElement?.matches('textarea:not(.inputarea), input[type="text"]')
 cursor = mountCursor({
+  overlaysChanged: updateBehaviorPositions,
   // refreshDiff paints its files before its pending flag clears.
   behaviorDiffReady: () => !!review && !diffLoad.busy('diff') &&
     (review.files.every((file) => file.hunks) || !!diffRead && sameReview(review, diffRead) && review.github?.headSha === diffRead.github?.headSha),
@@ -3694,6 +3700,7 @@ cursor = mountCursor({
   hideChangedBehavior: () => keepReadingScroll(() => {
     if (!review || !behavior) return
     behavior = pickedBehavior = undefined
+    clearBehaviorRows()
     render()
     refreshBehaviorWidgets()
   }),

@@ -42,6 +42,7 @@ export const MARKS = ['off', 'dot', 'highlight'] as const
 export const FORMS = ['off', 'lines', 'code'] as const
 
 export type CursorHost = AnchorHost & {
+  overlaysChanged(): void
   changedBehavior(r: Review, checks: PrCheck[], reason?: string): void
   hideChangedBehavior(): void
   behaviorDiffReady(): boolean
@@ -159,7 +160,7 @@ export function mountCursor(host: CursorHost): CursorApi {
   document.head.append(style)
 
   const anchors = new Anchors(host)
-  const renderer = new CursorRenderer()
+  const renderer = new CursorRenderer(host.overlaysChanged)
   let level = DEFAULT_LEVEL
   /** What the person turned off. All of it until that is read: nothing they do not want shows or is paid for. */
   let off: ReadonlySet<Feature> = new Set(FEATURES)
@@ -808,6 +809,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     answer = undefined
     cardBox = undefined
     card.hidden = true
+    host.overlaysChanged()
     diagramSize.disconnect()
     dropDraw(meaning)
     if (answerRenderer) {
@@ -828,6 +830,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     const visible = at && !handsFull() && at.text.y + at.text.h >= view.y && at.text.y <= view.y + view.h
     if (!answerRenderer) return
     answerRenderer.el.style.visibility = visible ? '' : 'hidden'
+    host.overlaysChanged()
     if (!visible || !at) return placeOffer()
     answerRenderer.el.hidden = false
     card.hidden = false
@@ -895,7 +898,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     const origin = picked?.path && picked.line ? { path: picked.path, ref: 'base' as const, line: picked.line, endLine: picked.endLine } : undefined
     const head = r ? headOf(r) : ''
     const busy = questions.length || engine.has('tutorial') || (renderer.visible && ((!!shown?.cue && shown.form !== 'idle') || !!host.walk()))
-    answerRenderer ??= busy ? (fork ??= new CursorRenderer()) : renderer
+    answerRenderer ??= busy ? (fork ??= new CursorRenderer(host.overlaysChanged)) : renderer
     if (card.parentElement !== answerRenderer.el) answerRenderer.el.append(card)
     const a: SelectionAnswer = answer = { event: e, id: newId(), head, phase: saved ? 'done' : 'queued', saved, fallback, source: r, origin, asks: !!own || sel.where !== 'code' || !!host.walk() }
     explained = a

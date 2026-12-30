@@ -3,6 +3,11 @@
 # $SCENE_HOME is an empty folder of that run. Add ! after the seconds for a scene that must run alone. Add @ for a private HOME.
 5 GH=remote HOME_WS=1 PERSIST=1 THEME=dark LOC=ko W=1200 node scripts/shots/real.mjs normal sandbox-pr1 split changed-behavior line-end
 5 GH=remote HOME_WS=1 PERSIST=1 THEME=dark LOC=ko W=1200 node scripts/shots/real.mjs normal sandbox-pr1 split changed-behavior line-end-preceding
+5 GH=remote HOME_WS=1 PERSIST=1 THEME=dark LOC=en W=1200 node scripts/shots/real.mjs normal sandbox-pr1 unified changed-behavior line-end-key
+5 GH=remote HOME_WS=1 PERSIST=1 THEME=dark LOC=ko W=1200 node scripts/shots/real.mjs off sandbox-pr1 split changed-behavior line-end-tools
+5 GH=remote HOME_WS=1 PERSIST=1 THEME=dark LOC=ko W=1200 node scripts/shots/real.mjs normal sandbox-pr1 split changed-behavior line-end-cursor
+5 GH=remote HOME_WS=1 PERSIST=1 THEME=dark LOC=ko W=1200 node scripts/shots/real.mjs normal sandbox-pr1 split changed-behavior line-end-below
+5 GH=remote HOME_WS=1 PERSIST=1 THEME=dark LOC=ko W=1200 node scripts/shots/real.mjs normal sandbox-pr1 split changed-behavior line-end-down
 5 GH=remote HOME_WS=1 PERSIST=1 THEME=light LOC=ko W=320 node scripts/shots/real.mjs normal sandbox-pr1 split changed-behavior line-end
 5 GH=remote HOME_WS=1 PERSIST=1 THEME=light LOC=en W=1200 node scripts/shots/real.mjs normal sandbox-pr1 unified changed-behavior line-end-delete
 5 GH=remote HOME_WS=1 PERSIST=1 THEME=light LOC=ko W=1200 node scripts/shots/real.mjs normal sandbox-pr1 split changed-behavior line-end-delete

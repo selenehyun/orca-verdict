@@ -1624,7 +1624,6 @@ if (process.argv[5] === 'changed-behavior') {
   if (scenario.startsWith('line-end')) {
     const deleted = scenario === 'line-end-delete'
     const width = Number(process.env.W ?? 1200)
-    const thin = scenario !== 'line-end-wrap' && (mode === 'split' || width === 320 || deleted)
     const side = deleted ? 'old' : 'new'
     const line = deleted ? 6 : 10
     const row = `.behavior-under[data-side="${side}"][data-line="${line}"]`
@@ -1632,30 +1631,125 @@ if (process.argv[5] === 'changed-behavior') {
     const shot = async (name) => writeFileSync(join(OUT, `line-end-${name}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
     const visible = (selector) => `!![...document.querySelectorAll(${JSON.stringify(selector)})].find(el => el.checkVisibility({ visibilityProperty: true }) && el.getBoundingClientRect().width > 0)`
     await key('Escape', 'Escape')
-    await ev("document.querySelector('main.diff').scrollTop = 0")
+    const scroller = "document.querySelector('main.diff')"
+    await ev(`${scroller}.scrollTop = 0`)
     await sleep(250)
     await shot('before')
     const code = '[aria-label="src/cart.ts"] .editor.modified .view-line'
-    if (scenario === 'line-end-preceding') {
-      await ev(`(() => {
-        const diff = document.querySelector('main.diff')
-        const line = [...document.querySelectorAll(${JSON.stringify(code)})].find(el => el.textContent.includes('MINIMUM_TOTAL_FOR_THE_ORDER'))
-        diff.scrollTop += line.getBoundingClientRect().bottom - diff.getBoundingClientRect().top + 1
-      })()`)
+    const find = (selector, text, exact = false) => `[...document.querySelectorAll(${JSON.stringify(selector)})].find(el => el.textContent.replaceAll('\u00a0', ' ').trim().${exact ? 'endsWith' : 'includes'}(${JSON.stringify(text)}))`
+    const longer = find(code, 'MINIMUM_TOTAL_FOR_THE_ORDER')
+    const reading = find(code, ['line-end-below', 'line-end-down'].includes(scenario) ? 'Round the total' : 'return total', scenario === 'line-end-preceding')
+    const delta = (edge) => ev(`${longer}.getBoundingClientRect().${edge} - ${scroller}.getBoundingClientRect().top`)
+    const y = async () => {
+      const top = await ev(`${reading}?.getBoundingClientRect().top`)
+      assert.equal(typeof top, 'number', 'the reading anchor exists')
+      return top
+    }
+    const removed = find(`[aria-label="src/cart.ts"] .editor.${mode === 'split' ? 'original' : 'modified .line-delete'} .view-line`, 'The old calculation')
+    const space = (where, label) => ev(`(() => {
+      const line = ${where};
+      if (!line) return null;
+      const range = document.createRange();
+      range.selectNodeContents(line);
+      const code = [...range.getClientRects()].at(-1).right;
+      const clip = line.closest('.monaco-editor').querySelector('.editor-scrollable').getBoundingClientRect().right;
+      const button = document.createElement('button');
+      button.className = 'changed-behavior-inline';
+      const span = document.createElement('span');
+      span.textContent = ${label};
+      button.append(span);
+      Object.assign(button.style, { position: 'fixed', visibility: 'hidden' });
+      document.body.append(button);
+      const need = button.getBoundingClientRect().width + 8;
+      button.remove();
+      return { room: clip - code, need };
+    })()`)
+    const end = find(code, '10)', true)
+    if (scenario === 'line-end-key') {
+      const { room, need } = await space(end, "'Changed behavior'")
+      await cdp('Emulation.setDeviceMetricsOverride', { width: Math.round(width - room + need / 2), height: 910, deviceScaleFactor: 1, mobile: false })
       await sleep(250)
     }
-    const y = () => ev(`[...document.querySelectorAll(${JSON.stringify(code)})].find(el => el.textContent.includes('return total'))?.getBoundingClientRect().top`)
-    const prior = await y()
+    const late = ['line-end-preceding', 'line-end-below'].includes(scenario)
+    if (late) {
+      const progress = scenario === 'line-end-below'
+        ? await ev(`${reading}.getBoundingClientRect().top - ${scroller}.getBoundingClientRect().top - 20`)
+        : await delta('bottom') + 1
+      await ev(`${scroller}.scrollTop += ${progress}`)
+      await sleep(250)
+    }
+    const prior = late || scenario === 'line-end-down' ? await y() : undefined
     await ev('window.__finishBehavior()')
     await wait(present)
     await sleep(250)
+    if (scenario === 'line-end-below') {
+      assert.ok(prior >= await ev(`${scroller}.getBoundingClientRect().top`), 'the anchor is below the top of the same file')
+      await wait(`!!document.querySelector('${row}')`)
+      assert.equal(await y(), prior, 'late answer leaves the lower part of the same file in place')
+      finish()
+    }
     assert.equal(await ev(`!!document.querySelector('${row}')`), false, 'a row whose line is being read is deferred')
     if (prior !== undefined) assert.equal(await y(), prior, 'late answer leaves the code on screen in place')
     if (scenario === 'line-end-preceding') finish()
+    if (scenario === 'line-end-down') {
+      for (let i = 0; i < 40 && !await ev(`!!document.querySelector('${row}')`); i++) {
+        const prior = await y()
+        await ev(`${scroller}.dispatchEvent(new WheelEvent('wheel')); ${scroller}.scrollTop += 16`)
+        await sleep(80)
+        assert.equal(await y(), prior - 16, 'reading down moves code only by the amount scrolled')
+      }
+      assert.ok(await ev(`!!document.querySelector('${row}')`), 'the deferred row entered after scrolling past it')
+      finish()
+    }
+    const label = `document.querySelector('[aria-label="src/cart.ts"] .behavior-count').textContent.trim().split(/\\s+\\d/)[0]`
+    const available = await space(deleted ? removed : end, deleted && mode === 'unified' ? `'−L6 · ' + (${label})` : label)
+    if (available === null) throw new Error('The line used to measure remaining space is missing')
+    const thin = available.room < available.need
+    console.log('LINE END room', available, thin)
+    if (scenario === 'line-end-cursor') {
+      const name = '.changed-behavior-inline[data-side="new"][data-line="4"]'
+      await wait(visible(name))
+      const [x, end, y] = await ev(`(() => {
+        const range = document.createRange();
+        range.selectNodeContents(${find(code, 'export function subtotal')});
+        const line = range.getBoundingClientRect();
+        const target = document.querySelector('${name}').getBoundingClientRect();
+        const style = document.createElement('style');
+        style.textContent = '.ac.ac-answer { transform: translate(' + target.x + 'px,' + target.y + 'px) !important; }';
+        document.head.append(style);
+        return [line.left + 20, line.left + 65, line.top + line.height / 2];
+      })()`)
+      await drag([x, y], [end, y])
+      await wait(visible('.ac.ac-answer'))
+      await sleep(300)
+      assert.equal(await ev(visible(name)), false, 'the cursor label takes precedence over the name')
+      await key('Escape', 'Escape')
+      await wait(visible(name))
+      finish()
+    }
+    if (scenario === 'line-end-tools') {
+      const name = '.changed-behavior-inline[data-side="new"][data-line="4"]'
+      await wait(visible(name))
+      const [x, end, y] = await ev(`(() => {
+        const range = document.createRange();
+        range.selectNodeContents(${find(code, 'below zero count')});
+        const bounds = range.getBoundingClientRect();
+        return [bounds.left + 20, bounds.right - 2, bounds.top + bounds.height / 2];
+      })()`)
+      await drag([x, y], [end, y])
+      await wait(visible('.gh-sel button'))
+      await sleep(150)
+      assert.equal(await ev(visible(name)), false, 'selection tools take precedence over the name')
+      await click(x, y)
+      await wait(visible(name))
+      finish()
+    }
+    if (scenario === 'line-end-key') assert.ok(thin, 'only the shortened open label would fit')
     await shot('answered')
     if (thin) {
       // A resize that still leaves the line on screen must not release a held row.
-      await cdp('Emulation.setDeviceMetricsOverride', { width: width + 4, height: 910, deviceScaleFactor: 1, mobile: false })
+      const currentWidth = await ev('innerWidth')
+      await cdp('Emulation.setDeviceMetricsOverride', { width: currentWidth + 4, height: 910, deviceScaleFactor: 1, mobile: false })
       await sleep(300)
       assert.equal(await ev(`!!document.querySelector('${row}')`), false, 'resizing does not release a visible row')
       await ev("document.querySelector('main.diff').scrollTop = 1800")
@@ -1664,6 +1758,16 @@ if (process.argv[5] === 'changed-behavior') {
       await wait(visible(row))
       assert.equal(await ev(visible(inline)), false)
       assert.equal(await ev(`document.querySelector('${row}').offsetHeight`), 16)
+      if (deleted && mode === 'unified') {
+        const aligned = await ev(`(() => {
+          const code = ${removed};
+          const number = [...document.querySelectorAll('[aria-label="src/cart.ts"] .editor.original .line-numbers')].find(el => el.textContent.trim() === '6');
+          const block = code?.closest('.line-delete');
+          const row = document.querySelector('${row}');
+          return block && number && [number.getBoundingClientRect().top - code.getBoundingClientRect().top, row.getBoundingClientRect().top >= block.getBoundingClientRect().bottom];
+        })()`)
+        assert.deepEqual(aligned, [0, true], 'the old number aligns with its code and the thin row sits below the deletion')
+      }
     } else await wait(visible(inline))
     const target = thin ? row : inline
     await sleep(200)
@@ -1681,6 +1785,24 @@ if (process.argv[5] === 'changed-behavior') {
     assert.equal(await ev(`!!document.querySelector('${row}')`), false)
     await sleep(350)
     await shot('opened')
+    if (scenario === 'line-end-key') {
+      assert.equal(await ev(visible(inline)), false, 'opening cannot make the full label fit')
+      assert.ok(await ev("!!document.activeElement.closest('.changed-behavior-box')"), 'Enter focuses the opened note')
+    }
+    if (process.env.LOC === 'en') {
+      await key('Escape', 'Escape')
+      await wait("!document.querySelector('.changed-behavior-box')")
+      await wait("document.activeElement.matches('.behavior-count, .changed-behavior-inline, .behavior-under')")
+    }
+    if (thin && !deleted) {
+      // Go past the file again so a row deferred by closing the note is present when turning the setting off.
+      if (await ev("!!document.querySelector('.changed-behavior-box')")) await key('Escape', 'Escape')
+      await ev(`${scroller}.scrollTop = 1800`)
+      await wait(`!!document.querySelector('${row}')`)
+      await ev('window.__behaviorSetting(false)')
+      await wait(`!(${present})`)
+      assert.equal(await ev("document.querySelectorAll('.behavior-under').length"), 0, 'turning off clears thin rows immediately')
+    }
     finish()
   }
   if (scenario === 'toggle-slow') {

@@ -127,6 +127,17 @@ if (behaviorScenario === 'column' || behaviorScenario?.startsWith('title') || li
     hunks[1].header = '@@ -11,6 +8,6 @@'
     hunks[1].lines = hunks[1].lines.filter((l) => l.newNo !== 11).map((l) => (l.newNo > 11 ? { ...l, newNo: l.newNo - 1 } : l))
   }
+  if (['line-end-below', 'line-end-down'].includes(behaviorScenario)) {
+    const hunk = hunks[1]
+    const tail = [
+      '  // Round the total for the receipt.',
+      '  // Pass the rounded amount to billing.',
+      '  // Check the subtotal against the receipt.',
+      '  // Record the total for the sales report.',
+    ]
+    hunk.lines.push(...tail.map((text, i) => ({ type: 'ctx', oldNo: 17 + i, newNo: (doc.findings.length ? 14 : 15) + i, text })))
+    hunk.header = `@@ -11,10 +8,${doc.findings.length ? 10 : 11} @@`
+  }
   text = JSON.stringify(doc)
 }
 // Another hunk far below with the same TEN change, too long for one prompt.
