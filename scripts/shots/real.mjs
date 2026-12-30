@@ -2199,9 +2199,11 @@ if (process.argv[5] === 'guide-card') {
         if (name === 'guide.state') return { state }
         if (name === 'guide.claim') {
           const accepted = !state.mapSeen
+          if (sessionStorage.getItem('hold-guide')) await new Promise(resolve => { window.__releaseGuide = resolve })
           state = { mapSeen: true }
           return { state, accepted }
         }
+        if (name === 'guide.used') { window.__guideUsed = (window.__guideUsed ?? 0) + 1; return null }
         return request(name, input)
       }
     } })
@@ -2224,10 +2226,8 @@ if (process.argv[5] === 'guide-card') {
   const tour = `!!document.querySelector('.ac.lbl .ac-txt.in')`
   const card = `!!document.querySelector('.feature-guide')`
   const place = () => ev(`[document.querySelector('.diff').scrollTop, document.activeElement?.outerHTML.split('>')[0]]`)
-  const tap = async (selector) => {
-    const at = await ev(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2] })()`)
-    await click(...at)
-  }
+  const point = (selector) => ev(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return [r.left + Math.min(48, r.width / 2), r.top + r.height / 2] })()`)
+  const tap = async (selector) => click(...await point(selector))
   await wait(tour)
   assert.equal(await ev(`!!document.querySelector('.feature-guide, .review-order-guide:not([hidden])')`), false, 'the map waits for the automatic tour')
   assert.equal(await ev('window.__guideOverlap'), false)
@@ -2237,6 +2237,13 @@ if (process.argv[5] === 'guide-card') {
   assert.deepEqual(await place(), before, 'the card takes neither focus nor scroll')
   assert.equal(await ev(`(() => { const r = document.querySelector('.feature-guide').getBoundingClientRect(); return r.width === Math.min(320, innerWidth - 24) && r.left >= 12 && r.right <= innerWidth - 12 })()`), true, 'the card fits the viewport')
   await shot('after')
+
+  const [x, y] = await ev(`(() => { const r = document.querySelector('.diff').getBoundingClientRect(); return [r.left + 8, r.bottom - 30] })()`)
+  await mouse('mousePressed', x, y)
+  await sleep(120)
+  const stayedWhilePressed = await ev(card)
+  await mouse('mouseReleased', x, y, 1, 0)
+  assert.equal(stayedWhilePressed, true, 'holding a plain click keeps the card visible')
 
   await key('h', 'KeyH')
   await wait(tour)
@@ -2257,6 +2264,22 @@ if (process.argv[5] === 'guide-card') {
   assert.equal((await place())[0], scrolled)
   assert.equal(await ev('window.__guideOverlap'), false)
 
+  const file = `document.querySelector('.review-order-file')?.textContent`
+  await tap('.review-order-step:nth-child(3)')
+  await wait(`${file} === 'Quote.tsx'`)
+  assert.equal(await ev(card), true, 'changing steps keeps the card')
+  await key('j', 'KeyJ')
+  await wait(`${file} !== 'Quote.tsx' && !!(${file})`)
+  assert.equal(await ev(card), true, 'J keeps the card')
+  await key('k', 'KeyK')
+  await wait(`${file} === 'Quote.tsx'`)
+  assert.equal(await ev(card), true, 'K keeps the card')
+  const line = await point('.diff .file[aria-label="src/views/Quote.tsx"] .editor.modified .view-line')
+  await wait(`!!document.elementFromPoint(${line.join(',')})?.closest('.view-line')`)
+  await click(...line)
+  await sleep(120)
+  assert.equal(await ev(card), true, 'clicking a line keeps the card')
+
   await ev(`window.__reviewEscape = 0; document.addEventListener('keydown', e => { if (e.key === 'Escape') window.__reviewEscape++ }, true)`)
   const closing = await place()
   await key('Escape', 'Escape')
@@ -2265,6 +2288,19 @@ if (process.argv[5] === 'guide-card') {
   assert.equal(await ev('window.__reviewEscape'), 0, 'Escape stops at the guide')
   await key('Escape', 'Escape')
   assert.equal(await ev('window.__reviewEscape'), 1, 'the next Escape reaches the review')
+
+  await ev(`sessionStorage.setItem('hold-guide', '1')`)
+  await cdp('Page.reload')
+  await wait(tour)
+  await key('Escape', 'Escape')
+  await wait(`typeof window.__releaseGuide === 'function'`)
+  await tap('.review-order-step:nth-child(2)')
+  await wait(`${file} === 'quote.ts'`)
+  await ev('window.__releaseGuide()')
+  await wait(card)
+  await tap('[data-order-focus="toggle"]')
+  await wait(`document.querySelector('[data-order-focus="toggle"]').getAttribute('aria-expanded') === 'true'`)
+  assert.deepEqual(await ev(`[${card}, window.__guideUsed]`), [false, 1], 'opening the map closes the card and sends guide.used once')
   assert.deepEqual(logs.filter((line) => line.startsWith('EXC ')), [], 'uncaught browser errors')
   console.log('PASS guide-card')
   process.exit(0)

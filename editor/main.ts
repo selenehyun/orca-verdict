@@ -1612,7 +1612,7 @@ const guideSlot = h('div', { class: 'feature-guide-slot' })
 mountReviewSlots([slots.top, orderSlot, slots.hint], [slots.list, diffEl, walkEl], [slots.bar, guideSlot, slots.overlay])
 const guide = mountGuide(guideSlot, {
   target: () => review && !diffEl.hidden ? readingOrder.guideTarget() : null,
-  scope: () => JSON.stringify([review && viewKey(review), listFile() ?? current()?.file]),
+  scope: () => review ? viewKey(review) : '',
   off: () => cursor?.orderMode() !== 'enabled',
   tutorial: () => cursor?.tutorialPending() ?? true,
   other: () => cursor?.guideBlocked() ?? false,

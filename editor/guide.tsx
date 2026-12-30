@@ -48,20 +48,23 @@ export function mountGuide(slot: HTMLElement, host: {
   function draw() {
     if (!claimed && (!saved || saved.mapSeen || pending)) return
     const target = host.target()
-    if (claimed && (!target || claimed !== host.scope() || host.off())) return close()
-    const rect = target?.getBoundingClientRect()
-    const outside = !rect?.width || !rect.height || rect.top < 0 || rect.bottom > innerHeight || rect.left < 0 || rect.right > innerWidth
+    const off = host.off()
+    if (!target || off || (claimed && claimed !== host.scope())) {
+      if (claimed) close()
+      return
+    }
+    if (!claimed && saved?.day === guideDay()) return
+    const rect = target.getBoundingClientRect()
+    const outside = !rect.width || !rect.height || rect.top < 0 || rect.bottom > innerHeight || rect.left < 0 || rect.right > innerWidth
     const block = guideBlock({
       saved: claimed ? { mapSeen: false } : saved,
-      off: host.off(), used, tutorial: host.tutorial(), other: host.other(),
+      off, used, tutorial: host.tutorial(), other: host.other(),
       popup: !!document.querySelector(':is([role="dialog"], [role="menu"]):not([hidden], .monaco-editor *), :popover-open, .peekview-widget, .line-history:not([hidden])'),
-      writing: host.writing(), selecting: pressing || host.selection(), scrolling: !claimed && !!scroll,
+      writing: host.writing(), selecting: (!claimed && pressing) || host.selection(), scrolling: !claimed && !!scroll,
       inactive: document.hidden || !document.hasFocus(), outside
     })
     if (block) return show()
     if (claimed) return show(rect)
-    if (saved?.day === guideDay()) return
-
     const scope = host.scope()
     pending = true
     void frameRequest('guide.claim', {}).then((result) => {
