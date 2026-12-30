@@ -233,6 +233,8 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string, fi
   const room = splitRoom() // once: asked again after each file, it lays out all files again
   const folds = files.map(({ path }) => fileFoldReason(r, path))
   const anyFolded = folds.some(Boolean)
+  const behaviorCounts = new Map<string, number>()
+  for (const { path } of changedPlaces()) behaviorCounts.set(path, (behaviorCounts.get(path) ?? 0) + 1)
   const toolbar = diffEl.querySelector<HTMLElement>(':scope > .file-fold-toolbar') ?? h('div', { class: 'file-fold-toolbar' })
   if (!toolbar.isConnected) diffEl.prepend(toolbar)
   const around: (() => void)[] = [] // the heads, and what stands above the code or in its place
@@ -260,7 +262,7 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string, fi
     }
     const canPreview = !away && hasPreview(file.path)
     const preview = canPreview && previewsFile(file.path)
-    s.drawHead = () => drawHead(s.head, r, file, reason, away, marks, canPreview ? {
+    s.drawHead = () => drawHead(s.head, r, file, reason, away, marks, behaviorCounts.get(file.path) ?? 0, canPreview ? {
       view: preview ? 'preview' : 'code', choose: (view) => switchFileView(file.path, view),
     } : undefined, s.formDiffNote)
     // A file GitHub gave no lines for (binary, no patch, a pure rename) says so instead of an empty editor.

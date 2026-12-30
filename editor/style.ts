@@ -483,7 +483,7 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 .file-head .name { flex: 1 1 120px; min-width: 0; min-height: var(--ctl-h-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; font-weight: 600; }
 .file-head .plus { color: var(--add); } .file-head .minus { color: var(--del); margin-right: 4px; }
 .file-head .plus, .file-head .minus { font-variant-numeric: tabular-nums; white-space: nowrap; }
-.file-head .behavior-count { padding: 0; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.file-head .behavior-count { padding: 0 4px; margin-inline: -4px; font-family: var(--orca-font-sans); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .file-head .behavior-count:hover { background: transparent; color: var(--orca-foreground); text-decoration: underline; }
 /* The size of a picture comes once it is read: until then its room is kept, so that the row does not wrap for it. A narrow row leaves it to the
    picture's box: both widths are the same file's, without its padding here and its border there. */

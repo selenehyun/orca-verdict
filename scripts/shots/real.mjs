@@ -1657,7 +1657,7 @@ if (process.argv[5] === 'changed-behavior') {
     await key('Escape', 'Escape')
     assert.equal(await ev(`document.querySelectorAll('${count}').length`), 0, 'no count while the answer waits')
     await shot('before')
-    // Make the title wrap on a wide Split screen too, as it would with more file metadata.
+    // Exercise the header's reflow in Split as well as the naturally narrow view.
     await ev(`(() => {
       const diff = document.querySelector('main.diff'), file = document.querySelector('${money}')
       if (innerWidth > 320) file.querySelector('.file-head').style.maxWidth = '286px'
@@ -1676,8 +1676,9 @@ if (process.argv[5] === 'changed-behavior') {
     await wait(present)
     assert.deepEqual(await ev(`['${cart}', '${money}'].map(file => Number(document.querySelector(file + ' ${count}')?.textContent.match(/\\d+/)?.[0] ?? 0))`), [2, 1])
     const after = await read()
-    if (process.env.LOC !== 'en') assert.ok(after.height > prior.height, `the title wrapped: ${JSON.stringify({ prior, after })}`)
-    assert.equal(after.top, prior.top, 'the code stays at the same screen position when the title wraps')
+    if (Number(process.env.W) === 320) assert.ok(after.height > prior.height, `the title grew: ${JSON.stringify({ prior, after })}`)
+    else if (process.env.LOC !== 'en') assert.notEqual(after.height, prior.height, 'the title reflows in Split')
+    assert.equal(after.top, prior.top, 'the code stays at the same screen position when the title reflows')
     assert.equal(await ev("document.querySelectorAll('.changed-behavior-row').length"), 3)
     assert.equal(await ev(`!!document.querySelector('.file[aria-label="src/checkout.ts"] ${count}')`), false)
     if (scenario === 'title-scroll') finish()

@@ -3677,14 +3677,14 @@ cursor = mountCursor({
   // refreshDiff paints its files before its pending flag clears.
   behaviorDiffReady: () => !!review && !diffLoad.busy('diff') &&
     (review.files.every((file) => file.hunks) || !!diffRead && sameReview(review, diffRead) && review.github?.headSha === diffRead.github?.headSha),
-  changedBehavior: (r, checks, reason) => keepReadingScroll(() => {
+  changedBehavior: (r, checks, reason) => {
     if (!review || !r.github?.headSha || !sameReview(r, review) || r.github.headSha !== review.github?.headSha) return
     pickedBehavior = undefined
     behavior = { review: r, checks, reason }
     readingOrder.lift(review)
     render() // also an unsent question to one of them
     refreshBehaviorWidgets() // render leaves the diff alone under a walkthrough
-  }),
+  },
   hideChangedBehavior: () => keepReadingScroll(() => {
     if (!review || !behavior) return
     behavior = pickedBehavior = undefined
