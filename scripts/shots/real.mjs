@@ -15172,7 +15172,7 @@ if (process.argv[5] === 'gh') {
         const [start] = await reveal()
         await click(...start)
         await sleep(300)
-        // Clearing the finding's selection can bring the inline question back above this line.
+        // A question unanswered for 60 s shows its card, which can move this line while the scene waits.
         await drag(...await reveal(), false)
         await until("!!document.querySelector('.gh-sel button')")
         await sleep(700)
@@ -15826,8 +15826,6 @@ if (process.argv[5] === 'gh') {
     await cdp('Page.reload')
     const mark = `${checkout} .selection-mark-dot[title="${question}"]`
     // The file comment arrives after reload and moves the saved mark down.
-    await until(`document.querySelector('${checkout} .gh-top .gh-thread')?.offsetHeight && document.querySelector('${mark}')?.offsetHeight`)
-    await scrollTo(mark)
     await until(`(async () => {
       const place = () => {
         const card = document.querySelector('${checkout} .gh-top .gh-thread')
