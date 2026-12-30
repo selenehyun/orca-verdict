@@ -101,6 +101,10 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, kind }) {
     if (narrow) {
       // Use a fully visible Split name for the F12 check after the narrow menu shot.
       await cdp('Emulation.setDeviceMetricsOverride', { width: 1200, height: 900, deviceScaleFactor: 1, mobile: false })
+    } else {
+      // Capture a type before the guide list has been opened in this frame.
+      await cdp('Page.reload')
+      await wait("!!document.querySelector('.diff:not([hidden]) .view-line')")
     }
     await ev(`__handlers['symbols.find'] = async ({ want }) => {
       if (want === 'type') return { state: 'type', signature: 'cart: Cart', docs: '' }
@@ -127,17 +131,23 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, kind }) {
       await key('F12', 'F12')
     } else {
       await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x + at.width / 2, y: at.y + at.height / 2 })
-      await wait("[...document.querySelectorAll('.monaco-hover')].some(el => el.checkVisibility({visibilityProperty:true}) && el.textContent.includes('cart: Cart'))")
-      // Give the hover observer a frame while the type box is still visible.
-      await ev('new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))')
+      const hover = "[...document.querySelectorAll('.monaco-hover')].some(el => el.checkVisibility({visibilityProperty:true}) && el.textContent.includes('cart: Cart'))"
+      await wait(hover)
+      const painted = () => ev('new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))')
+      await painted()
       const bottom = await ev("document.querySelector('.diff').getBoundingClientRect().bottom")
       await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x + at.width / 2, y: bottom + 4 })
+      await wait(`!(${hover})`)
+      await painted()
+      assert.equal(await ev('!!window.__foundDefinition'), false, 'hovering alone does not look up a definition for a seen guide')
+      assert.equal(why, '정의를 확인한 이름 없음')
     }
-    await wait('window.__foundDefinition')
-    if (narrow) await sleep(650)
-    else assert.equal(why, '정의를 확인한 이름 없음')
+    if (narrow) {
+      await wait('window.__foundDefinition')
+      await sleep(650)
+    }
     await open()
-    assert.equal(await ev(`document.querySelector('${row('definition')}').disabled`), false)
+    await wait(`document.querySelector('${row('definition')}')?.disabled === false`)
     await press(row('definition'))
     await wait(`!!document.querySelector('${card}[data-feature="definition"]')`)
     if (narrow) {
