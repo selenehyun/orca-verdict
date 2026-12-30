@@ -2373,6 +2373,7 @@ function mountStartCard(host: StartCardHost): StartCardApi {
       window.removeEventListener('resize', onResize)
       document.removeEventListener('scroll', onResize, { capture: true })
       cancelAnimationFrame(frame)
+      dropSlot(el)
       el.remove()
     }
   }

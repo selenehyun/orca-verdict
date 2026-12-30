@@ -15063,6 +15063,31 @@ if (process.argv[5] === 'gh') {
     check('the card text and its ask button', said, [words, true])
     await shot('redraw-text')
     await landed('a drag over a card')
+    if (process.argv[7] === 'wide-offer') {
+      await conversation(true)
+      const focused = await ev(`(() => {
+        const button = [...document.querySelectorAll('.conv-wide')].find(el => el.checkVisibility())
+        button?.focus({ preventScroll: true })
+        return !!button && document.activeElement === button
+      })()`)
+      check('the wide-view button has focus', focused, true)
+      check('the selection still offers Ask', await ev("[getSelection().toString(), document.querySelector('.ac-ask').checkVisibility({ visibilityProperty: true })]"), [words, true])
+      await ev(`window.__wideOfferFrames = new Promise(resolve => {
+        const frames = []
+        const start = performance.now()
+        const sample = () => {
+          if (!document.querySelector('.wide').hidden) frames.push(document.querySelector('.ac-ask').checkVisibility({ visibilityProperty: true }))
+          if (frames.length === 10 || performance.now() - start > 3000) resolve(frames)
+          else requestAnimationFrame(sample)
+        }
+        requestAnimationFrame(sample)
+      }); true`)
+      await key(' ', 'Space')
+      check('Ask stays hidden from the first wide-view frame', await ev('window.__wideOfferFrames'), Array(10).fill(false))
+      if (wrong.length) throw new Error(wrong.join('\n'))
+      console.log('PASS wide view hides the selection offer')
+      process.exit(0)
+    }
     const offer = await ev("(() => { window.__offerFocus = document.activeElement; const r = [...document.querySelectorAll('.ac-ask')].find(e => e.checkVisibility()).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()")
     await mouse('mousePressed', ...offer)
     check('holding Ask keeps focus and selected text', await ev('[document.activeElement === window.__offerFocus, getSelection().toString()]'), [true, words])
