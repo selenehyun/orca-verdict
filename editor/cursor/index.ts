@@ -22,16 +22,16 @@ import type { DirectorStatus, SelectionTrace } from '../../src/protocol'
 import type { DiffMode } from '../../src/diff-model'
 import { drawButtons, h, keyTag, newId, scrollIntoDiffView, showInZone } from '../diff'
 import { answerPlaces, answerAgentName, answerMarkdown } from '../github'
-import { Icon } from '../icons'
 import { onFrame, paced, sent, tab, store } from '../pending'
 import { isUsageLimit } from '../../src/usage-limit'
 import { limitNoticeText } from '../agent-limit'
-import { Own } from '../ui'
-import { drawAnew, drawSlot, dropSlot } from '../review-root'
-import { createElement, createRef, Fragment } from '../../vendor/react/react.js'
+import { Btn } from '../ui'
+import { drawSlot, dropSlot } from '../review-root'
+import { createElement, createRef, type ReactElement } from '../../vendor/react/react.js'
 import { Anchors, DWELL_S, Signals, toRect, type AnchorHost } from './anchors'
 import { CursorRenderer, cursorCss } from './renderer'
 import { viewSettings } from './settings'
+import { AnswerBubble } from './answer-bubble'
 import { SelectionCard, type SelectionCardState } from './selection-card'
 import * as monaco from '../../vendor/monaco/monaco.js'
 
@@ -96,7 +96,7 @@ export type CursorHost = AnchorHost & {
   ask(quote: Quote, selection?: SelectionRange): void
   /** A short message in the bottom bar. */
   flash(text: string): void
-  questionAnswer(finding: Finding, request: ExplainRequest): HTMLElement | undefined
+  questionAnswer(finding: Finding, request: ExplainRequest): ReactElement | undefined
   followSelectionAnswer(id: string, question: string, steps: Step[], source: Review): void
   selectionRange(id: string): SelectionRange | undefined
   showQuestionFinding(id: string): void
@@ -426,15 +426,8 @@ export function mountCursor(host: CursorHost): CursorApi {
   const bubble = document.createElement('section')
   bubble.className = 'ac-selection ac-question'
   bubble.hidden = true
-  const dots = document.createElement('span')
-  dots.className = 'ac-question-dots'
-  dots.setAttribute('role', 'status')
-  dots.append(...Array.from({ length: 3 }, () => document.createElement('i')))
-  const close = document.createElement('button')
-  close.type = 'button'
-  close.className = 'btn sm icon ac-question-close'
-  drawAnew(close, createElement(Icon, { name: 'close', size: 12 }))
-  let response: HTMLElement | undefined
+  let response: ReactElement | undefined
+  let bubbleLocale: ReturnType<typeof locale> | undefined
   let questionFlight: Animation | undefined
   const highlighted = new Set<string>()
   let seenRequest = false
@@ -472,7 +465,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     renderer.el.style.visibility = ''
     const { x, y } = renderer.box()
     renderer.releaseSelection({ ...shapeFor('pointer', renderer.box(), windowRect()), x, y }, true)
-    if (response) dropSlot(response)
+    dropSlot(bubble)
     response = undefined
     unsettle()
     seenRequest = false
@@ -521,37 +514,28 @@ export function mountCursor(host: CursorHost): CursorApi {
     if (!q) return false
     const f = review?.findings.find((item) => item.id === q.finding)
     const request = f?.explain?.requests.find((item) => item.id === q.id)
-    if (!response) {
-      if (q.finding) response = f && request && host.questionAnswer(f, request)
-      else {
-        const saved = review?.selectionExplanations?.find((entry) => entry.id === q.id)
-        if (saved?.question) {
-          response = document.createElement('div')
-          const text = saved.question
-          const question = document.createElement('p')
-          question.className = 'gh-q'
-          question.textContent = text
-          const source = review && !selectionChanged(review, saved) && saved.diffTag === textTag(diffSource(review)) ? review : null
-          const { path, side, line, endLine } = saved
-          const origin = { path, ref: side === 'old' ? 'base' as const : 'head' as const, line, endLine }
-          const words = [createElement(Own, { el: question }), answerMarkdown(saved.text, saved.steps, source, origin, `selection-reply:${saved.id}`)]
-          const places = source && answerPlaces(saved.text, source.files, saved.steps, origin)
-          if (source && places && (saved.steps?.length || places.length >= 2)) {
-            const follow = document.createElement('button')
-            follow.type = 'button'
-            follow.className = 'btn sm'
-            follow.textContent = t('answer.follow')
-            follow.onclick = () => {
-              did(q, 'followed')
-              closeQuestion()
-              host.followSelectionAnswer(saved.id, text, places, source)
-            }
-            words.push(createElement(Own, { el: follow }))
-          }
-          drawAnew(response, createElement(Fragment, null, ...words))
-        }
+    const saved = !q.finding ? review?.selectionExplanations?.find((entry) => entry.id === q.id) : undefined
+    let next = response
+    if (!next) {
+      if (q.finding) next = f && request && host.questionAnswer(f, request)
+      else if (saved?.question) {
+        const text = saved.question
+        const source = review && !selectionChanged(review, saved) && saved.diffTag === textTag(diffSource(review)) ? review : null
+        const { path, side, line, endLine } = saved
+        const origin = { path, ref: side === 'old' ? 'base' as const : 'head' as const, line, endLine }
+        const places = source && answerPlaces(saved.text, source.files, saved.steps, origin)
+        const follow = source && places && (saved.steps?.length || places.length >= 2)
+          ? createElement(Btn, { className: 'btn sm', onClick: () => {
+            did(q, 'followed')
+            closeQuestion()
+            host.followSelectionAnswer(saved.id, text, places, source)
+          } }, t('answer.follow'))
+          : null
+        next = createElement('div', null,
+          createElement('p', { className: 'gh-q' }, text),
+          answerMarkdown(saved.text, saved.steps, source, origin, `selection-reply:${saved.id}`), follow)
       }
-      if (!response && q.finding && (!f || (request ? !waitingForAgent(request) : seenRequest))) {
+      if (!next && q.finding && (!f || (request ? !waitingForAgent(request) : seenRequest))) {
         questions.shift()
         resetQuestion()
         return placeQuestion()
@@ -572,29 +556,32 @@ export function mountCursor(host: CursorHost): CursorApi {
       read.forEach(land)
       return placeQuestion()
     }
-    if (response && inSight(answerRow(q.id)) && !inBubble()) {
-      if (document.hasFocus()) return closeQuestion(), true
-      dropSlot(response)
-      response = undefined // the person is in another window: the dots stay, and it lands when they are back
+    if (next && inSight(answerRow(q.id)) && !inBubble()) {
+      if (document.hasFocus()) {
+        response = next
+        closeQuestion()
+        return true
+      }
+      next = undefined // in another window: keep the dots and land when the person is back
     }
-    if (response && q.finding && response.parentElement !== bubble && settle !== -1) {
+    if (next && q.finding && !response && settle !== -1) {
       settle ||= window.setTimeout(() => ((settle = -1), draw()), 200)
-      dropSlot(response)
-      response = undefined // made again as it opens: a diagram is drawn only on the page
       return true
     }
+    const language = locale()
+    const repaint = bubble.hidden || next !== response || language !== bubbleLocale
+    if (response && !next) dropSlot(bubble)
+    response = next
     bubble.hidden = false
     bubble.dataset.question = q.id
     bubble.classList.toggle('waiting', !response)
     const reply = f?.thread.find((entry) => entry.from === 'agent' && entry.requestId === q.id)
-    const saved = !q.finding ? review?.selectionExplanations?.find((entry) => entry.id === q.id) : undefined
     bubble.setAttribute('aria-label', response ? answerAgentName(reply ? reply.agentId : request?.agentId ?? saved?.agentId) : t('ask.waitingReply'))
-    dots.setAttribute('aria-label', t('ask.waitingReply'))
-    close.setAttribute('aria-label', t('action.close'))
-    close.title = t('action.close')
-    if (response && response.parentElement !== bubble) bubble.replaceChildren(close, response)
+    if (repaint) {
+      bubbleLocale = language
+      drawSlot(bubble, createElement(AnswerBubble, { response, close: closeQuestion }))
+    }
     if (response && !q.opened) saw(q, 'answers')
-    if (!response && dots.parentElement !== bubble) bubble.replaceChildren(dots)
     bubble.style.maxWidth = `${Math.max(0, view.w - 16)}px`
     let most = Math.max(0, Math.min(innerHeight * 0.55, view.h - 16))
     const w = Math.min(bubble.offsetWidth, view.w - 16) // offsetWidth rounds up past a fractional pane
@@ -653,8 +640,6 @@ export function mountCursor(host: CursorHost): CursorApi {
     ], { duration: 320, easing: 'ease-in-out' })
     flight.onfinish = finish
   }
-  close.onclick = closeQuestion
-  close.setAttribute('aria-keyshortcuts', 'Escape')
   bubble.addEventListener('click', (e) => e.stopPropagation())
   // Leaving the open answer closes it when its card shows it. After the event: the focus and the press are settled then.
   const leave = () => { if (!bubble.hidden && response) setTimeout(draw) }

@@ -9754,6 +9754,23 @@ if (process.argv[5] === 'walk-bubble') {
   assert.ok(full.pane[1] - full.lines[1] < 96, `the step fills the pane: ${JSON.stringify(full)}`)
   await wheel(100)
   assert.deepEqual([(await read())[0], (await look()).lines[1]], [100, full.lines[1]], 'a long answer takes the wheel first')
+  const redraw = await ev(`(() => {
+    const bubble = document.querySelector('.ac-question')
+    const close = bubble.querySelector('.ac-question-close')
+    close.focus({ preventScroll: true })
+    getSelection().selectAllChildren(bubble.querySelector('strong'))
+    window.__readingBubble = { bubble, close, scroll: bubble.scrollTop, text: getSelection().toString() }
+    const { renders } = window.__verdict
+    window.__replace(JSON.stringify({ ...JSON.parse(window.__text), title: 'Retry after timeout' }))
+    return renders
+  })()`)
+  await until(`window.__verdict.renders > ${redraw}`, 'the review redraws while the answer is open')
+  assert.ok(await ev(`(() => {
+    const { bubble, close, scroll, text } = window.__readingBubble
+    return !bubble.hidden && document.activeElement === close && scroll > 0 && bubble.scrollTop === scroll &&
+      text && getSelection().toString() === text && bubble.contains(getSelection().anchorNode)
+  })()`), 'redrawing the review keeps the bubble focus, selection and scroll')
+  await ev('getSelection().removeAllRanges(); document.activeElement.blur()')
   await wheel(1000)
   const [end, most] = await read()
   assert.ok(end >= most - 1 && (await look()).lines[1] === full.lines[1], 'the turn that reaches its end stops there')
@@ -10085,8 +10102,10 @@ if (process.argv[5] === 'answer-place') {
   // 2. Out of sight: the bubble, until the card is back.
   const second = await ask('키는 어디에서 만드나요?')
   await away(second)
+  const replyStarted = await ev('performance.now()')
   await reply(second)
   await until(`window.__bubble() === '${second}'`, 'the bubble opens for an answer out of sight')
+  console.log('ANSWER opening in', Math.round(await ev('performance.now()') - replyStarted), 'ms after reply')
   await sleep(700)
   await shot('bubble')
   assert.equal((await place())[0], 0, 'the page does not scroll by itself')
@@ -15814,7 +15833,7 @@ if (process.argv[5] === 'gh') {
       throw new Error(condition)
     }
     const question = '다른 파일의 합계는 왜 여기서 계산하나요?'
-    const answer = '선택된 checkout 줄에서만 사용하는 **전체 답변**입니다.'
+    const answer = '선택된 checkout 줄에서만 사용하는 **전체 답변**입니다.\n\n```mermaid\nflowchart LR\n Subtotal --> Total\n```'
     await press('[data-anchor="row.negative-total"]')
     const checkout = '.file[aria-label="src/checkout.ts"]'
     if (await ev(`!!document.querySelector('${checkout} .name[aria-expanded="false"]')`)) await press(`${checkout} .name`)
@@ -15837,19 +15856,31 @@ if (process.argv[5] === 'gh') {
     await shot('selection-question-sent')
     assert.ok(id, 'selection in another file must have its own reply ID')
     await until("!!document.querySelector('.ac-question.waiting:not([hidden])')")
+    const waiting = '.ac-question.waiting:not([hidden]) [role=status]'
+    const waitingLabel = await ev(`(() => {
+      window.__waitingAnswer = document.querySelector('${waiting}')
+      return window.__waitingAnswer?.getAttribute('aria-label')
+    })()`)
+    assert.ok(waitingLabel, 'the waiting dots announce the reply')
     const nextStart = await at('const base =', 'const')
     const nextEnd = await at('const base =', 'base', true)
     assert.ok(nextStart && nextEnd, 'another line remains reachable while waiting')
     await drag(nextStart, nextEnd)
     await until("!!document.querySelector('.ac-selection:not(.ac-question):not([hidden])') && !!document.querySelector('.ac-question.waiting:not([hidden])')")
+    assert.ok(await ev(`(() => {
+      const status = document.querySelector('${waiting}')
+      return status === window.__waitingAnswer && status?.getAttribute('aria-label') === ${JSON.stringify(waitingLabel)}
+    })()`), 'redrawing while waiting keeps the status and its name')
     await key('Escape', 'Escape')
     await ev(`window.__handlers['ask.replies'] = ({ ids }) => ({ replies: ids.includes(${JSON.stringify(id)}) ? {
       ${JSON.stringify(id)}: { text: ${JSON.stringify(answer)}, steps: [{ id: 'checkout-total', kind: 'code', ref: 'head', path: 'src/checkout.ts', line: 6, note: '세금을 더합니다.' }] }
     } : {} })`)
     await until("document.querySelector('.ac-question:not([hidden]) strong')?.textContent === '전체 답변'")
+    await until("!!document.querySelector('.ac-question:not([hidden]) .diagram-image svg')")
     assert.equal(await ev(`[...document.querySelectorAll('.question-response')].some(row => row.textContent.includes('전체 답변'))`), false)
     await shot('selection-question-answer')
     await press('.ac-question-close')
+    await until("document.querySelector('.ac-question').hidden && !document.querySelector('.ac-question .answer-diagram, .ac-question .gh-q')")
     await press('[data-anchor="btn.newAnswer"]')
     await until("document.querySelector('.ac-question:not([hidden]) strong')?.textContent === '전체 답변'")
     await press('.ac-question-close')
@@ -15886,14 +15917,25 @@ if (process.argv[5] === 'gh') {
     if (!process.env.TRACE) {
       await press('.ac-question-close')
       await ev(`{
-        const replace = Element.prototype.replaceWith
-        window.__restoreCursorAnswer = () => { Element.prototype.replaceWith = replace }
-        Element.prototype.replaceWith = function (child, ...rest) {
+        const { replaceWith } = Element.prototype
+        const { appendChild } = Node.prototype
+        window.__restoreCursorAnswer = () => {
+          Element.prototype.replaceWith = replaceWith
+          Node.prototype.appendChild = appendChild
+        }
+        const fail = child => {
           if (child instanceof Element && child.matches('p.gh-q')) {
             window.__cursorAnswerThrew = true
             throw new Error('fixture: cursor answer failed')
           }
-          return replace.call(this, child, ...rest)
+        }
+        Element.prototype.replaceWith = function (child, ...rest) {
+          fail(child)
+          return replaceWith.call(this, child, ...rest)
+        }
+        Node.prototype.appendChild = function (child) {
+          fail(child)
+          return appendChild.call(this, child)
         }
       }`)
       try {
