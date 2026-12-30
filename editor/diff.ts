@@ -9,12 +9,12 @@ import { behaviorId, btn, composerReturns, failNote, focusAnchor, focusSoon, typ
 import { anchorLine, type DiffSide, dragLines, type LineAnchor, oldAnchor, rangeAnchor, showsAnchor } from '../src/gh-model'
 import { type Action, ariaKey, keyOf, keyStamp, locale, mac, t, withKey } from '../src/i18n'
 import { quoteOf, selectionBase, selectionChanged, selectionHead } from '../src/cursor/interact'
-import { allDrawn, cancelAnswerJump, endRestore, foldFile, openFileSection, visibilityChanged, leaveReadingPlace, readingPlace, keepReadingScroll, render, foldForms, formKindsOff, hideForms, changedPlaces, fileSizes, focusBehavior, pickedBehavior, autoOpen, beforePress, cancelFarTravel, counts, cursor, explanationMarks, current, currentId, currentLine, diffEl, endedHold, farTravelActive, diffLoad, loadDiff, expanded, flash, focusFinding, focusMode, foldKept, holdDiff, holdZone, hub, isSplit, prefersSplit, lvl, mode, openInOrca, openSelectionAnswer, openTexts, putBack, readingOrder, restore, review, setCurrentLine, settleUntil, sevVar, showing, splitRoom, typography } from './main'
+import { allDrawn, cancelAnswerJump, endRestore, keepDiffPosition, foldFile, openFileSection, visibilityChanged, leaveReadingPlace, readingPlace, keepReadingScroll, render, foldForms, formKindsOff, hideForms, changedPlaces, fileSizes, focusBehavior, pickedBehavior, autoOpen, beforePress, cancelFarTravel, counts, cursor, explanationMarks, current, currentId, currentLine, diffEl, endedHold, farTravelActive, diffLoad, loadDiff, expanded, flash, focusFinding, focusMode, foldKept, holdDiff, holdZone, hub, isSplit, prefersSplit, lvl, mode, openInOrca, openSelectionAnswer, openTexts, putBack, readingOrder, restore, review, setCurrentLine, settleUntil, sevVar, showing, splitRoom, typography } from './main'
 import { checksOf, delta, diffText, live, pendingAgentRequests, scrollToCurrent, walk } from './walk'
 import { deferFindingCardRedraw, earlierOpen, openSuggestions } from './cards'
 import { findingCard } from './finding-card'
 import { drawHead, noLines, underHead, type FileView } from './file-head'
-import { hasPreview, mountPreview, previewReview, previewsFile, removePreview, showFileCode, showFilePreview } from './preview'
+import { type PreviewBatch, hasPreview, mountPreview, previewReview, previewsFile, removePreview, showFileCode, showFilePreview } from './preview'
 import { formLook, hiddenIn, holdForms, keptForm, onlyForm, openNew, openRows, rowsIn, shownFile, showForms, spacesSeen, standIns } from './forms'
 import { gapDragActive, type GapRows, gapSig, type Look, lookOf, openedFile, openedLines, refitGapDrag, showGaps } from './gaps'
 import { codeNos, copyCodeOnly, endsIn, findMoved, keepMoves, showMoves } from './moved'
@@ -260,7 +260,7 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string, fi
     const note = away ? t('section.outside') : file.note && file.note !== 'rebuilt' && file.note !== 'emptied' && !file.hunks?.length ? t(`file.note.${file.note}`) : undefined
     const showPreview = !collapsed && preview
     s.track.hidden = s.host.hidden = collapsed || showPreview || !file.hunks || !!note
-    if (showPreview) s.preview = mountPreview(s.preview, s.track, r, file)
+    if (showPreview) s.preview = mountPreview(s.preview, s.track, r, file, previewBatch)
     else if (s.preview) {
       removePreview(s.preview)
       s.preview = undefined
@@ -326,6 +326,8 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string, fi
   }
 }
 
+let previewBatch: PreviewBatch | undefined
+
 /** Keep the title in place when a long editor gives way to a shorter document. */
 const switchFileView = (path: string, view: FileView, all?: boolean) => keepReadingScroll(() => {
   const s = sections.get(path)
@@ -334,7 +336,7 @@ const switchFileView = (path: string, view: FileView, all?: boolean) => keepRead
   const inBody = s.section.getBoundingClientRect().top < top
   const choose = view === 'preview' ? showFilePreview : showFileCode
   if (all && review) {
-    for (const { path: file } of filesShown(review).slice(0, review.files.length)) {
+    for (const { path: file } of review.files) {
       if (hasPreview(file)) choose(file)
     }
   } else {
@@ -345,6 +347,14 @@ const switchFileView = (path: string, view: FileView, all?: boolean) => keepRead
   }
   cancelAnswerJump()
   endRestore()
+  if (all) {
+    if (view === 'preview') previewBatch = { first: path, tail: Promise.resolve() }
+    try { render() } finally { previewBatch = undefined }
+    keepDiffPosition(() => s.section.isConnected ? inBody ? s.section : s.head : undefined, top, () =>
+      s.section.isConnected && [...sections.values()].some((file) => file.preview?.pending &&
+        !!(s.section.compareDocumentPosition(file.section) & Node.DOCUMENT_POSITION_PRECEDING)))
+    return
+  }
   render()
   const newTop = (inBody ? s.section : s.head).getBoundingClientRect().top
   if (newTop !== top) diffEl.scrollTop += newTop - top

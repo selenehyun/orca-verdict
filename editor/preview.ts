@@ -16,7 +16,7 @@ export function previewReview(next: Review) {
 }
 
 // One first build at a time: switching a review to Preview can open many pages in one draw.
-let pageStarts = Promise.resolve()
+export type PreviewBatch = { first: string; tail: Promise<void> }
 
 const isPage = (path: string) => /\.html?$/i.test(path)
 /** A page needs its other files, which a review with only the text in it does not say where to read. */
@@ -26,7 +26,7 @@ export const showFileCode = (path: string) => picked.delete(path)
 export const showFilePreview = (path: string) => picked.add(path)
 
 type Mounted = {
-  key: string; el: HTMLElement; cancel: AbortController
+  key: string; el: HTMLElement; cancel: AbortController; pending: boolean
   drawn?: { cancel: AbortController; before?: string; after?: string; path: string; /** A page (page.tsx) takes a newer review in itself. */ update?: Awaited<ReturnType<typeof drawPage>> }
 }
 
@@ -51,13 +51,13 @@ export function removePreview(on?: Mounted) {
   on?.el.remove()
 }
 
-export function mountPreview(on: Mounted | undefined, beside: HTMLElement, review: Review, file: ReviewFile): Mounted {
+export function mountPreview(on: Mounted | undefined, beside: HTMLElement, review: Review, file: ReviewFile, batch?: PreviewBatch): Mounted {
   const body = previewBody(review, file)
   if (on?.key === body.key) return on
   if (on && on.cancel !== on.drawn?.cancel) on.cancel.abort()
   const el = on?.el ?? h('div', { class: 'file-preview' })
   if (!on) beside.before(el)
-  const mounted: Mounted = { key: body.key, el, cancel: new AbortController(), drawn: on?.drawn }
+  const mounted: Mounted = { key: body.key, el, cancel: new AbortController(), drawn: on?.drawn, pending: true }
   function load() {
     if (!mounted.drawn) el.replaceChildren()
     const cancel = mounted.cancel
@@ -65,11 +65,18 @@ export function mountPreview(on: Mounted | undefined, beside: HTMLElement, revie
     const timer = window.setTimeout(() => {
       if (!signal.aborted && !el.hasChildNodes()) el.append(h('p', { class: 'preview-status', role: 'status' }, t('preview.loading')))
     }, 400)
+    mounted.pending = true
+    const done = () => { mounted.pending = false; clearTimeout(timer) }
     if (isPage(file.path)) {
-      if (mounted.drawn?.update) return void loadPage(signal).finally(() => clearTimeout(timer))
-      pageStarts = pageStarts.then(() => {
-        if (!signal.aborted) return loadPage(signal)
-      }).catch(reportError).finally(() => clearTimeout(timer))
+      const start = () => signal.aborted ? Promise.resolve() : loadPage(signal)
+      if (!batch || mounted.drawn?.update) {
+        void start().catch(reportError).finally(done)
+      } else if (batch.first === file.path) {
+        batch.tail = start().catch(reportError).finally(done)
+      } else {
+        // All files mount in document order; enqueue after the pressed file has started.
+        queueMicrotask(() => { batch.tail = batch.tail.then(start).catch(reportError).finally(done) })
+      }
       return
     }
     void body.read().then(async next => {
@@ -104,7 +111,7 @@ export function mountPreview(on: Mounted | undefined, beside: HTMLElement, revie
         t('preview.failed'), ' ', button(t('action.retry'), { class: 'link inline' }, load))
       if (mounted.drawn) el.prepend(error)
       else el.replaceChildren(error)
-    }).finally(() => clearTimeout(timer))
+    }).finally(done)
   }
   async function loadPage(signal: AbortSignal) {
     if (mounted.drawn?.update) return mounted.drawn.update(review, file) // at once: what the old commit still reads ends here
