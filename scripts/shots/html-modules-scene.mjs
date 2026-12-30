@@ -24,6 +24,12 @@ export const chart = (rows) => h('div', { className: 'chart' }, rows.map(([name,
   [INSIDE]: { not: 'local' },
   ...Object.fromEntries(['one.example', 'two.example'].map((name) => [`https://${name}/a.svg`, { name, not: 'site', type: 'image/svg+xml', text: '<svg xmlns="http://www.w3.org/2000/svg"/>' }]))
 }
+export const framePaint = `<script>{
+  const paint = () => document.fonts.ready.then(() => parent.postMessage({ previewPaintReady: true }, '*'))
+  if (document.readyState === 'complete') paint()
+  else addEventListener('load', paint, { once: true })
+}</script>`
+
 const FILES = {
   'design/board.html': `<!doctype html>
 <title>Board</title>
@@ -36,7 +42,7 @@ addEventListener('error', (e) => { e.preventDefault(); log(e.message) })</script
 <main></main>
 <script type="module" src="board/main.js"></script>
 <script type="module">import { chart } from 'acme-chart'; import { cards } from 'board/store.js'; document.body.append(chart([['To do', cards.length], ['Done', 1]])); log('chart')</script>
-<script>log('parsed')</script>`,
+<script>log('parsed')</script>${framePaint}`,
   'design/board.css': `body { margin: 0; padding: 20px; font: 14px/1.5 'Acme Mono', system-ui, sans-serif; color: #1f2328; background: #f6f8fa } header { display: flex; gap: 10px; align-items: center } h1 { margin: 0; font-size: 18px }
 main { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px; margin: 16px 0 } section { padding: 12px; background: #fff; border: 1px solid #d1d9e0; border-radius: 8px } h2 { margin: 0 0 8px; font-size: 13px }
 button { display: block; width: 100%; margin-top: 6px; padding: 8px; font: inherit; text-align: left; border: 1px solid #d1d9e0; border-radius: 6px; background: #fff } .bar { margin-top: 6px; padding: 4px 10px; color: #fff; background: #1f6feb; border-radius: 4px }`,
@@ -219,8 +225,41 @@ export async function rowsOf(ev) {
   return ev(`[...document.querySelectorAll('.page-out:not(.page-in) > ul > li')].flatMap((x) => x.querySelector('ul') ? [...x.querySelectorAll('li')].map((y) => [y.querySelector('code').textContent, !!y.querySelector('button')]) : [[x.querySelector('b').textContent, true]])`)
 }
 
+/** The recorder's parent page cannot see an opaque frame's fonts and media loading. */
+function waitForFrames() {
+  const waiting = new Map()
+  const seen = new WeakSet()
+  new MutationObserver(() => {
+    for (const [frame, done] of waiting) if (!frame.isConnected) { waiting.delete(frame); done() }
+    for (const frame of document.querySelectorAll('.page-frames iframe')) {
+      if (seen.has(frame) || !frame.srcdoc.includes('previewPaintReady')) continue
+      seen.add(frame)
+      void window.__trace?.outside?.(new Promise((done) => waiting.set(frame, done)))
+    }
+  }).observe(document, { childList: true, subtree: true })
+  const ready = new WeakSet(), media = new WeakMap()
+  addEventListener('message', ({ source, data }) => {
+    if (!data?.previewPaintReady && !Array.isArray(data?.said)) return
+    for (const [frame, done] of waiting) {
+      if (frame.contentWindow !== source) continue
+      if (data.previewPaintReady) ready.add(frame)
+      if (Array.isArray(data.said)) media.set(frame, data.said)
+      if (!ready.has(frame)) continue
+      const said = media.get(frame) ?? []
+      if (frame.srcdoc.includes('data:video/webm;') && !said.includes('video 160')) continue
+      if (frame.srcdoc.includes('data:audio/wav;') && !said.includes('sound 0.1')) continue
+      waiting.delete(frame)
+      done()
+    }
+  })
+}
+export async function watchFramePaint(cdp) {
+  if (process.env.TRACE) await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `(${waitForFrames})()` })
+}
+
 /** The review with `files` and what `sites` answer, and what a scene does with it. */
 export async function stage({ ev, cdp, click, sleep, OUT, logs, name }, scene, files, sites) {
+  await watchFramePaint(cdp)
   await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `(${worker})(${JSON.stringify(files)}, ${JSON.stringify(sites)})` })
   await cdp.begins?.()
   await cdp('Page.reload')
@@ -327,7 +366,7 @@ export async function scene(o) {
 
   // The file has come and its choice is being stored when a new commit comes: nothing is said for the old page, and the new one's buttons get no focus.
   const parsed = `<script>window.said = []; window.log = (what) => { said.push(what); parent.postMessage({ said }, '*') }; log('parsed')</script>`
-  const picture = (title, host) => `<title>${title}</title>${parsed}<img src="https://${host}/a.svg">`
+  const picture = (title, host) => `<title>${title}</title>${parsed}<img src="https://${host}/a.svg">${framePaint}`
   await commit('c', picture('Stored late', 'one.example'))
   await ev(`window.__trouble = 'late'`)
   await press('[data-anchor="page.load:one.example"]')
