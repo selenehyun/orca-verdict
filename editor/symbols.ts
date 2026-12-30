@@ -280,7 +280,7 @@ async function definitionFor(model: monaco.editor.ITextModel, at: { lineNumber: 
       let note = root.querySelector<HTMLElement>('.peek-note')
       const drop = () => { note!.remove(); dropSlot(note!) }
       if (!note) {
-        root.append(note = h('p', { class: 'peek-note' }))
+        root.append(note = h('p', { class: 'peek-note', role: 'presentation' }))
         // Once answered, Monaco cancels nothing: the box keeps it for as long as its editor lives.
         ;(editor as typeof editor & { onDidDispose(listener: () => void): unknown }).onDidDispose(drop)
       }

@@ -332,6 +332,10 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
       assert.deepEqual(await ev(linkNotes), ['설치된 패키지가 이 PR과 달라 정확하지 않을 수 있어요.'])
       await sleep(350)
       await capture(`beta-link-${word}`)
+      const { nodes } = await cdp('Accessibility.getFullAXTree')
+      const warning = nodes.find((node) => node.role?.value === 'StaticText' && node.name?.value === '설치된 패키지가 이 PR과 달라 정확하지 않을 수 있어요.')
+      assert.ok(warning, 'the link preview exposes the package warning')
+      assert.equal(nodes.some((node) => node.nodeId === warning.parentId && !node.ignored && node.role?.value === 'paragraph'), false, 'the warning adds no paragraph to the accessibility tree')
     }
     if (!process.env.TRACE) {
       await ev(`(() => {
