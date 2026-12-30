@@ -816,9 +816,9 @@ export function stepFile(delta: number) {
   if (!review) return
   const files = filesShown(review).map((f) => f.path)
   const chosen = currentLine?.file ?? current()?.file
-  // Files to read first can land above the screen while nothing is chosen: they come next, also when their last lines still show.
-  const title = sections.get(files[0])?.head.getBoundingClientRect().top ?? 0
-  if (delta > 0 && !chosen && !diffEl.hidden && title < diffEl.getBoundingClientRect().top - 1) return showFile(files[0], false, undefined, false)
+  // Files to read first can land above the screen while nothing is chosen: they come next, unless their name can be read (its middle: a narrow title has rows below it).
+  const name = sections.get(files[0])?.head.querySelector('.name')?.getBoundingClientRect()
+  if (delta > 0 && !chosen && !diffEl.hidden && name && name.top + name.height / 2 < diffEl.getBoundingClientRect().top) return showFile(files[0], false, undefined, false)
   const cur = chosen ?? files[0]
   showFile(files[(files.indexOf(cur) + delta + files.length) % files.length], false, undefined, false)
 }

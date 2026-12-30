@@ -3064,6 +3064,25 @@ if (process.argv[5] === 'order') {
       assert.deepEqual(await steps(), first === list ? all : all.slice(1), what)
     }
     if (process.env.THEME !== 'light') {
+      // Nothing chosen and the first file folded, the top `cut` px of its title out of view: while its name can be read, the next-file key goes on and it stays folded.
+      for (const [width, cut, next] of [[1400, 8, service], [320, 8, service], [320, 44, domain]]) {
+        const what = `a folded title cut by ${cut} px at ${width}`
+        await late(360, 'none')
+        await size(360, width)
+        await sleep(500)
+        await ev(`document.querySelector('.file[aria-label="${domain}"] .file-head .name').click()`)
+        const title = () => ev(`(() => { const r = document.querySelector('.file[aria-label="${domain}"] .file-head').getBoundingClientRect(), y = document.querySelector('.diff').getBoundingClientRect().top; return [r.top - y, r.bottom - y] })()`)
+        for (let i = 0; i < 2; i++) await sleep(400), await ev(`document.querySelector('.diff').scrollTop += ${(await title())[0]} + ${cut}`)
+        await sleep(400)
+        const [from, to] = await title()
+        near(from, -cut, what)
+        assert.ok(to > 8 && (width > 320 || to - from > 60), `${what}: its last row shows, below the name at 320 px: ${[from, to]}`)
+        await shot(`folded-${width}-${cut}`)
+        await key('J', 'KeyJ', 8)
+        await sleep(900)
+        assert.ok((await ev("document.querySelector('.review-order-step[aria-current=step]').getAttribute('aria-label')")).endsWith(`, ${next.split('/').at(-1)}`), `${what}: goes to ${next}`)
+        assert.equal(await ev(`document.querySelector('.file[aria-label="${domain}"]').classList.contains('collapsed')`), next !== domain, `${what}: folded`)
+      }
       // REVIEW.md changed while the tab was away: the rules come while the old scroll position is being put back.
       await late(360, 'none', () => press(`.frow[data-anchor="file.${service}"] .fname`))
       await ev(`document.querySelector('.diff').scrollTop += ${await top(service)} - 20`)
