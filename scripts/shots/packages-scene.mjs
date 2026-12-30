@@ -76,12 +76,33 @@ export async function scene({ ev, cdp, key, sleep, OUT, logs, name }) {
   })(), true`)
   await wait(`${texts}.includes('버전 변경 · 이 PR 밖 4곳 이상에서 import')`)
   await wait(`__asked.every((x) => !x.open)`)
+  const foot = `document.querySelector('${peek} .peek-note')`, again = `${foot}.querySelector('button')`
+  if (!process.env.TRACE) {
+    // What is under the list fails alone: the list and the page work, the next draw brings it back, and closing leaves nothing in it.
+    await ev(`(() => {
+      const set = Element.prototype.setAttribute
+      Element.prototype.setAttribute = function (key, value) {
+        if (key === 'class' && value === 'btn sm') throw new Error('seeded note failure')
+        return set.call(this, key, value)
+      }
+      window.__restoreNote = () => { Element.prototype.setAttribute = set }
+    })()`)
+    await open('버전 변경', 4)
+    assert.deepEqual(await ev(`[${foot}.childNodes.length, ${texts}.length]`), [0, 2], 'only the note is empty')
+    await ev('window.__restoreNote()')
+    await close()
+  }
   await open('버전 변경', 4)
-  await ev(`document.querySelector('${peek} .peek-note button').click(), true`)
+  await capture('more')
+  assert.equal(await ev(`${foot}.innerText.trim().length > 0 && ${again}.type`), 'button')
+  // The keyboard gets to it, and Enter is a press.
+  await ev(`window.__foot = ${foot}, ${again}.focus(), true`)
+  for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) })
   await wait('__asked.some((x) => x.input.resume === 7 && !x.open)') // the next file may be looked at by now
   await wait(`!document.querySelector('${peek} .peek-note button')`)
   assert.equal(await ev(`${files}.length`), 4)
   await close()
+  if (!process.env.TRACE) assert.equal(await ev('window.__foot.isConnected || window.__foot.hasChildNodes()'), false, 'the note is released with its box')
 
   // Another package.json is changed too, here in the name of a group: whose import it was isn't clear, so nothing is said of it.
   await ev(`(() => {

@@ -204,6 +204,7 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
         answer = { state: 'type', signature: name + ': number', docs: '',
           packagesDiffer: name === 'taxFor' ? true : { name: 'fixture-coupon', installed: '1.0.0', expected: '2.0.0' } }
       }
+      if (beta && !typed && answer.state === 'found') Object.assign(answer, { packagesDiffer: true, more: input.want === 'usages' })
       if (rows.length) answer.sent = rows.flatMap((x) => x.rows).length
       await ev(`__answers[${n}](${JSON.stringify({ answer, rows })}), true`)
     }
@@ -306,6 +307,46 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
     await press('mouseMoved', method)
     await wait(`!!document.querySelector('.monaco-hover:not(.hidden)')`)
     assert.ok(!(await ev(`document.querySelector('.monaco-hover:not(.hidden)')?.innerText`)).includes(packageText))
+    // The box of definitions and that of usages say it under their list.
+    await press('mouseMoved', [5, 5])
+    await click(...await at('taxFor(cart.region)', 'taxFor'))
+    await key('F12', 'F12')
+    await wait(`document.querySelector('${peek} .peek-note:not([hidden]) .symbol-package-note')?.textContent === '설치된 패키지가 이 PR과 달라 정확하지 않을 수 있어요.' && !!${chosen}`)
+    await sleep(600)
+    await capture('beta-definition')
+    await key('Escape', 'Escape')
+    await closed()
+    await click(...await at('taxFor(cart.region)', 'taxFor'))
+    await key('F12', 'F12', 8)
+    await wait(`!!document.querySelector('${peek} .symbol-package-note + button') && !!${chosen}`)
+    await sleep(600)
+    await capture('beta-usages')
+    await key('Escape', 'Escape')
+    await closed()
+    // The box of the definition behind the link holds it once, however many names were linked, and lets go of it with its editor.
+    const linkNotes = `[...document.querySelectorAll('.monaco-resizable-hover .peek-note')].map((x) => x.textContent)`
+    for (const [text, word, code] of [['taxFor(cart.region)', 'taxFor', 'export function taxFor'], ['checkout(cart: Cart, coupon', 'Cart', 'type Cart']]) {
+      await press('mouseMoved', [5, 5], MOD)
+      await press('mouseMoved', await at(text, word), MOD)
+      await wait(`document.querySelector('.monaco-hover:not(.hidden)')?.innerText.replaceAll('\\u00a0', ' ').includes('${code}') && ${linkNotes}.length === 1`)
+      assert.deepEqual(await ev(linkNotes), ['설치된 패키지가 이 PR과 달라 정확하지 않을 수 있어요.'])
+      await sleep(350)
+      await capture(`beta-link-${word}`)
+      const { nodes } = await cdp('Accessibility.getFullAXTree')
+      const warning = nodes.find((node) => node.role?.value === 'StaticText' && node.name?.value === '설치된 패키지가 이 PR과 달라 정확하지 않을 수 있어요.')
+      assert.ok(warning, 'the link preview exposes the package warning')
+      assert.equal(nodes.some((node) => node.nodeId === warning.parentId && !node.ignored && node.role?.value === 'paragraph'), false, 'the warning adds no paragraph to the accessibility tree')
+    }
+    if (!process.env.TRACE) {
+      await ev(`(() => {
+        window.__linkNote = document.querySelector('.monaco-resizable-hover .peek-note')
+        const review = JSON.parse(window.__text)
+        review.files = review.files.filter((f) => f.path !== 'src/checkout.ts')
+        window.__replace(JSON.stringify(review))
+      })()`)
+      await wait(`!document.querySelector('.file[aria-label="src/checkout.ts"]')`)
+      assert.equal(await ev('window.__linkNote.hasChildNodes()'), false)
+    }
     return
   }
   if (worker) {
