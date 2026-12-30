@@ -470,34 +470,39 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, mode, name,
   await ev(`${win}.querySelector('.hw-none button').click()`)
   await shows(2)
 
-  // A commit that cannot be drawn: the empty tab takes no keyboard, and nothing says that the commit is there. The next one that can be is.
-  const breaks = (text) => `(() => {
-    window.__breaks = ${JSON.stringify(text)}
-    for (const name of ['nodeValue', 'textContent']) {
-      const { get, set } = Object.getOwnPropertyDescriptor(Node.prototype, name)
-      Object.defineProperty(Node.prototype, name, { configurable: true, get, set(v) { if (v === window.__breaks) throw new Error('seeded'); set.call(this, v) } })
-    }
-  })()`
-  const heard = `[...document.querySelectorAll('[data-kind="message"]')].at(-1)?.textContent`
-  const quiet = `[document.activeElement === document.body, ${heard} ?? null]`
-  await openTab(0)
-  await shows(0)
-  await wait(`${inCode} && __files.length === 2 && ${heard}?.includes(${JSON.stringify(subjects[0])})`)
-  const before = await ev(heard)
-  await ev(breaks(subjects[1]))
-  await older()
-  await wait(`!${win}.hasChildNodes()`)
-  await sleep(300)
-  assert.deepEqual(await ev(quiet), [true, before], 'a commit that is not on screen')
-  await ev('window.__breaks = undefined')
-  await newer()
-  await shows(0)
-  await wait(`${win}.contains(document.activeElement)`)
-  // The same for the first one of a tab.
-  await openTab(0, breaks(path))
-  await wait(`${win} && !${win}.hasChildNodes() && __files.length`)
-  await sleep(300)
-  assert.deepEqual(await ev(quiet), [true, null], 'a tab that shows no commit')
+  // A commit that cannot be drawn: the empty tab takes no keyboard, and nothing says that the commit is there. The next one that can be is. Not in a record (TRACE): older code stops here.
+  if (!process.env.TRACE) {
+    const breaks = (text) => `(() => {
+      window.__breaks = ${JSON.stringify(text)}
+      for (const name of ['nodeValue', 'textContent']) {
+        const { get, set } = Object.getOwnPropertyDescriptor(Node.prototype, name)
+        Object.defineProperty(Node.prototype, name, { configurable: true, get, set(v) { if (v === window.__breaks) throw new Error('seeded'); set.call(this, v) } })
+      }
+    })()`
+    const heard = `[...document.querySelectorAll('[data-kind="message"]')].at(-1)?.textContent`
+    const quiet = `[document.activeElement === document.body, ${heard} ?? null]`
+    const models = `import('/vendor/monaco/monaco.js').then(({ editor }) => editor.getModels().filter((m) => m.uri.scheme.startsWith('history-')).length)`
+    await openTab(0)
+    await shows(0)
+    await wait(`${inCode} && __files.length === 2 && ${heard}?.includes(${JSON.stringify(subjects[0])})`)
+    const before = await ev(heard)
+    await ev(breaks(subjects[1]))
+    await older()
+    await wait(`!${win}.hasChildNodes()`)
+    await sleep(300)
+    assert.deepEqual(await ev(quiet), [true, before], 'a commit that is not on screen')
+    assert.equal(await ev(models), 2, 'only the texts of the one before it are kept')
+    await ev('window.__breaks = undefined')
+    await newer()
+    await shows(0)
+    await wait(`${win}.contains(document.activeElement)`)
+    // The same for the first one of a tab.
+    await openTab(0, breaks(path))
+    await wait(`${win} && !${win}.hasChildNodes() && __files.length`)
+    await sleep(300)
+    assert.deepEqual(await ev(quiet), [true, null], 'a tab that shows no commit')
+    assert.equal(await ev(models), 0, 'no text is kept for it')
+  }
 
   assert.deepEqual(logs.filter((l) => l.startsWith('EXC ')), [], 'uncaught browser errors')
   console.log(`PASS history-window ${name}`)

@@ -290,10 +290,11 @@ function step(w: Win, by: 1 | -1) {
 
 /** Compares and colours both texts; what it returns shows them, at once. */
 async function prepare(w: Win, { before, after, lines, still }: Version, late: () => boolean): Promise<{ show(): void; drop(): void } | undefined> {
+  if (!w.ed) throw new Error('no editor') // its first draw failed: before the models, which nobody would drop
   const n = ++made
   const [original, modified] = ([['before', before], ['after', after]] as const).map(([name, side]) =>
     monaco.editor.createModel('text' in side ? side.text : '', undefined, monaco.Uri.parse(`history-${name}:/${n}/${side.path.split('/').map(encodeURIComponent).join('/')}`))) as [monaco.editor.ITextModel, monaco.editor.ITextModel]
-  const view = w.ed!.createViewModel({ original, modified })
+  const view = w.ed.createViewModel({ original, modified })
   const drop = () => [view, original, modified].forEach((x) => x.dispose())
   await Promise.all([view.waitForDiff(), ...[original, modified].map((m) => monaco.editor.colorize('', m.getLanguageId()))]) // its grammar, the first time
   if (late()) return void drop()
