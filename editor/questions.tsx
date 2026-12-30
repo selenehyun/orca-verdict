@@ -94,7 +94,7 @@ function Compose({ c }: { c: Composer }) {
   const drawnFor = r()!
   const diff = fileDiff(drawnFor, c.path)
   // Without the guide's question: typing over it changes that on the open box.
-  const shapeOf = (x?: Composer) => JSON.stringify({ ...x, example: undefined })
+  const shapeOf = (x?: Composer) => JSON.stringify({ ...x })
   const shape = shapeOf(c)
   const sameBox = () => shapeOf(on.composer) === shape
   const here = () => on === desk && sameBox() && host.shows(drawnFor) && fileDiff(r()!, c.path) === diff

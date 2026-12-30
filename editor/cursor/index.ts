@@ -88,9 +88,6 @@ export type CursorHost = AnchorHost & {
   reveal(ref: AnchorRef): void
   /** Opens the ask box (the card's, or the step's in the walkthrough) with this code quoted in it. */
   ask(quote: Quote, selection?: SelectionRange): void
-  /** The open ask box; `code`: about quoted code, `example`: the guide's question was put in it. */
-  /** Closes the inline ask box. */
-  /** An agent can take a question (or may: the list is not read yet). */
   /** A short message in the bottom bar. */
   flash(text: string): void
   questionAnswer(finding: Finding, request: ExplainRequest): HTMLElement | undefined
@@ -102,6 +99,7 @@ export type CursorHost = AnchorHost & {
 }
 export type CursorApi = {
   orderMode(): 'loading' | 'off' | 'enabled'
+  automaticGuides(): boolean
   resumeHints(): void
   dragEnabled(): boolean
   guideBlocked(): boolean
@@ -124,7 +122,6 @@ export type CursorApi = {
   forgetQuestion(id: string): void
   /** The settled selection as a quote for the ask box, while its ask offer shows. */
   selectionQuote(): Quote | undefined
-  /** The guide's question for an ask box opened now, while it asks the person to open one. */
   /** What was selected left the screen (another walkthrough step): no offer, no quote. */
   dropSelection(): void
   /** The person begins a question about the selection by its own button or key: for the usage record. */
@@ -151,7 +148,6 @@ const PR_FACTS_WAIT_MS = 5000
 /** PR mode: the second `director.open`, which waits for the warm-up (the worker gives that up after 60 s). */
 const PR_WARM_WAIT_MS = 90_000
 const PREFETCH_AFTER_MS = 2000
-/** The guide's label under selected code: far enough that the pointer the drag ended with does not fade it. */
 
 export function mountCursor(host: CursorHost): CursorApi {
   const style = document.createElement('style')
@@ -162,6 +158,7 @@ export function mountCursor(host: CursorHost): CursorApi {
   const renderer = new CursorRenderer(host.guideChanged)
   let level = DEFAULT_LEVEL
   let levelReady = false
+  let guideSettingsRead = false
   /** What the person turned off. All of it until that is read: nothing they do not want shows or is paid for. */
   let off: ReadonlySet<Feature> = new Set(FEATURES)
   const wants = (e: CursorEvent) => ((f) => !f || !off.has(f))(featureOf(e))
@@ -1216,7 +1213,7 @@ export function mountCursor(host: CursorHost): CursorApi {
   const offscreenLines = (c: Planned) => {
     if (c.source === 'walk' || c.target.kind !== 'lines' || c.form === 'idle' || c.form === 'scroll-hint') return false
     const r = anchors.rect(c.target)
-    // A target with no layout yet waits for the editor.
+    // A target without a box is off screen too.
     return !r || !!edgeOf(r, anchors.view())
   }
 
@@ -1572,6 +1569,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     sent('director.plan', { screen, key, ...(prefetch ? { prefetch } : {}), ...toldPr(), turn: [frame, gen], cost: host.cost() }, { timeoutMs: prefetch ? 30_000 : 10_000, signal: sending.signal })
 
   async function ask(e: CursorEvent) {
+    if (e.kind !== 'select' && host.guideVisible()) return
     if (answer || (!director?.available && !isUsageLimit(director?.reason)) || level === 'off' || !wants(e) || !ASK.has(e.kind) || engine.typing) return
     if (director?.prWarm && !prWorthAsking(e)) return
     const b = engine.budget()
@@ -1619,7 +1617,7 @@ export function mountCursor(host: CursorHost): CursorApi {
       const next: ScreenState = { ...s, event: { kind: 'dwell', seconds: 8 }, recent: [...s.recent.slice(-4), describeEvent({ kind: 'dwell', seconds: 8 })] }
       window.setTimeout(() => {
         // `gen`: never a director opened since, also for the same card and screen.
-        if (answer || gen !== opening || lastKey !== key || !director?.available || atOff() || !wants(next.event)) return
+        if (answer || host.guideVisible() || gen !== opening || lastKey !== key || !director?.available || atOff() || !wants(next.event)) return
         void plan(next, screenKey(next), gen, true).catch(() => null)
       }, PREFETCH_AFTER_MS)
     }
@@ -1657,7 +1655,7 @@ export function mountCursor(host: CursorHost): CursorApi {
    *  cold), so the remark at 8 s comes from the cache. */
   function prefetchHunk(h: HunkInView): boolean {
     const e: CursorEvent = { kind: 'hunk-dwell', path: h.path, hunk: h.index, seconds: DWELL_S[0] }
-    if (answer || !director?.available || !wants(e) || !prWorthAsking(e)) return false
+    if (answer || host.guideVisible() || !director?.available || !wants(e) || !prWorthAsking(e)) return false
     const s = screen(e)
     void plan(s, screenKey(s), opening, true).catch(() => null)
     return true
@@ -2011,7 +2009,8 @@ export function mountCursor(host: CursorHost): CursorApi {
     tagSeen = typeof tags === 'number' ? tags : 0
     // A refused read (Orca's call limit, say) is not "never seen", nor is the cursor known to be on: nothing starts by itself.
     levelReady = true
-    savedLevel = refused ? 'off' : asLevel(lv) ?? DEFAULT_LEVEL
+    guideSettingsRead = !refused
+    savedLevel = asLevel(lv) ?? DEFAULT_LEVEL
     setLevel(savedLevel, false)
   })()
   orca.settings.onDidChange(({ key }) => {
@@ -2061,6 +2060,7 @@ export function mountCursor(host: CursorHost): CursorApi {
 
   return {
     orderMode: () => !levelReady ? 'loading' : level === 'off' ? 'off' : 'enabled',
+    automaticGuides: () => guideSettingsRead && level !== 'off',
     resumeHints: () => { draw(); start?.ready(startLevel()) },
     dragEnabled: () => level !== 'off' && !off.has('drag'),
     guideBlocked: () => !card.hidden || !bubble.hidden || !!start?.visible() || renderer.cueVisible,

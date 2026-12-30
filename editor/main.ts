@@ -1256,7 +1256,7 @@ export function openMode(next: Mode) {
     }
   } else if (!f || !bringBack((m) => m.kind === next.kind && (!quote || (m.kind === 'more' && JSON.stringify(m.quote) === quote)))) mode = box ?? next
   cameBack = false
-  // Asking or noting counts as acting on the card (the tutorial's "press one now" step passes).
+  // Asking or noting counts as acting on the card.
   if (next.kind === 'comment') cursor?.user('decision')
   render()
   if (next.kind !== 'finish') focusBox(true)
@@ -1612,7 +1612,7 @@ mountReviewSlots([slots.top, orderSlot, slots.hint], [slots.list, diffEl, walkEl
 const guide = mountGuide(guideSlot, {
   target: () => review && !diffEl.hidden ? readingOrder.guideTarget() : null,
   scope: () => review ? viewKey(review) : '',
-  off: () => cursor?.orderMode() !== 'enabled',
+  off: () => cursor?.automaticGuides() !== true,
   first(step) {
     const pr = !!review?.github
     const anchor = (id: string) => document.querySelector<HTMLElement>(`[data-anchor="${id}"]`)?.getBoundingClientRect()

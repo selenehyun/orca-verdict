@@ -136,9 +136,6 @@ export class CueEngine {
   current(): Planned | null {
     return this.active?.cue ?? null
   }
-  has(source: Source): boolean {
-    return this.active?.cue.source === source || this.queue.some((c) => c.source === source)
-  }
   /** Whether a new cue could step in now: the director is not asked when nothing could show. */
   budget(t = this.now()): { speak: boolean; move: boolean } {
     if (this.level === 'off' || this.typingNow) return { speak: false, move: false }
@@ -338,11 +335,6 @@ export class CueEngine {
     a.end = null
     this.dismissals = 0
     return true
-  }
-
-  /** The person did what the playing guide step waits for: on to the next. */
-  pass() {
-    this.finish('done')
   }
 
   /** Ends the playing cue (its target is not on screen). */

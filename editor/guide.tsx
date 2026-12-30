@@ -83,7 +83,7 @@ export function mountGuide(slot: HTMLElement, host: {
     const rect = first ? content?.rect : target?.getBoundingClientRect()
     const block = guideBlock({
       saved: claimed || first ? { mapSeen: false } : saved,
-      off: off && !manual, used: !first && used, tutorial: false, other: host.other(),
+      off: off && !manual, used: !first && used, other: host.other(),
       popup: !!document.querySelector(':is([role="dialog"], [role="menu"]):not([hidden], .monaco-editor *), :popover-open, .peekview-widget, .line-history:not([hidden])'),
       writing: host.writing(), selecting: (!claimed && pressing) || host.selection(), scrolling: !claimed && !!scroll,
       inactive: document.hidden || !document.hasFocus(), outside: !visibleRect(rect)

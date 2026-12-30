@@ -95,7 +95,6 @@ export type HubHost = {
   /** Shows a file of the diff at a line of it (none: at its head), in front of the walkthrough. */
   showCode(path: string, at?: { side: DiffSide; line: number }): void
   finding(): string | undefined
-  /** The guide's question for an ask box opened now. */
   /** The changed behaviors on the diff; `open`: its note is. */
   behaviors(): BehaviorPlace[]
   /** The tab shows this review, drawn: what is pressed is about it. */
@@ -915,7 +914,7 @@ addEventListener('input', () => keepView())
 export function mountGithub(next: HubHost) {
   host = next
   document.body.append(spoken, drawingBoard)
-  return { settled: () => !!error || (active() && !provisional) || (status === 'off' && prRead === prOf(r()!)), answered: () => active() && !provisional, sync, warm, warmPicker, confirmPicker, keepView, resume, adopted, startSign, boxPaths, active, pressContext, loadedPr: () => active() ? loadHere()?.pr : undefined, sessionChip, needs, needing, sessionAgent: () => session.agent, openSession, opening: () => pending.busy(openKey()), openFailed: () => (pending.busy(openKey()) ? undefined : pending.error(openKey())), sessionWhere, askAgent, sessionReady, threadCount, viewedOf, toggleViewed, viewedToggle, header, banners, prFacts, prBody: () => loadHere()?.pr.body, wideEl, closeWide, drawWide: () => { if (drawWideScreens()) return; if (active()) drawWide(conversationOf(threads, posts), !!busy, load?.pr.author); else if (status === 'error' || status === 'off') closeWide() }, composing: () => !!desk.composer || !!desk.editing, box: () => desk.composer, closeBox: () => ((desk.composer = undefined), host.render()), noAgent: () => !session.agent && picker?.agents?.length === 0, conversation, fileThreads, zones, marks, sig, compose, commentRange, canComment, composeFinding, findingComment, overlay, viewedPaths, openForm, isLauncher,
+  return { settled: () => !!error || (active() && !provisional) || (status === 'off' && prRead === prOf(r()!)), answered: () => active() && !provisional, sync, warm, warmPicker, confirmPicker, keepView, resume, adopted, startSign, boxPaths, active, pressContext, loadedPr: () => active() ? loadHere()?.pr : undefined, sessionChip, needs, needing, sessionAgent: () => session.agent, openSession, opening: () => pending.busy(openKey()), openFailed: () => (pending.busy(openKey()) ? undefined : pending.error(openKey())), sessionWhere, askAgent, sessionReady, threadCount, viewedOf, toggleViewed, viewedToggle, header, banners, prFacts, prBody: () => loadHere()?.pr.body, wideEl, closeWide, drawWide: () => { if (drawWideScreens()) return; if (active()) drawWide(conversationOf(threads, posts), !!busy, load?.pr.author); else if (status === 'error' || status === 'off') closeWide() }, composing: () => !!desk.composer || !!desk.editing, box: () => desk.composer, conversation, fileThreads, zones, marks, sig, compose, commentRange, canComment, composeFinding, findingComment, overlay, viewedPaths, openForm, isLauncher,
     selectionRange: (id: string) => asksHere().find((a) => a.selection && a.turns.some((turn) => turn.id === id))?.selection }
 }
 

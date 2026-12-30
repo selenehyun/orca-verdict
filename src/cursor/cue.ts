@@ -1,5 +1,5 @@
 // The agent cursor's cue language: what the cursor may show, where, and for how long. Declarative
-// JSON from a fixed catalog, so the rules table, the tutorial script and the LLM director all speak
+// JSON from a fixed catalog, so the rules table and the LLM director all speak
 // it and one validator guards it. Pure: shared by the editor, the worker and the tests.
 
 export const hasMermaidFence = (text: string) => /^\s*(?:```+|~~~+)\s*mermaid[ \t]*$/im.test(text)
@@ -102,7 +102,7 @@ export type Cue = {
   detail?: CueDetail
   /** Accepted in older cue payloads. */
   dim?: AnchorRef
-  /** The switch that stops it. None: the walkthrough and the tutorial, which the person starts. */
+  /** The switch that stops it. None: the walkthrough, which the person starts. */
   feature?: Feature
 }
 /** What the person can turn off, each its own setting (featureSetting). */
@@ -147,10 +147,9 @@ export function uncaptioned(cues: Pick<Cue, 'form' | 'target' | 'text'>[], i: nu
   return next?.form === 'label' && anchorKey(next.target) === anchorKey(c.target) ? null : `a ${c.form} needs text (why this area) or a label on the same target right after it`
 }
 
-/** The design's order: user input (not a cue) > tutorial > evidence off-screen > hesitation hint >
- *  recap > idle. Walkthrough pointing sits just under the tutorial: the person asked for it. The
- *  answer to what the person just selected is their input's own response: it outranks both (the
- *  playing tutorial or walkthrough label pauses and comes back after it, see CueEngine). */
+/** The design's order: user input (not a cue) > evidence off-screen > hesitation hint >
+ *  recap > idle. The  answer to what the person just selected is their input's own response: it outranks both (the
+ *  playing walkthrough label pauses and comes back after it, see CueEngine). */
 export const PRIORITY = { answer: 90, walk: 70, offscreen: 60, done: 50, hint: 40, rest: 30, recap: 20, move: 10, idle: 0 } as const
 
 export const TEXT_MAX = 90
@@ -233,7 +232,7 @@ export function validateCue(v: unknown, selectionDiagram = false): Cue | string 
 /** PR mode: the hunk the person is studying, so a remark's basis can be checked against it. */
 export type PlanHunk = { key: string; diff: string }
 
-/** Director form → priority: it never outranks the tutorial or the person's walkthrough. */
+/** Director form → priority: it never outranks the person's walkthrough. */
 const DIRECTOR_PRIORITY: Record<Form, number> = { pointer: PRIORITY.move, label: PRIORITY.hint, ring: PRIORITY.move, spotlight: PRIORITY.move, highlight: PRIORITY.hint, 'scroll-hint': PRIORITY.offscreen, idle: PRIORITY.idle }
 export const PLAN_MAX = 4
 

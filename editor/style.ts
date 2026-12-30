@@ -1772,5 +1772,6 @@ html.dark .feature-guide {
 .feature-guide p:lang(ko) { word-break: keep-all; }
 .feature-guide .icon-btn { position: absolute; top: 10px; right: 10px; width: 24px; height: 24px; }
 .feature-guide[data-above]::before { top: auto; bottom: -6px; transform: translateX(-50%) rotate(225deg); }
+.feature-guide[data-detached]::before { display: none; }
 .feature-guide footer { display: flex; justify-content: space-between; align-items: center; margin-top: 12px; color: var(--orca-muted-foreground); }
 `

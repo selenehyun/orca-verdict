@@ -4,7 +4,6 @@ type GuideCheck = {
   saved: Guides | null
   off: boolean
   used: boolean
-  tutorial: boolean
   other: boolean
   popup: boolean
   writing: boolean
@@ -19,7 +18,6 @@ export function guideBlock(c: GuideCheck) {
   if (c.off) return 'off'
   if (c.saved.mapSeen) return 'seen'
   if (c.used) return 'used'
-  if (c.tutorial) return 'tutorial'
   if (c.other) return 'other'
   if (c.popup) return 'popup'
   if (c.writing) return 'writing'

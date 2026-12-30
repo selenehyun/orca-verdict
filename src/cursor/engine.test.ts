@@ -34,6 +34,10 @@ const cue = (form: Cue['form'], priority: number, extra: Partial<Cue> = {}): Cue
   ...extra
 })
 
+test('the cursor engine has no controls for the retired tour', () => {
+  assert.deepEqual(['pass', 'has'].filter((key) => key in CueEngine.prototype), [])
+})
+
 test('a plan plays in order, each for its duration, then nothing is left', () => {
   const s = setup('active')
   s.e.offer([cue('pointer', 10, { id: 'p', durationMs: 1500 }), cue('label', 10, { id: 'l', durationMs: 2000 })], 'rule')

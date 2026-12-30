@@ -1,4 +1,4 @@
-// The one cursor element and its separate dim layer. Every form is the same box (position, size,
+// The one cursor element. Every form is the same box (position, size,
 // four corner radii, fill) driven by two springs, so any form morphs into any other. One frame loop,
 // stopped as soon as everything is at rest. Never takes pointer events; fades aside when the
 // person's pointer comes near.

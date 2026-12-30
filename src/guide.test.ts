@@ -3,7 +3,7 @@ import { guideBlock, guideQueue } from './guide'
 
 test('the first blocked condition wins', () => {
   let check = {
-    saved: null as { mapSeen: boolean } | null, off: true, used: true, tutorial: true, other: true,
+    saved: null as { mapSeen: boolean } | null, off: true, used: true, other: true,
     popup: true, writing: true, selecting: true, scrolling: true, inactive: true, outside: true
   }
   assert.equal(guideBlock(check), 'storage')
@@ -13,7 +13,7 @@ test('the first blocked condition wins', () => {
   assert.equal(guideBlock(check), 'seen')
   check.saved = { mapSeen: false }
   const reasons = [
-    ['used', 'used'], ['tutorial', 'tutorial'], ['other', 'other'], ['popup', 'popup'], ['writing', 'writing'],
+    ['used', 'used'], ['other', 'other'], ['popup', 'popup'], ['writing', 'writing'],
     ['selecting', 'selection'], ['scrolling', 'scroll'], ['inactive', 'inactive'], ['outside', 'target']
   ] as const
   for (const [field, reason] of reasons) {
@@ -76,7 +76,7 @@ test('a failed read or write grants no card', async () => {
     queue({ guides: { mapSeen: true } }, { empty: 'guides' }),
     queue({ guides: { mapSeen: false } }, { refuseWrite: true })
   ]) {
-    assert.deepEqual(await worker.claim(), { accepted: false, state: null })
+    assert.deepEqual(await worker.claim(true), { accepted: false, state: null })
     assert.deepEqual(worker.writes, [])
   }
 })

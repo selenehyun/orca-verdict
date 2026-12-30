@@ -2213,6 +2213,8 @@ if (process.argv[5] === 'first-guide') {
   const assert = (await import('node:assert/strict')).default
   const width = Number(process.env.W ?? 1400)
   const theme = process.env.THEME ?? 'dark'
+  const refused = process.argv[6] === 'refused'
+  const traffic = process.argv[6] === 'traffic'
   const mark = '.feature-guide[data-first-step]'
   const step = `Number(document.querySelector('${mark}')?.dataset.firstStep ?? 0)`
   const at = () => ev(`[document.querySelector('.diff').scrollTop, document.activeElement?.getAttribute('data-anchor')]`)
@@ -2242,6 +2244,14 @@ if (process.argv[5] === 'first-guide') {
     Object.defineProperty(window, 'orca', { configurable: true, get: () => host, set(value) {
       host = value
       const { request } = host.plugin
+      if (${refused}) {
+        const get = host.settings.get
+        host.settings.get = (key) => {
+          if (key !== 'cursorLevel' || window.__guideReadRefused) return get(key)
+          window.__guideReadRefused = true
+          return Promise.reject(Object.assign(new Error('rate limited'), { retryAfterMs: 30 }))
+        }
+      }
       host.plugin.request = (name, input) => {
         const day = new Date()
         const today = day.getFullYear() * 10000 + (day.getMonth() + 1) * 100 + day.getDate()
@@ -2260,12 +2270,39 @@ if (process.argv[5] === 'first-guide') {
     } })
   }` })
   await cdp('Page.reload')
+  if (refused) {
+    await until("window.__guideReadRefused && !!document.querySelector('.diff .view-line')")
+    await sleep(300)
+    const automatic = await ev(step)
+    await tap('.ac-gear')
+    await until("!!document.querySelector('.ac-menu:not([hidden]) button[aria-controls=ac-levels]')")
+    assert.match(await ev("document.querySelector('.ac-menu button[aria-controls=ac-levels]').textContent"), /자세히/, 'a refused level read keeps the default guidance')
+    assert.equal(automatic, 0, 'a refused read suppresses the automatic guide')
+    console.log('PASS first-guide refused')
+    process.exit(0)
+  }
   await until(`${step} === 1`)
+  if (traffic) {
+    await until('window.__opens > 0')
+    await sleep(8500)
+    assert.equal(await ev(step), 1)
+    assert.deepEqual(await ev("window.__log.filter(e => e.plan && e.plan !== 'select').map(e => e.plan)"), [], 'the director is not asked for hidden remarks')
+    console.log('PASS first-guide traffic')
+    process.exit(0)
+  }
   assert.equal((await at())[1], null, 'the first card takes no focus')
   const shot = async (n) => writeFileSync(join(OUT, `first-${process.argv[6] ?? 'pr'}-${n}-${theme}-${width}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
   const fits = () => ev(`(() => { const r = document.querySelector('${mark}').getBoundingClientRect(); return r.width === Math.min(320, innerWidth - 24) && r.left >= 12 && r.right <= innerWidth - 12 && r.top >= 0 && r.bottom <= innerHeight })()`)
   const next = `${mark} footer button`
   assert.equal(await fits(), true)
+  if (width === 320) {
+    const correctlyPointed = await ev(`(() => {
+      const card = document.querySelector('${mark}')
+      const target = document.querySelector('[data-anchor="header.list"]').getBoundingClientRect()
+      return card.getBoundingClientRect().top - target.bottom <= 10 || getComputedStyle(card, '::before').display === 'none'
+    })()`)
+    assert.ok(correctlyPointed, 'the arrow does not point at a different header row')
+  }
   await shot(1)
   if (process.argv[6] === 'agent') {
     for (let i = 0; i < 80 && !logs.some((line) => line.endsWith('start-card-guide')); i++) await sleep(100)

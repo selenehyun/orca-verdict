@@ -11,7 +11,7 @@ export function GuideCard({ rect, title = t('order.startTitle'), text = t('order
   const above = step !== undefined && innerHeight - rect.bottom < 160
   const below = step === 1 ? Math.max(rect.bottom, document.querySelector('.top')?.getBoundingClientRect().bottom ?? 0) : rect.bottom
   const style = { left, ...(above ? { bottom: innerHeight - rect.top + 10 } : { top: below + 10 }), width, '--guide-arrow': `${arrow}px` }
-  return <aside className="feature-guide" data-above={above || undefined} data-first-step={step} style={style} aria-label={title}>
+  return <aside className="feature-guide" data-above={above || undefined} data-detached={below > rect.bottom || undefined} data-first-step={step} style={style} aria-label={title}>
     <strong>{title}</strong>
     <p>{text}</p>
     {step !== undefined && <footer><span>{step}/3</span><button className="btn sm primary" type="button" onClick={next ?? close}>{t(next ? 'first.next' : 'action.close')}</button></footer>}
