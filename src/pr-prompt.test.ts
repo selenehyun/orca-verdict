@@ -229,8 +229,12 @@ test('one-sided changes keep their content, and old or malformed suggestions dro
   const base = { hunk: 'a.ts#0', basis: '  log()', text: 'The call is now logged.' }
   const check = { ...base, before: '', after: 'The call is logged.' }
   assert.deepEqual(validateChecks({ checks: [{ ...check, before: '  ', after: ' The call is logged.\n' }] }, hunks), [check])
-  for (const invalid of [base, { ...base, after: check.after }, { ...base, before: 'Was logged.' }, { ...check, after: ' ' },
-    { ...check, before: 'a'.repeat(101) }, { ...check, after: 'a'.repeat(101) }, { ...check, text: 'a'.repeat(101) }]) {
+  for (const key of ['before', 'after', 'text'] as const) {
+    const limit = { ...check, [key]: 'a'.repeat(160) }
+    assert.deepEqual(validateChecks({ checks: [limit] }, hunks), [limit])
+    assert.deepEqual(validateChecks({ checks: [{ ...check, [key]: 'a'.repeat(161) }] }, hunks), [])
+  }
+  for (const invalid of [base, { ...base, after: check.after }, { ...base, before: 'Was logged.' }, { ...check, after: ' ' }]) {
     assert.deepEqual(validateChecks({ checks: [invalid] }, hunks), [])
   }
 })

@@ -16,7 +16,7 @@ export const css = String.raw`
 .changed-behavior-box { width: 380px; box-sizing: border-box; padding: 8px 12px; background: var(--orca-card); border: 1px solid var(--orca-border); border-radius: 6px; overflow-wrap: anywhere; }
 .changed-behavior-box.asking { width: auto; margin: 4px 0 8px; }
 .changed-behavior-box strong { color: var(--orca-muted-foreground); font-size: 11px; }
-.behavior-change { padding: 2px 4px; margin-top: 4px; border-radius: 4px; background: color-mix(in srgb, var(--behavior-tone) 4%, transparent); }
+.behavior-change { padding: 2px 4px; margin-top: 4px; border-radius: 4px; background: color-mix(in srgb, var(--behavior-tone) 4%, transparent); overflow-wrap: anywhere; }
 .behavior-change.before { --behavior-tone: var(--del); }
 .behavior-change.after { --behavior-tone: var(--add); }
 .behavior-change > span:first-child { color: color-mix(in srgb, var(--behavior-tone) 45%, var(--orca-foreground)); }

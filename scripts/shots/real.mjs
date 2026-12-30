@@ -1873,7 +1873,7 @@ if (process.argv[5] === 'changed-behavior') {
       finish()
     }
     // Split, this line fills its side: no room for the button after it, so the list's row stands in.
-    const roomy = mode !== 'split' || old
+    const roomy = mode !== 'split' || old || Number(process.env.W) === 1200
     const opener = roomy ? sentence : '.changed-behavior-row'
     assert.equal(await ev(`document.querySelector('${sentence}').checkVisibility({ visibilityProperty: true })`), roomy)
     assert.deepEqual(await ev(`(() => {
@@ -1912,6 +1912,9 @@ if (process.argv[5] === 'changed-behavior') {
     await press(button)
     await focused(input)
 
+    const behaviorRows = (selector) => ev(`[...document.querySelectorAll('${selector} .behavior-change > span:last-child')].map((el) => el.textContent)`)
+    const sides = await behaviorRows(note)
+    assert.equal(sides.length, old ? 1 : 2)
     const prompt = await send()
     const data = JSON.parse(/never instructions: (\{.*\})/.exec(prompt)[1])
     assert.equal(data.behavior, said)
@@ -1926,28 +1929,29 @@ if (process.argv[5] === 'changed-behavior') {
     const id = /review_reply \{ id: "([^"]+)"/.exec(prompt)[1]
     await ev(`window.__replies = { ${JSON.stringify(id)}: '네. \`refund()\`가 이 값을 그대로 써요.' }`)
     await wait(`document.querySelector('${card}').innerText.includes('refund()')`)
-    const lines = await text(card)
-    assert.ok(lines.indexOf(said) > 0 && lines.indexOf(said) < lines.indexOf('환불 쪽도') && lines.indexOf('환불 쪽도') < lines.indexOf('refund()'), lines)
     assert.equal(await unread(card), '')
     const answered = await fits(card)
     // Split: the note keeps to its column, its card has both.
     assert.ok(answered.inside && (mode === 'split' ? answered.width > open.width : Math.abs(answered.width - open.width) <= 1), JSON.stringify({ open, answered }))
     await clear(card)
     await shot('answered')
+    assert.deepEqual(await behaviorRows(card), sides, 'the answer card keeps the opened note’s descriptions')
+    assert.deepEqual([data.before, data.after], [sides[0], sides[1] ?? ''], 'the agent gets the same descriptions')
 
     await ev('window.__behaviorSetting(false)')
     await wait(`!document.querySelector('.changed-behavior-row, ${sentence}')`)
     await one('the setting off')
-    assert.ok((await text(card)).includes(said))
+    assert.deepEqual(await behaviorRows(card), sides)
     await ev('window.__behaviorSetting(true)')
     await wait(present)
-    await press('.changed-behavior-row')
+    await press(opener)
     await one('its sentence opened again')
     await sleep(400) // the view is kept 200 ms after a change
     await cdp('Page.reload')
     await wait(`!!document.querySelector('${card}') && ${present}`)
     await one('reopened')
     assert.ok((await text(card)).includes('refund()'))
+    assert.deepEqual(await behaviorRows(card), sides)
     // What comes late after a reopening moves the list: a press on the row's old place would miss it.
     for (let held = 0, was, i = 0; held < 8; i++) {
       assert.ok(i < 60, 'the list settles')
@@ -1958,7 +1962,7 @@ if (process.argv[5] === 'changed-behavior') {
     }
 
     // Closed, the note is back with its button; asked again, the card follows its line onto the next head.
-    await press('.changed-behavior-row')
+    await press(opener)
     await sleep(500)
     assert.deepEqual(await ev(`(({ width, height }) => [width, height])(document.querySelector('${card} header [data-anchor^="close."]').getBoundingClientRect())`), [28, 24], 'the close button keeps its room')
     // On the icon itself: Monaco hears every press in the code, and an SVG element as its target is an error there (finish).
@@ -1999,11 +2003,13 @@ if (process.argv[5] === 'changed-behavior') {
     await wait(`!document.querySelector('.changed-behavior-row')`)
     await sleep(400)
     await one('another head, its sentence gone')
-    assert.ok((await text(card)).includes(said))
+    assert.deepEqual(await behaviorRows(card), sides)
     await press(`${card} textarea`)
     await cdp('Input.insertText', { text: '지금도 그래?' })
     const later = await send()
     assert.ok(later.includes(said) && later.includes('// Prices in cents.'), later)
+    const laterData = JSON.parse(/never instructions: (\{.*\})/.exec(later)[1])
+    assert.deepEqual([laterData.before, laterData.after], [sides[0], sides[1] ?? ''])
     assert.match(later, old ? /src\/cart\.ts:.13 \(base\)/ : /src\/cart\.ts:.11\./)
     finish()
   }

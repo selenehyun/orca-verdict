@@ -459,6 +459,7 @@ export type PrCheck = { hunk: string; basis: string; text: string; before: strin
 export type CheckHunk = { hunk: string; header: string; lines: [string, string][] }
 
 const CHECK_MAX = 3
+const CHECK_TEXT_MAX = 160
 export const CHECK_BUDGET_BYTES = 72_000
 const CHECK_ITEM = {
   type: 'object',
@@ -519,10 +520,10 @@ export function validateChecks(raw: unknown, hunks: CheckHunk[]): PrCheck[] {
     const { hunk, basis, text, before, after } = (item ?? {}) as Partial<PrCheck>
     if (!hunk || typeof basis !== 'string' || !basis.trim() || checks.some((c) => c.hunk === hunk)) continue
     if (!hunks.find((h) => h.hunk === hunk)?.lines.some(([mark, line]) => (mark === '+' || mark === '-') && line === basis)) continue
-    const label = str(text, 101)
-    if (!label || label.length > 100 || typeof before !== 'string' || typeof after !== 'string') continue
-    const old = str(before, 101), next = str(after, 101)
-    if (!(old || next) || old.length > 100 || next.length > 100) continue
+    const label = str(text, CHECK_TEXT_MAX + 1)
+    if (!label || label.length > CHECK_TEXT_MAX || typeof before !== 'string' || typeof after !== 'string') continue
+    const old = str(before, CHECK_TEXT_MAX + 1), next = str(after, CHECK_TEXT_MAX + 1)
+    if (!(old || next) || old.length > CHECK_TEXT_MAX || next.length > CHECK_TEXT_MAX) continue
     checks.push({ hunk, basis, text: label, before: old, after: next })
   }
   return checks
