@@ -77,12 +77,15 @@ test('a step that is missing is a difference, a record without its picture or tr
   assert.throws(() => differences([play(step({ tree: [] }))], [play(step({ tree: [] }))]), /No picture or tree/)
 })
 
-test('a scene that passes without its last record is never the same, also when neither side has it', () => {
+test('a recorder that failed is never the same, also when it did on both sides', () => {
   const whole = play(step()), cut = { exit: 'passes', steps: [step()] }
-  assert.deepEqual(names(differences([cut], [cut])), { found: ['the last record'] })
-  assert.ok(differences([whole, whole], [whole, cut]).found.some((d) => d.name === 'the last record'))
-  // One that fails says so by itself.
-  assert.deepEqual(names(differences([{ ...cut, exit: 'fails: exit 1' }], [{ ...cut, exit: 'fails: exit 1' }])), {})
+  assert.deepEqual(names(differences([cut], [cut])), { found: ['the recorder'] })
+  assert.ok(differences([whole, whole], [whole, cut]).found.some((d) => d.name === 'the recorder'))
+  // A scene that gives up at a width that is not its own still has its last record. A recorder that failed has none, or says so of another.
+  const both = (one) => names(differences([one], [one]))
+  assert.deepEqual(both({ ...whole, exit: 'fails: AssertionError' }), {})
+  assert.deepEqual(both({ ...cut, exit: 'fails: Error: the end of the scene was not recorded' }), { found: ['the recorder'] })
+  assert.deepEqual(both({ ...whole, exit: 'fails: Error: Not recorded, the picture: key j' }), { found: ['the recorder'] })
 })
 
 test('each draft counts by its own last value, and a deleted one too', () => {
@@ -447,6 +450,30 @@ test('answers of workers and pictures come in the order they were asked for, whi
   assert.equal((await page.__trace.rest(true, false)).restless, undefined)
   assert.deepEqual(came, ['compare 120', 'data:,60 true', 'decoded', 'compare 1', 'data:,2 true', 'timer'])
   assert.ok(performance.now() - began < 4000, 'a picture that may never come is not waited for')
+})
+
+test('an answer that does not come leaves the line at the page time it was asked, and the others still come', async () => {
+  // Each look at the clock takes 0.1 s.
+  let now = 0
+  class Worker {
+    #hear = []
+    addEventListener(type, fn) { if (type === 'message') this.#hear.push(fn) }
+    dispatchEvent(e) { let on = true; e.stopImmediatePropagation = () => { on = false }; for (const fn of this.#hear) if (on) fn(e) }
+    postMessage(text) { if (text !== 'never') setTimeout(() => this.dispatchEvent({ data: text }), 1) }
+    terminate() {}
+  }
+  const { page } = await recorded({ Worker, performance: { now: () => (now += 100) } }), came = []
+  const ask = (text, then) => { const worker = new page.Worker('blob:1'); worker.addEventListener('message', ({ data }) => { came.push(`${data} ${Math.round(page.performance.now())}`); then?.() }); worker.postMessage(text); return worker }
+  let silent
+  page.setTimeout(() => { silent = ask('never'); ask('second', () => ask('fourth')); ask('third') }, 10)
+  page.setTimeout(() => came.push('timer'), 20)
+  assert.equal((await page.__trace.rest(true, false)).restless, true)
+  assert.deepEqual(came, ['second 10', 'third 10', 'fourth 10', 'timer'])
+  page.__trace.go()
+  // It comes after all: once, and nothing is out any more.
+  silent.dispatchEvent({ data: 'late' })
+  assert.equal((await page.__trace.rest(true, false)).restless, undefined)
+  assert.deepEqual(came.slice(4).map((x) => x.split(' ')[0]), ['late'])
 })
 
 test("an answer from a worker or from the scene comes at the page time it was asked, however long it takes", async () => {

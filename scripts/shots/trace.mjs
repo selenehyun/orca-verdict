@@ -105,12 +105,14 @@ function page() {
   const ask = (worker, key) => { told(worker, key); if (given.has(worker)) given.get(worker).set(key, key === 'text' ? queued() : counted()) }
   const told = (worker, key) => { leave(given.get(worker)?.get(key)); given.get(worker)?.delete(key) }
   // Of several answers of our workers and pictures, the machine says which is ready first, and the page can tell how many it has. So it gets
-  // them in the order it asked for them, each in a task of its own.
+  // them in the order it asked for them, each in a task of its own. One that is not there after 30 s, while the clock stood, is `late`: the
+  // others go on without it.
   const line = [], turns = new MessageChannel()
-  const counted = () => { const it = {}; answers.add(it); return it }
+  const counted = () => { const it = { since: real() }; answers.add(it); return it }
   const queued = () => { const it = counted(); line.push(it); return it }
-  const leave = (it) => { answers.delete(it); if (line.includes(it)) line.splice(line.indexOf(it), 1), turns.port2.postMessage(0) }
-  const ready = (it, give) => { it.give = give; turns.port2.postMessage(0) }
+  const skip = (it) => { if (line.includes(it)) line.splice(line.indexOf(it), 1), turns.port2.postMessage(0) }
+  const leave = (it) => { answers.delete(it); skip(it) }
+  const ready = (it, give) => { it.give = give; if (it.late) line.unshift(it); turns.port2.postMessage(0) }
   turns.port1.onmessage = () => { const [it] = line; if (it?.give) run(it.give), leave(it) }
   const over = (worker) => { for (const key of [...given.get(worker)?.keys() ?? []]) told(worker, key) }
   if (top) {
@@ -184,7 +186,11 @@ function page() {
    *  many real ms for what else comes from outside the page. */
   async function pump(limit, { all = true, settle, wait = 0 } = {}) {
     const began = real()
-    const waiting = () => real() - began < 5000 && (loads > 0 || drawing()) || real() - began < 30_000 && answers.size > 0
+    const waiting = () => {
+      for (const it of answers) if (!it.late && !it.give && real() - Math.max(began, it.since) >= 30_000) it.late = true, skip(it)
+      // Chrome's own answer to the scene must come within 60 s.
+      return real() - began < 5000 && (loads > 0 || drawing()) || real() - began < 50_000 && [...answers].some((it) => !it.late)
+    }
     for (let drew = false, fresh = false, busy = false, shown = -Infinity, heard = -1; ;) {
       const next = [...timers.values()].reduce((a, b) => ((all || !b.long) && b.at < (a?.at ?? Infinity) ? b : a), undefined)
       const paints = frames.size ? Math.max(painted + FRAME, asked + 1) : Infinity, draws = paints < (next?.at ?? Infinity)
@@ -366,8 +372,7 @@ function page() {
     again() { now -= 1000 },
     /** An answer that the scene makes outside the page takes real time: the page's clock stands until it is there. */
     async outside(answer) {
-      const it = {}
-      answers.add(it)
+      const it = counted()
       try { return await answer } finally { answers.delete(it) }
     },
     /** The scene waits. */
