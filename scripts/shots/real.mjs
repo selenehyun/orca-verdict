@@ -5885,7 +5885,7 @@ if (process.argv[5] === 'walk-glide') {
     window.__replace(JSON.stringify(r))
     document.querySelector('[data-anchor="row.post-not-idempotent"]').click()
     document.activeElement.blur()
-    window.sampleGlide = (line, button) => {
+    window.sampleGlide = (line, button) => new Promise((done) => {
       const host = document.querySelector('.walk-host')
       const ed = editor.getEditors().find(e => host.contains(e.getDomNode()))
       const cursor = document.querySelector('.ac')
@@ -5897,34 +5897,42 @@ if (process.argv[5] === 'walk-glide') {
         const box = new DOMMatrixReadOnly(getComputedStyle(cursor).transform)
         frames.push({at, x: box.m41, y: box.m42, anchor: y, scroll: ed.getScrollTop(), visible: !cursor.hidden && +getComputedStyle(cursor).opacity > .1})
         if (performance.now() - start < 520) requestAnimationFrame(sample)
+        else done(frames)
       }
       sample(start)
       document.querySelector(button).click()
-      return frames
-    }
+    })
   })()`)
   await key('e', 'KeyE')
   await sleep(2200)
   const results = []
   const next = [94, '[data-anchor="walk.next"]'], previous = [8, '.narration [aria-keyshortcuts="ArrowLeft"]']
+  // From here each frame takes the same time for the page, however long it really took. The cursor goes as far in a long frame
+  // as it would have in that time: after a real one of 385 ms it is right to be at its end at once, and a jump looks the same.
+  await ev(`(() => {
+    const frame = requestAnimationFrame.bind(window), day = Date.now() - performance.now()
+    let now = performance.now()
+    window.frameMs = 1000 / 60
+    ;(function next() { now += frameMs; frame(next) })()
+    performance.now = () => now
+    Date.now = () => Math.round(day + now)
+    window.requestAnimationFrame = (run) => frame(() => run(now))
+  })()`)
   for (const [name, line, button] of [['next', ...next], ['previous', ...previous], ['next-slow', ...next], ['previous-slow', ...previous]]) {
     // Every frame takes longer from here: the cursor still arrives in the same time.
-    if (name === 'next-slow') await ev(`(function busy() { for (const end = performance.now() + 30; performance.now() < end;); requestAnimationFrame(busy) })()`)
+    if (name === 'next-slow') await ev('window.frameMs = 50')
     await shot(name + '-start')
-    await ev(`window.glideFrames = sampleGlide(${line}, ${JSON.stringify(button)})`)
+    await ev(`window.glide = sampleGlide(${line}, ${JSON.stringify(button)}), 0`)
     await sleep(100)
     await shot(name + '-moving')
-    await sleep(440)
-    const frames = await ev('window.glideFrames')
+    const { frames, frameMs } = await ev('window.glide.then(frames => ({ frames, frameMs }))')
     await shot(name + '-end')
     const start = frames[0]
     const end = frames.at(-1)
-    const low = Math.min(start.y, end.y)
-    const high = Math.max(start.y, end.y)
-    // In the time of one frame at 60 Hz: a slower frame may go as much further. A sample can show the cursor as the frame before left it.
-    const took = frames.map((f, i) => i ? f.at - frames[i - 1].at : 0)
-    const maxStep = Math.max(...frames.slice(1).map((f, i) => Math.hypot(f.x - frames[i].x, f.y - frames[i].y) / Math.max(1, Math.max(took[i], took[i + 1]) * 60 / 1000)))
-    const intermediate = frames.filter(f => f.y > low + 8 && f.y < high - 8).length
+    // In the time of one frame at 60 Hz: a slower frame may go as much further.
+    const maxStep = Math.max(...frames.slice(1).map((f, i) => Math.hypot(f.x - frames[i].x, f.y - frames[i].y))) / (frameMs * 60 / 1000)
+    // Away from both ends, sideways too: it can have the height of its end already and still come from the side.
+    const intermediate = frames.filter(f => [start, end].every(to => Math.hypot(f.x - to.x, f.y - to.y) > 8)).length
     const hidden = frames.filter(f => !f.visible).length
     const anchorError = Math.abs(end.y - end.anchor)
     const scrolled = Math.abs(start.scroll - end.scroll) > 50
