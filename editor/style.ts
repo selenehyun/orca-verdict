@@ -464,7 +464,7 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 
 /* Diff */
 .diff { overflow: auto; padding: 16px 24px 48px; min-width: 0; scroll-padding: 64px; }
-/* Scroll room below the files can be taller than the pane. */
+/* Not padding: a box is never lower than its padding, so a low window would push the diff under the bar. */
 @property --room { syntax: '<length>'; inherits: false; initial-value: 0px; }
 .diff::after { content: ''; display: block; --room: inherit; height: var(--room); overflow-anchor: none; }
 /* --box-end: when this much of the code box is left, its top edge and the title row go up with it, so it stays a whole box. */

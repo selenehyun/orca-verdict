@@ -13053,19 +13053,31 @@ if (process.argv[5] === 'gh') {
     const viewed = '[data-anchor="file.viewed.src/widget-01.tsx"]'
     await click(...await rectOf(viewed)) // Unmark Viewed to open the file.
     await until(`document.querySelector('${last} .track').offsetHeight > 2000`)
+    const width = await ev('innerWidth')
+    await cdp('Emulation.setDeviceMetricsOverride', { width, height: 420, deviceScaleFactor: 1, mobile: false })
+    await until('innerHeight === 420')
     await ev(`document.querySelector('.diff').scrollTop += document.querySelector('${last}').getBoundingClientRect().top - document.querySelector('.diff').getBoundingClientRect().top + 100`)
     await until(`document.querySelector('${last} .file-head').getBoundingClientRect().top <= document.querySelector('.diff').getBoundingClientRect().top + 1`)
     await click(...await rectOf(viewed))
     await until(`document.querySelector('${last}').classList.contains('collapsed')`)
-    // Shortening the window leaves the diff above the bar, even with more room below than a pane can hold.
-    await cdp('Emulation.setDeviceMetricsOverride', { width: await ev('innerWidth'), height: 420, deviceScaleFactor: 1, mobile: false })
-    await until('innerHeight === 420')
-    const [end, bar, gap, paneHeight] = await ev(`(() => {
+    // A wheel ends the fold's scroll hold before the user resizes the window.
+    const [x, y] = await ev("(() => { const b = document.querySelector('.diff').getBoundingClientRect(); return [b.left + b.width / 2, b.top + 50] })()")
+    await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY: -40 })
+    const drawn = () => ev('new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))')
+    const size = () => ev(`(() => {
       const pane = document.querySelector('.diff'), file = document.querySelector('${last}')
       const box = pane.getBoundingClientRect(), bar = document.querySelector('.bar-wrap').getBoundingClientRect().top
       return [box.bottom, bar, pane.scrollHeight - pane.scrollTop - (file.getBoundingClientRect().bottom - box.top), bar - box.top]
     })()`)
-    console.log('LOWER', JSON.stringify({ end, bar, gap }))
+    await drawn()
+    const [, , beforeGap, beforePane] = await size()
+    assert.ok(beforeGap > 150, `folding the last file leaves scroll room: ${beforeGap}`)
+    const height = Math.min(400, Math.floor(420 - beforePane + beforeGap - 80))
+    await cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })
+    await until(`innerHeight === ${height}`)
+    await drawn()
+    const [end, bar, gap, paneHeight] = await size()
+    console.log('LOWER', JSON.stringify({ beforeGap, height, end, bar, gap }))
     await shot(`held-file-${mode}-short`)
     assert.ok(gap > paneHeight, `more room below the last file than the window gives the diff: ${gap} / ${paneHeight}`)
     assert.ok(end <= bar + 1, `the diff ends above the bar: ${end} / ${bar}`)
