@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- If the shared-tsserver you installed doesn’t start or doesn’t work with this version of Verdict, turning on the shared type server (beta) now offers Verdict’s own download. Before, it only asked you to update your version. Once you repair your installation, Verdict uses it again.
 - Before and after images now start with only the images that changed; press **All** for the others, in their usual order: the changed ones no longer come first there. **Open wide** goes on to the next file’s images, through the whole pull request.
 - Fixed the guide going back a step when you press the button that asks about a file. It now goes on after you ask.
 

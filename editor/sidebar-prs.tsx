@@ -1,5 +1,6 @@
-import { atom, Badge, Box, Button, Callout, Checkbox, Collapsible, EmptyState, env, Heading, IconButton, Image, Input, List, ListItem, on, plugin, read, RelativeTime, Row, Separator, set, settings, Skeleton, Spinner, Stack, storage, Text, update, type Atom, type JsonValue, type OrcaNode, type PanelContext } from 'orca'
+import { atom, Badge, Box, Button, Callout, Checkbox, Collapsible, EmptyState, env, Heading, IconButton, Image, Input, List, ListItem, on, plugin, read, RelativeTime, Row, Select, Separator, set, settings, Skeleton, Spinner, Stack, storage, Text, update, type Atom, type JsonValue, type OrcaNode, type PanelContext } from 'orca'
 import { applied, atFirst, builtIns, MOST, MOST_ASKED, savedFilters, searchOf, setOf, undone, wordsOf } from '../src/pr-filters'
+import { applyOrder, orderIssue, savedOrders, SORTS, sortedListKey, sortOf, validSort, type OrderChange, type Orders } from '../src/pr-sort'
 import { hiddenRepos, IN_PROGRESS_SETTING, inProgressLabels, rehide, withoutMerged } from '../src/pr-labels'
 import { combineHits, currentSearch, localHits, searchInput } from '../src/pr-search'
 import { codeOf, setLocale, t, text } from '../src/i18n'
@@ -16,6 +17,17 @@ const lastFilters = atom<PrFilter[] | null>('prs.lastFilters', null, { persist: 
 const filters = savedChoice('prs.filters', lastFilters, savedFilters, filtersChanged, loadFilters)
 /** The list of filters is open. */
 const choosing = atom(false)
+const lastSort = atom<Orders | null>('prs.lastSort', null, { persist: 'plugin' })
+let applyingChoices = false
+const sorting = savedChoice('prs.sort', lastSort, savedOrders, (now, before) => {
+  if (applyingChoices) return
+  const all = filters.value() ?? []
+  const search = searchOf(setOf(all))
+  changeList(sortedListKey(search, sortOf(now)), sortedListKey(search, sortOf(before)), all)
+})
+const ordersNow = () => sorting.value() ?? savedOrders(null)
+const sortNow = () => sortOf(ordersNow())
+const editOrders = (edit: (saved: Orders) => Orders) => sorting.press(edit(ordersNow()), edit)
 /** The filter being edited and what is typed so far: a field left alone follows the filter. Kept while the list of filters is closed. */
 const editing = atom<{ id: string; name?: string; description?: string } | null>(null)
 /** What the person writes to change the filters. */
@@ -23,7 +35,7 @@ const wish = atom('')
 /** The words the agent works on, or why nothing came of them. */
 const asking = atom<{ text: string; problem?: string } | null>(null)
 /** The last delete or change in words, with the filters before and after it: Undo takes all of it back. */
-const undoable = atom<{ before: PrFilter[]; after: PrFilter[]; text?: string } | null>(null)
+const undoable = atom<{ before: PrFilter[]; after: PrFilter[]; text?: string; order?: { id: string; before: Orders; after: Orders; line: string } } | null>(null)
 /** The list shown before the filters changed. It stays on screen, project by project, until the new one has arrived. */
 const behind = atom<{ key: PrListKey; all: boolean } | null>(null)
 /** What a filter asks for by itself. */
@@ -175,7 +187,7 @@ const refreshing = () => read(manual) && read(busy)
 /** Not every project is in: still being read, or left so by a read that failed or was stopped. */
 const loading = (page: PrSnapshot) => page.projects.some(p => p.loading)
 const setNow = () => setOf(filters.value() ?? [])
-const keyNow = () => searchOf(setNow())
+const keyNow = () => sortedListKey(searchOf(setNow()), sortNow())
 const showsAll = (all: PrFilter[] | null) => !setOf(all ?? []).show.length
 /** Adds a list. The ones longest unread make room, but never the one still on screen. */
 function withList(list: PrList, key: PrListKey, page: PrSnapshot): PrList {
@@ -279,7 +291,8 @@ async function refresh(force = false, groupPage?: number) {
     if (signal.aborted) return
     const { groups } = read(view)
     const wanted = setNow()
-    const selected = searchOf(wanted)
+    const sort = sortNow()
+    const selected = sortedListKey(searchOf(wanted), sort)
     const revision = currentRevision
     let offset = groupPage ?? groups[selected] ?? 0
     const verified = await (checking = plugin.request('prs.account', {}, { signal }))
@@ -333,7 +346,7 @@ async function refresh(force = false, groupPage?: number) {
       }
       if (page) set(state, { ...value, list: withList(value.list, selected, page) })
     })
-    const result = await plugin.request('prs.read', { filters: wanted, account, offset, read: id, hidden: hidden.value() ?? [], missing: fresh }, { signal, timeoutMs: 120000 })
+    const result = await plugin.request('prs.read', { filters: wanted, ...(sort !== 'updated-desc' && { sort }), account, offset, read: id, hidden: hidden.value() ?? [], missing: fresh }, { signal, timeoutMs: 120000 })
       .finally(() => parts.dispose())
     if (signal.aborted) return
     if (!result.ok) {
@@ -403,23 +416,25 @@ export function setup(ctx: PanelContext) {
   set(undoable, null)
   // Another window can change any of them.
   ctx.subscriptions.push(storage.onDidChange(({ key }) => {
-    for (const saved of [filters, hidden]) if (key === saved.key) void saved.load()
+    for (const saved of [filters, hidden, sorting]) if (key === saved.key) void saved.load()
     if (key === 'prs.folded') void loadFolds()
   }))
   const [labels, assignedOnly, hideInProgress] = [read(lastLabels), read(lastAssigned), read(lastHideInProgress)]
   if (!read(lastFilters) && labels && assignedOnly !== null && hideInProgress !== null)
     set(lastFilters, builtIns({ tab: read(lastView)?.tab, assignedOnly, hideInProgress, labels }))
   filters.start()
+  sorting.start()
   hidden.start()
   const hiddenBefore = read(lastHidden) ?? []
   set(view, { ...read(view), search: read(lastView)?.search ?? '' })
   const stored = new Promise<void>(resolve => {
     const late = setTimeout(resolve, SAVED_WAIT_MS)
-    void Promise.all([filters.load(), hidden.load(), loadFolds(), loadFirstOrder()]).then(() => { clearTimeout(late); resolve() })
+    void Promise.all([filters.load(), sorting.load(), hidden.load(), loadFolds(), loadFirstOrder()]).then(() => { clearTimeout(late); resolve() })
   }).then(() => {
     if (ctx.signal.aborted) return
     // Unreadable or stuck storage or settings.
     filters.settle()
+    sorting.settle()
     // The copy may be old: without the saved list nothing stays hidden, so no review request is missed.
     hidden.settle(true)
   })
@@ -508,12 +523,18 @@ async function loadFilters() {
 }
 
 function filtersChanged(now: PrFilter[], before: PrFilter[]) {
-  const [key, old] = [searchOf(setOf(now)), searchOf(setOf(before))]
+  if (applyingChoices) return
+  const [key, old] = [now, before].map(all => sortedListKey(searchOf(setOf(all)), sortNow())) as [string, string]
   if (key === old) {
     // One that came back or asks for something else may have no count. A running refresh counts when it ends.
     if (visible && !read(busy) && now.some(filter => filter.group === 'show' && read(counts).of[termsOf(filter)] === undefined)) void loadCounts()
     return
   }
+  changeList(key, old, before)
+}
+
+function changeList(key: PrListKey, old: PrListKey, before: PrFilter[]) {
+  if (key === old) return
   const { list } = read(state)
   const page = list[old]
   // Of filters changed in a row, the last list that was complete.
@@ -560,10 +581,64 @@ function undo() {
   const last = read(undoable)
   if (!last) return
   set(undoable, null)
-  editFilters(all => undone(all, last.before, last.after))
+  const change = last.order
+  const restore = change && ((orders: Orders) => {
+    if (JSON.stringify(orders.made.find(order => order.id === change.id)) !==
+      JSON.stringify(change.after.made.find(order => order.id === change.id))) return orders
+    const order = change.before.made.find(order => order.id === change.id) ?? null
+    const rolledBack = applyOrder(orders, { id: change.id, order })
+    if (!rolledBack) return orders
+    if (order && !change.after.made.some(entry => entry.id === change.id)) {
+      rolledBack.made.pop()
+      rolledBack.made.splice(change.before.made.indexOf(order), 0, order)
+    }
+    return { ...rolledBack, selected: orders.selected === change.after.selected ? change.before.selected :
+      orders.selected === change.id && !order ? 'updated-desc' : orders.selected }
+  })
+  applyChoices(all => undone(all, last.before, last.after), restore)
 }
 
-/** Hands the words to the person's agent. The filters change in one go once its answer is in, as they are by then. */
+function applyChoices(edit: (all: PrFilter[]) => PrFilter[], orders?: (saved: Orders) => Orders) {
+  const before = filters.value() ?? []
+  const after = edit(before)
+  const oldKey = keyNow()
+  applyingChoices = !!orders
+  try {
+    if (JSON.stringify(before) !== JSON.stringify(after)) editFilters(edit)
+    if (orders) editOrders(orders)
+  } finally { applyingChoices = false }
+  if (orders) {
+    if (oldKey !== keyNow()) changeList(keyNow(), oldKey, before)
+    else filtersChanged(after, before)
+  }
+}
+
+function orderChanged(change: OrderChange, before: Orders, after: Orders) {
+  const line = change.order ? t('prs.sortApplied', { name: change.order.name, criterion: t(`prs.sort.${change.order.sort}`) }) :
+    t('prs.sortDeleted', { name: before.made.find(order => order.id === change.id)?.name ?? '' })
+  return { id: change.id, before, after, line }
+}
+
+function editMadeOrder(id: string, name?: string) {
+  const before = ordersNow()
+  const found = before.made.find(order => order.id === id)
+  if (!found) return
+  const order = name === undefined ? null : { ...found, name }
+  const changed = applyOrder(before, { id, order })
+  if (!changed) return
+  const after = order ? { ...changed, selected: before.selected } : changed
+  const all = filters.value() ?? []
+  set(undoable, { before: all, after: all, order: orderChanged({ id, order }, before, after) })
+  set(editing, null)
+  editOrders(saved => {
+    const existing = saved.made.find(entry => entry.id === id)
+    if (!existing) return saved
+    const updated = applyOrder(saved, { id, order: name === undefined ? null : { ...existing, name } })
+    return updated && name !== undefined ? { ...updated, selected: saved.selected } : updated ?? saved
+  })
+}
+
+/** Hands the words to the agent. Valid filter and order changes take effect together. */
 async function ask() {
   const all = filters.value()
   const words = read(wish).trim()
@@ -571,7 +646,10 @@ async function ask() {
   const signal = panelSignal
   set(asking, { text: words })
   const sent = all.map(filter => ({ ...filter, name: nameOf(filter), description: hintOf(filter) }))
-  const answer = await plugin.request('prs.ask', { text: words, filters: sent }, { signal, timeoutMs: 120000 })
+  const sentOrders = ordersNow()
+  const editingOrder = sentOrders.made.find(order => order.id === read(editing)?.id)
+  const answer = await plugin.request('prs.ask', { text: words, filters: sent,
+    ...(sentOrders.made.length && { orders: sentOrders.made, selectedOrder: editingOrder?.id ?? sentOrders.selected }) }, { signal, timeoutMs: 120000 })
     .catch((e: unknown) => ({ ok: false as const, error: String(e) }))
   if (signal.aborted) return
   const before = filters.value() ?? []
@@ -581,15 +659,18 @@ async function ask() {
     return description && all.some((filter, i) => filter.id === step.id && !filter.description && sent[i]!.description === description) ? { ...step, change } : step
   }) : null
   const after = changes && applied(before, changes)
-  if (!after || !changesIn(before, after).length) {
+  const order = answer.ok && 'changes' in answer.value ? answer.value.order : undefined
+  const oldOrders = ordersNow()
+  const newOrders = order && JSON.stringify(oldOrders.made) === JSON.stringify(sentOrders.made) ? applyOrder(oldOrders, order) : null
+  if (!after || (order && !newOrders) || (!newOrders && !changesIn(before, after).length)) {
     // The words stay in the box, and so does the Undo of the change before.
-    set(asking, { text: words, problem: !answer.ok ? answer.error : 'refusal' in answer.value ? answer.value.refusal : t(after ? 'prs.askNothing' : 'prs.askStale') })
+    set(asking, { text: words, problem: !answer.ok ? answer.error : 'refusal' in answer.value ? answer.value.refusal : t(order ? 'prs.askSortStale' : after ? 'prs.askNothing' : 'prs.askStale') })
     return
   }
   set(asking, null)
   if (read(wish).trim() === words) set(wish, '')
-  set(undoable, { before, after, text: words })
-  editFilters(all => applied(all, changes) ?? all)
+  set(undoable, { before, after, text: words, ...(order && newOrders && { order: orderChanged(order, oldOrders, newOrders) }) })
+  applyChoices(all => applied(all, changes) ?? all, order && newOrders ? saved => applyOrder(saved, order) ?? saved : undefined)
 }
 
 /** A choice kept in storage, with a copy in `last` for the first draw. `parse` gives the default for anything not saved. */
@@ -639,7 +720,7 @@ function savedChoice<T extends JsonValue>(key: string, last: Atom<T | null>, par
     key,
     load,
     value: () => read(shown),
-    start: () => { known = false; edits = []; saves = { running: 0 }; set(shown, read(last)) },
+    start: () => { known = false; edits = []; saves = { running: 0 }; const copy = read(last); set(shown, copy === null ? null : parse(copy)) },
     /** `strict`: the copy alone does not count either. */
     settle: (strict = false) => { if (read(shown) === null || (strict && !known && !edits.length)) set(shown, parse(undefined)) },
     /** `edit` makes the same change to what is saved, for a choice that must not replace one still unread. */
@@ -719,7 +800,8 @@ async function open(project: Pick<PrProject, 'key'>, pr: SidebarPr, address?: tr
 
 async function loadMore(project: PrProject, key: PrListKey, limit: number) {
   const wanted = setNow()
-  if (!project.next || read(more) || read(busy) || !visible) return
+  const sort = sortNow()
+  if (key !== keyNow() || !project.next || read(more) || read(busy) || !visible) return
   const signal = request?.signal
   if (!signal || signal.aborted) return
   const { account, list } = read(state)
@@ -728,7 +810,7 @@ async function loadMore(project: PrProject, key: PrListKey, limit: number) {
   set(more, project.key)
   set(moreError, null)
   try {
-    const result = await plugin.request('prs.more', { account, filters: wanted, key: project.key, after: project.next }, { signal, timeoutMs: 120000 })
+    const result = await plugin.request('prs.more', { account, filters: wanted, ...(sort !== 'updated-desc' && { sort }), key: project.key, after: project.next }, { signal, timeoutMs: 120000 })
     const current = read(state)
     const latest = current.list[key]
     if (signal.aborted || account !== current.account || page !== latest) return
@@ -994,7 +1076,7 @@ function changesIn(before: PrFilter[], after: PrFilter[]) {
 const total = (page: PrSnapshot) => page.projects.reduce((n, project) => n + project.count, 0)
 /** How many PRs a filter of the first group has by itself: from its own list when that is the newest to say so. */
 function countOf(filter: PrFilter, value: PrRead) {
-  const key = searchOf({ show: [filter.terms], narrow: setNow().narrow })
+  const key = sortedListKey(searchOf({ show: [filter.terms], narrow: setNow().narrow }), sortNow())
   const page = value.list[key]
   const { at, of } = read(counts)
   if (page?.at && !page.more && !read(view).groups[key] && !loading(page) && (key === keyNow() || page.at > at)) return total(page).toLocaleString(env.locale)
@@ -1059,6 +1141,28 @@ function filterList(value: PrRead) {
   // Gone once another window deleted it.
   const edited = typed && all.find(({ id }) => id === typed.id)
   if (edited) return filterForm(edited, typed)
+  const made = ordersNow().made
+  const editedOrder = typed && made.find(({ id }) => id === typed.id)
+  if (editedOrder) {
+    const name = typed.name ?? editedOrder.name
+    const clean = wordsOf({ name }).name
+    const invalid = !clean || !!orderIssue(ordersNow(), { ...editedOrder, name: clean })
+    const save = () => { if (!invalid) editMadeOrder(editedOrder.id, clean) }
+    return <Stack gap="xs">
+      <Text size="xs" muted>{t('prs.editing', { name: editedOrder.name })}</Text>
+      <Box gap="sm" padding="sm" border radius="md" background="card">
+        <Input label={t('prs.name')} value={name} maxLength={MOST.name} invalid={invalid}
+          onChange={name => set(editing, { id: editedOrder.id, name })} onSubmit={save} />
+        <Text size="sm">{t(`prs.sort.${editedOrder.sort}`)}</Text>
+        <Row gap="xs" wrap>
+          <Button size="sm" variant="solid" tone="accent" disabled={invalid} onPress={save}>{t('gh.save')}</Button>
+          <Button size="sm" variant="outline" onPress={() => set(editing, null)}>{t('action.cancel')}</Button>
+          <Button size="sm" variant="outline" tone="danger" onPress={() => editMadeOrder(editedOrder.id)}>{t('prs.deleteSort')}</Button>
+        </Row>
+      </Box>
+      {askBox(value)}
+    </Stack>
+  }
   const group = (which: PrFilter['group'], title: string) => {
     const rows = all.filter(filter => filter.group === which)
     return !!rows.length && <Stack gap="xs">
@@ -1079,6 +1183,14 @@ function filterList(value: PrRead) {
     {group('show', t(showsAll(all) ? 'prs.showNone' : 'prs.showAny'))}
     {group('narrow', t('prs.narrow'))}
     {!all.length && <Text size="xs" muted>{t('prs.noFilters')}</Text>}
+    {!!made.length && <Stack gap="xs">
+      <Text size="xs" muted>{t('prs.sort')}</Text>
+      {made.map(order => <Row key={order.id} justify="between">
+        <Text size="sm" truncate>{order.name}</Text>
+        <IconButton icon="edit" size="xs" variant="ghost" label={t('prs.edit', { name: order.name })}
+          onPress={() => set(editing, { id: order.id })} />
+      </Row>)}
+    </Stack>}
     {askBox(value)}
   </Stack>
 }
@@ -1091,7 +1203,8 @@ function askBox(value: PrRead) {
   const key = keyNow()
   const page = value.list[key]
   // Said only while these filters are the ones that work.
-  const left = last?.text && key === searchOf(setOf(last.after)) && (page?.at && !loading(page) ? `${total(page).toLocaleString(env.locale)}${page.more ? '+' : ''}` : read(busy) && '…')
+  const left = last?.text && changesIn(last.before, last.after).length > 0 &&
+    key === sortedListKey(searchOf(setOf(last.after)), sortNow()) && (page?.at && !loading(page) ? `${total(page).toLocaleString(env.locale)}${page.more ? '+' : ''}` : read(busy) && '…')
   // GitHub finds nothing for a label or branch that does not exist, and does not say so.
   const names = left !== '0' ? [] : last!.after.filter(filter => filter.on && !last!.before.some(({ id, terms }) => id === filter.id && JSON.stringify(terms) === JSON.stringify(filter.terms)))
     .flatMap(({ terms }) => terms).flatMap(({ field, not, values }) => !not && (field === 'label' || field === 'base') ? values : [])
@@ -1107,6 +1220,7 @@ function askBox(value: PrRead) {
     {last && <Stack gap="xs">
       {last.text && <Text size="xs" muted>{last.text}</Text>}
       {changesIn(last.before, last.after).map((line, i) => <Text key={i} size="sm">{line}</Text>)}
+      {last.order && <Text size="sm">{last.order.line}</Text>}
       {!!names.length && <Text size="sm">{t('prs.checkNames', { names: names.join(', ') })}</Text>}
       <Row gap="xs" wrap>
         {left && <Text size="sm">{t('prs.left', { count: left })}</Text>}
@@ -1260,7 +1374,7 @@ function content(key: PrListKey, value: PrRead) {
       {page.more && <Button size="sm" variant="ghost" onPress={() => refresh(true, groupOffset + 50)}>{t('prs.more')}</Button>}
     </Row>}
     {groups.length ? rendered : !!page.at && !unread && <EmptyState description={allHidden ? t('prs.allHiddenHint') : undefined}
-      title={t(allHidden ? 'prs.allHidden' : key ? 'prs.noneLeft' : 'prs.noAll')} />}
+      title={t(allHidden ? 'prs.allHidden' : searchOf(setNow()) ? 'prs.noneLeft' : 'prs.noAll')} />}
     {page.warning && <Callout tone="warning">{text(page.warning)}</Callout>}
     {!!failed.length && <Callout tone="warning" title={t('prs.partial')}>
       {failed.map(project => <Text key={project.key} size="sm">{project.name} · {text(project.error ?? '')}</Text>)}
@@ -1316,6 +1430,12 @@ export default function Sidebar() {
       if (submitted && submitted !== read(displayedSearch)) syncSearch(submitted, read(state).account, true)
     }} />
     {filterButtons(value)}
+    {!query && <Select label={t('prs.sort')} labelHidden value={ordersNow().selected}
+      options={[...SORTS.map(value => ({ value, label: t(`prs.sort.${value}`) })),
+        ...ordersNow().made.map(({ id, name }) => ({ value: id, label: name }))]}
+      onChange={selected => {
+        editOrders(saved => validSort(selected) || saved.made.some(({ id }) => id === selected) ? { ...saved, selected } : saved)
+      }} />}
     {read(choosing) && filterList(value)}
     {shown && (query && displayed ? searchContent(value, displayed) : content(list, value))}
     {failure && <Callout tone="warning" title={when ? t('prs.refreshFailed') : undefined}>{text(failure)}</Callout>}

@@ -177,14 +177,15 @@ function Features({ settings }: { settings: CursorSettings }) {
               <b id="cur-name-serverBeta">{t('symbols.server.beta')}</b>
               <p className="cur-server-about" id="cur-about-serverBeta">{t('symbols.server.about')}</p>
               {(server?.state === 'confirm' || server?.state === 'confirm-local')
-                ? <section role="alertdialog" aria-labelledby="cur-name-serverBeta" aria-describedby="cur-about-serverBeta cur-server-download">
+                ? <section role="alertdialog" aria-labelledby="cur-name-serverBeta" aria-describedby={`cur-about-serverBeta ${server.unusable ? 'cur-server-unusable ' : ''}cur-server-download`}>
+                  {server.unusable && <p id="cur-server-unusable">{t('symbols.server.incompatible')}</p>}
                   <p id="cur-server-download">{server.state === 'confirm' ? t('symbols.server.confirm', { version: server.version, size: (server.size / 1024 ** 2).toLocaleString(locale(), { maximumFractionDigits: 1 }) }) : 'shared-tsserver ' + server.version}</p>
                   <div className="gh-row gh-actions">
                     <button type="button" className="btn" data-key="symbolServerBeta.cancel" onClick={() => serverAction('cancel')}>{t('action.cancel')}</button>
                     <button type="button" className="btn primary" onClick={() => serverAction('accept')}>{t(server.state === 'confirm' ? 'symbols.server.get' : 'symbols.server.enable')}</button>
                   </div>
                 </section>
-                : <p>{on ? t('symbols.server.aboutOff') : t('symbols.server.install')}</p>}
+                : <p>{on && server.unusable && t('symbols.server.incompatible') + ' '}{on ? t('symbols.server.aboutOff') : t('symbols.server.install')}</p>}
             </div>
             <div hidden={at !== 'packageBeta'}><b id="cur-name-packageBeta">{t('symbols.packageBeta')}</b><p id="cur-about-packageBeta">{t('symbols.packageBeta.about')}</p></div>
           </div>

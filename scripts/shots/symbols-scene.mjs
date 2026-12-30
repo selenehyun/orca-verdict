@@ -74,7 +74,9 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
       ['installed', { state: 'ready', version: '1.2.3', installed: true }, '직접 설치한 1.2.3 버전 사용 중'],
       ['failed-download', { state: 'failed', reason: 'download' }, '다운로드하지 못했어요'],
       ['failed-start', { state: 'failed', reason: 'start', enabled: true }, '시작하지 못했어요'],
-      ['incompatible', { state: 'incompatible' }, '설치된 shared-tsserver 버전이 맞지 않아요'],
+      ['incompatible', { state: 'incompatible', enabled: true }, '직접 설치한 shared-tsserver가 실행되지 않거나'],
+      ['unusable-confirmation', { state: 'confirm', version: '1.2.3', size: 15728640, sha256: 'a'.repeat(64), unusable: true }, '직접 설치한 shared-tsserver가 실행되지 않거나'],
+      ['unusable-downloaded', { state: 'ready', version: '1.2.3', installed: false, enabled: true, unusable: true }, '1.2.3 버전'],
       ['unavailable', { state: 'unavailable' }, '사용처와 정의']
     ]) {
       await ev(`document.querySelector('[data-key="cursor-set.close"]').click(), true`)
@@ -96,6 +98,20 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
         await wait("document.activeElement?.dataset.key === 'symbolServerBeta.cancel'")
         await ev("window.__agreed = undefined, document.querySelector('[role=alertdialog] button.btn.primary').click()")
         await wait("window.__agreed?.version === '1.2.3' && window.__agreed?.sha256 === ''")
+      } else if (shot === 'incompatible') {
+        await sleep(200)
+        await capture('server-incompatible')
+        await ev(`document.querySelector('.cur-server > .btn').click()`)
+        await wait(`document.querySelector('[role="alertdialog"] #cur-server-download')?.innerText.includes('15 MiB')`)
+        await ev("document.querySelector('[data-key=\"symbolServerBeta.cancel\"]').click()")
+        continue
+      } else if (shot === 'unusable-confirmation') {
+        assert.equal(await ev(`(() => {
+          const [why, download, actions] = ['#cur-server-unusable', '#cur-server-download', '.gh-actions'].map((x) => document.querySelector('[role="alertdialog"] ' + x).getBoundingClientRect())
+          return why.height > 0 && why.bottom < download.top && download.bottom < actions.top && actions.bottom <= innerHeight
+        })()`), true)
+      } else if (shot === 'unusable-downloaded') {
+        assert.match(await ev("document.querySelector('.cur-show').innerText"), /직접 설치한 shared-tsserver가 실행되지 않거나/)
       } else if (shot === 'update' || shot === 'failed-update') {
         const line = "document.querySelector('#cur-server-status').textContent"
         const beside = `document.querySelector('.cur-server > .btn')`

@@ -956,9 +956,9 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
     await ev(`(() => { const r = JSON.parse(__first); r.findings = []; __replace(JSON.stringify(r)) })()`) // all files are open then
     await tall(3000)
     await sleep(900)
-    const room = () => ev(`(({ scrollTop, scrollHeight, clientHeight, style }) => [scrollTop, scrollHeight - clientHeight, style.paddingBottom, style.marginTop])(document.querySelector('main.diff'))`)
+    const room = () => ev(`(({ scrollTop, scrollHeight, clientHeight, style }) => [scrollTop, scrollHeight - clientHeight, style.getPropertyValue('--room'), style.marginTop])(document.querySelector('main.diff'))`)
     await ev(`addEventListener('pointerdown', (e) => (window.__pointer = e.pointerId), true)`)
-    await ev(`(() => { const d = document.querySelector('main.diff'); d.dispatchEvent(new WheelEvent('wheel', { bubbles: true })); d.style.paddingBottom = '' })()`) // files that opened hold the page, with room of their own
+    await ev(`(() => { const d = document.querySelector('main.diff'); d.dispatchEvent(new WheelEvent('wheel', { bubbles: true })); d.style.removeProperty('--room') })()`) // files that opened hold the page, with room of their own
     await sleep(100)
     const bare = await room()
     assert.deepEqual(bare.slice(0, 2), [0, 0], 'nothing to scroll')

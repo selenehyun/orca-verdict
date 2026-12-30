@@ -5893,7 +5893,7 @@ if (process.argv[5] === 'walk-glide') {
     window.__replace(JSON.stringify(r))
     document.querySelector('[data-anchor="row.post-not-idempotent"]').click()
     document.activeElement.blur()
-    window.sampleGlide = (line, button) => {
+    window.sampleGlide = (line, button) => new Promise((done) => {
       const host = document.querySelector('.walk-host')
       const ed = editor.getEditors().find(e => host.contains(e.getDomNode()))
       const cursor = document.querySelector('.ac')
@@ -5905,34 +5905,42 @@ if (process.argv[5] === 'walk-glide') {
         const box = new DOMMatrixReadOnly(getComputedStyle(cursor).transform)
         frames.push({at, x: box.m41, y: box.m42, anchor: y, scroll: ed.getScrollTop(), visible: !cursor.hidden && +getComputedStyle(cursor).opacity > .1})
         if (performance.now() - start < 520) requestAnimationFrame(sample)
+        else done(frames)
       }
       sample(start)
       document.querySelector(button).click()
-      return frames
-    }
+    })
   })()`)
   await key('e', 'KeyE')
   await sleep(2200)
   const results = []
   const next = [94, '[data-anchor="walk.next"]'], previous = [8, '.narration [aria-keyshortcuts="ArrowLeft"]']
+  // From here each frame takes the same time for the page, however long it really took. The cursor goes as far in a long frame
+  // as it would have in that time: after a real one of 385 ms it is right to be at its end at once, and a jump looks the same.
+  await ev(`(() => {
+    const frame = requestAnimationFrame.bind(window), day = Date.now() - performance.now()
+    let now = performance.now()
+    window.frameMs = 1000 / 60
+    ;(function next() { now += frameMs; frame(next) })()
+    performance.now = () => now
+    Date.now = () => Math.round(day + now)
+    window.requestAnimationFrame = (run) => frame(() => run(now))
+  })()`)
   for (const [name, line, button] of [['next', ...next], ['previous', ...previous], ['next-slow', ...next], ['previous-slow', ...previous]]) {
     // Every frame takes longer from here: the cursor still arrives in the same time.
-    if (name === 'next-slow') await ev(`(function busy() { for (const end = performance.now() + 30; performance.now() < end;); requestAnimationFrame(busy) })()`)
+    if (name === 'next-slow') await ev('window.frameMs = 50')
     await shot(name + '-start')
-    await ev(`window.glideFrames = sampleGlide(${line}, ${JSON.stringify(button)})`)
+    await ev(`window.glide = sampleGlide(${line}, ${JSON.stringify(button)}), 0`)
     await sleep(100)
     await shot(name + '-moving')
-    await sleep(440)
-    const frames = await ev('window.glideFrames')
+    const { frames, frameMs } = await ev('window.glide.then(frames => ({ frames, frameMs }))')
     await shot(name + '-end')
     const start = frames[0]
     const end = frames.at(-1)
-    const low = Math.min(start.y, end.y)
-    const high = Math.max(start.y, end.y)
-    // In the time of one frame at 60 Hz: a slower frame may go as much further. A sample can show the cursor as the frame before left it.
-    const took = frames.map((f, i) => i ? f.at - frames[i - 1].at : 0)
-    const maxStep = Math.max(...frames.slice(1).map((f, i) => Math.hypot(f.x - frames[i].x, f.y - frames[i].y) / Math.max(1, Math.max(took[i], took[i + 1]) * 60 / 1000)))
-    const intermediate = frames.filter(f => f.y > low + 8 && f.y < high - 8).length
+    // In the time of one frame at 60 Hz: a slower frame may go as much further.
+    const maxStep = Math.max(...frames.slice(1).map((f, i) => Math.hypot(f.x - frames[i].x, f.y - frames[i].y))) / (frameMs * 60 / 1000)
+    // Away from both ends, sideways too: it can have the height of its end already and still come from the side.
+    const intermediate = frames.filter(f => [start, end].every(to => Math.hypot(f.x - to.x, f.y - to.y) > 8)).length
     const hidden = frames.filter(f => !f.visible).length
     const anchorError = Math.abs(end.y - end.anchor)
     const scrolled = Math.abs(start.scroll - end.scroll) > 50
@@ -13029,7 +13037,7 @@ if (process.argv[5] === 'gh') {
     const until = async (expr) => { for (let i = 0; i < 100; i++) { if (await ev(expr)) return; await sleep(50) } assert.fail(expr) }
     const look = () => ev(`(() => {
       const diff = document.querySelector('.diff'), top = diff.getBoundingClientRect().top
-      return { pane: diff.clientHeight, room: parseFloat(getComputedStyle(diff).paddingBottom), filesEnd: Math.round([...diff.querySelectorAll('.file')].at(-1).getBoundingClientRect().bottom - top) }
+      return { pane: diff.clientHeight, filesEnd: Math.round([...diff.querySelectorAll('.file')].at(-1).getBoundingClientRect().bottom - top) }
     })()`)
     const last = '.file[aria-label="src/widget-01.tsx"]'
     // The last file folds by a click before GitHub is read again, or with that same read, as Viewed there.
@@ -13064,6 +13072,44 @@ if (process.argv[5] === 'gh') {
         assert.ok(now.filesEnd > 200, `code is on screen: ${JSON.stringify(now)}`)
       }
     }
+    // Fold a long last file from the list while reading its code. The heading stays in place.
+    await ev(`(() => {
+      const r = JSON.parse(window.__text), hunk = r.files.find((f) => f.path === 'src/widget-01.tsx').hunks[0]
+      hunk.lines = Array.from({ length: 140 }, (_, i) => ({ type: 'add', newNo: i + 1, text: 'const widget' + i + ' = ' + i }))
+      window.__replace(JSON.stringify(r))
+    })()`)
+    await click(...await rectOf('[data-anchor="tab.files"]'))
+    const viewed = '[data-anchor="file.viewed.src/widget-01.tsx"]'
+    await click(...await rectOf(viewed)) // Unmark Viewed to open the file.
+    await until(`document.querySelector('${last} .track').offsetHeight > 2000`)
+    const width = await ev('innerWidth')
+    await cdp('Emulation.setDeviceMetricsOverride', { width, height: 420, deviceScaleFactor: 1, mobile: false })
+    await until('innerHeight === 420')
+    await ev(`document.querySelector('.diff').scrollTop += document.querySelector('${last}').getBoundingClientRect().top - document.querySelector('.diff').getBoundingClientRect().top + 100`)
+    await until(`document.querySelector('${last} .file-head').getBoundingClientRect().top <= document.querySelector('.diff').getBoundingClientRect().top + 1`)
+    await click(...await rectOf(viewed))
+    await until(`document.querySelector('${last}').classList.contains('collapsed')`)
+    // A wheel ends the fold's scroll hold before the user resizes the window.
+    const [x, y] = await ev("(() => { const b = document.querySelector('.diff').getBoundingClientRect(); return [b.left + b.width / 2, b.top + 50] })()")
+    await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY: -40 })
+    const drawn = () => ev('new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))')
+    const size = () => ev(`(() => {
+      const pane = document.querySelector('.diff'), file = document.querySelector('${last}')
+      const box = pane.getBoundingClientRect(), bar = document.querySelector('.bar-wrap').getBoundingClientRect().top
+      return [box.bottom, bar, pane.scrollHeight - pane.scrollTop - (file.getBoundingClientRect().bottom - box.top), bar - box.top]
+    })()`)
+    await drawn()
+    const [, , beforeGap, beforePane] = await size()
+    assert.ok(beforeGap > 150, `folding the last file leaves scroll room: ${beforeGap}`)
+    const height = Math.min(400, Math.floor(420 - beforePane + beforeGap - 80))
+    await cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })
+    await until(`innerHeight === ${height}`)
+    await drawn()
+    const [end, bar, gap, paneHeight] = await size()
+    console.log('LOWER', JSON.stringify({ beforeGap, height, end, bar, gap }))
+    await shot(`held-file-${mode}-short`)
+    assert.ok(gap > paneHeight, `more room below the last file than the window gives the diff: ${gap} / ${paneHeight}`)
+    assert.ok(end <= bar + 1, `the diff ends above the bar: ${end} / ${bar}`)
     console.log('PASS held-file')
     process.exit(logs.some((l) => l.startsWith('EXC')) ? 1 : 0)
   }
@@ -15123,8 +15169,24 @@ if (process.argv[5] === 'gh') {
     await ev(`window.__replace(${JSON.stringify(JSON.stringify({ ...JSON.parse(saved), id: 'second-selection-review' }))})`)
     await ev(`window.__replace(${JSON.stringify(saved)})`)
     await cdp('Page.reload')
-    await until(`[...document.querySelectorAll('.selection-mark-dot')].some(el => el.title === ${JSON.stringify(question)})`)
-    await press(`.selection-mark-dot[title="${question}"]`)
+    const mark = `${checkout} .selection-mark-dot[title="${question}"]`
+    // The file comment arrives after reload and moves the saved mark down.
+    await until(`(async () => {
+      const place = () => {
+        const card = document.querySelector('${checkout} .gh-top .gh-thread')
+        const dot = document.querySelector('${mark}')
+        if (!card?.offsetHeight || !dot?.offsetHeight) return
+        const { left, top, width, height } = dot.getBoundingClientRect()
+        return dot.contains(document.elementFromPoint(left + width / 2, top + height / 2)) && \`\${left},\${top}\`
+      }
+      const at = place()
+      if (!at) return false
+      await new Promise(requestAnimationFrame)
+      if (place() !== at) return false
+      await new Promise(requestAnimationFrame)
+      return place() === at
+    })()`)
+    await click(...await rectOf(mark))
     await until("document.querySelector('.ac-question:not([hidden]) strong')?.textContent === '전체 답변'")
     assert.ok(await ev(`document.querySelector('.ac-question:not([hidden])').textContent.includes(${JSON.stringify(question)})`))
     assert.ok(await ev(`[...document.querySelectorAll('.ac-question:not([hidden]) button')].some(button => button.textContent.includes('따라가기'))`))
