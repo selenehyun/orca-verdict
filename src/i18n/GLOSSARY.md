@@ -101,6 +101,11 @@ Severity names are not here: each review declares its own scale (`scale[].label`
 
 Register: ko 해요체; ja です/ます; zh neutral written Mandarin; es tú; fr vous; pt você (Brazil).
 
+| Concept | en | ko | ja | zh | es | fr | pt |
+|---|---|---|---|---|---|---|---|
+| open the review-order map | Expand map | 지도 펼치기 | マップを開く | 展开关系图 | Expandir mapa | Déplier la carte | Expandir mapa |
+| dismiss a feature guide | Close | 닫기 | 閉じる | 关闭 | Cerrar | Fermer | Fechar |
+
 ## Replaced words
 
 `scripts/terms-policy.mjs`, part of `scripts/check-ci.sh`, fails when a word under Not comes back in a Korean or English text or in a title, description or choice of `orca-plugin.json`. A Korean word counts anywhere in a text, an English one from its start. When a word is replaced, add its row in the same PR. A text that rightly has the word gets its key under Still right, with the reason.

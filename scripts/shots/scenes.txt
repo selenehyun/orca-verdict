@@ -170,6 +170,8 @@
 6 GH=remote node scripts/shots/real.mjs normal sandbox-pr1 unified order model-pr
 5 GH=checkout node scripts/shots/real.mjs off sandbox-pr1 unified order model-pr
 6 GH=checkout node scripts/shots/real.mjs normal sandbox-pr1 unified order model-pr
+10 W=1200 THEME=dark node scripts/shots/real.mjs normal sample split guide-card
+10 W=320 THEME=light node scripts/shots/real.mjs normal sample split guide-card
 2 LOC=en node scripts/shots/real.mjs off syntax split syntax missing
 2 LOC=en node scripts/shots/real.mjs off syntax split syntax throw
 4 LOC=en node scripts/shots/real.mjs off syntax split syntax many

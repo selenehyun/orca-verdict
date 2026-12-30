@@ -189,6 +189,13 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 - **Scenes:** `remark-keys`, `explanation-toggle-copy`, `view-settings`, `answer-place`, `cursor-off`, `keys`, `focus-view`, `gh selection-mark-group`.
 - **No scene:** the tutorial from its first to its last step (`tutorial-once` covers its start).
 
+## Feature guides
+
+- **Drawn by:** React in the review root (`editor/guide.tsx`). The map card anchors to **Expand map**, stays beside it on scroll, and waits while the tour, another cue, a dialog or an input is active.
+- **Keys and focus:** Esc closes a visible card and stops there. The card leaves focus, scroll and the cursor in place. Its text is announced once.
+- **Kept:** `guides` in `orca.storage`. The worker serializes claims across review tabs and saves a claim before a card can appear.
+- **Scene:** `guide-card`.
+
 ## Order of the move
 
 1. **In parallel, each in a PR of its own:** bottom bar (moved), hint line (moved), header (moved), left list (moved), finish dialog (moved). Each has one place in the page and is drawn from `render()` by one call, so none waits for another.

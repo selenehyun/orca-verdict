@@ -8,7 +8,7 @@ import { FRAME_KEY, type Grows, type Uploaded } from '../src/protocol'
 import { setWithRoom } from '../src/storage'
 import { caughtUp, diskTags } from './sync'
 
-const frame = crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`
+export const frame = crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`
 export const frameRequest = ((name: string, input?: object, options?: PluginRequestOptions) =>
   // Orca validates the object before serializing it, including optional fields inside nested payloads.
   orca.plugin.request(name, JSON.parse(JSON.stringify({ ...input, [FRAME_KEY]: frame })), options)) as typeof orca.plugin.request

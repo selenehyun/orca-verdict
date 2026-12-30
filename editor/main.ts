@@ -13,6 +13,7 @@ import type { CodeView } from './cursor/anchors'
 import type { AnchorRef } from '../src/cursor/cue'
 import { invite } from './invite'
 import { mountReviewOrder } from './order'
+import { mountGuide } from './guide'
 import { inviteRoom, mountPanel } from './panel/panel'
 import { announce, announceDrawn, awayDue, behaviorId, closeCodeQuestion, closeOpenForm, focusAnchor, focusSoon, keepOn, mountGithub, tickCommentTimes, refreshWelcomeKeys } from './github'
 import { mountSkills } from './skills'
@@ -25,7 +26,7 @@ import { drawWindow, dropWindow, windowDialog } from './window'
 import { onFrame, onFull, PIECE, bindSettles, frameRequest, ofTab, pendingActions, sent, tab, waits, whole, why, store } from './pending'
 import { lookAgain } from './make-screens'
 import { showMoves } from './moved'
-import { css, reviewOrderCss } from './style'
+import { css, featureGuideCss, reviewOrderCss } from './style'
 import { type Action as KeyAction, actionOf, coded, codeOf, isKeySetting, type Key, locale, setKeys, setLocale, t, text as textOf } from '../src/i18n'
 import { acceptDiskUpdate, adoptKept, diskTags, draftSlot, readDrafts, giveBack, held, merged as mergedWith, mergedHere, mergesFor, recallSubmission, revertToDisk, sameAsShown, start, submitting, withSubmission } from './sync'
 import { fillHunks, mergeReview, nameOf, type Named, sameFinding, sameReview, spotOf, type Tags } from '../src/merge'
@@ -34,7 +35,7 @@ import { anchorLine, diffKey, type DiffSide, diffSource, fitted, jsonSize, oldAn
 import { ledgerKey } from '../src/cost'
 import { NOTED_MS } from '../src/storage'
 import { type ReviewOrder, latestAgentAnswer } from '../src/panel-model'
-import { refreshBehaviorWidgets, applyTheme, backToBox, colour, DIFF_PAD, DIFF_ZONE_WAIT, fileFolded, filesShown, fitHeight, focusUnseen, h, inView, layOut, newId, now, offPlace, outOfView, renderDiff, scrollDiffTo, scrollFor, scrollIntoDiffView, scrollToZone, showFirst, showOpened, type Section, sections, snippet, snipsShown, sweepSnips, syncScroll, wireDiff, zoneIsDrawn } from './diff'
+import { refreshBehaviorWidgets, applyTheme, backToBox, colour, DIFF_PAD, DIFF_ZONE_WAIT, fileFolded, filesShown, fitHeight, focusUnseen, h, inView, layOut, newId, now, offPlace, outOfView, renderDiff, scrollDiffTo, scrollFor, scrollIntoDiffView, scrollToZone, showFirst, showOpened, type Section, sections, selHere, snippet, snipsShown, sweepSnips, syncScroll, wireDiff, zoneIsDrawn } from './diff'
 import { type FormKind, KINDS } from '../src/form-spans'
 import { foldAgain, hiddenLines, hiddenMoves, openForm, shownFile, standIns } from './forms'
 import { addLive, askLive, cachedFileText, fixPending, focusCurrent, costKey, keepRemovedAgentQuestions, hasStop, layoutWalk, leaveReview, leaveWalk, delta, pendingAgentRequests, questionOf, dropFailedChecks, gh, listenExplain, live, type Live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, stopKey, stopNow, trailFile, walk, openAnswerWalk, readCitation, walkAtShownStop, walkFinding, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
@@ -60,7 +61,7 @@ import { finishDialog } from './finish'
 
 
 const style = document.createElement('style')
-style.textContent = css + reviewOrderCss + orcaCss
+style.textContent = css + reviewOrderCss + featureGuideCss + orcaCss
 document.head.append(style)
 // Monaco's stylesheet and Verdict's icon overrides, from the plugin folder (no network).
 const monacoCss = document.createElement('link')
@@ -1600,13 +1601,25 @@ export const readingOrder = mountReviewOrder(orderSlot, {
     prefs.orderMap = { open, scroll }
     savePrefs()
   },
+  usedMap: () => guide.used(),
   expanded: () => prefs.orderExpanded ?? {},
   expand: (key, open) => {
     prefs.orderExpanded = { ...prefs.orderExpanded, [key]: open }
     savePrefs()
   }
 })
-mountReviewSlots([slots.top, orderSlot, slots.hint], [slots.list, diffEl, walkEl], [slots.bar, slots.overlay])
+const guideSlot = h('div', { class: 'feature-guide-slot' })
+mountReviewSlots([slots.top, orderSlot, slots.hint], [slots.list, diffEl, walkEl], [slots.bar, guideSlot, slots.overlay])
+const guide = mountGuide(guideSlot, {
+  target: () => review && !diffEl.hidden ? readingOrder.guideTarget() : null,
+  scope: () => JSON.stringify([review && viewKey(review), listFile() ?? current()?.file]),
+  off: () => cursor?.orderMode() !== 'enabled',
+  tutorial: () => cursor?.tutorialPending() ?? true,
+  other: () => cursor?.guideBlocked() ?? false,
+  // The review shell can be drawn while the cursor and its writing controls are still being set up.
+  writing: () => !!cursor && (keyMode() !== 'none' || writing() || !!composing || hub.composing() || !!document.activeElement?.matches('input:not(.inputarea), [contenteditable="true"]')),
+  selection: () => selHere() || !!document.getSelection()?.toString()
+})
 
 // ---- coming back to the tab ----
 // Orca mounts only the shown file tab's editor, so switching tabs drops this frame and coming back is a fresh
@@ -2579,7 +2592,7 @@ function renderReview() {
   const base = r.github?.mergeBase ?? r.repo?.mergeBase ?? r.github?.baseSha ?? r.repo?.base
   if (orderDiff?.files !== r.files) orderDiff = { files: r.files, fingerprint: textTag(JSON.stringify(r.files)) }
   const orderMode = cursor?.orderMode() ?? 'loading'
-  readingOrder.update(r, JSON.stringify([viewKey(r), head, base, orderDiff.fingerprint, locale()]), orderMode, bound || !!r.github, orderMode === 'enabled' && keyMode() === 'none', costKey)
+  readingOrder.update(r, JSON.stringify([viewKey(r), head, base, orderDiff.fingerprint, locale()]), orderMode, bound || !!r.github, costKey)
   dropObsoleteEntries()
   panel.render(r, lastHandoff(r))
   hub.drawWide()
@@ -2622,6 +2635,7 @@ function renderReview() {
   reselect?.()
   pushStatus(r)
   cursor?.refresh()
+  guide.schedule()
 }
 
 /** The files tab follows the code once its model is shown. Keep the row and its focus intact. */
@@ -3680,8 +3694,10 @@ cursor = mountCursor({
     refreshBehaviorWidgets()
     diffEl.scrollTop = scroll
   }),
-  orderPoint: readingOrder.point,
   orderModeChanged: render,
+  guideVisible: guide.visible,
+  guideChanged: guide.schedule,
+  hideGuideForTutorial: guide.hideForTutorial,
   review: () => review,
   cachedFileText,
   saveExplanation,
