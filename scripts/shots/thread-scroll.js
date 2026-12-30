@@ -34,6 +34,14 @@ if (mode === 'title-line') files[25].hunks[0] = { header: '@@ -1,1 +1,8 @@', lin
 // LOCAL=viewed (scene viewed-fold): what GitHub says and which file a push changed, kept by the scene over a reload.
 const seed = JSON.parse(sessionStorage.getItem('seed') ?? '{}')
 if (seed.short) files.splice(3)
+if (mode === 'file-fold-all') {
+  files.splice(0, files.length, ...Array.from({ length: 61 }, (_, i) => ({
+    path: path(i),
+    hunks: [{ header: '@@ -1,0 +1,2 @@', lines: [added(1), added(2)] }]
+  })))
+  seed.finding = true
+  seed.viewed = { [path(1)]: 'VIEWED' }
+}
 for (const file of files) if (seed.pushed?.includes(file.path)) file.hunks[0].lines[0].text = '// Pushed since'
 // LOCAL=screens (screens-scene.mjs): UI files with changed snapshots, and pictures of their own.
 if (mode === 'screens') {

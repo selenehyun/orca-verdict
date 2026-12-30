@@ -29,9 +29,9 @@ function FileViewSwitch({ path, view, choose }: FileViewChoice & { path: string 
 const drawn = new WeakMap<HTMLElement, { shows: string; diffNote?: HTMLElement }>()
 /** Draws a head as a slot of the review root, and only when it shows something else than before, wherever that came from: everything it shows is
  *  compared, down to the elements its components make. They are called for that: none with hooks. What a press needs besides, it reads then. */
-export function drawHead(head: HTMLElement, ...[r, file, collapsed, away, marks, preview, diffNote]: Parameters<typeof fileHead>) {
+export function drawHead(head: HTMLElement, ...[r, file, reason, away, marks, preview, diffNote]: Parameters<typeof fileHead>) {
   try {
-    const node = fileHead(r, file, collapsed, away, marks, preview, diffNote)
+    const node = fileHead(r, file, reason, away, marks, preview, diffNote)
     const shows = JSON.stringify(node, (_, x) => {
       while (typeof x?.type === 'function') x = x.type(x.props)
       return x
@@ -48,7 +48,8 @@ export function drawHead(head: HTMLElement, ...[r, file, collapsed, away, marks,
 /** Drawn over the last one: new elements for every file at each draw made the browser lay out the whole page again. The key gives
  *  new ones where a press means something else than before: a click that comes with a draw then still does what it was pressed for.
  *  `away`: outside the change, with no line counts and nothing on GitHub to mark viewed. `marks`: the explanations that have no line on screen. */
-function fileHead(r: Review, file: ReviewFile, collapsed: boolean, away: boolean, marks: SelectionExplanation[], preview?: FileViewChoice, diffNote?: HTMLElement) {
+function fileHead(r: Review, file: ReviewFile, reason: false | 'automatic' | 'viewed' | 'manual', away: boolean, marks: SelectionExplanation[], preview?: FileViewChoice, diffNote?: HTMLElement) {
+  const collapsed = !!reason
   const { path, previousPath, note } = file
   const status = fileStatus(file)
   // A preview shows no lines, so none are hidden there, nor left out of the counts.
@@ -66,6 +67,7 @@ function fileHead(r: Review, file: ReviewFile, collapsed: boolean, away: boolean
       render()
       sections.get(path)?.head.querySelector<HTMLElement>('.name')?.focus({ preventScroll: true })
     }}>{path}</button></span>
+    {reason && <span className="file-status" data-fold-reason={reason}>{t(`file.fold.${reason}`)}</span>}
     {previousPath && <span className="file-status renamed" title={previousPath}>{t('file.renamedFrom', { path: previousPath })}</span>}
     {status !== 'modified' && note !== 'emptied' && <span className={`file-status ${status}`}>{t(`file.${status}`)}</span>}
     {note === 'rebuilt' && <span className="file-status" title={t('file.note.rebuiltTitle')}>{t('file.note.rebuilt')}</span>}
