@@ -41,7 +41,7 @@ import { foldAgain, hiddenLines, hiddenMoves, openForm, shownFile, standIns } fr
 import { addLive, askLive, cachedFileText, fixPending, focusCurrent, costKey, keepRemovedAgentQuestions, hasStop, layoutWalk, leaveReview, leaveWalk, delta, pendingAgentRequests, questionOf, dropFailedChecks, gh, listenExplain, live, type Live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, stopKey, stopNow, trailFile, walk, openAnswerWalk, readCitation, walkAtShownStop, walkFinding, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
 import { drawRest, drawSeen, redrawFile, undrawn } from './diff'
 import { ofEdge, showGaps } from './gaps'
-import { fileViews, showFileCode } from './preview'
+import { fileViews, previewReview, showFileCode } from './preview'
 import { modKey } from '../src/cursor/geometry'
 import { commitTab, drawTab, wireCommitTab } from './commit-tab'
 import { followHistory, type LeftHistory, reopenHistory, wireHistory } from './line-history'
@@ -102,6 +102,7 @@ export function rememberFileView(view: FileView) {
 }
 function setDefaultFileView(view: DefaultFileView) {
   fileViews.setDefault(view)
+  showCurrentFileCode()
   void store(DEFAULT_FILE_VIEW_KEY, view).catch((e: unknown) => console.warn('default file view not saved', e))
   render()
 }
@@ -198,7 +199,7 @@ document.addEventListener('visibilitychange', () => {
   visibilityChanged = performance.now()
   if (document.hidden) saveOnHide()
 })
-async function loadPrefs(r: Review, still: () => boolean) {
+async function loadPrefs(r: Review, still: () => boolean, opening = true) {
   const key = viewKey(r)
   const get = (key: string) => orca.storage.get(key).catch(() => null)
   const [saved, focus, layout, marks, forms, notes, hide, kindsOff, moves, fileView, lastFileView] = (await Promise.all([get(key).then(async (value) => value ?? (r.id ? await get(`view-migrated:${r.id}`) : null)), get(FOCUS_KEY), get(DIFF_MODE_KEY), get(MARKS_KEY), get(FORMS_KEY), get(NOTES_KEY), get(HIDE_FORMS_KEY), get(FORM_KINDS_KEY), get(MOVES_KEY), get(DEFAULT_FILE_VIEW_KEY), get(LAST_FILE_VIEW_KEY)])) as [Partial<Prefs> | null, ...unknown[]]
@@ -226,7 +227,7 @@ async function loadPrefs(r: Review, still: () => boolean) {
   formKindsOff = new Set(KINDS.filter((x) => Array.isArray(kindsOff) && kindsOff.includes(x)))
   lineNotes = notes !== false
   diffMode = split
-  fileViews.restore(fileView, lastFileView)
+  if (opening) fileViews.restore(fileView, lastFileView)
   explanationMarks = MARKS.find((m) => m === marks) ?? 'dot'
 }
 export const viewState = (): ViewState => ({ mode: diffMode, overrides: prefs.overrides })
@@ -2871,7 +2872,7 @@ async function keepNamed(r: Review) {
   await naming
   if (review?.id !== r.id || !drawn) return
   // Moved along, or the settings another tab kept under this id already: never written over.
-  await loadPrefs(r, () => review?.id === r.id && drawn)
+  await loadPrefs(r, () => review?.id === r.id && drawn, false)
   if (review?.id !== r.id || !drawn) return
   await loadCost(r)
   if (loaded) await loadSeen(r)
@@ -2908,6 +2909,12 @@ async function open(r: Review, another = false) {
   }
   if (no === opens && !waitsForText(ready)) ready()
 }
+function showCurrentFileCode() {
+  const finding = current()
+  if (!review || !finding) return
+  previewReview(review)
+  showFileCode(finding.file)
+}
 function drawOpen(another: boolean) {
   if (!review) return
   drawn = true
@@ -2943,6 +2950,7 @@ function drawOpen(another: boolean) {
     }
     // The same review under another id keeps the finding in view.
     if (!current() && !onFile) currentId = review.findings.some((f) => f.id === prefs.lastFocused) ? prefs.lastFocused : orderFindings(review)[0]?.id
+    showCurrentFileCode()
     settleUntil = performance.now() + 1500
   }
   const back = (first || another) && kept ? prefs.scroll : undefined
@@ -2961,7 +2969,11 @@ function drawOpen(another: boolean) {
 function draw() {
   if (!review || !drawn || waitsForText(draw)) return
   // An outside update took the current finding away: a dismiss begun on it ends, like moving on with J/K.
-  if (!current() && !onFile) (currentId = orderFindings(review)[0]?.id), mode.kind === 'dismiss' && putAside()
+  if (!current() && !onFile) {
+    currentId = orderFindings(review)[0]?.id
+    showCurrentFileCode()
+    if (mode.kind === 'dismiss') putAside()
+  }
   const walked = walk
   render()
   // It took the walkthrough's finding or its steps: the diff is back, at the card the keys act on.
