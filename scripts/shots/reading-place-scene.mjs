@@ -2,6 +2,8 @@
 //   github  GitHub's lines above the code and its button on a card come late: the code stays where it is on screen
 //   many    1,000 files with long paths: what was folded and where the code was are there on a return
 //   removed Orca removes the frame right after a scroll: the place is there on a return, for each split pane its own
+//   comments the comments of GitHub come after the code was put back (GH=remote LOCAL=intent-late, sandbox-pr1-finding): the code, or
+//           the comment, stays where it was read, and where the person went meanwhile
 //   walk    the file of a walkthrough's step is read again while the code glides to it: it still arrives
 import assert from 'node:assert/strict'
 import { writeFileSync } from 'node:fs'
@@ -24,7 +26,7 @@ export function seed(what) {
     findings: files.slice(0, 2).map(({ path }, i) => ({ id: ['read', 'next'][i], file: path, line: 4, severity: 'major', title: 'A finding', message: 'Seeded.', thread: [], ...(many ? {} : { explain: { steps } }) })) })
 }
 
-export async function scene({ ev, cdp, key, sleep, OUT, logs, what }) {
+export async function scene({ ev, cdp, click, key, sleep, OUT, logs, what }) {
   const wait = async (expr) => {
     for (let i = 0; i < 300; i++) {
       const got = await ev(expr)
@@ -233,6 +235,161 @@ export async function scene({ ev, cdp, key, sleep, OUT, logs, what }) {
     assert.equal(await ev(`'setViewState' in orca.document`), false)
     await remove(-100, { later: 500 })
     assert.equal(await lineAt(line(90)), right + 200, 'an older Orca has the stored place')
+  }
+
+  if (what === 'comments') {
+    const wrong = []
+    const same = (got, want, about) => { if (!got || Math.abs(got - want) > 1) wrong.push(`${about}: ${got}, not ${want}`) }
+    const diff = "document.querySelector('.diff')"
+    /** Until neither the scroll nor any height changes for 12 frames. */
+    const still = async () => {
+      for (let last; ;) {
+        const now = await ev(`new Promise((done) => { let n = 12; const next = () => n-- ? requestAnimationFrame(next) : done(${diff}.scrollTop + ':' + ${diff}.scrollHeight); next() })`)
+        if (now === last) return
+        last = now
+      }
+    }
+    const threads = "[...document.querySelectorAll('.diff .gh-thread')].filter((x) => x.offsetHeight).length"
+    const come = async () => { await ev('window.__loadPr()'); await wait(`${threads} >= 2`); await still() }
+    const file = (path) => `document.querySelector('.file[aria-label="${path}"]')`
+    const folded = (path) => ev(`${file(path)}.classList.contains('collapsed')`)
+    const fold = (path) => ev(`${file(path)}.querySelector('.file-head .name').click()`)
+    const thread = async () => await ev("Math.round(document.querySelector('.file[aria-label=\"src/cart.ts\"] .gh-thread').getBoundingClientRect().top)")
+    /** The first whole line of code on screen. Without a file: in any that stays open. */
+    const seen = (path = '') => ev(`(() => {
+      const { top, bottom } = ${diff}.getBoundingClientRect()
+      const x = [...document.querySelectorAll('.file${path && `[aria-label="${path}"]`} .editor.modified .view-line')].find((x) => {
+        const y = x.getBoundingClientRect().top
+        return /export|return|const|import/.test(x.textContent) && y > top + 50 && y < bottom - 30
+      })
+      return x && [x.textContent.replaceAll('\\u00a0', ' '), Math.round(x.getBoundingClientRect().top)]
+    })()`)
+    const to = async (px) => { await ev(`${diff}.scrollTop = ${px}`); await still(); await sleep(500) }
+    /** The tab is opened again: the place is put back, and that is over. GitHub has not answered. */
+    const back = async () => {
+      await ev('window.__left = true')
+      await cdp('Page.reload')
+      await wait(`!window.__left && !!document.querySelector('.diff .file') && ${diff}.style.opacity !== '0'`)
+      await sleep(1000)
+    }
+    await sleep(1500)
+    await come()
+    if (await folded('src/checkout.ts')) await fold('src/checkout.ts')
+    await still()
+
+    for (const px of [500, 700, 800, 871]) {
+      await to(px)
+      const [line, y] = await seen()
+      await back()
+      await come()
+      same(await lineAt(line), y, `${px}: ${line}`)
+      if (px === 871) await shot('returned')
+    }
+    // Left again before they came: the place is not lost.
+    await to(871)
+    const [line, y] = await seen()
+    await back()
+    await ev(`window.__handlers['gh.load'] = async () => { throw new Error('\\u2063i18n:gh.err.auth') }; window.__loadPr()`)
+    await sleep(500)
+    await back()
+    await come()
+    same(await lineAt(line), y, 'after two returns, the first one without an answer')
+    // A comment that was read: the top of the diff goes through it.
+    await ev(`${diff}.scrollTop += ${await thread()} - ${diff}.getBoundingClientRect().top + 90`)
+    await still()
+    await sleep(500)
+    const card = await thread()
+    await back()
+    await come()
+    same(await thread(), card, 'the comment that was read')
+    assert.deepEqual(wrong, []) // the next cases need a kept place
+    // A picture in a comment comes later still.
+    const comePicture = async (path) => {
+      await ev(`(() => {
+        const asset = '11111111-1111-4111-8111-111111111111', c = Object.assign(document.createElement('canvas'), { width: 400, height: 160 })
+        c.getContext('2d').fillRect(0, 0, 400, 160)
+        window.__pictures = { [asset]: { data: c.toDataURL('image/png') } }
+        window.__pictureHeld = new Promise((go) => { window.__letGo = go })
+        window.__gh.threads().find((x) => x.path === '${path}' && !x.isResolved).comments[0].body = '![picture](https://github.com/user-attachments/assets/' + asset + ')'
+      })()`)
+      await come()
+      await wait('window.__pictureAsks?.length')
+      await ev('window.__letGo()')
+      await wait("document.querySelector('.diff .gh-thread .pic img')?.naturalWidth")
+      await still()
+    }
+    // In a comment on a line, and in one on the whole file, which is above the code.
+    for (const [path, text] of [['src/cart.ts', '  return total'], ['src/checkout.ts', '  const total = base + tax(base)']]) {
+      await to(700)
+      await back()
+      await comePicture(path)
+      await ev(`${diff}.scrollTop += ${await lineAt(text)} - 143`)
+      await still()
+      await sleep(500)
+      const under = await lineAt(text)
+      await back()
+      await comePicture(path)
+      same(await lineAt(text), under, `under a comment with a picture: ${path}`)
+    }
+    // Marked viewed on GitHub meanwhile: the file that was read folds under its head.
+    await to(500)
+    await back()
+    await ev("window.__gh.viewed['src/cart.ts'] = 'VIEWED'")
+    await ev('window.__loadPr()')
+    await wait(`${threads} >= 1`)
+    await still()
+    assert.ok(await folded('src/cart.ts'), 'the viewed file folds')
+    const stuck = await ev(`${file('src/cart.ts')}.querySelector('.file-head').getBoundingClientRect().top - ${diff}.getBoundingClientRect().top`)
+    if (stuck < -5 || stuck > 60) wrong.push(`its head is at the top: ${stuck}`)
+    await back()
+    await come()
+    if (await folded('src/cart.ts')) await fold('src/cart.ts')
+    await still()
+    // Where the person went meanwhile.
+    const { x, top, width, height } = await ev(`(({ x, y: top, width }) => ({ x: x + width / 2, top, width: innerWidth, height: innerHeight }))(${diff}.getBoundingClientRect())`)
+    const wheel = (deltaY) => cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y: top + 300, deltaX: 0, deltaY })
+    for (const [how, move] of [
+      ['the wheel', () => wheel(-330)],
+      // The last lines of a file at the top of the diff: its comment comes above them.
+      ['the wheel to the end of a file', async () => wheel(await ev(`${file('src/cart.ts')}.getBoundingClientRect().bottom`) - top - 44)],
+      ['a key', async () => { await key('K', 'KeyK', 8); await sleep(600) }],
+      ['a click', async () => { const [, y] = await seen(); await click(x, y + 8) }]
+    ]) {
+      // In a low window the page is long enough to go to the end of the file.
+      await cdp('Emulation.setDeviceMetricsOverride', { width, height: how.endsWith('file') ? 480 : height, deviceScaleFactor: 1, mobile: false })
+      await still()
+      await to(how === 'a click' ? 300 : 871)
+      await back()
+      const was = await ev(`${diff}.scrollTop`)
+      await move()
+      await still()
+      if (how !== 'a click') assert.notEqual(await ev(`${diff}.scrollTop`), was, `${how} scrolls`)
+      // The key goes to a file's head: that one stays.
+      const head = (path) => ev(`(() => {
+        const edge = ${diff}.getBoundingClientRect().top - 10
+        const x = [...document.querySelectorAll('.diff .file')].find((x) => ${path ? `x.ariaLabel === '${path}'` : 'x.getBoundingClientRect().top > edge'})
+        return [x.ariaLabel, Math.round(x.getBoundingClientRect().top)]
+      })()`)
+      const [is, y] = how === 'a key' ? await head() : how.endsWith('file') ? ['  return total', await lineAt('  return total')] : await seen()
+      await sleep(500)
+      await come()
+      same(how === 'a key' ? (await head(is))[1] : await lineAt(is), y, `after ${how}: ${is}`)
+    }
+    // The file above folded.
+    await to(0)
+    await fold('src/cart.ts')
+    await still()
+    await ev(`${diff}.scrollTop += ${file('src/checkout.ts')}.getBoundingClientRect().top - ${diff}.getBoundingClientRect().top + 60`)
+    await still()
+    await sleep(500)
+    const [below, at] = await seen('src/checkout.ts')
+    await back()
+    await ev('window.__loadPr()')
+    await wait(`${threads} >= 1`)
+    await still()
+    assert.ok(await folded('src/cart.ts'), 'the file stays folded')
+    same(await lineAt(below), at, `under a folded file: ${below}`)
+    assert.deepEqual(wrong, [])
   }
 
   if (what === 'walk') {
