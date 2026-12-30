@@ -3021,7 +3021,11 @@ test('of two repositories with one name only the pressed one is hidden, and the 
 })
 
 
-const sortTrigger = () => nodes(now(), 'Button').find(({ props }) => props.icon === 'expand' || props.icon === 'collapse')
+const sortTrigger = () => {
+  const anchor = nodes(now(), 'Box').find(({ props }) => (props.children as Node | undefined)?.type === 'Button' &&
+    ['expand', 'collapse'].includes(String((props.children as Node).props.icon)))
+  return anchor && { ...(anchor.props.children as Node), key: anchor.key }
+}
 const sortButton = () => ({ type: 'Button', text: String(sortTrigger()!.props.children) })
 async function chooseSort(view: Awaited<ReturnType<typeof mount>>, choice: RegExp) {
   await view.press(sortButton())
@@ -3045,7 +3049,8 @@ test('the compact sort shares the filter row and the picked button stays when ch
     await view.press(funnel)
     await view.press(sortButton())
     assert.equal(view.find(box), null)
-    assert.equal(nodes(row(), 'Button').find(item => item.props.children === 'Oldest opened')?.key, 'created-asc')
+    assert.ok(nodes(row(), 'Box').some(item => item.key === 'created-asc' && item.props.width === '100%' &&
+      nodes(item, 'Button').some(choice => choice.props.children === 'Oldest opened')))
     await view.press(oldest)
     assert.equal(sortTrigger()?.key, 'created-asc')
     assert.equal(view.find(button(/^Recently updated$/)), null)
@@ -3055,6 +3060,31 @@ test('the compact sort shares the filter row and the picked button stays when ch
     assert.ok(view.find(box))
     await view.type(field(/^Title/), 'invoice')
     assert.equal(sortTrigger(), undefined)
+  } finally { await view.unmount() }
+})
+
+test('every sort choice has its row and the checked choice keeps its full name and can close it', async () => {
+  const name = 'Pull requests to check after the release'
+  const { host } = countedHost({ storage: { 'prs.sort': { selected: 'order-long', made: [
+    { id: 'order-long', name, sort: 'updated-desc' }
+  ] } } })
+  const view = await mount(sidebar, { host, locale: 'en' })
+  try {
+    assert.notEqual(sortTrigger()?.props.children, name)
+    await view.press(button(/^Pull requests to check/))
+    const rows = nodes(now(), 'Box').filter(({ props }) => props.width === '100%' &&
+      nodes(props.children, 'Button').some(({ props }) => ['Recently updated', 'Least recently updated', 'Oldest opened', name].includes(String(props.children))))
+    assert.deepEqual(rows.map(row => nodes(row, 'Button')[0]?.props.children),
+      ['Recently updated', 'Least recently updated', 'Oldest opened', name])
+    const checked = nodes(rows[3], 'Button')[0]!
+    assert.equal(checked.props.icon, 'check')
+    assert.notEqual(checked.props.disabled, true)
+    const close = checked.props.onPress as () => void
+    close()
+    await view.settled()
+    assert.equal(sortTrigger()?.key, rows[3]?.key)
+    assert.equal(sortTrigger()?.props.icon, 'expand')
+    assert.equal(view.find(button(/^Oldest opened$/)), null)
   } finally { await view.unmount() }
 })
 

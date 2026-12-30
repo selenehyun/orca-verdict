@@ -18,6 +18,7 @@ const filters = savedChoice('prs.filters', lastFilters, savedFilters, filtersCha
 /** The list of filters is open. */
 const choosing = atom(false)
 const choosingSort = atom('prs.choosingSort', false, { persist: 'plugin' })
+const sortAnchor = atom<{ value: string; key: string } | null>(null)
 const lastSort = atom<Orders | null>('prs.lastSort', null, { persist: 'plugin' })
 let applyingChoices = false
 const sorting = savedChoice('prs.sort', lastSort, savedOrders, (now, before) => {
@@ -1108,6 +1109,8 @@ function filterButtons(value: PrRead, showSort: boolean) {
     ...made.map(({ id, name }) => ({ value: id, label: name }))]
   const current = choices.find(choice => choice.value === selected) ?? choices[0]!
   const open = showSort && read(choosingSort)
+  const anchor = read(sortAnchor)
+  const triggerKey = anchor?.value === current.value ? anchor.key : current.value
   return <Row gap="xs" wrap>
     {!all && <>{bar(136, 24)}{bar(56, 24)}{bar(144, 24)}</>}
     {kept('show')}
@@ -1116,19 +1119,25 @@ function filterButtons(value: PrRead, showSort: boolean) {
       set(choosingSort, false)
       set(choosing, !read(choosing))
     }} />}
-    {showSort && <Button key={current.value} size="xs" variant="ghost" icon={open ? 'collapse' : 'expand'}
+    {showSort && <Box key={triggerKey} direction="row"><Button key="pick" size="xs" variant="ghost" icon={open ? 'collapse' : 'expand'}
       tooltip={`${t('prs.sort')} · ${current.label}`} onPress={() => {
         set(choosing, false)
         set(choosingSort, !open)
-      }}>{shortName(current.label)}</Button>}
-    {open && <Box width="100%" height={0} />}
-    {/* The picked button becomes the trigger without leaving this row, keeping its DOM focus. */}
-    {open && choices.map(({ value, label }) => <Button key={value === current.value ? 'active-sort' : value} size="xs" variant="ghost"
-      icon={value === current.value ? 'check' : undefined} disabled={value === current.value}
-      tooltip={label} onPress={() => {
-        editOrders(saved => validSort(value) || saved.made.some(({ id }) => id === value) ? { ...saved, selected: value } : saved)
-        set(choosingSort, false)
-      }}>{shortName(label)}</Button>)}
+      }}>{shortName(current.label)}</Button></Box>}
+    {open && choices.map(({ value, label }) => {
+      const active = value === current.value
+      const key = value === triggerKey ? 'active-sort' : value
+      // Keep the activated row and button when it becomes the closed trigger.
+      return <Box key={key} width="100%" direction="row" scroll="x">
+        {!active && <Box key="mark" width={14} shrink={false} />}
+        <Button key="pick" size="xs" variant="ghost" icon={active ? 'check' : undefined}
+          tooltip={label} onPress={() => {
+            if (!active) editOrders(saved => validSort(value) || saved.made.some(({ id }) => id === value) ? { ...saved, selected: value } : saved)
+            set(sortAnchor, { value, key })
+            set(choosingSort, false)
+          }}>{label}</Button>
+      </Box>
+    })}
   </Row>
 }
 

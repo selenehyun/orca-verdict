@@ -142,7 +142,7 @@ export default defineCheck({
   sortToday: sortStudy('최근에 바뀐 PR'), // i18n-exempt: seeded sort order
   sortClosed: sortStudy('최근에 바뀐 PR'), // i18n-exempt: seeded sort order
   sortOpen: sortStudy('최근에 바뀐 PR', true), // i18n-exempt: seeded sort order
-  sortLongName: sortStudy('이번 주에 다시 살펴볼 풀 리퀘스트 목록 이동 순서', true), // i18n-exempt: seeded sort order
+  sortLongName: sortStudy('이번 주에 다시 살펴볼 결제 수단과 주문 확인 및 배송 안내 변경 순서', true), // i18n-exempt: seeded sort order
   sortFrench: sortStudy('Demandes à relire cette semaine', true), // i18n-exempt: seeded sort order
   searchNumber: pickSearch('#1284'),
   searchText: pickSearch('invoice'),
