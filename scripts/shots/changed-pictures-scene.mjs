@@ -406,6 +406,7 @@ export async function scene({ ev, cdp, key, sleep, logs, OUT, name }) {
   // Pairs this large are open one at a time, beside the one shown.
   await ev(`sessionStorage.removeItem('slow'); ${JSON.stringify(others)}.forEach(window.__letGo); true`)
   await wait(`document.querySelector('${wide} .screens-position').textContent.startsWith('PR 전체에서')`, 'the remaining large pairs are counted', 600)
+  assert.doesNotMatch(await about(wide), /비교하지 못한/)
   assert.ok(await ev('window.__most <= 2'), 'large pairs are not compared side by side')
   await key('Escape', 'Escape')
 
