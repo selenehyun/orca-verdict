@@ -19,8 +19,43 @@ export async function scene({ ev, cdp, key, sleep, OUT, logs }) {
     const { data } = await cdp('Page.captureScreenshot', { format: 'png' })
     writeFileSync(join(OUT, `${name}.png`), Buffer.from(data, 'base64'))
   }
+  const shift = (name, view) => ev(`${choice(name, view)}.dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true }))`)
+  const openFile = (name) => `${head(name)}.querySelector('.name[aria-expanded="false"]')?.click()`
+  if (process.argv[6] === 'place') {
+    const names = Array.from({ length: 8 }, (_, i) => `guide-${i + 1}.md`)
+    const pressed = names[4]
+    await wait(q(`${file('packing.md')} .view-lines`))
+    await ev(`{
+      const review = JSON.parse(window.__text)
+      const guides = ${JSON.stringify(names)}
+      const source = (name) => ['# ' + name, '', ...Array.from({ length: 19 }, (_, i) => ['Packing instructions ' + i, '']).flat()]
+      for (const name of guides) review.files.push({ path: 'docs/' + name, status: 'added', hunks: [{ header: '@@ -0,0 +1,40 @@', lines: source(name).map((text, i) => ({ type: 'add', newNo: i + 1, text })) }] })
+      const read = window.__handlers['file.read']
+      window.__handlers['file.read'] = async (input) => {
+        if (!guides.includes(input.path.split('/').at(-1))) return read(input)
+        await new Promise(resolve => setTimeout(resolve, 400))
+        return { text: source(input.path.split('/').at(-1)).join('\\n') }
+      }
+      window.__replace(JSON.stringify(review))
+    }`)
+    await wait(checked(pressed, 'code'))
+    await ev(names.map(openFile).join(';'))
+    await wait(q(`${file(pressed)} .view-lines`))
+    const scroller = q('.diff')
+    const y = `${head(pressed)}.getBoundingClientRect().top`
+    await ev(`${scroller}.scrollTop += ${y} - 450`)
+    await wait(`Math.abs(${y} - 450) <= 1`)
+    const top = await ev(y)
+    await shift(pressed, 'preview')
+    await wait(names.map(name => q(`${file(name)} .md-preview`)).join(' && '))
+    await sleep(150)
+    assert.ok(Math.abs((await ev(y)) - top) <= 1, 'the title stays in place after the previews above it fill in')
+    console.log('PASS preview-all place')
+    return
+  }
   const packing = 'packing.md', delivery = 'delivery.markdown'
   const pages = ['packing.html', 'delivery.html']
+  if (process.argv[6] === 'queue') pages.push('label.html')
   await wait(checked(packing, 'code'))
   await ev(`{
     const review = JSON.parse(window.__text)
@@ -44,6 +79,19 @@ export async function scene({ ev, cdp, key, sleep, OUT, logs }) {
     ${head(packing)}.querySelector('.name').scrollIntoView({ block: 'start' })`)
   await wait(`${q(file(delivery))}.matches('.collapsed')`)
   await wait(q(`${file(packing)} .view-lines`))
+  if (process.argv[6] === 'queue') {
+    const [above, pressed, plain] = pages
+    await shift(pressed, 'preview')
+    await wait('!!window.__startNextPage')
+    // The third page was folded during the bulk choice; open it in Code first.
+    await ev(`${choice(plain, 'code')}.click(); ${choice(plain, 'preview')}.click()`)
+    await wait(q(`${file(plain)} iframe`))
+    assert.deepEqual(await ev('window.__pageReads'), [`docs/${pressed}`, `docs/${plain}`], 'the pressed page starts first and a plain click bypasses the queue')
+    await ev('window.__startNextPage()')
+    await wait(q(`${file(above)} iframe`))
+    console.log('PASS preview-all queue')
+    return
+  }
   const point = await ev(`(() => {
     const r = ${choice(packing, 'preview')}.getBoundingClientRect()
     return { x: r.x + r.width / 2, y: r.y + r.height / 2 }

@@ -1627,7 +1627,7 @@ mountReviewSlots([slots.top, orderSlot, slots.hint], [slots.list, diffEl, walkEl
 // scrolls, and the file or line being read, which goes first; on the next load it is put back while the editors
 // settle (in place of scrolling to the current finding), and the diff stays hidden until its layout holds still, so it shows once, in place.
 /** The scroll being put back, from the load until the person's first input. */
-type ScrollRestore = Scroll & { chosen?: boolean; anchor?: () => { scroller: HTMLElement; top: number; draw?: () => void } | undefined; /** The code is where it was: only the list is still waited for. */ placed?: true }
+type ScrollRestore = Scroll & { waiting?: () => boolean; chosen?: boolean; anchor?: () => { scroller: HTMLElement; top: number; draw?: () => void } | undefined; /** The code is where it was: only the list is still waited for. */ placed?: true }
 export let restore: ScrollRestore | undefined
 /** The last scroll seen in this frame while it was drawn (not one from an earlier visit). */
 let shownAt: Scroll | undefined
@@ -1808,14 +1808,15 @@ function scrollsDiff(e: WheelEvent | PointerEvent | KeyboardEvent) {
 /** The newest key or press ended a hold: lines may still be on their way in. */
 export let endedHold = false
 for (const type of ['wheel', 'pointerdown', 'keydown'] as const) addEventListener(type, (e) => {
-  endedHold = !!restore?.anchor
+  const scroll = scrollsDiff(e)
+  endedHold = !!restore?.anchor && (!restore.waiting || scroll)
   if (endedHold && e.type === 'keydown') putBack() // lines may have come in since the last frame
   if (e.isTrusted && e.type === 'pointerdown' && diffEl.contains(e.target as Node)) leaveReadingPlace()
-  if (e.isTrusted && scrollsDiff(e)) pendingMoved = undefined
+  if (e.isTrusted && scroll) pendingMoved = undefined
   cancelAnswerJump() // here, before the key handler below can stop the event
   mapArrival = undefined
   // An opening's settling goes on without a restore too, and any other input leaves it alone: B while the lines are read still opens at the finding.
-  if (restore || scrollsDiff(e)) endRestore()
+  if ((restore && !restore.waiting) || scroll) endRestore()
 }, { capture: true, passive: true })
 // A key or a click (a screen reader sends only the click) can go to any file, so all of them are there first.
 for (const type of ['keydown', 'click'] as const) addEventListener(type, (event) => {
@@ -1938,7 +1939,8 @@ function restoreScroll(from: ScrollRestore) {
   let last = ''
   let same = 0
   const all = !saved.read && saved.diff > 0 // only pixels (an older build's): they count from the top through every file
-  let ready = codeIn(all)
+  const contentIn = () => !saved.waiting?.() && codeIn(all)
+  let ready = contentIn()
   // The conversation has its full length only once the PR is read and what was open in it is open again.
   const listIn = () => !!saved.anchor || !prefs.conversation || hub.settled()
   let listed = listIn()
@@ -1947,23 +1949,33 @@ function restoreScroll(from: ScrollRestore) {
     putBack()
     const now = performance.now()
     // Lines still loading: shown after the cap anyway (with their placeholders), and put back again once in.
-    if (saved.anchor && !codeIn(all)) ready = false // a row opened since: its removed lines and its height come later
-    if (!ready && codeIn(all)) ((ready = true), (still = stillness(150, 1500)))
+    const inPlace = contentIn()
+    if (saved.anchor && !inPlace) ready = false // a row opened since: its removed lines and its height come later
+    if (!ready && inPlace) ((ready = true), (still = stillness(150, 1500)))
     if (!listed && listIn()) ((listed = true), (still = stillness(150, 1500)))
     const scroller = saved.anchor?.()?.scroller ?? diffEl
     const place = `${scroller.scrollHeight}:${scroller.scrollTop}:${scroller.clientHeight}:${plist()?.scrollHeight}`
     // Once the code is in place, only the list is waited for: the files off screen may still change the diff's height.
-    const quiet = still(saved.placed && !saved.anchor ? `${plist()?.scrollHeight}` : place, now) && (!saved.anchor || codeIn(all))
+    const quiet = still(saved.placed && !saved.anchor ? `${plist()?.scrollHeight}` : place, now) && (!saved.anchor || inPlace)
     // Monaco lays an editor out within two frames of its diff, so the third unchanged one is the final place.
-    if (place !== last || !ready || !codeIn(all)) ((last = place), (same = 0))
+    if (place !== last || !ready || !inPlace) ((last = place), (same = 0))
     else same++
     // From when the code shows it is not held any more: whatever scrolls it gets there.
     if (same >= 3 || (quiet && saved.anchor)) saved.placed = true
     if (diffEl.style.opacity && (saved.placed || now - begun > 1500)) (diffEl.style.opacity = ''), drawRest()
-    if ((saved.placed && quiet && listed) || now - begun > 10_000) return endRestore()
+    if ((saved.placed && quiet && listed) || (now - begun > 10_000 && !saved.waiting?.())) return endRestore()
     requestAnimationFrame(tick)
   }
   requestAnimationFrame(tick)
+}
+
+export function keepDiffPosition(target: () => Element | undefined | null, y: number, waiting?: () => boolean) {
+  cancelFarTravel()
+  cancelAnswerJump()
+  restoreScroll({ diff: diffEl.scrollTop, list: listPlace(), at: Date.now(), waiting, anchor: () => {
+    const el = target()
+    if (el?.getClientRects().length) return { scroller: diffEl, top: diffEl.scrollTop + el.getBoundingClientRect().top - y }
+  } })
 }
 
 // The left panel (editor/panel/): it reads the review and calls back here; it never writes the document.
@@ -2075,16 +2087,10 @@ export const hub = mountGithub({
   focusUnseen,
   scrollIntoDiffView,
   zoneIsDrawn,
-  keepZonePosition: (target, y) => (cancelFarTravel(), cancelAnswerJump(), restoreScroll({
-    diff: diffEl.scrollTop, list: listPlace(), at: Date.now(),
-    anchor: () => {
-      const thread = target()
-      const title = thread?.querySelector('.gh-th-head')
-      if (thread && title && zoneIsDrawn(thread) && title.getClientRects().length) {
-        return { scroller: diffEl, top: diffEl.scrollTop + title.getBoundingClientRect().top - y }
-      }
-    }
-  })),
+  keepZonePosition: (target, y) => keepDiffPosition(() => {
+    const thread = target()
+    return thread && zoneIsDrawn(thread) ? thread.querySelector('.gh-th-head') : undefined
+  }, y),
   // The inline box's 질문: about the finding in view, at the current stop when walking.
   finding: () => current()?.id,
   example: () => cursor?.example(),

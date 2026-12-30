@@ -576,4 +576,6 @@
 19 GH=remote node scripts/shots/real.mjs off sandbox-pr1 unified review-cards
 12 GH=remote node scripts/shots/real.mjs off sandbox-pr1 unified broken-cards
 4 GH=remote node scripts/shots/real.mjs off markdown-preview split preview-all
+4 GH=remote node scripts/shots/real.mjs off markdown-preview split preview-all place
+4 GH=remote node scripts/shots/real.mjs off markdown-preview split preview-all queue
 4 GH=remote PERSIST=1 node scripts/shots/real.mjs off markdown-preview split preview-default
