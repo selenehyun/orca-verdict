@@ -1634,6 +1634,7 @@ if (process.argv[5] === 'changed-behavior') {
     assert.equal(await ev(present), false)
     assert.equal(await ev("!!document.querySelector('.changed-behavior-inline, .changed-behavior-box')"), false)
     if (scenario === 'off') {
+      assert.ok(await ev("document.body.firstElementChild?.matches('.ac-start')"), 'the start card is at the front of the page')
       writeFileSync(join(OUT, 'cursor-start.png'), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
       await key('Tab', 'Tab')
       assert.ok(await ev("!!document.activeElement.closest('.ac-start')"), 'the start card is the first stop of Tab')
