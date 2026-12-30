@@ -135,6 +135,7 @@ export async function scene({ ev, cdp, at, drag, key, sleep, path, fixture, requ
     if (wait) assert.ok(await until(() => ev(`!!${meaning}`)), 'A selection must reach its final state')
   }
   const retry = `${bubble}?.querySelector('.ac-selection-actions button:last-child')`
+  assert.ok(await until(() => at('retries?: number', 'retries')), 'The code is there before the first key')
   await select('retries?: number', 'retries')
   assert.match(fixture.limited(), /^selection/, 'Claude hits the quota during this selection, after warm-up')
   if (process.env.LIMIT_BEFORE) {
@@ -203,7 +204,8 @@ export async function scene({ ev, cdp, at, drag, key, sleep, path, fixture, requ
   assert.ok(await until(() => fixture.slow().includes('ready')), 'The superseded turn reached the fake CLI')
   fixture.codexMode('ok')
   await select('export type RetryOptions', 'export')
-  assert.ok(fixture.slow().includes('cancelled'), 'The next drag cancels the previous Codex process')
+  // A record (TRACE) before the next drag waits for the answer that is still out, so that turn has ended by itself by then.
+  if (!process.env.TRACE) assert.ok(fixture.slow().includes('cancelled'), 'The next drag cancels the previous Codex process')
   assert.equal(fixture.turns(), turns + 2)
   assert.equal(await ev(`${meaning}.textContent`), answer)
 
