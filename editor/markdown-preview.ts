@@ -3,11 +3,11 @@ import { isTreePath, type Review, type ReviewFile } from '../src/format'
 import { MarkdownPreviewLimit, markdownRelative, parseMarkdown, type Block } from '../src/markdown'
 import { diffMarkdownBlocks } from '../src/markdown-diff'
 import { button, h } from './diff'
-import { createElement as jsx, Fragment, memo } from '../vendor/react/react.js'
-import { drawOver, dropDraw, type ReactNode } from './ui'
+import { createElement as jsx, Fragment, memo, type ReactNode } from '../vendor/react/react.js'
 import { t } from '../src/i18n'
 import { decoded, lessMotion, markdownLink, markdownView, pictureNear } from './github'
 import { whole } from './pending'
+import { broke, drawSlot, dropSlot } from './review-root'
 import { whereOf } from './walk'
 
 const encodePath = (path: string) => path.split('/').map(encodeURIComponent).join('/')
@@ -86,7 +86,7 @@ export async function drawMarkdownPreview(el: HTMLElement, signal: AbortSignal, 
   } })
   const box = h('div', { class: 'md md-preview' })
   el.append(box)
-  signal.addEventListener('abort', () => dropDraw(box), { once: true })
+  signal.addEventListener('abort', () => dropSlot(box), { once: true })
   // Keep long lists of blocks from taking a frame's whole budget to construct and insert.
   let start = performance.now()
   const slices: ReactNode[] = []
@@ -95,7 +95,12 @@ export async function drawMarkdownPreview(el: HTMLElement, signal: AbortSignal, 
     if (!pending.length) return
     slices.push(jsx(PreviewSlice, { key: slices.length }, ...pending))
     pending = []
-    drawOver(box, jsx(Fragment, null, ...slices))
+    const content = jsx(Fragment, null, ...slices)
+    drawSlot(box, content)
+    if (broke(content)) {
+      dropSlot(box)
+      throw new Error('Markdown preview did not draw')
+    }
   }
   for (const block of blocks) {
     pending.push(node(block))

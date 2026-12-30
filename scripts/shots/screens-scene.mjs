@@ -610,4 +610,28 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   await back('d', 'open')
   assert.deepEqual(await ev(`[...document.querySelectorAll('.screens')].filter((x) => x.scrollWidth > x.clientWidth).length`), 0, 'nothing runs out sideways')
   assert.deepEqual(logs.filter((l) => l.startsWith('EXC') || l.includes('not compared')), [])
+  if (!process.env.TRACE) {
+    await wait(`document.querySelector('${box}')?.firstChild`)
+    // Folding empties the slot. A failed removal must leave the rest of the review mounted.
+    await ev(`{
+      const replace = Element.prototype.replaceWith
+      window.__restoreScreensRemoval = () => { Element.prototype.replaceWith = replace }
+      window.__barBeforeFold = document.querySelector('.bar-wrap button')
+      window.__screensRemovalThrew = false
+      Element.prototype.replaceWith = function (...args) {
+        if (this.matches('.screens') && !window.__screensRemovalThrew) {
+          window.__screensRemovalThrew = true
+          throw new Error('fixture: screens removal failed')
+        }
+        return replace.apply(this, args)
+      }
+    }`)
+    try {
+      await ev(`document.querySelector('${ui} .name').click()`)
+      await wait('window.__screensRemovalThrew')
+      assert.equal(await ev('window.__barBeforeFold.isConnected'), true, 'a failed removal leaves the review mounted')
+    } finally {
+      await ev('window.__restoreScreensRemoval()')
+    }
+  }
 }
