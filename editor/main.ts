@@ -13,6 +13,7 @@ import type { CodeView } from './cursor/anchors'
 import type { AnchorRef } from '../src/cursor/cue'
 import { invite } from './invite'
 import { mountReviewOrder } from './order'
+import type { FeatureGuide } from '../src/guide'
 import { mountGuide } from './guide'
 import { inviteRoom, mountPanel } from './panel/panel'
 import { announce, announceDrawn, awayDue, behaviorId, type BehaviorPlace, closeCodeQuestion, closeOpenForm, focusAnchor, focusSoon, keepOn, mountGithub, tickCommentTimes, refreshWelcomeKeys } from './github'
@@ -36,7 +37,7 @@ import { anchorLine, diffKey, type DiffSide, diffSource, fitted, jsonSize, oldAn
 import { ledgerKey } from '../src/cost'
 import { NOTED_MS } from '../src/storage'
 import { type ReviewOrder, latestAgentAnswer } from '../src/panel-model'
-import { refreshBehaviorWidgets, applyTheme, backToBox, colour, DIFF_PAD, DIFF_ZONE_WAIT, fileFolded, filesShown, fitHeight, focusUnseen, h, layOut, newId, now, offPlace, outOfView, renderDiff, scrollDiffTo, scrollFor, scrollIntoDiffView, scrollToZone, showFirst, showOpened, type Section, sections, selHere, snippet, snipsShown, sweepSnips, syncScroll, wireDiff, zoneIsDrawn } from './diff'
+import { clearBehaviorRows, refreshBehaviorWidgets, updateBehaviorPositions, applyTheme, backToBox, colour, DIFF_PAD, DIFF_ZONE_WAIT, fileFolded, filesShown, fitHeight, focusUnseen, h, inView, layOut, newId, now, offPlace, outOfView, renderDiff, scrollDiffTo, scrollFor, scrollIntoDiffView, scrollToZone, showFirst, showOpened, type Section, sections, selHere, snippet, snipsShown, sweepSnips, syncScroll, wireDiff, zoneIsDrawn } from './diff'
 import { type FormKind, KINDS } from '../src/form-spans'
 import { foldAgain, hiddenLines, hiddenMoves, openForm, shownFile, standIns } from './forms'
 import { addLive, askLive, cachedFileText, fixPending, focusCurrent, costKey, keepRemovedAgentQuestions, hasStop, layoutWalk, leaveReview, leaveWalk, delta, pendingAgentRequests, questionOf, dropFailedChecks, gh, listenExplain, live, type Live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, stopKey, stopNow, trailFile, walk, openAnswerWalk, readCitation, walkAtShownStop, walkFinding, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
@@ -799,10 +800,20 @@ const sameBehavior = (a: Behavior | undefined, b: Behavior) => a?.path === b.pat
 const behaviors = () => changedPlaces().map((p) => ({ ...p, open: sameBehavior(pickedBehavior, p), id: behaviorId(p) }))
 export function closeBehavior() {
   if (!pickedBehavior) return false
-  const inNote = document.activeElement?.closest('.changed-behavior-box') && behaviorId(pickedBehavior)
+  const { path, side } = pickedBehavior
+  const id = behaviorId(pickedBehavior)
+  const active = document.activeElement
+  const returnFocus = !lastOn?.pointer && active?.closest('.changed-behavior-box, .changed-behavior-inline, .behavior-under')
+  const inline = document.querySelector(`.changed-behavior-inline[data-anchor="${CSS.escape(id)}"]`)
+  const inlineShown = inline?.checkVisibility({ visibilityProperty: true }) && !!inline.getBoundingClientRect().width
   pickedBehavior = undefined
   render()
-  if (inNote) focusAnchor(inNote, `row:${inNote}`) // a line that fills its side has no sentence button
+  if (returnFocus) {
+    const count = `behavior-count:${path}`
+    // A deferred row is gone while its note is open, and Monaco redraws Unified deletion widgets separately.
+    if (!inlineShown || side === 'old' && !sections.get(path)?.split) focusAnchor(count, `under:${id}`)
+    else focusAnchor(id, `under:${id}`, count)
+  }
   return true
 }
 export function focusBehavior(place: Behavior, toggle = true) {
@@ -1632,9 +1643,15 @@ export const readingOrder = mountReviewOrder(orderSlot, {
     savePrefs()
   }
 })
+export const canOfferDefinitionGuide = (rect?: DOMRect) => guide.canOfferDefinition(rect)
+export const offerFeatureGuide = (id: FeatureGuide, rect: () => DOMRect | undefined) => guide.offer(id, rect)
+export const usedFeatureGuide = (id: FeatureGuide) => guide.used(id)
 const guideSlot = h('div', { class: 'feature-guide-slot' })
 mountReviewSlots([slots.top, orderSlot, slots.hint], [slots.list, diffEl, walkEl], [slots.bar, guideSlot, slots.overlay])
 const guide = mountGuide(guideSlot, {
+  diff: diffEl,
+  file: listFile,
+  overlaysChanged: updateBehaviorPositions,
   target: () => review && !diffEl.hidden ? readingOrder.guideTarget() : null,
   scope: () => review ? viewKey(review) : '',
   off: () => cursor?.automaticGuides() !== true,
@@ -1713,7 +1730,7 @@ function yOf({ file, line, no }: Omit<Place, 'y'>) {
   return placeTop(s, placeLine(s.sides, { line, no })) - diffEl.getBoundingClientRect().top + edgeNow()
 }
 const placeTop = (s: Section, line?: number) => line && s.editor && !s.host.hidden ? s.track.getBoundingClientRect().top + s.editor.getModifiedEditor().getTopForLineNumber(line) : s.section.getBoundingClientRect().top
-function placeRead(readCode = false): Place | undefined {
+function placeRead({ readCode = false, adjust = readCode }: { readCode?: boolean; adjust?: boolean } = {}): Place | undefined {
   const file = diffEl.scrollTop > 0 && readingOrder.reading()?.getAttribute('aria-label') // the top of the page stays the top
   const s = file && sections.get(file)
   if (!s) return
@@ -1721,8 +1738,10 @@ function placeRead(readCode = false): Place | undefined {
   syncScroll(s)
   // The line before the first whole one: above a card at the top, so the card stays too.
   let first = Math.max(1, (s.editor.getModifiedEditor().getVisibleRanges()[0]?.startLineNumber ?? 1) - 1)
-  // At the end of a file its editor scrolls no further, and starts above the screen. Among opened lines that line can be hidden on the return; elsewhere it stays the place.
-  while (s.gaps?.opened.size && first < s.sides.newNos.length && placeTop(s, first + 1) < diffEl.getBoundingClientRect().top) first++
+  // For an on-screen redraw, Monaco can report more lines visible than the page shows.
+  // Keep the editor's anchor for a saved place that may be restored before its lines are in.
+  const top = diffEl.getBoundingClientRect().top
+  while ((adjust || s.gaps?.opened.size) && first < s.sides.newNos.length && placeTop(s, first + 1) < top) first++
   // A row without a number of its own gives way to the next line.
   const line = s.sides.newNos.findIndex((n, i) => n && i >= first - 1) + 1 || first
   const no = s.sides.newNos[line - 1]
@@ -1735,7 +1754,7 @@ export function readingPlace(target?: () => HTMLElement | null | undefined) {
   const source = review, from = document.activeElement
   const sha = source && selectionHead(source)
   const expires = Date.now() + 30_000 // A slow file or quick tab switch can finish without keeping an old request alive.
-  let top = diffEl.scrollTop, at = placeRead(true), edge = edgeNow()
+  let top = diffEl.scrollTop, at = placeRead({ readCode: true }), edge = edgeNow()
   const here = (own = false) => {
     if (showing !== here) return false
     const now = diffEl.scrollTop, max = diffEl.scrollHeight - diffEl.clientHeight
@@ -1748,7 +1767,7 @@ export function readingPlace(target?: () => HTMLElement | null | undefined) {
       showing = undefined
       return false
     }
-    if (own || (!correcting && now !== top)) (top = now, at = placeRead(true), edge = edgeNow())
+    if (own || (!correcting && now !== top)) (top = now, at = placeRead({ readCode: true }), edge = edgeNow())
     return true
   }
   return { here: showing = here, done: () => { if (showing === here) showing = undefined } }
@@ -1799,7 +1818,7 @@ const edgeNow = () => Math.round(diffEl.getBoundingClientRect().top)
  *  the page, which stays the top, and during a jump, which goes on to its place. */
 function readFrom() {
   if (diffEl.hidden || diffEl.scrollTop <= 0 || jumping()) return
-  const read = placeRead(), at = diffEl.scrollTop
+  const read = placeRead({ adjust: true }), at = diffEl.scrollTop
   const s = read && sections.get(read.file)
   const look = () => `${s!.split} ${s!.key}`
   const looked = s && look()
@@ -2087,7 +2106,8 @@ export function lineCounts(file: ReviewFile, picture = review && pictureOf(revie
 // GitHub PR sync (editor/github.ts): the PR's threads, Viewed and pending review, beside the findings.
 export const hub = mountGithub({
   sessionLooked: (pressed) => skills.sessionLooked(pressed),
-  submitted: (pr) => skills.reviewed(pr),
+  pendingStarted: () => offerFeatureGuide('pending', () => document.querySelector('[data-anchor="btn.ghSubmit"]')?.getBoundingClientRect()),
+  submitted: (pr) => { usedFeatureGuide('pending'); skills.reviewed(pr) },
   behaviors,
   viewed: () => cursor?.viewed(),
   sent: (key, scope) => void (typed?.dataset.key === key && typed.dataset.boxScope === scope && (typed.dataset.sent = '')),
@@ -2549,9 +2569,10 @@ function sameControl({ el, own, boxes }: Held) {
 /** Where the person goes on when the control is gone, nearest first. */
 function boxesOf({ el, own, boxes, layer }: Held) {
   const near = [...(own ? [own] : []), ...boxes].filter((x, _, all) => isId(x) || !all.some(isId)).map((x) => firstSeen(x)?.closest<HTMLElement>('[tabindex], section, header, [role="group"], button'))
+  const count = el.matches('.behavior-under') && sections.get(el.dataset.file!)?.head.querySelector<HTMLElement>('.behavior-count')
   const folded = !el.matches('.chip') // its finding was decided, and the card is the next one's
   // .summary, not the dialog around it: the finish dialog's keys work only in there.
-  return [firstSeen('.summary') ?? firstSeen(DIALOGS.includes(layer!) ? layer! : DIALOGS[0]), ...near.filter((x) => !(folded && x?.matches('.chip'))), el.closest('.row') && firstSeen('.row[aria-current="true"]'), firstSeen('.narration'), document.getElementById(`card-${currentId ?? justDecided}`)]
+  return [firstSeen('.summary') ?? firstSeen(DIALOGS.includes(layer!) ? layer! : DIALOGS[0]), count, ...near.filter((x) => !(folded && x?.matches('.chip'))), el.closest('.row') && firstSeen('.row[aria-current="true"]'), firstSeen('.narration'), document.getElementById(`card-${currentId ?? justDecided}`)]
     .filter((x): x is HTMLElement => !!x && seen(x))
 }
 /** After a redraw: the focus is on the same control, else on what opened the box that closed, else on the nearest box. Never a
@@ -3744,6 +3765,7 @@ function revealTarget(ref: AnchorRef, mark = false, row = false, far = false) {
 }
 const writing = () => (mode.kind !== 'none' && mode.kind !== 'finish') || !!document.activeElement?.matches('textarea:not(.inputarea), input[type="text"]')
 cursor = mountCursor({
+  overlaysChanged: updateBehaviorPositions,
   // refreshDiff paints its files before its pending flag clears.
   behaviorDiffReady: () => !!review && !diffLoad.busy('diff') &&
     (review.files.every((file) => file.hunks) || !!diffRead && sameReview(review, diffRead) && review.github?.headSha === diffRead.github?.headSha),
@@ -3758,6 +3780,7 @@ cursor = mountCursor({
   hideChangedBehavior: () => keepReadingScroll(() => {
     if (!review || !behavior) return
     behavior = pickedBehavior = undefined
+    clearBehaviorRows()
     render()
     refreshBehaviorWidgets()
   }),

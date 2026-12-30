@@ -82,6 +82,7 @@ Severity names are not here: each review declares its own scale (`scale[].label`
 | the PR's comments, review summaries and threads (GitHub's Conversation) | Conversation | 대화 | 会話 | 对话 | Conversación | Conversation | Conversa |
 | the title of a fold in Markdown that has none | Details | 세부정보 | 詳細 | 详情 | Detalles | Détails | Detalhes |
 | pending review (comments only you see until submitted) | Pending | 보류 중 | 保留中 | 待提交 | Pendiente | En attente | Pendente |
+| jump from a name to its declaration | Go to definition | 정의로 이동 | 定義に移動 | 转到定义 | Ir a la definición | Accéder à la définition | Ir para a definição |
 | submit a GitHub review | Submit review | 리뷰 제출 | レビューを送信 | 提交评审 | Enviar revisión | Envoyer la revue | Enviar revisão |
 | resolve / unresolve a thread | Resolve / Reopen | 해결 / 해결 취소 | 解決 / 解決を取り消す | 解决 / 取消解决 | Resolver / Reabrir | Résoudre / Rouvrir | Resolver / Reabrir |
 | outdated thread (its line is gone) | Outdated | 이전 코드 | 古いコード | 已过时 | Desactualizados | Obsolètes | Desatualizadas |

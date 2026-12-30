@@ -5,7 +5,7 @@
 // PR head first; a refused or unsure write keeps the text the person wrote.
 import { shownFile } from './forms'
 import { openedFile } from './gaps'
-import { syntaxLanguage } from './diff'
+import { hasBehaviorRow, syntaxLanguage } from './diff'
 import type { AgentChoice, AgentModel, AgentPicker, ChangeDelivery, ChangeStep, ChangeTarget, GhQuestion as Asked, GhSending, GhTurn as Turn, GhView } from '../src/protocol'
 import { MCP_NAME } from '../src/build.mjs'
 import { anchorLine, ASKS_DESK, carryReview, changedFiles, codeLink, diffKey, diffSource, editSpan, replyRequest, samePr, showsAnchor, commentTime, conversationOf, fitted, hunkTail, lineNow, usedPaths, whichPrs, carryAnchor, carryReturnLine, diffAt, diffDiffers, findingDraft, isOwn, joinThreads, jsonSize, sideText, hunkView, oldAnchor, parsePrInput, placeThread, rangeEnds, threadLines, unsentComments, type GhComment, type GhLoad, type GhThread, type LineAnchor, type Placement, type DiffSide, type PostsFailed, type LostMerge, type MergeInfo, type MergeMethod, type PrChoice, type ThreadState, type ViewedState, withSaved, isAsk } from '../src/gh-model'
@@ -27,7 +27,7 @@ import { createPortal, flushSync } from '../vendor/react/react-dom.js'
 import { Button } from '../vendor/orca-ui/orca-ui.js'
 import { lookAgain } from './make-screens'
 import { AgentDisclosure, Effort, LaunchButton, Launcher, PickerLoading, PickerRow, PickerView, WelcomeAgent, WelcomeGitHub, WelcomeKeys } from './launcher'
-import { askedCard, behaviorNote, composeBox } from './questions'
+import { askedCard, behaviorNote, behaviorRow, composeBox } from './questions'
 import { overlay } from './pr-dialogs'
 import { fileCards, threadCard } from './thread'
 import type { LostText } from './hint'
@@ -107,6 +107,7 @@ export type HubHost = {
   sessionLooked?(pressed: boolean): void
   /** The review of a pull request was submitted (`pr`: its address, when it is someone else's). */
   submitted?(pr?: string): void
+  pendingStarted?(): void
   /** The text of the box `key` went out: the box closes, or stays for another one. */
   sent?(key: string, scope: string): void
   /** A file was just checked Viewed (V, the files tab or its header box): the person is reviewing. */
@@ -440,22 +441,7 @@ export function markdownView({ jump, diagrams, paths, cardId, link, compact, sum
     }))
     if (b.kind === 'details') {
       const key = cardId && `${scope}:${cardId}:${detailIndex++}`
-      const saved = key ? openMarkdownDetails.get(key) : undefined
-      const content = b.raw.trimEnd()
-      if (key && saved && saved.content !== content) openMarkdownDetails.delete(key)
-      let open = saved?.content === content ? saved.open : b.open
-      const onToggle = key ? (event: ToggleEvent<HTMLDetailsElement>) => {
-        const el = event.currentTarget
-        if (event.target !== el || !el.isConnected || open === el.open) return
-        open = el.open
-        openMarkdownDetails.delete(key)
-        if (open !== b.open) openMarkdownDetails.set(key, { content, open })
-        if (openMarkdownDetails.size > 128) {
-          const oldest = openMarkdownDetails.keys().next()
-          if (!oldest.done) openMarkdownDetails.delete(oldest.value)
-        }
-      } : undefined
-      return jsx('details', { open, onToggle }, jsx('summary', {}, jsx(FoldArrow), ...(b.summary ? inline(b.summary) : [t('preview.details')])), ...b.blocks.map(sub))
+      return jsx('details', detailsState(key, b.raw.trimEnd(), b.open), jsx('summary', {}, jsx(FoldArrow), ...(b.summary ? inline(b.summary) : [t('preview.details')])), ...b.blocks.map(sub))
     }
     if (b.kind === 'table') {
       const row = (cells: Inline[][], tag: 'th' | 'td', mark?: MarkdownMark) => jsx('tr', { 'data-md-change': mark }, ...cells.map((cell, col) =>
@@ -705,7 +691,26 @@ const turnSources = new WeakMap<Turn, { review: Review | null; origin?: Citation
 
 const REPLY_WAIT_MS = 60_000
 export const openResolved = new Set<string>()
-const openMarkdownDetails = new Map<string, { content: string; open: boolean }>()
+const openDetails = new Map<string, { content: string; open: boolean }>()
+/** The user's disclosure follows the same content while its card is drawn again. */
+export function detailsState(key: string | undefined, content: string | undefined, startsOpen = false): { open: boolean; onToggle?: (event: ToggleEvent<HTMLDetailsElement>) => void } {
+  if (!key) return { open: startsOpen }
+  const saved = openDetails.get(key)
+  if (content === undefined || (saved && saved.content !== content)) openDetails.delete(key)
+  if (content === undefined) return { open: startsOpen }
+  let open = saved && saved.content === content ? saved.open : startsOpen
+  return { open, onToggle: (event: ToggleEvent<HTMLDetailsElement>) => {
+    const el = event.currentTarget
+    if (event.target !== el || !el.isConnected || open === el.open) return
+    open = el.open
+    openDetails.delete(key)
+    if (open !== startsOpen) openDetails.set(key, { content, open })
+    if (openDetails.size > 128) {
+      const oldest = openDetails.keys().next()
+      if (!oldest.done) openDetails.delete(oldest.value)
+    }
+  } }
+}
 type Inflight = { key: string; sent: string }
 const unsentPart = (text: string, sent: string) => text.split('').filter((_, i) => sent[i] !== '1').join('')
 /** Open and unsent text for one review, PR and account. The desk of the loaded PR is the only one that can write. */
@@ -1901,6 +1906,7 @@ async function send(from: Desk, m: Mutation, draftKey?: string, done?: () => voi
     if (out.reconciled) host.flash(t('gh.reconciled'))
     if (from === desk) host.afterText(keepBox)
     if (!put(out, saw)) await refresh(false)
+    if (from === desk && m.op === 'thread' && !saw.pending && out.pendingId && loadHere()?.pr.pending?.count) host.pendingStarted?.()
   } catch (e) {
     const merged = () => from === desk && loadHere()?.pr.state === 'MERGED'
     if (m.op === 'createStack' && from === desk) {
@@ -2520,17 +2526,21 @@ function findingComment(f: Finding): (() => void) | undefined {
 
 /** Line threads and the composer as cards under their line (afterLine is a modified-model line).
  *  `own`: the box being written stays under its last line in split too (a card moves to the change end). */
-function zones(file: ReviewFile): { afterLine: number; fromLine: number; oldLine?: number; own?: boolean; node: ReactElement }[] {
-  const out: { afterLine: number; fromLine: number; oldLine?: number; own?: boolean; node: ReactElement }[] = []
-  const place = (a: LineAnchor, node: ReactElement) => {
+function zones(file: ReviewFile, split: boolean) {
+  const out: { afterLine: number; fromLine: number; oldLine?: number; own?: boolean; afterDeleted?: boolean; node: ReactElement }[] = []
+  const place = (a: LineAnchor, node: ReactElement, afterDeleted?: boolean) => {
     const at = anchorLine(shownFile(file), a.side, a.line)
     const oldLine = oldAnchor(shownFile(file), a.side, a.line)
-    if (at) out.push({ afterLine: at, fromLine: at, ...(oldLine ? { oldLine } : {}), own: true, node })
+    if (at) out.push({ afterLine: at, fromLine: at, ...(oldLine ? { oldLine } : {}), own: true, afterDeleted, node })
   }
   // A card without lines sits under the file's header (looseAsks).
   const mine = cards().filter((x) => x.path === file.path && !x.thread && x.anchor)
   // Above the threads of its line, a note and then its card in the same place.
   for (const p of host.behaviors()) if (p.open && p.path === file.path && !mine.some((a) => a.behavior && noteId({ ...a, text: a.behavior }) === behaviorId(p))) place({ line: p.line, side: p.side === 'old' ? 'LEFT' : 'RIGHT' }, behaviorNote(p))
+  for (const p of host.behaviors()) if (!p.open && p.path === file.path && hasBehaviorRow(p)) {
+    const afterDeleted = !split && p.side === 'old' && fileStatus(file) !== 'deleted'
+    place({ line: p.line, side: p.side === 'old' ? 'LEFT' : 'RIGHT' }, behaviorRow(p, afterDeleted), afterDeleted)
+  }
   for (const a of mine) if (a.behavior) place(a.anchor!, askedCard(a))
   for (const x of active() ? threads.filter((y) => y.path === file.path) : []) {
     const p = placementOf(x)
