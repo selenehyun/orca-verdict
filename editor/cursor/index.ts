@@ -22,16 +22,17 @@ import type { DirectorStatus, SelectionTrace } from '../../src/protocol'
 import type { DiffMode } from '../../src/diff-model'
 import { drawButtons, h, keyTag, newId, scrollIntoDiffView, showInZone } from '../diff'
 import { answerPlaces, answerAgentName, answerMarkdown } from '../github'
-import { FoldArrow, Icon } from '../icons'
+import { Icon } from '../icons'
 import { onFrame, paced, sent, tab, store } from '../pending'
 import { isUsageLimit } from '../../src/usage-limit'
-import { AnswerAgent, limitNoticeText } from '../agent-limit'
+import { limitNoticeText } from '../agent-limit'
 import { Own } from '../ui'
-import { drawAnew, dropSlot } from '../review-root'
-import { createElement, Fragment } from '../../vendor/react/react.js'
+import { drawAnew, drawSlot, dropSlot } from '../review-root'
+import { createElement, createRef, Fragment } from '../../vendor/react/react.js'
 import { Anchors, DWELL_S, Signals, toRect, type AnchorHost } from './anchors'
 import { CursorRenderer, cursorCss } from './renderer'
 import { viewSettings } from './settings'
+import { SelectionCard, type SelectionCardState } from './selection-card'
 import * as monaco from '../../vendor/monaco/monaco.js'
 
 type LineTarget = Extract<AnchorRef, { kind: 'lines' }>
@@ -392,7 +393,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     const t = selectionText()
     const view = anchors.view()
     // The card's own button asks while it shows.
-    if (!t || (answer && !question.hidden && question.checkVisibility({ visibilityProperty: true })) || t.text.y + t.text.h < view.y || t.text.y > view.y + view.h) return void (offer.style.visibility = 'hidden')
+    if (!t || (answer && question && !question.hidden && question.checkVisibility({ visibilityProperty: true })) || t.text.y + t.text.h < view.y || t.text.y > view.y + view.h) return void (offer.style.visibility = 'hidden')
     offer.style.visibility = ''
     const p = placeBeside({ ...t, avoid: keepClear() }, offer.offsetWidth, offer.offsetHeight, view)
     offer.style.transform = `translate(${Math.round(p.x)}px, ${Math.round(p.y)}px)`
@@ -672,56 +673,34 @@ export function mountCursor(host: CursorHost): CursorApi {
   card.className = 'ac-selection'
   card.hidden = true
   card.setAttribute('aria-label', t('select.explanation'))
-  const meaning = document.createElement('div')
-  meaning.setAttribute('role', 'status')
-  const meaningText = (text: string) => {
-    diagramSize.disconnect()
-    dropSlot(meaning)
-    meaning.textContent = text
-  }
-  const attribution = document.createElement('div')
-  const limitNotice = document.createElement('p')
-  limitNotice.className = 'ac-selection-stale'
-  const showAgent = (agent?: AnswerAgentId, notice?: string) => {
-    attribution.hidden = !agent
-    drawAnew(attribution, agent ? createElement(AnswerAgent, { agent }) : null)
-    limitNotice.hidden = !notice
-    drawAnew(limitNotice, notice ? createElement('small', null, notice) : null)
-  }
-  const stale = document.createElement('small')
-  stale.className = 'ac-selection-stale'
-  const partial = document.createElement('small')
-  const details = document.createElement('details')
-  const summary = document.createElement('summary')
-  const history = document.createElement('div')
-  const actions = document.createElement('div')
-  actions.className = 'ac-selection-actions'
-  const retry = document.createElement('button')
-  const question = document.createElement('button')
-  retry.className = 'btn sm'
-  question.className = 'btn primary sm'
-  retry.type = question.type = 'button'
-  actions.append(question, retry)
-  details.append(summary, history)
-  card.append(stale, partial, attribution, meaning, limitNotice, actions, details)
+  const meaning = createRef<HTMLDivElement>()
+  const details = createRef<HTMLDetailsElement>()
+  let question: HTMLButtonElement | null = null
+  const questionRef = (el: HTMLButtonElement | null) => { question = el }
+  let selectionCard: SelectionCardState
   document.body.append(card)
-  details.addEventListener('toggle', () => placeSelection())
   const diagramSize = new ResizeObserver(() => placeSelection())
+  function drawSelection() {
+    drawSlot(card, createElement(SelectionCard, {
+      state: { ...selectionCard }, meaning, details, question: questionRef, ask: askFromSelection,
+      retry: retrySelection, place: () => placeSelection(),
+    }))
+    if (selectionCard.diagram && meaning.current) diagramSize.observe(meaning.current)
+    else diagramSize.disconnect()
+  }
   const showMeaning = (text: string, saved?: SelectionExplanation) => {
-    partial.hidden = !answer?.event.sel.omitted && ((saved ?? answer?.saved)?.code.length ?? 0) <= MAX_EXPLAIN_SELECTION
-    diagramSize.disconnect()
-    if (hasMermaidFence(text)) {
+    selectionCard.partial = !!answer?.event.sel.omitted || ((saved ?? answer?.saved)?.code.length ?? 0) > MAX_EXPLAIN_SELECTION
+    selectionCard.diagram = hasMermaidFence(text)
+    if (selectionCard.diagram) {
       const current = host.review()
       // A saved diagram can outlive its line numbers. A live answer still has its original review.
       const source = saved
         ? current && (saved.side === 'new' || saved.baseRevision) && !selectionChanged(current, saved) ? current : null
         : answer?.source ?? current
-      if (meaning.firstChild?.nodeType === Node.TEXT_NODE) meaningText('') // a slot leaves text written by hand
-      drawAnew(meaning, answerMarkdown(text, undefined, source, answer?.origin, `selection-meaning:${saved?.id ?? answer?.id}`))
-      diagramSize.observe(meaning)
-    } else meaningText(text)
+      selectionCard.content = answerMarkdown(text, undefined, source, answer?.origin, `selection-meaning:${saved?.id ?? answer?.id}`)
+    } else selectionCard.content = text
   }
-  retry.onclick = () => {
+  function retrySelection() {
     if (answer?.phase === 'done' && !handsFull()) {
       if (answer.saved) did(answer, 'followed') // not one that failed
       answer.phase = 'queued'
@@ -736,7 +715,7 @@ export function mountCursor(host: CursorHost): CursorApi {
   function askedSelection() {
     if (explained && (explained.streamed || explained.saved)) did(explained, 'followed')
   }
-  question.onclick = () => {
+  function askFromSelection() {
     if (!answer) return
     const sel = answer.event.sel
     const q = quoteOf(sel)
@@ -750,7 +729,8 @@ export function mountCursor(host: CursorHost): CursorApi {
     if (answer?.id !== id || card.hidden || handsFull()) return
     answer.streamed = text
     showMeaning(text)
-    meaning.setAttribute('aria-busy', 'false')
+    selectionCard.reading = false
+    drawSelection()
     placeSelection()
     saveSelection(answer, text)
   })
@@ -804,7 +784,11 @@ export function mountCursor(host: CursorHost): CursorApi {
     card.hidden = true
     host.overlaysChanged()
     diagramSize.disconnect()
-    dropSlot(meaning)
+    if (selectionCard?.diagram) {
+      selectionCard.diagram = false
+      selectionCard.content = null
+      drawSelection()
+    }
     if (answerRenderer) {
       answerRenderer.el.style.visibility = ''
       if (answerDot) answerRenderer.releaseSelection(answerDot, answerRenderer !== renderer)
@@ -816,7 +800,7 @@ export function mountCursor(host: CursorHost): CursorApi {
   }
   /** `ask`: with the card's own Ask, as the card covers the selection's button. */
   function placeSelection(ask = false) {
-    if (!answer) return
+    if (!answer || !question) return
     const fallback = answer.fallback?.getBoundingClientRect()
     const at = selectionText() ?? (fallback?.width ? { text: toRect(fallback), line: fallback.height } : null)
     const view = anchors.view()
@@ -894,20 +878,16 @@ export function mountCursor(host: CursorHost): CursorApi {
     const a: SelectionAnswer = answer = { event: e, id: newId(), head, phase: saved ? 'done' : 'queued', saved, fallback, source: r, origin, asks: !!own || sel.where !== 'code' || !!host.walk() }
     explained = a
     if (asked) saw(a, 'drag')
-    stale.hidden = !saved || !r || !selectionChanged(r, saved)
-    stale.textContent = t('selectionMarks.changed')
-    partial.textContent = t('select.partial')
-    question.textContent = t('select.ask')
-    retry.textContent = t(saved ? 'select.explainAgain' : 'select.retry')
-    drawAnew(summary, [createElement(FoldArrow, { key: 'arrow' }), t('select.trace')])
-    details.open = false
-    details.hidden = !sel.path || !sel.side || !sel.line
-    history.textContent = t('select.reading')
+    const changed = !!saved && !!r && selectionChanged(r, saved)
+    selectionCard = {
+      changed, partial: false, agent: saved?.agentId, notice: limitNoticeText(saved?.limitNotice),
+      saved: !!saved, hasHistory: !!sel.path && !!sel.side && !!sel.line,
+      canRetry: !!saved && !changed && !off.has('drag'), diagram: false, content: null, reading: !saved,
+    }
+    if (details.current) details.current.open = false
     if (saved) {
-      showAgent(saved.agentId, limitNoticeText(saved.limitNotice))
       showMeaning(saved.text, saved)
-      meaning.setAttribute('aria-busy', 'false')
-      retry.hidden = !stale.hidden || off.has('drag') // it asks again
+      drawSelection()
       placeSelection()
     } else void explainSelection(a)
     if (!sel.path || !sel.side || !sel.line) return
@@ -919,40 +899,19 @@ export function mountCursor(host: CursorHost): CursorApi {
       .catch(() => { if (answer === a) showHistory({ commits: [], decisions: [], notes: [] }) })
   }
   function showHistory(found: SelectionTrace) {
-    history.replaceChildren()
-    const row = (text: string) => {
-      const el = document.createElement('p')
-      el.textContent = text
-      history.append(el)
-      return el
-    }
-    for (const c of found.commits) {
-      const el = row(`${c.sha.slice(0, 8)} · ${c.author} · ${c.date} · ${c.subject}`)
-      if (c.pull) {
-        const pull = c.pull
-        const link = document.createElement('button')
-        link.className = 'link inline'
-        link.textContent = `#${pull.number} ${pull.title}`
-        link.onclick = () => void orca.shell?.openExternal(pull.url).catch(() => null)
-        el.append(document.createTextNode(' · '), link)
-      }
-    }
-    for (const d of found.decisions) {
-      const state = t(d.state === 'accepted' ? 'select.accepted' : 'select.dismissed')
-      const reason = d.reason ? t(`reason.${d.reason}`) : ''
-      row([`L${d.line} · ${state}`, d.date.slice(0, 10), d.title, reason, d.text].filter(Boolean).join(' · '))
-    }
-    for (const n of found.notes) row(`L${n.line} · ${n.text}`)
-    if (!history.childElementCount) row(t('select.noHistory'))
+    selectionCard.trace = found
+    drawSelection()
     placeSelection()
   }
   function selectionFallback(a: SelectionAnswer, reason?: string) {
     const near = a.event.near
     const finding = near?.overlaps ? a.source?.findings.find((f) => f.id === near.id) : undefined
     const hunk = studied(a.event)
-    meaningText(textOf(reason) || finding?.title || (hunk && summaryOf(hunk.key)) || t('select.noAnswer'))
-    meaning.setAttribute('aria-busy', 'false')
-    retry.hidden = isUsageLimit(reason)
+    selectionCard.content = textOf(reason) || finding?.title || (hunk && summaryOf(hunk.key)) || t('select.noAnswer')
+    selectionCard.diagram = false
+    selectionCard.reading = false
+    selectionCard.canRetry = !isUsageLimit(reason)
+    drawSelection()
     placeSelection()
   }
   function selectionContext(a: SelectionAnswer) {
@@ -1002,11 +961,9 @@ export function mountCursor(host: CursorHost): CursorApi {
     const waiting = t('select.reading')
     a.streamed = undefined
     a.agentId = undefined
-    showAgent()
-    partial.hidden = true
-    meaningText(waiting)
-    meaning.setAttribute('aria-busy', 'true')
-    retry.hidden = true
+    Object.assign(selectionCard, { agent: undefined, notice: undefined, partial: false, content: waiting,
+      diagram: false, reading: true, canRetry: false })
+    drawSelection()
     placeSelection()
     if (!director) void openDirector()
     if (codeOf(director?.reason) === 'cursor.preparing') return
@@ -1038,14 +995,19 @@ export function mountCursor(host: CursorHost): CursorApi {
     if (!finalText) return selectionFallback(a, codeOf(reason)?.startsWith('cli.') || result?.agentId ? reason : codeOf(director?.reason)?.startsWith('cli.') ? director?.reason : undefined)
     a.agentId = result?.agentId
     a.limitNotice = result?.limitNotice
-    showAgent(a.agentId, limitNoticeText(a.limitNotice))
+    selectionCard.agent = a.agentId
+    selectionCard.notice = limitNoticeText(a.limitNotice)
     if (cameUp.has(a) && counting()) count({ agentId: a.agentId ?? 'claude' })
     a.streamed = finalText
     if (text) showMeaning(text)
-    meaning.setAttribute('aria-busy', 'false')
+    selectionCard.reading = false
+    drawSelection()
     placeSelection()
     saveSelection(a, finalText)
-    if (a.saved) retry.hidden = false
+    if (a.saved) {
+      selectionCard.canRetry = true
+      drawSelection()
+    }
   }
   function saveSelection(a: SelectionAnswer, text: string) {
     const { source, event: { sel } } = a

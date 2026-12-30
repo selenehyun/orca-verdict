@@ -14869,7 +14869,20 @@ if (process.argv[5] === 'gh') {
       if (keys.length !== 2 || keys[0] === keys[1]) throw new Error('Retry reused a selection request')
       await shot('selection-retry')
     }
-    await press('.ac-selection summary')
+    const summary = '.ac-selection:not(.ac-question):not([hidden]) summary'
+    await ev(`(() => {
+      const title = document.querySelector('${summary}')
+      title.focus({ preventScroll: true })
+      getSelection().selectAllChildren(title.closest('section').querySelector('[role=status]'))
+    })()`)
+    const selectedText = await ev('getSelection().toString()')
+    const summaryPoint = await rectOf(summary)
+    if (!selectedText || !summaryPoint) throw new Error('The explanation text and its history must be reachable')
+    await mouse('mousePressed', ...summaryPoint)
+    const kept = await ev(`document.activeElement === document.querySelector('${summary}') && getSelection().toString() === ${JSON.stringify(selectedText)}`)
+    await mouse('mouseReleased', ...summaryPoint, 1, 0)
+    if (!kept || !(await ev(`document.querySelector('${summary}').parentElement.open`))) throw new Error('Pressing history must keep focus and the selected explanation text')
+    await ev(`getSelection().removeAllRanges(); document.querySelector('${summary}').blur()`)
     await until("document.querySelector('.ac-selection details').innerText.includes('Ignore negative quantities') && document.querySelector('.ac-selection details').innerText.includes('Quantities below zero count as zero')", 9000)
     console.log('SELECTION history', await ev("document.querySelector('.ac-selection').innerText"))
     if (!(await ev("!!document.querySelector('.ac-answer:not([hidden])')"))) throw new Error('Opening history hid the answer')
@@ -14883,12 +14896,25 @@ if (process.argv[5] === 'gh') {
       await shot('selection-retarget')
     }
     if (process.env.SELECTION_LIVE && !(await ev("window.__log.some(e => e.name === 'cursor.selectionAnswer')"))) throw new Error('The real director did not stream an answer')
+    if (!busy && !process.env.SELECTION_LIVE) await ev(`(() => {
+      const card = document.querySelector('.ac-selection:not(.ac-question):not([hidden])')
+      window.__selectionHost = { card, cursor: card.parentElement, status: card.querySelector('[role=status]') }
+    })()`)
     await key('Escape', 'Escape')
     await shot('selection-closing')
     if (busy) process.exit(0)
     if (!(await ev("document.querySelector('.ac-selection').hidden"))) throw new Error('Esc did not close the selection card')
-    await drag(a, b)
-    await until("!!document.querySelector('.ac-selection:not([hidden])')", 320)
+    if (process.env.SELECTION_LIVE) await drag(a, b)
+    else {
+      await key('h', 'KeyH')
+      await sleep(1000)
+      await drag(a, b, false)
+    }
+    await until("!!document.querySelector('.ac-selection:not(.ac-question):not([hidden])')", 420)
+    if (!process.env.SELECTION_LIVE && !(await ev(`(() => {
+      const { card, cursor, status } = window.__selectionHost
+      return card.checkVisibility() && card.parentElement !== cursor && status === card.querySelector('[role=status]')
+    })()`))) throw new Error('Moving an explanation to the other cursor must keep the card and its status')
     await press('.gh-sel [aria-keyshortcuts="?"]')
     await until("!!document.querySelector('.gh-compose textarea')", 2000)
     await type('이 줄에서 Math.max가 없으면 어떻게 되나요?')
