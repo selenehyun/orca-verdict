@@ -114,7 +114,7 @@ if (behaviorScenario === 'decided') {
   text = JSON.stringify(doc)
 }
 // Two hunks, one note each (old side, new side). With the finding, the second one changes a single line: old 13 and new 10 are one row.
-if (behaviorScenario === 'column') {
+if (behaviorScenario === 'column' || behaviorScenario?.startsWith('title')) {
   const doc = JSON.parse(text)
   const { hunks } = doc.files.find((f) => f.path === 'src/cart.ts')
   hunks.splice(0, 1, { header: '@@ -1,10 +1,7 @@', lines: hunks[0].lines.slice(0, 13) }, { header: '@@ -11,6 +8,7 @@', lines: hunks[0].lines.slice(13) })
@@ -231,13 +231,19 @@ const handlers = {
       { hunk: 'src/cart.ts#0', basis: '  return invented', text: 'Invalid quote' }
     ]
     // A note on the finding's own new line is not shown, so the note that shares its row is the old side's (old 13, new 10).
-    if (behaviorScenario === 'column') checks.splice(0, 2, ...hasFinding ? [
+    if (behaviorScenario === 'column' || behaviorScenario?.startsWith('title')) checks.splice(0, 2, ...hasFinding ? [
       { hunk: 'src/cart.ts#1', basis: "  if (code === 'TEN') return total - 10", text: 'The TEN discount could go negative before, but now stops at zero.', ...ten },
       { hunk: 'src/cart.ts#0', basis: '  // Quantities below zero count as zero.', text: 'Negative quantities used to lower the subtotal, but now count as zero.', ...quantity }
     ] : [
       { hunk: 'src/cart.ts#0', basis: '    sum += item.price * item.qty', text: 'Negative quantities used to lower the subtotal, but now count as zero.', ...quantity },
       { hunk: 'src/cart.ts#1', basis: "  if (code === 'VIP') return total * 0.8", text: 'The VIP code had no discount before, but now takes twenty percent off.', ...vip }
     ])
+    if (behaviorScenario?.startsWith('title')) checks.push({
+      hunk: 'src/text.ts#0', basis: '  return `$${n.toFixed(2).replace(".00", "")}`',
+      text: eng ? 'Whole dollar amounts omit cents.' : '정수 금액에서 센트 표기를 생략해요.',
+      before: eng ? '$10 was shown as $10.00.' : '10달러를 $10.00으로 표시했어요.',
+      after: eng ? '$10 is shown without cents.' : '10달러를 $10으로 표시해요.'
+    })
     if (behaviorScenario === 'ask-twins') checks[1] = { ...checks[0], hunk: 'src/cart.ts#1' }
     const identity = JSON.stringify([url, head, hunks.map(({ hunk, header, lines }) => [hunk, header, lines])])
     const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(identity))

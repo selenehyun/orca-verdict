@@ -8,7 +8,8 @@ import { selectionChanged } from '../src/cursor/interact'
 import { fileAt, hiddenLines, hiddenMoves, onlyForm, turnHidden, turnMoves, whyOnly } from './forms'
 import { linesNote, markTitle, pressMark, sections, selIcon } from './diff'
 import { canComment, headMatches, refused, snapshotHead, startReason, viewed, viewedToggle, waitsFor } from './github'
-import { foldFile, hub, lineCounts, openFileSection, openInOrca, render, review } from './main'
+import { changedPlaces, focusFileBehavior, foldFile, hub, lineCounts, openFileSection, openInOrca, pickedBehavior, render, review } from './main'
+import { FileBehaviorCount } from './file-behavior-count'
 import { Counts } from './panel/panel'
 import { drawSlot } from './review-root'
 import { pictureOf, screensIn, ScreensButton } from './screens'
@@ -60,6 +61,7 @@ function fileHead(r: Review, file: ReviewFile, reason: false | 'automatic' | 'vi
   const picture = pictureOf(r, file)
   const size = typeof picture === 'object' && !picture.same && sizeChange(picture)
   const counts = previewed ? countsOf(file) : lineCounts(file, picture)
+  const behaviorCount = away ? 0 : changedPlaces().filter((p) => p.path === path).length
   return <Fragment key={JSON.stringify([collapsed, snapshotHead, viewed[path]])}>
     <span role="heading" aria-level={2} style={{ display: 'contents' }}><button type="button" className="name" data-anchor={`file-name.${path}`} aria-expanded={!collapsed} onClick={() => {
       foldFile(path, !collapsed)
@@ -74,7 +76,7 @@ function fileHead(r: Review, file: ReviewFile, reason: false | 'automatic' | 'vi
     {hidden ? <button type="button" className="btn forms-turn" data-anchor={`forms.turn.${path}`} title={[whyOnly(file, hidden.of), t(hidden.plus ? 'forms.show' : 'forms.hide')].filter(Boolean).join('. ')} onClick={() => turnHidden(fileAt(path)!)}>{t(!hidden.plus ? 'forms.shown' : only ? 'forms.fileHidden' : 'forms.hidden', { n: hidden.all })}</button>
       : only && <span className="file-status" title={whyOnly(file)}>{t('forms.file')}</span>}
     {!!moves?.all && <button type="button" className="btn forms-turn" data-anchor={`moved.turn.${path}`} title={t(moves.hides ? 'forms.show' : 'forms.hide')} onClick={() => turnMoves(fileAt(path)!)}>{t(!moves.hides ? 'moved.shown' : counts === 'moved' ? 'moved.fileHidden' : 'moved.hidden', { n: moves.all })}</button>}
-    {!away && <><span className={`counts${picture ? ' picture' : ''}${size || picture === 'reading' ? ` sized${status === 'modified' ? ' both' : ''}` : ''}`}><Counts of={counts === 'form' || counts === 'moved' ? { plus: 0, minus: 0 } : counts} />{size && <span className={`size ${size[0] === '+' ? 'plus' : 'minus'}`}>{size}</span>}</span><ScreensButton r={r} path={path} collapsed={collapsed} />{hub.active() && <Viewed path={path} />}</>}
+    {!away && <><span className={`counts${picture ? ' picture' : ''}${size || picture === 'reading' ? ` sized${status === 'modified' ? ' both' : ''}` : ''}`}><Counts of={counts === 'form' || counts === 'moved' ? { plus: 0, minus: 0 } : counts} />{size && <span className={`size ${size[0] === '+' ? 'plus' : 'minus'}`}>{size}</span>}</span><FileBehaviorCount count={behaviorCount} open={!collapsed && !previewed && pickedBehavior?.path === path} activate={() => focusFileBehavior(path)} /><ScreensButton r={r} path={path} collapsed={collapsed} />{hub.active() && <Viewed path={path} />}</>}
     {preview && <FileViewSwitch path={path} {...preview} />}
     <span className="gh-pair btn-group">
       {(hub.active() && !away ? ['comment', 'ask'] as const : ['ask'] as const).map((x) => {

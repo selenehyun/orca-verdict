@@ -1644,6 +1644,68 @@ if (process.argv[5] === 'changed-behavior') {
     assert.equal(await ev("!!document.querySelector('.changed-behavior-row')"), false)
     finish()
   }
+  if (scenario === 'title' || scenario === 'title-scroll') {
+    const cart = '.file[aria-label="src/cart.ts"]'
+    const money = '.file[aria-label="src/text.ts"]'
+    const count = '.behavior-count'
+    const shot = async (name) => writeFileSync(join(OUT, `behavior-title-${name}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
+    const press = async (selector) => {
+      await ev(`document.querySelector(${JSON.stringify(selector)}).focus({ preventScroll: true })`)
+      await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' })
+      await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 })
+    }
+    await key('Escape', 'Escape')
+    assert.equal(await ev(`document.querySelectorAll('${count}').length`), 0, 'no count while the answer waits')
+    await shot('before')
+    // Make the title wrap on a wide Split screen too, as it would with more file metadata.
+    await ev(`(() => {
+      const diff = document.querySelector('main.diff'), file = document.querySelector('${money}')
+      if (innerWidth > 320) file.querySelector('.file-head').style.maxWidth = '286px'
+      diff.style.paddingBottom = '900px'
+      diff.style.overflowAnchor = 'none'
+      diff.scrollTop += file.getBoundingClientRect().top - diff.getBoundingClientRect().top + 12
+    })()`)
+    await wait(`!!document.querySelector('${money} .editor.modified .view-line')`)
+    await sleep(400)
+    const read = () => ev(`(() => {
+      const file = document.querySelector('${money}'), head = file.querySelector('.file-head'), track = file.querySelector('.track')
+      return { height: head.offsetHeight, top: Math.round(track.getBoundingClientRect().top) }
+    })()`)
+    const prior = await read()
+    await ev('window.__finishBehavior()')
+    await wait(present)
+    assert.deepEqual(await ev(`['${cart}', '${money}'].map(file => Number(document.querySelector(file + ' ${count}')?.textContent.match(/\\d+/)?.[0] ?? 0))`), [2, 1])
+    const after = await read()
+    if (process.env.LOC !== 'en') assert.ok(after.height > prior.height, `the title wrapped: ${JSON.stringify({ prior, after })}`)
+    assert.equal(after.top, prior.top, 'the code stays at the same screen position when the title wraps')
+    assert.equal(await ev("document.querySelectorAll('.changed-behavior-row').length"), 3)
+    assert.equal(await ev(`!!document.querySelector('.file[aria-label="src/checkout.ts"] ${count}')`), false)
+    if (scenario === 'title-scroll') finish()
+    await ev(`document.querySelector('${money} .file-head').style.maxWidth = ''; document.querySelector('main.diff').style.overflowAnchor = ''; document.querySelector('main.diff').scrollTop = 0`)
+    await sleep(350)
+    await shot('after')
+    const opened = (file, line) => wait(`document.querySelector('${file} .changed-behavior-box')?.dataset.line === '${line}'`)
+    await press(`${cart} ${count}`)
+    await opened(cart, 6)
+    await sleep(350)
+    await shot('opened')
+    await press(`${cart} ${count}`)
+    await opened(cart, 11)
+    await press(`${cart} ${count}`)
+    await opened(cart, 6)
+    await ev(`document.querySelector('${money} .file-head .name').click()`)
+    await wait(`document.querySelector('${money}').classList.contains('collapsed')`)
+    await ev(`document.querySelector('${money}').scrollIntoView({ block: 'center', behavior: 'instant' })`)
+    await sleep(350)
+    await shot('folded')
+    await press(`${money} ${count}`)
+    await opened(money, 2)
+    await press(`${money} ${count}`)
+    await wait(`!document.querySelector('${money} .changed-behavior-box')`)
+    await ev('window.__behaviorSetting(false)')
+    await wait(`!document.querySelector('${count}')`)
+    finish()
+  }
   await ev('window.__finishBehavior()')
   if (scenario === 'failed' || scenario === 'malformed') {
     await sleep(350)

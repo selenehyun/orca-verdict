@@ -1243,6 +1243,7 @@ export const ja: Catalog = {
   'gh.opened': "新しいタブで開きました。",
   'tabs.aria': "リスト",
   'behavior.title': '変わった動作',
+  'behavior.count': '変わった動作 {n}件',
   'behavior.ask': "この変化についてエージェントに質問",
   'tabs.findings': "{n, plural, =0 {指摘} other {指摘 #}}",
   'tabs.files': "{n, plural, =0 {ファイル} other {ファイル #}}",

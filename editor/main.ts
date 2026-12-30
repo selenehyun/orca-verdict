@@ -792,13 +792,22 @@ export function closeBehavior() {
 }
 export function focusBehavior(place: Behavior, toggle = true) {
   if (!review) return
-  if (sameBehavior(pickedBehavior, place)) {
+  if (sameBehavior(pickedBehavior, place) && !sections.get(place.path)?.host.hidden) {
     if (toggle) closeBehavior()
     return
   }
   showFile(place.path, true, place)
   announce(place.text, 'finding')
   revealTarget({ kind: 'lines', path: place.path, side: place.side, line: place.line, endLine: place.line })
+}
+export function focusFileBehavior(path: string) {
+  const places = changedPlaces().filter((p) => p.path === path)
+  if (!places.length) return
+  const section = sections.get(path)
+  const fromCount = document.activeElement === section?.head.querySelector('.behavior-count')
+  const at = section?.host.hidden ? -1 : places.findIndex((p) => sameBehavior(pickedBehavior, p))
+  focusBehavior(places[(at + 1) % places.length]!, places.length === 1)
+  if (fromCount) section?.head.querySelector<HTMLElement>('.behavior-count')?.focus({ preventScroll: true })
 }
 export function stepFinding(by: 1 | -1) {
   const places = changedPlaces()
@@ -3668,21 +3677,19 @@ cursor = mountCursor({
   // refreshDiff paints its files before its pending flag clears.
   behaviorDiffReady: () => !!review && !diffLoad.busy('diff') &&
     (review.files.every((file) => file.hunks) || !!diffRead && sameReview(review, diffRead) && review.github?.headSha === diffRead.github?.headSha),
-  changedBehavior: (r, checks, reason) => {
+  changedBehavior: (r, checks, reason) => keepReadingScroll(() => {
     if (!review || !r.github?.headSha || !sameReview(r, review) || r.github.headSha !== review.github?.headSha) return
     pickedBehavior = undefined
     behavior = { review: r, checks, reason }
     readingOrder.lift(review)
     render() // also an unsent question to one of them
     refreshBehaviorWidgets() // render leaves the diff alone under a walkthrough
-  },
+  }),
   hideChangedBehavior: () => keepReadingScroll(() => {
     if (!review || !behavior) return
-    const scroll = diffEl.scrollTop
     behavior = pickedBehavior = undefined
     render()
     refreshBehaviorWidgets()
-    diffEl.scrollTop = scroll
   }),
   orderPoint: readingOrder.point,
   orderModeChanged: render,

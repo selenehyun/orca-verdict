@@ -1243,6 +1243,7 @@ export const pt: Catalog = {
   'gh.opened': "Aberto numa nova aba.",
   'tabs.aria': "Lista",
   'behavior.title': 'Comportamento alterado',
+  'behavior.count': 'Comportamentos alterados {n}',
   'behavior.ask': "Pergunte ao agente sobre esta mudança",
   'tabs.findings': "{n, plural, =0 {Apontamentos} other {Apontamentos #}}",
   'tabs.files': "{n, plural, =0 {Arquivos} other {Arquivos #}}",
