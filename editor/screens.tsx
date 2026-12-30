@@ -213,7 +213,8 @@ async function readNow(key: string, visible: boolean, signal: AbortSignal) {
     return
   }
   const { ref, path, github, made, name } = JSON.parse(key) as NonNullable<ReturnType<typeof place>> & { made?: string; name: string }
-  pictures.set(key, { state: 'reading', since: Date.now() })
+  // The count can still use the bytes while the visible image is being decoded.
+  pictures.set(key, { ...was, state: 'reading', since: Date.now() })
   setTimeout(() => { if (pictures.get(key)?.state === 'reading') drawSoon() }, LATE_MS)
   const options = { ...LONG, signal }
   const { data, moves, never }: { data?: string; moves?: true; never?: true } = was ?? await (made ? whole('screens.picture', { key: made, name }, options) : whole('file.picture', { ref, path, ...(github ? { github } : {}) }, options)).catch(() => ({}))
@@ -224,7 +225,11 @@ async function readNow(key: string, visible: boolean, signal: AbortSignal) {
     still.getContext('2d')!.drawImage(img, 0, 0)
     img = await decoded(still.toDataURL())
   }
-  if (signal.aborted) { pictures.delete(key); return }
+  if (signal.aborted) {
+    if (was) pictures.set(key, was)
+    else pictures.delete(key)
+    return
+  }
   const read = data && img?.src !== data ? { data } : {}
   pictures.set(key, img || (data && !visible) ? { state: 'shown', img: img ?? undefined, ...read, moves } : { state: data || never ? 'never' : 'failed', ...read })
   // What shows and what is being compared are the newest: the others go first.
@@ -340,7 +345,10 @@ function releaseMask(pair: string) {
 }
 async function compare(keys: (string | undefined)[], layout: [number, number] | undefined, signal: AbortSignal) {
   if (keys.some((key) => !key) || signal.aborted) return
-  const [a, b] = keys.map((key) => pictures.get(key!))
+  const [a, b] = keys.map((key) => {
+    const got = pictures.get(key!)
+    return got?.state === 'shown' || got?.state === 'reading' ? got : undefined
+  })
   const pair = keys.join()
   const known = compared.get(pair)
   const have = masks.get(pair)
@@ -348,7 +356,7 @@ async function compare(keys: (string | undefined)[], layout: [number, number] | 
   if (known === 'failed' || (known && (!known.n || !layout || failedMasks.has(pair) || (have && want?.every((n, i) => n === have.size[i]))))) return
   const [left, right] = [a && dataOf(a), b && dataOf(b)]
   let result: Compared | 'failed' = known ?? 'failed'
-  if (a?.state === 'shown' && b?.state === 'shown' && left?.startsWith('data:image/') && right?.startsWith('data:image/')) {
+  if (a && b && left?.startsWith('data:image/') && right?.startsWith('data:image/')) {
     if (left === right) result = { n: 0, frames: a.moves || b.moves }
     else {
       // `__name`: what a compiler may put around a function in it.
