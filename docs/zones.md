@@ -178,7 +178,7 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 
 ## Cursor
 
-- **Drawn by:** `editor/cursor/`: layers over the page, placed from `data-anchor` names and Monaco coordinates.
+- **Drawn by:** `editor/cursor/`: layers over the page, placed from `data-anchor` names and Monaco coordinates. The React parts of the answer and selection cards use slots of the review root.
 - **Keys:** `M`, `L`, `Esc`; `Enter` jumps to what the guide points at; on a remark `Tab` opens it, then goes to its quote.
 - **Focus:** it takes none, except the quote of an opened remark and View settings.
 - **Kept:** cursor level in settings.

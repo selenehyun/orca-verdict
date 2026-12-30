@@ -5779,11 +5779,14 @@ if (process.argv[5] === 'drag-explain') {
       const text = plan.sel.text.includes('ZENITH_FINISHED')
         ? context?.includes('includes(event.type)') ? '이벤트 이름 목록으로 처리할 이벤트를 고릅니다.' : '이벤트 이름 목록입니다.'
         : '선택 설명 ' + plan.sel.line
+      const status = () => ${view}?.querySelector('[role=status]')
+      const reading = status()
       await new Promise(resolve => setTimeout(resolve, 200))
       for (const fn of window.__pon['cursor.selectionAnswer'] ?? []) fn({ id: selectionId, text, verdictFrame })
       plan.first = performance.now()
       await new Promise(resolve => setTimeout(resolve, 100))
       plan.done = performance.now()
+      plan.keptStatus = !!reading && reading === status() && status().textContent === text
       return { cues: [{ form: 'label', text }], dropped: [], source: 'director', ms: 300 }
     }
   })()`)
@@ -5812,6 +5815,7 @@ if (process.argv[5] === 'drag-explain') {
     assert.ok(await until(`window.__dragPlans.length > ${count} && window.__dragPlans.at(-1).done && ${bubble}`))
     const plan = await ev('window.__dragPlans.at(-1)')
     console.log(name, 'first text / total (ms)', Math.round(plan.first - plan.at), Math.round(plan.done - plan.at))
+    expect(plan.keptStatus, `${name} keeps the status element while the answer comes in`)
     if (name === '20-line') {
       await shot('20-line')
       expect(plan.sel.text.includes(first) && plan.sel.text.includes(last) &&
@@ -15839,6 +15843,31 @@ if (process.argv[5] === 'gh') {
     assert.ok(await ev(`document.querySelector('.ac-question:not([hidden])').textContent.includes(${JSON.stringify(question)})`))
     assert.ok(await ev(`[...document.querySelectorAll('.ac-question:not([hidden]) button')].some(button => button.textContent.includes('따라가기'))`))
     await shot('selection-question-reopened')
+    if (!process.env.TRACE) {
+      await press('.ac-question-close')
+      await ev(`{
+        const replace = Element.prototype.replaceWith
+        window.__restoreCursorAnswer = () => { Element.prototype.replaceWith = replace }
+        Element.prototype.replaceWith = function (child, ...rest) {
+          if (child instanceof Element && child.matches('p.gh-q')) {
+            window.__cursorAnswerThrew = true
+            throw new Error('fixture: cursor answer failed')
+          }
+          return replace.call(this, child, ...rest)
+        }
+      }`)
+      try {
+        await click(...await rectOf(mark))
+        await until('window.__cursorAnswerThrew')
+        await until("document.querySelector('.ac-question:not([hidden]) .ac-question-close')")
+        assert.deepEqual(logs.filter(line => line.startsWith('EXC ') && line.includes('fixture: cursor answer failed')), [])
+      } finally {
+        await ev('window.__restoreCursorAnswer()')
+      }
+      await press('.ac-question-close')
+      await click(...await rectOf(mark))
+      await until("document.querySelector('.ac-question:not([hidden]) strong')?.textContent === '전체 답변'")
+    }
     console.log('PASS selection question owns its reply, count and saved mark')
     process.exit(0)
   }
