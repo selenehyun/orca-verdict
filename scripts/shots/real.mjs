@@ -15145,28 +15145,35 @@ if (process.argv[5] === 'gh') {
         await scrollTo(selector, words)
         await sleep(500)
         const points = () => Promise.all([at(has, token, false, side), at(has, token, true, side)])
-        let [a, b] = await points()
-        if (!a || !b) {
-          // Center the rendered row, or use its model if Monaco has stopped drawing it.
-          await ev(`import('/vendor/monaco/monaco.js').then(({ editor }) => {
-            const pane = document.querySelector('.diff'), room = pane.getBoundingClientRect()
-            const row = [...pane.querySelectorAll(${JSON.stringify(selector)})].find(e => e.textContent.includes(${JSON.stringify(words)}))
-            let top = row?.getBoundingClientRect().top
-            if (top === undefined) for (const ed of editor.getEditors()) {
-              const track = ed.getDomNode()?.closest('.editor.${side}')?.closest('.track')
-              if (!track) continue
-              const line = ed.getModel()?.findMatches(${JSON.stringify(has)}, false, false, true, null, false)[0]?.range.startLineNumber
-              if (!line) continue
-              top = track.getBoundingClientRect().top + ed.getTopForLineNumber(line)
-              break
-            }
-            if (top !== undefined) pane.scrollBy({ top: top - room.top - pane.clientHeight / 2, behavior: 'instant' })
-          })`)
-          await sleep(500)
-          ;[a, b] = await points()
+        const reveal = async () => {
+          let [a, b] = await points()
+          if (!a || !b) {
+            // Center the rendered row, or use its model if Monaco has stopped drawing it.
+            await ev(`import('/vendor/monaco/monaco.js').then(({ editor }) => {
+              const pane = document.querySelector('.diff'), room = pane.getBoundingClientRect()
+              const row = [...pane.querySelectorAll(${JSON.stringify(selector)})].find(e => e.textContent.includes(${JSON.stringify(words)}))
+              let top = row?.getBoundingClientRect().top
+              if (top === undefined) for (const ed of editor.getEditors()) {
+                const track = ed.getDomNode()?.closest('.editor.${side}')?.closest('.track')
+                if (!track) continue
+                const line = ed.getModel()?.findMatches(${JSON.stringify(has)}, false, false, true, null, false)[0]?.range.startLineNumber
+                if (!line) continue
+                top = track.getBoundingClientRect().top + ed.getTopForLineNumber(line)
+                break
+              }
+              if (top !== undefined) pane.scrollBy({ top: top - room.top - pane.clientHeight / 2, behavior: 'instant' })
+            })`)
+            await sleep(500)
+            ;[a, b] = await points()
+          }
+          assert.ok(a && b, `${has} is on screen`)
+          return [a, b]
         }
-        assert.ok(a && b, `${has} is on screen`)
-        await drag(a, b)
+        const [start] = await reveal()
+        await click(...start)
+        await sleep(300)
+        // Clearing the finding's selection can bring the inline question back above this line.
+        await drag(...await reveal(), false)
         await until("!!document.querySelector('.gh-sel button')")
         await sleep(700)
         const other = side === 'original' ? 'modified' : 'original'
@@ -15819,6 +15826,8 @@ if (process.argv[5] === 'gh') {
     await cdp('Page.reload')
     const mark = `${checkout} .selection-mark-dot[title="${question}"]`
     // The file comment arrives after reload and moves the saved mark down.
+    await until(`document.querySelector('${checkout} .gh-top .gh-thread')?.offsetHeight && document.querySelector('${mark}')?.offsetHeight`)
+    await scrollTo(mark)
     await until(`(async () => {
       const place = () => {
         const card = document.querySelector('${checkout} .gh-top .gh-thread')
