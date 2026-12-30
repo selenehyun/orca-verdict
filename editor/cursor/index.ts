@@ -662,7 +662,10 @@ export function mountCursor(host: CursorHost): CursorApi {
   const details = createRef<HTMLDetailsElement>()
   let question: HTMLButtonElement | null = null
   const questionRef = (el: HTMLButtonElement | null) => { question = el }
-  let selectionCard: SelectionCardState
+  let selectionCard: SelectionCardState = {
+    changed: false, partial: false, content: null, diagram: false, reading: false,
+    canRetry: false, saved: false, hasHistory: false,
+  }
   document.body.append(card)
   const diagramSize = new ResizeObserver(() => placeSelection())
   function drawSelection() {
@@ -673,6 +676,8 @@ export function mountCursor(host: CursorHost): CursorApi {
     if (selectionCard.diagram && meaning.current) diagramSize.observe(meaning.current)
     else diagramSize.disconnect()
   }
+  // The status must already be in the page when the first explanation puts text in it.
+  drawSelection()
   const showMeaning = (text: string, saved?: SelectionExplanation) => {
     selectionCard.partial = !!answer?.event.sel.omitted || ((saved ?? answer?.saved)?.code.length ?? 0) > MAX_EXPLAIN_SELECTION
     selectionCard.diagram = hasMermaidFence(text)
@@ -769,7 +774,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     card.hidden = true
     host.overlaysChanged()
     diagramSize.disconnect()
-    if (selectionCard?.diagram) {
+    if (selectionCard.content != null) {
       selectionCard.diagram = false
       selectionCard.content = null
       drawSelection()
@@ -881,10 +886,10 @@ export function mountCursor(host: CursorHost): CursorApi {
     const ref = old ? mergeBase || (base ? head : '') : r?.repo?.readAt && !r.repo.headSha && !r.github ? '' : head
     void tab('cursor.selectionTrace', { path: old ? f?.previousPath ?? sel.path : sel.path, side: sel.side, line: sel.line, endLine: sel.endLine ?? sel.line, ref, ...(base ? { base } : {}) }, { timeoutMs: 9000 })
       .then((found) => { if (answer === a) showHistory(found) })
-      .catch(() => { if (answer === a) showHistory({ commits: [], decisions: [], notes: [] }) })
+      .catch(() => { if (answer === a) showHistory() })
   }
-  function showHistory(found: SelectionTrace) {
-    selectionCard.trace = found
+  function showHistory(found?: SelectionTrace | null) {
+    selectionCard.trace = found ?? { commits: [], decisions: [], notes: [] }
     drawSelection()
     placeSelection()
   }
