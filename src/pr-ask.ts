@@ -9,9 +9,9 @@ import { CodexProcess } from './agents'
 import { cliArgs, CliProcess } from './director'
 import { cliProblem, EXPLAIN_MODEL } from './explainer'
 import { ghExec, githubCom } from './github'
-import { coded, codeOf, LANGUAGE_NAME, locale } from './i18n'
+import { coded, codeOf, LANGUAGE_NAME, locale, t } from './i18n'
 import { applied, atFirst, FIELDS, MOST, MOST_ASKED, MOST_FILTERS, PEOPLE, savedFilters, validTerms, wordsOf } from './pr-filters'
-import { applyOrder, DATE_SORTS, savedOrders, validSort, type MadeOrder, type OrderChange } from './pr-sort'
+import { applyOrder, DATE_SORTS, MAX_ORDERS, orderIssue, savedOrders, SORTS, validSort, type MadeOrder, type OrderChange } from './pr-sort'
 
 const ASK_MS = 60_000
 const MOST_CHANGES = 20
@@ -50,6 +50,7 @@ const SYSTEM = `You change the filters and saved sort orders of a list of GitHub
 
 For sorting, return one order operation and any filter changes together. Use order.do = "add" with a short name in the request language and a sort value to save a new order, even if that criterion is already a built-in choice. A new order never overwrites one. Use "change" with the saved order id and only the new name and/or sort when the person corrects an existing order, and "delete" with its id to remove it. An explicit correction with no name refers to the selected saved order if there is one. When no order changes, omit order or return { "do": "none" }.
 Valid sort values: updated-desc (latest activity first), updated-asc (least recent activity first), created-asc (oldest opened first), created-desc (newest opened first). Interpret "waiting longest" as updated-asc unless the person specifies some other event. Review-request priority, the time a review was requested, and sorting by multiple criteria are unavailable. A request for any unsupported sort must return an explanation with no changes to orders or filters. Never turn a sorting request into a filter.
+There can be at most ${MAX_ORDERS} saved orders. Give each a distinct name that is also different from the three built-in names below. If the person explicitly requests a name already in use or asks to add past the limit, explain what they can change and apply nothing.
 
 A filter has terms, and all of them must hold. Two groups:
 - "show": which PRs the list has. A PR is listed when ANY filter of this group that is on matches. Each show filter sees open PRs unless it asks about a state or a merge/close date. With none on, every open PR is listed unless a narrow filter expressly asks about a state or merge/close date.
@@ -85,6 +86,7 @@ const promptOf = (text: string, filters: PrFilter[], orders: MadeOrder[], select
   `The person's filters, in order:\n${JSON.stringify(filters.map(shown))}`,
   `The built-in filters as they were at first:\n${JSON.stringify(atFirst())}`,
   `Saved sort orders and the selected id:\n${JSON.stringify({ orders, selected })}`,
+  `Built-in sort names: ${JSON.stringify(SORTS.map(sort => t(`prs.sort.${sort}`)))}`,
   `The language of their screen, for a request that is in none: ${language}`,
   `Their request:\n${text}`
 ].join('\n\n')
@@ -213,6 +215,8 @@ export function askRequests(orca: OrcaWorkerApi, io = {
           const nextSort = sort ?? existing?.sort
           if (nextName && validSort(nextSort)) order = { id: nextId, order: { id: nextId, name: nextName, sort: nextSort } }
         }
+        const issue = order?.order && orderIssue(orders, order.order)
+        if (issue) throw new Error(coded(issue, issue === 'prs.sortLimit' ? { count: MAX_ORDERS } : {}))
         if (!order || !applyOrder(orders, order)) throw new Error(coded('prs.askUnusable'))
       }
       const raw = (answer as { changes?: unknown } | null)?.changes

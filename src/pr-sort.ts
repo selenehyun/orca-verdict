@@ -1,4 +1,5 @@
 import { MOST, wordsOf } from './pr-filters'
+import { t } from './i18n'
 
 export const SORTS = ['updated-desc', 'updated-asc', 'created-asc'] as const
 export const DATE_SORTS = [...SORTS, 'created-desc'] as const
@@ -6,7 +7,7 @@ export type PrSort = (typeof DATE_SORTS)[number]
 export type MadeOrder = { id: string; name: string; sort: PrSort }
 export type Orders = { selected: string; made: MadeOrder[] }
 export type OrderChange = { id: string; order: MadeOrder | null }
-const MAX_ORDERS = 20
+export const MAX_ORDERS = 20
 
 export function validSort(sort: unknown): sort is PrSort {
   return DATE_SORTS.some(value => value === sort)
@@ -34,12 +35,17 @@ export function savedOrders(value: unknown): Orders {
   return { selected: selected && (validSort(selected) || made.some(order => order.id === selected)) ? selected : 'updated-desc', made }
 }
 
+export function orderIssue(before: Orders, order: MadeOrder) {
+  const name = order.name.toLowerCase()
+  if (SORTS.some(sort => t(`prs.sort.${sort}`).toLowerCase() === name) ||
+    before.made.some(entry => entry.id !== order.id && entry.name.toLowerCase() === name)) return 'prs.sortNameTaken'
+  if (before.made.length >= MAX_ORDERS && !before.made.some(entry => entry.id === order.id)) return 'prs.sortLimit'
+}
+
 export function applyOrder(before: Orders, { id, order }: OrderChange): Orders | null {
   const index = before.made.findIndex(entry => entry.id === id)
   if (!order && index < 0) return null
-  if (order && (!validOrder(order) || order.id !== id ||
-      (index < 0 && before.made.length >= MAX_ORDERS) ||
-      before.made.some(entry => entry.id !== id && entry.name === order.name))) return null
+  if (order && (!validOrder(order) || order.id !== id || orderIssue(before, order))) return null
   const made = [...before.made]
   if (index < 0) made.push(order!)
   else made.splice(index, 1, ...(order ? [order] : []))

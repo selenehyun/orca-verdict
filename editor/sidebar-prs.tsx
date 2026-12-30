@@ -1,6 +1,6 @@
 import { atom, Badge, Box, Button, Callout, Checkbox, Collapsible, EmptyState, env, Heading, IconButton, Image, Input, List, ListItem, on, plugin, read, RelativeTime, Row, Select, Separator, set, settings, Skeleton, Spinner, Stack, storage, Text, update, type Atom, type JsonValue, type OrcaNode, type PanelContext } from 'orca'
 import { applied, atFirst, builtIns, MOST, MOST_ASKED, savedFilters, searchOf, setOf, undone, wordsOf } from '../src/pr-filters'
-import { applyOrder, savedOrders, SORTS, sortedListKey, sortOf, validSort, type OrderChange, type Orders } from '../src/pr-sort'
+import { applyOrder, orderIssue, savedOrders, SORTS, sortedListKey, sortOf, validSort, type OrderChange, type Orders } from '../src/pr-sort'
 import { hiddenRepos, IN_PROGRESS_SETTING, inProgressLabels, rehide, withoutMerged } from '../src/pr-labels'
 import { combineHits, currentSearch, localHits, searchInput } from '../src/pr-search'
 import { codeOf, setLocale, t, text } from '../src/i18n'
@@ -27,6 +27,7 @@ const sorting = savedChoice('prs.sort', lastSort, savedOrders, (now, before) => 
 })
 const ordersNow = () => sorting.value() ?? savedOrders(null)
 const sortNow = () => sortOf(ordersNow())
+const editOrders = (edit: (saved: Orders) => Orders) => sorting.press(edit(ordersNow()), edit)
 /** The filter being edited and what is typed so far: a field left alone follows the filter. Kept while the list of filters is closed. */
 const editing = atom<{ id: string; name?: string; description?: string } | null>(null)
 /** What the person writes to change the filters. */
@@ -580,27 +581,31 @@ function undo() {
   const last = read(undoable)
   if (!last) return
   set(undoable, null)
-  const orders = ordersNow()
   const change = last.order
-  let restored: Orders | undefined
-  if (change && JSON.stringify(orders.made.find(order => order.id === change.id)) ===
-    JSON.stringify(change.after.made.find(order => order.id === change.id))) {
+  const restore = change && ((orders: Orders) => {
+    if (JSON.stringify(orders.made.find(order => order.id === change.id)) !==
+      JSON.stringify(change.after.made.find(order => order.id === change.id))) return orders
     const order = change.before.made.find(order => order.id === change.id) ?? null
     const rolledBack = applyOrder(orders, { id: change.id, order })
-    if (rolledBack) restored = { ...rolledBack, selected: orders.selected === change.after.selected ? change.before.selected :
+    if (!rolledBack) return orders
+    if (order && !change.after.made.some(entry => entry.id === change.id)) {
+      rolledBack.made.pop()
+      rolledBack.made.splice(change.before.made.indexOf(order), 0, order)
+    }
+    return { ...rolledBack, selected: orders.selected === change.after.selected ? change.before.selected :
       orders.selected === change.id && !order ? 'updated-desc' : orders.selected }
-  }
-  applyChoices(all => undone(all, last.before, last.after), restored)
+  })
+  applyChoices(all => undone(all, last.before, last.after), restore)
 }
 
-function applyChoices(edit: (all: PrFilter[]) => PrFilter[], orders?: Orders) {
+function applyChoices(edit: (all: PrFilter[]) => PrFilter[], orders?: (saved: Orders) => Orders) {
   const before = filters.value() ?? []
   const after = edit(before)
   const oldKey = keyNow()
   applyingChoices = !!orders
   try {
     if (JSON.stringify(before) !== JSON.stringify(after)) editFilters(edit)
-    if (orders) sorting.press(orders)
+    if (orders) editOrders(orders)
   } finally { applyingChoices = false }
   if (orders) {
     if (oldKey !== keyNow()) changeList(keyNow(), oldKey, before)
@@ -610,7 +615,7 @@ function applyChoices(edit: (all: PrFilter[]) => PrFilter[], orders?: Orders) {
 
 function orderChanged(change: OrderChange, before: Orders, after: Orders) {
   const line = change.order ? t('prs.sortApplied', { name: change.order.name, criterion: t(`prs.sort.${change.order.sort}`) }) :
-    t('prs.deleted', { name: before.made.find(order => order.id === change.id)?.name ?? '' })
+    t('prs.sortDeleted', { name: before.made.find(order => order.id === change.id)?.name ?? '' })
   return { id: change.id, before, after, line }
 }
 
@@ -625,7 +630,12 @@ function editMadeOrder(id: string, name?: string) {
   const all = filters.value() ?? []
   set(undoable, { before: all, after: all, order: orderChanged({ id, order }, before, after) })
   set(editing, null)
-  sorting.press(after)
+  editOrders(saved => {
+    const existing = saved.made.find(entry => entry.id === id)
+    if (!existing) return saved
+    const updated = applyOrder(saved, { id, order: name === undefined ? null : { ...existing, name } })
+    return updated && name !== undefined ? { ...updated, selected: saved.selected } : updated ?? saved
+  })
 }
 
 /** Hands the words to the agent. Valid filter and order changes take effect together. */
@@ -651,7 +661,7 @@ async function ask() {
   const after = changes && applied(before, changes)
   const order = answer.ok && 'changes' in answer.value ? answer.value.order : undefined
   const oldOrders = ordersNow()
-  const newOrders = order && JSON.stringify(oldOrders) === JSON.stringify(sentOrders) ? applyOrder(oldOrders, order) : null
+  const newOrders = order && JSON.stringify(oldOrders.made) === JSON.stringify(sentOrders.made) ? applyOrder(oldOrders, order) : null
   if (!after || (order && !newOrders) || (!newOrders && !changesIn(before, after).length)) {
     // The words stay in the box, and so does the Undo of the change before.
     set(asking, { text: words, problem: !answer.ok ? answer.error : 'refusal' in answer.value ? answer.value.refusal : t(order ? 'prs.askSortStale' : after ? 'prs.askNothing' : 'prs.askStale') })
@@ -660,7 +670,7 @@ async function ask() {
   set(asking, null)
   if (read(wish).trim() === words) set(wish, '')
   set(undoable, { before, after, text: words, ...(order && newOrders && { order: orderChanged(order, oldOrders, newOrders) }) })
-  applyChoices(all => applied(all, changes) ?? all, newOrders ?? undefined)
+  applyChoices(all => applied(all, changes) ?? all, order && newOrders ? saved => applyOrder(saved, order) ?? saved : undefined)
 }
 
 /** A choice kept in storage, with a copy in `last` for the first draw. `parse` gives the default for anything not saved. */
@@ -710,7 +720,7 @@ function savedChoice<T extends JsonValue>(key: string, last: Atom<T | null>, par
     key,
     load,
     value: () => read(shown),
-    start: () => { known = false; edits = []; saves = { running: 0 }; set(shown, read(last)) },
+    start: () => { known = false; edits = []; saves = { running: 0 }; const copy = read(last); set(shown, copy === null ? null : parse(copy)) },
     /** `strict`: the copy alone does not count either. */
     settle: (strict = false) => { if (read(shown) === null || (strict && !known && !edits.length)) set(shown, parse(undefined)) },
     /** `edit` makes the same change to what is saved, for a choice that must not replace one still unread. */
@@ -1136,7 +1146,7 @@ function filterList(value: PrRead) {
   if (editedOrder) {
     const name = typed.name ?? editedOrder.name
     const clean = wordsOf({ name }).name
-    const invalid = !clean || made.some(order => order.id !== editedOrder.id && order.name === clean)
+    const invalid = !clean || !!orderIssue(ordersNow(), { ...editedOrder, name: clean })
     const save = () => { if (!invalid) editMadeOrder(editedOrder.id, clean) }
     return <Stack gap="xs">
       <Text size="xs" muted>{t('prs.editing', { name: editedOrder.name })}</Text>
@@ -1424,8 +1434,7 @@ export default function Sidebar() {
       options={[...SORTS.map(value => ({ value, label: t(`prs.sort.${value}`) })),
         ...ordersNow().made.map(({ id, name }) => ({ value: id, label: name }))]}
       onChange={selected => {
-        const now = ordersNow()
-        if (validSort(selected) || now.made.some(({ id }) => id === selected)) sorting.press({ ...now, selected })
+        editOrders(saved => validSort(selected) || saved.made.some(({ id }) => id === selected) ? { ...saved, selected } : saved)
       }} />}
     {read(choosing) && filterList(value)}
     {shown && (query && displayed ? searchContent(value, displayed) : content(list, value))}

@@ -79,6 +79,18 @@ test('a checked date order can accompany a filter, and a bad order refuses both'
       } else assert.equal(result.ok, false)
     } finally { worker.deactivate() }
   }
+  for (const [name, orders, issue] of [
+    ['Least recently updated', [], 'prs.sortNameTaken'],
+    ['Waiting', [{ id: 'order-prior', name: 'waiting', sort: 'updated-asc' }], 'prs.sortNameTaken'],
+    ['Waiting', Array.from({ length: 20 }, (_, i) => ({ id: `order-${i}`, name: `Sort ${i}`, sort: 'updated-asc' as const })), 'prs.sortLimit']
+  ] as const) {
+    const { worker } = await asking({ changes: [filter], order: { do: 'add', name, sort: 'updated-asc' }, refusal: '' })
+    try {
+      const result = await worker.request('prs.ask', { text: 'Save this order', filters, orders: [...orders] })
+      assert.equal(result.ok, false)
+      if (!result.ok) assert.match(result.error, new RegExp(issue))
+    } finally { worker.deactivate() }
+  }
 })
 
 test('a refusal is passed on and changes nothing, also beside changes, and an unusable answer says so', async () => {

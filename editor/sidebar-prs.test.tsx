@@ -1228,7 +1228,12 @@ const says = (text: string | RegExp) => ({ type: 'Text', text })
 
 test('words add two selectable orders and Undo keeps the older one', async () => {
   const select = { type: 'Select', label: 'Sort' }
+  const sorts: (string | undefined)[] = []
   const { host } = countedHost({ requests: {
+    'prs.read': input => {
+      sorts.push(input.sort)
+      return sortedAnswer(input, [partProject('a/one', 1)])
+    },
     'prs.ask': ({ text }) => {
       const first = text === 'Waiting longest first'
       const id = first ? 'order-waiting' : 'order-opened'
@@ -1244,9 +1249,11 @@ test('words add two selectable orders and Undo keeps the older one', async () =>
     await view.type(box, 'Waiting longest first')
     await view.press(button(/^Send$/))
     assert.equal(view.valueOf(select), 'order-waiting')
+    assert.equal(sorts.at(-1), 'updated-asc')
     await view.type(box, 'Oldest opened; include work in progress')
     await view.press(button(/^Send$/))
     assert.equal(view.valueOf(select), 'order-opened')
+    assert.equal(sorts.at(-1), 'created-asc')
     assert.equal(view.find(button(/^Hide work/))?.props.variant, 'outline')
     await view.press(button(/^Undo$/))
     assert.equal(view.valueOf(select), 'order-waiting')
@@ -3076,4 +3083,72 @@ test('sort selection reaches the worker and only the newest answer replaces the 
     for (const read of reads) read.answer([])
     await view.unmount()
   }
+})
+
+const savedPair = [
+  { id: 'order-a', name: 'Alpha', sort: 'updated-asc' },
+  { id: 'order-b', name: 'Beta', sort: 'created-asc' }
+]
+
+test('a sort cached by the previous version draws and reaches the worker', async () => {
+  const sorts: (string | undefined)[] = []
+  const host = mockHost({ storage: { 'prs.sort': 'updated-asc' }, requests: {
+    ...listRequests, 'prs.read': input => {
+      sorts.push(input.sort)
+      return sortedAnswer(input, [partProject('a/one', 1)])
+    }
+  } })
+  const view = await mount(sidebar, { host, locale: 'en', persisted: { plugin: { 'prs.lastSort': 'updated-asc' } } })
+  try {
+    assert.deepEqual(view.errors, [])
+    assert.deepEqual(sorts, ['updated-asc'])
+    assert.deepEqual(shownRows(), ['a/one row 1'])
+  } finally { await view.unmount() }
+})
+
+test('selecting before saved orders arrive preserves the unseen orders', async () => {
+  const held = gate()
+  let value: unknown = { selected: 'order-a', made: savedPair }
+  const { host } = countedHost({ results: {
+    'storage.get': async ({ key }: { key: string }) => {
+      if (key !== 'prs.sort') return { value: null }
+      await held.wait
+      return { value }
+    },
+    'storage.set': ({ key, value: saved }: { key: string; value: unknown }) => {
+      if (key === 'prs.sort') value = saved
+      return { ok: true }
+    }
+  } })
+  const { firstFrame, mounting, change } = mountPending(host, { 'prs.lastSort': { selected: 'order-a', made: savedPair.slice(0, 1) } })
+  try {
+    await firstFrame
+    change('Select', 'created-asc', 'Sort')
+    held.open()
+    await (await mounting).settled()
+    assert.deepEqual(value, { selected: 'created-asc', made: savedPair })
+  } finally {
+    held.open()
+    await (await mounting).unmount()
+  }
+})
+
+test('deleting an active order says what was removed in Korean and Undo restores its place', async () => {
+  const reads: (string | undefined)[] = []
+  const { host } = countedHost({ storage: { 'prs.sort': { selected: 'order-a', made: savedPair } }, requests: {
+    'prs.read': input => {
+      reads.push(input.sort)
+      return sortedAnswer(input, [partProject('a/one', 1)])
+    }
+  } })
+  const view = await mount(sidebar, { host, locale: 'ko' })
+  try {
+    await view.press({ type: 'IconButton', label: '필터' })
+    await view.press({ type: 'IconButton', label: /Alpha/ })
+    await view.press(button(/^정렬 삭제$/))
+    assert.ok(view.find(says(/Alpha.*정렬을 삭제했어요/)))
+    await view.press(button(/^실행 취소|되돌리기$/))
+    assert.deepEqual(await storage.get('prs.sort'), { selected: 'order-a', made: savedPair })
+    assert.deepEqual(reads, ['updated-asc', undefined])
+  } finally { await view.unmount() }
 })
