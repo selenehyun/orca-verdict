@@ -89,3 +89,28 @@ test("a restart after opening Get Started still grants the first guide", async (
   assert.equal((await restarted.claim(true)).accepted, true)
   assert.equal((await restarted.state())?.legacy, false)
 })
+
+test('feature uses and claims on different tabs preserve every ID in the same record', async () => {
+  const one = queue({ guides: { mapSeen: true, firstSeen: true, legacy: false, seen: ['future'] } })
+  const results = await Promise.all([
+    one.claim(false, 'moved'), one.used(false, 'gap'), one.used(false, 'definition'), one.claim(false, 'pending')
+  ])
+  assert.deepEqual(results.map(({ accepted }) => accepted), [true, true, true, false])
+  assert.deepEqual((await one.state())?.seen, ['future', 'moved', 'gap', 'definition'])
+  const restarted = queue(Object.fromEntries(one.data), { day: 31 })
+  for (const id of ['moved', 'gap', 'definition'] as const) assert.equal((await restarted.claim(false, id)).accepted, false)
+  assert.equal((await restarted.claim(false, 'pending')).accepted, true)
+})
+
+test('old users miss only the pending comment card, and malformed seen lists are empty', async () => {
+  const old = queue({ 'cursor.tutorial': 'done' })
+  assert.equal((await old.claim(false, 'pending')).accepted, false)
+  assert.equal((await old.claim(false, 'definition')).accepted, true)
+  const malformed = queue({ guides: { mapSeen: true, firstSeen: true, legacy: false, seen: ['moved', 1] } })
+  assert.equal((await malformed.claim(false, 'moved')).accepted, true)
+  assert.deepEqual((await malformed.state())?.seen, ['moved'])
+  const first = queue({ guides: { mapSeen: false, firstSeen: false, legacy: false } })
+  assert.equal((await first.claim(false, 'gap')).accepted, false)
+  assert.equal((await first.used(false, 'gap')).accepted, true)
+  assert.equal((await first.claim(true)).accepted, true)
+})

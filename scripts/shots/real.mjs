@@ -853,6 +853,10 @@ if (['large-open', 'review-slots'].includes(process.argv[5])) {
   }` })
 }
 if (process.argv[5] === 'margin') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `sessionStorage.setItem('review-document', ${JSON.stringify((await import('./margin-scene.mjs')).seed())})` })
+if (process.argv[5] === 'feature-guide' || process.argv[6] === 'line-end-guide') {
+  await cdp('Page.addScriptToEvaluateOnNewDocument', { source: (await import('./feature-guide-scene.mjs')).seed })
+  if (process.argv[6] === 'gap') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: (await import('./gaps-scene.mjs')).seed(false, false) })
+}
 if (process.argv[5] === 'gaps') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: (await import('./gaps-scene.mjs')).seed(!!process.env.GH, process.argv[6] === 'late') })
 if (process.argv[5] === 'reading-place') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `sessionStorage.setItem('review-document', ${JSON.stringify((await import('./reading-place-scene.mjs')).seed(process.argv[6]))})` })
 if (process.argv[5] === 'comment-return') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `sessionStorage.setItem('review-document', ${JSON.stringify((await import('./comment-return-scene.mjs')).seed(mode, process.argv[6]))})` })
@@ -1088,6 +1092,10 @@ if (process.argv[5] === 'moved') {
 }
 if (process.argv[5] === 'markup') {
   await (await import('./markup-scene.mjs')).scene({ ev, cdp, sleep, OUT, logs, name: process.env.THEME ?? 'dark' })
+  process.exit(0)
+}
+if (process.argv[5] === 'feature-guide') {
+  await (await import('./feature-guide-scene.mjs')).scene({ ev, cdp, click, drag, mouse, key, sleep, MOD, OUT, logs, kind: process.argv[6] })
   process.exit(0)
 }
 if (process.argv[5] === 'gaps') {
@@ -1621,6 +1629,298 @@ if (process.argv[5] === 'changed-behavior') {
   assert.equal(await ev(present), false)
   const position = () => ev("document.querySelector('main.diff').scrollTop")
   const scroll = await position()
+  const space = (where, label) => ev(`(() => {
+      const line = ${where};
+      if (!line) return null;
+      const range = document.createRange();
+      range.selectNodeContents(line);
+      const code = [...range.getClientRects()].at(-1).right;
+      const clip = line.closest('.monaco-editor').querySelector('.editor-scrollable').getBoundingClientRect().right;
+      const button = document.createElement('button');
+      button.className = 'changed-behavior-inline';
+      const span = document.createElement('span');
+      span.textContent = ${label};
+      button.append(span);
+      Object.assign(button.style, { position: 'fixed', visibility: 'hidden' });
+      document.body.append(button);
+      const need = button.getBoundingClientRect().width + 8;
+      button.remove();
+      return { room: clip - code, need };
+    })()`)
+  if (scenario.startsWith('line-end')) {
+    const deleted = scenario === 'line-end-delete'
+    const width = Number(process.env.W ?? 1200)
+    const side = deleted ? 'old' : 'new'
+    const line = deleted ? 6 : 10
+    const row = `.behavior-under[data-side="${side}"][data-line="${line}"]`
+    const inline = `.changed-behavior-inline[data-side="${side}"][data-line="${line}"]`
+    const shot = async (name) => writeFileSync(join(OUT, `line-end-${name}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
+    const visible = (selector) => `!![...document.querySelectorAll(${JSON.stringify(selector)})].find(el => el.checkVisibility({ visibilityProperty: true }) && el.getBoundingClientRect().width > 0)`
+    await key('Escape', 'Escape')
+    const scroller = "document.querySelector('main.diff')"
+    await ev(`${scroller}.scrollTop = 0`)
+    await sleep(250)
+    await shot('before')
+    const code = '[aria-label="src/cart.ts"] .editor.modified .view-line'
+    const find = (selector, text, exact = false) => `[...document.querySelectorAll(${JSON.stringify(selector)})].find(el => el.textContent.replaceAll('\u00a0', ' ').trim().${exact ? 'endsWith' : 'includes'}(${JSON.stringify(text)}))`
+    const longer = find(code, 'MINIMUM_TOTAL_FOR_THE_ORDER')
+    const reading = find(code, ['line-end-below', 'line-end-down'].includes(scenario) ? 'Round the total' : 'return total', scenario === 'line-end-preceding')
+    const delta = (edge) => ev(`${longer}.getBoundingClientRect().${edge} - ${scroller}.getBoundingClientRect().top`)
+    const y = async () => {
+      const top = await ev(`${reading}?.getBoundingClientRect().top`)
+      assert.equal(typeof top, 'number', 'the reading anchor exists')
+      return top
+    }
+    const removed = find(`[aria-label="src/cart.ts"] .editor.${mode === 'split' ? 'original' : 'modified .line-delete'} .view-line`, 'The old calculation')
+    const end = find(code, '10)', true)
+    if (scenario === 'line-end-key') {
+      const { room, need } = await space(end, "'Changed behavior'")
+      await cdp('Emulation.setDeviceMetricsOverride', { width: Math.round(width - room + need / 2), height: 910, deviceScaleFactor: 1, mobile: false })
+      await sleep(250)
+    }
+    const late = ['line-end-preceding', 'line-end-below'].includes(scenario)
+    if (late) {
+      const progress = scenario === 'line-end-below'
+        ? await ev(`${reading}.getBoundingClientRect().top - ${scroller}.getBoundingClientRect().top - 20`)
+        : await delta('bottom') + 1
+      await ev(`${scroller}.scrollTop += ${progress}`)
+      await sleep(250)
+    }
+    const prior = late || scenario === 'line-end-down' ? await y() : undefined
+    await ev('window.__finishBehavior()')
+    await wait(present)
+    await sleep(250)
+    if (scenario === 'line-end-below') {
+      assert.ok(prior >= await ev(`${scroller}.getBoundingClientRect().top`), 'the anchor is below the top of the same file')
+      await wait(`!!document.querySelector('${row}')`)
+      assert.equal(await y(), prior, 'late answer leaves the lower part of the same file in place')
+      finish()
+    }
+    assert.equal(await ev(`!!document.querySelector('${row}')`), false, 'a row whose line is being read is deferred')
+    if (prior !== undefined) assert.equal(await y(), prior, 'late answer leaves the code on screen in place')
+    if (scenario === 'line-end-preceding') finish()
+    if (scenario === 'line-end-down') {
+      for (let i = 0; i < 40 && !await ev(`!!document.querySelector('${row}')`); i++) {
+        const prior = await y()
+        await ev(`${scroller}.dispatchEvent(new WheelEvent('wheel')); ${scroller}.scrollTop += 16`)
+        await sleep(80)
+        assert.equal(await y(), prior - 16, 'reading down moves code only by the amount scrolled')
+      }
+      assert.ok(await ev(`!!document.querySelector('${row}')`), 'the deferred row entered after scrolling past it')
+      finish()
+    }
+    const label = `document.querySelector('[aria-label="src/cart.ts"] .behavior-count').textContent.trim().split(/\\s+\\d/)[0]`
+    const available = await space(deleted ? removed : end, deleted && mode === 'unified' ? `'−L6 · ' + (${label})` : label)
+    if (available === null) throw new Error('The line used to measure remaining space is missing')
+    const thin = available.room < available.need
+    console.log('LINE END room', available, thin)
+    if (scenario === 'line-end-cursor') {
+      const name = '.changed-behavior-inline[data-side="new"][data-line="4"]'
+      await wait(visible(name))
+      const [x, end, y] = await ev(`(() => {
+        const range = document.createRange();
+        range.selectNodeContents(${find(code, 'export function subtotal')});
+        const line = range.getBoundingClientRect();
+        const target = document.querySelector('${name}').getBoundingClientRect();
+        const style = document.createElement('style');
+        style.textContent = '.ac.ac-answer { transform: translate(' + target.x + 'px,' + target.y + 'px) !important; }';
+        document.head.append(style);
+        return [line.left + 20, line.left + 65, line.top + line.height / 2];
+      })()`)
+      await drag([x, y], [end, y])
+      await wait(visible('.ac.ac-answer'))
+      await sleep(300)
+      assert.equal(await ev(visible(name)), false, 'the cursor label takes precedence over the name')
+      await key('Escape', 'Escape')
+      await wait(visible(name))
+      finish()
+    }
+    if (scenario === 'line-end-tools') {
+      const name = '.changed-behavior-inline[data-side="new"][data-line="4"]'
+      await wait(visible(name))
+      const [x, end, y] = await ev(`(() => {
+        const range = document.createRange();
+        range.selectNodeContents(${find(code, 'below zero count')});
+        const bounds = range.getBoundingClientRect();
+        return [bounds.left + 20, bounds.right - 2, bounds.top + bounds.height / 2];
+      })()`)
+      await drag([x, y], [end, y])
+      await wait(visible('.gh-sel button'))
+      await sleep(150)
+      assert.equal(await ev(visible(name)), false, 'selection tools take precedence over the name')
+      await click(x, y)
+      await wait(visible(name))
+      finish()
+    }
+    if (scenario === 'line-end-key') assert.ok(thin, 'only the shortened open label would fit')
+    await shot('answered')
+    if (thin) {
+      // A resize that still leaves the line on screen must not release a held row.
+      const currentWidth = await ev('innerWidth')
+      await cdp('Emulation.setDeviceMetricsOverride', { width: currentWidth + 4, height: 910, deviceScaleFactor: 1, mobile: false })
+      await sleep(300)
+      assert.equal(await ev(`!!document.querySelector('${row}')`), false, 'resizing does not release a visible row')
+      await ev("document.querySelector('main.diff').scrollTop = 1800")
+      await wait(`!!document.querySelector('${row}')`)
+      await ev("document.querySelector('main.diff').scrollTop = 0")
+      await wait(visible(row))
+      assert.equal(await ev(visible(inline)), false)
+      assert.equal(await ev(`document.querySelector('${row}').offsetHeight`), 16)
+      if (deleted && mode === 'unified') {
+        const aligned = await ev(`(() => {
+          const code = ${removed};
+          const number = [...document.querySelectorAll('[aria-label="src/cart.ts"] .editor.original .line-numbers')].find(el => el.textContent.trim() === '6');
+          const block = code?.closest('.line-delete');
+          const row = document.querySelector('${row}');
+          return block && number && [number.getBoundingClientRect().top - code.getBoundingClientRect().top, row.getBoundingClientRect().top >= block.getBoundingClientRect().bottom];
+        })()`)
+        assert.deepEqual(aligned, [0, true], 'the old number aligns with its code and the thin row sits below the deletion')
+      }
+    } else await wait(visible(inline))
+    if (scenario === 'line-end-guide') {
+      const name = '.changed-behavior-inline[data-line="4"]'
+      assert.ok(thin, 'the guide fixture has a thin row')
+      await wait(visible(name))
+      const before = await y()
+      // Put the real guide over both controls independently of the platform's title and code font.
+      await ev(`(() => {
+        const name = document.querySelector('${name}').getBoundingClientRect();
+        const row = document.querySelector('${row}').getBoundingClientRect();
+        const style = document.createElement('style');
+        style.id = 'guide-test-position';
+        style.textContent = '.feature-guide { left: ' + name.x + 'px !important; top: ' + name.y + 'px !important; min-height: ' + (row.bottom - name.y + 8) + 'px; }';
+        document.head.append(style);
+      })()`)
+      await key('h', 'KeyH')
+      await wait(visible('.feature-guide'))
+      await sleep(200)
+      assert.equal(await ev(visible(name)), false, 'the line name steps aside when the guide covers it')
+      assert.ok(await ev(`(() => {
+        const b = document.querySelector('${row}').getBoundingClientRect();
+        const guide = document.querySelector('.feature-guide').getBoundingClientRect();
+        return !!document.elementFromPoint(Math.max(b.left, guide.left) + 2, b.top + 8)?.closest('.feature-guide');
+      })()`), 'the guide is above the thin row')
+      assert.equal(await y(), before, 'the guide leaves the row and code in place')
+      await key('Escape', 'Escape')
+      await wait(visible(name))
+      await wait(visible(row))
+      assert.equal(await y(), before)
+
+      // An automatic card must leave the thin row clickable on both sides of its lifetime.
+      await ev(`document.querySelector('#guide-test-position').remove()`)
+      const offer = (under) => ev(`(async () => {
+        const bundle = performance.getEntriesByType('resource').find(e => new URL(e.name).pathname === '/.shots/main.js').name
+        const { offerFeatureGuide } = await import(bundle)
+        const row = document.querySelector('${row}').getBoundingClientRect()
+        const y = ${under} ? row.bottom : row.top - 10
+        offerFeatureGuide('pending', () => new DOMRect(row.right - 32, y - 16, 24, 16))
+      })()`)
+      await offer(false)
+      await sleep(250)
+      assert.deepEqual(await ev('__featureClaims'), [], 'the thin row blocks an overlapping automatic card')
+      await offer(true)
+      await wait("typeof window.__grantFeature === 'function'")
+      await ev('window.__grantFeature()')
+      await wait(visible('.feature-guide[data-feature="pending"]'))
+      assert.ok(await ev(`document.querySelector('${row}').getBoundingClientRect().bottom <=
+        document.querySelector('.feature-guide').getBoundingClientRect().top`), 'the automatic card leaves the thin row clear')
+      await key('Escape', 'Escape')
+      await wait(`!(${visible('.feature-guide')}) && ${visible(row)} && ${visible(name)}`)
+      assert.equal(await ev(`(() => {
+        const el = document.querySelector('${row}'), r = el.getBoundingClientRect()
+        return el.contains(document.elementFromPoint(r.left + 28, r.top + 8))
+      })()`), true, 'the thin row still takes a press after the guide closes')
+      assert.equal(await y(), before)
+      finish()
+    }
+    if (scenario === 'line-end-key') {
+      const note = '.changed-behavior-box[data-line="10"]'
+      const rowPoint = `(() => {
+        const button = document.querySelector('${row}'), r = button?.getBoundingClientRect();
+        const x = r?.left + 28, y = r?.top + 8;
+        return button?.contains(document.elementFromPoint(x, y)) ? [x, y] : null;
+      })()`
+      const restoreRow = async () => {
+        await ev(`${scroller}.scrollTop = 1800`)
+        await wait(`!!document.querySelector('${row}')`)
+        await ev(`${scroller}.scrollTop = 0`)
+        await wait(rowPoint)
+      }
+      assert.equal(await ev(`(() => {
+        const button = document.querySelector('${row}');
+        return [...document.querySelectorAll('[data-anchor]')].filter(el => el.dataset.anchor === button.dataset.anchor).length;
+      })()`), 1, 'the thin row has an anchor of its own')
+      const lost = []
+      for (let attempt = 1; attempt <= 12; attempt++) {
+        await restoreRow()
+        await ev('document.activeElement.blur()')
+        await click(...await ev(rowPoint))
+        await wait(`!!document.querySelector('${note}')`)
+        await sleep(120)
+        await key('Escape', 'Escape')
+        await wait(`!document.querySelector('${note}')`)
+        await sleep(100)
+        assert.equal(await ev('document.activeElement === document.body ? null : document.activeElement.dataset.anchor ?? document.activeElement.tagName'), null, `Escape after a pointer click leaves keys with the review (attempt ${attempt})`)
+
+        await restoreRow()
+        // Return to keyboard navigation before focusing the row to test restoration across the redraw.
+        await key('Tab', 'Tab')
+        await ev(`window.__oldBehaviorRow = document.querySelector('${row}'); window.__oldBehaviorRow.focus({ preventScroll: true })`)
+        await ev('window.__replace(window.__text)')
+        await wait(`document.querySelector('${row}') !== window.__oldBehaviorRow && document.activeElement === document.querySelector('${row}')`)
+        await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' })
+        await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 })
+        await wait(visible(note))
+        await sleep(100)
+        assert.equal(await ev(visible(inline)), false, 'opening cannot make the full label fit')
+        const opened = await ev(`document.activeElement === document.querySelector('${note} header button')`)
+        await key('Escape', 'Escape')
+        await wait(`!document.querySelector('${note}')`)
+        await sleep(100)
+        const closed = await ev("document.activeElement.matches('.behavior-count, .behavior-under')")
+        if (!opened || !closed) lost.push({ attempt, opened, closed })
+      }
+      console.log('THIN ROW FOCUS', JSON.stringify({ attempts: 12, lost }))
+      assert.deepEqual(lost, [], 'Enter focuses the note and Escape returns to the behavior')
+      await restoreRow()
+      await ev(`document.querySelector('${row}').focus({ preventScroll: true }); ${scroller}.scrollTop = 1800`)
+      await cdp('Emulation.setDeviceMetricsOverride', { width: 2300, height: 910, deviceScaleFactor: 1, mobile: false })
+      await wait(`!document.querySelector('${row}')`)
+      await wait(`document.activeElement === document.querySelector('[aria-label="src/cart.ts"] .behavior-count')`)
+      finish()
+    }
+    const target = thin ? row : inline
+    await sleep(200)
+    await shot('closed')
+    assert.ok(await ev(`document.querySelector('${target}').getAttribute('aria-label').includes(document.querySelector('${target}').textContent.trim())`))
+    if (process.env.LOC === 'en') {
+      await ev(`document.querySelector('${target}').focus({ preventScroll: true })`)
+      await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' })
+      await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 })
+    } else {
+      const point = await ev(`(() => { const r = document.querySelector('${target}').getBoundingClientRect(); return [r.left + Math.min(r.width / 2, 28), r.top + r.height / 2] })()`)
+      await click(...point)
+    }
+    await wait(`!!document.querySelector('.changed-behavior-box[data-side="${side}"][data-line="${line}"]')`)
+    assert.equal(await ev(`!!document.querySelector('${row}')`), false)
+    await sleep(350)
+    await shot('opened')
+    if (process.env.LOC === 'en') {
+      await key('Escape', 'Escape')
+      await wait("!document.querySelector('.changed-behavior-box')")
+      await wait("document.activeElement.matches('.behavior-count, .changed-behavior-inline, .behavior-under')")
+    }
+    if (thin && !deleted) {
+      // Go past the file again so a row deferred by closing the note is present when turning the setting off.
+      if (await ev("!!document.querySelector('.changed-behavior-box')")) await key('Escape', 'Escape')
+      await ev(`${scroller}.scrollTop = 1800`)
+      await wait(`!!document.querySelector('${row}')`)
+      await ev('window.__behaviorSetting(false)')
+      await wait(`!(${present})`)
+      assert.equal(await ev("document.querySelectorAll('.behavior-under').length"), 0, 'turning off clears thin rows immediately')
+    }
+    finish()
+  }
   if (scenario === 'toggle-slow') {
     await ev('window.__behaviorSetting(false)')
     await sleep(100)
@@ -1743,17 +2043,21 @@ if (process.argv[5] === 'changed-behavior') {
     assert.deepEqual(await rows(), expected)
     assert.equal(await ev(`new Set([...document.querySelectorAll('${note} .behavior-change b')].map((label) =>
       label.checkVisibility() && label.textContent.trim()).filter(Boolean)).size`), 2, 'both sides have distinct visible labels')
-    const fits = () => ev(`(() => {
-      const note = document.querySelector('${note}'), host = note.closest('.host')
-      const box = note.getBoundingClientRect(), edge = host.querySelector('.editor.modified .monaco-scrollable-element').getBoundingClientRect()
+    const fits = `(() => {
+      const note = document.querySelector('${note}')
+      const edge = note?.closest('.host')?.querySelector('.editor.modified .monaco-scrollable-element')?.getBoundingClientRect()
+      if (!edge) return false
+      const box = note.getBoundingClientRect()
       return note.dataset.side === 'new' && Math.abs(box.left - edge.left) <= 1 && box.right <= edge.right + 1
         && [...note.querySelectorAll('.behavior-change')].every((row) => row.scrollWidth <= row.clientWidth)
-    })()`)
-    assert.equal(await fits(), true, 'note stays within the new side in Split')
+    })()`
+    assert.equal(await ev(fits), true, 'note stays within the new side in Split')
     await cdp('Emulation.setDeviceMetricsOverride', { width: 320, height: 900, deviceScaleFactor: 1, mobile: false })
     await wait(`document.querySelector('${note}')?.closest('.host').style.getPropertyValue('--new-x') === '0px'`)
+    // The pane offset updates before Monaco has necessarily laid out the resized note.
+    await wait(fits)
     assert.deepEqual(await rows(), expected)
-    assert.equal(await fits(), true, 'both rows fit when Split collapses at 320px')
+    assert.equal(await ev(fits), true, 'both rows fit when Split collapses at 320px')
     await shot(320)
     finish()
   }
@@ -1842,10 +2146,22 @@ if (process.argv[5] === 'changed-behavior') {
   await key('j', 'KeyJ')
   await wait("!!document.querySelector('.changed-behavior-box')")
   await sleep(250)
+  const old = ['delete', 'ask-delete'].includes(scenario)
+  const part = old ? 'return total - 10' : process.argv[3].includes('-finding') ? 'Quantities below zero'
+    : Number(process.env.W ?? 1400) < 900 ? 'return total * 0.8' : 'Math.max(0, total - 10)'
+  const pane = old ? mode === 'split' ? '.editor.original' : '.editor.modified .line-delete' : '.editor.modified'
+  const selector = `[aria-label="src/cart.ts"] ${pane} .view-line`
+  const line = `[...document.querySelectorAll(${JSON.stringify(selector)})].find(el => el.textContent.replaceAll('\u00a0', ' ').includes(${JSON.stringify(part)}))`
+  const label = "document.querySelector('[aria-label=\"src/cart.ts\"] .behavior-count').textContent.trim().replace(/\\s+\\d+$/, '')"
+  const dimensions = await space(line, old && mode !== 'split' ? `'−L13 · ' + (${label})` : label)
+  assert.ok(dimensions, 'the behavior code exists for measuring its remaining room')
+  const roomy = dimensions.room >= dimensions.need
+  console.log('NOTE room', dimensions, roomy)
   assert.deepEqual(await ev(`({
     overflowX: getComputedStyle(document.querySelector('.plist')).overflowX,
-    expandedInline: document.querySelector('.changed-behavior-inline[aria-expanded=true]').textContent
-  })`), { overflowX: 'hidden', expandedInline: '…' })
+    expandedInline: [...document.querySelectorAll('.changed-behavior-inline[aria-expanded=true]')]
+      .find(el => el.checkVisibility({ visibilityProperty: true }))?.textContent ?? null
+  })`), { overflowX: 'hidden', expandedInline: roomy ? '…' : null })
   for (const box of ['.changed-behavior-box', '.gh-thread']) assert.equal(await unread(box), '', `a screen reader reads ${box}`)
   if (scenario === 'on' && process.argv[3] === 'sandbox-pr1-finding') await currentBox(assert)
   if (scenario === 'delete') {
@@ -1945,13 +2261,19 @@ if (process.argv[5] === 'changed-behavior') {
       assert.equal(await claims(), false, 'a talk too long to go whole is not promised')
       finish()
     }
-    // Split, this line fills its side: no room for the button after it, so the list's row stands in.
-    const roomy = mode !== 'split' || old || Number(process.env.W) === 1200
     const opener = roomy ? sentence : '.changed-behavior-row'
-    assert.equal(await ev(`document.querySelector('${sentence}').checkVisibility({ visibilityProperty: true })`), roomy)
+    const reopen = async () => {
+      const selector = await ev(`['${opener}', '.behavior-under', '.changed-behavior-row', '.file[aria-label="src/cart.ts"] .behavior-count'].find(s => {
+        const el = document.querySelector(s), b = el?.getBoundingClientRect()
+        return el?.checkVisibility({ visibilityProperty: true }) && b.width && b.height && el.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2))
+      })`)
+      assert.ok(selector, 'the note can be opened from a visible control')
+      await press(selector)
+    }
+    assert.equal(await ev(`document.querySelector('${sentence}')?.checkVisibility({ visibilityProperty: true }) ?? false`), roomy)
     assert.deepEqual(await ev(`(() => {
       const at = document.querySelector('${sentence}'), box = document.querySelector('${note}')
-      return [at.getAttribute('aria-label').endsWith(${JSON.stringify(said)}), !${roomy} || at.offsetHeight >= 24 && at.offsetWidth >= 24, document.querySelector('.changed-behavior-row').getAttribute('aria-expanded'), !!box.getAttribute('aria-label'), document.querySelector('${button}').textContent, document.querySelector('${button}').getAttribute('aria-expanded')]
+      return [!${roomy} || at.getAttribute('aria-label').endsWith(${JSON.stringify(said)}), !${roomy} || at.offsetHeight >= 24 && at.offsetWidth >= 24, document.querySelector('.changed-behavior-row').getAttribute('aria-expanded'), !!box.getAttribute('aria-label'), document.querySelector('${button}').textContent, document.querySelector('${button}').getAttribute('aria-expanded')]
     })()`), [true, true, 'true', true, '질문', 'false'])
     const closed = await fits(note)
     assert.ok(closed.inside && closed.width <= 380, JSON.stringify(closed))
@@ -1977,11 +2299,11 @@ if (process.argv[5] === 'changed-behavior') {
     assert.deepEqual(await ev(`[!!document.querySelector('${note}'), !!document.querySelector('${input}')]`), [true, false], 'Esc closes the box first')
     await key('Escape', 'Escape')
     await wait(`!document.querySelector('${note}')`)
-    await focused(opener)
+    await wait(`document.activeElement.matches('${opener}, .changed-behavior-row, .behavior-under, .behavior-count')`)
     await sleep(400) // the bar for unsent text pushes the diff down
     assert.equal(await ev("document.querySelector('.changed-behavior-row').getAttribute('aria-expanded')"), 'false')
-    if (roomy) assert.ok(await ev(`(() => { const b = document.querySelector('${sentence}'); return b.getBoundingClientRect().right <= b.closest('.monaco-editor').getBoundingClientRect().right })()`), 'the sentence button stays on its side')
-    await press(opener)
+    if (roomy) assert.ok(await ev(`(() => { const b = document.querySelector('${sentence}'); return !!b && b.checkVisibility({ visibilityProperty: true }) && b.getBoundingClientRect().right <= b.closest('.monaco-editor').getBoundingClientRect().right })()`), 'the line button stays on its side')
+    await reopen()
     await press(button)
     await focused(input)
 
@@ -2017,7 +2339,7 @@ if (process.argv[5] === 'changed-behavior') {
     assert.deepEqual(await behaviorRows(card), sides)
     await ev('window.__behaviorSetting(true)')
     await wait(present)
-    await press(opener)
+    await reopen()
     await one('its sentence opened again')
     await sleep(400) // the view is kept 200 ms after a change
     await cdp('Page.reload')
@@ -2035,7 +2357,7 @@ if (process.argv[5] === 'changed-behavior') {
     }
 
     // Closed, the note is back with its button; asked again, the card follows its line onto the next head.
-    await press(opener)
+    await reopen()
     await sleep(500)
     assert.deepEqual(await ev(`(({ width, height }) => [width, height])(document.querySelector('${card} header [data-anchor^="close."]').getBoundingClientRect())`), [28, 24], 'the close button keeps its room')
     // On the icon itself: Monaco hears every press in the code, and an SVG element as its target is an error there (finish).
@@ -2542,6 +2864,7 @@ if (process.argv[5] === 'guide-card') {
   const closing = await place()
   await key('Escape', 'Escape')
   await wait(`!(${card})`)
+  await sleep(300)
   assert.deepEqual(await place(), closing)
   assert.equal(await ev('window.__reviewEscape'), 0, 'Escape stops at the guide')
   await key('Escape', 'Escape')

@@ -14,7 +14,7 @@ import type { CheckHunk, PrCheck, PrIntent, PrWarm } from './pr-digest'
 import type { GhLoad, GhThread, LineAnchor, LostMerge, Maps, MergeInfo, PrStack, StackMergeResult, StackOffer, Parts, Versions } from './gh-model'
 import type { ChangeProposal } from './ask-reply'
 import type { Applied, Mutation, Seen } from './github'
-import type { Guides } from './guide'
+import type { FeatureGuide, Guides } from './guide'
 
 // Orca may assign one panel id to every editor of this contribution in a window.
 export const FRAME_KEY = 'verdictFrame'
@@ -178,8 +178,8 @@ declare module 'orca' {
     /** Orca refused a write because storage is full: makes room (src/storage.ts). */
     'storage.free': { input: Record<string, never>; output: { ok: true } }
     'guide.state': { input: Record<string, never>; output: { state: Guides | null } }
-    'guide.claim': { input: { first?: boolean }; output: { state: Guides | null; accepted: boolean } }
-    'guide.used': { input: { first?: boolean }; output: void }
+    'guide.claim': { input: { first?: boolean; feature?: FeatureGuide }; output: { state: Guides | null; accepted: boolean } }
+    'guide.used': { input: { first?: boolean; feature?: FeatureGuide }; output: void }
     /** Opens one of the review's files in Orca's editor. `path` is relative to the workspace. */
     /** `shown`: the tag of the text on screen. When the file on disk holds something else, it is not opened and the answer says so. */
     'review.openFile': { input: { path: string; shown?: string }; output: { opened: true } | { opened: false; disk: 'missing' | 'differs' } }
@@ -401,7 +401,7 @@ declare module 'orca' {
   }
   interface PluginPanelEvents {
     'welcome.done': { workspacePath: string }
-    'guide.claimed': { owner: string; state: Guides | null }
+    'guide.claimed': { owner: string; state: Guides | null; used?: FeatureGuide }
     /** A REVIEW.md draft moved on: ask skills.draft how it stands. */
     'skills.draftChanged': Record<string, never>
     'gh.choiceHeld': { id: string }

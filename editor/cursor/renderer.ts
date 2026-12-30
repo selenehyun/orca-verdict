@@ -38,6 +38,19 @@ function scroller(at: Element | null, { deltaX: x, deltaY: y }: WheelEvent, end?
   }
 }
 
+const wheeled = new WeakMap<Element, number>()
+/** A turn that reaches the end of the overlay's text stops there; the next turns the code. */
+export function passWheel(e: WheelEvent, overlay: Element) {
+  if (e.ctrlKey) return // zoom
+  if (scroller(e.target as Element, e, overlay) || e.timeStamp - (wheeled.get(overlay) ?? -Infinity) < 150) {
+    wheeled.set(overlay, e.timeStamp)
+    return
+  }
+  const under = document.elementsFromPoint(e.clientX, e.clientY).find((x) => !x.closest('.ac, .feature-guide'))
+  // Monaco takes the event itself; the page's own scrolling follows only the person's.
+  if (under?.dispatchEvent(new WheelEvent('wheel', e))) scroller(under, e)?.scrollBy(e.deltaX, e.deltaY)
+}
+
 export class CursorRenderer {
   readonly el = document.createElement('div')
   private target?: Rect
@@ -68,7 +81,7 @@ export class CursorRenderer {
   private selectionFlight = false
   private answerWidth = 0
 
-  constructor(private readonly settled?: () => void) {
+  constructor(private readonly settled?: () => void, private readonly overlaysChanged?: () => void) {
     this.el.className = 'ac'
     this.el.setAttribute('aria-hidden', 'true')
     this.el.hidden = true
@@ -81,7 +94,7 @@ export class CursorRenderer {
     this.capEl.className = 'ac-cap'
     this.detEl.className = 'ac-det'
     document.body.append(this.el, this.tagEl, this.capEl, this.detEl, this.sizeEl)
-    this.el.addEventListener('wheel', (e) => this.passWheel(e), { passive: true })
+    this.el.addEventListener('wheel', (e) => passWheel(e, this.el), { passive: true })
     // The only per-move work: one distance check against the spring values (no layout read).
     document.addEventListener('mousemove', (e) => this.pointerAt(e.clientX, e.clientY), { passive: true })
     // Gone from the frame: no pointer to step aside for.
@@ -136,6 +149,7 @@ export class CursorRenderer {
       this.shown = true
       this.form = form
       this.el.hidden = false
+      if (this.el.matches('.lbl, .go, .ac-answer')) this.overlaysChanged?.()
       this.el.className = `ac${form === 'ring' || form === 'spotlight' ? ' spot' : form === 'highlight' ? ' hl' : form === 'idle' ? ' idle' : form === 'scroll-hint' && o.text ? ' go' : form === 'label' ? ' lbl' : ''}`
       // Appearing from nothing: start at the target (no flight across the screen), grow from a dot.
       if (appearing) this.set({ ...shape, w: Math.min(shape.w, 10), h: Math.min(shape.h, 10), op: 0 }, true)
@@ -231,6 +245,7 @@ export class CursorRenderer {
   /** Shows (or with null hides) a box's caption at a spot that leaves the box and the code clear. */
   caption(text: string | null, at?: { x: number; y: number; w?: number; h?: number }) {
     if (!text || !at) {
+      if (this.capAt) this.overlaysChanged?.()
       this.capAt = null
       this.capEl.classList.remove('in')
       return
@@ -241,6 +256,7 @@ export class CursorRenderer {
     this.capEl.style.transform = `translate(${Math.round(at.x)}px, ${Math.round(at.y)}px)`
     if (at.w) this.capEl.style.width = `${at.w}px`
     if (at.h) this.capEl.style.height = `${at.h}px`
+    this.overlaysChanged?.()
     if (fresh) {
       this.capEl.classList.remove('in')
       this.fadeIn(this.capEl)
@@ -250,6 +266,7 @@ export class CursorRenderer {
   /** Shows (or with null hides) a PR remark's detail under its label (`at`: the label's box), above it when the view ends first. */
   detail(d: { head: string; basis: string; reason: string; keys: string; reveal: () => void } | null, at?: Rect) {
     if (!d || !at) {
+      if (this.detAt) this.overlaysChanged?.()
       this.detAt = null
       this.detEl.classList.remove('in')
       return
@@ -287,6 +304,7 @@ export class CursorRenderer {
   private placeDetail(x: number, y: number) {
     this.detAt = { x, y }
     this.detEl.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`
+    this.overlaysChanged?.()
   }
 
   hide() {
@@ -302,17 +320,6 @@ export class CursorRenderer {
     this.set({ op: 0 })
   }
 
-
-  /** When the bubble's own text last took the wheel: a turn that reaches its end stops there, the next one goes to the code. */
-  private wheeled = -Infinity
-  /** The wheel over a bubble: its own text while there is more of it, else what lies under it. */
-  private passWheel(e: WheelEvent) {
-    if (e.ctrlKey) return // zoom
-    if (scroller(e.target as Element, e, this.el) || e.timeStamp - this.wheeled < 150) return void (this.wheeled = e.timeStamp)
-    const under = document.elementsFromPoint(e.clientX, e.clientY).find((x) => !x.closest('.ac')) // not another box either: it would hand the wheel back
-    // Monaco takes the event itself; the page's own scrolling follows only the person's.
-    if (under?.dispatchEvent(new WheelEvent('wheel', e))) scroller(under, e)?.scrollBy(e.deltaX, e.deltaY)
-  }
 
   /** The current box in screen pixels (for hit tests in tests and the near check). */
   box(): Rect {
@@ -456,6 +463,7 @@ export class CursorRenderer {
       : `rgba(var(--agent), ${Math.max(0, Math.min(1, v('fill')))})`
     if (this.selectionTarget) st.setProperty('--answer-open', String(open))
     st.opacity = String(Math.max(0, Math.min(1, v('op'))) * this.near())
+    if (this.el.matches('.lbl, .go, .ac-answer')) this.overlaysChanged?.()
     this.tagEl.style.transform = `translate(${v('x')}px, ${v('y') - 14}px)`
   }
 

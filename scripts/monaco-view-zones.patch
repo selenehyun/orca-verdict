@@ -1,6 +1,9 @@
 --- a/esm/vs/editor/browser/widget/diffEditor/components/diffEditorViewZones/diffEditorViewZones.js
 +++ b/esm/vs/editor/browser/widget/diffEditor/components/diffEditorViewZones/diffEditorViewZones.js
-@@ -66,6 +66,13 @@
+@@ -63,9 +63,16 @@
+         this._modifiedScrollOffset = observableValue(this, 0);
+         this._modifiedScrollOffsetAnimated = animatedObservable(this._targetWindow, this._modifiedScrollOffset, this._store);
+         const state = observableValue('invalidateAlignmentsState', 0);
 -        const updateImmediately = this._register(new RunOnceScheduler(() => {
 +        this.align = () => {
              state.set(state.get() + 1, undefined);
@@ -16,6 +19,53 @@
          this._register(this._editors.original.onDidChangeViewZones((_args) => { if (!this._canIgnoreViewZoneUpdateEvent()) {
              updateImmediately.schedule();
          } }));
+@@ -378,7 +385,16 @@
+ ], DiffEditorViewZones);
+ function computeRangeAlignment(originalEditor, modifiedEditor, diffs, originalEditorAlignmentViewZones, modifiedEditorAlignmentViewZones, innerHunkAlignment) {
+     const originalLineHeightOverrides = new ArrayQueue(getAdditionalLineHeights(originalEditor, originalEditorAlignmentViewZones));
+-    const modifiedLineHeightOverrides = new ArrayQueue(getAdditionalLineHeights(modifiedEditor, modifiedEditorAlignmentViewZones));
++    // A zone ordered after an inline deletion needs its old-side spacer after the deleted lines too.
++    const afterDeleted = new Map();
++    if (!innerHunkAlignment) {
++        for (const { lineRangeMapping: { original, modified } } of diffs) {
++            if (!original.isEmpty) {
++                afterDeleted.set(modified.startLineNumber - 1, 0);
++            }
++        }
++    }
++    const modifiedLineHeightOverrides = new ArrayQueue(getAdditionalLineHeights(modifiedEditor, modifiedEditorAlignmentViewZones, afterDeleted));
+     const origLineHeight = originalEditor.getOption(75 /* EditorOption.lineHeight */);
+     const modLineHeight = modifiedEditor.getOption(75 /* EditorOption.lineHeight */);
+     const result = [];
+@@ -459,7 +475,7 @@
+                 originalRange,
+                 modifiedRange,
+                 originalHeightInPx: originalRange.length * origLineHeight + originalAdditionalHeight,
+-                modifiedHeightInPx: modifiedRange.length * modLineHeight + modifiedAdditionalHeight,
++                modifiedHeightInPx: modifiedRange.length * modLineHeight + modifiedAdditionalHeight + (afterDeleted.get(modifiedRange.startLineNumber - 1) ?? 0),
+                 diff: m.lineRangeMapping,
+             });
+             lastOrigLineNumber = origLineNumberExclusive;
+@@ -487,7 +503,7 @@
+     handleAlignmentsOutsideOfDiffs(Number.MAX_VALUE, Number.MAX_VALUE);
+     return result;
+ }
+-function getAdditionalLineHeights(editor, viewZonesToIgnore) {
++function getAdditionalLineHeights(editor, viewZonesToIgnore, afterDeleted) {
+     const viewZoneHeights = [];
+     const wrappingZoneHeights = [];
+     const hasWrapping = editor.getOption(166 /* EditorOption.wrappingInfo */).wrappingColumn !== -1;
+@@ -506,6 +522,10 @@
+             continue;
+         }
+         const modelLineNumber = w.afterLineNumber === 0 ? 0 : coordinatesConverter.convertViewPositionToModelPosition(new Position(w.afterLineNumber, 1)).lineNumber;
++        if (w.ordinal === 10001 && afterDeleted?.has(modelLineNumber)) {
++            afterDeleted.set(modelLineNumber, afterDeleted.get(modelLineNumber) + w.height);
++            continue;
++        }
+         viewZoneHeights.push({ lineNumber: modelLineNumber, heightInPx: w.height });
+     }
+     const result = joinCombine(viewZoneHeights, wrappingZoneHeights, v => v.lineNumber, (v1, v2) => ({ lineNumber: v1.lineNumber, heightInPx: v1.heightInPx + v2.heightInPx }));
 --- a/esm/vs/editor/browser/widget/diffEditor/diffEditorWidget.js
 +++ b/esm/vs/editor/browser/widget/diffEditor/diffEditorWidget.js
 @@ -170,2 +170,3 @@

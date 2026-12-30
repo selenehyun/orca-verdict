@@ -114,13 +114,29 @@ if (behaviorScenario === 'decided') {
   text = JSON.stringify(doc)
 }
 // Two hunks, one note each (old side, new side). With the finding, the second one changes a single line: old 13 and new 10 are one row.
-if (behaviorScenario === 'column' || behaviorScenario?.startsWith('title')) {
+const lineEnd = behaviorScenario?.startsWith('line-end')
+const longBehavior = "  if (code === 'TEN') return Math.max(MINIMUM_TOTAL_FOR_THE_ORDER, total - 10)"
+const longRemovedBehavior = "    sum += item.price * item.qty // The old calculation also took negative quantities into the subtotal before applying the tax, the discounts, and the receipt rounding."
+if (behaviorScenario === 'column' || behaviorScenario?.startsWith('title') || lineEnd) {
   const doc = JSON.parse(text)
   const { hunks } = doc.files.find((f) => f.path === 'src/cart.ts')
   hunks.splice(0, 1, { header: '@@ -1,10 +1,7 @@', lines: hunks[0].lines.slice(0, 13) }, { header: '@@ -11,6 +8,7 @@', lines: hunks[0].lines.slice(13) })
+  if (lineEnd) hunks[1].lines.find((l) => l.newNo === 10).text = longBehavior
+  if (behaviorScenario === 'line-end-delete') hunks[0].lines.find((l) => l.oldNo === 6).text = longRemovedBehavior
   if (doc.findings.length) {
     hunks[1].header = '@@ -11,6 +8,6 @@'
     hunks[1].lines = hunks[1].lines.filter((l) => l.newNo !== 11).map((l) => (l.newNo > 11 ? { ...l, newNo: l.newNo - 1 } : l))
+  }
+  if (['line-end-below', 'line-end-down'].includes(behaviorScenario)) {
+    const hunk = hunks[1]
+    const tail = [
+      '  // Round the total for the receipt.',
+      '  // Pass the rounded amount to billing.',
+      '  // Check the subtotal against the receipt.',
+      '  // Record the total for the sales report.',
+    ]
+    hunk.lines.push(...tail.map((text, i) => ({ type: 'ctx', oldNo: 17 + i, newNo: (doc.findings.length ? 14 : 15) + i, text })))
+    hunk.header = `@@ -11,10 +8,${doc.findings.length ? 10 : 11} @@`
   }
   text = JSON.stringify(doc)
 }
@@ -244,6 +260,11 @@ const handlers = {
       before: eng ? '$10 was shown as $10.00.' : '10달러를 $10.00으로 표시했어요.',
       after: eng ? '$10 is shown without cents.' : '10달러를 $10으로 표시해요.'
     })
+    if (lineEnd) checks.splice(0, checks.length,
+      { hunk: 'src/cart.ts#1', basis: longBehavior, text: eng ? 'Totals stop at the minimum.' : '할인한 금액이 최솟값에서 멈춰요.', ...ten },
+      behaviorScenario === 'line-end-delete'
+        ? { hunk: 'src/cart.ts#0', basis: longRemovedBehavior, text: eng ? 'Negative quantities lowered the subtotal.' : '음수 수량이 소계를 낮췄어요.', ...quantity }
+        : { hunk: 'src/cart.ts#0', basis: '  // Quantities below zero count as zero.', text: eng ? 'Negative quantities now count as zero.' : '음수 수량을 0으로 계산해요.', ...quantity })
     if (behaviorScenario === 'ask-twins') checks[1] = { ...checks[0], hunk: 'src/cart.ts#1' }
     const identity = JSON.stringify([url, head, hunks.map(({ hunk, header, lines }) => [hunk, header, lines])])
     const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(identity))
