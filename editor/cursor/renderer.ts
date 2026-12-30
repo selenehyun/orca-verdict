@@ -38,6 +38,19 @@ function scroller(at: Element | null, { deltaX: x, deltaY: y }: WheelEvent, end?
   }
 }
 
+const wheeled = new WeakMap<Element, number>()
+/** A turn that reaches the end of the overlay's text stops there; the next turns the code. */
+export function passWheel(e: WheelEvent, overlay: Element) {
+  if (e.ctrlKey) return // zoom
+  if (scroller(e.target as Element, e, overlay) || e.timeStamp - (wheeled.get(overlay) ?? -Infinity) < 150) {
+    wheeled.set(overlay, e.timeStamp)
+    return
+  }
+  const under = document.elementsFromPoint(e.clientX, e.clientY).find((x) => !x.closest('.ac, .feature-guide'))
+  // Monaco takes the event itself; the page's own scrolling follows only the person's.
+  if (under?.dispatchEvent(new WheelEvent('wheel', e))) scroller(under, e)?.scrollBy(e.deltaX, e.deltaY)
+}
+
 export class CursorRenderer {
   readonly el = document.createElement('div')
   private target?: Rect
@@ -81,7 +94,7 @@ export class CursorRenderer {
     this.capEl.className = 'ac-cap'
     this.detEl.className = 'ac-det'
     document.body.append(this.el, this.tagEl, this.capEl, this.detEl, this.sizeEl)
-    this.el.addEventListener('wheel', (e) => this.passWheel(e), { passive: true })
+    this.el.addEventListener('wheel', (e) => passWheel(e, this.el), { passive: true })
     // The only per-move work: one distance check against the spring values (no layout read).
     document.addEventListener('mousemove', (e) => this.pointerAt(e.clientX, e.clientY), { passive: true })
     // Gone from the frame: no pointer to step aside for.
@@ -302,17 +315,6 @@ export class CursorRenderer {
     this.set({ op: 0 })
   }
 
-
-  /** When the bubble's own text last took the wheel: a turn that reaches its end stops there, the next one goes to the code. */
-  private wheeled = -Infinity
-  /** The wheel over a bubble: its own text while there is more of it, else what lies under it. */
-  private passWheel(e: WheelEvent) {
-    if (e.ctrlKey) return // zoom
-    if (scroller(e.target as Element, e, this.el) || e.timeStamp - this.wheeled < 150) return void (this.wheeled = e.timeStamp)
-    const under = document.elementsFromPoint(e.clientX, e.clientY).find((x) => !x.closest('.ac')) // not another box either: it would hand the wheel back
-    // Monaco takes the event itself; the page's own scrolling follows only the person's.
-    if (under?.dispatchEvent(new WheelEvent('wheel', e))) scroller(under, e)?.scrollBy(e.deltaX, e.deltaY)
-  }
 
   /** The current box in screen pixels (for hit tests in tests and the near check). */
   box(): Rect {

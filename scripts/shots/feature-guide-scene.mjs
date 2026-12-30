@@ -71,13 +71,35 @@ export async function scene({ ev, cdp, click, drag, mouse, key, sleep, MOD, OUT,
       await settled()
     }
   }
-  const namePoint = async () => {
-    await ev(`__handlers['symbols.find'] = async ({ want }) => want === 'type' ?
-      { state: 'type', signature: 'cart: Cart', docs: 'A seeded value.' } : { state: 'found', places: [] }`)
-    return wait(`[...document.querySelectorAll('.editor.modified .view-line span')].filter(el => el.textContent === 'cart').map(el => {
+  const namePoint = async (word = 'cart') => {
+    await ev(`__handlers['symbols.find'] = async ({ want, quiet, spot }) => {
+      if (want === 'type') return spot.word === 'cart' ? { state: 'type', signature: 'cart: Cart', docs: 'A seeded value.' } : { state: 'none' }
+      if (quiet) (window.__quietDefinitions ??= []).push(spot.word)
+      if (quiet && window.__holdDefinition) await new Promise(done => { window.__finishDefinition = done })
+      if (window.__definitionKind === 'library') return { state: 'library', name: 'typescript' }
+      return { state: 'found', places: [{ path: 'src/cart.ts', line: 3, col: 1, name: 'cart', text: 'const cart' }],
+        ...(window.__definitionKind === 'self' ? { self: true } : {}) }
+    }`)
+    if (word === 'cart') return wait(`[...document.querySelectorAll('.editor.modified .view-line span')].filter(el => el.textContent === 'cart').map(el => {
       const r = el.getBoundingClientRect()
       return [el, r.left + r.width / 2, r.top + r.height / 2]
     }).find(([el, x, y]) => el.contains(document.elementFromPoint(x, y)))?.slice(1)`)
+    return wait(`(() => {
+      const word = ${JSON.stringify(word)}
+      for (const row of document.querySelectorAll('.editor.modified .view-line')) {
+        const nodes = document.createTreeWalker(row, NodeFilter.SHOW_TEXT)
+        for (let node; node = nodes.nextNode();) {
+          const at = node.textContent.indexOf(word)
+          if (at < 0 || /[\\w$]/.test(node.textContent[at - 1] ?? '') || /[\\w$]/.test(node.textContent[at + word.length] ?? '')) continue
+          const range = document.createRange()
+          range.setStart(node, at)
+          range.setEnd(node, at + word.length)
+          const r = range.getBoundingClientRect()
+          const x = r.left + r.width / 2, y = r.top + r.height / 2
+          if (row.contains(document.elementFromPoint(x, y))) return [x, y]
+        }
+      }
+    })()`)
   }
   const definition = async () => {
     const point = await namePoint()
@@ -85,7 +107,9 @@ export async function scene({ ev, cdp, click, drag, mouse, key, sleep, MOD, OUT,
     await mouse('mouseMoved', ...point, 0, 0)
     await wait("[...document.querySelectorAll('.monaco-hover')].some(el => el.checkVisibility({visibilityProperty:true}) && el.textContent.includes('cart: Cart'))")
     assert.equal(await ev(any), false, 'no guide while the type box is open')
-    await key('Escape', 'Escape')
+    const bottom = await ev("document.querySelector('.diff').getBoundingClientRect().bottom")
+    await mouse('mouseMoved', point[0], bottom + 4, 0, 0)
+    await wait("![...document.querySelectorAll('.monaco-hover')].some(el => el.checkVisibility({visibilityProperty:true}) && el.textContent.includes('cart: Cart'))")
   }
   const pending = async () => {
     await wait('!!document.querySelector(\'[data-anchor="btn.ghSubmit"]\')')
@@ -119,10 +143,48 @@ export async function scene({ ev, cdp, click, drag, mouse, key, sleep, MOD, OUT,
     await key('Escape', 'Escape')
     await wait(`!document.querySelector('${card}[data-first-step]')`)
   }
+  if (kind === 'definition') {
+    const fresh = async () => {
+      await ev('sessionStorage.clear()')
+      await cdp('Page.reload')
+      await setup()
+      await sleep(250)
+    }
+    for (const switchName of [false, true]) {
+      await ev('window.__holdDefinition = true; window.__finishDefinition = undefined')
+      await definition()
+      await wait("typeof window.__finishDefinition === 'function'")
+      if (switchName) {
+        const another = await namePoint('Coupon')
+        await mouse('mouseMoved', ...another, 0, 0)
+        await ev('window.__finishDefinition()')
+        await sleep(250)
+        assert.equal(await ev(any), false, 'moving to a different name cancels the first definition')
+        assert.deepEqual(await ev('__featureClaims'), [])
+      }
+      await ev("document.querySelector('.diff').scrollTop += 40")
+      await settled()
+      await ev('window.__finishDefinition()')
+      await sleep(350)
+      assert.equal(await ev(any), false, 'scrolling must not show a card at the old name')
+      assert.deepEqual(await ev('__featureClaims'), [], 'scrolling must not offer the old name')
+      await fresh()
+    }
+    for (const candidate of ['library', 'self']) {
+      const prior = (await ev('window.__quietDefinitions?.length')) ?? 0
+      await ev(`window.__definitionKind = '${candidate}'`)
+      await definition()
+      await wait(`window.__quietDefinitions?.length === ${prior + 1}`)
+      await sleep(150)
+      assert.equal(await ev(any), false, candidate)
+      assert.deepEqual(await ev('__featureClaims'), [], candidate)
+      await fresh()
+    }
+  }
   await trigger()
   await settled()
   await wait("typeof window.__grantFeature === 'function'")
-  const before = await place()
+  let before = await place()
   await ev('window.__grantFeature()')
   await wait(shown)
   assert.equal(await ev(`document.querySelectorAll('${card}').length`), 1)
@@ -135,7 +197,18 @@ export async function scene({ ev, cdp, click, drag, mouse, key, sleep, MOD, OUT,
         return label.width && label.height && label.left < r.right && label.right > r.left && label.top < r.bottom && label.bottom > r.top
       })
   })()`), true, 'card fits without covering a line label')
+  if (kind === 'gap') {
+    assert.equal(await ev(`document.querySelector('${card}').getBoundingClientRect().top >
+      document.querySelector(${JSON.stringify(edge)}).getBoundingClientRect().bottom`), true, 'the added lines above the lower edge stay uncovered')
+  }
   writeFileSync(join(OUT, `${kind}-${process.env.W}-${process.env.THEME}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
+  if (kind === 'gap') {
+    const [x, y] = await hit(card)
+    await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY: 40 })
+    await wait(`document.querySelector('.diff').scrollTop > ${before[0]}`)
+    await settled()
+    before = await place()
+  }
   await key('Escape', 'Escape')
   await wait(`!(${any})`)
   await sleep(300)
@@ -163,6 +236,7 @@ export async function scene({ ev, cdp, click, drag, mouse, key, sleep, MOD, OUT,
     await sleep(1300)
     assert.equal(await ev(any), false, reason)
     assert.deepEqual(await ev('__featureClaims'), [])
+    if (kind === 'definition') assert.deepEqual(await ev('window.__quietDefinitions ?? []'), [])
   }
   // Another day can offer a different card, but it cannot give this one back.
   await reload({ reset: false, nextDay: true })

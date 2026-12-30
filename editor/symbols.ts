@@ -14,7 +14,7 @@ import type { SymbolAnswer, SymbolPlace, SymbolWhere } from '../src/protocol'
 import * as monaco from '../vendor/monaco/monaco.js'
 import { button, h, newId, sections, syncScroll } from './diff'
 import { shownFile } from './forms'
-import { cancelAnswerJump, cancelFarTravel, codeViews, diffEl, flash, glideTo, hub, type LineAt, type MovedTravel, mode, offerFeatureGuide, refusal, review, showInDiff, shows, travelToLine, usedFeatureGuide } from './main'
+import { canOfferDefinitionGuide, cancelAnswerJump, cancelFarTravel, codeViews, diffEl, flash, glideTo, hub, type LineAt, type MovedTravel, mode, offerFeatureGuide, refusal, review, showInDiff, shows, travelToLine, usedFeatureGuide } from './main'
 import { focusedLabel, lightMove } from './moved'
 import { frameRequest, onFrame, tab, whole, why } from './pending'
 import { seekReach } from './reach'
@@ -377,13 +377,38 @@ function sideAt(y: number): 'above' | 'below' | undefined {
   const near = [...document.querySelectorAll('.gh-sel, .ac-ask')].map((x) => x.getBoundingClientRect()).filter((b) => b.height && Math.abs(b.top - y) < 260)
   return !near.some((b) => b.top < y - 6) ? 'above' : near.some((b) => b.top > y + 6) ? undefined : 'below'
 }
-/** Monaco asks this once the pointer rests on a name, and for the key that shows the hover at the caret. */
-let dismissedType: (() => void) | undefined
-function closedType() {
-  const offer = dismissedType
-  dismissedType = undefined
-  offer?.()
+let definitionGuide: { spot: Spot; stop: AbortController } | undefined
+function forgetDefinitionGuide() {
+  definitionGuide?.stop.abort()
+  definitionGuide = undefined
 }
+function watchDefinitionGuide(spot: Spot, source: Review, box: HTMLElement, rect: () => DOMRect | undefined) {
+  forgetDefinitionGuide()
+  const stop = new AbortController()
+  definitionGuide = { spot, stop }
+  let wasVisible = false
+  const started = performance.now()
+  const check = async () => {
+    if (stop.signal.aborted) return
+    if (source !== review) return forgetDefinitionGuide()
+    if (box.isConnected && box.checkVisibility({ visibilityProperty: true })) wasVisible = true
+    else if (wasVisible) {
+      const where = whereFor(source, spot)
+      if (where && canOfferDefinitionGuide(rect())) {
+        const answer = await tab('symbols.find', {
+          id: newId(), want: 'definition', quiet: true, where: { ...where, files: [] }, spot: { ...spot, path: gitPath(source, spot) }
+        }, { signal: stop.signal, timeoutMs: 3000 }).catch(() => undefined)
+        if (!stop.signal.aborted && source === review && answer?.state === 'found' && !answer.self &&
+          !!answer.places?.length && canOfferDefinitionGuide(rect())) offerFeatureGuide('definition', rect)
+      }
+      if (!stop.signal.aborted) forgetDefinitionGuide()
+      return
+    } else if (performance.now() - started > 1000) return forgetDefinitionGuide()
+    requestAnimationFrame(check)
+  }
+  requestAnimationFrame(check)
+}
+/** Monaco asks this once the pointer rests on a name, and for the key that shows the hover at the caret. */
 async function hoverFor(model: monaco.editor.ITextModel, at: { lineNumber: number; column: number }, token: { onCancellationRequested(listener: () => void): unknown }) {
   const virtual = removed?.editor.getModel() === model && at.lineNumber === removed.line && at.column === 1 ? removed : undefined
   const views = virtual ? [] : [...previewView(), ...codeViews()].filter((v) => v.editor.getModel() === model)
@@ -400,20 +425,16 @@ async function hoverFor(model: monaco.editor.ITextModel, at: { lineNumber: numbe
   const keyed = operation?.options?.source === KEYBOARD
   const range = virtual ? rangeAt(virtual.line, 1, 0) : rangeAt(at.lineNumber, spot.col, spot.word.length)
   const source = review
-  const offerDefinition = () => {
-    if (source !== review || widget?.getDomNode().closest('.peekview-widget')) return
-    offerFeatureGuide('definition', () => {
-      if (source !== review || editor.getModel() !== model) return
-      if (virtual) return virtual.range.startContainer.isConnected ? virtual.range.getBoundingClientRect() : undefined
-      const node = editor.getDomNode()
-      const from = editor.getScrolledVisiblePosition({ lineNumber: at.lineNumber, column: spot.col })
-      const to = editor.getScrolledVisiblePosition({ lineNumber: at.lineNumber, column: spot.col + spot.word.length })
-      if (!node?.isConnected || !from || !to || from.top !== to.top) return
-      const box = node.getBoundingClientRect()
-      return new DOMRect(box.left + from.left, box.top + from.top, to.left - from.left, from.height)
-    })
+  const nameRect = () => {
+    if (source !== review || editor.getModel() !== model) return
+    if (virtual) return virtual.range.startContainer.isConnected ? virtual.range.getBoundingClientRect() : undefined
+    const node = editor.getDomNode()
+    const from = editor.getScrolledVisiblePosition({ lineNumber: at.lineNumber, column: spot.col })
+    const to = editor.getScrolledVisiblePosition({ lineNumber: at.lineNumber, column: spot.col + spot.word.length })
+    if (!node?.isConnected || !from || !to || from.top !== to.top) return
+    const box = node.getBoundingClientRect()
+    return new DOMRect(box.left + from.left, box.top + from.top, to.left - from.left, from.height)
   }
-  dismissedType = undefined
   const stop = virtual?.stop ?? new AbortController()
   if (activeType !== stop) activeType?.abort()
   activeType = stop
@@ -421,7 +442,6 @@ async function hoverFor(model: monaco.editor.ITextModel, at: { lineNumber: numbe
     stop.abort()
     if (activeType === stop) activeType = undefined
     if (virtual) releaseRemoved(virtual)
-    if (dismissedType === offerDefinition) closedType()
   })
   let shownAt: number | undefined
   let pending = true
@@ -454,7 +474,9 @@ async function hoverFor(model: monaco.editor.ITextModel, at: { lineNumber: numbe
   if (virtual && type) virtual.ready = true
   if (!type) return void (keyed && say(t('symbols.noType', { name: spot.word })))
   if (keyed) say(type.state === 'unknown' ? whyType(type) : [type.signature, type.docs].filter(Boolean).join('. '))
-  if (type.state === 'type') dismissedType = offerDefinition
+  const box = widget?.getDomNode()
+  if (type.state === 'type' && source && box && !editor.getDomNode()?.closest('.peekview-widget'))
+    watchDefinitionGuide(spot, source, box, nameRect)
   return { range, contents: contentsOf(type) }
 }
 /** Monaco does not hear the pointer on a removed line in unified view. Anchor its box at the next model line and move it to the name. */
@@ -474,7 +496,6 @@ export function hideTypeHover() {
   activeType?.abort()
   activeType = undefined
   hovered?.hideContentHover?.()
-  closedType()
 }
 function overRemoved(target: Element | null) {
   const { x, y } = pointer
@@ -1090,12 +1111,22 @@ export function wireSymbols() {
   onFrame('symbols.live', receive)
   addEventListener('pointermove', (e) => {
     pointer = { x: e.clientX, y: e.clientY, down: e.buttons > 0 }
+    if (definitionGuide && (e.target as Element).closest?.('.monaco-editor .view-line')) {
+      const before = definitionGuide.spot
+      const next = spotAt(e.clientX, e.clientY)?.spot
+      if (next && (next.path !== before.path || next.ref !== before.ref || next.line !== before.line || next.col !== before.col)) forgetDefinitionGuide()
+    }
     if (modKey(e) || highlight.size) hover(e)
     overRemoved(e.target as Element)
   }, { passive: true })
-  addEventListener('scroll', (e) => (e.target as Element).closest?.('.monaco-hover') || hideTypeHover(), true)
+  addEventListener('scroll', (e) => {
+    if ((e.target as Element).closest?.('.monaco-hover')) return
+    forgetDefinitionGuide()
+    hideTypeHover()
+  }, true)
   addEventListener('pointerout', (e) => { if (!e.relatedTarget) hideTypeHover() })
   addEventListener('pagehide', () => {
+    forgetDefinitionGuide()
     hideTypeHover()
     if (sharedEnabled !== false) void frameRequest('symbols.close', {}).catch(() => {})
   })
@@ -1123,7 +1154,11 @@ export function wireSymbols() {
   const stop = (e: Event) => (e.preventDefault(), e.stopImmediatePropagation())
   addEventListener('pointerdown', (e) => {
     moves++
-    if (!(e.target as Element).closest?.('.monaco-hover')) (pointer.down = true), hideTypeHover()
+    if (!(e.target as Element).closest?.('.monaco-hover')) {
+      pointer.down = true
+      forgetDefinitionGuide()
+      hideTypeHover()
+    }
     // Gone elsewhere before there was anything to see: nothing comes after them.
     if (!shown) endSearch()
     document.documentElement.classList.remove('symbols-caret')

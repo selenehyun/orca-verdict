@@ -250,7 +250,9 @@ function openedByPress(path: string, k: number, edge: Edge, on: NonNullable<Retu
   if (n === on.from || !on.show(n) || n === on.most) return
   offerFeatureGuide('gap', () => {
     const bar = sections.get(path)?.gapRows?.rows.get(k)?.bars[edge]
-    return bar?.isConnected && !bar.hidden ? bar.getBoundingClientRect() : undefined
+    if (!bar?.isConnected || bar.hidden) return
+    const rect = bar.getBoundingClientRect()
+    return new DOMRect(rect.right - 20, rect.top, 20, rect.height)
   })
 }
 /** As Monaco has it between unchanged regions: line by line with the pointer, and 20 lines for a press without a drag. But Monaco counts rows

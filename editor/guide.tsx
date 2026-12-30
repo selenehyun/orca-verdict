@@ -73,6 +73,9 @@ export function mountGuide(slot: HTMLElement, host: {
     }
     return dwell?.ready ? dwell.tip : undefined
   }
+  const eligible = (id: FeatureGuide) =>
+    available(id) && !!saved?.firstSeen && !claimed && !pending && saved.day !== guideDay() && !host.off()
+  const popup = () => !!document.querySelector(':is([role="dialog"], [role="menu"]):not([hidden], .monaco-editor *), :popover-open, .peekview-widget, .line-history:not([hidden])')
   function sideFor(id: FeatureGuide, rect: DOMRect): 'above' | 'below' | undefined {
     const width = Math.min(320, innerWidth - 24)
     const left = Math.max(12, Math.min(rect.left, innerWidth - width - 12))
@@ -84,6 +87,7 @@ export function mountGuide(slot: HTMLElement, host: {
     const fits = (top: number) => top >= 12 && top + height <= innerHeight - 12 &&
       !labels.some((r) => r.top < top + height && r.bottom > top)
     const below = id === 'pending' ? Math.max(rect.bottom, document.querySelector('header.top')?.getBoundingClientRect().bottom ?? 0) : rect.bottom
+    if (id === 'gap') return fits(below + 10) ? 'below' : undefined
     return id !== 'pending' && fits(rect.top - 10 - height) ? 'above' : fits(below + 10) ? 'below' : undefined
   }
   function show(rect?: DOMRect, content?: { title: string; text: string }, side?: 'above' | 'below') {
@@ -133,7 +137,7 @@ export function mountGuide(slot: HTMLElement, host: {
         : t(`featureGuide.${tip.id}.body`)
     } : undefined)
     const rect = introduction?.rect ?? (tip ? tip.rect() : target?.getBoundingClientRect())
-    if ((!first && !target && !rect) || (claimed && (claimed !== host.scope() || (!!active && activeFile !== host.file())))) {
+    if ((!first && !target && !rect) || (claimed && (claimed !== host.scope() || (!!active && activeFile !== undefined && activeFile !== host.file())))) {
       if (claimed) close()
       else if (offered === tip) offered = undefined
       return
@@ -143,12 +147,13 @@ export function mountGuide(slot: HTMLElement, host: {
     const block = guideBlock({
       saved: claimed || first || tip ? { mapSeen: false } : saved,
       off: off && !manual, used: !first && !tip && used, other: host.other(),
-      popup: !!document.querySelector(':is([role="dialog"], [role="menu"]):not([hidden], .monaco-editor *), :popover-open, .peekview-widget, .line-history:not([hidden])') ||
+      popup: popup() ||
         !!tip && Array.from(document.querySelectorAll('.monaco-hover')).some((el) => el.checkVisibility({ visibilityProperty: true })),
       writing: host.writing(), selecting: ((!claimed || !!tip) && pressing) || host.selection(), scrolling: !claimed && !!scroll,
       inactive: document.hidden || !document.hasFocus(), outside: !inView || (!!tip && !side)
     })
     if (block) {
+      if (!claimed && tip?.id === 'definition' && offered === tip) offered = undefined
       if (tip && !claimed && offered === tip && block !== 'scroll' && block !== 'writing' && block !== 'popup') offered = undefined
       return show()
     }
@@ -224,8 +229,12 @@ export function mountGuide(slot: HTMLElement, host: {
 
   return {
     schedule, visible: () => shown,
+    canOfferDefinition(rect?: DOMRect) {
+      return eligible('definition') && !offered && !host.other() && !popup() && !host.writing() && !host.selection() &&
+        !pressing && !scroll && !document.hidden && document.hasFocus() && inDiff(rect) && !!sideFor('definition', rect)
+    },
     offer(id: FeatureGuide, rect: Tip['rect']) {
-      if (!available(id) || !saved?.firstSeen || claimed || pending || saved.day === guideDay() || host.off()) return
+      if (!eligible(id)) return
       offered = { id, rect, scope: host.scope() }
       schedule()
     },

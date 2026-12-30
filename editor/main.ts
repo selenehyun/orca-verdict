@@ -1633,6 +1633,7 @@ export const readingOrder = mountReviewOrder(orderSlot, {
     savePrefs()
   }
 })
+export const canOfferDefinitionGuide = (rect?: DOMRect) => guide.canOfferDefinition(rect)
 export const offerFeatureGuide = (id: FeatureGuide, rect: () => DOMRect | undefined) => guide.offer(id, rect)
 export const usedFeatureGuide = (id: FeatureGuide) => guide.used(id)
 const guideSlot = h('div', { class: 'feature-guide-slot' })
