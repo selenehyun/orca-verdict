@@ -360,6 +360,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   await ev('window.__held = new Promise((go) => { window.__letGo = go }); true')
   await press(button)
   await wait(`document.querySelector('${box}').innerText.includes('이미지를 읽는 중')`)
+  await ev(`window.__firstGallery = document.querySelector('${box}')`)
   // Another redraw does not make the line blink.
   await ev(`window.__blinks = 0; (function look() { if (!document.querySelector('${box}')?.innerText.includes('이미지를 읽는 중')) window.__blinks++; window.__look = requestAnimationFrame(look) })(); true`)
   for (let i = 0; i < 2; i++) await ev(`document.querySelector('${file('src/ui/Receipt.tsx')} [data-anchor^="screens:"]').click(); true`), await sleep(60)
@@ -371,6 +372,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   await ev('window.__letGo(); true')
   await wait(`document.querySelectorAll('${box} img').length === 2 && document.querySelector('${box}').ariaLabel.includes('바뀐 곳')`)
   assert.equal(await top(`${ui} .track`), code, 'what arrives moves no code')
+  assert.equal(await ev(`document.querySelectorAll('${box}').length === 1 && document.querySelector('${box}') === window.__firstGallery`), true, 'arriving pictures keep the one gallery')
   const headerHeight = await comparisonHeight('src/ui/OrderSummary.tsx')
   assert.equal(await ev(`document.querySelector('${button}').ariaExpanded`), 'true')
   // Another size: both at one scale.
@@ -417,6 +419,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   await ev(`document.querySelector('.wide input[type="range"]').focus(); true`)
   await key('ArrowRight', 'ArrowRight')
   assert.equal(await ev(`document.querySelector('.wide input[type="range"]').value`), '41')
+  await ev(`window.__wideGallery = document.querySelector('.wide .screens')`)
   await key('Escape', 'Escape')
   await wait(`document.querySelector('.wide').hidden && document.activeElement.dataset.anchor === 'screens.wide:src/ui/OrderSummary.tsx'`)
   await press(`${box} [data-anchor^="screens.side"]`)
@@ -433,6 +436,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   await press(button)
   await sleep(300)
   assert.equal(await ev(`!!document.querySelector('${box}')`), false)
+  if (!process.env.TRACE) assert.deepEqual(await ev('[window.__firstGallery, window.__wideGallery].map((el) => [el.isConnected, el.childElementCount])'), [[false, 0], [false, 0]], 'a closed box is let go')
   const place = await ev(`({ scroll: document.querySelector('.diff').scrollTop, code: document.querySelector('${ui} .track').getBoundingClientRect().top, lines: [...document.querySelectorAll('${ui} .view-line')].map((x) => [x.textContent, Math.round(x.getBoundingClientRect().top)]) })`)
   assert.ok(Math.abs(await at(words) - was) <= 1, `closed, the code stays: ${words} ${was} ${await at(words)}, before ${JSON.stringify(before)}, after ${JSON.stringify(place)}`)
   await press(button)
