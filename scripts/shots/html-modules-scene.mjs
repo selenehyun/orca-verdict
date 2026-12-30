@@ -258,7 +258,17 @@ export async function stage({ ev, cdp, click, sleep, OUT, logs, name }, scene, f
 }
 
 export async function scene(o) {
-  const { ev, sleep, logs } = o
+  const { cdp, ev, sleep, logs } = o
+  // The seeded files already have their bytes. Decode those text URLs in order without racing Chrome's data URL loader.
+  await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `{
+    const fetch = window.fetch
+    const prefix = 'data:text/plain;charset=utf-8;base64,'
+    window.fetch = async (url, ...options) => {
+      if (typeof url !== 'string' || !url.startsWith(prefix)) return fetch(url, ...options)
+      const bytes = Uint8Array.from(atob(url.slice(prefix.length)), (byte) => byte.charCodeAt(0))
+      return { text: async () => new TextDecoder().decode(bytes) }
+    }
+  }` })
   const { shot, wait, query, press, rows, commit, page, preview } = await stage(o, 'html-modules', FILES, SITES)
   /** Lets a row load, and waits for a new frame that has `part` in it and has said `last`. */
   const load = async (name, part, last) => {
