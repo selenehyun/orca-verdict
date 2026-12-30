@@ -816,6 +816,11 @@ if (process.argv[5] === 'hint-line') await cdp('Page.addScriptToEvaluateOnNewDoc
 if (process.argv[5] === 'formatting') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `window.__asked = []; Object.defineProperty(window, '__handlers', { configurable: true, set(handlers) {
   Object.defineProperty(window, '__handlers', { value: handlers, writable: true, configurable: true })
   handlers['forms.prove'] = (input) => new Promise((done) => __asked.push({ input, done }))
+  if (${['wrapped', 'gaps'].includes(process.argv[6])}) {
+    const load = handlers['gh.load']
+    const ready = new Promise((done) => { window.__releaseFormattingPr = done })
+    handlers['gh.load'] = async (input) => { await ready; return load(input) }
+  }
   if (${process.argv[6] === 'again'}) handlers['review.bind'] = () => new Promise((done) => (window.__bind = done))
 } })` })
 if (process.argv[5] === 'gh' && process.argv[6] === 'diagrams') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `Object.defineProperty(window, '__handlers', { configurable: true, set(handlers) {

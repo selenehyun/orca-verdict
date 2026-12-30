@@ -32,6 +32,12 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
     }
   }
   await cdp('Emulation.setFocusEmulationEnabled', { enabled: true })
+  if (kind === 'wrapped' || kind === 'gaps') {
+    // Record the checkout's PR lookup in the same order on fast and slow machines.
+    await wait("window.__releaseFormattingPr && document.querySelector('.gh-pr.muted')")
+    await ev('window.__releaseFormattingPr()')
+    await wait("!document.querySelector('.gh-pr.muted')")
+  }
   const section = (path) => `[...document.querySelectorAll('section.file')].find((x) => x.ariaLabel === '${path}')`
   /** A drawn line of a side: where it is, and whether it has the colour of a change. */
   const line = (text, side = 'modified') => ev(`(() => {
