@@ -23,8 +23,8 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
   await cdp('Emulation.setFocusEmulationEnabled', { enabled: true })
   if (await ev('innerWidth < 600')) {
     await wait(`document.querySelector('section.file .view-line') &&
-      document.querySelector('[data-anchor="header.agent"]:not([aria-disabled="true"])') &&
-      !document.querySelector('.starting')`)
+      (${process.argv[6] === 'again'} || // there the bind is held, and the look for an agent waits for it
+        document.querySelector('[data-anchor="header.agent"]:not([aria-disabled="true"])') && !document.querySelector('.starting'))`)
     await ev(`document.querySelector('header .icon-btn[aria-expanded="true"]')?.click()`)
     await wait(`document.querySelector('header .icon-btn[aria-expanded="false"]')`)
   }
@@ -467,7 +467,9 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
   await wait(`document.querySelector('${call}')`)
   await sleep(500)
   const below = await point('const sent', true)
-  await drag(await point('export async function send'), below)
+  const select = async () => drag(await point('export async function send'), below)
+  // Keep the priming click and the drag on the same clock as when played without the recorder.
+  await (cdp.together?.('select across the folded row', select) ?? select())
   await expanded(call, true)
   await wait(`document.querySelector('.gh-sel button[aria-keyshortcuts="?"]')?.checkVisibility()`)
   await sleep(700)

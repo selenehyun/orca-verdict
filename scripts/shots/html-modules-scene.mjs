@@ -184,14 +184,14 @@ function worker(files, sites) {
         const lets = (to) => let_.includes(new URL(to).host) || always.includes(new URL(to).host)
         window.__asked.push(`${address}${allow ? ` ${allow}` : ''}${lets(address) ? ' of its site' : ''}`)
         await new Promise((go) => setTimeout(go, 20))
-        const { text, base64: data, not, make, ...of } = sites[address] ?? { not: 'missing' }
+        const { text, base64: data, not, ...of } = sites[address] ?? { not: 'missing' }
         const id = `${of.name}@${of.version}`
         if (allow && !versions.includes(id) && !window.__unknown) (keep({ ...kept(), versions: [...versions, id] }), window.__tell())
         if (not === 'site' && lets(address) && !lets(of.at ?? address)) return { name: new URL(of.at).host, at: of.at, not, ask: true }
         if (not && !(not === 'site' ? lets(address) : allow || versions.includes(id))) return { ...(of.name ? { name: of.name } : {}), ...(of.version ? { version: of.version } : {}), not, ...(not === 'local' || not === 'missing' ? {} : { ask: true }) }
         const via = of.via ?? [...new Set([address, of.at ?? address].map((x) => new URL(x).host))]
         const needs = not === 'site' ? via.filter((host) => !let_.includes(host)) : not && of.version && !window.__unknown ? [id] : []
-        return { at: address, ...(allow && window.__unknown ? { notKept: true } : {}), ...(not === 'site' ? { via } : {}), ...of, needs, data: data ?? (make ? await window[make]() : base64(text)) }
+        return { at: address, ...(allow && window.__unknown ? { notKept: true } : {}), ...(not === 'site' ? { via } : {}), ...of, needs, data: data ?? base64(text) }
       },
       'page.stop': async () => ({})
     })

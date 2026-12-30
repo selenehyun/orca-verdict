@@ -221,11 +221,12 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   const [O, pressed, moved] = await Promise.all(['page', 'press', 'moved'].map(address))
   const mine = Object.fromEntries(await Promise.all(Object.keys(tries('', 0)).map(async (name) => [name, tries(await address(name), udp.address().port)[name]])))
   const files = {
-    'design/checkout.html': checkout, 'base:design/checkout.js': checkoutJs(false), 'head:design/checkout.js': checkoutJs(true),
+    'design/checkout.html': checkout + (process.env.TRACE ? '<style>input { caret-animation: manual }</style>' : ''),
+    'base:design/checkout.js': checkoutJs(false), 'head:design/checkout.js': checkoutJs(true),
     ...Object.fromEntries(Object.entries(page).map(([path, text]) => [`design/${path}`, text])),
     'design/receipt.html': `<!doctype html><title>Receipt</title><style>body { font: 16px sans-serif; padding: 24px } #end { margin-top: 1200px }</style><h1>Receipt</h1><a href="#end">Terms</a><p id="end">Terms of sale</p><script>addEventListener("scroll", () => parent.postMessage({ total: scrollY }, "*")); addEventListener("click", () => { const reached = []; if (open("${pressed}/window")) reached.push("window"); if (document.execCommand("copy")) reached.push("copy"); try { top.location = "${pressed}/top"; reached.push("top") } catch {} parent.postMessage({ reached }, "*") })</script>`,
     ...heavy,
-    'design/tries.html': triesPage(O, mine, wide ? `location.href = '${moved}/moved'` : `box.innerHTML = '<form action="${moved}/form2" method="post"></form>'; box.firstChild.submit()`)
+    'design/tries.html': triesPage(O, mine, wide ? `addEventListener('message', (e) => { if (e.source === parent && e.data === 'leave') location.href = '${moved}/moved' })` : `box.innerHTML = '<form action="${moved}/form2" method="post"></form>'; box.firstChild.submit()`)
   }
   const [loads, joined, live, liveJoined] = await Promise.all(['loads', 'loads joined', 'live', 'live joined'].map(address))
   files['design/loads.html'] = loadsPage(loads, joined)
@@ -498,10 +499,14 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   assert.deepEqual(tried, { got: { static: [] }, ran: 0 })
   if (!wide) await wait('window.__said.some((x) => x.refused)')
   else { // it went to another address: the browser's own page about that is not shown, and the page can be started again
+    // Leave once on command, so the restarted document stays long enough to report that it ran.
+    const frame = query(`${at('tries.html')} iframe`)
+    await ev(`${frame}.contentWindow.postMessage('leave', '*')`)
     await wait(`${query(`${at('tries.html')} .page-frames [role="alert"]`)} && !${query(`${at('tries.html')} iframe`)}`)
     await shot('left')
+    const reports = await ev('window.__said.filter((x) => x.got).length')
     await press(`${at('tries.html')} .page-frames .link`)
-    await wait(query(`${at('tries.html')} iframe`))
+    await wait(`${frame} && window.__said.filter((x) => x.got).length > ${reports}`)
   }
   await sleep(1000)
   // One is known: a page that sends itself to another address. Chrome opens an empty connection to it before it asks the policy whether the frame

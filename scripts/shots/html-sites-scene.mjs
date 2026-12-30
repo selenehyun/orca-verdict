@@ -11,6 +11,24 @@ const site = (address, type, of) => [address, { name: new URL(address).host, not
 const picture = (address, color, [w, h] = [36, 36]) => site(address, 'image/svg+xml', { text: `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect width="${w}" height="${h}" rx="8" fill="${color}"/></svg>` })
 /** A tenth of a second without a sound. */
 const wav = Buffer.concat([Buffer.from('RIFF$\u0003\0\0WAVEfmt ', 'latin1'), Buffer.from([16, 0, 0, 0, 1, 0, 1, 0, 64, 31, 0, 0, 64, 31, 0, 0, 1, 0, 8, 0]), Buffer.from('data \u0003\0\0', 'latin1'), Buffer.alloc(800, 128)])
+// A 160×90 blue clip, captured once so the buffered range is fixed.
+const tour =
+  'GkXfo59ChoEBQveBAULygQRC84EIQoKEd2VibUKHgQRChYECGFOAZwEAAAAAAAQ6EU2bdLlNu4tTq4QVSalmU6yBbk27i1OrhBZU' +
+  'rmtTrIGTTbuLU6uEH0O2dVOsgdRNu4xTq4QcU7trU6yCBCjsrgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' +
+  'AAAAAAAAAAAVSalmoCrXsYMPQkBEiYREldAATYCGQ2hyb21lV0GGQ2hyb21lFlSua7yuuteBAXPFh8p1Evgf52CDgQFV7oEBhoVW' +
+  'X1ZQOOCdsIGguoFaU8CBAVWwkFWxgQFVuYECVbqBDVW7gQEfQ7Z1AQAAAAAAA0jngQCgQJ2h2IEAAABQBgCdASqgAFoAAAcIhYWI' +
+  'mYSIASQQE61QH8Af0BA2VLUnPXoy8Rz16MvEc9ejLxHPXoy8Rz16MvEcoAD++2iX/9USwyjhT/6om//j+Uztum/8eeB1ocCmvu6B' +
+  'AaW5UAUAnQEqoABaAABHCIWFiJmEiAICAAYoDwh1VJruIdVSa7iHVUmu4h1VJruIdVSa7iG8AP7/uoMAoLuhmIEATgARAgAAEAkg' +
+  'AMAAwsF/oABEBAgAAHWhm6aZ7oEBpZQRAgABEBgAGAAYWC/0AAiAgQAAAPuBAKC7oZiBAJQAEQIAABAJIADAAMLBf6AARAQIAAB1' +
+  'oZumme6BAaWUEQIAARAQABgAGFgv9AAIgIEAAAD7gU6gu6GYgQD1ABECAAAQCSAAwADCwX+gAEQECAAAdaGbppnugQGllBECAAEQ' +
+  'CSAAwADCwX+gAEQECAAA+4GUoLuhmIEBjgARAgAAEAkgAMAAwsF/oABEBAgAAHWhm6aZ7oEBpZQRAgABEAkgAMAAwsF/oABEBAgA' +
+  'APuB9aC8oZiBAiQAEQIAABAJIADAAMLBf6AARAQIAAB1oZumme6BAaWUEQIAARAJIADAAMLBf6AARAQIAAD7ggGOoLyhmIEClgAR' +
+  'AgAAEAkgAMAAwsF/oABEBAgAAHWhm6aZ7oEBpZQRAgABEAkgAMAAwsF/oABEBAgAAPuCAiSgu6GYgQLbABECAAAQCSCjAAMLBf6A' +
+  'ARAQIAAAdaGappjugQGlk/EBAAEQEBRgAGFgv9AAIgIEAAD7ggKWoLyhmIEDUAARAgAAEAkgAMAAwsF/oABEBAgAAHWhm6aZ7oEB' +
+  'pZQRAgABEAkgAMAAwsF/oABEBAgAAPuCAtugvKGYgQOCABECAAAQCSAAwADCwX+gAEQECAAAdaGbppnugQGllBECAAEQCSAAwADC' +
+  'wX+gAEQECAAA+4IDUKC8oZiBA/cAEQIAABAJIADAAMLBf6AARAQIAAB1oZumme6BAaWUEQIAARAJIADAAMLBf6AARAQIAAD7ggOC' +
+  'oLyhmIEErgARAgAAEAkgAMAAwsF/oABEBAgAAHWhm6aZ7oEBpZQRAgABEAkgAMAAwsF/oABEBAgAAPuCA/ccU7trjbuLs4EAt4b3' +
+  'gQHxgdQ='
 const SITES = Object.fromEntries([
   picture(PICTURES[0], '#1f6feb'), picture(PICTURES[1], '#a5d6ff', [320, 60]), picture(PICTURES[2], '#8250df'), picture(PICTURES[3], '#1a7f37'), picture(PICTURES[4], '#bf8700'),
   site('https://cdn.example/board.css', 'text/css', { text: 'main { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 12px } section { padding: 12px; background: #fff; border: 1px solid #d1d9e0; border-radius: 8px }' }),
@@ -21,12 +39,13 @@ const SITES = Object.fromEntries([
   site(EXTRA, 'text/javascript', { text: `log('details')` }),
   [FONTS, { name: 'fonts.googleapis.com, fonts.gstatic.com', not: 'site', type: 'text/css', text: `@font-face { font-family: 'Acme Mono'; src: url(${FONT}) }` }],
   site(FONT, 'font/woff2', { text: 'a font' }),
-  site('https://media.example/tour.webm', 'video/webm', { make: '__clip' }),
+  site('https://media.example/tour.webm', 'video/webm', { base64: tour }),
   site('https://media.example/ping.wav', 'audio/wav', { base64: wav.toString('base64') }),
   ['https://esm.sh/acme-scale@1.0.3', { name: 'acme-scale', version: '1.0.3', not: 'little', text: `log('scale')` }],
   picture('https://new.example/badge.svg', '#cf222e'),
   ['https://192.168.0.10/team.png', { not: 'local' }]
 ])
+// Show native controls when the fixed clip has buffered, so their loading animation does not depend on the replay speed.
 const PAGE = `<!doctype html>
 <title>Team board</title>
 <script>window.said = []; window.log = (what) => { said.push(what); parent.postMessage({ said }, '*') }</script>
@@ -34,30 +53,12 @@ const PAGE = `<!doctype html>
 <style>@font-face { font-family: 'Acme Sans'; src: url(https://cdn.example/sans) } body { margin: 0; padding: 20px; font: 14px/1.5 'Acme Mono', system-ui, sans-serif; color: #1f2328; background: #f6f8fa } header { display: flex; gap: 10px; align-items: center } h1 { margin: 0; font-size: 18px } img { vertical-align: middle } video { width: 160px }</style>
 <header><img src="${PICTURES[0]}" alt=""><h1>Team board</h1></header>
 <p><img src="${PICTURES[1]}" alt=""></p>
-<main><section>${PICTURES.slice(2).map((x) => `<img src="${x}" alt="">`).join(' ')}</section><section><video muted controls src="https://media.example/tour.webm" onloadeddata="log('video ' + videoWidth)"></video><audio src="https://media.example/ping.wav" preload="auto" onloadeddata="log('sound ' + duration)"></audio></section></main>
+<main><section>${PICTURES.slice(2).map((x) => `<img src="${x}" alt="">`).join(' ')}</section><section><video muted width="160" height="90" src="https://media.example/tour.webm" oncanplaythrough="this.controls = true; log('video ' + videoWidth)"></video><audio src="https://media.example/ping.wav" preload="auto" onloadeddata="log('sound ' + duration)"></audio></section></main>
 <img src="https://192.168.0.10/team.png" alt=""><img src="old/plan.png" alt="">
 <script type="module" src="https://esm.sh/acme-scale@1.0.3"></script>
 <script>log('parsed')</script>`
-/** In the page: a short film of one color, as no film is in the repository. */
-const clip = () => {
-  let made
-  window.__clip = () => made ??= new Promise((go) => {
-    const canvas = Object.assign(document.createElement('canvas'), { width: 160, height: 90 }), draw = canvas.getContext('2d'), film = new MediaRecorder(canvas.captureStream(20), { mimeType: 'video/webm' })
-    const timer = setInterval(() => { draw.fillStyle = '#0969da'; draw.fillRect(0, 0, 160, 90) }, 30)
-    film.ondataavailable = ({ data }) => {
-      clearInterval(timer)
-      const read = new FileReader()
-      read.onload = () => go(read.result.slice(read.result.indexOf(',') + 1))
-      read.readAsDataURL(data)
-    }
-    film.start()
-    setTimeout(() => film.stop(), 400)
-  })
-}
-
 export async function scene(o) {
   const { ev, cdp, key, sleep, logs } = o
-  await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `(${clip})()` })
   const { shot, wait, query, press, rows, commit, page, preview } = await stage(o, 'html-sites', { 'design/board.html': PAGE }, SITES)
   const at = (name) => `[data-anchor="${name}"]`
   const frame = query('.page-frames iframe')
