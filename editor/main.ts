@@ -2913,7 +2913,7 @@ function showCurrentFileCode() {
   const finding = current()
   if (!review || !finding) return
   previewReview(review)
-  showFileCode(finding.file)
+  if (!fileViews.hasPick(finding.file)) showFileCode(finding.file)
 }
 function drawOpen(another: boolean) {
   if (!review) return

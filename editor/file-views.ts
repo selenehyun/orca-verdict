@@ -29,6 +29,8 @@ export class FileViews {
     return this.#picked.get(path) ?? this.#fallback
   }
 
+  hasPick(path: string) { return this.#picked.has(path) }
+
   pick(path: string, view: FileView) {
     this.#picked.set(path, view)
   }
