@@ -23,8 +23,8 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
   await cdp('Emulation.setFocusEmulationEnabled', { enabled: true })
   if (await ev('innerWidth < 600')) {
     await wait(`document.querySelector('section.file .view-line') &&
-      document.querySelector('[data-anchor="header.agent"]:not([aria-disabled="true"])') &&
-      (${process.argv[6] === 'again'} || !document.querySelector('.starting'))`)
+      (${process.argv[6] === 'again'} || // there the bind is held, and the look for an agent waits for it
+        document.querySelector('[data-anchor="header.agent"]:not([aria-disabled="true"])') && !document.querySelector('.starting'))`)
     await ev(`document.querySelector('header .icon-btn[aria-expanded="true"]')?.click()`)
     await wait(`document.querySelector('header .icon-btn[aria-expanded="false"]')`)
   }
