@@ -28,7 +28,8 @@ function FileViewSwitch({ path, view, choose }: FileViewChoice & { path: string 
 /** Drawn over the last one (drawOver): new elements for every file at each draw made the browser lay out the whole page again. The key gives
  *  new ones where a press means something else than before: a click that comes with a draw then still does what it was pressed for.
  *  `away`: outside the change, with no line counts and nothing on GitHub to mark viewed. `marks`: the explanations that have no line on screen. */
-export function fileHead(r: Review, file: ReviewFile, collapsed: boolean, away: boolean, marks: SelectionExplanation[], preview?: FileViewChoice, diffNote?: HTMLElement) {
+export function fileHead(r: Review, file: ReviewFile, reason: false | 'automatic' | 'viewed' | 'manual', away: boolean, marks: SelectionExplanation[], preview?: FileViewChoice, diffNote?: HTMLElement) {
+  const collapsed = !!reason
   const { path, previousPath, note } = file
   const status = fileStatus(file)
   // A preview shows no lines, so none are hidden there, nor left out of the counts.
@@ -46,6 +47,7 @@ export function fileHead(r: Review, file: ReviewFile, collapsed: boolean, away: 
       render()
       sections.get(path)?.head.querySelector<HTMLElement>('.name')?.focus({ preventScroll: true })
     }}>{path}</button></span>
+    {reason && <span className="file-status" data-fold-reason={reason}>{t(`file.fold.${reason}`)}</span>}
     {previousPath && <span className="file-status renamed" title={previousPath}>{t('file.renamedFrom', { path: previousPath })}</span>}
     {status !== 'modified' && note !== 'emptied' && <span className={`file-status ${status}`}>{t(`file.${status}`)}</span>}
     {note === 'rebuilt' && <span className="file-status" title={t('file.note.rebuiltTitle')}>{t('file.note.rebuilt')}</span>}
