@@ -22,7 +22,7 @@ export async function scene({ ev, cdp, key, sleep, OUT, logs }) {
   const shift = (name, view) => ev(`${choice(name, view)}.dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true }))`)
   const openFile = (name) => `${head(name)}.querySelector('.name[aria-expanded="false"]')?.click()`
   const mode = process.argv[6]
-  if (['place', 'wheel', 'file-keys'].includes(mode)) {
+  if (['place', 'wheel', 'file-keys', 'fold'].includes(mode)) {
     const names = Array.from({ length: 8 }, (_, i) => `guide-${i + 1}.md`)
     const pressed = names[4]
     await wait(q(`${file('packing.md')} .view-lines`))
@@ -51,7 +51,7 @@ export async function scene({ ev, cdp, key, sleep, OUT, logs }) {
       await sleep(1600)
     }
     const scroller = q('.diff')
-    const y = `${head(pressed)}.getBoundingClientRect().top`
+    let y = `${head(pressed)}.getBoundingClientRect().top`
     await ev(`${scroller}.scrollTop += ${y} - 450`)
     await wait(`Math.abs(${y} - 450) <= 1`)
     let top = await ev(y)
@@ -64,6 +64,13 @@ export async function scene({ ev, cdp, key, sleep, OUT, logs }) {
         await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 800, y: 600, deltaX: 0, deltaY: 300 })
         await wait(`${scroller}.scrollTop >= ${before + 299}`)
         await sleep(100)
+      } else if (mode === 'fold') {
+        y = `${head(names[3])}.getBoundingClientRect().top`
+        const before = await ev(y)
+        await ev(`${head(names[3])}.querySelector('.name[aria-expanded="true"]').click()`)
+        await wait(`${q(file(names[3]))}.classList.contains('collapsed')`)
+        await sleep(150)
+        assert.ok(Math.abs((await ev(y)) - before) <= 1, 'the folded title stays in place')
       } else {
         const atTop = (name) => `Math.abs(${q(file(name))}.getBoundingClientRect().top - ${scroller}.getBoundingClientRect().top) < 80`
         await key('K', 'KeyK', 8)
@@ -76,9 +83,10 @@ export async function scene({ ev, cdp, key, sleep, OUT, logs }) {
       top = await ev(y)
       await ev('window.__releaseGuide()')
     }
-    await wait(names.map(name => q(`${file(name)} .md-preview`)).join(' && '))
+    await wait(names.filter(name => mode !== 'fold' || name !== names[3]).map(name => q(`${file(name)} .md-preview`)).join(' && '))
     await sleep(150)
-    assert.ok(Math.abs((await ev(y)) - top) <= 1, 'late previews above do not move the reading place')
+    const now = await ev(y)
+    assert.ok(Math.abs(now - top) <= 1, `late previews above do not move the reading place: ${top} -> ${now}`)
     console.log(`PASS preview-all ${mode}`)
     return
   }
