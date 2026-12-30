@@ -5,6 +5,7 @@ import { createServer } from 'node:net'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { symbolWorker } from '../scripts/shots/symbol-worker.mjs'
+import { symbolRequests } from './symbols.ts'
 
 test('a review uses committed TS and JS over the shared socket and recovers with the existing worker', {
   timeout: 15_000, skip: !['darwin', 'linux'].includes(process.platform)
@@ -155,6 +156,33 @@ test('a review uses committed TS and JS over the shared socket and recovers with
   await worker.server('off')
   await left
   assert.deepEqual((await ask('type', 'main.ts', 'two')).answer, { state: 'type', signature: 'function label(): number', docs: '' })
+
+  // The person turns the setting on in Settings while an off from the panel is still being saved.
+  let on = false, settingsServer, tell, finishSave
+  const life = new AbortController()
+  t.after(() => life.abort())
+  const change = (value) => { on = value; tell({ key: 'symbolServerBeta' }) }
+  symbolRequests({
+    log() {},
+    panels: { handle: (method, fn) => { if (method === 'symbols.server') settingsServer = fn }, post() {} },
+    settings: {
+      get: async () => on, onDidChange: (fn) => { tell = fn; return { dispose() {} } },
+      set: async (_, value) => {
+        change(value)
+        if (!value) await new Promise((done) => { finishSave = done })
+      }
+    }
+  }, { tabWs: async () => undefined }, life.signal)
+  const panel = { server: (action, agreement) => settingsServer({ action, agreement }, { panel: { id: 'settings' } }) }
+  assert.equal((await panel.server('enable')).state, 'confirm-local')
+  const turnedOff = panel.server('off')
+  while (!finishSave) await new Promise((done) => setTimeout(done, 1))
+  change(true)
+  finishSave()
+  await turnedOff
+  for (let i = 0; i < 100 && (await panel.server('status')).state !== 'ready'; i++) await new Promise((done) => setTimeout(done, 20))
+  assert.equal(on, true)
+  assert.equal((await panel.server('status')).state, 'ready')
   assert.equal(references, 0)
   assert.ok(fallback.includes('symbols engine: existing type (type)'))
   assert.deepEqual(fallback.filter((line) => line.startsWith('symbols shared fallback:')), ['PACKAGES_DIFFER', 'NOT_READY', 'MEMORY_LIMIT', 'STOPPED', 'PROJECT_SCOPE', 'PROJECT_SCOPE'].map((value) => 'symbols shared fallback: ' + value))

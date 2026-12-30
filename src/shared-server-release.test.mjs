@@ -569,6 +569,50 @@ test('consent, verified staging, independent review connections and rollback', {
   assert.equal(closed, true)
   assert.equal(await readFile(stateFile, 'utf8'), withdrawn)
 
+  // Off is saved at once, also while the check of a downloaded update hangs.
+  client = verdict(['1.0.0'], { onEnabled })
+  await client.action('enable')
+  await accept(client)
+  await until(async () => (await client.action('status')).state === 'ready')
+  assert.equal(setting, true)
+  let checked, checking
+  const hanging = new Promise((done) => { checking = done })
+  const installed = join(directory, 'installed')
+  await writeFile(installed, '', { mode: 0o700 })
+  let present = false, choosing, timeOut
+  const updater = verdict(['1.1.0', '1.0.0'], {
+    onDisabled: async () => { setting = false },
+    global: () => present ? installed : undefined,
+    version: async (path) => {
+      if (path === installed) await new Promise((_, fail) => {
+        timeOut = () => fail(Object.assign(new Error('version check'), { code: null, killed: true }))
+        choosing()
+      })
+      const version = await readFile(path, 'utf8')
+      if (version === '1.1.0') await new Promise((done) => { checked = done; checking() })
+      return expected(version)
+    }
+  })
+  assert.equal((await updater.action('restore')).state, 'ready')
+  await updater.action('update')
+  await hanging
+  // Another review is choosing its server meanwhile, and its check of an installed one times out after the off.
+  present = true
+  const asked = new Promise((done) => { choosing = done })
+  const choice = updater.choose()
+  await asked
+  try {
+    updater.stop()
+    assert.equal((await Promise.race([updater.action('off'), delay(3000, undefined, { ref: false })]))?.state, 'off')
+    assert.equal(setting, false)
+    assert.equal((await verdict(['1.0.0']).action('restore')).state, 'confirm')
+    timeOut()
+    assert.equal(await choice, undefined)
+    assert.deepEqual(await updater.action('status'), { state: 'failed', reason: 'start' })
+  } finally { checked() }
+  // The update that ends last has no answer of its own.
+  await updater.action('cancel-update')
+  assert.deepEqual(await updater.action('status'), { state: 'failed', reason: 'start' })
 })
 
 test('global precedence, refused paths and unavailable platforms', async (t) => {
@@ -718,4 +762,69 @@ test('only a proven failure of the installed server offers a download, and one t
   await release.choose()
   await connect(without)
   assert.deepEqual(await release.action('status'), { state: 'ready', version: '1.0.0', installed: false })
+})
+
+test('a press on an answer is never lost, and a later off or cancel stays', async (t) => {
+  const root = await mkdtemp(join(await realpath(process.env.VERDICT_TEST_ROOT ?? homedir()), 'vp-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const launcher = join(root, 'installed')
+  await writeFile(launcher, '', { mode: 0o700 })
+  // A busy computer: the helper that holds the state lock takes its time to leave, and at times to come.
+  const spawn = childProcess.spawn
+  let late
+  childProcess.spawn = (file, args, options) => {
+    const slow = args.map((arg) => arg.startsWith('printf ready') ? arg + '; sleep 0.2' : arg)
+    if (!late) return spawn(file, slow, options)
+    late()
+    late = undefined
+    return spawn('/bin/sh', ['-c', 'sleep 0.3; exec "$0" "$@"', file, ...slow], options)
+  }
+  syncBuiltinESMExports()
+  t.after(() => { childProcess.spawn = spawn; syncBuiltinESMExports() })
+  let works = true, saving, saved
+  const release = sharedServerRelease({
+    directory: join(root, 'tsd'), platform: 'linux', arch: 'x64', global: () => launcher, request: noRequest,
+    version: async () => {
+      if (!works) throw Object.assign(new Error('version check'), { code: null, killed: true })
+      return { name: 'shared-tsserver', protocol: 1, version: '1.2.3' }
+    },
+    onDisabled: async () => { saving?.(); await saved }
+  })
+  const offer = { state: 'confirm-local', version: '1.2.3', installed: true }
+  const off = { state: 'off' }
+  const fail = async () => {
+    works = true
+    assert.deepEqual(await release.action('enable'), offer)
+    works = false
+    await release.action('accept', { version: '1.2.3', sha256: '' })
+    while ((await release.action('status')).state === 'checking') await delay(1)
+    assert.deepEqual(await release.action('status'), { state: 'failed', reason: 'start' })
+    works = true
+  }
+  await fail()
+  assert.deepEqual(await release.action('enable'), offer)
+
+  for (const later of ['cancel', 'off']) for (const behind of [false, true]) {
+    await fail()
+    const asked = behind && new Promise((done) => { late = done })
+    const retry = release.action('enable')
+    await asked
+    release.stop()
+    assert.deepEqual(await release.action(later), off, later)
+    await retry
+    assert.deepEqual(await release.action('status'), off, later)
+  }
+
+  // On again while an off is being saved may have to be pressed again, but it never stays busy.
+  let done
+  saved = new Promise((resolve) => { done = resolve })
+  const started = new Promise((resolve) => { saving = resolve })
+  release.stop()
+  const turnedOff = release.action('off')
+  await started
+  const again = release.action('enable')
+  done()
+  await Promise.all([turnedOff, again])
+  assert.notEqual((await release.action('status')).state, 'checking')
+  assert.deepEqual(await release.action('enable'), offer)
 })
