@@ -5910,21 +5910,22 @@ if (process.argv[5] === 'walk-glide') {
     await shot(name + '-end')
     const start = frames[0]
     const end = frames.at(-1)
-    const low = Math.min(start.y, end.y)
-    const high = Math.max(start.y, end.y)
     // In the time of one frame at 60 Hz: a slower frame may go as much further. A sample can show the cursor as the frame before left it.
     const took = frames.map((f, i) => i ? f.at - frames[i - 1].at : 0)
     const maxStep = Math.max(...frames.slice(1).map((f, i) => Math.hypot(f.x - frames[i].x, f.y - frames[i].y) / Math.max(1, Math.max(took[i], took[i + 1]) * 60 / 1000)))
-    const intermediate = frames.filter(f => f.y > low + 8 && f.y < high - 8).length
+    // Away from both ends, sideways too: after one long frame it can have the height of its end already and still come from the side.
+    const intermediate = frames.filter(f => [start, end].every(to => Math.hypot(f.x - to.x, f.y - to.y) > 8)).length
+    // It is on its way for 200 ms and more: seen in 3 frames of that time, in fewer only when fewer than 9 were drawn in it.
+    const wanted = Math.min(3, Math.floor(frames.filter(f => f.at - start.at <= 200).length / 3))
+    const longest = Math.round(Math.max(...took))
     const hidden = frames.filter(f => !f.visible).length
     const anchorError = Math.abs(end.y - end.anchor)
     const scrolled = Math.abs(start.scroll - end.scroll) > 50
-    results.push({name, frames: frames.length, maxStep, intermediate, hidden, anchorError, scrolled})
+    results.push({name, frames: frames.length, longest, maxStep, intermediate, wanted, hidden, anchorError, scrolled})
     await sleep(850)
   }
   console.log(JSON.stringify(results))
-  // Seen on its way in 3 frames, in fewer only when fewer than 21 were drawn in all.
-  process.exit(logs.some(l => l.startsWith('EXC')) || results.some(r => r.maxStep > 34 || r.intermediate < Math.min(3, Math.ceil(r.frames / 10)) || r.hidden || r.anchorError > 5 || !r.scrolled) ? 1 : 0)
+  process.exit(logs.some(l => l.startsWith('EXC')) || results.some(r => r.maxStep > 34 || r.intermediate < r.wanted || r.hidden || r.anchorError > 5 || !r.scrolled) ? 1 : 0)
 }
 // SHOTS_DIR=.shots/motion node scripts/shots/real.mjs active sample split walk-return
 // node scripts/shots/real.mjs active sample split walk-return
