@@ -346,7 +346,7 @@ test('what is sent is compared: also before a reload, but for a scene that begin
       first.page.orca = orca()
       const { cdp } = await played(first.page, folder, () => 'Send', '127.0.0.1:7123')
       cdp.server('press', '127.0.0.1:7200')
-      first.page.orca.plugin.request('open', { url: 'http://127.0.0.1:7123/a http://127.0.0.1:7200/b http://127.0.0.1:7124/c http://127.0.0.1:71234/d http://other127.0.0.1:7123/e\n127.0.0.1:7123/f' })
+      first.page.orca.plugin.request('open', { url: 'http://127.0.0.1:7123/a http://127.0.0.1:7200/b http://127.0.0.1:7124/c http://127.0.0.1:71234/d http://other127.0.0.1:7123/e\n127.0.0.1:7123/f https://a.test/127.0.0.1:7123.svg http://127.0.0.1:7123@a.test/g' })
       if (begins) await cdp.begins()
       await cdp('Page.reload')
       const { page } = await recorded({ sessionStorage: first.page.sessionStorage })
@@ -355,7 +355,7 @@ test('what is sent is compared: also before a reload, but for a scene that begin
       await next.cdp('Page.captureScreenshot')
       return next.steps()[0].sent
     }
-    assert.deepEqual(await sentBy(false), ['open {"url":"http://<site>/a http://<press>/b http://127.0.0.1:7124/c http://127.0.0.1:71234/d http://other127.0.0.1:7123/e\\n<site>/f"}'])
+    assert.deepEqual(await sentBy(false), ['open {"url":"http://<site>/a http://<press>/b http://127.0.0.1:7124/c http://127.0.0.1:71234/d http://other127.0.0.1:7123/e\\n<site>/f https://a.test/127.0.0.1:7123.svg http://127.0.0.1:7123@a.test/g"}'])
     assert.deepEqual(await sentBy(true), [])
   } finally { rmSync(folder, { recursive: true }) }
 })

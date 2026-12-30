@@ -394,9 +394,9 @@ async function save(folder, steps, send, step, after = true, end = false, tab = 
   await call('globalThis.__trace?.go()')
   if (!state || !data || !tree.length) throw new Error(`Not recorded, ${!state ? 'the state' : !data ? 'the picture' : 'the tree'}: ${step}`)
   writeFileSync(join(folder, steps.length + '.png'), Buffer.from(data, 'base64'))
-  // Each play has them at other ports, so their addresses go by what they are for. Any other address is compared as it is, also a longer one
-  // that holds one of these: the letter before counts, unless it is that of an escape (\n).
-  if (state.sent) state.sent = JSON.parse(servers.reduce((text, [name, host]) => text.replace(new RegExp(`(?<!(?<!\\\\)[\\w.-])${host.replaceAll('.', '\\.')}(?!\\d)`, 'g'), `<${name}>`), JSON.stringify(state.sent)))
+  // Each play has them at other ports, so their addresses go by what they are for. Only a whole one, where an address can begin and end (in JSON, so
+  // also at an escape such as \n): the same digits in the path or the user name of another address are compared.
+  if (state.sent) state.sent = JSON.parse(servers.reduce((text, [name, host]) => text.replace(new RegExp(String.raw`(?<=//|\s|\\[nrt]|["']|^)${host.replaceAll('.', '\\.')}(?=[/?#\s"'\\]|$)`, 'g'), `<${name}>`), JSON.stringify(state.sent)))
   steps.push({ step, tab, ...state, tree })
   // Written each time: a scene ends with process.exit.
   writeFileSync(join(folder, 'steps.json'), JSON.stringify(steps))
