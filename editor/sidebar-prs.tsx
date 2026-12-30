@@ -1,4 +1,4 @@
-import { atom, Badge, Box, Button, Callout, Checkbox, Collapsible, EmptyState, env, Heading, IconButton, Image, Input, List, ListItem, on, plugin, read, RelativeTime, Row, Select, Separator, set, settings, Skeleton, Spinner, Stack, storage, Text, update, type Atom, type JsonValue, type OrcaNode, type PanelContext } from 'orca'
+import { atom, Badge, Box, Button, Callout, Checkbox, Collapsible, EmptyState, env, Heading, IconButton, Image, Input, List, ListItem, on, plugin, read, RelativeTime, Row, Separator, set, settings, Skeleton, Spinner, Stack, storage, Text, update, type Atom, type JsonValue, type OrcaNode, type PanelContext } from 'orca'
 import { applied, atFirst, builtIns, MOST, MOST_ASKED, savedFilters, searchOf, setOf, undone, wordsOf } from '../src/pr-filters'
 import { applyOrder, orderIssue, savedOrders, SORTS, sortedListKey, sortOf, validSort, type OrderChange, type Orders } from '../src/pr-sort'
 import { hiddenRepos, IN_PROGRESS_SETTING, inProgressLabels, rehide, withoutMerged } from '../src/pr-labels'
@@ -17,6 +17,7 @@ const lastFilters = atom<PrFilter[] | null>('prs.lastFilters', null, { persist: 
 const filters = savedChoice('prs.filters', lastFilters, savedFilters, filtersChanged, loadFilters)
 /** The list of filters is open. */
 const choosing = atom(false)
+const choosingSort = atom('prs.choosingSort', false, { persist: 'plugin' })
 const lastSort = atom<Orders | null>('prs.lastSort', null, { persist: 'plugin' })
 let applyingChoices = false
 const sorting = savedChoice('prs.sort', lastSort, savedOrders, (now, before) => {
@@ -1092,11 +1093,9 @@ function shortName(name: string) {
 }
 
 /** The filters at hand, and the button that opens the list of all. */
-function filterButtons(value: PrRead) {
+function filterButtons(value: PrRead, showSort: boolean) {
   const all = filters.value()
-  // As tall as the buttons, so the list below does not move.
-  if (!all) return <Row gap="xs">{bar(136, 24)}{bar(56, 24)}{bar(144, 24)}</Row>
-  const kept = (group: PrFilter['group']) => all.filter(filter => filter.kept && filter.group === group).map(filter => {
+  const kept = (group: PrFilter['group']) => all?.filter(filter => filter.kept && filter.group === group).map(filter => {
     const name = nameOf(filter)
     const short = shortName(name)
     return <Button key={filter.id} size="xs" variant={filter.on ? 'solid' : 'outline'} tone="accent" icon={filter.on ? 'check' : undefined}
@@ -1104,10 +1103,32 @@ function filterButtons(value: PrRead) {
       {group === 'show' ? `${short} ${countOf(filter, value)}`.trimEnd() : short}
     </Button>
   })
+  const { selected, made } = ordersNow()
+  const choices = [...SORTS.map(value => ({ value, label: t(`prs.sort.${value}`) })),
+    ...made.map(({ id, name }) => ({ value: id, label: name }))]
+  const current = choices.find(choice => choice.value === selected) ?? choices[0]!
+  const open = showSort && read(choosingSort)
   return <Row gap="xs" wrap>
+    {!all && <>{bar(136, 24)}{bar(56, 24)}{bar(144, 24)}</>}
     {kept('show')}
     {kept('narrow')}
-    <IconButton icon="filter" size="xs" variant={read(choosing) ? 'solid' : 'ghost'} label={t('prs.filters')} onPress={() => set(choosing, !read(choosing))} />
+    {all && <IconButton icon="filter" size="xs" variant={read(choosing) ? 'solid' : 'ghost'} label={t('prs.filters')} onPress={() => {
+      set(choosingSort, false)
+      set(choosing, !read(choosing))
+    }} />}
+    {showSort && <Button key={current.value} size="xs" variant="ghost" icon={open ? 'collapse' : 'expand'}
+      tooltip={`${t('prs.sort')} · ${current.label}`} onPress={() => {
+        set(choosing, false)
+        set(choosingSort, !open)
+      }}>{shortName(current.label)}</Button>}
+    {open && <Box width="100%" height={0} />}
+    {/* The picked button becomes the trigger without leaving this row, keeping its DOM focus. */}
+    {open && choices.map(({ value, label }) => <Button key={value === current.value ? 'active-sort' : value} size="xs" variant="ghost"
+      icon={value === current.value ? 'check' : undefined} disabled={value === current.value}
+      tooltip={label} onPress={() => {
+        editOrders(saved => validSort(value) || saved.made.some(({ id }) => id === value) ? { ...saved, selected: value } : saved)
+        set(choosingSort, false)
+      }}>{shortName(label)}</Button>)}
   </Row>
 }
 
@@ -1423,19 +1444,14 @@ export default function Sidebar() {
       </Row>
     </Row>
     <Input label={t('prs.search')} labelHidden placeholder={t('prs.search')} type="search" maxLength={2_048} value={search} onChange={search => {
+      if (search.trim()) set(choosingSort, false)
       editView({ search })
       syncSearch(search.trim(), read(state).account)
     }} onSubmit={() => {
       const submitted = read(view).search.trim()
       if (submitted && submitted !== read(displayedSearch)) syncSearch(submitted, read(state).account, true)
     }} />
-    {filterButtons(value)}
-    {!query && <Select label={t('prs.sort')} labelHidden value={ordersNow().selected}
-      options={[...SORTS.map(value => ({ value, label: t(`prs.sort.${value}`) })),
-        ...ordersNow().made.map(({ id, name }) => ({ value: id, label: name }))]}
-      onChange={selected => {
-        editOrders(saved => validSort(selected) || saved.made.some(({ id }) => id === selected) ? { ...saved, selected } : saved)
-      }} />}
+    {filterButtons(value, !query)}
     {read(choosing) && filterList(value)}
     {shown && (query && displayed ? searchContent(value, displayed) : content(list, value))}
     {failure && <Callout tone="warning" title={when ? t('prs.refreshFailed') : undefined}>{text(failure)}</Callout>}

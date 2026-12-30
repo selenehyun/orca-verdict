@@ -964,6 +964,7 @@ const numbered = (n: number) => ({ type: 'ListItem', text: new RegExp(`Rework pa
 const funnel = { type: 'IconButton', label: 'Filters' }
 /** Each button above a drawn list: its text, and whether it looks on by shape and by icon. */
 const buttonsIn = (node: unknown) => nodes(nodes(node, 'Row').find(row => nodes(row, 'IconButton').some(({ props }) => props.icon === 'filter')), 'Button')
+  .filter(({ props }) => props.variant !== 'ghost')
   .map(({ props }) => [props.children, props.variant === 'solid' && props.icon === 'check'])
 /** Presses a button while an answer is pending: the kit's own press would wait for it. */
 const pressNow = (text: RegExp) => (nodes(now(), 'Button').find(({ props }) => text.test(String(props.children)))!.props.onPress as () => void)()
@@ -1227,7 +1228,6 @@ const waitingFilter = { id: 'own-1', group: 'narrow' as const, on: true, kept: t
 const says = (text: string | RegExp) => ({ type: 'Text', text })
 
 test('words add two selectable orders and Undo keeps the older one', async () => {
-  const select = { type: 'Select', label: 'Sort' }
   const sorts: (string | undefined)[] = []
   const { host } = countedHost({ requests: {
     'prs.read': input => {
@@ -1248,19 +1248,19 @@ test('words add two selectable orders and Undo keeps the older one', async () =>
     await view.press(funnel)
     await view.type(box, 'Waiting longest first')
     await view.press(button(/^Send$/))
-    assert.equal(view.valueOf(select), 'order-waiting')
+    assert.equal(sortTrigger()?.key, 'order-waiting')
     assert.equal(sorts.at(-1), 'updated-asc')
     await view.type(box, 'Oldest opened; include work in progress')
     await view.press(button(/^Send$/))
-    assert.equal(view.valueOf(select), 'order-opened')
+    assert.equal(sortTrigger()?.key, 'order-opened')
     assert.equal(sorts.at(-1), 'created-asc')
     assert.equal(view.find(button(/^Hide work/))?.props.variant, 'outline')
     await view.press(button(/^Undo$/))
-    assert.equal(view.valueOf(select), 'order-waiting')
+    assert.equal(sortTrigger()?.key, 'order-waiting')
     assert.equal(view.find(button(/^Hide work/))?.props.variant, 'solid')
-    await view.select(select, 'updated-desc')
-    await view.select(select, 'order-waiting')
-    assert.equal(view.valueOf(select), 'order-waiting')
+    await chooseSort(view, /^Recently updated$/)
+    await chooseSort(view, /^Waiting$/)
+    assert.equal(sortTrigger()?.key, 'order-waiting')
   } finally { view.unmount() }
 })
 
@@ -3021,7 +3021,42 @@ test('of two repositories with one name only the pressed one is hidden, and the 
 })
 
 
-const sortSelect = { type: 'Select', label: 'Sort' }
+const sortTrigger = () => nodes(now(), 'Button').find(({ props }) => props.icon === 'expand' || props.icon === 'collapse')
+const sortButton = () => ({ type: 'Button', text: String(sortTrigger()!.props.children) })
+async function chooseSort(view: Awaited<ReturnType<typeof mount>>, choice: RegExp) {
+  await view.press(sortButton())
+  await view.press(button(choice))
+}
+function chooseSortNow(choice: RegExp) {
+  const open = sortTrigger()!.props.onPress as () => void
+  open()
+  pressNow(choice)
+}
+
+test('the compact sort shares the filter row and the picked button stays when choices close', async () => {
+  const { host } = countedHost({ requests: {
+    'prs.read': input => sortedAnswer(input, [partProject('a/one', 1)])
+  } })
+  const view = await mount(sidebar, { host, locale: 'en' })
+  const row = () => nodes(now(), 'Row').find(item => nodes(item, 'IconButton').some(({ props }) => props.icon === 'filter'))
+  const oldest = button(/^Oldest opened$/)
+  try {
+    assert.ok(nodes(row(), 'Button').some(({ props }) => props.icon === 'expand'))
+    await view.press(funnel)
+    await view.press(sortButton())
+    assert.equal(view.find(box), null)
+    assert.equal(nodes(row(), 'Button').find(item => item.props.children === 'Oldest opened')?.key, 'created-asc')
+    await view.press(oldest)
+    assert.equal(sortTrigger()?.key, 'created-asc')
+    assert.equal(view.find(button(/^Recently updated$/)), null)
+    await view.press(sortButton())
+    await view.press(funnel)
+    assert.equal(sortTrigger()?.props.icon, 'expand')
+    assert.ok(view.find(box))
+    await view.type(field(/^Title/), 'invoice')
+    assert.equal(sortTrigger(), undefined)
+  } finally { await view.unmount() }
+})
 
 function sortedAnswer(input: { filters: Parameters<typeof searchOf>[0]; sort?: Parameters<typeof sortedListKey>[1] }, projects: PrProject[], warning: string | null = null) {
   return { ok: true as const, value: { account: 'dev', current: null, list: {
@@ -3035,7 +3070,7 @@ test('sorting an empty unfiltered list does not tell the reader to change filter
   } })
   const view = await mount(sidebar, { host, locale: 'en' })
   try {
-    await view.select(sortSelect, 'created-asc')
+    await chooseSort(view, /^Oldest opened$/)
     assert.ok(view.find({ type: 'EmptyState', text: /No open pull requests/ }))
   } finally { await view.unmount() }
 })
@@ -3046,7 +3081,7 @@ test('a capped oldest-first list explains the cap in the displayed order', async
   } })
   const view = await mount(sidebar, { host, locale: 'en' })
   try {
-    await view.select(sortSelect, 'updated-asc')
+    await chooseSort(view, /^Least recently updated$/)
     const warning = view.find({ type: 'Callout', text: /1,000/ })
     assert.ok(warning)
     assert.match(warning.text, /first 1,000/)
@@ -3060,17 +3095,17 @@ test('sort selection reaches the worker and only the newest answer replaces the 
       sort: input.sort, answer: projects => resolve(sortedAnswer(input, projects))
     }))
   } })
-  const { mounting, change } = mountPending(host)
+  const { mounting } = mountPending(host)
   await reading(reads, 1)
   reads[0]!.answer([partProject('a/one', 1)])
   const view = await mounting
   const before = shownRows()
   try {
-    change('Select', 'updated-asc', 'Sort')
+    chooseSortNow(/^Least recently updated$/)
     await reading(reads, 2)
     assert.equal(reads[1]!.sort, 'updated-asc')
     assert.deepEqual(shownRows(), before)
-    change('Select', 'created-asc', 'Sort')
+    chooseSortNow(/^Oldest opened$/)
     await reading(reads, 3)
     assert.equal(reads[2]!.sort, 'created-asc')
     reads[1]!.answer([partProject('x/late', 1)])
@@ -3120,10 +3155,10 @@ test('selecting before saved orders arrive preserves the unseen orders', async (
       return { ok: true }
     }
   } })
-  const { firstFrame, mounting, change } = mountPending(host, { 'prs.lastSort': { selected: 'order-a', made: savedPair.slice(0, 1) } })
+  const { firstFrame, mounting } = mountPending(host, { 'prs.lastSort': { selected: 'order-a', made: savedPair.slice(0, 1) } })
   try {
     await firstFrame
-    change('Select', 'created-asc', 'Sort')
+    chooseSortNow(/^Oldest opened$/)
     held.open()
     await (await mounting).settled()
     assert.deepEqual(value, { selected: 'created-asc', made: savedPair })
