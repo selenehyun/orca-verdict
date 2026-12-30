@@ -14734,6 +14734,13 @@ if (process.argv[5] === 'gh') {
         }
       }
     })()`)
+    if (scene === 'selection-marks') await ev(`(() => {
+      const status = document.querySelector('.ac-selection:not(.ac-question) > [role=status]')
+      window.__selectionLiveText = []
+      if (status) new MutationObserver(() => {
+        if (status.checkVisibility()) window.__selectionLiveText.push(status.textContent.trim())
+      }).observe(status, { childList: true, characterData: true, subtree: true })
+    })()`)
     await shot('selection-before')
     await drag(a, b, !busy)
     const started = await ev('performance.now()')
@@ -14754,6 +14761,10 @@ if (process.argv[5] === 'gh') {
     await sleep(140)
     await shot('selection-reading')
     if (scene === 'selection-marks') {
+      const pendingText = await ev("document.querySelector('.ac-selection:not([hidden]) [role=status]').textContent")
+      if (!(await ev(`window.__selectionLiveText.filter(text => text === ${JSON.stringify(pendingText)}).length === 1`))) {
+        throw new Error('The waiting message must update the existing status once')
+      }
       await until("!!window.__answerSelection", 24_000)
       await ev('window.__answerSelection()')
     }
@@ -14900,10 +14911,12 @@ if (process.argv[5] === 'gh') {
     await shot('selection-history')
     if (!busy && !process.env.SELECTION_LIVE) {
       await ev("window.__answerCursor = document.querySelector('.ac-answer')")
+      if (!sandbox) await ev("window.__handlers['cursor.selectionTrace'] = async () => null")
       const next = await at(line, 'max')
       await drag(next, b, false)
       await until("document.querySelector('.ac-answer [aria-busy=true]') !== null", 420)
       if (!await ev("window.__answerCursor === document.querySelector('.ac-answer')")) throw new Error('Reselecting replaced the cursor')
+      if (!sandbox) await until("!!document.querySelector('.ac-answer details > div > p')", 2500)
       await shot('selection-retarget')
     }
     if (process.env.SELECTION_LIVE && !(await ev("window.__log.some(e => e.name === 'cursor.selectionAnswer')"))) throw new Error('The real director did not stream an answer')
@@ -14911,12 +14924,10 @@ if (process.argv[5] === 'gh') {
       const card = document.querySelector('.ac-selection:not(.ac-question):not([hidden])')
       window.__selectionHost = { card, cursor: card.parentElement, status: card.querySelector('[role=status]') }
     })()`)
-      if (!sandbox) await ev("window.__handlers['cursor.selectionTrace'] = async () => null")
     await key('Escape', 'Escape')
     await shot('selection-closing')
     if (busy) process.exit(0)
     if (!(await ev("document.querySelector('.ac-selection').hidden"))) throw new Error('Esc did not close the selection card')
-      if (!sandbox) await until("!!document.querySelector('.ac-answer details > div > p')", 2500)
     if (process.env.SELECTION_LIVE) await drag(a, b)
     else {
       await key('h', 'KeyH')
