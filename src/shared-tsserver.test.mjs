@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, globSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { setImmediate } from 'node:timers/promises'
 import { symbolWorker } from '../scripts/shots/symbol-worker.mjs'
 import { symbolRequests } from './symbols.ts'
 
@@ -158,31 +159,134 @@ test('a review uses committed TS and JS over the shared socket and recovers with
   assert.deepEqual((await ask('type', 'main.ts', 'two')).answer, { state: 'type', signature: 'function label(): number', docs: '' })
 
   // The person turns the setting on in Settings while an off from the panel is still being saved.
-  let on = false, settingsServer, tell, finishSave
+  let on = false, settingsServer, tell, notification, holdRead
+  let beforeWrite
+  let saved = Promise.withResolvers(), finishSave = Promise.withResolvers()
+  const initialRead = Promise.withResolvers(), checking = Promise.withResolvers(), finishCheck = Promise.withResolvers()
+  holdRead = initialRead.promise
   const life = new AbortController()
   t.after(() => life.abort())
-  const change = (value) => { on = value; tell({ key: 'symbolServerBeta' }) }
+  const change = (value) => { on = value; notification = tell({ key: 'symbolServerBeta' }) }
   symbolRequests({
     log() {},
     panels: { handle: (method, fn) => { if (method === 'symbols.server') settingsServer = fn }, post() {} },
     settings: {
-      get: async () => on, onDidChange: (fn) => { tell = fn; return { dispose() {} } },
+      get: async () => { const value = on; await holdRead; return value },
+      onDidChange: (fn) => { tell = fn; return { dispose() {} } },
       set: async (_, value) => {
+        await beforeWrite?.(value)
         change(value)
-        if (!value) await new Promise((done) => { finishSave = done })
+        if (!value) { saved.resolve(); await finishSave.promise }
       }
     }
-  }, { tabWs: async () => undefined }, life.signal)
+  }, { tabWs: async () => undefined, workspaces: async () => { checking.resolve(); await finishCheck.promise; return [] } }, life.signal)
   const panel = { server: (action, agreement) => settingsServer({ action, agreement }, { panel: { id: 'settings' } }) }
+  await t.test('the initial off setting does not cancel an enable already checking the install', async () => {
+    holdRead = undefined
+    const enabling = panel.server('enable')
+    await checking.promise
+    initialRead.resolve()
+    await setImmediate()
+    finishCheck.resolve()
+    assert.equal((await enabling).state, 'confirm-local')
+  })
   assert.equal((await panel.server('enable')).state, 'confirm-local')
   const turnedOff = panel.server('off')
-  while (!finishSave) await new Promise((done) => setTimeout(done, 1))
+  await saved.promise
   change(true)
-  finishSave()
+  finishSave.resolve()
   await turnedOff
   for (let i = 0; i < 100 && (await panel.server('status')).state !== 'ready'; i++) await new Promise((done) => setTimeout(done, 20))
   assert.equal(on, true)
   assert.equal((await panel.server('status')).state, 'ready')
+  const epoch = () => JSON.parse(readFileSync(globSync('{.verdict,.verdict-dev}/tsd/state.json', { cwd: home }).map((path) => join(home, path))[0], 'utf8')).epoch
+  await t.test('a delayed panel off notification leaves the next confirmation and epoch in place', async () => {
+    const before = epoch()
+    saved = Promise.withResolvers()
+    finishSave = Promise.withResolvers()
+    const echoRead = Promise.withResolvers()
+    holdRead = echoRead.promise
+    const off = panel.server('off')
+    await saved.promise
+    const echo = notification
+    finishSave.resolve()
+    await off
+    holdRead = undefined
+    assert.equal((await panel.server('enable')).state, 'confirm-local')
+    echoRead.resolve()
+    await echo
+    await setImmediate()
+    assert.equal((await panel.server('status')).state, 'confirm-local')
+    assert.equal(epoch(), before + 1)
+
+    // A separate write from Settings still closes the confirmation and saves off.
+    change(false)
+    await notification
+    assert.equal((await panel.server('status')).state, 'off')
+    assert.equal(epoch(), before + 2)
+  })
+  await t.test('cancel during confirmation save leaves both the setting and server off', async () => {
+    const writes = [Promise.withResolvers(), Promise.withResolvers()]
+    const reached = [Promise.withResolvers(), Promise.withResolvers()]
+    const onRead = Promise.withResolvers()
+    beforeWrite = (value) => { const i = Number(value); reached[i].resolve(); return writes[i].promise }
+    await panel.server('enable')
+    await panel.server('accept', { version: '1.2.3', sha256: '' })
+    await reached[1].promise
+    const off = panel.server('off')
+    holdRead = onRead.promise
+    writes[1].resolve()
+    await reached[0].promise
+    const restoring = notification
+    onRead.resolve()
+    await setImmediate()
+    writes[0].resolve()
+    await off
+    await restoring
+    beforeWrite = holdRead = undefined
+    assert.equal(on, false)
+    assert.equal((await panel.server('status')).enabled, false)
+  })
+  await t.test('a lookup retry cannot dismiss a Settings off during confirmation', async (t) => {
+    const before = epoch()
+    const session = new AbortController()
+    t.after(() => session.abort())
+    const handlers = new Map()
+    const reads = Promise.withResolvers()
+    const checking = Promise.withResolvers(), finishCheck = Promise.withResolvers()
+    let on = false, watch, initial = true, inspect = false
+    symbolRequests({ log() {}, panels: { handle: (method, fn) => handlers.set(method, fn), post() {} }, settings: {
+      get: async () => {
+        if (initial) { initial = false; throw new Error('Settings not available yet') }
+        const value = on
+        await reads.promise
+        return value
+      },
+      onDidChange: (fn) => { watch = fn; return { dispose() {} } },
+      set: async (_, value) => { on = value; watch({ key: 'symbolServerBeta' }) }
+    } }, { tabWs: async () => undefined, workspaces: async () => {
+      if (inspect) { checking.resolve(); await finishCheck.promise }
+      return []
+    } }, session.signal)
+    const context = { panel: { id: 'settings' }, signal: session.signal }
+    const server = (action, agreement) => handlers.get('symbols.server')({ action, agreement }, context)
+    assert.equal((await server('enable')).state, 'confirm-local')
+    inspect = true
+    await server('accept', { version: '1.2.3', sha256: '' })
+    await checking.promise
+    const off = watch({ key: 'symbolServerBeta' })
+    // The empty ref stops the lookup locally after it has retried the setting read.
+    const lookup = assert.rejects(handlers.get('symbols.find')({ want: 'type', where: { ref: '' },
+      spot: { path: 'a.ts', line: 1, col: 1, word: 'a' } }, context), /git ref/)
+    reads.resolve()
+    await lookup
+    finishCheck.resolve()
+    await off
+    while ((await server('status')).state === 'checking') await setImmediate()
+    assert.equal(on, false)
+    assert.equal((await server('status')).enabled, false)
+    assert.equal(epoch(), before + 1)
+  })
   assert.equal(references, 0)
   assert.ok(fallback.includes('symbols engine: existing type (type)'))
   assert.deepEqual(fallback.filter((line) => line.startsWith('symbols shared fallback:')), ['PACKAGES_DIFFER', 'NOT_READY', 'MEMORY_LIMIT', 'STOPPED', 'PROJECT_SCOPE', 'PROJECT_SCOPE'].map((value) => 'symbols shared fallback: ' + value))
