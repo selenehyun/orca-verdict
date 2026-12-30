@@ -309,9 +309,11 @@ export async function scene(o) {
   await wait(query(at('page.takeBack:chat.example')))
   await idle()
   // It says so, and can be made again.
-  const again = '리뷰가 바뀌었어요. 다시 눌러 주세요.', says = (text) => wait(`document.body.innerText.includes(${JSON.stringify(text)})`)
+  const says = (text) => wait(`document.body.innerText.includes(${JSON.stringify(text)})`)
+  const again = '리뷰가 바뀌었어요. 다시 눌러 주세요.'
+  const warning = `document.querySelector('[data-anchor="bar.message"]')?.textContent.includes(${JSON.stringify(again)})`
   const cut = async (trouble, choice, sha, title, other) => {
-    await wait(`!document.body.innerText.includes('${again}')`) // of the case before
+    await wait(`!(${warning})`) // of the case before
     await ev(`window.__trouble = '${trouble}'; window.__ended = false`)
     await choice()
     if (other) await ev(`localStorage.setItem('other', '${JSON.stringify({ loads: other.length ? Object.keys(SITES).filter((x) => x.startsWith('https://cdn.example/')) : [], sites: other, versions: [] })}'); window.__other = true`)
@@ -319,17 +321,17 @@ export async function scene(o) {
   }
   const allowed = async (name) => (await kept()).sites.includes(name)
   await cut('held', () => press(at('page.takeBack:chat.example')), 'f', 'Newest team')
-  await says(again)
+  await wait(warning)
   await idle()
   assert.deepEqual([await ev('window.__ended'), await allowed('chat.example')], [true, true])
   assert.ok(await ev(query(at('page.takeBack:chat.example'))))
   await cut('held', () => menu('page.load:cdn.example', '불러오고 항상 허용'), 'e', 'Other team')
-  await says(again)
+  await wait(warning)
   await idle()
   assert.deepEqual([await allowed('cdn.example'), (await waits()).includes('cdn.example')], [false, true])
   // The new commit goes by another list: what that one has says nothing of the one the choice was made in. Nor does a file that was let once.
   const back = async () => {
-    await says(again)
+    await wait(warning)
     await idle()
     await ev('window.__other = false; window.__tell()')
     await wait(query(at('page.takeBack:chat.example')))

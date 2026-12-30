@@ -11421,7 +11421,8 @@ if (process.argv[5] === 'gh') {
     assert.deepEqual(open, { byHand: rest, refreshed: rest, added: rest, removed: rest, again: [folded, false] })
     assert.deepEqual(finding, { come: around, switchedOn: around, walked: around })
     // A long stretch opened by hand: the code being read stays put in every painted frame of a refresh, and moves once when lines come above it.
-    const long = (text, top = 0) => ev(`(() => {
+    const long = (text, top = 0, observe = '') => ev(`(() => {
+      ${observe}
       const doc = JSON.parse(window.__text)
       doc.findings = doc.findings.filter((f) => f.id !== 'folded')
       const some = (n, type, text) => Array.from({ length: n }, (_, i) => ({ type, text: text + i }))
@@ -11446,14 +11447,17 @@ if (process.argv[5] === 'gh') {
     const [reading, lineHeight] = await ev(`(() => { const line = ${codeLines}.find((e) => { const { top } = e.getBoundingClientRect(); return top > 300 && top < 600 }); return [line.textContent, line.offsetHeight] })()`)
     /** Where the line is in the frames of a refresh, each place once with its count. A ResizeObserver reports right before the paint. */
     const frames = async (text, top) => {
-      await ev(`new Promise((ready) => {
-        const tops = []
+      // Start observing in the refresh itself. A TRACE record before the replace can use up the observation window.
+      await long(text, top, `{
+        const read = () => {
+          const line = ${codeLines}.find((e) => e.textContent === ${JSON.stringify(reading)})
+          return line ? Math.round(line.getBoundingClientRect().top) : 'gone'
+        }
+        const tops = [read()]
         const probe = document.body.appendChild(document.createElement('div'))
         probe.style.cssText = 'position:fixed;width:1px'
         const observer = new ResizeObserver(() => {
-          const line = ${codeLines}.find((e) => e.textContent === ${JSON.stringify(reading)})
-          tops.push(line ? Math.round(line.getBoundingClientRect().top) : 'gone')
-          ready(true)
+          tops.push(read())
         })
         observer.observe(probe)
         let k = 0, frame
@@ -11464,8 +11468,7 @@ if (process.argv[5] === 'gh') {
           return tops.reduce((all, x) => (all.at(-1)?.[0] === x ? all.at(-1)[1]++ : all.push([x, 1]), all), [])
         }
         next()
-      })`)
-      await long(text, top)
+      }`)
       await sleep(1900)
       return ev('window.readRefreshFrames()')
     }
