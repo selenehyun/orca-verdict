@@ -482,15 +482,13 @@ export function sharedServerRelease(options: {
         enabled = false
         localPlan = undefined
         controller.abort()
-        if (action === 'cancel') await Promise.allSettled([running])
-        if (action === 'off') await locked(async () => {
+        await (action === 'cancel' ? Promise.allSettled([running]) : locked(async () => {
           if (stillOff && !await stillOff()) return
           const state = await read()
           await save({ epoch: (state.epoch ?? 0) + 1 })
           if (!stillOff) await options.onDisabled?.()
           await clean({})
-        })
-        controller = new AbortController()
+        })).finally(() => { controller = new AbortController() })
         return status = { state: 'off' }
       }
       if (action === 'cancel-update') {
@@ -498,13 +496,17 @@ export function sharedServerRelease(options: {
         if (updating) await running
         return status
       }
+      const activation = controller.signal
       // Its answer is out, and only the lock is still closing: a new press waits instead of getting the old answer.
-      if (running && !['checking', 'download'].includes(status.state)) await running
+      if (running && !['checking', 'download'].includes(status.state)) {
+        await running
+        if (activation.aborted) return status
+      }
       if (running || action === 'update' && !enabled) return status
       const before = status
       const update = action === 'update' ? { update: true } as const : {}
       if (action === 'update') updating = new AbortController()
-      const signal = AbortSignal.any([controller.signal, ...(updating ? [updating.signal] : []), AbortSignal.timeout(120_000)])
+      const signal = AbortSignal.any([activation, ...(updating ? [updating.signal] : []), AbortSignal.timeout(120_000)])
       let step = 'setup'
       let refusalLogged = false
       const reportRefusal = (error: InvalidInstall) => {
@@ -603,6 +605,8 @@ export function sharedServerRelease(options: {
           await apply()
         }
       })().catch((error) => {
+        // Turned off or cancelled meanwhile: that is the newer answer, not a failure.
+        if (activation.aborted) { status = { state: 'off' }; return }
         if (!signal.aborted) logFailure(reason === 'enable' ? 'enable' : step, error)
         if (updating) {
           if (enabled) status = updating.signal.aborted ? before : { state: 'failed', reason: 'download', ...update }

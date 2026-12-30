@@ -746,4 +746,51 @@ test('a press right after an answer is not lost while the state lock is still cl
   assert.deepEqual(await release.action('status'), { state: 'failed', reason: 'start' })
   works = true
   assert.deepEqual(await release.action('enable'), offer)
+
+  // Another press at the same moment, after the switch went off: the later one stays.
+  for (const [later, answer] of [['off', { state: 'off' }], ['cancel', { state: 'off' }], ['enable', offer]]) {
+    assert.deepEqual(await release.action('enable'), offer)
+    works = false
+    await release.action('accept', { version: '1.2.3', sha256: '' })
+    while ((await release.action('status')).state === 'checking') await delay(5)
+    assert.deepEqual(await release.action('status'), { state: 'failed', reason: 'start' })
+    works = true
+    const retry = release.action('enable')
+    release.stop()
+    assert.deepEqual(await release.action(later), answer, later)
+    await retry
+    assert.deepEqual(await release.action('status'), answer, later)
+  }
+})
+
+test('an off that gets the state lock before an earlier press stays off, and a failed off leaves the switch usable', async (t) => {
+  const root = await mkdtemp(join(await realpath(process.env.VERDICT_TEST_ROOT ?? homedir()), 'vp-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const launcher = join(root, 'installed')
+  await writeFile(launcher, '', { mode: 0o700 })
+  // The press asks for the lock first and gets it last.
+  const spawn = childProcess.spawn
+  let asked = false
+  childProcess.spawn = (file, args, options) => {
+    if (asked) return spawn(file, args, options)
+    asked = true
+    return spawn('/bin/sh', ['-c', 'sleep 0.3; exec "$0" "$@"', file, ...args], options)
+  }
+  syncBuiltinESMExports()
+  t.after(() => { childProcess.spawn = spawn; syncBuiltinESMExports() })
+  let saves = true
+  const release = sharedServerRelease({
+    directory: join(root, 'tsd'), platform: 'linux', arch: 'x64', global: () => launcher, request: noRequest,
+    version: async () => ({ name: 'shared-tsserver', protocol: 1, version: '1.2.3' }),
+    onDisabled: async () => { if (!saves) throw new Error('settings') }
+  })
+  const press = release.action('enable')
+  while (!asked) await delay(1)
+  release.stop()
+  assert.deepEqual(await release.action('off'), { state: 'off' })
+  await press
+  assert.deepEqual(await release.action('status'), { state: 'off' })
+  saves = false
+  await assert.rejects(release.action('off'), /settings/)
+  assert.deepEqual(await release.action('enable'), { state: 'confirm-local', version: '1.2.3', installed: true })
 })
