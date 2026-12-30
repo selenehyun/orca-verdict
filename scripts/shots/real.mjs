@@ -2514,6 +2514,11 @@ if (process.argv[5] === 'guide-card') {
   await key('j', 'KeyJ')
   await wait(`${file} !== 'Quote.tsx' && !!(${file})`)
   assert.equal(await ev(card), true, 'J keeps the card')
+  await ev(`(() => {
+    const pane = document.querySelector('.diff')
+    pane.addEventListener('scroll', () => { window.__guideDiffScrolling = true })
+    pane.addEventListener('scrollend', () => { window.__guideDiffScrolling = false })
+  })()`)
   await key('k', 'KeyK')
   await wait(`${file} === 'Quote.tsx'`)
   assert.equal(await ev(card), true, 'K keeps the card')
@@ -2532,6 +2537,8 @@ if (process.argv[5] === 'guide-card') {
   assert.equal(await ev(card), true, 'clicking a line keeps the card')
 
   await ev(`window.__reviewEscape = 0; document.addEventListener('keydown', e => { if (e.key === 'Escape') window.__reviewEscape++ }, true)`)
+  // Navigation can still be scrolling after the file and a clickable line are visible.
+  await wait('!window.__guideDiffScrolling')
   const closing = await place()
   await key('Escape', 'Escape')
   await wait(`!(${card})`)
