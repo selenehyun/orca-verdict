@@ -7,6 +7,10 @@ import { modEnter, keyLabel } from '../src/cursor/geometry'
 import { finishSummary, progress } from '../src/decisions'
 import { type Action, keyOf, t } from '../src/i18n'
 import { again, blocked, handoffBusy, nextUncheckedFile, sendLabel } from './cards'
+import { h } from './diff'
+import { announce } from './github'
+import { Icon } from './icons'
+import { Btn } from './ui'
 import { boxKey, briefMessage, currentId, currentLine, draft, hub, message, mode, openMode, prefs, review, selected, setDraft, showFile, slots } from './main'
 import { costOpen, costTick, ledger, toggleCost } from './walk'
 import { drawSlot } from './review-root'
@@ -113,4 +117,47 @@ function Cost() {
       </Popover>
     </span>
   )
+}
+
+export const workspaceToastSlot = h('div', { class: 'workspace-toast-slot' })
+let last: { file: string; expires: number } | undefined
+let timer: ReturnType<typeof setTimeout> | undefined
+
+export function closeWorkspaceToast() {
+  clearTimeout(timer)
+  window.removeEventListener('keydown', escape, true)
+  drawSlot(workspaceToastSlot, null)
+}
+
+function escape(e: KeyboardEvent) {
+  if (e.key !== 'Escape') return
+  e.preventDefault()
+  e.stopImmediatePropagation()
+  closeWorkspaceToast()
+}
+
+export function showWorkspaceToast(note: { file: string; workspace: string; expires: number }) {
+  // A push and a bind can carry the same notice, including after dismissal.
+  if (last?.file === note.file && last.expires === note.expires) return
+  last = note
+  clearTimeout(timer)
+  const text = t('gh.openedElsewhere', { workspace: note.workspace })
+  let left = 4000
+  let until = 0
+  const resume = () => {
+    until = performance.now() + left
+    timer = setTimeout(closeWorkspaceToast, left)
+  }
+  const pause = () => {
+    clearTimeout(timer)
+    left = Math.max(0, until - performance.now())
+  }
+  drawSlot(workspaceToastSlot, <div key={note.expires} className="workspace-toast" onMouseEnter={pause} onMouseLeave={resume}>
+    <Icon name="info" />
+    <span>{text}</span>
+    <Btn className="icon-btn" aria-label={t('action.close')} onPointerDown={(e) => e.preventDefault()} onClick={closeWorkspaceToast}><Icon name="close" size={14} /></Btn>
+  </div>)
+  announce(text, 'workspace')
+  window.addEventListener('keydown', escape, true)
+  resume()
 }
