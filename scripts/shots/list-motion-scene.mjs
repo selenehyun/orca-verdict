@@ -81,7 +81,7 @@ export async function scene({ ev, cdp, sleep, OUT, logs, mode }) {
     await sleep(50)
     assert.deepEqual(await at(0, enter, `[${long}, (window.__focus = document.activeElement) !== document.body]`), [end0, true], `${name}: its first frame`)
     assert.ok(await end('document.activeElement === __focus'), `${name}: the focus is in its place from the first frame`)
-    await ev("document.querySelector('.plist').style.cssText = 'padding-bottom: 900px'; true")
+    await ev("document.querySelector('.plist').style.cssText = 'padding-bottom: 900px'; document.querySelector('.plist').insertAdjacentHTML('beforeend', '<i id=\"wide\" style=\"display: block; width: 3000px; height: 1px\"></i>'); true")
 
     // Whatever comes before it is over ends it: no picture stays over the rows.
     const other = `[...document.querySelectorAll('.tab')].find((tab) => tab.ariaSelected !== 'true').click()`, here = `#${await ev(`${find('.tab[aria-selected="true"]')}.id`)}`
@@ -91,6 +91,9 @@ export async function scene({ ev, cdp, sleep, OUT, logs, mode }) {
       ['another tab', other, `${find(here)}.click()`],
       ['a key', "document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Shift', bubbles: true }))"],
       ['a press', "for (const type of ['pointerdown', 'pointerup']) document.querySelector('header.top').dispatchEvent(new PointerEvent(type, { bubbles: true }))"],
+      ['a click without a press', "document.querySelector('header.top').click()"],
+      ['a scroll to the side', "document.querySelector('.plist').scrollLeft += 20", "document.querySelector('.plist').scrollLeft = 0"],
+      ['a hidden page', "document.dispatchEvent(new Event('visibilitychange', { bubbles: true }))"],
       ['the list hidden', list, list],
       ['reduced motion'],
       ...(mode ? [] : [['other rows', "{ const r = JSON.parse(window.__text); r.findings.push({ ...r.findings.find((f) => !f.decision), id: 'late', title: 'Late' }); window.__replace(JSON.stringify(r)) }"]])
@@ -104,7 +107,7 @@ export async function scene({ ev, cdp, sleep, OUT, logs, mode }) {
       await reduce(false)
       await end('true')
     }
-    await ev("document.querySelector('.plist').style.cssText = ''; true")
+    await ev("document.querySelector('.plist').style.cssText = ''; document.getElementById('wide').remove(); true")
   }
   /** The line under the tabs and where it is painted. */
   const line = `(() => { const tab = ${find('.tab[aria-selected="true"]')}; return tab.getBoundingClientRect().x + new DOMMatrix(getComputedStyle(tab, '::after').transform).e })()`
@@ -139,6 +142,24 @@ export async function scene({ ev, cdp, sleep, OUT, logs, mode }) {
     await fold('group', group + 'button', '.review-order-groups > :nth-child(2) > button', group + ':nth-child(2)')
   } else {
     await fold('decided', '[data-anchor="fold.decided"] button', '[data-anchor="fold.clean"]', '[data-anchor="section.decided"] .row')
+
+    // Low rows, many in sight: each one that was there goes on from where it was, down to the last.
+    await ev(`(() => {
+      const r = JSON.parse(window.__text)
+      for (let i = 0; i < 40; i++) r.files.push({ path: 'src/low/' + i + '.ts', status: 'added', hunks: [] })
+      window.__replace(JSON.stringify(r))
+      document.head.append(Object.assign(document.createElement('style'), { id: 'low', textContent: '.plist { flex: none !important; height: 500px } .plist :is(.row, .fold) { height: 18px; min-height: 0; margin-block: 0; padding-block: 0; border: 0; overflow: hidden }' }))
+    })()`)
+    await until("document.querySelector('[data-anchor=\"fold.clean\"] .n').textContent.includes('41')")
+    await ev(`${find('[data-anchor="fold.clean"] button')}.click()`)
+    await end(`${find('[data-anchor="fold.decided"] button')}.click()`)
+    await end(`${find('[data-anchor="fold.decided"]')}.scrollIntoView()`)
+    await sleep(50)
+    const rows = `(() => { const list = document.querySelector('.plist').getBoundingClientRect(); return Object.fromEntries([...document.querySelectorAll('.plist .row.clean')].map((x) => [x.dataset.anchor, x.getBoundingClientRect()]).filter(([, a]) => a.bottom > list.top && a.top < list.bottom).map(([name, a]) => [name, Math.round(a.top)])) })()`
+    const before = await ev(rows), after = await at(0, `${find('[data-anchor="fold.decided"] button')}.click()`, rows)
+    assert.ok(Object.keys(before).length > 20, 'many are in sight')
+    assert.deepEqual(Object.fromEntries(Object.keys(before).map((name) => [name, after[name]])), before, 'low rows')
+    await end("document.getElementById('low').remove()")
 
     const share = (bar) => `${find(bar)}.getBoundingClientRect().width / ${find(bar)}.parentElement.getBoundingClientRect().width`
     const meter = share('.meter span')

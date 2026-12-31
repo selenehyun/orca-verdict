@@ -257,8 +257,10 @@ function after(id: string | undefined): Finding[] {
 function paint(r: Review, handoff = r.handoff) {
   const tab = host!.tab()
   // Before anything is drawn: the conversation draws its own entries.
+  let go = slide
+  slide = undefined
   if (shownTab !== tab || document.body.classList.contains('list-collapsed')) endGlide()
-  else slide ??= glideOn()
+  else go ??= glideOn()
   const line = shownTab && (shownTab !== tab || lining?.playState === 'running') ? slideLine(() => head.current?.querySelector<HTMLElement>('.tab[aria-selected="true"]') ?? null) : undefined
   const fill = fills(() => at.querySelector<HTMLElement>('.covbar i'))
   const rows = host!.filtered(r)
@@ -324,8 +326,7 @@ function paint(r: Review, handoff = r.handoff) {
     shownTab = undefined
     return
   }
-  const place = slide?.(), lined = line?.()
-  slide = undefined
+  const place = go?.(), lined = line?.()
   lining = lined?.line
   settle()
   if (tab !== 'conversation' || shownTab !== tab) list.current!.scrollTop = scroll
