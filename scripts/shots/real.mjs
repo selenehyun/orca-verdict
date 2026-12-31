@@ -2862,37 +2862,40 @@ if (process.argv[5] === 'changed-behavior') {
       if (!shown.every(Boolean) || !back || !focused) lost.push({ way, shown, back, focused })
     }
     assert.deepEqual(lost, [], 'the note and its question are on screen, and closing goes back to the name')
-    // Opened again within the 30 frames in which a close gives the focus back: when Monaco takes the name away again, that close must not look for it.
-    // Each frame counts first and is then busy for 50 ms, so a key sent at the count comes in that same frame.
+    // Opened again while the close before it still gives the focus back: its last try, 30 frames after it, finds the name gone and must not go to the count.
+    // The page's frames are held and let go one by one, so each key comes in its frame. The one after a click goes before the timer in which Monaco draws the name's row anew.
     await ev(`{
-      let due
-      const busy = () => { for (const from = performance.now(); performance.now() - from < 50;); }
-      const frame = () => {
-        requestAnimationFrame(frame)
-        requestAnimationFrame(busy)
-        if (!due || !!document.querySelector('${note}') !== due.open || due.frames--) return
-        if (!due.open) document.querySelector('${name}').focus({ preventScroll: true })
-        due.done()
-        due = undefined
+      const frame = window.requestAnimationFrame.bind(window)
+      const held = []
+      window.requestAnimationFrame = (run) => held.push(run)
+      window.__step = async (n) => {
+        for (; n--; await new Promise(frame)) {
+          __at++
+          window.__before = document.activeElement.localName
+          for (const run of held.splice(0)) run(performance.now())
+        }
       }
-      frame()
-      window.__count = (open, frames) => { window.__counted = new Promise((done) => { due = { open, frames, done } }) }
+      addEventListener('click', () => setTimeout(() => __step(1)), true)
+      addEventListener('keydown', (e) => __keys.push([e.key, __at]), true)
+      window.__at = 0
+      window.__keys = []
     }`)
-    /** Presses, and waits for so many frames after the note is open or closed by it. */
-    const pressed = async (press, open, frames) => {
-      await ev(`__count(${open}, ${frames})`)
-      await press()
-      await ev('window.__counted')
-    }
     await ev("document.querySelector('main.diff').scrollTop = 0")
-    await pressed(ways['name by key'], true, 32)
-    const strayed = []
-    for (const closed of [24, 25, 26]) {
-      await pressed(() => key('Escape', 'Escape'), false, closed)
-      await pressed(enter, true, 10)
-      if (await ev("document.activeElement.matches('.behavior-count')")) strayed.push(closed)
-    }
-    assert.deepEqual(strayed, [], 'opened again right after a close, the focus does not go to the count')
+    await ev('__step(40)')
+    await ways['name by key']()
+    await ev('__step(40)')
+    await ev('__at = 0; __keys = []')
+    await key('Escape', 'Escape')
+    await ev('__step(27)')
+    await enter()
+    await ev('__step(1)')
+    await wait('document.activeElement === document.body') // Monaco's timer, before the next frame
+    await ev('__step(1)')
+    assert.deepEqual(await ev(`[__keys, __at, __before, !!document.querySelector('${note}')]`), [[['Escape', 0], ['Enter', 27]], 30, 'body', true], 'the last try came with the note open and the name gone')
+    await ev('__step(2)')
+    await key('Escape', 'Escape')
+    await ev('__step(10)')
+    assert.equal(await ev(`!document.querySelector('${note}') && document.activeElement === document.querySelector('${name}')`), true, 'opened again right after a close, closing goes back to the name')
     finish()
   }
   if (scenario === 'note') {
