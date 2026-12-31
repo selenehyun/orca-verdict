@@ -2578,8 +2578,6 @@ export function repaintDeleted(ed: monaco.editor.IStandaloneDiffEditor, original
         ed.getOriginalEditor().changeViewZones((zones) => {
           zones.removeZone(zones.addZone({ afterLineNumber: 0, heightInPx: 0, domNode: document.createElement('div') }))
         })
-        ed.flushViewZoneAlignment()
-        ed.getModifiedEditor().render(true)
       })
       return result
     }
