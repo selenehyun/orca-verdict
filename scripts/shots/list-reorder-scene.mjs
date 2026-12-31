@@ -33,6 +33,15 @@ export async function scene({ ev, cdp, key, sleep }, order) {
   const active = order ? undefined : await wait("document.querySelector('.card')?.id.slice(5)")
   const row = `document.querySelector('[data-anchor="row.${active}"]')`
   if (!order) {
+    await ev(`(() => {
+      const r = JSON.parse(window.__ackBuffer())
+      const current = r.findings.find(f => f.id === ${JSON.stringify(active)})
+      const next = r.findings.find(f => f.id !== current.id && !f.decision)
+      const decided = r.findings.find(f => f.decision)
+      r.findings = [{ ...current, decision: undefined }, next, decided].filter(Boolean)
+      window.__replace(JSON.stringify(r), true)
+    })()`)
+    await wait("document.querySelectorAll('.plist [data-anchor^=\"row.\"]').length < 4")
     await wait(`${row}?.checkVisibility()`)
     await ev(`${row}.scrollIntoView({block:'nearest'})`)
   }
@@ -44,7 +53,7 @@ export async function scene({ ev, cdp, key, sleep }, order) {
     }`)
   try {
     if (order) await release()
-    else await key('a', 'KeyA')
+    else await ev("document.querySelector('.card [data-anchor=\"btn.accept\"]').click()")
     const relevant = order
       ? "a.effect.target.closest('.plist') && a.effect.target.dataset.anchor?.startsWith('file.')"
       : "a.effect.target.closest('[inert]') && a.effect.getKeyframes().some(k => k.transform?.includes('scale(0.9)'))"
@@ -69,7 +78,7 @@ export async function scene({ ev, cdp, key, sleep }, order) {
     await release()
     await wait("!!document.querySelector('.plist [data-order-group=\"step:-1\"]')")
   } else {
-    await key('a', 'KeyA')
+    await ev("document.querySelector('.card [data-anchor=\"btn.accept\"]').click()")
     await wait(`!${row}`)
   }
   assert.equal(await ev(`${moves}.length`), 0)
