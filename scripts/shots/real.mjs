@@ -2482,10 +2482,12 @@ if (process.argv[5] === 'changed-behavior') {
         const lines = on.map((e) => [Number(numbers.find((n) => Math.abs(box(n).top - box(e).top) < 2)?.textContent.trim().split(/\\s+/).at(-1)), width(e)]).sort((a, b) => a[0] - b[0])
         const el = file.querySelector('.behavior-side.' + row), bar = el && getComputedStyle(el, '::before')
         const end = Math.max(...on.map((e) => box(e).bottom))
-        out[row] = { lines: lines.map(([n]) => n), width: [...new Set(lines.map(([, w]) => w))], note: el && bar.content !== 'none' ? [Math.round(box(el).top + parseFloat(bar.top) - end), Math.round(box(el).bottom - end)] : null, x: el && on[0] && bar.content !== 'none' ? Math.round(box(el).left + parseFloat(bar.left) + parseFloat(bar.marginLeft) - box(on[0]).left) : null }
+        out[row] = { lines: lines.map(([n]) => n), width: [...new Set(lines.map(([, w]) => w))], note: el && bar.content !== 'none' ? [0, parseFloat(bar.height)].map((y) => Math.round(box(el).top + parseFloat(bar.top) + y - end)) : null, x: el && on[0] && bar.content !== 'none' ? Math.round(box(el).left + parseFloat(bar.left) + parseFloat(bar.marginLeft) - box(on[0]).left) : null }
       }
       return out
     })()`)
+    /** How high a row of code is, which is not the same on every system, and the open description. */
+    const heights = () => ev(`['.margin .line-numbers', '.behavior-side'].map((x) => Math.round(document.querySelector('${file} ' + x).getBoundingClientRect().height))`)
     const shot = async (n) => writeFileSync(join(OUT, `range-${mode}-${n}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
     const move = async (selector) => {
       const [x, y] = selector ? await ev(`(() => { const r = document.querySelector('${selector}').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2] })()`) : [5, 5]
@@ -2510,11 +2512,11 @@ if (process.argv[5] === 'changed-behavior') {
     }
     /** The question card stands right below this line of a side. */
     const askedUnder = async (side, no) => {
-      const px = await ev(`(() => {
+      const [px, high] = await ev(`(() => {
         const row = [...document.querySelectorAll('${file} .editor.${side} .margin .line-numbers')].find((e) => e.textContent.trim().split(/\\s+/).at(-1) === '${no}')
-        return Math.round(document.querySelector('.about-behavior').getBoundingClientRect().top - row.getBoundingClientRect().bottom)
+        return [Math.round(document.querySelector('.about-behavior').getBoundingClientRect().top - row.getBoundingClientRect().bottom), row.getBoundingClientRect().height]
       })()`)
-      assert.ok(px >= 0 && px < 20, `the question card stands under ${side} ${no}: ${px}`)
+      assert.ok(px >= 0 && px < high, `the question card stands under ${side} ${no}: ${px}`)
     }
     // Its last lines are folded to one row: it stands under the last one on screen, and so does its question.
     if (scenario === 'range-folded') {
@@ -2524,13 +2526,14 @@ if (process.argv[5] === 'changed-behavior') {
       await shot('folded')
       const { before, after } = await bars()
       assert.deepEqual([before.lines, after.lines], [[5, 6, 7, 8], [2, 3, 4, 5]])
-      if (split) assert.deepEqual([before.note, after.note], [[0, 20], [0, 20]])
+      const [, text] = await heights()
+      if (split) assert.deepEqual([before.note, after.note], [[0, text], [0, text]])
       // The folded lines show: it goes down to the end of its code.
       await ev(`document.querySelector('${file} button.form-row').click()`)
       await sleep(700)
       await shot('unfolded')
       const all = await bars()
-      if (split) assert.deepEqual([all.before.lines.filter(Boolean).at(-1), all.after.lines.filter(Boolean).at(-1), all.before.note, all.after.note], [12, 9, [0, 20], [0, 20]])
+      if (split) assert.deepEqual([all.before.lines.filter(Boolean).at(-1), all.after.lines.filter(Boolean).at(-1), all.before.note, all.after.note], [12, 9, [0, text], [0, text]])
       await ev(`document.querySelector('${file} button.form-row').click()`)
       await sleep(700)
       await askIt()
@@ -2548,8 +2551,8 @@ if (process.argv[5] === 'changed-behavior') {
       await wait(`!!document.querySelector('${name}')`)
       if (split) {
         const stands = async (when) => {
-          const { before, after } = await bars()
-          assert.deepEqual([before.note[0], after.note[0], Math.min(before.note[1], after.note[1])], [0, 0, 20], `${when}: right below the lower end, with both bars down to it: ${JSON.stringify([before.note, after.note])}`)
+          const { before, after } = await bars(), [, text] = await heights()
+          assert.deepEqual([before.note[0], after.note[0], Math.min(before.note[1], after.note[1])], [0, 0, text], `${when}: right below the lower end, with both bars down to it: ${JSON.stringify([before.note, after.note])}`)
           assert.deepEqual([before.lines.filter(Boolean), after.lines.filter(Boolean)], [[4, 5, 6, 7, 8], [4, 5]], when)
         }
         await open(6)
@@ -2640,14 +2643,14 @@ if (process.argv[5] === 'changed-behavior') {
       await open(13)
       await shot(`beside-open-${color}`)
       assert.deepEqual(await beside(), [[[0, 2], [0, 2]], [[6, 9], [6, 9]]])
-      const second = await bars()
+      const second = await bars(), [row, text] = await heights()
       if (split) {
         // Under new 11, with the old side's bar over the row it does not have.
-        assert.deepEqual(second, { before: { lines: [13], width: [3], note: [0, 40], x: 0 }, after: { lines: [10, 11], width: [3], note: [0, 20], x: 0 } })
+        assert.deepEqual(second, { before: { lines: [13], width: [3], note: [0, row + text], x: 0 }, after: { lines: [10, 11], width: [3], note: [0, text], x: 0 } })
         await open(6)
         await shot(`lower-${color}`)
         // Under new 7. Old 9 and 10 are not in its range: no bar beside them.
-        assert.deepEqual(await bars(), { before: { lines: [4, 5, 6, 7, 8], width: [3], note: [40, 60], x: 0 }, after: { lines: [4, 5, 6, 7], width: [3], note: [0, 20], x: 0 } })
+        assert.deepEqual(await bars(), { before: { lines: [4, 5, 6, 7, 8], width: [3], note: [2 * row, 2 * row + text], x: 0 }, after: { lines: [4, 5, 6, 7], width: [3], note: [0, text], x: 0 } })
         await askIt()
         await shot(`lower-asked-${color}`)
         await askedUnder('modified', 7)
@@ -2666,10 +2669,10 @@ if (process.argv[5] === 'changed-behavior') {
     await move()
     await sleep(600)
     await shot('open')
-    const opened = await bars()
+    const opened = await bars(), [row, text] = await heights()
     // Split: under old 8, the last of its lines, and over the three empty rows on the right. Unified: under the deleted run, and the new lines after it.
-    assert.deepEqual(opened.before, { lines: [4, 5, 6, 7, 8], width: [3], note: [0, 20], x: 0 })
-    assert.deepEqual({ ...opened.after, note: split ? opened.after.note : null }, { lines: [4, 5], width: [3], note: split ? [0, 80] : null, x: 0 })
+    assert.deepEqual(opened.before, { lines: [4, 5, 6, 7, 8], width: [3], note: [0, text], x: 0 })
+    assert.deepEqual({ ...opened.after, note: split ? opened.after.note : null }, { lines: [4, 5], width: [3], note: split ? [0, 3 * row + text] : null, x: 0 })
     await key('Escape', 'Escape')
     await wait("!document.querySelector('.behavior-lines')")
     await sleep(350)
@@ -2687,7 +2690,7 @@ if (process.argv[5] === 'changed-behavior') {
     await sleep(700)
     await shot('one')
     const one = await bars()
-    assert.deepEqual(one, { before: { lines: [13], width: [3], note: [0, 20], x: 0 }, after: none })
+    assert.deepEqual(one, { before: { lines: [13], width: [3], note: [0, text], x: 0 }, after: none })
     finish()
   }
   // Unified: the note stands behind a deleted run that is higher than the screen, far from its line. However it is opened, it is on screen.
