@@ -46,7 +46,7 @@ export function passWheel(e: WheelEvent, overlay: Element) {
     wheeled.set(overlay, e.timeStamp)
     return
   }
-  const under = document.elementsFromPoint(e.clientX, e.clientY).find((x) => !x.closest('.ac, .feature-guide'))
+  const under = document.elementsFromPoint(e.clientX, e.clientY).find((x) => !x.closest('.ac, .feature-guide, .workspace-toast-stack'))
   // Monaco takes the event itself; the page's own scrolling follows only the person's.
   if (under?.dispatchEvent(new WheelEvent('wheel', e))) scroller(under, e)?.scrollBy(e.deltaX, e.deltaY)
 }

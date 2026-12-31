@@ -4,6 +4,7 @@ import { Button, Input, Popover, PopoverContent, PopoverTrigger, ShortcutKeyComb
 import { useState, type PointerEvent } from '../vendor/react/react.js'
 import { breakdown, usd } from '../src/cost'
 import { modEnter, keyLabel } from '../src/cursor/geometry'
+import { passWheel } from './cursor/renderer'
 import { finishSummary, progress } from '../src/decisions'
 import { type Action, keyOf, t } from '../src/i18n'
 import { again, blocked, handoffBusy, nextUncheckedFile, sendLabel } from './cards'
@@ -188,7 +189,7 @@ function scheduleToasts() {
 
 function drawToasts() {
   const stay = (e: PointerEvent) => e.preventDefault()
-  drawSlot(workspaceToastSlot, notices.length ? <div className="workspace-toast-stack"
+  drawSlot(workspaceToastSlot, notices.length ? <div className="workspace-toast-stack" onWheel={(e) => passWheel(e.nativeEvent, e.currentTarget)}
     onMouseEnter={recheckToastTimer} onMouseLeave={recheckToastTimer} onFocus={recheckToastTimer} onBlur={recheckToastTimer}>
     {notices.slice(0, 3).map(({ id, text, undo }, i) => <div key={id} className="workspace-toast" data-front={i === 0}>
       <Icon name="info" />
