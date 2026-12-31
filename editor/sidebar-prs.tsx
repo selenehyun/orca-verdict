@@ -42,7 +42,7 @@ let askedForHints = false
 let sentences: string[][] = []
 let sentenceIndex = 0
 let letterIndex = 0
-let typeHints = true
+let hintInterval = 180
 let askHintTimer: ReturnType<typeof setTimeout> | undefined
 /** The words the agent works on, or why nothing came of them. */
 const asking = atom<{ text: string; problem?: string } | null>(null)
@@ -690,14 +690,16 @@ async function loadAskHints() {
   const page = current.list[keyNow()]
   if (!all || !page?.at || loading(page)) return
   const rows = page.projects.flatMap(project => project.rows)
-  // At 80 rows, frequent host commits exceed a frame. Keep the effect on smaller lists.
-  typeHints = rows.length <= 20
+  const complete = !page.more && page.projects.every(project =>
+    !project.next && !project.error && project.count === project.rows.length)
+  // Larger lists take longer to commit in Orca. Space out the same grapheme updates.
+  hintInterval = rows.length > 20 ? 240 : 180
   askedForHints = true
   const counts = new Map<string, number>()
   for (const row of rows) for (const { name } of row.labels ?? [])
     counts.set(name, (counts.get(name) ?? 0) + 1)
   const ranked = [...counts].filter(([name, count]) =>
-    count >= 2 && count < rows.length && /^[\p{L}\p{N}][\p{L}\p{N} _-]{0,11}$/u.test(name) &&
+    count >= 2 && (!complete || count < rows.length) && /^[\p{L}\p{N}][\p{L}\p{N} _-]{0,11}$/u.test(name) &&
     !all.some(filter => filter.terms.some(term => term.field === 'label' && term.values.some(value => value.toLowerCase() === name.toLowerCase()))))
     .sort(([left, a], [right, b]) => b - a || left.localeCompare(right))
   const label = ranked[0]?.[0]
@@ -711,20 +713,21 @@ async function loadAskHints() {
   const orders = ordersNow()
   const locale = resolveLocale(env.locale)
   const lifetime = panelSignal
-  const context = JSON.stringify([all, orders, locale, facts, [...counts.keys()].sort(), current.account])
+  const redundant: PrTerm[] = []
+  if (rows.length && complete) {
+    if (rows.every(row => row.review !== 'draft')) redundant.push({ field: 'draft', values: ['false'] }, { field: 'draft', not: true, values: ['true'] })
+    if (rows.every(row => row.review === 'draft')) redundant.push({ field: 'draft', values: ['true'] }, { field: 'draft', not: true, values: ['false'] })
+    if (current.account && rows.every(row => row.author.toLowerCase() === current.account.toLowerCase()))
+      redundant.push({ field: 'author', values: ['@me'] })
+  }
+  const context = JSON.stringify([all, orders, locale, facts, [...counts.keys()].sort(), redundant, current.account])
   let hints = suggestionCache.get(context)
   if (!hints) {
     const run = hintRequest = new AbortController()
     hints = await plugin.request('prs.suggest', {
       filters: all.map(filter => ({ ...filter, name: nameOf(filter), description: hintOf(filter) })),
       orders: orders.made, selectedOrder: orders.selected, locale, facts,
-      local: {
-        ...(label && { label }),
-        canHideDrafts: facts.drafts && rows.some(row => row.review !== 'draft'),
-        canShowOld: facts.old && rows.some(row => row.updated !== undefined && row.updated >= old),
-        canSortNewest: page.projects.some(({ rows }) => rows.some((row, index) =>
-          (row.created ?? 0) > (rows[index - 1]?.created ?? Infinity)))
-      }
+      local: { ...(label && { label }), redundant }
     }, { signal: run.signal, timeoutMs: 65_000 }).catch(() => [])
     hintRequest = undefined
     if (lifetime.aborted) return
@@ -754,10 +757,10 @@ function syncAskHints() {
       sentenceIndex = (sentenceIndex + 1) % sentences.length
       letterIndex = 0
     }
-    letterIndex = typeHints ? letterIndex + 1 : sentences[sentenceIndex]!.length
+    letterIndex++
     set(askHint, sentences[sentenceIndex]!.slice(0, letterIndex).join(''))
     syncAskHints()
-  }, typeHints ? (letterIndex < current.length ? 180 : 3000) : (letterIndex ? 4000 : 0))
+  }, letterIndex < current.length ? hintInterval : 3000)
 }
 
 /** Hands the words to the agent. Valid filter and order changes take effect together. */

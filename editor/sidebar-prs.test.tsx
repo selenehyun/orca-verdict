@@ -1283,7 +1283,7 @@ test('suggestions load on opening, type whole graphemes, and pause for drafts, r
   }
 })
 
-test('larger lists switch whole suggestions instead of redrawing for every grapheme', async () => {
+test('larger lists type suggestions at a slower cadence', async () => {
   const page = samples.review
   const project = page.projects[0]!
   const rows = Array.from({ length: 24 }, (_, index) => ({ ...project.rows[0]!, number: index + 1 }))
@@ -1299,12 +1299,15 @@ test('larger lists switch whole suggestions instead of redrawing for every graph
   const hint = () => view.find(box)?.props.placeholder
   try {
     await view.press(funnel)
+    mock.timers.tick(239)
+    await view.settled()
+    assert.equal(hint(), 'What to change?')
     mock.timers.tick(1)
     await view.settled()
-    assert.equal(hint(), 'Hide drafts')
-    mock.timers.tick(4000)
+    assert.equal(hint(), 'H')
+    mock.timers.tick(240)
     await view.settled()
-    assert.equal(hint(), 'Show old PRs')
+    assert.equal(hint(), 'Hi')
   } finally {
     await view.unmount()
     mock.timers.reset()

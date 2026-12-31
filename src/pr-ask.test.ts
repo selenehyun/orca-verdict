@@ -76,22 +76,33 @@ test('a checked date order can accompany a filter, and a bad order refuses both'
     proposed('Only {label}', 'label', '{label}'),
     proposed('Use {other}', 'draft', 'false'),
     proposed('Hide drafts', 'draft', 'false'),
-    proposed('Unknown', 'title', 'private-title')
+    { sentence: 'Merged <7d', answer: { refusal: '', changes: [{ ...add, group: 'show',
+      terms: [{ field: 'state', values: ['merged'] }, { field: 'merged', values: ['newer 7 days'] }] }] } }
   ] })
   try {
     const facts = { drafts: false, old: false, frequentLabel: true, bot: false, title: 'private-title', author: 'private-user', repo: 'private/repo', number: 9831, label }
-    assert.deepEqual(await worker.request('prs.suggest', {
-      filters, orders: [], selectedOrder: 'updated-desc', locale: 'en', facts,
-      local: { label, canHideDrafts: false, canShowOld: false, canSortNewest: false }
-    }), ['Show privtag'])
+    const input = { filters, orders: [], selectedOrder: 'updated-desc', locale: 'en', facts, local: { label } }
+    assert.deepEqual(await worker.request('prs.suggest', input), ['Show privtag', 'Hide drafts', 'Merged <7d'])
     assert.equal(prompts[0]!.split('\n').at(-1), '{"drafts":false,"old":false,"bot":false,"frequentLabel":true}')
     assert.deepEqual(await worker.request('prs.suggest', {
-      filters, orders: [], selectedOrder: 'updated-desc', locale: 'en', facts,
-      local: { canHideDrafts: false, canShowOld: false, canSortNewest: false }
-    }), [])
+      ...input, local: { redundant: [{ field: 'draft', values: ['false'] }] }
+    }), ['Merged <7d'])
     for (const value of [label, facts.title, facts.author, facts.repo, String(facts.number)]) assert.ok(!prompts[0]!.includes(value))
     assert.deepEqual(searched, [])
   } finally { worker.deactivate() }
+  const varied = await asking({ suggestions: [
+    proposed('My PRs only', 'author', '@me'),
+    proposed('Failed checks', 'status', 'failure'),
+    proposed('Approved only', 'review', 'approved'),
+    { sentence: 'Newest first', answer: { refusal: '', changes: [], order: { do: 'add', name: 'Newest opened', sort: 'created-desc' } } },
+    { sentence: 'Oldest update', answer: { refusal: '', changes: [], order: { do: 'add', name: 'Oldest update', sort: 'updated-asc' } } }
+  ] })
+  try {
+    assert.deepEqual(await varied.worker.request('prs.suggest', {
+      filters, orders: [], selectedOrder: 'updated-desc', locale: 'en',
+      facts: { drafts: false, old: false, frequentLabel: false, bot: false }, local: {}
+    }), ['My PRs only', 'Failed checks', 'Approved only', 'Newest first', 'Oldest update'])
+  } finally { varied.worker.deactivate() }
   const filter = { do: 'change', id: 'own-1', on: true }
   for (const sort of ['updated-asc', 'review-requested-first']) {
     const { worker, ask } = await asking({ changes: [filter], order: { do: 'add', name: 'Waiting', sort }, refusal: '' })

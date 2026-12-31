@@ -83,7 +83,7 @@ declare module 'orca' {
     'prs.suggest': {
       input: { filters: PrFilter[]; orders: MadeOrder[]; selectedOrder: string; locale: string;
         facts: { drafts: boolean; old: boolean; bot: boolean; frequentLabel: boolean };
-        local: { label?: string; canHideDrafts: boolean; canShowOld: boolean; canSortNewest: boolean } }
+        local: { label?: string; redundant?: PrTerm[] } }
       output: string[]
     }
     'prs.search': {
