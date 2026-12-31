@@ -15086,22 +15086,11 @@ if (process.argv[5] === 'gh') {
     if (mode === 'split' && !(process.env.TRACE && Number(process.env.W) === 320)) {
       assert.ok(await ev(`!!document.querySelector('.monaco-diff-editor.side-by-side ${stack}')`), 'Split shows both sides')
     }
-    await cdp('Animation.setPlaybackRate', { playbackRate: 0 })
     await press(stack)
     await wait(`document.activeElement === document.querySelector('${picker} button')`)
-    const { checkMotion } = await import('./review-motion.mjs')
-    await checkMotion(ev, picker, 'opacity', 0.65, 1)
-    await cdp('Animation.setPlaybackRate', { playbackRate: 1 })
     await shot('line-tools-picker')
     await ev(`window.__pickerChoice = document.activeElement; window.__on.theme.forEach(fn => fn())`)
     assert.equal(await ev(`window.__pickerChoice === document.activeElement && document.activeElement.matches('${picker} button')`), true, 'a page redraw keeps the open picker and its focused choice')
-    await key('Escape', 'Escape')
-    await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
-    await press(stack)
-    assert.deepEqual(await ev(`[document.querySelector('${picker}').getAnimations().length, getComputedStyle(document.querySelector('${picker}')).opacity]`), [0, '1'])
-    await key('Escape', 'Escape')
-    await cdp('Emulation.setEmulatedMedia', { features: [] })
-    await press(stack)
     const menu = await lineToolsSnapshot('line-tools-picker', `${stack}, ${picker}, ${picker} button`, [
       [null, 'Tab', 'Tab'], [null, 'Escape', 'Escape'], [stack, ' ', 'Space'], [null, 'Escape', 'Escape'],
       [stack, 'Enter', 'Enter'], [null, 'Escape', 'Escape'], [stack, 'F10', 'F10', 8]
@@ -15112,6 +15101,25 @@ if (process.argv[5] === 'gh') {
     for (const index of [2, 4]) assert.equal(menu.traces[index][1][4], true, 'Space and Enter open on the first choice')
     for (const index of [1, 3, 5]) assert.deepEqual(menu.traces[index][1].slice(0, 2), ['설명 2개', false])
     assert.equal(await ev(`!!document.querySelector('${picker}')`), false)
+    if (!process.env.TRACE) {
+      const { checkMotion } = await import('./review-motion.mjs')
+      await cdp('Animation.setPlaybackRate', { playbackRate: 0 })
+      try {
+        await press(stack)
+        await checkMotion(ev, picker, 'opacity', 0.65, 1)
+      } finally {
+        await cdp('Animation.setPlaybackRate', { playbackRate: 1 })
+      }
+      await key('Escape', 'Escape')
+      await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
+      try {
+        await press(stack)
+        assert.deepEqual(await ev(`[document.querySelector('${picker}').getAnimations().length, getComputedStyle(document.querySelector('${picker}')).opacity]`), [0, '1'])
+        await key('Escape', 'Escape')
+      } finally {
+        await cdp('Emulation.setEmulatedMedia', { features: [] })
+      }
+    }
     if (!process.env.TRACE) {
       const agentWrite = (step) => ev(`(() => {
         const r = JSON.parse(window.__text)
