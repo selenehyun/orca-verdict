@@ -246,8 +246,8 @@ Mix supported kinds: recently merged or closed PRs, review state, failed checks,
 The facts describe loaded rows only. A merged or closed filter may add PRs the person has not loaded.
 Do not repeat saved filters or orders or suggest changing a setting to its current value.
 Check the terms in the person's saved filters, even the ones that are off. Choose five different operations, one per sentence, avoiding filters and sorts already available there. With no drafts, suggest a different condition; if drafts are already excluded, do not suggest excluding them again.
-Write compact labels, omitting filler such as “show me”, “save this”, or “pull requests” when the meaning is clear. Aim below the stated width budget, especially in Korean, Japanese and Chinese.
-Only use {label} for the local exact label; put it in both the sentence and the label term.
+Write short requests a person would type. Keep the action clear and stay within the placeholder width. Korean examples: “변경 요청된 PR만”, “오래된 순으로”, “최근 7일 머지된 PR”. English examples: “Show failed checks”, “Sort by oldest”, “PRs merged this week”. Omit redundant words only when the request remains clear.
+Only use {label} for the local exact label; put it in both the sentence and the label term. Call it a label in the sentence (for example “{label} 라벨만” or “With label {label}”).
 Suggest adding filters and adding or editing orders only. Use @me or accounts from the saved filters. Do not guess labels or accounts.
 Return fewer examples if necessary.
 `
@@ -309,7 +309,7 @@ export function askRequests(orca: OrcaWorkerApi, io: {
       const timer = setTimeout(() => {
         signal.removeEventListener('abort', stop)
         resolve(true)
-      }, wait === 3000 ? 3000 : wait === 180 ? 180 : 240)
+      }, [180, 240, 360, 480, 3000].includes(wait) ? wait : 240)
       const stop = () => {
         clearTimeout(timer)
         reject(signal.reason)

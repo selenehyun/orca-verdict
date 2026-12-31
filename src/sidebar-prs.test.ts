@@ -196,20 +196,25 @@ test('worker replies type a sidebar example even when frame timers only fire onc
     'prs.hintStep': ({ wait }) => new Promise<true>(resolve => ticks.push({ wait, reply: () => resolve(true) }))
   } }) })
   const timeout = globalThis.setTimeout
-  const flush = () => new Promise<void>(resolve => timeout(resolve, 0))
+  // The kit can defer a commit to keep its 16 ms render interval.
+  const until = async (ready: () => boolean) => {
+    const deadline = performance.now() + 1000
+    while (!ready() && performance.now() < deadline) await new Promise<void>(resolve => timeout(resolve, 1))
+    assert.ok(ready(), 'expected the sidebar to render or request the next step')
+  }
   const slow = mock.method(globalThis, 'setTimeout', (fn: () => void, ms?: number) =>
-    timeout(fn, ms === 180 || ms === 240 ? 1000 : ms))
+    timeout(fn, [180, 240, 360, 480].includes(ms ?? 0) ? 1000 : ms))
   const input = () => view.findAll({ type: 'Input' }).find(node => node.props.label === 'Write what to add, change or remove')
   try {
     const filters = view.findAll({ type: 'IconButton' }).find(node => node.props.label === 'Filters')
     assert.ok(filters)
     const opening = view.press(filters)
-    await flush()
+    await until(() => ticks.length > 0 && !!input())
     assert.equal(input()?.props.placeholder, 'What to change?')
     const first = ticks.shift()
     assert.equal(first?.wait, 180)
     first!.reply()
-    await flush()
+    await until(() => ticks.length > 0 && input()?.props.placeholder === '닫')
     assert.equal(input()?.props.placeholder, '닫')
     const last = ticks.shift()
     assert.equal(last?.wait, 180)

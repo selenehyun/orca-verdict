@@ -790,7 +790,8 @@ function syncAskHints() {
   if (!current?.length || askHintWait || (sentences.length === 1 && letterIndex === current.length)) return
   const step = askHintWait = new AbortController()
   // The components webview throttles its timers. Let the worker wait for one step at a time.
-  const wait = letterIndex < current.length ? hintInterval : 3000
+  const letters = letterIndex > 0 && current.length - letterIndex >= 2 ? 2 : 1
+  const wait = letterIndex < current.length ? letters * hintInterval : 3000
   void plugin.request('prs.hintStep', { wait }, { signal: step.signal }).then(() => {
     if (askHintWait !== step) return
     askHintWait = undefined
@@ -799,7 +800,7 @@ function syncAskHints() {
       sentenceIndex = (sentenceIndex + 1) % sentences.length
       letterIndex = 0
     }
-    letterIndex++
+    letterIndex += letters
     set(askHint, sentences[sentenceIndex]!.slice(0, letterIndex).join(''))
     syncAskHints()
   }, () => { if (askHintWait === step) askHintWait = undefined })
@@ -812,7 +813,6 @@ async function ask() {
   if (!all || !words || (read(asking) && !read(asking)!.problem)) return
   const signal = panelSignal
   set(asking, { text: words })
-  stopAskHints()
   const sent = all.map(filter => ({ ...filter, name: nameOf(filter), description: hintOf(filter) }))
   const sentOrders = ordersNow()
   const editingOrder = sentOrders.made.find(order => order.id === read(editing)?.id)
