@@ -15,7 +15,7 @@ import { invite } from './invite'
 import { mountReviewOrder } from './order'
 import type { FeatureGuide } from '../src/guide'
 import { mountGuide, movedGuideRect, type GuideChoice, type GuideTarget } from './guide'
-import { inviteRoom, mountPanel } from './panel/panel'
+import { inviteRoom, mountPanel, moveRows } from './panel/panel'
 import { announce, announceDrawn, awayDue, behaviorId, type BehaviorPlace, closeCodeQuestion, closeOpenForm, focusAnchor, focusSoon, keepOn, mountGithub, tickCommentTimes, refreshWelcomeKeys } from './github'
 import { mountSkills } from './skills'
 import { openKeys } from './keys'
@@ -2394,7 +2394,7 @@ export const skills = mountSkills({
   where: () => ({ ...hub.sessionWhere(), ...(inWorkspace(review).workspacePath ? { home: inWorkspace(review).workspacePath } : {}), ...(bound && home ? { bound: home } : {}) }),
   render: () => render(),
   // What X picked may not be in the list any more: A never decides a finding the person cannot see.
-  filtered: () => ((selected = new Set()), render()),
+  filtered: () => ((selected = new Set()), moveRows('.skill-chip'), render()),
   flash: (text) => flash(text, 4000),
   toast
 })

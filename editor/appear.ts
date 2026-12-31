@@ -208,22 +208,59 @@ export function fills(bar: () => HTMLElement | null) {
   }
 }
 
-/** The line under the chosen tab, its `::after`, slides over from the one chosen before. */
-export function slideLine(tab: () => HTMLElement | null) {
-  const place = (el = tab()) => {
+/** The mark of the chosen one slides over from the one chosen before: `chosen` itself, or a pseudo-element of it. `fits`: it is as large as what it marks.
+ *  It needs `transform-origin: 0 0` then. */
+export function slideMark(chosen: () => HTMLElement | null, pseudoElement?: '::after', fits = true) {
+  const place = (el = chosen()) => {
     if (!el) return
-    const { x, y, width } = el.getBoundingClientRect(), { a, e, f } = new DOMMatrix(getComputedStyle(el, '::after').transform)
-    return { x: x + e, y: y + f, width: width * a }
+    const { x, y, width, height } = el.getBoundingClientRect()
+    if (!pseudoElement) return { x, y, width, height }
+    const { a, d, e, f } = new DOMMatrix(getComputedStyle(el, pseudoElement).transform)
+    return { x: x + e, y: y + f, width: width * a, height: height * d }
   }
   const was = place()
   return () => {
-    const line = was?.width && !still() ? tab()?.animate([{ transform: 'none' }, {}], { ...SLIDE, pseudoElement: '::after' }) : undefined
-    return line && {
-      line: alone(line),
+    const motion = was?.width && !still() ? chosen()?.animate([{ transform: 'none' }, {}], { ...SLIDE, pseudoElement }) : undefined
+    return motion && {
+      motion: alone(motion),
       from() {
         const now = place()
-        if (now?.width) (line.effect as KeyframeEffect).setKeyframes([{ transform: `translate(${was!.x - now.x}px, ${was!.y - now.y}px) scaleX(${was!.width / now.width})` }, {}])
+        if (now?.width) (motion.effect as KeyframeEffect).setKeyframes([{ transform: `translate(${was!.x - now.x}px, ${was!.y - now.y}px)${fits ? ` scale(${was!.width / now.width}, ${was!.height / now.height})` : ''}` }, {}])
       }
     }
+  }
+}
+
+/** The same card at another place goes there. */
+export function goes(card: () => Element | null) {
+  const was = card()?.getBoundingClientRect()
+  return () => {
+    const el = card()
+    if (!el || !was || still()) return
+    for (const a of el.getAnimations()) if (a.id === 'goes') a.cancel()
+    const motion = alone(el.animate([{ transform: 'none' }, {}], { ...SLIDE, duration: 240, id: 'goes' }))
+    return () => {
+      const { x, y } = el.getBoundingClientRect()
+      ;(motion.effect as KeyframeEffect).setKeyframes([{ transform: `translate(${was.x - x}px, ${was.y - y}px)` }, {}])
+    }
+  }
+}
+
+/** What is about to be taken away leaves the window at its right, as a picture in `into`. Call it before the draw, and what it returns after. It has no
+ *  class, as those that are there are counted by theirs. */
+export function leavesRight(el: HTMLElement, into: HTMLElement) {
+  if (still()) return () => {}
+  const { x, y, width, height } = el.getBoundingClientRect(), whole = hiddenCopy(el)
+  const copies = [whole, ...whole.querySelectorAll<HTMLElement>('*')]
+  for (const [i, from] of [el, ...el.querySelectorAll('*')].entries()) {
+    const copy = copies[i]!, style = getComputedStyle(from)
+    copy.removeAttribute('class')
+    for (const name of style) copy.style.setProperty(name, style.getPropertyValue(name))
+    Object.assign(copy.style, { animation: 'none', transition: 'none' })
+  }
+  Object.assign(whole.style, { position: 'fixed', inset: 'auto', left: `${x}px`, top: `${y}px`, width: `${width}px`, height: `${height}px`, transform: 'none', pointerEvents: 'none' })
+  return () => {
+    into.append(whole)
+    void alone(whole.animate([{}, { transform: `translateX(${innerWidth - x}px)` }], { duration: 200, easing: 'ease-in', fill: 'forwards' })).finished.then(() => whole.remove())
   }
 }

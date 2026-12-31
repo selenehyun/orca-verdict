@@ -9,6 +9,7 @@ import { finishSummary, progress } from '../src/decisions'
 import { type Action, keyOf, t } from '../src/i18n'
 import { again, blocked, handoffBusy, nextUncheckedFile, sendLabel } from './cards'
 import { h } from './diff'
+import { leavesRight } from './appear'
 import { announce } from './github'
 import { Icon } from './icons'
 import { Btn } from './ui'
@@ -231,8 +232,15 @@ function ToastStack({ shown }: { shown: Notice[] }) {
   </div>
 }
 
+let drawn: number[] = []
 function drawToasts() {
+  // One that was seen whole leaves at the side. One that was behind another only goes.
+  const open = workspaceToastSlot.matches(':hover, :focus-within')
+  const cards = workspaceToastSlot.querySelectorAll<HTMLElement>('.workspace-toast')
+  const leave = drawn.flatMap((id, i) => (!i || open) && !notices.some((n) => n.id === id) ? [leavesRight(cards[i]!, workspaceToastSlot)] : [])
+  drawn = notices.slice(0, 3).map(({ id }) => id)
   drawSlot(workspaceToastSlot, notices.length ? <ToastStack shown={notices.slice(0, 3)} /> : null)
+  for (const go of leave) go()
   scheduleToasts()
 }
 

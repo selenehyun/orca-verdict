@@ -8,7 +8,7 @@ import { createRef, type CSSProperties, Fragment, type PointerEvent as Press, ty
 import { type countsOf, type Finding, type Review, levelOf } from '../../src/format'
 import { inPopup } from '../../src/cursor/geometry'
 import { t, text as textOf } from '../../src/i18n'
-import { endGlide, fills, glide, glideOn, slideLine } from '../appear'
+import { endGlide, fills, glide, glideOn, slideMark } from '../appear'
 import { FoldArrow } from '../icons'
 import { store } from '../pending'
 import { bulkIds, cleanFiles, groupTargets, latestAgentAnswer, listTitle, panelModel, panelTurns, rowAt, stepRow, undecidedAfter, TURN_GLYPH, type Group, type PanelModel, type SevSection, type Turn } from '../../src/panel-model'
@@ -30,7 +30,7 @@ body.list-collapsed .invite { width: calc(var(--panel-w, 340px) - 1px); }
 
 .ph { padding: 14px 16px 12px; box-shadow: 0 1px 0 var(--orca-border); }
 
-.plist { flex: 1; min-height: 0; overflow: auto; padding: 4px 0 8px; }
+.plist { isolation: isolate; flex: 1; min-height: 0; overflow: auto; padding: 4px 0 8px; }
 .plist.with-changed-behavior { overflow-x: hidden; }
 .sec { display: flex; align-items: center; gap: 8px; padding: 12px 16px 4px; font-size: 12px; color: var(--orca-muted-foreground); }
 .sec .name { font-weight: 600; }
@@ -54,7 +54,11 @@ html.dark .panel .row .m .badge.waiting { color: #a78bfa; }
 .panel .row .m .badge.agreed { font: 11px var(--code-font); padding: 0 4px; border-radius: 3px; box-shadow: inset 0 0 0 1px var(--ctl-line); }
 .panel .row.outside::before { background: var(--orca-muted-foreground); opacity: .4; }
 .panel .row.outside .m { grid-column: 3; font: 11px var(--code-font); }
-.panel .row[aria-current="true"] { border-radius: 0; background: color-mix(in srgb, var(--focus) 14%, var(--orca-card)); box-shadow: inset 0 0 0 1px var(--focus); }
+.panel .row[aria-current="true"] { border-radius: 0; background: none; }
+/* The mark is a box of its own, under the words of every row, so that it can slide from one to the next. */
+:is(.panel .row[aria-current="true"], .frow.cur)::after { content: ''; position: absolute; inset: 0; z-index: -1; transform-origin: 0 0; }
+.panel .row[aria-current="true"]::after { background: color-mix(in srgb, var(--focus) 14%, var(--orca-card)); box-shadow: inset 0 0 0 1px var(--focus); }
+.frow.cur::after { background: var(--orca-accent); }
 .panel .row[aria-current="true"] .m .badge:is(.unverified, .revisit) { color: color-mix(in srgb, var(--tone-caution) 80%, var(--orca-foreground)); }
 .panel .row.dup .x { color: var(--orca-foreground); font-weight: 600; }
 .panel .row.mute .t { color: var(--orca-muted-foreground); }
@@ -99,9 +103,9 @@ html.dark .panel .row .m .badge.waiting { color: #a78bfa; }
 .tab[aria-selected="true"] { color: var(--orca-foreground); }
 .tab[aria-selected="true"]::after { content: ''; position: absolute; inset: auto 0 -4px; border-bottom: 2px solid; transform-origin: 0 0; }
 .files .dir { font-family: var(--orca-font-mono); }
-.frow { display: flex; align-items: center; gap: 4px; margin: 0 6px; padding: 0 6px 0 5px; border-radius: var(--btn-radius); }
+.frow { position: relative; display: flex; align-items: center; gap: 4px; margin: 0 6px; padding: 0 6px 0 5px; border-radius: var(--btn-radius); }
 .panel .frow:hover:not(.cur) { background: var(--ctl-hover); }
-.frow.cur { border-radius: 0; background: var(--orca-accent); }
+.frow.cur { border-radius: 0; }
 .frow.mute .t { color: var(--orca-muted-foreground); }
 /* The checkbox sits in a 24px label so the hit target is not just the 14px box. */
 .frow .cb { display: inline-grid; place-items: center; width: 24px; height: 24px; flex: none; border-radius: var(--ctl-radius); cursor: pointer; }
@@ -194,6 +198,10 @@ let slide: ReturnType<typeof glide>
 export const moveRows = (by: string) => { slide = list.current ? glide(list.current, ROWS, rowName, by) : undefined }
 /** Runs now: a draw in the middle of it goes on from there. */
 let lining: Animation | undefined
+let marking: Animation | undefined
+/** What the mark of the current row was on in the last draw, and when it last went to another. */
+let marked: string | undefined
+let markedAt = -1e9
 const ROWS = '.row, .sub, .frow, .dir, .sec, .fold, .bulk, .done-line, .changed-behavior-head, .review-order-disclosure, .review-order-group > p, .conv-item'
 const rowName = (el: HTMLElement) => {
   if (el.matches('.review-order-disclosure')) return `order:${el.parentElement!.dataset.orderGroup}`
@@ -261,13 +269,19 @@ function paint(r: Review, handoff = r.handoff) {
   slide = undefined
   if (shownTab !== tab || document.body.classList.contains('list-collapsed')) endGlide()
   else go ??= glideOn()
-  const line = shownTab && (shownTab !== tab || lining?.playState === 'running') ? slideLine(() => head.current?.querySelector<HTMLElement>('.tab[aria-selected="true"]') ?? null) : undefined
+  const line = shownTab && (shownTab !== tab || lining?.playState === 'running') ? slideMark(() => head.current?.querySelector<HTMLElement>('.tab[aria-selected="true"]') ?? null, '::after') : undefined
+  const files = host!.files()
+  // The mark of the current row slides to the next one. A key pressed again soon, or held down, is faster than that: then it is there at once.
+  const now = tab === 'files' ? files.find((f) => f.current)?.path : host!.currentId()
+  const went = now !== marked, calm = performance.now() - markedAt > 220
+  const mark = shownTab === tab && tab !== 'conversation' && !go && (went ? calm : marking?.playState === 'running') ? slideMark(() => list.current?.querySelector<HTMLElement>('.row[aria-current="true"], .frow.cur') ?? null, '::after') : undefined
+  if (went) markedAt = performance.now()
+  marked = now
   const fill = fills(() => at.querySelector<HTMLElement>('.covbar i'))
   const rows = host!.filtered(r)
   const turn = panelTurns(r, handoff)
   const m = panelModel(r, turn)
   const talk = host!.conversation?.()
-  const files = host!.files()
   // Each list keeps its own place while another one shows.
   if (shownTab && shownTab !== tab && list.current) scrolls[shownTab] = list.current.scrollTop
   if (shownTab === 'files' && shownTab !== tab) inviteLeft = inviteRoom()
@@ -326,14 +340,16 @@ function paint(r: Review, handoff = r.handoff) {
     shownTab = undefined
     return
   }
-  const place = go?.(), lined = line?.()
-  lining = lined?.line
+  const place = go?.(), lined = line?.(), moved = mark?.()
+  lining = lined?.motion
+  marking = moved?.motion
   settle()
   if (tab !== 'conversation' || shownTab !== tab) list.current!.scrollTop = scroll
   shownTab = tab
   fill()
   place?.()
   lined?.from()
+  moved?.from()
 }
 
 /** The panel's own elements stay: the list keeps its scroll and the handle its drag. What is in them is new at each draw (the key). */
