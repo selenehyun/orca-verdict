@@ -135,7 +135,7 @@ Two levels, no third:
 | A code block, a table | The same two functions: `.md-code` with its language and Copy, `.md-table` | A bare `pre` or `table` |
 | A menu | `popover="auto"`, `role="menu"` and Orca `Button` rows with `.agent-picker-row`, as in `.gh-merge-menu`; `appear` (`editor/appear.ts`) where it opens | A dialog |
 | A dialog | `.overlay` around `.gh-submit`, with `role="dialog"` and `aria-modal` | A dialog for what a menu or an inline box can do |
-| A result that passes | `flash(text, 2000)`: the message line in the bottom bar, spoken too | A dialog |
+| A result that passes | `toast(text)`: a short notice above the bottom bar, spoken too | A dialog |
 | A message to act on | `.gh-banner`, with `.warn` or `.err`; inside a dialog `.warn` | `flash`: it goes away |
 | Work going on | `.spin` with words that name the work | A spinner alone |
 

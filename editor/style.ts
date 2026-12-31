@@ -19,9 +19,23 @@ export const css = String.raw`
 .zone-inner:has(> .behavior-under:only-child) { padding-block: 0; }
 .layer-zone .behavior-under { width: var(--old-w); }
 .layer-zone .behavior-under[data-side="new"] { margin-left: var(--new-x); width: var(--new-w); }
-.changed-behavior-box { width: 380px; box-sizing: border-box; padding: 8px 12px; background: var(--orca-card); border: 1px solid var(--orca-border); border-radius: 6px; overflow-wrap: anywhere; }
-.changed-behavior-box.asking { width: auto; margin: 4px 0 8px; }
-.changed-behavior-box strong { color: var(--orca-muted-foreground); font-size: 11px; }
+/* An opened changed behavior: lines of the diff over both columns, the numbers' place included. Never outlined: its row and its name say it is the one. */
+.zone-inner:has(> .behavior-lines) { padding-top: 0; }
+.zone-inner:has(> .behavior-lines:only-child) { padding: 0; }
+.behavior-lines { --at: var(--code-left); display: grid; margin-left: calc(-1 * var(--code-left)); width: calc(var(--code-left) + var(--new-x) + var(--new-w)); }
+.behavior-lines[data-now] { outline: none !important; }
+.behavior-lines.split { grid-template-columns: calc(var(--code-left) + var(--old-w)) minmax(0, 1fr); }
+.behavior-lines.split > .before { grid-column: 1; }
+.behavior-lines.split > .after { --at: calc(var(--new-x) - var(--old-w)); grid-column: 2; }
+.behavior-side { position: relative; display: flex; align-items: start; min-width: 0; padding-left: var(--at); font-size: var(--ctl-font); line-height: 20px; background: linear-gradient(color-mix(in srgb, var(--behavior-tone) var(--tint), transparent) 0 0), var(--orca-background); }
+.behavior-side.before { --behavior-tone: var(--del); }
+.behavior-side.after { --behavior-tone: var(--add); }
+.behavior-side > i { position: absolute; left: calc(var(--at) - 9px); font: 10px/20px var(--code-font); }
+.behavior-side > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.behavior-side b { margin-right: 6px; color: var(--orca-muted-foreground); font-weight: 500; }
+.behavior-side > .link { flex: none; margin: -2px 4px -2px 0; }
+.behavior-lines:not(:hover) .link:not(:focus-visible, [aria-expanded="true"]) { opacity: 0; }
+.behavior-ask { min-width: 0; padding: 4px 8px 8px var(--at); background: var(--orca-background); }
 .behavior-change { padding: 2px 4px; margin-top: 4px; border-radius: 4px; background: color-mix(in srgb, var(--behavior-tone) 4%, transparent); overflow-wrap: anywhere; }
 .behavior-change.before { --behavior-tone: var(--del); }
 .behavior-change.after { --behavior-tone: var(--add); }
@@ -225,8 +239,6 @@ input[type="checkbox"]:disabled { opacity: .5; cursor: not-allowed; }
 .zone-layer { position: absolute; left: 0; right: 0; top: 0; height: 0; z-index: 5; }
 .layer-zone { position: absolute; left: var(--code-left, 0px); right: 0; }
 .layer-zone .card, .layer-zone .chip, .layer-zone .note { margin-left: 0; }
-.layer-zone .changed-behavior-box { max-width: var(--old-w); }
-.layer-zone .changed-behavior-box[data-side="new"] { margin-left: var(--new-x); max-width: var(--new-w); }
 
 /* Explanations: claim first, then the steps (a chain), then how to follow them. */
 .explain-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 12px 0 4px; }
@@ -925,6 +937,35 @@ html.dark .card-foot.options .btn.opt[aria-pressed="true"] { background: var(--o
 .btn.primary kbd { border: 0; background: color-mix(in oklab, currentColor 15%, transparent); color: inherit; }
 @media (forced-colors: active) { .btn.primary, .btn.primary kbd { border: 1px solid; } }
 .btn[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--focus); }
+.workspace-toast-slot { position: relative; height: 0; }
+.workspace-toast-stack {
+  position: absolute; right: 16px; bottom: 16px; z-index: 8;
+  display: flex; flex-direction: column-reverse; gap: 8px;
+  width: min(26rem, calc(100vw - 32px));
+}
+.workspace-toast-stack:not(:hover, :focus-within) > [data-front="false"] {
+  position: absolute; bottom: 100%; height: 16px; overflow: clip; pointer-events: none;
+}
+.workspace-toast-stack:not(:hover, :focus-within) > [data-front="false"] > * { visibility: hidden; }
+.workspace-toast-stack:not(:hover, :focus-within) > :nth-child(2) { transform: translateY(9px) scaleX(0.95); z-index: -1; }
+.workspace-toast-stack:not(:hover, :focus-within) > :nth-child(3) { transform: translateY(2px) scaleX(0.90); z-index: -2; }
+.workspace-toast-action { flex-basis: 100%; padding-inline-start: 26px; }
+.workspace-toast {
+  position: relative;
+  display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px;
+  box-sizing: border-box; width: 100%;
+  padding: 14px 16px; border: 1px solid var(--floating-border); border-radius: 10px;
+  background: var(--orca-popover); color: var(--orca-popover-foreground); box-shadow: var(--pop-shadow);
+  font-size: 13px; line-height: 1.35;
+}
+html.dark .workspace-toast { background: color-mix(in srgb, var(--orca-foreground) 15%, var(--orca-popover)); }
+.workspace-toast > svg { flex: none; margin-top: 1px; }
+.workspace-toast > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.workspace-toast .icon-btn { flex: none; width: 24px; height: 24px; margin-block: -3px; }
+@media (prefers-reduced-motion: no-preference) {
+  .workspace-toast { animation: workspace-toast-in 180ms ease-out; }
+  @keyframes workspace-toast-in { from { opacity: 0; transform: translateY(8px); } }
+}
 .bar-wrap { box-shadow: 0 -1px 0 var(--line); }
 .bar-wrap > .compose { margin: 0; padding: 8px 16px 0; }
 .compose.in-card { margin: 0; padding: 8px 16px; border-top: 1px solid var(--line); }
@@ -1472,7 +1513,7 @@ html.dark :is(.welcome .gh-url, .gh-open :is(.gh-url, .gh-pick)) { background: c
 html.dark .skill-chip:hover { background: var(--ghost-hover); } html.dark .skill-chip[aria-pressed="true"] { background: var(--orca-accent); }
 .skill-chip.done .ic { color: var(--add); } .skill-chip.failed .ic { color: var(--tone-critical, var(--del)); font-weight: 700; }
 .skill-chip.cancelled { text-decoration: line-through; }
-.changed-behavior-box > .gh-ask { margin: 6px 0; padding: 6px 8px; border-radius: 6px; background: var(--orca-muted); }
+.behavior-ask > .gh-ask { margin: 0; padding: 6px 8px; border-radius: 6px; background: var(--orca-muted); }
 .msg > .gh-row, .about-behavior .msg > .gh-ask { margin: 8px 0 0; padding: 0; background: none; }
 .file-note { color: var(--orca-muted-foreground); padding: 8px 12px; }
 .file-status.renamed { font-family: var(--code-font); }
@@ -1523,22 +1564,22 @@ html.dark .skill-chip:hover { background: var(--ghost-hover); } html.dark .skill
 .gh-thread:not(.gh-lost) > .gh-c { padding: 0; }
 .gh-thread:not(.gh-lost) > .gh-c::before { content: none; }
 .gh-thread:not(.gh-lost) .gh-avatar { margin-inline-start: 0; }
-:is(.gh-compose, .gh-reply, .gh-edit, .gh-ask:not(:where(.changed-behavior-box > *, .about-behavior *))) > :is(.gh-input, .gh-box, .gh-row, .gh-banner) { margin: 0; }
-:is(.gh-edit, .gh-ask:not(:where(.changed-behavior-box > *, .about-behavior *)), .gh-reply, .gh-foot, .ask-more) {
+:is(.gh-compose, .gh-reply, .gh-edit, .gh-ask:not(:where(.behavior-ask > *, .about-behavior *))) > :is(.gh-input, .gh-box, .gh-row, .gh-banner) { margin: 0; }
+:is(.gh-edit, .gh-ask:not(:where(.behavior-ask > *, .about-behavior *)), .gh-reply, .gh-foot, .ask-more) {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--box-space, 8px);
 }
-:is(.gh-thread:not(.gh-lost), .gh-asked:not(.about-behavior)) :is(.gh-ask:not(:where(.changed-behavior-box > *, .about-behavior *)), .gh-edit) { margin-top: 8px; }
+:is(.gh-thread:not(.gh-lost), .gh-asked:not(.about-behavior)) :is(.gh-ask:not(:where(.behavior-ask > *, .about-behavior *)), .gh-edit) { margin-top: 8px; }
 .gh-foot { margin: 0; padding: var(--box-space, 8px) 0 0; }
-:is(.gh-compose, .gh-ask:not(:where(.changed-behavior-box > *, .about-behavior *)), .gh-edit) > .gh-row { justify-content: end; }
-:is(.gh-compose, .gh-ask:not(:where(.changed-behavior-box > *, .about-behavior *))) > .gh-row > .gh-hint { flex: 1 1 180px; }
+:is(.gh-compose, .gh-ask:not(:where(.behavior-ask > *, .about-behavior *)), .gh-edit) > .gh-row { justify-content: end; }
+:is(.gh-compose, .gh-ask:not(:where(.behavior-ask > *, .about-behavior *))) > .gh-row > .gh-hint { flex: 1 1 180px; }
 :is(.gh-compose, .gh-edit) > .gh-row > .spacer { display: none; }
-.gh-ask:not(:where(.changed-behavior-box > *, .about-behavior *)) > .gh-row > .spacer { flex: 1; }
+.gh-ask:not(:where(.behavior-ask > *, .about-behavior *)) > .gh-row > .spacer { flex: 1; }
 .gh-asked:not(.about-behavior) .gh-turn { margin: 0; }
 .gh-asked:not(.about-behavior) .gh-turn > .msg { padding: 0; border: 0; background: transparent; }
 .gh-asked:not(.about-behavior) .gh-turn .msg > .md { margin-top: 4px; }
-.gh-asked:not(.about-behavior) .gh-turn .msg > .gh-ask:not(:where(.changed-behavior-box > *, .about-behavior *)) { margin-top: 8px; }
+.gh-asked:not(.about-behavior) .gh-turn .msg > .gh-ask:not(:where(.behavior-ask > *, .about-behavior *)) { margin-top: 8px; }
 .gh-asked:not(.about-behavior) .gh-turn .msg.agent > .who { display: flex; }
 :is(.gh-compose, .gh-thread:not(.gh-lost), .gh-asked:not(.about-behavior))[data-now] { outline-width: 1px !important; }
 :is(.gh-compose, .gh-thread:not(.gh-lost), .gh-asked:not(.about-behavior)) :is(.gh-input:not(:focus), .one-line) {
@@ -1550,7 +1591,7 @@ html.dark .skill-chip:hover { background: var(--ghost-hover); } html.dark .skill
 @media (max-width: 480px) {
   :is(.gh-compose, .gh-thread:not(.gh-lost, .folded, [data-held]), .gh-asked:not(.about-behavior), .conv-item:has(> .gh-thread:not(.gh-lost)), .ask-more) { --box-inset: 8px; }
   .gh-compose > .gh-th-head > .gh-where { white-space: normal; overflow-wrap: anywhere; }
-  :is(.gh-compose, .gh-edit, .gh-ask:not(:where(.changed-behavior-box > *, .about-behavior *))) > .gh-row > .btn,
+  :is(.gh-compose, .gh-edit, .gh-ask:not(:where(.behavior-ask > *, .about-behavior *))) > .gh-row > .btn,
   .ask-more .choices > .btn { max-width: 100%; min-height: var(--ctl-h-sm); height: auto; white-space: normal; text-align: center; }
   .ask-more .choices > .btn { min-height: var(--ctl-h); }
 }
@@ -1595,8 +1636,8 @@ html :is(.gh-compose, .gh-asked:not(.about-behavior), .ask-more):has(textarea:fo
 .comment-delete > .btn { height: var(--ctl-h-sm); padding-inline: 4px; white-space: nowrap; }
 .gh-meta { column-gap: 4px; }
 .gh-meta > .spacer { min-width: 0; }
-:is(.gh-compose, .gh-ask:not(:where(.changed-behavior-box > *, .about-behavior *)), .gh-edit) > .gh-row { border-top: 1px solid var(--line); padding-top: 4px; }
-:is(.gh-compose, .gh-ask:not(:where(.changed-behavior-box > *, .about-behavior *)), .gh-edit, .gh-foot, .ask-more) :is(.gh-row, .choices) .btn { height: auto; min-height: var(--ctl-h-sm); max-width: 100%; white-space: normal; padding-inline: var(--composer-button-inset, 8px); }
+:is(.gh-compose, .gh-ask:not(:where(.behavior-ask > *, .about-behavior *)), .gh-edit) > .gh-row { border-top: 1px solid var(--line); padding-top: 4px; }
+:is(.gh-compose, .gh-ask:not(:where(.behavior-ask > *, .about-behavior *)), .gh-edit, .gh-foot, .ask-more) :is(.gh-row, .choices) .btn { height: auto; min-height: var(--ctl-h-sm); max-width: 100%; white-space: normal; padding-inline: var(--composer-button-inset, 8px); }
 @media (max-width: 480px) {
   :is(.gh-compose, .gh-thread:not(.gh-lost), .gh-asked:not(.about-behavior), .ask-more) { --composer-button-inset: 6px; }
   .ask-more .choices > .btn { height: auto; padding-block: 2px; }
@@ -1616,7 +1657,7 @@ html :is(.gh-compose, .gh-asked:not(.about-behavior), .ask-more):has(textarea:fo
 }
 
 /* A question and its public reply are two destinations within the same thread. */
-.gh-thread:not(.gh-lost) .gh-ask:not(:where(.changed-behavior-box > *, .about-behavior *)) {
+.gh-thread:not(.gh-lost) .gh-ask:not(:where(.behavior-ask > *, .about-behavior *)) {
   padding: var(--box-space) var(--box-inset);
   border-radius: 6px;
   box-shadow: inset 0 1px var(--line);
@@ -1654,8 +1695,8 @@ html :is(.conv-item > .gh-thread:not(.gh-lost), .diff .gh-thread:not(.gh-lost, .
 .conv-item[aria-current]:has(> .gh-thread:not(.gh-lost) textarea:focus-visible),
 .conv-item:has(> .gh-thread:not(.gh-lost) textarea:focus-visible),
 .diff .gh-thread:not(.gh-lost):has(textarea:focus-visible) { border-color: var(--box-line); }
-html .gh-thread:not(.gh-lost) .gh-asked:not(.about-behavior):has(.gh-ask:not(:where(.changed-behavior-box > *, .about-behavior *)) textarea:focus-visible) { outline: none !important; }
-html .gh-thread:not(.gh-lost) :is(.gh-ask:not(:where(.changed-behavior-box > *, .about-behavior *)), .gh-reply, .gh-edit):has(textarea:focus-visible) {
+html .gh-thread:not(.gh-lost) .gh-asked:not(.about-behavior):has(.gh-ask:not(:where(.behavior-ask > *, .about-behavior *)) textarea:focus-visible) { outline: none !important; }
+html .gh-thread:not(.gh-lost) :is(.gh-ask:not(:where(.behavior-ask > *, .about-behavior *)), .gh-reply, .gh-edit):has(textarea:focus-visible) {
   outline: 1px solid var(--focus);
   outline-offset: -1px;
   border-radius: 6px;

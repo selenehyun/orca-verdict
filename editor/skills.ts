@@ -35,6 +35,7 @@ export type SkillsHost = {
   /** The chip filter changed: the list shows other findings. */
   filtered(): void
   flash(text: string): void
+  toast(text: string): void
 }
 
 let host: SkillsHost
@@ -238,7 +239,7 @@ function run() {
     })
     mine.clear()
     if (!still(at)) return
-    host.flash(t('skills.sent', { agent: out.agent, name: names[0] }))
+    host.toast(t('skills.sent', { agent: out.agent, name: names[0] }))
     open = false
   }).then((ok) => !ok && !open && still(at) && presses.error(key) !== host.openFailed() && host.flash(textOf(presses.error(key) ?? '')))
 }
