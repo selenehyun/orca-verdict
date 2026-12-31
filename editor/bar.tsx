@@ -26,7 +26,7 @@ export function showBar() {
   }
 }
 export function clearBar() {
-  closeWorkspaceToast()
+  clearWorkspaceToasts()
   drawSlot(slots.bar, null)
 }
 
@@ -132,14 +132,18 @@ type ToastUndo = { available: () => boolean; run: () => void }
 type Notice = { id: number; text: string | (() => string); left: number; undo?: ToastUndo }
 let notices: Notice[] = []
 let serial = 0
-let started = 0
-let paused = false
+let started: number | undefined
 let timer: ReturnType<typeof setTimeout> | undefined
 
-export function closeWorkspaceToast() {
+export function clearWorkspaceToasts() {
   notices = []
-  paused = false
   drawToasts()
+}
+
+export function closeWorkspaceToast() {
+  if (!notices.length) return false
+  dismissToast(notices[0].id)
+  return true
 }
 
 export function dismissToast(id: number) {
@@ -149,47 +153,43 @@ export function dismissToast(id: number) {
   drawToasts()
 }
 
-function escape(e: KeyboardEvent) {
-  if (e.key !== 'Escape' || !notices.length || workspaceToastSlot.inert || document.querySelector(':popover-open')) return
-  if (document.activeElement?.matches('textarea:not(.inputarea), input[type=text], [contenteditable=true]')) return
-  e.preventDefault()
-  e.stopImmediatePropagation()
-  dismissToast(notices[0].id)
+function elapsedToastTime() {
+  const elapsed = started === undefined ? 0 : performance.now() - started
+  started = undefined
+  return elapsed
+}
+
+function toastPaused() {
+  return document.hidden || workspaceToastSlot.matches(':hover, :focus-within')
 }
 
 function tick() {
-  if (paused) return
-  const now = performance.now()
-  for (const notice of notices) notice.left -= now - started
-  started = now
+  const elapsed = elapsedToastTime()
+  for (const notice of notices) notice.left -= elapsed
   notices = notices.filter((notice) => notice.left > 0)
 }
 
-function pauseToasts() {
+function updateToastTimer() {
+  const count = notices.length
   tick()
-  paused = true
-  clearTimeout(timer)
+  if (count !== notices.length) drawToasts()
+  else scheduleToasts()
 }
 
-function resumeToasts() {
-  paused = false
-  started = performance.now()
-  scheduleToasts()
-}
+const recheckToastTimer = () => queueMicrotask(updateToastTimer)
+document.addEventListener('visibilitychange', updateToastTimer)
 
 function scheduleToasts() {
   clearTimeout(timer)
-  if (notices.length && !paused) timer = setTimeout(() => {
-    tick()
-    drawToasts()
-  }, Math.ceil(Math.min(...notices.map(({ left }) => left))))
+  if (!notices.length || toastPaused()) return
+  started = performance.now()
+  timer = setTimeout(updateToastTimer, Math.ceil(Math.min(...notices.map(({ left }) => left))))
 }
 
 function drawToasts() {
   const stay = (e: PointerEvent) => e.preventDefault()
   drawSlot(workspaceToastSlot, notices.length ? <div className="workspace-toast-stack"
-    onMouseEnter={pauseToasts} onMouseLeave={(e) => { if (!e.currentTarget.contains(document.activeElement)) resumeToasts() }}
-    onFocus={pauseToasts} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget) && !e.currentTarget.matches(':hover')) resumeToasts() }}>
+    onMouseEnter={recheckToastTimer} onMouseLeave={recheckToastTimer} onFocus={recheckToastTimer} onBlur={recheckToastTimer}>
     {notices.slice(0, 3).map(({ id, text, undo }, i) => <div key={id} className="workspace-toast" data-front={i === 0}>
       <Icon name="info" />
       <span>{typeof text === 'string' ? text : text()}</span>
@@ -197,12 +197,6 @@ function drawToasts() {
       {undo?.available() && <div className="workspace-toast-action"><Button type="button" size="toolbar" onPointerDown={stay} onClick={undo.run}>{t('keys.undo')}</Button></div>}
     </div>)}
   </div> : null)
-  if (paused && !workspaceToastSlot.querySelector('.workspace-toast-stack:is(:hover, :focus-within)')) resumeToasts()
-  if (notices.length) window.addEventListener('keydown', escape, true)
-  else {
-    paused = false
-    window.removeEventListener('keydown', escape, true)
-  }
   scheduleToasts()
 }
 

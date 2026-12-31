@@ -53,7 +53,7 @@ import { definitionGuideRect, definitionGuideSpot, requestDefinitionGuide, hideT
 import { appearDialog } from './appear'
 import { wireTips } from './tip'
 import { orcaCss } from '../vendor/orca-ui/orca-ui.js'
-import { clearBar, closeWorkspaceToast, dismissToast, showBar, showWorkspaceToast, toast, workspaceToastSlot } from './bar'
+import { clearBar, clearWorkspaceToasts, dismissToast, showBar, showWorkspaceToast, toast, workspaceToastSlot } from './bar'
 import { drawLayers, drawSlot } from './review-root'
 import { mountReviewSlots, Own } from './ui'
 import { clearHeader, showHeader } from './header'
@@ -1164,7 +1164,7 @@ function followReview(was: Review, now: Review) {
   onFile = false
   selected = new Set()
   undoStack = []
-  closeWorkspaceToast()
+  clearWorkspaceToasts()
   if (restore) endRestore()
   shownAt = undefined
   hub.closeWide()
@@ -2945,7 +2945,7 @@ function bindEnded(x: Bound, pick: string | undefined) {
     if (x.gen) waits.seen(x.gen)
     home = x.workspacePath
     boundGen = x.gen
-    if (x.file && x.file !== boundFile) closeWorkspaceToast()
+    if (x.file && x.file !== boundFile) clearWorkspaceToasts()
     boundFile = x.file ?? boundFile
     if (x.openedElsewhere && x.file) showOpenedElsewhere({ file: x.file, ...x.openedElsewhere })
     if (x.diskTag) bindingDisk = syncDisk(x.diskTag)
