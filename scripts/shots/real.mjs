@@ -1107,6 +1107,12 @@ if (process.argv[5] === 'toast-decisions') {
       const r = card.getBoundingClientRect()
       return r.bottom <= view.top || r.top >= view.bottom
     })()`)
+    await ev("(() => { const diff = document.querySelector('main.diff'); diff.scrollTop = diff.scrollHeight; return true })()")
+    await sleep(120)
+    if (!await offscreen(first)) {
+      await ev("document.querySelector('main.diff').scrollTop = 0; true")
+      await sleep(120)
+    }
     assert.ok(await offscreen(first), 'the first decided finding is out of view')
     let remaining = ids
     if (scenario === 'partial') {
