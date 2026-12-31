@@ -2096,7 +2096,8 @@ if (process.argv[5] === 'changed-behavior') {
             return !!at && at.height > 0 && at.bottom > view.top && at.top < view.bottom && el.checkVisibility({ visibilityProperty: true })
           })()`
           await ev(`${scroller}.scrollTop = ${scroller}.scrollHeight`)
-          await wait(`!${inView}`)
+          // The return offset uses Monaco's scroll position, so first let it draw the last deleted line.
+          await wait("[...__codeTops().keys()].some(text => text.replaceAll('\\u00a0', ' ').trimEnd().endsWith('count += 59'))")
           await ev(`${scroller}.scrollTop += __lineTop('original', 7) - ${scroller}.getBoundingClientRect().top - 100`)
           await wait(inView) // the layer is still CSS-visible when Monaco parks its zone off screen
           assert.equal(await ev(`__lineTop('original', 8) - document.querySelector('${row}').getBoundingClientRect().top`), height, 'back from the end, the row is right under its line')
