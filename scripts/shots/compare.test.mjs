@@ -6,7 +6,7 @@ import test from 'node:test'
 import { runInNewContext } from 'node:vm'
 import { deflateSync } from 'node:zlib'
 import { choose, differences, exitCode, later, pictureDiff, summary, told } from './compare.mjs'
-import { outline, recordedPreview, traced } from './trace.mjs'
+import { outline, traced } from './trace.mjs'
 
 // An RGB picture, 2 pixels wide: each row is its filter and 6 values.
 const part = (type, data) => { const head = Buffer.alloc(8); head.writeUInt32BE(data.length); head.write(type, 4); return Buffer.concat([head, data, Buffer.alloc(4)]) }
@@ -218,25 +218,21 @@ test("the page's timers and frames come in the order of its own clock, which onl
   for (const end = page.performance.now() + 1700; page.performance.now() < end;);
 })
 
-test('a preview starts at its SVG mount and the record waits for its late phase', async () => {
-  const { page } = await recorded({ matchMedia: () => ({ matches: false }) })
-  const { __trace: trace } = page
-  const mount = {}, stage = { dataset: { recordedPhase: '0' }, isConnected: true }
-  trace.previewAttach(mount, stage)
-  const mounted = trace.pass(20)
-  const preview = trace.previewMount(mount)
-  await mounted
-  const phases = []
-  preview.draw((t) => setTimeout(() => { stage.dataset.recordedPhase = String(t); phases.push(t) }, 100), 0.5)
-  await trace.rest(false, false, true)
-  assert.deepEqual([mount.at, page.performance.now(), ...phases], [0, 20, 0.5])
-  trace.go()
-  trace.previewAttach(mount, null)
-  const next = {}
-  trace.previewAttach(next, stage)
-  assert.equal(next.at, 20)
-  const bundle = '// editor/cursor-preview.tsx\nconst [t, setT] = S(() => 0);\nconst began = performance.now(); setT(now - began); draw({ "data-of": of, children: picture(t) });'
-  assert.match(recordedPreview(bundle), /preview\.draw\(setT, now - began\);.*"data-recorded-phase": t.*picture\(t\)/)
+test('the page clock waits for a late message before the next virtual frame', async () => {
+  class MessageChannel {
+    port1 = { addEventListener: (_, fn) => { this.heard = fn } }
+    port2 = { addEventListener() {}, postMessage: (delay) => {
+      const deliver = () => { this.port1.onmessage(); this.heard?.() }
+      delay ? setTimeout(deliver, delay) : setImmediate(deliver)
+    } }
+  }
+  const { page } = await recorded({ MessageChannel })
+  const channel = new page.MessageChannel(), ran = []
+  channel.port1.onmessage = () => ran.push(['message', page.performance.now()])
+  channel.port2.postMessage(150)
+  page.requestAnimationFrame(() => ran.push(['frame', Math.round(page.performance.now())]))
+  await page.__trace.pass(20)
+  assert.deepEqual(ran, [['message', 0], ['frame', 17]])
 })
 
 test('a text is heard when another takes its place two frames later, at whatever time that is, and not when one frame later', async () => {

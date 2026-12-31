@@ -8,23 +8,6 @@ const FIRST = { 'Input.dispatchKeyEvent': ['keyDown', 'rawKeyDown', 'char'], 'In
 const INPUT = { 'Input.dispatchKeyEvent': ['keyUp', 'char'], 'Input.dispatchMouseEvent': ['mouseReleased', 'mouseWheel'], 'Input.insertText': [undefined] }
 const SCRIPTED = /\.(?:click|focus|blur|select|requestSubmit|scrollIntoView|scrollTo|dispatchEvent)\(|__(?!trace)\w+\(|settings\.set\(/
 
-/** Mark the preview's real React commit in the recording bundle. The drawing itself still comes from the product. */
-export function recordedPreview(bundle) {
-  return bundle.replace(/(^\/\/ (?:#region )?editor\/cursor-preview\.tsx\n)([\s\S]*?)(?=\n\/\/ (?:#endregion|\S+\/)|(?![\s\S]))/m, (_, header, body) => {
-    const edits = [
-      [/(\bconst \[t, [\w$]+\] = ([\w$]+)\([^\n]+;)/, '$1 const [mount] = $2(() => ({}));'],
-      [/\bconst began = performance\.now\(\)/, 'const preview = globalThis.__trace.previewMount(mount); const began = mount.at'],
-      [/\bsetT\(([^;\n]+)\);?/, 'preview.draw(setT, $1);'],
-      [/("data-of": of,)/, '$1 "data-recorded-phase": t, ref: mount.ref ??= (node) => globalThis.__trace.previewAttach(mount, node),'],
-    ]
-    for (const [place, change] of edits) {
-      if (!place.test(body)) throw new Error('The preview bundle no longer has its recorded phase')
-      body = body.replace(place, change)
-    }
-    return header + body
-  })
-}
-
 // Runs in the page before its own scripts: `__trace` collects what is said and sent, and knows when the page is at rest.
 function page() {
   if (location.protocol === 'about:') return
@@ -197,11 +180,19 @@ function page() {
     const late = start(() => { behind = true; r() }, behind ? 20 : 1000)
     paint(() => { stop(late); behind = false; r() })
   })
-  const previews = new Set()
-  const previewPending = () => [...previews].some(({ node, phase, started }) => node.isConnected &&
-    (phase !== undefined ? node.dataset.recordedPhase !== String(phase)
-      : node.dataset.recordedPhase === '0' && !started && !matchMedia('(prefers-reduced-motion: reduce)').matches))
   const channel = new MessageChannel(), FRAME = 1000 / 60
+  // React draws and starts its effects in messages to itself: the page's clock stands until they are there.
+  let messages = 0
+  if (top) globalThis.MessageChannel = class extends MessageChannel {
+    constructor() {
+      super()
+      for (const port of [this.port1, this.port2]) {
+        const post = port.postMessage
+        port.postMessage = (...args) => { post.apply(port, args); messages++ }
+        port.addEventListener('message', () => messages--)
+      }
+    }
+  }
   const task = () => new Promise((r) => { channel.port1.onmessage = r; channel.port2.postMessage(0) })
   // A picture in the page, from what the page has.
   const drawing = () => [...document.querySelectorAll('img:is([src^="data:"], [src^="blob:"]):not([loading=lazy])')].some((img) => !img.complete)
@@ -215,12 +206,13 @@ function page() {
       // Chrome's own answer to the scene must come within 60 s.
       return real() - began < 5000 && (loads > 0 || drawing()) || real() - began < 50_000 && missing().some((it) => !it.late)
     }
+    let messageDeadline
     for (let drew = false, fresh = false, busy = false, shown = -Infinity, heard = -1; ;) {
-      if (previewPending()) {
-        const until = real() + 5000
-        while (previewPending() && real() < until) await frame()
-        if (previewPending()) throw new Error('The preview phase did not commit')
-      }
+      if (messages > 0) {
+        messageDeadline ??= real() + 5000
+        while (messages > 0 && real() < messageDeadline) await frame()
+        if (!messages) messageDeadline = undefined
+      } else messageDeadline = undefined
       const next = [...timers.values()].reduce((a, b) => ((all || !b.long) && b.at < (a?.at ?? Infinity) ? b : a), undefined)
       const paints = frames.size ? Math.max(painted + FRAME, asked + 1) : Infinity, draws = paints < (next?.at ?? Infinity)
       const at = Math.max(clock, draws ? paints : next?.at ?? Infinity)
@@ -366,16 +358,6 @@ function page() {
   paint(look)
   let held = []
   globalThis.__trace = {
-    previewAttach(mount, node) {
-      if (!node) return previews.delete(mount)
-      mount.node = node
-      mount.at ??= clock
-      previews.add(mount)
-    },
-    previewMount(mount) {
-      mount.started = true
-      return { draw(set, phase) { mount.phase = phase; set(phase) } }
-    },
     // At rest: nothing changed for longer than the short timers: 300 ms until the view state is saved, 400 ms until a slow start is said.
     // At the end the long timers go on too, and what a scene did not wait for gets the time to come. Below 1 s: a wait counts its seconds.
     // `stands`: what shows now, in the middle of a motion. The clock stays where it is.
