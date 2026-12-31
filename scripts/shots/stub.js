@@ -121,6 +121,12 @@ if ((['column', 'long-delete'].includes(behaviorScenario) || behaviorScenario?.s
   const doc = JSON.parse(text)
   const { hunks } = doc.files.find((f) => f.path === 'src/cart.ts')
   hunks.splice(0, 1, { header: '@@ -1,10 +1,7 @@', lines: hunks[0].lines.slice(0, 13) }, { header: '@@ -11,6 +8,7 @@', lines: hunks[0].lines.slice(13) })
+  // Wrapped, the new side is the higher one, though the old side's code goes on for more lines.
+  if (behaviorScenario === 'range-wrap') {
+    const words = (n) => ` // ${Array.from({ length: n }, (_, i) => `part${i}`).join(' ')}`
+    hunks[0].lines.find((l) => l.newNo === 4).text += words(60)
+    if (q.get('mode') === 'unified') hunks[0].lines.find((l) => l.oldNo === 7).text += words(50)
+  }
   // The end of its code changes only its indentation, and folds to one row but for the three lines beside a real change.
   if (behaviorScenario === 'range-folded') {
     const body = ['if (sum < 0) {', '  warn(sum)', '  log(sum)', '  sum = 0', '}', 'finish(sum)', 'close(sum)']
@@ -438,6 +444,7 @@ if (q.get('gh')) {
     window.__flowRefs = { headSha, baseSha: mergeBase, mergeBase }
   }
   const { head } = await import('./gh-stub.js?' + Date.now())
+  if (behaviorScenario === 'range-wrap') Object.assign(window.__gh.threads().find((x) => x.path === 'src/cart.ts' && x.line), q.get('mode') === 'unified' && { line: 7, startLine: null, diffSide: 'LEFT', startDiffSide: null })
   if (q.get('order') === 'head') window.__gh.viewed['src/types/quote.ts'] = 'VIEWED'
   // A checkout review whose diff is the PR's: pinned to its head.
   const r = JSON.parse(text)

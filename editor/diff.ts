@@ -18,7 +18,7 @@ import { FileFoldToggle } from './file-fold'
 import { type PreviewBatch, fileViews, hasPreview, mountPreview, previewReview, previewsFile, removePreview } from './preview'
 import { forgetForms, formLook, hiddenIn, holdForms, keptForm, onlyForm, openNew, openRows, rowsIn, shownFile, showForms, spacesSeen, standIns } from './forms'
 import { gapDragActive, type GapRows, gapSig, type Look, lookOf, openedFile, openedLines, refitGapDrag, showGaps } from './gaps'
-import { codeNos, copyCodeOnly, endsIn, findMoved, forgetMoves, keepMoves, showMoves } from './moved'
+import { codeNos, copyCodeOnly, endsIn, findMoved, forgetMoves, goneRows, keepMoves, showMoves } from './moved'
 import { foldSpans, type FormSpan, lineForLine } from '../src/form-spans'
 import { codeOf, type End, type EndLook } from '../src/moved'
 import { screensShown } from './screens'
@@ -116,6 +116,9 @@ export type Section = {
   gapRows?: GapRows
   /** Split: the two ends of what the description or question of each changed behavior is about, and whether the other side's was the lower one. */
   lows?: { own: SideLine; other: SideLine; low: boolean }[]
+  /** The original side's bars beside numbers, and what goes on beside a wrapped line's other rows in Unified (placeRowBars). */
+  bars?: { cls: string; lines: number[] }[]
+  rowBars?: HTMLElement
   split: boolean
   /** Beside files in Split: a file with one side has no empty column for the numbers of the other, so its code starts where their left side does. */
   narrow?: boolean
@@ -821,8 +824,9 @@ function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>
         if (s.editor !== ed || sections.get(file.path) !== s) return
         layTwins(s) // lines can wrap to other rows now
         fitHeight(s)
-        // Or the other side's end is the lower one now: what stands under it goes there.
-        if (s.lows?.some(({ own, other, low }) => isLower(own, other, ...grid(s)) !== low)) {
+        // A new diff can line the sides up so that the other side's end is the lower one: what stands under it goes there.
+        if (s.lows?.some(({ own, other, low }) => isLower(own, other, ...steps(s)) !== low)) {
+          if (!restore) holdDiff()
           s.sig = undefined
           redrawFile(file.path)
         }
@@ -834,6 +838,7 @@ function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>
       updateBehaviorPositions()
       placeColumns(s)
       fitBehaviorBox(s)
+      scrollRowBars(s)
     }
     mod.onDidLayoutChange(positionBehavior)
     mod.onDidScrollChange(positionBehavior)
@@ -1621,10 +1626,12 @@ function decorate(s: Section, path: string, r: Review, news: Set<string>, draws:
   }
   // GitHub line threads: the lines each comment covers, on the side it was made on.
   const ghFile = r.files.find((f) => f.path === path)
+  s.bars = []
   for (const m of ghFile ? hub.marks(ghFile) : []) {
     const opts = m.edge ? { isWholeLine: true, marginClassName: `gh-range-edge ${m.cls}` } : { isWholeLine: true, className: `gh-range ${m.cls}`, marginClassName: `gh-range gh-range-edge ${m.cls}` }
     for (const n of m.modified) mod.push({ range: new monaco.Range(n, 1, n, 1), options: opts })
     for (const n of m.original) orig.push({ range: new monaco.Range(n, 1, n, 1), options: opts })
+    if (m.original.length) s.bars.push({ cls: opts.marginClassName, lines: m.original })
   }
   const marksHere: NonNullable<Section['marks']> = []
   const paint: (() => void)[] = []
@@ -1853,7 +1860,7 @@ function placeZones(s: Section, path: string, r: Review) {
   requestAnimationFrame(() => fitBehaviorBox(s))
   s.lows = []
   const lower = (own: SideLine, other: SideLine) => {
-    const low = isLower(own, other, ...grid(s))
+    const low = isLower(own, other, ...steps(s))
     s.lows!.push({ own, other, low })
     return low
   }
@@ -2008,29 +2015,46 @@ function placeZones(s: Section, path: string, r: Review) {
   })
 }
 
-/** How the two sides' lines stand beside each other now: the changes, how high a line is with the card in its column, and an original line's last column. */
-function grid(s: Section) {
-  const editors = { old: s.editor!.getOriginalEditor(), new: s.editor!.getModifiedEditor() }
+/** How Monaco lines the two sides up now: the changes, and an original line's last column. */
+function steps(s: Section) {
   const { original } = s.models!
-  return [
-    // After a refresh this is the old text's diff until the new one comes and calls layTwins again: its lines may be past the end.
-    s.editor!.getLineChanges() ?? hunkChanges(s.sides),
-    (side: 'old' | 'new', n: number) => n > editors[side].getModel()!.getLineCount() ? 0
-      : editors[side].getBottomForLineNumber(n) - editors[side].getTopForLineNumber(n) + ((side === 'new' ? s.inline.get(n) : s.besides.get(n)?.zone)?.heightInPx ?? 0),
-    (n: number) => n <= original.getLineCount() ? original.getLineMaxColumn(n) : Infinity
-  ] as const
+  // After a refresh this is the old text's diff until the new one comes and calls layTwins again: its lines may be past the end.
+  return [s.editor!.getLineChanges() ?? hunkChanges(s.sides), (n: number) => n <= original.getLineCount() ? original.getLineMaxColumn(n) : Infinity] as const
 }
+
+/** Unified: a deleted line, and one of both sides, wraps in the new side's editor only. The bars beside its old number go on down its other rows here. */
+function placeRowBars(s: Section) {
+  const [orig, mod] = [s.editor!.getOriginalEditor(), s.editor!.getModifiedEditor()]
+  const wraps = typography.wordWrap !== 'off' && !s.split && s.bars?.length
+  const gone = new Map(wraps ? goneRows(s).map(({ line, rows }) => [line, rows.length]) : [])
+  if (wraps && !gone.size && s.editor!.getLineChanges()?.some((c) => c.originalEndLineNumber)) return // Monaco is about to draw them anew
+  s.rowBars?.remove()
+  s.rowBars = undefined
+  if (!wraps) return
+  const row = lineHeight(), both = new Map(s.sides.pairs)
+  s.rowBars = h('div', { class: 'row-bars' }, ...s.bars!.flatMap(({ cls, lines }) => lines.flatMap((n) => {
+    const now = both.get(n)
+    const more = now ? mod.getBottomForLineNumber(now) - mod.getTopForLineNumber(now) - row : ((gone.get(n) ?? 1) - 1) * row
+    return more > 0 ? [h('div', { class: cls, style: `top: ${orig.getTopForLineNumber(n) + row}px; height: ${more}px` })] : []
+  })))
+  orig.getDomNode()!.append(s.rowBars)
+  scrollRowBars(s)
+}
+const scrollRowBars = (s: Section) => { if (s.rowBars) s.rowBars.style.transform = `translateY(${-s.editor!.getOriginalEditor().getScrollTop()}px)` }
 
 /** Lays each card's twin and the room above the card, as the two sides' lines and the cards in the new side's column are now (splitTwins). */
 function layTwins(s: Section) {
   const editors = { old: s.editor!.getOriginalEditor(), new: s.editor!.getModifiedEditor() }
-  const [changes, ...sizes] = grid(s)
+  const [changes, width] = steps(s)
   const moved: Record<'old' | 'new', string[]> = { old: [], new: [] }
   for (const { card, zone, id } of s.besides.values()) if (zone.heightInPx !== card.heightInPx) {
     zone.heightInPx = card.heightInPx
     moved.old.push(id)
   }
-  const laid = splitTwins(changes, s.mates.map(({ side, line, card }) => ({ side, line, px: card.heightInPx! - card.pad, first: card.ordinal === BEHAVIOR_FIRST })), ...sizes)
+  const laid = splitTwins(changes, s.mates.map(({ side, line, card }) => ({ side, line, px: card.heightInPx! - card.pad, first: card.ordinal === BEHAVIOR_FIRST })),
+    (side, n) => n > editors[side].getModel()!.getLineCount() ? 0
+      : editors[side].getBottomForLineNumber(n) - editors[side].getTopForLineNumber(n) + ((side === 'new' ? s.inline.get(n) : s.besides.get(n)?.zone)?.heightInPx ?? 0),
+    width)
   for (const [i, { card, cardId, line: at, side, zone, id, above }] of s.mates.entries()) {
     const { line = zone.afterLineNumber, px, pad: room } = laid[i]!
     const lay = (zone: monaco.editor.IViewZone, id: string, px: number, line: number, on: 'old' | 'new') => {
@@ -2056,6 +2080,7 @@ function layTwins(s: Section) {
   for (const side of ['old', 'new'] as const) if (moved[side].length) editors[side].changeViewZones((acc) => { for (const id of moved[side]) acc.layoutZone(id) })
   if (moved.old.length || moved.new.length) refitGapDrag(editors.new)
   joinRange(s)
+  placeRowBars(s)
 }
 
 /** What is inert in the cards of a zone as they are cut. */

@@ -1133,6 +1133,9 @@ body:has(.gh :is(textarea, input):focus) .bar .msg-line.next { visibility: hidde
    severity tint and the cursor's colour. Without --gh-k (a changed behavior that is not open or pointed at) there is no bar. */
 .host .monaco-editor .gh-range { --gh-k: 0; background: color-mix(in srgb, var(--orca-foreground) calc(5% + var(--gh-k) * 9%), transparent); }
 .host .monaco-editor .gh-range-edge { box-shadow: inset calc(2px + var(--gh-k) * 1px) 0 0 color-mix(in srgb, var(--orca-foreground) calc(45% + var(--gh-k) * 55%), transparent); }
+/* A wrapped line's other rows in Unified, over the old side's margin. */
+.row-bars { position: absolute; top: 0; left: 0; right: 0; height: 0; pointer-events: none; }
+.row-bars > div { position: absolute; left: 0; right: 0; }
 /* On a row with a comment's, a changed behavior's bar stands beside it. */
 .host .monaco-editor .gh-range-edge.aside { margin-left: 6px; }
 .host .monaco-editor .gh-range.ghr-composer { --gh-k: 1; }

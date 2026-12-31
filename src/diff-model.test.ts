@@ -152,15 +152,13 @@ test('split: under lines that wrap on one side only, the card and its twin start
   assert.deepEqual(splitTwins(change, [{ side: 'new', line: 3, px: 100 }, { side: 'old', line: 3, px: 20, first: true }], (side, n) => side + n === 'new3' ? 60 : 20), [{ line: 3, px: 100, pad: 0 }, { line: 3, px: 20, pad: 40 }])
 })
 
-test('split: the lower of two lines is told by the rows, not by their numbers', () => {
+test('split: the later of two lines is told by the rows, not by their numbers', () => {
   // Model line 1 is the hunk header. Rows: a|a, b|B, -|C, -|D, e|e.
   const change = hunkChanges(hunk(' a', '-b', '+B', '+C', '+D', ' e'))
-  const newLower = (o: number, n: number, tall: Record<string, number> = {}) => isLower({ side: 'old', line: o }, { side: 'new', line: n }, change, (side, line) => tall[side + line] ?? 20)
+  const newLower = (o: number, n: number) => isLower({ side: 'old', line: o }, { side: 'new', line: n }, change)
   assert.deepEqual([2, 3, 4, 5, 6].map((n) => newLower(3, n)), [false, false, true, true, true])
   // Level is not lower, from either side. Old 4 is `e`, beside new 6.
-  assert.deepEqual([newLower(4, 5), newLower(4, 6), isLower({ side: 'new', line: 6 }, { side: 'old', line: 4 }, change, () => 20)], [false, false, false])
-  // `b` wraps to three rows: down to the end of `D`.
-  assert.deepEqual([4, 5].map((n) => newLower(3, n, { old3: 60 })), [false, false])
+  assert.deepEqual([newLower(4, 5), newLower(4, 6), isLower({ side: 'new', line: 6 }, { side: 'old', line: 4 }, change)], [false, false, false])
 })
 
 test('focus view: unfolded lines are found again by their old number after a refresh', () => {

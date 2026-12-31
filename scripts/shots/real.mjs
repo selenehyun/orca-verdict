@@ -2524,9 +2524,74 @@ if (process.argv[5] === 'changed-behavior') {
       const { before, after } = await bars()
       assert.deepEqual([before.lines, after.lines], [[5, 6, 7, 8], [2, 3, 4, 5]])
       if (split) assert.deepEqual([before.note, after.note], [[0, 20], [0, 20]])
+      // The folded lines show: it goes down to the end of its code.
+      await ev(`document.querySelector('${file} button.form-row').click()`)
+      await sleep(700)
+      await shot('unfolded')
+      const all = await bars()
+      if (split) assert.deepEqual([all.before.lines.filter(Boolean).at(-1), all.after.lines.filter(Boolean).at(-1), all.before.note, all.after.note], [12, 9, [0, 20], [0, 20]])
+      await ev(`document.querySelector('${file} button.form-row').click()`)
+      await sleep(700)
       await askIt()
       await shot('folded-asked')
       if (split) await askedUnder('original', 8)
+      finish()
+    }
+    // Rows get higher or lower while it is open: it stays right below its code, and the code being read stays where it is.
+    if (scenario === 'range-wrap') {
+      const color = process.env.THEME
+      const wrap = async (on) => {
+        await ev(`window.__on['editor.typography.changed'].forEach((f) => f({ cssFontFamily: 'Menlo, monospace', fontSize: 13, lineHeight: 20, fontLigatures: false, wordWrap: '${on ? 'on' : 'off'}' }))`)
+        await sleep(700)
+      }
+      await wait(`!!document.querySelector('${name}')`)
+      if (split) {
+        const stands = async (when) => {
+          const { before, after } = await bars()
+          assert.deepEqual([before.note[0], after.note[0], Math.min(before.note[1], after.note[1])], [0, 0, 20], `${when}: right below the lower end, with both bars down to it: ${JSON.stringify([before.note, after.note])}`)
+          assert.deepEqual([before.lines.filter(Boolean), after.lines.filter(Boolean)], [[4, 5, 6, 7, 8], [4, 5]], when)
+        }
+        await open(6)
+        await stands('opened')
+        await wrap(true)
+        await shot(`wrap-${color}`)
+        await stands('wrapped')
+        for (const width of [900, 1500, 1200]) {
+          await cdp('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false })
+          await sleep(700)
+          await stands(`${width}px wide`)
+        }
+        await wrap(false)
+        await stands('not wrapped')
+        await ev("document.querySelector('main.diff').scrollTop = 420")
+        await sleep(400)
+        const read = () => ev(`(() => { const e = [...document.querySelectorAll('${file} .editor.original .margin .line-numbers')].find((e) => e.textContent.trim() === '15'); return Math.round(e.getBoundingClientRect().top) })()`)
+        const y = await read()
+        for (const on of [true, false]) {
+          await wrap(on)
+          assert.ok(Math.abs(await read() - y) <= 1, `the line being read stays, wrap ${on}: ${y}, ${await read()}`)
+        }
+      } else {
+        await wrap(true)
+        /** Unified: what the bars beside the old numbers cover, from old 4 on: the changed behavior's and that of a comment on old 7, with their left. */
+        const covered = () => ev(`(() => {
+          const margin = document.querySelector('${file} .editor.original'), box = (e) => e.getBoundingClientRect()
+          const top = box([...margin.querySelectorAll('.line-numbers')].find((e) => e.textContent.trim() === '4')).top
+          return [':not(.gh-range)', '.gh-range'].map((kind) => {
+            const on = [...margin.querySelectorAll('.gh-range-edge' + kind)].filter((e) => getComputedStyle(e).boxShadow !== 'none').map((e) => [box(e).top - top, box(e).bottom - top, box(e).left - box(margin).left].map(Math.round)).sort((a, b) => a[0] - b[0])
+            return on.reduce((all, [from, to, left]) => { const last = all.at(-1); last?.[1] === from && last[2] === left ? last[1] = to : all.push([from, to, left]); return all }, [])
+          })
+        })()`)
+        // Old 4, 5, 6 and 8 are one row each and old 7 is five, where the comment is.
+        await move(name)
+        await shot(`wrap-hover-${color}`)
+        assert.deepEqual(await covered(), [[[0, 180, 6]], [[60, 160, 0]]], 'one bar down every row')
+        await open(6)
+        await shot(`wrap-${color}`)
+        assert.deepEqual(await covered(), [[[0, 180, 6]], [[60, 160, 0]]])
+        await wrap(false)
+        assert.deepEqual(await covered(), [[[0, 100, 6]], [[60, 80, 0]]], 'not wrapped, a row each')
+      }
       finish()
     }
     if (scenario === 'range-lower') {

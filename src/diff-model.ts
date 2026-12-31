@@ -220,15 +220,14 @@ export function splitTwins(
   return out
 }
 
-/** Split: whether line `b` ends below line `a`, each of either side, as Monaco lines the sides up. `tall`, `width`: as for splitTwins. */
-export function isLower(a: SideLine, b: SideLine, changes: LineChange[], tall: (side: 'old' | 'new', line: number) => number, width: (line: number) => number = () => Infinity): boolean {
+/** Split: whether line `b` is a later row than line `a`, each of either side, as Monaco lines the sides up. By the rows that splitTwins pairs, not by how
+ *  high they are: a card under the later one has both lines above it, however they wrap. `width`: an original line's last column. */
+export function isLower(a: SideLine, b: SideLine, changes: LineChange[], width: (line: number) => number = () => Infinity): boolean {
   const [x, y] = [a, b].map(({ side, line }) => {
     const { at } = splitStep(changes, line, side, width)
-    let px = 0
-    for (let n = at[side]; n <= line; n++) px += tall(side, n)
-    return { step: at.old + at.new, px }
-  }) as [{ step: number; px: number }, { step: number; px: number }]
-  return y.step === x.step ? y.px > x.px : y.step > x.step
+    return { step: at.old + at.new, row: line - at[side] }
+  }) as [{ step: number; row: number }, { step: number; row: number }]
+  return y.step === x.step ? y.row > x.row : y.step > x.step
 }
 
 /** Split view: the modified model line a card for line `m` goes under. `m` itself when the next line is shared (context, a
