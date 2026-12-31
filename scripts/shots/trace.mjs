@@ -339,7 +339,28 @@ function page() {
   const look = () => { document.querySelector('.modified .view-line > span') ? drawn = real() + clock : paint(look) }
   paint(look)
   let held = []
+  let caretSheet
   globalThis.__trace = {
+    async hideForcedCaret() {
+      const field = document.activeElement
+      if (!field?.matches?.('input, textarea')) return
+      const css = getComputedStyle(field)
+      // Forced colours override transparent caret paint. Preserve the field's forced palette for this capture.
+      const colors = ['color', 'background-color', 'background-image', 'outline-color', 'text-decoration-color', 'box-shadow', 'text-shadow',
+        ...['top', 'right', 'bottom', 'left'].map((side) => 'border-' + side + '-color')]
+      const ink = colors.map((key) => key + ': ' + css.getPropertyValue(key) + ' !important').join('; ')
+      const placeholder = getComputedStyle(field, '::placeholder').color
+      caretSheet = new CSSStyleSheet()
+      caretSheet.replaceSync(`:is(input, textarea):focus { forced-color-adjust: none !important; caret-color: transparent !important; ${ink} }
+        :is(input, textarea):focus::placeholder { color: ${placeholder} !important }`)
+      document.adoptedStyleSheets = [...document.adoptedStyleSheets, caretSheet]
+      await frame()
+    },
+    showForcedCaret() {
+      if (!caretSheet) return
+      document.adoptedStyleSheets = document.adoptedStyleSheets.filter((sheet) => sheet !== caretSheet)
+      caretSheet = undefined
+    },
     // At rest: nothing changed for longer than the short timers: 300 ms until the view state is saved, 400 ms until a slow start is said.
     // At the end the long timers go on too, and what a scene did not wait for gets the time to come. Below 1 s: a wait counts its seconds.
     // `stands`: what shows now, in the middle of a motion. The clock stays where it is.
@@ -364,7 +385,8 @@ function page() {
       const focus = !at || at === document.body ? 'nothing' : name(at) + (at.closest('.monaco-editor') ? ' in ' + (at.closest('.file')?.getAttribute('aria-label') ?? 'an editor') : '') + ('selectionStart' in at && at.selectionStart !== null ? ` caret ${at.selectionStart}-${at.selectionEnd}` : '')
       // Not in the accessibility tree Chrome gives.
       const current = [...document.querySelectorAll('[aria-current]:not([aria-current=false])')].filter((el) => el.checkVisibility()).map((el) => name(el) + ' = ' + el.getAttribute('aria-current'))
-      return { focus, current, drawn, restless, said: said.splice(0).map((s) => s.text), sent: taken(), scroll: [...document.querySelectorAll('.diff, .plist')].map((el) => Math.round(el.scrollTop)).join(' ') }
+      const forcedCaret = at?.matches?.(':is(input, textarea):read-write') && matchMedia('(forced-colors: active)').matches
+      return { focus, current, drawn, restless, forcedCaret, said: said.splice(0).map((s) => s.text), sent: taken(), scroll: [...document.querySelectorAll('.diff, .plist')].map((el) => Math.round(el.scrollTop)).join(' ') }
     },
     go() { for (const [a, at] of held) { if (turning.has(a)) a.currentTime = clock - turning.get(a); else a.currentTime = at, a.play() } held = []; free?.() },
     /** Motions that begin go by the page's clock, until this is switched off. */
@@ -441,10 +463,18 @@ const servers = []
 async function save(folder, steps, send, step, after = true, end = false, tab = 1, stands = false) {
   const call = async (expression) => (await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }))?.result?.value
   const state = await call(`globalThis.__trace?.rest(${after}, ${end}, ${stands})`)
-  const { data } = await send('Page.captureScreenshot') ?? {}
+  const { data } = await (async () => {
+    try {
+      if (state?.forcedCaret) await call('globalThis.__trace?.hideForcedCaret()')
+      return await send('Page.captureScreenshot') ?? {}
+    } finally {
+      if (state?.forcedCaret) await call('globalThis.__trace?.showForcedCaret()')
+    }
+  })()
   const tree = outline((await send('Accessibility.getFullAXTree'))?.nodes ?? [])
   await call('globalThis.__trace?.go()')
   if (!state || !data || !tree.length) throw new Error(`Not recorded, ${!state ? 'the state' : !data ? 'the picture' : 'the tree'}: ${step}`)
+  delete state.forcedCaret
   writeFileSync(join(folder, steps.length + '.png'), Buffer.from(data, 'base64'))
   // Each play has them at other ports, so their addresses go by what they are for. Only a whole one, where an address can begin and end (in JSON, so
   // also at an escape such as \n): the same digits in the path or the user name of another address are compared.

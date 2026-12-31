@@ -348,6 +348,33 @@ async function played(page, folder, shows, server) {
   return { cdp, steps: () => JSON.parse(readFileSync(join(folder, 'steps.json'))) }
 }
 
+test('a forced-colour field hides its caret only for the comparison picture', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'verdict-trace-'))
+  try {
+    const { page } = await recorded({
+      matchMedia: () => ({ matches: true }),
+      getComputedStyle: () => ({ getPropertyValue: () => 'rgb(3, 4, 5)', color: 'rgb(6, 7, 8)' }),
+      CSSStyleSheet: class { replaceSync(css) { this.css = css } },
+    })
+    const field = { localName: 'textarea', dataset: {}, matches: () => true, closest: () => null, getAttribute: () => 'Reply' }
+    Object.assign(page.document, { activeElement: field, adoptedStyleSheets: [] })
+    const sheets = []
+    const record = await traced(folder, async (method, params) => {
+      if (method === 'Runtime.evaluate') return { result: { value: await runInNewContext(params.expression, page) } }
+      if (method === 'Page.captureScreenshot') { sheets.push(page.document.adoptedStyleSheets[0]?.css); return { data: dark } }
+      if (method === 'Accessibility.getFullAXTree') {
+        assert.equal(page.document.adoptedStyleSheets.length, 0, 'the accessibility snapshot uses the original styles')
+        return { nodes: [{ nodeId: '1', role: { value: 'textbox' }, name: { value: 'Reply' } }] }
+      }
+    })
+    await record('Page.captureScreenshot')
+    assert.equal(sheets.length, 2)
+    assert.match(sheets[0], /caret-color: transparent !important.*color: rgb\(3, 4, 5\)/)
+    assert.equal(sheets[1], undefined, 'the scene’s own screenshot keeps the original styles')
+    assert.equal(page.document.activeElement, field)
+  } finally { rmSync(folder, { recursive: true }) }
+})
+
 test('records of inputs together show each moment as it stands, and move no clock and no motion', async () => {
   const folder = mkdtempSync(join(tmpdir(), 'verdict-trace-'))
   try {
