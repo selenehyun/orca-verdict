@@ -385,8 +385,9 @@ process.on('uncaughtException', async (error) => {
   // The scene goes on during the screenshot: its own process.exit(0) must not make this run pass.
   process.on('exit', () => { process.exitCode = 1 })
   console.error(error)
-  setTimeout(() => process.exit(1), 5_000)
-  const shot = await cdp('Page.captureScreenshot')
+  // A recorded capture can take longer to settle. Let its CDP deadline apply so it releases the page before the final record.
+  if (!process.env.TRACE) setTimeout(() => process.exit(1), 5_000)
+  const shot = await cdp('Page.captureScreenshot').catch(() => undefined)
   if (shot) writeFileSync(join(OUT, 'failure.png'), Buffer.from(shot.data, 'base64'))
   process.exit(1)
 })
