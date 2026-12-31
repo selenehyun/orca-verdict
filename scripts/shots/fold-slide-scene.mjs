@@ -131,19 +131,32 @@ export async function scene({ ev, cdp, click, key, sleep, OUT }) {
     assert.equal(await ev('__slides.length'), 0)
   })
 
-  await test('in a small change every file slides, within the diff', async () => {
+  await test('in a small change files slide within the diff, unless hardly any of the way is left', async () => {
     for (const n of [0, 1, 2]) for (const way of ['folds', 'opens']) {
       await ev(`${title(n)}.scrollIntoView({ block: 'nearest', behavior: 'instant' }); true`)
       await sleep(200)
       await press(title(n))
-      assert.ok(await moving(), `file ${n} ${way}`)
+      // The first one could fold only the last 17% of its way.
+      const slides = n > 0 || way === 'opens'
+      assert.equal(!!await moving(), slides, `file ${n} ${way}`)
       const seen = await range()
-      if (n < 2) near((await top(n + 1)) - await cut(n), 24, `file ${n} ${way}: the code is cut where the next file is`)
+      if (n < 2 && slides) near((await top(n + 1)) - await cut(n), 24, `file ${n} ${way}: the code is cut where the next file is`)
       await finish()
       assert.deepEqual(seen, await range(), `file ${n} ${way}: the diff is as long as it ends up`)
       await clean(`file ${n} ${way}`)
     }
   }, [20, 20, 20])
+
+  await test('nothing that stands out of a file below makes the diff longer', async () => {
+    // A pane of 240px, 90px of code, and below it a file with 6px more in it than its box is high.
+    await ev(`(() => { ${pane}.style.height = '240px'; ${file(1)}.insertAdjacentHTML('beforeend', '<div style="height: 0"><div style="height: 6px"></div></div>'); return true })()`)
+    await sleep(300)
+    await press(title(here))
+    assert.ok(await moving(), 'it slides')
+    const seen = await range()
+    await finish()
+    assert.deepEqual(seen, await range())
+  }, [5, 2])
 
   await test('Viewed slides, by the box in the head, the one in the list and V', async () => {
     const start = await tops()

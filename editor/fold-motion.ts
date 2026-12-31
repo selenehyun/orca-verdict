@@ -19,10 +19,7 @@ export function takePress() {
 }
 
 const y = (el: Element) => el.getBoundingClientRect()
-function where({ section }: Section) {
-  const { left, width, bottom } = y(section)
-  return [left, width, bottom, diffEl.clientHeight].join()
-}
+const where = ({ section }: Section, { left, width, bottom } = y(section)) => [left, width, bottom, diffEl.clientHeight].join()
 /** Everything is at its real place at once. For what measures the code, changes it or scrolls it, before it does. `ifMoved`: only when the file or the
  *  pane is no longer as it was. */
 export function endFold(ifMoved = false) {
@@ -53,7 +50,7 @@ function play(x: Slide) {
   const { s: { section, head }, picture } = x
   const box = y(section), pane = y(diffEl), view = pane.top + diffEl.clientHeight
   const to = Math.min(view, box.bottom)
-  x.at = where(x.s)
+  x.at = where(x.s, box)
   // The title went elsewhere: the page moved, and nothing here is where it was.
   if (Math.abs(y(head).top - x.top) > 1) return endFold()
   // All is read before anything moves: each look after a change would lay out every file again.
@@ -63,17 +60,19 @@ function play(x: Slide) {
     const at = y(el)
     if (at.top - box.bottom + Math.min(x.from, to) >= view) break
     below.push(el)
-    last = at.bottom
+    last = Math.max(last, at.bottom, at.top + el.scrollHeight) // what stands out of a file counts too
   }
-  // Past its end the diff would get longer for a moment, to be scrolled into and cut again: there the files come from as far as it reaches.
-  const from = below.length ? Math.min(x.from, box.bottom + pane.top + diffEl.scrollHeight - diffEl.scrollTop - last) : x.from
-  if (from === to) return endFold()
+  // Past its end the diff would get longer for a moment, to be scrolled into and cut again: there the files, and the picture, come from as far as it reaches.
+  const from = Math.min(x.from, box.bottom + pane.top + diffEl.scrollHeight - diffEl.scrollTop - last)
+  // The last bit of a long way looks like a twitch.
+  if (Math.abs(from - to) <= Math.abs(x.from - to) / 5) return endFold()
   if (picture) {
     section.style.position = 'relative'
-    picture.style.top = `${x.pictureTop - box.top}px`
+    // Without the 2px it may paint below itself: they count as its length.
+    Object.assign(picture.style, { top: `${x.pictureTop - box.top}px`, height: `${from - x.pictureTop - 2}px` })
     section.append(picture)
   }
-  const bottom = picture ? x.pictureTop + parseFloat(picture.style.height) : box.bottom
+  const bottom = picture ? from - 2 : box.bottom
   const move = (el: Element, at: (edge: number) => Keyframe) => x.runs.push(el.animate([at(from), at(to)], { duration: 150, easing: 'ease' }))
   // Outlines stand up to 2px outside.
   move(picture ?? section, (edge) => ({ clipPath: `inset(-2px -2px ${bottom - edge - 2}px)` }))
@@ -86,8 +85,7 @@ const LOOKS = /^data-(md-|slot|suggestion|side|align)/
 /** What shows from `top` to `bottom` now. Monaco draws only what is on screen, so a long file costs no more than a short one. */
 function pictureOf({ section, head }: Section, { left, width }: DOMRect, top: number, bottom: number) {
   const picture = h('div', { class: 'fold-picture', 'aria-hidden': 'true', inert: true })
-  // Without the 2px it may paint below itself: they count as its length, and could make the diff longer.
-  Object.assign(picture.style, { width: `${width}px`, height: `${bottom - top - 2}px` })
+  picture.style.width = `${width}px`
   for (const part of section.children) {
     if (part === head) continue
     const box = y(part)
