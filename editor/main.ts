@@ -53,7 +53,7 @@ import { definitionGuideRect, definitionGuideSpot, requestDefinitionGuide, hideT
 import { appearDialog } from './appear'
 import { wireTips } from './tip'
 import { orcaCss } from '../vendor/orca-ui/orca-ui.js'
-import { clearBar, closeWorkspaceToast, showBar, showWorkspaceToast, workspaceToastSlot } from './bar'
+import { clearBar, closeWorkspaceToast, dismissToast, showBar, showWorkspaceToast, toast, workspaceToastSlot } from './bar'
 import { drawLayers, drawSlot } from './review-root'
 import { mountReviewSlots, Own } from './ui'
 import { clearHeader, showHeader } from './header'
@@ -246,7 +246,7 @@ export function setView(next: ViewState) {
 /** `say`: by its key, with the menu that shows it closed. */
 export function toggleLayout(say = false) {
   const next = toggleAll(viewState())
-  if (say) flash(`${t('aria.changes')}: ${t(`diff.${next.mode}`)}`, 3000, false) // a walkthrough or one-sided files look the same in both
+  if (say) toast(`${t('aria.changes')}: ${t(`diff.${next.mode}`)}`) // a walkthrough or one-sided files look the same in both
   setView(next)
 }
 
@@ -265,6 +265,7 @@ export let currentId: string | undefined
 export let currentLine: { file: string; line: number } | undefined
 export let selected = new Set<string>()
 let undoStack: Undo[] = []
+const undoToasts = new WeakMap<Undo, number>()
 export let mode: Mode = { kind: 'none' }
 export let draft = ''
 export let expanded = new Set<string>()
@@ -498,7 +499,7 @@ function markPlace(el: Element) {
 }
 export function toggleFocus(say = false) {
   focusMode = !focusMode
-  if (say) flash(t(focusMode ? 'focus.on' : 'focus.off'), 3000, false)
+  if (say) toast(t(focusMode ? 'focus.on' : 'focus.off'))
   void store(FOCUS_KEY, focusMode).catch((e: unknown) => console.warn('focus mode not saved', e))
   render()
   scrollToCurrent()
@@ -777,7 +778,7 @@ export function backToFinding(again: (f: Finding) => boolean, only = false): boo
   if (!f || walk?.id === f.id || (nowBox() === cardBox(f.id) && (!returned || cardOnScreen(f))) || (only && !again(f))) return false
   leaveWalk()
   focusFinding(f.id)
-  flash(t('toast.backToFinding', { again: String(again(f)) }), 4000)
+  toast(t('toast.backToFinding', { again: String(again(f)) }))
   return true
 }
 /** A file is shown that has nothing undecided (showFile): no finding is current, so no key decides or undoes one out of sight. */
@@ -888,8 +889,14 @@ export function showFile(path: string, header = false, place?: Behavior, far = t
 function decide(action: Action, said: string | (() => string)): boolean {
   const rows = panel.after(currentId)
   const before = review ? undecided() : 0
+  const prior = undoStack.at(-1)
   if (!act(action)) return false
-  flash(said, 2000, false)
+  const decision = undoStack.at(-1)
+  if (decision && decision !== prior) undoToasts.set(decision, toast(said, {
+    available: () => undoStack.at(-1) === decision,
+    run: () => { if (undoStack.at(-1) === decision) undo() }
+  }))
+  else toast(said)
   if (action.type === 'dismiss') (discardBox(mode), mode = { kind: 'none' }) // its note went with it
   putAside()
   justDecided = currentId
@@ -965,16 +972,18 @@ export function undo() {
     return scrollToCard(f.id)
   }
   undoStack.pop()
+  const notice = undoToasts.get(last)
+  if (notice !== undefined) dismissToast(notice)
   const hidden = last.type === 'restore' ? last.entries.filter((e) => findings.some((f) => f.id === e.id) && !shown.has(e.id)) : []
   if (hidden.length) undoStack.push({ type: 'restore', entries: hidden })
   const action = last.type === 'restore' ? { ...last, entries: last.entries.filter((e) => shown.has(e.id)) } : last
   const { review: next } = reduce(review, { ...action, at: now() })
   // Decided again in another tab, or answered by the agent since: that stays.
-  if (next === review) return flash(t('toast.undoStale'), 4000)
+  if (next === review) return toast(t('toast.undoStale'))
   const undone = next.findings.filter((f) => !review!.findings.includes(f)).map((f) => f.id)
   setReview(next)
   if (walk ? !undone.includes(walk.id) : !current() || fileFolded(review!, current()!.file)) focusFinding(undone[0]) // what was undone is shown, not another finding's walkthrough
-  flash(t('toast.undone'), 2000)
+  toast(t('toast.undone'))
 }
 const undecided = () => {
   const p = progress(review!)
@@ -1155,6 +1164,7 @@ function followReview(was: Review, now: Review) {
   onFile = false
   selected = new Set()
   undoStack = []
+  closeWorkspaceToast()
   if (restore) endRestore()
   shownAt = undefined
   hub.closeWide()
@@ -2183,6 +2193,7 @@ export const hub = mountGithub({
   viewedRefused,
   afterText: (draw) => { if (!waitsForText(() => { draw(); render() })) draw() },
   flash: (text) => flash(text, 4000),
+  toast,
   replace: (next, changed, previouslyViewed) => {
     // The view state follows the new file list (its key hashes the paths); a changed file is not seen any more.
     const nextPaths = new Set(next.files.map(({ path }) => path))
@@ -2288,7 +2299,8 @@ export const skills = mountSkills({
   render: () => render(),
   // What X picked may not be in the list any more: A never decides a finding the person cannot see.
   filtered: () => ((selected = new Set()), render()),
-  flash: (text) => flash(text, 4000)
+  flash: (text) => flash(text, 4000),
+  toast
 })
 
 /** Handoff error codes that only mean "open the review's workspace and press again". */
@@ -3910,7 +3922,7 @@ cursor = mountCursor({
     const line = sel.endLine
     hub.compose(sel.path, { side, line, ...(line === sel.line ? {} : { startLine: sel.line, startSide: side }) }, undefined, quote, 'ask', false, sel)
   },
-  flash: (text) => flash(text, 3000),
+  toast,
   codeViews,
   viewport: () => (walk ? walkHost : diffEl)
 })

@@ -926,10 +926,22 @@ html.dark .card-foot.options .btn.opt[aria-pressed="true"] { background: var(--o
 @media (forced-colors: active) { .btn.primary, .btn.primary kbd { border: 1px solid; } }
 .btn[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--focus); }
 .workspace-toast-slot { position: relative; height: 0; }
-.workspace-toast {
+.workspace-toast-stack {
   position: absolute; right: 16px; bottom: 16px; z-index: 8;
-  display: flex; align-items: flex-start; gap: 10px;
-  box-sizing: border-box; width: min(26rem, calc(100vw - 32px));
+  display: flex; flex-direction: column-reverse; gap: 8px;
+  width: min(26rem, calc(100vw - 32px));
+}
+.workspace-toast-stack:not(:hover, :focus-within) > [data-front="false"] {
+  position: absolute; bottom: 100%; height: 16px; overflow: clip; pointer-events: none;
+}
+.workspace-toast-stack:not(:hover, :focus-within) > [data-front="false"] > * { visibility: hidden; }
+.workspace-toast-stack:not(:hover, :focus-within) > :nth-child(2) { transform: translateY(9px) scaleX(0.95); z-index: -1; }
+.workspace-toast-stack:not(:hover, :focus-within) > :nth-child(3) { transform: translateY(2px) scaleX(0.90); z-index: -2; }
+.workspace-toast-action { flex-basis: 100%; padding-inline-start: 26px; }
+.workspace-toast {
+  position: relative;
+  display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px;
+  box-sizing: border-box; width: 100%;
   padding: 14px 16px; border: 1px solid var(--floating-border); border-radius: 10px;
   background: var(--orca-popover); color: var(--orca-popover-foreground); box-shadow: var(--pop-shadow);
   font-size: 13px; line-height: 1.35;
