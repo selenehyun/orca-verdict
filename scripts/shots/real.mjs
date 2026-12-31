@@ -957,13 +957,18 @@ if (process.argv[6] === 'line-tools') await cdp('Page.addScriptToEvaluateOnNewDo
   })
   ready.observe(document, { subtree: true, childList: true })
 }` })
+if (process.argv[5] === 'toast-decisions' && process.argv[6] === 'long') {
+  const seed = JSON.parse(readFileSync(join(here, 'sample' + REVIEW_EXT), 'utf8'))
+  for (const finding of seed.findings) finding.title += ' — 이 제목은 좁은 화면에서도 한 줄에 보이고 마우스를 올리면 끝까지 읽을 수 있어요'
+  await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `sessionStorage.setItem('review-document', ${JSON.stringify(JSON.stringify(seed))})` })
+}
 await cdp('Page.navigate', { url: `${site}/index.html?symbolPackageBeta=${process.argv[6] === 'package-beta' ? '1' : ''}&pickerPr=${process.argv[5] === 'agent-picker-pr' ? process.env.PICKER_PR ?? 'ok' : ''}&part=${process.argv[5] === 'parts' ? process.argv[6] ?? '' : ''}&file=${file}&level=${level}&mode=${mode}&color=${process.env.COLOR ?? 'purple'}&theme=${process.env.THEME ?? 'dark'}&wrap=${process.env.WRAP ?? 'off'}&explainLineHeight=${process.env.EXPLAIN_LINE_HEIGHT ?? ''}&gh=${process.env.GH ?? ''}&rec=${process.env.REC ?? 'sandbox-pr1.rec.json'}&moved=${process.env.MOVED ?? ''}&agent=${process.env.AGENT ?? ''}&locale=${process.argv[5] === 'pr-read-state' ? 'en' : process.env.LOC ?? 'ko'}&director=${process.env.DIRECTOR ?? ""}&avatars=${process.env.AVATARS ?? ''}&many=${process.env.MANY ?? ''}&local=${process.env.LOCAL ?? ''}&real=${process.env.REAL_DIRECTOR ? 1 : ''}&stale=${process.env.STALE ?? ''}&home=${process.env.HOME_WS ?? (['popup', 'finish-dialog'].includes(process.argv[5]) ? '1' : '')}&live=${process.env.LIVE ?? ''}&persist=${process.env.PERSIST ?? (process.argv[5] === 'finding-height' ? 'marks' : process.argv[5] === 'order' ? '1' : '')}&nohunks=${process.env.NOHUNKS ?? ''}&answerBox=${process.env.ANSWER_BOX ?? ""}&answerSelf=${process.env.ANSWER_SELF ?? ""}&selectionSlow=${process.env.SELECTION_SLOW ?? ''}&selection=${limitFixture ? 'limit' : sandbox ? process.env.SELECTION_LIVE ? 'live' : '1' : ''}${limitFixture?.mode === 'behavior' ? '&behavior=on' : process.argv[5] === 'order' ? `&order=${process.argv[6] ?? 'mixed'}` : process.argv[5] === 'changed-behavior' ? `&behavior=${process.argv[6] ?? 'on'}&behaviorDefault=${JSON.parse(readFileSync(join(root, 'orca-plugin.json'), 'utf8')).contributes.settings.find((s) => s.key === 'changedBehavior').default}` : ''}` })
 if (process.argv[5] === 'review-feedback-toasts') {
   const assert = (await import('node:assert/strict')).default
   const baseline = process.env.TOAST_BASELINE === '1'
   const width = Number(process.env.W ?? 1400)
   const theme = process.env.THEME ?? 'dark'
-  const selector = '.workspace-toast[data-front=true] > span'
+  const selector = '.workspace-toast[data-front=true] .workspace-toast-copy'
   const text = () => ev(`document.querySelector(${JSON.stringify(baseline ? '.bar .msg-line' : selector)})?.textContent ?? ''`)
   const shot = async (name) => {
     await sleep(250)
@@ -1032,6 +1037,7 @@ if (process.argv[5] === 'review-feedback-toasts') {
 if (process.argv[5] === 'toast-decisions') {
   const assert = (await import('node:assert/strict')).default
   const scenario = process.argv[6]
+  const theme = process.env.THEME ?? 'dark'
   const awaitState = async (expr) => {
     for (let i = 0; i < 100; i++) {
       if (await ev(expr)) return
@@ -1068,22 +1074,96 @@ if (process.argv[5] === 'toast-decisions') {
       await settled(n + 1)
     }
     assert.match(await ev(bar), /모두 판정했어요/, 'the old error cannot mask the finish cue')
-  } else if (scenario === 'stack') {
+  } else if (scenario === 'long') {
+    const title = await ev(`${saved}.find(f => f.id === ${JSON.stringify(first)}).title`)
+    await k('d')
+    await key('1', 'Digit1')
+    await settled(before + 1)
+    assert.match(await ev(`${cards}[0].textContent`), /기각했어요/)
+    await awaitState(`${cards}.every(el => !el.getAnimations({ subtree: true }).length)`)
+    assert.deepEqual(await ev(`(() => {
+      const title = document.querySelector('.workspace-toast-title')
+      return [title.textContent, title.title, title.scrollWidth > title.clientWidth, title.clientHeight === Math.round(parseFloat(getComputedStyle(title).lineHeight)), getComputedStyle(title).textOverflow]
+    })()`), [title, title, true, true, 'ellipsis'])
+    assert.match(await ev("document.querySelector('.question-status [data-kind^=toast-]').textContent"), /끝까지 읽을 수 있어요.*기각했어요/)
+    await shot('stack-long-' + theme)
+  } else if (scenario === 'stack' || scenario === 'reduced') {
+    const reduced = scenario === 'reduced'
+    const quiet = () => awaitState(`${cards}.every(el => !el.getAnimations({ subtree: true }).length)`)
+    const visibility = () => ev(`${cards}.map(el => getComputedStyle(el.querySelector('.workspace-toast-content') ?? el.querySelector('span')).visibility)`)
+    const tops = () => ev(`${cards}.map(el => Math.round(el.getBoundingClientRect().top))`)
+    const outcomes = []
+    const spoken = "[...document.querySelectorAll('.question-status [data-kind^=toast-]')]"
     for (let i = 1; i <= 3; i++) {
-      await k('a')
+      outcomes.unshift(await ev(`${saved}.find(f => f.id === ${current}).title`))
+      if (i === 2) {
+        await k('d')
+        await key('1', 'Digit1')
+      } else await k('a')
       await settled(before + i)
     }
-    await awaitState(`${cards}.every(el => !el.getAnimations().length)`)
-    assert.deepEqual(await ev(`${cards}.map(el => getComputedStyle(el.querySelector('span')).visibility)`), ['visible', 'hidden', 'hidden'])
-    await shot('stack3')
+    await quiet()
+    assert.deepEqual(await visibility(), ['visible', 'hidden', 'hidden'])
+    const folded = await tops()
+    const picture = (state) => shot(`stack-${state}-${theme}-${scenario}`)
+    await picture('folded')
     const [x, y] = await ev(`(() => { const r = ${cards}[0].getBoundingClientRect(); return [r.x + 12, r.y + 12] })()`)
-    await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y })
-    await awaitState(`${cards}.every(el => getComputedStyle(el.querySelector('span')).visibility === 'visible')`)
-    assert.deepEqual(await ev(`${cards}.map(el => { const b = el.querySelector('.icon-btn'), r = b.getBoundingClientRect(); return el.textContent.includes('수락') && b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)) })`), [true, true, true])
-    await shot('stack3-open')
-    await ev(`${cards}[1].querySelector('.icon-btn').click(); true`)
+    const move = (px, py) => cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: px, y: py })
+    const animations = `${cards}.flatMap(el => el.getAnimations({ subtree: true }))`
+    const step = (ms) => ev(`new Promise(resolve => requestAnimationFrame(() => {
+      const sliding = ${cards}[1].getAnimations().some(animation => animation.transitionProperty === 'transform')
+      if (sliding) for (const animation of ${animations}) {
+        animation.currentTime = ${ms}
+        animation.pause()
+      }
+      resolve(sliding ? ${cards}[1].getBoundingClientRect().top : null)
+    }))`)
+    const resume = () => ev(`${animations}.forEach(animation => animation.play()); true`)
+    await move(x, y)
+    const middle = await step(200)
+    if (reduced) assert.equal(middle, null, 'reduced motion expands without a transition')
+    else {
+      assert.ok(middle < folded[1] && middle !== null, 'the second toast moves through an intermediate position')
+      await picture('halfway')
+      await resume()
+    }
+    await quiet()
+    const open = await tops()
+    assert.ok(open[1] < folded[1] - 30)
+    if (!reduced) assert.ok(middle > open[1], 'the halfway frame precedes the expanded position')
+    assert.deepEqual(await visibility(), ['visible', 'visible', 'visible'])
+    assert.deepEqual(await ev(`${cards}.map(el => { const b = el.querySelector('.icon-btn'), r = b.getBoundingClientRect(); return b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)) })`), [true, true, true])
+    assert.deepEqual(await ev(`${cards}.map(el => el.querySelector('.workspace-toast-title').textContent)`), outcomes)
+    assert.deepEqual(await ev(`${cards}.map(el => [el.textContent.includes('U 되돌리기'), !!el.querySelector('.workspace-toast-action button')])`), [[true, true], [false, false], [false, false]])
+    assert.match(await ev(`${cards}[1].textContent`), /기각했어요/)
+    await picture('open')
+    await move(x, Math.round(open[1] - 4))
+    await quiet()
+    assert.deepEqual(await tops(), open, 'the expanded gap stays open under the pointer')
+    await move(0, 0)
+    if (!reduced) {
+      const folding = await step(120)
+      assert.ok(folding > open[1] && folding < folded[1], 'closing also passes through an intermediate position')
+      await resume()
+      await move(x, y)
+      await quiet()
+      assert.deepEqual(await tops(), open, 'returning while it folds opens it again')
+      await move(0, 0)
+    }
+    await quiet()
+    assert.deepEqual(await tops(), folded)
+    await ev(`${cards}[0].querySelector('.icon-btn').focus(); true`)
+    await quiet()
+    assert.deepEqual(await tops(), open, 'keyboard focus expands the same stack')
+    assert.equal(await ev(`${spoken}.length`), 3)
+    await ev(`${button}.click(); true`)
+    await settled(before + 2)
+    assert.deepEqual(await ev(`${cards}.map(el => [el.textContent.includes('U 되돌리기'), !!el.querySelector('.workspace-toast-action button')])`), [[false, false], [true, true], [false, false]])
+    assert.deepEqual(await ev(`${spoken}.map(el => el.textContent.includes('기각했어요')).filter(Boolean)`), [true], 'moving the Undo hint never announces the earlier toast twice')
+    assert.equal(await ev(`${spoken}.length`), 4, 'only the undo result is newly announced')
+    await ev(`${cards}[2].querySelector('.icon-btn').click(); true`)
     assert.equal(await ev(`${cards}.length`), 2)
-    assert.equal(await count(), before + 3, 'closing a toast does not undo its finding')
+    assert.equal(await count(), before + 2, 'closing a toast does not undo its finding')
     await key('Escape', 'Escape')
     assert.equal(await ev(`${cards}.length`), 0, 'Escape closes the rest of the stack')
   } else {
@@ -1752,7 +1832,7 @@ async function currentBox(assert) {
   const press = async (selector) => { await ev(`document.querySelector('${selector}').click()`); await sleep(400) }
   /** The toast after going back: to press again only where that does something. */
   const words = {}
-  const said = async (again, why) => { const now = await ev(`document.querySelector('.workspace-toast[data-front=true] > span').textContent`); assert.ok(now && now === (words[again] ??= now) && now !== words[!again], why) }
+  const said = async (again, why) => { const now = await ev(`document.querySelector('.workspace-toast[data-front=true] .workspace-toast-copy').textContent`); assert.ok(now && now === (words[again] ??= now) && now !== words[!again], why) }
   await is(...note, 'J went to the note')
   await capture('note')
   const before = await heights()
@@ -6532,7 +6612,7 @@ if (process.argv[5] === 'pr-intent') {
   await why()
   await until('!!window.__sent.agent', 'the question did not reach the agent')
   const sent = await ev('window.__sent.agent')
-  const sentAt = process.env.TOAST_BASELINE === '1' ? '.bar .msg-line' : '.workspace-toast[data-front=true] > span'
+  const sentAt = process.env.TOAST_BASELINE === '1' ? '.bar .msg-line' : '.workspace-toast[data-front=true] .workspace-toast-copy'
   await until(`document.querySelector(${JSON.stringify(sentAt)})?.textContent.includes('에게 보냈어요')`, 'the agent send confirmation did not show')
   if (process.env.TOAST_BOARD === '1') {
     await sleep(250)
@@ -7175,7 +7255,7 @@ if (process.argv[5] === 'walk-decide') {
   await push('2', 'Digit2')
   assert.deepEqual(await decision('magic-retries'), ['dismissed', 'intended'], '2 dismisses with the second reason')
   assert.deepEqual(await state(), card('lost-attempts'), 'and the next finding has its card open')
-  assert.match(await ev("document.querySelector('.workspace-toast[data-front=true] > span').textContent"), /기각했어요/)
+  assert.match(await ev("document.querySelector('.workspace-toast[data-front=true] .workspace-toast-copy').textContent"), /기각했어요/)
   await ev("document.querySelector('.workspace-toast[data-front=true] .icon-btn').click(); true")
 
   await walkTo('post-not-idempotent')
@@ -13265,7 +13345,7 @@ if (process.argv[5] === 'gh') {
       await ev(`window.__copied = undefined; { const set = DataTransfer.prototype.setData; DataTransfer.prototype.setData = function (type, text) { window.__copied = [type, text]; return set.call(this, type, text) } }`)
       await press(`${at} .gh-asked .md .md-code button`)
       assert.deepEqual(await ev('window.__copied'), ['text/plain', code], name)
-      const copiedAt = process.env.TOAST_BASELINE === '1' ? '.bar .msg-line' : '.workspace-toast[data-front=true] > span'
+      const copiedAt = process.env.TOAST_BASELINE === '1' ? '.bar .msg-line' : '.workspace-toast[data-front=true] .workspace-toast-copy'
       assert.match(await ev(`document.querySelector(${JSON.stringify(copiedAt)}).textContent`), /복사했어요/)
       if (process.env.TOAST_BOARD === '1' && name === 'diff') {
         await sleep(250)
@@ -14443,7 +14523,7 @@ if (process.argv[5] === 'gh') {
       const assert = (await import('node:assert/strict')).default
       const after = await state()
       assert.equal(after.review?.head, 'c0ffee9')
-      const refreshedAt = process.env.TOAST_BASELINE === '1' ? '.bar .msg-line' : '.workspace-toast[data-front=true] > span'
+      const refreshedAt = process.env.TOAST_BASELINE === '1' ? '.bar .msg-line' : '.workspace-toast[data-front=true] .workspace-toast-copy'
       assert.match(await ev(`document.querySelector(${JSON.stringify(refreshedAt)}).textContent`), /PR 최신 커밋으로 새로고침했어요/)
       if (process.env.TOAST_BOARD === '1') writeFileSync(join(OUT, 'toast-all-refresh-dark-1200.png'), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
       const loads = await ev('window.__loads')
@@ -21146,7 +21226,7 @@ if (process.argv[5] === 'keys') {
   assert.equal(await listOpen(), true, 'nothing behind a dialog')
   await press('Escape', 'Escape')
 
-  const accepted = () => ev(`document.querySelector('.workspace-toast[data-front=true] > span')?.textContent ?? ''`)
+  const accepted = () => ev(`document.querySelector('.workspace-toast[data-front=true] .workspace-toast-copy')?.textContent ?? ''`)
   await press('a', 'KeyA')
   assert.doesNotMatch(await accepted(), /수락/, 'A no longer accepts')
   await press('g', 'KeyG')
@@ -21399,7 +21479,7 @@ if (process.argv[5] === 'view-settings') {
   const onGear = () => ev(`document.activeElement === document.querySelector('${gear}')`)
   const chosen = (name) => ev(`(() => { const b = document.querySelector('.ac-menu [role="radiogroup"][aria-label="${name}"] > [aria-checked="true"]'); return b.ariaLabel ?? b.firstChild.textContent })()`)
   const saved = () => ev(`Promise.all([orca.storage.get('diffMode'), orca.storage.get('focusMode'), orca.storage.get('selectionExplanationMarks'), orca.settings.get('cursorLevel'), orca.settings.get('cursorColor')])`)
-  const message = () => ev(`document.querySelector('.workspace-toast[data-front=true] > span')?.textContent`)
+  const message = () => ev(`document.querySelector('.workspace-toast[data-front=true] .workspace-toast-copy')?.textContent`)
   const shot = async (name, w = process.env.W ?? 1400) => writeFileSync(join(OUT, `view-settings-${name}-${process.env.THEME ?? 'dark'}-${w}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
   await sleep(1500)
   await key('Escape', 'Escape') // the guide of a first open
@@ -21523,7 +21603,7 @@ if (process.argv[5] === 'view-settings') {
   // gear fit their label.
   const width = (w) => cdp('Emulation.setDeviceMetricsOverride', { width: w, height: 900, deviceScaleFactor: 1, mobile: false })
   const bar = () => ev(`(() => {
-    const bar = document.querySelector('.bar'), m = document.querySelector('.workspace-toast[data-front=true] > span'), b = m?.getBoundingClientRect()
+    const bar = document.querySelector('.bar'), m = document.querySelector('.workspace-toast[data-front=true] .workspace-toast-copy'), b = m?.getBoundingClientRect()
     const front = m?.textContent && [[b.left + 1, 0], [b.right - 1, 0]].every(([x]) => document.elementFromPoint(x, b.top + b.height / 2) === m)
     return { text: m?.textContent, whole: !!front && m.scrollWidth <= m.clientWidth && b.left >= 0 && b.right <= innerWidth, at: [bar.offsetHeight, ...[...bar.children].filter((x) => !x.matches('.keys, .msg-line, .spacer')).map((x) => x.getBoundingClientRect().left)].join() }
   })()`)
@@ -22237,7 +22317,7 @@ if (process.argv[5] === 'popup') {
   await ev('window.__attach()')
   await sleep(800)
   check((await ev('window.__typed.join()')) === 'run', `a skill pressed before the first bind is sent once bound: ${await ev('window.__typed.join()')}`)
-  check(await ev("document.querySelector('.workspace-toast[data-front=true] > span')?.textContent.includes('early을(를) 보냈어요')"), 'the successful skill send has one toast')
+  check(await ev("document.querySelector('.workspace-toast[data-front=true] .workspace-toast-copy')?.textContent.includes('early을(를) 보냈어요')"), 'the successful skill send has one toast')
   await ev(`window.__handlers['agent.attach'] = window.__attachWas; window.__lists.length = 0; window.__bindTo('/ws/a')`)
   await sleep(1500)
   await ev(`window.__bindTo('/ws/b')`)

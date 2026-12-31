@@ -940,31 +940,38 @@ html.dark .card-foot.options .btn.opt[aria-pressed="true"] { background: var(--o
 .workspace-toast-slot { position: relative; height: 0; }
 .workspace-toast-stack {
   position: absolute; right: 16px; bottom: 16px; z-index: 8;
-  display: flex; flex-direction: column-reverse; gap: 8px;
-  width: min(26rem, calc(100vw - 32px));
+  width: min(26rem, calc(100vw - 32px)); height: calc(var(--front-height) + var(--peek, 0px));
 }
-.workspace-toast-stack:not(:hover, :focus-within) > [data-front="false"] {
-  position: absolute; bottom: 100%; height: 16px; overflow: clip; pointer-events: none;
-}
-.workspace-toast-stack:not(:hover, :focus-within) > [data-front="false"] > * { visibility: hidden; }
-.workspace-toast-stack:not(:hover, :focus-within) > :nth-child(2) { transform: translateY(9px) scaleX(0.95); z-index: -1; }
-.workspace-toast-stack:not(:hover, :focus-within) > :nth-child(3) { transform: translateY(2px) scaleX(0.90); z-index: -2; }
-.workspace-toast-action { flex-basis: 100%; padding-inline-start: 26px; }
+.workspace-toast-stack:has(> :nth-child(2)) { --peek: 7px; }
+.workspace-toast-stack:has(> :nth-child(3)) { --peek: 14px; }
+/* Keep the full hit area open through the gaps while the cards move. */
+.workspace-toast-stack:is(:hover, :focus-within) { height: max(var(--stack-height), calc(var(--front-height) + var(--peek, 0px))); }
 .workspace-toast {
-  position: relative;
-  display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px;
-  box-sizing: border-box; width: 100%;
-  padding: 14px 16px; border: 1px solid var(--floating-border); border-radius: 10px;
+  --fold-offset: 0px; --fold-scale: 1; --layer: 3;
+  position: absolute; bottom: 0; z-index: var(--layer);
+  box-sizing: border-box; width: 100%; height: var(--front-height);
+  transform: translateY(var(--fold-offset)) scaleX(var(--fold-scale));
+  border: 1px solid var(--floating-border); border-radius: 10px;
   background: var(--orca-popover); color: var(--orca-popover-foreground); box-shadow: var(--pop-shadow);
-  font-size: 13px; line-height: 1.35;
+  font-size: 13px; line-height: 1.35; overflow: clip;
 }
+.workspace-toast:nth-child(2) { --fold-offset: -7px; --fold-scale: 0.95; --layer: 2; }
+.workspace-toast:nth-child(3) { --fold-offset: -14px; --fold-scale: 0.90; --layer: 1; }
+.workspace-toast-stack:is(:hover, :focus-within) > .workspace-toast { height: var(--toast-height); transform: translateY(calc(-1 * var(--toast-offset))) scaleX(1); }
+.workspace-toast-stack:not(:hover, :focus-within) > [data-front="false"] { pointer-events: none; }
+.workspace-toast-stack:not(:hover, :focus-within) > [data-front="false"] > .workspace-toast-content { opacity: 0; visibility: hidden; }
 html.dark .workspace-toast { background: color-mix(in srgb, var(--orca-foreground) 15%, var(--orca-popover)); }
-.workspace-toast > svg { flex: none; margin-top: 1px; }
-.workspace-toast > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.workspace-toast-content { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px; padding: 14px 16px; }
+.workspace-toast-content > svg { flex: none; margin-top: 1px; }
+.workspace-toast-copy { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.workspace-toast-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
 .workspace-toast .icon-btn { flex: none; width: 24px; height: 24px; margin-block: -3px; }
+.workspace-toast-action { flex-basis: 100%; padding-inline-start: 26px; }
 @media (prefers-reduced-motion: no-preference) {
-  .workspace-toast { animation: workspace-toast-in 180ms ease-out; }
-  @keyframes workspace-toast-in { from { opacity: 0; transform: translateY(8px); } }
+  .workspace-toast { transition: transform 400ms ease, height 400ms ease; animation: workspace-toast-in 180ms ease-out; }
+  .workspace-toast-content { transition: opacity 400ms ease, visibility 0s; }
+  .workspace-toast-stack:not(:hover, :focus-within) > [data-front="false"] > .workspace-toast-content { transition-delay: 0s, 400ms; }
+  @keyframes workspace-toast-in { from { opacity: 0; translate: 0 8px; } }
 }
 .bar-wrap { box-shadow: 0 -1px 0 var(--line); }
 .bar-wrap > .compose { margin: 0; padding: 8px 16px 0; }

@@ -3,8 +3,9 @@ import type { Catalog } from '../i18n'
 
 /** Korean: design/copy-v1.md (해요체, 명사형 버튼, no -ㅁ endings), except severity labels (the review's scale). */
 export const ko: Catalog = {
-  'toast.accepted': '{n, plural, =1 {수락했어요} other {#개 수락했어요}} · {key.undo} 되돌리기',
-  'toast.dismissed': '{n, plural, =1 {기각했어요} other {#개 기각했어요}} ({reason}) · {key.undo} 되돌리기',
+  'toast.accepted': '{n, plural, =1 {수락했어요} other {#개 수락했어요}}',
+  'toast.dismissed': '{n, plural, =1 {기각했어요} other {#개 기각했어요}} ({reason})',
+  'toast.undoHint': ' · {key.undo} 되돌리기',
   'toast.pressAgain': '리뷰가 바뀌었어요. 다시 눌러 주세요.',
   'toast.opening': "리뷰를 여는 중이었어요. 다시 눌러 주세요.",
   'toast.backToFinding': '지적으로 돌아왔어요.{again, select, true { 한 번 더 누르세요.} other {}}',
@@ -798,7 +799,7 @@ export const ko: Catalog = {
   'revisit.chose': "“{choice}” 선택",
   'decide.say': "하나를 고르세요",
   'status.chosen': "✓ 선택: {choice}",
-  'toast.chosen': "선택: {choice} · {key.undo} 되돌리기",
+  'toast.chosen': "선택: {choice}",
   'fix.serves': "→ {title}",
   'fix.reason': "지적과 무관한 변경: {reason}",
   'fix.unexplained': "설명 없는 변경",

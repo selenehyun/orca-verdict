@@ -3,8 +3,9 @@ import { REVIEW_EXT, MCP_NAME } from '../build.mjs'
  *  (src/i18n/i18n.test.ts checks keys and placeholders). Terms: src/i18n/GLOSSARY.md. */
 export const en = {
   // Toasts and plain errors
-  'toast.accepted': '{n, plural, one {Accepted} other {Accepted #}} · {key.undo} to undo',
-  'toast.dismissed': '{n, plural, one {Dismissed} other {Dismissed #}} ({reason}) · {key.undo} to undo',
+  'toast.accepted': '{n, plural, one {Accepted} other {Accepted #}}',
+  'toast.dismissed': '{n, plural, one {Dismissed} other {Dismissed #}} ({reason})',
+  'toast.undoHint': ' · {key.undo} to undo',
   'toast.pressAgain': 'The review changed. Press again.',
   'toast.opening': "The review was still opening. Press again.",
   'toast.backToFinding': 'Back to the finding.{again, select, true { Press again.} other {}}',
@@ -808,7 +809,7 @@ export const en = {
   'revisit.chose': "chose “{choice}”",
   'decide.say': "Pick one",
   'status.chosen': "✓ Chose: {choice}",
-  'toast.chosen': "Chose: {choice} · {key.undo} to undo",
+  'toast.chosen': "Chose: {choice}",
   'fix.serves': "For: {title}",
   'fix.reason': "Serves no finding: {reason}",
   'fix.unexplained': "Not explained",

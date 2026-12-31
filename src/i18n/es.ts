@@ -3,8 +3,9 @@ import type { Catalog } from '../i18n'
 
 /** Spanish: machine-drafted from en.ts (README), tú form, terms in GLOSSARY.md. */
 export const es: Catalog = {
-  'toast.accepted': '{n, plural, one {Aceptado} other {# aceptados}} · {key.undo} para deshacer',
-  'toast.dismissed': '{n, plural, one {Descartado} other {# descartados}} ({reason}) · {key.undo} para deshacer',
+  'toast.accepted': '{n, plural, one {Aceptado} other {# aceptados}}',
+  'toast.dismissed': '{n, plural, one {Descartado} other {# descartados}} ({reason})',
+  'toast.undoHint': ' · {key.undo} para deshacer',
   'toast.pressAgain': 'La revisión cambió. Pulsa de nuevo.',
   'toast.opening': "La revisión aún se estaba abriendo. Pulsa de nuevo.",
   'toast.backToFinding': 'De vuelta al hallazgo.{again, select, true { Pulsa de nuevo.} other {}}',
@@ -798,7 +799,7 @@ export const es: Catalog = {
   'revisit.chose': "elegiste “{choice}”",
   'decide.say': "Elige una",
   'status.chosen': "✓ Elegido: {choice}",
-  'toast.chosen': "Elegido: {choice} · {key.undo} para deshacer",
+  'toast.chosen': "Elegido: {choice}",
   'fix.serves': "Para: {title}",
   'fix.reason': "No responde a ninguna observación: {reason}",
   'fix.unexplained': "Sin explicar",
