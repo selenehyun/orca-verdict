@@ -259,7 +259,8 @@ function after(id: string | undefined): Finding[] {
 function paint(r: Review, handoff = r.handoff) {
   const tab = host!.tab()
   const decisions = new Set<string>()
-  if (tab === 'findings' && shownTab === tab && shownReview && shownReview !== r && sameReview(shownReview, r)) {
+  // shortcut: skip decision motion at 400 findings, revisit when glide can read only visible rows.
+  if (tab === 'findings' && r.findings.length < 400 && shownTab === tab && shownReview && shownReview !== r && sameReview(shownReview, r)) {
     const before = new Map(shownReview.findings.map((f) => [f.id, !!f.decision]))
     for (const f of r.findings) {
       if (before.has(f.id) && before.get(f.id) !== !!f.decision) decisions.add(f.id)
