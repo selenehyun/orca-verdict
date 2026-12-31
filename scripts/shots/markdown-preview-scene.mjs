@@ -193,6 +193,30 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
     await shot('motion-after')
     await key('ArrowLeft', 'ArrowLeft')
     await wait(`${track}.checkVisibility()`)
+    await cdp('Animation.setPlaybackRate', { playbackRate: 0 })
+    try {
+      await open()
+      await wait(copy)
+      const [x, y] = await wait(`(() => {
+        const over = ${copy}.getBoundingClientRect()
+        for (const control of ${preview(packing)}.querySelectorAll('a, button, summary')) {
+          const b = control.getBoundingClientRect(), x = b.left + b.width / 2, y = b.top + b.height / 2
+          if (y < over.top || y > over.bottom || !control.contains(document.elementFromPoint(x, y))) continue
+          control.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); window.__fadePress = e.isTrusted }, { once: true })
+          return [x, y]
+        }
+      })()`)
+      const mouse = (type) => cdp('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 })
+      await mouse('mousePressed')
+      await sleep(60)
+      assert.equal(await ev(`${copy}?.getAnimations()[0].playState`), 'paused', 'a press on a control under the fade holds it still')
+      await mouse('mouseReleased')
+      await wait(`window.__fadePress && !${copy}`)
+    } finally {
+      await cdp('Animation.setPlaybackRate', { playbackRate: 1 })
+    }
+    await select(packing, 'code')
+    await wait(`${track}.checkVisibility()`)
     await hold()
     await open()
     await key('ArrowLeft', 'ArrowLeft')

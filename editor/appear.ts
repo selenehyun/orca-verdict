@@ -1,3 +1,5 @@
+import type { Section } from './diff'
+
 const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches
 const play = (el: HTMLElement, from: Keyframe, duration: number) => {
   if (!still()) el.animate([from, {}], { duration, easing: 'ease' })
@@ -15,19 +17,48 @@ export function appearDialog(overlay: HTMLElement, content = overlay.firstElemen
 // a place, and gets where it comes from (`setKeyframes`: no layout) once the places are there: each helper is called before the draw, what it returns right
 // after, and what that returns at the end.
 
-const ends = new Map<() => void, (e: Event) => boolean>()
-const early = (e: Event) => { for (const [end, goesOn] of [...ends]) if (!goesOn(e) && ends.delete(end)) end() }
+type Early = { end(): void; goesOn(e: Event): boolean; moves(): Animation[]; /** The pointer that pressed. */ held?: number }
+const ends = new Set<Early>()
+const endNow = (x: Early) => { if (ends.delete(x)) x.end() }
+/** Still where it was last painted: a pause alone waits for the next frame, and goes on to there. */
+function hold(a: Animation) {
+  const at = a.currentTime
+  a.pause()
+  a.currentTime = at
+}
+/** What a click must reach. Anywhere else, as in code, a press may begin a selection or a drag, which needs all in its place at once. */
+const CONTROL = 'a, button, input, label, select, summary, textarea, [role="button"]'
+/** What is held ends only by the pointer that pressed, or by what has no pointer: a key, a scroll, `click()` (its `pointerId` is below 1). */
+const counts = (x: Early, e: Event) => x.held === undefined || !(e instanceof PointerEvent) || e.pointerId < 1 || e.pointerId === x.held
+const early = (e: Event) => {
+  const presses = e.type === 'pointerdown' && (e as PointerEvent).button === 0 && e.target instanceof Element && e.target.closest(CONTROL)
+  for (const x of [...ends]) {
+    if (!counts(x, e) || x.goesOn(e)) continue
+    if (!presses) endNow(x)
+    // Still under the pointer until it is let go, else the click would find something else there. The click ends it.
+    else for (const a of (x.held = (e as PointerEvent).pointerId, x.moves())) hold(a)
+  }
+}
+const letGo = (e: Event) => { for (const x of [...ends]) if (x.held !== undefined && counts(x, e)) endNow(x) }
+/** The click comes first, if one does. */
+const released = (e: Event) => setTimeout(letGo, 0, e)
 let listens = false
 /** `end` is called when a press, a key, a scroll, another window size, a hidden page or a change of reduced motion comes before the motion is over, save for
- *  what `goesOn` says. The contract: `end` is called once at most, and what this returns must be called when the motion finishes or is cancelled. */
-export function endsEarly(end: () => void, goesOn: (e: Event) => boolean = () => false) {
+ *  what `goesOn` says. A press on a control holds `moves` still, and `end` comes with its click. The contract: `end` is called once at most, and what this
+ *  returns must be called when the motion finishes or is cancelled. */
+export function endsEarly(end: () => void, goesOn: (e: Event) => boolean = () => false, moves: () => Animation[] = () => []) {
   if (!listens) {
     listens = true
     for (const type of ['pointerdown', 'click', 'keydown', 'scroll', 'resize', 'visibilitychange']) addEventListener(type, early, { capture: true, passive: true })
+    for (const type of ['pointerup', 'pointercancel', 'contextmenu']) addEventListener(type, released, true)
+    // Another window took the release: no click comes. `blur` only of the window, as a press takes the focus from what had it.
+    addEventListener('blur', letGo)
+    addEventListener('pointermove', (e) => { if (!e.buttons && e.pointerType !== 'touch') letGo(e) }, { capture: true, passive: true })
     matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', early)
   }
-  ends.set(end, goesOn)
-  return () => void ends.delete(end)
+  const x: Early = { end, goesOn, moves }
+  ends.add(x)
+  return () => void ends.delete(x)
 }
 /** A motion in which nothing can be out of place: only reduced motion ends it. */
 function alone(a: Animation) {
@@ -38,7 +69,7 @@ function alone(a: Animation) {
 /** A picture of what goes away: nobody can press it, and nothing that looks for the living one finds it. */
 export function hiddenCopy(el: HTMLElement, deep = true) {
   const copy = el.cloneNode(deep) as HTMLElement
-  for (const x of [copy, ...copy.querySelectorAll('*')]) for (const { name } of [...x.attributes]) if (/^(id|role|name|for|aria-current|data-(?!md-|alert).*)$/.test(name)) x.removeAttribute(name)
+  for (const x of [copy, ...copy.querySelectorAll('*')]) for (const { name } of [...x.attributes]) if (/^(id|role|name|for|aria-current|data-(?!md-|(alert|align|side|slot|suggestion)$).*)$/.test(name)) x.removeAttribute(name)
   copy.inert = true
   copy.ariaHidden = 'true'
   return copy
@@ -139,7 +170,7 @@ export function glide(box: HTMLElement, rows: string, nameOf: Glide['nameOf'], b
       const at = e.target as Element
       // Enter from nowhere opens and folds the current row (panel.tsx).
       return e.type === 'pointerdown' || e.type === 'click' ? !!at.closest(by) : e instanceof KeyboardEvent && (e.key === 'Enter' || e.key === ' ') && (at === document.body || !!at.closest(by))
-    })
+    }, () => [...me.moves, ...Array.from(out.values(), ({ move }) => move)])
   }
   return () => {
     if (gliding !== me) return // ended before the draw
@@ -228,6 +259,100 @@ export function slideLine(tab: () => HTMLElement | null) {
   }
 }
 
+// ---- A file folds under its title, or comes out from under it, and the files below slide along: only what is on screen. ----
+
+/** `from`: where on screen the file seemed to end, never below the pane. `top`: of its title. `picture`: of the code that is gone, from `pictureTop` down.
+ *  `off`: of `endsEarly`. `settled`: for what stands on the code by its place on screen, and may have looked for it on the way. */
+type Fold = { s: Section; pane: HTMLElement; top: number; from: number; at?: string; runs: Animation[]; picture?: HTMLElement; pictureTop: number; settled(): void; off?(): void }
+let folding: Fold | undefined
+/** The file whose title or Viewed the person just pressed: no other one slides. */
+let pressed: string | undefined
+export const pressFold = (path: string) => { pressed = path }
+/** Only for the redraw that asks: one that is held back or hidden shows no motion later. */
+export function takePress() {
+  const path = pressed
+  pressed = undefined
+  return path
+}
+
+const rect = (el: Element) => el.getBoundingClientRect()
+const where = ({ s, pane }: Fold, { left, width, bottom } = rect(s.section)) => [left, width, bottom, pane.clientHeight].join()
+/** Everything is at its real place at once. For what measures the code, changes it or scrolls it, before it does. `ifMoved`: only when the file or the
+ *  pane is no longer as it was. */
+export function endFold(ifMoved = false) {
+  if (!folding || (ifMoved && where(folding) === folding.at)) return
+  const { s, runs, picture, settled, off } = folding
+  folding = undefined
+  off?.()
+  for (const run of runs) run.cancel()
+  picture?.remove()
+  s.section.style.removeProperty('position')
+  if (runs.length) settled()
+}
+
+/** Before the redraw that folds or opens this file: it slides once that and what follows it are done, still before the next frame. */
+export function slideFold(s: Section, pane: HTMLElement, settled: () => void) {
+  if (still() || !pane.clientHeight) return
+  const box = rect(s.section), head = rect(s.head)
+  const from = Math.min(rect(pane).top + pane.clientHeight, box.bottom)
+  const picture = s.section.classList.contains('collapsed') || from <= head.bottom ? undefined : codePicture(s, box, head.bottom, from)
+  const next: Fold = folding = { s, pane, top: head.top, from, runs: [], picture, pictureTop: head.bottom, settled }
+  queueMicrotask(() => { if (folding === next) roll(next) })
+}
+
+function roll(x: Fold) {
+  const { s: { section, head }, pane, picture } = x
+  const box = rect(section), { top } = rect(pane), view = top + pane.clientHeight
+  const to = Math.min(view, box.bottom)
+  x.at = where(x, box)
+  // The title went elsewhere: the page moved, and nothing here is where it was.
+  if (Math.abs(rect(head).top - x.top) > 1) return endFold()
+  // All is read before anything moves: each look after a change would lay out every file again.
+  const below: Element[] = []
+  let last = box.bottom
+  for (let el = section.nextElementSibling; el; el = el.nextElementSibling) {
+    const at = rect(el)
+    if (at.top - box.bottom + Math.min(x.from, to) >= view) break
+    below.push(el)
+    last = Math.max(last, at.bottom, at.top + el.scrollHeight) // what stands out of a file counts too
+  }
+  // Past its end the diff would get longer for a moment, to be scrolled into and cut again: there the files, and the picture, come from as far as it reaches.
+  const from = Math.min(x.from, box.bottom + top + pane.scrollHeight - pane.scrollTop - last)
+  // The last bit of a long way looks like a twitch.
+  if (Math.abs(from - to) <= Math.abs(x.from - to) / 5) return endFold()
+  if (picture) {
+    section.style.position = 'relative'
+    // Without the 2px it may paint below itself: they count as its length.
+    Object.assign(picture.style, { top: `${x.pictureTop - box.top}px`, height: `${from - x.pictureTop - 2}px` })
+    section.append(picture)
+  }
+  const bottom = picture ? from - 2 : box.bottom
+  const move = (el: Element, at: (edge: number) => Keyframe) => x.runs.push(el.animate([at(from), at(to)], { duration: 150, easing: 'ease' }))
+  // Outlines stand up to 2px outside.
+  move(picture ?? section, (edge) => ({ clipPath: `inset(-2px -2px ${bottom - edge - 2}px)` }))
+  for (const el of below) move(el, (edge) => ({ translate: `0 ${edge - box.bottom}px` }))
+  x.runs[0]!.onfinish = () => endFold()
+  // The scroll of the press itself is told a frame later, with the file still in its place.
+  x.off = endsEarly(endFold, (e) => e.type === 'scroll' && where(x) === x.at, () => x.runs)
+}
+
+/** What shows from `top` to `bottom` now. Monaco draws only what is on screen, so a long file costs no more than a short one. */
+function codePicture({ section, head }: Section, { left, width }: DOMRect, top: number, bottom: number) {
+  const picture = document.createElement('div')
+  picture.className = 'fold-picture'
+  picture.style.width = `${width}px`
+  for (const part of section.children) {
+    if (part === head) continue
+    const box = rect(part)
+    // A page in a frame would load again.
+    if (!box.height || box.top >= bottom || box.bottom <= top || part.querySelector('iframe')) continue
+    const copy = hiddenCopy(part as HTMLElement)
+    Object.assign(copy.style, { position: 'absolute', margin: '0', left: `${box.left - left}px`, top: `${box.top - top}px`, width: `${box.width}px`, height: `${box.height}px` })
+    picture.append(copy)
+  }
+  return picture
+}
+
 /** Capture code before the swap, then fade it within the finished file's edges. */
 export function coverFade(from: HTMLElement, into: HTMLElement) {
   if (still()) return
@@ -259,7 +384,7 @@ export function coverFade(from: HTMLElement, into: HTMLElement) {
       copy.remove()
     }
     const scrollTop = diff.scrollTop
-    const off = endsEarly(finish, (e) => e.type === 'scroll' && (e.target !== diff || diff.scrollTop === scrollTop))
+    const off = endsEarly(finish, (e) => e.type === 'scroll' && (e.target !== diff || diff.scrollTop === scrollTop), () => [out, enter])
     addEventListener('wheel', finish, { capture: true, signal: input.signal })
     void out.finished.then(finish, finish)
   }
@@ -325,7 +450,7 @@ export function prepareCardOpen(chip: HTMLElement, title?: Element | null) {
       for (const animation of animations) animation.cancel()
       layer.remove()
     }
-    const off = endsEarly(finish)
+    const off = endsEarly(finish, undefined, () => animations)
     endCard = finish
     void animations[0]!.finished.then(finish, finish)
   }

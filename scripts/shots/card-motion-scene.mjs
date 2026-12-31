@@ -95,6 +95,27 @@ export async function scene({ ev, cdp, click, key, sleep, OUT }, thread) {
     await key('Tab', 'Tab')
     assert.equal(await ev(`!${copy} && !!${q(card)}`), true, 'another key ends the visual motion without closing the card')
 
+    await reset()
+    await ev('window.__cardAnimations.length = 0')
+    await trigger()
+    await wait(copy)
+    await step(75)
+    const [x, y] = await wait(`(() => {
+      for (const button of ${q(card)}.querySelectorAll('button:enabled')) {
+        const b = button.getBoundingClientRect(), x = b.left + b.width / 2, y = b.top + b.height / 2
+        if (!button.contains(document.elementFromPoint(x, y))) continue
+        button.addEventListener('click', (e) => { e.stopPropagation(); window.__cardPress = e.isTrusted }, { once: true })
+        return [x, y]
+      }
+    })()`)
+    await ev('window.__cardAnimations.forEach(a => { a.playbackRate = 0.05; a.play() })')
+    const mouse = (type) => cdp('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 })
+    await mouse('mousePressed')
+    await sleep(60)
+    assert.equal(await ev(`!!${copy} && window.__cardAnimations.every(a => a.playState === 'paused')`), true, 'a press on a button in the growing card holds the motion still')
+    await mouse('mouseReleased')
+    await wait(`window.__cardPress && !${copy}`)
+
     if (!thread) {
       const path = 'src/api/retry.ts'
       const near = '#card-near', above = '#card-above', below = '#card-below'
