@@ -117,12 +117,44 @@ if (behaviorScenario === 'decided') {
 const lineEnd = behaviorScenario?.startsWith('line-end')
 const longBehavior = "  if (code === 'TEN') return Math.max(MINIMUM_TOTAL_FOR_THE_ORDER, total - 10)"
 const longRemovedBehavior = "    sum += item.price * item.qty // The old calculation also took negative quantities into the subtotal before applying the tax, the discounts, and the receipt rounding."
-if (behaviorScenario === 'column' || behaviorScenario?.startsWith('title') || lineEnd) {
+if ((['column', 'long-delete'].includes(behaviorScenario) || behaviorScenario?.startsWith('range')) || behaviorScenario?.startsWith('title') || lineEnd) {
   const doc = JSON.parse(text)
   const { hunks } = doc.files.find((f) => f.path === 'src/cart.ts')
   hunks.splice(0, 1, { header: '@@ -1,10 +1,7 @@', lines: hunks[0].lines.slice(0, 13) }, { header: '@@ -11,6 +8,7 @@', lines: hunks[0].lines.slice(13) })
+  // Wrapped, the new side is the higher one, though the old side's code goes on for more lines.
+  if (behaviorScenario === 'range-wrap') {
+    const words = (n) => ` // ${Array.from({ length: n }, (_, i) => `part${i}`).join(' ')}`
+    hunks[0].lines.find((l) => l.newNo === 4).text += words(60)
+    if (q.get('mode') === 'unified') hunks[0].lines.find((l) => l.oldNo === 7).text += words(50)
+  }
+  // The end of its code changes only its indentation, and folds to one row but for the three lines beside a real change.
+  if (behaviorScenario === 'range-folded') {
+    const body = ['if (sum < 0) {', '  warn(sum)', '  log(sum)', '  sum = 0', '}', 'finish(sum)', 'close(sum)']
+    const lines = (type, texts, no) => texts.map((text, i) => ({ type, [type === 'del' ? 'oldNo' : 'newNo']: no + i, text }))
+    hunks[0] = { header: '@@ -1,13 +1,10 @@', lines: [{ type: 'ctx', oldNo: 1, newNo: 1, text: 'export function pay(sum: number) {' },
+      ...lines('del', ['  // Send it.', '  let tries = 1', '  retry(tries)', '  send(1)', ...body.map((x) => `  ${x}`)], 2), ...lines('add', ['  send(2)', ...body.map((x) => `      ${x}`)], 2), { type: 'ctx', oldNo: 13, newNo: 10, text: '}' }] }
+    hunks[1].header = '@@ -14,6 +11,7 @@'
+    for (const l of hunks[1].lines) for (const no of ['oldNo', 'newNo']) if (l[no]) l[no] += 3
+  }
   if (lineEnd) hunks[1].lines.find((l) => l.newNo === 10).text = longBehavior
-  if (behaviorScenario === 'line-end-delete') hunks[0].lines.find((l) => l.oldNo === 6).text = longRemovedBehavior
+  if (behaviorScenario?.startsWith('line-end-delete')) hunks[0].lines.find((l) => l.oldNo === 6).text = longRemovedBehavior
+  if (['line-end-delete-scroll', 'line-end-delete-end', 'long-delete'].includes(behaviorScenario)) {
+    // More deleted lines below it than the file's sticky head covers. `end`: they go on to the end of the last file.
+    const end = behaviorScenario === 'line-end-delete-end', more = end || behaviorScenario === 'long-delete' ? 60 : 6
+    const { lines } = hunks[0], at = lines.findIndex((l) => l.oldNo === 6) + 1
+    for (const l of hunks.flatMap((h) => h.lines)) if (l.oldNo > 6) l.oldNo += more
+    lines.splice(at, 0, ...Array.from({ length: more }, (_, i) => ({ type: 'del', oldNo: 7 + i, text: `    count += ${i}` })))
+    // Wrapped, one of them is higher than the screen.
+    if (!end && q.get('wrap') === 'on') lines[at + 1].text = '// ' + Array.from({ length: 400 }, (_, i) => `part${i}`).join(' ')
+    hunks[0].header = `@@ -1,${10 + more} +1,7 @@`
+    hunks[1].header = `@@ -${11 + more},6 +8,7 @@`
+    if (end) {
+      hunks[0].lines = [...lines.slice(0, at), ...lines.filter((l) => l.type === 'add'), ...lines.slice(at, at + more)].sort((a, b) => (a.type === 'add') - (b.type === 'add'))
+      hunks[0].header = `@@ -1,${6 + more} +1,5 @@`
+      hunks.length = 1
+      doc.files = doc.files.filter((f) => f.path === 'src/cart.ts')
+    }
+  }
   if (doc.findings.length) {
     hunks[1].header = '@@ -11,6 +8,6 @@'
     hunks[1].lines = hunks[1].lines.filter((l) => l.newNo !== 11).map((l) => (l.newNo > 11 ? { ...l, newNo: l.newNo - 1 } : l))
@@ -247,7 +279,7 @@ const handlers = {
       { hunk: 'src/cart.ts#0', basis: '  return invented', text: 'Invalid quote' }
     ]
     // A note on the finding's own new line is not shown, so the note that shares its row is the old side's (old 13, new 10).
-    if (behaviorScenario === 'column' || behaviorScenario?.startsWith('title')) checks.splice(0, 2, ...hasFinding ? [
+    if ((['column', 'long-delete'].includes(behaviorScenario) || behaviorScenario?.startsWith('range')) || behaviorScenario?.startsWith('title')) checks.splice(0, 2, ...hasFinding ? [
       { hunk: 'src/cart.ts#1', basis: "  if (code === 'TEN') return total - 10", text: 'The TEN discount could go negative before, but now stops at zero.', ...ten },
       { hunk: 'src/cart.ts#0', basis: '  // Quantities below zero count as zero.', text: 'Negative quantities used to lower the subtotal, but now count as zero.', ...quantity }
     ] : [
@@ -262,9 +294,17 @@ const handlers = {
     })
     if (lineEnd) checks.splice(0, checks.length,
       { hunk: 'src/cart.ts#1', basis: longBehavior, text: eng ? 'Totals stop at the minimum.' : '할인한 금액이 최솟값에서 멈춰요.', ...ten },
-      behaviorScenario === 'line-end-delete'
+      behaviorScenario?.startsWith('line-end-delete')
         ? { hunk: 'src/cart.ts#0', basis: longRemovedBehavior, text: eng ? 'Negative quantities lowered the subtotal.' : '음수 수량이 소계를 낮췄어요.', ...quantity }
         : { hunk: 'src/cart.ts#0', basis: '  // Quantities below zero count as zero.', text: eng ? 'Negative quantities now count as zero.' : '음수 수량을 0으로 계산해요.', ...quantity })
+    // Its code: old 4-8 and new 4-5, cited in the middle. The other one's new lines are not in its hunk, so that range is left out.
+    if (behaviorScenario?.startsWith('range')) {
+      Object.assign(checks[0], { old: [4, 8], now: [4, 5] })
+      checks[1] = { hunk: 'src/cart.ts#1', basis: "  if (code === 'TEN') return total - 10", text: 'The TEN discount could go negative before, but now stops at zero.', ...ten, old: [13, 13], now: [90, 91] }
+      // The new side's code ends lower: past unchanged code, and past the rows that the old side does not have. The second one's lines have a comment too.
+      if (behaviorScenario === 'range-lower') [checks[0].now, checks[1].now] = [[4, 7], [10, 11]]
+      if (behaviorScenario === 'range-folded') Object.assign(checks[0], { basis: '  send(1)', old: [5, 12], now: [2, 9] })
+    }
     if (behaviorScenario === 'ask-twins') checks[1] = { ...checks[0], hunk: 'src/cart.ts#1' }
     const identity = JSON.stringify([url, head, hunks.map(({ hunk, header, lines }) => [hunk, header, lines])])
     const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(identity))
@@ -404,6 +444,7 @@ if (q.get('gh')) {
     window.__flowRefs = { headSha, baseSha: mergeBase, mergeBase }
   }
   const { head } = await import('./gh-stub.js?' + Date.now())
+  if (behaviorScenario === 'range-wrap') Object.assign(window.__gh.threads().find((x) => x.path === 'src/cart.ts' && x.line), q.get('mode') === 'unified' && { line: 7, startLine: null, diffSide: 'LEFT', startDiffSide: null })
   if (q.get('order') === 'head') window.__gh.viewed['src/types/quote.ts'] = 'VIEWED'
   // A checkout review whose diff is the PR's: pinned to its head.
   const r = JSON.parse(text)

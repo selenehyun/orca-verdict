@@ -1,5 +1,6 @@
 // What the finding cards (finding-card.tsx) keep: their height, what is unfolded, the clocks of their questions; the hand-off to an agent
 // (다시 리뷰 요청, the header's status; its dialog is finish.tsx); and the editor's keys.
+import { closeWorkspaceToast } from './bar'
 import { type Finding, type HandoffResult, parseReview, type Review, serializeReview } from '../src/format'
 import { CHOICES, walkStops } from '../src/explain'
 import { ASK_AGAIN_MS, canAskAgain, needsDecision, newSend, resend, roundDone, roundState, sendBlocked, submissionKey, workOwed } from '../src/decisions'
@@ -555,8 +556,13 @@ export function bindKeys() {
     } else if (e.key === 'Escape' && kind === 'none' && !typing && (leaveCard() || closeHistory())) { /* as Esc in it does */
     } else if (e.key === 'Escape') {
       if (kind === 'none' && !selected.size) {
-        const asking = document.querySelector<HTMLButtonElement>('.changed-behavior-box.asking [aria-expanded]')
-        if (typing || !(asking ? (asking.click(), true) : closeBehavior())) return
+        const asking = document.querySelector<HTMLButtonElement>('.behavior-lines.asking [aria-expanded]')
+        if (typing) return
+        if (asking) asking.click()
+        else if (!closeBehavior()) {
+          // Leave Escape to the cursor's open selection controls or Monaco's Find widget.
+          if (cursor?.guideBlocked() || document.querySelector('.ac-ask:not([hidden])') || t.closest('.find-widget') || !closeWorkspaceToast()) return
+        }
       } else once(kind === 'none' ? clearSelected : cancel)
     } else if (modKey(e) && e.key === 'Enter') {
       if (kind === 'finish' && !t.closest('.summary')) return

@@ -8,7 +8,7 @@ import { openedFile } from './gaps'
 import { hasBehaviorRow, syntaxLanguage } from './diff'
 import type { AgentChoice, AgentModel, AgentPicker, ChangeDelivery, ChangeStep, ChangeTarget, GhQuestion as Asked, GhSending, GhTurn as Turn, GhView } from '../src/protocol'
 import { MCP_NAME } from '../src/build.mjs'
-import { anchorLine, ASKS_DESK, carryReview, changedFiles, codeLink, diffKey, diffSource, editSpan, replyRequest, samePr, showsAnchor, commentTime, conversationOf, fitted, hunkTail, lineNow, usedPaths, whichPrs, carryAnchor, carryReturnLine, diffAt, diffDiffers, findingDraft, isOwn, joinThreads, jsonSize, sideText, hunkView, oldAnchor, parsePrInput, placeThread, rangeEnds, threadLines, unsentComments, type GhComment, type GhLoad, type GhThread, type LineAnchor, type Placement, type DiffSide, type PostsFailed, type LostMerge, type MergeInfo, type MergeMethod, type PrChoice, type ThreadState, type ViewedState, withSaved, isAsk } from '../src/gh-model'
+import { anchorLine, ASKS_DESK, carryReview, changedFiles, codeLink, diffKey, diffSource, editSpan, replyRequest, samePr, showsAnchor, commentTime, conversationOf, fitted, hunkTail, lineNow, usedPaths, whichPrs, carryAnchor, carryReturnLine, diffAt, diffDiffers, findingDraft, isOwn, joinThreads, jsonSize, sideText, hunkView, oldAnchor, parsePrInput, placeThread, rangeEnds, shownEnds, threadLines, unsentComments, type GhComment, type GhLoad, type GhThread, type LineAnchor, type Placement, type DiffSide, type PostsFailed, type LostMerge, type MergeInfo, type MergeMethod, type PrChoice, type ThreadState, type ViewedState, withSaved, isAsk } from '../src/gh-model'
 import { stackScope, type PrStack, type StackMergeResult, type StackOffer } from '../src/gh-model'
 import type { Applied, Mutation } from '../src/github'
 import { routeMode, answerPlaces as blockPlaces, answerRefs, citationPlace, type CitationOrigin, type CitationPlace, citationRevision, diagramRefs, mermaidSourceRefs } from '../src/explain'
@@ -36,6 +36,7 @@ import { onFrame, frameRequest, answered, ofTab, pendingActions, type Pending, s
 import { promptPath } from '../src/pr-digest'
 import { rangeCode, selectionBase, selectionHead, type Quote } from '../src/cursor/interact'
 import { hunkDiff } from '../src/cursor/pr-signals'
+import type { SideLine } from '../src/diff-model'
 import { keyLabel, modKey } from '../src/cursor/geometry'
 import { answerAgentId, type AnswerAgentId, type ExplainRequest, fileStatus, type Finding, type GithubSource, isRepoPath, parseExplain, parseReview, readHead, unread, type Review, type ReviewFile, serializeReview, type Step, textTag, welcomeWorkspace, type SelectionExplanation, type SelectionRange } from '../src/format'
 
@@ -43,7 +44,7 @@ import { answerAgentId, type AnswerAgentId, type ExplainRequest, fileStatus, typ
 export { active, askBoxes, avatarEl, busy, cards, checkoutFailure, choose, desk, draftOf, fullTime, ghMark, hasCheckout, host, hover, lineLabel, load, loadSource, r, remote, reveal, showBox, stateLabel, takesMore, threadContext, write }
 /** The same for questions.tsx. */
 export { askContext, askTitle, askTurn, asksHere, behaviorContext, behaviorTitle, canComment, changeCards, changeState, type Composer, composerKey, displayAgent, drop, dropSent, earlier, EARLIER_ROOM, fileDiff, isAsking, keepView, loadHere, moreId, nextOrder, noteId, placeOf, prepareChange, putBack, replyAsk, saidIn, session, sessionReady, showDelivery, startAsk, turnSources, unplace }
-export type BehaviorPlace = { path: string; line: number; side: 'old' | 'new'; text: string; before: string; after: string; open: boolean }
+export type BehaviorPlace = { path: string; line: number; side: 'old' | 'new'; text: string; before: string; after: string; old?: [number, number]; now?: [number, number]; open: boolean }
 export type HubHost = {
   review(): Review | undefined
   where(): { workspacePath?: string }
@@ -58,6 +59,7 @@ export type HubHost = {
   viewedRefused(path: string, viewed: boolean): void
   afterText(draw: () => void): void
   flash(text: string): void
+  toast(text: string): void
   /** The person pressed 새로고침. */
   refreshing(): void
   /** 새로고침 swapped the review onto the PR head's diff in place; `changed`: files whose diff changed. */
@@ -183,7 +185,7 @@ export function copyText(text: string) {
   // On the window first: the cursor's listener takes a copy for reading the selected words.
   const put = (e: ClipboardEvent) => (e.clipboardData!.setData('text/plain', text), e.preventDefault(), e.stopPropagation())
   addEventListener('copy', put, true)
-  if (document.execCommand('copy')) host.flash(t('gh.copied'))
+  if (document.execCommand('copy')) host.toast(t('gh.copied'))
   removeEventListener('copy', put, true)
 }
 
@@ -1561,8 +1563,8 @@ async function freshenOnce(here: () => boolean): Promise<boolean> {
       if (lost || !next || !fits) {
         await release() // Opening another file can unmount this frame and never replaces its review.
         if (closed || !same()) return false
-        const apart = await tab('gh.openPr', { url: fresh.github!.url }, LONG).catch(late)
-        return !!apart && (host.flash(t('gh.refreshedApart')), true)
+        const apart = await tab('gh.openPr', { url: fresh.github!.url, newRound: true }, LONG).catch(late)
+        return !!apart && (host.toast(t('gh.refreshedApart')), true)
       }
       freshened = nextDiff // before adopted runs: this swap is not another tab's
       carry = load?.key
@@ -1571,7 +1573,7 @@ async function freshenOnce(here: () => boolean): Promise<boolean> {
       sync(next)
       carry = undefined // no read when only the base moved
       const list = changed.slice(0, 5).join(', ') + (changed.length > 5 ? ` … +${changed.length - 5}` : '')
-      host.flash(changed.length ? t('gh.refreshed', { n: changed.length, list }) : t('gh.refreshedSame'))
+      host.toast(changed.length ? t('gh.refreshed', { n: changed.length, list }) : t('gh.refreshedSame'))
       return true
     } finally {
       if (hold) removeEventListener('pagehide', close)
@@ -1903,7 +1905,7 @@ async function send(from: Desk, m: Mutation, draftKey?: string, done?: () => voi
     }
     if (m.op === 'submit' && !keepVerdict) from.submitEvent = 'COMMENT'
     if (m.op === 'submit') host.submitted?.(theirs)
-    if (out.reconciled) host.flash(t('gh.reconciled'))
+    if (out.reconciled) host.toast(t('gh.reconciled'))
     if (from === desk) host.afterText(keepBox)
     if (!put(out, saw)) await refresh(false)
     if (from === desk && m.op === 'thread' && !saw.pending && out.pendingId && loadHere()?.pr.pending?.count) host.pendingStarted?.()
@@ -1934,7 +1936,7 @@ async function send(from: Desk, m: Mutation, draftKey?: string, done?: () => voi
       // Nothing else is said of it before GitHub is read again: it may have gone through after all.
       if (from === desk) await refresh(false)
       await mergeReading
-      if (merged()) host.flash(t('gh.reconciled'))
+      if (merged()) host.toast(t('gh.reconciled'))
       if (lost) return
       if (merged()) {
         from.merging = from.inflight = undefined
@@ -2290,12 +2292,31 @@ export function writtenOn(x: GhThread, whole: boolean) {
  *  under the pointer or focus (else the one picked in the list) is drawn strong through a class rule, so
  *  hovering a card never re-renders. */
 const markClass = (id: string) => `ghr-${id.replace(/[^\w-]/g, '_')}`
-function marks(file: ReviewFile): { cls: string; original: number[]; modified: number[] }[] {
-  const out = active() ? threads.filter((x) => x.path === file.path && placementOf(x).kind === 'line').map((x) => ({ cls: markClass(x.id), ...threadLines(shownFile(file), x) })) : []
+function marks(file: ReviewFile): { cls: string; edge?: boolean; original: number[]; modified: number[] }[] {
+  const out = commentMarks(file)
+  // The code a changed behavior is about: the bar alone, seen while it is open or its name is pointed at (markBehaviors).
+  for (const p of host.behaviors()) if (p.path === file.path) for (const bar of Object.values(behaviorCode(file, p))) if (bar)
+    out.push({ cls: `${markClass(behaviorId(p))}${bar.aside ? ' aside' : ''}`, edge: true, original: bar.original, modified: bar.modified })
+  return out
+}
+function commentMarks(file: ReviewFile) {
+  const out: ReturnType<typeof marks> = active() ? threads.filter((x) => x.path === file.path && placementOf(x).kind === 'line').map((x) => ({ cls: markClass(x.id), ...threadLines(shownFile(file), x) })) : []
   // The box's own lines stay marked (strong) while it is open.
   const a = desk.composer?.path === file.path ? desk.composer.anchor : undefined
   if (a) out.push({ cls: 'ghr-composer', ...threadLines(shownFile(file), { line: a.line, diffSide: a.side, startLine: a.startLine ?? null, startDiffSide: a.startSide ?? null } as GhThread) })
   return out
+}
+/** What is on screen of the code a changed behavior is about: its lines on each side, where its bar is, and whether that stands beside a comment's (`aside`). */
+function behaviorCode(file: ReviewFile, p: BehaviorPlace) {
+  const comments = commentMarks(file)
+  const read = (side: DiffSide, all?: [number, number]) => {
+    const range = all && shownEnds(shownFile(file), side, all)
+    if (!range) return
+    const lines = threadLines(shownFile(file), { line: range[1], diffSide: side, startLine: range[0], startDiffSide: side } as GhThread)
+    const original = side === 'LEFT' ? lines.original : [], modified = original.length ? [] : lines.modified
+    return { range, original, modified, aside: comments.some((m) => m.original.some((n) => original.includes(n)) || m.modified.some((n) => modified.includes(n))) }
+  }
+  return { old: read('LEFT', p.old), now: read('RIGHT', p.now) }
 }
 let hovered: string | undefined
 export let picked: string | undefined
@@ -2311,6 +2332,16 @@ function hover(id: string | undefined) {
   hovered = id
   const hot = hovered ?? picked
   hotStyle.textContent = hot ? `.host .monaco-editor .gh-range.${markClass(hot)} { --gh-k: 1; }` : ''
+}
+
+const behaviorStyle = document.head.appendChild(document.createElement('style'))
+/** The bars of the changed behaviors: strong for the open one, faint for one whose name has the pointer or the keyboard. */
+export function markBehaviors() {
+  const css = host.behaviors().map((p) => {
+    const id = behaviorId(p), bar = `.monaco-editor .${markClass(id)}`, name = [id, `under:${id}`].map((x) => `[data-anchor="${CSS.escape(x)}"]:is(:hover, :focus-visible)`)
+    return p.open ? `.host ${bar} { --gh-k: 1; }` : `.host:has(${name}) ${bar} { --gh-k: 0; }`
+  }).join('\n')
+  if (behaviorStyle.textContent !== css) behaviorStyle.textContent = css
 }
 
 /** A card's follow-up box in `askOpen`, beside the threads' and behaviors' own. */
@@ -2525,23 +2556,36 @@ function findingComment(f: Finding): (() => void) | undefined {
 }
 
 /** Line threads and the composer as cards under their line (afterLine is a modified-model line).
- *  `own`: the box being written stays under its last line in split too (a card moves to the change end). */
+ *  `own`: the box being written stays under its last line in split too (a card moves to the change end).
+ *  `other`: in split it goes under this line instead where that one is lower. */
 function zones(file: ReviewFile, split: boolean) {
-  const out: { afterLine: number; fromLine: number; oldLine?: number; own?: boolean; afterDeleted?: boolean; node: ReactElement }[] = []
-  const place = (a: LineAnchor, node: ReactElement, afterDeleted?: boolean) => {
+  const out: { afterLine: number; fromLine: number; oldLine?: number; own?: boolean; afterDeleted?: boolean; other?: SideLine; node: ReactElement }[] = []
+  const place = (a: LineAnchor, node: ReactElement, afterDeleted?: boolean, other?: LineAnchor) => {
     const at = anchorLine(shownFile(file), a.side, a.line)
     const oldLine = oldAnchor(shownFile(file), a.side, a.line)
-    if (at) out.push({ afterLine: at, fromLine: at, ...(oldLine ? { oldLine } : {}), own: true, afterDeleted, node })
+    const otherOld = other && oldAnchor(shownFile(file), other.side, other.line), otherLine = otherOld ?? (other && anchorLine(shownFile(file), other.side, other.line))
+    if (at) out.push({ afterLine: at, fromLine: at, ...(oldLine ? { oldLine } : {}), own: true, afterDeleted, ...(otherLine ? { other: { side: otherOld ? 'old' : 'new', line: otherLine } } : {}), node })
   }
   // A card without lines sits under the file's header (looseAsks).
   const mine = cards().filter((x) => x.path === file.path && !x.thread && x.anchor)
-  // Above the threads of its line, a note and then its card in the same place.
-  for (const p of host.behaviors()) if (p.open && p.path === file.path && !mine.some((a) => a.behavior && noteId({ ...a, text: a.behavior }) === behaviorId(p))) place({ line: p.line, side: p.side === 'old' ? 'LEFT' : 'RIGHT' }, behaviorNote(p))
-  for (const p of host.behaviors()) if (!p.open && p.path === file.path && hasBehaviorRow(p)) {
-    const afterDeleted = !split && p.side === 'old' && fileStatus(file) !== 'deleted'
-    place({ line: p.line, side: p.side === 'old' ? 'LEFT' : 'RIGHT' }, behaviorRow(p, afterDeleted), afterDeleted)
+  // An opened one stands under the last line on screen that it is about, on its own side; in split, below the other side's too.
+  const under = (p: BehaviorPlace, { old, now }: ReturnType<typeof behaviorCode>): [LineAnchor, LineAnchor | undefined] => {
+    const [left, right] = [old && { line: old.range[1], side: 'LEFT' as const }, now && { line: now.range[1], side: 'RIGHT' as const }]
+    return p.side === 'old' ? [left ?? { line: p.line, side: 'LEFT' }, right] : [right ?? { line: p.line, side: 'RIGHT' }, left]
   }
-  for (const a of mine) if (a.behavior) place(a.anchor!, askedCard(a))
+  // Above the threads of its line, a note and then its card in the same place.
+  for (const open of [true, false]) for (const p of host.behaviors()) {
+    if (p.open !== open || p.path !== file.path || !(open ? !mine.some((a) => a.behavior && noteId({ ...a, text: a.behavior }) === behaviorId(p)) : hasBehaviorRow(p))) continue
+    const code = behaviorCode(file, p)
+    const [at, other] = open ? under(p, code) : [{ line: p.line, side: p.side === 'old' ? 'LEFT' as const : 'RIGHT' as const }]
+    const afterDeleted = !split && p.side === 'old' && fileStatus(file) !== 'deleted' && file.hunks!.some((x) => x.lines.some((l) => l.type === 'del' && l.oldNo === at.line))
+    place(at, open ? behaviorNote(p, split, afterDeleted, code) : behaviorRow(p, afterDeleted), afterDeleted, other)
+  }
+  for (const a of mine) if (a.behavior) {
+    const p = host.behaviors().find((p) => p.path === a.path && noteId({ ...a, text: a.behavior! }) === behaviorId(p))
+    const [at, other] = p ? under(p, behaviorCode(file, p)) : [a.anchor!]
+    place(at, askedCard(a), false, other)
+  }
   for (const x of active() ? threads.filter((y) => y.path === file.path) : []) {
     const p = placementOf(x)
     if (p.kind === 'line') out.push({ afterLine: p.afterLine, fromLine: p.fromLine, oldLine: p.oldLine, node: threadCard(x) })
@@ -2675,7 +2719,7 @@ export function awayLine(later?: Set<string>) {
     title: t('gh.away', { n: list.length }), open, toggle: () => ((awayOpen = !open), host.render()),
     texts: list.map(({ on, key, text, what }) => ({
       id: `${on.scope}:${key}`, whose: whose(on), what, text, off: !!busy && on.inflight?.key === key,
-      copy: (box: HTMLTextAreaElement) => (box.select(), document.execCommand('copy') && host.flash(t('gh.copied'))),
+      copy: (box: HTMLTextAreaElement) => (box.select(), document.execCommand('copy') && host.toast(t('gh.copied'))),
       discard() {
         on.drafts.delete(key)
         if (key === 'submit') Object.assign(on, { submitEvent: 'COMMENT', submitOpen: false })
@@ -2766,7 +2810,7 @@ function toggleViewed(path: string, checked = viewed[path] !== 'VIEWED') {
         })
         write.confirmed = value
         write.verify = true
-        if (result.reconciled) host.flash(t('gh.reconciled'))
+        if (result.reconciled) host.toast(t('gh.reconciled'))
       } while (current() && write.desired !== write.confirmed)
     } catch (e) {
       const message = why(e)
@@ -3248,7 +3292,7 @@ async function pickUp(ask: GhSending) {
   at.sending = at.sending.filter((x) => x.id !== ask.id)
   if (out) {
     if (card && turn) landed(card, turn, out)
-    else if (at === desk) host.flash(t('agent.sentTerminal', { agent: out.agent }))
+    else if (at === desk) host.toast(t('agent.sentTerminal', { agent: out.agent }))
     if (!ask.box && draftOf(ask.key, at) === ask.text) {
       dropSent(ask.key, at)
       if (at.composer && composerKey(at.composer) === ask.key) at.composer = undefined
@@ -4074,7 +4118,7 @@ async function askAgent(question: string, context: string, about: AboutFinding |
     looks++
     lookedFor = prOf(r()!) // its agent is known: nothing waits for the lookup any more
     session = { ...session, error: undefined, workspace: out.workspace, agent: { terminalId: out.terminalId, agent: out.agent, state: out.queued ? 'working' : (session.agent?.state ?? 'working') } }
-    if (!replyId) host.flash(finding ? t('agent.sentCard', { agent: out.agent }) : t('agent.sentTerminal', { agent: out.agent }))
+    if (!replyId) host.toast(finding ? t('agent.sentCard', { agent: out.agent }) : t('agent.sentTerminal', { agent: out.agent }))
     host.render()
     return out
   } catch (e) {

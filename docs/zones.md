@@ -19,7 +19,7 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 | For 1.5 s an opening keeps its finding in view while heights settle. Input that scrolls the diff ends that. | `settle`, `scrollsDiff`, `endRestore` | `settling` |
 | A popup keeps its scroll. | `keepPopupScroll` | `popup` |
 | Behind a modal dialog nothing takes the focus or the pointer. | `coverPage` | `finish-dialog`, `gh merge` |
-| Exactly one box has the current outline (`data-now`); its row has `aria-current`. | `nowBox`, `showNow` | `remark-keys`, `changed-behavior` |
+| Exactly one box has the current outline (`data-now`); its row has `aria-current`. An opened changed behavior is a line of the diff: its row is current, and no box has the outline. | `nowBox`, `showNow` | `remark-keys`, `changed-behavior` |
 | New text of a `data-say` element is spoken once, in the `role=status` line, and stays there for up to 10 s. A newer line of the same kind takes its place at once; an answer that arrived never gives way. | `announceDrawn`, `announce` | `disk-recovery`, `welcome` |
 | Letter keys come from one capturing listener on the document, in the order it tests them. A held key decides, sends or toggles once. | `bindKeys` in `editor/cards.ts` | `remark-keys`, `decision-autosave`; `hint-line` for `N`; **no scene** for `⇧K` |
 | The letters below are defaults: people choose the keys of the actions in Orca's settings. None acts before the settings are read. A changed key works at once, no button, title or message shows the old one, and the scroll and the focus stay. | `actionOf`, `keyOf`, `ariaKey` in `src/i18n.ts`; `readKeys` | `keys`, `keys-window` |
@@ -93,7 +93,7 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 - **Keys:** `Enter` in the note dismisses; `1`, `2`, `3` choose the reason; `Esc` closes.
 - **Focus:** **Next unchecked file** keeps the focus over its own press; when it is gone, the finish button gets it.
 - **Kept:** the note's text, caret and draft record.
-- **Said:** its message through `flash` and `announce`, not by the line itself. When all is decided, the line shows the next step and says it (`data-say`), but not while a comment, question or dismiss box is open. What a start still waits for is said once after 400 ms, and again when an agent starts to make the review order from `REVIEW.md` (`startSign` in `github.ts`).
+- **Said:** its status through `flash` and `announce`. Brief results use `toast`. When all is decided, the line shows the next step and says it (`data-say`), but not while a comment, question or dismiss box is open. What a start still waits for is said once after 400 ms, and again when an agent starts to make the review order from `REVIEW.md` (`startSign` in `github.ts`).
 - **State:** reads `review`, `mode`, `draft`, `message`, `briefMessage`, `selected`, `currentId`, `currentLine`, `prefs`, `ledger`, `handoff`, and `loaded`, `prAsked`, `prRead`, `lookedFor` and the review order's `ordering` through `startSign`. Writes `draft` (`setDraft`) and `costOpen`.
 - **Scenes:** `starting`, `order`, `finish-dialog`, `decision-autosave`, `last-decision`, `popup`, `view-settings`, `gh selection-marks`, `bottom-bar`.
 

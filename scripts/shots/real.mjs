@@ -1,6 +1,7 @@
 import { AI, keepUsed, scene as cursorOff, turnedOff } from './cursor-off-scene.mjs'
 import { answer, hostAnswer, REFUSAL_PREFIX, refusedAnswers, requestBody } from './wire.mjs'
 import { PR_FORM_EXT, REVIEW_EXT } from '../../src/build.mjs'
+import { pixels } from './compare.mjs'
 // Harness only: drives the real editor bundle (real Monaco) in headless Chrome with trusted input
 // (CDP Input.dispatchMouseEvent / dispatchKeyEvent, the same path a person's mouse takes), not synthetic DOM events.
 // node scripts/shots/real.mjs [level] [file] [mode] [scene]   (after scripts/shots/build.sh)
@@ -385,8 +386,9 @@ process.on('uncaughtException', async (error) => {
   // The scene goes on during the screenshot: its own process.exit(0) must not make this run pass.
   process.on('exit', () => { process.exitCode = 1 })
   console.error(error)
-  setTimeout(() => process.exit(1), 5_000)
-  const shot = await cdp('Page.captureScreenshot')
+  // A recorded capture can take longer to settle. Let its CDP deadline apply so it releases the page before the final record.
+  if (!process.env.TRACE) setTimeout(() => process.exit(1), 5_000)
+  const shot = await cdp('Page.captureScreenshot').catch(() => undefined)
   if (shot) writeFileSync(join(OUT, 'failure.png'), Buffer.from(shot.data, 'base64'))
   process.exit(1)
 })
@@ -956,7 +958,383 @@ if (process.argv[6] === 'line-tools') await cdp('Page.addScriptToEvaluateOnNewDo
   })
   ready.observe(document, { subtree: true, childList: true })
 }` })
+if (process.argv[5] === 'toast-decisions' && process.argv[6] === 'long') {
+  const seed = JSON.parse(readFileSync(join(here, 'sample' + REVIEW_EXT), 'utf8'))
+  for (const finding of seed.findings) finding.title += ' — 이 제목은 좁은 화면에서도 한 줄에 보이고 마우스를 올리면 끝까지 읽을 수 있어요'
+  await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `sessionStorage.setItem('review-document', ${JSON.stringify(JSON.stringify(seed))})` })
+}
 await cdp('Page.navigate', { url: `${site}/index.html?symbolPackageBeta=${process.argv[6] === 'package-beta' ? '1' : ''}&pickerPr=${process.argv[5] === 'agent-picker-pr' ? process.env.PICKER_PR ?? 'ok' : ''}&part=${process.argv[5] === 'parts' ? process.argv[6] ?? '' : ''}&file=${file}&level=${level}&mode=${mode}&color=${process.env.COLOR ?? 'purple'}&theme=${process.env.THEME ?? 'dark'}&wrap=${process.env.WRAP ?? 'off'}&explainLineHeight=${process.env.EXPLAIN_LINE_HEIGHT ?? ''}&gh=${process.env.GH ?? ''}&rec=${process.env.REC ?? 'sandbox-pr1.rec.json'}&moved=${process.env.MOVED ?? ''}&agent=${process.env.AGENT ?? ''}&locale=${process.argv[5] === 'pr-read-state' ? 'en' : process.env.LOC ?? 'ko'}&director=${process.env.DIRECTOR ?? ""}&avatars=${process.env.AVATARS ?? ''}&many=${process.env.MANY ?? ''}&local=${process.env.LOCAL ?? ''}&real=${process.env.REAL_DIRECTOR ? 1 : ''}&stale=${process.env.STALE ?? ''}&home=${process.env.HOME_WS ?? (['popup', 'finish-dialog'].includes(process.argv[5]) ? '1' : '')}&live=${process.env.LIVE ?? ''}&persist=${process.env.PERSIST ?? (process.argv[5] === 'finding-height' ? 'marks' : process.argv[5] === 'order' ? '1' : '')}&nohunks=${process.env.NOHUNKS ?? ''}&answerBox=${process.env.ANSWER_BOX ?? ""}&answerSelf=${process.env.ANSWER_SELF ?? ""}&selectionSlow=${process.env.SELECTION_SLOW ?? ''}&selection=${limitFixture ? 'limit' : sandbox ? process.env.SELECTION_LIVE ? 'live' : '1' : ''}${limitFixture?.mode === 'behavior' ? '&behavior=on' : process.argv[5] === 'order' ? `&order=${process.argv[6] ?? 'mixed'}` : process.argv[5] === 'changed-behavior' ? `&behavior=${process.argv[6] ?? 'on'}&behaviorDefault=${JSON.parse(readFileSync(join(root, 'orca-plugin.json'), 'utf8')).contributes.settings.find((s) => s.key === 'changedBehavior').default}` : ''}` })
+if (process.argv[5] === 'review-feedback-toasts') {
+  const assert = (await import('node:assert/strict')).default
+  const baseline = process.env.TOAST_BASELINE === '1'
+  const width = Number(process.env.W ?? 1400)
+  const theme = process.env.THEME ?? 'dark'
+  const selector = '.workspace-toast[data-front=true] .workspace-toast-copy'
+  const text = () => ev(`document.querySelector(${JSON.stringify(baseline ? '.bar .msg-line' : selector)})?.textContent ?? ''`)
+  const shot = async (name) => {
+    await sleep(250)
+    writeFileSync(join(OUT, `toast-all-${name}-${theme}-${width}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
+  }
+  const layout = () => ev(`JSON.stringify(['main.diff', '.bar-wrap', '.bar .send'].map(s => {
+    const el = document.querySelector(s), r = el.getBoundingClientRect()
+    return [r.x, r.y, r.width, r.height, el.scrollTop]
+  }))`)
+  await cdp('Emulation.setFocusEmulationEnabled', { enabled: true })
+  await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
+  await sleep(1800)
+  await key('Escape', 'Escape')
+  await key('f', 'KeyF')
+  assert.match(await text(), /집중/)
+  await shot('view')
+  // Record the geometry after the key changes layout, then a notice that does not change the review.
+  if (!baseline) {
+    const before = await layout()
+    await ev('window.toastFocus = document.activeElement; true')
+    const file = `/Users/me/work/sample/.orca/reviews/sample${REVIEW_EXT}`
+    await ev(`{ const n = { file: ${JSON.stringify(file)}, workspace: 'feature-a', expires: Date.now() + 30000 }; const send = () => window.__pon['gh.openedElsewhere'].forEach(f => f(n)); send(); send(); true }`)
+    assert.match(await text(), /feature-a/)
+    assert.equal(await layout(), before)
+    assert.equal(await ev('document.activeElement === window.toastFocus'), true)
+    assert.deepEqual(await ev(`[...document.querySelectorAll('.workspace-toast')].map(e => [e.dataset.front, getComputedStyle(e).animationName])`), [['true', 'none'], ['false', 'none']])
+    assert.equal(await ev("document.querySelectorAll('.question-status [data-kind=workspace]').length"), 1)
+    assert.equal(await ev("document.querySelectorAll('.question-status [data-kind^=toast-]').length"), 1)
+    assert.equal(await ev("document.querySelector('.workspace-toast-stack').getBoundingClientRect().bottom < document.querySelector('.bar-wrap').getBoundingClientRect().top"), true)
+    await shot('stack')
+    await key('Escape', 'Escape')
+    assert.equal(await text(), '', 'one Escape closes the whole stack')
+  }
+  await key('f', 'KeyF')
+  if (!baseline) await key('Escape', 'Escape')
+  await key('a', 'KeyA')
+  assert.match(await text(), /수락/)
+  await shot('decision')
+  const undo = () => baseline ? key('u', 'KeyU') : ev("document.querySelector('.workspace-toast-action button').click(); true")
+  if (!baseline) {
+    assert.equal(await ev("document.querySelector('.bar .msg-line').textContent.includes('수락')"), false)
+    await ev("document.querySelector('[data-anchor=\"bar.send\"]').click(); true")
+    assert.equal(await ev("!!document.querySelector('.summary')"), true)
+    await key('Escape', 'Escape')
+    assert.deepEqual(await ev("[!!document.querySelector('.summary'), !!document.querySelector('.workspace-toast-action button')]"),
+      [false, true], 'Escape closes the dialog before the toast that offers Undo')
+    await sleep(4200)
+    assert.equal(await ev("document.querySelector('.workspace-toast-action button').textContent"), '되돌리기')
+    await ev("Object.defineProperty(document, 'hidden', { configurable: true, value: true }); document.dispatchEvent(new Event('visibilitychange')); true")
+    await sleep(6200)
+    assert.equal(await ev("document.querySelector('.workspace-toast-action button')?.textContent"), '되돌리기', 'the decision toast still offers Undo after the hidden interval')
+    await ev("delete document.hidden; document.dispatchEvent(new Event('visibilitychange')); true")
+  }
+  await undo()
+  if (baseline && (await text()).includes('수락')) {
+    // The keyboard shortcut brings an offscreen finding back into view on the first press.
+    await sleep(500)
+    await undo()
+  }
+  assert.match(await text(), /되돌렸어요/)
+  await shot('undo')
+  console.log('PASS review-feedback-toasts')
+  process.exit(0)
+}
+
+if (process.argv[5] === 'toast-decisions') {
+  const assert = (await import('node:assert/strict')).default
+  const scenario = process.argv[6]
+  const theme = process.env.THEME ?? 'dark'
+  const awaitState = async (expr) => {
+    for (let i = 0; i < 100; i++) {
+      if (await ev(expr)) return
+      await sleep(40)
+    }
+    assert.fail(expr)
+  }
+  const bar = "document.querySelector('.bar .msg-line').textContent"
+  const cards = "[...document.querySelectorAll('.workspace-toast')]"
+  const button = "document.querySelector('.workspace-toast-action button')"
+  const current = "document.querySelector('.row[aria-current=true]')?.dataset.anchor?.slice(4)"
+  const saved = 'JSON.parse(window.__ackBuffer()).findings'
+  const count = () => ev(`${saved}.filter(f => f.decision).length`)
+  const settled = (n) => awaitState(`${saved}.filter(f => f.decision).length === ${n}`)
+  const k = (letter) => key(letter, 'Key' + letter.toUpperCase())
+  const shot = async (name) => writeFileSync(join(OUT, name + '.png'), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
+  await cdp('Emulation.setFocusEmulationEnabled', { enabled: true })
+  await sleep(1800)
+  await key('Escape', 'Escape')
+  const before = await count()
+  const first = await ev(current)
+  assert.ok(first)
+
+  if (scenario === 'error') {
+    await ev("window.__handlers['review.openFile'] = async () => { throw new Error('no such file') }; true")
+    await k('o')
+    await awaitState(`${bar}.includes('no such file')`)
+    await k('a')
+    await settled(before + 1)
+    assert.equal(await ev(bar), '', 'a verdict clears the old file error')
+    const total = await ev(`${saved}.length`)
+    for (let n = before + 1; n < total; n++) {
+      await k('a')
+      await settled(n + 1)
+    }
+    assert.match(await ev(bar), /모두 판정했어요/, 'the old error cannot mask the finish cue')
+  } else if (scenario === 'long') {
+    const title = await ev(`${saved}.find(f => f.id === ${JSON.stringify(first)}).title`)
+    await k('d')
+    await key('1', 'Digit1')
+    await settled(before + 1)
+    assert.match(await ev(`${cards}[0].textContent`), /기각했어요/)
+    await awaitState(`${cards}.every(el => !el.getAnimations({ subtree: true }).length)`)
+    assert.deepEqual(await ev(`(() => {
+      const title = document.querySelector('.workspace-toast-title')
+      return [title.textContent, title.title, title.scrollWidth > title.clientWidth, title.clientHeight === Math.round(parseFloat(getComputedStyle(title).lineHeight)), getComputedStyle(title).textOverflow]
+    })()`), [title, title, true, true, 'ellipsis'])
+    assert.match(await ev("document.querySelector('.question-status [data-kind^=toast-]').textContent"), /끝까지 읽을 수 있어요.*기각했어요/)
+    await shot('stack-long-' + theme)
+  } else if (scenario === 'stack' || scenario === 'reduced') {
+    const reduced = scenario === 'reduced'
+    const quiet = () => awaitState(`${cards}.every(el => !el.getAnimations({ subtree: true }).length)`)
+    const visibility = () => ev(`${cards}.map(el => getComputedStyle(el.querySelector('.workspace-toast-content') ?? el.querySelector('span')).visibility)`)
+    const tops = () => ev(`${cards}.map(el => Math.round(el.getBoundingClientRect().top))`)
+    const outcomes = []
+    const spoken = "[...document.querySelectorAll('.question-status [data-kind^=toast-]')]"
+    for (let i = 1; i <= 3; i++) {
+      outcomes.unshift(await ev(`${saved}.find(f => f.id === ${current}).title`))
+      if (i === 2) {
+        await k('d')
+        await key('1', 'Digit1')
+      } else await k('a')
+      await settled(before + i)
+    }
+    await quiet()
+    assert.deepEqual(await visibility(), ['visible', 'hidden', 'hidden'])
+    const folded = await tops()
+    const picture = (state) => shot(`stack-${state}-${theme}-${scenario}`)
+    await picture('folded')
+    const [x, y] = await ev(`(() => { const r = ${cards}[0].getBoundingClientRect(); return [r.x + 12, r.y + 12] })()`)
+    const move = (px, py) => cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: px, y: py })
+    const animations = `${cards}.flatMap(el => el.getAnimations({ subtree: true }))`
+    const step = (ms) => ev(`new Promise(resolve => requestAnimationFrame(() => {
+      const sliding = ${cards}[1].getAnimations().some(animation => animation.transitionProperty === 'transform')
+      if (sliding) for (const animation of ${animations}) {
+        animation.currentTime = ${ms}
+        animation.pause()
+      }
+      resolve(sliding ? ${cards}[1].getBoundingClientRect().top : null)
+    }))`)
+    const resume = () => ev(`${animations}.forEach(animation => animation.play()); true`)
+    const scroll = () => ev("document.querySelector('main.diff').scrollTop")
+    const wheels = async (state, ...ys) => {
+      const scrolled = await scroll()
+      for (const wheelY of ys) for (const deltaY of [-40, 40]) {
+        await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y: wheelY, deltaX: 0, deltaY })
+        await sleep(300)
+        assert.equal(await scroll(), deltaY < 0 ? scrolled - 40 : scrolled, `the wheel over the ${state} stack scrolls the code`)
+      }
+    }
+    await wheels('folded', y)
+    assert.deepEqual(await tops(), folded, 'the wheel alone leaves the stack folded')
+    await move(x, y)
+    const middle = await step(200)
+    if (reduced) assert.equal(middle, null, 'reduced motion expands without a transition')
+    else {
+      assert.ok(middle < folded[1] && middle !== null, 'the second toast moves through an intermediate position')
+      await picture('halfway')
+      await wheels('moving', y, Math.round(middle + 8))
+      await resume()
+    }
+    await quiet()
+    const open = await tops()
+    assert.ok(open[1] < folded[1] - 30)
+    if (!reduced) assert.ok(middle > open[1], 'the halfway frame precedes the expanded position')
+    assert.deepEqual(await visibility(), ['visible', 'visible', 'visible'])
+    assert.deepEqual(await ev(`${cards}.map(el => { const b = el.querySelector('.icon-btn'), r = b.getBoundingClientRect(); return b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)) })`), [true, true, true])
+    assert.deepEqual(await ev(`${cards}.map(el => el.querySelector('.workspace-toast-title').textContent)`), outcomes)
+    assert.deepEqual(await ev(`${cards}.map(el => [el.textContent.includes('U 되돌리기'), !!el.querySelector('.workspace-toast-action button')])`), [[true, true], [false, false], [false, false]])
+    assert.match(await ev(`${cards}[1].textContent`), /기각했어요/)
+    await picture('open')
+    // Over a card, and over the empty space between two open ones.
+    await wheels('open', y, Math.round(open[1] - 4))
+    await move(x, Math.round(open[1] - 4))
+    await quiet()
+    assert.deepEqual(await tops(), open, 'the expanded gap stays open under the pointer')
+    await move(0, 0)
+    if (!reduced) {
+      const folding = await step(120)
+      assert.ok(folding > open[1] && folding < folded[1], 'closing also passes through an intermediate position')
+      await resume()
+      await move(x, y)
+      await quiet()
+      assert.deepEqual(await tops(), open, 'returning while it folds opens it again')
+      await move(0, 0)
+    }
+    await quiet()
+    assert.deepEqual(await tops(), folded)
+    await ev(`${cards}[0].querySelector('.icon-btn').focus(); true`)
+    await quiet()
+    assert.deepEqual(await tops(), open, 'keyboard focus expands the same stack')
+    assert.equal(await ev(`${spoken}.length`), 3)
+    await ev(`${button}.click(); true`)
+    await settled(before + 2)
+    assert.deepEqual(await ev(`${cards}.map(el => [el.textContent.includes('U 되돌리기'), !!el.querySelector('.workspace-toast-action button')])`), [[false, false], [true, true], [false, false]])
+    assert.deepEqual(await ev(`${spoken}.map(el => el.textContent.includes('기각했어요')).filter(Boolean)`), [true], 'moving the Undo hint never announces the earlier toast twice')
+    assert.equal(await ev(`${spoken}.length`), 4, 'only the undo result is newly announced')
+    await ev(`${cards}[2].querySelector('.icon-btn').click(); true`)
+    assert.equal(await ev(`${cards}.length`), 2)
+    assert.equal(await count(), before + 2, 'closing a toast does not undo its finding')
+    await key('Escape', 'Escape')
+    assert.equal(await ev(`${cards}.length`), 0, 'Escape closes the rest of the stack')
+  } else {
+    const ids = [first]
+    if (scenario !== 'single') {
+      await k('x')
+      for (let i = 0; i < 2; i++) {
+        await k('j')
+        const id = await ev(current)
+        assert.ok(id && !ids.includes(id))
+        ids.push(id)
+        await k('x')
+      }
+    }
+    await k('a')
+    await settled(before + ids.length)
+    assert.match(await ev(`${button}.closest('.workspace-toast').textContent`), ids.length === 1 ? /수락했어요/ : /3개 수락했어요/)
+    const offscreen = (id) => ev(`(() => {
+      const card = document.getElementById(${JSON.stringify('card-' + id)}), view = document.querySelector('.diff').getBoundingClientRect()
+      if (!card?.checkVisibility()) return true
+      const r = card.getBoundingClientRect()
+      return r.bottom <= view.top || r.top >= view.bottom
+    })()`)
+    await ev("(() => { const diff = document.querySelector('main.diff'); diff.scrollTop = diff.scrollHeight; return true })()")
+    await sleep(120)
+    if (!await offscreen(first)) {
+      await ev("document.querySelector('main.diff').scrollTop = 0; true")
+      await sleep(120)
+    }
+    assert.ok(await offscreen(first), 'the first decided finding is out of view')
+    let remaining = ids
+    if (scenario === 'partial') {
+      await k('u')
+      assert.equal(await count(), before + 3, 'U first shows the finding without undoing it')
+      await awaitState(`${current} === ${JSON.stringify(first)}`)
+      await sleep(350)
+      await k('u')
+      await settled(before + 2)
+      remaining = ids.slice(1)
+    }
+    await ev(`${button}.click(); true`)
+    await settled(before)
+    assert.equal(await ev(current), remaining[0], 'one click undoes the remainder and shows its first finding')
+    assert.equal(await ev(`${saved}.filter(f => ${JSON.stringify(ids)}.includes(f.id) && f.decision).length`), 0)
+  }
+  console.log('PASS toast-decisions', scenario)
+  process.exit(0)
+}
+
+if (process.argv[5] === 'pr-reused') {
+  const assert = (await import('node:assert/strict')).default
+  const until = async (expr) => {
+    for (let i = 0; i < 100; i++) {
+      if (await ev(expr)) return
+      await sleep(50)
+    }
+    assert.fail(expr)
+  }
+  const width = Number(process.env.W ?? 1400)
+  await until("!!document.querySelector('.monaco-diff-editor .view-line')")
+  if (width === 1200) {
+    if (await ev("document.body.classList.contains('list-collapsed')")) await key('b', 'KeyB')
+    await ev("document.body.style.setProperty('--panel-w', '304px'); document.body.classList.add('list-sized')")
+    await until("!!document.querySelector('.monaco-diff-editor.side-by-side .view-line')")
+  }
+  const shot = async (name) => writeFileSync(join(OUT, `pr-reused-${name}-${width}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
+  const toast = "document.querySelector('.workspace-toast')"
+  const layout = () => ev(`JSON.stringify(['.body', '.bar-wrap', 'main.diff'].map(s => {
+    const el = document.querySelector(s), r = el.getBoundingClientRect()
+    return [r.x, r.y, r.width, r.height, el.scrollTop]
+  }))`)
+  assert.equal(await ev(`!!(${toast})`), false)
+  await shot('before')
+  // Opening Monaco's boxes can still move the reading place after the first lines paint.
+  await key('Shift', 'ShiftLeft') // Finish the lazy draws that a review key would otherwise start later.
+  await ev('document.fonts.ready.then(() => true)')
+  let place
+  let sameSince = 0
+  for (let i = 0; i < 100; i++) {
+    const next = [await layout(), await ev("document.querySelector('main.diff').scrollHeight")].join(':')
+    if (next !== place) {
+      place = next
+      sameSince = performance.now()
+    } else if (performance.now() - sameSince >= 750) break
+    await sleep(50)
+  }
+  assert.ok(performance.now() - sameSince >= 750, 'the opening reading place settles')
+  const before = await layout()
+  await ev('window.toastFocus = document.activeElement; true')
+  const file = `/Users/me/work/sample/.orca/reviews/sample${REVIEW_EXT}`
+  const note = { file, workspace: 'feature-a', expires: Date.now() + 30000 }
+  const say = async (value) => ev(`(window.__pon['gh.openedElsewhere'] ?? []).forEach(f => f(${JSON.stringify(value)})); true`)
+  await say({ ...note, file: `/ws/other${REVIEW_EXT}` })
+  assert.equal(await ev(`!!(${toast})`), false)
+  await say(note)
+  await until(`Boolean((${toast})?.checkVisibility())`)
+  assert.equal(await ev("Array.from(document.querySelectorAll('.hintbar')).some(x => x.textContent.includes('feature-a'))"), false)
+  assert.equal(await ev("document.activeElement === window.toastFocus"), true)
+  assert.equal(await layout(), before)
+  assert.equal(await ev(`(${toast}).getBoundingClientRect().bottom < document.querySelector('.bar-wrap').getBoundingClientRect().top`), true)
+  await until(`!(${toast}).getAnimations().length`)
+  await shot('after')
+  await say(note)
+  assert.equal(await ev("document.querySelectorAll('.question-status [data-kind=workspace]').length"), 1)
+  await ev("window.toastEscaped = 0; window.addEventListener('keydown', () => window.toastEscaped++, { once: true }); true")
+  await key('Escape', 'Escape')
+  assert.equal(await ev(`!!(${toast}) || !!window.toastEscaped`), false)
+  await say(note)
+  assert.equal(await ev(`!!(${toast})`), false)
+
+  await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
+  await say({ ...note, expires: note.expires + 1, workspace: 'feature-'.repeat(10) })
+  assert.equal(await ev(`getComputedStyle(${toast}).animationName`), 'none')
+  assert.equal(await ev(`(${toast}).scrollWidth === (${toast}).clientWidth`), true)
+  if (width === 320) await shot('long')
+  const [x, y] = await ev(`(() => { const r = (${toast}).getBoundingClientRect(); return [r.x + 5, r.y + 5] })()`)
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y })
+  await sleep(4200)
+  assert.equal(await ev(`!!(${toast})`), true)
+  await ev(`(${toast}).querySelector('button').click(); true`)
+  assert.equal(await ev(`!!(${toast})`), false)
+
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 0, y: 0 })
+  await say({ ...note, expires: note.expires + 2 })
+  await until(`!(${toast})`)
+  assert.equal(await layout(), before)
+  const cases = []
+  for (const [selector, open] of [
+    ['.summary', () => ev("document.querySelector('[data-anchor=\"bar.send\"]').click(); true")],
+    ['.compose textarea', () => key('c', 'KeyC')]
+  ]) {
+    await open()
+    await until(`!!document.querySelector(${JSON.stringify(selector)})`)
+    await say({ ...note, expires: note.expires + 3 + cases.length })
+    await key('Escape', 'Escape')
+    cases.push(await ev(`[!!document.querySelector(${JSON.stringify(selector)}), !!(${toast})]`))
+    await key('Escape', 'Escape')
+    await until(`!document.querySelector(${JSON.stringify(selector)}) && !(${toast})`)
+  }
+  assert.deepEqual(cases, [[false, true], [false, true]], 'Escape closes the dialog or composer before the toast')
+
+  await say({ ...note, expires: note.expires + 5 })
+  const hide = (value) => ev(`Object.defineProperty(document, 'hidden', { configurable: true, value: ${value} }); document.dispatchEvent(new Event('visibilitychange')); true`)
+  await hide(true)
+  await sleep(4200)
+  assert.equal(await ev(`!!(${toast})`), true, 'time spent hidden does not dismiss the toast')
+  await hide(false)
+  await ev(`(${toast}).querySelector('button').focus(); true`)
+  await sleep(4200)
+  assert.equal(await ev(`document.activeElement === (${toast})?.querySelector('button')`), true, 'the Close button stays focused past the timeout')
+  await ev('document.activeElement.blur(); true')
+  await until(`!(${toast})`)
+  await ev("delete document.hidden; true")
+  console.log('PASS pr-reused')
+  process.exit(0)
+}
 if (process.argv[5] === 'pr-read-state') {
   const assert = (await import('node:assert/strict')).default
   const until = async (expression) => {
@@ -1458,18 +1836,18 @@ async function currentBox(assert) {
   const capture = async (name) => writeFileSync(join(OUT, `now-${name}-${process.env.THEME ?? 'dark'}-${process.env.W ?? 1400}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
   const is = async (box, row, why) => {
     const { contrast, ...on } = await outlined(true)
-    assert.deepEqual(on, { boxes: [box], rows: [row] }, why)
-    assert.ok(contrast >= 3, `${box}: contrast ${contrast}`)
+    assert.deepEqual(on, { boxes: box ? [box] : [], rows: [row] }, why)
+    if (box) assert.ok(contrast >= 3, `${box}: contrast ${contrast}`)
   }
   const id = await ev('JSON.parse(window.__text).findings[0].id')
   const decision = () => ev('JSON.parse(window.__ackBuffer()).findings[0].decision?.state')
   const finding = ['card', `row.${id}`]
-  const note = ['changed-behavior-box', 'changed-behavior-row']
+  const note = [undefined, 'changed-behavior-row'] // lines of the diff: never outlined
   const heights = () => ev(`['.card', '.gh-thread'].map((s) => document.querySelector(s)?.offsetHeight)`)
   const press = async (selector) => { await ev(`document.querySelector('${selector}').click()`); await sleep(400) }
-  /** The bar's word after going back: to press again only where that does something. */
+  /** The toast after going back: to press again only where that does something. */
   const words = {}
-  const said = async (again, why) => { const now = await ev(`document.querySelector('[data-anchor="bar.message"]').textContent`); assert.ok(now && now === (words[again] ??= now) && now !== words[!again], why) }
+  const said = async (again, why) => { const now = await ev(`document.querySelector('.workspace-toast[data-front=true] .workspace-toast-copy').textContent`); assert.ok(now && now === (words[again] ??= now) && now !== words[!again], why) }
   await is(...note, 'J went to the note')
   await capture('note')
   const before = await heights()
@@ -1640,7 +2018,7 @@ if (process.argv[5] === 'changed-behavior') {
     await sleep(220)
     assert.equal(await ev('!!window.__behavior'), false)
     assert.equal(await ev(present), false)
-    assert.equal(await ev("!!document.querySelector('.changed-behavior-inline, .changed-behavior-box')"), false)
+    assert.equal(await ev("!!document.querySelector('.changed-behavior-inline, .behavior-lines')"), false)
     if (scenario === 'off') {
       assert.ok(await ev("document.body.firstElementChild?.matches('.ac-start')"), 'the start card is at the front of the page')
       writeFileSync(join(OUT, 'cursor-start.png'), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
@@ -1717,7 +2095,7 @@ if (process.argv[5] === 'changed-behavior') {
       return { room: clip - code, need };
     })()`)
   if (scenario.startsWith('line-end')) {
-    const deleted = scenario === 'line-end-delete'
+    const deleted = scenario.startsWith('line-end-delete')
     const width = Number(process.env.W ?? 1200)
     const side = deleted ? 'old' : 'new'
     const line = deleted ? 6 : 10
@@ -1748,6 +2126,79 @@ if (process.argv[5] === 'changed-behavior') {
       await sleep(250)
     }
     const late = ['line-end-preceding', 'line-end-below'].includes(scenario)
+    // Past a deleted line in both directions, with the row as high as it is and higher.
+    if (['line-end-delete-scroll', 'line-end-delete-end'].includes(scenario)) {
+      await cdp('Emulation.setDeviceMetricsOverride', { width, height: 480, deviceScaleFactor: 1, mobile: false })
+      const split = mode === 'split' && width > 320 // there Split has no room and is Unified
+      await wait(`!!document.querySelector('[aria-label="src/cart.ts"] .monaco-diff-editor')?.classList.contains('side-by-side') === ${split}`)
+      await ev(`import('/vendor/monaco/monaco.js').then(({ editor }) => {
+        // Over every line's end, so that there is no room for the name there with any wrapping.
+        document.body.insertAdjacentHTML('beforeend', '<style id="row-height"></style><div class="moved-title" style="position: fixed; inset: -9999px 0; opacity: .01; pointer-events: none"></div>')
+        // Where a model line is, on screen or not.
+        window.__lineTop = (side, line) => {
+          const ed = editor.getEditors().find((e) => e.getDomNode()?.closest('[aria-label="src/cart.ts"] .editor.' + side))
+          return ed.getDomNode().getBoundingClientRect().top + ed.getTopForLineNumber(line) - ed.getScrollTop()
+        }
+        // The code a person sees, both sides: each row that is there once, and its place.
+        window.__codeTops = () => {
+          const view = ${scroller}.getBoundingClientRect(), tops = new Map()
+          for (const el of document.querySelectorAll('.file .editor .view-line')) {
+            const r = el.getBoundingClientRect(), key = (el.closest('.original') ? '-' : '+') + el.textContent
+            if (el.checkVisibility() && r.width && r.bottom > view.top && r.top < view.bottom) tops.set(key, tops.has(key) ? NaN : r.top)
+          }
+          return tops
+        }
+      })`)
+      const jumps = []
+      const tall = split && scenario === 'line-end-delete-scroll' && process.env.WRAP === 'on' // the old line 8 is higher than the screen
+      for (const height of [16, 20, 40]) for (const by of [16, -16, ...(tall ? [124] : [])]) {
+        await ev(`document.querySelector('#row-height').textContent = '.behavior-under { height: ${height}px !important; } [aria-label="src/cart.ts"] { margin-top: 400px; }'`)
+        // Down from where the row's place is a little under the top, up from where its line is just on screen. The margin is room to go up.
+        // Model lines count the @@ row. Unified has the deleted lines between the new lines 2 and 3.
+        const start = split ? "'original', 7" : `'modified', ${by > 0 ? 4 : 3}`
+        for (let i = 0; i < 2; i++) { // again, as wrapped lines get their height on screen
+          await ev(`${scroller}.scrollTop += __lineTop(${start}) - ${scroller}.getBoundingClientRect().${by > 0 ? 'top - 60' : 'bottom + 60'}`)
+          await sleep(250)
+        }
+        await ev('window.__finishBehavior(); window.__behaviorSetting(true)') // the first answer, then the kept one
+        await wait(present)
+        await sleep(250)
+        if (by === 124) { // at once from the start of the high line to inside it
+          await ev(`${scroller}.scrollTop += __lineTop('original', 9) - ${scroller}.getBoundingClientRect().top - 4`)
+          await sleep(250)
+        }
+        assert.equal(await ev(`!!document.querySelector('${row}')`), false, 'the row waits while its line is on screen')
+        for (let i = 0; i < 40 && !await ev(`!!document.querySelector('${row}')`); i++) {
+          // How far any code is from its place in each painted frame. All in one call: the row can enter between two.
+          const moved = await ev(`(async () => {
+            const box = ${scroller}, from = __codeTops(), top = box.scrollTop
+            box.dispatchEvent(new WheelEvent('wheel'))
+            box.scrollTop += ${by}
+            const went = box.scrollTop - top, moved = []
+            const { port1, port2 } = new MessageChannel()
+            for (let i = 0; i < 6; i++) {
+              await new Promise((done) => { port1.onmessage = done; requestAnimationFrame(() => port2.postMessage(0)) })
+              const off = [...__codeTops()].map(([key, y]) => y - from.get(key) + went).filter((px) => !isNaN(px))
+              moved.push(off.length ? off.find((px) => Math.abs(px) > 0.5) ?? 0 : 'no code')
+            }
+            return moved
+          })()`)
+          if (moved.some(Boolean)) jumps.push({ height, by, step: i, moved: moved.join() })
+        }
+        assert.equal(await ev(`document.querySelector('${row}')?.offsetHeight`), height, `the row entered once its line was off screen (${by})`)
+        if (scenario === 'line-end-delete-end' && split) {
+          await ev(`${scroller}.scrollTop = ${scroller}.scrollHeight`)
+          await sleep(250)
+          await ev(`${scroller}.scrollTop += __lineTop('original', 7) - ${scroller}.getBoundingClientRect().top - 100`)
+          await wait(visible(row))
+          assert.equal(await ev(`__lineTop('original', 8) - document.querySelector('${row}').getBoundingClientRect().top`), height, 'back from the end, the row is right under its line')
+        }
+        await ev('window.__behaviorSetting(false)')
+        await wait(`!(${present})`)
+      }
+      assert.deepEqual(jumps, [], 'scrolling moves the code only by the amount scrolled')
+      finish()
+    }
     if (late) {
       const progress = scenario === 'line-end-below'
         ? await ev(`${reading}.getBoundingClientRect().top - ${scroller}.getBoundingClientRect().top - 20`)
@@ -1914,7 +2365,7 @@ if (process.argv[5] === 'changed-behavior') {
       finish()
     }
     if (scenario === 'line-end-key') {
-      const note = '.changed-behavior-box[data-line="10"]'
+      const note = '.behavior-lines[data-line="10"]'
       const rowPoint = `(() => {
         const button = document.querySelector('${row}'), r = button?.getBoundingClientRect();
         const x = r?.left + 28, y = r?.top + 8;
@@ -1953,7 +2404,7 @@ if (process.argv[5] === 'changed-behavior') {
         await wait(visible(note))
         await sleep(100)
         assert.equal(await ev(visible(inline)), false, 'opening cannot make the full label fit')
-        const opened = await ev(`document.activeElement === document.querySelector('${note} header button')`)
+        const opened = await ev(`document.activeElement === document.querySelector('${note} .behavior-side > .link')`)
         await key('Escape', 'Escape')
         await wait(`!document.querySelector('${note}')`)
         await sleep(100)
@@ -1973,6 +2424,7 @@ if (process.argv[5] === 'changed-behavior') {
     await sleep(200)
     await shot('closed')
     assert.ok(await ev(`document.querySelector('${target}').getAttribute('aria-label').includes(document.querySelector('${target}').textContent.trim())`))
+    const readAt = await position()
     if (process.env.LOC === 'en') {
       await ev(`document.querySelector('${target}').focus({ preventScroll: true })`)
       await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' })
@@ -1981,18 +2433,19 @@ if (process.argv[5] === 'changed-behavior') {
       const point = await ev(`(() => { const r = document.querySelector('${target}').getBoundingClientRect(); return [r.left + Math.min(r.width / 2, 28), r.top + r.height / 2] })()`)
       await click(...point)
     }
-    await wait(`!!document.querySelector('.changed-behavior-box[data-side="${side}"][data-line="${line}"]')`)
+    await wait(`!!document.querySelector('.behavior-lines[data-side="${side}"][data-line="${line}"]')`)
     assert.equal(await ev(`!!document.querySelector('${row}')`), false)
     await sleep(350)
+    assert.equal(await position(), readAt, 'opened from its name, the code above stays where it is read')
     await shot('opened')
     if (process.env.LOC === 'en') {
       await key('Escape', 'Escape')
-      await wait("!document.querySelector('.changed-behavior-box')")
+      await wait("!document.querySelector('.behavior-lines')")
       await wait("document.activeElement.matches('.behavior-count, .changed-behavior-inline, .behavior-under')")
     }
     if (thin && !deleted) {
       // Go past the file again so a row deferred by closing the note is present when turning the setting off.
-      if (await ev("!!document.querySelector('.changed-behavior-box')")) await key('Escape', 'Escape')
+      if (await ev("!!document.querySelector('.behavior-lines')")) await key('Escape', 'Escape')
       await ev(`${scroller}.scrollTop = 1800`)
       await wait(`!!document.querySelector('${row}')`)
       await ev('window.__behaviorSetting(false)')
@@ -2075,7 +2528,7 @@ if (process.argv[5] === 'changed-behavior') {
     await ev(`document.getElementById('${forcedWrap}').remove(); document.querySelector('main.diff').style.overflowAnchor = ''; document.querySelector('main.diff').scrollTop = 0`)
     await sleep(350)
     await shot('after')
-    const opened = (file, line) => wait(`document.querySelector('${file} .changed-behavior-box')?.dataset.line === '${line}'`)
+    const opened = (file, line) => wait(`document.querySelector('${file} .behavior-lines')?.dataset.line === '${line}'`)
     await press(`${cart} ${count}`)
     await opened(cart, 6)
     await sleep(350)
@@ -2092,7 +2545,7 @@ if (process.argv[5] === 'changed-behavior') {
     await press(`${money} ${count}`)
     await opened(money, 2)
     await press(`${money} ${count}`)
-    await wait(`!document.querySelector('${money} .changed-behavior-box')`)
+    await wait(`!document.querySelector('${money} .behavior-lines')`)
     await ev('window.__behaviorSetting(false)')
     await wait(`!document.querySelector('${count}')`)
     finish()
@@ -2108,30 +2561,311 @@ if (process.argv[5] === 'changed-behavior') {
   await wait("!!sessionStorage.getItem('mem') && JSON.parse(sessionStorage.getItem('mem')) && !!document.querySelector('.changed-behavior-row')")
   assert.equal(await position(), scroll)
   assert.equal(await ev("document.querySelector('[data-anchor=\"tab.findings\"]').textContent"), before)
-  assert.equal(await ev("document.querySelectorAll('.changed-behavior-row').length"), ['ask-twins', 'column'].includes(scenario) ? 2 : 1)
+  assert.equal(await ev("document.querySelectorAll('.changed-behavior-row').length"), ['ask-twins', 'column', 'long-delete'].includes(scenario) || scenario?.startsWith('range') ? 2 : 1)
+  // The code a changed behavior is about has a bar beside it: faint while its name is pointed at, strong while it is open, down to its description.
+  if (scenario?.startsWith('range')) {
+    const split = mode === 'split', file = '[aria-label="src/cart.ts"]', name = '.changed-behavior-inline[data-line="6"]'
+    await key('Escape', 'Escape') // the start card
+    await sleep(350)
+    /** The bars seen on a side as [first line, last line, width], from the numbers beside them, and how far below the last one the description's own bar starts and ends. */
+    const bars = () => ev(`(() => {
+      const file = document.querySelector('${file}'), out = {}
+      const box = (e) => e.getBoundingClientRect()
+      for (const [side, row, no] of [['original', 'before', 0], ['modified', 'after', 1]]) {
+        const width = (e) => Number(/(\\d+)px (?:0px ){3}inset/.exec(getComputedStyle(e).boxShadow)?.[1] ?? 0)
+        const on = [...file.querySelectorAll('.editor.' + side + ' .margin .gh-range-edge:not(.gh-range)')].filter(width)
+        const numbers = [...file.querySelectorAll('.editor.' + side + ' .margin .line-numbers, .editor.modified .inline-deleted-margin-view-zone .line-numbers')].filter((e) => box(e).width && e.textContent.trim())
+        const lines = on.map((e) => [Number(numbers.find((n) => Math.abs(box(n).top - box(e).top) < 2)?.textContent.trim().split(/\\s+/).at(-1)), width(e)]).sort((a, b) => a[0] - b[0])
+        const el = file.querySelector('.behavior-side.' + row), bar = el && getComputedStyle(el, '::before')
+        const end = Math.max(...on.map((e) => box(e).bottom))
+        out[row] = { lines: lines.map(([n]) => n), width: [...new Set(lines.map(([, w]) => w))], note: el && bar.content !== 'none' ? [0, parseFloat(bar.height)].map((y) => Math.round(box(el).top + parseFloat(bar.top) + y - end)) : null, x: el && on[0] && bar.content !== 'none' ? Math.round(box(el).left + parseFloat(bar.left) + parseFloat(bar.marginLeft) - box(on[0]).left) : null }
+      }
+      return out
+    })()`)
+    /** How high a row of code is, which is not the same on every system, and the open description. */
+    const heights = () => ev(`['.margin .line-numbers', '.behavior-side'].map((x) => Math.round(document.querySelector('${file} ' + x).getBoundingClientRect().height))`)
+    const shot = async (n) => writeFileSync(join(OUT, `range-${mode}-${n}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
+    const move = async (selector) => {
+      const [x, y] = selector ? await ev(`(() => { const r = document.querySelector('${selector}').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2] })()`) : [5, 5]
+      await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y })
+      await sleep(250)
+    }
+    const none = { lines: [], width: [], note: null, x: null }
+    const open = async (line) => {
+      await ev(`document.querySelector('.changed-behavior-inline[data-line="${line}"]').click()`)
+      await wait(`!!document.querySelector('.behavior-lines[data-line="${line}"]')`)
+      await move()
+      await sleep(600)
+    }
+    // Asks about the open one: the question card takes its place.
+    const askIt = async () => {
+      await ev(`document.querySelector('.behavior-lines [aria-expanded]').click()`)
+      await wait("!!document.activeElement?.matches('.behavior-ask textarea')")
+      await cdp('Input.insertText', { text: '환불도 달라져?' })
+      await key('Enter', 'Enter', process.platform === 'darwin' ? 4 : 2)
+      await wait("!!document.querySelector('.about-behavior')")
+      await sleep(600)
+    }
+    /** The question card stands right below this line of a side. */
+    const askedUnder = async (side, no) => {
+      const [px, high] = await ev(`(() => {
+        const row = [...document.querySelectorAll('${file} .editor.${side} .margin .line-numbers')].find((e) => e.textContent.trim().split(/\\s+/).at(-1) === '${no}')
+        return [Math.round(document.querySelector('.about-behavior').getBoundingClientRect().top - row.getBoundingClientRect().bottom), row.getBoundingClientRect().height]
+      })()`)
+      assert.ok(px >= 0 && px < high, `the question card stands under ${side} ${no}: ${px}`)
+    }
+    // Its last lines are folded to one row: it stands under the last one on screen, and so does its question.
+    if (scenario === 'range-folded') {
+      await wait(`!!document.querySelector('.changed-behavior-inline[data-line="5"]')`)
+      await wait(`document.querySelectorAll('${file} .form-row').length > 0`)
+      await open(5)
+      await shot('folded')
+      const { before, after } = await bars()
+      assert.deepEqual([before.lines, after.lines], [[5, 6, 7, 8], [2, 3, 4, 5]])
+      const [, text] = await heights()
+      if (split) assert.deepEqual([before.note, after.note], [[0, text], [0, text]])
+      // The folded lines show: it goes down to the end of its code.
+      await ev(`document.querySelector('${file} button.form-row').click()`)
+      await sleep(700)
+      await shot('unfolded')
+      const all = await bars()
+      if (split) assert.deepEqual([all.before.lines.filter(Boolean).at(-1), all.after.lines.filter(Boolean).at(-1), all.before.note, all.after.note], [12, 9, [0, text], [0, text]])
+      await ev(`document.querySelector('${file} button.form-row').click()`)
+      await sleep(700)
+      await askIt()
+      await shot('folded-asked')
+      if (split) await askedUnder('original', 8)
+      finish()
+    }
+    // Rows get higher or lower while it is open: it stays right below its code, and the code being read stays where it is.
+    if (scenario === 'range-wrap') {
+      const color = process.env.THEME
+      const wrap = async (on) => {
+        await ev(`window.__on['editor.typography.changed'].forEach((f) => f({ cssFontFamily: 'Menlo, monospace', fontSize: 13, lineHeight: 20, fontLigatures: false, wordWrap: '${on ? 'on' : 'off'}' }))`)
+        await sleep(700)
+      }
+      await wait(`!!document.querySelector('${name}')`)
+      if (split) {
+        const stands = async (when) => {
+          const { before, after } = await bars(), [, text] = await heights()
+          assert.deepEqual([before.note[0], after.note[0], Math.min(before.note[1], after.note[1])], [0, 0, text], `${when}: right below the lower end, with both bars down to it: ${JSON.stringify([before.note, after.note])}`)
+          assert.deepEqual([before.lines.filter(Boolean), after.lines.filter(Boolean)], [[4, 5, 6, 7, 8], [4, 5]], when)
+        }
+        await open(6)
+        await stands('opened')
+        await wrap(true)
+        await shot(`wrap-${color}`)
+        await stands('wrapped')
+        for (const width of [900, 1500, 1200]) {
+          await cdp('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false })
+          await sleep(700)
+          await stands(`${width}px wide`)
+        }
+        await wrap(false)
+        await stands('not wrapped')
+        await ev("document.querySelector('main.diff').scrollTop = 420")
+        await sleep(400)
+        const read = () => ev(`(() => { const e = [...document.querySelectorAll('${file} .editor.original .margin .line-numbers')].find((e) => e.textContent.trim() === '15'); return Math.round(e.getBoundingClientRect().top) })()`)
+        const y = await read()
+        for (const on of [true, false]) {
+          await wrap(on)
+          assert.ok(Math.abs(await read() - y) <= 1, `the line being read stays, wrap ${on}: ${y}, ${await read()}`)
+        }
+      } else {
+        await wrap(true)
+        /** Unified: what the bars beside the old numbers cover, from old 4 on: the changed behavior's and that of a comment on old 7, with their left. */
+        const covered = () => ev(`(() => {
+          const margin = document.querySelector('${file} .editor.original'), box = (e) => e.getBoundingClientRect()
+          const top = box([...margin.querySelectorAll('.line-numbers')].find((e) => e.textContent.trim() === '4')).top
+          return [':not(.gh-range)', '.gh-range'].map((kind) => {
+            const on = [...margin.querySelectorAll('.gh-range-edge' + kind)].filter((e) => getComputedStyle(e).boxShadow !== 'none').map((e) => [box(e).top - top, box(e).bottom - top, box(e).left - box(margin).left].map(Math.round)).sort((a, b) => a[0] - b[0])
+            return on.reduce((all, [from, to, left]) => { const last = all.at(-1); last?.[1] === from && last[2] === left ? last[1] = to : all.push([from, to, left]); return all }, [])
+          })
+        })()`)
+        // Old 4, 5, 6 and 8 are one row each and old 7 is five, where the comment is.
+        await move(name)
+        await shot(`wrap-hover-${color}`)
+        assert.deepEqual(await covered(), [[[0, 180, 6]], [[60, 160, 0]]], 'one bar down every row')
+        await open(6)
+        await shot(`wrap-${color}`)
+        assert.deepEqual(await covered(), [[[0, 180, 6]], [[60, 160, 0]]])
+        await wrap(false)
+        assert.deepEqual(await covered(), [[[0, 100, 6]], [[60, 80, 0]]], 'not wrapped, a row each')
+      }
+      // High contrast: the browser colours the description, and the code keeps the theme's. The bar is seen on both.
+      await wrap(true)
+      await ev("document.querySelector('main.diff').scrollTop = 0")
+      const seen = {}
+      for (const palette of ['light', 'dark']) {
+        await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'forced-colors', value: 'active' }, { name: 'prefers-color-scheme', value: palette }] })
+        await sleep(400)
+        /** In each part, a point on the bar in every 5px of its height, and one 2px to its right. */
+        const points = await ev(`(() => {
+          const file = document.querySelector('${file}'), out = { row: [], wrapped: [], join: [], note: [] }, box = (e) => e.getBoundingClientRect()
+          const add = (part, x, width, from, to) => { for (let y = from + 2; y < to; y += 5) out[part].push([x + 1, x + width + 2, y].map(Math.floor)) }
+          for (const e of file.querySelectorAll('.gh-range-edge:not(.gh-range)')) if (getComputedStyle(e).boxShadow !== 'none') add(e.closest('.row-bars') ? 'wrapped' : 'row', box(e).left, 3, box(e).top, box(e).bottom)
+          for (const e of file.querySelectorAll('.behavior-side.ranged')) {
+            const bar = getComputedStyle(e, '::before'), x = box(e).left + parseFloat(bar.left) + parseFloat(bar.marginLeft)
+            add('join', x, 3, box(e).top + parseFloat(bar.top), box(e).top)
+            add('note', x, 3, box(e).top, box(e).bottom)
+          }
+          return out
+        })()`)
+        await shot(`wrap-forced-${palette}-${color}`)
+        const { width, size, data } = pixels(Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
+        const light = (x, y) => [0.2126, 0.7152, 0.0722].reduce((sum, part, i) => { const v = data[(y * width + x) * size + i] / 255; return sum + part * (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4) }, 0.05)
+        seen[palette] = Object.fromEntries(Object.entries(points).filter(([, at]) => at.length).map(([part, at]) => [part, +Math.min(...at.map(([x, beside, y]) => { const [a, b] = [light(x, y), light(beside, y)]; return Math.max(a, b) / Math.min(a, b) })).toFixed(2)]))
+      }
+      console.log(`contrast of the bar, ${color} theme`, JSON.stringify(seen))
+      for (const parts of Object.values(seen)) {
+        assert.deepEqual(Object.keys(parts), split ? ['row', 'join', 'note'] : ['row', 'wrapped', 'note'])
+        assert.ok(Object.values(parts).every((x) => x >= 3), `at least 3:1 in every part: ${JSON.stringify(seen)}`)
+      }
+      finish()
+    }
+    if (scenario === 'range-lower') {
+      const other = '.changed-behavior-inline[data-line="13"]', color = process.env.THEME
+      await wait(`!!document.querySelector('${name}') && !!document.querySelector('${other}')`)
+      /** The comment's bar on new 10 and 11, and the changed behavior's: [left, right] of each. */
+      const beside = () => ev(`(() => {
+        const at = (e) => { const x = e.getBoundingClientRect().left; return [x, x + Number(/(\\d+)px (?:0px ){3}inset/.exec(getComputedStyle(e).boxShadow)?.[1] ?? 0)] }
+        const all = [...document.querySelectorAll('${file} .editor.modified .margin .gh-range-edge')], comment = all.filter((e) => e.matches('.gh-range'))
+        const left = at(comment[0])[0]
+        return [comment, all.filter((e) => !e.matches('.gh-range') && at(e)[1] > at(e)[0])].map((on) => on.map((e) => at(e).map((x) => Math.round(x - left))))
+      })()`)
+      await move(other)
+      await shot(`beside-hover-${color}`)
+      assert.deepEqual(await beside(), [[[0, 2], [0, 2]], [[6, 8], [6, 8]]], 'the two bars stand beside each other')
+      await open(13)
+      await shot(`beside-open-${color}`)
+      assert.deepEqual(await beside(), [[[0, 2], [0, 2]], [[6, 9], [6, 9]]])
+      const second = await bars(), [row, text] = await heights()
+      if (split) {
+        // Under new 11, with the old side's bar over the row it does not have.
+        assert.deepEqual(second, { before: { lines: [13], width: [3], note: [0, row + text], x: 0 }, after: { lines: [10, 11], width: [3], note: [0, text], x: 0 } })
+        await open(6)
+        await shot(`lower-${color}`)
+        // Under new 7. Old 9 and 10 are not in its range: no bar beside them.
+        assert.deepEqual(await bars(), { before: { lines: [4, 5, 6, 7, 8], width: [3], note: [2 * row, 2 * row + text], x: 0 }, after: { lines: [4, 5, 6, 7], width: [3], note: [0, text], x: 0 } })
+        await askIt()
+        await shot(`lower-asked-${color}`)
+        await askedUnder('modified', 7)
+      } else assert.equal(second.after.x, 0)
+      finish()
+    }
+    await wait(`!!document.querySelector('${name}')`)
+    await move()
+    assert.deepEqual(await bars(), { before: none, after: none }, 'no bar before it is pointed at')
+    await shot('closed')
+    await move(name)
+    await shot('hover')
+    assert.deepEqual(await bars(), { before: { ...none, lines: [4, 5, 6, 7, 8], width: [2] }, after: { ...none, lines: [4, 5], width: [2] } }, 'a faint bar on both sides')
+    await ev(`document.querySelector('${name}').click()`)
+    await wait(`!!document.querySelector('.behavior-lines[data-line="6"]')`)
+    await move()
+    await sleep(600)
+    await shot('open')
+    const opened = await bars(), [row, text] = await heights()
+    // Split: under old 8, the last of its lines, and over the three empty rows on the right. Unified: under the deleted run, and the new lines after it.
+    assert.deepEqual(opened.before, { lines: [4, 5, 6, 7, 8], width: [3], note: [0, text], x: 0 })
+    assert.deepEqual({ ...opened.after, note: split ? opened.after.note : null }, { lines: [4, 5], width: [3], note: split ? [0, 3 * row + text] : null, x: 0 })
+    await key('Escape', 'Escape')
+    await wait("!document.querySelector('.behavior-lines')")
+    await sleep(350)
+    assert.deepEqual(await bars(), { before: none, after: none }, 'closed, the bars are gone')
+    // A question about it takes its place, below the last line too.
+    await ev(`document.querySelector('${name}').click()`)
+    await wait("!!document.querySelector('.behavior-lines [aria-expanded]')")
+    await askIt()
+    await shot('asked')
+    // Unified, the card of a deleted line stands before the deleted run, as for every question.
+    if (split) await askedUnder('original', 8)
+    // A range that is not in the hunk is left out: the description opens as before, without a bar on that side.
+    await ev("document.querySelectorAll('.changed-behavior-row')[1].click()")
+    await wait(`!!document.querySelector('.behavior-lines[data-line="13"]')`)
+    await sleep(700)
+    await shot('one')
+    const one = await bars()
+    assert.deepEqual(one, { before: { lines: [13], width: [3], note: [0, text], x: 0 }, after: none })
+    finish()
+  }
+  // Unified: the note stands behind a deleted run that is higher than the screen, far from its line. However it is opened, it is on screen.
+  if (scenario === 'long-delete') {
+    const file = '[aria-label="src/cart.ts"]', note = '.behavior-lines[data-line="6"]', name = '.changed-behavior-inline[data-line="6"]', count = `${file} .behavior-count`
+    const inView = (selector) => `(() => {
+      const el = document.querySelector('${selector}'), r = el?.getBoundingClientRect(), view = document.querySelector('main.diff').getBoundingClientRect()
+      return !!r?.height && r.top >= document.querySelector('${file} .file-head').getBoundingClientRect().bottom - 1 && r.bottom <= view.bottom + 1 && el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2))
+    })()`
+    const press = async (selector) => click(...await ev(`(() => { const r = document.querySelector('${selector}').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2] })()`))
+    const enter = async () => {
+      await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' })
+      await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 })
+    }
+    await cdp('Emulation.setDeviceMetricsOverride', { width: 1200, height: 480, deviceScaleFactor: 1, mobile: false })
+    await key('Escape', 'Escape') // the start card
+    await sleep(350)
+    const ways = {
+      name: () => press(name),
+      'name by key': async () => { await key('Shift', 'ShiftLeft'); await wait(`(() => { const el = document.querySelector('${name}'); el?.focus({ preventScroll: true }); return !!el && document.activeElement === el })()`); await enter() },
+      count: () => press(count),
+      'count of a folded file': async () => { await ev(`document.querySelector('${file} .file-head .name').click()`); await wait(`document.querySelector('${file}').classList.contains('collapsed')`); await press(count) },
+      list: () => ev("document.querySelector('.changed-behavior-row').click()"),
+      J: async () => { await ev('document.activeElement.blur()'); await key('j', 'KeyJ') }
+    }
+    const lost = []
+    for (const [way, open] of Object.entries(ways)) {
+      await ev("document.querySelector('main.diff').scrollTop = 0")
+      await wait(inView(name))
+      const from = await position()
+      await open()
+      await wait(`!!document.querySelector('${note}')`)
+      await sleep(900)
+      const shown = await ev(`[${inView(note)}, ${inView(`${note} .link`)}]`)
+      writeFileSync(join(OUT, `long-delete-${way.replaceAll(' ', '-')}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
+      await key('Escape', 'Escape')
+      await wait(`!document.querySelector('${note}')`)
+      await sleep(350)
+      const back = !way.startsWith('name') || await ev(`${inView(name)} && document.querySelector('${name}').textContent !== '…'`) && await position() === from
+      const focused = way !== 'name by key' || await ev(`document.activeElement === document.querySelector('${name}')`)
+      if (!shown.every(Boolean) || !back || !focused) lost.push({ way, shown, back, focused })
+    }
+    assert.deepEqual(lost, [], 'the note and its question are on screen, and closing goes back to the name')
+    finish()
+  }
   if (scenario === 'note') {
-    const note = '.changed-behavior-box'
+    const note = '[role="note"]' // by its role: a box there is found too
     await key('Escape', 'Escape')
     await key('j', 'KeyJ')
     await wait(`!!document.querySelector('${note}')`)
     await sleep(350)
     const shot = async (width) => writeFileSync(join(OUT, `behavior-note-${width}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
     await shot(1200)
-    const rows = () => ev(`[...document.querySelectorAll('${note} .behavior-change')].map((row) =>
-      [row.querySelector('[aria-hidden="true"]').textContent, row.lastElementChild.textContent])`)
+    assert.deepEqual(await ev(`(() => {
+      const note = document.querySelector('${note}'), host = note.closest('.host'), look = getComputedStyle(note)
+      const code = (side) => host.querySelector('.editor.' + side + ' .monaco-scrollable-element').getBoundingClientRect()
+      const at = [...note.querySelectorAll('b')].map((label) => label.parentElement.getBoundingClientRect())
+      return { edges: [look.borderTopWidth, look.borderTopLeftRadius, look.outlineStyle], onOld: Math.round(at[0].left - code('original').left), onNew: Math.round(at[1].left - code('modified').left), oneRow: at[0].top === at[1].top }
+    })()`), { edges: ['0px', '0px', 'none'], onOld: 0, onNew: 0, oneRow: true }, 'no box: Before under the old code, After under the new')
+    const ask = `getComputedStyle(document.querySelector('${note} [aria-expanded]'))`
+    const [hidden, place] = await ev(`[${ask}.opacity, ${ask}.width]`)
+    const [x, y] = await ev(`(() => { const r = document.querySelector('${note}').getBoundingClientRect(); return [r.left + 200, r.top + 10] })()`)
+    await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y })
+    assert.deepEqual([hidden, await ev(`[${ask}.opacity, ${ask}.width]`)], ['0', ['1', place]], 'the question shows under the pointer, in a place kept free')
+    const rows = () => ev(`[...document.querySelectorAll('${note} .behavior-side')].map((row) =>
+      [row.querySelector('[aria-hidden="true"]').textContent, row.querySelector('span').lastChild.textContent])`)
     const expected = [['−', 'TEN 할인 후 금액이 음수가 될 수 있었어요.'], ['+', 'TEN 할인 후 금액은 0 밑으로 내려가지 않아요.']]
     assert.deepEqual(await rows(), expected)
-    assert.equal(await ev(`new Set([...document.querySelectorAll('${note} .behavior-change b')].map((label) =>
+    assert.equal(await ev(`new Set([...document.querySelectorAll('${note} .behavior-side b')].map((label) =>
       label.checkVisibility() && label.textContent.trim()).filter(Boolean)).size`), 2, 'both sides have distinct visible labels')
     const fits = `(() => {
       const note = document.querySelector('${note}')
       const edge = note?.closest('.host')?.querySelector('.editor.modified .monaco-scrollable-element')?.getBoundingClientRect()
       if (!edge) return false
-      const box = note.getBoundingClientRect()
-      return note.dataset.side === 'new' && Math.abs(box.left - edge.left) <= 1 && box.right <= edge.right + 1
-        && [...note.querySelectorAll('.behavior-change')].every((row) => row.scrollWidth <= row.clientWidth)
+      const text = note.querySelector('.after > span').getBoundingClientRect()
+      return note.dataset.side === 'new' && Math.abs(text.left - edge.left) <= 1 && note.getBoundingClientRect().right <= edge.right + 1
+        && [...note.querySelectorAll('.behavior-side')].every((row) => row.scrollWidth <= row.clientWidth)
     })()`
-    assert.equal(await ev(fits), true, 'note stays within the new side in Split')
+    assert.equal(await ev(fits), true, 'After stays within the new side in Split')
     await cdp('Emulation.setDeviceMetricsOverride', { width: 320, height: 900, deviceScaleFactor: 1, mobile: false })
     await wait(`document.querySelector('${note}')?.closest('.host').style.getPropertyValue('--new-x') === '0px'`)
     // The pane offset updates before Monaco has necessarily laid out the resized note.
@@ -2150,9 +2884,9 @@ if (process.argv[5] === 'changed-behavior') {
     await sleep(200)
     assert.ok(await ev("document.activeElement.classList.contains('card')"), 'and the finding is the next one')
   }
-  // Split: a note opens in its own side's column, its question open or not, at every width. Unified: at the code's edge.
+  // Split: Before opens under the old code and After under the new, their question under After, at every width. Unified: both at the code's edge.
   if (scenario === 'column') {
-    const note = '.changed-behavior-box'
+    const note = '.behavior-lines'
     const finding = process.argv[3] === 'sandbox-pr1-finding'
     const shot = async (name) => writeFileSync(join(OUT, `${process.env.PREFIX ?? ''}behavior-column-${finding ? 'finding-' : ''}${mode}-${process.env.THEME ?? 'dark'}-${name}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
     const size = async (width) => {
@@ -2165,17 +2899,18 @@ if (process.argv[5] === 'changed-behavior') {
       const at = await ev(`(() => {
         const note = document.querySelector('${note}'), host = note.closest('.host'), box = note.getBoundingClientRect()
         const code = (side) => host.querySelector('.editor.' + side + ' .monaco-scrollable-element').getBoundingClientRect()
-        const own = code('${mode === 'split' && side === 'old' ? 'original' : 'modified'}')
         const others = [...host.querySelectorAll('.layer-zone > .zone-inner > :not(${note})')].map((el) => el.getBoundingClientRect()).filter((r) => r.height)
         const buttons = [...note.querySelectorAll('button, textarea')].filter((b) => b.checkVisibility())
         return {
-          side: note.dataset.side, asking: !!note.querySelector('textarea'), left: Math.round(box.left - own.left), width: Math.round(box.width), room: Math.round(own.width),
+          side: note.dataset.side, asking: !!note.querySelector('textarea'), width: Math.round(box.width - host.getBoundingClientRect().width),
+          lefts: ['.before > span', '.after > span', '.gh-ask'].flatMap((x, i) => { const el = note.querySelector(x); return el ? [Math.round(el.getBoundingClientRect().left - code(${mode === 'split'} && !i ? 'original' : 'modified').left)] : [] }),
           reachable: buttons.every((b) => {
             const r = b.getBoundingClientRect(), hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)
             return r.left >= box.left && r.right <= box.right && (b === hit || b.contains(hit))
           }),
           card: !!host.querySelector('.layer-zone [id^="card-"]'), others: others.length,
           full: others.every((r) => Math.abs(r.left - code('original').left) <= 1 && Math.abs(r.right - host.getBoundingClientRect().right) <= 1),
+          above: box.bottom <= (host.querySelector('.layer-zone [id^="card-"]')?.getBoundingClientRect().top ?? Infinity),
           apart: others.every((r) => r.bottom <= box.top || box.bottom <= r.top),
           // Code lines of either side between the note and the finding's row: none when they share a line.
           between: (() => {
@@ -2187,9 +2922,8 @@ if (process.argv[5] === 'changed-behavior') {
         }
       })()`)
       console.log(name, JSON.stringify(at))
-      const width = asking ? at.room : Math.min(380, at.room)
-      const ok = at.side === side && at.asking === asking && at.left === 0 && at.reachable && at.apart && at.full &&
-        (mode === 'split' ? at.width === width && at.others > 0 && at.card === finding && (!finding || (at.between === 0) === (side === 'old')) : at.width <= width)
+      const ok = at.side === side && at.asking === asking && at.lefts.every((x) => x === 0) && at.width <= 0 && at.reachable && at.apart && at.full &&
+        (mode !== 'split' || at.others > 0 && at.card === finding && (!finding || (side === 'old' ? at.above && at.between === 0 : at.between > 0)))
       if (!ok) failed.push(`${name} ${JSON.stringify(at)}`)
       await shot(name)
     }
@@ -2209,13 +2943,13 @@ if (process.argv[5] === 'changed-behavior') {
       })()`)
       if (frames.length !== 1) failed.push(`${side} opening ${frames}`)
       for (const asking of [false, true]) {
-        if (asking) await ev(`document.querySelector('${note} header button').click()`), await sleep(300)
+        if (asking) await ev(`document.querySelector('${note} .link').click()`), await sleep(300)
         for (const [i, width] of widths.entries()) {
           if (i) await size(width)
           await check(side, `${side}-${asking ? 'open' : 'closed'}-${width}${i === 2 ? '-again' : ''}`, asking)
         }
       }
-      await ev(`document.querySelector('${note} header button').click()`)
+      await ev(`document.querySelector('${note} .link').click()`)
       await sleep(300)
       await check(side, `${side}-closed-after`, false)
     }
@@ -2224,7 +2958,7 @@ if (process.argv[5] === 'changed-behavior') {
   }
   await key('Escape', 'Escape')
   await key('j', 'KeyJ')
-  await wait("!!document.querySelector('.changed-behavior-box')")
+  await wait("!!document.querySelector('.behavior-lines')")
   await sleep(250)
   const old = ['delete', 'ask-delete'].includes(scenario)
   const part = old ? 'return total - 10' : process.argv[3].includes('-finding') ? 'Quantities below zero'
@@ -2242,17 +2976,18 @@ if (process.argv[5] === 'changed-behavior') {
     expandedInline: [...document.querySelectorAll('.changed-behavior-inline[aria-expanded=true]')]
       .find(el => el.checkVisibility({ visibilityProperty: true }))?.textContent ?? null
   })`), { overflowX: 'hidden', expandedInline: roomy ? '…' : null })
-  for (const box of ['.changed-behavior-box', '.gh-thread']) assert.equal(await unread(box), '', `a screen reader reads ${box}`)
+  for (const box of ['.behavior-lines', '.gh-thread']) assert.equal(await unread(box), '', `a screen reader reads ${box}`)
   if (scenario === 'on' && process.argv[3] === 'sandbox-pr1-finding') await currentBox(assert)
   if (scenario === 'delete') {
-    assert.equal(await ev("document.querySelector('.changed-behavior-box').dataset.side"), 'old')
-    assert.equal(await ev("document.querySelector('.changed-behavior-box').dataset.line"), '13')
-    assert.deepEqual(await ev("[...document.querySelectorAll('.changed-behavior-box .behavior-change > span:first-child')].map((el) => el.textContent)"), ['−'])
+    assert.equal(await ev("document.querySelector('.behavior-lines').dataset.side"), 'old')
+    assert.equal(await ev("document.querySelector('.behavior-lines').dataset.line"), '13')
+    assert.deepEqual(await ev("[...document.querySelectorAll('.behavior-lines .behavior-side > i')].map((el) => el.textContent)"), ['−'])
+    assert.equal(await ev("document.querySelector('.behavior-lines b').textContent"), mode === 'split' ? '변경 전' : 'L13 · 변경 전', 'behind the deleted run it names its line')
   }
   // The open note's 질문: its box, the card that takes its place, and how both outlive what is around them.
   if (scenario.startsWith('ask')) {
     const old = scenario === 'ask-delete'
-    const note = '.changed-behavior-box'
+    const note = '.behavior-lines'
     const text = (selector) => ev(`document.querySelector(${JSON.stringify(selector)})?.innerText`)
     const press = async (selector) => {
       const point = await ev(`(() => { const r = document.querySelector(${JSON.stringify(selector)})?.getBoundingClientRect(); return r && [r.x + r.width / 2, r.y + r.height / 2] })()`)
@@ -2265,7 +3000,7 @@ if (process.argv[5] === 'changed-behavior') {
       const box = document.querySelector(${JSON.stringify(selector)}), r = box.getBoundingClientRect()
       return { inside: r.left >= 0 && r.right <= Math.min(innerWidth, box.closest('.track').getBoundingClientRect().right) + 1 && box.scrollWidth <= box.clientWidth + 1, width: r.width }
     })()`)
-    const button = `${note} header button`
+    const button = `${note} .behavior-side > .link`
     const input = `${note} textarea`
     const sentence = '.changed-behavior-inline'
     const focused = (selector) => wait(`document.activeElement === document.querySelector(${JSON.stringify(selector)})`)
@@ -2356,7 +3091,7 @@ if (process.argv[5] === 'changed-behavior') {
       return [!${roomy} || at.getAttribute('aria-label').endsWith(${JSON.stringify(said)}), !${roomy} || at.offsetHeight >= 24 && at.offsetWidth >= 24, document.querySelector('.changed-behavior-row').getAttribute('aria-expanded'), !!box.getAttribute('aria-label'), document.querySelector('${button}').textContent, document.querySelector('${button}').getAttribute('aria-expanded')]
     })()`), [true, true, 'true', true, '질문', 'false'])
     const closed = await fits(note)
-    assert.ok(closed.inside && closed.width <= 380, JSON.stringify(closed))
+    assert.ok(closed.inside, JSON.stringify(closed))
     // A card that just grew moves the thread under it a frame or two later.
     const clear = (selector) => wait(`(() => { const a = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(), b = document.querySelector('.host .gh-thread').getBoundingClientRect(); return a.bottom <= b.top || b.bottom <= a.top })()`)
     await clear(note)
@@ -2366,7 +3101,7 @@ if (process.argv[5] === 'changed-behavior') {
     await focused(input)
     await cdp('Input.insertText', { text: '환불 쪽도 영향이 있어?' })
     const open = await fits(note)
-    assert.ok(open.inside && (open.width > (mode === 'split' ? closed.width : 500) || closed.width < 380 || Number(process.env.W) < 900), JSON.stringify(open))
+    assert.ok(open.inside && open.width === closed.width, JSON.stringify(open))
     await shot('open')
     await press(button)
     assert.equal(await ev(`!!document.querySelector('${input}')`), false)
@@ -2387,7 +3122,7 @@ if (process.argv[5] === 'changed-behavior') {
     await press(button)
     await focused(input)
 
-    const behaviorRows = (selector) => ev(`[...document.querySelectorAll('${selector} .behavior-change > span:last-child')].map((el) => el.textContent)`)
+    const behaviorRows = (selector) => ev(`[...document.querySelectorAll('${selector} :is(.behavior-side > span, .behavior-change > span:last-child)')].map((el) => el.lastChild.textContent)`)
     const sides = await behaviorRows(note)
     assert.equal(sides.length, old ? 1 : 2)
     const prompt = await send()
@@ -2406,8 +3141,9 @@ if (process.argv[5] === 'changed-behavior') {
     await wait(`document.querySelector('${card}').innerText.includes('refund()')`)
     assert.equal(await unread(card), '')
     const answered = await fits(card)
-    // Split: the note keeps to its column, its card has both.
-    assert.ok(answered.inside && (mode === 'split' ? answered.width > open.width : Math.abs(answered.width - open.width) <= 1), JSON.stringify({ open, answered }))
+    // The note begins at the line numbers, its card at the code: in Split it goes over both sides.
+    const numbers = await ev(`parseFloat(document.querySelector('${card}').closest('.host').style.getPropertyValue('--code-left'))`)
+    assert.ok(answered.inside && Math.abs(answered.width - (open.width - numbers)) <= 1, JSON.stringify({ open, answered, numbers }))
     await clear(card)
     await shot('answered')
     assert.deepEqual(await behaviorRows(card), sides, 'the answer card keeps the opened note’s descriptions')
@@ -2490,12 +3226,15 @@ if (process.argv[5] === 'changed-behavior') {
   }
   if (scenario === 'escape') {
     const fits = await ev(`(() => {
-      const box = document.querySelector('.changed-behavior-box')
+      const box = document.querySelector('.behavior-lines')
       return box.getBoundingClientRect().right <= box.closest('.track').getBoundingClientRect().right + 1
     })()`)
+    const toast = "document.querySelector('.workspace-toast')"
+    await ev(`window.__pon['gh.openedElsewhere'].forEach(f => f({ file: '/Users/me/work/sample/.orca/reviews/sample${REVIEW_EXT}', workspace: 'feature-a', expires: Date.now() + 30000 })); true`)
+    await wait(`!!(${toast})`)
     await key('Escape', 'Escape')
     await sleep(170)
-    assert.deepEqual({ fits, closed: !await ev("!!document.querySelector('.changed-behavior-box')") }, { fits: true, closed: true })
+    assert.deepEqual({ fits, closed: !await ev("!!document.querySelector('.behavior-lines')"), toast: await ev(`!!(${toast})`) }, { fits: true, closed: true, toast: true })
     finish()
   }
   if (scenario === 'toggle') {
@@ -2509,7 +3248,7 @@ if (process.argv[5] === 'changed-behavior') {
     const currentScroll = await position()
     const documentBefore = await ev('window.__text')
     await ev('window.__behaviorSetting(false)')
-    await wait("!document.querySelector('.changed-behavior-row, .changed-behavior-inline, .changed-behavior-box')")
+    await wait("!document.querySelector('.changed-behavior-row, .changed-behavior-inline, .behavior-lines')")
     assert.equal(await position(), currentScroll)
     assert.equal(await ev('window.__text'), documentBefore)
     assert.equal(await draft(), 'Unsent text survives switching')
@@ -6123,6 +6862,12 @@ if (process.argv[5] === 'pr-intent') {
   await why()
   await until('!!window.__sent.agent', 'the question did not reach the agent')
   const sent = await ev('window.__sent.agent')
+  const sentAt = process.env.TOAST_BASELINE === '1' ? '.bar .msg-line' : '.workspace-toast[data-front=true] .workspace-toast-copy'
+  await until(`document.querySelector(${JSON.stringify(sentAt)})?.textContent.includes('에게 보냈어요')`, 'the agent send confirmation did not show')
+  if (process.env.TOAST_BOARD === '1') {
+    await sleep(250)
+    writeFileSync(join(OUT, 'toast-all-agent-dark-1200.png'), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
+  }
   const { keep, ...about } = sent.pr ?? {}
   assert.deepEqual(sent.pr && about, pr)
   if (pr) assert.ok(sent.prompt.slice(0, keep).includes('문제인 이유') && sent.prompt.slice(keep).startsWith('Finding "'), 'the question is kept, its context may be cut')
@@ -6776,6 +7521,8 @@ if (process.argv[5] === 'walk-decide') {
   await push('2', 'Digit2')
   assert.deepEqual(await decision('magic-retries'), ['dismissed', 'intended'], '2 dismisses with the second reason')
   assert.deepEqual(await state(), card('lost-attempts'), 'and the next finding has its card open')
+  assert.match(await ev("document.querySelector('.workspace-toast[data-front=true] .workspace-toast-copy').textContent"), /기각했어요/)
+  await ev("document.querySelector('.workspace-toast[data-front=true] .icon-btn').click(); true")
 
   await walkTo('post-not-idempotent')
   assert.deepEqual(await state(), at('post-not-idempotent', 'walk.next'), 'the second step of another finding')
@@ -10345,10 +11092,11 @@ if (process.argv[5] === 'finding-answers') {
   }
   const file = JSON.parse(await ev('window.__text'))
   const f = file.findings.find((f) => f.id === 'post-not-idempotent')
-  const at = new Date(Date.now() - 20000).toISOString()
+  const now = await ev('Date.now()')
+  const at = new Date(now - 20_000).toISOString()
   const question = { id: 'retry', agent: true, kind: 'question', text: '문제가 생기는 경로', at }
   const requests = [
-    { ...question, id: 'old', kind: 'trace', error: 'text: Too big: expected string to have <=4096 characters', at: new Date(Date.now() - 30000).toISOString() },
+    { ...question, id: 'old', kind: 'trace', error: 'text: Too big: expected string to have <=4096 characters', at: new Date(now - 30_000).toISOString() },
     question,
     { ...question, id: 'why', text: '왜 문제인지' },
     { ...question, id: 'more', kind: 'more', text: '어떻게 고치는지' },
@@ -10385,7 +11133,7 @@ if (process.argv[5] === 'finding-answers') {
   f.explain.steps.push({ id: 'fix-step', kind: 'code', ...place, note: '재시도해도 같은 멱등성 키를 사용합니다.' },
     { id: 'path-step', kind: 'trace', hops: [{ ...place, symbol: 'post' }, { ...place, symbol: 'fetch' }, { ...place, symbol: 'retry' }] },
     { id: 'new-step', kind: 'trace', hops: [{ ...place, symbol: 'send' }, { ...place, symbol: 'timeout' }] })
-  const answeredAt = new Date().toISOString()
+  const answeredAt = await ev('new Date().toISOString()')
   for (const q of requests) q.answeredAt = answeredAt
   requests[3].stepIds = ['fix-step']
   requests[4].stepIds = ['missing-step']
@@ -10515,7 +11263,7 @@ if (process.argv[5] === 'finding-answers') {
     // J with an answer in the same moment: both are said, the focus stays, and the status outlives the redraws.
     await said()
     await ev("document.activeElement.blur(); window.__status = document.querySelector('body > .question-status')")
-    f.thread.push({ id: 'second-answer', from: 'agent', at: new Date().toISOString(), text: '한 번 더 확인했습니다.' })
+    f.thread.push({ id: 'second-answer', from: 'agent', at: await ev('new Date().toISOString()'), text: '한 번 더 확인했습니다.' })
     await ev(`window.__replace(${JSON.stringify(JSON.stringify(file))}); 0`)
     await key('j', 'KeyJ')
     await sleep(600)
@@ -10572,10 +11320,11 @@ if (process.argv[5] === 'finding-ask') {
   const f = file.findings.find((f) => f.id === id)
   const other = file.findings.find((f) => f.id === 'retry-on-4xx')
   delete other.decision
-  const q = { id: 'sample-question', kind: 'question', agent: true, at: new Date(Date.now() - 12000).toISOString(),
+  const iso = (ago = 0) => ev(`new Date(Date.now() - ${ago}).toISOString()`)
+  await show(id)
+  const q = { id: 'sample-question', kind: 'question', agent: true, at: await iso(12000),
     text: process.env.LOC === 'en' ? 'When can the POST be sent twice?' : 'POST가 두 번 전송되는 경우는 언제인가요?' }
   f.explain = { steps: [], requests: [q] }
-  await show(id)
   await replace(file)
   if (!baseline) {
     assert.ok(await ev("document.querySelector('.question-elapsed').textContent.startsWith('0:1')"), 'elapsed comes from sent time')
@@ -10591,7 +11340,7 @@ if (process.argv[5] === 'finding-ask') {
   const top = await position()
   const cardPosition = () => ev("document.querySelector('#card-post-not-idempotent .card-body').scrollTop")
   const cardTop = await cardPosition()
-  q.answeredAt = new Date().toISOString()
+  q.answeredAt = await iso()
   f.thread.push({ id: 'sample-answer', from: 'agent', requestId: q.id, at: q.answeredAt,
     text: process.env.LOC === 'en' ? 'When the first POST succeeds but its response times out.' : '첫 POST는 성공했지만 응답이 타임아웃될 때입니다.' })
   await replace(file)
@@ -10608,7 +11357,7 @@ if (process.argv[5] === 'finding-ask') {
   await show(other.id)
   await ev("document.querySelector('.diff').scrollBy(0, 220)")
   await sleep(400)
-  followup.answeredAt = new Date().toISOString()
+  followup.answeredAt = await iso()
   f.thread.push({ ...f.thread[0], id: 'sample-followup-answer', requestId: followup.id, at: followup.answeredAt })
   await replace(file)
   if (!baseline) assert.ok(await ev("!!document.querySelector('.question-new') && !!document.querySelector('.badge.answered')"), 'unread gutter and list')
@@ -10618,7 +11367,7 @@ if (process.argv[5] === 'finding-ask') {
     assert.ok(await ev("!document.querySelector('.question-new')"), 'opening finding marks answer read')
     f.thread.pop()
     delete followup.answeredAt
-    followup.at = new Date(Date.now() - 61000).toISOString()
+    followup.at = await iso(61000)
     await replace(file)
     assert.ok(await ev(`!!document.querySelector('.question-response button') && !document.querySelector('.question-wait, [data-anchor="row.post-not-idempotent"] .badge.waiting')`), 'expired request offers retry and clears waiting marks')
     delete followup.agent
@@ -12881,7 +13630,12 @@ if (process.argv[5] === 'gh') {
       await ev(`window.__copied = undefined; { const set = DataTransfer.prototype.setData; DataTransfer.prototype.setData = function (type, text) { window.__copied = [type, text]; return set.call(this, type, text) } }`)
       await press(`${at} .gh-asked .md .md-code button`)
       assert.deepEqual(await ev('window.__copied'), ['text/plain', code], name)
-      assert.match(await ev(`document.querySelector('.bar').textContent`), /복사했어요/)
+      const copiedAt = process.env.TOAST_BASELINE === '1' ? '.bar .msg-line' : '.workspace-toast[data-front=true] .workspace-toast-copy'
+      assert.match(await ev(`document.querySelector(${JSON.stringify(copiedAt)}).textContent`), /복사했어요/)
+      if (process.env.TOAST_BOARD === '1' && name === 'diff') {
+        await sleep(250)
+        writeFileSync(join(OUT, 'toast-all-copy-dark-1200.png'), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
+      }
       // Another answer while the keyboard is on the second block's button: it stays there, not on the first with the same words.
       // On the diff `press` alone gets only 30 px closer a try, and this card is taller than the screen.
       const more = `${at} [data-anchor^="more:"]`
@@ -14054,6 +14808,9 @@ if (process.argv[5] === 'gh') {
       const assert = (await import('node:assert/strict')).default
       const after = await state()
       assert.equal(after.review?.head, 'c0ffee9')
+      const refreshedAt = process.env.TOAST_BASELINE === '1' ? '.bar .msg-line' : '.workspace-toast[data-front=true] .workspace-toast-copy'
+      assert.match(await ev(`document.querySelector(${JSON.stringify(refreshedAt)}).textContent`), /PR 최신 커밋으로 새로고침했어요/)
+      if (process.env.TOAST_BOARD === '1') writeFileSync(join(OUT, 'toast-all-refresh-dark-1200.png'), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
       const loads = await ev('window.__loads')
       assert.deepEqual(loads.map((x) => x.carry !== undefined), [false, true], 'the new diff takes the threads just read')
       assert.equal(after.review?.findings[0]?.[3], 'accepted')
@@ -15992,6 +16749,10 @@ if (process.argv[5] === 'gh') {
     await ev(`window.__replace(${JSON.stringify(saved)})`)
     await cdp('Page.reload')
     const mark = `${checkout} .selection-mark-dot[title="${question}"]`
+    await until(`!!document.querySelector('${checkout} .name')`)
+    await scrollTo(`${checkout} .name`)
+    await until(`!!document.querySelector('${checkout} .gh-top .gh-thread') && !!document.querySelector('${mark}')`)
+    await scrollTo(mark)
     // The file comment arrives after reload and moves the saved mark down.
     await until(`(async () => {
       const place = () => {
@@ -16809,7 +17570,7 @@ if (process.argv[5] === 'gh') {
       return { fits: b.bottom <= a.bottom && b.right <= a.right && a.left >= 0 && a.right <= innerWidth, contrast: (hi + .05) / (lo + .05), about: ta.getAttribute('aria-description'), name: ta.getAttribute('aria-label'), hint: document.querySelector('${thread} .composer-reply-risk').checkVisibility() }
     })()`
     await stubs()
-    await until(`!!${box}`)
+    await until(`!!${box} && !!document.querySelector('[data-anchor="btn.ghPr"]')`)
     await toBox()
 
     // No question: the box as it always was. Nor while the first answer is on its way.
@@ -20352,7 +21113,7 @@ async function noteSubmission(check, stale) {
   if (!parsed.ok) throw new Error(parsed.errors.join('\n'))
   const review = stale === 'refused' ? { ...parsed.review, repo: { ...parsed.review.repo, mergeBase: '1'.repeat(40), headSha: '2'.repeat(40) } } : parsed.review
   const note = { id: 'held-note', file: 'src/api/retry.ts', line: 1, text: 'Keep the first line of the retry options', at: '2026-12-17T10:00:00Z' }
-  const key = `sent:${JSON.stringify(['/ws/sample', `/Users/me/work/sample/.orca/reviews/sample${REVIEW_EXT}`])}@${Date.now().toString(36)}-note`
+  const key = `sent:${JSON.stringify(['/ws/sample', `/Users/me/work/sample/.orca/reviews/sample${REVIEW_EXT}`])}@${await ev('Date.now().toString(36)')}-note`
   const copy = { of: review, at: note.at, send: 'second-send', last: 'first-send', status: 'submitted', was: [], sent: [], notes: [[], [note]], notesTag: textTag(diffSource(review)) }
   const seed = { 'cursor.tutorial': 'done', [key]: [key + '.p0-note'], [key + '.p0-note']: JSON.stringify(copy) }
   const opened = JSON.stringify({ ...review, sends: ['first-send'] })
@@ -20890,7 +21651,7 @@ if (process.argv[5] === 'keys') {
   assert.equal(await listOpen(), true, 'nothing behind a dialog')
   await press('Escape', 'Escape')
 
-  const accepted = () => ev(`document.querySelector('[data-anchor="bar.message"]').textContent`)
+  const accepted = () => ev(`document.querySelector('.workspace-toast[data-front=true] .workspace-toast-copy')?.textContent ?? ''`)
   await press('a', 'KeyA')
   assert.doesNotMatch(await accepted(), /수락/, 'A no longer accepts')
   await press('g', 'KeyG')
@@ -21143,7 +21904,7 @@ if (process.argv[5] === 'view-settings') {
   const onGear = () => ev(`document.activeElement === document.querySelector('${gear}')`)
   const chosen = (name) => ev(`(() => { const b = document.querySelector('.ac-menu [role="radiogroup"][aria-label="${name}"] > [aria-checked="true"]'); return b.ariaLabel ?? b.firstChild.textContent })()`)
   const saved = () => ev(`Promise.all([orca.storage.get('diffMode'), orca.storage.get('focusMode'), orca.storage.get('selectionExplanationMarks'), orca.settings.get('cursorLevel'), orca.settings.get('cursorColor')])`)
-  const message = () => ev(`document.querySelector('[data-anchor="bar.message"]')?.textContent`)
+  const message = () => ev(`document.querySelector('.workspace-toast[data-front=true] .workspace-toast-copy')?.textContent`)
   const shot = async (name, w = process.env.W ?? 1400) => writeFileSync(join(OUT, `view-settings-${name}-${process.env.THEME ?? 'dark'}-${w}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
   await sleep(1500)
   await key('Escape', 'Escape') // the guide of a first open
@@ -21267,9 +22028,9 @@ if (process.argv[5] === 'view-settings') {
   // gear fit their label.
   const width = (w) => cdp('Emulation.setDeviceMetricsOverride', { width: w, height: 900, deviceScaleFactor: 1, mobile: false })
   const bar = () => ev(`(() => {
-    const bar = document.querySelector('.bar'), m = bar.querySelector('.msg-line'), b = m.getBoundingClientRect()
-    const front = m.textContent && [[b.left + 1, 0], [b.right - 1, 0]].every(([x]) => document.elementFromPoint(x, b.top + b.height / 2) === m)
-    return { text: m.textContent, whole: !!front && m.scrollWidth <= m.clientWidth && b.left >= 0 && b.right <= innerWidth, at: [bar.offsetHeight, ...[...bar.children].filter((x) => !x.matches('.keys, .msg-line, .spacer')).map((x) => x.getBoundingClientRect().left)].join() }
+    const bar = document.querySelector('.bar'), m = document.querySelector('.workspace-toast[data-front=true] .workspace-toast-copy'), b = m?.getBoundingClientRect()
+    const front = m?.textContent && [[b.left + 1, 0], [b.right - 1, 0]].every(([x]) => document.elementFromPoint(x, b.top + b.height / 2) === m)
+    return { text: m?.textContent, whole: !!front && m.scrollWidth <= m.clientWidth && b.left >= 0 && b.right <= innerWidth, at: [bar.offsetHeight, ...[...bar.children].filter((x) => !x.matches('.keys, .msg-line, .spacer')).map((x) => x.getBoundingClientRect().left)].join() }
   })()`)
   const cut = []
   for (const locale of ['ko', 'en', 'es', 'fr', 'ja', 'pt', 'zh']) {
@@ -21277,7 +22038,6 @@ if (process.argv[5] === 'view-settings') {
     for (const w of [320, 480, 760, 1000]) {
       await width(w)
       await key('Escape', 'Escape')
-      await ev(`(() => { const m = document.querySelector('.msg-line'); m.textContent = '' })()`)
       await sleep(150)
       const { at } = await bar()
       for (const [k, code, n] of [['l', 'KeyL', 4], ['m', 'KeyM', 3], ['f', 'KeyF', 2], ['s', 'KeyS', 2]]) for (let i = 0; i < n; i++) {
@@ -21367,9 +22127,9 @@ if (process.argv[5] === 'view-settings') {
     await ev(`orca.locale = '${locale}'; dispatchEvent(new Event('focus'))`)
     for (const w of [320, 361, 400, 480]) {
       await width(w)
-      await key('f', 'KeyF')
       const [x, y, read, layout] = await ev(`(async () => {
-        const m = document.querySelector('.msg-line.passing')
+        const m = document.querySelector('.bar .msg-line')
+        m.classList.add('passing')
         m.textContent = ${JSON.stringify(strings['handoff.recalled'])}
         // Lay out the replacement text before waiting for its font and the frame at this width.
         m.getBoundingClientRect()
@@ -21982,6 +22742,7 @@ if (process.argv[5] === 'popup') {
   await ev('window.__attach()')
   await sleep(800)
   check((await ev('window.__typed.join()')) === 'run', `a skill pressed before the first bind is sent once bound: ${await ev('window.__typed.join()')}`)
+  check(await ev("document.querySelector('.workspace-toast[data-front=true] .workspace-toast-copy')?.textContent.includes('early을(를) 보냈어요')"), 'the successful skill send has one toast')
   await ev(`window.__handlers['agent.attach'] = window.__attachWas; window.__lists.length = 0; window.__bindTo('/ws/a')`)
   await sleep(1500)
   await ev(`window.__bindTo('/ws/b')`)

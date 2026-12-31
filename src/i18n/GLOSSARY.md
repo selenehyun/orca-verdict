@@ -19,6 +19,7 @@ Severity names are not here: each review declares its own scale (`scale[].label`
 | undecided | Undecided | 판정 전 | 判断前 | 待判断 | Sin decidir | Non décidée | Não decidido |
 | decided | Decided | 판정 완료 | 判断済み | 已判断 | Decididas | Décidées | Decididos |
 | accept / dismiss | Accept / Dismiss | 수락 / 기각 | 承認 / 却下 | 接受 / 驳回 | Aceptar / Descartar | Accepter / Rejeter | Aceitar / Descartar |
+| the current undo shortcut on a decision toast | {key} to undo | {key} 되돌리기 | {key} で元に戻す | 按 {key} 撤销 | {key} para deshacer | {key} pour annuler | {key} para desfazer |
 | dismiss reasons | False positive / Intended / Out of scope | 오탐 / 의도된 동작 / 범위 밖 | 誤検知 / 意図した動作 / 範囲外 | 误报 / 预期行为 / 超出范围 | Falso positivo / Intencionado / Fuera de alcance | Faux positif / Voulu / Hors périmètre | Falso positivo / Intencional / Fora do escopo |
 | comment (one box) | Comment | 댓글 | コメント | 评论 | Comentar / comentario | Commenter / commentaire | Comentar / comentário |
 | deleting one GitHub comment | Delete this comment? | 이 댓글을 삭제할까요? | このコメントを削除しますか？ | 要删除这条评论吗？ | ¿Eliminar este comentario? | Supprimer ce commentaire ? | Excluir este comentário? |
@@ -156,3 +157,8 @@ Register: ko 해요체; ja です/ます; zh neutral written Mandarin; es tú; f
 | en | Cursor features | `Cursor details` | | |
 | en | Used | `Followed` | `cursorSet.*` | |
 | en | Ignored | `Passed by` | `cursorSet.*` | |
+
+
+### Opening a review in another workspace
+
+Use the workspace’s display name in the notice. Workspace is 워크스페이스 in Korean.

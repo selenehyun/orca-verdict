@@ -20,6 +20,8 @@ Enter a PR number or GitHub URL to find it even when it is closed. Search the pr
 
 The filter button at the end lists all filters. A star puts a filter among the buttons. Use the pencil to change its name or description or delete it. In the box under them you write in your own words what to add, change or remove, such as “PRs merged in the last two weeks”. Your agent CLI turns it into filters, and **Undo** takes it back. The **X** at the right of a project's row hides its repository from lists and text search. Bring it back from **Hidden repositories** below the list.
 
+Opening the filters asks your agent CLI for short examples. With automatic agent selection, examples and requests you send switch to the other CLI at a usage limit. The empty box shows examples when available, and pauses while you type or a request is running. Examples start with one character, then add up to two at a time. Larger lists type more slowly. If only one example fits, it stays in the box after it finishes typing. Examples for up to eight situations stay in memory for this sidebar session and are reused when the filters, orders, current order, language and observed facts are the same. An in-progress request can finish after you close the filters. A failed request can retry when you reopen the filters after 30 minutes. The agent sees your filters and orders and four yes-or-no facts about the loaded list. PR titles, labels and comments stay local, along with author names, PR numbers and repository names from the list.
+
 Use the same box to add a saved order, for example “Show the PRs waiting longest first”. Verdict uses the oldest last update for “waiting longest” and shows the criterion next to the saved name. Your agent can change filters and add an order in one request. Use **Undo** to take the changes back. In the expanded filter list, use the pencil to rename or delete a saved order, or describe the correction in the box. Select any saved order again without an agent. Saved orders use the opened or last updated date.
 
 ## When you return
@@ -30,7 +32,7 @@ The last lists, including titles and authors of private PRs, are stored unencryp
 
 To open a PR by URL, press **⌘⌥G** (**Ctrl+Alt+G** on Windows and Linux), paste a PR URL, and click **View without checkout** to see files and threads.
 
-You can open a PR in a worktree to work on it locally. Verdict can also open a branch's PR when Orca creates its workspace. See [threads, refresh and other PR actions](../reference.md#github-pull-requests).
+You can open a PR in a worktree to work on it locally. Opening a PR takes you to its existing local review, even in another workspace. A toast names the workspace when Verdict switches to it. Brief confirmations, such as a copied snippet or a refreshed review, appear above the bottom bar. When Orca creates a workspace, Verdict can open its branch’s PR in the background and reuse the same review. See [threads, refresh and other PR actions](../reference.md#github-pull-requests).
 
 When you return to a recently opened review, Verdict can show the last PR and agent details while it reconnects to the review file. It restores unsent reply drafts once it confirms the file. When you come back to an open one, it reads the PR again by itself if the last read failed or is over a minute old.
 

@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { buildSides, splitAnchor, splitTwins, findingLines, foldAround, hunkChanges, hunkOf, hunkRanges, modelLine, sameShared, zoneAnchors } from './diff-model'
+import { buildSides, splitAnchor, splitTwins, findingLines, foldAround, hunkChanges, hunkOf, hunkRanges, isLower, modelLine, sameShared, zoneAnchors } from './diff-model'
 import { fileStatus, isOneSided, type ReviewFile } from './format'
 
 const file: ReviewFile = {
@@ -148,6 +148,17 @@ test('split: under lines that wrap on one side only, the card and its twin start
   assert.deepEqual([3, 4, 5].map((n) => twin(one, 'new', n, { old3: 60 })), [[3, 100, 40], [3, 100, 20], [undefined, 0, 0]])
   // A second card in the change counts from the first one, where the sides are level.
   assert.deepEqual(splitTwins(change, [{ side: 'new', line: 4, px: 100 }, { side: 'old', line: 3, px: 50 }], (side, n) => side + n === 'old3' ? 60 : 20), [{ line: 4, px: 100, pad: 0 }, { line: 3, px: 90, pad: 0 }])
+  // One that goes first of its row gets the difference, whichever side it is on.
+  assert.deepEqual(splitTwins(change, [{ side: 'new', line: 3, px: 100 }, { side: 'old', line: 3, px: 20, first: true }], (side, n) => side + n === 'new3' ? 60 : 20), [{ line: 3, px: 100, pad: 0 }, { line: 3, px: 20, pad: 40 }])
+})
+
+test('split: the later of two lines is told by the rows, not by their numbers', () => {
+  // Model line 1 is the hunk header. Rows: a|a, b|B, -|C, -|D, e|e.
+  const change = hunkChanges(hunk(' a', '-b', '+B', '+C', '+D', ' e'))
+  const newLower = (o: number, n: number) => isLower({ side: 'old', line: o }, { side: 'new', line: n }, change)
+  assert.deepEqual([2, 3, 4, 5, 6].map((n) => newLower(3, n)), [false, false, true, true, true])
+  // Level is not lower, from either side. Old 4 is `e`, beside new 6.
+  assert.deepEqual([newLower(4, 5), newLower(4, 6), isLower({ side: 'new', line: 6 }, { side: 'old', line: 4 }, change)], [false, false, false])
 })
 
 test('focus view: unfolded lines are found again by their old number after a refresh', () => {

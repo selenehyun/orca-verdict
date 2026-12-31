@@ -2,14 +2,14 @@
 // threads and outdated snippets as zones; and the Monaco theme from Orca's --orca-* variables.
 import { fileStatus, type Finding, type Hunk, type Review, type ReviewFile, type SelectionExplanation } from '../src/format'
 import { needsDecision, orderFindings } from '../src/decisions'
-import { buildSides, findingLines, foldAround, hunkChanges, hunkOf, hunkRanges, modelLine, sameShared, type Sides, placeLine, splitAnchor, splitTwins, zoneAnchors } from '../src/diff-model'
+import { buildSides, findingLines, foldAround, hunkChanges, hunkOf, hunkRanges, isLower, modelLine, sameShared, type SideLine, type Sides, placeLine, splitAnchor, splitTwins, zoneAnchors } from '../src/diff-model'
 import { agentQuestionError, latestAgentAnswer, turnOf, waitingForAgent } from '../src/panel-model'
 import * as monaco from '../vendor/monaco/monaco.js'
-import { behaviorId, btn, composerReturns, failNote, focusAnchor, focusSoon, type BehaviorPlace, type Composer, type HubHost } from './github'
+import { behaviorId, markBehaviors, btn, composerReturns, failNote, focusAnchor, focusSoon, type BehaviorPlace, type Composer, type HubHost } from './github'
 import { anchorLine, type DiffSide, dragLines, type LineAnchor, oldAnchor, rangeAnchor, showsAnchor } from '../src/gh-model'
 import { type Action, ariaKey, keyOf, keyStamp, locale, mac, t, withKey } from '../src/i18n'
 import { quoteOf, selectionBase, selectionChanged, selectionHead } from '../src/cursor/interact'
-import { allDrawn, cancelAnswerJump, endRestore, keepDiffPosition, foldFile, openFileSection, visibilityChanged, leaveReadingPlace, readingPlace, keepReadingScroll, render, foldForms, formKindsOff, hideForms, changedPlaces, fileSizes, focusBehavior, pickedBehavior, autoOpen, beforePress, cancelFarTravel, counts, cursor, explanationMarks, current, currentId, currentLine, diffEl, endedHold, farTravelActive, diffLoad, loadDiff, expanded, flash, focusFinding, focusMode, foldKept, holdDiff, holdZone, hub, isSplit, prefersSplit, lvl, mode, openInOrca, openSelectionAnswer, openTexts, putBack, readingOrder, rememberFileView, restore, review, setCurrentLine, settleUntil, sevVar, showing, splitRoom, typography } from './main'
+import { allDrawn, cancelAnswerJump, endRestore, keepDiffPosition, foldFile, openFileSection, visibilityChanged, leaveReadingPlace, readingPlace, keepReadingScroll, render, foldForms, formKindsOff, hideForms, changedPlaces, fileSizes, focusBehavior, pickedBehavior, autoOpen, beforePress, cancelFarTravel, counts, cursor, explanationMarks, current, currentId, currentLine, diffEl, endedHold, farTravelActive, diffLoad, loadDiff, expanded, flash, focusFinding, focusMode, foldKept, holdDiff, holdZone, hub, isSplit, jumping, prefersSplit, lvl, mode, openInOrca, openSelectionAnswer, openTexts, putBack, readingOrder, rememberFileView, restore, review, setCurrentLine, settleUntil, sevVar, showing, splitRoom, typography } from './main'
 import { checksOf, delta, diffText, live, pendingAgentRequests, scrollToCurrent, walk } from './walk'
 import { deferFindingCardRedraw, earlierOpen, openSuggestions } from './cards'
 import { findingCard } from './finding-card'
@@ -18,7 +18,7 @@ import { FileFoldToggle } from './file-fold'
 import { type PreviewBatch, fileViews, hasPreview, mountPreview, previewReview, previewsFile, removePreview } from './preview'
 import { forgetForms, formLook, hiddenIn, holdForms, keptForm, onlyForm, openNew, openRows, rowsIn, shownFile, showForms, spacesSeen, standIns } from './forms'
 import { gapDragActive, type GapRows, gapSig, type Look, lookOf, openedFile, openedLines, refitGapDrag, showGaps } from './gaps'
-import { codeNos, copyCodeOnly, endsIn, findMoved, forgetMoves, keepMoves, showMoves } from './moved'
+import { codeNos, copyCodeOnly, endsIn, findMoved, forgetMoves, goneRows, keepMoves, showMoves } from './moved'
 import { foldSpans, type FormSpan, lineForLine } from '../src/form-spans'
 import { codeOf, type End, type EndLook } from '../src/moved'
 import { screensShown } from './screens'
@@ -114,6 +114,11 @@ export type Section = {
   /** Its opened gaps, and what stands on their rows (gaps.ts). */
   gaps?: Look
   gapRows?: GapRows
+  /** Split: the two ends of what the description or question of each changed behavior is about, and whether the other side's was the lower one. */
+  lows?: { own: SideLine; other: SideLine; low: boolean }[]
+  /** The original side's bars beside numbers, and what goes on beside a wrapped line's other rows in Unified (placeRowBars). */
+  bars?: { cls: string; lines: number[] }[]
+  rowBars?: HTMLElement
   split: boolean
   /** Beside files in Split: a file with one side has no empty column for the numbers of the other, so its code starts where their left side does. */
   narrow?: boolean
@@ -174,7 +179,11 @@ export function updateBehaviorPositions() {
       const changed = [...rowChanges]
       rowChanges.clear()
       for (const [s, rows] of changed) s.behaviorRows = rows
+      // The redraw holds a new line. In a deleted run that one is above the row, so hold the old line on screen too. Not while a jump, a hold or a restore moves the page.
+      const old = jumping() || holdZone || restore ? undefined : changed.map(([s]) => s.split ? oldOnScreen(s) : undefined).find(Boolean)
+      const was = old?.()
       render()
+      if (old && old() !== was) keepReadingScroll(() => { diffEl.scrollTop += old() - was! })
       // Paint the new zones at the scroll position the redraw just corrected.
       for (const [s] of changed) {
         syncScroll(s)
@@ -184,6 +193,15 @@ export function updateBehaviorPositions() {
     }
     yieldNote()
   })
+}
+
+/** Where the first old line with text on screen is, now and whenever asked again. */
+function oldOnScreen(s: Section) {
+  const editor = s.editor!.getOriginalEditor(), view = diffEl.getBoundingClientRect()
+  const at = (y: number) => s.track.getBoundingClientRect().top + y
+  const top = (line: number) => at(editor.getTopForLineNumber(line))
+  for (let line = editor.getVisibleRanges()[0]?.startLineNumber ?? Infinity; line <= editor.getModel()!.getLineCount() && top(line) < view.bottom; line++)
+    if (at(editor.getBottomForLineNumber(line)) > view.top) return () => top(line)
 }
 
 function rowWanted(s: Section, editor: monaco.editor.ICodeEditor, line: number, id: string, wants: boolean, open: boolean) {
@@ -205,6 +223,7 @@ function rowWanted(s: Section, editor: monaco.editor.ICodeEditor, line: number, 
 export function refreshBehaviorWidgets() {
   const focused = document.activeElement?.closest<HTMLElement>('.changed-behavior-inline')?.dataset.anchor
   const places = changedPlaces()
+  markBehaviors()
   hasBehaviorWidgets = places.length > 0
   showForms()
   showGaps()
@@ -235,7 +254,7 @@ export function refreshBehaviorWidgets() {
       const open = selected?.line === entry.line && selected.side === entry.side
       const place = { ...entry, open }
       const node = h('div', { class: deleted ? 'behavior-deleted-inline' : 'behavior-line-widget', style: `margin-top: ${(lineHeight() - 24) / 2}px` })
-      drawSlot(node, jsx(BehaviorLine, { id, place, deleted, activate: () => focusBehavior(place) }))
+      drawSlot(node, jsx(BehaviorLine, { id, place, deleted, activate: () => focusBehavior(place, true, true) }))
       const label = (deleted ? `−L${entry.line} · ` : '') + t('behavior.title')
       let pos: monaco.editor.IContentWidgetPosition | null = null
       let wrappedEnd: { width: number; offset: number } | undefined
@@ -601,6 +620,7 @@ function sectionSig(file: ReviewFile, r: Review, fixed: Set<string>, news: Set<s
     file.previousPath, r.repo?.base, r.repo?.mergeBase, r.github?.baseSha, r.github?.mergeBase,
     explanationMarks, selectionHead(r), r.selectionExplanations?.filter((x) => x.path === file.path),
     pickedBehavior?.path === file.path ? pickedBehavior : null,
+    changedPlaces().flatMap((p) => p.path === file.path && (p.old || p.now) ? [[behaviorId(p), p.old, p.now]] : []),
     [...(sections.get(file.path)?.behaviorRows ?? [])],
     split,
     narrow,
@@ -804,6 +824,12 @@ function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>
         if (s.editor !== ed || sections.get(file.path) !== s) return
         layTwins(s) // lines can wrap to other rows now
         fitHeight(s)
+        // A new diff can line the sides up so that the other side's end is the lower one: what stands under it goes there.
+        if (s.lows?.some(({ own, other, low }) => isLower(own, other, ...steps(s)) !== low)) {
+          if (!restore) holdDiff()
+          s.sig = undefined
+          redrawFile(file.path)
+        }
       })
     }
     ed.getOriginalEditor().onDidContentSizeChange(fit)
@@ -812,6 +838,7 @@ function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>
       updateBehaviorPositions()
       placeColumns(s)
       fitBehaviorBox(s)
+      scrollRowBars(s)
     }
     mod.onDidLayoutChange(positionBehavior)
     mod.onDidScrollChange(positionBehavior)
@@ -919,7 +946,9 @@ function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>
   // A shorter pane can clamp Monaco's scroll while the track still includes stale filler from the other pane.
   // Between Split and Unified, Monaco's old room for a card and ours (besides) would both be drawn, or neither.
   let aligned = false
-  if (turned || before && (original.getContentHeight() < before[0] || modified.getContentHeight() < before[1])) {
+  // Beside a deleted line there is only filler: until Monaco makes it taller, the line being read has not moved yet and cannot be kept in place.
+  const grown = before && [original.getContentHeight() - before[0], modified.getContentHeight() - before[1]]
+  if (turned || grown && (grown[0] !== grown[1] || grown[0]! < 0)) {
     aligned = ed.flushViewZoneAlignment() && !!s.diffed && !s.stale
   }
   fitHeight(s, aligned)
@@ -1500,6 +1529,14 @@ export function offPlace(el: Element) {
   return s ? zoneTop(s, zone) - slot!.getBoundingClientRect().top + (parseFloat(slot!.style.marginTop) || 0) : 0
 }
 
+/** The page's scroll `from`, or as little further as shows `el`, opened below what is read there: its start when it is too long. */
+export function scrollForOpened(s: Section, el: Element, from: number) {
+  zoneIsDrawn(el)
+  const box = el.getBoundingClientRect(), off = offPlace(el), { top, height } = roomIn(s, true)
+  const to = diffEl.scrollTop + Math.min(box.top + off - top, box.bottom + off - top - height)
+  return to > from ? to + 8 : from // not at the very edge
+}
+
 // Monaco allows up to five seconds to compute a split diff before laying out its zones.
 export const DIFF_ZONE_WAIT = 6000
 const zoneReady = (s: Section, box: Element) => !zoneOf.has(box) || !s.split || s.diffed
@@ -1589,10 +1626,12 @@ function decorate(s: Section, path: string, r: Review, news: Set<string>, draws:
   }
   // GitHub line threads: the lines each comment covers, on the side it was made on.
   const ghFile = r.files.find((f) => f.path === path)
+  s.bars = []
   for (const m of ghFile ? hub.marks(ghFile) : []) {
-    const opts = { isWholeLine: true, className: `gh-range ${m.cls}`, marginClassName: `gh-range gh-range-edge ${m.cls}` }
+    const opts = m.edge ? { isWholeLine: true, marginClassName: `gh-range-edge ${m.cls}` } : { isWholeLine: true, className: `gh-range ${m.cls}`, marginClassName: `gh-range gh-range-edge ${m.cls}` }
     for (const n of m.modified) mod.push({ range: new monaco.Range(n, 1, n, 1), options: opts })
     for (const n of m.original) orig.push({ range: new monaco.Range(n, 1, n, 1), options: opts })
+    if (m.original.length) s.bars.push({ cls: opts.marginClassName, lines: m.original })
   }
   const marksHere: NonNullable<Section['marks']> = []
   const paint: (() => void)[] = []
@@ -1743,16 +1782,33 @@ const zoneHeights = new Map<string, number>()
 function placeColumns(s: Section) {
   const old = s.editor!.getOriginalEditor().getLayoutInfo()
   const now = s.editor!.getModifiedEditor().getLayoutInfo()
+  const left = s.editor!.getModifiedEditor().getDomNode()!.getBoundingClientRect().left - s.host.getBoundingClientRect().left
   const px = s.split
-    ? { 'code-left': old.contentLeft, 'old-w': old.contentWidth, 'new-x': old.contentWidth + now.contentLeft, 'new-w': now.contentWidth }
-    : { 'code-left': s.editor!.getModifiedEditor().getDomNode()!.getBoundingClientRect().left - s.host.getBoundingClientRect().left + now.contentLeft, 'old-w': now.contentWidth, 'new-x': 0, 'new-w': now.contentWidth }
+    ? { edge: 0, 'code-left': old.contentLeft, 'old-w': old.contentWidth, 'new-x': old.contentWidth + now.contentLeft, 'new-w': now.contentWidth }
+    : { edge: left, 'code-left': left + now.contentLeft, 'old-w': now.contentWidth, 'new-x': 0, 'new-w': now.contentWidth }
   for (const [name, value] of Object.entries(px)) s.host.style.setProperty(`--${name}`, `${value}px`)
 }
+/** The bar beside the code an opened behavior is about goes on to its description, over room without code: the empty rows of the shorter side. */
+function joinRange(s: Section) {
+  const note = pickedBehavior && s.host.querySelector<HTMLElement>(`.behavior-lines[data-now="${CSS.escape(behaviorId(pickedBehavior))}"]`)
+  if (note) for (const [row, range, side] of [['before', pickedBehavior!.old, 'old'], ['after', pickedBehavior!.now, 'new']] as const) {
+    const el = note.querySelector<HTMLElement>(`.${row}`)
+    if (!el || !range) continue
+    const last = (nos: (number | undefined)[]) => nos.reduce<number>((at, no, i) => no && no >= range[0] && no <= range[1] ? i + 1 : at, 0) // the last one shown
+    const own = side === 'old' && !!last(s.sides.oldNos)
+    const editor = own ? s.editor!.getOriginalEditor() : s.editor!.getModifiedEditor()
+    const line = last(own ? s.sides.oldNos : s.sides.newNos), count = editor.getModel()!.getLineCount()
+    if (!line || line > count) continue
+    const top = editor.getDomNode()!.getBoundingClientRect().top - editor.getScrollTop(), at = el.getBoundingClientRect().top + offPlace(el)
+    const gap = at - top - editor.getBottomForLineNumber(line)
+    const empty = line === count || top + editor.getTopForLineNumber(line + 1) >= at
+    el.style.setProperty('--join', `${empty ? Math.max(0, gap) : 0}px`)
+  }
+}
 function fitBehaviorBox(s: Section) {
-  // Split: the note's own column limits it (style.ts).
-  for (const box of s.host.querySelectorAll<HTMLElement>(s.split ? '.about-behavior' : '.changed-behavior-box, .about-behavior')) {
+  for (const box of s.host.querySelectorAll<HTMLElement>('.about-behavior')) {
     const right = Math.min(s.track.getBoundingClientRect().right, diffEl.getBoundingClientRect().right)
-    box.style.maxWidth = `${Math.max(0, right - box.getBoundingClientRect().left - (box.matches('.asking, .about-behavior') ? 0 : 8))}px`
+    box.style.maxWidth = `${Math.max(0, right - box.getBoundingClientRect().left)}px`
   }
 }
 
@@ -1770,6 +1826,8 @@ const cardsIn = new WeakMap<HTMLElement, ReactElement[]>()
 /** Its cards that are on the page, one element each. */
 const standing = (inner: HTMLElement) => cardsIn.get(inner)!.filter((x) => !broke(x))
 
+/** Split: a changed behavior of an old line comes before the cards of its row, whose ordinal is 1 on the new side and 2 on the old. */
+const BEHAVIOR_FIRST = 0.5
 /** Cards and notes as view zones under their line, in the modified editor. */
 function placeZones(s: Section, path: string, r: Review) {
   const mod = s.editor!.getModifiedEditor()
@@ -1784,7 +1842,8 @@ function placeZones(s: Section, path: string, r: Review) {
     : undefined
   type Cards = Map<number, ReactElement[]>
   const add = (to: Cards, line: number, ...cards: ReactElement[]) => to.set(line, [...(to.get(line) ?? []), ...cards])
-  const [byLine, inline, underOld, beingWritten, placed, underDeleted]: Cards[] = [new Map(), new Map(), new Map(), new Map(), new Map(), new Map()]
+  const [byLine, inline, behaviorOld, underOld, beingWritten, placed, underDeleted]: Cards[] = [new Map(), new Map(), new Map(), new Map(), new Map(), new Map(), new Map()]
+  const isBehavior = ({ key }: ReactElement) => String(key).startsWith('behavior:')
   const from = new Map<number, number>()
   for (const { id, afterLine } of zoneAnchors(s.sides, findings)) {
     const f = findings.find((f) => f.id === id)!
@@ -1799,16 +1858,23 @@ function placeZones(s: Section, path: string, r: Review) {
   for (const [i, n] of r.notes.filter((x) => x.file === path).entries()) add(byLine, modelLine(s.sides, n.line) ?? Math.max(s.sides.newNos.length, 1), noteCard(n, i))
   const ghFile = r.files.find((f) => f.path === path)
   requestAnimationFrame(() => fitBehaviorBox(s))
+  s.lows = []
+  const lower = (own: SideLine, other: SideLine) => {
+    const low = isLower(own, other, ...steps(s))
+    s.lows!.push({ own, other, low })
+    return low
+  }
   if (ghFile)
     for (const z of [...historyZone(ghFile), ...hub.zones(ghFile, s.split)])
       if ('afterDeleted' in z && z.afterDeleted) add(underDeleted, z.afterLine, z.node)
-      else if (z.oldLine && s.split) add(underOld, z.oldLine, z.node)
+      else if ('other' in z && z.other && s.split && lower(z.oldLine ? { side: 'old', line: z.oldLine } : { side: 'new', line: z.afterLine }, z.other)) add(z.other.side === 'new' ? beingWritten : isBehavior(z.node) ? behaviorOld : underOld, z.other.line, z.node)
+      else if (z.oldLine && s.split) add(isBehavior(z.node) ? behaviorOld : underOld, z.oldLine, z.node)
       else if (z.own && s.split) add(beingWritten, z.afterLine, z.node)
       else add(byLine, z.afterLine, z.node)
   for (const [line, cards] of byLine) add(placed, s.split ? splitAnchor(s.sides, line) : line, ...cards)
   // Split, the box being written: under its own last line.
   for (const [line, cards] of beingWritten) add(placed, line, ...cards)
-  const first = ({ key }: ReactElement) => key === HISTORY ? 2 : Number(key === cardId) // right under its lines, then the open card
+  const first = (x: ReactElement) => isBehavior(x) ? 3 : x.key === HISTORY ? 2 : Number(x.key === cardId) // a line of the diff, what is right under its lines, then the open card
   const historyScroll = keepHistoryScroll()
   const sendingHeight = s.split && live?.state === 'thinking' && live.id === currentId ? live.sendingHeight : undefined
   // Lines open or close beside the cards: those stay as they are, with the text, the caret and what an input method composes. Cards of one line can
@@ -1833,7 +1899,7 @@ function placeZones(s: Section, path: string, r: Review) {
   })
   let zones: ReturnType<typeof draw>[] = []
   // Drawn while the zones before them are still on the page: a thread open at full width leaves a card as high as that one.
-  drawTogether(() => { zones = [underOld, inline, placed, underDeleted].map(draw) })
+  drawTogether(() => { zones = [behaviorOld, underOld, inline, placed, underDeleted].map(draw) })
   s.broken = zones.flat().some(({ inner }) => cardsIn.get(inner)!.some(broke))
   const drawn = (at: typeof zones[number]) => at.map(({ line, inner }) => {
     // The waiting row replaces the question card while neighboring threads can still fold.
@@ -1841,7 +1907,7 @@ function placeZones(s: Section, path: string, r: Review) {
     if (sendingCard) sendingCard.style.setProperty('--finding-card-sending-height', `${sendingHeight}px`)
     return { line, inner, sort: [...inner.children].map((e) => e.className).join(), guess: inner.childElementCount * 40 }
   })
-  const [onOld, beside, under, afterDeleted] = zones.map(drawn) as [ReturnType<typeof drawn>, ReturnType<typeof drawn>, ReturnType<typeof drawn>, ReturnType<typeof drawn>]
+  const [behaviors, onOld, beside, under, afterDeleted] = zones.map(drawn) as [ReturnType<typeof drawn>, ReturnType<typeof drawn>, ReturnType<typeof drawn>, ReturnType<typeof drawn>, ReturnType<typeof drawn>]
   const cur = current()
   const lay = mod.getLayoutInfo()
   const ranged = cur && (cur.endLine ?? cur.line) > cur.line
@@ -1853,7 +1919,7 @@ function placeZones(s: Section, path: string, r: Review) {
   dropCardZones(s, kept)
   placeColumns(s)
   const orig = s.editor!.getOriginalEditor()
-  // Split: a card has an empty twin on the other side. At one line the right cards come first, on both sides (their ordinals).
+  // Split: a card has an empty twin on the other side. At one line the right cards come first, on both sides (their ordinals), after a changed behavior.
   s.mates = []
   const empty = (acc: monaco.editor.IViewZoneChangeAccessor, ids: string[], ordinal: number, afterLineNumber = 1, look = 'zone') => {
     const zone: monaco.editor.IViewZone = { domNode: h('div', { class: look }), afterLineNumber, heightInPx: 0, ordinal, showInHiddenAreas: true }
@@ -1870,10 +1936,11 @@ function placeZones(s: Section, path: string, r: Review) {
   orig.changeViewZones((acc) => {
     s.twins = []
     const added: Added[] = []
-    for (const { line: oldLine, inner, sort, guess } of onOld) {
+    for (const { line: oldLine, inner, sort, guess } of [...behaviors, ...onOld]) {
+      const behavior = behaviors.some((z) => z.inner === inner)
       const key = `${path}:${s.split}:old${oldLine}:${sort}`
-      const card = addZone(orig, acc, oldLine, inner, zoneHeights.get(key) ?? guess, (px) => (zoneHeights.set(key, px), layTwins(s)), { layer: s.layer, ordinal: 2,
-        at: s.sides.pairs.find(([old]) => old === oldLine)?.[1], preceding: () => s.mates.flatMap((m) => [...(m.side === 'new' ? [m.zone] : []), ...(m.above ? [m.above.zone] : [])]).reduce((height, zone) => height + (zone.afterLineNumber === oldLine ? zone.heightInPx! : 0), 0) })
+      const card = addZone(orig, acc, oldLine, inner, zoneHeights.get(key) ?? guess, (px) => (zoneHeights.set(key, px), layTwins(s)), { layer: s.layer, ordinal: behavior ? BEHAVIOR_FIRST : 2,
+        at: s.sides.pairs.find(([old]) => old === oldLine)?.[1], preceding: () => s.mates.flatMap((m) => [...(m.side === 'new' && !behavior ? [m.zone] : []), ...(m.above ? [m.above.zone] : [])]).reduce((height, zone) => height + (zone.afterLineNumber === oldLine ? zone.heightInPx! : 0), 0) })
       s.cardZones.push(card)
       added.push(card)
       s.twins.push(card.id)
@@ -1899,11 +1966,15 @@ function placeZones(s: Section, path: string, r: Review) {
       const key = `${path}:${s.split}:${afterLine}:${sort}`
       // Unified: the evidence lines' left edge runs on down the margin into the open card's rail.
       const margin = !s.split && inner.firstElementChild?.id === cardId ? link(ranged ? 11 : 30) : undefined
-      const card = addZone(mod, acc, afterLine, inner, zoneHeights.get(key) ?? guess, (px) => (zoneHeights.set(key, px), layTwins(s)),
+      const behind = afterDeleted.some((z) => z.inner === inner)
+      const card: Added = addZone(mod, acc, afterLine, inner, zoneHeights.get(key) ?? guess, (px) => (zoneHeights.set(key, px), layTwins(s)),
         // The history goes over the numbers where the window is narrow: Monaco's own zones end at the code.
         // Monaco aligns ordinal 10001 after a Unified deleted block (see monaco-view-zones.patch).
-        { layer: s.split || inner.querySelector('.line-history, .behavior-under') ? s.layer : undefined, margin,
-          ordinal: afterDeleted.some((z) => z.inner === inner) ? 10001 : 1, from: from.get(afterLine), preceding: () => s.inline.get(afterLine)?.heightInPx ?? 0 })
+        { layer: s.split || inner.querySelector('.line-history, .behavior-under, .behavior-lines') ? s.layer : undefined, margin,
+          ordinal: behind ? 10001 : 1, from: from.get(afterLine), preceding: () => behind
+            // The last thing before the next line: the deleted block is above it.
+            ? mod.getBottomForLineNumber(afterLine, true) - mod.getBottomForLineNumber(afterLine) - card.zone.heightInPx!
+            : s.mates.reduce((height, m) => height + (m.card.ordinal === BEHAVIOR_FIRST && m.zone.afterLineNumber === afterLine ? m.zone.heightInPx! : 0), s.inline.get(afterLine)?.heightInPx ?? 0) })
       s.cardZones.push(card)
       added.push(card)
       s.zones.push(card.id)
@@ -1944,21 +2015,46 @@ function placeZones(s: Section, path: string, r: Review) {
   })
 }
 
+/** How Monaco lines the two sides up now: the changes, and an original line's last column. */
+function steps(s: Section) {
+  const { original } = s.models!
+  // After a refresh this is the old text's diff until the new one comes and calls layTwins again: its lines may be past the end.
+  return [s.editor!.getLineChanges() ?? hunkChanges(s.sides), (n: number) => n <= original.getLineCount() ? original.getLineMaxColumn(n) : Infinity] as const
+}
+
+/** Unified: a deleted line, and one of both sides, wraps in the new side's editor only. The bars beside its old number go on down its other rows here. */
+function placeRowBars(s: Section) {
+  const [orig, mod] = [s.editor!.getOriginalEditor(), s.editor!.getModifiedEditor()]
+  const wraps = typography.wordWrap !== 'off' && !s.split && s.bars?.length
+  const gone = new Map(wraps ? goneRows(s).map(({ line, rows }) => [line, rows.length]) : [])
+  if (wraps && !gone.size && s.editor!.getLineChanges()?.some((c) => c.originalEndLineNumber)) return // Monaco is about to draw them anew
+  s.rowBars?.remove()
+  s.rowBars = undefined
+  if (!wraps) return
+  const row = lineHeight(), both = new Map(s.sides.pairs)
+  s.rowBars = h('div', { class: 'row-bars' }, ...s.bars!.flatMap(({ cls, lines }) => lines.flatMap((n) => {
+    const now = both.get(n)
+    const more = now ? mod.getBottomForLineNumber(now) - mod.getTopForLineNumber(now) - row : ((gone.get(n) ?? 1) - 1) * row
+    return more > 0 ? [h('div', { class: cls, style: `top: ${orig.getTopForLineNumber(n) + row}px; height: ${more}px` })] : []
+  })))
+  orig.getDomNode()!.append(s.rowBars)
+  scrollRowBars(s)
+}
+const scrollRowBars = (s: Section) => { if (s.rowBars) s.rowBars.style.transform = `translateY(${-s.editor!.getOriginalEditor().getScrollTop()}px)` }
+
 /** Lays each card's twin and the room above the card, as the two sides' lines and the cards in the new side's column are now (splitTwins). */
 function layTwins(s: Section) {
   const editors = { old: s.editor!.getOriginalEditor(), new: s.editor!.getModifiedEditor() }
-  const { original } = s.models!
+  const [changes, width] = steps(s)
   const moved: Record<'old' | 'new', string[]> = { old: [], new: [] }
   for (const { card, zone, id } of s.besides.values()) if (zone.heightInPx !== card.heightInPx) {
     zone.heightInPx = card.heightInPx
     moved.old.push(id)
   }
-  // After a refresh this is the old text's diff until the new one comes and calls this again: its lines may be past the end.
-  const changes = s.editor!.getLineChanges() ?? hunkChanges(s.sides)
-  const laid = splitTwins(changes, s.mates.map(({ side, line, card }) => ({ side, line, px: card.heightInPx! - card.pad })),
+  const laid = splitTwins(changes, s.mates.map(({ side, line, card }) => ({ side, line, px: card.heightInPx! - card.pad, first: card.ordinal === BEHAVIOR_FIRST })),
     (side, n) => n > editors[side].getModel()!.getLineCount() ? 0
       : editors[side].getBottomForLineNumber(n) - editors[side].getTopForLineNumber(n) + ((side === 'new' ? s.inline.get(n) : s.besides.get(n)?.zone)?.heightInPx ?? 0),
-    (n) => n <= original.getLineCount() ? original.getLineMaxColumn(n) : Infinity)
+    width)
   for (const [i, { card, cardId, line: at, side, zone, id, above }] of s.mates.entries()) {
     const { line = zone.afterLineNumber, px, pad: room } = laid[i]!
     const lay = (zone: monaco.editor.IViewZone, id: string, px: number, line: number, on: 'old' | 'new') => {
@@ -1983,6 +2079,8 @@ function layTwins(s: Section) {
   }
   for (const side of ['old', 'new'] as const) if (moved[side].length) editors[side].changeViewZones((acc) => { for (const id of moved[side]) acc.layoutZone(id) })
   if (moved.old.length || moved.new.length) refitGapDrag(editors.new)
+  joinRange(s)
+  placeRowBars(s)
 }
 
 /** What is inert in the cards of a zone as they are cut. */

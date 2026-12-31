@@ -153,6 +153,8 @@ export function hunkChanges(s: Sides): LineChange[] {
 }
 
 type Pair = { old: number; new: number }
+/** A model line of one side. */
+export type SideLine = { side: 'old' | 'new'; line: number }
 /** Split: the lines Monaco lines up as one step around line `n` of side `from`, `end` not included: a shared line, or a part of a change.
  *  It lines the sides up in steps inside a change too (its computeRangeAlignment). `width`: an original line's last column. */
 function splitStep(changes: LineChange[], n: number, from: 'old' | 'new', width: (line: number) => number): { at: Pair; end: Pair } {
@@ -184,10 +186,10 @@ function splitStep(changes: LineChange[], n: number, from: 'old' | 'new', width:
 /** Split: each card lies over both columns, so its other side keeps room for it too: a twin on the card's row, as tall as the card.
  *  Where a line of one side wraps to more rows or has a card in its own column, the shorter side gets the difference on top: in the twin, or as `pad` above the card. In the same zone: Monaco pairs the zones under a shared line one by one.
  *  No twin (0 px) where the other side has only filler: Monaco makes that taller for the card, and would count a twin on another row once more.
- *  `tall`: how high a line of a side is, with the card in its column. */
+ *  `tall`: how high a line of a side is, with the card in its column. `first`: before the other cards of its row. */
 export function splitTwins(
   changes: LineChange[],
-  cards: { side: 'old' | 'new'; line: number; px: number }[],
+  cards: { side: 'old' | 'new'; line: number; px: number; first?: boolean }[],
   tall: (side: 'old' | 'new', line: number) => number,
   width: (line: number) => number = () => Infinity
 ): { line?: number; px: number; pad: number }[] {
@@ -195,7 +197,7 @@ export function splitTwins(
   const all = cards.map((card, i) => {
     const step = splitStep(changes, card.line, card.side, width)
     return { ...card, ...step, i, row: card.line - step.at[card.side] }
-  }).sort((a, b) => a.at.old + a.at.new - b.at.old - b.at.new || a.row - b.row || Number(a.side === 'old') - Number(b.side === 'old'))
+  }).sort((a, b) => a.at.old + a.at.new - b.at.old - b.at.new || a.row - b.row || Number(!!b.first) - Number(!!a.first) || Number(a.side === 'old') - Number(b.side === 'old'))
   /** The first line of each side below the last twin of this step: down to there both sides are level. */
   let below: Pair = { old: 0, new: 0 }
   const height = (side: 'old' | 'new', to: number) => {
@@ -216,6 +218,16 @@ export function splitTwins(
     below = { [side]: line + 1, [other]: twin + 1 } as Pair
   }
   return out
+}
+
+/** Split: whether line `b` is a later row than line `a`, each of either side, as Monaco lines the sides up. By the rows that splitTwins pairs, not by how
+ *  high they are: a card under the later one has both lines above it, however they wrap. `width`: an original line's last column. */
+export function isLower(a: SideLine, b: SideLine, changes: LineChange[], width: (line: number) => number = () => Infinity): boolean {
+  const [x, y] = [a, b].map(({ side, line }) => {
+    const { at } = splitStep(changes, line, side, width)
+    return { step: at.old + at.new, row: line - at[side] }
+  }) as [{ step: number; row: number }, { step: number; row: number }]
+  return y.step === x.step ? y.row > x.row : y.step > x.step
 }
 
 /** Split view: the modified model line a card for line `m` goes under. `m` itself when the next line is shared (context, a

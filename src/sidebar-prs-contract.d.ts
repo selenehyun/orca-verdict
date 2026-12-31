@@ -1,4 +1,5 @@
 import 'orca'
+import type { PrSuggestion } from './pr-suggestions'
 import type { MadeOrder, OrderChange, PrSort } from './pr-sort'
 
 declare module 'orca' {
@@ -80,6 +81,13 @@ declare module 'orca' {
     'prs.counts': { input: { account: string; lists: PrFilterSet[]; hidden?: HiddenRepo[] }; output: PrResult<number[]> }
     /** The person's words for what to add, change or delete, turned into changes by their agent. The filters carry the names on screen. */
     'prs.ask': { input: { text: string; filters: PrFilter[]; orders?: MadeOrder[]; selectedOrder?: string }; output: PrResult<{ changes: PrFilterChange[]; order?: OrderChange } | { refusal: string }> }
+    'prs.hintStep': { input: { wait: number }; output: true }
+    'prs.hintRejected': { input: Partial<Record<'label' | 'width' | 'duplicate' | 'limit' | 'order' | 'unchanged', number>>; output: null }
+    'prs.suggest': {
+      input: { filters: PrFilter[]; orders: MadeOrder[]; selectedOrder: string; locale: string;
+        facts: { drafts: boolean; old: boolean; bot: boolean; frequentLabel: boolean } }
+      output: PrSuggestion[] | null
+    }
     'prs.search': {
       input: { account: string; query: string; read?: number; hidden?: HiddenRepo[]; page?: { section: 'open' | 'closed'; after: string } }
       output: PrResult<PrSearchPage>

@@ -25,6 +25,8 @@ The finding opens below the affected lines. Press `E` for **Step-by-step** to fo
 
 A grey outline shows the box you are on. From a thread, a note or a comment opened wide, the first `A`, `D` or number that picks an option goes back to the finding. Press it again to decide.
 
+A toast names the finding you accepted or dismissed. Point at the stack to see earlier decisions. The toast with **Undo** is the one you can undo now.
+
 Choose **Hand to agent** in the summary. The agent fixes accepted findings and reports back in the same review.
 
 <picture>

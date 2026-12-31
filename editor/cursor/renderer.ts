@@ -31,13 +31,15 @@ export const SPEAKS = '.ac:is(.lbl, .go, .spot, .hl, .ac-answer):not([hidden]), 
 const NEAR_PX = 48
 const reduced = matchMedia('(prefers-reduced-motion: reduce)')
 
-/** The nearest element from `at` up to `end` that can still scroll the way the wheel turns. */
+/** The nearest element from `at` up to `end` that can still scroll the way the wheel turns. Without an `end`, one that keeps its wheel (overscroll-behavior) ends the search. */
 function scroller(at: Element | null, { deltaX: x, deltaY: y }: WheelEvent, end?: Element) {
   const more = (by: number, from: number, size: number, all: number) => (by < 0 ? from > 0 : by > 0 && from + size < all - 1)
-  const free = (overflow: string) => overflow === 'auto' || overflow === 'scroll'
+  const across = Math.abs(x) > Math.abs(y)
   for (; at && at !== end; at = at.parentElement) {
     const css = getComputedStyle(at)
-    if (Math.abs(x) > Math.abs(y) ? free(css.overflowX) && more(x, at.scrollLeft, at.clientWidth, at.scrollWidth) : free(css.overflowY) && more(y, at.scrollTop, at.clientHeight, at.scrollHeight)) return at
+    if (!['auto', 'scroll'].includes(across ? css.overflowX : css.overflowY)) continue
+    if (across ? more(x, at.scrollLeft, at.clientWidth, at.scrollWidth) : more(y, at.scrollTop, at.clientHeight, at.scrollHeight)) return at
+    if (!end && (across ? css.overscrollBehaviorX : css.overscrollBehaviorY) !== 'auto') return
   }
 }
 
@@ -49,7 +51,7 @@ export function passWheel(e: WheelEvent, overlay: Element) {
     wheeled.set(overlay, e.timeStamp)
     return
   }
-  const under = document.elementsFromPoint(e.clientX, e.clientY).find((x) => !x.closest('.ac, .feature-guide'))
+  const under = document.elementsFromPoint(e.clientX, e.clientY).find((x) => !x.closest('.ac, .feature-guide, .workspace-toast-stack'))
   // Monaco takes the event itself; the page's own scrolling follows only the person's.
   if (under?.dispatchEvent(new WheelEvent('wheel', e))) scroller(under, e)?.scrollBy(e.deltaX, e.deltaY)
 }

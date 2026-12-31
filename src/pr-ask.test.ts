@@ -1,3 +1,5 @@
+import fs from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
 import { chmod, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -7,12 +9,56 @@ import { assert, mockHost, mountWorker, test } from 'orca/testing'
 import { githubCom } from './github'
 import { askRequests, changesOf } from './pr-ask'
 import { applied } from './pr-filters'
+import { text } from './i18n'
+import { visibleSuggestions } from './pr-suggestions'
+import { noteUsageLimit } from './usage-limit'
 import { hostedTest } from './test-jail'
 
 const filters: PrFilter[] = [
   { id: 'requested', group: 'show', on: true, kept: true, name: 'Review requested', description: 'Waiting for you', terms: [{ field: 'review-requested', values: ['@me'] }] },
   { id: 'own-1', group: 'narrow', on: false, kept: false, name: 'Small talk', description: 'Few comments', terms: [{ field: 'comments', values: ['<=2'] }] }
 ]
+
+test('worker bounds the hint delay and clears its timer when cancelled', async () => {
+  const controller = new AbortController()
+  let started!: () => void
+  const reached = () => new Promise<void>(resolve => { started = resolve })
+  const worker = await mountWorker({ default: orca => askRequests({ ...orca, panels: { ...orca.panels,
+    handle(...[name, handler]: Parameters<typeof orca.panels.handle>) {
+      return orca.panels.handle(name, (input, ctx) => {
+        const result = handler(input, { ...ctx, signal: controller.signal })
+        started()
+        return result
+      })
+    }
+  } as typeof orca.panels }) })
+  mock.timers.enable({ apis: ['setTimeout'] })
+  const clear = globalThis.clearTimeout
+  let cleared = false
+  const spy = mock.method(globalThis, 'clearTimeout', (timer: Parameters<typeof clearTimeout>[0]) => {
+    cleared = true
+    return clear(timer)
+  })
+  try {
+    const first = reached()
+    const pending = worker.request('prs.hintStep', { wait: 60_000 })
+    await first
+    mock.timers.tick(240)
+    assert.equal(await Promise.race([pending, new Promise(resolve => setImmediate(() => resolve('still waiting')))]), true)
+    const second = reached()
+    const cancelling = worker.request('prs.hintStep', { wait: 3000 })
+    await second
+    cleared = false
+    controller.abort()
+    assert.equal(cleared, true)
+    await assert.rejects(cancelling)
+  } finally {
+    controller.abort()
+    spy.mock.restore()
+    mock.timers.reset()
+    await worker.deactivate()
+  }
+})
 const old = { field: 'created', not: false, values: ['older 2 days'] }
 const add = { do: 'add', id: 'waiting', name: '이틀 넘음', description: '만든 지 이틀이 지난 PR만 남깁니다.', group: 'narrow', terms: [old] }
 const changes = (...steps: unknown[]) => changesOf({ changes: steps, refusal: '' }, filters, () => 'own-new')
@@ -66,7 +112,151 @@ async function asking(answer: unknown, known: string[] = []) {
   return { worker, searched, prompts, ask: (text: string) => worker.request('prs.ask', { text, filters }) }
 }
 
+test('an explicit request still names Claude when neither CLI is installed', async () => {
+  const stat = fs.statSync
+  const withoutAgents = mock.method(fs, 'statSync', (...args: Parameters<typeof stat>) => {
+    if (/[\\/](?:claude|codex)(?:\.(?:exe|com))?$/i.test(String(args[0]))) throw new Error('ENOENT')
+    return stat(...args)
+  })
+  syncBuiltinESMExports()
+  try {
+    const host = mockHost({ capabilities: ['settings:own'], settings: { agentRunner: 'auto' } })
+    const worker = await mountWorker({ default: orca => askRequests(orca) }, { host })
+    try {
+      const answer = await worker.request('prs.ask', { text: 'Drop small talk', filters })
+      assert.ok(!answer.ok)
+      assert.match(text(answer.error), /^claude CLI not found\b/)
+    } finally { worker.deactivate() }
+  } finally {
+    withoutAgents.mock.restore()
+    syncBuiltinESMExports()
+  }
+})
+
+test('sidebar questions switch agents at a usage limit only with automatic selection', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'verdict-ask-runners-'))
+  const claude = join(dir, 'claude')
+  const codex = join(dir, 'codex')
+  let now = 10_000
+  const clock = mock.method(Date, 'now', () => now)
+  try {
+    for (const cli of [claude, codex]) await writeFile(cli, '', { mode: 0o755 })
+    for (const suggest of [true, false]) {
+      for (const [agentRunner, when, used] of [
+        ['auto', 'before', ['codex']],
+        ['claude', 'before', []],
+        ['auto', 'during', ['claude', 'codex']],
+        ['claude', 'during', ['claude']],
+        ['auto', 'both', []]
+      ] as const) {
+        now += 60 * 60 * 1000
+        const limit = () => noteUsageLimit('claude', "You've hit your usage limit")!
+        if (when !== 'during') limit()
+        if (when === 'both') noteUsageLimit('codex', "You've hit your usage limit")
+        const agents: string[] = []
+        const logs: string[] = []
+        const answer = { changes: [add], refusal: '' }
+        const sentence = 'Older than 2 days'
+        const worker = await mountWorker({ default: orca => askRequests({ ...orca, log: line => logs.push(line) }, {
+          gh: githubCom(async () => { throw new Error('Unexpected GitHub request') }),
+          turn: async ({ agent }) => {
+            agents.push(agent)
+            if (agent === 'claude') throw new Error(limit())
+            return suggest ? { suggestions: [{ sentence, answer }] } : answer
+          }
+        }) }, { host: mockHost({ capabilities: ['settings:own'], settings: { agentRunner, directorCliPath: claude, codexCliPath: codex } }) })
+        try {
+          const succeeds = agentRunner === 'auto' && when !== 'both'
+          if (suggest) {
+            const result = await worker.request('prs.suggest', { filters, orders: [], selectedOrder: 'updated-desc', locale: 'en',
+              facts: { drafts: false, old: true, frequentLabel: false, bot: false } })
+            assert.equal(result?.[0]?.sentence, succeeds ? sentence : undefined)
+            if (!succeeds) assert.ok(logs.some(log => log.includes('filter examples: cli.usageLimit,')))
+          } else {
+            const result = await worker.request('prs.ask', { text: sentence, filters })
+            assert.equal(result.ok, succeeds)
+            if (!result.ok) assert.match(result.error, /cli\.usageLimit.*Claude/)
+            else if ('changes' in result.value) assert.deepEqual(result.value.changes[0]?.filter?.terms, [{ field: 'created', values: ['older 2 days'] }])
+            else assert.fail('expected a filter change')
+          }
+          assert.deepEqual(agents, used)
+        } finally { await worker.deactivate() }
+      }
+    }
+  } finally {
+    clock.mock.restore()
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
 test('a checked date order can accompany a filter, and a bad order refuses both', async () => {
+  const clock = mock.method(Date, 'now', () => 10_000)
+  const logs: string[] = []
+  let limited: Awaited<ReturnType<typeof mountWorker>> | undefined
+  try {
+    noteUsageLimit('claude', "You've hit your usage limit")
+    limited = await mountWorker({ default: orca => askRequests({ ...orca, log: text => logs.push(text) }) }, {
+      host: mockHost({ capabilities: ['settings:own'], settings: { agentRunner: 'auto', codexCliPath: '/no-such-verdict-test-codex' } })
+    })
+    assert.equal(await limited.request('prs.suggest', { filters, orders: [], selectedOrder: 'updated-desc', locale: 'en',
+      facts: { drafts: false, old: false, frequentLabel: false, bot: false } }), null)
+    assert.ok(logs.some(log => log.includes('filter examples: cli.usageLimit,')))
+  } finally { await limited?.deactivate(); clock.mock.restore() }
+  const label = 'privtag'
+  const proposed = (sentence: string, field: string, value: string) => ({
+    sentence, answer: { refusal: '', changes: [{ ...add, terms: [{ field, values: [value] }] }] }
+  })
+  const { worker, prompts, searched } = await asking({ suggestions: [
+    proposed('Show {label}', 'label', '{label}'),
+    proposed('Only {label}', 'label', '{label}'),
+    proposed('Use {other}', 'draft', 'false'),
+    proposed('Hide drafts', 'draft', 'false'),
+    { sentence: 'Merged <7d', answer: { refusal: '', changes: [{ ...add, group: 'show',
+      terms: [{ field: 'state', values: ['merged'] }, { field: 'merged', values: ['newer 7 days'] }] }] } }
+  ] })
+  try {
+    const facts = { drafts: false, old: false, frequentLabel: true, bot: false, title: 'private-title', author: 'private-user', repo: 'private/repo', number: 9831, label }
+    const input = { filters, orders: [], selectedOrder: 'updated-desc', locale: 'en', facts }
+    const examples = await worker.request('prs.suggest', input)
+    assert.deepEqual(visibleSuggestions(examples!, filters, { made: [], selected: 'updated-desc' }, 'en', label),
+      ['Show privtag', 'Hide drafts', 'Merged <7d'])
+    assert.equal(prompts[0]!.split('\n').at(-2), '{"drafts":false,"old":false,"bot":false,"frequentLabel":true}')
+    assert.deepEqual(visibleSuggestions(examples!, filters, { made: [], selected: 'updated-desc' }, 'en', undefined,
+      [{ field: 'draft', values: ['false'] }]), ['Merged <7d'])
+    for (const value of [label, facts.title, facts.author, facts.repo, String(facts.number)]) assert.ok(!prompts[0]!.includes(value))
+    assert.deepEqual(searched, [])
+  } finally { worker.deactivate() }
+  const varied = await asking({ suggestions: [
+    proposed('My PRs only', 'author', '@me'),
+    proposed('Failed checks', 'status', 'failure'),
+    proposed('Approved only', 'review', 'approved'),
+    { sentence: 'Newest first', answer: { refusal: '', changes: [], order: { do: 'add', name: 'Newest opened', sort: 'created-desc' } } },
+    { sentence: 'Oldest update', answer: { refusal: '', changes: [], order: { do: 'add', name: 'Oldest update', sort: 'updated-asc' } } }
+  ] })
+  try {
+    const examples = await varied.worker.request('prs.suggest', {
+      filters, orders: [], selectedOrder: 'updated-desc', locale: 'en',
+      facts: { drafts: false, old: false, frequentLabel: false, bot: false }
+    })
+    assert.deepEqual(visibleSuggestions(examples!, filters, { made: [], selected: 'updated-desc' }, 'en'), ['My PRs only', 'Failed checks', 'Approved only', 'Newest first', 'Oldest update'])
+  } finally { varied.worker.deactivate() }
+  const rejected = await asking({ suggestions: [
+    proposed('Invented user', 'author', 'octocat'),
+    proposed('Invented label', 'label', 'unknown-label'),
+    { ...proposed('Refused', 'draft', 'false'), answer: { ...proposed('Refused', 'draft', 'false').answer, refusal: 'No' } },
+    { sentence: 'Hide drafts', answer: { refusal: '', changes: [{ do: 'delete', id: 'requested' }] } },
+    { sentence: 'Label {label}', answer: { refusal: '', changes: [{ ...add, name: '{label}', terms: [{ field: 'draft', values: ['false'] }] }] } }
+  ] })
+  try {
+    const input = {
+      filters, orders: [], selectedOrder: 'updated-desc', locale: 'en',
+      facts: { drafts: true, old: false, frequentLabel: true, bot: false }
+    }
+    assert.equal(await rejected.worker.request('prs.suggest', input), null)
+    const saved = [...filters, { ...filters[1]!, id: 'own-mentions', terms: [{ field: 'mentions' as const, values: ['octocat'] }] }]
+    const known = await rejected.worker.request('prs.suggest', { ...input, filters: saved })
+    assert.deepEqual(known?.map(example => example.sentence), ['Invented user'])
+  } finally { rejected.worker.deactivate() }
   const filter = { do: 'change', id: 'own-1', on: true }
   for (const sort of ['updated-asc', 'review-requested-first']) {
     const { worker, ask } = await asking({ changes: [filter], order: { do: 'add', name: 'Waiting', sort }, refusal: '' })
@@ -91,6 +281,31 @@ test('a checked date order can accompany a filter, and a bad order refuses both'
       if (!result.ok) assert.match(result.error, new RegExp(issue))
     } finally { worker.deactivate() }
   }
+})
+
+test('Korean filter examples retain short requests and log the rejected width without its words', async () => {
+  const merge = { ...add, group: 'show', terms: [{ field: 'merged', not: false, values: ['newer 7 days'] }] }
+  const examples = [
+    { sentence: '지난 이틀간 병합된 PR 보기', answer: { changes: [merge], refusal: '' } },
+    { sentence: '최근 7일 병합', answer: { changes: [merge], refusal: '' } },
+    { sentence: '변경 요청만', answer: { changes: [{ ...add, terms: [{ field: 'review', values: ['changes_requested'] }] }], refusal: '' } },
+    { sentence: '검사 실패만', answer: { changes: [{ ...add, terms: [{ field: 'status', values: ['failure'] }] }], refusal: '' } }
+  ]
+  const logs: string[] = []
+  const worker = await mountWorker({ default: orca => askRequests({ ...orca, log: message => logs.push(message) }, {
+    gh: githubCom(async () => { throw new Error('Unexpected GitHub request') }),
+    ask: async () => ({ suggestions: examples })
+  }) })
+  try {
+    const orders = { made: [], selected: 'updated-desc' }
+    const result = await worker.request('prs.suggest', { filters, orders: [], selectedOrder: orders.selected, locale: 'ko',
+      facts: { drafts: true, old: true, bot: true, frequentLabel: true } })
+    assert.deepEqual(visibleSuggestions(result ?? [], filters, orders, 'ko'), ['최근 7일 병합', '변경 요청만', '검사 실패만'])
+    assert.deepEqual(logs.filter(message => message.startsWith('filter examples rejected')), ['filter examples rejected: {"width":1}'])
+    await worker.request('prs.hintRejected', { unchanged: 2 })
+    assert.ok(logs.includes('filter examples hidden: {"unchanged":2}'))
+    assert.ok(examples.every(({ sentence }) => logs.every(message => !message.includes(sentence))))
+  } finally { await worker.deactivate() }
 })
 
 test('a refusal is passed on and changes nothing, also beside changes, and an unusable answer says so', async () => {
@@ -249,6 +464,7 @@ test('a fixed answer can add a merge-date filter without changing the saved open
   assert.deepEqual(next.slice(0, 2), filters)
   assert.deepEqual(next[2]?.terms, [{ field: 'state', values: ['merged'] }, { field: 'merged', values: ['newer 14 days'] }])
 })
+
 
 test('fixed answers distinguish only merged PRs from a word in the title', () => {
   const only = changes({ do: 'change', id: 'requested', on: false },

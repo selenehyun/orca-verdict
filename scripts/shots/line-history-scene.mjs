@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { REVIEW_EXT } from '../../src/build.mjs'
 
 const hunk = (at, ...lines) => {
   const [oldNo, newNo] = at
@@ -638,6 +639,45 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name, narro
     await wait(`__asked.filter((x) => x.number === 301).length > ${before}`)
   }
   console.log('HISTORY OPEN MS', JSON.stringify(await ev('window.__historyOpenMs')))
+  // Under a toast the history still keeps its wheel: at its end the code behind it stands still. Only a tab with a file (HOME_WS) shows this toast.
+  if (process.env.HOME_WS) {
+    await ev(`window.__pon['gh.openedElsewhere'].forEach(f => f({ file: '/Users/me/work/sample/.orca/reviews/sample${REVIEW_EXT}', workspace: 'feature-a', expires: Date.now() + 30000 })); true`)
+    await wait(`!!document.querySelector('.workspace-toast')`)
+    await wait(`!document.querySelector('.workspace-toast').getAnimations().length`)
+    // How tall the history is depends on the font, and near the top of the page the code cannot scroll it down to the toast: a lower window brings the toast up to it.
+    const [width, height] = await ev('[innerWidth, innerHeight]')
+    const windowHeight = (h) => cdp('Emulation.setDeviceMetricsOverride', { width, height: h, deviceScaleFactor: 1, mobile: false }).then(painted)
+    await ev(`window.__wheelPlace = [document.querySelector('.diff').scrollTop, document.querySelector('${box} .lh-body').scrollTop]`)
+    /** Where the two boxes overlap, once the history reaches below the whole toast. */
+    const overlap = () => ev(`(() => {
+      const pane = document.querySelector('.diff'), body = document.querySelector('${box} .lh-body'), toast = document.querySelector('.workspace-toast').getBoundingClientRect()
+      pane.scrollTop += body.getBoundingClientRect().bottom - toast.bottom - 20
+      body.scrollTop = body.scrollHeight
+      const b = body.getBoundingClientRect(), left = Math.max(b.left, toast.left), right = Math.min(b.right, toast.right), top = Math.max(b.top, toast.top), bottom = Math.min(b.bottom, toast.bottom)
+      return { short: Math.ceil(toast.bottom - b.bottom), at: right > left && bottom > top && [(left + right) / 2, (top + bottom) / 2] }
+    })()`)
+    let over = await overlap()
+    for (let i = 0, h = height; i < 5 && over.short > 0; i++) {
+      await windowHeight(h -= over.short + 20)
+      over = await overlap()
+    }
+    assert.ok(over.short <= 0 && over.at, `the history reaches under the toast: ${JSON.stringify(over)}`)
+    const [wheelX, wheelY] = over.at
+    assert.deepEqual(await ev(`document.elementsFromPoint(${wheelX}, ${wheelY}).flatMap((x) => ['workspace-toast', 'lh-body'].filter((c) => x.classList.contains(c)))`), ['workspace-toast', 'lh-body'], 'the toast lies over the history')
+    const turned = async (deltaY) => {
+      const places = `[document.querySelector('.diff').scrollTop, document.querySelector('${box} .lh-body').scrollTop]`
+      const from = await ev(places)
+      await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: wheelX, y: wheelY, deltaX: 0, deltaY })
+      await sleep(300)
+      return (await ev(places)).map((at, i) => Math.round(at - from[i]))
+    }
+    assert.ok(await ev(`(() => { const pane = document.querySelector('.diff'); return pane.scrollTop + pane.clientHeight < pane.scrollHeight - 40 })()`), 'the code could scroll on')
+    assert.deepEqual(await turned(40), [0, 0], 'the wheel at the end of the history does not reach the code')
+    assert.deepEqual(await turned(-40), [0, -40], 'the wheel over the toast scrolls the history')
+    await windowHeight(height)
+    await ev(`document.querySelector('.workspace-toast .icon-btn').click(); [document.querySelector('.diff').scrollTop, document.querySelector('${box} .lh-body').scrollTop] = window.__wheelPlace; true`)
+  }
+
   // A listed file with a missing patch keeps the same history while the checkout read is pending.
   await ev(`(() => {
     const old = JSON.parse(window.__text)

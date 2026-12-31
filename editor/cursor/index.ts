@@ -95,8 +95,8 @@ export type CursorHost = AnchorHost & {
   reveal(ref: AnchorRef): void
   /** Opens the ask box (the card's, or the step's in the walkthrough) with this code quoted in it. */
   ask(quote: Quote, selection?: SelectionRange): void
-  /** A short message in the bottom bar. */
-  flash(text: string): void
+  /** A short result shown in a toast. */
+  toast(text: string): void
   questionAnswer(finding: Finding, request: ExplainRequest): ReactElement | undefined
   followSelectionAnswer(id: string, question: string, steps: Step[], source: Review): void
   selectionRange(id: string): SelectionRange | undefined
@@ -1872,7 +1872,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     off: () => (director && !director.available && codeOf(director.reason) !== 'cursor.preparing' ? (director.reason ? textOf(director.reason) : t('cursor.noCli')) : undefined)
   })
   /** With the menu closed nothing else shows what a key changed. */
-  const say = (text: string) => settings.isOpen() || host.flash(text)
+  const say = (text: string) => settings.isOpen() || host.toast(text)
 
   // Enter while a guide leads: go there. On the window, in capture, so it wins over the list's Enter.
   addEventListener(
@@ -1911,7 +1911,7 @@ export function mountCursor(host: CursorHost): CursorApi {
         // Once a press: each dismissal counts toward going quiet.
         if (engine.dismiss() === 'quiet') {
           setLevel('quiet', false)
-          host.flash(t('cursor.quieter'))
+          host.toast(t('cursor.quieter'))
         }
         renderer.leaveBasis()
         draw()

@@ -255,7 +255,7 @@ declare module 'orca' {
     /** Cancels the question or check being answered for this editor. */
     'explain.cancel': { input: { requestId: string; finding?: { id: string; tags: string[] } }; output: { ok: boolean } }
     /** Binds the tab to its review file: the one local file that holds the review with the tab's text. Several: `choose`. */
-    'review.bind': { input: { title: string; findingIds: string[]; workspacePath?: string; id?: string; tags?: string[]; /** The file the tab was bound to before it lost the binding (handoff.rebind): that file or nothing. */ rebound?: string; /** The file the person picked from `choose`. */ chosen?: string; /** The tab's frame and the number of this bind in it. */ turn?: [string, number] }; output: { workspacePath?: string; /** The worker generation answering (worker.started). */ gen?: string; /** The file it bound (kept by the editor for a rebind). */ file?: string; diskTag?: string; /** Nothing bound: these files all hold the review, and the person picks one (`rel` in workspace `ws`). */ choose?: Candidate[] } }
+    'review.bind': { input: { title: string; findingIds: string[]; workspacePath?: string; id?: string; tags?: string[]; /** The file the tab was bound to before it lost the binding (handoff.rebind): that file or nothing. */ rebound?: string; /** The file the person picked from `choose`. */ chosen?: string; /** The tab's frame and the number of this bind in it. */ turn?: [string, number] }; output: { workspacePath?: string; /** The worker generation answering (worker.started). */ gen?: string; /** The file it bound (kept by the editor for a rebind). */ file?: string; diskTag?: string; openedElsewhere?: { workspace: string; expires: number }; /** Nothing bound: these files all hold the review, and the person picks one (`rel` in workspace `ws`). */ choose?: Candidate[] } }
     /** How many decisions and comments in the tab's bound file came with the branch; none: no `came`. */
     'review.came': { input: Record<string, never>; output: { came?: Came } }
     /** What the person just decided, wrote or asked (decisions.ts ownMarks): remembered on this machine as theirs. */
@@ -317,7 +317,7 @@ declare module 'orca' {
     'gh.lines': { input: { github: { owner: string; repo: string; number: number }; checkout?: true; asks: Record<string, Versions>; key?: string }; output: { maps: Maps; key?: string } | Parts }
     'gh.isPrLauncher': { input: {}; output: boolean }
     /** Builds the PR's review from GitHub (no checkout) in the workspace and opens it. */
-    'gh.openPr': { input: { url: string; /** The standalone form: in the focused workspace. Otherwise the tab's file's workspace. */ focused?: true; /** One of those the branch fits: kept as its pick. */ picked?: true; /** The workspace that supplied those choices. */ workspacePath?: string }; output: { file: string } }
+    'gh.openPr': { input: { url: string; newRound?: true; /** The standalone form: in the focused workspace. Otherwise the tab's file's workspace. */ focused?: true; /** One of those the branch fits: kept as its pick. */ picked?: true; /** The workspace that supplied those choices. */ workspacePath?: string }; output: { file: string } }
     /** A comment author's avatar (GhComment.avatarUrl) as a data URI; none when it cannot be read. */
     'gh.avatar': { input: { url: string }; output: { data?: string } }
     /** A picture attached to the comment `id` (src/github.ts fetchPicture); without `data` it could not be read now, or `never` shows (another kind of file, too large). `moves`: it can be animated. */
@@ -407,6 +407,7 @@ declare module 'orca' {
     'gh.choiceHeld': { id: string }
     /** An agent really started on the order made from REVIEW.md, in review.rules or review.order: for the editor that asked with this `key`. */
     'review.ordering': { key: string }
+    'gh.openedElsewhere': { file: string; workspace: string; expires: number }
     /** The sidebar opened this PR's kept review file: a tab already showing it reads GitHub again. */
     'gh.reopened': { owner: string; repo: string; number: number }
     /** What is always allowed in some repository changed, or the worker knows by now which one a review is of: an open HTML page asks `page.allowed` again.

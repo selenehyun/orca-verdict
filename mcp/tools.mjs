@@ -10,8 +10,9 @@ import { MCP_NAME as MCP_NAME6 } from "../src/build.mjs";
 import { REVIEW_EXT, MCP_NAME } from "../src/build.mjs";
 var en = {
   // Toasts and plain errors
-  "toast.accepted": "{n, plural, one {Accepted} other {Accepted #}} \xB7 {key.undo} to undo",
-  "toast.dismissed": "{n, plural, one {Dismissed} other {Dismissed #}} ({reason}) \xB7 {key.undo} to undo",
+  "toast.accepted": "{n, plural, one {Accepted} other {Accepted #}}",
+  "toast.dismissed": "{n, plural, one {Dismissed} other {Dismissed #}} ({reason})",
+  "toast.undoHint": " \xB7 {key.undo} to undo",
   "toast.pressAgain": "The review changed. Press again.",
   "toast.opening": "The review was still opening. Press again.",
   "toast.backToFinding": "Back to the finding.{again, select, true { Press again.} other {}}",
@@ -804,7 +805,7 @@ var en = {
   "revisit.chose": "chose \u201C{choice}\u201D",
   "decide.say": "Pick one",
   "status.chosen": "\u2713 Chose: {choice}",
-  "toast.chosen": "Chose: {choice} \xB7 {key.undo} to undo",
+  "toast.chosen": "Chose: {choice}",
   "fix.serves": "For: {title}",
   "fix.reason": "Serves no finding: {reason}",
   "fix.unexplained": "Not explained",
@@ -991,6 +992,7 @@ var en = {
   "file.note.rebuiltTitle": "GitHub sent no patch; this diff was rebuilt from the base and head files. GitHub may refuse comments on lines outside its own diff.",
   "gh.loading": "GitHub: loading the PR\u2026",
   "gh.failed": "GitHub: not connected",
+  "gh.openedElsewhere": "This review is in {workspace}. Its tab is now open.",
   "gh.cachedReadFailed": "Could not refresh this pull request. The information shown may be out of date.",
   "gh.readFailed": "Could not load pull request information.",
   "gh.retry": "Try again",
@@ -1577,8 +1579,9 @@ var en = {
 // src/i18n/es.ts
 import { REVIEW_EXT as REVIEW_EXT2 } from "../src/build.mjs";
 var es = {
-  "toast.accepted": "{n, plural, one {Aceptado} other {# aceptados}} \xB7 {key.undo} para deshacer",
-  "toast.dismissed": "{n, plural, one {Descartado} other {# descartados}} ({reason}) \xB7 {key.undo} para deshacer",
+  "toast.accepted": "{n, plural, one {Aceptado} other {# aceptados}}",
+  "toast.dismissed": "{n, plural, one {Descartado} other {# descartados}} ({reason})",
+  "toast.undoHint": " \xB7 {key.undo} para deshacer",
   "toast.pressAgain": "La revisi\xF3n cambi\xF3. Pulsa de nuevo.",
   "toast.opening": "La revisi\xF3n a\xFAn se estaba abriendo. Pulsa de nuevo.",
   "toast.backToFinding": "De vuelta al hallazgo.{again, select, true { Pulsa de nuevo.} other {}}",
@@ -2361,7 +2364,7 @@ var es = {
   "revisit.chose": "elegiste \u201C{choice}\u201D",
   "decide.say": "Elige una",
   "status.chosen": "\u2713 Elegido: {choice}",
-  "toast.chosen": "Elegido: {choice} \xB7 {key.undo} para deshacer",
+  "toast.chosen": "Elegido: {choice}",
   "fix.serves": "Para: {title}",
   "fix.reason": "No responde a ninguna observaci\xF3n: {reason}",
   "fix.unexplained": "Sin explicar",
@@ -2547,6 +2550,7 @@ var es = {
   "file.note.rebuiltTitle": "GitHub no envi\xF3 parche; este diff se reconstruy\xF3 con los archivos base y head. GitHub puede rechazar comentarios en l\xEDneas fuera de su propio diff.",
   "gh.loading": "GitHub: cargando el PR\u2026",
   "gh.failed": "GitHub: sin conexi\xF3n",
+  "gh.openedElsewhere": "Esta revisi\xF3n est\xE1 en {workspace}. Se abri\xF3 su pesta\xF1a.",
   "gh.cachedReadFailed": "No se pudo actualizar la solicitud de cambios. Los datos mostrados pueden estar desactualizados.",
   "gh.readFailed": "No se pudo cargar la informaci\xF3n de la solicitud de cambios.",
   "gh.retry": "Reintentar",
@@ -3133,8 +3137,9 @@ var es = {
 // src/i18n/fr.ts
 import { REVIEW_EXT as REVIEW_EXT3 } from "../src/build.mjs";
 var fr = {
-  "toast.accepted": "{n, plural, one {Accept\xE9e} other {# accept\xE9es}} \xB7 {key.undo} pour annuler",
-  "toast.dismissed": "{n, plural, one {Rejet\xE9e} other {# rejet\xE9es}} ({reason}) \xB7 {key.undo} pour annuler",
+  "toast.accepted": "{n, plural, one {Accept\xE9e} other {# accept\xE9es}}",
+  "toast.dismissed": "{n, plural, one {Rejet\xE9e} other {# rejet\xE9es}} ({reason})",
+  "toast.undoHint": " \xB7 {key.undo} pour annuler",
   "toast.pressAgain": "La revue a chang\xE9. Appuyez \xE0 nouveau.",
   "toast.opening": "La revue \xE9tait encore en cours d'ouverture. Appuyez \xE0 nouveau.",
   "toast.backToFinding": "Retour au constat.{again, select, true { Appuyez \xE0 nouveau.} other {}}",
@@ -3917,7 +3922,7 @@ var fr = {
   "revisit.chose": "choix \xAB {choice} \xBB",
   "decide.say": "Choisissez-en une",
   "status.chosen": "\u2713 Choix : {choice}",
-  "toast.chosen": "Choix : {choice} \xB7 {key.undo} pour annuler",
+  "toast.chosen": "Choix : {choice}",
   "fix.serves": "Pour : {title}",
   "fix.reason": "Ne sert aucune remarque : {reason}",
   "fix.unexplained": "Non expliqu\xE9e",
@@ -4103,6 +4108,7 @@ var fr = {
   "file.note.rebuiltTitle": "GitHub n'a pas envoy\xE9 de patch ; ce diff a \xE9t\xE9 reconstruit \xE0 partir des fichiers base et head. GitHub peut refuser les commentaires hors de son propre diff.",
   "gh.loading": "GitHub : chargement de la PR\u2026",
   "gh.failed": "GitHub : non connect\xE9",
+  "gh.openedElsewhere": "Cette revue se trouve dans {workspace}. Son onglet est ouvert.",
   "gh.cachedReadFailed": "Impossible d\u2019actualiser la pull request. Les informations affich\xE9es peuvent \xEAtre obsol\xE8tes.",
   "gh.readFailed": "Impossible de charger les informations de la pull request.",
   "gh.retry": "R\xE9essayer",
@@ -4689,8 +4695,9 @@ var fr = {
 // src/i18n/ja.ts
 import { REVIEW_EXT as REVIEW_EXT4, MCP_NAME as MCP_NAME2 } from "../src/build.mjs";
 var ja = {
-  "toast.accepted": "{n, plural, =1 {\u627F\u8A8D\u3057\u307E\u3057\u305F} other {#\u4EF6\u627F\u8A8D\u3057\u307E\u3057\u305F}} \xB7 {key.undo} \u3067\u5143\u306B\u623B\u3059",
-  "toast.dismissed": "{n, plural, =1 {\u5374\u4E0B\u3057\u307E\u3057\u305F} other {#\u4EF6\u5374\u4E0B\u3057\u307E\u3057\u305F}}\uFF08{reason}\uFF09 \xB7 {key.undo} \u3067\u5143\u306B\u623B\u3059",
+  "toast.accepted": "{n, plural, =1 {\u627F\u8A8D\u3057\u307E\u3057\u305F} other {#\u4EF6\u627F\u8A8D\u3057\u307E\u3057\u305F}}",
+  "toast.dismissed": "{n, plural, =1 {\u5374\u4E0B\u3057\u307E\u3057\u305F} other {#\u4EF6\u5374\u4E0B\u3057\u307E\u3057\u305F}}\uFF08{reason}\uFF09",
+  "toast.undoHint": " \xB7 {key.undo} \u3067\u5143\u306B\u623B\u3059",
   "toast.pressAgain": "\u30EC\u30D3\u30E5\u30FC\u304C\u5909\u308F\u308A\u307E\u3057\u305F\u3002\u3082\u3046\u4E00\u5EA6\u62BC\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
   "toast.opening": "\u30EC\u30D3\u30E5\u30FC\u3092\u958B\u3044\u3066\u3044\u308B\u9014\u4E2D\u3067\u3057\u305F\u3002\u3082\u3046\u4E00\u5EA6\u62BC\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
   "toast.backToFinding": "\u6307\u6458\u306B\u623B\u308A\u307E\u3057\u305F\u3002{again, select, true {\u3082\u3046\u4E00\u5EA6\u62BC\u3057\u3066\u304F\u3060\u3055\u3044\u3002} other {}}",
@@ -5473,7 +5480,7 @@ var ja = {
   "revisit.chose": "\u300C{choice}\u300D\u3092\u9078\u629E",
   "decide.say": "\u4E00\u3064\u9078\u3093\u3067\u304F\u3060\u3055\u3044",
   "status.chosen": "\u2713 \u9078\u629E: {choice}",
-  "toast.chosen": "\u9078\u629E: {choice} \xB7 {key.undo} \u3067\u5143\u306B\u623B\u3059",
+  "toast.chosen": "\u9078\u629E: {choice}",
   "fix.serves": "\u2192 {title}",
   "fix.reason": "\u6307\u6458\u3068\u7121\u95A2\u4FC2\u306A\u5909\u66F4: {reason}",
   "fix.unexplained": "\u8AAC\u660E\u306E\u306A\u3044\u5909\u66F4",
@@ -5659,6 +5666,7 @@ var ja = {
   "file.note.rebuiltTitle": "GitHub \u304C\u30D1\u30C3\u30C1\u3092\u8FD4\u3055\u306A\u304B\u3063\u305F\u305F\u3081\u3001base \u3068 head \u306E\u30D5\u30A1\u30A4\u30EB\u304B\u3089 diff \u3092\u518D\u69CB\u6210\u3057\u307E\u3057\u305F\u3002GitHub \u306E diff \u5916\u306E\u884C\u3078\u306E\u30B3\u30E1\u30F3\u30C8\u306F\u62D2\u5426\u3055\u308C\u308B\u3053\u3068\u304C\u3042\u308A\u307E\u3059\u3002",
   "gh.loading": "GitHub: PR \u3092\u8AAD\u307F\u8FBC\u307F\u4E2D\u2026",
   "gh.failed": "GitHub: \u672A\u63A5\u7D9A",
+  "gh.openedElsewhere": "\u3053\u306E\u30EC\u30D3\u30E5\u30FC\u304C\u3042\u308B {workspace} \u3067\u30BF\u30D6\u3092\u958B\u304D\u307E\u3057\u305F\u3002",
   "gh.cachedReadFailed": "PR \u3092\u66F4\u65B0\u3067\u304D\u307E\u305B\u3093\u3067\u3057\u305F\u3002\u8868\u793A\u4E2D\u306E\u60C5\u5831\u306F\u53E4\u3044\u53EF\u80FD\u6027\u304C\u3042\u308A\u307E\u3059\u3002",
   "gh.readFailed": "PR \u306E\u60C5\u5831\u3092\u8AAD\u307F\u8FBC\u3081\u307E\u305B\u3093\u3067\u3057\u305F\u3002",
   "gh.retry": "\u518D\u8A66\u884C",
@@ -6245,8 +6253,9 @@ var ja = {
 // src/i18n/ko.ts
 import { REVIEW_EXT as REVIEW_EXT5, MCP_NAME as MCP_NAME3 } from "../src/build.mjs";
 var ko = {
-  "toast.accepted": "{n, plural, =1 {\uC218\uB77D\uD588\uC5B4\uC694} other {#\uAC1C \uC218\uB77D\uD588\uC5B4\uC694}} \xB7 {key.undo} \uB418\uB3CC\uB9AC\uAE30",
-  "toast.dismissed": "{n, plural, =1 {\uAE30\uAC01\uD588\uC5B4\uC694} other {#\uAC1C \uAE30\uAC01\uD588\uC5B4\uC694}} ({reason}) \xB7 {key.undo} \uB418\uB3CC\uB9AC\uAE30",
+  "toast.accepted": "{n, plural, =1 {\uC218\uB77D\uD588\uC5B4\uC694} other {#\uAC1C \uC218\uB77D\uD588\uC5B4\uC694}}",
+  "toast.dismissed": "{n, plural, =1 {\uAE30\uAC01\uD588\uC5B4\uC694} other {#\uAC1C \uAE30\uAC01\uD588\uC5B4\uC694}} ({reason})",
+  "toast.undoHint": " \xB7 {key.undo} \uB418\uB3CC\uB9AC\uAE30",
   "toast.pressAgain": "\uB9AC\uBDF0\uAC00 \uBC14\uB00C\uC5C8\uC5B4\uC694. \uB2E4\uC2DC \uB20C\uB7EC \uC8FC\uC138\uC694.",
   "toast.opening": "\uB9AC\uBDF0\uB97C \uC5EC\uB294 \uC911\uC774\uC5C8\uC5B4\uC694. \uB2E4\uC2DC \uB20C\uB7EC \uC8FC\uC138\uC694.",
   "toast.backToFinding": "\uC9C0\uC801\uC73C\uB85C \uB3CC\uC544\uC654\uC5B4\uC694.{again, select, true { \uD55C \uBC88 \uB354 \uB204\uB974\uC138\uC694.} other {}}",
@@ -7029,7 +7038,7 @@ var ko = {
   "revisit.chose": "\u201C{choice}\u201D \uC120\uD0DD",
   "decide.say": "\uD558\uB098\uB97C \uACE0\uB974\uC138\uC694",
   "status.chosen": "\u2713 \uC120\uD0DD: {choice}",
-  "toast.chosen": "\uC120\uD0DD: {choice} \xB7 {key.undo} \uB418\uB3CC\uB9AC\uAE30",
+  "toast.chosen": "\uC120\uD0DD: {choice}",
   "fix.serves": "\u2192 {title}",
   "fix.reason": "\uC9C0\uC801\uACFC \uBB34\uAD00\uD55C \uBCC0\uACBD: {reason}",
   "fix.unexplained": "\uC124\uBA85 \uC5C6\uB294 \uBCC0\uACBD",
@@ -7215,6 +7224,7 @@ var ko = {
   "file.note.rebuiltTitle": "GitHub\uAC00 \uD328\uCE58\uB97C \uBCF4\uB0B4\uC9C0 \uC54A\uC544 \uBCC0\uACBD \uC804\uD6C4 \uD30C\uC77C\uB85C \uBCC0\uACBD \uB0B4\uC6A9\uC744 \uB2E4\uC2DC \uB9CC\uB4E4\uC5C8\uC5B4\uC694. GitHub\uC758 \uBCC0\uACBD \uB0B4\uC6A9\uC5D0 \uC5C6\uB294 \uC904\uC5D0\uB294 \uB313\uAE00\uC744 \uB2EC\uC9C0 \uBABB\uD560 \uC218 \uC788\uC5B4\uC694.",
   "gh.loading": "GitHub PR \uBD88\uB7EC\uC624\uB294 \uC911\u2026",
   "gh.failed": "GitHub \uC5F0\uACB0 \uC2E4\uD328",
+  "gh.openedElsewhere": "\uC774 \uB9AC\uBDF0\uAC00 {workspace}\uC5D0 \uC788\uC5B4\uC11C \uADF8 \uD0ED\uC744 \uC5F4\uC5C8\uC5B4\uC694.",
   "gh.cachedReadFailed": "PR\uC744 \uC0C8\uB85C \uC77D\uC9C0 \uBABB\uD588\uC5B4\uC694. \uD654\uBA74\uC758 \uC815\uBCF4\uAC00 \uCD5C\uC2E0\uC774 \uC544\uB2D0 \uC218 \uC788\uC5B4\uC694.",
   "gh.readFailed": "PR \uC815\uBCF4\uB97C \uBD88\uB7EC\uC624\uC9C0 \uBABB\uD588\uC5B4\uC694.",
   "gh.retry": "\uB2E4\uC2DC \uC2DC\uB3C4",
@@ -7801,8 +7811,9 @@ var ko = {
 // src/i18n/pt.ts
 import { REVIEW_EXT as REVIEW_EXT6 } from "../src/build.mjs";
 var pt = {
-  "toast.accepted": "{n, plural, one {Aceito} other {# aceitos}} \xB7 {key.undo} para desfazer",
-  "toast.dismissed": "{n, plural, one {Descartado} other {# descartados}} ({reason}) \xB7 {key.undo} para desfazer",
+  "toast.accepted": "{n, plural, one {Aceito} other {# aceitos}}",
+  "toast.dismissed": "{n, plural, one {Descartado} other {# descartados}} ({reason})",
+  "toast.undoHint": " \xB7 {key.undo} para desfazer",
   "toast.pressAgain": "A revis\xE3o mudou. Pressione novamente.",
   "toast.opening": "A revis\xE3o ainda estava abrindo. Pressione de novo.",
   "toast.backToFinding": "De volta ao apontamento.{again, select, true { Pressione novamente.} other {}}",
@@ -8585,7 +8596,7 @@ var pt = {
   "revisit.chose": "escolheu \u201C{choice}\u201D",
   "decide.say": "Escolha uma",
   "status.chosen": "\u2713 Escolhido: {choice}",
-  "toast.chosen": "Escolhido: {choice} \xB7 {key.undo} para desfazer",
+  "toast.chosen": "Escolhido: {choice}",
   "fix.serves": "Para: {title}",
   "fix.reason": "N\xE3o atende a nenhum apontamento: {reason}",
   "fix.unexplained": "Sem explica\xE7\xE3o",
@@ -8771,6 +8782,7 @@ var pt = {
   "file.note.rebuiltTitle": "O GitHub n\xE3o enviou patch; este diff foi reconstru\xEDdo a partir dos arquivos base e head. O GitHub pode recusar coment\xE1rios em linhas fora do pr\xF3prio diff.",
   "gh.loading": "GitHub: carregando o PR\u2026",
   "gh.failed": "GitHub: n\xE3o conectado",
+  "gh.openedElsewhere": "Esta revis\xE3o est\xE1 em {workspace}. A aba foi aberta.",
   "gh.cachedReadFailed": "N\xE3o foi poss\xEDvel atualizar a solicita\xE7\xE3o de pull. As informa\xE7\xF5es exibidas podem estar desatualizadas.",
   "gh.readFailed": "N\xE3o foi poss\xEDvel carregar os dados do pull request.",
   "gh.retry": "Tentar de novo",
@@ -9357,8 +9369,9 @@ var pt = {
 // src/i18n/zh.ts
 import { REVIEW_EXT as REVIEW_EXT7, MCP_NAME as MCP_NAME4 } from "../src/build.mjs";
 var zh = {
-  "toast.accepted": "{n, plural, =1 {\u5DF2\u63A5\u53D7} other {\u5DF2\u63A5\u53D7 # \u6761}} \xB7 \u6309 {key.undo} \u64A4\u9500",
-  "toast.dismissed": "{n, plural, =1 {\u5DF2\u9A73\u56DE} other {\u5DF2\u9A73\u56DE # \u6761}}\uFF08{reason}\uFF09 \xB7 \u6309 {key.undo} \u64A4\u9500",
+  "toast.accepted": "{n, plural, =1 {\u5DF2\u63A5\u53D7} other {\u5DF2\u63A5\u53D7 # \u6761}}",
+  "toast.dismissed": "{n, plural, =1 {\u5DF2\u9A73\u56DE} other {\u5DF2\u9A73\u56DE # \u6761}}\uFF08{reason}\uFF09",
+  "toast.undoHint": " \xB7 \u6309 {key.undo} \u64A4\u9500",
   "toast.pressAgain": "\u5BA1\u67E5\u5DF2\u66F4\u6539\u3002\u8BF7\u518D\u6309\u4E00\u6B21\u3002",
   "toast.opening": "\u5BA1\u67E5\u8FD8\u5728\u6253\u5F00\u3002\u8BF7\u518D\u6309\u4E00\u6B21\u3002",
   "toast.backToFinding": "\u5DF2\u56DE\u5230\u8BE5\u95EE\u9898\u3002{again, select, true {\u8BF7\u518D\u6309\u4E00\u6B21\u3002} other {}}",
@@ -10141,7 +10154,7 @@ var zh = {
   "revisit.chose": "\u9009\u62E9\u4E86\u201C{choice}\u201D",
   "decide.say": "\u8BF7\u9009\u62E9\u4E00\u9879",
   "status.chosen": "\u2713 \u5DF2\u9009\u62E9\uFF1A{choice}",
-  "toast.chosen": "\u5DF2\u9009\u62E9\uFF1A{choice} \xB7 \u6309 {key.undo} \u64A4\u9500",
+  "toast.chosen": "\u5DF2\u9009\u62E9\uFF1A{choice}",
   "fix.serves": "\u2192 {title}",
   "fix.reason": "\u4E0E\u610F\u89C1\u65E0\u5173\u7684\u6539\u52A8\uFF1A{reason}",
   "fix.unexplained": "\u6CA1\u6709\u8BF4\u660E\u7684\u6539\u52A8",
@@ -10327,6 +10340,7 @@ var zh = {
   "file.note.rebuiltTitle": "GitHub \u6CA1\u6709\u8FD4\u56DE\u8865\u4E01\uFF0C\u6B64 diff \u7531 base \u548C head \u6587\u4EF6\u91CD\u5EFA\u3002GitHub \u53EF\u80FD\u62D2\u7EDD\u5BF9\u5176\u81EA\u8EAB diff \u4E4B\u5916\u7684\u884C\u8BC4\u8BBA\u3002",
   "gh.loading": "GitHub\uFF1A\u6B63\u5728\u52A0\u8F7D PR\u2026",
   "gh.failed": "GitHub\uFF1A\u672A\u8FDE\u63A5",
+  "gh.openedElsewhere": "\u6B64\u8BC4\u5BA1\u4F4D\u4E8E {workspace}\uFF0C\u5DF2\u6253\u5F00\u5BF9\u5E94\u7684\u6807\u7B7E\u9875\u3002",
   "gh.cachedReadFailed": "\u65E0\u6CD5\u5237\u65B0\u62C9\u53D6\u8BF7\u6C42\u3002\u5F53\u524D\u663E\u793A\u7684\u4FE1\u606F\u53EF\u80FD\u4E0D\u662F\u6700\u65B0\u7684\u3002",
   "gh.readFailed": "\u65E0\u6CD5\u52A0\u8F7D\u62C9\u53D6\u8BF7\u6C42\u4FE1\u606F\u3002",
   "gh.retry": "\u91CD\u8BD5",

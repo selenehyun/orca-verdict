@@ -1,13 +1,18 @@
 /** @jsxImportSource ../vendor/react */
 // The bottom bar, with the dismiss note and the cost popover. main.ts draws it (drawBar, render) from the state as it is then.
 import { Button, Input, Popover, PopoverContent, PopoverTrigger, ShortcutKeyCombo } from '../vendor/orca-ui/orca-ui.js'
-import { useState } from '../vendor/react/react.js'
+import { useLayoutEffect, useRef, useState, type PointerEvent } from '../vendor/react/react.js'
 import { breakdown, usd } from '../src/cost'
 import { modEnter, keyLabel } from '../src/cursor/geometry'
+import { passWheel } from './cursor/renderer'
 import { finishSummary, progress } from '../src/decisions'
 import { type Action, keyOf, t } from '../src/i18n'
 import { again, blocked, handoffBusy, nextUncheckedFile, sendLabel } from './cards'
-import { boxKey, briefMessage, currentId, currentLine, draft, hub, message, mode, openMode, prefs, review, selected, setDraft, showFile, slots } from './main'
+import { h } from './diff'
+import { announce } from './github'
+import { Icon } from './icons'
+import { Btn } from './ui'
+import { boxKey, briefMessage, currentId, currentLine, draft, drawBar, flash, hub, message, mode, openMode, prefs, review, selected, setDraft, showFile, slots } from './main'
 import { costOpen, costTick, ledger, toggleCost } from './walk'
 import { drawSlot } from './review-root'
 
@@ -16,8 +21,15 @@ let made = 0
 export function showBar() {
   made++
   drawSlot(slots.bar, <Bar />)
+  if (notices.some(({ text }) => typeof text === 'function')) {
+    tick()
+    drawToasts()
+  }
 }
-export const clearBar = () => drawSlot(slots.bar, null)
+export function clearBar() {
+  clearWorkspaceToasts()
+  drawSlot(slots.bar, null)
+}
 
 export function Bar() {
   const p = review ? progress(review) : undefined
@@ -113,4 +125,134 @@ function Cost() {
       </Popover>
     </span>
   )
+}
+
+export const workspaceToastSlot = h('div', { class: 'workspace-toast-slot' })
+let last: { file: string; expires: number } | undefined
+type ToastUndo = { available: () => boolean; run: () => void }
+type Notice = { id: number; text: string | (() => string); left: number; undo?: ToastUndo; finding?: string }
+let notices: Notice[] = []
+let serial = 0
+let started: number | undefined
+let timer: ReturnType<typeof setTimeout> | undefined
+
+export function clearWorkspaceToasts() {
+  notices = []
+  drawToasts()
+}
+
+export function closeWorkspaceToast() {
+  if (!notices.length) return false
+  clearWorkspaceToasts()
+  return true
+}
+
+export function dismissToast(id: number) {
+  if (!notices.some((notice) => notice.id === id)) return
+  tick()
+  notices = notices.filter((notice) => notice.id !== id)
+  drawToasts()
+}
+
+function elapsedToastTime() {
+  const elapsed = started === undefined ? 0 : performance.now() - started
+  started = undefined
+  return elapsed
+}
+
+function toastPaused() {
+  return document.hidden || workspaceToastSlot.matches(':hover, :focus-within')
+}
+
+function tick() {
+  const elapsed = elapsedToastTime()
+  for (const notice of notices) notice.left -= elapsed
+  notices = notices.filter((notice) => notice.left > 0)
+}
+
+function updateToastTimer() {
+  const count = notices.length
+  tick()
+  if (count !== notices.length) drawToasts()
+  else scheduleToasts()
+}
+
+const recheckToastTimer = () => queueMicrotask(updateToastTimer)
+document.addEventListener('visibilitychange', updateToastTimer)
+
+function scheduleToasts() {
+  clearTimeout(timer)
+  if (!notices.length || toastPaused()) return
+  started = performance.now()
+  timer = setTimeout(updateToastTimer, Math.ceil(Math.min(...notices.map(({ left }) => left))))
+}
+
+const toastText = (text: Notice['text']) => typeof text === 'string' ? text : text()
+
+function ToastStack({ shown }: { shown: Notice[] }) {
+  const ref = useRef<HTMLDivElement>(null)
+  // Measure the natural content, never the box whose height is in flight.
+  useLayoutEffect(() => {
+    const stack = ref.current!
+    const cards = Array.from(stack.children) as HTMLElement[]
+    const measure = () => {
+      let offset = 0
+      for (const card of cards) {
+        const height = card.firstElementChild!.getBoundingClientRect().height + 2
+        if (!offset) stack.style.setProperty('--front-height', `${height}px`)
+        card.style.setProperty('--toast-height', `${height}px`)
+        card.style.setProperty('--toast-offset', `${offset}px`)
+        offset += height + 8
+      }
+      stack.style.setProperty('--stack-height', `${offset - 8}px`)
+    }
+    measure()
+    const resize = new ResizeObserver(measure)
+    for (const card of cards) resize.observe(card.firstElementChild!)
+    return () => resize.disconnect()
+  }, [shown])
+  const stay = (e: PointerEvent) => e.preventDefault()
+  return <div ref={ref} className="workspace-toast-stack" onWheel={(e) => passWheel(e.nativeEvent, e.currentTarget)}
+    onMouseEnter={recheckToastTimer} onMouseLeave={recheckToastTimer} onFocus={recheckToastTimer} onBlur={recheckToastTimer}>
+    {shown.map(({ id, text, undo, finding }, i) => {
+      const action = undo?.available() ? undo : undefined
+      return <div key={id} className="workspace-toast" data-front={i === 0}>
+        <div className="workspace-toast-content">
+          <Icon name="info" />
+          <div className="workspace-toast-copy">
+            {finding && <div className="workspace-toast-title" title={finding}>{finding}</div>}
+            {toastText(text)}{action && keyOf('undo') ? t('toast.undoHint') : ''}
+          </div>
+          <Btn className="icon-btn" aria-label={t('action.close')} onPointerDown={stay} onClick={() => dismissToast(id)}><Icon name="close" size={14} /></Btn>
+          {action && <div className="workspace-toast-action"><Button type="button" size="toolbar" onPointerDown={stay} onClick={action.run}>{t('keys.undo')}</Button></div>}
+        </div>
+      </div>
+    })}
+  </div>
+}
+
+function drawToasts() {
+  drawSlot(workspaceToastSlot, notices.length ? <ToastStack shown={notices.slice(0, 3)} /> : null)
+  scheduleToasts()
+}
+
+export function toast(text: Notice['text'], undo?: ToastUndo, { workspace = false, finding }: { workspace?: boolean; finding?: string } = {}) {
+  if (message && !workspace) {
+    flash('', 0, false)
+    drawBar()
+  }
+  tick()
+  const id = ++serial
+  notices.unshift({ id, text, left: undo ? 10_000 : 4000, undo, finding })
+  drawToasts()
+  const result = toastText(text) + (undo?.available() && keyOf('undo') ? t('toast.undoHint') : '')
+  announce(finding ? `${finding} — ${result}` : result, workspace ? 'workspace' : `toast-${id}`)
+  return id
+}
+
+export function showWorkspaceToast(note: { file: string; workspace: string; expires: number }) {
+  // A push and a bind can carry the same notice, including after dismissal.
+  if (last?.file === note.file && last.expires === note.expires) return
+  last = note
+  toast(t('gh.openedElsewhere', { workspace: note.workspace }), undefined, { workspace: true })
 }

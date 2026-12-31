@@ -287,6 +287,11 @@ export function anchorLine(file: ReviewFile, side: DiffSide, line: number): numb
   }
   return undefined
 }
+/** The first and last of these lines that the file shows on that side: a fold can hide either end. */
+export function shownEnds(file: ReviewFile, side: DiffSide, [from, to]: [number, number]): [number, number] | undefined {
+  const shown = (file.hunks ?? []).flatMap((h) => h.lines.flatMap((l) => (l.type === (side === 'LEFT' ? 'add' : 'del') ? [] : (side === 'LEFT' ? l.oldNo : l.newNo) ?? []))).filter((no) => no >= from && no <= to)
+  return shown.length ? [shown[0]!, shown.at(-1)!] : undefined
+}
 /** Whether the file shows both ends of these lines. */
 export const showsAnchor = (file: ReviewFile, { side, line, startLine }: LineAnchor) => !!anchorLine(file, side, line) && !!anchorLine(file, side, startLine ?? line)
 
