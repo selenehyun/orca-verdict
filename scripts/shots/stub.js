@@ -123,11 +123,20 @@ if (behaviorScenario === 'column' || behaviorScenario?.startsWith('title') || li
   hunks.splice(0, 1, { header: '@@ -1,10 +1,7 @@', lines: hunks[0].lines.slice(0, 13) }, { header: '@@ -11,6 +8,7 @@', lines: hunks[0].lines.slice(13) })
   if (lineEnd) hunks[1].lines.find((l) => l.newNo === 10).text = longBehavior
   if (behaviorScenario?.startsWith('line-end-delete')) hunks[0].lines.find((l) => l.oldNo === 6).text = longRemovedBehavior
-  if (behaviorScenario === 'line-end-delete-scroll') { // more deleted lines below it than the file's sticky head covers
-    for (const l of hunks.flatMap((h) => h.lines)) if (l.oldNo > 6) l.oldNo += 6
-    hunks[0].lines.splice(hunks[0].lines.findIndex((l) => l.oldNo === 6) + 1, 0, ...Array.from({ length: 6 }, (_, i) => ({ type: 'del', oldNo: 7 + i, text: `    count += ${i}` })))
-    hunks[0].header = '@@ -1,16 +1,7 @@'
-    hunks[1].header = '@@ -17,6 +8,7 @@'
+  if (['line-end-delete-scroll', 'line-end-delete-end'].includes(behaviorScenario)) {
+    // More deleted lines below it than the file's sticky head covers. `end`: they go on to the end of the last file.
+    const end = behaviorScenario === 'line-end-delete-end', more = end ? 60 : 6
+    const { lines } = hunks[0], at = lines.findIndex((l) => l.oldNo === 6) + 1
+    for (const l of hunks.flatMap((h) => h.lines)) if (l.oldNo > 6) l.oldNo += more
+    lines.splice(at, 0, ...Array.from({ length: more }, (_, i) => ({ type: 'del', oldNo: 7 + i, text: `    count += ${i}` })))
+    hunks[0].header = `@@ -1,${10 + more} +1,7 @@`
+    hunks[1].header = `@@ -${11 + more},6 +8,7 @@`
+    if (end) {
+      hunks[0].lines = [...lines.slice(0, at), ...lines.filter((l) => l.type === 'add'), ...lines.slice(at, at + more)].sort((a, b) => (a.type === 'add') - (b.type === 'add'))
+      hunks[0].header = `@@ -1,${6 + more} +1,5 @@`
+      hunks.length = 1
+      doc.files = doc.files.filter((f) => f.path === 'src/cart.ts')
+    }
   }
   if (doc.findings.length) {
     hunks[1].header = '@@ -11,6 +8,6 @@'

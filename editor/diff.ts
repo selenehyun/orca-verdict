@@ -9,7 +9,7 @@ import { behaviorId, btn, composerReturns, failNote, focusAnchor, focusSoon, typ
 import { anchorLine, type DiffSide, dragLines, type LineAnchor, oldAnchor, rangeAnchor, showsAnchor } from '../src/gh-model'
 import { type Action, ariaKey, keyOf, keyStamp, locale, mac, t, withKey } from '../src/i18n'
 import { quoteOf, selectionBase, selectionChanged, selectionHead } from '../src/cursor/interact'
-import { allDrawn, cancelAnswerJump, endRestore, keepDiffPosition, foldFile, openFileSection, visibilityChanged, leaveReadingPlace, readingPlace, keepReadingScroll, render, foldForms, formKindsOff, hideForms, changedPlaces, fileSizes, focusBehavior, pickedBehavior, autoOpen, beforePress, cancelFarTravel, counts, cursor, explanationMarks, current, currentId, currentLine, diffEl, endedHold, farTravelActive, diffLoad, loadDiff, expanded, flash, focusFinding, focusMode, foldKept, holdDiff, holdZone, hub, isSplit, prefersSplit, lvl, mode, openInOrca, openSelectionAnswer, openTexts, putBack, readingOrder, rememberFileView, restore, review, setCurrentLine, settleUntil, sevVar, showing, splitRoom, typography } from './main'
+import { allDrawn, cancelAnswerJump, endRestore, keepDiffPosition, foldFile, openFileSection, visibilityChanged, leaveReadingPlace, readingPlace, keepReadingScroll, render, foldForms, formKindsOff, hideForms, changedPlaces, fileSizes, focusBehavior, pickedBehavior, autoOpen, beforePress, cancelFarTravel, counts, cursor, explanationMarks, current, currentId, currentLine, diffEl, endedHold, farTravelActive, diffLoad, loadDiff, expanded, flash, focusFinding, focusMode, foldKept, holdDiff, holdZone, hub, isSplit, jumping, prefersSplit, lvl, mode, openInOrca, openSelectionAnswer, openTexts, putBack, readingOrder, rememberFileView, restore, review, setCurrentLine, settleUntil, sevVar, showing, splitRoom, typography } from './main'
 import { checksOf, delta, diffText, live, pendingAgentRequests, scrollToCurrent, walk } from './walk'
 import { deferFindingCardRedraw, earlierOpen, openSuggestions } from './cards'
 import { findingCard } from './finding-card'
@@ -174,7 +174,11 @@ export function updateBehaviorPositions() {
       const changed = [...rowChanges]
       rowChanges.clear()
       for (const [s, rows] of changed) s.behaviorRows = rows
+      // The redraw holds a new line. In a deleted run that one is above the row, so hold the old line on screen too. Not while a jump, a hold or a restore moves the page.
+      const old = jumping() || holdZone || restore ? undefined : changed.map(([s]) => s.split ? oldOnScreen(s) : undefined).find(Boolean)
+      const was = old?.()
       render()
+      if (old && old() !== was) keepReadingScroll(() => { diffEl.scrollTop += old() - was! })
       // Paint the new zones at the scroll position the redraw just corrected.
       for (const [s] of changed) {
         syncScroll(s)
@@ -186,6 +190,14 @@ export function updateBehaviorPositions() {
   })
 }
 
+/** Where the first old line on screen is, now and whenever asked again. */
+function oldOnScreen(s: Section) {
+  const editor = s.editor!.getOriginalEditor(), view = diffEl.getBoundingClientRect()
+  const top = (line: number) => s.track.getBoundingClientRect().top + editor.getTopForLineNumber(line)
+  for (let line = editor.getVisibleRanges()[0]?.startLineNumber ?? Infinity; line <= editor.getModel()!.getLineCount() && top(line) < view.bottom; line++)
+    if (top(line) >= view.top) return () => top(line)
+}
+
 function rowWanted(s: Section, editor: monaco.editor.ICodeEditor, line: number, id: string, wants: boolean, open: boolean) {
   const rows = rowChanges.get(s) ?? new Set(s.behaviorRows)
   if (rows.has(id) === wants) return
@@ -193,9 +205,7 @@ function rowWanted(s: Section, editor: monaco.editor.ICodeEditor, line: number, 
   const y = s.track.getBoundingClientRect().top
   const bottom = Math.min(viewport.bottom, innerHeight)
   // The reading anchor is one row before the first visible line. Its trailing space must wait too.
-  // That anchor is a new line: under a deleted line in Split, the next one beside it is the next line both sides have.
-  const old = editor === s.editor!.getOriginalEditor()
-  const following = Math.min((old ? s.sides.pairs.find(([at]) => at > line)?.[0] : line + 1) ?? Infinity, editor.getModel()!.getLineCount())
+  const following = Math.min(line + 1, editor.getModel()!.getLineCount())
   const onScreen = y + editor.getTopForLineNumber(line) < bottom &&
     y + editor.getBottomForLineNumber(following, true) > viewport.top
   if (!open && onScreen) return

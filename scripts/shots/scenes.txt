@@ -14,6 +14,9 @@
 5 GH=remote HOME_WS=1 PERSIST=1 THEME=light LOC=ko W=1200 node scripts/shots/real.mjs normal sandbox-pr1 split changed-behavior line-end-delete
 15 GH=remote HOME_WS=1 PERSIST=1 THEME=dark LOC=ko W=1200 node scripts/shots/real.mjs normal sandbox-pr1 split changed-behavior line-end-delete-scroll
 15 GH=remote HOME_WS=1 PERSIST=1 THEME=dark LOC=ko W=1200 node scripts/shots/real.mjs normal sandbox-pr1 unified changed-behavior line-end-delete-scroll
+15 GH=remote HOME_WS=1 PERSIST=1 THEME=dark LOC=ko W=1200 WRAP=on node scripts/shots/real.mjs normal sandbox-pr1 split changed-behavior line-end-delete-scroll
+15 GH=remote HOME_WS=1 PERSIST=1 THEME=dark LOC=ko W=320 node scripts/shots/real.mjs normal sandbox-pr1 split changed-behavior line-end-delete-scroll
+15 GH=remote HOME_WS=1 PERSIST=1 THEME=dark LOC=ko W=1200 node scripts/shots/real.mjs normal sandbox-pr1 split changed-behavior line-end-delete-end
 4 GH=remote HOME_WS=1 PERSIST=1 THEME=dark LOC=ko W=1200 WRAP=on node scripts/shots/real.mjs normal sandbox-pr1 split changed-behavior line-end-wrap
 6 GH=remote HOME_WS=1 PERSIST=1 THEME=dark LOC=ko W=1200 node scripts/shots/real.mjs normal sandbox-pr1 split changed-behavior title
 6 GH=remote HOME_WS=1 PERSIST=1 THEME=light LOC=ko W=320 node scripts/shots/real.mjs normal sandbox-pr1 split changed-behavior title
