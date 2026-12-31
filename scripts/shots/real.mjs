@@ -995,8 +995,7 @@ if (process.argv[5] === 'review-feedback-toasts') {
     assert.equal(await ev("document.querySelector('.workspace-toast-stack').getBoundingClientRect().bottom < document.querySelector('.bar-wrap').getBoundingClientRect().top"), true)
     await shot('stack')
     await key('Escape', 'Escape')
-    assert.match(await text(), /집중/)
-    await key('Escape', 'Escape')
+    assert.equal(await text(), '', 'one Escape closes the whole stack')
   }
   await key('f', 'KeyF')
   if (!baseline) await key('Escape', 'Escape')
@@ -1019,14 +1018,112 @@ if (process.argv[5] === 'review-feedback-toasts') {
     await ev("delete document.hidden; document.dispatchEvent(new Event('visibilitychange')); true")
   }
   await undo()
-  if ((await text()).includes('수락')) {
-    // The first press brings an offscreen finding back into view, just like U.
+  if (baseline && (await text()).includes('수락')) {
+    // The keyboard shortcut brings an offscreen finding back into view on the first press.
     await sleep(500)
     await undo()
   }
   assert.match(await text(), /되돌렸어요/)
   await shot('undo')
   console.log('PASS review-feedback-toasts')
+  process.exit(0)
+}
+
+if (process.argv[5] === 'toast-decisions') {
+  const assert = (await import('node:assert/strict')).default
+  const scenario = process.argv[6]
+  const awaitState = async (expr) => {
+    for (let i = 0; i < 100; i++) {
+      if (await ev(expr)) return
+      await sleep(40)
+    }
+    assert.fail(expr)
+  }
+  const bar = "document.querySelector('.bar .msg-line').textContent"
+  const cards = "[...document.querySelectorAll('.workspace-toast')]"
+  const button = "document.querySelector('.workspace-toast-action button')"
+  const current = "document.querySelector('.row[aria-current=true]')?.dataset.anchor?.slice(4)"
+  const saved = 'JSON.parse(window.__ackBuffer()).findings'
+  const count = () => ev(`${saved}.filter(f => f.decision).length`)
+  const settled = (n) => awaitState(`${saved}.filter(f => f.decision).length === ${n}`)
+  const k = (letter) => key(letter, 'Key' + letter.toUpperCase())
+  const shot = async (name) => writeFileSync(join(OUT, name + '.png'), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
+  await cdp('Emulation.setFocusEmulationEnabled', { enabled: true })
+  await sleep(1800)
+  await key('Escape', 'Escape')
+  const before = await count()
+  const first = await ev(current)
+  assert.ok(first)
+
+  if (scenario === 'error') {
+    await ev("window.__handlers['review.openFile'] = async () => { throw new Error('no such file') }; true")
+    await k('o')
+    await awaitState(`${bar}.includes('no such file')`)
+    await k('a')
+    await settled(before + 1)
+    assert.equal(await ev(bar), '', 'a verdict clears the old file error')
+    const total = await ev(`${saved}.length`)
+    for (let n = before + 1; n < total; n++) {
+      await k('a')
+      await settled(n + 1)
+    }
+    assert.match(await ev(bar), /모두 판정했어요/, 'the old error cannot mask the finish cue')
+  } else if (scenario === 'stack') {
+    for (let i = 1; i <= 3; i++) {
+      await k('a')
+      await settled(before + i)
+    }
+    await awaitState(`${cards}.every(el => !el.getAnimations().length)`)
+    assert.deepEqual(await ev(`${cards}.map(el => getComputedStyle(el.querySelector('span')).visibility)`), ['visible', 'hidden', 'hidden'])
+    await shot('stack3')
+    const [x, y] = await ev(`(() => { const r = ${cards}[0].getBoundingClientRect(); return [r.x + 12, r.y + 12] })()`)
+    await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y })
+    await awaitState(`${cards}.every(el => getComputedStyle(el.querySelector('span')).visibility === 'visible')`)
+    assert.deepEqual(await ev(`${cards}.map(el => { const b = el.querySelector('.icon-btn'), r = b.getBoundingClientRect(); return el.textContent.includes('수락') && b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)) })`), [true, true, true])
+    await shot('stack3-open')
+    await ev(`${cards}[1].querySelector('.icon-btn').click(); true`)
+    assert.equal(await ev(`${cards}.length`), 2)
+    assert.equal(await count(), before + 3, 'closing a toast does not undo its finding')
+    await key('Escape', 'Escape')
+    assert.equal(await ev(`${cards}.length`), 0, 'Escape closes the rest of the stack')
+  } else {
+    const ids = [first]
+    if (scenario !== 'single') {
+      await k('x')
+      for (let i = 0; i < 2; i++) {
+        await k('j')
+        const id = await ev(current)
+        assert.ok(id && !ids.includes(id))
+        ids.push(id)
+        await k('x')
+      }
+    }
+    await k('a')
+    await settled(before + ids.length)
+    assert.match(await ev(`${button}.closest('.workspace-toast').textContent`), ids.length === 1 ? /수락했어요/ : /3개 수락했어요/)
+    const offscreen = (id) => ev(`(() => {
+      const card = document.getElementById(${JSON.stringify('card-' + id)}), view = document.querySelector('.diff').getBoundingClientRect()
+      if (!card?.checkVisibility()) return true
+      const r = card.getBoundingClientRect()
+      return r.bottom <= view.top || r.top >= view.bottom
+    })()`)
+    assert.ok(await offscreen(first), 'the first decided finding is out of view')
+    let remaining = ids
+    if (scenario === 'partial') {
+      await k('u')
+      assert.equal(await count(), before + 3, 'U first shows the finding without undoing it')
+      await awaitState(`${current} === ${JSON.stringify(first)}`)
+      await sleep(350)
+      await k('u')
+      await settled(before + 2)
+      remaining = ids.slice(1)
+    }
+    await ev(`${button}.click(); true`)
+    await settled(before)
+    assert.equal(await ev(current), remaining[0], 'one click undoes the remainder and shows its first finding')
+    assert.equal(await ev(`${saved}.filter(f => ${JSON.stringify(ids)}.includes(f.id) && f.decision).length`), 0)
+  }
+  console.log('PASS toast-decisions', scenario)
   process.exit(0)
 }
 

@@ -92,7 +92,7 @@ export type CursorHost = AnchorHost & {
   reveal(ref: AnchorRef): void
   /** Opens the ask box (the card's, or the step's in the walkthrough) with this code quoted in it. */
   ask(quote: Quote, selection?: SelectionRange): void
-  /** A short message in the bottom bar. */
+  /** A short result shown in a toast. */
   toast(text: string): void
   questionAnswer(finding: Finding, request: ExplainRequest): HTMLElement | undefined
   followSelectionAnswer(id: string, question: string, steps: Step[], source: Review): void

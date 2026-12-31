@@ -894,7 +894,7 @@ function decide(action: Action, said: string | (() => string)): boolean {
   const decision = undoStack.at(-1)
   if (decision && decision !== prior) undoToasts.set(decision, toast(said, {
     available: () => undoStack.at(-1) === decision,
-    run: () => { if (undoStack.at(-1) === decision) undo() }
+    run: () => undo(decision)
   }))
   else toast(said)
   if (action.type === 'dismiss') (discardBox(mode), mode = { kind: 'none' }) // its note went with it
@@ -953,10 +953,10 @@ function cardOnScreen(f: Finding) {
   return Math.max(top, viewport.top, clip.top, headerBottom, 0) < Math.min(bottom, viewport.bottom, clip.bottom, innerHeight)
     && Math.max(left, viewport.left, clip.left, 0) < Math.min(right, viewport.right, clip.right, innerWidth)
 }
-export function undo() {
+export function undo(decision?: Undo) {
   if (!review || !drawn) return
   const last = undoStack.at(-1)
-  if (!last || notKept()) return
+  if (!last || (decision && decision !== last) || notKept()) return
   // Open a hidden finding before undoing its decision.
   const ids = last.type === 'restore' ? last.entries.map((x) => x.id) : [last.id]
   const findings = ids.flatMap((id) => review!.findings.filter((f) => f.id === id))
@@ -965,24 +965,29 @@ export function undo() {
     if (f.id === justDecided && (!currentId || fileFolded(review!, f.file))) return true // just closed by its decision (closeLast, or its file was open for the fix only)
     return cardOnScreen(f)
   }
-  const shown = new Set(findings.filter(visible).map((f) => f.id))
-  if (findings.length && ((!currentId && !justDecided) || !shown.size)) {
+  const shown = new Set(findings.filter((f) => decision || visible(f)).map((f) => f.id))
+  if (!decision && findings.length && ((!currentId && !justDecided) || !shown.size)) {
     const f = findings[0]
     focusFinding(f.id, false)
     return scrollToCard(f.id)
   }
-  undoStack.pop()
-  const notice = undoToasts.get(last)
-  if (notice !== undefined) dismissToast(notice)
   const hidden = last.type === 'restore' ? last.entries.filter((e) => findings.some((f) => f.id === e.id) && !shown.has(e.id)) : []
-  if (hidden.length) undoStack.push({ type: 'restore', entries: hidden })
   const action = last.type === 'restore' ? { ...last, entries: last.entries.filter((e) => shown.has(e.id)) } : last
+  if (last.type === 'restore' && hidden.length) last.entries = hidden
+  else {
+    undoStack.pop()
+    const notice = undoToasts.get(last)
+    if (notice !== undefined) dismissToast(notice)
+  }
   const { review: next } = reduce(review, { ...action, at: now() })
   // Decided again in another tab, or answered by the agent since: that stays.
   if (next === review) return toast(t('toast.undoStale'))
   const undone = next.findings.filter((f) => !review!.findings.includes(f)).map((f) => f.id)
   setReview(next)
-  if (walk ? !undone.includes(walk.id) : !current() || fileFolded(review!, current()!.file)) focusFinding(undone[0]) // what was undone is shown, not another finding's walkthrough
+  if (decision) {
+    leaveWalk()
+    focusFinding(ids.find((id) => undone.includes(id)))
+  } else if (walk ? !undone.includes(walk.id) : !current() || fileFolded(review!, current()!.file)) focusFinding(undone[0]) // what was undone is shown, not another finding's walkthrough
   toast(t('toast.undone'))
 }
 const undecided = () => {

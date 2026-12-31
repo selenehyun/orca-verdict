@@ -11,7 +11,7 @@ import { h } from './diff'
 import { announce } from './github'
 import { Icon } from './icons'
 import { Btn } from './ui'
-import { boxKey, briefMessage, currentId, currentLine, draft, hub, message, mode, openMode, prefs, review, selected, setDraft, showFile, slots } from './main'
+import { boxKey, briefMessage, currentId, currentLine, draft, drawBar, flash, hub, message, mode, openMode, prefs, review, selected, setDraft, showFile, slots } from './main'
 import { costOpen, costTick, ledger, toggleCost } from './walk'
 import { drawSlot } from './review-root'
 
@@ -142,7 +142,7 @@ export function clearWorkspaceToasts() {
 
 export function closeWorkspaceToast() {
   if (!notices.length) return false
-  dismissToast(notices[0].id)
+  clearWorkspaceToasts()
   return true
 }
 
@@ -201,6 +201,10 @@ function drawToasts() {
 }
 
 export function toast(text: Notice['text'], undo?: ToastUndo, workspace = false) {
+  if (message && !workspace) {
+    flash('', 0, false)
+    drawBar()
+  }
   tick()
   const id = ++serial
   notices.unshift({ id, text, left: undo ? 10_000 : 4000, undo })
