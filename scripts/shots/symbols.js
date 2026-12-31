@@ -96,7 +96,29 @@ export const review = {
   ]
 }
 
+/** Names that are no plain declaration of the file: members of the language's library, of a mapped type and of an `any`, and words that are keywords elsewhere. */
+const names = (print) => `import type { Cart } from './cart'
+type Read<T> = { [K in keyof T as \`get\${Capitalize<string & K>}\`]: () => T[K] }
+export class Report {
+  constructor(private readonly title: string) {}
+  print(cart: Cart, read: Read<Cart>, number: number, more: any) {
+${print}
+  }
+}
+export const load = (s: string): Partial<Cart> => JSON.parse(s)
+`
+const [namesBefore, namesAfter] = [names('    console.warn(this.title, cart.total)'), names('    console.log(this.title, read.getTotal(), number)\n    return more.note')]
+const config = { 'tsconfig.json': '{ "compilerOptions": { "strict": true } }', 'src/cart.ts': base['src/cart.ts'] }
+export const named = {
+  base: { ...config, 'src/report.ts': namesBefore }, head: { ...config, 'src/report.ts': namesAfter },
+  review: { ...review, files: [{ path: 'src/report.ts', hunks: [{ header: '@@ -1,9 +1,10 @@', lines: [
+    ...lines(namesBefore).slice(0, 5).map((t, i) => row('ctx', t, i + 1, i + 1)), row('del', lines(namesBefore)[5], 6), ...lines(namesAfter).slice(5, 7).map((t, i) => row('add', t, 0, i + 6)),
+    ...lines(namesBefore).slice(6).map((t, i) => row('ctx', t, i + 7, i + 8))
+  ] }] }] }
+}
+
 export function symbolReview(beta) {
+  if (new URLSearchParams(location.search).has('named')) return named.review
   if (!beta) return review
   const copy = structuredClone(review)
   const checkout = copy.files.find((file) => file.path === 'src/checkout.ts')

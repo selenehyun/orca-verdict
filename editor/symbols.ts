@@ -8,6 +8,7 @@ import { anchorLine } from '../src/gh-model'
 import { PACKAGE_JSON } from '../src/changed-packages.mjs'
 import type { CodeView } from './cursor/anchors'
 import { SPEAKS } from './cursor/renderer'
+import { isKeyword, isUntold, WORD } from '../src/code-names'
 import { historyKey, inPopup, modKey } from '../src/cursor/geometry'
 import { t, text as textOf } from '../src/i18n'
 import type { SymbolAnswer, SymbolPlace, SymbolWhere } from '../src/protocol'
@@ -23,21 +24,6 @@ import { drawAnew, dropSlot } from './review-root'
 import { diffText, onceWalkShown, openTrail, resumeWalk, walk, walkEditor, whereOf } from './walk'
 
 const LANGUAGE = /\.[cm]?[jt]sx?$/
-const WORD = /[\p{ID_Start}$_][\p{ID_Continue}$]*/gu
-const KEYWORDS = new Set('abstract as async await boolean break case catch class const continue debugger declare default delete do else enum export extends false finally for from function get if implements import in infer instanceof interface is keyof let module namespace never new null number of package private protected public readonly return satisfies set static string super switch throw true try type typeof undefined unknown var void while with yield'.split(' '))
-/** Names of anything but where the language gives them a part. */
-const CONTEXTUAL = new Set('abstract as async declare from get infer is keyof module namespace of package private protected public readonly satisfies set static type'.split(' '))
-const CALL_LIKE = new Set('await catch for function if import new return super switch throw typeof void while yield'.split(' '))
-/** Whether the word is the language's at that place, and not the name of a member or a variable. */
-function isKeyword(text: string, at: number, word: string): boolean {
-  if (!KEYWORDS.has(word)) return false
-  const [before, after] = [text.slice(0, at), text.slice(at + word.length)]
-  if (/(^|[^.])\.\s*$/.test(before)) return false
-  if (CONTEXTUAL.has(word)) return /^\s+[\p{ID_Start}$_'"{*[(]/u.test(after)
-  if (!/(^|[{,;(])\s*$/.test(before)) return true
-  if (/^\s*\??:/.test(after)) return word === 'default' && !before.trim()
-  return !/^\??\(/.test(after) || CALL_LIKE.has(word)
-}
 /** A search shorter than this shows nothing but its result. */
 const QUIET_MS = 150
 
@@ -123,7 +109,7 @@ const nameAt = (text: string, offset: number) => [...text.matchAll(WORD)].find((
 
 // ---- the name under the pointer or the keyboard ----
 /** Unified view draws removed lines itself, outside its editor's lines. Their numbers are in the old side's margin, on the same row. */
-export function removedLine(row: Element, y: number): { path: string; line: number; text: string } | undefined {
+export function removedLine(row: Element, y: number): { path: string; line: number; text: string; file(): string } | undefined {
   for (const [path, s] of sections) {
     if (!s.editor || !s.host.contains(row)) continue
     const old = s.editor.getOriginalEditor()
@@ -131,10 +117,11 @@ export function removedLine(row: Element, y: number): { path: string; line: numb
     const box = old.getDomNode()?.getBoundingClientRect()
     const at = box && old.getTargetAtClientPoint(box.left + 4, y)?.position?.lineNumber
     const line = at && s.sides.oldNos[at - 1]
-    return line && model ? { path, line, text: model.getLineContent(at) } : undefined
+    return line && model ? { path, line, text: model.getLineContent(at), file: () => model.getValue() } : undefined
   }
 }
-function spotAt(x: number, y: number): { spot: Spot; range: Range; removed?: true } | undefined {
+/** `is`: which words are no names. */
+function spotAt(x: number, y: number, is = isKeyword): { spot: Spot; range: Range; removed?: true } | undefined {
   const under = document.elementFromPoint(x, y)
   const row = under?.closest('.monaco-editor .view-line')
   if (!row || under!.closest('.zone, .gh-snip')) return
@@ -145,19 +132,19 @@ function spotAt(x: number, y: number): { spot: Spot; range: Range; removed?: tru
   before.setEnd(caret.startContainer, caret.startOffset)
   const text = row.textContent!.replaceAll('\u00a0', ' ')
   const m = nameAt(text, before.toString().length)
-  if (!m || isKeyword(text, m.index, m[0])) return
+  if (!m) return
   const range = rangeOf(row, m.index, m.index + m[0].length)
   // Past the end of a line the nearest name is not under the pointer.
   if (!range || ![...range.getClientRects()].some((r) => x >= r.left - 1 && x <= r.right + 1)) return
   if (row.closest('.view-zones')) {
     const line = removedLine(row, y)
     const at = line && sameSpot(text, m.index, line.text)
-    return line && at !== undefined ? { spot: { path: line.path, ref: 'base', line: line.line, col: at + 1, word: m[0] }, range, removed: true } : undefined
+    return line && at !== undefined && !is(line.text, at, m[0], line.file) ? { spot: { path: line.path, ref: 'base', line: line.line, col: at + 1, word: m[0] }, range, removed: true } : undefined
   }
   const views = row.closest('.peekview-widget') ? previewView() : codeViews().filter((v) => v.editor.getDomNode()?.contains(row))
   const at = views[0]?.editor.getTargetAtClientPoint(x, y)?.position
   const spot = at && spotIn(views, at.lineNumber, at.column)
-  return spot && spot.word === m[0] ? { spot, range } : undefined
+  return spot && spot.word === m[0] && !is(text, m.index, m[0], () => views[0].editor.getModel()!.getValue()) ? { spot, range } : undefined
 }
 /** Where a place of a drawn row is in the file's line: the row may be a part of it, and shows a tab as spaces. */
 function sameSpot(row: string, at: number, line: string): number | undefined {
@@ -265,7 +252,7 @@ async function definitionFor(model: monaco.editor.ITextModel, at: { lineNumber: 
   const views = [...previewView(), ...codeViews()].filter((v) => v.editor.getModel() === model)
   const spot = spotIn(views, at.lineNumber, at.column)
   const source = review
-  if (!spot || !source || isKeyword(model.getLineContent(at.lineNumber), spot.col - 1, spot.word) || !LANGUAGE.test(spot.path)) return
+  if (!spot || !source || isKeyword(model.getLineContent(at.lineNumber), spot.col - 1, spot.word, () => model.getValue()) || !LANGUAGE.test(spot.path)) return
   const where = whereFor(source, spot)
   if (!where) return
   serveModels(views[0].editor)
@@ -473,7 +460,7 @@ async function hoverFor(model: monaco.editor.ITextModel, at: { lineNumber: numbe
   const views = virtual ? [] : [...previewView(), ...codeViews()].filter((v) => v.editor.getModel() === model)
   const spot = virtual?.spot ?? spotIn(views, at.lineNumber, at.column)
   if (!virtual && removed) releaseRemoved(removed)
-  if (!spot || (!virtual && isKeyword(model.getLineContent(at.lineNumber), spot.col - 1, spot.word))) return
+  if (!spot || (!virtual && isUntold(model.getLineContent(at.lineNumber), spot.col - 1, spot.word, () => model.getValue()))) return
   const editor = virtual?.editor ?? views[0].editor
   const before = definitionGuide?.spot
   if (before && (spot.path !== before.path || spot.ref !== before.ref || spot.line !== before.line || spot.col !== before.col)) forgetDefinitionGuide()
@@ -564,7 +551,7 @@ function overRemoved(target: Element | null) {
     hideTypeHover()
   }
   if (pointer.down || !target?.closest('.view-zones .view-line')) return
-  const at = spotAt(x, y)
+  const at = spotAt(x, y, isUntold)
   const editor = at?.removed && sections.get(at.spot.path)?.editor?.getModifiedEditor()
   const line = editor && afterRemoved(at.spot)
   if (!line) return

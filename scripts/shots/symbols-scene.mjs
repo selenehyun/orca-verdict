@@ -4,12 +4,14 @@ import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { setTimeout as pause } from 'node:timers/promises'
 import { Finder, take } from '../../src/symbols-thread.mjs'
-import { base, head, review } from './symbols.js'
+import * as seed from './symbols.js'
 
 const finder = (files, types) => new Finder({
   tree: async () => Object.keys(files), read: async (paths) => paths.map((p) => files[p]),
   grep: async (names, within) => Object.keys(files).filter((p) => /\.[cm]?[jt]sx?$/.test(p) === (within !== false) && names.some((n) => files[p].includes(n)) && (!within || (Array.isArray(within) ? within.includes(p) : p.startsWith(within + '/'))))
 }, { types })
+const others = process.argv[6] === 'types-names' // names that are no plain declaration: a review of their own
+const { base, head, review } = others ? seed.named : seed
 export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode, name, logs }) {
   const wait = async (expr) => {
     for (let i = 0; i < 60; i++) {
@@ -25,6 +27,10 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
   }
   // The page asks; the engine here answers, its rows first. `__hold`: the end waits, as in a big repository.
   await wait('!!window.__handlers')
+  if (others) {
+    await cdp('Page.navigate', { url: `${await ev('location.href')}&named=1` })
+    await wait("location.search.includes('named=1') && !!window.__handlers")
+  }
   if (['server-beta', 'server-copy'].includes(process.argv[6])) {
     await ev(`window.__asked = []; window.__serverState = { state: 'off' }; window.__actions = []; window.__handlers['symbols.server'] = async ({action, agreement}) => {
       if (action !== 'status' && action !== 'open') __actions.push(action)
@@ -263,7 +269,7 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
     if (await ev(`${list}.ariaExpanded === 'true'`)) await ev(`${list}.click()`)
     await wait(`${list}?.ariaExpanded === 'false'`)
   }
-  await at('taxFor(cart.region)', 'taxFor')
+  await at(...(others ? ['console.log(', 'log'] : ['taxFor(cart.region)', 'taxFor']))
   await sleep(500)
 
   const peek = '.peekview-widget'
@@ -391,7 +397,7 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
   const progress = process.argv[6] === 'types-progress'
   const fetched = process.argv[6] === 'types-fetch'
   const lifecycle = process.argv[6] === 'types-lifecycle'
-  if (process.argv[6] === 'types' || progress || lifecycle || fetched) {
+  if (process.argv[6] === 'types' || others || progress || lifecycle || fetched) {
     // Each editor has a box of its own.
     const open = `[...document.querySelectorAll('.monaco-resizable-hover')].find((x) => x.checkVisibility({ visibilityProperty: true }) && !x.querySelector('.monaco-hover.hidden'))`
     const shown = `(${open}?.innerText.replaceAll('\\u00a0', ' ') ?? '')`
@@ -612,6 +618,27 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
       await capture('progress-timeout')
       await away()
       return console.log(`PASS type progress ${name}`)
+    }
+    if (others) {
+      // What TypeScript knows shows, on the new side, on the old one and in unchanged lines.
+      for (const [text, word, said, stage] of [
+        ['console.log(', 'log', 'Console.log(...data: any[]): void', 'log'], ['console.log(', 'console', 'var console: Console'], ['console.log(', 'this', 'this: this'],
+        ['read.getTotal()', 'getTotal', '(property) getTotal: () => number', 'property'], ['getTotal(), number', 'number', '(parameter) number: number'], ['more.note', 'note', 'any'],
+        ['console.warn(', 'warn', 'Console.warn(...data: any[]): void', 'removed'], ['console.warn(', 'this', 'this: this'],
+        ['constructor(', 'constructor', 'constructor Report(title: string): Report'], ['Partial<Cart>', 'Partial', 'type Partial<T>'], ['JSON.parse(', 'parse', 'JSON.parse(text: string', 'parse']
+      ]) {
+        const name = await rest(text, word)
+        await wait(`${shown}.includes(${JSON.stringify(said)})`)
+        await beside(name, word)
+        if (stage) (await sleep(300), await capture(`types-names-${stage}`))
+        await away()
+      }
+      // A word of the language says nothing, and nothing is asked for it.
+      const n = (await asked()).length
+      await rest('private readonly title', 'readonly')
+      await sleep(700)
+      assert.deepEqual([(await asked()).length, await ev(shown)], [n, ''])
+      return console.log(`PASS type names ${name}`)
     }
     // A pointer that only passes asks nothing.
     await press('mouseMoved', await at('taxFor(cart.region)', 'taxFor'))
