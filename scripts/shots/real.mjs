@@ -213,6 +213,7 @@ const server = createServer(async (req, res) => {
       requestBody(payload)
       const output = hostAnswer(selectionName, await selectionRequest(selectionName, payload))
       res.end(JSON.stringify({ output }) + '\n')
+      if (selectionName === 'director.open' && output.warming) limitFixture?.releaseWarm()
     } catch (e) {
       res.end(JSON.stringify({ error: String(e) }) + '\n')
     } finally {
