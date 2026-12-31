@@ -49,7 +49,8 @@ let askedForHints = false
 let sentences: string[][] = []
 let sentenceIndex = 0
 let stepIndex = 0
-/** Rises, also when the panel loads again: the worker starts nothing older than what it was told to stop. */
+/** Starts at the clock in ms and grows by one per sentence, which takes seconds: a new load starts above the old one.
+ *  After a clock set back, sentences stand whole until it catches up or Orca restarts. */
 let hintId = Date.now()
 /** Kept when another window types: this one then stays at its whole sentence. */
 let hintTyping: { id: number; heard: { dispose(): void } } | undefined
