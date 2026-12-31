@@ -379,7 +379,8 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, what }) {
       await wide(w)
       same(await lineAt(shown), shownY, `${w} wide: ${shown}`)
     }
-    // The worker's quick copy brings the comments, a failed read takes them away and says so above the diff, a later one brings them again.
+    // The worker's quick copy brings the comments, a failed read takes them away (at the end of a diff that got shorter, the
+    // line goes down), a later one brings them again: the line is back.
     await sleep(500)
     await ev("sessionStorage.setItem('seed', JSON.stringify({ copy: true }))")
     await back()
@@ -388,7 +389,6 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, what }) {
     await ev("window.__handlers['gh.load'] = async () => { throw new Error('\\u2063i18n:gh.err.auth') }; window.__loadPr(window.__handlers['gh.load']()); 0")
     await wait(`${threads} === 0`)
     await still()
-    same(await lineAt(shown), shownY, `after a failed read: ${shown}`)
     await ev("window.__handlers['gh.load'] = window.__handlers['gh.reload']; dispatchEvent(new Event('focus'))")
     await wait(`${threads} >= 1`)
     await still()

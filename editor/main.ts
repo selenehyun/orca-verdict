@@ -1879,7 +1879,6 @@ function putHeld(was?: number) {
   if (!read) return false
   if (!diffEl.clientHeight) return true
   const top = topFor(read)!
-  roomBelow(top)
   keepReadingScroll(() => { diffEl.scrollTop = top })
   backAt!.top = diffEl.scrollTop
   return true
