@@ -9,6 +9,22 @@ export type PrSuggestion = {
   order?: { id?: string; name: string; sort: PrSort }
 }
 
+/** What is true of the loaded rows, as counts only: this goes to the person's agent. `complete`: the list has no other rows. */
+export type PrFacts = { complete: boolean } & Record<(typeof FACTS)[number], number>
+export const FACTS = ['shown', 'drafts', 'failing', 'changesRequested', 'approved', 'reviewRequired', 'waiting', 'merged', 'bots', 'label'] as const
+
+/** What the box shows at each key of a person typing this. A Korean syllable is composed: ㄱ, 거, 검. */
+export function typingSteps(sentence: string, locale: Locale) {
+  let before = ''
+  return Array.from(new Intl.Segmenter(locale, { granularity: 'grapheme' }).segment(sentence), ({ segment }) => segment).flatMap(letter => {
+    const at = letter.length === 1 && /[가-힣]/.test(letter) ? letter.charCodeAt(0) - 0xac00 : -1
+    const keys = at < 0 ? [letter] : ['ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ'[Math.floor(at / 588)]!, String.fromCharCode(0xac00 + at - at % 28), ...(at % 28 ? [letter] : [])]
+    const steps = keys.map(key => before + key)
+    before += letter
+    return steps
+  })
+}
+
 /** The placeholder's content area in the 304 px Orca sidebar, after the localized Send button. */
 export const SUGGESTION_WIDTH: Record<Locale, number> = { en: 155, ko: 152, ja: 161, zh: 160, es: 147, fr: 135, pt: 147 }
 export const safeSuggestionLabel = /^[\p{L}\p{N}][\p{L}\p{N} _-]{0,11}$/u

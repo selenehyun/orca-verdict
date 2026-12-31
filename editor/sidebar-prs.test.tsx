@@ -1233,10 +1233,10 @@ const examplesOf = (...sentences: string[]) => sentences.map(sentence => ({
 
 /** The test drives the replies explicitly, even while an Orca action is waiting for one. */
 function hintSteps() {
-  const pending: { wait: number; reply: (ok?: boolean) => void }[] = []
+  const pending: { id: number; waits: number[]; step: number; reply: (ok?: boolean) => void }[] = []
   const requests = {
-    'prs.hintStep': ({ wait }: { wait: number }) => new Promise<true>((resolve, reject) => {
-      pending.push({ wait, reply: (ok = true) => ok ? resolve(true) : reject(new Error('Worker unavailable')) })
+    'prs.hintStep': ({ id, waits }: { id: number; waits: number[] }) => new Promise<null>((resolve, reject) => {
+      pending.push({ id, waits, step: 0, reply: (ok = true) => ok ? resolve(null) : reject(new Error('Worker unavailable')) })
     }),
     'prs.hintRejected': null
   }
@@ -1249,62 +1249,109 @@ function hintSteps() {
   const change = (value: string) => (nodes(now(), 'Input').find(({ props }) =>
     String(props.label).startsWith('Write what to add'))!.props.onChange as (value: string) => void)(value)
   const open = (view: Awaited<ReturnType<typeof mount>>) => { void view.press(funnel) }
-  const tick = async (wait: number, text: string) => {
+  /** The next step of the example being typed arrives; the request ends with its last one. */
+  const tick = async (view: Awaited<ReturnType<typeof mount>>, text: string, shown = hint) => {
     await until(() => pending.length > 0)
-    const step = pending.shift()!
-    assert.equal(step.wait, wait)
-    step.reply()
-    await until(() => hint() === text)
+    const run = pending[0]!
+    void view.post('prs.hintStep', { id: run.id, step: run.step++ })
+    await until(() => shown() === text)
+    if (run.step === run.waits.length) pending.shift()!.reply()
   }
   const finish = () => pending.splice(0).forEach(step => step.reply(false))
   return { requests, pending, hint, change, open, tick, until, finish }
 }
 
-test('suggestions load on opening and type whole graphemes', async () => {
+test('suggestions load on opening and are typed key by key, one request for each sentence', async () => {
   const steps = hintSteps()
   let calls = 0
   const { host } = countedHost({ requests: { ...steps.requests,
-    'prs.suggest': () => { calls++; return examplesOf('한X', 'Next') }
+    'prs.suggest': () => { calls++; return examplesOf('검 X', 'Next') }
   } })
-  const view = await mount(sidebar, { host, locale: 'en' })
+  const view = await mount(sidebar, { host, locale: 'ko' })
+  const near = (waits: number[], least: number[]) => {
+    assert.equal(waits.length, least.length)
+    waits.forEach((wait, i) => assert.ok(wait >= least[i]! && wait <= least[i]! + 20, `${wait} for ${least[i]}`))
+  }
   try {
     assert.equal(calls, 0)
-    steps.open(view)
+    const list = nodes(now(), 'IconButton').find(({ props }) => props.label === '필터')!
+    void view.press({ type: 'IconButton', label: String(list.props.label) })
     await steps.until(() => steps.pending.length > 0)
-    assert.equal(steps.hint(), 'What to change?')
+    const placeholder = () => nodes(now(), 'Input').at(-1)!.props.placeholder
+    assert.equal(placeholder(), '무엇을 바꿀까요?')
     assert.equal(calls, 1)
-    await steps.tick(180, '한')
-    await steps.tick(180, '한X')
-    await steps.tick(3000, 'N')
-    await steps.tick(360, 'Nex')
-    await steps.tick(180, 'Next')
-    await steps.tick(3000, '한')
-    steps.open(view)
-    steps.finish()
-    steps.open(view)
+    near(steps.pending[0]!.waits, [50, 50, 50, 50, 90])
+    for (const text of ['ㄱ', '거', '검', '검 ', '검 X']) await steps.tick(view, text, placeholder)
+    // The finished sentence rests before the next one is typed.
     await steps.until(() => steps.pending.length > 0)
+    near(steps.pending[0]!.waits, [2800, 50, 50, 50])
+    assert.equal(placeholder(), '검 X')
+    await steps.tick(view, 'N', placeholder)
+    // A step that Orca dropped is passed over, and the end of the request shows the whole sentence.
+    steps.pending[0]!.step++
+    await steps.tick(view, 'Nex', placeholder)
+    steps.pending.shift()!.reply()
+    await steps.until(() => placeholder() === 'Next')
+    await steps.tick(view, 'ㄱ', placeholder)
     assert.equal(calls, 1)
-    assert.equal(steps.hint(), 'What to change?')
   } finally { await view.unmount(); steps.finish() }
 })
 
-test('larger lists type suggestions at a slower cadence', async () => {
+test('with reduced motion whole suggestions take turns', async () => {
   const steps = hintSteps()
-  const page = samples.review
-  const project = page.projects[0]!
-  const rows = Array.from({ length: 24 }, (_, index) => ({ ...project.rows[0]!, number: index + 1 }))
+  const { host } = countedHost({ requests: { ...steps.requests, 'prs.suggest': examplesOf('Hide drafts', 'Show old PRs') } })
+  const view = await mount(sidebar, { host, locale: 'en' })
+  const media = globalThis.matchMedia
+  globalThis.matchMedia = (query => ({ matches: query === '(prefers-reduced-motion: reduce)' })) as typeof matchMedia
+  try {
+    steps.open(view)
+    await steps.tick(view, 'Hide drafts')
+    await steps.tick(view, 'Show old PRs')
+  } finally {
+    globalThis.matchMedia = media
+    await view.unmount()
+    steps.finish()
+  }
+})
+
+test('the agent gets counts of the loaded rows, and is asked again only when a count starts or ends', async () => {
+  const steps = hintSteps()
+  const project = samples.review.projects[0]!
+  const asked: unknown[] = []
+  const day = 86_400_000
+  let failing = 2
   const { host } = countedHost({
     storage: { 'prs.filters': filtersOn('requested', 'wip') },
     requests: { ...steps.requests,
-      'prs.read': answer({ review: { ...page, projects: [{ ...project, rows, count: rows.length }] } }),
-      'prs.suggest': examplesOf('Hide drafts', 'Show old PRs')
+      'prs.read': () => {
+        const rows = [
+          ...Array.from({ length: 3 }, () => ({ review: 'draft' as const })),
+          ...Array.from({ length: failing }, () => ({ checks: 'failed' as const, review: 'changes' as const, updated: Date.now() - 8 * day })),
+          { review: 'approved' as const, author: 'renovate[bot]' }, { review: 'required' as const },
+          { state: 'merged' as const, ended: Date.now() - day, updated: Date.now() - 9 * day }
+        ].map((row, i) => ({ number: i + 1, title: 'private-title', author: 'private-user', updated: Date.now(), ...row }))
+        return answer({ review: { ...samples.review, projects: [{ ...project, rows, count: rows.length }] } })
+      },
+      'prs.suggest': input => { asked.push(input.facts); return examplesOf('Next') }
     }
   })
   const view = await mount(sidebar, { host, locale: 'en' })
+  const reopen = async (count: number) => {
+    steps.open(view)
+    steps.finish()
+    failing = count
+    await view.press({ type: 'IconButton', label: 'Refresh' })
+    steps.open(view)
+    await steps.tick(view, 'N')
+  }
   try {
     steps.open(view)
-    await steps.tick(240, 'H')
-    await steps.tick(480, 'Hid')
+    await steps.tick(view, 'N')
+    assert.deepEqual(asked, [{ complete: true, shown: 8, drafts: 3, failing: 2, changesRequested: 2, approved: 1, reviewRequired: 1, waiting: 2, merged: 1, bots: 1, label: 0 }])
+    await reopen(4)
+    assert.equal(asked.length, 1)
+    await reopen(0)
+    assert.equal(asked.length, 2)
   } finally { await view.unmount(); steps.finish() }
 })
 
@@ -1326,7 +1373,7 @@ test('sidebar hint steps stop on typing, sending, hiding, and closing', async ()
   }
   try {
     steps.open(view)
-    await steps.tick(180, 'N')
+    await steps.tick(view, 'N')
     const typed = active!
     steps.change('Please filter')
     assert.equal(typed.aborted, true)
@@ -1370,19 +1417,25 @@ test('sidebar discards a late step and can resume after a worker failure', async
     steps.open(view)
     await steps.until(() => steps.pending.length > 0)
     const stale = steps.pending.shift()!
+    void view.post('prs.hintStep', { id: stale.id, step: 0 })
+    await steps.until(() => steps.hint() === 'N')
     // Let a reply reach the panel despite cancellation, as when delivery has already started.
     const abort = mock.method(AbortController.prototype, 'abort', () => {})
     try { steps.change('Wait') } finally { abort.mock.restore() }
     steps.change('')
     await steps.until(() => steps.pending.length > 0)
+    void view.post('prs.hintStep', { id: stale.id, step: 2 })
     stale.reply()
     await turn()
     await turn()
-    assert.equal(steps.hint(), 'What to change?')
+    assert.equal(steps.hint(), 'N')
     steps.pending.shift()!.reply(false)
     await turn()
     void view.rerender()
-    await steps.tick(180, 'N')
+    // What is already typed stays: the rest follows.
+    await steps.until(() => steps.pending.length > 0)
+    assert.equal(steps.pending[0]!.waits.length, 3)
+    await steps.tick(view, 'Ne')
   } finally { await view.unmount(); steps.finish() }
 })
 
@@ -1418,14 +1471,14 @@ test('a successful request drops its example and filter changes keep the remaini
   const view = await mount(sidebar, { host, locale: 'en' })
   try {
     steps.open(view)
-    await steps.tick(180, 'O')
+    await steps.tick(view, 'O')
     steps.change('Only drafts')
     steps.finish()
     pressNow(/^Send$/)
     await steps.until(() => steps.hint() === 'What to change?')
-    await steps.tick(180, 'O')
+    await steps.tick(view, 'O')
     void view.toggle(checkbox('Mine'))
-    await steps.tick(360, 'Oth')
+    await steps.tick(view, 'Ot')
     assert.equal(calls, 1)
   } finally {
     await view.unmount()
@@ -1478,7 +1531,7 @@ test('a pending example can finish across closing and hiding the list', async ()
     await view.settled()
     assert.equal(calls, 1)
     void view.setVisible(true)
-    await steps.tick(180, 'A')
+    await steps.tick(view, 'A')
     assert.equal(calls, 1)
     void view.press(pencil('Mine'))
     await steps.until(() => !!view.find(button(/^Cancel$/)))
@@ -1553,13 +1606,13 @@ test('opening with new loaded labels reuses the template and skips labels alread
   const view = await mount(sidebar, { host, locale: 'en' })
   try {
     steps.open(view)
-    await steps.tick(180, 'd')
+    await steps.tick(view, 'd')
     steps.open(view)
     steps.finish()
     label = 'feature'
     await view.press({ type: 'IconButton', label: 'Refresh' })
     steps.open(view)
-    await steps.tick(180, 'f')
+    await steps.tick(view, 'f')
     assert.equal(calls, 1)
   } finally {
     await view.unmount()

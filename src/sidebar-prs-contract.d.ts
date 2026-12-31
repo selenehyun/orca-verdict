@@ -1,5 +1,5 @@
 import 'orca'
-import type { PrSuggestion } from './pr-suggestions'
+import type { PrFacts, PrSuggestion } from './pr-suggestions'
 import type { MadeOrder, OrderChange, PrSort } from './pr-sort'
 
 declare module 'orca' {
@@ -63,6 +63,8 @@ declare module 'orca' {
   interface PluginPanelEvents {
     'prs.active': string | null
     'prs.opened': null
+    /** Time to show this step of the example that `prs.hintStep` is typing. */
+    'prs.hintStep': { id: number; step: number }
     'prs.part': PrPart
     'prs.searchScope': { read: number; keys: string[] }
     /** A review was sent in this repository, or its PR `merged` was merged. */
@@ -81,11 +83,12 @@ declare module 'orca' {
     'prs.counts': { input: { account: string; lists: PrFilterSet[]; hidden?: HiddenRepo[] }; output: PrResult<number[]> }
     /** The person's words for what to add, change or delete, turned into changes by their agent. The filters carry the names on screen. */
     'prs.ask': { input: { text: string; filters: PrFilter[]; orders?: MadeOrder[]; selectedOrder?: string }; output: PrResult<{ changes: PrFilterChange[]; order?: OrderChange } | { refusal: string }> }
-    'prs.hintStep': { input: { wait: number }; output: true }
+    /** Posts each step after its wait. Resolves after the last one. */
+    'prs.hintStep': { input: { id: number; waits: number[] }; output: null }
     'prs.hintRejected': { input: Partial<Record<'label' | 'width' | 'duplicate' | 'limit' | 'order' | 'unchanged', number>>; output: null }
     'prs.suggest': {
       input: { filters: PrFilter[]; orders: MadeOrder[]; selectedOrder: string; locale: string;
-        facts: { drafts: boolean; old: boolean; bot: boolean; frequentLabel: boolean } }
+        facts: PrFacts }
       output: PrSuggestion[] | null
     }
     'prs.search': {

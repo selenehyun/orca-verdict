@@ -1,4 +1,4 @@
-import { safeSuggestionLabel, visibleSuggestions, type PrSuggestion } from '../src/pr-suggestions'
+import { FACTS, safeSuggestionLabel, typingSteps, visibleSuggestions, type PrFacts, type PrSuggestion } from '../src/pr-suggestions'
 import { atom, Badge, Box, Button, Callout, Checkbox, Collapsible, EmptyState, env, Heading, IconButton, Image, Input, List, ListItem, on, plugin, read, RelativeTime, Row, Separator, set, settings, Skeleton, Spinner, Stack, storage, Text, update, type Atom, type JsonValue, type OrcaNode, type PanelContext } from 'orca'
 import { applied, atFirst, builtIns, MOST, MOST_ASKED, savedFilters, searchOf, setOf, undone, wordsOf } from '../src/pr-filters'
 import { applyOrder, orderIssue, savedOrders, SORTS, sortedListKey, sortOf, validSort, type OrderChange, type Orders } from '../src/pr-sort'
@@ -45,10 +45,11 @@ let hintAccount = ''
 let hintTexts: string[] = []
 let hintRequest: AbortController | undefined
 let askedForHints = false
+/** What the box shows at each step of typing each example. */
 let sentences: string[][] = []
 let sentenceIndex = 0
-let letterIndex = 0
-let hintInterval = 180
+let stepIndex = 0
+let hintRun = 0
 let askHintWait: AbortController | undefined
 /** The words the agent works on, or why nothing came of them. */
 const asking = atom<{ text: string; problem?: string } | null>(null)
@@ -682,7 +683,7 @@ function clearAskHints() {
   hintExamples = []
   hintTexts = []
   sentences = []
-  sentenceIndex = letterIndex = 0
+  sentenceIndex = stepIndex = 0
   set(askHint, '')
 }
 
@@ -701,11 +702,11 @@ function refreshAskHints(report = false) {
   hintTexts = texts
   sentenceIndex = Math.max(0, index)
   if (index < 0) {
-    letterIndex = 0
+    stepIndex = 0
     set(askHint, '')
   }
-  const segmenter = new Intl.Segmenter(locale, { granularity: 'grapheme' })
-  sentences = texts.map(hint => Array.from(segmenter.segment(hint), part => part.segment))
+  const still = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+  sentences = texts.map(hint => still ? [hint] : typingSteps(hint, locale))
   syncAskHints()
 }
 
@@ -723,8 +724,6 @@ async function loadAskHints() {
   const rows = page.projects.flatMap(project => project.rows)
   const complete = !page.more && page.projects.every(project =>
     !project.next && !project.error && project.count === project.rows.length)
-  // Larger lists take longer to commit in Orca. Space out the same grapheme updates.
-  hintInterval = rows.length > 20 ? 240 : 180
   askedForHints = true
   const counts = new Map<string, number>()
   for (const row of rows) for (const { name } of row.labels ?? [])
@@ -735,11 +734,18 @@ async function loadAskHints() {
     .sort(([left, a], [right, b]) => b - a || left.localeCompare(right))
   const label = ranked[0]?.[0]
   const old = Date.now() - 7 * 86_400_000
-  const facts = {
-    drafts: rows.some(row => row.review === 'draft'),
-    old: rows.some(row => row.updated !== undefined && row.updated < old),
-    bot: rows.some(row => /^(dependabot|renovate)\[bot\]$/i.test(row.author)),
-    frequentLabel: [...counts.values()].some(count => count >= 2)
+  const having = (test: (row: SidebarPr) => boolean) => rows.filter(test).length
+  const facts: PrFacts = {
+    complete, shown: rows.length,
+    drafts: having(row => row.review === 'draft'),
+    failing: having(row => row.checks === 'failed'),
+    changesRequested: having(row => row.review === 'changes'),
+    approved: having(row => row.review === 'approved'),
+    reviewRequired: having(row => row.review === 'required'),
+    waiting: having(row => !row.state && row.updated !== undefined && row.updated < old),
+    merged: having(row => row.state === 'merged' && row.ended !== undefined && row.ended >= old),
+    bots: having(row => /^(dependabot|renovate)\[bot\]$/i.test(row.author)),
+    label: ranked[0]?.[1] ?? 0
   }
   const orders = ordersNow()
   const locale = resolveLocale(env.locale)
@@ -755,7 +761,8 @@ async function loadAskHints() {
     filters: all.map(filter => ({ ...filter, name: nameOf(filter), description: hintOf(filter) })),
     orders: orders.made, selectedOrder: orders.selected, locale, facts
   }
-  const context = JSON.stringify(input)
+  // A count that only grew or shrank is no reason to ask the agent again.
+  const context = JSON.stringify({ ...input, facts: [complete, ...FACTS.map(fact => facts[fact] > 0)] })
   const cached = suggestionCache.get(context)
   const account = current.account
   hintAccount = account
@@ -786,24 +793,31 @@ function syncAskHints() {
     stopAskHints()
     return
   }
-  const current = sentences[sentenceIndex]
-  if (!current?.length || askHintWait || (sentences.length === 1 && letterIndex === current.length)) return
-  const step = askHintWait = new AbortController()
-  // The components webview throttles its timers. Let the worker wait for one step at a time.
-  const letters = letterIndex > 0 && current.length - letterIndex >= 2 ? 2 : 1
-  const wait = letterIndex < current.length ? letters * hintInterval : 3000
-  void plugin.request('prs.hintStep', { wait }, { signal: step.signal }).then(() => {
-    if (askHintWait !== step) return
-    askHintWait = undefined
-    if (!askHintsCanRun()) return
-    if (letterIndex === current.length) {
-      sentenceIndex = (sentenceIndex + 1) % sentences.length
-      letterIndex = 0
-    }
-    letterIndex += letters
-    set(askHint, sentences[sentenceIndex]!.slice(0, letterIndex).join(''))
+  const done = stepIndex === sentences[sentenceIndex]?.length
+  if (!sentences.length || askHintWait || (sentences.length === 1 && done)) return
+  const run = askHintWait = new AbortController()
+  const id = ++hintRun
+  const sentence = done ? (sentenceIndex + 1) % sentences.length : sentenceIndex
+  const from = done ? 0 : stepIndex
+  const steps = sentences[sentence]!.slice(from)
+  const waits = steps.map((_, i) => i || !done ? 50 + Math.random() * 20 + (steps[i - 1]?.endsWith(' ') ? 40 : 0) : 2800)
+  const show = (step: number) => {
+    if (askHintWait !== run || !askHintsCanRun()) return
+    sentenceIndex = sentence
+    stepIndex = from + step + 1
+    set(askHint, steps[step]!)
+  }
+  // Orca slows this page's own timers to one a second, so the worker keeps the time. It posts every step of one request:
+  // a request for each would use up the 120 in 10 s that the list needs too.
+  const typed = plugin.on('prs.hintStep', post => { if (post.id === id) show(post.step) })
+  run.signal.addEventListener('abort', () => typed.dispose())
+  void plugin.request('prs.hintStep', { id, waits }, { signal: run.signal }).then(() => {
+    if (askHintWait !== run) return
+    // A post that Orca dropped is made up for here.
+    show(steps.length - 1)
+    stopAskHints()
     syncAskHints()
-  }, () => { if (askHintWait === step) askHintWait = undefined })
+  }, () => { if (askHintWait === run) stopAskHints() })
 }
 
 /** Hands the words to the agent. Valid filter and order changes take effect together. */
