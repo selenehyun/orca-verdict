@@ -121,7 +121,14 @@ export async function scene({ ev, cdp, sleep, OUT, logs }) {
   await ev(`(() => { const list = document.querySelector('.plist'), el = ${find(row)}; list.style.cssText = 'flex: none; height: 160px; padding-bottom: 900px'; list.scrollTop += el.getBoundingClientRect().y - list.getBoundingClientRect().y + 10; return true })()`)
   await calm()
   assert.deepEqual(await ev(`(() => { const cut = document.querySelector('.plist').getBoundingClientRect().y - ${find(row)}.getBoundingClientRect().y; ${key('j')}; return [Math.round(cut), ${moving}] })()`), [10, 0], 'a mark never comes from under the edge of the list')
-  await ev("document.querySelector('.plist').style.cssText = ''; true")
+  // The list goes to the side, and takes the mark's row along.
+  await ev("document.querySelector('.plist').style.cssText = ''; document.querySelector('.plist').scrollTop = 0; true")
+  await calm()
+  assert.equal(await at(40, key('k'), moving), 1, 'the mark goes back')
+  await ev("document.querySelector('.plist').append(Object.assign(document.createElement('i'), { style: 'display: block; width: 3000px; height: 1px' })); document.querySelector('.plist').scrollLeft = 30; true")
+  await until(`!${moving} /* the list went to the side */`)
+  await ev(key('j'))
+  await ev("document.querySelector('.plist').scrollLeft = 0; true")
   await calm()
 
   // A file that is pressed gets the mark in the same way.
@@ -205,6 +212,8 @@ export async function scene({ ev, cdp, sleep, OUT, logs }) {
   await until(`!${find(picture)}`)
   await accept()
   await ends('the toast', close, accept, left)
+  assert.equal(await at(40, close, `(window.__leaving = ${find(picture)}.getAnimations()[0], dispatchEvent(new Event('resize')), __leaving.playState)`), 'idle', 'nothing of it goes on without its picture')
+  await accept()
   assert.deepEqual(await at(40, close, `(${key('Shift')}, ${left})`), 1, 'a key leaves it alone')
   await ev(`${find(picture)}.getAnimations().forEach((a) => a.cancel()); true`)
   await until(`!${find(picture)}`)

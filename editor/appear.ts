@@ -224,14 +224,14 @@ export function slideMark(chosen: () => HTMLElement | null, pseudoElement?: '::a
     const el = was?.width && !still() ? chosen() : null, motion = el?.animate([{ transform: 'none' }, {}], { ...SLIDE, pseudoElement })
     // Another choice of the same group: on from there. The code, which a key scrolls too, does not carry the mark.
     const group = el?.closest('[role="radiogroup"], [role="tablist"]')
-    let top = NaN
+    let top = NaN, left = NaN
     return motion && {
-      motion: alone(motion, (e) => isPress(e) ? !!group?.contains(e.target as Node) : e.type === 'scroll' && (!(e.target as Node).contains(el!) || (e.target === list && Math.abs(list!.scrollTop - top) < 1))),
+      motion: alone(motion, (e) => isPress(e) ? !!group?.contains(e.target as Node) : e.type === 'scroll' && (!(e.target as Node).contains(el!) || (e.target === list && Math.abs(list!.scrollTop - top) < 1 && Math.abs(list!.scrollLeft - left) < 1))),
       from() {
         const now = place(), view = list?.getBoundingClientRect()
-        top = list?.scrollTop ?? NaN
-        const whole = (at: typeof now) => !view || (at!.y >= view.top - 0.5 && at!.y + at!.height <= view.bottom + 0.5)
-        if (!now?.width || !whole(was) || !whole(now)) motion.cancel()
+        const whole = ({ x, y, width, height }: NonNullable<typeof now>) => !list || (x >= view!.x + list.clientLeft - 0.5 && y >= view!.y + list.clientTop - 0.5 && x + width <= view!.x + list.clientLeft + list.clientWidth + 0.5 && y + height <= view!.y + list.clientTop + list.clientHeight + 0.5)
+        if (list) ({ scrollTop: top, scrollLeft: left } = list)
+        if (!now?.width || !whole(was!) || !whole(now)) motion.cancel()
         else (motion.effect as KeyframeEffect).setKeyframes([{ transform: `translate(${was!.x - now.x}px, ${was!.y - now.y}px)${fits ? ` scale(${was!.width / now.width}, ${was!.height / now.height})` : ''}` }, {}])
       }
     }
@@ -269,7 +269,9 @@ export function leavesRight(el: HTMLElement, into: HTMLElement) {
   Object.assign(whole.style, { position: 'fixed', inset: 'auto', left: `${x}px`, top: `${y}px`, width: `${width}px`, height: `${height}px`, zIndex: '8', pointerEvents: 'none' })
   return () => {
     into.append(whole)
-    const gone = () => (over(), whole.remove()), over = endsEarly(gone, isPress)
-    whole.animate([{}, { transform: `translateX(${innerWidth - x}px)` }], { duration: 200, easing: 'ease-in', fill: 'forwards' }).finished.then(gone, gone)
+    const move = whole.animate([{}, { transform: `translateX(${innerWidth - x}px)` }], { duration: 200, easing: 'ease-in', fill: 'forwards' })
+    // Over, cancelled or ended early: a cancel calls it once more.
+    const gone = () => (over(), move.cancel(), whole.remove()), over = endsEarly(gone, isPress)
+    move.finished.then(gone, gone)
   }
 }

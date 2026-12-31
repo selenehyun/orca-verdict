@@ -139,6 +139,7 @@ let timer: ReturnType<typeof setTimeout> | undefined
 
 export function clearWorkspaceToasts() {
   notices = []
+  drawn = [] // none of them leaves at the side
   drawToasts()
   for (const picture of workspaceToastSlot.querySelectorAll(':scope > [inert]')) for (const a of picture.getAnimations()) a.cancel()
 }
