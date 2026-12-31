@@ -975,17 +975,93 @@ if (process.argv[5] === 'pr-reused') {
     await until("!!document.querySelector('.monaco-diff-editor.side-by-side .view-line')")
   }
   const shot = async (name) => writeFileSync(join(OUT, `pr-reused-${name}-${width}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
-  const hint = "Array.from(document.querySelectorAll('.hintbar')).find(x => x.textContent.includes('feature-a'))"
-  assert.equal(await ev(`!!(${hint})`), false)
+  const toast = "document.querySelector('.workspace-toast')"
+  const layout = () => ev(`JSON.stringify(['.body', '.bar-wrap', 'main.diff'].map(s => {
+    const el = document.querySelector(s), r = el.getBoundingClientRect()
+    return [r.x, r.y, r.width, r.height, el.scrollTop]
+  }))`)
+  assert.equal(await ev(`!!(${toast})`), false)
   await shot('before')
-  const say = async (file) => ev(`(window.__pon['gh.openedElsewhere'] ?? []).forEach(f => f({ file: ${JSON.stringify(file)}, workspace: 'feature-a', expires: Date.now() + 1800 })); true`)
-  await say(`/ws/other${REVIEW_EXT}`)
-  assert.equal(await ev(`!!(${hint})`), false)
-  await say(`/Users/me/work/sample/.orca/reviews/sample${REVIEW_EXT}`)
-  await until(`Boolean((${hint})?.checkVisibility())`)
-  assert.equal(await ev(`Boolean((${hint})?.querySelector('button'))`), false)
+  // Opening Monaco's boxes can still move the reading place after the first lines paint.
+  await key('Shift', 'ShiftLeft') // Finish the lazy draws that a review key would otherwise start later.
+  await ev('document.fonts.ready.then(() => true)')
+  let place
+  let sameSince = 0
+  for (let i = 0; i < 100; i++) {
+    const next = [await layout(), await ev("document.querySelector('main.diff').scrollHeight")].join(':')
+    if (next !== place) {
+      place = next
+      sameSince = performance.now()
+    } else if (performance.now() - sameSince >= 750) break
+    await sleep(50)
+  }
+  assert.ok(performance.now() - sameSince >= 750, 'the opening reading place settles')
+  const before = await layout()
+  await ev('window.toastFocus = document.activeElement; true')
+  const file = `/Users/me/work/sample/.orca/reviews/sample${REVIEW_EXT}`
+  const note = { file, workspace: 'feature-a', expires: Date.now() + 30000 }
+  const say = async (value) => ev(`(window.__pon['gh.openedElsewhere'] ?? []).forEach(f => f(${JSON.stringify(value)})); true`)
+  await say({ ...note, file: `/ws/other${REVIEW_EXT}` })
+  assert.equal(await ev(`!!(${toast})`), false)
+  await say(note)
+  await until(`Boolean((${toast})?.checkVisibility())`)
+  assert.equal(await ev("Array.from(document.querySelectorAll('.hintbar')).some(x => x.textContent.includes('feature-a'))"), false)
+  assert.equal(await ev("document.activeElement === window.toastFocus"), true)
+  assert.equal(await layout(), before)
+  assert.equal(await ev(`(${toast}).getBoundingClientRect().bottom < document.querySelector('.bar-wrap').getBoundingClientRect().top`), true)
+  await until(`!(${toast}).getAnimations().length`)
   await shot('after')
-  await until(`!(${hint})`)
+  await say(note)
+  assert.equal(await ev("document.querySelectorAll('.question-status [data-kind=workspace]').length"), 1)
+  await ev("window.toastEscaped = 0; window.addEventListener('keydown', () => window.toastEscaped++, { once: true }); true")
+  await key('Escape', 'Escape')
+  assert.equal(await ev(`!!(${toast}) || !!window.toastEscaped`), false)
+  await say(note)
+  assert.equal(await ev(`!!(${toast})`), false)
+
+  await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
+  await say({ ...note, expires: note.expires + 1, workspace: 'feature-'.repeat(10) })
+  assert.equal(await ev(`getComputedStyle(${toast}).animationName`), 'none')
+  assert.equal(await ev(`(${toast}).scrollWidth === (${toast}).clientWidth`), true)
+  if (width === 320) await shot('long')
+  const [x, y] = await ev(`(() => { const r = (${toast}).getBoundingClientRect(); return [r.x + 5, r.y + 5] })()`)
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y })
+  await sleep(4200)
+  assert.equal(await ev(`!!(${toast})`), true)
+  await ev(`(${toast}).querySelector('button').click(); true`)
+  assert.equal(await ev(`!!(${toast})`), false)
+
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 0, y: 0 })
+  await say({ ...note, expires: note.expires + 2 })
+  await until(`!(${toast})`)
+  assert.equal(await layout(), before)
+  const cases = []
+  for (const [selector, open] of [
+    ['.summary', () => ev("document.querySelector('[data-anchor=\"bar.send\"]').click(); true")],
+    ['.compose textarea', () => key('c', 'KeyC')]
+  ]) {
+    await open()
+    await until(`!!document.querySelector(${JSON.stringify(selector)})`)
+    await say({ ...note, expires: note.expires + 3 + cases.length })
+    await key('Escape', 'Escape')
+    cases.push(await ev(`[!!document.querySelector(${JSON.stringify(selector)}), !!(${toast})]`))
+    await key('Escape', 'Escape')
+    await until(`!document.querySelector(${JSON.stringify(selector)}) && !(${toast})`)
+  }
+  assert.deepEqual(cases, [[false, true], [false, true]], 'Escape closes the dialog or composer before the toast')
+
+  await say({ ...note, expires: note.expires + 5 })
+  const hide = (value) => ev(`Object.defineProperty(document, 'hidden', { configurable: true, value: ${value} }); document.dispatchEvent(new Event('visibilitychange')); true`)
+  await hide(true)
+  await sleep(4200)
+  assert.equal(await ev(`!!(${toast})`), true, 'time spent hidden does not dismiss the toast')
+  await hide(false)
+  await ev(`(${toast}).querySelector('button').focus(); true`)
+  await sleep(4200)
+  assert.equal(await ev(`document.activeElement === (${toast})?.querySelector('button')`), true, 'the Close button stays focused past the timeout')
+  await ev('document.activeElement.blur(); true')
+  await until(`!(${toast})`)
+  await ev("delete document.hidden; true")
   console.log('PASS pr-reused')
   process.exit(0)
 }
@@ -2596,9 +2672,12 @@ if (process.argv[5] === 'changed-behavior') {
       const box = document.querySelector('.changed-behavior-box')
       return box.getBoundingClientRect().right <= box.closest('.track').getBoundingClientRect().right + 1
     })()`)
+    const toast = "document.querySelector('.workspace-toast')"
+    await ev(`window.__pon['gh.openedElsewhere'].forEach(f => f({ file: '/Users/me/work/sample/.orca/reviews/sample${REVIEW_EXT}', workspace: 'feature-a', expires: Date.now() + 30000 })); true`)
+    await wait(`!!(${toast})`)
     await key('Escape', 'Escape')
     await sleep(170)
-    assert.deepEqual({ fits, closed: !await ev("!!document.querySelector('.changed-behavior-box')") }, { fits: true, closed: true })
+    assert.deepEqual({ fits, closed: !await ev("!!document.querySelector('.changed-behavior-box')"), toast: await ev(`!!(${toast})`) }, { fits: true, closed: true, toast: true })
     finish()
   }
   if (scenario === 'toggle') {

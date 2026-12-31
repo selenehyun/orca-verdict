@@ -53,7 +53,7 @@ import { definitionGuideRect, definitionGuideSpot, requestDefinitionGuide, hideT
 import { appearDialog } from './appear'
 import { wireTips } from './tip'
 import { orcaCss } from '../vendor/orca-ui/orca-ui.js'
-import { clearBar, showBar } from './bar'
+import { clearBar, closeWorkspaceToast, showBar, showWorkspaceToast, workspaceToastSlot } from './bar'
 import { drawLayers, drawSlot } from './review-root'
 import { mountReviewSlots, Own } from './ui'
 import { clearHeader, showHeader } from './header'
@@ -1649,7 +1649,7 @@ export const canOfferDefinitionGuide = (rect?: DOMRect) => guide.canOfferDefinit
 export const offerFeatureGuide = (id: FeatureGuide, rect: () => DOMRect | undefined) => guide.offer(id, rect)
 export const usedFeatureGuide = (id: FeatureGuide) => guide.used(id)
 const guideSlot = h('div', { class: 'feature-guide-slot' })
-mountReviewSlots([slots.top, orderSlot, slots.hint], [slots.list, diffEl, walkEl], [slots.bar, guideSlot, slots.overlay])
+mountReviewSlots([slots.top, orderSlot, slots.hint], [slots.list, diffEl, walkEl], [workspaceToastSlot, slots.bar, guideSlot, slots.overlay])
 const guide = mountGuide(guideSlot, {
   diff: diffEl,
   file: listFile,
@@ -2897,21 +2897,10 @@ const BIND_MAX_MS = 60_000
 /** This frame and its binds so far: the worker tells a late bind from the newest by them (a reloaded frame is another one). */
 const frame = newId()
 let binds = 0
-export let openedElsewhere: { file: string; workspace: string; expires: number } | undefined
-let movedTimer: ReturnType<typeof setTimeout> | undefined
-function showOpenedElsewhere(note: NonNullable<typeof openedElsewhere>) {
-  if (note.file !== boundFile || note.expires <= Date.now()) return false
-  clearTimeout(movedTimer)
-  openedElsewhere = note
-  movedTimer = setTimeout(() => {
-    openedElsewhere = undefined
-    render()
-  }, note.expires - Date.now())
-  return true
+function showOpenedElsewhere(note: { file: string; workspace: string; expires: number }) {
+  if (note.file === boundFile && note.expires > Date.now()) showWorkspaceToast(note)
 }
-onFrame('gh.openedElsewhere', (note) => {
-  if (showOpenedElsewhere(note)) render()
-})
+onFrame('gh.openedElsewhere', showOpenedElsewhere)
 type Bound = { openedElsewhere?: { workspace: string; expires: number }; workspacePath?: string; gen?: string; file?: string; diskTag?: string; draftReview?: Review } | { refused: string; choices?: Candidate[] }
 function bindHome(r: Review, again = false): Promise<void> {
   if (binding) return (rebindAfter ||= again), binding
@@ -2944,6 +2933,7 @@ function bindEnded(x: Bound, pick: string | undefined) {
     if (x.gen) waits.seen(x.gen)
     home = x.workspacePath
     boundGen = x.gen
+    if (x.file && x.file !== boundFile) closeWorkspaceToast()
     boundFile = x.file ?? boundFile
     if (x.openedElsewhere && x.file) showOpenedElsewhere({ file: x.file, ...x.openedElsewhere })
     if (x.diskTag) bindingDisk = syncDisk(x.diskTag)
