@@ -2,6 +2,9 @@
 //   github  GitHub's lines above the code and its button on a card come late: the code stays where it is on screen
 //   many    1,000 files with long paths: what was folded and where the code was are there on a return
 //   removed Orca removes the frame right after a scroll: the place is there on a return, for each split pane its own
+//   comments the comments of GitHub come after the code was put back (GH=remote LOCAL=intent-late, sandbox-pr1-finding): the code, or
+//           the comment, stays where it was read, and where the person went meanwhile
+//   wrapped (WRAP=on) no comments: the part of a long line that was read is on screen in a narrower window too, and a folded file is not held
 //   walk    the file of a walkthrough's step is read again while the code glides to it: it still arrives
 import assert from 'node:assert/strict'
 import { writeFileSync } from 'node:fs'
@@ -11,8 +14,24 @@ const code = (n, name = 'step') => Array.from({ length: n }, (_, i) => `export c
 const added = (lines) => [{ header: `@@ -0,0 +1,${lines.length} @@`, lines: lines.map((text, i) => ({ type: 'add', newNo: i + 1, text })) }]
 const deep = Array.from({ length: 6 }, (_, i) => `a-rather-long-folder-name-${i}`).join('/')
 
+/** A long line, wrapped: a new one, and a deleted one with a short new line for it. Then a file that the scene folds. */
+function wrapped() {
+  const words = Array.from({ length: 300 }, (_, i) => `word${i}`).join(' ')
+  const lines = (n, name, from = 0) => code(n, name).map((text, i) => ({ type: 'ctx', oldNo: from + i + 1, newNo: from + i + 1, text }))
+  const file = (path, changed) => ({ path, status: 'modified', hunks: [{ header: '@@ -1,81 +1,81 @@', lines: [...lines(20, 'before'), ...changed, ...lines(60, 'after', 21)] }] })
+  return [
+    file('src/new.ts', [{ type: 'del', oldNo: 21, text: 'short' }, { type: 'add', newNo: 21, text: words }]),
+    file('src/old.ts', [{ type: 'del', oldNo: 21, text: words }, { type: 'add', newNo: 21, text: 'short' }]),
+    // The long deleted line comes right under the head of the second hunk.
+    { path: 'src/hunks.ts', status: 'modified', hunks: [{ header: '@@ -1,30 +1,30 @@', lines: lines(30, 'first') }, { header: '@@ -100,61 +100,60 @@', lines: [{ type: 'del', oldNo: 100, text: words }, ...lines(60, 'second', 99).map((l) => ({ ...l, oldNo: l.oldNo + 1 }))] }] },
+    { path: 'src/gone.ts', status: 'deleted', hunks: [{ header: '@@ -1,30 +0,0 @@', lines: code(30, 'gone').map((text, i) => ({ type: 'del', oldNo: i + 1, text })) }] },
+    { path: 'src/tail.ts', status: 'added', hunks: added(code(120, 'tail')) }
+  ]
+}
+
 /** The review the page opens with. */
 export function seed(what) {
+  if (what === 'wrapped') return JSON.stringify({ version: 3, title: 'Reading place', summary: '', status: 'open', repo: { base: 'main', head: 'reading' }, files: wrapped(), notes: [], findings: [] })
   const many = what === 'many'
   const lines = code(160)
   const files = many
@@ -24,7 +43,7 @@ export function seed(what) {
     findings: files.slice(0, 2).map(({ path }, i) => ({ id: ['read', 'next'][i], file: path, line: 4, severity: 'major', title: 'A finding', message: 'Seeded.', thread: [], ...(many ? {} : { explain: { steps } }) })) })
 }
 
-export async function scene({ ev, cdp, key, sleep, OUT, logs, what }) {
+export async function scene({ ev, cdp, click, key, sleep, OUT, logs, what }) {
   const wait = async (expr) => {
     for (let i = 0; i < 300; i++) {
       const got = await ev(expr)
@@ -233,6 +252,346 @@ export async function scene({ ev, cdp, key, sleep, OUT, logs, what }) {
     assert.equal(await ev(`'setViewState' in orca.document`), false)
     await remove(-100, { later: 500 })
     assert.equal(await lineAt(line(90)), right + 200, 'an older Orca has the stored place')
+  }
+
+  if (what === 'comments') {
+    const wrong = []
+    const same = (got, want, about) => { if (!got || Math.abs(got - want) > 1) wrong.push(`${about}: ${got}, not ${want}`) }
+    const diff = "document.querySelector('.diff')"
+    /** Until neither the scroll nor any height changed in 12 frames in a row, of 600 at most. */
+    const still = async () => assert.ok(await ev(`new Promise((done) => {
+      let last, same = 0, left = 600
+      const next = () => {
+        const now = ${diff}.scrollTop + ':' + ${diff}.scrollHeight
+        same = now === last ? same + 1 : 0
+        last = now
+        if (same >= 12 || !left--) done(same >= 12)
+        else requestAnimationFrame(next)
+      }
+      next()
+    })`), 'the diff comes to rest')
+    const threads = "[...document.querySelectorAll('.diff .gh-thread')].filter((x) => x.offsetHeight).length"
+    const come = async () => { await ev('window.__loadPr()'); await wait(`${threads} >= 2`); await still() }
+    const file = (path) => `document.querySelector('.file[aria-label="${path}"]')`
+    const folded = (path) => ev(`${file(path)}.classList.contains('collapsed')`)
+    const fold = (path) => ev(`${file(path)}.querySelector('.file-head .name').click()`)
+    const thread = async () => await ev("Math.round(document.querySelector('.file[aria-label=\"src/cart.ts\"] .gh-thread').getBoundingClientRect().top)")
+    /** The first whole line of code on screen. Without a file: in any that stays open. */
+    const seen = (path = '') => ev(`(() => {
+      const { top, bottom } = ${diff}.getBoundingClientRect()
+      const x = [...document.querySelectorAll('.file${path && `[aria-label="${path}"]`} .editor.modified .view-line')].find((x) => {
+        const y = x.getBoundingClientRect().top
+        return /export|return|const|import/.test(x.textContent) && y > top + 50 && y < bottom - 30
+      })
+      return x && [x.textContent.replaceAll('\\u00a0', ' '), Math.round(x.getBoundingClientRect().top)]
+    })()`)
+    const to = async (px) => { await ev(`${diff}.scrollTop = ${px}`); await still(); await sleep(500) }
+    const open = async () => {
+      await ev('window.__left = true')
+      await cdp('Page.reload')
+      await wait(`!window.__left && !!document.querySelector('.diff .file') && ${diff}.style.opacity !== '0'`)
+    }
+    /** The tab is opened again: the place is put back, and that is over. GitHub has not answered. */
+    const back = async () => {
+      await open()
+      await sleep(1000)
+      await still()
+    }
+    const stored = () => ev(`(() => { const mem = JSON.parse(sessionStorage.getItem('mem')); return mem[Object.keys(mem).find((x) => x.startsWith('view:'))].scroll.read })()`)
+    const held = () => ev(`${diff}.style.overflowAnchor === 'none'`)
+    /** The stored place once it is another one than `was`, for three seconds at most: it is stored a moment after the diff is still. */
+    const next = async (was) => {
+      for (let i = 0; i < 60 && JSON.stringify(await stored()) === JSON.stringify(was); i++) await sleep(50)
+      return stored()
+    }
+    await sleep(1500)
+    await come()
+    if (await folded('src/checkout.ts')) await fold('src/checkout.ts')
+    await still()
+
+    for (const px of [500, 700, 800, 871]) {
+      await to(px)
+      const [line, y] = await seen()
+      await back()
+      await come()
+      same(await lineAt(line), y, `${px}: ${line}`)
+      if (px === 871) await shot('returned')
+    }
+    // Left again before they came: the place is not lost.
+    await to(871)
+    const [line, y] = await seen()
+    await back()
+    await sleep(500)
+    await back()
+    await come()
+    same(await lineAt(line), y, 'after two returns, the first one without an answer')
+    // A comment that was read: the top of the diff goes through it.
+    await ev(`${diff}.scrollTop += ${await thread()} - ${diff}.getBoundingClientRect().top + 90`)
+    await still()
+    await sleep(500)
+    const card = await thread()
+    await back()
+    await come()
+    same(await thread(), card, 'the comment that was read')
+    assert.deepEqual(wrong, []) // the next cases need a kept place
+    // A picture in a comment comes later still.
+    const comePicture = async (path) => {
+      await ev(`(() => {
+        const asset = '11111111-1111-4111-8111-111111111111', c = Object.assign(document.createElement('canvas'), { width: 400, height: 160 })
+        c.getContext('2d').fillRect(0, 0, 400, 160)
+        window.__pictures = { [asset]: { data: c.toDataURL('image/png') } }
+        window.__pictureHeld = new Promise((go) => { window.__letGo = go })
+        window.__gh.threads().find((x) => x.path === '${path}' && !x.isResolved).comments[0].body = '![picture](https://github.com/user-attachments/assets/' + asset + ')'
+      })()`)
+      await come()
+      await wait('window.__pictureAsks?.length')
+      await ev('window.__letGo()')
+      await wait("document.querySelector('.diff .gh-thread .pic img')?.naturalWidth")
+      await still()
+    }
+    // In a comment on a line, and in one on the whole file, which is above the code.
+    for (const [path, text] of [['src/cart.ts', '  return total'], ['src/checkout.ts', '  const total = base + tax(base)']]) {
+      await to(700)
+      await back()
+      await comePicture(path)
+      await ev(`${diff}.scrollTop += ${await lineAt(text)} - 143`)
+      await still()
+      await sleep(500)
+      const under = await lineAt(text)
+      await back()
+      await comePicture(path)
+      same(await lineAt(text), under, `under a comment with a picture: ${path}`)
+    }
+    // A line of that file, which is folded until the comments open it, is held by its head. Not any more once the person scrolls or opens it.
+    for (const [how, move] of [
+      ['the wheel', (x, y) => cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY: -60 })],
+      ['a click on its head', (x, y) => click(x, y)],
+      ['a click without a press, as from a screen reader', () => fold('src/checkout.ts')]
+    ]) {
+      await back()
+      const kept = await stored()
+      assert.ok(await folded('src/checkout.ts') && kept.file === 'src/checkout.ts' && kept.no, `a line of the folded file is saved: ${JSON.stringify(kept)}`)
+      const [x, y] = await ev(`(({ x, y, height }) => [x + 20, y + height / 2])(${file('src/checkout.ts')}.querySelector('.file-head .name').getBoundingClientRect())`)
+      assert.ok(await held(), `the line of a folded file is held before ${how}`)
+      const mem = await ev("sessionStorage.getItem('mem')")
+      await move(x, y)
+      await still()
+      const now = await next(kept)
+      if (now?.file === kept.file && now.no === kept.no && now.y === kept.y) wrong.push(`the line of a folded file is still held after ${how}`)
+      await ev(`sessionStorage.setItem('mem', ${JSON.stringify(mem)})`)
+    }
+    // Marked viewed on GitHub meanwhile: the file that was read folds under its head.
+    await to(500)
+    await back()
+    await ev("window.__gh.viewed['src/cart.ts'] = 'VIEWED'")
+    await ev('window.__loadPr()')
+    await wait(`${threads} >= 1`)
+    await still()
+    assert.ok(await folded('src/cart.ts'), 'the viewed file folds')
+    const stuck = await ev(`${file('src/cart.ts')}.querySelector('.file-head').getBoundingClientRect().top - ${diff}.getBoundingClientRect().top`)
+    if (stuck < -5 || stuck > 60) wrong.push(`its head is at the top: ${stuck}`)
+    await back()
+    await come()
+    if (await folded('src/cart.ts')) await fold('src/cart.ts')
+    await still()
+    // Scrolled without input, as by a screen reader: the first place Orca gets is already the new one.
+    await to(871)
+    await back()
+    const [first, settled] = await ev(`new Promise((done) => {
+      const places = []
+      orca.document.setViewState = ({ scroll }) => { if (scroll.diff === Math.round(${diff}.scrollTop)) places.push(JSON.stringify(scroll.read)) }
+      setTimeout(() => done([places[0], places.at(-1)]), 800)
+      ${diff}.scrollTop -= 200
+    })`)
+    assert.ok(first, 'Orca gets the place')
+    if (first !== settled) wrong.push(`the place after a scroll without input: ${first}, then ${settled}`)
+    await come()
+    const [width, height] = await ev('[innerWidth, innerHeight]')
+    const wide = async (width) => { await cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false }); await sleep(300); await still() }
+    // The line stays while Orca hides the tab for a moment before the comments come, and in a narrower window (unified: a card above gets taller).
+    await to(620)
+    await to(620 + await lineAt('  return total') - 143)
+    const [shown, shownY] = await seen()
+    await back()
+    for (const display of ['none', '']) await ev(`document.documentElement.style.display = '${display}'; new Promise((done) => setTimeout(done, 300))`)
+    await come()
+    same(await lineAt(shown), shownY, `after the tab was hidden: ${shown}`)
+    for (const w of [1100, width]) {
+      await wide(w)
+      same(await lineAt(shown), shownY, `${w} wide: ${shown}`)
+    }
+    // The worker's quick copy brings the comments, a failed read takes them away (at the end of a diff that got shorter, the
+    // line goes down), a later one brings them again: the line is back.
+    await sleep(500)
+    await ev("sessionStorage.setItem('seed', JSON.stringify({ copy: true }))")
+    await back()
+    await ev("sessionStorage.removeItem('seed')")
+    same(await lineAt(shown), shownY, `with the quick copy: ${shown}`)
+    await ev("window.__handlers['gh.load'] = async () => { throw new Error('\\u2063i18n:gh.err.auth') }; window.__loadPr(window.__handlers['gh.load']()); 0")
+    await wait(`${threads} === 0`)
+    await still()
+    await ev("window.__handlers['gh.load'] = window.__handlers['gh.reload']; dispatchEvent(new Event('focus'))")
+    await wait(`${threads} >= 1`)
+    await still()
+    same(await lineAt(shown), shownY, `after a later read: ${shown}`)
+    // Inside a long comment no line is on screen to hold: the code that shows without it stays, also as the comment comes.
+    const was = JSON.parse(await ev('window.__text')), cart = was.files.find((x) => x.path === 'src/cart.ts')
+    const long = { path: 'src/long.ts', status: 'added', hunks: [{ header: '@@ -0,0 +1,200 @@', lines: Array.from({ length: 200 }, (_, i) => ({ type: 'add', newNo: i + 1, text: `export const long${i + 1} = ${i + 1}` })) }] }
+    const text = (files) => JSON.stringify({ ...was, files, findings: files.map((x) => { const line = x.hunks[0].lines.find((l) => l.newNo).newNo; return { ...was.findings[0], id: x.path, file: x.path, line, endLine: line } }) })
+    const longer = () => ev("window.__gh.threads().find((x) => x.path === 'src/cart.ts' && !x.isResolved).comments[0].body = Array.from({ length: 80 }, (_, i) => 'Paragraph ' + i).join('\\n\\n'); 0")
+    const long1 = "[...document.querySelectorAll('.diff .gh-thread')].find((x) => x.textContent.includes('Paragraph 0'))"
+    await ev(`sessionStorage.setItem('review-document', ${JSON.stringify(text([cart, long]))})`)
+    await open()
+    await longer()
+    await ev('window.__loadPr()')
+    await wait(`!!${long1}`)
+    await ev(`${diff}.scrollTop += ${long1}.getBoundingClientRect().top - ${diff}.getBoundingClientRect().top + 900`)
+    await still()
+    await sleep(500)
+    await back()
+    assert.ok(!(await held()), 'a place inside a long comment is not held')
+    const [other, otherY] = await seen(long.path)
+    await longer()
+    await ev('window.__loadPr()')
+    await wait(`${file(cart.path)}.querySelector('.gh-thread')`)
+    await still()
+    same(await lineAt(other), otherY, `as the long comment comes: ${other}`)
+    // The agent writes the review again without the file, or the line, that is held: it is let go, and not the stored place any more.
+    const shorter = { ...cart, hunks: [{ ...cart.hunks[0], header: '@@ -1 +1 @@', lines: cart.hunks[0].lines.filter((x) => x.type === 'ctx').slice(0, 1) }] }
+    for (const [what, files] of [['file', [long]], ['line', [shorter, long]]]) {
+      await open()
+      await to(620)
+      await to(620 + await lineAt('  return total') - 143)
+      const read = await stored(), { file: path, no } = read
+      assert.ok(path === cart.path && no > 1, `a line of the file is read: ${path}:${no}`)
+      await back()
+      await ev(`window.__replace(${JSON.stringify(text(files))})`)
+      await still()
+      const kept = await next(read)
+      if (await held() || (kept?.file === path && kept.no === no)) wrong.push(`the ${what} is gone, but kept: ${JSON.stringify(kept)}`)
+    }
+    await ev("sessionStorage.removeItem('review-document')")
+    await open()
+    await come()
+    // Another review in the same tab.
+    await to(871)
+    await back()
+    await ev(`window.__replace(${JSON.stringify(JSON.stringify({ ...was, id: 'another', title: 'Another review' }))})`)
+    if (await held()) wrong.push('another review is still held at the place of the one before')
+    await open()
+    await come()
+    assert.deepEqual(wrong, [])
+    // Where the person went meanwhile.
+    const { x, top } = await ev(`(({ x, y: top, width }) => ({ x: x + width / 2, top }))(${diff}.getBoundingClientRect())`)
+    const wheel = (deltaY) => cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y: top + 300, deltaX: 0, deltaY })
+    for (const [how, move] of [
+      ['the wheel', () => wheel(-330)],
+      ['a key', async () => { await key('K', 'KeyK', 8); await sleep(600) }],
+      ['a click', async () => { const [, y] = await seen(); await click(x, y + 8) }]
+    ]) {
+      await to(how === 'a click' ? 300 : 871)
+      await back()
+      const was = await ev(`${diff}.scrollTop`)
+      await move()
+      await still()
+      if (how !== 'a click') assert.notEqual(await ev(`${diff}.scrollTop`), was, `${how} scrolls`)
+      // The key goes to a file's head: that one stays.
+      const head = (path) => ev(`(() => {
+        const edge = ${diff}.getBoundingClientRect().top - 10
+        const x = [...document.querySelectorAll('.diff .file')].find((x) => ${path ? `x.ariaLabel === '${path}'` : 'x.getBoundingClientRect().top > edge'})
+        return [x.ariaLabel, Math.round(x.getBoundingClientRect().top)]
+      })()`)
+      const [is, y] = how === 'a key' ? await head() : await seen()
+      await sleep(500)
+      await come()
+      same(how === 'a key' ? (await head(is))[1] : await lineAt(is), y, `after ${how}: ${is}`)
+    }
+    // The file above folded.
+    await to(0)
+    await fold('src/cart.ts')
+    await still()
+    await ev(`${diff}.scrollTop += ${file('src/checkout.ts')}.getBoundingClientRect().top - ${diff}.getBoundingClientRect().top + 60`)
+    await still()
+    await sleep(500)
+    const [below, at] = await seen('src/checkout.ts')
+    await back()
+    await ev('window.__loadPr()')
+    await wait(`${threads} >= 1`)
+    await still()
+    assert.ok(await folded('src/cart.ts'), 'the file stays folded')
+    same(await lineAt(below), at, `under a folded file: ${below}`)
+    assert.deepEqual(wrong, [])
+  }
+
+  if (what === 'wrapped') {
+    const diff = "document.querySelector('.diff')", file = (path) => `document.querySelector('.file[aria-label="${path}"]')`
+    const wide = async (width) => { await cdp('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false }); await sleep(800) }
+    /** The words of the long line on screen, first to last. */
+    const words = (path) => ev(`(() => {
+      const { top, bottom } = ${diff}.getBoundingClientRect(), edge = top + ${file(path)}.querySelector('.file-head').offsetHeight, all = []
+      const texts = document.createTreeWalker(${file(path)}, NodeFilter.SHOW_TEXT)
+      for (let text; text = texts.nextNode();) for (const m of text.data.matchAll(/\\bword\\d+\\b/g)) {
+        const range = document.createRange()
+        range.setStart(text, m.index)
+        range.setEnd(text, m.index + m[0].length)
+        const y = range.getBoundingClientRect().top
+        if (y >= edge && y < bottom - 20) all.push(Number(m[0].slice(4)))
+      }
+      return all.sort((a, b) => a - b)
+    })()`)
+    const back = async () => {
+      // The frame that is left has saved its place, and does not see the new width.
+      const mem = await ev("sessionStorage.getItem('mem')")
+      return async (width) => {
+        await wide(width)
+        await ev(`sessionStorage.setItem('mem', ${JSON.stringify(mem)}), window.__left = true`)
+        await cdp('Page.reload')
+        await wait(`!window.__left && !!document.querySelector('.diff .file') && ${diff}.style.opacity !== '0'`)
+        await sleep(1200)
+      }
+    }
+    const held = () => ev(`${diff}.style.overflowAnchor === 'none'`)
+    const wrong = []
+    await sleep(1500)
+    for (const path of ['src/new.ts', 'src/old.ts']) {
+      await wide(1400)
+      await ev(`${file(path)}.scrollIntoView()`)
+      await sleep(500)
+      await scrollBy(700)
+      await sleep(800)
+      const [read] = await words(path)
+      assert.ok(read > 20, `inside the long line: ${path} from word ${read}`)
+      await shot(`${path.slice(4, 7)}-left`)
+      await (await back())(900)
+      const now = await words(path)
+      if (!now.includes(read)) wrong.push(`${path}: word ${read} was read, but ${now[0]} to ${now.at(-1)} are on screen`)
+      if (await held()) wrong.push(`${path}: held inside a long line`)
+      await shot(`${path.slice(4, 7)}-returned`)
+    }
+    // The last line of the first hunk is half under the file's head: the first whole row is the head of the second hunk.
+    await wide(1400)
+    await ev(`${file('src/hunks.ts')}.scrollIntoView()`)
+    await sleep(500)
+    await scrollBy(await lineAt('export const first30 = 30') - await ev(`${diff}.getBoundingClientRect().top + ${file('src/hunks.ts')}.querySelector('.file-head').offsetHeight`) + 9)
+    await sleep(800)
+    assert.equal((await words('src/hunks.ts'))[0], 0, 'the long line starts on screen')
+    await (await back())(900)
+    const [first] = await words('src/hunks.ts')
+    if (first !== 0) wrong.push(`src/hunks.ts: the long line was read from its start, but starts at word ${first}`)
+    if (await held()) wrong.push('src/hunks.ts: held at a hunk')
+    // The folded file is the first thing on screen.
+    await wide(1400)
+    await ev(`${file('src/gone.ts')}.classList.contains('collapsed') || ${file('src/gone.ts')}.querySelector('.file-head .name').click()`)
+    await wait(`${file('src/gone.ts')}.classList.contains('collapsed')`)
+    await sleep(500)
+    const head = `Math.round(${file('src/gone.ts')}.getBoundingClientRect().top)`
+    await scrollBy(await ev(`${head} - ${diff}.getBoundingClientRect().top - 8`))
+    await sleep(800)
+    const y = await ev(head)
+    await (await back())(1400)
+    if (await ev(head) !== y) wrong.push(`the folded file: ${await ev(head)}, not ${y}`)
+    if (await held()) wrong.push('the head of a folded file is held')
+    assert.deepEqual(wrong, [])
   }
 
   if (what === 'walk') {

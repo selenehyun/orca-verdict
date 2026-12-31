@@ -916,7 +916,7 @@ if (process.argv[5] === 'guide-menu') {
   }
 }
 if (process.argv[5] === 'gaps') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: (await import('./gaps-scene.mjs')).seed(!!process.env.GH, process.argv[6] === 'late') })
-if (process.argv[5] === 'reading-place') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `sessionStorage.setItem('review-document', ${JSON.stringify((await import('./reading-place-scene.mjs')).seed(process.argv[6]))})` })
+if (process.argv[5] === 'reading-place' && process.argv[6] !== 'comments') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `sessionStorage.setItem('review-document', ${JSON.stringify((await import('./reading-place-scene.mjs')).seed(process.argv[6]))})` })
 if (process.argv[5] === 'comment-return') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `sessionStorage.setItem('review-document', ${JSON.stringify((await import('./comment-return-scene.mjs')).seed(mode, process.argv[6]))})` })
 // The start-together scene: what the page asks for while Orca holds the answer to its first read of the settings.
 if (process.argv[5] === 'start-together') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `window.__asked = []
@@ -1483,7 +1483,7 @@ if (process.argv[5] === 'large-open') {
   ws.close(); chrome.kill(); process.exit(0)
 }
 if (process.argv[5] === 'reading-place') {
-  await (await import('./reading-place-scene.mjs')).scene({ ev, cdp, key, sleep, OUT, logs, what: process.argv[6] })
+  await (await import('./reading-place-scene.mjs')).scene({ ev, cdp, click, key, sleep, OUT, logs, what: process.argv[6] })
   process.exit(0)
 }
 if (process.argv[5] === 'comment-return') {
@@ -4449,6 +4449,15 @@ if (process.argv[5] === 'order') {
       await sleep(1500)
       await check('their own scroll', px, theirs, false)
       results.at(-1).ok &&= Math.abs(await ev(fileTop) - 55) > 20
+
+      // Another review comes in the tab while the lines load: the line that is waited for is not its.
+      await start(80)
+      await scrollTo(fileTop, -900)
+      await back('for (const file of review.files) delete file.hunks')
+      await ev("window.__replace(JSON.stringify({ ...JSON.parse(window.__text), id: 'another' }))")
+      await sleep(900)
+      assert.equal(await ev(px), 0, 'the other review is at its top')
+      assert.deepEqual(logs.filter((line) => line.startsWith('EXC')), [])
 
       for (const { ok, ...result } of results) console.log(ok ? 'ok  ' : 'FAIL', JSON.stringify(result))
       assert.ok(results.every(({ ok }) => ok), 'What was being read moved')

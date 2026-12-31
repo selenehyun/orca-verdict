@@ -37,7 +37,7 @@ import { anchorLine, diffKey, type DiffSide, diffSource, fitted, jsonSize, oldAn
 import { ledgerKey } from '../src/cost'
 import { NOTED_MS } from '../src/storage'
 import { type ReviewOrder, latestAgentAnswer } from '../src/panel-model'
-import { clearBehaviorRows, refreshBehaviorWidgets, updateBehaviorPositions, applyTheme, backToBox, colour, DIFF_PAD, DIFF_ZONE_WAIT, fileFolded, filesShown, fitHeight, focusUnseen, h, inView, layOut, newId, now, offPlace, outOfView, renderDiff, scrollDiffTo, scrollFor, scrollIntoDiffView, scrollToZone, showFirst, showOpened, type Section, sections, selHere, snippet, snipsShown, sweepSnips, syncScroll, wireDiff, zoneIsDrawn } from './diff'
+import { clearBehaviorRows, lineHeight, refreshBehaviorWidgets, updateBehaviorPositions, applyTheme, backToBox, colour, DIFF_PAD, DIFF_ZONE_WAIT, fileFolded, filesShown, fitHeight, focusUnseen, h, inView, layOut, newId, now, offPlace, outOfView, renderDiff, scrollDiffTo, scrollFor, scrollIntoDiffView, scrollToZone, showFirst, showOpened, type Section, sections, selHere, snippet, snipsShown, sweepSnips, syncScroll, wireDiff, zoneIsDrawn } from './diff'
 import { type FormKind, KINDS } from '../src/form-spans'
 import { foldAgain, hiddenLines, hiddenMoves, openForm, shownFile, standIns } from './forms'
 import { addLive, askLive, cachedFileText, fixPending, focusCurrent, costKey, keepRemovedAgentQuestions, hasStop, layoutWalk, leaveReview, leaveWalk, delta, pendingAgentRequests, questionOf, dropFailedChecks, gh, listenExplain, live, type Live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, stopKey, stopNow, trailFile, walk, openAnswerWalk, readCitation, walkAtShownStop, walkFinding, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
@@ -1202,7 +1202,8 @@ function followReview(was: Review, now: Review) {
   undoStack = []
   clearWorkspaceToasts()
   if (restore) endRestore()
-  shownAt = undefined
+  cancelAnswerJump()
+  shownAt = lineLate = undefined
   hub.closeWide()
   leaveReview(was)
 }
@@ -1815,7 +1816,7 @@ function takePlace(at: number) {
     shownAt &&= { ...shownAt, list }
     return
   }
-  const read = placeRead()
+  const read = heldRead() ?? placeRead({ saved: true })
   const tall: Record<string, number> = {}
   review?.files.forEach((f, i) => {
     const s = sections.get(f.path)
@@ -1826,9 +1827,12 @@ function takePlace(at: number) {
 }
 const keepScroll = () => (takePlace(Date.now()), savePrefs())
 /** The restore ended before the lines of the file being read were in: the saved line stays until the diff is scrolled, not the list. */
-let lineLate = false
+let lineLate: Place | undefined
 /** A file's height changed: late lines, a card, a fold. */
-export const fileSizes = new ResizeObserver(() => prefs.scroll && savePrefs())
+export const fileSizes = new ResizeObserver(() => {
+  putHeld()
+  if (prefs.scroll) savePrefs()
+})
 /** Where a file starts on screen, or a line of it once its editor is in. Not from the diff's top: what stands above the diff can come
  *  after the code is put back, and scrolls it along (drawLine). */
 function yOf({ file, line, no }: Omit<Place, 'y'>) {
@@ -1837,7 +1841,12 @@ function yOf({ file, line, no }: Omit<Place, 'y'>) {
   return placeTop(s, placeLine(s.sides, { line, no })) - diffEl.getBoundingClientRect().top + edgeNow()
 }
 const placeTop = (s: Section, line?: number) => line && s.editor && !s.host.hidden ? s.track.getBoundingClientRect().top + s.editor.getModifiedEditor().getTopForLineNumber(line) : s.section.getBoundingClientRect().top
-function placeRead({ readCode = false, adjust = readCode }: { readCode?: boolean; adjust?: boolean } = {}): Place | undefined {
+/** Under the sticky head of a file. */
+const codeTop = (s: Section) => diffEl.getBoundingClientRect().top + s.head.offsetHeight - 1
+/** Whether a line of code, not a row without a number, is whole on screen. */
+const wholeLine = (s: Section, line: number) => !!s.sides.newNos[line - 1] && !!s.editor && !s.host.hidden && placeTop(s, line) >= codeTop(s)
+  && s.track.getBoundingClientRect().top + s.editor.getModifiedEditor().getBottomForLineNumber(line) <= diffEl.getBoundingClientRect().bottom
+function placeRead({ readCode = false, adjust = readCode, saved = false }: { readCode?: boolean; adjust?: boolean; saved?: boolean } = {}): Place | undefined {
   const file = diffEl.scrollTop > 0 && readingOrder.reading()?.getAttribute('aria-label') // the top of the page stays the top
   const s = file && sections.get(file)
   if (!s) return
@@ -1849,6 +1858,14 @@ function placeRead({ readCode = false, adjust = readCode }: { readCode?: boolean
   // Keep the editor's anchor for a saved place that may be restored before its lines are in.
   const top = diffEl.getBoundingClientRect().top
   while ((adjust || s.gaps?.opened.size) && first < s.sides.newNos.length && placeTop(s, first + 1) < top) first++
+  // A saved place is the first line on screen, if that is a whole one with a number: a comment above it can come late after a return. Not below
+  // a row of a long wrapped line or of deleted code: that is what is read, and another width gives it another height.
+  if (saved) {
+    let whole = first
+    while (whole < s.sides.newNos.length && placeTop(s, whole) < codeTop(s)) whole++
+    const cards = s.cardZones.filter(({ zone }) => zone.afterLineNumber === whole - 1).reduce((px, { zone }) => px + zone.heightInPx!, 0)
+    if (wholeLine(s, whole) && placeTop(s, whole) - codeTop(s) - cards < lineHeight()) first = whole
+  }
   // A row without a number of its own gives way to the next line.
   const line = s.sides.newNos.findIndex((n, i) => n && i >= first - 1) + 1 || first
   const no = s.sides.newNos[line - 1]
@@ -1889,8 +1906,38 @@ addEventListener('focusin', () => {
   if (document.activeElement !== document.body) pendingMoved = undefined
   showing?.()
 })
-diffEl.addEventListener('scroll', () => (showing?.(), (lineLate = false), undrawn.size && drawSeen(), keepScroll()), { passive: true })
+// A scroll that leaves the late line's file in its place is not the person's: the browser's own, as a file above changes its height.
+diffEl.addEventListener('scroll', () => (showing?.(), (lineLate &&= Math.abs(yOf(lineLate)! - lineLate.y) < 2 ? lineLate : undefined), undrawn.size && drawSeen(), keepScroll()), { passive: true })
 slots.list.addEventListener('scroll', keepScroll, { capture: true, passive: true })
+/** What a return put back, held (`holdZone` is putHeld) while GitHub's comments, and pictures in them, come and change the heights above it. */
+let backAt: { read: Place; top: number } | undefined
+/** The scroll that has `read` at its place on screen. None: its file or line is gone. A folded file counts by its head: it can open with the comments. */
+function topFor(read: Place) {
+  const s = sections.get(read.file)
+  if (!s || (read.no && !s.sides.newNos.includes(read.no))) return
+  return Math.max(0, diffEl.scrollTop + yOf(read)! - read.y)
+}
+/** The held place. The hold ends here once something else scrolled the diff (a screen reader sends no input), or the place cannot be put back.
+ *  `was`: the scroll before a layout change. Hidden with the tab, the diff has no size and no scroll: it waits. */
+function heldRead(was = diffEl.scrollTop) {
+  if (!backAt || holdZone !== putHeld) return
+  if (!diffEl.clientHeight) return backAt.read
+  const now = diffEl.scrollTop, end = diffEl.scrollHeight - diffEl.clientHeight - 1 // a diff that got shorter cuts the scroll at its end
+  if ((was === backAt.top || (now <= backAt.top && now >= Math.min(backAt.top, end))) && topFor(backAt.read) !== undefined) {
+    backAt.top = now
+    return backAt.read
+  }
+  cancelAnswerJump()
+}
+/** Puts the held place back after a layout change. False: none is held. */
+function putHeld(was?: number) {
+  const read = heldRead(was)
+  if (read && diffEl.clientHeight) {
+    keepReadingScroll(() => { diffEl.scrollTop = topFor(read)! })
+    backAt!.top = diffEl.scrollTop
+  }
+  return !!read
+}
 export function putBack(at: ScrollRestore | undefined = restore) {
   if (!at) return
   const anchor = at.anchor?.()
@@ -1911,7 +1958,7 @@ export function putBack(at: ScrollRestore | undefined = restore) {
 export function endRestore() {
   if (restore) {
     const { read } = restore
-    lineLate = !!read?.line && !!review?.files.some((f) => f.path === read.file && !f.hunks)
+    lineLate = read?.line && review?.files.some((f) => f.path === read.file && !f.hunks) ? read : undefined
     savePrefs() // our own scrolls were not kept: the pixels are still those of the order it was left in
   }
   restore = undefined
@@ -1943,6 +1990,7 @@ function drawLine(from?: ReturnType<typeof readFrom>) {
   // Not while a restore still puts the code back itself.
   return () => {
     if (restore && (!restore.placed || restore.anchor)) return
+    if (from && putHeld(at)) return
     if (from && moved && holdZone) {
       const now = diffEl.scrollTop
       holdZone(now)
@@ -1994,6 +2042,7 @@ for (const type of ['wheel', 'pointerdown', 'keydown'] as const) addEventListene
 }, { capture: true, passive: true })
 // A key or a click (a screen reader sends only the click) can go to any file, so all of them are there first.
 for (const type of ['keydown', 'click'] as const) addEventListener(type, (event) => {
+  if (holdZone === putHeld) cancelAnswerJump()
   // A moved-title button draws its own destination. Materializing the whole review delays it.
   if (event.target instanceof Element && event.target.closest('.moved-place, .moved-go')
     && (type === 'click' || ['Enter', ' '].includes((event as KeyboardEvent).key))) return
@@ -2019,8 +2068,9 @@ function keepTopFile(r: Review) {
   const files = new Set(filesShown(r).map((f) => f.path)) // the others go with this redraw
   const stay = [...sections].filter(([path]) => files.has(path))
   const turns = stay.filter(([path, s]) => s.section.classList.contains('collapsed') !== fileFolded(r, path)).map(([path]) => path)
+  const back = heldRead() // also without a turn: a scroll cut at the end is only told before the files grow again
   // An opening still settles on the current finding, until that one's file folds.
-  if (jumps || restore || !turns.length || (performance.now() < settleUntil && current() && !turns.includes(current()!.file))) return
+  if (jumps || restore || !turns.length || (back && !(turns.includes(back.file) && fileFolded(r, back.file))) || (performance.now() < settleUntil && current() && !turns.includes(current()!.file))) return
   const edge = () => diffEl.getBoundingClientRect().top
   const from = edge()
   const s = stay.map(([, x]) => ({ x, box: x.section.getBoundingClientRect() }))
@@ -2138,8 +2188,17 @@ function restoreScroll(from: ScrollRestore) {
     // Monaco lays an editor out within two frames of its diff, so the third unchanged one is the final place.
     if (place !== last || !ready || !inPlace) ((last = place), (same = 0))
     else same++
-    // From when the code shows it is not held any more: whatever scrolls it gets there.
-    if (same >= 3 || (quiet && saved.anchor)) saved.placed = true
+    // From when the code shows, whatever scrolls it gets there.
+    if (!saved.placed && (same >= 3 || (quiet && saved.anchor))) {
+      saved.placed = true
+      const { read } = saved, s = read?.no && sections.get(read.file)
+      // A line of code whole on screen, or in a file that is folded until the comments open it. Not a head, nor a line above the screen, as in a long comment.
+      if (read && s && !saved.anchor && topFor(read) !== undefined && (s.section.classList.contains('collapsed') || wholeLine(s, placeLine(s.sides, read)!))) {
+        backAt = { read, top: diffEl.scrollTop }
+        holdZone = putHeld
+        diffEl.style.overflowAnchor = 'none'
+      }
+    }
     if (diffEl.style.opacity && (saved.placed || now - begun > 1500)) (diffEl.style.opacity = ''), drawRest()
     if ((saved.placed && quiet && listed) || (now - begun > 10_000 && !saved.waiting?.())) return endRestore()
     requestAnimationFrame(tick)
