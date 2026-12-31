@@ -492,6 +492,42 @@ export function grewOn() {
   else if (growing) growing.drawn = true
 }
 
+let aside: { placed: boolean; end(): void } | undefined
+/** Where the code was painted when a press ended the motion: the same press may turn it back from there. */
+let stopped: { x: number; by: Event | undefined } | undefined
+/** The list goes out at the left or comes in, and what is `beside` it goes along. That is laid out once, at its new width. `holds`: the page keeps the
+ *  reading place by scrolling. Call it before the draw, what it returns with the change of the list, and what that returns at the end. `settled`: for what stands on the code by its place on screen, and may have looked for it on the way. */
+export function slideAside(panel: HTMLElement, beside: HTMLElement[], opens: boolean, holds: () => boolean, settled: () => void) {
+  const code = beside.find((el) => !el.hidden)
+  if (still() || !code) return
+  const at = () => code.getBoundingClientRect().x
+  const was = stopped?.by && stopped.by === window.event ? stopped.x : at(), width = panel.offsetWidth
+  aside?.end()
+  return () => {
+    // Its place is gone at once: until it is out of sight it only looks as if it were there.
+    if (!opens) ((panel.style.visibility = 'visible'), (panel.inert = true))
+    const moves = [panel, ...beside].map((el) => el.animate([{ transform: 'none' }, {}], SLIDE))
+    const me: NonNullable<typeof aside> = aside = { placed: false, end() {
+      off()
+      if (aside === me) aside = undefined
+      stopped = { x: at(), by: window.event }
+      for (const a of moves) a.cancel()
+      if (!opens) ((panel.style.visibility = ''), (panel.inert = false))
+      settled()
+    } }
+    const off = endsEarly(me.end, (e) => e.type === 'scroll' && holds(), () => moves)
+    moves[0]!.finished.then(() => aside === me && me.end(), () => {})
+    return () => {
+      const dx = was - at(), away = opens ? 0 : -width
+      me.placed = true
+      if (!dx) return me.end()
+      moves.forEach((a, i) => (a.effect as KeyframeEffect).setKeyframes([{ transform: `translateX(${dx + (i ? 0 : away)}px)` }, { transform: `translateX(${i ? 0 : away}px)` }]))
+    }
+  }
+}
+/** The list is there or gone for another reason than its button. */
+export const endAside = () => aside?.placed && aside.end()
+
 // ---- A file folds under its title, or comes out from under it, and the files below slide along: only what is on screen. ----
 
 /** `from`: where on screen the file seemed to end, never below the pane. `top`: of its title. `picture`: of the code that is gone, from `pictureTop` down.
