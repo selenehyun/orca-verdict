@@ -7,6 +7,8 @@ import { assert, mockHost, mountWorker, test } from 'orca/testing'
 import { githubCom } from './github'
 import { askRequests, changesOf } from './pr-ask'
 import { applied } from './pr-filters'
+import { visibleSuggestions } from './pr-suggestions'
+import { noteUsageLimit } from './usage-limit'
 import { hostedTest } from './test-jail'
 
 const filters: PrFilter[] = [
@@ -67,6 +69,18 @@ async function asking(answer: unknown, known: string[] = []) {
 }
 
 test('a checked date order can accompany a filter, and a bad order refuses both', async () => {
+  const clock = mock.method(Date, 'now', () => 10_000)
+  const logs: string[] = []
+  let limited: Awaited<ReturnType<typeof mountWorker>> | undefined
+  try {
+    noteUsageLimit('claude', "You've hit your usage limit")
+    limited = await mountWorker({ default: orca => askRequests({ ...orca, log: text => logs.push(text) }) }, {
+      host: mockHost({ capabilities: ['settings:own'], settings: { agentRunner: 'auto', codexCliPath: '/no-such-verdict-test-codex' } })
+    })
+    assert.equal(await limited.request('prs.suggest', { filters, orders: [], selectedOrder: 'updated-desc', locale: 'en',
+      facts: { drafts: false, old: false, frequentLabel: false, bot: false } }), null)
+    assert.ok(logs.some(log => log.includes('filter examples: cli.usageLimit,')))
+  } finally { await limited?.deactivate(); clock.mock.restore() }
   const label = 'privtag'
   const proposed = (sentence: string, field: string, value: string) => ({
     sentence, answer: { refusal: '', changes: [{ ...add, terms: [{ field, values: [value] }] }] }
@@ -81,12 +95,13 @@ test('a checked date order can accompany a filter, and a bad order refuses both'
   ] })
   try {
     const facts = { drafts: false, old: false, frequentLabel: true, bot: false, title: 'private-title', author: 'private-user', repo: 'private/repo', number: 9831, label }
-    const input = { filters, orders: [], selectedOrder: 'updated-desc', locale: 'en', facts, local: { label } }
-    assert.deepEqual(await worker.request('prs.suggest', input), ['Show privtag', 'Hide drafts', 'Merged <7d'])
-    assert.equal(prompts[0]!.split('\n').at(-1), '{"drafts":false,"old":false,"bot":false,"frequentLabel":true}')
-    assert.deepEqual(await worker.request('prs.suggest', {
-      ...input, local: { redundant: [{ field: 'draft', values: ['false'] }] }
-    }), ['Merged <7d'])
+    const input = { filters, orders: [], selectedOrder: 'updated-desc', locale: 'en', facts }
+    const examples = await worker.request('prs.suggest', input)
+    assert.deepEqual(visibleSuggestions(examples!, filters, { made: [], selected: 'updated-desc' }, 'en', label),
+      ['Show privtag', 'Hide drafts', 'Merged <7d'])
+    assert.equal(prompts[0]!.split('\n').at(-2), '{"drafts":false,"old":false,"bot":false,"frequentLabel":true}')
+    assert.deepEqual(visibleSuggestions(examples!, filters, { made: [], selected: 'updated-desc' }, 'en', undefined,
+      [{ field: 'draft', values: ['false'] }]), ['Merged <7d'])
     for (const value of [label, facts.title, facts.author, facts.repo, String(facts.number)]) assert.ok(!prompts[0]!.includes(value))
     assert.deepEqual(searched, [])
   } finally { worker.deactivate() }
@@ -98,11 +113,29 @@ test('a checked date order can accompany a filter, and a bad order refuses both'
     { sentence: 'Oldest update', answer: { refusal: '', changes: [], order: { do: 'add', name: 'Oldest update', sort: 'updated-asc' } } }
   ] })
   try {
-    assert.deepEqual(await varied.worker.request('prs.suggest', {
+    const examples = await varied.worker.request('prs.suggest', {
       filters, orders: [], selectedOrder: 'updated-desc', locale: 'en',
-      facts: { drafts: false, old: false, frequentLabel: false, bot: false }, local: {}
-    }), ['My PRs only', 'Failed checks', 'Approved only', 'Newest first', 'Oldest update'])
+      facts: { drafts: false, old: false, frequentLabel: false, bot: false }
+    })
+    assert.deepEqual(visibleSuggestions(examples!, filters, { made: [], selected: 'updated-desc' }, 'en'), ['My PRs only', 'Failed checks', 'Approved only', 'Newest first', 'Oldest update'])
   } finally { varied.worker.deactivate() }
+  const rejected = await asking({ suggestions: [
+    proposed('Invented user', 'author', 'octocat'),
+    proposed('Invented label', 'label', 'unknown-label'),
+    { ...proposed('Refused', 'draft', 'false'), answer: { ...proposed('Refused', 'draft', 'false').answer, refusal: 'No' } },
+    { sentence: 'Hide drafts', answer: { refusal: '', changes: [{ do: 'delete', id: 'requested' }] } },
+    { sentence: 'Label {label}', answer: { refusal: '', changes: [{ ...add, name: '{label}', terms: [{ field: 'draft', values: ['false'] }] }] } }
+  ] })
+  try {
+    const input = {
+      filters, orders: [], selectedOrder: 'updated-desc', locale: 'en',
+      facts: { drafts: true, old: false, frequentLabel: true, bot: false }
+    }
+    assert.equal(await rejected.worker.request('prs.suggest', input), null)
+    const saved = [...filters, { ...filters[1]!, id: 'own-mentions', terms: [{ field: 'mentions' as const, values: ['octocat'] }] }]
+    const known = await rejected.worker.request('prs.suggest', { ...input, filters: saved })
+    assert.deepEqual(known?.map(example => example.sentence), ['Invented user'])
+  } finally { rejected.worker.deactivate() }
   const filter = { do: 'change', id: 'own-1', on: true }
   for (const sort of ['updated-asc', 'review-requested-first']) {
     const { worker, ask } = await asking({ changes: [filter], order: { do: 'add', name: 'Waiting', sort }, refusal: '' })
@@ -286,16 +319,6 @@ test('a fixed answer can add a merge-date filter without changing the saved open
   assert.deepEqual(next[2]?.terms, [{ field: 'state', values: ['merged'] }, { field: 'merged', values: ['newer 14 days'] }])
 })
 
-test('fixed answers for the filter examples can show an exact label and hide drafts', () => {
-  const examples = changes(
-    { ...add, id: 'bug', name: 'Bug', group: 'show', description: 'Shows PRs with the bug label', terms: [{ field: 'label', values: ['bug'] }] }
-  )
-  const drafts = changes(
-    { ...add, id: 'drafts', name: 'Hide drafts', description: 'Leaves out draft PRs', terms: [{ field: 'draft', values: ['false'] }] }
-  )
-  assert.deepEqual(examples?.[0]?.filter?.terms, [{ field: 'label', values: ['bug'] }])
-  assert.deepEqual(drafts?.[0]?.filter?.terms, [{ field: 'draft', values: ['false'] }])
-})
 
 test('fixed answers distinguish only merged PRs from a word in the title', () => {
   const only = changes({ do: 'change', id: 'requested', on: false },

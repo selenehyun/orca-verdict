@@ -4,6 +4,7 @@
 import { randomUUID } from 'node:crypto'
 import type { PrFilter, PrFilterChange, PrResult, PluginRequests, PrTerm } from 'orca'
 import type { OrcaWorkerApi } from 'orca/worker'
+import { SUGGESTION_MAX, SUGGESTION_WIDTH, suggestionFits, suggestionLook, type PrSuggestion } from './pr-suggestions'
 import { usageLimit } from './usage-limit'
 import { runnerOf } from './agent-session'
 import { CodexProcess } from './agents'
@@ -153,15 +154,15 @@ export function changesOf(answer: unknown, filters: PrFilter[], newId = () => `o
 /** One question to the person's agent, in a process of its own without shell or file tools. */
 async function askAgent(orca: OrcaWorkerApi, prompt: string, signal: AbortSignal, suggestions = false): Promise<unknown> {
   const chosen = await runnerOf(orca, 'explain', undefined, undefined, { respectLimit: suggestions })
-  if (suggestions && usageLimit(chosen.agent)) return undefined
+  if (suggestions) { const limit = usageLimit(chosen.agent); if (limit) throw new Error(limit) }
   // No review names an agent here, so `auto` is Claude, or Codex on a computer without it. A runner or a Claude path the person
   // set stays, also one that does not work: its error is how they learn of it.
   const path = await orca.settings.get('directorCliPath').catch(() => undefined)
-  const { agent, model, effort, cli } = chosen.cli || (typeof path === 'string' && path.trim()) ? chosen :
+  const { agent, model, effort, cli, missing } = chosen.cli || (typeof path === 'string' && path.trim()) ? chosen :
     await runnerOf(orca, 'explain', 'codex', undefined, { respectLimit: suggestions })
   const system = suggestions ? SUGGEST_SYSTEM : SYSTEM
   const schema = suggestions ? SUGGEST_ANSWER : ANSWER
-  if (!cli) throw new Error(chosen.missing)
+  if (!cli) throw new Error(missing)
   signal.throwIfAborted()
   const process = agent === 'codex' ? new CodexProcess([cli], { system, schema, model: model || undefined, effort })
     : new CliProcess([cli], cliArgs(model || EXPLAIN_MODEL, effort, { title: '', findings: [] }, { system, schema }), () => {})
@@ -225,7 +226,7 @@ Mix supported kinds: recently merged or closed PRs, review state, failed checks,
 The facts describe loaded rows only. A merged or closed filter may add PRs the person has not loaded.
 Do not repeat saved filters or orders or suggest changing a setting to its current value.
 Only use {label} for the local exact label; put it in both the sentence and the label term.
-Do not guess names, labels or accounts. Keep sentences under 16 Latin letters or 9 wide characters if possible.
+Suggest adding filters and adding or editing orders only. Use @me or accounts from the saved filters. Do not guess labels or accounts.
 Return fewer examples if necessary.
 `
 const SUGGEST_ANSWER = {
@@ -236,70 +237,37 @@ const SUGGEST_ANSWER = {
   } } }
 }
 
-type SuggestInput = PluginRequests['prs.suggest']['input']
-const safeLabel = /^[\p{L}\p{N}][\p{L}\p{N} _-]{0,11}$/u
-
-function conditionKey(terms: PrTerm[]) {
-  return JSON.stringify(terms.map(({ field, not, values }) =>
-    JSON.stringify([field, !!not, [...new Set(values.map(value => value.toLowerCase()))].sort()])
-  ).sort())
-}
-
-function validateSuggestions(raw: unknown, filters: PrFilter[], orders: ReturnType<typeof savedOrders>, local: SuggestInput['local']) {
+function validateSuggestions(raw: unknown, filters: PrFilter[], orders: ReturnType<typeof savedOrders>, lang: ReturnType<typeof resolveLocale>) {
   const suggestions = (raw as { suggestions?: unknown } | null)?.suggestions
-  if (!Array.isArray(suggestions)) return []
-  const label = typeof local.label === 'string' && safeLabel.test(local.label) ? local.label : undefined
-  const used = new Set<string>()
-  const knownLabels = new Set(filters.flatMap(filter => filter.terms.filter(term => term.field === 'label').flatMap(term => term.values)))
-  if (label) knownLabels.add(label)
-  // shortcut: only skip a loaded-list no-op when the panel supplied a proof for the entire list.
-  const redundant = new Set((local.redundant ?? []).map(term => conditionKey([term])))
-  const out: string[] = []
+  if (!Array.isArray(suggestions)) throw new Error(coded('prs.askUnusable'))
+  const terms = filters.flatMap(filter => filter.terms)
+  const knownLabels = new Set(['{label}', ...terms.filter(term => term.field === 'label').flatMap(term => term.values)])
+  const people = new Set(['@me', ...terms.filter(term => PEOPLE.includes(term.field)).flatMap(term => term.values.map(value => value.toLowerCase()))])
+  const out: PrSuggestion[] = []
   for (const candidate of suggestions.slice(0, 5)) {
     try {
-      if (typeof candidate?.sentence !== 'string' || candidate.sentence.length > 120 || candidate?.answer?.refusal) continue
-      const labelSentence = candidate.sentence.includes('{label}')
-      if ((labelSentence && !label) || /[{}]/.test(candidate.sentence.replaceAll('{label}', ''))) continue
-      const sentence = line(candidate.sentence.replaceAll('{label}', label ?? ''), 120)
-      // shortcut: conservative glyph widths for the 304 px sidebar, use measured widths if the host exposes Input metrics.
-      if (!sentence || [...sentence].reduce((width, char) => width + (/\s/.test(char) ? 5 : /[ilI.,'!]/.test(char) ? 5 : /[A-Zmw]/.test(char) ? 13 : /[\p{Script=Latin}0-9-]/u.test(char) ? 10 : 15), 0) > 130) continue
+      if (typeof candidate?.sentence !== 'string' || candidate.sentence.length > SUGGESTION_MAX || candidate?.answer?.refusal) continue
+      const sentence = line(candidate.sentence, SUGGESTION_MAX)
+      const templateText = sentence.replaceAll('{label}', '')
+      if (!sentence || /[{}]/.test(templateText) || !suggestionFits(templateText, lang)) continue
       const rawAnswer = JSON.stringify(candidate.answer)
-      if (rawAnswer.length > 3000 || rawAnswer.includes('{label}') !== labelSentence) continue
-      if (labelSentence && !candidate.answer?.changes?.some((step: { terms?: PrTerm[] }) =>
-        step.terms?.some(term => term.field === 'label' && term.values.includes('{label}')))) continue
+      if (rawAnswer.length > 3000) continue
       const answer = JSON.parse(rawAnswer, (_, value: unknown) => {
-        if (typeof value !== 'string') return value
-        if (/[{}]/.test(value.replaceAll('{label}', ''))) throw new Error('Unknown placeholder')
-        return value.replaceAll('{label}', label ?? '')
+        if (typeof value === 'string' && /[{}]/.test(value.replaceAll('{label}', ''))) throw new Error('Unknown placeholder')
+        return value
       })
+      if (!Array.isArray(answer.changes) || answer.changes.some((step: { do?: string }) => step?.do !== 'add') ||
+        (answer.order && !['add', 'change', 'none'].includes(answer.order.do))) continue
       const { changes, order } = checkedAnswer(answer, filters, orders)
-      const next = applied(filters, changes)
-      if (!next) continue
-      if (changes.some(({ filter, change }) => (filter ?? change)?.terms?.some(term =>
-        term.field === 'label' && term.values.some(value => !knownLabels.has(value))))) continue
-      const effectiveOrder = order && applyOrder(orders, order)
-      if (answer.order?.do === 'add' && order?.order &&
-        (sortOf(orders) === order.order.sort ||
-          orders.made.some(entry => entry.sort === order.order!.sort))) continue
-      const existing = new Set(filters.map(filter => filter.group + conditionKey(filter.terms)))
-      const onlyNarrowAdditions = changes.every(({ filter }) => filter?.group === 'narrow' &&
-        !filter.terms.some(term => ['state', 'closed', 'merged'].includes(term.field)))
-      const meaningful = JSON.stringify(next) !== JSON.stringify(filters) && changes.some(({ filter, change, gone, before }) => {
-        if (!filter) return !!(gone || before || Object.keys(change ?? {}).length)
-        const key = conditionKey(filter.terms)
-        return !existing.has(filter.group + key) && (!onlyNarrowAdditions || filter.terms.some(term => !redundant.has(conditionKey([term]))))
-      })
-      if (!meaningful && (!effectiveOrder || JSON.stringify(effectiveOrder) === JSON.stringify(orders))) continue
-      const key = JSON.stringify([
-        changes.map(({ id, filter, change, gone, before }) => filter
-          ? [filter.group, conditionKey(filter.terms), filter.on, filter.kept, before]
-          : [id, change, gone, before]),
-        order ? (answer.order.do === 'add' ? ['add', order.order?.sort] : [order.id, order.order?.sort, order.order?.name]) : null
-      ])
-      if (!used.has(key) && !out.includes(sentence)) {
-        used.add(key)
-        out.push(sentence)
-      }
+      const added = changes.flatMap(({ filter }) => filter ? [filter] : [])
+      const addedTerms = added.flatMap(filter => filter.terms)
+      const usesLabel = addedTerms.some(term => term.field === 'label' && term.values.includes('{label}'))
+      if (sentence.includes('{label}') !== usesLabel || rawAnswer.includes('{label}') !== usesLabel) continue
+      if (addedTerms.some(term => term.values.some(value => term.field === 'label' ? !knownLabels.has(value) :
+        value.includes('{label}') || (PEOPLE.includes(term.field) && !people.has(value.toLowerCase()))))) continue
+      if (out.some(example => example.sentence === sentence)) continue
+      out.push({ sentence, filters: added.map(({ group, terms }) => ({ group, terms })),
+        ...(order?.order && { order: { ...(answer.order.do === 'change' && { id: order.id }), name: order.order.name, sort: order.order.sort } }) })
     } catch { /* A bad example does not hide the usable ones. */ }
   }
   return out
@@ -310,17 +278,28 @@ export function askRequests(orca: OrcaWorkerApi, io = {
   ask: (prompt: string, signal: AbortSignal, suggestions?: boolean) => askAgent(orca, prompt, signal, suggestions)
 }) {
   orca.panels.handle('prs.suggest', async (input, { signal }) => {
+    const started = Date.now()
+    let outcome = 'refused'
     try {
       const filters = savedFilters(input.filters)
       const orders = savedOrders({ made: input.orders, selected: input.selectedOrder })
       const facts = input.facts
+      const lang = resolveLocale(input.locale)
       const prompt = promptOf(JSON.stringify({
         drafts: facts?.drafts === true, old: facts?.old === true,
         bot: facts?.bot === true, frequentLabel: facts?.frequentLabel === true
-      }), filters, orders.made, orders.selected, LANGUAGE_NAME[resolveLocale(input.locale)])
+      }), filters, orders.made, orders.selected, LANGUAGE_NAME[lang]) +
+        `\nThe placeholder budget is ${SUGGESTION_WIDTH[lang]} px at 14 px Geist: Latin lowercase about 7–8 px, CJK about ${suggestionLook(lang)} px, and W about 12.5 px. Leave room for the local label.`
       const answer = await io.ask(prompt, signal, true)
-      return validateSuggestions(answer, filters, orders, input.local)
-    } catch { return [] }
+      const suggestions = validateSuggestions(answer, filters, orders, lang)
+      outcome = suggestions.length ? `${suggestions.length} examples` : 'no usable examples'
+      return suggestions.length ? suggestions : null
+    } catch (error) {
+      outcome = signal.aborted ? 'cancelled' : codeOf(String(error)) ?? 'failed'
+      return null
+    } finally {
+      orca.log(`filter examples: ${outcome}, ${Date.now() - started} ms`)
+    }
   })
   orca.panels.handle('prs.ask', async (input, { signal }): Promise<PrResult<{ changes: PrFilterChange[]; order?: OrderChange } | { refusal: string }>> => {
     const started = Date.now()

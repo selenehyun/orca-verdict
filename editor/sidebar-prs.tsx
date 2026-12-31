@@ -1,3 +1,4 @@
+import { safeSuggestionLabel, visibleSuggestions, type PrSuggestion } from '../src/pr-suggestions'
 import { atom, Badge, Box, Button, Callout, Checkbox, Collapsible, EmptyState, env, Heading, IconButton, Image, Input, List, ListItem, on, plugin, read, RelativeTime, Row, Separator, set, settings, Skeleton, Spinner, Stack, storage, Text, update, type Atom, type JsonValue, type OrcaNode, type PanelContext } from 'orca'
 import { applied, atFirst, builtIns, MOST, MOST_ASKED, savedFilters, searchOf, setOf, undone, wordsOf } from '../src/pr-filters'
 import { applyOrder, orderIssue, savedOrders, SORTS, sortedListKey, sortOf, validSort, type OrderChange, type Orders } from '../src/pr-sort'
@@ -22,7 +23,7 @@ const sortAnchor = atom<{ value: string; key: string } | null>(null)
 const lastSort = atom<Orders | null>('prs.lastSort', null, { persist: 'plugin' })
 let applyingChoices = false
 const sorting = savedChoice('prs.sort', lastSort, savedOrders, (now, before) => {
-  if (askedForHints) clearAskHints(false)
+  if (askedForHints) refreshAskHints()
   if (applyingChoices) return
   const all = filters.value() ?? []
   const search = searchOf(setOf(all))
@@ -36,7 +37,12 @@ const editing = atom<{ id: string; name?: string; description?: string } | null>
 /** What the person writes to change the filters. */
 const wish = atom('')
 const askHint = atom('')
-const suggestionCache = new Map<string, string[]>()
+const suggestionCache = new Map<string, PrSuggestion[] | number>()
+let hintExamples: PrSuggestion[] = []
+let hintLabel: string | undefined
+let hintRedundant: PrTerm[] = []
+let hintAccount = ''
+let hintTexts: string[] = []
 let hintRequest: AbortController | undefined
 let askedForHints = false
 let sentences: string[][] = []
@@ -424,11 +430,9 @@ export function setup(ctx: PanelContext) {
   set(behind, null)
   set(editing, null)
   set(wish, '')
-  set(askHint, '')
-  askedForHints = false
-  sentences = []
+  hintRequest = undefined
+  clearAskHints()
   suggestionCache.clear()
-  sentenceIndex = letterIndex = 0
   set(asking, null)
   set(undoable, null)
   // Another window can change any of them.
@@ -521,6 +525,7 @@ export function setup(ctx: PanelContext) {
     if (visible && !read(busy) && list[keyNow()]?.stale) void refresh()
   }))
   return () => {
+    hintRequest?.abort()
     clearAskHints()
     visible = false
     requestSearch()
@@ -541,7 +546,8 @@ async function loadFilters() {
 }
 
 function filtersChanged(now: PrFilter[], before: PrFilter[]) {
-  if (askedForHints) clearAskHints(false)
+  hintRedundant = []
+  if (askedForHints) refreshAskHints()
   if (applyingChoices) return
   const [key, old] = [now, before].map(all => sortedListKey(searchOf(setOf(all)), sortNow())) as [string, string]
   if (key === old) {
@@ -669,13 +675,35 @@ function stopAskHints() {
   askHintTimer = undefined
 }
 
-function clearAskHints(restart = true) {
+function clearAskHints() {
+  hintAccount = ''
   stopAskHints()
-  hintRequest?.abort()
-  if (restart) askedForHints = false
+  askedForHints = false
+  hintExamples = []
+  hintTexts = []
   sentences = []
   sentenceIndex = letterIndex = 0
   set(askHint, '')
+}
+
+function refreshAskHints() {
+  const locale = resolveLocale(env.locale)
+  const texts = hintAccount === read(state).account
+    ? visibleSuggestions(hintExamples, filters.value() ?? [], ordersNow(), locale, hintLabel, hintRedundant)
+    : []
+  if (JSON.stringify(texts) === JSON.stringify(hintTexts)) return
+  const current = hintTexts[sentenceIndex]
+  const index = current ? texts.indexOf(current) : -1
+  stopAskHints()
+  hintTexts = texts
+  sentenceIndex = Math.max(0, index)
+  if (index < 0) {
+    letterIndex = 0
+    set(askHint, '')
+  }
+  const segmenter = new Intl.Segmenter(locale, { granularity: 'grapheme' })
+  sentences = texts.map(hint => Array.from(segmenter.segment(hint), part => part.segment))
+  syncAskHints()
 }
 
 function setFiltersOpen(open: boolean) {
@@ -699,7 +727,7 @@ async function loadAskHints() {
   for (const row of rows) for (const { name } of row.labels ?? [])
     counts.set(name, (counts.get(name) ?? 0) + 1)
   const ranked = [...counts].filter(([name, count]) =>
-    count >= 2 && (!complete || count < rows.length) && /^[\p{L}\p{N}][\p{L}\p{N} _-]{0,11}$/u.test(name) &&
+    count >= 2 && (!complete || count < rows.length) && safeSuggestionLabel.test(name) &&
     !all.some(filter => filter.terms.some(term => term.field === 'label' && term.values.some(value => value.toLowerCase() === name.toLowerCase()))))
     .sort(([left, a], [right, b]) => b - a || left.localeCompare(right))
   const label = ranked[0]?.[0]
@@ -720,27 +748,34 @@ async function loadAskHints() {
     if (current.account && rows.every(row => row.author.toLowerCase() === current.account.toLowerCase()))
       redundant.push({ field: 'author', values: ['@me'] })
   }
-  const context = JSON.stringify([all, orders, locale, facts, [...counts.keys()].sort(), redundant, current.account])
-  let hints = suggestionCache.get(context)
-  if (!hints) {
-    const run = hintRequest = new AbortController()
-    hints = await plugin.request('prs.suggest', {
-      filters: all.map(filter => ({ ...filter, name: nameOf(filter), description: hintOf(filter) })),
-      orders: orders.made, selectedOrder: orders.selected, locale, facts,
-      local: { ...(label && { label }), redundant }
-    }, { signal: run.signal, timeoutMs: 65_000 }).catch(() => [])
-    hintRequest = undefined
-    if (lifetime.aborted) return
-    if (run.signal.aborted) {
-      void loadAskHints()
-      return
-    }
-    if (suggestionCache.size >= 8) suggestionCache.delete(suggestionCache.keys().next().value!)
-    suggestionCache.set(context, hints)
+  const input = {
+    filters: all.map(filter => ({ ...filter, name: nameOf(filter), description: hintOf(filter) })),
+    orders: orders.made, selectedOrder: orders.selected, locale, facts
   }
-  const segmenter = new Intl.Segmenter(locale, { granularity: 'grapheme' })
-  sentences = hints.map(hint => Array.from(segmenter.segment(hint), part => part.segment))
-  syncAskHints()
+  const context = JSON.stringify(input)
+  const cached = suggestionCache.get(context)
+  const account = current.account
+  hintAccount = account
+  hintLabel = label
+  hintRedundant = redundant
+  if (Array.isArray(cached)) {
+    hintExamples = cached
+    refreshAskHints()
+    return
+  }
+  if (cached !== undefined && cached > Date.now()) return
+  const run = hintRequest = new AbortController()
+  const hints = await plugin.request('prs.suggest', input, { signal: run.signal, timeoutMs: 65_000 }).catch(() => null)
+  if (lifetime.aborted) return
+  hintRequest = undefined
+  if (!suggestionCache.has(context) && suggestionCache.size >= 8) suggestionCache.delete(suggestionCache.keys().next().value!)
+  suggestionCache.set(context, hints ?? Date.now() + 30 * 60_000)
+  if (!askedForHints) {
+    void loadAskHints()
+    return
+  }
+  hintExamples = hints ?? []
+  refreshAskHints()
 }
 
 function syncAskHints() {
@@ -1560,12 +1595,9 @@ export default function Sidebar() {
   if (read(choosing)) queueMicrotask(() => {
     if (!read(visibility)) {
       stopAskHints()
-      if (hintRequest && !hintRequest.signal.aborted) {
-        hintRequest.abort()
-        askedForHints = false
-      }
       return
     }
+    if (hintAccount && hintAccount !== read(state).account) clearAskHints()
     void loadAskHints()
     syncAskHints()
   })
