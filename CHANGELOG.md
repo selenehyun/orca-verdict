@@ -1,20 +1,26 @@
 # Changelog
 
-## Unreleased
+## 0.19.0
 
-- Verdict toasts name the finding you accepted or dismissed. The stack slides open when you point at it or focus a button, and only the decision you can undo now shows its shortcut.
-- Pull request filter examples type at their intended speed, use shorter wording, and stay still when there is only one example.
-
-- Opening the pull request filter list asks your agent CLI once for examples of requests you can type. Examples already available for the same situation are reused.
-- With automatic agent selection, pull request filter examples and requests you send switch to the other agent if the first reaches its usage limit.
-
-- The pull request sidebar puts the current sort order on the right of the filter row. Open the order there to choose a different one.
-- If the shared-tsserver you installed doesn’t start or doesn’t work with this version of Verdict, turning on the shared type server (beta) now offers Verdict’s own download. Before, it only asked you to update your version. Once you repair your installation, Verdict uses it again.
-- Before and after images now start with only the images that changed; press **All** for the others, in their usual order: the changed ones no longer come first there. **Open wide** goes on to the next file’s images, through the whole pull request.
-- Fixed the guide going back a step when you press the button that asks about a file. It now goes on after you ask.
-- Fixed the question box opening out of view when you press `?` after scrolling down a long finding card. The first `1`, `2`, `3` or `Enter` there now asks, instead of only bringing the box back.
-- Fixed the tooltip that opens as you press Tab closing by itself when the review was drawn again under a mouse that didn’t move.
-- Fixed the diff moving away from the code you were reading when you come back to a review and its GitHub comments arrive late. The code now stays where you left it, unless you scroll, press a key or click first.
+- **Read changed behavior in the diff.** Open **Changed behavior** at the end of a line or in the row below it. A bar marks the code it describes, with **Before** under the old code and **After** under the new code. In Unified the descriptions stack. The count in a file’s header opens or cycles through its notes, even when the file is folded. Use **Ask** beside a description to ask about the change.
+- **Open the PR review you already started.** Opening a pull request by URL, from the sidebar or with a command takes you to its existing local review. A toast names the workspace if Verdict switches to it. When Orca creates a workspace for the PR, Verdict can reopen the existing review in the background.
+- **Go through only the images that changed.** **Changed** is on at first. **All** brings back the other images in their usual order, including unstable ones. **Open wide** goes on through the whole pull request, and `Esc` returns to the file of the image on screen.
+- **Choose how Markdown and HTML open.** Under **Markdown / HTML default view** in **Editor settings…**, choose **Code**, **Preview** or **Last chosen**. Hold Shift while choosing a view in a file’s header to switch all files with a preview in that review. Folded files stay folded.
+- **Sort pull requests in the sidebar.** Open the current order at the right of the filter row. Choose **Recently updated**, **Least recently updated**, **Oldest opened** or an order you saved by asking in words. Use the pencil in the filter list to rename or remove a saved order.
+- **Learn the review controls where they appear.** The first guide points out the list, code selection and where to submit. Tips can appear later for the review order map, pending comments, moved code, skipped lines and Go to Definition. Replay an available guide from **Guides** in **View settings**, or press `H` for the first guide.
+- **See review confirmations in toasts.** They appear above the bottom bar and spread out under the pointer or keyboard focus. A single decision names the finding. The newest decision you can take back offers **Undo** for everything named by that toast. Scroll over the stack to keep reading the code or list underneath.
+- **Expand or collapse all files** above the diff with one press. GitHub **Viewed** marks stay as they are.
+- The sidebar’s empty filter box types short examples when available and pauses while you type. Reopening the filters reuses examples for the same situation. With automatic agent selection, both examples and requests can switch to the other agent at a usage limit.
+- A review releases its shared type server connection after five minutes without a type or definition lookup and reconnects on the next request.
+- If the shared-tsserver you installed fails its version check or is incompatible, turning on the shared type server (beta) can offer Verdict’s pinned download. Verdict uses your installation again once it works.
+- Fixed the shared type server controls losing a press while an earlier action finishes or while settings are still loading.
+- Fixed hidden GitHub comments folding again and open explanation pickers losing focus when an agent writes to the review.
+- Fixed the question box opening out of view when you press `?` after scrolling down a long finding card. The first send key now asks the question.
+- Fixed a tooltip opened with Tab disappearing when the review redraws under a stationary pointer.
+- Fixed the bottom of the diff slipping below the toolbar in short review windows.
+- Fixed the code you were reading moving when you return to a review and its GitHub comments arrive late.
+- Fixed explanations for selected walkthrough titles opening out of view. The card opens under the selected title, and moving to another step clears the selection.
+- **No new access from 0.18.2.** The automatic PR review setting has a new title and description. On Orca versions that treat these as display text, an update from the same source keeps your approval. If you come from 0.17.0 or older, Orca asks you to approve the update because of the two settings that 0.18.0 added.
 
 ## 0.18.2
 
