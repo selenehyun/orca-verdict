@@ -3,8 +3,9 @@ import type { Catalog } from '../i18n'
 
 /** French: machine-drafted from en.ts (README), vous form, terms in GLOSSARY.md. */
 export const fr: Catalog = {
-  'toast.accepted': '{n, plural, one {Acceptée} other {# acceptées}} · {key.undo} pour annuler',
-  'toast.dismissed': '{n, plural, one {Rejetée} other {# rejetées}} ({reason}) · {key.undo} pour annuler',
+  'toast.accepted': '{n, plural, one {Acceptée} other {# acceptées}}',
+  'toast.dismissed': '{n, plural, one {Rejetée} other {# rejetées}} ({reason})',
+  'toast.undoHint': ' · {key.undo} pour annuler',
   'toast.pressAgain': 'La revue a changé. Appuyez à nouveau.',
   'toast.opening': "La revue était encore en cours d'ouverture. Appuyez à nouveau.",
   'toast.backToFinding': 'Retour au constat.{again, select, true { Appuyez à nouveau.} other {}}',
@@ -798,7 +799,7 @@ export const fr: Catalog = {
   'revisit.chose': "choix « {choice} »",
   'decide.say': "Choisissez-en une",
   'status.chosen': "✓ Choix : {choice}",
-  'toast.chosen': "Choix : {choice} · {key.undo} pour annuler",
+  'toast.chosen': "Choix : {choice}",
   'fix.serves': "Pour : {title}",
   'fix.reason': "Ne sert aucune remarque : {reason}",
   'fix.unexplained': "Non expliquée",

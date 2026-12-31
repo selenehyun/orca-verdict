@@ -3,8 +3,9 @@ import type { Catalog } from '../i18n'
 
 /** Brazilian Portuguese: machine-drafted from en.ts (README), você form, terms in GLOSSARY.md. */
 export const pt: Catalog = {
-  'toast.accepted': '{n, plural, one {Aceito} other {# aceitos}} · {key.undo} para desfazer',
-  'toast.dismissed': '{n, plural, one {Descartado} other {# descartados}} ({reason}) · {key.undo} para desfazer',
+  'toast.accepted': '{n, plural, one {Aceito} other {# aceitos}}',
+  'toast.dismissed': '{n, plural, one {Descartado} other {# descartados}} ({reason})',
+  'toast.undoHint': ' · {key.undo} para desfazer',
   'toast.pressAgain': 'A revisão mudou. Pressione novamente.',
   'toast.opening': "A revisão ainda estava abrindo. Pressione de novo.",
   'toast.backToFinding': 'De volta ao apontamento.{again, select, true { Pressione novamente.} other {}}',
@@ -798,7 +799,7 @@ export const pt: Catalog = {
   'revisit.chose': "escolheu “{choice}”",
   'decide.say': "Escolha uma",
   'status.chosen': "✓ Escolhido: {choice}",
-  'toast.chosen': "Escolhido: {choice} · {key.undo} para desfazer",
+  'toast.chosen': "Escolhido: {choice}",
   'fix.serves': "Para: {title}",
   'fix.reason': "Não atende a nenhum apontamento: {reason}",
   'fix.unexplained': "Sem explicação",
