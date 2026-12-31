@@ -276,6 +276,20 @@ export async function scene({ ev, cdp, click, key, sleep, OUT }) {
     assert.deepEqual(held, on, 'it is held under the pointer')
     await finish()
     await clean('pressed')
+    // A pen above the page is not the pointer that pressed.
+    await press(title(here))
+    await at(36)
+    const under = await middle()
+    await mouse('mousePressed', under)
+    await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: under[0], y: under[1], button: 'none', buttons: 0, pointerType: 'pen' })
+    assert.deepEqual(await middle(), under, 'a pen lets nothing go')
+    await mouse('mouseReleased', under)
+    assert.equal(await open(next), true, 'the click opens it, with a pen above')
+    await finish()
+    await clean('pressed under a pen')
+    await ev(`${title(next)}.click(); true`)
+    await frame()
+    await finish()
     // Let go somewhere else: no click, and nothing stays on its way.
     await press(title(here))
     await at(36)
@@ -304,6 +318,28 @@ export async function scene({ ev, cdp, click, key, sleep, OUT }) {
     await mouse('mousePressed', await ev(`(({ x, y, height }) => [x + 40, y + height / 2])(${file(after)}.querySelector('.modified .view-line').getBoundingClientRect())`))
     await clean('pressed in code')
     await mouse('mouseReleased', [5, 5])
+  })
+
+  await test('a press holds what was painted last', async () => {
+    await press(title(here))
+    const [painted, held, touched] = await ev(`(async () => {
+      const place = () => ${title(next)}.getBoundingClientRect().top, frame = () => new Promise(requestAnimationFrame)
+      const send = async (type, buttons) => {
+        ${title(next)}.dispatchEvent(new PointerEvent(type, { bubbles: true, button: type === 'pointermove' ? -1 : 0, buttons, pointerId: 7, pointerType: 'touch' }))
+        await frame()
+        await frame()
+        return place()
+      }
+      __slides.forEach((x) => x.play())
+      while (!(__slides[0].currentTime > 20)) await frame()
+      const painted = place()
+      await new Promise((done) => setTimeout(done)) // between two frames, as a real press comes
+      const held = await send('pointerdown', 1), touched = await send('pointermove', 0) // a finger has no hover
+      await send('pointerup', 0)
+      return [painted, held, touched]
+    })()`)
+    assert.deepEqual([held, touched], [painted, painted])
+    await clean('let go')
   })
 
   await test('5,000 lines with the title stuck at the top', async () => {
