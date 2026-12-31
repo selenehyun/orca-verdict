@@ -10852,8 +10852,9 @@ if (process.argv[5] === 'walk-bubble') {
           }
           if (!bubble.contains(event.target)) return
           const at = event.timeStamp
-          counts.first ||= bubble.scrollTop === 0
-          if (bubble.scrollTop + bubble.clientHeight >= bubble.scrollHeight - 1) {
+          const atEnd = bubble.scrollTop + bubble.clientHeight >= bubble.scrollHeight - 1
+          counts.first ||= !atEnd
+          if (atEnd) {
             end ??= at
             // Let the browser keep its gesture latched to the text while making a pause in what the card receives.
             if (at - end < ${pause}) { event.stopImmediatePropagation(); return }
