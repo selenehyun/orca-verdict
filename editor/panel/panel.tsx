@@ -183,6 +183,7 @@ let host: PanelHost | undefined
 const openGroups = new Set<string>()
 let shownTab: ListTab | undefined
 let shownReview: Review | undefined
+let movingDecisions = new Set<string>()
 const scrolls: Partial<Record<ListTab, number>> = {}
 /** The invitation's height when the files tab was left, and whether a change of it waits for the pointer to leave the list. */
 let inviteLeft = 0
@@ -265,9 +266,14 @@ function paint(r: Review, handoff = r.handoff) {
     }
   }
   shownReview = r
+  // Picking the next finding can redraw again and close Decided in the same press.
+  if (decisions.size) {
+    movingDecisions = decisions
+    queueMicrotask(() => { if (movingDecisions === decisions) movingDecisions = new Set() })
+  }
   // Before anything is drawn: the conversation draws its own entries.
-  const slide = (moving || decisions.size || gliding?.playState === 'running') && shownTab === tab && list.current
-    ? glide(list.current, ROWS, rowName, (name) => /^(row|group)\./.test(name) && decisions.has(name.slice(name.indexOf('.') + 1)) ? 'fold.decided' : undefined) : undefined
+  const slide = (moving || (tab === 'findings' && movingDecisions.size) || gliding?.playState === 'running') && shownTab === tab && list.current
+    ? glide(list.current, ROWS, rowName, (name) => /^(row|group)\./.test(name) && movingDecisions.has(name.slice(name.indexOf('.') + 1)) ? 'fold.decided' : undefined) : undefined
   moving = false
   const line = shownTab && (shownTab !== tab || lining?.playState === 'running') ? slideLine(() => head.current?.querySelector<HTMLElement>('.tab[aria-selected="true"]') ?? null) : undefined
   const fill = fills(() => at.querySelector<HTMLElement>('.covbar i'))
