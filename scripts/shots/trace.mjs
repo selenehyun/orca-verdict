@@ -181,6 +181,18 @@ function page() {
     paint(() => { stop(late); behind = false; r() })
   })
   const channel = new MessageChannel(), FRAME = 1000 / 60
+  // React draws and starts its effects in messages to itself: the page's clock stands until they are there.
+  let messages = 0
+  if (top) globalThis.MessageChannel = class extends MessageChannel {
+    constructor() {
+      super()
+      for (const port of [this.port1, this.port2]) {
+        const post = port.postMessage
+        port.postMessage = (...args) => { post.apply(port, args); messages++ }
+        port.addEventListener('message', () => messages--)
+      }
+    }
+  }
   const task = () => new Promise((r) => { channel.port1.onmessage = r; channel.port2.postMessage(0) })
   // A picture in the page, from what the page has.
   const drawing = () => [...document.querySelectorAll('img:is([src^="data:"], [src^="blob:"]):not([loading=lazy])')].some((img) => !img.complete)
@@ -194,7 +206,13 @@ function page() {
       // Chrome's own answer to the scene must come within 60 s.
       return real() - began < 5000 && (loads > 0 || drawing()) || real() - began < 50_000 && missing().some((it) => !it.late)
     }
+    let messageDeadline
     for (let drew = false, fresh = false, busy = false, shown = -Infinity, heard = -1; ;) {
+      if (messages > 0) {
+        messageDeadline ??= real() + 5000
+        while (messages > 0 && real() < messageDeadline) await frame()
+        if (!messages) messageDeadline = undefined
+      } else messageDeadline = undefined
       const next = [...timers.values()].reduce((a, b) => ((all || !b.long) && b.at < (a?.at ?? Infinity) ? b : a), undefined)
       const paints = frames.size ? Math.max(painted + FRAME, asked + 1) : Infinity, draws = paints < (next?.at ?? Infinity)
       const at = Math.max(clock, draws ? paints : next?.at ?? Infinity)

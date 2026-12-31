@@ -227,6 +227,23 @@ test("the page's timers and frames come in the order of its own clock, which onl
   for (const end = page.performance.now() + 1700; page.performance.now() < end;);
 })
 
+test('the page clock waits for a late message before the next virtual frame', async () => {
+  class MessageChannel {
+    port1 = { addEventListener: (_, fn) => { this.heard = fn } }
+    port2 = { addEventListener() {}, postMessage: (delay) => {
+      const deliver = () => { this.port1.onmessage(); this.heard?.() }
+      delay ? setTimeout(deliver, delay) : setImmediate(deliver)
+    } }
+  }
+  const { page } = await recorded({ MessageChannel })
+  const channel = new page.MessageChannel(), ran = []
+  channel.port1.onmessage = () => ran.push(['message', page.performance.now()])
+  channel.port2.postMessage(150)
+  page.requestAnimationFrame(() => ran.push(['frame', Math.round(page.performance.now())]))
+  await page.__trace.pass(20)
+  assert.deepEqual(ran, [['message', 0], ['frame', 17]])
+})
+
 test('a text is heard when another takes its place two frames later, at whatever time that is, and not when one frame later', async () => {
   const heard = async (frames, wait) => {
     let tell
