@@ -1,6 +1,7 @@
 import { AI, keepUsed, scene as cursorOff, turnedOff } from './cursor-off-scene.mjs'
 import { answer, hostAnswer, REFUSAL_PREFIX, refusedAnswers, requestBody } from './wire.mjs'
 import { PR_FORM_EXT, REVIEW_EXT } from '../../src/build.mjs'
+import { pixels } from './compare.mjs'
 // Harness only: drives the real editor bundle (real Monaco) in headless Chrome with trusted input
 // (CDP Input.dispatchMouseEvent / dispatchKeyEvent, the same path a person's mouse takes), not synthetic DOM events.
 // node scripts/shots/real.mjs [level] [file] [mode] [scene]   (after scripts/shots/build.sh)
@@ -2472,7 +2473,234 @@ if (process.argv[5] === 'changed-behavior') {
   await wait("!!sessionStorage.getItem('mem') && JSON.parse(sessionStorage.getItem('mem')) && !!document.querySelector('.changed-behavior-row')")
   assert.equal(await position(), scroll)
   assert.equal(await ev("document.querySelector('[data-anchor=\"tab.findings\"]').textContent"), before)
-  assert.equal(await ev("document.querySelectorAll('.changed-behavior-row').length"), ['ask-twins', 'column', 'long-delete'].includes(scenario) ? 2 : 1)
+  assert.equal(await ev("document.querySelectorAll('.changed-behavior-row').length"), ['ask-twins', 'column', 'long-delete'].includes(scenario) || scenario?.startsWith('range') ? 2 : 1)
+  // The code a changed behavior is about has a bar beside it: faint while its name is pointed at, strong while it is open, down to its description.
+  if (scenario?.startsWith('range')) {
+    const split = mode === 'split', file = '[aria-label="src/cart.ts"]', name = '.changed-behavior-inline[data-line="6"]'
+    await key('Escape', 'Escape') // the start card
+    await sleep(350)
+    /** The bars seen on a side as [first line, last line, width], from the numbers beside them, and how far below the last one the description's own bar starts and ends. */
+    const bars = () => ev(`(() => {
+      const file = document.querySelector('${file}'), out = {}
+      const box = (e) => e.getBoundingClientRect()
+      for (const [side, row, no] of [['original', 'before', 0], ['modified', 'after', 1]]) {
+        const width = (e) => Number(/(\\d+)px (?:0px ){3}inset/.exec(getComputedStyle(e).boxShadow)?.[1] ?? 0)
+        const on = [...file.querySelectorAll('.editor.' + side + ' .margin .gh-range-edge:not(.gh-range)')].filter(width)
+        const numbers = [...file.querySelectorAll('.editor.' + side + ' .margin .line-numbers, .editor.modified .inline-deleted-margin-view-zone .line-numbers')].filter((e) => box(e).width && e.textContent.trim())
+        const lines = on.map((e) => [Number(numbers.find((n) => Math.abs(box(n).top - box(e).top) < 2)?.textContent.trim().split(/\\s+/).at(-1)), width(e)]).sort((a, b) => a[0] - b[0])
+        const el = file.querySelector('.behavior-side.' + row), bar = el && getComputedStyle(el, '::before')
+        const end = Math.max(...on.map((e) => box(e).bottom))
+        out[row] = { lines: lines.map(([n]) => n), width: [...new Set(lines.map(([, w]) => w))], note: el && bar.content !== 'none' ? [0, parseFloat(bar.height)].map((y) => Math.round(box(el).top + parseFloat(bar.top) + y - end)) : null, x: el && on[0] && bar.content !== 'none' ? Math.round(box(el).left + parseFloat(bar.left) + parseFloat(bar.marginLeft) - box(on[0]).left) : null }
+      }
+      return out
+    })()`)
+    /** How high a row of code is, which is not the same on every system, and the open description. */
+    const heights = () => ev(`['.margin .line-numbers', '.behavior-side'].map((x) => Math.round(document.querySelector('${file} ' + x).getBoundingClientRect().height))`)
+    const shot = async (n) => writeFileSync(join(OUT, `range-${mode}-${n}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
+    const move = async (selector) => {
+      const [x, y] = selector ? await ev(`(() => { const r = document.querySelector('${selector}').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2] })()`) : [5, 5]
+      await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y })
+      await sleep(250)
+    }
+    const none = { lines: [], width: [], note: null, x: null }
+    const open = async (line) => {
+      await ev(`document.querySelector('.changed-behavior-inline[data-line="${line}"]').click()`)
+      await wait(`!!document.querySelector('.behavior-lines[data-line="${line}"]')`)
+      await move()
+      await sleep(600)
+    }
+    // Asks about the open one: the question card takes its place.
+    const askIt = async () => {
+      await ev(`document.querySelector('.behavior-lines [aria-expanded]').click()`)
+      await wait("!!document.activeElement?.matches('.behavior-ask textarea')")
+      await cdp('Input.insertText', { text: '환불도 달라져?' })
+      await key('Enter', 'Enter', process.platform === 'darwin' ? 4 : 2)
+      await wait("!!document.querySelector('.about-behavior')")
+      await sleep(600)
+    }
+    /** The question card stands right below this line of a side. */
+    const askedUnder = async (side, no) => {
+      const [px, high] = await ev(`(() => {
+        const row = [...document.querySelectorAll('${file} .editor.${side} .margin .line-numbers')].find((e) => e.textContent.trim().split(/\\s+/).at(-1) === '${no}')
+        return [Math.round(document.querySelector('.about-behavior').getBoundingClientRect().top - row.getBoundingClientRect().bottom), row.getBoundingClientRect().height]
+      })()`)
+      assert.ok(px >= 0 && px < high, `the question card stands under ${side} ${no}: ${px}`)
+    }
+    // Its last lines are folded to one row: it stands under the last one on screen, and so does its question.
+    if (scenario === 'range-folded') {
+      await wait(`!!document.querySelector('.changed-behavior-inline[data-line="5"]')`)
+      await wait(`document.querySelectorAll('${file} .form-row').length > 0`)
+      await open(5)
+      await shot('folded')
+      const { before, after } = await bars()
+      assert.deepEqual([before.lines, after.lines], [[5, 6, 7, 8], [2, 3, 4, 5]])
+      const [, text] = await heights()
+      if (split) assert.deepEqual([before.note, after.note], [[0, text], [0, text]])
+      // The folded lines show: it goes down to the end of its code.
+      await ev(`document.querySelector('${file} button.form-row').click()`)
+      await sleep(700)
+      await shot('unfolded')
+      const all = await bars()
+      if (split) assert.deepEqual([all.before.lines.filter(Boolean).at(-1), all.after.lines.filter(Boolean).at(-1), all.before.note, all.after.note], [12, 9, [0, text], [0, text]])
+      await ev(`document.querySelector('${file} button.form-row').click()`)
+      await sleep(700)
+      await askIt()
+      await shot('folded-asked')
+      if (split) await askedUnder('original', 8)
+      finish()
+    }
+    // Rows get higher or lower while it is open: it stays right below its code, and the code being read stays where it is.
+    if (scenario === 'range-wrap') {
+      const color = process.env.THEME
+      const wrap = async (on) => {
+        await ev(`window.__on['editor.typography.changed'].forEach((f) => f({ cssFontFamily: 'Menlo, monospace', fontSize: 13, lineHeight: 20, fontLigatures: false, wordWrap: '${on ? 'on' : 'off'}' }))`)
+        await sleep(700)
+      }
+      await wait(`!!document.querySelector('${name}')`)
+      if (split) {
+        const stands = async (when) => {
+          const { before, after } = await bars(), [, text] = await heights()
+          assert.deepEqual([before.note[0], after.note[0], Math.min(before.note[1], after.note[1])], [0, 0, text], `${when}: right below the lower end, with both bars down to it: ${JSON.stringify([before.note, after.note])}`)
+          assert.deepEqual([before.lines.filter(Boolean), after.lines.filter(Boolean)], [[4, 5, 6, 7, 8], [4, 5]], when)
+        }
+        await open(6)
+        await stands('opened')
+        await wrap(true)
+        await shot(`wrap-${color}`)
+        await stands('wrapped')
+        for (const width of [900, 1500, 1200]) {
+          await cdp('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false })
+          await sleep(700)
+          await stands(`${width}px wide`)
+        }
+        await wrap(false)
+        await stands('not wrapped')
+        await ev("document.querySelector('main.diff').scrollTop = 420")
+        await sleep(400)
+        const read = () => ev(`(() => { const e = [...document.querySelectorAll('${file} .editor.original .margin .line-numbers')].find((e) => e.textContent.trim() === '15'); return Math.round(e.getBoundingClientRect().top) })()`)
+        const y = await read()
+        for (const on of [true, false]) {
+          await wrap(on)
+          assert.ok(Math.abs(await read() - y) <= 1, `the line being read stays, wrap ${on}: ${y}, ${await read()}`)
+        }
+      } else {
+        await wrap(true)
+        /** Unified: what the bars beside the old numbers cover, from old 4 on: the changed behavior's and that of a comment on old 7, with their left. */
+        const covered = () => ev(`(() => {
+          const margin = document.querySelector('${file} .editor.original'), box = (e) => e.getBoundingClientRect()
+          const top = box([...margin.querySelectorAll('.line-numbers')].find((e) => e.textContent.trim() === '4')).top
+          return [':not(.gh-range)', '.gh-range'].map((kind) => {
+            const on = [...margin.querySelectorAll('.gh-range-edge' + kind)].filter((e) => getComputedStyle(e).boxShadow !== 'none').map((e) => [box(e).top - top, box(e).bottom - top, box(e).left - box(margin).left].map(Math.round)).sort((a, b) => a[0] - b[0])
+            return on.reduce((all, [from, to, left]) => { const last = all.at(-1); last?.[1] === from && last[2] === left ? last[1] = to : all.push([from, to, left]); return all }, [])
+          })
+        })()`)
+        // Old 4, 5, 6 and 8 are one row each and old 7 is five, where the comment is.
+        await move(name)
+        await shot(`wrap-hover-${color}`)
+        assert.deepEqual(await covered(), [[[0, 180, 6]], [[60, 160, 0]]], 'one bar down every row')
+        await open(6)
+        await shot(`wrap-${color}`)
+        assert.deepEqual(await covered(), [[[0, 180, 6]], [[60, 160, 0]]])
+        await wrap(false)
+        assert.deepEqual(await covered(), [[[0, 100, 6]], [[60, 80, 0]]], 'not wrapped, a row each')
+      }
+      // High contrast: the browser colours the description, and the code keeps the theme's. The bar is seen on both.
+      await wrap(true)
+      await ev("document.querySelector('main.diff').scrollTop = 0")
+      const seen = {}
+      for (const palette of ['light', 'dark']) {
+        await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'forced-colors', value: 'active' }, { name: 'prefers-color-scheme', value: palette }] })
+        await sleep(400)
+        /** In each part, a point on the bar in every 5px of its height, and one 2px to its right. */
+        const points = await ev(`(() => {
+          const file = document.querySelector('${file}'), out = { row: [], wrapped: [], join: [], note: [] }, box = (e) => e.getBoundingClientRect()
+          const add = (part, x, width, from, to) => { for (let y = from + 2; y < to; y += 5) out[part].push([x + 1, x + width + 2, y].map(Math.floor)) }
+          for (const e of file.querySelectorAll('.gh-range-edge:not(.gh-range)')) if (getComputedStyle(e).boxShadow !== 'none') add(e.closest('.row-bars') ? 'wrapped' : 'row', box(e).left, 3, box(e).top, box(e).bottom)
+          for (const e of file.querySelectorAll('.behavior-side.ranged')) {
+            const bar = getComputedStyle(e, '::before'), x = box(e).left + parseFloat(bar.left) + parseFloat(bar.marginLeft)
+            add('join', x, 3, box(e).top + parseFloat(bar.top), box(e).top)
+            add('note', x, 3, box(e).top, box(e).bottom)
+          }
+          return out
+        })()`)
+        await shot(`wrap-forced-${palette}-${color}`)
+        const { width, size, data } = pixels(Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
+        const light = (x, y) => [0.2126, 0.7152, 0.0722].reduce((sum, part, i) => { const v = data[(y * width + x) * size + i] / 255; return sum + part * (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4) }, 0.05)
+        seen[palette] = Object.fromEntries(Object.entries(points).filter(([, at]) => at.length).map(([part, at]) => [part, +Math.min(...at.map(([x, beside, y]) => { const [a, b] = [light(x, y), light(beside, y)]; return Math.max(a, b) / Math.min(a, b) })).toFixed(2)]))
+      }
+      console.log(`contrast of the bar, ${color} theme`, JSON.stringify(seen))
+      for (const parts of Object.values(seen)) {
+        assert.deepEqual(Object.keys(parts), split ? ['row', 'join', 'note'] : ['row', 'wrapped', 'note'])
+        assert.ok(Object.values(parts).every((x) => x >= 3), `at least 3:1 in every part: ${JSON.stringify(seen)}`)
+      }
+      finish()
+    }
+    if (scenario === 'range-lower') {
+      const other = '.changed-behavior-inline[data-line="13"]', color = process.env.THEME
+      await wait(`!!document.querySelector('${name}') && !!document.querySelector('${other}')`)
+      /** The comment's bar on new 10 and 11, and the changed behavior's: [left, right] of each. */
+      const beside = () => ev(`(() => {
+        const at = (e) => { const x = e.getBoundingClientRect().left; return [x, x + Number(/(\\d+)px (?:0px ){3}inset/.exec(getComputedStyle(e).boxShadow)?.[1] ?? 0)] }
+        const all = [...document.querySelectorAll('${file} .editor.modified .margin .gh-range-edge')], comment = all.filter((e) => e.matches('.gh-range'))
+        const left = at(comment[0])[0]
+        return [comment, all.filter((e) => !e.matches('.gh-range') && at(e)[1] > at(e)[0])].map((on) => on.map((e) => at(e).map((x) => Math.round(x - left))))
+      })()`)
+      await move(other)
+      await shot(`beside-hover-${color}`)
+      assert.deepEqual(await beside(), [[[0, 2], [0, 2]], [[6, 8], [6, 8]]], 'the two bars stand beside each other')
+      await open(13)
+      await shot(`beside-open-${color}`)
+      assert.deepEqual(await beside(), [[[0, 2], [0, 2]], [[6, 9], [6, 9]]])
+      const second = await bars(), [row, text] = await heights()
+      if (split) {
+        // Under new 11, with the old side's bar over the row it does not have.
+        assert.deepEqual(second, { before: { lines: [13], width: [3], note: [0, row + text], x: 0 }, after: { lines: [10, 11], width: [3], note: [0, text], x: 0 } })
+        await open(6)
+        await shot(`lower-${color}`)
+        // Under new 7. Old 9 and 10 are not in its range: no bar beside them.
+        assert.deepEqual(await bars(), { before: { lines: [4, 5, 6, 7, 8], width: [3], note: [2 * row, 2 * row + text], x: 0 }, after: { lines: [4, 5, 6, 7], width: [3], note: [0, text], x: 0 } })
+        await askIt()
+        await shot(`lower-asked-${color}`)
+        await askedUnder('modified', 7)
+      } else assert.equal(second.after.x, 0)
+      finish()
+    }
+    await wait(`!!document.querySelector('${name}')`)
+    await move()
+    assert.deepEqual(await bars(), { before: none, after: none }, 'no bar before it is pointed at')
+    await shot('closed')
+    await move(name)
+    await shot('hover')
+    assert.deepEqual(await bars(), { before: { ...none, lines: [4, 5, 6, 7, 8], width: [2] }, after: { ...none, lines: [4, 5], width: [2] } }, 'a faint bar on both sides')
+    await ev(`document.querySelector('${name}').click()`)
+    await wait(`!!document.querySelector('.behavior-lines[data-line="6"]')`)
+    await move()
+    await sleep(600)
+    await shot('open')
+    const opened = await bars(), [row, text] = await heights()
+    // Split: under old 8, the last of its lines, and over the three empty rows on the right. Unified: under the deleted run, and the new lines after it.
+    assert.deepEqual(opened.before, { lines: [4, 5, 6, 7, 8], width: [3], note: [0, text], x: 0 })
+    assert.deepEqual({ ...opened.after, note: split ? opened.after.note : null }, { lines: [4, 5], width: [3], note: split ? [0, 3 * row + text] : null, x: 0 })
+    await key('Escape', 'Escape')
+    await wait("!document.querySelector('.behavior-lines')")
+    await sleep(350)
+    assert.deepEqual(await bars(), { before: none, after: none }, 'closed, the bars are gone')
+    // A question about it takes its place, below the last line too.
+    await ev(`document.querySelector('${name}').click()`)
+    await wait("!!document.querySelector('.behavior-lines [aria-expanded]')")
+    await askIt()
+    await shot('asked')
+    // Unified, the card of a deleted line stands before the deleted run, as for every question.
+    if (split) await askedUnder('original', 8)
+    // A range that is not in the hunk is left out: the description opens as before, without a bar on that side.
+    await ev("document.querySelectorAll('.changed-behavior-row')[1].click()")
+    await wait(`!!document.querySelector('.behavior-lines[data-line="13"]')`)
+    await sleep(700)
+    await shot('one')
+    const one = await bars()
+    assert.deepEqual(one, { before: { lines: [13], width: [3], note: [0, text], x: 0 }, after: none })
+    finish()
+  }
   // Unified: the note stands behind a deleted run that is higher than the screen, far from its line. However it is opened, it is on screen.
   if (scenario === 'long-delete') {
     const file = '[aria-label="src/cart.ts"]', note = '.behavior-lines[data-line="6"]', name = '.changed-behavior-inline[data-line="6"]', count = `${file} .behavior-count`
