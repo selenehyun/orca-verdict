@@ -16565,7 +16565,6 @@ if (process.argv[5] === 'gh') {
         }
       })()`)
       console.error('selection question after reload', JSON.stringify({ point, ...state }))
-      await shot('selection-question-reopen-failed')
       throw error
     }
     assert.ok(await ev(`document.querySelector('.ac-question:not([hidden])').textContent.includes(${JSON.stringify(question)})`))
