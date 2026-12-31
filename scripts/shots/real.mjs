@@ -1120,31 +1120,33 @@ if (process.argv[5] === 'toast-decisions') {
       resolve(sliding ? ${cards}[1].getBoundingClientRect().top : null)
     }))`)
     const resume = () => ev(`${animations}.forEach(animation => animation.play()); true`)
+    const still = (quietFor = 0) => ev(`new Promise(done => {
+      const pane = document.querySelector('main.diff')
+      let last, same = 0, changedAt = 0
+      const frame = (now) => {
+        const position = [pane.scrollTop, pane.scrollHeight, pane.clientHeight].join(':')
+        if (position === last) same++
+        else {
+          last = position
+          same = 0
+          changedAt = now
+        }
+        if (same >= 3 && now - changedAt >= ${quietFor}) done(true)
+        else requestAnimationFrame(frame)
+      }
+      requestAnimationFrame(frame)
+    })`)
     const wheels = async (state, ...ys) => {
       for (const wheelY of ys) for (const deltaY of [-40, 40]) {
-        await ev(`new Promise(done => {
-          const pane = document.querySelector('main.diff')
-          const position = () => [pane.scrollTop, pane.scrollHeight, pane.clientHeight].join(':')
-          let last = position(), same = 0
-          const frame = () => {
-            const now = position()
-            same = now === last ? same + 1 : 0
-            last = now
-            if (same === 3) return done(true)
-            requestAnimationFrame(frame)
-          }
-          requestAnimationFrame(frame)
-        })`)
-        // Layout can still change between the CDP calls. Sample before this wheel's handlers run.
-        await ev(`window.__toastWheel = new Promise(done => {
-          window.addEventListener('wheel', e => {
-            if (!e.isTrusted) return
-            const pane = document.querySelector('main.diff'), before = pane.scrollTop
-            requestAnimationFrame(() => done(pane.scrollTop - before))
-          }, { capture: true, once: true, passive: true })
-        }); true`)
+        await still()
+        // Layout can still change between the CDP calls: the start is read as this wheel arrives, before its handlers run.
+        await ev(`window.__wheelFrom = undefined; window.addEventListener('wheel', () => {
+          window.__wheelFrom = document.querySelector('main.diff').scrollTop
+        }, { capture: true, once: true }); true`)
         await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y: wheelY, deltaX: 0, deltaY })
-        assert.equal(await ev('window.__toastWheel'), deltaY, `the wheel over the ${state} stack scrolls the code`)
+        // Native scrolling can start after the forwarded scroll. Require a quiet interval after the last change.
+        await still(120)
+        assert.equal(await ev("document.querySelector('main.diff').scrollTop - window.__wheelFrom"), deltaY, `the wheel over the ${state} stack scrolls the code`)
       }
     }
     await wheels('folded', y)
