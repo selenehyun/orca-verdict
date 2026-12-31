@@ -5,8 +5,8 @@ import { randomUUID } from 'node:crypto'
 import type { PrFilter, PrFilterChange, PrResult, PluginRequests, PrTerm } from 'orca'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { SUGGESTION_MAX, SUGGESTION_WIDTH, suggestionFits, suggestionLook, type PrSuggestion } from './pr-suggestions'
-import { usageLimit } from './usage-limit'
-import { runnerOf } from './agent-session'
+import { isUsageLimit } from './usage-limit'
+import { runnerOf, withFallback } from './agent-session'
 import { CodexProcess } from './agents'
 import { cliArgs, CliProcess } from './director'
 import { cliProblem, EXPLAIN_MODEL } from './explainer'
@@ -151,18 +151,38 @@ export function changesOf(answer: unknown, filters: PrFilter[], newId = () => `o
   return applied(filters, out) && out
 }
 
-/** One question to the person's agent, in a process of its own without shell or file tools. */
-async function askAgent(orca: OrcaWorkerApi, prompt: string, signal: AbortSignal, suggestions = false): Promise<unknown> {
-  const chosen = await runnerOf(orca, 'explain', undefined, undefined, { respectLimit: suggestions })
-  if (suggestions) { const limit = usageLimit(chosen.agent); if (limit) throw new Error(limit) }
-  // No review names an agent here, so `auto` is Claude, or Codex on a computer without it. A runner or a Claude path the person
-  // set stays, also one that does not work: its error is how they learn of it.
+type Runner = Awaited<ReturnType<typeof runnerOf>>
+
+async function askAgent(orca: OrcaWorkerApi, prompt: string, signal: AbortSignal, suggestions = false, turn = askOnce): Promise<unknown> {
+  const deadline = performance.now() + ASK_MS
+  const cancelled = () => signal.aborted || performance.now() >= deadline
+  const chosen = await runnerOf(orca, 'explain', undefined, undefined, { respectLimit: true })
   const path = await orca.settings.get('directorCliPath').catch(() => undefined)
-  const { agent, model, effort, cli, missing } = chosen.cli || (typeof path === 'string' && path.trim()) ? chosen :
-    await runnerOf(orca, 'explain', 'codex', undefined, { respectLimit: suggestions })
+  // Keep the ordinary CLI discovery fallback and the original manual error if neither CLI exists.
+  const preferred = chosen.cli || isUsageLimit(chosen.missing) || (typeof path === 'string' && path.trim()) ? chosen :
+    await runnerOf(orca, 'explain', 'codex', undefined, { respectLimit: true })
+  const call = async (run: Runner & { cli: string }): Promise<{ answer?: unknown; error?: string }> => {
+    signal.throwIfAborted()
+    const remaining = deadline - performance.now()
+    if (remaining <= 0) return { error: coded('live.timeout', { s: ASK_MS / 1000 }) }
+    try {
+      return { answer: await turn(run, prompt, signal, suggestions, remaining) }
+    } catch (error) {
+      return { error: error instanceof Error ? error.message : String(error) }
+    }
+  }
+  const primary = preferred.cli ? await call({ ...preferred, cli: preferred.cli }) :
+    { error: suggestions || isUsageLimit(preferred.missing) ? preferred.missing : chosen.missing }
+  const result = await withFallback(orca, substitute =>
+    runnerOf(orca, 'explain', undefined, undefined, { respectLimit: true, substitute }), preferred.agent, primary, call, cancelled)
+  if (result.error) throw new Error(result.error)
+  return result.answer
+}
+
+/** One question to the person's agent, in a process of its own without shell or file tools. */
+async function askOnce({ agent, model, effort, cli }: Runner & { cli: string }, prompt: string, signal: AbortSignal, suggestions: boolean, remaining: number): Promise<unknown> {
   const system = suggestions ? SUGGEST_SYSTEM : SYSTEM
   const schema = suggestions ? SUGGEST_ANSWER : ANSWER
-  if (!cli) throw new Error(suggestions ? missing : chosen.missing)
   signal.throwIfAborted()
   const process = agent === 'codex' ? new CodexProcess([cli], { system, schema, model: model || undefined, effort })
     : new CliProcess([cli], cliArgs(model || EXPLAIN_MODEL, effort, { title: '', findings: [] }, { system, schema }), () => {})
@@ -171,7 +191,7 @@ async function askAgent(orca: OrcaWorkerApi, prompt: string, signal: AbortSignal
   signal.addEventListener('abort', stop)
   try {
     return await new Promise((resolve, reject) => {
-      late = setTimeout(() => reject(new Error(coded('live.timeout', { s: ASK_MS / 1000 }))), ASK_MS)
+      late = setTimeout(() => reject(new Error(coded('live.timeout', { s: ASK_MS / 1000 }))), remaining)
       process.send(prompt, ({ raw, error }) => error ? reject(new Error(cliProblem(error, cli))) : resolve(raw))
     })
   } finally {
@@ -225,7 +245,9 @@ Return five short suggestions of different kinds, with a sentence and its matchi
 Mix supported kinds: recently merged or closed PRs, review state, failed checks, PRs I opened, dates, and sorting.
 The facts describe loaded rows only. A merged or closed filter may add PRs the person has not loaded.
 Do not repeat saved filters or orders or suggest changing a setting to its current value.
-Only use {label} for the local exact label; put it in both the sentence and the label term.
+Check the terms in the person's saved filters, even the ones that are off. Choose five different operations, one per sentence, avoiding filters and sorts already available there. With no drafts, suggest a different condition; if drafts are already excluded, do not suggest excluding them again.
+Write short requests a person would type. Keep the action clear and stay within the placeholder width. Korean examples: “변경 요청된 PR만”, “오래된 순으로”, “최근 7일 머지된 PR”. English examples: “Show failed checks”, “Sort by oldest”, “PRs merged this week”. Omit redundant words only when the request remains clear.
+Only use {label} for the local exact label; put it in both the sentence and the label term. Call it a label in the sentence (for example “{label} 라벨만” or “With label {label}”).
 Suggest adding filters and adding or editing orders only. Use @me or accounts from the saved filters. Do not guess labels or accounts.
 Return fewer examples if necessary.
 `
@@ -237,7 +259,7 @@ const SUGGEST_ANSWER = {
   } } }
 }
 
-function validateSuggestions(raw: unknown, filters: PrFilter[], orders: ReturnType<typeof savedOrders>, lang: ReturnType<typeof resolveLocale>) {
+function validateSuggestions(raw: unknown, filters: PrFilter[], orders: ReturnType<typeof savedOrders>, lang: ReturnType<typeof resolveLocale>, drop: (reason: string) => void) {
   const suggestions = (raw as { suggestions?: unknown } | null)?.suggestions
   if (!Array.isArray(suggestions)) throw new Error(coded('prs.askUnusable'))
   const terms = filters.flatMap(filter => filter.terms)
@@ -246,37 +268,61 @@ function validateSuggestions(raw: unknown, filters: PrFilter[], orders: ReturnTy
   const out: PrSuggestion[] = []
   for (const candidate of suggestions.slice(0, 5)) {
     try {
-      if (typeof candidate?.sentence !== 'string' || candidate.sentence.length > SUGGESTION_MAX || candidate?.answer?.refusal) continue
+      if (candidate?.answer?.refusal) { drop('refused'); continue }
+      if (typeof candidate?.sentence !== 'string' || candidate.sentence.length > SUGGESTION_MAX) { drop('sentence'); continue }
       const sentence = line(candidate.sentence, SUGGESTION_MAX)
       const templateText = sentence.replaceAll('{label}', '')
-      if (!sentence || /[{}]/.test(templateText) || !suggestionFits(templateText, lang)) continue
+      if (!sentence || /[{}]/.test(templateText)) { drop('sentence'); continue }
+      if (!suggestionFits(templateText, lang)) { drop('width'); continue }
       const rawAnswer = JSON.stringify(candidate.answer)
-      if (rawAnswer.length > 3000) continue
+      if (rawAnswer.length > 3000) { drop('answer'); continue }
       const answer = JSON.parse(rawAnswer, (_, value: unknown) => {
         if (typeof value === 'string' && /[{}]/.test(value.replaceAll('{label}', ''))) throw new Error('Unknown placeholder')
         return value
       })
       if (!Array.isArray(answer.changes) || answer.changes.some((step: { do?: string }) => step?.do !== 'add') ||
-        (answer.order && !['add', 'change', 'none'].includes(answer.order.do))) continue
+        (answer.order && !['add', 'change', 'none'].includes(answer.order.do))) { drop('operation'); continue }
       const { changes, order } = checkedAnswer(answer, filters, orders)
       const added = changes.flatMap(({ filter }) => filter ? [filter] : [])
       const addedTerms = added.flatMap(filter => filter.terms)
       const usesLabel = addedTerms.some(term => term.field === 'label' && term.values.includes('{label}'))
-      if (sentence.includes('{label}') !== usesLabel || rawAnswer.includes('{label}') !== usesLabel) continue
+      if (sentence.includes('{label}') !== usesLabel || rawAnswer.includes('{label}') !== usesLabel) { drop('label'); continue }
       if (addedTerms.some(term => term.values.some(value => term.field === 'label' ? !knownLabels.has(value) :
-        value.includes('{label}') || (PEOPLE.includes(term.field) && !people.has(value.toLowerCase()))))) continue
-      if (out.some(example => example.sentence === sentence)) continue
+        value.includes('{label}') || (PEOPLE.includes(term.field) && !people.has(value.toLowerCase()))))) { drop('unknown value'); continue }
+      if (out.some(example => example.sentence === sentence)) { drop('duplicate'); continue }
       out.push({ sentence, filters: added.map(({ group, terms }) => ({ group, terms })),
         ...(order?.order && { order: { ...(answer.order.do === 'change' && { id: order.id }), name: order.order.name, sort: order.order.sort } }) })
-    } catch { /* A bad example does not hide the usable ones. */ }
+    } catch { drop('answer') }
   }
   return out
 }
 
-export function askRequests(orca: OrcaWorkerApi, io = {
-  gh: githubCom(ghExec(undefined, 25_000)),
-  ask: (prompt: string, signal: AbortSignal, suggestions?: boolean) => askAgent(orca, prompt, signal, suggestions)
-}) {
+export function askRequests(orca: OrcaWorkerApi, io: {
+  gh: ReturnType<typeof githubCom>
+  ask?: (prompt: string, signal: AbortSignal, suggestions?: boolean) => Promise<unknown>
+  turn?: typeof askOnce
+} = { gh: githubCom(ghExec(undefined, 25_000)) }) {
+  const ask = io.ask ?? ((prompt, signal, suggestions) => askAgent(orca, prompt, signal, suggestions, io.turn))
+  orca.panels.handle('prs.hintStep', async ({ wait }, { signal }) => {
+    signal.throwIfAborted()
+    return new Promise<true>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        signal.removeEventListener('abort', stop)
+        resolve(true)
+      }, [180, 240, 360, 480, 3000].includes(wait) ? wait : 240)
+      const stop = () => {
+        clearTimeout(timer)
+        reject(signal.reason)
+      }
+      signal.addEventListener('abort', stop, { once: true })
+    })
+  })
+  orca.panels.handle('prs.hintRejected', input => {
+    const counts = Object.fromEntries((['label', 'width', 'duplicate', 'limit', 'order', 'unchanged'] as const)
+      .map(reason => [reason, input?.[reason]] as const).filter(([, count]) => Number.isInteger(count) && count! > 0 && count! <= 5))
+    if (Object.keys(counts).length) orca.log(`filter examples hidden: ${JSON.stringify(counts)}`)
+    return null
+  })
   orca.panels.handle('prs.suggest', async (input, { signal }) => {
     const started = Date.now()
     let outcome = 'refused'
@@ -290,8 +336,10 @@ export function askRequests(orca: OrcaWorkerApi, io = {
         bot: facts?.bot === true, frequentLabel: facts?.frequentLabel === true
       }), filters, orders.made, orders.selected, LANGUAGE_NAME[lang]) +
         `\nThe placeholder budget is ${SUGGESTION_WIDTH[lang]} px at 14 px Geist: Latin lowercase about 7–8 px, CJK about ${suggestionLook(lang)} px, and W about 12.5 px. Leave room for the local label.`
-      const answer = await io.ask(prompt, signal, true)
-      const suggestions = validateSuggestions(answer, filters, orders, lang)
+      const answer = await ask(prompt, signal, true)
+      const rejected = new Map<string, number>()
+      const suggestions = validateSuggestions(answer, filters, orders, lang, reason => rejected.set(reason, (rejected.get(reason) ?? 0) + 1))
+      if (rejected.size) orca.log(`filter examples rejected: ${JSON.stringify(Object.fromEntries(rejected))}`)
       outcome = suggestions.length ? `${suggestions.length} examples` : 'no usable examples'
       return suggestions.length ? suggestions : null
     } catch (error) {
@@ -309,7 +357,7 @@ export function askRequests(orca: OrcaWorkerApi, io = {
       const filters = Array.isArray(input.filters) ? savedFilters(input.filters) : []
       const orders = savedOrders({ made: input.orders, selected: input.selectedOrder })
       if (!text || text.length > MOST_ASKED) throw new Error(coded('prs.askUnusable'))
-      const answer = await io.ask(promptOf(text, filters, orders.made, orders.selected, LANGUAGE_NAME[locale()]), signal)
+      const answer = await ask(promptOf(text, filters, orders.made, orders.selected, LANGUAGE_NAME[locale()]), signal)
       const refusal = line((answer as { refusal?: unknown } | null | undefined)?.refusal, 400)
       if (refusal) return { ok: true, value: { refusal } }
       const { changes, order } = checkedAnswer(answer, filters, orders)
