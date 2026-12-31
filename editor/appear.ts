@@ -68,7 +68,7 @@ export function glide(box: HTMLElement, selector: string, nameOf: (row: HTMLElem
   for (const [name, { el, at }] of was) if (seen(at)) (old.set(name, look(el)), pictures.set(name, picture(box, el)))
   return () => {
     let last: Animation | undefined
-    const play = (el: Element, from: Keyframe, to: Keyframe = {}, timing = SLIDE) => (last = el.animate([from, to], { ...timing, id: 'glide' }))
+    const play = (el: Element, from: Keyframe, to: Keyframe = {}, timing: KeyframeAnimationOptions = SLIDE) => (last = el.animate([from, to], { ...timing, id: 'glide' }))
     // A list may keep its rows: they start again from where they were.
     for (const { el } of was.values()) for (const a of el.isConnected ? el.getAnimations() : []) if (a.id === 'glide') a.cancel()
     const now = read(), from = runs(now, was), to = runs(was, now)
@@ -106,10 +106,12 @@ export function glide(box: HTMLElement, selector: string, nameOf: (row: HTMLElem
         ? `translate(${target.x - at.x}px, ${target.y - at.y}px) scale(0.9)`
         : `translateY(${-to.get(name)!}px)`
       const exit = { opacity: 0, transform, transformOrigin: 'top left' }
-      play(el, { opacity }, exit, intoFold ? { duration: 240, easing: 'ease-in-out' } : SLIDE).onfinish = () => {
+      const motion = play(el, { opacity }, exit, { ...(intoFold ? { duration: 240, easing: 'ease-in-out' } : SLIDE), fill: 'forwards' })
+      const remove = () => {
         whole.remove()
         if (out.get(name)?.el === el) out.delete(name)
       }
+      void motion.finished.then(remove, remove)
     }
     return last
   }

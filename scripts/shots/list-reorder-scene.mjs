@@ -60,7 +60,7 @@ export async function scene({ ev, cdp, key, sleep }, order) {
     }
     await ev(`${moves}.forEach(a => a.finish())`)
     await wait(`!${moves}.length`)
-    assert.equal(await ev("!!document.querySelector('.panel > [inert][aria-hidden=true]')"), false)
+    await wait("!document.querySelector('.panel > [inert][aria-hidden=true]')")
   } finally {
     await ev('Element.prototype.animate = window.__glideAnimate; delete window.__glideAnimate')
   }
