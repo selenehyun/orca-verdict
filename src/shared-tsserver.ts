@@ -13,6 +13,7 @@ import { lockedPackageVersion, uniqueYarnPackageVersion } from './libraries'
 import { committedProject } from './symbol-project.mjs'
 
 const WAIT = 10_000
+const PANEL_IDLE = 5 * 60_000
 const PREFIX = 'file:///__tsd__/root/'
 const reasons = new Set(['NOT_READY', 'PACKAGES_DIFFER', 'MEMORY_LIMIT', 'STOPPED', 'CANCELLED'])
 type Position = { line: number; character: number }
@@ -23,10 +24,12 @@ class ServerError extends Error {}
 
 function rpc(socket: Socket) {
   let id = 0
+  let closed = false
   let input = ''
   const pending = new Map<string, { done(result: unknown): void; fail(error: Error): void }>()
   socket.on('error', () => socket.destroy())
   socket.on('close', () => {
+    closed = true
     for (const call of pending.values()) call.fail(new ServerError('STOPPED'))
   })
   socket.setEncoding('utf8').on('data', (chunk) => {
@@ -49,6 +52,7 @@ function rpc(socket: Socket) {
     ask<T>(method: string, params: object, signal: AbortSignal): Promise<T> {
       return new Promise((resolve, reject) => {
         signal.throwIfAborted()
+        if (closed) throw new ServerError('STOPPED')
         const key = String(++id)
         const clean = () => {
           pending.delete(key)
@@ -269,12 +273,16 @@ export function sharedTypeScript(life: AbortSignal, log: (text: string) => void,
   }
 
   type View = { id: Promise<{ viewId: string; packagesDiffer: boolean }>; commit: string }
-  type Panel = { stop: AbortController; conn: ReturnType<typeof client>; views: Map<string, View> }
+  type Panel = {
+    stop: AbortController; conn: ReturnType<typeof client>; views: Map<string, View>
+    requests: number; idleAt: number; idle?: ReturnType<typeof setTimeout>
+  }
   const panels = new Map<string, Panel>()
   const close = (panel: string) => {
     const p = panels.get(panel)
     if (!p) return
     panels.delete(panel)
+    clearTimeout(p.idle)
     p.stop.abort()
     void p.conn.then((socket) => socket.close(), () => {})
   }
@@ -298,123 +306,163 @@ export function sharedTypeScript(life: AbortSignal, log: (text: string) => void,
         return
       }
       const { sha, gitRoot, gitAlternate, disk } = source
-      let p = panels.get(panel)
-      let view: View | undefined
-      let viewKey: string | undefined
       const timeout = AbortSignal.timeout(30_000)
-      try {
+      const attempt = async (retry: boolean): Promise<SymbolAnswer | undefined> => {
+        let p = panels.get(panel)
+        let view: View | undefined
+        let viewKey: string | undefined
+        let retryView = false
+        const hold = (current: Panel) => {
+          clearTimeout(current.idle)
+          current.requests++
+        }
         if (loaded && !p) return
-        const { project, forget } = await projectOf(source, spot.path, stop)
-        const config = project?.config
-        const checkInstallation = async () => {
-          if (project?.unchanged && !(await project.unchanged().catch(() => false))) {
-            forget()
-            throw new ServerError('PROJECT_SCOPE')
-          }
-        }
-        await checkInstallation()
-        viewKey = JSON.stringify([key, source.key, allowPackagesDiffer, project?.installation && config, project?.installation])
-        stop.throwIfAborted()
-        p = panels.get(panel)
-        if (loaded && !p) return
-        if (!p) {
-          const shutdown = new AbortController()
-          const conn = client(shutdown.signal)
-          p = { stop: shutdown, conn, views: new Map() }
-          panels.set(panel, p)
-          const forget = () => { if (panels.get(panel)?.conn === conn) panels.delete(panel) }
-          void conn.then((socket) => socket.onClose(forget), forget)
-        }
-        const signal = AbortSignal.any([stop, p.stop.signal, timeout])
-        const conn = await p.conn
-        signal.throwIfAborted()
-        view = p.views.get(viewKey)
-        if (!view) {
-          if (loaded) return
-          const views = p.views
-          const openingKey = viewKey
-          const opening = AbortSignal.any([p.stop.signal, timeout])
-          const id = run(gitRoot, ['rev-parse', '--absolute-git-dir'], [0], opening).then(async (dir) => {
-            const opened = await conn.ask<{ viewId: string; packagesDiffer: boolean }>('openView', { gitDir: dir.trim(), commit: sha, checkout: disk, allowPackagesDiffer, ...(gitAlternate ? { alternate: gitAlternate } : {}) }, opening)
-            if (!opened.viewId) throw new ServerError('PROTOCOL')
-            return opened
-          })
-          view = { id, commit: key }
-          views.set(viewKey, view)
-          void id.catch(() => { if (views.get(openingKey)?.id === id) views.delete(openingKey) })
-          if (views.size > 2) {
-            const oldest = views.keys().next().value!
-            const past = views.get(oldest)!
-            views.delete(oldest)
-            void past.id.then(({ viewId }) => conn.ask('closeView', { viewId }, opening)).catch(() => {})
-          }
-        }
-        const position = { line: spot.line - 1, character: spot.col - 1 }
-        const { viewId, packagesDiffer } = await view.id
-        if (packagesDiffer && !allowPackagesDiffer) throw new ServerError('PACKAGES_DIFFER')
-        const params = { viewId, path: spot.path, position, ...(config ? { config } : {}) }
-        const definitions = () => conn.ask<Location[] | null>('definition', params, signal)
-        const confirmed = async <T>(answer: T) => {
-          await checkInstallation()
-          return answer
-        }
-        const notice = async (targets?: Location[] | null): Promise<{ packagesDiffer?: SymbolPackageNotice }> => {
-          if (!packagesDiffer) return {}
-          const choices = targets === undefined ? await definitions().catch(() => null) : targets
-          const directories = new Set((choices ?? []).map((at) => {
-            const uri = 'uri' in at ? at.uri : at.targetUri
-            const path = uri.startsWith(PREFIX) ? decodeURIComponent(uri.slice(PREFIX.length)) : ''
-            return /^(.*(?:^|\/)node_modules\/((?:@[^/]+\/)?[^/]+))\//.exec(path)?.[1]
-          }))
-          const [directory] = directories
-          if (directories.size === 1 && directory && isTreePath(directory)) {
-            const name = directory.split('node_modules/').at(-1)!
-            const [lock, yarn] = await source.read(['package-lock.json', 'yarn.lock'], signal).catch(() => [])
-            const expected = lock ? lockedPackageVersion(lock, directory, name) : yarn ? uniqueYarnPackageVersion(yarn, name) : undefined
-            if (expected) {
-              const installed = await conn.ask<{ name: string; version: string }>('packageVersion', {
-                ...params, path: directory + '/package.json'
-              }, signal).catch(() => undefined)
-              if (installed?.name === name && /^\d+\.\d+\.\d+(?:-[\w.-]+)?$/.test(installed.version) && installed.version !== expected)
-                return { packagesDiffer: { name, expected, installed: installed.version } }
+        if (p) hold(p)
+        try {
+          const preparing = AbortSignal.any(p ? [stop, p.stop.signal, life, timeout] : [stop, life, timeout])
+          const { project, forget } = await projectOf(source, spot.path, preparing)
+          const config = project?.config
+          const checkInstallation = async () => {
+            if (project?.unchanged && !(await project.unchanged().catch(() => false))) {
+              forget()
+              throw new ServerError('PROJECT_SCOPE')
             }
           }
-          return { packagesDiffer: true }
+          await checkInstallation()
+          viewKey = JSON.stringify([key, source.key, allowPackagesDiffer, project?.installation && config, project?.installation])
+          preparing.throwIfAborted()
+          if (p && panels.get(panel) !== p) {
+            retryView = true
+            throw new ServerError('STOPPED')
+          }
+          if (!p) {
+            p = panels.get(panel)
+            if (!p) {
+              const shutdown = new AbortController()
+              const conn = client(shutdown.signal)
+              const current: Panel = { stop: shutdown, conn, views: new Map(), requests: 0, idleAt: 0 }
+              panels.set(panel, current)
+              p = current
+              const forget = () => {
+                clearTimeout(current.idle)
+                if (panels.get(panel) === current) panels.delete(panel)
+              }
+              void conn.then((socket) => socket.onClose(forget), forget)
+            }
+            hold(p)
+          }
+          const signal = AbortSignal.any([stop, p.stop.signal, timeout])
+          const conn = await p.conn
+          retryView = true
+          signal.throwIfAborted()
+          view = p.views.get(viewKey)
+          if (!view) {
+            if (loaded) return
+            const views = p.views
+            const openingKey = viewKey
+            const opening = AbortSignal.any([p.stop.signal, timeout])
+            const id = run(gitRoot, ['rev-parse', '--absolute-git-dir'], [0], opening).then(async (dir) => {
+              const opened = await conn.ask<{ viewId: string; packagesDiffer: boolean }>('openView', { gitDir: dir.trim(), commit: sha, checkout: disk, allowPackagesDiffer, ...(gitAlternate ? { alternate: gitAlternate } : {}) }, opening)
+              if (!opened.viewId) throw new ServerError('PROTOCOL')
+              return opened
+            })
+            view = { id, commit: key }
+            views.set(viewKey, view)
+            void id.catch(() => { if (views.get(openingKey)?.id === id) views.delete(openingKey) })
+            if (views.size > 2) {
+              const oldest = views.keys().next().value!
+              const past = views.get(oldest)!
+              views.delete(oldest)
+              void past.id.then(({ viewId }) => conn.ask('closeView', { viewId }, opening)).catch(() => {})
+            }
+          }
+          const position = { line: spot.line - 1, character: spot.col - 1 }
+          const { viewId, packagesDiffer } = await view.id
+          if (packagesDiffer && !allowPackagesDiffer) throw new ServerError('PACKAGES_DIFFER')
+          const params = { viewId, path: spot.path, position, ...(config ? { config } : {}) }
+          const definitions = () => conn.ask<Location[] | null>('definition', params, signal)
+          const confirmed = async <T>(answer: T) => {
+            await checkInstallation()
+            // A reply can stay valid after its socket closes.
+            stop.throwIfAborted()
+            p?.stop.signal.throwIfAborted()
+            return answer
+          }
+          const notice = async (targets?: Location[] | null): Promise<{ packagesDiffer?: SymbolPackageNotice }> => {
+            if (!packagesDiffer) return {}
+            const choices = targets === undefined ? await definitions().catch(() => null) : targets
+            const directories = new Set((choices ?? []).map((at) => {
+              const uri = 'uri' in at ? at.uri : at.targetUri
+              const path = uri.startsWith(PREFIX) ? decodeURIComponent(uri.slice(PREFIX.length)) : ''
+              return /^(.*(?:^|\/)node_modules\/((?:@[^/]+\/)?[^/]+))\//.exec(path)?.[1]
+            }))
+            const [directory] = directories
+            if (directories.size === 1 && directory && isTreePath(directory)) {
+              const name = directory.split('node_modules/').at(-1)!
+              const [lock, yarn] = await source.read(['package-lock.json', 'yarn.lock'], signal).catch(() => [])
+              const expected = lock ? lockedPackageVersion(lock, directory, name) : yarn ? uniqueYarnPackageVersion(yarn, name) : undefined
+              if (expected) {
+                const installed = await conn.ask<{ name: string; version: string }>('packageVersion', {
+                  ...params, path: directory + '/package.json'
+                }, signal).catch(() => undefined)
+                if (installed?.name === name && /^\d+\.\d+\.\d+(?:-[\w.-]+)?$/.test(installed.version) && installed.version !== expected)
+                  return { packagesDiffer: { name, expected, installed: installed.version } }
+              }
+            }
+            return { packagesDiffer: true }
+          }
+          if (want === 'type') return await confirmed({ ...hoverAnswer(await conn.ask('hover', params, signal), spot.word, !!config), ...await notice() })
+          const locations = await definitions() ?? []
+          const warning = await notice(locations)
+          if (!locations.length) return await confirmed({ state: 'none', ...warning })
+          const targets = locations.map(location)
+          const paths = [...new Set(targets.filter((at) => !at.library).map((at) => at.path))]
+          if (targets.length && !paths.length) return await confirmed(targets[0]?.library ? { state: 'library', name: targets[0].library, ...warning } : { state: 'none', ...warning })
+          const texts = new Map<string, string[]>()
+          for (let i = 0; i < paths.length; i += 32) {
+            const batch = paths.slice(i, i + 32)
+            const read = await source.read(batch, signal)
+            batch.forEach((file, j) => texts.set(file, read[j]?.split(/\r?\n/) ?? []))
+          }
+          const rows = new Map<string, SymbolPlace>()
+          let self = false
+          for (const { path, range: { start, end }, library } of targets) {
+            if (library) continue
+            const text = texts.get(path)?.[start.line] ?? ''
+            const name = text.slice(start.character, start.line === end.line ? end.character : undefined) || spot.word
+            const place = { path, line: start.line + 1, col: start.character + 1, name, text: text.trim().slice(0, 200) }
+            rows.set(JSON.stringify([path, place.line, place.col]), place)
+            self ||= path === spot.path && position.line === start.line && position.character >= start.character && (end.line > start.line || position.character < end.character)
+          }
+          const places = [...rows.values()]
+          return await confirmed({ state: 'found', places, ...warning, ...(self ? { self: true } : {}) })
+        } catch (error) {
+          if (stop.aborted) return { state: 'cancelled' }
+          if (p?.stop.signal.aborted) return release.enabled() ? { state: 'cancelled' } : undefined
+          if (error instanceof ServerOff) return
+          if (error instanceof ServerError && error.message === 'CANCELLED') return { state: 'cancelled' }
+          if (error instanceof ServerError && error.message === 'STOPPED') {
+            if (viewKey && p?.views.get(viewKey) === view) p?.views.delete(viewKey)
+            if (retry && retryView && !loaded && !timeout.aborted) throw error
+          }
+          log(error instanceof ServerError ? error.message : timeout.aborted ? 'TIMEOUT' : 'UNAVAILABLE')
+          return
+        } finally {
+          if (p) {
+            if (!loaded) p.idleAt = Date.now() + PANEL_IDLE
+            if (--p.requests === 0 && p.idleAt && panels.get(panel) === p) {
+              p.idle = setTimeout(() => {
+                if (panels.get(panel) === p) close(panel)
+              }, Math.max(0, p.idleAt - Date.now()))
+              void (p.idle as unknown as { unref?: () => void }).unref?.()
+            }
+          }
         }
-        if (want === 'type') return await confirmed({ ...hoverAnswer(await conn.ask('hover', params, signal), spot.word, !!config), ...await notice() })
-        const locations = await definitions() ?? []
-        const warning = await notice(locations)
-        if (!locations.length) return await confirmed({ state: 'none', ...warning })
-        const targets = locations.map(location)
-        const paths = [...new Set(targets.filter((at) => !at.library).map((at) => at.path))]
-        if (targets.length && !paths.length) return await confirmed(targets[0]?.library ? { state: 'library', name: targets[0].library, ...warning } : { state: 'none', ...warning })
-        const texts = new Map<string, string[]>()
-        for (let i = 0; i < paths.length; i += 32) {
-          const batch = paths.slice(i, i + 32)
-          const read = await source.read(batch, signal)
-          batch.forEach((file, j) => texts.set(file, read[j]?.split(/\r?\n/) ?? []))
-        }
-        const rows = new Map<string, SymbolPlace>()
-        let self = false
-        for (const { path, range: { start, end }, library } of targets) {
-          if (library) continue
-          const text = texts.get(path)?.[start.line] ?? ''
-          const name = text.slice(start.character, start.line === end.line ? end.character : undefined) || spot.word
-          const place = { path, line: start.line + 1, col: start.character + 1, name, text: text.trim().slice(0, 200) }
-          rows.set(JSON.stringify([path, place.line, place.col]), place)
-          self ||= path === spot.path && position.line === start.line && position.character >= start.character && (end.line > start.line || position.character < end.character)
-        }
-        const places = [...rows.values()]
-        return await confirmed({ state: 'found', places, ...warning, ...(self ? { self: true } : {}) })
-      } catch (error) {
-        if (stop.aborted || p?.stop.signal.aborted) return { state: 'cancelled' }
-        if (error instanceof ServerOff) return
-        if (error instanceof ServerError && error.message === 'CANCELLED') return { state: 'cancelled' }
-        if (error instanceof ServerError && error.message === 'STOPPED') {
-          if (viewKey && p?.views.get(viewKey) === view) p?.views.delete(viewKey)
-        }
-        log(error instanceof ServerError ? error.message : timeout.aborted ? 'TIMEOUT' : 'UNAVAILABLE')
-        return
+      }
+      try { return await attempt(true) }
+      catch (error) {
+        if (!(error instanceof ServerError) || error.message !== 'STOPPED') throw error
+        return attempt(false)
       }
     }
   }

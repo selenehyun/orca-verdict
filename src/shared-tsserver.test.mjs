@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { setImmediate } from 'node:timers/promises'
 import { symbolWorker } from '../scripts/shots/symbol-worker.mjs'
+import { sharedTypeScript } from './shared-tsserver.ts'
 import { symbolRequests } from './symbols.ts'
 
 test('a review uses committed TS and JS over the shared socket and recovers with the existing worker', {
@@ -26,6 +27,9 @@ test('a review uses committed TS and JS over the shared socket and recovers with
   const opened = []
   const fallback = []
   let reason
+  let stopped = 0
+  let holdHover
+  let disconnectOnHover = false
   let references = 0
   let alias = false
   let changeInstall
@@ -33,6 +37,9 @@ test('a review uses committed TS and JS over the shared socket and recovers with
   const server = createServer((socket) => {
     sockets.add(socket)
     socket.on('close', () => sockets.delete(socket))
+    socket.on('error', (error) => {
+      if (error.code !== 'EPIPE' && error.code !== 'ECONNRESET') throw error
+    })
     let buffer = ''
     socket.setEncoding('utf8').on('data', (chunk) => {
       buffer += chunk
@@ -53,8 +60,16 @@ test('a review uses committed TS and JS over the shared socket and recovers with
           changeInstall()
           changeInstall = undefined
         }
-        const reply = reason && method === 'hover' ? { error: { code: -32001, data: { reason } } } : { result }
-        socket.write(JSON.stringify({ jsonrpc: '2.0', id, ...reply }) + '\n')
+        if (method === 'hover' && disconnectOnHover) {
+          disconnectOnHover = false
+          socket.destroy()
+          return
+        }
+        const reply = method === 'hover' && (reason || stopped) ? { error: { code: -32001, data: { reason: reason ?? 'STOPPED' } } } : { result }
+        if (method === 'hover' && stopped) stopped--
+        const send = () => socket.write(JSON.stringify({ jsonrpc: '2.0', id, ...reply }) + '\n')
+        if (method === 'hover' && holdHover) holdHover(send)
+        else send()
       }
     })
   })
@@ -83,8 +98,8 @@ test('a review uses committed TS and JS over the shared socket and recovers with
   t.after(() => worker.dispose())
   await enable(worker)
   let id = 0
-  const ask = (want, path, panel = 'one', resume) => worker.find({
-    id: String(++id), want, resume, where: { ref: worker.before, files: ['use.js'] },
+  const ask = (want, path, panel = 'one', resume, loaded) => worker.find({
+    id: String(++id), want, resume, loaded, where: { ref: worker.before, files: ['use.js'] },
     spot: { path, line: 1, col: path.endsWith('.js') ? 1 : 10, word: 'label' }
   }, panel)
   assert.deepEqual((await ask('type', 'main.ts')).answer, { state: 'type', signature: 'function label(): "committed"', docs: 'A label.' })
@@ -104,10 +119,122 @@ test('a review uses committed TS and JS over the shared socket and recovers with
   worker.close('one')
   await closed
   assert.equal(sockets.size, 1)
-  for (reason of ['PACKAGES_DIFFER', 'NOT_READY', 'MEMORY_LIMIT', 'STOPPED']) {
+  for (reason of ['PACKAGES_DIFFER', 'NOT_READY', 'MEMORY_LIMIT']) {
     assert.deepEqual((await ask('type', 'main.ts', 'two')).answer, { state: 'type', signature: 'function label(): number', docs: '' })
   }
   reason = undefined
+  const sharedType = { state: 'type', signature: '(alias) label(): "committed"\nimport label', docs: 'A label.' }
+  stopped = 1
+  assert.deepEqual((await ask('type', 'main.ts', 'two')).answer, sharedType)
+  stopped = 2
+  assert.deepEqual((await ask('type', 'main.ts', 'two')).answer, { state: 'type', signature: 'function label(): number', docs: '' })
+  assert.equal(stopped, 0)
+  disconnectOnHover = true
+  assert.deepEqual((await ask('type', 'main.ts', 'two')).answer, sharedType)
+  const secondPanelSocket = viewSockets.at(-1)
+
+  await t.test('idle panels release their connection after the last answer', async (t) => {
+    t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() })
+    try {
+      const idle = 300_000
+      assert.deepEqual((await ask('type', 'main.ts', 'idle')).answer, sharedType)
+      const old = viewSockets.at(-1)
+      t.mock.timers.tick(idle - 1)
+      const held = Promise.withResolvers()
+      holdHover = (send) => { holdHover = undefined; held.resolve(send) }
+      const running = ask('type', 'main.ts', 'idle')
+      const send = await held.promise
+      t.mock.timers.tick(idle + 1)
+      send()
+      assert.deepEqual((await running).answer, sharedType)
+
+      t.mock.timers.tick(idle - 1)
+      assert.deepEqual((await ask('type', 'main.ts', 'other')).answer, sharedType)
+      const other = viewSockets.at(-1)
+      assert.equal((await ask('definition', 'main.ts', 'idle', undefined, true)).answer.state, 'found')
+      const ending = once(old, 'close')
+      t.mock.timers.tick(1)
+      const before = opened.length
+      const pair = [ask('type', 'main.ts', 'idle'), ask('type', 'main.ts', 'idle')]
+      assert.deepEqual((await Promise.all(pair)).map(({ answer }) => answer), [sharedType, sharedType])
+      await ending
+      assert.equal(opened.length, before + 1)
+      assert.equal(other.destroyed, false)
+
+      const late = Promise.withResolvers()
+      holdHover = (send) => { holdHover = undefined; late.resolve(send) }
+      const outdated = ask('type', 'main.ts', 'idle')
+      const sendLate = await late.promise
+      worker.close('idle')
+      sendLate()
+      assert.equal((await outdated).answer.state, 'cancelled')
+      assert.deepEqual((await ask('type', 'main.ts', 'idle')).answer, sharedType)
+      worker.close('idle')
+      t.mock.timers.tick(1)
+      assert.deepEqual((await ask('type', 'main.ts', 'idle')).answer, sharedType)
+      const replacement = viewSockets.at(-1)
+      t.mock.timers.tick(idle - 1)
+      assert.equal(replacement.destroyed, false)
+      worker.close('idle')
+      worker.close('other')
+    } finally {
+      holdHover = undefined
+      t.mock.timers.reset()
+    }
+  })
+
+  const checkoutSource = {
+    key: worker.before, sha: worker.before, gitRoot: opened[0].checkout, disk: opened[0].checkout,
+    tree: async () => ['tsconfig.json', 'main.ts'],
+    read: async (paths) => paths.map((path) => path === 'tsconfig.json' ? '{"files":["main.ts"]}' : 'function label() { return 1 }\n')
+  }
+  const direct = (t, enabled = () => true) => {
+    const life = new AbortController()
+    t.after(() => life.abort())
+    const service = sharedTypeScript(life.signal, () => {}, {
+      enabled,
+      choose: async () => ({ home, path: join(home, 'bin', 'shared-tsserver') }),
+      connect: async (_choice, _stop, open) => open(() => {})
+    })
+    const spot = { path: 'main.ts', line: 1, col: 10, word: 'label' }
+    return { service, find: (source, want = 'definition') => service.find('direct', source.key, source, want, spot, life.signal) }
+  }
+  await t.test('a definition reply survives the socket closing before its line is read', async (t) => {
+    const { service, find } = direct(t)
+    const reading = Promise.withResolvers()
+    const resume = Promise.withResolvers()
+    const source = { ...checkoutSource, read: async (paths) => {
+      if (paths.includes('main.ts')) { reading.resolve(); await resume.promise }
+      return checkoutSource.read(paths)
+    } }
+    const answer = find(source)
+    await reading.promise
+    viewSockets.at(-1).end()
+    while (service.loaded('direct', source.key)) await setImmediate()
+    resume.resolve()
+    assert.deepEqual(await answer, { state: 'found', self: true, places: [
+      { path: 'main.ts', line: 1, col: 10, name: 'label', text: 'function label() { return 1 }' }
+    ] })
+  })
+  await t.test('disabling the server during project selection lets the existing engine answer', async (t) => {
+    let enabled = true
+    const { service, find } = direct(t, () => enabled)
+    assert.deepEqual(await find(checkoutSource, 'type'), sharedType)
+    const selecting = Promise.withResolvers()
+    const resume = Promise.withResolvers()
+    const source = { ...checkoutSource, tree: async () => {
+      selecting.resolve()
+      await resume.promise
+      return checkoutSource.tree()
+    } }
+    const answer = find(source)
+    await selecting.promise
+    service.disable()
+    enabled = false
+    resume.resolve()
+    assert.equal(await answer, undefined)
+  })
+
   const nested = symbolWorker({
     'tsconfig.json': '{"files":["base.ts"]}', 'base.ts': 'export const label = 0\n',
     'pkg/tsconfig.json': '{"extends":"fixture-preset"}', 'pkg/nested.ts': 'export const label = 1\n'
@@ -153,7 +280,7 @@ test('a review uses committed TS and JS over the shared socket and recovers with
   assert.equal(opened.length, viewCount + 3)
   assert.deepEqual((await nest('pkg/nested.ts')).answer, shared)
   assert.equal(opened.length, viewCount + 4)
-  const left = once(viewSockets[1], 'close')
+  const left = once(secondPanelSocket, 'close')
   await worker.server('off')
   await left
   assert.deepEqual((await ask('type', 'main.ts', 'two')).answer, { state: 'type', signature: 'function label(): number', docs: '' })
