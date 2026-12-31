@@ -7,6 +7,7 @@ import { commentTime, type GhComment, type GhThread, threadState } from '../src/
 import { textTag } from '../src/format'
 import { nameOf } from '../src/merge'
 import { t, text as textOf } from '../src/i18n'
+import { prepareCardOpen } from './appear'
 import { Cut, markEntry, wideId } from './conversation'
 import { active, askBoxes, avatarEl, busy, cards, checkCheckout, checkoutFailure, choose, desk, detailsState, draftOf, editComment, focusAnchor, focusKey, fullTime, ghMark, hasCheckout, host, hover, keepFolded, lineLabel, load, loadSource, markdown, markdownSummary, nowAt, openResolved, picked, placementOf, r, remote, replyTurn, reveal, showBox, stateLabel, takesMore, threadContext, threads, write } from './github'
 import { FoldArrow, Icon } from './icons'
@@ -146,6 +147,8 @@ function Thread({ x, tab }: { x: GhThread; tab?: Tab }) {
   </>
   const unfold = (head: HTMLElement) => {
     const focused = document.activeElement === head
+    const box = folded && !tab && head.closest<HTMLElement>('.gh-thread')
+    const motion = box && prepareCardOpen(box)
     if (folded) (openResolved.add(x.id), void checkCheckout())
     else {
       openResolved.delete(x.id)
@@ -153,7 +156,9 @@ function Thread({ x, tab }: { x: GhThread; tab?: Tab }) {
       if (top !== undefined) host.keepZonePosition(() => document.getElementById(`ght-${x.id}`), top)
     }
     host.render()
-    if (focused) document.getElementById(`ght-${x.id}`)?.querySelector<HTMLButtonElement>('.gh-disclosure')?.focus({ preventScroll: true })
+    const thread = document.getElementById(`ght-${x.id}`)
+    if (focused) thread?.querySelector<HTMLButtonElement>('.gh-disclosure')?.focus({ preventScroll: true })
+    if (thread && motion) motion(thread)
   }
   const unresolve = x.viewerCanUnresolve && x.isResolved && !readOnly && (
     <BusyBtn needs="pr" className="btn sm" busy={busy === 'unresolve'} disabled={!!busy} data-write="" onClick={(e) => {

@@ -264,3 +264,69 @@ export function coverFade(from: HTMLElement, into: HTMLElement) {
     void out.finished.then(finish, finish)
   }
 }
+
+let endCard: (() => void) | undefined
+export const endCardMotion = () => endCard?.()
+
+/** Open into the card's final place while the visible code follows its lower edge. */
+export function prepareCardOpen(chip: HTMLElement, title?: Element | null) {
+  if (still()) return
+  const host = chip.closest<HTMLElement>('.host'), track = host?.parentElement
+  const view = host?.closest('.diff')?.getBoundingClientRect()
+  if (!host || !track || !view) return
+  endCardMotion()
+  const before = chip.getBoundingClientRect(), at = host.getBoundingClientRect()
+  const start = title?.getBoundingClientRect()
+  if (before.top < view.top || before.bottom >= Math.min(at.bottom, view.bottom)) return
+  const copy = hiddenCopy(host)
+  return (card: HTMLElement, title?: HTMLElement | null) => {
+    if (!host.contains(card)) return
+    const end = host.getBoundingClientRect(), after = card.getBoundingClientRect()
+    const to = title?.getBoundingClientRect()
+    const edgeAt = before.bottom
+    const distance = after.bottom - edgeAt
+    if (distance < 1 || Math.abs(after.top - before.top) > 8 || Math.abs(end.width - at.width) > 1 || after.top < view.top || edgeAt >= Math.min(end.bottom, view.bottom)) return
+    const layer = document.createElement('div'), shade = document.createElement('div'), edge = document.createElement('div')
+    layer.className = 'card-motion-copy'
+    layer.inert = true
+    layer.setAttribute('aria-hidden', 'true')
+    Object.assign(layer.style, {
+      position: 'fixed', inset: '0', contain: 'layout paint',
+      clipPath: `inset(${Math.max(view.top, end.top)}px 0 ${innerHeight - Math.min(view.bottom, end.bottom)}px 0)`,
+      pointerEvents: 'none', zIndex: '2',
+    })
+    Object.assign(copy.style, {
+      position: 'fixed', inset: 'auto', top: `${at.top}px`, left: `${at.left}px`, width: `${at.width}px`, height: `${at.height}px`,
+      clipPath: `inset(${before.bottom - at.top}px 0 0)`,
+    })
+    Object.assign(shade.style, {
+      position: 'fixed', left: `${end.left}px`, top: `${edgeAt}px`, width: `${end.width}px`,
+      bottom: '0', background: 'var(--orca-background)',
+    })
+    Object.assign(edge.style, {
+      position: 'fixed', left: `${after.left - end.left}px`, top: '-1px', width: `${after.width}px`,
+      height: '1px', background: 'var(--orca-border)',
+    })
+    // Cover the real layout visually while its controls remain pressable.
+    shade.append(edge)
+    layer.append(shade, copy)
+    track.append(layer)
+    const timing = { duration: 150, easing: 'ease' }
+    const slide = [{ translate: '0 0' }, { translate: `0 ${distance}px` }]
+    const animations = [copy.animate(slide, timing), shade.animate(slide, timing)]
+    if (title && start && to) {
+      const dx = start.left - to.left, dy = start.top - to.top
+      if (Math.abs(dx) <= 64 && Math.abs(dy) <= 24) animations.push(title.animate([{ translate: `${dx}px ${dy}px` }, {}], timing))
+    }
+    const finish = () => {
+      if (endCard !== finish) return
+      off()
+      endCard = undefined
+      for (const animation of animations) animation.cancel()
+      layer.remove()
+    }
+    const off = endsEarly(finish)
+    endCard = finish
+    void animations[0]!.finished.then(finish, finish)
+  }
+}
