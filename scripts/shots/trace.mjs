@@ -242,7 +242,9 @@ function page() {
       } else messageDeadline = undefined
       const next = [...timers.values()].reduce((a, b) => ((all || !b.long) && b.at < (a?.at ?? Infinity) ? b : a), undefined)
       const paints = frames.size ? Math.max(painted + FRAME, asked + 1) : Infinity, draws = paints < (next?.at ?? Infinity)
-      const at = Math.max(clock, draws ? paints : next?.at ?? Infinity)
+      const due = Math.max(clock, draws ? paints : next?.at ?? Infinity), until = limit()
+      // Repeated frame additions need not round like a scene's wait to the same boundary.
+      const at = Math.abs(due - until) < 1e-6 ? Math.max(clock, until) : due
       if (busy || !fresh && (at >= shown + FRAME || at > limit())) {
         await frame()
         if (!drew) await frame() // a scroll that a timer started shows a frame later
