@@ -10407,10 +10407,11 @@ if (process.argv[5] === 'finding-answers') {
   }
   const file = JSON.parse(await ev('window.__text'))
   const f = file.findings.find((f) => f.id === 'post-not-idempotent')
-  const at = new Date(Date.now() - 20000).toISOString()
+  const now = await ev('Date.now()')
+  const at = new Date(now - 20_000).toISOString()
   const question = { id: 'retry', agent: true, kind: 'question', text: '문제가 생기는 경로', at }
   const requests = [
-    { ...question, id: 'old', kind: 'trace', error: 'text: Too big: expected string to have <=4096 characters', at: new Date(Date.now() - 30000).toISOString() },
+    { ...question, id: 'old', kind: 'trace', error: 'text: Too big: expected string to have <=4096 characters', at: new Date(now - 30_000).toISOString() },
     question,
     { ...question, id: 'why', text: '왜 문제인지' },
     { ...question, id: 'more', kind: 'more', text: '어떻게 고치는지' },
@@ -10447,7 +10448,7 @@ if (process.argv[5] === 'finding-answers') {
   f.explain.steps.push({ id: 'fix-step', kind: 'code', ...place, note: '재시도해도 같은 멱등성 키를 사용합니다.' },
     { id: 'path-step', kind: 'trace', hops: [{ ...place, symbol: 'post' }, { ...place, symbol: 'fetch' }, { ...place, symbol: 'retry' }] },
     { id: 'new-step', kind: 'trace', hops: [{ ...place, symbol: 'send' }, { ...place, symbol: 'timeout' }] })
-  const answeredAt = new Date().toISOString()
+  const answeredAt = await ev('new Date().toISOString()')
   for (const q of requests) q.answeredAt = answeredAt
   requests[3].stepIds = ['fix-step']
   requests[4].stepIds = ['missing-step']
@@ -10577,7 +10578,7 @@ if (process.argv[5] === 'finding-answers') {
     // J with an answer in the same moment: both are said, the focus stays, and the status outlives the redraws.
     await said()
     await ev("document.activeElement.blur(); window.__status = document.querySelector('body > .question-status')")
-    f.thread.push({ id: 'second-answer', from: 'agent', at: new Date().toISOString(), text: '한 번 더 확인했습니다.' })
+    f.thread.push({ id: 'second-answer', from: 'agent', at: await ev('new Date().toISOString()'), text: '한 번 더 확인했습니다.' })
     await ev(`window.__replace(${JSON.stringify(JSON.stringify(file))}); 0`)
     await key('j', 'KeyJ')
     await sleep(600)
@@ -20275,7 +20276,7 @@ async function noteSubmission(check, stale) {
   if (!parsed.ok) throw new Error(parsed.errors.join('\n'))
   const review = stale === 'refused' ? { ...parsed.review, repo: { ...parsed.review.repo, mergeBase: '1'.repeat(40), headSha: '2'.repeat(40) } } : parsed.review
   const note = { id: 'held-note', file: 'src/api/retry.ts', line: 1, text: 'Keep the first line of the retry options', at: '2026-12-17T10:00:00Z' }
-  const key = `sent:${JSON.stringify(['/ws/sample', `/Users/me/work/sample/.orca/reviews/sample${REVIEW_EXT}`])}@${Date.now().toString(36)}-note`
+  const key = `sent:${JSON.stringify(['/ws/sample', `/Users/me/work/sample/.orca/reviews/sample${REVIEW_EXT}`])}@${await ev('Date.now().toString(36)')}-note`
   const copy = { of: review, at: note.at, send: 'second-send', last: 'first-send', status: 'submitted', was: [], sent: [], notes: [[], [note]], notesTag: textTag(diffSource(review)) }
   const seed = { 'cursor.tutorial': 'done', [key]: [key + '.p0-note'], [key + '.p0-note']: JSON.stringify(copy) }
   const opened = JSON.stringify({ ...review, sends: ['first-send'] })
