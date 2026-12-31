@@ -556,7 +556,7 @@ export function bindKeys() {
     } else if (e.key === 'Escape' && kind === 'none' && !typing && (leaveCard() || closeHistory())) { /* as Esc in it does */
     } else if (e.key === 'Escape') {
       if (kind === 'none' && !selected.size) {
-        const asking = document.querySelector<HTMLButtonElement>('.changed-behavior-box.asking [aria-expanded]')
+        const asking = document.querySelector<HTMLButtonElement>('.behavior-lines.asking [aria-expanded]')
         if (typing) return
         if (asking) asking.click()
         else if (!closeBehavior()) {

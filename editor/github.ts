@@ -2537,10 +2537,10 @@ function zones(file: ReviewFile, split: boolean) {
   // A card without lines sits under the file's header (looseAsks).
   const mine = cards().filter((x) => x.path === file.path && !x.thread && x.anchor)
   // Above the threads of its line, a note and then its card in the same place.
-  for (const p of host.behaviors()) if (p.open && p.path === file.path && !mine.some((a) => a.behavior && noteId({ ...a, text: a.behavior }) === behaviorId(p))) place({ line: p.line, side: p.side === 'old' ? 'LEFT' : 'RIGHT' }, behaviorNote(p))
-  for (const p of host.behaviors()) if (!p.open && p.path === file.path && hasBehaviorRow(p)) {
+  for (const open of [true, false]) for (const p of host.behaviors()) {
+    if (p.open !== open || p.path !== file.path || !(open ? !mine.some((a) => a.behavior && noteId({ ...a, text: a.behavior }) === behaviorId(p)) : hasBehaviorRow(p))) continue
     const afterDeleted = !split && p.side === 'old' && fileStatus(file) !== 'deleted'
-    place({ line: p.line, side: p.side === 'old' ? 'LEFT' : 'RIGHT' }, behaviorRow(p, afterDeleted), afterDeleted)
+    place({ line: p.line, side: p.side === 'old' ? 'LEFT' : 'RIGHT' }, open ? behaviorNote(p, split, afterDeleted) : behaviorRow(p, afterDeleted), afterDeleted)
   }
   for (const a of mine) if (a.behavior) place(a.anchor!, askedCard(a))
   for (const x of active() ? threads.filter((y) => y.path === file.path) : []) {

@@ -148,6 +148,8 @@ test('split: under lines that wrap on one side only, the card and its twin start
   assert.deepEqual([3, 4, 5].map((n) => twin(one, 'new', n, { old3: 60 })), [[3, 100, 40], [3, 100, 20], [undefined, 0, 0]])
   // A second card in the change counts from the first one, where the sides are level.
   assert.deepEqual(splitTwins(change, [{ side: 'new', line: 4, px: 100 }, { side: 'old', line: 3, px: 50 }], (side, n) => side + n === 'old3' ? 60 : 20), [{ line: 4, px: 100, pad: 0 }, { line: 3, px: 90, pad: 0 }])
+  // One that goes first of its row gets the difference, whichever side it is on.
+  assert.deepEqual(splitTwins(change, [{ side: 'new', line: 3, px: 100 }, { side: 'old', line: 3, px: 20, first: true }], (side, n) => side + n === 'new3' ? 60 : 20), [{ line: 3, px: 100, pad: 0 }, { line: 3, px: 20, pad: 40 }])
 })
 
 test('focus view: unfolded lines are found again by their old number after a refresh', () => {
