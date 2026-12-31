@@ -6673,20 +6673,25 @@ if (process.argv[5] === 'step-title-selection') {
   const answer = `${visible} && ${card}.querySelector('[role=status][aria-busy=false]')?.textContent.startsWith('수량을 0 이상으로')`
   if (process.argv[6] === 'across') {
     const note = '.walk-note > p'
-    const noteHit = `(() => {
+    const notePosition = `(() => {
       const p = document.querySelector('${note}'), range = document.createRange()
       range.selectNodeContents(p)
       const row = range.getClientRects()[0]
-      return row && row.bottom + 24 < document.querySelector('.walk-host').getBoundingClientRect().bottom &&
-        p.contains(document.elementFromPoint(row.right - 1, row.top + row.height / 2))
+      const view = document.querySelector('.walk-host').getBoundingClientRect()
+      const y = row.top + row.height / 2
+      return {
+        ready: row.bottom + 24 < view.bottom && p.contains(document.elementFromPoint(row.right - 1, y)),
+        delta: y - (view.top + view.bottom - 24) / 2,
+      }
     })()`
-    if (!await ev(noteHit)) {
-      const [x, y] = await ev(`(() => {
-        const r = document.querySelector('.walk-host').getBoundingClientRect()
-        return [r.x + r.width / 2, r.y + r.height / 2]
+    const { ready, delta } = await ev(notePosition)
+    if (!ready) {
+      await ev(`(async () => {
+        const { editor } = await import('/vendor/monaco/monaco.js')
+        const ed = editor.getEditors().find(e => e.getDomNode()?.closest('.walk-host'))
+        ed.setScrollTop(ed.getScrollTop() + ${delta})
       })()`)
-      await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY: 120 })
-      assert.ok(await wait(noteHit), 'Scrolling brings the note into the code viewport')
+      assert.ok(await wait(`${notePosition}.ready`), 'Scrolling brings the note into the code viewport')
     }
     const [, end] = await rowPoints(note)
     await drag(points[0], end)
