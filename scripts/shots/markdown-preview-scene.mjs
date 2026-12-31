@@ -81,7 +81,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
         window.__replace(JSON.stringify(r))
       })()`)
       await wait(`${track}.getBoundingClientRect().height > 3500`)
-      await ev(`${diff}.scrollTop = 900`)
+      await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 800, y: 600, deltaX: 0, deltaY: 900 })
       await wait(`${diff}.scrollTop === 900`)
       await hold()
       await pick('preview')

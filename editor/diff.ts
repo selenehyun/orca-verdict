@@ -528,7 +528,7 @@ const switchFileView = (path: string, view: FileView, all?: boolean) => keepRead
   if (all) {
     if (view === 'preview') previewBatch = { first: path, tail: Promise.resolve() }
     try { render() } finally { previewBatch = undefined }
-    if (!keptCode && !s.preview?.holding) keepDiffPosition(() => s.section.isConnected ? inBody ? s.section : s.head : undefined, top, () =>
+    if (!inBody || (!keptCode && !s.preview?.holding)) keepDiffPosition(() => s.section.isConnected ? inBody ? s.section : s.head : undefined, top, () =>
       s.section.isConnected && [...sections.values()].some((file) => file.preview?.pending &&
         !!(s.section.compareDocumentPosition(file.section) & Node.DOCUMENT_POSITION_PRECEDING)))
     return
