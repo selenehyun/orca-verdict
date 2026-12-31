@@ -3720,12 +3720,6 @@ if (process.argv[5] === 'guide-card') {
   await tap('.review-order-step:nth-child(3)')
   await wait(`${file} === 'Quote.tsx'`)
   assert.equal(await ev(card), true, 'changing steps keeps the card')
-  await key('j', 'KeyJ')
-  await wait(`${file} !== 'Quote.tsx' && !!(${file})`)
-  assert.equal(await ev(card), true, 'J keeps the card')
-  await key('k', 'KeyK')
-  await wait(`${file} === 'Quote.tsx'`)
-  assert.equal(await ev(card), true, 'K keeps the card')
   // The line can be visible during the jump, while the next click would land somewhere else.
   const hitLine = `(() => {
     const pane = document.querySelector('.diff')
@@ -3737,6 +3731,13 @@ if (process.argv[5] === 'guide-card') {
       return [el, r.left + Math.min(16, r.width / 2), r.top + r.height / 2]
     }).find(([el, x, y]) => el.contains(document.elementFromPoint(x, y)))?.slice(1)
   })()`
+  await key('j', 'KeyJ')
+  await wait(`${file} !== 'Quote.tsx' && !!(${file})`)
+  await wait(`!(${hitLine})`)
+  assert.equal(await ev(card), true, 'J keeps the card')
+  await key('k', 'KeyK')
+  await wait(`${file} === 'Quote.tsx'`)
+  assert.equal(await ev(card), true, 'K keeps the card')
   let line
   for (let i = 0; i < 100 && !line; i++) {
     line = await ev(hitLine)
