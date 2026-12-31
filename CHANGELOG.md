@@ -7,6 +7,7 @@
 - Before and after images now start with only the images that changed; press **All** for the others, in their usual order: the changed ones no longer come first there. **Open wide** goes on to the next file’s images, through the whole pull request.
 - Fixed the guide going back a step when you press the button that asks about a file. It now goes on after you ask.
 - Fixed the question box opening out of view when you press `?` after scrolling down a long finding card. The first `1`, `2`, `3` or `Enter` there now asks, instead of only bringing the box back.
+- Fixed the tooltip that opens as you press Tab closing by itself when the review was drawn again under a mouse that didn’t move.
 
 ## 0.18.2
 

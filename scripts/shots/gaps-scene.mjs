@@ -1208,11 +1208,13 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
     }, { once: true, capture: true })
     const handle = s.querySelector('[data-anchor="gap.${path}.${k}.${which}"]')
     const bar = () => Number(handle.ariaValueNow)
+    let turns = 0
+    window.addEventListener('wheel', () => turns++, { passive: true, capture: true })
     const look = () => {
       if (window.__frames !== frames) return
-      const at = window.__at
-      setTimeout(() => { // after the paint of this frame, before the pointer moves on
-        if (window.__at !== at) return
+      const at = window.__at, turned = turns
+      setTimeout(() => { // after the paint of this frame, before the pointer moves on or the wheel turns
+        if (window.__at !== at || turns !== turned) return
         const { top: y, bottom } = box.getBoundingClientRect(), head = s.querySelector('.file-head').getBoundingClientRect().bottom, end = d.getBoundingClientRect().bottom
         const row = ${path === file} ? top('modified', '@@ -79,7') : undefined, old = top('original', '@@ -79,7'), last = top('modified', 'close failed'), lastOld = top('original', "Error('close')")
         const seen = y > head && y < end - 60
