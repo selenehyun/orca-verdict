@@ -16520,6 +16520,17 @@ if (process.argv[5] === 'gh') {
     await scrollTo(`${checkout} .name`)
     await until(`!!document.querySelector('${checkout} .gh-top .gh-thread') && !!document.querySelector('${mark}')`)
     await scrollTo(mark)
+    await ev(`(() => {
+      const diff = document.querySelector('main.diff')
+      const trail = window.__selectionReopen = []
+      const scroll = () => [diff.scrollTop, diff.scrollHeight - diff.clientHeight, diff.style.opacity]
+      const hit = (e) => {
+        const target = e.target
+        const dot = target.closest('.selection-mark-dot')
+        trail.push({ event: e.type, point: [e.clientX, e.clientY], target: target.tagName, className: target.getAttribute('class'), mark: dot?.getAttribute('aria-label'), scroll: scroll() })
+      }
+      for (const type of ['pointerdown', 'pointerup', 'click']) addEventListener(type, hit, { capture: true, once: true })
+    })()`)
     // The file comment arrives after reload and moves the saved mark down.
     await until(`(async () => {
       const place = () => {
@@ -16536,8 +16547,27 @@ if (process.argv[5] === 'gh') {
       await new Promise(requestAnimationFrame)
       return place() === at
     })()`)
-    await click(...await rectOf(mark))
-    await until("document.querySelector('.ac-question:not([hidden]) strong')?.textContent === '전체 답변'")
+    const point = await rectOf(mark)
+    try {
+      assert.ok(point, "the reloaded mark has a clickable position")
+      await click(...point)
+      await until("document.querySelector('.ac-question:not([hidden]) strong')?.textContent === '전체 답변'")
+    } catch (error) {
+      const state = await ev(`(() => {
+        const diff = document.querySelector('main.diff')
+        const dot = [...document.querySelectorAll('.selection-mark-dot')].find(el => el.getAttribute('aria-label')?.endsWith(${JSON.stringify(question)}))
+        const answer = document.querySelector('.ac-question')
+        return {
+          events: window.__selectionReopen,
+          scroll: [diff.scrollTop, diff.scrollHeight - diff.clientHeight, diff.style.opacity],
+          mark: dot?.getBoundingClientRect().toJSON(),
+          answer: answer && { hidden: answer.hidden, title: answer.querySelector('strong')?.textContent }
+        }
+      })()`)
+      console.error('selection question after reload', JSON.stringify({ point, ...state }))
+      await shot('selection-question-reopen-failed')
+      throw error
+    }
     assert.ok(await ev(`document.querySelector('.ac-question:not([hidden])').textContent.includes(${JSON.stringify(question)})`))
     assert.ok(await ev(`[...document.querySelectorAll('.ac-question:not([hidden]) button')].some(button => button.textContent.includes('따라가기'))`))
     await shot('selection-question-reopened')
