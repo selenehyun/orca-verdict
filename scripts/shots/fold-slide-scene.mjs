@@ -285,6 +285,19 @@ export async function scene({ ev, cdp, click, key, sleep, OUT }) {
     await frame()
     await clean('let go elsewhere')
     assert.equal(await open(next), false)
+    // Another window takes the release: the page only sees the pointer come back, or that it is left.
+    for (const [what, act] of [
+      ['a pointer that comes back', () => cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 5, y: 5, button: 'none', buttons: 0 })],
+      ['another window', () => ev("dispatchEvent(new Event('blur')); true")]
+    ]) {
+      await press(title(here))
+      await at(36)
+      await mouse('mousePressed', await middle())
+      await act()
+      await frame()
+      await clean(what)
+      await mouse('mouseReleased', [5, 5])
+    }
     // In code all is in its place at once, for a selection or a drag.
     await press(title(here))
     await at(36)
