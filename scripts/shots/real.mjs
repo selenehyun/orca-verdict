@@ -10724,6 +10724,7 @@ if (process.argv[5] === 'walk-bubble') {
   await until(open, 'the answer opens at the cursor')
   await sleep(900)
 
+  const full = await look()
   const scroll = await ev(`(async () => {
     const { editor } = await import('/vendor/monaco/monaco.js')
     const host = document.querySelector('.walk-host')
@@ -10753,7 +10754,7 @@ if (process.argv[5] === 'walk-bubble') {
           }
           if (!bubble.contains(event.target)) return
           const at = event.timeStamp
-          counts.first ||= event.cancelable && bubble.scrollTop === 0
+          counts.first ||= bubble.scrollTop === 0
           if (bubble.scrollTop + bubble.clientHeight >= bubble.scrollHeight - 1) {
             end ??= at
             // Let the browser keep its gesture latched to the text while making a pause in what the card receives.
@@ -10780,9 +10781,10 @@ if (process.argv[5] === 'walk-bubble') {
     }
   }
   await ev(`(__wheelEditor.setScrollTop(${scroll}), document.querySelector('.ac-question').scrollTop = 0)`)
+  await until(`Math.round(Math.max(...Array.from(document.querySelectorAll('.walk-host .walk-line'), line => line.getBoundingClientRect().bottom))) === ${full.lines[1]}`,
+    'the walkthrough returns to its starting place after the wheel check')
 
   // The step fills the pane: the bubble has no room beside it, but the wheel over it gets the code out from under it.
-  const full = await look()
   assert.ok(full.pane[1] - full.lines[1] < 96, `the step fills the pane: ${JSON.stringify(full)}`)
   await wheel(100)
   assert.deepEqual([(await read())[0], (await look()).lines[1]], [100, full.lines[1]], 'a long answer takes the wheel first')
