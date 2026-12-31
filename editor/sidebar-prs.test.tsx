@@ -1387,20 +1387,28 @@ test('a pending example can finish across closing and hiding the list', async ()
       if (new Error().stack?.includes('loadAskHints')) requested = this.signal
     }
   }
-  const toggle = () => (nodes(now(), 'IconButton').find(node => node.props.icon === 'filter')!.props.onPress as () => void)()
+  const presses: Promise<void>[] = []
+  const draw = async (open: boolean) => {
+    presses.push(view.press(funnel))
+    for (let attempt = 0; attempt < 100 && !!view.find(box) !== open; attempt++) await turn()
+    assert.equal(!!view.find(box), open)
+    await turn()
+  }
   try {
-    void view.press(funnel)
+    await draw(true)
     await started.wait
     assert.equal(calls, 1)
     assert.ok(requested)
-    toggle()
-    await turn()
-    toggle()
-    await turn()
+    for (let i = 0; i < 5; i++) {
+      await draw(false)
+      await draw(true)
+    }
+    assert.equal(calls, 1)
     void view.setVisible(false)
     await turn()
     assert.equal(requested.aborted, false)
     reply.open()
+    await Promise.all(presses)
     await view.settled()
     assert.equal(calls, 1)
     mock.timers.enable({ apis: ['setTimeout'] })
@@ -1416,6 +1424,7 @@ test('a pending example can finish across closing and hiding the list', async ()
     assert.equal(view.find(box)?.props.placeholder, 'A')
   } finally {
     reply.open()
+    await Promise.allSettled(presses)
     await view.unmount()
     mock.timers.reset()
     globalThis.AbortController = Controller

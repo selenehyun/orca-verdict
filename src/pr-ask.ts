@@ -162,7 +162,7 @@ async function askAgent(orca: OrcaWorkerApi, prompt: string, signal: AbortSignal
     await runnerOf(orca, 'explain', 'codex', undefined, { respectLimit: suggestions })
   const system = suggestions ? SUGGEST_SYSTEM : SYSTEM
   const schema = suggestions ? SUGGEST_ANSWER : ANSWER
-  if (!cli) throw new Error(missing)
+  if (!cli) throw new Error(suggestions ? missing : chosen.missing)
   signal.throwIfAborted()
   const process = agent === 'codex' ? new CodexProcess([cli], { system, schema, model: model || undefined, effort })
     : new CliProcess([cli], cliArgs(model || EXPLAIN_MODEL, effort, { title: '', findings: [] }, { system, schema }), () => {})

@@ -1,3 +1,5 @@
+import fs from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
 import { chmod, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -7,6 +9,7 @@ import { assert, mockHost, mountWorker, test } from 'orca/testing'
 import { githubCom } from './github'
 import { askRequests, changesOf } from './pr-ask'
 import { applied } from './pr-filters'
+import { text } from './i18n'
 import { visibleSuggestions } from './pr-suggestions'
 import { noteUsageLimit } from './usage-limit'
 import { hostedTest } from './test-jail'
@@ -67,6 +70,27 @@ async function asking(answer: unknown, known: string[] = []) {
   }) }, { host: mockHost({ capabilities: ['settings:own'] }) })
   return { worker, searched, prompts, ask: (text: string) => worker.request('prs.ask', { text, filters }) }
 }
+
+test('an explicit request still names Claude when neither CLI is installed', async () => {
+  const stat = fs.statSync
+  const withoutAgents = mock.method(fs, 'statSync', (...args: Parameters<typeof stat>) => {
+    if (/[\\/](?:claude|codex)(?:\.(?:exe|com))?$/i.test(String(args[0]))) throw new Error('ENOENT')
+    return stat(...args)
+  })
+  syncBuiltinESMExports()
+  try {
+    const host = mockHost({ capabilities: ['settings:own'], settings: { agentRunner: 'auto' } })
+    const worker = await mountWorker({ default: orca => askRequests(orca) }, { host })
+    try {
+      const answer = await worker.request('prs.ask', { text: 'Drop small talk', filters })
+      assert.ok(!answer.ok)
+      assert.match(text(answer.error), /^claude CLI not found\b/)
+    } finally { worker.deactivate() }
+  } finally {
+    withoutAgents.mock.restore()
+    syncBuiltinESMExports()
+  }
+})
 
 test('a checked date order can accompany a filter, and a bad order refuses both', async () => {
   const clock = mock.method(Date, 'now', () => 10_000)
