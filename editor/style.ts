@@ -437,7 +437,7 @@ header.top { position: relative; display: flex; flex-wrap: wrap; align-items: ce
 }
 .top .progress b { color: var(--orca-foreground); }
 .meter { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--orca-border); }
-.meter span { display: block; height: 100%; background: var(--focus); transition: width .3s; }
+.meter span { display: block; height: 100%; background: var(--focus); transform-origin: 0 0; }
 .icon-btn { width: var(--ctl-h); height: var(--ctl-h); flex: none; border-radius: var(--btn-radius); display: inline-grid; place-items: center; color: var(--orca-muted-foreground); transition: color .15s, background-color .15s, opacity .15s; }
 .icon-btn:where(:hover:not(:disabled, [aria-disabled="true"])) { background: var(--ghost-hover); color: var(--orca-accent-foreground); }
 /* Orca's segmented control, small. */

@@ -9,6 +9,7 @@ import { cardLeft, checkCheckout, focusAnchor, focusKey, h, lineLabel, openResol
 import type { MergeMethod, PrStack, StackEntry } from '../src/gh-model'
 import { StackList } from './stack'
 import { FoldArrow, Icon } from './icons'
+import { moveRows } from './panel/panel'
 import { screensEl } from './screens'
 import { commentCard, threadCard, threadStart } from './thread'
 import { drawAnew, drawTogether, dropSlot } from './review-root'
@@ -208,7 +209,7 @@ export function conversationEl(rows: ReturnType<typeof conversationOf>, failed: 
     const focused = !!toggle && toggle === was
     drawAnew(fold!, (
       <div className={`fold${showDone ? ' open' : ''}`}>
-        <Btn className="fold-toggle" aria-expanded={showDone} data-anchor="conversation.resolved" onClick={() => (shownWhole.has(RESOLVED) ? shownWhole.delete(RESOLVED) : shownWhole.add(RESOLVED), o.draw())}><FoldArrow /><span className="n">{label}</span></Btn>
+        <Btn className="fold-toggle" aria-expanded={showDone} data-anchor="conversation.resolved" onClick={() => (moveRows(), shownWhole.has(RESOLVED) ? shownWhole.delete(RESOLVED) : shownWhole.add(RESOLVED), o.draw())}><FoldArrow /><span className="n">{label}</span></Btn>
       </div>
     ))
     if (focused) fold!.querySelector('button')!.focus({ preventScroll: true })
