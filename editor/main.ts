@@ -1771,7 +1771,9 @@ function takePlace(at: number) {
     return
   }
   leaveHeld() // the scroll event may be still to come
-  const read = heldRead() ?? placeRead()
+  // A held line that cannot be put back waits in this frame only: once the read of the comments ended, also by failing, the one on screen is kept.
+  const held = heldRead()
+  const read = held && (topFor(held) !== undefined || !hub.settled() || !codeIn(false)) ? held : placeRead()
   const tall: Record<string, number> = {}
   review?.files.forEach((f, i) => {
     const s = sections.get(f.path)
@@ -1865,7 +1867,7 @@ function putRead(read: Place) {
   keepReadingScroll(() => { diffEl.scrollTop = top })
   return true
 }
-/** What holdPlace holds, for as long as that is the `holdZone`. `top`: the scroll it left. `read`: the line, also the one to save; after a
+/** What holdPlace holds, for as long as that is the `holdZone`. `top`: the scroll it left. `read`: the line, also the one to save (takePlace); after a
  *  return GitHub's comments come after it, and open files and grow cards around it. */
 let placeHeld: { hold: typeof holdZone; top: number; read?: Place } | undefined
 const heldRead = () => holdZone && holdZone === placeHeld?.hold ? placeHeld.read : undefined
@@ -1888,7 +1890,7 @@ function leaveHeld(when?: 'redrawn' | 'kept') {
   const left = !gone(was)
   if (left && topFor(was) !== undefined) return
   if (when === 'redrawn') savePrefs() // nothing may scroll or change size
-  if (left && !(when === 'kept' && hub.settled(false) && codeIn(false))) return
+  if (left && !(when === 'kept' && hub.answered() && codeIn(false))) return
   const spot = diffEl.scrollTop > 0 && topSpot()
   if (!spot) return cancelAnswerJump()
   const { s, line } = spot, no = s.sides.newNos[line - 1]
@@ -1962,7 +1964,9 @@ function drawLine(from?: ReturnType<typeof readFrom>) {
       if (now !== at || diffEl.scrollTop !== now) return // held on screen there
     }
     const by = moved + (from?.grown() ?? 0)
-    if (by) diffEl.scrollTop = at + by
+    if (!by) return
+    diffEl.scrollTop = at + by
+    if (heldRead()) placeHeld!.top = diffEl.scrollTop // our own scroll: a line that cannot be put back yet goes on waiting
   }
 }
 /** For what changes the height of something in the diff outside a redraw: the code being read stays where it is on screen. */

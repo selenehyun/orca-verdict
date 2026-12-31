@@ -254,6 +254,8 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, what }) {
       next()
     })`), 'the diff comes to rest')
     const threads = "[...document.querySelectorAll('.diff .gh-thread')].filter((x) => x.offsetHeight).length"
+    /** The first read of GitHub, which waits for this, fails, and so do the next ones. */
+    const fail = (code) => ev(`window.__handlers['gh.load'] = async () => { throw new Error('\\u2063i18n:gh.err.${code}') }; window.__loadPr(window.__handlers['gh.load']()); 0`)
     const come = async () => { await ev('window.__loadPr()'); await wait(`${threads} >= 2`); await still() }
     const file = (path) => `document.querySelector('.file[aria-label="${path}"]')`
     const folded = (path) => ev(`${file(path)}.classList.contains('collapsed')`)
@@ -297,7 +299,6 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, what }) {
     await to(871)
     const [line, y] = await seen()
     await back()
-    await ev(`window.__handlers['gh.load'] = async () => { throw new Error('\\u2063i18n:gh.err.auth') }; window.__loadPr()`)
     await sleep(500)
     await back()
     await come()
@@ -419,12 +420,13 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, what }) {
     await come()
     same(await lineAt(shown), shownY, `after the tab was hidden: ${shown}`)
     // A long comment was read, the line it is on far above the screen. It is deleted on GitHub while away, or once it is back: the place waits for
-    // the comments, and then a line on screen is the stored one. A failed read says nothing of them: the place still waits.
+    // the comments, and then a line on screen is the stored one. So it is once the read of them failed, but the comment's place is still gone back to
+    // when a later read brings it.
     const long1 = "[...document.querySelectorAll('.diff .gh-thread')].find((x) => x.textContent.includes('Paragraph 0'))"
     const longer = () => ev("window.__gh.threads().find((x) => x.path === 'src/cart.ts' && !x.isResolved).comments[0].body = Array.from({ length: 80 }, (_, i) => 'Paragraph ' + i).join('\\n\\n'); 0")
     const deleted = () => ev("window.__gh.threads().splice(0, 2); 0") // both of src/cart.ts
     await ev(`sessionStorage.setItem('review-document', ${JSON.stringify(text([cart, was.files.find((x) => x.path === 'src/checkout.ts'), long]))})`)
-    for (const when of ['away', 'back', 'failed']) {
+    for (const when of ['away', 'back', 'auth', 'network', 'copy']) {
       await open()
       await longer()
       await come()
@@ -433,12 +435,33 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, what }) {
       await sleep(500)
       const read = await stored()
       assert.ok(read.file === 'src/cart.ts' && read.y < -600, `the comment is read: ${JSON.stringify(read)}`)
+      const commentTop = () => ev(`Math.round(${long1}.getBoundingClientRect().top)`), before = await commentTop()
+      if (when === 'copy') await ev("sessionStorage.setItem('seed', JSON.stringify({ copy: true }))") // the worker's quick copy, without that comment, comes first
       await back()
+      await ev("sessionStorage.removeItem('seed')")
       const waits = async (about) => { await sleep(500); assert.deepEqual(await stored(), read, about) }
       await waits('it waits for the comments')
-      if (when === 'failed') {
-        await ev(`window.__handlers['gh.load'] = async () => { throw new Error('\\u2063i18n:gh.err.auth') }; window.__loadPr()`)
-        await waits('it waits after a failed read')
+      const onScreen = async (about) => {
+        await sleep(1000)
+        const kept = await stored()
+        const [from, to, height] = await ev(`(() => { const x = ${file(kept.file)}.getBoundingClientRect(), y = ${diff}.getBoundingClientRect(); return [x.top - y.top, x.bottom - y.top, y.height] })()`)
+        if ((kept.file === read.file && kept.no === read.no) || to <= 0 || from >= height || kept.y < -100) wrong.push(`${about}, but kept: ${JSON.stringify(kept)}, its file at ${from} to ${to}`)
+      }
+      const again = () => ev("window.__pon['gh.reopened'].forEach((fn) => fn({ owner: 'selenehyun', repo: 'verdict-sandbox', number: 1 }))")
+      if (!['away', 'back'].includes(when)) {
+        await longer()
+        const code = (await seen(long.path))[0].replace(/\d+/g, (n) => +n + 5), at = await lineAt(code) // the failure can cover the first ones
+        await fail(when === 'network' ? when : 'auth')
+        await onScreen(`the comments were not read (${when})`)
+        // As a failed read takes the quick copy's comments away, the code moves.
+        if (when !== 'copy') same(await lineAt(code), at, `the code on screen, as the read fails (${when})`)
+        assert.ok(!(await ev(`!!${long1}`)), 'no comment came')
+        await ev("window.__handlers['gh.load'] = window.__handlers['gh.reload']; 0")
+        if (when !== 'network') await ev("dispatchEvent(new Event('focus'))") // that one is read again by itself, 3 seconds after it failed
+        await wait(`!!${long1}`)
+        await still()
+        same(await commentTop(), before, `the comment that was read, after a failed read (${when})`)
+        await waits('its place is the stored one again')
         continue
       }
       await (when === 'away' ? deleted() : longer())
@@ -448,14 +471,11 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, what }) {
       if (when === 'back') {
         await waits('the comment is there')
         await deleted()
-        await ev("window.__pon['gh.reopened'].forEach((fn) => fn({ owner: 'selenehyun', repo: 'verdict-sandbox', number: 1 }))")
+        await again()
         await wait(`!${long1}`)
         await still()
       }
-      await sleep(1000)
-      const kept = await stored()
-      const [from, to, height] = await ev(`(() => { const x = ${file(kept.file)}.getBoundingClientRect(), y = ${diff}.getBoundingClientRect(); return [x.top - y.top, x.bottom - y.top, y.height] })()`)
-      if ((kept.file === read.file && kept.no === read.no) || to <= 0 || from >= height || kept.y < -100) wrong.push(`the comment was deleted (${when}), but kept: ${JSON.stringify(kept)}, its file at ${from} to ${to}`)
+      await onScreen(`the comment was deleted (${when})`)
     }
     await ev("sessionStorage.removeItem('review-document')")
     await open()
