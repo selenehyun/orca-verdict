@@ -41,7 +41,7 @@ import { clearBehaviorRows, refreshBehaviorWidgets, updateBehaviorPositions, app
 import { type FormKind, KINDS } from '../src/form-spans'
 import { foldAgain, hiddenLines, hiddenMoves, openForm, shownFile, standIns } from './forms'
 import { addLive, askLive, cachedFileText, fixPending, focusCurrent, costKey, keepRemovedAgentQuestions, hasStop, layoutWalk, leaveReview, leaveWalk, delta, pendingAgentRequests, questionOf, dropFailedChecks, gh, listenExplain, live, type Live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, stopKey, stopNow, trailFile, walk, openAnswerWalk, readCitation, walkAtShownStop, walkFinding, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
-import { drawRest, drawSeen, redrawFile, undrawn } from './diff'
+import { drawRest, drawSeen, redrawFile, showInZone, undrawn } from './diff'
 import { gapsOf } from '../src/gaps'
 import { ofEdge, showGaps } from './gaps'
 import { fileViews, previewReview, showFileCode } from './preview'
@@ -805,7 +805,7 @@ export function closeBehavior() {
   const { path, side } = pickedBehavior
   const id = behaviorId(pickedBehavior)
   const active = document.activeElement
-  const returnFocus = !lastOn?.pointer && active?.closest('.changed-behavior-box, .changed-behavior-inline, .behavior-under')
+  const returnFocus = !lastOn?.pointer && active?.closest('.behavior-lines, .changed-behavior-inline, .behavior-under')
   const inline = document.querySelector(`.changed-behavior-inline[data-anchor="${CSS.escape(id)}"]`)
   const inlineShown = inline?.checkVisibility({ visibilityProperty: true }) && !!inline.getBoundingClientRect().width
   pickedBehavior = undefined
@@ -818,7 +818,8 @@ export function closeBehavior() {
   }
   return true
 }
-export function focusBehavior(place: Behavior, toggle = true) {
+/** `inPlace`: from its name on the line, so the code stays where it is read, unless what opens is out of view. */
+export function focusBehavior(place: Behavior, toggle = true, inPlace = false) {
   if (!review) return
   if (sameBehavior(pickedBehavior, place) && !sections.get(place.path)?.host.hidden) {
     if (toggle) closeBehavior()
@@ -826,7 +827,11 @@ export function focusBehavior(place: Behavior, toggle = true) {
   }
   showFile(place.path, true, place)
   announce(place.text, 'finding')
-  revealTarget({ kind: 'lines', path: place.path, side: place.side, line: place.line, endLine: place.line })
+  if (!inPlace) return revealTarget({ kind: 'lines', path: place.path, side: place.side, line: place.line, endLine: place.line })
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    const opened = document.querySelector(`[data-now="${CSS.escape(behaviorId(place))}"]`)
+    if (opened) showInZone(opened)
+  }))
 }
 export function focusFileBehavior(path: string) {
   const places = changedPlaces().filter((p) => p.path === path)
@@ -2585,7 +2590,7 @@ let byPointer = false
 addEventListener('pointerdown', () => void (byPointer = true), true)
 addEventListener('keydown', () => void (byPointer = false), true)
 const DIALOGS = ['[aria-modal="true"]', '.summary', '[role="dialog"]', '[role="menu"]', '.comment-delete']
-const LAYERS = [...DIALOGS, '.ask-more', '.compose', '.gh-edit', '.gh-ask', '.changed-behavior-box', '.card-foot[role="group"]', '.walk']
+const LAYERS = [...DIALOGS, '.ask-more', '.compose', '.gh-edit', '.gh-ask', '.behavior-lines', '.card-foot[role="group"]', '.walk']
 const labelOf = (el: Element) => el.getAttribute('aria-label') ?? (el.textContent || el.closest('label')?.textContent)
 const keptName = (el: HTMLElement) =>
   el.id ? `[id="${CSS.escape(el.id)}"]` : (['anchor', 'question', 'key', 'box', 'change'] as const).filter((k) => el.dataset[k]).map((k) => `[data-${k}="${CSS.escape(el.dataset[k]!)}"]`)[0]

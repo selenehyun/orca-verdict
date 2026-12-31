@@ -1490,13 +1490,13 @@ async function currentBox(assert) {
   const capture = async (name) => writeFileSync(join(OUT, `now-${name}-${process.env.THEME ?? 'dark'}-${process.env.W ?? 1400}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
   const is = async (box, row, why) => {
     const { contrast, ...on } = await outlined(true)
-    assert.deepEqual(on, { boxes: [box], rows: [row] }, why)
-    assert.ok(contrast >= 3, `${box}: contrast ${contrast}`)
+    assert.deepEqual(on, { boxes: box ? [box] : [], rows: [row] }, why)
+    if (box) assert.ok(contrast >= 3, `${box}: contrast ${contrast}`)
   }
   const id = await ev('JSON.parse(window.__text).findings[0].id')
   const decision = () => ev('JSON.parse(window.__ackBuffer()).findings[0].decision?.state')
   const finding = ['card', `row.${id}`]
-  const note = ['changed-behavior-box', 'changed-behavior-row']
+  const note = [undefined, 'changed-behavior-row'] // lines of the diff: never outlined
   const heights = () => ev(`['.card', '.gh-thread'].map((s) => document.querySelector(s)?.offsetHeight)`)
   const press = async (selector) => { await ev(`document.querySelector('${selector}').click()`); await sleep(400) }
   /** The bar's word after going back: to press again only where that does something. */
@@ -1672,7 +1672,7 @@ if (process.argv[5] === 'changed-behavior') {
     await sleep(220)
     assert.equal(await ev('!!window.__behavior'), false)
     assert.equal(await ev(present), false)
-    assert.equal(await ev("!!document.querySelector('.changed-behavior-inline, .changed-behavior-box')"), false)
+    assert.equal(await ev("!!document.querySelector('.changed-behavior-inline, .behavior-lines')"), false)
     if (scenario === 'off') {
       await key('Tab', 'Tab')
       assert.ok(await ev("!!document.activeElement.closest('.ac-start')"), 'the start card is the first stop of Tab')
@@ -2017,7 +2017,7 @@ if (process.argv[5] === 'changed-behavior') {
       finish()
     }
     if (scenario === 'line-end-key') {
-      const note = '.changed-behavior-box[data-line="10"]'
+      const note = '.behavior-lines[data-line="10"]'
       const rowPoint = `(() => {
         const button = document.querySelector('${row}'), r = button?.getBoundingClientRect();
         const x = r?.left + 28, y = r?.top + 8;
@@ -2056,7 +2056,7 @@ if (process.argv[5] === 'changed-behavior') {
         await wait(visible(note))
         await sleep(100)
         assert.equal(await ev(visible(inline)), false, 'opening cannot make the full label fit')
-        const opened = await ev(`document.activeElement === document.querySelector('${note} header button')`)
+        const opened = await ev(`document.activeElement === document.querySelector('${note} .behavior-side > .link')`)
         await key('Escape', 'Escape')
         await wait(`!document.querySelector('${note}')`)
         await sleep(100)
@@ -2076,6 +2076,7 @@ if (process.argv[5] === 'changed-behavior') {
     await sleep(200)
     await shot('closed')
     assert.ok(await ev(`document.querySelector('${target}').getAttribute('aria-label').includes(document.querySelector('${target}').textContent.trim())`))
+    const readAt = await position()
     if (process.env.LOC === 'en') {
       await ev(`document.querySelector('${target}').focus({ preventScroll: true })`)
       await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' })
@@ -2084,18 +2085,19 @@ if (process.argv[5] === 'changed-behavior') {
       const point = await ev(`(() => { const r = document.querySelector('${target}').getBoundingClientRect(); return [r.left + Math.min(r.width / 2, 28), r.top + r.height / 2] })()`)
       await click(...point)
     }
-    await wait(`!!document.querySelector('.changed-behavior-box[data-side="${side}"][data-line="${line}"]')`)
+    await wait(`!!document.querySelector('.behavior-lines[data-side="${side}"][data-line="${line}"]')`)
     assert.equal(await ev(`!!document.querySelector('${row}')`), false)
     await sleep(350)
+    assert.equal(await position(), readAt, 'opened from its name, the code above stays where it is read')
     await shot('opened')
     if (process.env.LOC === 'en') {
       await key('Escape', 'Escape')
-      await wait("!document.querySelector('.changed-behavior-box')")
+      await wait("!document.querySelector('.behavior-lines')")
       await wait("document.activeElement.matches('.behavior-count, .changed-behavior-inline, .behavior-under')")
     }
     if (thin && !deleted) {
       // Go past the file again so a row deferred by closing the note is present when turning the setting off.
-      if (await ev("!!document.querySelector('.changed-behavior-box')")) await key('Escape', 'Escape')
+      if (await ev("!!document.querySelector('.behavior-lines')")) await key('Escape', 'Escape')
       await ev(`${scroller}.scrollTop = 1800`)
       await wait(`!!document.querySelector('${row}')`)
       await ev('window.__behaviorSetting(false)')
@@ -2178,7 +2180,7 @@ if (process.argv[5] === 'changed-behavior') {
     await ev(`document.getElementById('${forcedWrap}').remove(); document.querySelector('main.diff').style.overflowAnchor = ''; document.querySelector('main.diff').scrollTop = 0`)
     await sleep(350)
     await shot('after')
-    const opened = (file, line) => wait(`document.querySelector('${file} .changed-behavior-box')?.dataset.line === '${line}'`)
+    const opened = (file, line) => wait(`document.querySelector('${file} .behavior-lines')?.dataset.line === '${line}'`)
     await press(`${cart} ${count}`)
     await opened(cart, 6)
     await sleep(350)
@@ -2195,7 +2197,7 @@ if (process.argv[5] === 'changed-behavior') {
     await press(`${money} ${count}`)
     await opened(money, 2)
     await press(`${money} ${count}`)
-    await wait(`!document.querySelector('${money} .changed-behavior-box')`)
+    await wait(`!document.querySelector('${money} .behavior-lines')`)
     await ev('window.__behaviorSetting(false)')
     await wait(`!document.querySelector('${count}')`)
     finish()
@@ -2213,28 +2215,39 @@ if (process.argv[5] === 'changed-behavior') {
   assert.equal(await ev("document.querySelector('[data-anchor=\"tab.findings\"]').textContent"), before)
   assert.equal(await ev("document.querySelectorAll('.changed-behavior-row').length"), ['ask-twins', 'column'].includes(scenario) ? 2 : 1)
   if (scenario === 'note') {
-    const note = '.changed-behavior-box'
+    const note = '[role="note"]' // by its role: a box there is found too
     await key('Escape', 'Escape')
     await key('j', 'KeyJ')
     await wait(`!!document.querySelector('${note}')`)
     await sleep(350)
     const shot = async (width) => writeFileSync(join(OUT, `behavior-note-${width}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
     await shot(1200)
-    const rows = () => ev(`[...document.querySelectorAll('${note} .behavior-change')].map((row) =>
-      [row.querySelector('[aria-hidden="true"]').textContent, row.lastElementChild.textContent])`)
+    assert.deepEqual(await ev(`(() => {
+      const note = document.querySelector('${note}'), host = note.closest('.host'), look = getComputedStyle(note)
+      const code = (side) => host.querySelector('.editor.' + side + ' .monaco-scrollable-element').getBoundingClientRect()
+      const at = [...note.querySelectorAll('b')].map((label) => label.parentElement.getBoundingClientRect())
+      return { edges: [look.borderTopWidth, look.borderTopLeftRadius, look.outlineStyle], onOld: Math.round(at[0].left - code('original').left), onNew: Math.round(at[1].left - code('modified').left), oneRow: at[0].top === at[1].top }
+    })()`), { edges: ['0px', '0px', 'none'], onOld: 0, onNew: 0, oneRow: true }, 'no box: Before under the old code, After under the new')
+    const ask = `getComputedStyle(document.querySelector('${note} [aria-expanded]'))`
+    const [hidden, place] = await ev(`[${ask}.opacity, ${ask}.width]`)
+    const [x, y] = await ev(`(() => { const r = document.querySelector('${note}').getBoundingClientRect(); return [r.left + 200, r.top + 10] })()`)
+    await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y })
+    assert.deepEqual([hidden, await ev(`[${ask}.opacity, ${ask}.width]`)], ['0', ['1', place]], 'the question shows under the pointer, in a place kept free')
+    const rows = () => ev(`[...document.querySelectorAll('${note} .behavior-side')].map((row) =>
+      [row.querySelector('[aria-hidden="true"]').textContent, row.querySelector('span').lastChild.textContent])`)
     const expected = [['−', 'TEN 할인 후 금액이 음수가 될 수 있었어요.'], ['+', 'TEN 할인 후 금액은 0 밑으로 내려가지 않아요.']]
     assert.deepEqual(await rows(), expected)
-    assert.equal(await ev(`new Set([...document.querySelectorAll('${note} .behavior-change b')].map((label) =>
+    assert.equal(await ev(`new Set([...document.querySelectorAll('${note} .behavior-side b')].map((label) =>
       label.checkVisibility() && label.textContent.trim()).filter(Boolean)).size`), 2, 'both sides have distinct visible labels')
     const fits = `(() => {
       const note = document.querySelector('${note}')
       const edge = note?.closest('.host')?.querySelector('.editor.modified .monaco-scrollable-element')?.getBoundingClientRect()
       if (!edge) return false
-      const box = note.getBoundingClientRect()
-      return note.dataset.side === 'new' && Math.abs(box.left - edge.left) <= 1 && box.right <= edge.right + 1
-        && [...note.querySelectorAll('.behavior-change')].every((row) => row.scrollWidth <= row.clientWidth)
+      const text = note.querySelector('.after > span').getBoundingClientRect()
+      return note.dataset.side === 'new' && Math.abs(text.left - edge.left) <= 1 && note.getBoundingClientRect().right <= edge.right + 1
+        && [...note.querySelectorAll('.behavior-side')].every((row) => row.scrollWidth <= row.clientWidth)
     })()`
-    assert.equal(await ev(fits), true, 'note stays within the new side in Split')
+    assert.equal(await ev(fits), true, 'After stays within the new side in Split')
     await cdp('Emulation.setDeviceMetricsOverride', { width: 320, height: 900, deviceScaleFactor: 1, mobile: false })
     await wait(`document.querySelector('${note}')?.closest('.host').style.getPropertyValue('--new-x') === '0px'`)
     // The pane offset updates before Monaco has necessarily laid out the resized note.
@@ -2253,9 +2266,9 @@ if (process.argv[5] === 'changed-behavior') {
     await sleep(200)
     assert.ok(await ev("document.activeElement.classList.contains('card')"), 'and the finding is the next one')
   }
-  // Split: a note opens in its own side's column, its question open or not, at every width. Unified: at the code's edge.
+  // Split: Before opens under the old code and After under the new, their question under After, at every width. Unified: both at the code's edge.
   if (scenario === 'column') {
-    const note = '.changed-behavior-box'
+    const note = '.behavior-lines'
     const finding = process.argv[3] === 'sandbox-pr1-finding'
     const shot = async (name) => writeFileSync(join(OUT, `${process.env.PREFIX ?? ''}behavior-column-${finding ? 'finding-' : ''}${mode}-${process.env.THEME ?? 'dark'}-${name}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
     const size = async (width) => {
@@ -2268,17 +2281,18 @@ if (process.argv[5] === 'changed-behavior') {
       const at = await ev(`(() => {
         const note = document.querySelector('${note}'), host = note.closest('.host'), box = note.getBoundingClientRect()
         const code = (side) => host.querySelector('.editor.' + side + ' .monaco-scrollable-element').getBoundingClientRect()
-        const own = code('${mode === 'split' && side === 'old' ? 'original' : 'modified'}')
         const others = [...host.querySelectorAll('.layer-zone > .zone-inner > :not(${note})')].map((el) => el.getBoundingClientRect()).filter((r) => r.height)
         const buttons = [...note.querySelectorAll('button, textarea')].filter((b) => b.checkVisibility())
         return {
-          side: note.dataset.side, asking: !!note.querySelector('textarea'), left: Math.round(box.left - own.left), width: Math.round(box.width), room: Math.round(own.width),
+          side: note.dataset.side, asking: !!note.querySelector('textarea'), width: Math.round(box.width - host.getBoundingClientRect().width),
+          lefts: ['.before > span', '.after > span', '.gh-ask'].flatMap((x, i) => { const el = note.querySelector(x); return el ? [Math.round(el.getBoundingClientRect().left - code(${mode === 'split'} && !i ? 'original' : 'modified').left)] : [] }),
           reachable: buttons.every((b) => {
             const r = b.getBoundingClientRect(), hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)
             return r.left >= box.left && r.right <= box.right && (b === hit || b.contains(hit))
           }),
           card: !!host.querySelector('.layer-zone [id^="card-"]'), others: others.length,
           full: others.every((r) => Math.abs(r.left - code('original').left) <= 1 && Math.abs(r.right - host.getBoundingClientRect().right) <= 1),
+          above: box.bottom <= (host.querySelector('.layer-zone [id^="card-"]')?.getBoundingClientRect().top ?? Infinity),
           apart: others.every((r) => r.bottom <= box.top || box.bottom <= r.top),
           // Code lines of either side between the note and the finding's row: none when they share a line.
           between: (() => {
@@ -2290,9 +2304,8 @@ if (process.argv[5] === 'changed-behavior') {
         }
       })()`)
       console.log(name, JSON.stringify(at))
-      const width = asking ? at.room : Math.min(380, at.room)
-      const ok = at.side === side && at.asking === asking && at.left === 0 && at.reachable && at.apart && at.full &&
-        (mode === 'split' ? at.width === width && at.others > 0 && at.card === finding && (!finding || (at.between === 0) === (side === 'old')) : at.width <= width)
+      const ok = at.side === side && at.asking === asking && at.lefts.every((x) => x === 0) && at.width <= 0 && at.reachable && at.apart && at.full &&
+        (mode !== 'split' || at.others > 0 && at.card === finding && (!finding || (side === 'old' ? at.above && at.between === 0 : at.between > 0)))
       if (!ok) failed.push(`${name} ${JSON.stringify(at)}`)
       await shot(name)
     }
@@ -2312,13 +2325,13 @@ if (process.argv[5] === 'changed-behavior') {
       })()`)
       if (frames.length !== 1) failed.push(`${side} opening ${frames}`)
       for (const asking of [false, true]) {
-        if (asking) await ev(`document.querySelector('${note} header button').click()`), await sleep(300)
+        if (asking) await ev(`document.querySelector('${note} .link').click()`), await sleep(300)
         for (const [i, width] of widths.entries()) {
           if (i) await size(width)
           await check(side, `${side}-${asking ? 'open' : 'closed'}-${width}${i === 2 ? '-again' : ''}`, asking)
         }
       }
-      await ev(`document.querySelector('${note} header button').click()`)
+      await ev(`document.querySelector('${note} .link').click()`)
       await sleep(300)
       await check(side, `${side}-closed-after`, false)
     }
@@ -2327,7 +2340,7 @@ if (process.argv[5] === 'changed-behavior') {
   }
   await key('Escape', 'Escape')
   await key('j', 'KeyJ')
-  await wait("!!document.querySelector('.changed-behavior-box')")
+  await wait("!!document.querySelector('.behavior-lines')")
   await sleep(250)
   const old = ['delete', 'ask-delete'].includes(scenario)
   const part = old ? 'return total - 10' : process.argv[3].includes('-finding') ? 'Quantities below zero'
@@ -2345,17 +2358,18 @@ if (process.argv[5] === 'changed-behavior') {
     expandedInline: [...document.querySelectorAll('.changed-behavior-inline[aria-expanded=true]')]
       .find(el => el.checkVisibility({ visibilityProperty: true }))?.textContent ?? null
   })`), { overflowX: 'hidden', expandedInline: roomy ? '…' : null })
-  for (const box of ['.changed-behavior-box', '.gh-thread']) assert.equal(await unread(box), '', `a screen reader reads ${box}`)
+  for (const box of ['.behavior-lines', '.gh-thread']) assert.equal(await unread(box), '', `a screen reader reads ${box}`)
   if (scenario === 'on' && process.argv[3] === 'sandbox-pr1-finding') await currentBox(assert)
   if (scenario === 'delete') {
-    assert.equal(await ev("document.querySelector('.changed-behavior-box').dataset.side"), 'old')
-    assert.equal(await ev("document.querySelector('.changed-behavior-box').dataset.line"), '13')
-    assert.deepEqual(await ev("[...document.querySelectorAll('.changed-behavior-box .behavior-change > span:first-child')].map((el) => el.textContent)"), ['−'])
+    assert.equal(await ev("document.querySelector('.behavior-lines').dataset.side"), 'old')
+    assert.equal(await ev("document.querySelector('.behavior-lines').dataset.line"), '13')
+    assert.deepEqual(await ev("[...document.querySelectorAll('.behavior-lines .behavior-side > i')].map((el) => el.textContent)"), ['−'])
+    assert.equal(await ev("document.querySelector('.behavior-lines b').textContent"), mode === 'split' ? '변경 전' : 'L13 · 변경 전', 'behind the deleted run it names its line')
   }
   // The open note's 질문: its box, the card that takes its place, and how both outlive what is around them.
   if (scenario.startsWith('ask')) {
     const old = scenario === 'ask-delete'
-    const note = '.changed-behavior-box'
+    const note = '.behavior-lines'
     const text = (selector) => ev(`document.querySelector(${JSON.stringify(selector)})?.innerText`)
     const press = async (selector) => {
       const point = await ev(`(() => { const r = document.querySelector(${JSON.stringify(selector)})?.getBoundingClientRect(); return r && [r.x + r.width / 2, r.y + r.height / 2] })()`)
@@ -2368,7 +2382,7 @@ if (process.argv[5] === 'changed-behavior') {
       const box = document.querySelector(${JSON.stringify(selector)}), r = box.getBoundingClientRect()
       return { inside: r.left >= 0 && r.right <= Math.min(innerWidth, box.closest('.track').getBoundingClientRect().right) + 1 && box.scrollWidth <= box.clientWidth + 1, width: r.width }
     })()`)
-    const button = `${note} header button`
+    const button = `${note} .behavior-side > .link`
     const input = `${note} textarea`
     const sentence = '.changed-behavior-inline'
     const focused = (selector) => wait(`document.activeElement === document.querySelector(${JSON.stringify(selector)})`)
@@ -2459,7 +2473,7 @@ if (process.argv[5] === 'changed-behavior') {
       return [!${roomy} || at.getAttribute('aria-label').endsWith(${JSON.stringify(said)}), !${roomy} || at.offsetHeight >= 24 && at.offsetWidth >= 24, document.querySelector('.changed-behavior-row').getAttribute('aria-expanded'), !!box.getAttribute('aria-label'), document.querySelector('${button}').textContent, document.querySelector('${button}').getAttribute('aria-expanded')]
     })()`), [true, true, 'true', true, '질문', 'false'])
     const closed = await fits(note)
-    assert.ok(closed.inside && closed.width <= 380, JSON.stringify(closed))
+    assert.ok(closed.inside, JSON.stringify(closed))
     // A card that just grew moves the thread under it a frame or two later.
     const clear = (selector) => wait(`(() => { const a = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(), b = document.querySelector('.host .gh-thread').getBoundingClientRect(); return a.bottom <= b.top || b.bottom <= a.top })()`)
     await clear(note)
@@ -2469,7 +2483,7 @@ if (process.argv[5] === 'changed-behavior') {
     await focused(input)
     await cdp('Input.insertText', { text: '환불 쪽도 영향이 있어?' })
     const open = await fits(note)
-    assert.ok(open.inside && (open.width > (mode === 'split' ? closed.width : 500) || closed.width < 380 || Number(process.env.W) < 900), JSON.stringify(open))
+    assert.ok(open.inside && open.width === closed.width, JSON.stringify(open))
     await shot('open')
     await press(button)
     assert.equal(await ev(`!!document.querySelector('${input}')`), false)
@@ -2490,7 +2504,7 @@ if (process.argv[5] === 'changed-behavior') {
     await press(button)
     await focused(input)
 
-    const behaviorRows = (selector) => ev(`[...document.querySelectorAll('${selector} .behavior-change > span:last-child')].map((el) => el.textContent)`)
+    const behaviorRows = (selector) => ev(`[...document.querySelectorAll('${selector} :is(.behavior-side > span, .behavior-change > span:last-child)')].map((el) => el.lastChild.textContent)`)
     const sides = await behaviorRows(note)
     assert.equal(sides.length, old ? 1 : 2)
     const prompt = await send()
@@ -2509,8 +2523,9 @@ if (process.argv[5] === 'changed-behavior') {
     await wait(`document.querySelector('${card}').innerText.includes('refund()')`)
     assert.equal(await unread(card), '')
     const answered = await fits(card)
-    // Split: the note keeps to its column, its card has both.
-    assert.ok(answered.inside && (mode === 'split' ? answered.width > open.width : Math.abs(answered.width - open.width) <= 1), JSON.stringify({ open, answered }))
+    // The note begins at the line numbers, its card at the code: in Split it goes over both sides.
+    const numbers = await ev(`parseFloat(document.querySelector('${card}').closest('.host').style.getPropertyValue('--code-left'))`)
+    assert.ok(answered.inside && Math.abs(answered.width - (open.width - numbers)) <= 1, JSON.stringify({ open, answered, numbers }))
     await clear(card)
     await shot('answered')
     assert.deepEqual(await behaviorRows(card), sides, 'the answer card keeps the opened note’s descriptions')
@@ -2593,12 +2608,12 @@ if (process.argv[5] === 'changed-behavior') {
   }
   if (scenario === 'escape') {
     const fits = await ev(`(() => {
-      const box = document.querySelector('.changed-behavior-box')
+      const box = document.querySelector('.behavior-lines')
       return box.getBoundingClientRect().right <= box.closest('.track').getBoundingClientRect().right + 1
     })()`)
     await key('Escape', 'Escape')
     await sleep(170)
-    assert.deepEqual({ fits, closed: !await ev("!!document.querySelector('.changed-behavior-box')") }, { fits: true, closed: true })
+    assert.deepEqual({ fits, closed: !await ev("!!document.querySelector('.behavior-lines')") }, { fits: true, closed: true })
     finish()
   }
   if (scenario === 'toggle') {
@@ -2612,7 +2627,7 @@ if (process.argv[5] === 'changed-behavior') {
     const currentScroll = await position()
     const documentBefore = await ev('window.__text')
     await ev('window.__behaviorSetting(false)')
-    await wait("!document.querySelector('.changed-behavior-row, .changed-behavior-inline, .changed-behavior-box')")
+    await wait("!document.querySelector('.changed-behavior-row, .changed-behavior-inline, .behavior-lines')")
     assert.equal(await position(), currentScroll)
     assert.equal(await ev('window.__text'), documentBefore)
     assert.equal(await draft(), 'Unsent text survives switching')

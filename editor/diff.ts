@@ -248,7 +248,7 @@ export function refreshBehaviorWidgets() {
       const open = selected?.line === entry.line && selected.side === entry.side
       const place = { ...entry, open }
       const node = h('div', { class: deleted ? 'behavior-deleted-inline' : 'behavior-line-widget', style: `margin-top: ${(lineHeight() - 24) / 2}px` })
-      drawSlot(node, jsx(BehaviorLine, { id, place, deleted, activate: () => focusBehavior(place) }))
+      drawSlot(node, jsx(BehaviorLine, { id, place, deleted, activate: () => focusBehavior(place, true, true) }))
       const label = (deleted ? `−L${entry.line} · ` : '') + t('behavior.title')
       let pos: monaco.editor.IContentWidgetPosition | null = null
       let wrappedEnd: { width: number; offset: number } | undefined
@@ -1764,10 +1764,9 @@ function placeColumns(s: Section) {
   for (const [name, value] of Object.entries(px)) s.host.style.setProperty(`--${name}`, `${value}px`)
 }
 function fitBehaviorBox(s: Section) {
-  // Split: the note's own column limits it (style.ts).
-  for (const box of s.host.querySelectorAll<HTMLElement>(s.split ? '.about-behavior' : '.changed-behavior-box, .about-behavior')) {
+  for (const box of s.host.querySelectorAll<HTMLElement>('.about-behavior')) {
     const right = Math.min(s.track.getBoundingClientRect().right, diffEl.getBoundingClientRect().right)
-    box.style.maxWidth = `${Math.max(0, right - box.getBoundingClientRect().left - (box.matches('.asking, .about-behavior') ? 0 : 8))}px`
+    box.style.maxWidth = `${Math.max(0, right - box.getBoundingClientRect().left)}px`
   }
 }
 
@@ -1785,6 +1784,8 @@ const cardsIn = new WeakMap<HTMLElement, ReactElement[]>()
 /** Its cards that are on the page, one element each. */
 const standing = (inner: HTMLElement) => cardsIn.get(inner)!.filter((x) => !broke(x))
 
+/** Split: a changed behavior of an old line comes before the cards of its row, whose ordinal is 1 on the new side and 2 on the old. */
+const BEHAVIOR_FIRST = 0.5
 /** Cards and notes as view zones under their line, in the modified editor. */
 function placeZones(s: Section, path: string, r: Review) {
   const mod = s.editor!.getModifiedEditor()
@@ -1799,7 +1800,8 @@ function placeZones(s: Section, path: string, r: Review) {
     : undefined
   type Cards = Map<number, ReactElement[]>
   const add = (to: Cards, line: number, ...cards: ReactElement[]) => to.set(line, [...(to.get(line) ?? []), ...cards])
-  const [byLine, inline, underOld, beingWritten, placed, underDeleted]: Cards[] = [new Map(), new Map(), new Map(), new Map(), new Map(), new Map()]
+  const [byLine, inline, behaviorOld, underOld, beingWritten, placed, underDeleted]: Cards[] = [new Map(), new Map(), new Map(), new Map(), new Map(), new Map(), new Map()]
+  const isBehavior = ({ key }: ReactElement) => String(key).startsWith('behavior:')
   const from = new Map<number, number>()
   for (const { id, afterLine } of zoneAnchors(s.sides, findings)) {
     const f = findings.find((f) => f.id === id)!
@@ -1817,13 +1819,13 @@ function placeZones(s: Section, path: string, r: Review) {
   if (ghFile)
     for (const z of [...historyZone(ghFile), ...hub.zones(ghFile, s.split)])
       if ('afterDeleted' in z && z.afterDeleted) add(underDeleted, z.afterLine, z.node)
-      else if (z.oldLine && s.split) add(underOld, z.oldLine, z.node)
+      else if (z.oldLine && s.split) add(isBehavior(z.node) ? behaviorOld : underOld, z.oldLine, z.node)
       else if (z.own && s.split) add(beingWritten, z.afterLine, z.node)
       else add(byLine, z.afterLine, z.node)
   for (const [line, cards] of byLine) add(placed, s.split ? splitAnchor(s.sides, line) : line, ...cards)
   // Split, the box being written: under its own last line.
   for (const [line, cards] of beingWritten) add(placed, line, ...cards)
-  const first = ({ key }: ReactElement) => key === HISTORY ? 2 : Number(key === cardId) // right under its lines, then the open card
+  const first = (x: ReactElement) => isBehavior(x) ? 3 : x.key === HISTORY ? 2 : Number(x.key === cardId) // a line of the diff, what is right under its lines, then the open card
   const historyScroll = keepHistoryScroll()
   const sendingHeight = s.split && live?.state === 'thinking' && live.id === currentId ? live.sendingHeight : undefined
   // Lines open or close beside the cards: those stay as they are, with the text, the caret and what an input method composes. Cards of one line can
@@ -1848,7 +1850,7 @@ function placeZones(s: Section, path: string, r: Review) {
   })
   let zones: ReturnType<typeof draw>[] = []
   // Drawn while the zones before them are still on the page: a thread open at full width leaves a card as high as that one.
-  drawTogether(() => { zones = [underOld, inline, placed, underDeleted].map(draw) })
+  drawTogether(() => { zones = [behaviorOld, underOld, inline, placed, underDeleted].map(draw) })
   s.broken = zones.flat().some(({ inner }) => cardsIn.get(inner)!.some(broke))
   const drawn = (at: typeof zones[number]) => at.map(({ line, inner }) => {
     // The waiting row replaces the question card while neighboring threads can still fold.
@@ -1856,7 +1858,7 @@ function placeZones(s: Section, path: string, r: Review) {
     if (sendingCard) sendingCard.style.setProperty('--finding-card-sending-height', `${sendingHeight}px`)
     return { line, inner, sort: [...inner.children].map((e) => e.className).join(), guess: inner.childElementCount * 40 }
   })
-  const [onOld, beside, under, afterDeleted] = zones.map(drawn) as [ReturnType<typeof drawn>, ReturnType<typeof drawn>, ReturnType<typeof drawn>, ReturnType<typeof drawn>]
+  const [behaviors, onOld, beside, under, afterDeleted] = zones.map(drawn) as [ReturnType<typeof drawn>, ReturnType<typeof drawn>, ReturnType<typeof drawn>, ReturnType<typeof drawn>, ReturnType<typeof drawn>]
   const cur = current()
   const lay = mod.getLayoutInfo()
   const ranged = cur && (cur.endLine ?? cur.line) > cur.line
@@ -1868,7 +1870,7 @@ function placeZones(s: Section, path: string, r: Review) {
   dropCardZones(s, kept)
   placeColumns(s)
   const orig = s.editor!.getOriginalEditor()
-  // Split: a card has an empty twin on the other side. At one line the right cards come first, on both sides (their ordinals).
+  // Split: a card has an empty twin on the other side. At one line the right cards come first, on both sides (their ordinals), after a changed behavior.
   s.mates = []
   const empty = (acc: monaco.editor.IViewZoneChangeAccessor, ids: string[], ordinal: number, afterLineNumber = 1, look = 'zone') => {
     const zone: monaco.editor.IViewZone = { domNode: h('div', { class: look }), afterLineNumber, heightInPx: 0, ordinal, showInHiddenAreas: true }
@@ -1885,10 +1887,11 @@ function placeZones(s: Section, path: string, r: Review) {
   orig.changeViewZones((acc) => {
     s.twins = []
     const added: Added[] = []
-    for (const { line: oldLine, inner, sort, guess } of onOld) {
+    for (const { line: oldLine, inner, sort, guess } of [...behaviors, ...onOld]) {
+      const behavior = behaviors.some((z) => z.inner === inner)
       const key = `${path}:${s.split}:old${oldLine}:${sort}`
-      const card = addZone(orig, acc, oldLine, inner, zoneHeights.get(key) ?? guess, (px) => (zoneHeights.set(key, px), layTwins(s)), { layer: s.layer, ordinal: 2,
-        at: s.sides.pairs.find(([old]) => old === oldLine)?.[1], preceding: () => s.mates.flatMap((m) => [...(m.side === 'new' ? [m.zone] : []), ...(m.above ? [m.above.zone] : [])]).reduce((height, zone) => height + (zone.afterLineNumber === oldLine ? zone.heightInPx! : 0), 0) })
+      const card = addZone(orig, acc, oldLine, inner, zoneHeights.get(key) ?? guess, (px) => (zoneHeights.set(key, px), layTwins(s)), { layer: s.layer, ordinal: behavior ? BEHAVIOR_FIRST : 2,
+        at: s.sides.pairs.find(([old]) => old === oldLine)?.[1], preceding: () => s.mates.flatMap((m) => [...(m.side === 'new' && !behavior ? [m.zone] : []), ...(m.above ? [m.above.zone] : [])]).reduce((height, zone) => height + (zone.afterLineNumber === oldLine ? zone.heightInPx! : 0), 0) })
       s.cardZones.push(card)
       added.push(card)
       s.twins.push(card.id)
@@ -1917,8 +1920,8 @@ function placeZones(s: Section, path: string, r: Review) {
       const card = addZone(mod, acc, afterLine, inner, zoneHeights.get(key) ?? guess, (px) => (zoneHeights.set(key, px), layTwins(s)),
         // The history goes over the numbers where the window is narrow: Monaco's own zones end at the code.
         // Monaco aligns ordinal 10001 after a Unified deleted block (see monaco-view-zones.patch).
-        { layer: s.split || inner.querySelector('.line-history, .behavior-under') ? s.layer : undefined, margin,
-          ordinal: afterDeleted.some((z) => z.inner === inner) ? 10001 : 1, from: from.get(afterLine), preceding: () => s.inline.get(afterLine)?.heightInPx ?? 0 })
+        { layer: s.split || inner.querySelector('.line-history, .behavior-under, .behavior-lines') ? s.layer : undefined, margin,
+          ordinal: afterDeleted.some((z) => z.inner === inner) ? 10001 : 1, from: from.get(afterLine), preceding: () => s.mates.reduce((height, m) => height + (m.card.ordinal === BEHAVIOR_FIRST && m.zone.afterLineNumber === afterLine ? m.zone.heightInPx! : 0), s.inline.get(afterLine)?.heightInPx ?? 0) })
       s.cardZones.push(card)
       added.push(card)
       s.zones.push(card.id)
@@ -1970,7 +1973,7 @@ function layTwins(s: Section) {
   }
   // After a refresh this is the old text's diff until the new one comes and calls this again: its lines may be past the end.
   const changes = s.editor!.getLineChanges() ?? hunkChanges(s.sides)
-  const laid = splitTwins(changes, s.mates.map(({ side, line, card }) => ({ side, line, px: card.heightInPx! - card.pad })),
+  const laid = splitTwins(changes, s.mates.map(({ side, line, card }) => ({ side, line, px: card.heightInPx! - card.pad, first: card.ordinal === BEHAVIOR_FIRST })),
     (side, n) => n > editors[side].getModel()!.getLineCount() ? 0
       : editors[side].getBottomForLineNumber(n) - editors[side].getTopForLineNumber(n) + ((side === 'new' ? s.inline.get(n) : s.besides.get(n)?.zone)?.heightInPx ?? 0),
     (n) => n <= original.getLineCount() ? original.getLineMaxColumn(n) : Infinity)

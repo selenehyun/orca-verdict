@@ -19,7 +19,7 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 | For 1.5 s an opening keeps its finding in view while heights settle. Input that scrolls the diff ends that. | `settle`, `scrollsDiff`, `endRestore` | `settling` |
 | A popup keeps its scroll. | `keepPopupScroll` | `popup` |
 | Behind a modal dialog nothing takes the focus or the pointer. | `coverPage` | `finish-dialog`, `gh merge` |
-| Exactly one box has the current outline (`data-now`); its row has `aria-current`. | `nowBox`, `showNow` | `remark-keys`, `changed-behavior` |
+| Exactly one box has the current outline (`data-now`); its row has `aria-current`. An opened changed behavior is a line of the diff: its row is current, and no box has the outline. | `nowBox`, `showNow` | `remark-keys`, `changed-behavior` |
 | New text of a `data-say` element is spoken once, in the `role=status` line, and stays there for up to 10 s. A newer line of the same kind takes its place at once; an answer that arrived never gives way. | `announceDrawn`, `announce` | `disk-recovery`, `welcome` |
 | Letter keys come from one capturing listener on the document, in the order it tests them. A held key decides, sends or toggles once. | `bindKeys` in `editor/cards.ts` | `remark-keys`, `decision-autosave`; `hint-line` for `N`; **no scene** for `⇧K` |
 | The letters below are defaults: people choose the keys of the actions in Orca's settings. None acts before the settings are read. A changed key works at once, no button, title or message shows the old one, and the scroll and the focus stay. | `actionOf`, `keyOf`, `ariaKey` in `src/i18n.ts`; `readKeys` | `keys`, `keys-window` |
