@@ -4,24 +4,29 @@ import { h, type Section, sections, updateBehaviorPositions } from './diff'
 import { lessMotion } from './github'
 import { cursor, diffEl } from './main'
 
-const MS = 150
-/** `from`, `to`: where on screen the file seems to end, never below the diff. `box`: where it really is. `top`: its title.
- *  `picture`: of the code that is gone, from `pictureTop` down. */
-type Slide = { s: Section; top: number; from: number; to: number; box?: DOMRect; scroll?: number; ms: number; runs: Animation[]; picture?: HTMLElement; pictureTop: number }
+/** `from`: where on screen the file seemed to end, never below the diff. `top`: of its title. `picture`: of the code that is gone, from `pictureTop` down.
+ *  `at`: where the file was as it began. */
+type Slide = { s: Section; top: number; from: number; at?: string; runs: Animation[]; picture?: HTMLElement; pictureTop: number }
 let slide: Slide | undefined
-/** Where a key or click ended the last one: a second press on the same title goes on from there. */
-let cut: { s: Section; edge: number } | undefined
 /** The file whose title or Viewed the person just pressed: no other one slides. */
 let pressed: string | undefined
 export const pressFold = (path: string) => { pressed = path }
+/** Only for the redraw that asks: one that is held back or hidden shows no motion later. */
+export function takePress() {
+  const path = pressed
+  pressed = undefined
+  return path
+}
 
 const y = (el: Element) => el.getBoundingClientRect()
-function edgeOf({ from, to, runs }: Slide) {
-  if (!runs.length) return from
-  return from + (to - from) * (runs[0].effect!.getComputedTiming().progress ?? 1)
+function where({ section }: Section) {
+  const { left, width, bottom } = y(section)
+  return [left, width, bottom, diffEl.clientHeight].join()
 }
-function end() {
-  if (!slide) return
+/** Everything is at its real place at once. For what measures the code, changes it or scrolls it, before it does. `ifMoved`: only when the file or the
+ *  pane is no longer as it was. */
+export function endFold(ifMoved = false) {
+  if (!slide || (ifMoved && where(slide.s) === slide.at)) return
   const { s, runs, picture } = slide
   slide = undefined
   for (const run of runs) run.cancel()
@@ -30,79 +35,50 @@ function end() {
   // What stands on the code by its place on screen may have looked for it on the way.
   if (runs.length) (updateBehaviorPositions(), cursor?.moved())
 }
+for (const type of ['keydown', 'click', 'wheel', 'touchmove', 'resize', 'visibilitychange']) addEventListener(type, () => endFold(), { capture: true, passive: true })
+// By the scrollbar, a finger or our own code. The scroll of the press itself is told a frame later, with the file still in its place.
+document.addEventListener('scroll', (e) => { if (e.target === diffEl) endFold(true) }, { capture: true, passive: true })
 
-// What these do can measure the code or scroll it: nothing may be out of its place then.
-for (const type of ['keydown', 'click', 'wheel', 'touchmove', 'resize', 'visibilitychange']) addEventListener(type, () => {
-  if (!slide?.runs.length) return
-  const now = cut = { s: slide.s, edge: edgeOf(slide) }
-  setTimeout(() => { if (cut === now) cut = undefined })
-  end()
-}, { capture: true, passive: true })
-// By the scrollbar, a finger or our own code. The scroll of the press itself is told a frame later.
-document.addEventListener('scroll', (e) => { if (e.target === diffEl && slide?.runs.length && diffEl.scrollTop !== slide.scroll) end() }, { capture: true, passive: true })
-
-/** Before the redraw that folds or opens these files. `still`: the opening still puts the page back. */
-export function slideFold(turns: string[], still: boolean) {
-  const s = turns.length === 1 && turns[0] === pressed && !still ? sections.get(pressed) : undefined
-  pressed = undefined
-  if (!turns.length) return
-  const edge = !s ? undefined : slide?.s === s ? edgeOf(slide) : cut?.s === s ? cut.edge : undefined
-  end()
-  if (!s || lessMotion() || !diffEl.clientHeight) return
+/** Before the redraw that folds or opens this file: it slides once that and what follows it are done, still before the next frame. */
+export function slideFold(s: Section) {
+  if (lessMotion() || !diffEl.clientHeight) return
   const box = y(s.section), head = y(s.head)
-  const from = Math.min(y(diffEl).top + diffEl.clientHeight, edge ?? box.bottom)
+  const from = Math.min(y(diffEl).top + diffEl.clientHeight, box.bottom)
   const picture = s.section.classList.contains('collapsed') || from <= head.bottom ? undefined : pictureOf(s, box, head.bottom, from)
-  start({ s, top: head.top, from, to: from, ms: MS, runs: [], picture, pictureTop: head.bottom })
-}
-/** Before a redraw, or once late lines and comments are in, while a file slides: all is at its real place at once, to be measured, and before the
- *  next frame it goes on from where it seemed to be. */
-export function slideOn(redraw = false) {
-  if (!slide?.runs.length) return
-  const { runs, box, ...was } = slide
-  if (!redraw) {
-    const now = y(was.s.section)
-    if (now.width !== box!.width) return end() // another width, or hidden: the picture is of the old one
-    if (now.bottom === box!.bottom) return
-  }
-  const from = edgeOf(slide), ms = Math.max(0, was.ms - Number(runs[0].currentTime ?? 0))
-  for (const run of runs) run.cancel()
-  start({ ...was, from, to: from, ms, runs: [] })
-}
-/** Once the redraw and what follows it are done, still before the next frame. */
-function start(next: Slide) {
-  slide = next
+  const next: Slide = slide = { s, top: head.top, from, runs: [], picture, pictureTop: head.bottom }
   queueMicrotask(() => { if (slide === next) play(next) })
 }
 
 function play(x: Slide) {
-  const { s: { section, head }, from, picture } = x
-  const box = x.box = y(section), pane = y(diffEl), view = pane.top + diffEl.clientHeight
-  x.scroll = diffEl.scrollTop
-  x.to = Math.min(view, box.bottom)
+  const { s: { section, head }, picture } = x
+  const box = y(section), pane = y(diffEl), view = pane.top + diffEl.clientHeight
+  const to = Math.min(view, box.bottom)
+  x.at = where(x.s)
   // The title went elsewhere: the page moved, and nothing here is where it was.
-  if (Math.abs(y(head).top - x.top) > 1 || x.to === from) return end()
+  if (Math.abs(y(head).top - x.top) > 1) return endFold()
   // All is read before anything moves: each look after a change would lay out every file again.
   const below: Element[] = []
   let last = box.bottom
   for (let el = section.nextElementSibling; el; el = el.nextElementSibling) {
     const at = y(el)
-    if (at.top - box.bottom + Math.min(from, x.to) >= view) break
+    if (at.top - box.bottom + Math.min(x.from, to) >= view) break
     below.push(el)
     last = at.bottom
   }
-  // Near its end the diff would get longer for a moment, to be scrolled into and cut again: there it is all at its place at once.
-  if (below.length && last + Math.max(from, x.to) - box.bottom > pane.top + diffEl.scrollHeight - x.scroll) return end()
-  if (picture && !picture.isConnected) {
+  // Past its end the diff would get longer for a moment, to be scrolled into and cut again: there the files come from as far as it reaches.
+  const from = below.length ? Math.min(x.from, box.bottom + pane.top + diffEl.scrollHeight - diffEl.scrollTop - last) : x.from
+  if (from === to) return endFold()
+  if (picture) {
     section.style.position = 'relative'
     picture.style.top = `${x.pictureTop - box.top}px`
     section.append(picture)
   }
   const bottom = picture ? x.pictureTop + parseFloat(picture.style.height) : box.bottom
-  const move = (el: Element, at: (edge: number) => Keyframe) => x.runs.push(el.animate([at(from), at(x.to)], { duration: x.ms, easing: 'ease' }))
+  const move = (el: Element, at: (edge: number) => Keyframe) => x.runs.push(el.animate([at(from), at(to)], { duration: 150, easing: 'ease' }))
   // Outlines stand up to 2px outside.
   move(picture ?? section, (edge) => ({ clipPath: `inset(-2px -2px ${bottom - edge - 2}px)` }))
   for (const el of below) move(el, (edge) => ({ translate: `0 ${edge - box.bottom}px` }))
-  x.runs[0].onfinish = end
+  x.runs[0].onfinish = () => endFold()
 }
 
 /** The attributes of a copy that only its look needs. By any other the page finds its boxes, drafts and buttons. */
@@ -110,7 +86,8 @@ const LOOKS = /^data-(md-|slot|suggestion|side|align)/
 /** What shows from `top` to `bottom` now. Monaco draws only what is on screen, so a long file costs no more than a short one. */
 function pictureOf({ section, head }: Section, { left, width }: DOMRect, top: number, bottom: number) {
   const picture = h('div', { class: 'fold-picture', 'aria-hidden': 'true', inert: true })
-  Object.assign(picture.style, { width: `${width}px`, height: `${bottom - top}px` })
+  // Without the 2px it may paint below itself: they count as its length, and could make the diff longer.
+  Object.assign(picture.style, { width: `${width}px`, height: `${bottom - top - 2}px` })
   for (const part of section.children) {
     if (part === head) continue
     const box = y(part)

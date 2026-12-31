@@ -30,8 +30,8 @@ export async function scene({ ev, cdp, click, key, sleep, OUT }) {
   const pane = `document.querySelector('.diff')`
   const range = () => ev(`[${pane}.scrollHeight, ${pane}.scrollTop]`)
   /** Every case starts from a fresh page, so that one that fails does not hide the next. */
-  const load = async () => {
-    await ev('window.__old = true')
+  const load = async (sizes) => {
+    await ev(`sessionStorage.setItem('seed', JSON.stringify(${JSON.stringify({ sizes })})); window.__old = true`)
     await cdp('Page.reload')
     // Picked by hand, so that a late finding does not turn to its own tab, which folds the other files.
     await wait(`!window.__old && document.querySelector('[data-anchor="tab.files"]')`)
@@ -50,15 +50,15 @@ export async function scene({ ev, cdp, click, key, sleep, OUT }) {
     })()`)
   }
   const failed = []
-  const test = async (title, run) => {
+  const test = async (title, run, sizes) => {
     if (process.env.CASE && !title.includes(process.env.CASE)) return
-    try { await load(); await run(); console.log('PASS', title) } catch (e) { failed.push(title); console.log('FAIL', title + ':', e.message.split('\n').slice(0, 9).join(' ')) }
+    try { await load(sizes); await run(); console.log('PASS', title) } catch (e) { failed.push(title); console.log('FAIL', title + ':', e.message.split('\n').slice(0, 9).join(' ')) }
   }
   /** What someone else writes into the review: a finding on a file. */
-  const agentWrites = (n = 0) => ev(`(() => { const r = JSON.parse(window.__text); r.findings.push({ id: 'late', file: 'src/widget-0${n}.tsx', line: 3, severity: 'minor', title: 'A late finding', message: 'Seeded.', thread: [] }); window.__replace(JSON.stringify(r)); return true })()`)
+  const agentWrites = () => ev(`(() => { const r = JSON.parse(window.__text); r.findings.push({ id: 'late', file: 'src/widget-00.tsx', line: 3, severity: 'minor', title: 'A late finding', message: 'Seeded.', thread: [] }); window.__replace(JSON.stringify(r)); return true })()`)
   const [here, next, after, long] = [0, 1, 2, 3]
 
-  await test('the title folds and opens the file, and turns round on the way', async () => {
+  await test('the title folds and opens the file, also on the way', async () => {
     const start = await tops()
     await press(title(here))
     assert.equal(await open(here), false)
@@ -84,7 +84,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT }) {
     near(way - await cut(here), 24, 'the code is cut where the next file is')
     await press(title(here))
     assert.equal(await open(here), false, 'the second press counts at once')
-    near(await top(next), way, 'it turns round where it is')
+    near(await top(next), start[1], 'and slides from the open place')
     await at(60)
     await press(title(here))
     await finish()
@@ -92,23 +92,58 @@ export async function scene({ ev, cdp, click, key, sleep, OUT }) {
     await clean('opened')
   })
 
-  await test('a comment that comes on the way moves nothing at once', async () => {
-    const start = await tops()
+  /** Whatever ended it: nothing moves, nothing is left, and all is where it stays. */
+  const ended = async (why) => {
+    const was = [await tops(), await range()]
+    assert.equal(await moving(), 0, `${why}: nothing slides`)
+    await clean(why)
+    await sleep(300)
+    assert.deepEqual([await tops(), await range()], was, `${why}: all is at its place`)
+  }
+  await test('a redraw on the way ends it, before anything is measured', async () => {
+    const place = async () => [(await range())[1], await top(here)]
+    const was = await place()
     await press(title(here))
     await finish()
     await press(title(here))
     await at(60)
-    const before = await top(next)
+    assert.ok(await moving(), 'it slides first')
     await agentWrites()
     await wait(`${file(here)}.querySelector('.card')`)
-    await sleep(300)
-    near(await top(next), before, 'on the way')
-    assert.ok(await moving(), 'it still slides')
-    await finish()
-    await sleep(300)
-    assert.ok(await top(next) > start[1] + 20, 'the comment has its room')
-    await clean('with a comment')
+    await ended('a finding in it')
+    assert.deepEqual(await place(), was, 'the title stays')
+    // The files below it go: a picture left in the folded one would make the diff longer.
+    await press(title(here))
+    await at(60)
+    assert.ok(await moving(), 'it slides again')
+    await ev(`(() => { const r = JSON.parse(window.__text); r.files.splice(1); r.findings = []; window.__replace(JSON.stringify(r)); return true })()`)
+    await wait(`document.querySelectorAll('.diff > .file').length === 1`)
+    await ended('files gone')
   })
+
+  await test('a press whose redraw waits slides nothing later', async () => {
+    await ev(`document.querySelector('[data-anchor="comment-file:src/widget-01.tsx"]').click(); true`)
+    await wait(`${file(1)}.querySelector('.gh-compose textarea')`)
+    // The press takes the focus, which ends the composition, and only then the page is drawn.
+    assert.equal(await ev(`(() => { const box = ${file(1)}.querySelector('.gh-compose textarea'); box.focus(); box.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true })); ${title(here)}.click(); return ${title(here)}.ariaExpanded })()`), 'true', 'it waits for the composed text')
+    await wait(`${title(here)}.ariaExpanded === 'false'`)
+    await frame()
+    assert.equal(await ev('__slides.length'), 0)
+  })
+
+  await test('in a small change every file slides, within the diff', async () => {
+    for (const n of [0, 1, 2]) for (const way of ['folds', 'opens']) {
+      await ev(`${title(n)}.scrollIntoView({ block: 'nearest', behavior: 'instant' }); true`)
+      await sleep(200)
+      await press(title(n))
+      assert.ok(await moving(), `file ${n} ${way}`)
+      const seen = await range()
+      if (n < 2) near((await top(n + 1)) - await cut(n), 24, `file ${n} ${way}: the code is cut where the next file is`)
+      await finish()
+      assert.deepEqual(seen, await range(), `file ${n} ${way}: the diff is as long as it ends up`)
+      await clean(`file ${n} ${way}`)
+    }
+  }, [20, 20, 20])
 
   await test('Viewed slides, by the box in the head, the one in the list and V', async () => {
     const start = await tops()
@@ -156,10 +191,6 @@ export async function scene({ ev, cdp, click, key, sleep, OUT }) {
     await cdp('Input.insertText', { text: 'Half a thought' })
     await sleep(300)
     await press(title(here))
-    await at(60)
-    await agentWrites()
-    await frame()
-    assert.ok(await moving(), 'it still slides')
     assert.equal(await ev(`${file(here)}.querySelector('.fold-picture textarea').value`), 'Half a thought', 'its picture shows it')
     assert.deepEqual(await ev(`[...new Set([...${file(here)}.querySelectorAll('.fold-picture, .fold-picture *')].flatMap((x) => x.getAttributeNames()).filter((x) => /^(id|name|data-(?!md-|slot|suggestion|side|align))/.test(x)))]`), [], 'the picture is not found as the box')
     assert.equal(await ev(`(({ inert, ariaHidden }) => inert && ariaHidden === 'true')(${file(here)}.querySelector('.fold-picture'))`), true)
@@ -190,9 +221,12 @@ export async function scene({ ev, cdp, click, key, sleep, OUT }) {
       const [x, y] = await ev(`(({ x, y, width, height }) => [x + width / 2, y + height / 2])(${pane}.getBoundingClientRect())`)
       await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY: 40 })
     }
+    await ev(`${file(6)}.style.width = '3000px'; true`) // room to scroll to the side
     for (const [why, act] of [
       ['a wheel', wheel],
       ['a scroll by code', () => ev(`${pane}.scrollTop += 30; true`)],
+      ['a scroll to the side', () => ev(`${pane}.scrollLeft = 40; true`)],
+      ['a lower pane', () => ev(`${pane}.style.marginBottom = '100px'; true`)],
       ['another size', () => cdp('Emulation.setDeviceMetricsOverride', { width: 1300, height: 860, deviceScaleFactor: 1, mobile: false })],
       ['a hidden page', () => ev(`document.body.style.display = 'none'; true`)],
       ['a key', () => key('Shift', 'ShiftLeft')]
@@ -203,24 +237,9 @@ export async function scene({ ev, cdp, click, key, sleep, OUT }) {
       await act()
       await sleep(200)
       await clean(why)
-      await ev(`document.body.style.display = ''; ${pane}.scrollTop = 0; true`)
+      await ev(`document.body.style.display = ${pane}.style.marginBottom = ''; ${pane}.scrollTo(0, 0); true`)
       await sleep(200)
     }
-  })
-
-  await test('the code being read stays, though the review changes on the way', async () => {
-    await press(title(here))
-    await at(60)
-    // The next file is the first on screen, and the press no longer holds the page.
-    const [x, y] = await ev(`(({ x, y, width, height }) => [x + width / 2, y + height / 2])(${pane}.getBoundingClientRect())`)
-    await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY: 200 })
-    await sleep(500)
-    const place = async () => [(await range())[1], await top(next)]
-    const was = await place()
-    await agentWrites(5)
-    await sleep(300)
-    await finish()
-    assert.deepEqual(await place(), was)
   })
 
   await test('5,000 lines with the title stuck at the top', async () => {
