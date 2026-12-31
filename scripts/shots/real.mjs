@@ -977,13 +977,14 @@ if (process.argv[5] === 'pr-reused') {
   const hint = "Array.from(document.querySelectorAll('.hintbar')).find(x => x.textContent.includes('feature-a'))"
   assert.equal(await ev(`!!(${hint})`), false)
   await shot('before')
-  const say = async (file) => ev(`(window.__pon['gh.openedElsewhere'] ?? []).forEach(f => f({ file: ${JSON.stringify(file)}, workspace: 'feature-a', expires: Date.now() + 10000 })); true`)
+  const say = async (file) => ev(`(window.__pon['gh.openedElsewhere'] ?? []).forEach(f => f({ file: ${JSON.stringify(file)}, workspace: 'feature-a', expires: Date.now() + 1800 })); true`)
   await say(`/ws/other${REVIEW_EXT}`)
   assert.equal(await ev(`!!(${hint})`), false)
   await say(`/Users/me/work/sample/.orca/reviews/sample${REVIEW_EXT}`)
   await until(`Boolean((${hint})?.checkVisibility())`)
   assert.equal(await ev(`Boolean((${hint})?.querySelector('button'))`), false)
   await shot('after')
+  await until(`!(${hint})`)
   console.log('PASS pr-reused')
   process.exit(0)
 }

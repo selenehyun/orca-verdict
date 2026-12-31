@@ -407,8 +407,8 @@ declare module 'orca' {
     'gh.choiceHeld': { id: string }
     /** An agent really started on the order made from REVIEW.md, in review.rules or review.order: for the editor that asked with this `key`. */
     'review.ordering': { key: string }
-    /** The sidebar opened this PR's kept review file: a tab already showing it reads GitHub again. */
     'gh.openedElsewhere': { file: string; workspace: string; expires: number }
+    /** The sidebar opened this PR's kept review file: a tab already showing it reads GitHub again. */
     'gh.reopened': { owner: string; repo: string; number: number }
     /** What is always allowed in some repository changed, or the worker knows by now which one a review is of: an open HTML page asks `page.allowed` again.
      *  `takenBack`: this host or version of a package is what changed, so what came by it goes. */

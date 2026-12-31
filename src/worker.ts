@@ -14,7 +14,7 @@ import { homedir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { gitChangedSince, gitDiff, gitFileAt, gitHead, gitSnapshot, run as git, workspacePath as pathInWorkspace } from './git'
 import { type Came, cameText, type CitedFile, ghChecks, isRepoPath, isRepoSlug, isTreePath, label, parseReview, REVIEW_ID_RE, serializeReview, type Review, type ReviewFile, textTag } from './format'
-import { AGAIN_NOTE, AGAIN_PROMPT, agentWaiter, CONVERT_PROMPT, deliver, type DeliverOptions, findReviewFile, handOff, holdsReview, inWorkspace, isInside, launch, newestReviewFile, reviewFiles, cachedSnapshot, readSnapshot, stillHolds, tailOf, unpack, uploadPart, WORKER_GEN, writeSubmitted } from './handoff'
+import { AGAIN_NOTE, AGAIN_PROMPT, agentWaiter, CONVERT_PROMPT, deliver, type DeliverOptions, findReviewFile, handOff, holdsReview, inWorkspace, isInside, launch, newestReviewFile, cachedSnapshot, readSnapshot, stillHolds, tailOf, unpack, uploadPart, WORKER_GEN, writeSubmitted } from './handoff'
 import { ASKS } from './skills'
 import { FRAME_KEY } from './protocol'
 import { codeOf, coded, locale, setLocale, t, text as textOf } from './i18n'
@@ -53,10 +53,10 @@ const pick = <W extends { hostId: string | null }>(rows: W[]) => rows.find(isLoc
  *  machine: the editor never gets to pick an arbitrary folder for git or editor.open. A remote (SSH,
  *  runtime) one is refused by name: git and the review files are read with this machine's node:fs and git,
  *  and the host API has no file or process call that reaches another host. */
-async function resolveWorkspace(orca: OrcaWorkerApi, workspacePath?: string): Promise<Workspace> {
+async function resolveWorkspace(orca: OrcaWorkerApi, workspacePath?: string, allowRemote = false): Promise<Workspace> {
   const { workspaces } = await orca.host.call('workspace.list')
   const here = <W extends { name: string; hostId: string | null }>(w: W) => {
-    if (!isLocal(w)) throw new Error(coded('workspace.remote', { name: w.name, host: w.hostId ?? '' }))
+    if (!allowRemote && !isLocal(w)) throw new Error(coded('workspace.remote', { name: w.name, host: w.hostId ?? '' }))
     return w
   }
   if (workspacePath) {
@@ -96,9 +96,10 @@ export function capFiles(files: ReviewFile[], budget = DELTA_BUDGET): ReviewFile
 async function openInEditor(orca: OrcaWorkerApi, ws: Workspace, rel: string) {
   if (rel.startsWith(REVIEWS)) await excludeReviews(ws.path, (m) => orca.log(m))
   // editor.open alone does not show another workspace (a bot chat may have the focus): show it first.
-  await orca.host.call('workspace.open', { workspaceId: ws.id })
+  const shown = await orca.host.call('workspace.open', { workspaceId: ws.id })
   // shortcut: editor.open has no line/column, so the file opens at its top; add one when Orca does.
   await orca.host.call('editor.open', { workspaceId: ws.id, path: rel })
+  return shown.opened
 }
 
 /** Ends the worker's background waits (a self-review hand-over, the status expiry) on deactivate. */
@@ -246,7 +247,7 @@ export default function activate(host: OrcaWorkerApi): void {
   if (process.env.ORCA_USER_DATA_PATH && !process.env.ORCA_PLUGIN_TEST_ROOT && !process.env.VERDICT_SKIP_MCP_POINTER && MCP_POINTER_PATH) void recordMcpServer().catch((e: Error) => console.warn(`${MCP_NAME}: could not write ${MCP_POINTER}: ${e.message}`))
   // Until an editor reports Orca's language: the system's (unless already set, as tests do).
   if (locale() === 'en') setLocale(Intl.DateTimeFormat().resolvedOptions().locale)
-  const ghDeps = { resolveWorkspace: (p?: string) => resolveWorkspace(orca, p), openInEditor: (ws: Workspace, rel: string) => openInEditor(orca, ws, rel), tabWs: (panel: string, tell?: boolean) => tabWs(panel, tell), tabPath: (panel: string) => tabAt(panel, false, reach).then(({ real }) => real), peekWorkspace, existingPr, openedElsewhere, opened: (ref: PrRef) => noteSidebarReview.opened(ref) }
+  const ghDeps = { resolveWorkspace: (p?: string) => resolveWorkspace(orca, p), openInEditor: (ws: Workspace, rel: string) => openInEditor(orca, ws, rel), tabWs: (panel: string, tell?: boolean) => tabWs(panel, tell), tabPath: (panel: string) => tabAt(panel, false, reach).then(({ real }) => real), peekWorkspace, focusedWorkspace, existingPr, openedElsewhere, opened: (ref: PrRef) => noteSidebarReview.opened(ref) }
   // Editors left open across a restart still wait for events of jobs this worker never had.
   orca.panels.post('worker.started', { gen: WORKER_GEN })
   // Only the exact bytes written by session bookkeeping can follow a known tag. An agent or editor
@@ -480,7 +481,7 @@ export default function activate(host: OrcaWorkerApi): void {
   })
 
   const { ahead } = historyRequests(orca, async (panel, tell) => (await commitTabs.wsOf(panel)) ?? tabWs(panel, tell), life.signal)
-  const commitTabs = commitTabRequests(orca, { tabAt: (panel) => tabAt(panel, true, reach), reach, openInEditor: ghDeps.openInEditor }, ahead)
+  const commitTabs = commitTabRequests(orca, { tabAt: (panel) => tabAt(panel, true, reach), reach, openInEditor: async (ws, rel) => { await ghDeps.openInEditor(ws, rel) } }, ahead)
   const { sourceOf } = symbolRequests(orca, { tabWs, workspaces: async () => {
     const listed = await orca.host.call('workspace.list')
     if (listed.truncated) throw new Error('Workspace list is incomplete')
@@ -551,8 +552,8 @@ export default function activate(host: OrcaWorkerApi): void {
   const reopen = (file: string) => new Error(coded('handoff.reopen', { files: file }))
   /** `file` as a tab's file: a local workspace holds it, it is a regular file that can be read, and its real path is inside that workspace's real
    *  path (and the one bound, given `real`). Otherwise handoff.reopen. */
-  async function reach(file: string, real?: string, owner?: Workspace) {
-    const ws = isAbsolute(file) && resolve(file) === file && file.endsWith(REVIEW_EXT) ? owner ?? await ownerOf(file) : undefined
+  async function reach(file: string, real?: string) {
+    const ws = isAbsolute(file) && resolve(file) === file && file.endsWith(REVIEW_EXT) ? await ownerOf(file) : undefined
     const now = ws && (await realpath(file).catch(() => undefined))
     const home = ws && (await realpath(ws.path).catch(() => undefined))
     if (!ws || !now || !now.endsWith(REVIEW_EXT) || !home || !isInside(home, now) || (real !== undefined && now !== real)) throw reopen(file)
@@ -561,29 +562,37 @@ export default function activate(host: OrcaWorkerApi): void {
     return { ws, real: now }
   }
   /** `reach`, with the file's text. */
-  async function reachText(file: string, real?: string, owner?: Workspace) {
-    const at = await reach(file, real, owner)
+  async function reachText(file: string, real?: string) {
+    const at = await reach(file, real)
     return { ...at, text: await readFile(at.real, 'utf8').catch(() => Promise.reject(reopen(file))) }
   }
   const movedReviews = new Map<string, { workspace: string; expires: number }>()
-  async function existingPr(ref: PrRef) {
+  function focusedWorkspace() {
+    return resolveWorkspace(orca, undefined, true).then((ws) => ws.id, () => undefined)
+  }
+  async function existingPr(ref: PrRef, focused?: string) {
     const { workspaces } = await orca.host.call('workspace.list')
-    const local = workspaces.filter(isLocal).sort((a, b) => b.path.length - a.path.length)
-    const paths = new Set((await Promise.all(local.map((ws) => reviewFiles(ws.path)))).flat())
+    const suffix = new RegExp(`-${ref.number}(?:-[0-9a-f]{7}(?:-[0-9]+)?)?$`, 'i')
     await boundLoaded
     const used = [...boundFiles.values()].map(({ file }) => file)
-    let best: { ws: Workspace; rel: string; used: number; time: number } | undefined
-    for (const file of paths) {
-      const at = await reachText(file, undefined, local.find((ws) => isInside(ws.path, file))).catch(() => undefined)
-      if (!at) continue
-      const r = parseReview(at.text)
-      if (!r.ok || !samePr(r.review.github, ref)) continue
-      const time = await stat(at.real).then((s) => s.mtimeMs, () => undefined)
-      const index = used.lastIndexOf(file)
-      if (time !== undefined && (!best || index > best.used || (index === best.used && time > best.time)))
-        best = { ws: at.ws, rel: relative(at.ws.path, file), used: index, time }
-    }
-    return best
+    const matches = await Promise.all(workspaces.filter(isLocal).map(async (ws) => {
+      const dir = join(ws.path, REVIEWS)
+      const home = await realpath(ws.path).catch(() => undefined)
+      if (!home || await realpath(dir).catch(() => undefined) !== join(home, REVIEWS)) return []
+      const entries = await readdir(dir, { withFileTypes: true }).catch(() => [])
+      return (await Promise.all(entries.filter((entry) => entry.isFile() && entry.name.endsWith(REVIEW_EXT) &&
+        suffix.test(entry.name.slice(0, -REVIEW_EXT.length))).map(async ({ name }) => {
+        const file = join(dir, name)
+        const real = await realpath(file).catch(() => undefined)
+        if (real !== join(home, REVIEWS, name)) return undefined
+        const r = parseReview(await readFile(real, 'utf8').catch(() => ''))
+        if (!r.ok || !samePr(r.review.github, ref)) return undefined
+        const time = await stat(real).then((s) => s.mtimeMs, () => undefined)
+        return time === undefined ? undefined : { ws, used: used.lastIndexOf(file), time }
+      }))).filter((match) => match !== undefined)
+    }))
+    return matches.flat().sort((a, b) => Number(b.ws.id === focused) - Number(a.ws.id === focused) ||
+      b.used - a.used || b.time - a.time)[0]?.ws
   }
   function openedElsewhere(ws: Workspace, rel: string) {
     const file = join(ws.path, rel)
