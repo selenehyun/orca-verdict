@@ -38,6 +38,7 @@ import { ledgerKey } from '../src/cost'
 import { NOTED_MS } from '../src/storage'
 import { type ReviewOrder, latestAgentAnswer } from '../src/panel-model'
 import { clearBehaviorRows, lineHeight, refreshBehaviorWidgets, updateBehaviorPositions, applyTheme, backToBox, colour, DIFF_PAD, DIFF_ZONE_WAIT, fileFolded, filesShown, fitHeight, focusUnseen, h, inView, layOut, newId, now, offPlace, outOfView, renderDiff, scrollDiffTo, scrollFor, scrollIntoDiffView, scrollToZone, showFirst, showOpened, type Section, sections, selHere, snippet, snipsShown, sweepSnips, syncScroll, wireDiff, zoneIsDrawn } from './diff'
+import { slideFold, slideOn } from './fold-motion'
 import { type FormKind, KINDS } from '../src/form-spans'
 import { foldAgain, hiddenLines, hiddenMoves, openForm, shownFile, standIns } from './forms'
 import { addLive, askLive, cachedFileText, fixPending, focusCurrent, costKey, keepRemovedAgentQuestions, hasStop, layoutWalk, leaveReview, leaveWalk, delta, pendingAgentRequests, questionOf, dropFailedChecks, gh, listenExplain, live, type Live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, stopKey, stopNow, trailFile, walk, openAnswerWalk, readCitation, walkAtShownStop, walkFinding, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
@@ -1832,6 +1833,7 @@ let lineLate: Place | undefined
 /** A file's height changed: late lines, a card, a fold. */
 export const fileSizes = new ResizeObserver(() => {
   putHeld()
+  slideOn()
   if (prefs.scroll) savePrefs()
 })
 /** Where a file starts on screen, or a line of it once its editor is in. Not from the diff's top: what stands above the diff can come
@@ -2069,6 +2071,8 @@ function keepTopFile(r: Review) {
   const files = new Set(filesShown(r).map((f) => f.path)) // the others go with this redraw
   const stay = [...sections].filter(([path]) => files.has(path))
   const turns = stay.filter(([path, s]) => s.section.classList.contains('collapsed') !== fileFolded(r, path)).map(([path]) => path)
+  if (turns.length) slideFold(turns.length === 1 && !jumps && !restore ? sections.get(turns[0]) : undefined)
+  else slideOn(true)
   const back = heldRead() // also without a turn: a scroll cut at the end is only told before the files grow again
   // An opening still settles on the current finding, until that one's file folds.
   if (jumps || restore || !turns.length || (back && !(turns.includes(back.file) && fileFolded(r, back.file))) || (performance.now() < settleUntil && current() && !turns.includes(current()!.file))) return

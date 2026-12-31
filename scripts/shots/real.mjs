@@ -1506,6 +1506,10 @@ if (process.argv[5] === 'review-numbers') {
   await (await import('./review-numbers-scene.mjs')).scene({ ev, cdp, key, sleep, OUT })
   process.exit(0)
 }
+if (process.argv[5] === 'fold-slide') {
+  await (await import('./fold-slide-scene.mjs')).scene({ ev, cdp, click, key, sleep, OUT })
+  process.exit(0)
+}
 if (process.argv[5] === 'file-heads') {
   await (await import('./file-heads-scene.mjs')).scene({ ev, cdp, mouse, key, sleep, logs })
   process.exit(0)
@@ -20368,7 +20372,7 @@ if (process.argv[5] === 'gh') {
     const folded = (path) => ev(`(() => {
       const f = document.querySelector('${file(path)}'), closed = f.classList.contains('collapsed')
       if (f.querySelector('.name').getAttribute('aria-expanded') !== String(!closed)) throw new Error('aria-expanded')
-      if (closed && [...f.querySelectorAll('.track, .loose, .gh-top')].some(e => e.offsetHeight)) throw new Error('code still shown')
+      if (closed && [...f.querySelectorAll(':scope > :is(.track, .loose, .gh-top)')].some(e => e.offsetHeight)) throw new Error('code still shown')
       return closed
     })()`)
     const checked = (path) => ev(`document.querySelector('${box(path)}').checked`)

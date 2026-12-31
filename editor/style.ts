@@ -495,6 +495,7 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 .diff::after { content: ''; display: block; --room: inherit; height: var(--room); overflow-anchor: none; }
 /* --box-end: when this much of the code box is left, its top edge and the title row go up with it, so it stays a whole box. */
 .file { --box-end: calc(2 * var(--orca-radius) + 2px); display: flow-root; margin-bottom: 24px; }
+.fold-picture { position: absolute; left: 0; overflow: clip; overflow-clip-margin: 2px; }
 .file-fold-toolbar:has(button) { display: flex; justify-content: flex-end; padding: 0 8px 4px; }
 .file-head { margin-bottom: var(--box-end); } .file-head + .gh-top { display: flow-root; margin-top: calc(-1 * var(--box-end)); }
 .file-head { position: sticky; top: -16px; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px; min-height: 44px; background: var(--orca-background); box-shadow: -2px 0 var(--orca-background), 2px 0 var(--orca-background); /* over the box's side lines */ font: 12px var(--code-font); color: var(--orca-muted-foreground); }

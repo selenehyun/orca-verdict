@@ -42,6 +42,8 @@ if (mode === 'file-fold-all') {
   seed.finding = true
   seed.viewed = { [path(1)]: 'VIEWED' }
 }
+// Three short files, one of 5,000 lines, and two short ones.
+if (mode === 'fold-slide') files.splice(0, files.length, ...[12, 10, 8, 5000, 10, 10].map((n, i) => ({ path: path(i), hunks: [{ header: `@@ -1,0 +1,${n} @@`, lines: Array.from({ length: n }, (_, k) => added(k + 1)) }] })))
 for (const file of files) if (seed.pushed?.includes(file.path)) file.hunks[0].lines[0].text = '// Pushed since'
 // LOCAL=screens (screens-scene.mjs): UI files with changed snapshots, and pictures of their own.
 if (mode === 'screens') {
