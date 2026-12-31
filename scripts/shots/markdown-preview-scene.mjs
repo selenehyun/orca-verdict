@@ -53,6 +53,51 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   assert.equal(await ev(aria(packing, 'code')), 'true')
   assert.deepEqual(await ev('window.__markdownReads ?? []'), [], 'no preview reads when Code opens')
   assert.equal(await ev(`!!${preview(packing)}`), false, 'no preview DOM when Code opens')
+  if (process.argv[6] === 'motion') {
+    const track = query(`${file(packing)} .track`), copy = query(`${file(packing)} .preview-fade`)
+    const source = query(control(packing, 'code')), target = query(control(packing, 'preview'))
+    const hold = () => ev('window.__markdownHold = new Promise(resolve => { window.__releaseMarkdown = resolve }); true')
+    const open = async () => {
+      await ev(`${source}.focus()`)
+      await key('ArrowRight', 'ArrowRight')
+    }
+    await hold()
+    await open()
+    await wait('window.__markdownReads?.length')
+    assert.deepEqual(await ev(`[${track}.checkVisibility(), document.activeElement === ${target}]`), [true, true], 'code stays while the new view reads, with focus on Preview')
+    await shot('motion-before')
+    await cdp('Animation.setPlaybackRate', { playbackRate: 0 })
+    try {
+      await ev('window.__releaseMarkdown()')
+      await wait(`${copy} && ${preview(packing)}?.checkVisibility()`)
+      const frame = await ev(`(() => {
+        const copy = ${copy}, animation = copy.getAnimations()[0]
+        animation.pause()
+        animation.currentTime = animation.effect.getTiming().duration / 4
+        return [Number(getComputedStyle(copy).opacity), copy.inert, ${track}.checkVisibility()]
+      })()`)
+      assert.ok(frame[0] > 0 && frame[0] < 1)
+      assert.deepEqual(frame.slice(1), [true, false])
+      await shot('motion-middle')
+      await ev(`${copy}.getAnimations()[0].finish()`)
+      await wait(`!${copy}`)
+    } finally {
+      await cdp('Animation.setPlaybackRate', { playbackRate: 1 })
+    }
+    await shot('motion-after')
+    await key('ArrowLeft', 'ArrowLeft')
+    await wait(`${track}.checkVisibility()`)
+    await hold()
+    await open()
+    await key('ArrowLeft', 'ArrowLeft')
+    await ev('window.__releaseMarkdown()')
+    assert.deepEqual(await ev(`[${track}.checkVisibility(), !!${preview(packing)}, !!${copy}, document.activeElement === ${source}]`), [true, false, false, true], 'returning early cancels the pending view')
+    await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
+    await open()
+    await wait(`${preview(packing)}?.checkVisibility()`)
+    assert.deepEqual(await ev(`[!!${copy}, ${track}.checkVisibility(), document.activeElement === ${target}]`), [false, false, true])
+    return console.log('PASS markdown-preview motion')
+  }
   if (process.argv[6] === 'counts') {
     const [counts, turn] = ['.counts', '.forms-turn'].map((x) => query(`${file('spacing.md')} .file-head ${x}`))
     const said = `${counts}.textContent.match(/\\d+/g).join()`

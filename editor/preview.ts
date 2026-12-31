@@ -35,7 +35,7 @@ export function showFileCode(path: string) {
 }
 
 type Mounted = {
-  key: string; el: HTMLElement; cancel: AbortController; pending: boolean
+  key: string; el: HTMLElement; cancel: AbortController; pending: boolean; holding: boolean
   drawn?: { cancel: AbortController; before?: string; after?: string; path: string; /** A page (page.tsx) takes a newer review in itself. */ update?: Awaited<ReturnType<typeof drawPage>> }
 }
 
@@ -60,13 +60,21 @@ export function removePreview(on?: Mounted) {
   on?.el.remove()
 }
 
-export function mountPreview(on: Mounted | undefined, beside: HTMLElement, review: Review, file: ReviewFile, batch?: PreviewBatch): Mounted {
+export function mountPreview(on: Mounted | undefined, beside: HTMLElement, review: Review, file: ReviewFile, batch?: PreviewBatch, showInsteadOfCode?: (preview: HTMLElement) => void): Mounted {
   const body = previewBody(review, file)
   if (on?.key === body.key) return on
   if (on && on.cancel !== on.drawn?.cancel) on.cancel.abort()
   const el = on?.el ?? h('div', { class: 'file-preview' })
   if (!on) beside.before(el)
-  const mounted: Mounted = { key: body.key, el, cancel: new AbortController(), drawn: on?.drawn, pending: true }
+  const holding = on?.holding ?? !!showInsteadOfCode
+  el.hidden = holding
+  const mounted: Mounted = { key: body.key, el, cancel: new AbortController(), drawn: on?.drawn, pending: true, holding }
+  const reveal = () => {
+    if (!mounted.holding) return
+    mounted.holding = false
+    showInsteadOfCode?.(el)
+    el.hidden = false
+  }
   function load() {
     if (!mounted.drawn) el.replaceChildren()
     const cancel = mounted.cancel
@@ -110,24 +118,29 @@ export function mountPreview(on: Mounted | undefined, beside: HTMLElement, revie
         }
         was?.cancel.abort()
         el.replaceChildren(...stage.childNodes)
+        reveal()
       })
       if (focused >= 0) el.querySelectorAll<HTMLElement>(controls)[focused]?.focus({ preventScroll: true })
       mounted.drawn = { ...next, cancel }
-    }).catch(() => {
-      if (signal.aborted) return
-      el.querySelector('.preview-error')?.remove()
-      const error = h('p', { class: 'preview-status preview-error', role: 'alert' },
-        t('preview.failed'), ' ', button(t('action.retry'), { class: 'link inline' }, load))
+    }).catch(reportError).finally(done)
+  }
+  function reportError() {
+    if (mounted.cancel.signal.aborted) return
+    el.querySelector('.preview-error')?.remove()
+    const error = h('p', { class: 'preview-status preview-error', role: 'alert' },
+      t('preview.failed'), ' ', button(t('action.retry'), { class: 'link inline' }, load))
+    keepRead(() => {
       if (mounted.drawn) el.prepend(error)
       else el.replaceChildren(error)
-    }).finally(done)
+      reveal()
+    })
   }
   async function loadPage(signal: AbortSignal) {
     if (mounted.drawn?.update) return mounted.drawn.update(review, file) // at once: what the old commit still reads ends here
     const stage = h('div')
     const update = await drawPage(stage, signal, review, file)
     if (signal.aborted) return
-    keepRead(() => el.replaceChildren(stage))
+    keepRead(() => { el.replaceChildren(stage); reveal() })
     mounted.drawn = { path: file.path, cancel: mounted.cancel, update }
   }
   load()

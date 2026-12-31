@@ -15,6 +15,7 @@ import { deferFindingCardRedraw, earlierOpen, openSuggestions } from './cards'
 import { findingCard } from './finding-card'
 import { drawHead, noLines, underHead, type FileView } from './file-head'
 import { FileFoldToggle } from './file-fold'
+import { coverFade } from './motion'
 import { type PreviewBatch, fileViews, hasPreview, mountPreview, previewReview, previewsFile, removePreview } from './preview'
 import { forgetForms, formLook, hiddenIn, holdForms, keptForm, onlyForm, openNew, openRows, rowsIn, shownFile, showForms, spacesSeen, standIns } from './forms'
 import { gapDragActive, type GapRows, gapSig, type Look, lookOf, openedFile, openedLines, refitGapDrag, showGaps } from './gaps'
@@ -403,13 +404,24 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string, fi
     const cards = () => [...findings.map(findingCard), ...r.notes.filter((n) => n.file === file.path).map(noteCard)]
     const note = away ? t('section.outside') : file.note && file.note !== 'rebuilt' && file.note !== 'emptied' && !file.hunks?.length ? t(`file.note.${file.note}`) : undefined
     const showPreview = !collapsed && preview
-    s.track.hidden = s.host.hidden = collapsed || showPreview || !file.hunks || !!note
-    if (s.host.hidden) for (const { widget } of s.marks ?? []) widget.getDomNode().querySelector<HTMLElement>(':popover-open')?.hidePopover()
-    if (showPreview) s.preview = mountPreview(s.preview, s.track, r, file, previewBatch)
+    const hideCode = () => {
+      s.track.hidden = s.host.hidden = true
+      for (const { widget } of s.marks ?? []) widget.getDomNode().querySelector<HTMLElement>(':popover-open')?.hidePopover()
+    }
+    const canKeepCode = showPreview && s.editor && !s.track.hidden && !note
+    if (showPreview) s.preview = mountPreview(s.preview, s.track, r, file, previewBatch, canKeepCode ? (preview) => {
+      const active = document.activeElement
+      if (active && s.track.contains(active)) s.head.querySelector<HTMLElement>('.file-view [aria-checked="true"]')?.focus({ preventScroll: true })
+      coverFade(s.host, preview)
+      hideCode()
+    } : undefined)
     else if (s.preview) {
       removePreview(s.preview)
       s.preview = undefined
     }
+    const showCode = !collapsed && (!showPreview || s.preview?.holding) && file.hunks && !note
+    if (showCode) s.track.hidden = s.host.hidden = false
+    else hideCode()
     const pictures = !collapsed && !away && screensShown(r, file.path)
     around.push(() => {
       s.drawHead!()
@@ -423,7 +435,7 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string, fi
         dropCardZones(s)
         s.sig = undefined
       }
-      if (!collapsed && !showPreview && file.hunks && !note) {
+      if (showCode) {
         if (first && !s.editor) {
           undrawn.add(file.path)
           s.tall = first[r.files.indexOf(file)]
