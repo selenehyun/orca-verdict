@@ -10826,8 +10826,11 @@ if (process.argv[5] === 'walk-bubble') {
   for (const pause of [0, 250]) {
     let received, scroll
     for (let attempt = 0; attempt < 3; attempt++) {
-      if (await ev("__wheelEditor.getScrollTop() + __wheelEditor.getLayoutInfo().height >= __wheelEditor.getScrollHeight() - 1")) {
-        await ev("__wheelEditor.setScrollTop(__wheelEditor.getScrollTop() - 300)")
+      if (pause || await ev("__wheelEditor.getScrollTop() + __wheelEditor.getLayoutInfo().height >= __wheelEditor.getScrollHeight() - 1")) {
+        // Native gesture ticks depend on compositor timing. Start near the end so the forwarded ticks have one destination.
+        await ev(pause
+          ? "__wheelEditor.setScrollTop(__wheelEditor.getScrollHeight() - __wheelEditor.getLayoutInfo().height - 8)"
+          : "__wheelEditor.setScrollTop(__wheelEditor.getScrollTop() - 300)")
         await until(`new Promise(done => requestAnimationFrame(() => {
           const at = __wheelEditor.getScrollTop()
           requestAnimationFrame(() => done(at === __wheelEditor.getScrollTop() && !__wheelEditor.hasPendingScrollAnimation()))
@@ -10878,7 +10881,7 @@ if (process.argv[5] === 'walk-bubble') {
     console.log('walk-bubble wheel gesture', pause, JSON.stringify(received))
     if (pause) {
       assert.ok(received.continuedForwarded > 0, 'a pause lets the rest of the same wheel gesture reach the code')
-      await until(`__wheelEditor.getScrollTop() > ${scroll}`, 'the continued gesture moves the code')
+      await until(`__wheelEditor.getScrollTop() === ${scroll} + 8 && !__wheelEditor.hasPendingScrollAnimation()`, 'the continued gesture moves the code to the end')
     } else {
       assert.equal(received.forwarded, 0, 'the same gesture without a pause stays at the end of the text')
       assert.equal(await ev('__wheelEditor.getScrollTop()'), scroll, 'the uninterrupted gesture leaves the code still')
