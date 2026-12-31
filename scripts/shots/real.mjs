@@ -1,5 +1,6 @@
 import { AI, keepUsed, scene as cursorOff, turnedOff } from './cursor-off-scene.mjs'
 import { answer, hostAnswer, REFUSAL_PREFIX, refusedAnswers, requestBody } from './wire.mjs'
+import { recordedPreview } from './trace.mjs'
 import { PR_FORM_EXT, REVIEW_EXT } from '../../src/build.mjs'
 // Harness only: drives the real editor bundle (real Monaco) in headless Chrome with trusted input
 // (CDP Input.dispatchMouseEvent / dispatchKeyEvent, the same path a person's mouse takes), not synthetic DOM events.
@@ -225,6 +226,7 @@ const server = createServer(async (req, res) => {
     if (path.startsWith(SHOTS + sep)) path = join(OUT, path.slice(SHOTS.length))
     if (!(path === join(root, 'src/build.mjs') || SERVED.some((d) => path.startsWith(d))) || !statSync(path).isFile()) throw new Error('not a file')
     body = readFileSync(path)
+    if (process.env.TRACE && path === join(OUT, 'main.js')) body = recordedPreview(body.toString('utf8'))
   } catch {
     return res.writeHead(404).end()
   }
