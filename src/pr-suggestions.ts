@@ -52,10 +52,9 @@ function conditionKey(terms: PrTerm[]) {
   ).sort())
 }
 
-export function visibleSuggestions(examples: PrSuggestion[], filters: PrFilter[], orders: Orders, locale: Locale, label?: string, redundant: PrTerm[] = [], empty: PrTerm[] = [], drop?: (reason: 'label' | 'width' | 'duplicate' | 'limit' | 'order' | 'empty' | 'unchanged') => void) {
+export function visibleSuggestions(examples: PrSuggestion[], filters: PrFilter[], orders: Orders, locale: Locale, label?: string, redundant: PrTerm[] = [], drop?: (reason: 'label' | 'width' | 'duplicate' | 'limit' | 'order' | 'unchanged') => void) {
   const known = new Set(filters.map(filter => filter.group + conditionKey(filter.terms)))
   const always = new Set(redundant.map(term => conditionKey([term])))
-  const never = new Set(empty.map(term => conditionKey([term])))
   const result: string[] = []
   const seen = new Set<string>()
   for (const example of examples) {
@@ -66,7 +65,6 @@ export function visibleSuggestions(examples: PrSuggestion[], filters: PrFilter[]
     if (result.includes(sentence)) { drop?.('duplicate'); continue }
     const onlyNarrow = example.filters.every(filter => filter.group === 'narrow' &&
       !filter.terms.some(term => ['state', 'closed', 'merged'].includes(term.field)))
-    if (onlyNarrow && example.filters.some(({ terms }) => terms.some(term => never.has(conditionKey([term]))))) { drop?.('empty'); continue }
     const key = JSON.stringify([example.filters.map(filter => [filter.group, conditionKey(filter.terms)]).sort(), example.order?.sort, example.order?.id, example.order?.id ? example.order.name : undefined])
     if (seen.has(key)) { drop?.('duplicate'); continue }
     const newFilter = example.filters.some(({ group, terms }) => {

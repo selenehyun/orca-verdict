@@ -73,12 +73,13 @@ test('one example is typed at a time, and stops at once for its panel, a newer o
     assert.equal(await folded.answer, false)
     assert.deepEqual(after(9000), [])
 
-    // The same number twice is still two requests.
-    const first = await type('one', 3, [60, 60, 60])
-    after(30)
-    const second = await type('one', 3, [60, 60])
-    assert.equal(await first.answer, false)
-    assert.deepEqual([after(59), after(1)], [[], ['one 3 0']])
+    // Orca can bring a stop before its start, and an older request after a newer one.
+    await type('one', 4, [])
+    assert.equal(await (await type('one', 4, [60, 60])).answer, false)
+    const second = await type('one', 5, [60, 60, 60])
+    assert.equal(await (await type('one', 3, [60, 60])).answer, false)
+    await type('one', 4, [])
+    assert.deepEqual([after(59), after(1)], [[], ['one 5 0']])
 
     const other = await type('two', 4, [60, 60, 60])
     assert.equal(await second.answer, false)

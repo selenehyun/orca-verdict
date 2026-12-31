@@ -1319,6 +1319,9 @@ test('reduced motion shows whole suggestions, also when it is switched on while 
     less = true
     await steps.tick(view, 'Hide drafts')
     steps.pending.shift()!.reply(true)
+    // From then on a sentence is one step.
+    await steps.until(() => steps.pending.length > 0)
+    assert.deepEqual(steps.pending[0]!.waits, [2800])
     await steps.tick(view, 'Show old PRs')
   } finally {
     globalThis.matchMedia = media
@@ -1435,41 +1438,23 @@ test('an example stays whole while another window types, and goes on after a wor
   } finally { await view.unmount(); steps.finish() }
 })
 
-test('an example that would empty the list is left out only when every row tells so, also when the list changes', async () => {
+test('the agent is told that every PR was counted only when no other page, limit or project is missing', async () => {
   const project = samples.review.projects[0]!
-  const failed = { sentence: 'Failed only', filters: [{ group: 'narrow' as const, terms: [{ field: 'status' as const, values: ['failure'] }] }] }
-  const row = { ...project.rows[0]!, checks: 'passed' as const }
-  const passed = { ...samples.review, projects: [{ ...project, rows: [row], count: 1 }] }
-  const withRow = (change: object) => ({ ...passed, projects: [{ ...passed.projects[0]!, rows: [{ ...row, ...change }] }] })
-  for (const [name, page, first] of [
-    ['all passed', passed, 'N'],
-    ['still running', withRow({ checks: 'running' }), 'F'],
-    ['merged', withRow({ state: 'merged' }), 'F'],
-    ['cut by a limit', { ...passed, warning: 'Only the first 1,000' }, 'F'],
-    ['more pages', { ...passed, more: true }, 'F'],
-    ['the second page', passed, 'F']
-  ] as [string, typeof passed, string][]) {
-    const steps = hintSteps()
-    let calls = 0
-    let shown = page
-    const { host } = countedHost({ storage: { 'prs.filters': filtersOn('requested', 'wip') }, requests: { ...steps.requests,
-      'prs.cache': ({ slot }) => name === 'the second page' && slot === 0 ? { account: 'dev', key: keys.review, page, offset: 50 } : {},
-      'prs.read': () => answer({ review: shown }),
-      'prs.suggest': () => { calls++; return [failed, ...examplesOf('Next')] }
+  const page = { ...samples.review, projects: [{ ...project, rows: [project.rows[0]!], count: 1 }] }
+  for (const [name, list, complete] of [
+    ['all', page, true], ['limit', { ...page, warning: 'Only the first 1,000' }, false], ['second page', page, false]
+  ] as [string, typeof page, boolean][]) {
+    let told: boolean | undefined
+    const { host } = countedHost({ storage: { 'prs.filters': filtersOn('requested', 'wip') }, requests: {
+      'prs.cache': ({ slot }) => name === 'second page' && slot === 0 ? { account: 'dev', key: keys.review, page, offset: 50 } : {},
+      'prs.read': answer({ review: list }),
+      'prs.suggest': input => { told = input.facts.complete; return null }
     } })
     const view = await mount(sidebar, { host, locale: 'en' })
     try {
-      steps.open(view)
-      await steps.until(() => steps.pending.length > 0)
-      await steps.tick(view, first)
-      if (name !== 'still running') continue
-      // The list changes under the open box: no new question to the agent, only the check again.
-      shown = passed
-      void view.press({ type: 'IconButton', label: 'Refresh' })
-      await steps.until(() => steps.stopped.length > 0)
-      await steps.tick(view, 'N')
-      assert.equal(calls, 1)
-    } catch (error) { throw new Error(name, { cause: error }) } finally { await view.unmount(); steps.finish() }
+      await view.press(funnel)
+      assert.equal(told, complete, name)
+    } finally { await view.unmount() }
   }
 })
 
@@ -1510,11 +1495,8 @@ test('a successful request drops its example and filter changes keep the remaini
     pressNow(/^Send$/)
     await steps.until(() => steps.hint() === 'What to change?')
     await steps.tick(view, 'O')
-    const before = steps.stopped.length
     void view.toggle(checkbox('Mine'))
-    // Nothing is suggested for a list that is still being read. What still helps is typed again after it.
-    await steps.until(() => steps.stopped.length > before)
-    await steps.tick(view, 'O')
+    await steps.tick(view, 'Ot')
     assert.equal(calls, 1)
   } finally {
     await view.unmount()

@@ -39,8 +39,8 @@ const wish = atom('')
 const askHint = atom('')
 const suggestionCache = new Map<string, PrSuggestion[] | number>()
 let hintExamples: PrSuggestion[] = []
-/** The list its examples were last checked against. */
-let hintPage: PrSnapshot | undefined
+let hintLabel: string | undefined
+let hintRedundant: PrTerm[] = []
 let hintAccount = ''
 let hintTexts: string[] = []
 let hintRequest: AbortController | undefined
@@ -49,6 +49,8 @@ let askedForHints = false
 let sentences: string[][] = []
 let sentenceIndex = 0
 let stepIndex = 0
+/** Rises, also when the panel loads again: the worker starts nothing older than what it was told to stop. */
+let hintId = Date.now()
 /** Kept when another window types: this one then stays at its whole sentence. */
 let hintTyping: { id: number; heard: { dispose(): void } } | undefined
 /** The words the agent works on, or why nothing came of them. */
@@ -547,6 +549,7 @@ async function loadFilters() {
 }
 
 function filtersChanged(now: PrFilter[], before: PrFilter[]) {
+  hintRedundant = []
   if (askedForHints) refreshAskHints()
   if (applyingChoices) return
   const [key, old] = [now, before].map(all => sortedListKey(searchOf(setOf(all)), sortNow())) as [string, string]
@@ -690,59 +693,11 @@ function clearAskHints() {
   set(askHint, '')
 }
 
-/** What the list on screen tells, or null while it is being read. */
-function listFacts() {
-  const all = filters.value()
-  const { account, list } = read(state)
-  const page = list[keyNow()]
-  if (!all || !page?.at || loading(page)) return null
-  const rows = page.projects.flatMap(project => project.rows)
-  const complete = !read(view).groups[keyNow()] && !page.more && !page.warning && page.projects.every(project =>
-    !project.next && !project.error && project.count === project.rows.length)
-  const counts = new Map<string, number>()
-  for (const row of rows) for (const { name } of row.labels ?? [])
-    counts.set(name, (counts.get(name) ?? 0) + 1)
-  const ranked = [...counts].filter(([name, count]) =>
-    count >= 2 && (!complete || count < rows.length) && safeSuggestionLabel.test(name) &&
-    !all.some(filter => filter.terms.some(term => term.field === 'label' && term.values.some(value => value.toLowerCase() === name.toLowerCase()))))
-    .sort(([left, a], [right, b]) => b - a || left.localeCompare(right))
-  const old = Date.now() - 7 * 86_400_000
-  const having = (test: (row: SidebarPr) => boolean) => rows.filter(test).length
-  const facts: PrFacts = {
-    complete, shown: rows.length,
-    drafts: having(row => row.review === 'draft'),
-    failing: having(row => row.checks === 'failed'),
-    changesRequested: having(row => row.review === 'changes'),
-    approved: having(row => row.review === 'approved'),
-    reviewRequired: having(row => row.review === 'required'),
-    waiting: having(row => !row.state && row.updated !== undefined && row.updated < old),
-    merged: having(row => row.state === 'merged' && row.ended !== undefined && row.ended >= old),
-    bots: having(row => /^(dependabot|renovate)\[bot\]$/i.test(row.author)),
-    label: ranked[0]?.[1] ?? 0
-  }
-  /** Conditions that every PR of the list meets, and those that none does. Only what a row tells for certain. */
-  const redundant: PrTerm[] = []
-  const empty: PrTerm[] = []
-  // A merged or closed row does not say whether it was a draft or how its checks ended.
-  if (rows.length && complete && rows.every(row => !row.state)) {
-    const draft: PrTerm[] = [{ field: 'draft', values: ['true'] }, { field: 'draft', not: true, values: ['false'] }]
-    const ready: PrTerm[] = [{ field: 'draft', values: ['false'] }, { field: 'draft', not: true, values: ['true'] }]
-    if (!facts.drafts) { redundant.push(...ready); empty.push(...draft) }
-    if (facts.drafts === rows.length) { redundant.push(...draft); empty.push(...ready) }
-    if (rows.every(row => row.checks === 'passed')) empty.push({ field: 'status', values: ['failure'] })
-    if (account && rows.every(row => row.author.toLowerCase() === account.toLowerCase()))
-      redundant.push({ field: 'author', values: ['@me'] })
-  }
-  return { facts, label: ranked[0]?.[0], redundant, empty }
-}
-
 function refreshAskHints(report = false) {
   const locale = resolveLocale(env.locale)
-  const rejected: Partial<Record<'label' | 'width' | 'duplicate' | 'limit' | 'order' | 'empty' | 'unchanged', number>> = {}
-  hintPage = read(state).list[keyNow()]
-  const seen = hintAccount === read(state).account ? listFacts() : null
-  const texts = seen
-    ? visibleSuggestions(hintExamples, filters.value() ?? [], ordersNow(), locale, seen.label, seen.redundant, seen.empty,
+  const rejected: Partial<Record<'label' | 'width' | 'duplicate' | 'limit' | 'order' | 'unchanged', number>> = {}
+  const texts = hintAccount === read(state).account
+    ? visibleSuggestions(hintExamples, filters.value() ?? [], ordersNow(), locale, hintLabel, hintRedundant,
       report ? reason => { rejected[reason] = (rejected[reason] ?? 0) + 1 } : undefined)
     : []
   if (Object.keys(rejected).length) void plugin.request('prs.hintRejected', rejected, { signal: panelSignal }).catch(() => {})
@@ -768,21 +723,56 @@ function setFiltersOpen(open: boolean) {
 async function loadAskHints() {
   if (askedForHints || hintRequest || !read(choosing) || !read(visibility) || panelSignal.aborted) return
   const all = filters.value()
-  const seen = listFacts()
-  if (!all || !seen) return
-  const { facts } = seen
+  const current = read(state)
+  const page = current.list[keyNow()]
+  if (!all || !page?.at || loading(page)) return
+  const rows = page.projects.flatMap(project => project.rows)
+  const complete = !read(view).groups[keyNow()] && !page.more && !page.warning && page.projects.every(project =>
+    !project.next && !project.error && project.count === project.rows.length)
   askedForHints = true
+  const counts = new Map<string, number>()
+  for (const row of rows) for (const { name } of row.labels ?? [])
+    counts.set(name, (counts.get(name) ?? 0) + 1)
+  const ranked = [...counts].filter(([name, count]) =>
+    count >= 2 && (!complete || count < rows.length) && safeSuggestionLabel.test(name) &&
+    !all.some(filter => filter.terms.some(term => term.field === 'label' && term.values.some(value => value.toLowerCase() === name.toLowerCase()))))
+    .sort(([left, a], [right, b]) => b - a || left.localeCompare(right))
+  const label = ranked[0]?.[0]
+  const old = Date.now() - 7 * 86_400_000
+  const having = (test: (row: SidebarPr) => boolean) => rows.filter(test).length
+  const facts: PrFacts = {
+    complete, shown: rows.length,
+    drafts: having(row => row.review === 'draft'),
+    failing: having(row => row.checks === 'failed'),
+    changesRequested: having(row => row.review === 'changes'),
+    approved: having(row => row.review === 'approved'),
+    reviewRequired: having(row => row.review === 'required'),
+    waiting: having(row => !row.state && row.updated !== undefined && row.updated < old),
+    merged: having(row => row.state === 'merged' && row.ended !== undefined && row.ended >= old),
+    bots: having(row => /^(dependabot|renovate)\[bot\]$/i.test(row.author)),
+    label: ranked[0]?.[1] ?? 0
+  }
   const orders = ordersNow()
   const locale = resolveLocale(env.locale)
   const lifetime = panelSignal
+  const redundant: PrTerm[] = []
+  if (rows.length && complete) {
+    if (rows.every(row => row.review !== 'draft')) redundant.push({ field: 'draft', values: ['false'] }, { field: 'draft', not: true, values: ['true'] })
+    if (rows.every(row => row.review === 'draft')) redundant.push({ field: 'draft', values: ['true'] }, { field: 'draft', not: true, values: ['false'] })
+    if (current.account && rows.every(row => row.author.toLowerCase() === current.account.toLowerCase()))
+      redundant.push({ field: 'author', values: ['@me'] })
+  }
   const input = {
     filters: all.map(filter => ({ ...filter, name: nameOf(filter), description: hintOf(filter) })),
     orders: orders.made, selectedOrder: orders.selected, locale, facts
   }
   // A count that only grew or shrank is no reason to ask the agent again.
-  const context = JSON.stringify({ ...input, facts: [facts.complete, ...FACTS.map(fact => facts[fact] > 0)] })
+  const context = JSON.stringify({ ...input, facts: [complete, ...FACTS.map(fact => facts[fact] > 0)] })
   const cached = suggestionCache.get(context)
-  hintAccount = read(state).account
+  const account = current.account
+  hintAccount = account
+  hintLabel = label
+  hintRedundant = redundant
   if (Array.isArray(cached)) {
     hintExamples = cached
     refreshAskHints()
@@ -810,26 +800,27 @@ function syncAskHints() {
   }
   const done = stepIndex === sentences[sentenceIndex]?.length
   if (!sentences.length || hintTyping || (sentences.length === 1 && done)) return
-  const id = Math.random()
+  const id = ++hintId
   const sentence = done ? (sentenceIndex + 1) % sentences.length : sentenceIndex
-  const from = done ? 0 : stepIndex
-  const steps = sentences[sentence]!.slice(from)
+  const whole = sentences[sentence]!
+  const lessMotion = () => !!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+  const steps = whole.slice(lessMotion() ? -1 : done ? 0 : stepIndex)
   const waits = steps.map((_, i) => i || !done ? 50 + Math.random() * 20 + (steps[i - 1]?.endsWith(' ') ? 40 : 0) : 2800)
   const show = (step: number) => {
     // Asked at every key: it can be switched on while a sentence is typed.
-    if (globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches) step = steps.length - 1
+    if (lessMotion()) step = steps.length - 1
     sentenceIndex = sentence
-    stepIndex = from + step + 1
+    stepIndex = whole.length - steps.length + step + 1
     set(askHint, steps[step]!)
   }
   // Orca slows this page's own timers to one a second, so the worker keeps the time. It posts every step of one request:
   // a request for each would use up the 120 in 10 s that the list needs too.
   const heard = plugin.on('prs.hintStep', post => { if (post.id === id) show(post.step) })
   hintTyping = { id, heard }
-  void plugin.request('prs.hintStep', { id, waits }, { signal: panelSignal }).then(whole => {
+  void plugin.request('prs.hintStep', { id, waits }, { signal: panelSignal }).then(finished => {
     if (hintTyping?.id !== id) return
     show(steps.length - 1)
-    if (!whole) return
+    if (!finished) return
     heard.dispose()
     hintTyping = undefined
     syncAskHints()
@@ -1638,7 +1629,6 @@ export default function Sidebar() {
     if (!read(visibility)) return
     if (hintAccount && hintAccount !== read(state).account) clearAskHints()
     void loadAskHints()
-    if (askedForHints && hintPage !== read(state).list[keyNow()]) refreshAskHints()
     syncAskHints()
   })
   const value = read(state)
