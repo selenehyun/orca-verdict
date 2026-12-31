@@ -5,7 +5,7 @@ import { needsDecision, orderFindings } from '../src/decisions'
 import { buildSides, findingLines, foldAround, hunkChanges, hunkOf, hunkRanges, modelLine, sameShared, type Sides, placeLine, splitAnchor, splitTwins, zoneAnchors } from '../src/diff-model'
 import { agentQuestionError, latestAgentAnswer, turnOf, waitingForAgent } from '../src/panel-model'
 import * as monaco from '../vendor/monaco/monaco.js'
-import { behaviorId, btn, composerReturns, failNote, focusAnchor, focusSoon, type BehaviorPlace, type Composer, type HubHost } from './github'
+import { behaviorId, markBehaviors, btn, composerReturns, failNote, focusAnchor, focusSoon, type BehaviorPlace, type Composer, type HubHost } from './github'
 import { anchorLine, type DiffSide, dragLines, type LineAnchor, oldAnchor, rangeAnchor, showsAnchor } from '../src/gh-model'
 import { type Action, ariaKey, keyOf, keyStamp, locale, mac, t, withKey } from '../src/i18n'
 import { quoteOf, selectionBase, selectionChanged, selectionHead } from '../src/cursor/interact'
@@ -218,6 +218,7 @@ function rowWanted(s: Section, editor: monaco.editor.ICodeEditor, line: number, 
 export function refreshBehaviorWidgets() {
   const focused = document.activeElement?.closest<HTMLElement>('.changed-behavior-inline')?.dataset.anchor
   const places = changedPlaces()
+  markBehaviors()
   hasBehaviorWidgets = places.length > 0
   showForms()
   showGaps()
@@ -614,6 +615,7 @@ function sectionSig(file: ReviewFile, r: Review, fixed: Set<string>, news: Set<s
     file.previousPath, r.repo?.base, r.repo?.mergeBase, r.github?.baseSha, r.github?.mergeBase,
     explanationMarks, selectionHead(r), r.selectionExplanations?.filter((x) => x.path === file.path),
     pickedBehavior?.path === file.path ? pickedBehavior : null,
+    changedPlaces().flatMap((p) => p.path === file.path && (p.old || p.now) ? [[behaviorId(p), p.old, p.now]] : []),
     [...(sections.get(file.path)?.behaviorRows ?? [])],
     split,
     narrow,
@@ -1613,7 +1615,7 @@ function decorate(s: Section, path: string, r: Review, news: Set<string>, draws:
   // GitHub line threads: the lines each comment covers, on the side it was made on.
   const ghFile = r.files.find((f) => f.path === path)
   for (const m of ghFile ? hub.marks(ghFile) : []) {
-    const opts = { isWholeLine: true, className: `gh-range ${m.cls}`, marginClassName: `gh-range gh-range-edge ${m.cls}` }
+    const opts = m.edge ? { isWholeLine: true, marginClassName: `gh-range-edge ${m.cls}` } : { isWholeLine: true, className: `gh-range ${m.cls}`, marginClassName: `gh-range gh-range-edge ${m.cls}` }
     for (const n of m.modified) mod.push({ range: new monaco.Range(n, 1, n, 1), options: opts })
     for (const n of m.original) orig.push({ range: new monaco.Range(n, 1, n, 1), options: opts })
   }
@@ -1766,10 +1768,27 @@ const zoneHeights = new Map<string, number>()
 function placeColumns(s: Section) {
   const old = s.editor!.getOriginalEditor().getLayoutInfo()
   const now = s.editor!.getModifiedEditor().getLayoutInfo()
+  const left = s.editor!.getModifiedEditor().getDomNode()!.getBoundingClientRect().left - s.host.getBoundingClientRect().left
   const px = s.split
-    ? { 'code-left': old.contentLeft, 'old-w': old.contentWidth, 'new-x': old.contentWidth + now.contentLeft, 'new-w': now.contentWidth }
-    : { 'code-left': s.editor!.getModifiedEditor().getDomNode()!.getBoundingClientRect().left - s.host.getBoundingClientRect().left + now.contentLeft, 'old-w': now.contentWidth, 'new-x': 0, 'new-w': now.contentWidth }
+    ? { edge: 0, 'code-left': old.contentLeft, 'old-w': old.contentWidth, 'new-x': old.contentWidth + now.contentLeft, 'new-w': now.contentWidth }
+    : { edge: left, 'code-left': left + now.contentLeft, 'old-w': now.contentWidth, 'new-x': 0, 'new-w': now.contentWidth }
   for (const [name, value] of Object.entries(px)) s.host.style.setProperty(`--${name}`, `${value}px`)
+}
+/** The bar beside the code an opened behavior is about goes on to its description, over room without code: the empty rows of the shorter side. */
+function joinRange(s: Section) {
+  const note = pickedBehavior && s.host.querySelector<HTMLElement>(`.behavior-lines[data-now="${CSS.escape(behaviorId(pickedBehavior))}"]`)
+  if (note) for (const [row, range, side] of [['before', pickedBehavior!.old, 'old'], ['after', pickedBehavior!.now, 'new']] as const) {
+    const el = note.querySelector<HTMLElement>(`.${row}`)
+    if (!el || !range) continue
+    const own = side === 'old' && s.sides.oldNos.includes(range[1])
+    const editor = own ? s.editor!.getOriginalEditor() : s.editor!.getModifiedEditor()
+    const line = (own ? s.sides.oldNos : s.sides.newNos).indexOf(range[1]) + 1, count = editor.getModel()!.getLineCount()
+    if (!line || line > count) continue
+    const top = editor.getDomNode()!.getBoundingClientRect().top - editor.getScrollTop(), at = el.getBoundingClientRect().top + offPlace(el)
+    const gap = at - top - editor.getBottomForLineNumber(line)
+    const empty = line === count || top + editor.getTopForLineNumber(line + 1) >= at
+    el.style.setProperty('--join', `${empty ? Math.max(0, gap) : 0}px`)
+  }
 }
 function fitBehaviorBox(s: Section) {
   for (const box of s.host.querySelectorAll<HTMLElement>('.about-behavior')) {
@@ -2013,6 +2032,7 @@ function layTwins(s: Section) {
   }
   for (const side of ['old', 'new'] as const) if (moved[side].length) editors[side].changeViewZones((acc) => { for (const id of moved[side]) acc.layoutZone(id) })
   if (moved.old.length || moved.new.length) refitGapDrag(editors.new)
+  joinRange(s)
 }
 
 /** What is inert in the cards of a zone as they are cut. */

@@ -92,7 +92,7 @@ function BehaviorNote({ p, split, deleted }: { p: BehaviorPlace; split: boolean;
   }
   return (
     <section className={`gh behavior-lines${split ? ' split' : ''}${asking ? ' asking' : ''}`} role="note" data-now={id} aria-label={title} data-side={p.side} data-line={p.line}>
-      <BehaviorSides before={p.before} after={p.after} line={deleted ? p.line : undefined}>
+      <BehaviorSides before={p.before} after={p.after} old={p.old} now={p.now} line={deleted ? p.line : undefined}>
         <Btn className="link" title={t('behavior.ask')} aria-expanded={asking} data-anchor={`ask:${id}`} onClick={toggle}>{t('agent.ask')}</Btn>
       </BehaviorSides>
       {asking && <div className={`behavior-ask ${p.after ? 'after' : 'before'}`}><AskBox id={id} placeholder={t('behavior.ask')} about={about} onEscape={toggle} /></div>}

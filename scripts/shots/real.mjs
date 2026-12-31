@@ -2464,7 +2464,79 @@ if (process.argv[5] === 'changed-behavior') {
   await wait("!!sessionStorage.getItem('mem') && JSON.parse(sessionStorage.getItem('mem')) && !!document.querySelector('.changed-behavior-row')")
   assert.equal(await position(), scroll)
   assert.equal(await ev("document.querySelector('[data-anchor=\"tab.findings\"]').textContent"), before)
-  assert.equal(await ev("document.querySelectorAll('.changed-behavior-row').length"), ['ask-twins', 'column', 'long-delete'].includes(scenario) ? 2 : 1)
+  assert.equal(await ev("document.querySelectorAll('.changed-behavior-row').length"), ['ask-twins', 'column', 'long-delete', 'range'].includes(scenario) ? 2 : 1)
+  // The code a changed behavior is about has a bar beside it: faint while its name is pointed at, strong while it is open, down to its description.
+  if (scenario === 'range') {
+    const split = mode === 'split', file = '[aria-label="src/cart.ts"]', name = '.changed-behavior-inline[data-line="6"]'
+    await key('Escape', 'Escape') // the start card
+    await sleep(350)
+    /** The bars seen on a side as [first line, last line, width], from the numbers beside them, and how far below the last one the description's own bar starts and ends. */
+    const bars = () => ev(`(() => {
+      const file = document.querySelector('${file}'), out = {}
+      const box = (e) => e.getBoundingClientRect()
+      for (const [side, row, no] of [['original', 'before', 0], ['modified', 'after', 1]]) {
+        const width = (e) => Number(/(\\d+)px (?:0px ){3}inset/.exec(getComputedStyle(e).boxShadow)?.[1] ?? 0)
+        const on = [...file.querySelectorAll('.editor.' + side + ' .margin .gh-range-edge:not(.gh-range)')].filter(width)
+        const numbers = [...file.querySelectorAll('.editor.' + side + ' .margin .line-numbers, .editor.modified .inline-deleted-margin-view-zone .line-numbers')].filter((e) => box(e).width && e.textContent.trim())
+        const lines = on.map((e) => [Number(numbers.find((n) => Math.abs(box(n).top - box(e).top) < 2)?.textContent.trim().split(/\\s+/).at(-1)), width(e)]).sort((a, b) => a[0] - b[0])
+        const el = file.querySelector('.behavior-side.' + row), bar = el && getComputedStyle(el, '::before')
+        const end = Math.max(...on.map((e) => box(e).bottom))
+        out[row] = { lines: lines.map(([n]) => n), width: [...new Set(lines.map(([, w]) => w))], note: el && bar.content !== 'none' ? [Math.round(box(el).top + parseFloat(bar.top) - end), Math.round(box(el).bottom - end)] : null, x: el && on[0] && bar.content !== 'none' ? Math.round(box(el).left + parseFloat(bar.left) - box(on[0]).left) : null }
+      }
+      return out
+    })()`)
+    const shot = async (n) => writeFileSync(join(OUT, `range-${mode}-${n}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
+    const move = async (selector) => {
+      const [x, y] = selector ? await ev(`(() => { const r = document.querySelector('${selector}').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2] })()`) : [5, 5]
+      await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y })
+      await sleep(250)
+    }
+    const none = { lines: [], width: [], note: null, x: null }
+    await wait(`!!document.querySelector('${name}')`)
+    await move()
+    assert.deepEqual(await bars(), { before: none, after: none }, 'no bar before it is pointed at')
+    await shot('closed')
+    await move(name)
+    await shot('hover')
+    assert.deepEqual(await bars(), { before: { ...none, lines: [4, 5, 6, 7, 8], width: [2] }, after: { ...none, lines: [4, 5], width: [2] } }, 'a faint bar on both sides')
+    await ev(`document.querySelector('${name}').click()`)
+    await wait(`!!document.querySelector('.behavior-lines[data-line="6"]')`)
+    await move()
+    await sleep(600)
+    await shot('open')
+    const opened = await bars()
+    // Split: under old 8, the last of its lines, and over the three empty rows on the right. Unified: under the deleted run, and the new lines after it.
+    assert.deepEqual(opened.before, { lines: [4, 5, 6, 7, 8], width: [3], note: [0, 20], x: 0 })
+    assert.deepEqual({ ...opened.after, note: split ? opened.after.note : null }, { lines: [4, 5], width: [3], note: split ? [0, 80] : null, x: 0 })
+    await key('Escape', 'Escape')
+    await wait("!document.querySelector('.behavior-lines')")
+    await sleep(350)
+    assert.deepEqual(await bars(), { before: none, after: none }, 'closed, the bars are gone')
+    // A question about it takes its place, below the last line too.
+    await ev(`document.querySelector('${name}').click()`)
+    await wait("!!document.querySelector('.behavior-lines [aria-expanded]')")
+    await ev(`document.querySelector('.behavior-lines [aria-expanded]').click()`)
+    await wait("!!document.querySelector('.behavior-ask textarea')")
+    await cdp('Input.insertText', { text: '환불도 달라져?' })
+    await key('Enter', 'Enter', process.platform === 'darwin' ? 4 : 2)
+    await wait("!!document.querySelector('.about-behavior')")
+    await sleep(600)
+    await shot('asked')
+    const below = await ev(`(() => {
+      const row = [...document.querySelectorAll('${file} :is(.view-line, .line-delete > .view-line)')].find((e) => e.textContent.replaceAll('\\u00a0', ' ').trim() === 'return sum')
+      return document.querySelector('.about-behavior').getBoundingClientRect().top - row.getBoundingClientRect().bottom
+    })()`)
+    // Unified, the card of a deleted line stands before the deleted run, as for every question.
+    if (split) assert.ok(below >= 0 && below < 20, `the question card stands under old 8: ${below}`)
+    // A range that is not in the hunk is left out: the description opens as before, without a bar on that side.
+    await ev("document.querySelectorAll('.changed-behavior-row')[1].click()")
+    await wait(`!!document.querySelector('.behavior-lines[data-line="13"]')`)
+    await sleep(700)
+    await shot('one')
+    const one = await bars()
+    assert.deepEqual(one, { before: { lines: [13], width: [3], note: [0, 20], x: 0 }, after: none })
+    finish()
+  }
   // Unified: the note stands behind a deleted run that is higher than the screen, far from its line. However it is opened, it is on screen.
   if (scenario === 'long-delete') {
     const file = '[aria-label="src/cart.ts"]', note = '.behavior-lines[data-line="6"]', name = '.changed-behavior-inline[data-line="6"]', count = `${file} .behavior-count`

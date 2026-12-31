@@ -795,8 +795,8 @@ export function changedPlaces(): Behavior[] {
   return (currentBehavior()?.checks ?? []).flatMap((check) => {
     const at = behaviorAnchor(review!.files, check)
     if (!at || (at.side === 'new' && review!.findings.some((x) => x.file === at.path && at.line >= x.line && at.line <= (x.endLine ?? x.line)))) return []
-    const { text, before, after } = check
-    return [{ ...at, text, before, after }]
+    const { text, before, after, old, now } = check
+    return [{ ...at, text, before, after, old, now }]
   })
 }
 const sameBehavior = (a: Behavior | undefined, b: Behavior) => a?.path === b.path && a.line === b.line && a.side === b.side

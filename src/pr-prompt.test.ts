@@ -4,7 +4,7 @@ import { assert, test } from 'orca/testing'
 import { PLAN_SCHEMA } from './cursor/cue'
 import { startKey } from './cursor/pr-signals'
 import { cliArgs, systemPrompt, type ReviewBrief } from './director'
-import { prDigest, fenceFiles, fenceUntrusted, fitCode, intentText, PR_BODY_MAX, PR_SCHEMA, behaviorAnchor, behaviorCacheKey, prBriefOf, prChecksOf, systemPromptPr, validateChecks, validateWarm, type PrBrief } from './pr-digest'
+import { prDigest, fenceFiles, fenceUntrusted, fitCode, intentText, PR_BODY_MAX, PR_SCHEMA, behaviorAnchor, behaviorCacheKey, prBriefOf, prChecksOf, prChecksPrompt, systemPromptPr, validateChecks, validateWarm, type PrBrief } from './pr-digest'
 
 const pr = {
   url: 'https://github.com/o/r/pull/7',
@@ -222,6 +222,28 @@ test('semantic checks keep three exact changed quotes and may stay empty', () =>
   ] }
   assert.deepEqual(validateChecks(raw, hunks), [check('a.ts#0'), check('b.ts#0'), check('c.ts#0')])
   assert.deepEqual(validateChecks({ checks: [] }, hunks), [])
+})
+
+test('a suggestion keeps the lines it is about, and only those that fit its hunk', () => {
+  // Old 3-6, new 3-5: `sum` is deleted (4, 5) and `count` added (4).
+  const hunks = [{ hunk: 'a.ts#0', header: '@@ -3,4 +3,3 @@ f()', lines: [[' ', 'start'], ['-', 'sum = 0'], ['-', 'sum += x'], ['+', 'count()'], [' ', 'end']] as [string, string][] }]
+  const said = { hunk: 'a.ts#0', basis: 'sum += x', text: 'It counts.', before: 'It summed.', after: 'It counts.' }
+  const kept = (ranges: object, more = {}) => {
+    const [{ old, now } = {} as { old?: unknown; now?: unknown }] = validateChecks({ checks: [{ ...said, ...more, ...ranges }] }, hunks)
+    return [old, now]
+  }
+  assert.deepEqual(kept({ old: [4, 5], now: [4, 4] }), [[4, 5], [4, 4]])
+  assert.deepEqual(kept({ old: [3, 6], now: null }), [[3, 6], undefined])
+  // Each is dropped alone: outside the hunk, the wrong way round, not two whole numbers, without the cited line, without a change.
+  for (const old of [[4, 9], [5, 4], [5], [4.5, 5], ['4', '5'], [4, 4], 'x']) assert.deepEqual(kept({ old, now: [4, 4] }), [undefined, [4, 4]], JSON.stringify(old))
+  assert.deepEqual(kept({ old: [4, 5], now: [5, 5] }), [[4, 5], undefined])
+  // Unchanged code beside the other range is the code before lines were added in it.
+  assert.deepEqual(kept({ old: [3, 3], now: [3, 4] }, { basis: 'count()' }), [[3, 3], [3, 4]])
+  assert.deepEqual(kept({ old: [6, 6], now: [3, 4] }, { basis: 'count()' }), [undefined, [3, 4]])
+  // No description, no range. An answer without ranges is as before.
+  assert.deepEqual(kept({ old: [4, 5], now: [4, 4] }, { after: '' }), [[4, 5], undefined])
+  assert.deepEqual(validateChecks({ checks: [said] }, hunks), [said])
+  assert.ok(prChecksPrompt('en', 'T', hunks, 0).turn.endsWith('[[" ","start",3,3],["-","sum = 0",4,null],["-","sum += x",5,null],["+","count()",null,4],[" ","end",6,5]]}]}'))
 })
 
 test('one-sided changes keep their content, and old or malformed suggestions drop out', () => {

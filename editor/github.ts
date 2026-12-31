@@ -43,7 +43,7 @@ import { answerAgentId, type AnswerAgentId, type ExplainRequest, fileStatus, typ
 export { active, askBoxes, avatarEl, busy, cards, checkoutFailure, choose, desk, draftOf, fullTime, ghMark, hasCheckout, host, hover, lineLabel, load, loadSource, r, remote, reveal, showBox, stateLabel, takesMore, threadContext, write }
 /** The same for questions.tsx. */
 export { askContext, askTitle, askTurn, asksHere, behaviorContext, behaviorTitle, canComment, changeCards, changeState, type Composer, composerKey, displayAgent, drop, dropSent, earlier, EARLIER_ROOM, fileDiff, isAsking, keepView, loadHere, moreId, nextOrder, noteId, placeOf, prepareChange, putBack, replyAsk, saidIn, session, sessionReady, showDelivery, startAsk, turnSources, unplace }
-export type BehaviorPlace = { path: string; line: number; side: 'old' | 'new'; text: string; before: string; after: string; open: boolean }
+export type BehaviorPlace = { path: string; line: number; side: 'old' | 'new'; text: string; before: string; after: string; old?: [number, number]; now?: [number, number]; open: boolean }
 export type HubHost = {
   review(): Review | undefined
   where(): { workspacePath?: string }
@@ -2291,11 +2291,16 @@ export function writtenOn(x: GhThread, whole: boolean) {
  *  under the pointer or focus (else the one picked in the list) is drawn strong through a class rule, so
  *  hovering a card never re-renders. */
 const markClass = (id: string) => `ghr-${id.replace(/[^\w-]/g, '_')}`
-function marks(file: ReviewFile): { cls: string; original: number[]; modified: number[] }[] {
-  const out = active() ? threads.filter((x) => x.path === file.path && placementOf(x).kind === 'line').map((x) => ({ cls: markClass(x.id), ...threadLines(shownFile(file), x) })) : []
+function marks(file: ReviewFile): { cls: string; edge?: boolean; original: number[]; modified: number[] }[] {
+  const out: ReturnType<typeof marks> = active() ? threads.filter((x) => x.path === file.path && placementOf(x).kind === 'line').map((x) => ({ cls: markClass(x.id), ...threadLines(shownFile(file), x) })) : []
   // The box's own lines stay marked (strong) while it is open.
   const a = desk.composer?.path === file.path ? desk.composer.anchor : undefined
   if (a) out.push({ cls: 'ghr-composer', ...threadLines(shownFile(file), { line: a.line, diffSide: a.side, startLine: a.startLine ?? null, startDiffSide: a.startSide ?? null } as GhThread) })
+  // The code a changed behavior is about: the bar alone, seen while it is open or its name is pointed at (markBehaviors).
+  for (const p of host.behaviors()) if (p.path === file.path) for (const [side, range] of [['LEFT', p.old], ['RIGHT', p.now]] as const) if (range) {
+    const { original, modified } = threadLines(shownFile(file), { line: range[1], diffSide: side, startLine: range[0], startDiffSide: side } as GhThread)
+    out.push({ cls: markClass(behaviorId(p)), edge: true, original: side === 'LEFT' ? original : [], modified: side === 'LEFT' && original.length ? [] : modified })
+  }
   return out
 }
 let hovered: string | undefined
@@ -2312,6 +2317,16 @@ function hover(id: string | undefined) {
   hovered = id
   const hot = hovered ?? picked
   hotStyle.textContent = hot ? `.host .monaco-editor .gh-range.${markClass(hot)} { --gh-k: 1; }` : ''
+}
+
+const behaviorStyle = document.head.appendChild(document.createElement('style'))
+/** The bars of the changed behaviors: strong for the open one, faint for one whose name has the pointer or the keyboard. */
+export function markBehaviors() {
+  const css = host.behaviors().map((p) => {
+    const id = behaviorId(p), bar = `.monaco-editor .${markClass(id)}`, name = [id, `under:${id}`].map((x) => `[data-anchor="${CSS.escape(x)}"]:is(:hover, :focus-visible)`)
+    return p.open ? `.host ${bar} { --gh-k: 1; }` : `.host:has(${name}) ${bar} { --gh-k: 0; }`
+  }).join('\n')
+  if (behaviorStyle.textContent !== css) behaviorStyle.textContent = css
 }
 
 /** A card's follow-up box in `askOpen`, beside the threads' and behaviors' own. */
@@ -2536,13 +2551,19 @@ function zones(file: ReviewFile, split: boolean) {
   }
   // A card without lines sits under the file's header (looseAsks).
   const mine = cards().filter((x) => x.path === file.path && !x.thread && x.anchor)
+  // An opened one stands under the last line it is about, on its own side.
+  const under = (p: BehaviorPlace): LineAnchor => ({ line: (p.side === 'old' ? p.old : p.now)?.[1] ?? p.line, side: p.side === 'old' ? 'LEFT' : 'RIGHT' })
   // Above the threads of its line, a note and then its card in the same place.
   for (const open of [true, false]) for (const p of host.behaviors()) {
     if (p.open !== open || p.path !== file.path || !(open ? !mine.some((a) => a.behavior && noteId({ ...a, text: a.behavior }) === behaviorId(p)) : hasBehaviorRow(p))) continue
-    const afterDeleted = !split && p.side === 'old' && fileStatus(file) !== 'deleted'
-    place({ line: p.line, side: p.side === 'old' ? 'LEFT' : 'RIGHT' }, open ? behaviorNote(p, split, afterDeleted) : behaviorRow(p, afterDeleted), afterDeleted)
+    const at = open ? under(p) : { line: p.line, side: p.side === 'old' ? 'LEFT' as const : 'RIGHT' as const }
+    const afterDeleted = !split && p.side === 'old' && fileStatus(file) !== 'deleted' && file.hunks!.some((x) => x.lines.some((l) => l.type === 'del' && l.oldNo === at.line))
+    place(at, open ? behaviorNote(p, split, afterDeleted) : behaviorRow(p, afterDeleted), afterDeleted)
   }
-  for (const a of mine) if (a.behavior) place(a.anchor!, askedCard(a))
+  for (const a of mine) if (a.behavior) {
+    const p = host.behaviors().find((p) => p.path === a.path && noteId({ ...a, text: a.behavior! }) === behaviorId(p))
+    place(p ? under(p) : a.anchor!, askedCard(a))
+  }
   for (const x of active() ? threads.filter((y) => y.path === file.path) : []) {
     const p = placementOf(x)
     if (p.kind === 'line') out.push({ afterLine: p.afterLine, fromLine: p.fromLine, oldLine: p.oldLine, node: threadCard(x) })

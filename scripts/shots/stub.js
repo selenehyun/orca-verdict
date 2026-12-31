@@ -117,7 +117,7 @@ if (behaviorScenario === 'decided') {
 const lineEnd = behaviorScenario?.startsWith('line-end')
 const longBehavior = "  if (code === 'TEN') return Math.max(MINIMUM_TOTAL_FOR_THE_ORDER, total - 10)"
 const longRemovedBehavior = "    sum += item.price * item.qty // The old calculation also took negative quantities into the subtotal before applying the tax, the discounts, and the receipt rounding."
-if (['column', 'long-delete'].includes(behaviorScenario) || behaviorScenario?.startsWith('title') || lineEnd) {
+if (['column', 'long-delete', 'range'].includes(behaviorScenario) || behaviorScenario?.startsWith('title') || lineEnd) {
   const doc = JSON.parse(text)
   const { hunks } = doc.files.find((f) => f.path === 'src/cart.ts')
   hunks.splice(0, 1, { header: '@@ -1,10 +1,7 @@', lines: hunks[0].lines.slice(0, 13) }, { header: '@@ -11,6 +8,7 @@', lines: hunks[0].lines.slice(13) })
@@ -264,7 +264,7 @@ const handlers = {
       { hunk: 'src/cart.ts#0', basis: '  return invented', text: 'Invalid quote' }
     ]
     // A note on the finding's own new line is not shown, so the note that shares its row is the old side's (old 13, new 10).
-    if (['column', 'long-delete'].includes(behaviorScenario) || behaviorScenario?.startsWith('title')) checks.splice(0, 2, ...hasFinding ? [
+    if (['column', 'long-delete', 'range'].includes(behaviorScenario) || behaviorScenario?.startsWith('title')) checks.splice(0, 2, ...hasFinding ? [
       { hunk: 'src/cart.ts#1', basis: "  if (code === 'TEN') return total - 10", text: 'The TEN discount could go negative before, but now stops at zero.', ...ten },
       { hunk: 'src/cart.ts#0', basis: '  // Quantities below zero count as zero.', text: 'Negative quantities used to lower the subtotal, but now count as zero.', ...quantity }
     ] : [
@@ -282,6 +282,11 @@ const handlers = {
       behaviorScenario?.startsWith('line-end-delete')
         ? { hunk: 'src/cart.ts#0', basis: longRemovedBehavior, text: eng ? 'Negative quantities lowered the subtotal.' : '음수 수량이 소계를 낮췄어요.', ...quantity }
         : { hunk: 'src/cart.ts#0', basis: '  // Quantities below zero count as zero.', text: eng ? 'Negative quantities now count as zero.' : '음수 수량을 0으로 계산해요.', ...quantity })
+    // Its code: old 4-8 and new 4-5, cited in the middle. The other one's new lines are not in its hunk, so that range is left out.
+    if (behaviorScenario === 'range') {
+      Object.assign(checks[0], { old: [4, 8], now: [4, 5] })
+      checks[1] = { hunk: 'src/cart.ts#1', basis: "  if (code === 'TEN') return total - 10", text: 'The TEN discount could go negative before, but now stops at zero.', ...ten, old: [13, 13], now: [90, 91] }
+    }
     if (behaviorScenario === 'ask-twins') checks[1] = { ...checks[0], hunk: 'src/cart.ts#1' }
     const identity = JSON.stringify([url, head, hunks.map(({ hunk, header, lines }) => [hunk, header, lines])])
     const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(identity))

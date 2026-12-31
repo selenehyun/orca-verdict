@@ -30,6 +30,8 @@ export const css = String.raw`
 .behavior-side { position: relative; display: flex; align-items: start; min-width: 0; padding-left: var(--at); font-size: var(--ctl-font); line-height: 20px; background: linear-gradient(color-mix(in srgb, var(--behavior-tone) var(--tint), transparent) 0 0), var(--orca-background); }
 .behavior-side.before { --behavior-tone: var(--del); }
 .behavior-side.after { --behavior-tone: var(--add); }
+.behavior-side.ranged::before { content: ''; position: absolute; left: 0; top: calc(-1 * var(--join, 0px)); bottom: 0; width: 3px; background: var(--orca-foreground); }
+.behavior-side.after.ranged::before { left: var(--edge, 0px); }
 .behavior-side > i { position: absolute; left: calc(var(--at) - 9px); font: 10px/20px var(--code-font); }
 .behavior-side > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .behavior-side b { margin-right: 6px; color: var(--orca-muted-foreground); font-weight: 500; }
@@ -1127,7 +1129,7 @@ body:has(.gh :is(textarea, input):focus) .bar .msg-line.next { visibility: hidde
 /* A GitHub comment's lines: a faint grey line and gutter with a 2px bar at the gutter's outer edge (the
    finding's 3px edge sits by the code); --gh-k 1 (card
    hovered or focused, or picked in the list) makes them strong. Grey keeps them apart from the finding's
-   severity tint and the cursor's colour. */
+   severity tint and the cursor's colour. Without --gh-k (a changed behavior that is not open or pointed at) there is no bar. */
 .host .monaco-editor .gh-range { --gh-k: 0; background: color-mix(in srgb, var(--orca-foreground) calc(5% + var(--gh-k) * 9%), transparent); }
 .host .monaco-editor .gh-range-edge { box-shadow: inset calc(2px + var(--gh-k) * 1px) 0 0 color-mix(in srgb, var(--orca-foreground) calc(45% + var(--gh-k) * 55%), transparent); }
 .host .monaco-editor .gh-range.ghr-composer { --gh-k: 1; }
@@ -1533,7 +1535,7 @@ html.dark .skill-chip:hover { background: var(--ghost-hover); } html.dark .skill
   .lh-what .gh-badge:hover { text-decoration: underline; }
   :is([aria-current="true"], [aria-current="step"], [aria-pressed="true"], [aria-selected="true"], [aria-checked="true"]:not([role="switch"])) { outline: 2px solid Highlight; outline-offset: -2px; }
   :is([aria-current="true"], [aria-current="step"], [aria-pressed="true"], [aria-selected="true"], [aria-checked="true"]:not([role="switch"])):focus-visible { outline-width: 4px; }
-  .dot, .cdot, .agent-dot, .summary-dot, .selection-mark-point, .hot-edge, .gap-edge::after, .host [class*='form-edge'], .moved-bar, .moved-cut, .host .gm::before, .zone-link::before, .zone-link::after, .panel .row::before, .meter span, .covbar i, .ac-swatches button, [role="switch"] > i { forced-color-adjust: none; }
+  .dot, .cdot, .agent-dot, .summary-dot, .selection-mark-point, .hot-edge, .gap-edge::after, .host [class*='form-edge'], .moved-bar, .moved-cut, .host .gm::before, .zone-link::before, .zone-link::after, .behavior-side.ranged::before, .panel .row::before, .meter span, .covbar i, .ac-swatches button, [role="switch"] > i { forced-color-adjust: none; }
   .host .form-row code span { color: inherit; }
 }
 :is(.gh-compose, .gh-thread:not(.gh-lost, .folded, [data-held]), .gh-asked:not(.about-behavior), .conv-item:has(> .gh-thread:not(.gh-lost)), .ask-more) {
