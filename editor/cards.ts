@@ -553,11 +553,16 @@ export function bindKeys() {
     if (walk && kind === 'none' && !typing && !mod && !e.altKey && (walk.answer?.trail ? ['Escape'] : [' ', 'ArrowRight', 'ArrowLeft', 'Escape']).includes(e.key)) {
       if (e.key === 'Escape') once(closeWalk)
       else walkStep(e.key === 'ArrowLeft' ? -1 : 1)
-    } else if (e.key === 'Escape' && kind === 'none' && !typing && (closeWorkspaceToast() || leaveCard() || closeHistory())) { /* as Esc in it does */
+    } else if (e.key === 'Escape' && kind === 'none' && !typing && (leaveCard() || closeHistory())) { /* as Esc in it does */
     } else if (e.key === 'Escape') {
       if (kind === 'none' && !selected.size) {
         const asking = document.querySelector<HTMLButtonElement>('.changed-behavior-box.asking [aria-expanded]')
-        if (typing || !(asking ? (asking.click(), true) : closeBehavior())) return
+        if (typing) return
+        if (asking) asking.click()
+        else if (!closeBehavior()) {
+          // Leave Escape to the cursor's open selection controls or Monaco's Find widget.
+          if (cursor?.guideBlocked() || document.querySelector('.ac-ask:not([hidden])') || t.closest('.find-widget') || !closeWorkspaceToast()) return
+        }
       } else once(kind === 'none' ? clearSelected : cancel)
     } else if (modKey(e) && e.key === 'Enter') {
       if (kind === 'finish' && !t.closest('.summary')) return

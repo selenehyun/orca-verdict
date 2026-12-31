@@ -1006,6 +1006,11 @@ if (process.argv[5] === 'review-feedback-toasts') {
   const undo = () => baseline ? key('u', 'KeyU') : ev("document.querySelector('.workspace-toast-action button').click(); true")
   if (!baseline) {
     assert.equal(await ev("document.querySelector('.bar .msg-line').textContent.includes('수락')"), false)
+    await ev("document.querySelector('[data-anchor=\"bar.send\"]').click(); true")
+    assert.equal(await ev("!!document.querySelector('.summary')"), true)
+    await key('Escape', 'Escape')
+    assert.deepEqual(await ev("[!!document.querySelector('.summary'), !!document.querySelector('.workspace-toast-action button')]"),
+      [false, true], 'Escape closes the dialog before the toast that offers Undo')
     await sleep(4200)
     assert.equal(await ev("document.querySelector('.workspace-toast-action button').textContent"), '되돌리기')
     await ev("Object.defineProperty(document, 'hidden', { configurable: true, value: true }); document.dispatchEvent(new Event('visibilitychange')); true")
@@ -2725,9 +2730,12 @@ if (process.argv[5] === 'changed-behavior') {
       const box = document.querySelector('.changed-behavior-box')
       return box.getBoundingClientRect().right <= box.closest('.track').getBoundingClientRect().right + 1
     })()`)
+    const toast = "document.querySelector('.workspace-toast')"
+    await ev(`window.__pon['gh.openedElsewhere'].forEach(f => f({ file: '/Users/me/work/sample/.orca/reviews/sample${REVIEW_EXT}', workspace: 'feature-a', expires: Date.now() + 30000 })); true`)
+    await wait(`!!(${toast})`)
     await key('Escape', 'Escape')
     await sleep(170)
-    assert.deepEqual({ fits, closed: !await ev("!!document.querySelector('.changed-behavior-box')") }, { fits: true, closed: true })
+    assert.deepEqual({ fits, closed: !await ev("!!document.querySelector('.changed-behavior-box')"), toast: await ev(`!!(${toast})`) }, { fits: true, closed: true, toast: true })
     finish()
   }
   if (scenario === 'toggle') {
