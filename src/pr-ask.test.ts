@@ -92,6 +92,62 @@ test('an explicit request still names Claude when neither CLI is installed', asy
   }
 })
 
+test('sidebar questions switch agents at a usage limit only with automatic selection', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'verdict-ask-runners-'))
+  const claude = join(dir, 'claude')
+  const codex = join(dir, 'codex')
+  let now = 10_000
+  const clock = mock.method(Date, 'now', () => now)
+  try {
+    for (const cli of [claude, codex]) await writeFile(cli, '', { mode: 0o755 })
+    for (const suggest of [true, false]) {
+      for (const [agentRunner, when, used] of [
+        ['auto', 'before', ['codex']],
+        ['claude', 'before', []],
+        ['auto', 'during', ['claude', 'codex']],
+        ['claude', 'during', ['claude']],
+        ['auto', 'both', []]
+      ] as const) {
+        now += 60 * 60 * 1000
+        const limit = () => noteUsageLimit('claude', "You've hit your usage limit")!
+        if (when !== 'during') limit()
+        if (when === 'both') noteUsageLimit('codex', "You've hit your usage limit")
+        const agents: string[] = []
+        const logs: string[] = []
+        const answer = { changes: [add], refusal: '' }
+        const sentence = 'Older than 2 days'
+        const worker = await mountWorker({ default: orca => askRequests({ ...orca, log: line => logs.push(line) }, {
+          gh: githubCom(async () => { throw new Error('Unexpected GitHub request') }),
+          turn: async ({ agent }) => {
+            agents.push(agent)
+            if (agent === 'claude') throw new Error(limit())
+            return suggest ? { suggestions: [{ sentence, answer }] } : answer
+          }
+        }) }, { host: mockHost({ capabilities: ['settings:own'], settings: { agentRunner, directorCliPath: claude, codexCliPath: codex } }) })
+        try {
+          const succeeds = agentRunner === 'auto' && when !== 'both'
+          if (suggest) {
+            const result = await worker.request('prs.suggest', { filters, orders: [], selectedOrder: 'updated-desc', locale: 'en',
+              facts: { drafts: false, old: true, frequentLabel: false, bot: false } })
+            assert.equal(result?.[0]?.sentence, succeeds ? sentence : undefined)
+            if (!succeeds) assert.ok(logs.some(log => log.includes('filter examples: cli.usageLimit,')))
+          } else {
+            const result = await worker.request('prs.ask', { text: sentence, filters })
+            assert.equal(result.ok, succeeds)
+            if (!result.ok) assert.match(result.error, /cli\.usageLimit.*Claude/)
+            else if ('changes' in result.value) assert.deepEqual(result.value.changes[0]?.filter?.terms, [{ field: 'created', values: ['older 2 days'] }])
+            else assert.fail('expected a filter change')
+          }
+          assert.deepEqual(agents, used)
+        } finally { await worker.deactivate() }
+      }
+    }
+  } finally {
+    clock.mock.restore()
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
 test('a checked date order can accompany a filter, and a bad order refuses both', async () => {
   const clock = mock.method(Date, 'now', () => 10_000)
   const logs: string[] = []

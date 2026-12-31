@@ -953,6 +953,34 @@ export async function runnerOf(orca: OrcaWorkerApi, role: Role, author?: string,
   return { agent, model, effort, cli, missing: limit ?? coded('cli.notFound', { agent, where: set || 'PATH, ~/.local/bin, /opt/homebrew/bin' }) }
 }
 
+type AgentRunner = Awaited<ReturnType<typeof runnerOf>>
+
+/** An automatic runner can change agents once at a usage limit. Keep the primary error if that cannot help. */
+export async function withFallback<R extends { error?: string }>(
+  orca: OrcaWorkerApi, runner: (substitute: Agent) => Promise<AgentRunner>, primaryAgent: Agent, primary: R,
+  call: (run: AgentRunner & { cli: string }) => Promise<R>, cancelled: () => boolean
+): Promise<R & { agentId?: Agent; limitNotice?: string }> {
+  if (!isUsageLimit(primary.error) || cancelled()) return primary
+  const setting = await orca.settings.get('agentRunner').catch(() => undefined)
+  if (setting === 'claude' || setting === 'codex' || cancelled()) return primary
+  const substitute = primaryAgent === 'claude' ? 'codex' : 'claude'
+  const run = await runner(substitute)
+  if (!run.cli || cancelled()) return primary
+  let result: R
+  try {
+    result = await call({ ...run, cli: run.cli })
+  } catch (error) {
+    orca.log(`Fallback ${run.agent}: ${error}`)
+    return primary
+  }
+  if (cancelled()) return primary
+  if (result.error && !('answer' in result && result.answer) && !('steps' in result && Array.isArray(result.steps) && result.steps.length)) {
+    orca.log(`Fallback ${run.agent}: ${result.error}`)
+    return primary
+  }
+  return { ...result, agentId: run.agent, limitNotice: primary.error! }
+}
+
 /** The agent cursor's director, the on-the-spot explainer and investigator, and the skills list, per review editor. */
 export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'tabWs' | 'tabFile' | 'sessionWrite' | 'shares'>) {
   /** Traces hold code: for the owner only, and outside every checkout, where no .gitignore or link of a branch reaches them. */
@@ -980,30 +1008,11 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'tabWs' |
     return { ...runner, cli, missing }
   }
   type Runner = Awaited<ReturnType<typeof runnerFor>>
-  const withFallback = async <R extends { error?: string }>(
+  const withReviewFallback = <R extends { error?: string }>(
     panel: string, role: 'explain' | 'investigate', checkout: string, primaryAgent: Agent, primary: R,
     call: (run: Runner & { cli: string }) => Promise<R>, cancelled: () => boolean
-  ): Promise<R & { agentId?: Agent; limitNotice?: string }> => {
-    if (!isUsageLimit(primary.error) || cancelled()) return primary
-    const setting = await orca.settings.get('agentRunner').catch(() => undefined)
-    if (setting === 'claude' || setting === 'codex' || cancelled()) return primary
-    const substitute = primaryAgent === 'claude' ? 'codex' : 'claude'
-    const run = await runnerFor(panel, role, checkout, undefined, { respectLimit: true, substitute })
-    if (!run.cli || cancelled()) return primary
-    let result: R
-    try {
-      result = await call({ ...run, cli: run.cli })
-    } catch (error) {
-      orca.log(`Fallback ${run.agent}: ${error}`)
-      return primary
-    }
-    if (cancelled()) return primary
-    if (result.error && !('answer' in result && result.answer) && !('steps' in result && Array.isArray(result.steps) && result.steps.length)) {
-      orca.log(`Fallback ${run.agent}: ${result.error}`)
-      return primary
-    }
-    return { ...result, agentId: run.agent, limitNotice: primary.error! }
-  }
+  ) => withFallback(orca, substitute => runnerFor(panel, role, checkout, undefined, { respectLimit: true, substitute }),
+    primaryAgent, primary, call, cancelled)
   const logOrder = (reason: string, ms: number, files: number) => orca.log(`review order: ${reason} ${ms} ms ${files} files`)
   orca.panels.handle('review.orderStatus', async (input) => {
     const { reason, ms, files } = input
@@ -1356,7 +1365,7 @@ Put a narrower pattern before a wider one: the first rule that matches a file de
           }, undefined, undefined, false, costTo(orca, cost, 'cursor'))
         })
       }
-      const result = await withFallback<Selection>(panel.id, 'explain', checkout, 'claude', { error: limit }, answerWith, gone)
+      const result = await withReviewFallback<Selection>(panel.id, 'explain', checkout, 'claude', { error: limit }, answerWith, gone)
       if (gone()) return { ...empty, reason: 'superseded' }
       const { error, ...answered } = result
       return { ...empty, ...answered, ...(error ? { reason: error } : {}) }
@@ -1605,7 +1614,7 @@ Put a narrower pattern before a wider one: the first rule that matches a file de
       inv = new Investigator({ command: [run.cli], agent: run.agent, model: run.model, effort: run.effort, onUsage: costTo(orca, cost, 'investigate') })
       return inv.run(ask, ws.path, (progress) => orca.panels.post('explain.live', { requestId: ask.requestId, progress }, to))
     }
-    void check(runner).then((result) => withFallback(panel.id, 'investigate', ws.path, runner.agent, result, check, () => stopped))
+    void check(runner).then((result) => withReviewFallback(panel.id, 'investigate', ws.path, runner.agent, result, check, () => stopped))
       .catch((e: Error): InvestigateResult => ({ evidence: [], ms: 0, error: e.message })).then((result) => {
       checks.delete(ask.requestId)
       orca.log(`investigate ${ask.requestId} (${inv?.opts.model}, ${ws.name}): ${result.verdict ?? '-'} in ${result.ms} ms${result.error ? `, ${result.error}` : ''}`)
@@ -1699,7 +1708,7 @@ Put a narrower pattern before a wider one: the first rule that matches a file de
     }
     const result = await explain(runner)
     return result.answer || result.steps.length ? result :
-      withFallback(panel.id, 'explain', checkout, runner.agent, result, (run) => explain(run, true), gone)
+      withReviewFallback(panel.id, 'explain', checkout, runner.agent, result, (run) => explain(run, true), gone)
   })
 }
 
