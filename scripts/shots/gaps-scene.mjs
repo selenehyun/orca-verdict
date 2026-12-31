@@ -1221,7 +1221,7 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
         const grip = handle.getBoundingClientRect()
         const marker = grip.top + grip.height / 2 + (parseFloat(handle.style.getPropertyValue('--grip')) || 0)
         const code = ${path === file && k === 2 && which === 'top'} ? top('modified', 'export async function reserve') : undefined
-        frames.push({ at, marker, code, edge: ${which === 'top'} ? y : bottom, n: bar(), below: top('modified', "log('close again'"), view: [head, end],
+        frames.push({ at, marker, code, edge: ${which === 'top'} ? y : bottom, n: bar(), scroll: d.scrollTop, below: top('modified', "log('close again'"), view: [head, end],
           torn: seen && row !== undefined && (Math.abs(row - y) > 2 || ${split} && old !== undefined && Math.abs(row - old) > 2 || last < end - 60 && !near('.editor.modified .line-insert', last) || ${split} && lastOld < end - 60 && !near('.editor.original .line-delete', lastOld)) })
       })
       requestAnimationFrame(look)
@@ -1239,14 +1239,22 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
     await sleep(60)
     await watch(path, k, which)
     await hand('mousePressed', [x, y])
-    let i = 0
-    for (const by of places) { await move(x, y + by, true); await sleep(pause); await during?.(i++) }
-    await sleep(120)
+    const end = y + places.at(-1)
+    for (const [i, by] of places.entries()) {
+      await move(x, y + by, true)
+      if (!pinBand || i < places.length - 1) await sleep(pause)
+      await during?.(i)
+    }
+    if (pinBand) await wait(`(() => {
+      const pinned = __frames.filter(({ at }) => Math.abs(at - ${end}) < 1)
+      return pinned.some(({ n, scroll }) => n > 0 && n !== pinned[0].n && scroll !== pinned[0].scroll)
+    })()`)
+    else await sleep(120)
     const frames = await ev('(() => { const x = __frames; window.__frames = 0; return x })()')
-    if (!hold) await letGo([x, y + places.at(-1)])
+    if (!hold) await letGo([x, end])
     assert.deepEqual(frames.filter((x) => x.torn), [], `${name}: torn frames`)
     if (pinBand) {
-      const pinned = frames.filter((x) => x.at === frames.at(-1)?.at)
+      const pinned = frames.filter(({ at }) => Math.abs(at - end) < 1)
       assert.ok(pinned.some((x) => x.n > 0), `${name}: lines are open while it scrolls`)
       assert.deepEqual(pinned.filter(({ at, edge, view: [top, bottom] }) => edge !== Math.max(top, Math.min(bottom, at))), [],
         `${name}: painted band under the pointer in the view`)
@@ -1492,9 +1500,10 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
     },
   })
   assert.ok((await fits())[0] > room, 'more lines than the view had room for')
-  await rowTo(700, 400)
+  // Leave lines for the auto-scroll to close after the pointer reaches the top.
+  await rowTo(700, head + 8 + 6 * row)
   const [, hy] = await edge(file, 2, 'top')
-  await follow('at the top of the view', 'top', [(head + 8 - hy) / 2, head + 8 - hy], { pause: 500, pinBand: true })
+  await follow('at the top of the view', 'top', [(head + 8 - hy) / 2, head + 8 - hy], { pinBand: true })
   if ((await open())[0]) {
     await rowTo(700, 400)
     await follow('back', 'top', steps(-60))
