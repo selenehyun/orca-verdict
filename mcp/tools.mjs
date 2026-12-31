@@ -10,8 +10,9 @@ import { MCP_NAME as MCP_NAME6 } from "../src/build.mjs";
 import { REVIEW_EXT, MCP_NAME } from "../src/build.mjs";
 var en = {
   // Toasts and plain errors
-  "toast.accepted": "{n, plural, one {Accepted} other {Accepted #}} \xB7 {key.undo} to undo",
-  "toast.dismissed": "{n, plural, one {Dismissed} other {Dismissed #}} ({reason}) \xB7 {key.undo} to undo",
+  "toast.accepted": "{n, plural, one {Accepted} other {Accepted #}}",
+  "toast.dismissed": "{n, plural, one {Dismissed} other {Dismissed #}} ({reason})",
+  "toast.undoHint": " \xB7 {key.undo} to undo",
   "toast.pressAgain": "The review changed. Press again.",
   "toast.opening": "The review was still opening. Press again.",
   "toast.backToFinding": "Back to the finding.{again, select, true { Press again.} other {}}",
@@ -804,7 +805,7 @@ var en = {
   "revisit.chose": "chose \u201C{choice}\u201D",
   "decide.say": "Pick one",
   "status.chosen": "\u2713 Chose: {choice}",
-  "toast.chosen": "Chose: {choice} \xB7 {key.undo} to undo",
+  "toast.chosen": "Chose: {choice}",
   "fix.serves": "For: {title}",
   "fix.reason": "Serves no finding: {reason}",
   "fix.unexplained": "Not explained",
@@ -1578,8 +1579,9 @@ var en = {
 // src/i18n/es.ts
 import { REVIEW_EXT as REVIEW_EXT2 } from "../src/build.mjs";
 var es = {
-  "toast.accepted": "{n, plural, one {Aceptado} other {# aceptados}} \xB7 {key.undo} para deshacer",
-  "toast.dismissed": "{n, plural, one {Descartado} other {# descartados}} ({reason}) \xB7 {key.undo} para deshacer",
+  "toast.accepted": "{n, plural, one {Aceptado} other {# aceptados}}",
+  "toast.dismissed": "{n, plural, one {Descartado} other {# descartados}} ({reason})",
+  "toast.undoHint": " \xB7 {key.undo} para deshacer",
   "toast.pressAgain": "La revisi\xF3n cambi\xF3. Pulsa de nuevo.",
   "toast.opening": "La revisi\xF3n a\xFAn se estaba abriendo. Pulsa de nuevo.",
   "toast.backToFinding": "De vuelta al hallazgo.{again, select, true { Pulsa de nuevo.} other {}}",
@@ -2362,7 +2364,7 @@ var es = {
   "revisit.chose": "elegiste \u201C{choice}\u201D",
   "decide.say": "Elige una",
   "status.chosen": "\u2713 Elegido: {choice}",
-  "toast.chosen": "Elegido: {choice} \xB7 {key.undo} para deshacer",
+  "toast.chosen": "Elegido: {choice}",
   "fix.serves": "Para: {title}",
   "fix.reason": "No responde a ninguna observaci\xF3n: {reason}",
   "fix.unexplained": "Sin explicar",
@@ -3135,8 +3137,9 @@ var es = {
 // src/i18n/fr.ts
 import { REVIEW_EXT as REVIEW_EXT3 } from "../src/build.mjs";
 var fr = {
-  "toast.accepted": "{n, plural, one {Accept\xE9e} other {# accept\xE9es}} \xB7 {key.undo} pour annuler",
-  "toast.dismissed": "{n, plural, one {Rejet\xE9e} other {# rejet\xE9es}} ({reason}) \xB7 {key.undo} pour annuler",
+  "toast.accepted": "{n, plural, one {Accept\xE9e} other {# accept\xE9es}}",
+  "toast.dismissed": "{n, plural, one {Rejet\xE9e} other {# rejet\xE9es}} ({reason})",
+  "toast.undoHint": " \xB7 {key.undo} pour annuler",
   "toast.pressAgain": "La revue a chang\xE9. Appuyez \xE0 nouveau.",
   "toast.opening": "La revue \xE9tait encore en cours d'ouverture. Appuyez \xE0 nouveau.",
   "toast.backToFinding": "Retour au constat.{again, select, true { Appuyez \xE0 nouveau.} other {}}",
@@ -3919,7 +3922,7 @@ var fr = {
   "revisit.chose": "choix \xAB {choice} \xBB",
   "decide.say": "Choisissez-en une",
   "status.chosen": "\u2713 Choix : {choice}",
-  "toast.chosen": "Choix : {choice} \xB7 {key.undo} pour annuler",
+  "toast.chosen": "Choix : {choice}",
   "fix.serves": "Pour : {title}",
   "fix.reason": "Ne sert aucune remarque : {reason}",
   "fix.unexplained": "Non expliqu\xE9e",
@@ -4692,8 +4695,9 @@ var fr = {
 // src/i18n/ja.ts
 import { REVIEW_EXT as REVIEW_EXT4, MCP_NAME as MCP_NAME2 } from "../src/build.mjs";
 var ja = {
-  "toast.accepted": "{n, plural, =1 {\u627F\u8A8D\u3057\u307E\u3057\u305F} other {#\u4EF6\u627F\u8A8D\u3057\u307E\u3057\u305F}} \xB7 {key.undo} \u3067\u5143\u306B\u623B\u3059",
-  "toast.dismissed": "{n, plural, =1 {\u5374\u4E0B\u3057\u307E\u3057\u305F} other {#\u4EF6\u5374\u4E0B\u3057\u307E\u3057\u305F}}\uFF08{reason}\uFF09 \xB7 {key.undo} \u3067\u5143\u306B\u623B\u3059",
+  "toast.accepted": "{n, plural, =1 {\u627F\u8A8D\u3057\u307E\u3057\u305F} other {#\u4EF6\u627F\u8A8D\u3057\u307E\u3057\u305F}}",
+  "toast.dismissed": "{n, plural, =1 {\u5374\u4E0B\u3057\u307E\u3057\u305F} other {#\u4EF6\u5374\u4E0B\u3057\u307E\u3057\u305F}}\uFF08{reason}\uFF09",
+  "toast.undoHint": " \xB7 {key.undo} \u3067\u5143\u306B\u623B\u3059",
   "toast.pressAgain": "\u30EC\u30D3\u30E5\u30FC\u304C\u5909\u308F\u308A\u307E\u3057\u305F\u3002\u3082\u3046\u4E00\u5EA6\u62BC\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
   "toast.opening": "\u30EC\u30D3\u30E5\u30FC\u3092\u958B\u3044\u3066\u3044\u308B\u9014\u4E2D\u3067\u3057\u305F\u3002\u3082\u3046\u4E00\u5EA6\u62BC\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
   "toast.backToFinding": "\u6307\u6458\u306B\u623B\u308A\u307E\u3057\u305F\u3002{again, select, true {\u3082\u3046\u4E00\u5EA6\u62BC\u3057\u3066\u304F\u3060\u3055\u3044\u3002} other {}}",
@@ -5476,7 +5480,7 @@ var ja = {
   "revisit.chose": "\u300C{choice}\u300D\u3092\u9078\u629E",
   "decide.say": "\u4E00\u3064\u9078\u3093\u3067\u304F\u3060\u3055\u3044",
   "status.chosen": "\u2713 \u9078\u629E: {choice}",
-  "toast.chosen": "\u9078\u629E: {choice} \xB7 {key.undo} \u3067\u5143\u306B\u623B\u3059",
+  "toast.chosen": "\u9078\u629E: {choice}",
   "fix.serves": "\u2192 {title}",
   "fix.reason": "\u6307\u6458\u3068\u7121\u95A2\u4FC2\u306A\u5909\u66F4: {reason}",
   "fix.unexplained": "\u8AAC\u660E\u306E\u306A\u3044\u5909\u66F4",
@@ -6249,8 +6253,9 @@ var ja = {
 // src/i18n/ko.ts
 import { REVIEW_EXT as REVIEW_EXT5, MCP_NAME as MCP_NAME3 } from "../src/build.mjs";
 var ko = {
-  "toast.accepted": "{n, plural, =1 {\uC218\uB77D\uD588\uC5B4\uC694} other {#\uAC1C \uC218\uB77D\uD588\uC5B4\uC694}} \xB7 {key.undo} \uB418\uB3CC\uB9AC\uAE30",
-  "toast.dismissed": "{n, plural, =1 {\uAE30\uAC01\uD588\uC5B4\uC694} other {#\uAC1C \uAE30\uAC01\uD588\uC5B4\uC694}} ({reason}) \xB7 {key.undo} \uB418\uB3CC\uB9AC\uAE30",
+  "toast.accepted": "{n, plural, =1 {\uC218\uB77D\uD588\uC5B4\uC694} other {#\uAC1C \uC218\uB77D\uD588\uC5B4\uC694}}",
+  "toast.dismissed": "{n, plural, =1 {\uAE30\uAC01\uD588\uC5B4\uC694} other {#\uAC1C \uAE30\uAC01\uD588\uC5B4\uC694}} ({reason})",
+  "toast.undoHint": " \xB7 {key.undo} \uB418\uB3CC\uB9AC\uAE30",
   "toast.pressAgain": "\uB9AC\uBDF0\uAC00 \uBC14\uB00C\uC5C8\uC5B4\uC694. \uB2E4\uC2DC \uB20C\uB7EC \uC8FC\uC138\uC694.",
   "toast.opening": "\uB9AC\uBDF0\uB97C \uC5EC\uB294 \uC911\uC774\uC5C8\uC5B4\uC694. \uB2E4\uC2DC \uB20C\uB7EC \uC8FC\uC138\uC694.",
   "toast.backToFinding": "\uC9C0\uC801\uC73C\uB85C \uB3CC\uC544\uC654\uC5B4\uC694.{again, select, true { \uD55C \uBC88 \uB354 \uB204\uB974\uC138\uC694.} other {}}",
@@ -7033,7 +7038,7 @@ var ko = {
   "revisit.chose": "\u201C{choice}\u201D \uC120\uD0DD",
   "decide.say": "\uD558\uB098\uB97C \uACE0\uB974\uC138\uC694",
   "status.chosen": "\u2713 \uC120\uD0DD: {choice}",
-  "toast.chosen": "\uC120\uD0DD: {choice} \xB7 {key.undo} \uB418\uB3CC\uB9AC\uAE30",
+  "toast.chosen": "\uC120\uD0DD: {choice}",
   "fix.serves": "\u2192 {title}",
   "fix.reason": "\uC9C0\uC801\uACFC \uBB34\uAD00\uD55C \uBCC0\uACBD: {reason}",
   "fix.unexplained": "\uC124\uBA85 \uC5C6\uB294 \uBCC0\uACBD",
@@ -7806,8 +7811,9 @@ var ko = {
 // src/i18n/pt.ts
 import { REVIEW_EXT as REVIEW_EXT6 } from "../src/build.mjs";
 var pt = {
-  "toast.accepted": "{n, plural, one {Aceito} other {# aceitos}} \xB7 {key.undo} para desfazer",
-  "toast.dismissed": "{n, plural, one {Descartado} other {# descartados}} ({reason}) \xB7 {key.undo} para desfazer",
+  "toast.accepted": "{n, plural, one {Aceito} other {# aceitos}}",
+  "toast.dismissed": "{n, plural, one {Descartado} other {# descartados}} ({reason})",
+  "toast.undoHint": " \xB7 {key.undo} para desfazer",
   "toast.pressAgain": "A revis\xE3o mudou. Pressione novamente.",
   "toast.opening": "A revis\xE3o ainda estava abrindo. Pressione de novo.",
   "toast.backToFinding": "De volta ao apontamento.{again, select, true { Pressione novamente.} other {}}",
@@ -8590,7 +8596,7 @@ var pt = {
   "revisit.chose": "escolheu \u201C{choice}\u201D",
   "decide.say": "Escolha uma",
   "status.chosen": "\u2713 Escolhido: {choice}",
-  "toast.chosen": "Escolhido: {choice} \xB7 {key.undo} para desfazer",
+  "toast.chosen": "Escolhido: {choice}",
   "fix.serves": "Para: {title}",
   "fix.reason": "N\xE3o atende a nenhum apontamento: {reason}",
   "fix.unexplained": "Sem explica\xE7\xE3o",
@@ -9363,8 +9369,9 @@ var pt = {
 // src/i18n/zh.ts
 import { REVIEW_EXT as REVIEW_EXT7, MCP_NAME as MCP_NAME4 } from "../src/build.mjs";
 var zh = {
-  "toast.accepted": "{n, plural, =1 {\u5DF2\u63A5\u53D7} other {\u5DF2\u63A5\u53D7 # \u6761}} \xB7 \u6309 {key.undo} \u64A4\u9500",
-  "toast.dismissed": "{n, plural, =1 {\u5DF2\u9A73\u56DE} other {\u5DF2\u9A73\u56DE # \u6761}}\uFF08{reason}\uFF09 \xB7 \u6309 {key.undo} \u64A4\u9500",
+  "toast.accepted": "{n, plural, =1 {\u5DF2\u63A5\u53D7} other {\u5DF2\u63A5\u53D7 # \u6761}}",
+  "toast.dismissed": "{n, plural, =1 {\u5DF2\u9A73\u56DE} other {\u5DF2\u9A73\u56DE # \u6761}}\uFF08{reason}\uFF09",
+  "toast.undoHint": " \xB7 \u6309 {key.undo} \u64A4\u9500",
   "toast.pressAgain": "\u5BA1\u67E5\u5DF2\u66F4\u6539\u3002\u8BF7\u518D\u6309\u4E00\u6B21\u3002",
   "toast.opening": "\u5BA1\u67E5\u8FD8\u5728\u6253\u5F00\u3002\u8BF7\u518D\u6309\u4E00\u6B21\u3002",
   "toast.backToFinding": "\u5DF2\u56DE\u5230\u8BE5\u95EE\u9898\u3002{again, select, true {\u8BF7\u518D\u6309\u4E00\u6B21\u3002} other {}}",
@@ -10147,7 +10154,7 @@ var zh = {
   "revisit.chose": "\u9009\u62E9\u4E86\u201C{choice}\u201D",
   "decide.say": "\u8BF7\u9009\u62E9\u4E00\u9879",
   "status.chosen": "\u2713 \u5DF2\u9009\u62E9\uFF1A{choice}",
-  "toast.chosen": "\u5DF2\u9009\u62E9\uFF1A{choice} \xB7 \u6309 {key.undo} \u64A4\u9500",
+  "toast.chosen": "\u5DF2\u9009\u62E9\uFF1A{choice}",
   "fix.serves": "\u2192 {title}",
   "fix.reason": "\u4E0E\u610F\u89C1\u65E0\u5173\u7684\u6539\u52A8\uFF1A{reason}",
   "fix.unexplained": "\u6CA1\u6709\u8BF4\u660E\u7684\u6539\u52A8",

@@ -124,7 +124,7 @@ test('every action has a setting with its key, in the same order, and every key 
 
 test('texts name the key an action has now, and do without one it has not', () => {
   setLocale('en')
-  const said = () => [t('toast.chosen', { choice: 'x' }), t('hint.btn.accept')]
+  const said = () => [t('toast.chosen', { choice: 'x' }) + (keyOf('undo') ? t('toast.undoHint') : ''), t('hint.btn.accept')]
   setKeys({ keyUndo: '#', keyMarks: '{', keyAccept: 'Shift+G' })
   assert.deepEqual(said(), ['Chose: x · # to undo', '⇧G · Accept and go to the next finding'])
   setKeys({ keyUndo: 'none', keyMarks: 'none', keyAccept: 'none' })

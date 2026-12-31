@@ -795,8 +795,8 @@ export function changedPlaces(): Behavior[] {
   return (currentBehavior()?.checks ?? []).flatMap((check) => {
     const at = behaviorAnchor(review!.files, check)
     if (!at || (at.side === 'new' && review!.findings.some((x) => x.file === at.path && at.line >= x.line && at.line <= (x.endLine ?? x.line)))) return []
-    const { text, before, after } = check
-    return [{ ...at, text, before, after }]
+    const { text, before, after, old, now } = check
+    return [{ ...at, text, before, after, old, now }]
   })
 }
 const sameBehavior = (a: Behavior | undefined, b: Behavior) => a?.path === b.path && a.line === b.line && a.side === b.side
@@ -916,7 +916,8 @@ export function showFile(path: string, header = false, place?: Behavior, far = t
   else scrollFile(path, far)
 }
 /** Decides and says so (`said`), then moves on to the next undecided row of the list as it was drawn. False: not taken, nothing changed. */
-function decide(action: Action, said: string | (() => string)): boolean {
+function decide(action: Extract<Action, { type: 'accept' | 'dismiss' | 'choose' }>, said: () => string): boolean {
+  const finding = action.ids.length === 1 ? review?.findings.find((f) => f.id === action.ids[0])?.title : undefined
   const rows = panel.after(currentId)
   const before = review ? undecided() : 0
   const prior = undoStack.at(-1)
@@ -925,8 +926,8 @@ function decide(action: Action, said: string | (() => string)): boolean {
   if (decision && decision !== prior) undoToasts.set(decision, toast(said, {
     available: () => undoStack.at(-1) === decision,
     run: () => undo(decision)
-  }))
-  else toast(said)
+  }, { finding }))
+  else toast(said, undefined, { finding })
   if (action.type === 'dismiss') (discardBox(mode), mode = { kind: 'none' }) // its note went with it
   putAside()
   justDecided = currentId

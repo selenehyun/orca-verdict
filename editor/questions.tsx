@@ -10,7 +10,7 @@ import { nameOf } from '../src/merge'
 import { agentWho, answerAgentName, answerMarkdown, answerPlaces, askBoxes, askContext, askMark, askTitle, askTurn, asksHere, behaviorContext, behaviorDescriptions, behaviorId, type BehaviorPlace, behaviorTitle, busy, canComment, changeCards, changeState, type Composer, composerKey, desk, displayAgent, draftOf, drop, dropSent, earlier, EARLIER_ROOM, elapsed, fileDiff, focusAnchor, focusOn, focusSoon, ghMark, host, isAsking, keepView, load, loadHere, LONG, moreId, nextOrder, noteId, placeOf, prepareChange, putBack, r, replyAsk, saidIn, session, sessionReady, showBox, showDelivery, startAsk, takesMore, threads, turnSources, unplace, write } from './github'
 import { layOut } from './diff'
 import { Icon } from './icons'
-import { BehaviorChange, BehaviorSides } from './behavior-change'
+import { BehaviorChange, BehaviorSides, type Bars } from './behavior-change'
 import { BehaviorLine } from './behavior-line'
 import { focusBehavior } from './main'
 import { focusTerminal, sent as sentToWorker, tab, why } from './pending'
@@ -55,7 +55,7 @@ export function AskBox({ id, placeholder, about, onEscape, cancel }: { id: strin
   )
 }
 
-export const behaviorNote = (p: BehaviorPlace, split: boolean, deleted: boolean) => <BehaviorNote key={behaviorId(p)} p={p} split={split} deleted={deleted} />
+export const behaviorNote = (p: BehaviorPlace, split: boolean, deleted: boolean, bars: Bars) => <BehaviorNote key={behaviorId(p)} p={p} split={split} deleted={deleted} bars={bars} />
 export const behaviorRow = (p: BehaviorPlace, deleted: boolean) => {
   const id = behaviorId(p)
   return <BehaviorLine key={id} id={id} place={p} row deleted={deleted} activate={keyboard => {
@@ -70,7 +70,7 @@ export const behaviorRow = (p: BehaviorPlace, deleted: boolean) => {
   }} />
 }
 /** A changed behavior opened on the diff. Its question card takes its place. `deleted`: it stands behind a whole deleted run, so it names its line. */
-function BehaviorNote({ p, split, deleted }: { p: BehaviorPlace; split: boolean; deleted: boolean }) {
+function BehaviorNote({ p, split, deleted, bars }: { p: BehaviorPlace; split: boolean; deleted: boolean; bars: Bars }) {
   const on = desk
   const id = behaviorId(p)
   const asking = on.askOpen.has(id)
@@ -92,7 +92,7 @@ function BehaviorNote({ p, split, deleted }: { p: BehaviorPlace; split: boolean;
   }
   return (
     <section className={`gh behavior-lines${split ? ' split' : ''}${asking ? ' asking' : ''}`} role="note" data-now={id} aria-label={title} data-side={p.side} data-line={p.line}>
-      <BehaviorSides before={p.before} after={p.after} line={deleted ? p.line : undefined}>
+      <BehaviorSides before={p.before} after={p.after} old={bars.old} now={bars.now} line={deleted ? p.line : undefined}>
         <Btn className="link" title={t('behavior.ask')} aria-expanded={asking} data-anchor={`ask:${id}`} onClick={toggle}>{t('agent.ask')}</Btn>
       </BehaviorSides>
       {asking && <div className={`behavior-ask ${p.after ? 'after' : 'before'}`}><AskBox id={id} placeholder={t('behavior.ask')} about={about} onEscape={toggle} /></div>}

@@ -30,6 +30,9 @@ export const css = String.raw`
 .behavior-side { position: relative; display: flex; align-items: start; min-width: 0; padding-left: var(--at); font-size: var(--ctl-font); line-height: 20px; background: linear-gradient(color-mix(in srgb, var(--behavior-tone) var(--tint), transparent) 0 0), var(--orca-background); }
 .behavior-side.before { --behavior-tone: var(--del); }
 .behavior-side.after { --behavior-tone: var(--add); }
+.behavior-side.ranged::before { content: ''; position: absolute; left: 0; top: calc(-1 * var(--join, 0px)); bottom: 0; width: 3px; background: var(--orca-foreground); }
+.behavior-side.after.ranged::before { left: var(--edge, 0px); }
+.behavior-side.aside::before { margin-left: 6px; }
 .behavior-side > i { position: absolute; left: calc(var(--at) - 9px); font: 10px/20px var(--code-font); }
 .behavior-side > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .behavior-side b { margin-right: 6px; color: var(--orca-muted-foreground); font-weight: 500; }
@@ -940,31 +943,38 @@ html.dark .card-foot.options .btn.opt[aria-pressed="true"] { background: var(--o
 .workspace-toast-slot { position: relative; height: 0; }
 .workspace-toast-stack {
   position: absolute; right: 16px; bottom: 16px; z-index: 8;
-  display: flex; flex-direction: column-reverse; gap: 8px;
-  width: min(26rem, calc(100vw - 32px));
+  width: min(26rem, calc(100vw - 32px)); height: calc(var(--front-height) + var(--peek, 0px));
 }
-.workspace-toast-stack:not(:hover, :focus-within) > [data-front="false"] {
-  position: absolute; bottom: 100%; height: 16px; overflow: clip; pointer-events: none;
-}
-.workspace-toast-stack:not(:hover, :focus-within) > [data-front="false"] > * { visibility: hidden; }
-.workspace-toast-stack:not(:hover, :focus-within) > :nth-child(2) { transform: translateY(9px) scaleX(0.95); z-index: -1; }
-.workspace-toast-stack:not(:hover, :focus-within) > :nth-child(3) { transform: translateY(2px) scaleX(0.90); z-index: -2; }
-.workspace-toast-action { flex-basis: 100%; padding-inline-start: 26px; }
+.workspace-toast-stack:has(> :nth-child(2)) { --peek: 7px; }
+.workspace-toast-stack:has(> :nth-child(3)) { --peek: 14px; }
+/* Keep the full hit area open through the gaps while the cards move. */
+.workspace-toast-stack:is(:hover, :focus-within) { height: max(var(--stack-height), calc(var(--front-height) + var(--peek, 0px))); }
 .workspace-toast {
-  position: relative;
-  display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px;
-  box-sizing: border-box; width: 100%;
-  padding: 14px 16px; border: 1px solid var(--floating-border); border-radius: 10px;
+  --fold-offset: 0px; --fold-scale: 1; --layer: 3;
+  position: absolute; bottom: 0; z-index: var(--layer);
+  box-sizing: border-box; width: 100%; height: var(--front-height);
+  transform: translateY(var(--fold-offset)) scaleX(var(--fold-scale));
+  border: 1px solid var(--floating-border); border-radius: 10px;
   background: var(--orca-popover); color: var(--orca-popover-foreground); box-shadow: var(--pop-shadow);
-  font-size: 13px; line-height: 1.35;
+  font-size: 13px; line-height: 1.35; overflow: clip;
 }
+.workspace-toast:nth-child(2) { --fold-offset: -7px; --fold-scale: 0.95; --layer: 2; }
+.workspace-toast:nth-child(3) { --fold-offset: -14px; --fold-scale: 0.90; --layer: 1; }
+.workspace-toast-stack:is(:hover, :focus-within) > .workspace-toast { height: var(--toast-height); transform: translateY(calc(-1 * var(--toast-offset))) scaleX(1); }
+.workspace-toast-stack:not(:hover, :focus-within) > [data-front="false"] { pointer-events: none; }
+.workspace-toast-stack:not(:hover, :focus-within) > [data-front="false"] > .workspace-toast-content { opacity: 0; visibility: hidden; }
 html.dark .workspace-toast { background: color-mix(in srgb, var(--orca-foreground) 15%, var(--orca-popover)); }
-.workspace-toast > svg { flex: none; margin-top: 1px; }
-.workspace-toast > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.workspace-toast-content { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px; padding: 14px 16px; }
+.workspace-toast-content > svg { flex: none; margin-top: 1px; }
+.workspace-toast-copy { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.workspace-toast-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
 .workspace-toast .icon-btn { flex: none; width: 24px; height: 24px; margin-block: -3px; }
+.workspace-toast-action { flex-basis: 100%; padding-inline-start: 26px; }
 @media (prefers-reduced-motion: no-preference) {
-  .workspace-toast { animation: workspace-toast-in 180ms ease-out; }
-  @keyframes workspace-toast-in { from { opacity: 0; transform: translateY(8px); } }
+  .workspace-toast { transition: transform 400ms ease, height 400ms ease; animation: workspace-toast-in 180ms ease-out; }
+  .workspace-toast-content { transition: opacity 400ms ease, visibility 0s; }
+  .workspace-toast-stack:not(:hover, :focus-within) > [data-front="false"] > .workspace-toast-content { transition-delay: 0s, 400ms; }
+  @keyframes workspace-toast-in { from { opacity: 0; translate: 0 8px; } }
 }
 .bar-wrap { box-shadow: 0 -1px 0 var(--line); }
 .bar-wrap > .compose { margin: 0; padding: 8px 16px 0; }
@@ -1127,9 +1137,14 @@ body:has(.gh :is(textarea, input):focus) .bar .msg-line.next { visibility: hidde
 /* A GitHub comment's lines: a faint grey line and gutter with a 2px bar at the gutter's outer edge (the
    finding's 3px edge sits by the code); --gh-k 1 (card
    hovered or focused, or picked in the list) makes them strong. Grey keeps them apart from the finding's
-   severity tint and the cursor's colour. */
+   severity tint and the cursor's colour. Without --gh-k (a changed behavior that is not open or pointed at) there is no bar. */
 .host .monaco-editor .gh-range { --gh-k: 0; background: color-mix(in srgb, var(--orca-foreground) calc(5% + var(--gh-k) * 9%), transparent); }
 .host .monaco-editor .gh-range-edge { box-shadow: inset calc(2px + var(--gh-k) * 1px) 0 0 color-mix(in srgb, var(--orca-foreground) calc(45% + var(--gh-k) * 55%), transparent); }
+/* A wrapped line's other rows in Unified, over the old side's margin. */
+.row-bars { position: absolute; top: 0; left: 0; right: 0; height: 0; pointer-events: none; }
+.row-bars > div { position: absolute; left: 0; right: 0; }
+/* On a row with a comment's, a changed behavior's bar stands beside it. */
+.host .monaco-editor .gh-range-edge.aside { margin-left: 6px; }
 .host .monaco-editor .gh-range.ghr-composer { --gh-k: 1; }
 /* GitHub's gutter "+": on the hovered line, over the line numbers' right edge; press and drag for a range. */
 .host .monaco-editor .gh-plus { overflow: visible; }
@@ -1533,7 +1548,9 @@ html.dark .skill-chip:hover { background: var(--ghost-hover); } html.dark .skill
   .lh-what .gh-badge:hover { text-decoration: underline; }
   :is([aria-current="true"], [aria-current="step"], [aria-pressed="true"], [aria-selected="true"], [aria-checked="true"]:not([role="switch"])) { outline: 2px solid Highlight; outline-offset: -2px; }
   :is([aria-current="true"], [aria-current="step"], [aria-pressed="true"], [aria-selected="true"], [aria-checked="true"]:not([role="switch"])):focus-visible { outline-width: 4px; }
-  .dot, .cdot, .agent-dot, .summary-dot, .selection-mark-point, .hot-edge, .gap-edge::after, .host [class*='form-edge'], .moved-bar, .moved-cut, .host .gm::before, .zone-link::before, .zone-link::after, .panel .row::before, .meter span, .covbar i, .ac-swatches button, [role="switch"] > i { forced-color-adjust: none; }
+  .dot, .cdot, .agent-dot, .summary-dot, .selection-mark-point, .hot-edge, .gap-edge::after, .host [class*='form-edge'], .moved-bar, .moved-cut, .host .gm::before, .zone-link::before, .zone-link::after, .behavior-side.ranged::before, .panel .row::before, .meter span, .covbar i, .ac-swatches button, [role="switch"] > i { forced-color-adjust: none; }
+  /* The code above the description keeps the theme's colours, the description does not. */
+  .behavior-side.ranged::before { background: linear-gradient(var(--orca-foreground) var(--join, 0px), CanvasText 0); }
   .host .form-row code span { color: inherit; }
 }
 :is(.gh-compose, .gh-thread:not(.gh-lost, .folded, [data-held]), .gh-asked:not(.about-behavior), .conv-item:has(> .gh-thread:not(.gh-lost)), .ask-more) {

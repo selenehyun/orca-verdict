@@ -3,8 +3,9 @@ import type { Catalog } from '../i18n'
 
 /** Japanese: machine-drafted from en.ts (README), polite です/ます, terms in GLOSSARY.md. */
 export const ja: Catalog = {
-  'toast.accepted': '{n, plural, =1 {承認しました} other {#件承認しました}} · {key.undo} で元に戻す',
-  'toast.dismissed': '{n, plural, =1 {却下しました} other {#件却下しました}}（{reason}） · {key.undo} で元に戻す',
+  'toast.accepted': '{n, plural, =1 {承認しました} other {#件承認しました}}',
+  'toast.dismissed': '{n, plural, =1 {却下しました} other {#件却下しました}}（{reason}）',
+  'toast.undoHint': ' · {key.undo} で元に戻す',
   'toast.pressAgain': 'レビューが変わりました。もう一度押してください。',
   'toast.opening': "レビューを開いている途中でした。もう一度押してください。",
   'toast.backToFinding': '指摘に戻りました。{again, select, true {もう一度押してください。} other {}}',
@@ -798,7 +799,7 @@ export const ja: Catalog = {
   'revisit.chose': "「{choice}」を選択",
   'decide.say': "一つ選んでください",
   'status.chosen': "✓ 選択: {choice}",
-  'toast.chosen': "選択: {choice} · {key.undo} で元に戻す",
+  'toast.chosen': "選択: {choice}",
   'fix.serves': "→ {title}",
   'fix.reason': "指摘と無関係な変更: {reason}",
   'fix.unexplained': "説明のない変更",

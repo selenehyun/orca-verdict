@@ -3,8 +3,9 @@ import type { Catalog } from '../i18n'
 
 /** Simplified Chinese: machine-drafted from en.ts (README), terms in GLOSSARY.md. */
 export const zh: Catalog = {
-  'toast.accepted': '{n, plural, =1 {已接受} other {已接受 # 条}} · 按 {key.undo} 撤销',
-  'toast.dismissed': '{n, plural, =1 {已驳回} other {已驳回 # 条}}（{reason}） · 按 {key.undo} 撤销',
+  'toast.accepted': '{n, plural, =1 {已接受} other {已接受 # 条}}',
+  'toast.dismissed': '{n, plural, =1 {已驳回} other {已驳回 # 条}}（{reason}）',
+  'toast.undoHint': ' · 按 {key.undo} 撤销',
   'toast.pressAgain': '审查已更改。请再按一次。',
   'toast.opening': "审查还在打开。请再按一次。",
   'toast.backToFinding': '已回到该问题。{again, select, true {请再按一次。} other {}}',
@@ -798,7 +799,7 @@ export const zh: Catalog = {
   'revisit.chose': "选择了“{choice}”",
   'decide.say': "请选择一项",
   'status.chosen': "✓ 已选择：{choice}",
-  'toast.chosen': "已选择：{choice} · 按 {key.undo} 撤销",
+  'toast.chosen': "已选择：{choice}",
   'fix.serves': "→ {title}",
   'fix.reason': "与意见无关的改动：{reason}",
   'fix.unexplained': "没有说明的改动",
