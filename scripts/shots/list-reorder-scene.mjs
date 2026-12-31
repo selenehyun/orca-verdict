@@ -122,8 +122,10 @@ export async function scene({ ev, cdp, key, sleep }, order, decisionCase) {
       const [x, y, id] = await wait(spot)
       const top = `document.querySelector('[data-anchor="row.${id}"]').getBoundingClientRect().top`, before = await ev(top)
       const mouse = (type) => cdp('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 })
+      await ev(`${moves}.forEach(a => { a.playbackRate = 1e-6; a.play() })`) // on their way again, as good as still
       await mouse('mousePressed')
       await sleep(60)
+      assert.deepEqual(await ev(`[...new Set(${moves}.map(a => a.playState))]`), ['paused'], 'a press holds every row')
       assert.equal(await ev(top), before, 'a press holds the row still')
       await mouse('mouseReleased')
       await wait(`document.querySelector('.card')?.id === 'card-${id}' && !${moves}.length`)
