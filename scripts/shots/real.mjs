@@ -982,6 +982,20 @@ if (process.argv[5] === 'pr-reused') {
   }))`)
   assert.equal(await ev(`!!(${toast})`), false)
   await shot('before')
+  // Opening Monaco's boxes can still move the reading place after the first lines paint.
+  await key('Shift', 'ShiftLeft') // Finish the lazy draws that a review key would otherwise start later.
+  await ev('document.fonts.ready.then(() => true)')
+  let place
+  let sameSince = 0
+  for (let i = 0; i < 100; i++) {
+    const next = [await layout(), await ev("document.querySelector('main.diff').scrollHeight")].join(':')
+    if (next !== place) {
+      place = next
+      sameSince = performance.now()
+    } else if (performance.now() - sameSince >= 750) break
+    await sleep(50)
+  }
+  assert.ok(performance.now() - sameSince >= 750, 'the opening reading place settles')
   const before = await layout()
   await ev('window.toastFocus = document.activeElement; true')
   const file = `/Users/me/work/sample/.orca/reviews/sample${REVIEW_EXT}`
