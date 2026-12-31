@@ -227,3 +227,40 @@ export function slideLine(tab: () => HTMLElement | null) {
     }
   }
 }
+
+/** Capture code before the swap, then fade it within the finished file's edges. */
+export function coverFade(from: HTMLElement, into: HTMLElement) {
+  if (still()) return
+  const { top, left, width, height } = from.getBoundingClientRect()
+  const diff = from.closest<HTMLElement>('.diff'), file = from.closest('.file'), track = from.parentElement
+  const view = diff?.getBoundingClientRect()
+  if (!height || !width || !diff || !file || !track || !view || top >= view.bottom || top + height <= view.top) return
+  const copy = hiddenCopy(from)
+  copy.classList.add('preview-fade')
+  return () => {
+    const bottom = Math.min(file.getBoundingClientRect().bottom, view.bottom)
+    if (bottom <= Math.max(top, view.top)) return
+    Object.assign(copy.style, {
+      position: 'fixed', zIndex: '1', pointerEvents: 'none', top: `${top}px`, left: `${left}px`,
+      width: `${width}px`, height: `${height}px`, clipPath: `inset(${Math.max(0, view.top - top)}px 0 ${Math.max(0, top + height - bottom)}px 0)`,
+    })
+    track.after(copy)
+    const timing = { duration: 150, easing: 'ease' }
+    // Only one set of text is legible at a time.
+    const out = copy.animate([{ opacity: 1 }, { opacity: 0.72, offset: 0.499 }, { opacity: 0, offset: 0.5 }, { opacity: 0 }], timing)
+    const enter = into.animate([{ opacity: 0 }, { opacity: 0, offset: 0.499 }, { opacity: 0.72, offset: 0.5 }, { opacity: 1 }], timing)
+    const input = new AbortController()
+    const finish = () => {
+      if (input.signal.aborted) return
+      input.abort()
+      off()
+      out.cancel()
+      enter.cancel()
+      copy.remove()
+    }
+    const scrollTop = diff.scrollTop
+    const off = endsEarly(finish, (e) => e.type === 'scroll' && (e.target !== diff || diff.scrollTop === scrollTop))
+    addEventListener('wheel', finish, { capture: true, signal: input.signal })
+    void out.finished.then(finish, finish)
+  }
+}
