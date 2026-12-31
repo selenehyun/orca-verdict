@@ -227,6 +227,8 @@ const server = createServer(async (req, res) => {
     if (path.startsWith(SHOTS + sep)) path = join(OUT, path.slice(SHOTS.length))
     if (!(path === join(root, 'src/build.mjs') || SERVED.some((d) => path.startsWith(d))) || !statSync(path).isFile()) throw new Error('not a file')
     body = readFileSync(path)
+    // shortcut: Rolldown keeps CursorRenderer's name in this bundle, export it from the shots entry if that changes.
+    if (process.argv[5] === 'direction' && path === join(OUT, 'main.js')) body = body + '\nexport { CursorRenderer };'
   } catch {
     return res.writeHead(404).end()
   }
@@ -6858,9 +6860,9 @@ if (process.argv[5] === 'step-selection') {
 }
 if (process.argv[5] === 'direction') {
   const { writeFileSync } = await import('node:fs')
-  execFileSync('npx', ['-y', 'esbuild@0.28.2', 'editor/cursor/renderer.ts', '--bundle', '--format=esm', `--outfile=${join(OUT, 'direction.mjs')}`], { cwd: root, stdio: 'inherit' })
   await ev(`(async () => {
-    const { CursorRenderer } = await import('/.shots/direction.mjs')
+    const bundle = performance.getEntriesByType('resource').find(e => new URL(e.name).pathname === '/.shots/main.js').name
+    const { CursorRenderer } = await import(bundle)
     window.directions = ['top', 'bottom', 'left', 'right'].map((side, i) => {
       const x = 470 + (i % 2) * 400, y = 275 + Math.floor(i / 2) * 240
       const dx = side === 'left' ? -70 : side === 'right' ? 70 : 0
