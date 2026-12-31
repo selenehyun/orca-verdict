@@ -453,8 +453,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, what }) {
         const code = (await seen(long.path))[0].replace(/\d+/g, (n) => +n + 5), at = await lineAt(code) // the failure can cover the first ones
         await fail(when === 'network' ? when : 'auth')
         await onScreen(`the comments were not read (${when})`)
-        // As a failed read takes the quick copy's comments away, the code moves.
-        if (when !== 'copy') same(await lineAt(code), at, `the code on screen, as the read fails (${when})`)
+        same(await lineAt(code), at, `the code on screen, as the read fails (${when})`)
         assert.ok(!(await ev(`!!${long1}`)), 'no comment came')
         await ev("window.__handlers['gh.load'] = window.__handlers['gh.reload']; 0")
         if (when !== 'network') await ev("dispatchEvent(new Event('focus'))") // that one is read again by itself, 3 seconds after it failed
