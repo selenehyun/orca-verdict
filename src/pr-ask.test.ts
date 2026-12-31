@@ -67,6 +67,31 @@ async function asking(answer: unknown, known: string[] = []) {
 }
 
 test('a checked date order can accompany a filter, and a bad order refuses both', async () => {
+  const label = 'privtag'
+  const proposed = (sentence: string, field: string, value: string) => ({
+    sentence, answer: { refusal: '', changes: [{ ...add, terms: [{ field, values: [value] }] }] }
+  })
+  const { worker, prompts, searched } = await asking({ suggestions: [
+    proposed('Show {label}', 'label', '{label}'),
+    proposed('Only {label}', 'label', '{label}'),
+    proposed('Use {other}', 'draft', 'false'),
+    proposed('Hide drafts', 'draft', 'false'),
+    proposed('Unknown', 'title', 'private-title')
+  ] })
+  try {
+    const facts = { drafts: false, old: false, frequentLabel: true, bot: false, title: 'private-title', author: 'private-user', repo: 'private/repo', number: 9831, label }
+    assert.deepEqual(await worker.request('prs.suggest', {
+      filters, orders: [], selectedOrder: 'updated-desc', locale: 'en', facts,
+      local: { label, canHideDrafts: false, canShowOld: false, canSortNewest: false }
+    }), ['Show privtag'])
+    assert.equal(prompts[0]!.split('\n').at(-1), '{"drafts":false,"old":false,"bot":false,"frequentLabel":true}')
+    assert.deepEqual(await worker.request('prs.suggest', {
+      filters, orders: [], selectedOrder: 'updated-desc', locale: 'en', facts,
+      local: { canHideDrafts: false, canShowOld: false, canSortNewest: false }
+    }), [])
+    for (const value of [label, facts.title, facts.author, facts.repo, String(facts.number)]) assert.ok(!prompts[0]!.includes(value))
+    assert.deepEqual(searched, [])
+  } finally { worker.deactivate() }
   const filter = { do: 'change', id: 'own-1', on: true }
   for (const sort of ['updated-asc', 'review-requested-first']) {
     const { worker, ask } = await asking({ changes: [filter], order: { do: 'add', name: 'Waiting', sort }, refusal: '' })
