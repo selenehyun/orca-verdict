@@ -365,40 +365,57 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, what }) {
     assert.ok(first, 'Orca gets the place')
     if (first !== settled) wrong.push(`the place after a scroll without input: ${first}, then ${settled}`)
     await come()
-    // The agent writes the review again without the file, or the lines, being read: that place is not kept, nor gone back to.
+    // The agent writes the review again without the file (its cards can stay), or the lines, being read: that place is not kept, nor gone
+    // back to. The code on screen then stays when they come back. The place is held after a return, or since another file folded.
     const stored = () => ev(`(() => { const mem = JSON.parse(sessionStorage.getItem('mem')); return mem[Object.keys(mem).find((x) => x.startsWith('view:'))].scroll.read })()`)
-    for (const [what, left] of [['file', () => []], ['line', (cart) => [{ ...cart, hunks: [{ ...cart.hunks[0], header: '@@ -1 +1 @@', lines: cart.hunks[0].lines.filter((x) => x.type === 'ctx').slice(0, 1) }] }]]]) {
+    /** The line that was read is not the stored one any more, 3 seconds later at most. */
+    const dropped = async (about) => {
+      let kept
+      for (let i = 0; i < 60 && (kept = await stored())?.file === 'src/cart.ts' && kept.no > 1; i++) await sleep(50)
+      if (kept?.file === 'src/cart.ts' && kept.no > 1) wrong.push(`${about}, but kept: ${JSON.stringify(kept)}`)
+    }
+    const was = JSON.parse(await ev('window.__text')), cart = was.files.find((x) => x.path === 'src/cart.ts')
+    const shorter = { ...cart, hunks: [{ ...cart.hunks[0], header: '@@ -1 +1 @@', lines: cart.hunks[0].lines.filter((x) => x.type === 'ctx').slice(0, 1) }] }
+    const long = { path: 'src/long.ts', status: 'added', hunks: [{ header: '@@ -0,0 +1,200 @@', lines: Array.from({ length: 200 }, (_, i) => ({ type: 'add', newNo: i + 1, text: `export const long${i + 1} = ${i + 1}` })) }] }
+    const text = (files, notes = []) => JSON.stringify({ ...was, files, notes, findings: files.map((x) => ({ ...was.findings[0], id: x.path, file: x.path, line: 1, endLine: 1 })) })
+    const write = async (...review) => {
+      await ev(`window.__replace(${JSON.stringify(text(...review))})`)
+      await wait(`!!${file(long.path)}`)
+      await still()
+      await sleep(500)
+    }
+    for (const [what, ...left] of [['file', [long]], ['code', [long], [{ id: 'note', file: cart.path, line: 1, text: 'A note.', at: '2026-01-01T00:00:00Z' }]], ['line', [shorter, long]], ['file after a fold', [long]]]) {
       await to(871)
       const { file: path, no } = await stored()
-      assert.ok(path === 'src/cart.ts' && no > 1, `a line of the file is read: ${path}:${no}`)
-      await back()
-      const was = JSON.parse(await ev('window.__text'))
-      const cart = was.files.find((x) => x.path === path)
-      const long = { path: 'src/long.ts', status: 'added', hunks: [{ header: '@@ -0,0 +1,200 @@', lines: Array.from({ length: 200 }, (_, i) => ({ type: 'add', newNo: i + 1, text: `export const long${i + 1} = ${i + 1}` })) }] }
-      const write = async (files) => {
-        await ev(`window.__replace(${JSON.stringify(JSON.stringify({ ...was, files, findings: files.map((x) => ({ ...was.findings[0], id: x.path, file: x.path, line: 1, endLine: 1 })) }))})`)
-        await wait(`!!${file(long.path)} && !!${file(path)} === ${files.some((x) => x.path === path)}`)
-        await still()
-        await sleep(500)
-      }
-      await write([...left(cart), long])
-      const kept = await stored()
-      if (kept?.file === path && (what === 'file' || kept.no > 1)) wrong.push(`the ${what} is gone, but kept: ${JSON.stringify(kept)}`)
-      if (what === 'file') {
-        const [line, y] = await seen(long.path)
-        await write([cart, long])
-        same(await lineAt(line), y, `the file comes back: ${line}`)
-      }
+      assert.ok(path === cart.path && no > 1, `a line of the file is read: ${path}:${no}`)
+      const mem = await ev("sessionStorage.getItem('mem')")
+      await (what.endsWith('fold') ? fold('src/checkout.ts') : back())
+      await write(...left)
+      await dropped(`the ${what} is gone`)
+      const [line, y] = await seen(long.path)
+      await write([cart, long])
+      same(await lineAt(line), y, `the ${what} comes back: ${line}`)
+      await ev(`sessionStorage.setItem('mem', ${JSON.stringify(mem)})`) // the next cases need a file that opens by itself
       await open()
       await come()
     }
+    // The held line stays, but its file ends above the screen now, with nothing scrolled: the next file's code is drawn at its place all the same.
+    await ev(`sessionStorage.setItem('review-document', ${JSON.stringify(text([cart, long]))})`)
+    await open()
+    await to(620)
+    await back()
+    await write([shorter, long])
+    const [next, nextY] = await seen(long.path)
+    await ev(`${diff}.dispatchEvent(new Event('scroll'))`)
+    same(await lineAt(next), nextY, `drawn at its place: ${next}`)
+    await ev("sessionStorage.removeItem('review-document')")
+    await open()
+    await come()
     // Gone before the tab is opened again, and another review in the same tab.
     await to(871)
-    const was = JSON.parse(await ev('window.__text'))
     await ev(`sessionStorage.setItem('review-document', ${JSON.stringify(JSON.stringify({ ...was, files: was.files.filter((x) => x.path !== 'src/cart.ts'), findings: [] }))})`)
     await open()
-    for (let i = 0; i < 60 && (await stored())?.file === 'src/cart.ts'; i++) await sleep(50)
-    if ((await stored())?.file === 'src/cart.ts') wrong.push('the file was gone on the return, but kept')
+    await dropped('the file was gone on the return')
     await ev("sessionStorage.removeItem('review-document')")
     await open()
     await come()

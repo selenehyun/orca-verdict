@@ -1784,7 +1784,9 @@ const keepScroll = () => (takePlace(Date.now()), savePrefs())
 let lineLate = false
 /** A file's height changed: late lines, a card, a fold. */
 export const fileSizes = new ResizeObserver(() => {
+  leaveHeld()
   if (heldRead()) holdZone!(diffEl.scrollTop)
+  for (const s of sections.values()) syncScroll(s) // no scroll event comes where nothing scrolls
   if (prefs.scroll) savePrefs()
 })
 /** Where a file starts on screen, or a line of it once its editor is in. Not from the diff's top: what stands above the diff can come
@@ -1859,30 +1861,33 @@ function putRead(read: Place) {
   keepReadingScroll(() => { diffEl.scrollTop = top })
   return true
 }
-/** What holdPlace holds, for as long as that is the `holdZone`. `top`: the scroll it left. `read`: what a return put back; GitHub's comments
- *  come after it, and open files and grow cards around it. */
+/** What holdPlace holds, for as long as that is the `holdZone`. `top`: the scroll it left. `read`: the line, also the one to save; after a
+ *  return GitHub's comments come after it, and open files and grow cards around it. */
 let placeHeld: { hold: typeof holdZone; top: number; read?: Place } | undefined
-/** Nothing is left of a place: its file went, or all code from its line on (before later code it is only a skipped line). Not told while the file's lines are read. */
-function gone({ file, no }: Place) {
-  const f = review && filesShown(review).find((f) => f.path === file)
-  if (!f) return true
+const heldRead = () => holdZone && holdZone === placeHeld?.hold ? placeHeld.read : undefined
+/** Nothing is left of a place: its file, or all code from its line on (before later code it is only a skipped line). Not told while the file's lines are read. */
+function gone({ file, line, no }: Place) {
+  const f = review?.files.find((f) => f.path === file)
+  if (!f) return !!line || !sections.has(file) // cards can stay without the code
   const side = fileStatus(f) === 'deleted' ? 'oldNo' : 'newNo'
   return !!no && !!f.hunks && !f.hunks.some((h) => h.lines.some((l) => (l[side] ?? 0) >= no))
 }
-/** The place of a return that is still held. One that is gone is let go here, so it is neither saved nor gone back to. */
-function heldRead() {
-  const read = holdZone && holdZone === placeHeld?.hold ? placeHeld.read : undefined
-  if (!read || !gone(read)) return read
-  cancelAnswerJump()
-}
-/** Something else scrolled the diff (a screen reader sends no input): the hold ends, before the new place is kept. */
+/** Before the place is kept: ends the hold once something else scrolled the diff (a screen reader sends no input). Once a redraw left nothing
+ *  of the line, the first one on screen is held instead: without a scroll, Chrome goes on keeping in place what was there before the hold. */
 function leaveHeld() {
-  if (holdZone && holdZone === placeHeld?.hold && diffEl.scrollTop !== placeHeld.top) cancelAnswerJump()
+  if (!holdZone || holdZone !== placeHeld?.hold) return
+  if (!placeHeld.read || !gone(placeHeld.read)) return diffEl.scrollTop === placeHeld.top ? undefined : cancelAnswerJump()
+  const spot = diffEl.scrollTop > 0 && topSpot()
+  if (!spot) return cancelAnswerJump()
+  const { s, line } = spot, no = s.sides.newNos[line - 1]
+  const at = { file: s.section.getAttribute('aria-label')!, ...(line ? { line } : {}), ...(no ? { no } : {}) } // Orca stores no undefined key
+  const read = { ...at, y: yOf(at)! }
+  holdPlace(() => putRead(read), read)
 }
 /** Holds what `place` puts in place, through the layout changes that follow, until the person's next input or a scroll by anything else. */
 function holdPlace(place: () => void, read?: Place) {
   const put = () => {
-    place()
+    if (!read || !gone(read)) place()
     now.top = diffEl.scrollTop
   }
   const now = { top: 0, read, hold: (was: number) => { if (was === now.top) put() } }
@@ -2028,7 +2033,7 @@ function keepTopFile(r: Review) {
   const { path, x } = first
   // A comment can come above that line with the redraw that opens another file.
   const read = turns.includes(path) ? undefined : placeRead({ adjust: true, file: path })
-  if (read) return () => holdPlace(() => putRead(read))
+  if (read) return () => holdPlace(() => putRead(read), read)
   const head = x.head.getBoundingClientRect().top
   return () => {
     // On screen, as the line of unsent texts may have moved the diff itself. A head stuck to the diff's top stays stuck, also when that line goes.
