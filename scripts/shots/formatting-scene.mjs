@@ -230,6 +230,58 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
   await checkFrames()
   await wait("!document.querySelector('.rediffing-forms')")
   assert.deepEqual(await ev(painted), folded, 'the settled kind, number and text match before opening')
+  if (!split && await ev("innerWidth >= 600")) {
+    const sample = await ev(`(async () => {
+      const { editor } = await import("/vendor/monaco/monaco.js")
+      const diff = editor.getDiffEditors().find(ed => ed.getContainerDomNode().closest('section[aria-label="src/send.ts"]'))
+      const original = diff.getOriginalEditor(), model = original.getModel()
+      await editor.colorize("", model.getLanguageId(), {})
+      const change = original.changeViewZones
+      const later = window.setTimeout, cancel = window.clearTimeout
+      const alignments = new Map()
+      let repainted = false
+      original.changeViewZones = function (update) {
+        repainted = true
+        // Late alignment runs after the frame's render callbacks, with no time to draw a second time.
+        window.setTimeout = (fn, delay, ...args) => {
+          if (delay !== 0) return later(fn, delay, ...args)
+          const frame = requestAnimationFrame(() => fn(...args))
+          const id = later(() => {}, 0)
+          alignments.set(id, frame)
+          return id
+        }
+        try { return change.call(this, update) }
+        finally { window.setTimeout = later }
+      }
+      window.clearTimeout = (id) => {
+        if (alignments.has(id)) cancelAnimationFrame(alignments.get(id))
+        cancel(id)
+      }
+      const { port1, port2 } = new MessageChannel()
+      try {
+        model.tokenization.resetTokenization()
+        model.tokenization.forceTokenization(model.getLineCount())
+        await Promise.resolve()
+        // This task reads the frame after all its render callbacks have run.
+        await new Promise(resolve => {
+          port1.onmessage = resolve
+          requestAnimationFrame(() => port2.postMessage(0))
+        })
+        const removed = [...diff.getModifiedEditor().getDomNode().querySelectorAll(".line-delete .view-line")]
+          .filter(line => line.getBoundingClientRect().width && line.checkVisibility({ visibilityProperty: true, opacityProperty: true }))
+          .map(line => line.textContent.replaceAll(String.fromCharCode(160), " ").trim())
+        return { repainted, removed }
+      } finally {
+        port1.close()
+        port2.close()
+        for (const id of alignments.keys()) window.clearTimeout(id)
+        window.clearTimeout = cancel
+        original.changeViewZones = change
+      }
+    })()`)
+    assert.deepEqual(sample, { repainted: true, removed: ["const RETRIES = 3", "return early", "if (invoice.paid) {"] },
+      "the first frame after retokenizing still shows all deleted lines")
+  }
   assert.equal((await box(call)).top, at.top)
   assert.doesNotMatch(await code("src/send.ts"), /currency: invoice\.currency,/)
   await sleep(300)
