@@ -3771,6 +3771,10 @@ if (process.argv[5] === 'guide-card') {
   console.log('PASS guide-card')
   process.exit(0)
 }
+if (process.argv[5] === 'list-reorder' || process.argv[5] === 'order' && process.argv[6] === 'list-reorder') {
+  await (await import('./list-reorder-scene.mjs')).scene({ ev, cdp, key, sleep }, process.argv[5] === 'order')
+  process.exit(0)
+}
 if (process.argv[5] === 'order') {
   const assert = (await import('node:assert/strict')).default
   const { writeFileSync } = await import('node:fs')

@@ -55,8 +55,8 @@ const leaving = new WeakMap<HTMLElement, Map<string, { el: HTMLElement; whole: H
 
 /** The rows of a list go to their new places. Call it before the draw, and what it returns after. A row with the same name in both slides over, one that
  *  is new comes out from under the row above it, and one that is gone goes back there. Returns one of the movements: while it runs, a draw glides on. */
-export function glide(box: HTMLElement, selector: string, nameOf: (row: HTMLElement) => string): () => Animation | undefined {
-  if (still()) return () => undefined
+export function glide(box: HTMLElement, selector: string, nameOf: (row: HTMLElement) => string, foldOf?: (name: string) => string | undefined): () => Animation | undefined {
+  if (still() || !box.checkVisibility({ visibilityProperty: true })) return () => undefined
   const view = box.getBoundingClientRect()
   const seen = (at: DOMRect) => at.height > 0 && at.bottom > view.top && at.top < view.bottom
   const read = (): Rows => new Map(Array.from(box.querySelectorAll<HTMLElement>(selector), (el) => [nameOf(el), { el, at: el.getBoundingClientRect() }]))
@@ -68,7 +68,7 @@ export function glide(box: HTMLElement, selector: string, nameOf: (row: HTMLElem
   for (const [name, { el, at }] of was) if (seen(at)) (old.set(name, look(el)), pictures.set(name, picture(box, el)))
   return () => {
     let last: Animation | undefined
-    const play = (el: Element, from: Keyframe, to: Keyframe = {}) => (last = el.animate([from, to], { ...SLIDE, id: 'glide' }))
+    const play = (el: Element, from: Keyframe, to: Keyframe = {}, timing = SLIDE) => (last = el.animate([from, to], { ...timing, id: 'glide' }))
     // A list may keep its rows: they start again from where they were.
     for (const { el } of was.values()) for (const a of el.isConnected ? el.getAnimations() : []) if (a.id === 'glide') a.cancel()
     const now = read(), from = runs(now, was), to = runs(was, now)
@@ -85,7 +85,9 @@ export function glide(box: HTMLElement, selector: string, nameOf: (row: HTMLElem
         if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5 || opacity !== before.opacity) play(el, { opacity: before.opacity, transform: `translate(${dx}px, ${dy}px)` })
         if (arrow !== before.arrow) play(el.querySelector('.fold-arrow')!, { rotate: before.arrow! })
       } else if (seen(at)) {
-        const place = was.get(name)?.at // it was out of sight
+        const fold = foldOf?.(name)
+        const foldedAt = fold ? was.get(fold)?.at : undefined
+        const place = was.get(name)?.at ?? (foldedAt && seen(foldedAt) ? foldedAt : undefined)
         play(el, place ? { transform: `translateY(${place.y - at.y}px)` } : { opacity: 0, transform: `translateY(${-from.get(name)!}px)` })
       }
     }
@@ -96,7 +98,15 @@ export function glide(box: HTMLElement, selector: string, nameOf: (row: HTMLElem
       Object.assign(whole.style, edges)
       Object.assign(el.style, { position: 'absolute', left: `${at.x - view.x}px`, top: `${at.y - view.y}px`, width: `${at.width}px`, height: `${at.height}px`, margin: '0', boxSizing: 'border-box' })
       box.after(whole)
-      play(el, { opacity }, { opacity: 0, transform: `translateY(${-to.get(name)!}px)` }).onfinish = () => {
+      const fold = foldOf?.(name)
+      const target = fold ? now.get(fold)?.at : undefined
+      const intoFold = target && seen(target)
+      if (intoFold) el.classList.add('settling-decision')
+      const transform = intoFold
+        ? `translate(${target.x - at.x}px, ${target.y - at.y}px) scale(0.9)`
+        : `translateY(${-to.get(name)!}px)`
+      const exit = { opacity: 0, transform, transformOrigin: 'top left' }
+      play(el, { opacity }, exit, intoFold ? { duration: 240, easing: 'ease-in-out' } : SLIDE).onfinish = () => {
         whole.remove()
         if (out.get(name)?.el === el) out.delete(name)
       }

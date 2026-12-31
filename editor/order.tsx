@@ -189,6 +189,7 @@ export function mountReviewOrder(slot: HTMLElement, host: {
     // The chosen file and the files under the eye keep their step. What is read stays where it is on screen.
     const chosen = host.current() ?? ''
     const pinned = pinnedRows(chosen)
+    moveRows('files')
     order = { ...guideOrder(order, files, locale(), { rules: read.rules, keep: keptUp(r), pinned: early ? nobody : pinned }), review: read.hash, unrefined: true }
     requested = ''
     host.store(at, order)
@@ -224,6 +225,7 @@ export function mountReviewOrder(slot: HTMLElement, host: {
       if (own !== turn) return
       const moved = refined !== initial
       if (moved) {
+        moveRows('files')
         order = refined
         host.store(head, order)
       }

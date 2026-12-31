@@ -11,6 +11,7 @@ import { t, text as textOf } from '../../src/i18n'
 import { fills, glide, slideLine } from '../appear'
 import { FoldArrow } from '../icons'
 import { store } from '../pending'
+import { sameReview } from '../../src/merge'
 import { bulkIds, cleanFiles, groupTargets, latestAgentAnswer, listTitle, panelModel, panelTurns, rowAt, stepRow, undecidedAfter, TURN_GLYPH, type Group, type PanelModel, type SevSection, type Turn } from '../../src/panel-model'
 import { drawSlot } from '../review-root'
 
@@ -39,6 +40,7 @@ body.list-collapsed .invite { width: calc(var(--panel-w, 340px) - 1px); }
 .panel .row { position: relative; display: grid; grid-template-columns: 16px 1fr auto; column-gap: 8px; width: calc(100% - 12px); margin: 0 6px; padding: 5px 14px 5px 16px; border-radius: var(--btn-radius); text-align: left; }
 .panel .row::before { content: ''; position: absolute; left: 0; top: 8px; bottom: 8px; width: 3px; border-radius: 2px; background: var(--sev); }
 .panel .row:hover { background: var(--ctl-hover); }
+.panel .row.settling-decision { background: var(--orca-card); }
 .panel .row .g { color: var(--orca-muted-foreground); font-size: 12px; line-height: 19px; text-align: center; }
 .panel .row .t { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 19px; }
 .panel .row .x { color: var(--orca-muted-foreground); font-size: 12px; line-height: 19px; }
@@ -180,6 +182,7 @@ document.head.append(style)
 let host: PanelHost | undefined
 const openGroups = new Set<string>()
 let shownTab: ListTab | undefined
+let shownReview: Review | undefined
 const scrolls: Partial<Record<ListTab, number>> = {}
 /** The invitation's height when the files tab was left, and whether a change of it waits for the pointer to leave the list. */
 let inviteLeft = 0
@@ -191,7 +194,7 @@ let at: HTMLElement
 let made = 0
 let moving = false
 /** The rows of the next draw come from where they are now: for one that folds, never for one that only moves the current row. */
-export const moveRows = () => { moving = true }
+export const moveRows = (tab?: ListTab) => { if (!tab || host?.tab() === tab) moving = true }
 /** What moves now: a draw in the middle of it goes on from there. */
 let gliding: Animation | undefined
 let lining: Animation | undefined
@@ -254,8 +257,17 @@ function after(id: string | undefined): Finding[] {
 /** Only the rows follow a skill chip's filter; counts and coverage stay the review's. */
 function paint(r: Review, handoff = r.handoff) {
   const tab = host!.tab()
+  const decisions = new Set<string>()
+  if (tab === 'findings' && shownTab === tab && shownReview && shownReview !== r && sameReview(shownReview, r)) {
+    const before = new Map(shownReview.findings.map((f) => [f.id, !!f.decision]))
+    for (const f of r.findings) {
+      if (before.has(f.id) && before.get(f.id) !== !!f.decision) decisions.add(f.id)
+    }
+  }
+  shownReview = r
   // Before anything is drawn: the conversation draws its own entries.
-  const slide = (moving || gliding?.playState === 'running') && shownTab === tab && list.current ? glide(list.current, ROWS, rowName) : undefined
+  const slide = (moving || decisions.size || gliding?.playState === 'running') && shownTab === tab && list.current
+    ? glide(list.current, ROWS, rowName, (name) => /^(row|group)\./.test(name) && decisions.has(name.slice(name.indexOf('.') + 1)) ? 'fold.decided' : undefined) : undefined
   moving = false
   const line = shownTab && (shownTab !== tab || lining?.playState === 'running') ? slideLine(() => head.current?.querySelector<HTMLElement>('.tab[aria-selected="true"]') ?? null) : undefined
   const fill = fills(() => at.querySelector<HTMLElement>('.covbar i'))
