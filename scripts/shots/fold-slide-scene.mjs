@@ -356,6 +356,33 @@ export async function scene({ ev, cdp, click, key, sleep, OUT }) {
     await clean('let go')
   })
 
+  /** A finger on a title that slides: each step is an event, its `pointerId` and how long to wait after it. Is the title where it was painted last? */
+  const touches = async (...steps) => {
+    await press(title(here))
+    return ev(`(async () => {
+      const el = ${title(next)}, place = () => el.getBoundingClientRect().top, wait = (ms) => new Promise((done) => setTimeout(done, ms))
+      __slides.forEach((x) => x.play())
+      while (!(__slides[0].currentTime > 20)) await new Promise(requestAnimationFrame)
+      const painted = place()
+      await wait(0)
+      for (const [type, pointerId, ms] of ${JSON.stringify(steps)}) {
+        el.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, buttons: type === 'pointerdown' ? 1 : 0, pointerId, pointerType: 'touch' }))
+        await wait(ms)
+      }
+      return place() === painted
+    })()`)
+  }
+  for (const type of ['pointercancel', 'contextmenu']) await test(`no click comes after ${type}: it lets go at once`, async () => {
+    assert.equal(await touches(['pointerdown', 7, 0], [type, 7, 10]), false)
+    await clean(type)
+  })
+  for (const [what, id] of [['the same', 7], ['another', 8]]) await test(`a second press with ${what} pointerId is held past the first release`, async () => {
+    assert.equal(await touches(['pointerdown', 7, 0], ['pointerup', 7, 10], ['pointerdown', id, 320]), true)
+    await ev(`${title(next)}.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: ${id}, pointerType: 'touch' })); true`)
+    await wait('!document.querySelector(".fold-picture")')
+    await clean('let go again')
+  })
+
   await test('5,000 lines with the title stuck at the top', async () => {
     await ev(`${pane}.scrollTop += ${file(long)}.getBoundingClientRect().top + 20000; true`)
     await sleep(500)
