@@ -10877,6 +10877,13 @@ if (process.argv[5] === 'walk-bubble') {
       await cdp('Input.synthesizeScrollGesture', { x, y, yDistance: -(range + (pause ? 500 : 60)), speed: 800, gestureSourceType: 'mouse', preventFling: true })
       // A native retry can take a different number of tries. Let the recorder settle a valid gesture before reading its result.
       if (await ev('__wheelCounts.first && __wheelCounts.continued && !__wheelCounts.interrupted')) {
+        await until(`new Promise(done => {
+          const bubble = document.querySelector('.ac-question')
+          requestAnimationFrame(() => {
+            const at = bubble.scrollTop
+            requestAnimationFrame(() => done(at === bubble.scrollTop && at + bubble.clientHeight >= bubble.scrollHeight - 1))
+          })
+        })`, 'the answer settles at the end of its text')
         received = await ev('__wheelResult()')
         break
       }
