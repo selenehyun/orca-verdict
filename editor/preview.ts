@@ -35,7 +35,7 @@ export function showFileCode(path: string) {
 }
 
 type Mounted = {
-  key: string; el: HTMLElement; cancel: AbortController; pending: boolean
+  key: string; el: HTMLElement; cancel: AbortController; pending: boolean; holding: boolean
   drawn?: { cancel: AbortController; before?: string; after?: string; path: string; /** A page (page.tsx) takes a newer review in itself. */ update?: Awaited<ReturnType<typeof drawPage>> }
 }
 
@@ -60,19 +60,51 @@ export function removePreview(on?: Mounted) {
   on?.el.remove()
 }
 
-export function mountPreview(on: Mounted | undefined, beside: HTMLElement, review: Review, file: ReviewFile, batch?: PreviewBatch): Mounted {
+export function mountPreview(on: Mounted | undefined, beside: HTMLElement, review: Review, file: ReviewFile, batch?: PreviewBatch, showInsteadOfCode?: (preview: HTMLElement, show: () => void) => void): Mounted {
   const body = previewBody(review, file)
   if (on?.key === body.key) return on
   if (on && on.cancel !== on.drawn?.cancel) on.cancel.abort()
   const el = on?.el ?? h('div', { class: 'file-preview' })
   if (!on) beside.before(el)
-  const mounted: Mounted = { key: body.key, el, cancel: new AbortController(), drawn: on?.drawn, pending: true }
+  const holding = on?.holding ?? !!showInsteadOfCode
+  el.hidden = holding
+  el.classList.remove('preview-waiting')
+  const mounted: Mounted = { key: body.key, el, cancel: new AbortController(), drawn: on?.drawn, pending: true, holding }
+  const reveal = (change: () => void) => {
+    if (!mounted.holding) return keepRead(change)
+    const { signal } = mounted.cancel
+    const show = () => {
+      if (signal.aborted) return
+      const focused = document.activeElement
+      if (focused && beside.contains(focused) && (focused.matches('textarea:not(.inputarea), input[type="text"], [contenteditable="true"]:not(.native-edit-context)') || focused.closest('.find-widget'))) {
+        beside.addEventListener('focusout', () => requestAnimationFrame(show), { once: true, signal })
+        return
+      }
+      const commit = () => {
+        mounted.holding = false
+        el.classList.remove('preview-waiting')
+        el.hidden = false
+        change()
+      }
+      if (showInsteadOfCode) showInsteadOfCode(el, commit)
+      else keepRead(commit)
+    }
+    show()
+  }
   function load() {
     if (!mounted.drawn) el.replaceChildren()
     const cancel = mounted.cancel
     const { signal } = cancel
     const timer = window.setTimeout(() => {
-      if (!signal.aborted && !el.hasChildNodes()) el.append(h('p', { class: 'preview-status', role: 'status' }, t('preview.loading')))
+      if (signal.aborted || el.hasChildNodes()) return
+      keepRead(() => {
+        if (mounted.holding) {
+          el.classList.add('preview-waiting')
+          el.style.setProperty('--preview-stick', beside.style.getPropertyValue('--stick') || '0px')
+          el.hidden = false
+        }
+        el.append(h('p', { class: 'preview-status', role: 'status' }, t('preview.loading')))
+      })
     }, 400)
     mounted.pending = true
     const done = () => { mounted.pending = false; clearTimeout(timer) }
@@ -100,7 +132,7 @@ export function mountPreview(on: Mounted | undefined, beside: HTMLElement, revie
       const controls = 'a, button, [tabindex]'
       const focused = sameText ? [...el.querySelectorAll(controls)].indexOf(document.activeElement!) : -1
       // All of it in there: the old document gets shorter on the way, and measured then the page would scroll up to its end.
-      keepRead(() => {
+      reveal(() => {
         if (sameText) {
           const old = el.querySelectorAll('[data-preview-picture]')
           stage.querySelectorAll('[data-preview-picture]').forEach((picture, i) => {
@@ -110,25 +142,30 @@ export function mountPreview(on: Mounted | undefined, beside: HTMLElement, revie
         }
         was?.cancel.abort()
         el.replaceChildren(...stage.childNodes)
+        if (focused >= 0) el.querySelectorAll<HTMLElement>(controls)[focused]?.focus({ preventScroll: true })
+        mounted.drawn = { ...next, cancel }
       })
-      if (focused >= 0) el.querySelectorAll<HTMLElement>(controls)[focused]?.focus({ preventScroll: true })
-      mounted.drawn = { ...next, cancel }
-    }).catch(() => {
-      if (signal.aborted) return
-      el.querySelector('.preview-error')?.remove()
-      const error = h('p', { class: 'preview-status preview-error', role: 'alert' },
-        t('preview.failed'), ' ', button(t('action.retry'), { class: 'link inline' }, load))
+    }).catch(reportError).finally(done)
+  }
+  function reportError() {
+    if (mounted.cancel.signal.aborted) return
+    el.querySelector('.preview-error')?.remove()
+    const error = h('p', { class: 'preview-status preview-error', role: 'alert' },
+      t('preview.failed'), ' ', button(t('action.retry'), { class: 'link inline' }, load))
+    reveal(() => {
       if (mounted.drawn) el.prepend(error)
       else el.replaceChildren(error)
-    }).finally(done)
+    })
   }
   async function loadPage(signal: AbortSignal) {
     if (mounted.drawn?.update) return mounted.drawn.update(review, file) // at once: what the old commit still reads ends here
     const stage = h('div')
     const update = await drawPage(stage, signal, review, file)
     if (signal.aborted) return
-    keepRead(() => el.replaceChildren(stage))
-    mounted.drawn = { path: file.path, cancel: mounted.cancel, update }
+    reveal(() => {
+      el.replaceChildren(stage)
+      mounted.drawn = { path: file.path, cancel: mounted.cancel, update }
+    })
   }
   load()
   return mounted

@@ -53,6 +53,181 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   assert.equal(await ev(aria(packing, 'code')), 'true')
   assert.deepEqual(await ev('window.__markdownReads ?? []'), [], 'no preview reads when Code opens')
   assert.equal(await ev(`!!${preview(packing)}`), false, 'no preview DOM when Code opens')
+  const waiting = process.argv[6]
+  if (waiting?.startsWith('wait-motion-')) {
+    const section = query(file(packing)), diff = query('.diff')
+    const track = `${section}.querySelector('.track')`, head = `${section}.querySelector('.file-head')`
+    const pick = (view) => ev(`${query(control(packing, view))}.click()`)
+    const hold = () => ev('window.__markdownHold = new Promise(resolve => { window.__releaseMarkdown = resolve }); true')
+    const release = () => ev('window.__releaseMarkdown(); window.__markdownHold = undefined; true')
+    const ready = `${preview(packing)}?.checkVisibility()`
+    const scroll = () => ev(`${diff}.scrollTop`)
+    if (waiting === 'wait-motion-status') {
+      const before = await ev(`${track}.getBoundingClientRect().top`)
+      await hold()
+      await pick('preview')
+      const status = `${section}.querySelector('.file-preview [role="status"]')`
+      await wait(`${status}?.checkVisibility() && ${status}.getBoundingClientRect().height > 0`)
+      assert.equal(await ev(`${track}.getBoundingClientRect().top`), before, 'the loading notice takes no layout space')
+      await release()
+      await wait(ready)
+      return console.log('PASS markdown-preview wait-motion-status')
+    }
+    if (waiting === 'wait-motion-place') {
+      await ev(`(() => {
+        const r = JSON.parse(window.__text), file = r.files.find(f => f.path === 'docs/packing.md'), last = file.hunks.at(-1)
+        const old = Math.max(...last.lines.map(l => l.oldNo || 0)), next = Math.max(...last.lines.map(l => l.newNo || 0))
+        for (let i = 1; i <= 400; i++) last.lines.push({ type: 'ctx', oldNo: old + i, newNo: next + i, text: 'Fixture ' + i })
+        window.__replace(JSON.stringify(r))
+      })()`)
+      await wait(`${track}.getBoundingClientRect().height > 3500`)
+      await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 800, y: 600, deltaX: 0, deltaY: 900 })
+      await wait(`${diff}.scrollTop === 900`)
+      await hold()
+      await pick('preview')
+      assert.equal(await scroll(), 900, 'pressing Preview leaves the code at its current line')
+      await pick('code')
+      await release()
+      assert.equal(await scroll(), 900, 'cancelling a pending preview also leaves the reading place alone')
+      await hold()
+      await pick('preview')
+      const titleY = await ev(`${head}.getBoundingClientRect().top`)
+      await release()
+      await wait(ready)
+      assert.ok(Math.abs((await ev(`${head}.getBoundingClientRect().top`)) - titleY) <= 1, 'the title stays at the same screen position on the swap')
+      assert.ok(await scroll() < 900, 'the correction happens when the preview takes over')
+      return console.log('PASS markdown-preview wait-motion-place')
+    }
+    const input = `${section}.querySelector('textarea.gh-input')`
+    await wait(`${input}?.checkVisibility()`)
+    for (const cancelled of [true, false]) {
+      await hold()
+      await pick('preview')
+      await ev(`${input}.focus({ preventScroll: true }); window.__previewBox = ${input}`)
+      assert.equal(await ev('document.activeElement === window.__previewBox'), true)
+      await cdp('Input.insertText', { text: 'please ' })
+      if (cancelled) {
+        await pick('code')
+        await release()
+        assert.equal(await ev(`${track}.checkVisibility() && document.activeElement === window.__previewBox`), true)
+      } else {
+        await release()
+        // Markdown completes well before the first loading notice in this fixture.
+        await sleep(500)
+        assert.equal(await ev(`!${ready} && ${track}.checkVisibility() && document.activeElement === window.__previewBox`), true, 'a ready preview leaves a focused reply in place')
+        await cdp('Input.insertText', { text: 'ad' })
+        assert.match(await ev('window.__previewBox.value'), /please ad$/)
+        await ev(`${query(control(packing, 'preview'))}.focus({preventScroll:true})`)
+        await wait(ready)
+        assert.equal(await ev(`!${track}.checkVisibility()`), true)
+      }
+    }
+    await pick('code')
+    await hold()
+    const findHead = await nextHead('e')
+    await pick('preview')
+    await wait(`window.__markdownReads.some(read => read.ref === '${findHead}' && read.path === 'docs/packing.md')`)
+    assert.equal(await ev(`(async () => {
+      const { editor } = await import('/vendor/monaco/monaco.js')
+      const code = editor.getEditors().find(ed => ${track}.contains(ed.getDomNode()) && !ed.getDomNode().closest('.editor.original'))
+      const find = code?.getAction('actions.find')
+      if (!find) return false
+      code.focus()
+      await find.run()
+      return true
+    })()`), true, 'the real Monaco find action opened while the new commit was still reading')
+    await wait(`document.activeElement?.closest('.find-widget') && ${track}.contains(document.activeElement)`)
+    await release()
+    await sleep(500)
+    assert.equal(await ev(`!${ready} && !!document.activeElement.closest('.find-widget')`), true, 'a ready preview also waits for the find box')
+    await ev(`${query(control(packing, 'preview'))}.focus({preventScroll:true})`)
+    await wait(ready)
+    console.log('PASS markdown-preview wait-motion-focus')
+    return
+  }
+  if (process.argv[6] === 'motion') {
+    const track = query(`${file(packing)} .track`), copy = query(`${file(packing)} .preview-fade`)
+    const source = query(control(packing, 'code')), target = query(control(packing, 'preview'))
+    const hold = () => ev('window.__markdownHold = new Promise(resolve => { window.__releaseMarkdown = resolve }); true')
+    const open = async () => {
+      await ev(`${source}.focus()`)
+      await key('ArrowRight', 'ArrowRight')
+    }
+    await hold()
+    await open()
+    await wait('window.__markdownReads?.length')
+    assert.deepEqual(await ev(`[${track}.checkVisibility(), document.activeElement === ${target}]`), [true, true], 'code stays while the new view reads, with focus on Preview')
+    await shot('motion-before')
+    await cdp('Animation.setPlaybackRate', { playbackRate: 0 })
+    try {
+      await ev(`(() => {
+        const outgoing = ${track}.querySelector('.host')
+        for (const name of ['id', 'data-anchor', 'data-key', 'data-kept']) outgoing.setAttribute(name, 'preview-motion-fixture')
+        window.__releaseMarkdown()
+      })()`)
+      await wait(`${copy} && ${preview(packing)}?.checkVisibility()`)
+      assert.equal(await ev(`(() => {
+        const original = ${track}.querySelector('.host'), copy = ${copy}
+        return ${track}.nextElementSibling === copy && ${query(file(packing))}.querySelector('.host') === original
+          && ![copy, ...copy.querySelectorAll('*')].some(el => ['id','data-anchor','data-key','data-kept'].some(name => el.hasAttribute(name)))
+      })()`), true, 'the inert copy follows real code and carries no identifiers')
+      assert.equal(await ev(`(() => {
+        const copy = ${copy}, clip = copy.style.clipPath.match(/-?[0-9.]+px/g).map(parseFloat)
+        const bottom = clip.length > 2 ? clip[2] : clip[0]
+        return copy.getBoundingClientRect().bottom - bottom <= ${query(file(packing))}.getBoundingClientRect().bottom + 1
+      })()`), true, 'the copy is clipped at the bottom of its file')
+      const frame = await ev(`(() => {
+        const copy = ${copy}, animation = copy.getAnimations()[0]
+        animation.pause()
+        animation.currentTime = animation.effect.getTiming().duration / 4
+        return [Number(getComputedStyle(copy).opacity), copy.inert, ${track}.checkVisibility()]
+      })()`)
+      assert.ok(frame[0] > 0 && frame[0] < 1)
+      assert.deepEqual(frame.slice(1), [true, false])
+      await shot('motion-middle')
+      await ev(`${copy}.getAnimations()[0].finish()`)
+      await wait(`!${copy}`)
+    } finally {
+      await cdp('Animation.setPlaybackRate', { playbackRate: 1 })
+    }
+    await shot('motion-after')
+    await key('ArrowLeft', 'ArrowLeft')
+    await wait(`${track}.checkVisibility()`)
+    await cdp('Animation.setPlaybackRate', { playbackRate: 0 })
+    try {
+      await open()
+      await wait(copy)
+      const [x, y] = await wait(`(() => {
+        const over = ${copy}.getBoundingClientRect()
+        for (const control of ${preview(packing)}.querySelectorAll('a, button, summary')) {
+          const b = control.getBoundingClientRect(), x = b.left + b.width / 2, y = b.top + b.height / 2
+          if (y < over.top || y > over.bottom || !control.contains(document.elementFromPoint(x, y))) continue
+          control.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); window.__fadePress = e.isTrusted }, { once: true })
+          return [x, y]
+        }
+      })()`)
+      const mouse = (type) => cdp('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 })
+      await mouse('mousePressed')
+      await sleep(60)
+      assert.equal(await ev(`${copy}?.getAnimations()[0].playState`), 'paused', 'a press on a control under the fade holds it still')
+      await mouse('mouseReleased')
+      await wait(`window.__fadePress && !${copy}`)
+    } finally {
+      await cdp('Animation.setPlaybackRate', { playbackRate: 1 })
+    }
+    await select(packing, 'code')
+    await wait(`${track}.checkVisibility()`)
+    await hold()
+    await open()
+    await key('ArrowLeft', 'ArrowLeft')
+    await ev('window.__releaseMarkdown()')
+    assert.deepEqual(await ev(`[${track}.checkVisibility(), !!${preview(packing)}, !!${copy}, document.activeElement === ${source}]`), [true, false, false, true], 'returning early cancels the pending view')
+    await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
+    await open()
+    await wait(`${preview(packing)}?.checkVisibility()`)
+    assert.deepEqual(await ev(`[!!${copy}, ${track}.checkVisibility(), document.activeElement === ${target}]`), [false, false, true])
+    return console.log('PASS markdown-preview motion')
+  }
   if (process.argv[6] === 'counts') {
     const [counts, turn] = ['.counts', '.forms-turn'].map((x) => query(`${file('spacing.md')} .file-head ${x}`))
     const said = `${counts}.textContent.match(/\\d+/g).join()`

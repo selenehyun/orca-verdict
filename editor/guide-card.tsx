@@ -1,7 +1,7 @@
 /** @jsxImportSource ../vendor/react */
 import type { FeatureGuide } from '../src/guide'
 import { t } from '../src/i18n'
-import { passWheel } from './cursor/renderer'
+import { forwardOverlayWheel } from './cursor/renderer'
 import { Icon } from './icons'
 
 export function GuideCard({ rect, title = t('order.startTitle'), text = t('order.intro'), step, next, side, feature, close }: {
@@ -19,7 +19,7 @@ export function GuideCard({ rect, title = t('order.startTitle'), text = t('order
     return row.height > 0 && row.top >= rect.bottom && row.bottom <= below
   })
   const style = { left, ...(above ? { bottom: innerHeight - rect.top + 10 } : { top: below + 10 }), width, '--guide-arrow': `${arrow}px` }
-  return <aside className="feature-guide" onWheel={(e) => passWheel(e.nativeEvent, e.currentTarget)} data-above={above || undefined} data-detached={detached || undefined} data-first-step={step} data-feature={feature} style={style} aria-label={title}>
+  return <aside ref={forwardOverlayWheel} className="feature-guide" data-above={above || undefined} data-detached={detached || undefined} data-first-step={step} data-feature={feature} style={style} aria-label={title}>
     <strong>{title}</strong>
     <p>{text}</p>
     {step !== undefined && <footer><span>{step}/3</span><button className="btn sm primary" type="button" onClick={next ?? close}>{t(next ? 'first.next' : 'action.close')}</button></footer>}

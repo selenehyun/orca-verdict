@@ -192,6 +192,19 @@ export async function scene({ ev, cdp, sleep, OUT, logs }) {
   assert.equal(await ev(`${motions}.length`), 0, 'the card with reduced motion')
   await reduce(false)
   await ev(press('.feature-guide .icon-btn'))
+  // A real press on its button on the way: the card holds still under it, and the click gets there.
+  await until(`!${find('.feature-guide')}`)
+  await ev(key('h'))
+  await until(`!!${find('.feature-guide[data-first-step="1"] .btn')}`)
+  const [px, py] = await at(60, press('.feature-guide .btn'), `(({ x, y, width, height }) => [x + width / 2, y + height / 2])(${find('.feature-guide .btn')}.getBoundingClientRect())`)
+  const mouse = (type) => cdp('Input.dispatchMouseEvent', { type, x: px, y: py, button: 'left', clickCount: 1 })
+  await mouse('mousePressed')
+  await sleep(60)
+  assert.deepEqual(await ev(`[${motions}.map((a) => a.playState), ${find('.feature-guide')}.dataset.firstStep]`), [['paused'], '2'], 'a press holds the card still')
+  await mouse('mouseReleased')
+  await until(`!!${find('.feature-guide[data-first-step="3"]')}`)
+  await end('true')
+  await ev(press('.feature-guide .icon-btn'))
 
   // A closed toast: what leaves is a picture that nothing finds and nobody can press.
   const picture = '.workspace-toast-slot > [inert]'

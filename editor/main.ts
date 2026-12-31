@@ -15,7 +15,7 @@ import { invite } from './invite'
 import { mountReviewOrder } from './order'
 import type { FeatureGuide } from '../src/guide'
 import { mountGuide, movedGuideRect, type GuideChoice, type GuideTarget } from './guide'
-import { inviteRoom, mountPanel, moveRows } from './panel/panel'
+import { drawDecisionMotion, inviteRoom, mountPanel, moveDecision, moveRows } from './panel/panel'
 import { announce, announceDrawn, awayDue, behaviorId, type BehaviorPlace, closeCodeQuestion, closeOpenForm, focusAnchor, focusSoon, keepOn, mountGithub, tickCommentTimes, refreshWelcomeKeys } from './github'
 import { mountSkills } from './skills'
 import { openKeys } from './keys'
@@ -50,7 +50,7 @@ import { commitTab, drawTab, wireCommitTab } from './commit-tab'
 import { followHistory, type LeftHistory, reopenHistory, wireHistory } from './line-history'
 import { hideNote } from './line-note'
 import { definitionGuideRect, definitionGuideSpot, requestDefinitionGuide, hideTypeHover, jumpToMoved, seedSharedEnabled, wireSymbols } from './symbols'
-import { appearDialog } from './appear'
+import { appearDialog, endCardMotion, endFold, pressFold, slideFold, takePress } from './appear'
 import { wireTips } from './tip'
 import { orcaCss } from '../vendor/orca-ui/orca-ui.js'
 import { clearBar, clearWorkspaceToasts, dismissToast, showBar, showWorkspaceToast, toast, workspaceToastSlot } from './bar'
@@ -495,7 +495,7 @@ export function glideFar(place: () => number | undefined, mark?: () => void, don
 }
 function markPlace(el: Element) {
   const backgroundColor = 'color-mix(in srgb, var(--focus) 28%, var(--surface))'
-  el.animate([{ backgroundColor }, { backgroundColor }], 3000)
+  el.animate([{ backgroundColor }, { backgroundColor, offset: 0.95 }, {}], 3000)
 }
 export function toggleFocus(say = false) {
   focusMode = !focusMode
@@ -648,6 +648,7 @@ export function act(action: Action): boolean {
   if (on.length && !review.findings.some((f) => on.includes(f.id))) return false
   const { review: next, undo } = reduce(review, action)
   if (undo) undoStack.push(undo)
+  if (undo && (action.type === 'accept' || action.type === 'dismiss' || action.type === 'choose') && action.ids.length === 1) moveDecision(action.ids[0]!)
   // Any decision ends the X picks, also the ones that waited behind a walkthrough: the next key is for the card it moves to.
   if (['accept', 'dismiss', 'choose', 'fixVerdict'].includes(action.type)) selected = new Set()
   setReview(next, newMarks(review, next, action))
@@ -707,7 +708,7 @@ export const cancelAnswerJump = () => {
   holdZone = undefined
   if (!travelling) diffEl.style.overflowAnchor = ''
 }
-export function focusFinding(id: string | undefined, scroll = true, far = false) {
+export function focusFinding(id: string | undefined, scroll = true, far = false, afterDecision = false) {
   if (!id || !review) return
   cancelAnswerJump()
   hub.closeWide()
@@ -731,6 +732,7 @@ export function focusFinding(id: string | undefined, scroll = true, far = false)
   prefs.closed = false
   savePrefs()
   if (delta().fixed.includes(id) || delta().answered.includes(id)) lookAt({ kind: 'finding', id })
+  if (afterDecision) drawDecisionMotion()
   render()
   if (scroll) {
     if (restore) endRestore()
@@ -933,9 +935,9 @@ function decide(action: Extract<Action, { type: 'accept' | 'dismiss' | 'choose' 
   putAside()
   justDecided = currentId
   const next = rows.find((x) => !review?.findings.find((f) => f.id === x.id)?.decision)
-  if (next) focusFinding(next.id)
+  if (next) focusFinding(next.id, true, false, true)
   else if (before && !undecided()) closeLast()
-  else render()
+  else (drawDecisionMotion(), render())
   return true
 }
 export function accept() {
@@ -1015,11 +1017,12 @@ export function undo(decision?: Undo) {
   // Decided again in another tab, or answered by the agent since: that stays.
   if (next === review) return toast(t('toast.undoStale'))
   const undone = next.findings.filter((f) => !review!.findings.includes(f)).map((f) => f.id)
+  if (undone.length === 1) moveDecision(undone[0]!)
   setReview(next)
   if (decision) {
     leaveWalk()
-    focusFinding(ids.find((id) => undone.includes(id)))
-  } else if (walk ? !undone.includes(walk.id) : !current() || fileFolded(review!, current()!.file)) focusFinding(undone[0]) // what was undone is shown, not another finding's walkthrough
+    focusFinding(ids.find((id) => undone.includes(id)), true, false, true)
+  } else if (walk ? !undone.includes(walk.id) : !current() || fileFolded(review!, current()!.file)) focusFinding(undone[0], true, false, true) // what was undone is shown, not another finding's walkthrough
   toast(t('toast.undone'))
 }
 const undecided = () => {
@@ -1034,6 +1037,7 @@ function closeLast() {
   savePrefs()
   currentId = undefined
   chosenBoxes = []
+  drawDecisionMotion()
   render()
   byPointer = false // also after a click the focus is there to stay: redraws keep it (backOn)
   document.querySelector<HTMLElement>('[data-anchor="bar.send"]')?.focus({ preventScroll: true })
@@ -1578,6 +1582,7 @@ function endFixFile(path: string) {
 /** Viewed was pressed: folds the file, or opens it. `queued`: an earlier press is still on its way. */
 function foldViewed(path: string, viewed: boolean, queued: boolean) {
   if (!review) return
+  pressFold(path)
   settleUntil = 0
   if (!queued) beforeViewed.set(path, foldAt(path))
   endFixFile(path)
@@ -1831,6 +1836,7 @@ const keepScroll = () => (takePlace(Date.now()), savePrefs())
 let lineLate: Place | undefined
 /** A file's height changed: late lines, a card, a fold. */
 export const fileSizes = new ResizeObserver(() => {
+  endFold(true)
   putHeld()
   if (prefs.scroll) savePrefs()
 })
@@ -2003,6 +2009,7 @@ function drawLine(from?: ReturnType<typeof readFrom>) {
 }
 /** For what changes the height of something in the diff outside a redraw: the code being read stays where it is on screen. */
 export function keepRead(change: () => void) {
+  endFold()
   keepReadingScroll(() => {
     const from = readFrom(), was = diffEl.scrollTop
     change()
@@ -2063,12 +2070,13 @@ export function roomBelow(top: number) {
 }
 /** Before a redraw that folds or opens files: afterwards the first file on screen is put back where it was, by its head
  *  (which may be stuck to the top) when it is the one that folds. */
-function keepTopFile(r: Review) {
+function keepTopFile(r: Review, pressedFile?: string) {
   const jumps = leaving
   leaving = false
   const files = new Set(filesShown(r).map((f) => f.path)) // the others go with this redraw
   const stay = [...sections].filter(([path]) => files.has(path))
   const turns = stay.filter(([path, s]) => s.section.classList.contains('collapsed') !== fileFolded(r, path)).map(([path]) => path)
+  if (turns.length === 1 && turns[0] === pressedFile && !jumps && !restore) slideFold(sections.get(pressedFile)!, diffEl, () => (updateBehaviorPositions(), cursor?.moved()))
   const back = heldRead() // also without a turn: a scroll cut at the end is only told before the files grow again
   // An opening still settles on the current finding, until that one's file folds.
   if (jumps || restore || !turns.length || (back && !(turns.includes(back.file) && fileFolded(r, back.file))) || (performance.now() < settleUntil && current() && !turns.includes(current()!.file))) return
@@ -2799,8 +2807,13 @@ export function drawBar() {
 function coverPage(on: boolean) {
   for (const el of document.body.children) if (el !== slots.overlay && !el.matches('.question-status')) (el as HTMLElement).inert = on
 }
-export function render() { keepReadingScroll(renderReview) }
-function renderReview() {
+export function render() {
+  endFold()
+  endCardMotion()
+  const pressedFile = takePress()
+  keepReadingScroll(() => renderReview(pressedFile))
+}
+function renderReview(pressedFile?: string) {
   syncScreens()
   drawTab()
   if (!review || !drawn || waitsForText(render)) return
@@ -2856,7 +2869,7 @@ function renderReview() {
   for (const x of slots.overlay.children) if (!shown.includes(x.firstElementChild?.className)) appearDialog(x as HTMLElement)
   // Monaco needs the visible diff width before swapping models or laying out its zones.
   if (!diffEl.hidden) {
-    const settle = keepTopFile(r)
+    const settle = keepTopFile(r, pressedFile)
     renderDiff(r, returningFromWalk, resizeCard, comingBack && (comingBack.tall ?? {}))
     if (comingBack) drawSeen(() => putBack(comingBack))
     const keepRead = drawLine(from)
@@ -3498,9 +3511,11 @@ document.addEventListener('visibilitychange', () => {
 })
 let wasHidden = false
 const diffResize = new ResizeObserver(() => {
+  endFold(true)
   cancelAnimationFrame(resizeFrame)
   resizeFrame = requestAnimationFrame(() => {
     resizeFrame = 0
+    endCardMotion()
     // Orca hid the tab (display:none, 0 wide): keep the last layout, and the place, for when it shows again.
     if (!innerWidth) return void ((wasHidden = true), resumeMoved(), hideTypeHover(), composed(), released())
     const roomy = splitRoom()

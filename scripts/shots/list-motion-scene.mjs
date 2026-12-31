@@ -143,6 +143,19 @@ export async function scene({ ev, cdp, sleep, OUT, logs, mode }) {
   } else {
     await fold('decided', '[data-anchor="fold.decided"] button', '[data-anchor="fold.clean"]', '[data-anchor="section.decided"] .row')
 
+    // A real press on what slides: it stays under the pointer, and the click finds it.
+    const clean = find('[data-anchor="fold.clean"] button'), middle = `(({ x, y, width, height }) => [x + width / 2, y + height / 2])(${clean}.getBoundingClientRect())`
+    const mouse = (type, [x, y]) => cdp('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mousePressed' ? 1 : 0, clickCount: 1 })
+    const shut = await ev(`${clean}.ariaExpanded`), on = await at(10, tap(find('[data-anchor="fold.decided"] button')), middle)
+    await mouse('mousePressed', on)
+    const held = await ev(`[${middle}, ${motions}.filter((a) => a.effect.target.closest('.plist')).every((a) => a.playState === 'paused')]`)
+    await mouse('mouseReleased', on)
+    assert.notEqual(await ev(`${clean}.ariaExpanded`), shut, 'a press on a fold that slides')
+    assert.deepEqual(held, [on, true], 'it is held under the pointer')
+    await end(`${clean}.click()`)
+    await end(`${find('[data-anchor="fold.decided"] button')}.click()`)
+    await end('true')
+
     // Low rows, many in sight: each one that was there goes on from where it was, down to the last.
     await ev(`(() => {
       const r = JSON.parse(window.__text)

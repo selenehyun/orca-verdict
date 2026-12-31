@@ -10,6 +10,7 @@ import { agentQuestionError, listTitle, waitingForAgent } from '../src/panel-mod
 import { isUsageLimit } from '../src/usage-limit'
 import { keyLabel } from '../src/cursor/geometry'
 import { earlierOpen, openSuggestions, resizeFindingCard, startComment } from './cards'
+import { prepareCardOpen } from './appear'
 import { agentWho, answerMarkdown, answerPlaces, askMark, elapsed } from './github'
 import { FoldArrow, Icon } from './icons'
 import { accept, boxKey, cancel, choose, currentId, dismiss, draft, focusBox, focusFinding, hub, lvl, mode, openInOrca, openMode, openTexts, render, review, send, setDraft, setMode, targets } from './main'
@@ -26,7 +27,13 @@ function Card({ f }: { f: Finding }) {
   if (f.id !== currentId) {
     const st = status.join(' · ') || t('status.undecided')
     return (
-      <button type="button" className={`chip${f.decision ? ' muted' : ''}`} id={`card-${f.id}`} data-anchor={`chip.${f.id}`} style={sev(f)} aria-label={t('card.openAria', { level: lvl(f).label, title: f.title, status: st })} onClick={() => focusFinding(f.id, false)}>
+      <button type="button" className={`chip${f.decision ? ' muted' : ''}`} id={`card-${f.id}`} data-anchor={`chip.${f.id}`} style={sev(f)} aria-label={t('card.openAria', { level: lvl(f).label, title: f.title, status: st })} onClick={(e) => {
+        const chip = e.currentTarget
+        const motion = prepareCardOpen(chip, chip.querySelector('.t'))
+        focusFinding(f.id, false)
+        const card = document.getElementById(chip.id)
+        if (card) motion?.(card, card.querySelector('h3'))
+      }}>
         <span className="dot" aria-hidden="true" /><span className="t">{f.title}</span><span className="st">{st}</span>
       </button>
     )

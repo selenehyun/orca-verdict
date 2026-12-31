@@ -1507,6 +1507,10 @@ if (process.argv[5] === 'review-numbers') {
   await (await import('./review-numbers-scene.mjs')).scene({ ev, cdp, key, sleep, OUT })
   process.exit(0)
 }
+if (process.argv[5] === 'fold-slide') {
+  await (await import('./fold-slide-scene.mjs')).scene({ ev, cdp, click, key, sleep, OUT })
+  process.exit(0)
+}
 if (process.argv[5] === 'file-heads') {
   await (await import('./file-heads-scene.mjs')).scene({ ev, cdp, mouse, key, sleep, logs })
   process.exit(0)
@@ -3772,6 +3776,11 @@ if (process.argv[5] === 'guide-card') {
   console.log('PASS guide-card')
   process.exit(0)
 }
+if (process.argv[5] === 'list-reorder' || process.argv[5] === 'order' && process.argv[6] === 'list-reorder') {
+  const order = process.argv[5] === 'order'
+  await (await import('./list-reorder-scene.mjs')).scene({ ev, cdp, key, sleep }, order, order ? undefined : process.argv[6])
+  process.exit(0)
+}
 if (process.argv[5] === 'order') {
   const assert = (await import('node:assert/strict')).default
   const { writeFileSync } = await import('node:fs')
@@ -6022,6 +6031,10 @@ if (process.argv[5] === 'finish-dialog') {
     await until("document.activeElement.dataset.anchor === 'finish.nextFile'")
   }
   assert.ok(!logs.some(l => l.startsWith('EXC')), logs.join('\n'))
+  process.exit(0)
+}
+if (process.argv[5] === 'card-motion') {
+  await (await import('./card-motion-scene.mjs')).scene({ ev, cdp, click, key, sleep, OUT }, process.argv[6] === 'thread')
   process.exit(0)
 }
 const threadWidth = process.argv[5] === 'finding-thread-width'
@@ -10725,8 +10738,8 @@ if (process.argv[5] === 'walk-bubble') {
   await until(open, 'the answer opens at the cursor')
   await sleep(900)
 
-  // The step fills the pane: the bubble has no room beside it, but the wheel over it gets the code out from under it.
   const full = await look()
+  // The step fills the pane: the bubble has no room beside it, but the wheel over it gets the code out from under it.
   assert.ok(full.pane[1] - full.lines[1] < 96, `the step fills the pane: ${JSON.stringify(full)}`)
   await wheel(100)
   assert.deepEqual([(await read())[0], (await look()).lines[1]], [100, full.lines[1]], 'a long answer takes the wheel first')
@@ -10801,7 +10814,8 @@ if (process.argv[5] === 'walk-bubble') {
   await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: both.x, y: both.y, deltaX: 0, deltaY: -40 })
   await sleep(700)
   const turned = [(await look()).lines[1] - before, await ev('window.__wheels')]
-  assert.ok(turned[0] > 20 && turned[1] === 2, `one turn reaches the code, handed on once: ${JSON.stringify(turned)}`)
+  // Monaco normalizes a 40 px wheel to one 50 px step.
+  assert.deepEqual(turned, [50, 2], 'one turn reaches Monaco exactly once')
 
   // What is in the bubble still works.
   await ev(`document.querySelector('.ac-question').scrollTop = 0`)
@@ -10812,6 +10826,72 @@ if (process.argv[5] === 'walk-bubble') {
   await mouse('mouseReleased', line[2], line[1], 1, 0)
   assert.ok((await ev('getSelection().toString()')).startsWith('재시도'), 'its text can be selected')
   await ev('getSelection().removeAllRanges()')
+  await ev(`(async () => {
+    const { editor } = await import('/vendor/monaco/monaco.js')
+    const host = document.querySelector('.walk-host')
+    window.__wheelEditor = editor.getEditors().find(ed => host.contains(ed.getDomNode()))
+  })()`)
+  for (const pause of [0, 250]) {
+    let received, scroll
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if (await ev("__wheelEditor.getScrollTop() + __wheelEditor.getLayoutInfo().height >= __wheelEditor.getScrollHeight() - 1")) {
+        await ev("__wheelEditor.setScrollTop(__wheelEditor.getScrollTop() - 300)")
+        await until(`new Promise(done => requestAnimationFrame(() => {
+          const at = __wheelEditor.getScrollTop()
+          requestAnimationFrame(() => done(at === __wheelEditor.getScrollTop() && !__wheelEditor.hasPendingScrollAnimation()))
+        }))`, "the walkthrough settles after scrolling back")
+      }
+      const { point, range, at } = await ev(`(() => {
+        const bubble = document.querySelector('.ac-question')
+        bubble.scrollTop = 0
+        const r = bubble.getBoundingClientRect()
+        const point = [0.5, 0.75, 0.25].flatMap(y => [0.5, 0.75, 0.25].map(x => [r.left + x * r.width, r.top + y * r.height]))
+          .find(([x, y]) => bubble.contains(document.elementFromPoint(x, y)))
+        return { point, range: bubble.scrollHeight - bubble.clientHeight, at: __wheelEditor.getScrollTop() }
+      })()`)
+      assert.ok(range > 0 && point, "the answer overflows and can receive the wheel")
+      const [x, y] = point
+      scroll = at
+      await ev(`(() => {
+        const bubble = document.querySelector('.ac-question')
+        const stop = new AbortController()
+        const counts = { first: false, continued: 0, forwarded: 0, continuedForwarded: 0, interrupted: false }
+        let last, end
+        window.__wheelResult = () => (stop.abort(), counts)
+        addEventListener('wheel', event => {
+          if (!event.isTrusted) {
+            counts.forwarded++
+            if (!event.cancelable) counts.continuedForwarded++
+            return
+          }
+          if (!bubble.contains(event.target)) return
+          const at = event.timeStamp
+          const atEnd = bubble.scrollTop + bubble.clientHeight >= bubble.scrollHeight - 1
+          counts.first ||= !atEnd
+          if (atEnd) {
+            end ??= at
+            // Let the browser keep its gesture latched to the text while making a pause in what the card receives.
+            if (at - end < ${pause}) { event.stopImmediatePropagation(); return }
+            counts.interrupted ||= !${pause} && at - last >= 150
+            if (!event.cancelable) counts.continued++
+          }
+          last = at
+        }, { capture: true, passive: true, signal: stop.signal })
+      })()`)
+      await cdp('Input.synthesizeScrollGesture', { x, y, yDistance: -(range + (pause ? 500 : 60)), speed: 800, gestureSourceType: 'mouse', preventFling: true })
+      received = await ev('__wheelResult()')
+      if (received.first && received.continued && !received.interrupted) break
+    }
+    assert.ok(received.first && received.continued && !received.interrupted, `one gesture reached the text and continued past its end: ${JSON.stringify(received)}`)
+    console.log('walk-bubble wheel gesture', pause, JSON.stringify(received))
+    if (pause) {
+      assert.ok(received.continuedForwarded > 0, 'a pause lets the rest of the same wheel gesture reach the code')
+      await until(`__wheelEditor.getScrollTop() > ${scroll}`, 'the continued gesture moves the code')
+    } else {
+      assert.equal(received.forwarded, 0, 'the same gesture without a pause stays at the end of the text')
+      assert.equal(await ev('__wheelEditor.getScrollTop()'), scroll, 'the uninterrupted gesture leaves the code still')
+    }
+  }
   await press('.ac-question-close')
   await until(`!(${open})`, 'its close button works')
   assert.ok(!logs.some((l) => l.startsWith('EXC')), logs.join('\n'))
@@ -13300,7 +13380,16 @@ if (process.argv[5] === 'gh') {
     // The same words below other lines are not its line: only its file, as the entry says.
     const fileOnly = (id) => ev(`document.querySelector('${item(id)} .gh-th-head').textContent.includes('파일만 열어요')`)
     assert.deepEqual([await fileOnly('apart-0'), await fileOnly('apart-1')], [false, true])
-    assert.deepEqual([await marks(place('apart-0')), await marks(place('apart-1'))], [true, false], 'only a certain line is lit up')
+    assert.equal(await marks(place('apart-0')), true, 'a certain line is lit up')
+    const { checkMotion } = await import('./review-motion.mjs')
+    await checkMotion(ev, '.diff .shown-line', 'opacity', 1, 0, 0.975)
+    await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
+    assert.deepEqual(await ev(`(() => {
+      const mark = document.querySelector('.diff .shown-line')
+      return [mark.getAnimations().length, getComputedStyle(mark).opacity]
+    })()`), [0, '1'])
+    await cdp('Emulation.setEmulatedMedia', { features: [] })
+    assert.equal(await marks(place('apart-1')), false, 'an uncertain line is not lit up')
     await settled()
     await shot(`conversation-file-only-${tag}`)
 
@@ -15101,6 +15190,25 @@ if (process.argv[5] === 'gh') {
     for (const index of [2, 4]) assert.equal(menu.traces[index][1][4], true, 'Space and Enter open on the first choice')
     for (const index of [1, 3, 5]) assert.deepEqual(menu.traces[index][1].slice(0, 2), ['설명 2개', false])
     assert.equal(await ev(`!!document.querySelector('${picker}')`), false)
+    if (!process.env.TRACE) {
+      const { checkMotion } = await import('./review-motion.mjs')
+      await cdp('Animation.setPlaybackRate', { playbackRate: 0 })
+      try {
+        await press(stack)
+        await checkMotion(ev, picker, 'opacity', 0.65, 1)
+      } finally {
+        await cdp('Animation.setPlaybackRate', { playbackRate: 1 })
+      }
+      await key('Escape', 'Escape')
+      await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
+      try {
+        await press(stack)
+        assert.deepEqual(await ev(`[document.querySelector('${picker}').getAnimations().length, getComputedStyle(document.querySelector('${picker}')).opacity]`), [0, '1'])
+        await key('Escape', 'Escape')
+      } finally {
+        await cdp('Emulation.setEmulatedMedia', { features: [] })
+      }
+    }
     if (!process.env.TRACE) {
       const agentWrite = (step) => ev(`(() => {
         const r = JSON.parse(window.__text)
@@ -20351,8 +20459,22 @@ if (process.argv[5] === 'gh') {
     await press(tab('files'))
     assert.equal(await folded(), 0, 'the file tab keeps manual opens over the limit')
     await shot('file-fold-all-open')
+    const { checkMotion } = await import('./review-motion.mjs')
+    await cdp('Animation.setPlaybackRate', { playbackRate: 0 })
+    try {
+      await press(toggle)
+      assert.equal(await folded(), 61)
+      await checkMotion(ev, toggle + ' .fold-arrow', 'rotate', 90, 0)
+    } finally {
+      await cdp('Animation.setPlaybackRate', { playbackRate: 1 })
+    }
+    await press(toggle)
+    assert.equal(await folded(), 0)
+    await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
     await press(toggle)
     assert.equal(await folded(), 61)
+    assert.equal(await ev(`${find(toggle + ' .fold-arrow')}.getAnimations().length`), 0)
+    await cdp('Emulation.setEmulatedMedia', { features: [] })
     assert.equal(await reason(1), 'manual', 'the manual reason takes priority over Viewed')
     assert.equal(await ev(`${find(viewed)}.checked`), true)
     await wait(`Object.values(JSON.parse(sessionStorage.getItem('mem') ?? '{}')).some((v) =>
@@ -20377,7 +20499,7 @@ if (process.argv[5] === 'gh') {
     const folded = (path) => ev(`(() => {
       const f = document.querySelector('${file(path)}'), closed = f.classList.contains('collapsed')
       if (f.querySelector('.name').getAttribute('aria-expanded') !== String(!closed)) throw new Error('aria-expanded')
-      if (closed && [...f.querySelectorAll('.track, .loose, .gh-top')].some(e => e.offsetHeight)) throw new Error('code still shown')
+      if (closed && [...f.querySelectorAll('.track, .loose, .gh-top')].some(e => e.offsetHeight && !e.closest('.fold-picture'))) throw new Error('code still shown')
       return closed
     })()`)
     const checked = (path) => ev(`document.querySelector('${box(path)}').checked`)

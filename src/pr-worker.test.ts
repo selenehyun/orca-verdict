@@ -169,6 +169,15 @@ hostedTest('names in a PR without a clone resolve through its imports, and usage
   }, true)
 })
 
+test('deactivating ends the filter example being typed', async () => {
+  const worker = await mountWorker(main)
+  const typing = worker.request('prs.hintStep', { id: 1, waits: [50, 5000] })
+  try {
+    await until(() => worker.posts.some(({ event }) => event === 'prs.hintStep'), 'no key was posted')
+  } finally { await worker.deactivate() }
+  assert.equal(await Promise.race([typing, new Promise(resolve => setTimeout(resolve, 1000, 'still typing'))]), false)
+})
+
 test('usages in a PR without a clone say so when its files are more than a search may read', async () => {
   const head = 'a'.repeat(40)
   const uses = Array.from({ length: 90 }, (_, i) => `src/use${i}.ts`)
