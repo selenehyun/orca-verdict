@@ -1871,8 +1871,8 @@ function putRead(read: Place) {
  *  return GitHub's comments come after it, and open files and grow cards around it. */
 let placeHeld: { hold: typeof holdZone; top: number; read?: Place } | undefined
 const heldRead = () => holdZone && holdZone === placeHeld?.hold ? placeHeld.read : undefined
-/** GitHub's comments could not be read, and the held line cannot be put back without them: what is on screen is read meanwhile, and stays there. */
-const heldInVain = () => { const read = heldRead(); return !!read && hub.settled() && !hub.answered() && topFor(read) === undefined }
+/** The held line cannot be put back, as without the comment that was read: a redraw keeps what is on screen in place meanwhile. */
+const heldInVain = () => { const read = heldRead(); return !!read && topFor(read) === undefined }
 /** Nothing is left of a place: its file, or all code from its line on (before later code it is only a skipped line). Not told while the file's lines are read. */
 function gone({ file, line, no }: Omit<Place, 'y'>) {
   const f = review?.files.find((f) => f.path === file)

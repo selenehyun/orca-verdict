@@ -426,7 +426,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, what }) {
     const longer = () => ev("window.__gh.threads().find((x) => x.path === 'src/cart.ts' && !x.isResolved).comments[0].body = Array.from({ length: 80 }, (_, i) => 'Paragraph ' + i).join('\\n\\n'); 0")
     const deleted = () => ev("window.__gh.threads().splice(0, 2); 0") // both of src/cart.ts
     await ev(`sessionStorage.setItem('review-document', ${JSON.stringify(text([cart, was.files.find((x) => x.path === 'src/checkout.ts'), long]))})`)
-    for (const when of ['away', 'back', 'auth', 'network', 'copy']) {
+    for (const when of ['away', 'copy away', 'back', 'auth', 'network', 'copy']) {
       await open()
       await longer()
       await come()
@@ -436,7 +436,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, what }) {
       const read = await stored()
       assert.ok(read.file === 'src/cart.ts' && read.y < -600, `the comment is read: ${JSON.stringify(read)}`)
       const commentTop = () => ev(`Math.round(${long1}.getBoundingClientRect().top)`), before = await commentTop()
-      if (when === 'copy') await ev("sessionStorage.setItem('seed', JSON.stringify({ copy: true }))") // the worker's quick copy, without that comment, comes first
+      if (when.startsWith('copy')) await ev("sessionStorage.setItem('seed', JSON.stringify({ copy: true }))") // the worker's quick copy, without that comment, comes first
       await back()
       await ev("sessionStorage.removeItem('seed')")
       const waits = async (about) => { await sleep(500); assert.deepEqual(await stored(), read, about) }
@@ -447,10 +447,10 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, what }) {
         const [from, to, height] = await ev(`(() => { const x = ${file(kept.file)}.getBoundingClientRect(), y = ${diff}.getBoundingClientRect(); return [x.top - y.top, x.bottom - y.top, y.height] })()`)
         if ((kept.file === read.file && kept.no === read.no) || to <= 0 || from >= height || kept.y < -100) wrong.push(`${about}, but kept: ${JSON.stringify(kept)}, its file at ${from} to ${to}`)
       }
+      const code = (await seen(long.path))[0].replace(/\d+/g, (n) => +n + 5), at = await lineAt(code) // the message of a failure can cover the first ones
       const again = () => ev("window.__pon['gh.reopened'].forEach((fn) => fn({ owner: 'selenehyun', repo: 'verdict-sandbox', number: 1 }))")
-      if (!['away', 'back'].includes(when)) {
+      if (['auth', 'network', 'copy'].includes(when)) {
         await longer()
-        const code = (await seen(long.path))[0].replace(/\d+/g, (n) => +n + 5), at = await lineAt(code) // the failure can cover the first ones
         await fail(when === 'network' ? when : 'auth')
         await onScreen(`the comments were not read (${when})`)
         same(await lineAt(code), at, `the code on screen, as the read fails (${when})`)
@@ -463,7 +463,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, what }) {
         await waits('its place is the stored one again')
         continue
       }
-      await (when === 'away' ? deleted() : longer())
+      await (when === 'back' ? longer() : deleted())
       await ev('window.__loadPr()')
       await wait(`${threads} >= 1`)
       await still()
@@ -475,6 +475,10 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, what }) {
         await still()
       }
       await onScreen(`the comment was deleted (${when})`)
+      if (when !== 'back') {
+        assert.ok(await ev(`!${file('src/cart.ts')}.querySelector('.gh-thread')`), 'its comments are gone')
+        same(await lineAt(code), at, `the code on screen, as the comments come without it (${when})`)
+      }
     }
     await ev("sessionStorage.removeItem('review-document')")
     await open()
