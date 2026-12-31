@@ -49,6 +49,14 @@ export async function scene({ ev, cdp, click, key, sleep, OUT }) {
       return true
     })()`)
   }
+  /** Whether a file is folded at first depends on the size of the page and of the code. */
+  const opened = async (...ns) => {
+    for (const n of ns.toReversed()) if (!await open(n)) { await ev(`${title(n)}.click(); true`); await frame(); await finish() }
+    await wait(ns.map((n) => `${file(n)}.querySelector('.view-line')`).join(' && '))
+    await sleep(300)
+    assert.deepEqual(await Promise.all(ns.map(open)), ns.map(() => true), 'the files are open')
+    await ev(`${pane}.scrollTop = 0; true`)
+  }
   const failed = []
   const test = async (title, run, sizes) => {
     if (process.env.CASE && !title.includes(process.env.CASE)) return
@@ -132,10 +140,12 @@ export async function scene({ ev, cdp, click, key, sleep, OUT }) {
   })
 
   await test('in a small change files slide within the diff, unless hardly any of the way is left', async () => {
+    await opened(0, 1, 2)
     for (const n of [0, 1, 2]) for (const way of ['folds', 'opens']) {
       await ev(`${title(n)}.scrollIntoView({ block: 'nearest', behavior: 'instant' }); true`)
       await sleep(200)
       await press(title(n))
+      assert.equal(await open(n), way === 'opens', `file ${n} ${way}`)
       // The first one could fold only the last 17% of its way.
       const slides = n > 0 || way === 'opens'
       assert.equal(!!await moving(), slides, `file ${n} ${way}`)
@@ -148,10 +158,12 @@ export async function scene({ ev, cdp, click, key, sleep, OUT }) {
   }, [20, 20, 20])
 
   await test('nothing that stands out of a file below makes the diff longer', async () => {
+    await opened(here, next)
     // A pane of 240px, 90px of code, and below it a file with 6px more in it than its box is high.
     await ev(`(() => { ${pane}.style.height = '240px'; ${file(1)}.insertAdjacentHTML('beforeend', '<div style="height: 0"><div style="height: 6px"></div></div>'); return true })()`)
     await sleep(300)
     await press(title(here))
+    assert.equal(await open(here), false, 'it folds')
     assert.ok(await moving(), 'it slides')
     const seen = await range()
     await finish()
