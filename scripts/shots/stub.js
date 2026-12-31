@@ -122,7 +122,13 @@ if (behaviorScenario === 'column' || behaviorScenario?.startsWith('title') || li
   const { hunks } = doc.files.find((f) => f.path === 'src/cart.ts')
   hunks.splice(0, 1, { header: '@@ -1,10 +1,7 @@', lines: hunks[0].lines.slice(0, 13) }, { header: '@@ -11,6 +8,7 @@', lines: hunks[0].lines.slice(13) })
   if (lineEnd) hunks[1].lines.find((l) => l.newNo === 10).text = longBehavior
-  if (behaviorScenario === 'line-end-delete') hunks[0].lines.find((l) => l.oldNo === 6).text = longRemovedBehavior
+  if (behaviorScenario?.startsWith('line-end-delete')) hunks[0].lines.find((l) => l.oldNo === 6).text = longRemovedBehavior
+  if (behaviorScenario === 'line-end-delete-scroll') { // more deleted lines below it than the file's sticky head covers
+    for (const l of hunks.flatMap((h) => h.lines)) if (l.oldNo > 6) l.oldNo += 6
+    hunks[0].lines.splice(hunks[0].lines.findIndex((l) => l.oldNo === 6) + 1, 0, ...Array.from({ length: 6 }, (_, i) => ({ type: 'del', oldNo: 7 + i, text: `    count += ${i}` })))
+    hunks[0].header = '@@ -1,16 +1,7 @@'
+    hunks[1].header = '@@ -17,6 +8,7 @@'
+  }
   if (doc.findings.length) {
     hunks[1].header = '@@ -11,6 +8,6 @@'
     hunks[1].lines = hunks[1].lines.filter((l) => l.newNo !== 11).map((l) => (l.newNo > 11 ? { ...l, newNo: l.newNo - 1 } : l))
@@ -262,7 +268,7 @@ const handlers = {
     })
     if (lineEnd) checks.splice(0, checks.length,
       { hunk: 'src/cart.ts#1', basis: longBehavior, text: eng ? 'Totals stop at the minimum.' : '할인한 금액이 최솟값에서 멈춰요.', ...ten },
-      behaviorScenario === 'line-end-delete'
+      behaviorScenario?.startsWith('line-end-delete')
         ? { hunk: 'src/cart.ts#0', basis: longRemovedBehavior, text: eng ? 'Negative quantities lowered the subtotal.' : '음수 수량이 소계를 낮췄어요.', ...quantity }
         : { hunk: 'src/cart.ts#0', basis: '  // Quantities below zero count as zero.', text: eng ? 'Negative quantities now count as zero.' : '음수 수량을 0으로 계산해요.', ...quantity })
     if (behaviorScenario === 'ask-twins') checks[1] = { ...checks[0], hunk: 'src/cart.ts#1' }

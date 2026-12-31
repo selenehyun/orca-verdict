@@ -193,7 +193,9 @@ function rowWanted(s: Section, editor: monaco.editor.ICodeEditor, line: number, 
   const y = s.track.getBoundingClientRect().top
   const bottom = Math.min(viewport.bottom, innerHeight)
   // The reading anchor is one row before the first visible line. Its trailing space must wait too.
-  const following = Math.min(line + 1, editor.getModel()!.getLineCount())
+  // That anchor is a new line: under a deleted line in Split, the next one beside it is the next line both sides have.
+  const old = editor === s.editor!.getOriginalEditor()
+  const following = Math.min((old ? s.sides.pairs.find(([at]) => at > line)?.[0] : line + 1) ?? Infinity, editor.getModel()!.getLineCount())
   const onScreen = y + editor.getTopForLineNumber(line) < bottom &&
     y + editor.getBottomForLineNumber(following, true) > viewport.top
   if (!open && onScreen) return
@@ -919,7 +921,9 @@ function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>
   // A shorter pane can clamp Monaco's scroll while the track still includes stale filler from the other pane.
   // Between Split and Unified, Monaco's old room for a card and ours (besides) would both be drawn, or neither.
   let aligned = false
-  if (turned || before && (original.getContentHeight() < before[0] || modified.getContentHeight() < before[1])) {
+  // Beside a deleted line there is only filler: until Monaco makes it taller, the line being read has not moved yet and cannot be kept in place.
+  const grown = before && [original.getContentHeight() - before[0], modified.getContentHeight() - before[1]]
+  if (turned || grown && (grown[0] !== grown[1] || grown[0]! < 0)) {
     aligned = ed.flushViewZoneAlignment() && !!s.diffed && !s.stale
   }
   fitHeight(s, aligned)

@@ -1715,7 +1715,7 @@ if (process.argv[5] === 'changed-behavior') {
       return { room: clip - code, need };
     })()`)
   if (scenario.startsWith('line-end')) {
-    const deleted = scenario === 'line-end-delete'
+    const deleted = scenario.startsWith('line-end-delete')
     const width = Number(process.env.W ?? 1200)
     const side = deleted ? 'old' : 'new'
     const line = deleted ? 6 : 10
@@ -1746,6 +1746,47 @@ if (process.argv[5] === 'changed-behavior') {
       await sleep(250)
     }
     const late = ['line-end-preceding', 'line-end-below'].includes(scenario)
+    // Past a deleted line in both directions, with the row as high as it is and higher.
+    if (scenario === 'line-end-delete-scroll') {
+      await cdp('Emulation.setDeviceMetricsOverride', { width, height: 480, deviceScaleFactor: 1, mobile: false })
+      await ev("document.head.append(Object.assign(document.createElement('style'), { id: 'row-height' }))")
+      const jumps = []
+      for (const height of [16, 20, 40]) for (const by of [16, -16]) {
+        const line = find(code, by > 0 ? 'export function discount' : 'export type Item')
+        await ev(`document.querySelector('#row-height').textContent = '.behavior-under { height: ${height}px !important; } [aria-label="src/cart.ts"] { margin-top: 400px; }'`)
+        // Down from where the deleted line is a little under the top, up from where it is just on screen. The margin is room to go up.
+        await ev(`${scroller}.scrollTop = 0`)
+        await sleep(250)
+        await ev(`${scroller}.scrollTop += ${removed}.getBoundingClientRect().top - ${scroller}.getBoundingClientRect().${by > 0 ? 'top - 60' : 'bottom + 60'}`)
+        await sleep(250)
+        await ev('window.__finishBehavior(); window.__behaviorSetting(true)') // the first answer, then the kept one
+        await wait(present)
+        await sleep(250)
+        assert.equal(await ev(`!!document.querySelector('${row}')`), false, 'the row waits while its line is on screen')
+        for (let i = 0; i < 40 && !await ev(`!!document.querySelector('${row}')`); i++) {
+          // How far the line is from its place in each painted frame. All in one call: the row can enter between two.
+          const moved = await ev(`(async () => {
+            const at = () => ${line}.getBoundingClientRect().top
+            const box = ${scroller}, from = at() + box.scrollTop
+            box.dispatchEvent(new WheelEvent('wheel'))
+            box.scrollTop += ${by}
+            const to = from - box.scrollTop, moved = []
+            const { port1, port2 } = new MessageChannel()
+            for (let i = 0; i < 6; i++) {
+              await new Promise((done) => { port1.onmessage = done; requestAnimationFrame(() => port2.postMessage(0)) })
+              moved.push(at() - to)
+            }
+            return moved
+          })()`)
+          if (moved.some(Boolean)) jumps.push({ height, by, step: i, moved: moved.join() })
+        }
+        assert.equal(await ev(`document.querySelector('${row}')?.offsetHeight`), height, 'the row entered once its line was off screen')
+        await ev('window.__behaviorSetting(false)')
+        await wait(`!(${present})`)
+      }
+      assert.deepEqual(jumps, [], 'scrolling moves the code only by the amount scrolled')
+      finish()
+    }
     if (late) {
       const progress = scenario === 'line-end-below'
         ? await ev(`${reading}.getBoundingClientRect().top - ${scroller}.getBoundingClientRect().top - 20`)
