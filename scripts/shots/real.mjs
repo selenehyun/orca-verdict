@@ -7382,6 +7382,8 @@ if (process.argv[5] === 'walk-glide') {
   const shot = async (name) => writeFileSync(join(OUT, 'walk-glide-' + name + '.png'), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
   await ev(`(async () => {
     const { editor } = await import('/vendor/monaco/monaco.js')
+    const bundle = performance.getEntriesByType('resource').find(e => new URL(e.name).pathname === '/.shots/main.js').name
+    const { render, counts } = await import(bundle)
     const r = JSON.parse(window.__text)
     const f = r.findings.find(x => x.id === 'post-not-idempotent')
     const file = r.files.find(x => x.path === f.file)
@@ -7390,17 +7392,26 @@ if (process.argv[5] === 'walk-glide') {
     window.__replace(JSON.stringify(r))
     document.querySelector('[data-anchor="row.post-not-idempotent"]').click()
     document.activeElement.blur()
-    window.sampleGlide = (line, button) => new Promise((done) => {
+    window.sampleGlide = (line, button, redraw) => new Promise((done) => {
       const host = document.querySelector('.walk-host')
       const ed = editor.getEditors().find(e => host.contains(e.getDomNode()))
       const cursor = document.querySelector('.ac')
       const frames = []
       const start = performance.now()
+      let requested = false
+      let redrawn = false
       const sample = (at) => {
         const p = ed.getScrolledVisiblePosition({lineNumber: line, column: 1})
         const y = host.getBoundingClientRect().top + p.top + p.height - 6
         const box = new DOMMatrixReadOnly(getComputedStyle(cursor).transform)
-        frames.push({at, x: box.m41, y: box.m42, anchor: y, scroll: ed.getScrollTop(), visible: !cursor.hidden && +getComputedStyle(cursor).opacity > .1})
+        frames.push({at, x: box.m41, y: box.m42, anchor: y, scroll: ed.getScrollTop(), visible: cursor === document.querySelector('.ac') && !cursor.hidden && +getComputedStyle(cursor).opacity > .1, redrawn})
+        const first = frames[0]
+        if (redraw && !requested && Math.hypot(box.m41 - first.x, box.m42 - first.y) > 8) {
+          requested = true
+          const renders = counts.renders
+          render()
+          redrawn = counts.renders > renders
+        }
         if (performance.now() - start < 520) requestAnimationFrame(sample)
         else done(frames)
       }
@@ -7427,7 +7438,7 @@ if (process.argv[5] === 'walk-glide') {
     // Every frame takes longer from here: the cursor still arrives in the same time.
     if (name === 'next-slow') await ev('window.frameMs = 50')
     await shot(name + '-start')
-    await ev(`window.glide = sampleGlide(${line}, ${JSON.stringify(button)}), 0`)
+    await ev(`window.glide = sampleGlide(${line}, ${JSON.stringify(button)}, ${name === 'next'}), 0`)
     await sleep(100)
     await shot(name + '-moving')
     const { frames, frameMs } = await ev('window.glide.then(frames => ({ frames, frameMs }))')
@@ -7441,12 +7452,14 @@ if (process.argv[5] === 'walk-glide') {
     const hidden = frames.filter(f => !f.visible).length
     const anchorError = Math.abs(end.y - end.anchor)
     const scrolled = Math.abs(start.scroll - end.scroll) > 50
-    results.push({name, frames: frames.length, maxStep, intermediate, hidden, anchorError, scrolled})
+    const redrawAt = frames.findIndex(f => f.redrawn)
+    const redrewInFlight = name !== 'next' || redrawAt > 0 && frames.slice(redrawAt).some(f => Math.hypot(f.x - end.x, f.y - end.y) > 8)
+    results.push({name, frames: frames.length, maxStep, intermediate, hidden, anchorError, scrolled, redrewInFlight})
     await sleep(850)
   }
   console.log(JSON.stringify(results))
   // Seen on its way in 3 frames, in fewer only when fewer than 21 were drawn in all.
-  process.exit(logs.some(l => l.startsWith('EXC')) || results.some(r => r.maxStep > 34 || r.intermediate < Math.min(3, Math.ceil(r.frames / 10)) || r.hidden || r.anchorError > 5 || !r.scrolled) ? 1 : 0)
+  process.exit(logs.some(l => l.startsWith('EXC')) || results.some(r => r.maxStep > 34 || r.intermediate < Math.min(3, Math.ceil(r.frames / 10)) || r.hidden || r.anchorError > 5 || !r.scrolled || !r.redrewInFlight) ? 1 : 0)
 }
 // SHOTS_DIR=.shots/motion node scripts/shots/real.mjs active sample split walk-return
 // node scripts/shots/real.mjs active sample split walk-return
