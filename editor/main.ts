@@ -1906,7 +1906,8 @@ addEventListener('focusin', () => {
   if (document.activeElement !== document.body) pendingMoved = undefined
   showing?.()
 })
-diffEl.addEventListener('scroll', () => (showing?.(), (lineLate = false), undrawn.size && drawSeen(), keepScroll()), { passive: true })
+// A scroll that leaves the late line's file in its place is not the person's: the browser's own, as a file above changes its height.
+diffEl.addEventListener('scroll', () => (showing?.(), (lineLate &&= Math.abs(yOf(prefs.scroll!.read!)! - prefs.scroll!.read!.y) < 2), undrawn.size && drawSeen(), keepScroll()), { passive: true })
 slots.list.addEventListener('scroll', keepScroll, { capture: true, passive: true })
 /** What a return put back, held (`holdZone` is putHeld) while GitHub's comments, and pictures in them, come and change the heights above it. */
 let backAt: { read: Place; top: number } | undefined

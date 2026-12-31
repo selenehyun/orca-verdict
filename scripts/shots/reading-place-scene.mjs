@@ -299,6 +299,11 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, what }) {
     }
     const stored = () => ev(`(() => { const mem = JSON.parse(sessionStorage.getItem('mem')); return mem[Object.keys(mem).find((x) => x.startsWith('view:'))].scroll.read })()`)
     const held = () => ev(`${diff}.style.overflowAnchor === 'none'`)
+    /** The stored place once it is another one than `was`, for three seconds at most: it is stored a moment after the diff is still. */
+    const next = async (was) => {
+      for (let i = 0; i < 60 && JSON.stringify(await stored()) === JSON.stringify(was); i++) await sleep(50)
+      return stored()
+    }
     await sleep(1500)
     await come()
     if (await folded('src/checkout.ts')) await fold('src/checkout.ts')
@@ -371,8 +376,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, what }) {
       const mem = await ev("sessionStorage.getItem('mem')")
       await move(x, y)
       await still()
-      await sleep(500)
-      const now = await stored()
+      const now = await next(kept)
       if (now?.file === kept.file && now.no === kept.no && now.y === kept.y) wrong.push(`the line of a folded file is still held after ${how}`)
       await ev(`sessionStorage.setItem('mem', ${JSON.stringify(mem)})`)
     }
@@ -405,7 +409,8 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, what }) {
     const [width, height] = await ev('[innerWidth, innerHeight]')
     const wide = async (width) => { await cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false }); await sleep(300); await still() }
     // The line stays while Orca hides the tab for a moment before the comments come, and in a narrower window (unified: a card above gets taller).
-    await to(871)
+    await to(620)
+    await to(620 + await lineAt('  return total') - 143)
     const [shown, shownY] = await seen()
     await back()
     for (const display of ['none', '']) await ev(`document.documentElement.style.display = '${display}'; new Promise((done) => setTimeout(done, 300))`)
@@ -457,13 +462,12 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, what }) {
       await open()
       await to(620)
       await to(620 + await lineAt('  return total') - 143)
-      const { file: path, no } = await stored()
+      const read = await stored(), { file: path, no } = read
       assert.ok(path === cart.path && no > 1, `a line of the file is read: ${path}:${no}`)
       await back()
       await ev(`window.__replace(${JSON.stringify(text(files))})`)
       await still()
-      await sleep(500)
-      const kept = await stored()
+      const kept = await next(read)
       if (await held() || (kept?.file === path && kept.no === no)) wrong.push(`the ${what} is gone, but kept: ${JSON.stringify(kept)}`)
     }
     await ev("sessionStorage.removeItem('review-document')")
