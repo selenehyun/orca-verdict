@@ -5,7 +5,9 @@ test('a motion is ended once, however much comes after', () => {
   const page = new EventTarget(), reduced = new EventTarget()
   Object.assign(globalThis, { addEventListener: (type: string, listen: () => void) => page.addEventListener(type, listen), matchMedia: () => reduced })
   const ended: string[] = []
-  endsEarly(() => ended.push('one'))
+  // One that ends another, as a list that starts to move does.
+  const both = () => (offs.forEach((off) => off()), ended.push('one'))
+  const offs = [endsEarly(both), endsEarly(() => ended.push('ended by the first'))]
   endsEarly(() => ended.push('two'), (e) => e.type === 'resize')
   const over = endsEarly(() => ended.push('over'))
   over()
