@@ -1515,6 +1515,14 @@ export function offPlace(el: Element) {
   return s ? zoneTop(s, zone) - slot!.getBoundingClientRect().top + (parseFloat(slot!.style.marginTop) || 0) : 0
 }
 
+/** The page's scroll `from`, or as little further as shows `el`, opened below what is read there: its start when it is too long. */
+export function scrollForOpened(s: Section, el: Element, from: number) {
+  zoneIsDrawn(el)
+  const box = el.getBoundingClientRect(), off = offPlace(el), { top, height } = roomIn(s, true)
+  const to = diffEl.scrollTop + Math.min(box.top + off - top, box.bottom + off - top - height)
+  return to > from ? to + 8 : from // not at the very edge
+}
+
 // Monaco allows up to five seconds to compute a split diff before laying out its zones.
 export const DIFF_ZONE_WAIT = 6000
 const zoneReady = (s: Section, box: Element) => !zoneOf.has(box) || !s.split || s.diffed
@@ -1917,11 +1925,15 @@ function placeZones(s: Section, path: string, r: Review) {
       const key = `${path}:${s.split}:${afterLine}:${sort}`
       // Unified: the evidence lines' left edge runs on down the margin into the open card's rail.
       const margin = !s.split && inner.firstElementChild?.id === cardId ? link(ranged ? 11 : 30) : undefined
-      const card = addZone(mod, acc, afterLine, inner, zoneHeights.get(key) ?? guess, (px) => (zoneHeights.set(key, px), layTwins(s)),
+      const behind = afterDeleted.some((z) => z.inner === inner)
+      const card: Added = addZone(mod, acc, afterLine, inner, zoneHeights.get(key) ?? guess, (px) => (zoneHeights.set(key, px), layTwins(s)),
         // The history goes over the numbers where the window is narrow: Monaco's own zones end at the code.
         // Monaco aligns ordinal 10001 after a Unified deleted block (see monaco-view-zones.patch).
         { layer: s.split || inner.querySelector('.line-history, .behavior-under, .behavior-lines') ? s.layer : undefined, margin,
-          ordinal: afterDeleted.some((z) => z.inner === inner) ? 10001 : 1, from: from.get(afterLine), preceding: () => s.mates.reduce((height, m) => height + (m.card.ordinal === BEHAVIOR_FIRST && m.zone.afterLineNumber === afterLine ? m.zone.heightInPx! : 0), s.inline.get(afterLine)?.heightInPx ?? 0) })
+          ordinal: behind ? 10001 : 1, from: from.get(afterLine), preceding: () => behind
+            // The last thing before the next line: the deleted block is above it.
+            ? mod.getBottomForLineNumber(afterLine, true) - mod.getBottomForLineNumber(afterLine) - card.zone.heightInPx!
+            : s.mates.reduce((height, m) => height + (m.card.ordinal === BEHAVIOR_FIRST && m.zone.afterLineNumber === afterLine ? m.zone.heightInPx! : 0), s.inline.get(afterLine)?.heightInPx ?? 0) })
       s.cardZones.push(card)
       added.push(card)
       s.zones.push(card.id)

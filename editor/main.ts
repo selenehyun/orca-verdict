@@ -41,7 +41,7 @@ import { clearBehaviorRows, refreshBehaviorWidgets, updateBehaviorPositions, app
 import { type FormKind, KINDS } from '../src/form-spans'
 import { foldAgain, hiddenLines, hiddenMoves, openForm, shownFile, standIns } from './forms'
 import { addLive, askLive, cachedFileText, fixPending, focusCurrent, costKey, keepRemovedAgentQuestions, hasStop, layoutWalk, leaveReview, leaveWalk, delta, pendingAgentRequests, questionOf, dropFailedChecks, gh, listenExplain, live, type Live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, stopKey, stopNow, trailFile, walk, openAnswerWalk, readCitation, walkAtShownStop, walkFinding, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
-import { drawRest, drawSeen, redrawFile, showInZone, undrawn } from './diff'
+import { drawRest, drawSeen, redrawFile, scrollForOpened, undrawn } from './diff'
 import { gapsOf } from '../src/gaps'
 import { ofEdge, showGaps } from './gaps'
 import { fileViews, previewReview, showFileCode } from './preview'
@@ -805,19 +805,37 @@ export function closeBehavior() {
   const { path, side } = pickedBehavior
   const id = behaviorId(pickedBehavior)
   const active = document.activeElement
-  const returnFocus = !lastOn?.pointer && active?.closest('.behavior-lines, .changed-behavior-inline, .behavior-under')
   const inline = document.querySelector(`.changed-behavior-inline[data-anchor="${CSS.escape(id)}"]`)
-  const inlineShown = inline?.checkVisibility({ visibilityProperty: true }) && !!inline.getBoundingClientRect().width
+  const name = inline?.getBoundingClientRect(), view = diffEl.getBoundingClientRect(), s = sections.get(path)
+  const inlineShown = inline?.checkVisibility({ visibilityProperty: true }) && !!name!.width
+  const onScreen = inlineShown && name!.top >= view.top + (s?.head.offsetHeight ?? 0) && name!.bottom <= view.bottom
+  const back = !onScreen && openedFrom !== undefined
+  // Monaco takes a name of a deleted line away as the page leaves it, and its focus goes to the body.
+  const returnFocus = !lastOn?.pointer && (active?.closest('.behavior-lines, .changed-behavior-inline, .behavior-under') || back && active === document.body)
   pickedBehavior = undefined
   render()
+  if (back) {
+    diffEl.scrollTo({ top: openedFrom, behavior: 'instant' })
+    if (s) syncScroll(s)
+  }
   if (returnFocus) {
     const count = `behavior-count:${path}`
-    // A deferred row is gone while its note is open, and Monaco redraws Unified deletion widgets separately.
-    if (!inlineShown || side === 'old' && !sections.get(path)?.split) focusAnchor(count, `under:${id}`)
+    // Monaco draws the deleted lines it goes back to some frames later, and can draw a name again that has the focus.
+    const give = (tries: number) => {
+      const now = document.activeElement
+      if (now === document.body) focusAnchor(...(tries ? [id, `under:${id}`] : [count]))
+      else if (!now?.matches('.changed-behavior-inline, .behavior-under')) return // the person went on
+      if (tries) requestAnimationFrame(() => requestAnimationFrame(() => give(tries - 1)))
+    }
+    if (back) return give(15), true
+    // A deferred row is gone while its note is open. Behind a deleted run the name can be far above the note.
+    if (!inlineShown || side === 'old' && !s?.split && !onScreen) focusAnchor(count, `under:${id}`)
     else focusAnchor(id, `under:${id}`, count)
   }
   return true
 }
+/** Where the page was when a name on the line opened what was out of view: closing goes back there. */
+let openedFrom: number | undefined
 /** `inPlace`: from its name on the line, so the code stays where it is read, unless what opens is out of view. */
 export function focusBehavior(place: Behavior, toggle = true, inPlace = false) {
   if (!review) return
@@ -827,10 +845,17 @@ export function focusBehavior(place: Behavior, toggle = true, inPlace = false) {
   }
   showFile(place.path, true, place)
   announce(place.text, 'finding')
-  if (!inPlace) return revealTarget({ kind: 'lines', path: place.path, side: place.side, line: place.line, endLine: place.line })
+  openedFrom = undefined
+  const opened = () => document.querySelector(`[data-now="${CSS.escape(behaviorId(place))}"]`)
+  if (!inPlace) return revealTarget({ kind: 'lines', path: place.path, side: place.side, line: place.line, endLine: place.line }, false, false, false, opened)
   requestAnimationFrame(() => requestAnimationFrame(() => {
-    const opened = document.querySelector(`[data-now="${CSS.escape(behaviorId(place))}"]`)
-    if (opened) showInZone(opened)
+    const s = sections.get(place.path), el = opened()
+    if (!s || !el) return
+    const from = diffEl.scrollTop, to = scrollForOpened(s, el, from)
+    if (to === from) return
+    openedFrom = from
+    cancelFarTravel()
+    diffEl.scrollTo({ top: to, behavior: 'instant' })
   }))
 }
 export function focusFileBehavior(path: string) {
@@ -3806,7 +3831,8 @@ function revealDiffZone(path: string, target: () => HTMLElement | null, height: 
   }
   requestAnimationFrame(reveal)
 }
-function revealTarget(ref: AnchorRef, mark = false, row = false, far = false) {
+/** `opened`: what opens with the line. It is on screen too, behind a deleted run also where the line then is not. */
+function revealTarget(ref: AnchorRef, mark = false, row = false, far = false, opened?: () => Element | null) {
   if (restore?.waiting) endRestore()
   if (ref.kind === 'element') {
     const el = document.querySelector(`[data-anchor="${CSS.escape(ref.id)}"]`)
@@ -3841,8 +3867,21 @@ function revealTarget(ref: AnchorRef, mark = false, row = false, far = false) {
     if (!s.editor || s.host.hidden) return scrollFile(ref.path, false)
     const at = lineAt(ref, row)
     if (!at) return
-    scrollDiffTo(s, at.top(), scrollBehavior())
+    const show = () => {
+      const top = scrollFor(s, at.top()), el = opened?.()
+      diffEl.scrollTo({ top: el ? scrollForOpened(s, el, top) : top, behavior: scrollBehavior() })
+    }
+    show()
     if (mark) markLine(at.ed, at.m)
+    if (!opened || s.diffed && !s.stale) return
+    // Until Monaco has the diff there is no deleted run, and the room it takes is not known.
+    const jump = answerJump, deadline = performance.now() + DIFF_ZONE_WAIT
+    const wait = () => {
+      if (jump !== answerJump || performance.now() > deadline) return
+      if (s.diffed && !s.stale) requestAnimationFrame(show)
+      else requestAnimationFrame(wait)
+    }
+    wait()
   }))
 }
 const writing = () => (mode.kind !== 'none' && mode.kind !== 'finish') || !!document.activeElement?.matches('textarea:not(.inputarea), input[type="text"]')

@@ -117,15 +117,15 @@ if (behaviorScenario === 'decided') {
 const lineEnd = behaviorScenario?.startsWith('line-end')
 const longBehavior = "  if (code === 'TEN') return Math.max(MINIMUM_TOTAL_FOR_THE_ORDER, total - 10)"
 const longRemovedBehavior = "    sum += item.price * item.qty // The old calculation also took negative quantities into the subtotal before applying the tax, the discounts, and the receipt rounding."
-if (behaviorScenario === 'column' || behaviorScenario?.startsWith('title') || lineEnd) {
+if (['column', 'long-delete'].includes(behaviorScenario) || behaviorScenario?.startsWith('title') || lineEnd) {
   const doc = JSON.parse(text)
   const { hunks } = doc.files.find((f) => f.path === 'src/cart.ts')
   hunks.splice(0, 1, { header: '@@ -1,10 +1,7 @@', lines: hunks[0].lines.slice(0, 13) }, { header: '@@ -11,6 +8,7 @@', lines: hunks[0].lines.slice(13) })
   if (lineEnd) hunks[1].lines.find((l) => l.newNo === 10).text = longBehavior
   if (behaviorScenario?.startsWith('line-end-delete')) hunks[0].lines.find((l) => l.oldNo === 6).text = longRemovedBehavior
-  if (['line-end-delete-scroll', 'line-end-delete-end'].includes(behaviorScenario)) {
+  if (['line-end-delete-scroll', 'line-end-delete-end', 'long-delete'].includes(behaviorScenario)) {
     // More deleted lines below it than the file's sticky head covers. `end`: they go on to the end of the last file.
-    const end = behaviorScenario === 'line-end-delete-end', more = end ? 60 : 6
+    const end = behaviorScenario === 'line-end-delete-end', more = end || behaviorScenario === 'long-delete' ? 60 : 6
     const { lines } = hunks[0], at = lines.findIndex((l) => l.oldNo === 6) + 1
     for (const l of hunks.flatMap((h) => h.lines)) if (l.oldNo > 6) l.oldNo += more
     lines.splice(at, 0, ...Array.from({ length: more }, (_, i) => ({ type: 'del', oldNo: 7 + i, text: `    count += ${i}` })))
@@ -264,7 +264,7 @@ const handlers = {
       { hunk: 'src/cart.ts#0', basis: '  return invented', text: 'Invalid quote' }
     ]
     // A note on the finding's own new line is not shown, so the note that shares its row is the old side's (old 13, new 10).
-    if (behaviorScenario === 'column' || behaviorScenario?.startsWith('title')) checks.splice(0, 2, ...hasFinding ? [
+    if (['column', 'long-delete'].includes(behaviorScenario) || behaviorScenario?.startsWith('title')) checks.splice(0, 2, ...hasFinding ? [
       { hunk: 'src/cart.ts#1', basis: "  if (code === 'TEN') return total - 10", text: 'The TEN discount could go negative before, but now stops at zero.', ...ten },
       { hunk: 'src/cart.ts#0', basis: '  // Quantities below zero count as zero.', text: 'Negative quantities used to lower the subtotal, but now count as zero.', ...quantity }
     ] : [

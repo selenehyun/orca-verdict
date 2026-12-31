@@ -2213,7 +2213,50 @@ if (process.argv[5] === 'changed-behavior') {
   await wait("!!sessionStorage.getItem('mem') && JSON.parse(sessionStorage.getItem('mem')) && !!document.querySelector('.changed-behavior-row')")
   assert.equal(await position(), scroll)
   assert.equal(await ev("document.querySelector('[data-anchor=\"tab.findings\"]').textContent"), before)
-  assert.equal(await ev("document.querySelectorAll('.changed-behavior-row').length"), ['ask-twins', 'column'].includes(scenario) ? 2 : 1)
+  assert.equal(await ev("document.querySelectorAll('.changed-behavior-row').length"), ['ask-twins', 'column', 'long-delete'].includes(scenario) ? 2 : 1)
+  // Unified: the note stands behind a deleted run that is higher than the screen, far from its line. However it is opened, it is on screen.
+  if (scenario === 'long-delete') {
+    const file = '[aria-label="src/cart.ts"]', note = '.behavior-lines[data-line="6"]', name = '.changed-behavior-inline[data-line="6"]', count = `${file} .behavior-count`
+    const inView = (selector) => `(() => {
+      const el = document.querySelector('${selector}'), r = el?.getBoundingClientRect(), view = document.querySelector('main.diff').getBoundingClientRect()
+      return !!r?.height && r.top >= document.querySelector('${file} .file-head').getBoundingClientRect().bottom - 1 && r.bottom <= view.bottom + 1 && el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2))
+    })()`
+    const press = async (selector) => click(...await ev(`(() => { const r = document.querySelector('${selector}').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2] })()`))
+    const enter = async () => {
+      await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' })
+      await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 })
+    }
+    await cdp('Emulation.setDeviceMetricsOverride', { width: 1200, height: 480, deviceScaleFactor: 1, mobile: false })
+    await key('Escape', 'Escape') // the start card
+    await sleep(350)
+    const ways = {
+      name: () => press(name),
+      'name by key': async () => { await key('Shift', 'ShiftLeft'); await wait(`(() => { const el = document.querySelector('${name}'); el?.focus({ preventScroll: true }); return !!el && document.activeElement === el })()`); await enter() },
+      count: () => press(count),
+      'count of a folded file': async () => { await ev(`document.querySelector('${file} .file-head .name').click()`); await wait(`document.querySelector('${file}').classList.contains('collapsed')`); await press(count) },
+      list: () => ev("document.querySelector('.changed-behavior-row').click()"),
+      J: async () => { await ev('document.activeElement.blur()'); await key('j', 'KeyJ') }
+    }
+    const lost = []
+    for (const [way, open] of Object.entries(ways)) {
+      await ev("document.querySelector('main.diff').scrollTop = 0")
+      await wait(inView(name))
+      const from = await position()
+      await open()
+      await wait(`!!document.querySelector('${note}')`)
+      await sleep(900)
+      const shown = await ev(`[${inView(note)}, ${inView(`${note} .link`)}]`)
+      writeFileSync(join(OUT, `long-delete-${way.replaceAll(' ', '-')}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
+      await key('Escape', 'Escape')
+      await wait(`!document.querySelector('${note}')`)
+      await sleep(350)
+      const back = !way.startsWith('name') || await ev(`${inView(name)} && document.querySelector('${name}').textContent !== '…'`) && await position() === from
+      const focused = way !== 'name by key' || await ev(`document.activeElement === document.querySelector('${name}')`)
+      if (!shown.every(Boolean) || !back || !focused) lost.push({ way, shown, back, focused })
+    }
+    assert.deepEqual(lost, [], 'the note and its question are on screen, and closing goes back to the name')
+    finish()
+  }
   if (scenario === 'note') {
     const note = '[role="note"]' // by its role: a box there is found too
     await key('Escape', 'Escape')
