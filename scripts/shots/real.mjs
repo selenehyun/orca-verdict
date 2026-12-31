@@ -2862,6 +2862,37 @@ if (process.argv[5] === 'changed-behavior') {
       if (!shown.every(Boolean) || !back || !focused) lost.push({ way, shown, back, focused })
     }
     assert.deepEqual(lost, [], 'the note and its question are on screen, and closing goes back to the name')
+    // Opened again within the 30 frames in which a close gives the focus back: when Monaco takes the name away again, that close must not look for it.
+    // Each frame counts first and is then busy for 50 ms, so a key sent at the count comes in that same frame.
+    await ev(`{
+      let due
+      const busy = () => { for (const from = performance.now(); performance.now() - from < 50;); }
+      const frame = () => {
+        requestAnimationFrame(frame)
+        requestAnimationFrame(busy)
+        if (!due || !!document.querySelector('${note}') !== due.open || due.frames--) return
+        if (!due.open) document.querySelector('${name}').focus({ preventScroll: true })
+        due.done()
+        due = undefined
+      }
+      frame()
+      window.__count = (open, frames) => { window.__counted = new Promise((done) => { due = { open, frames, done } }) }
+    }`)
+    /** Presses, and waits for so many frames after the note is open or closed by it. */
+    const pressed = async (press, open, frames) => {
+      await ev(`__count(${open}, ${frames})`)
+      await press()
+      await ev('window.__counted')
+    }
+    await ev("document.querySelector('main.diff').scrollTop = 0")
+    await pressed(ways['name by key'], true, 32)
+    const strayed = []
+    for (const closed of [24, 25, 26]) {
+      await pressed(() => key('Escape', 'Escape'), false, closed)
+      await pressed(enter, true, 10)
+      if (await ev("document.activeElement.matches('.behavior-count')")) strayed.push(closed)
+    }
+    assert.deepEqual(strayed, [], 'opened again right after a close, the focus does not go to the count')
     finish()
   }
   if (scenario === 'note') {
