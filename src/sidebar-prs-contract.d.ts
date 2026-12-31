@@ -83,9 +83,9 @@ declare module 'orca' {
     'prs.counts': { input: { account: string; lists: PrFilterSet[]; hidden?: HiddenRepo[] }; output: PrResult<number[]> }
     /** The person's words for what to add, change or delete, turned into changes by their agent. The filters carry the names on screen. */
     'prs.ask': { input: { text: string; filters: PrFilter[]; orders?: MadeOrder[]; selectedOrder?: string }; output: PrResult<{ changes: PrFilterChange[]; order?: OrderChange } | { refusal: string }> }
-    /** Posts each step after its wait. Resolves after the last one. */
-    'prs.hintStep': { input: { id: number; waits: number[] }; output: null }
-    'prs.hintRejected': { input: Partial<Record<'label' | 'width' | 'duplicate' | 'limit' | 'order' | 'unchanged', number>>; output: null }
+    /** Posts each step after its wait, but answers for the last: true. No `waits` stops it. False: stopped, or another window types now. */
+    'prs.hintStep': { input: { id: number; waits: number[] }; output: boolean }
+    'prs.hintRejected': { input: Partial<Record<'label' | 'width' | 'duplicate' | 'limit' | 'order' | 'empty' | 'unchanged', number>>; output: null }
     'prs.suggest': {
       input: { filters: PrFilter[]; orders: MadeOrder[]; selectedOrder: string; locale: string;
         facts: PrFacts }

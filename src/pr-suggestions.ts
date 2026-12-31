@@ -13,7 +13,7 @@ export type PrSuggestion = {
 export type PrFacts = { complete: boolean } & Record<(typeof FACTS)[number], number>
 export const FACTS = ['shown', 'drafts', 'failing', 'changesRequested', 'approved', 'reviewRequired', 'waiting', 'merged', 'bots', 'label'] as const
 
-/** What the box shows at each key of a person typing this. A Korean syllable is composed: ㄱ, 거, 검. */
+/** What the box shows at each key of a person typing this. A Korean syllable comes as its first consonant, with its vowel, then whole: ㄱ, 거, 검. */
 export function typingSteps(sentence: string, locale: Locale) {
   let before = ''
   return Array.from(new Intl.Segmenter(locale, { granularity: 'grapheme' }).segment(sentence), ({ segment }) => segment).flatMap(letter => {
@@ -52,9 +52,10 @@ function conditionKey(terms: PrTerm[]) {
   ).sort())
 }
 
-export function visibleSuggestions(examples: PrSuggestion[], filters: PrFilter[], orders: Orders, locale: Locale, label?: string, redundant: PrTerm[] = [], drop?: (reason: 'label' | 'width' | 'duplicate' | 'limit' | 'order' | 'unchanged') => void) {
+export function visibleSuggestions(examples: PrSuggestion[], filters: PrFilter[], orders: Orders, locale: Locale, label?: string, redundant: PrTerm[] = [], empty: PrTerm[] = [], drop?: (reason: 'label' | 'width' | 'duplicate' | 'limit' | 'order' | 'empty' | 'unchanged') => void) {
   const known = new Set(filters.map(filter => filter.group + conditionKey(filter.terms)))
   const always = new Set(redundant.map(term => conditionKey([term])))
+  const never = new Set(empty.map(term => conditionKey([term])))
   const result: string[] = []
   const seen = new Set<string>()
   for (const example of examples) {
@@ -65,6 +66,7 @@ export function visibleSuggestions(examples: PrSuggestion[], filters: PrFilter[]
     if (result.includes(sentence)) { drop?.('duplicate'); continue }
     const onlyNarrow = example.filters.every(filter => filter.group === 'narrow' &&
       !filter.terms.some(term => ['state', 'closed', 'merged'].includes(term.field)))
+    if (onlyNarrow && example.filters.some(({ terms }) => terms.some(term => never.has(conditionKey([term]))))) { drop?.('empty'); continue }
     const key = JSON.stringify([example.filters.map(filter => [filter.group, conditionKey(filter.terms)]).sort(), example.order?.sort, example.order?.id, example.order?.id ? example.order.name : undefined])
     if (seen.has(key)) { drop?.('duplicate'); continue }
     const newFilter = example.filters.some(({ group, terms }) => {

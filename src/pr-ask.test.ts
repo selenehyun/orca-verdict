@@ -21,55 +21,102 @@ const filters: PrFilter[] = [
 
 const facts: PrFacts = { complete: false, shown: 0, drafts: 0, failing: 0, changesRequested: 0, approved: 0, reviewRequired: 0, waiting: 0, merged: 0, bots: 0, label: 0 }
 
-test('the worker posts each typing step after its wait, slower for two panels, and stops for a newer run or a closed panel', async () => {
+/** The worker with a clock the test turns. A request is in once `type` resolves, and keys arrive as the clock passes them. */
+async function typist() {
   let panel = 'one'
-  let controller = new AbortController()
+  let arrived = () => {}
+  const panels: Record<string, AbortController> = { one: new AbortController(), two: new AbortController() }
+  const posts: { at: number; panel?: string; id: number; step: number }[] = []
   const worker = await mountWorker({ default: orca => askRequests({ ...orca, panels: { ...orca.panels,
+    post(...[, payload, to]: Parameters<typeof orca.panels.post>) { posts.push({ at: Date.now(), ...to, ...payload as { id: number; step: number } }) },
     handle(...[name, handler]: Parameters<typeof orca.panels.handle>) {
-      return orca.panels.handle(name, (input, ctx) => handler(input, { ...ctx, panel: { ...ctx.panel, id: panel }, signal: controller.signal }))
+      return orca.panels.handle(name, (input, ctx) => {
+        try { return handler(input, { ...ctx, panel: { ...ctx.panel, id: panel }, signal: panels[panel]!.signal }) } finally { arrived() }
+      })
     }
   } as typeof orca.panels }) })
-  mock.timers.enable({ apis: ['setTimeout'] })
-  const turn = async () => { for (let i = 0; i < 5; i++) await new Promise(resolve => setImmediate(resolve)) }
-  const after = async (ms: number) => {
-    const before = worker.posts.length
-    mock.timers.tick(ms)
-    await turn()
-    return worker.posts.slice(before).map(({ payload }) => payload)
+  mock.timers.enable({ apis: ['setTimeout', 'Date'] })
+  return {
+    posts, panels,
+    async type(from: string, id: number, waits: unknown) {
+      panel = from
+      const come = new Promise<void>(resolve => { arrived = resolve })
+      const answer = worker.request('prs.hintStep', { id, waits: waits as number[] }).catch(() => 'refused' as const)
+      await come
+      return { answer }
+    },
+    /** The keys posted while this much time passes. */
+    after(ms: number) {
+      const before = posts.length
+      mock.timers.tick(ms)
+      return posts.slice(before).map(({ panel, id, step }) => `${panel} ${id} ${step}`)
+    },
+    async end() { mock.timers.reset(); await worker.deactivate() }
   }
-  const start = (id: number, waits: number[]) => { const run = worker.request('prs.hintStep', { id, waits }); void run.catch(() => {}); return run }
+}
+
+test('one example is typed at a time, and stops at once for its panel, a newer one or another window', async () => {
+  const { type, after, panels, end } = await typist()
   try {
-    // Never faster than 50 ms, never longer than 3 s.
-    const first = start(1, [0, 60, 60_000])
-    await turn()
-    assert.deepEqual(await after(49), [])
-    assert.deepEqual(await after(1), [{ id: 1, step: 0 }])
-    assert.deepEqual(await after(60), [{ id: 1, step: 1 }])
-    assert.deepEqual(await after(3000), [{ id: 1, step: 2 }])
-    assert.equal(await first, null)
+    const whole = await type('one', 1, [50, 60, 2800])
+    assert.deepEqual([after(49), after(1), after(60)], [[], ['one 1 0'], ['one 1 1']])
+    assert.deepEqual(after(2800), [])
+    assert.equal(await whole.answer, true)
 
-    const replaced = start(2, [60, 60])
-    await turn()
-    const closing = start(3, [60, 60, 60])
-    await turn()
-    assert.deepEqual(await after(60), [{ id: 3, step: 0 }])
-    assert.equal(await replaced, null)
+    // Orca tells the worker nothing of a request given up in the frame: the panel does, and need not come back.
+    const folded = await type('one', 2, [60, 60, 60])
+    assert.deepEqual(after(60), ['one 2 0'])
+    await type('two', 2, [])
+    await type('one', 1, [])
+    assert.deepEqual(after(60), ['one 2 1'])
+    await type('one', 2, [])
+    assert.equal(await folded.answer, false)
+    assert.deepEqual(after(9000), [])
 
-    panel = 'two'
-    const closed = controller
-    controller = new AbortController()
-    void start(1, [60, 60])
-    await turn()
-    assert.deepEqual(await after(60), [{ id: 3, step: 1 }])
-    assert.deepEqual(await after(60), [{ id: 1, step: 0 }])
-    closed.abort()
-    await assert.rejects(closing)
-    assert.deepEqual(await after(120), [{ id: 1, step: 1 }])
-  } finally {
-    controller.abort()
-    mock.timers.reset()
-    await worker.deactivate()
-  }
+    // The same number twice is still two requests.
+    const first = await type('one', 3, [60, 60, 60])
+    after(30)
+    const second = await type('one', 3, [60, 60])
+    assert.equal(await first.answer, false)
+    assert.deepEqual([after(59), after(1)], [[], ['one 3 0']])
+
+    const other = await type('two', 4, [60, 60, 60])
+    assert.equal(await second.answer, false)
+    assert.deepEqual(after(60), ['two 4 0'])
+    // The first window closes: the second one types on, until it closes too.
+    panels.one!.abort()
+    assert.deepEqual(after(60), ['two 4 1'])
+    panels.two!.abort()
+    assert.equal(await other.answer, false)
+    assert.deepEqual(after(9000), [])
+  } finally { await end() }
+})
+
+test('unusable typing steps are refused before any of them starts, and stop nothing', async () => {
+  const { type, after, end } = await typist()
+  try {
+    await type('one', 1, [60, 60])
+    for (const waits of ['oops', null, [60, NaN], ['60', '60'], [49], [Infinity], Array(61).fill(50), Array(4).fill(2800)])
+      assert.equal(await (await type('two', 2, waits)).answer, 'refused', String(waits))
+    assert.equal(await (await type('two', NaN, [60])).answer, 'refused')
+    assert.deepEqual(after(60), ['one 1 0'])
+    assert.deepEqual(after(9000), [])
+  } finally { await end() }
+})
+
+test('typing never takes more than 80 of the posts in 10 seconds, whatever the panels ask for', async () => {
+  const { type, posts, end } = await typist()
+  try {
+    for (let run = 0; run < 12; run++) {
+      const { answer } = await type(run % 2 ? 'one' : 'two', run, Array(60).fill(50))
+      // A timer set while the clock moves counts from where it stops: one key at a time.
+      for (let key = 0; key < 60; key++) mock.timers.tick(50)
+      assert.equal(await answer, true)
+    }
+    const most = Math.max(...posts.map(({ at }) => posts.filter(post => post.at > at - 10_000 && post.at <= at).length))
+    assert.equal(most, 80)
+    assert.ok(posts.at(-1)!.at - posts[0]!.at > 30_000)
+  } finally { await end() }
 })
 const old = { field: 'created', not: false, values: ['older 2 days'] }
 const add = { do: 'add', id: 'waiting', name: '이틀 넘음', description: '만든 지 이틀이 지난 PR만 남깁니다.', group: 'narrow', terms: [old] }
@@ -250,11 +297,6 @@ test('a checked date order can accompany a filter, and a bad order refuses both'
       filters, orders: [], selectedOrder: 'updated-desc', locale: 'en', facts
     })
     assert.deepEqual(visibleSuggestions(examples!, filters, { made: [], selected: 'updated-desc' }, 'en'), ['My PRs only', 'Failed checks', 'Approved only', 'Newest first', 'Oldest update'])
-    // With every PR counted, one that would leave an empty list is not worth doing.
-    const now = await varied.worker.request('prs.suggest', {
-      filters, orders: [], selectedOrder: 'updated-desc', locale: 'en', facts: { ...facts, complete: true, shown: 9, approved: 2 }
-    })
-    assert.deepEqual(now?.map(example => example.sentence), ['My PRs only', 'Approved only', 'Newest first', 'Oldest update'])
   } finally { varied.worker.deactivate() }
   const rejected = await asking({ suggestions: [
     proposed('Invented user', 'author', 'octocat'),
