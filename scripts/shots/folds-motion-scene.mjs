@@ -114,7 +114,15 @@ export async function scene({ ev, cdp, sleep, OUT, logs }) {
   const comment = '.conv-item[data-id="general"]', next = `${comment} + .conv-item`
   await ev("document.querySelector('.plist').scrollTop = 0; true")
   await fold('comment', `${comment} .conv-more`, comment, '.conv-cut', next, '.plist')
-  await pressed('the button of a comment that opens', `${find(`${comment} .conv-more`)}.click()`, `${comment} .conv-more`, `${find(`${comment} .conv-more`)}.ariaExpanded === 'false'`)
+  const width = await ev('innerWidth'), narrow = width < 520 // there the button goes out of the window
+  if (!narrow) await pressed('the button of a comment that opens', `${find(`${comment} .conv-more`)}.click()`, `${comment} .conv-more`, `${find(`${comment} .conv-more`)}.ariaExpanded === 'false'`)
+  // The arrows of a drawing go by its ids: no second one of them is made, and nothing moves.
+  const drawing = (on, into) => `${on ? `${find(into)}.insertAdjacentHTML('afterbegin', '<svg width="9" height="9"><g id="drawn"></g></svg>')` : "document.querySelectorAll('svg:has(#drawn)').forEach((x) => x.remove())"}; true`
+  await ev(`${find(`${comment} .conv-more`)}.click(); true`)
+  await end('true')
+  await ev(drawing(true, `${comment} .conv-cut`))
+  assert.deepEqual(await ev(`(() => { ${find(`${comment} .conv-more`)}.click(); return [document.querySelectorAll('[id="drawn"], [inert] svg:has(> g)').length, ${motions}.length, ${find(`${comment} .conv-more`)}.ariaExpanded] })()`), [1, 0, 'false'], 'a comment with a drawing folds at once')
+  await ev(drawing(false))
   // In a list that is just too long for its place: no longer than it is at the end, from the first frame.
   await ev(`(() => { const list = document.querySelector('.plist'); list.style.cssText = 'flex: none; height: 0'; list.style.height = list.scrollHeight - 20 + 'px'; return true })()`)
   const long = "document.querySelector('.plist').scrollHeight", more = `${find(`${comment} .conv-more`)}.click()`, short = await ev(long)
@@ -130,6 +138,18 @@ export async function scene({ ev, cdp, sleep, OUT, logs }) {
   await fold('levels', button('ac-levels'), settings, '.ac-levels', `${settings} [data-anchor="cursorSet.open"]`, settings)
   await fold('guides', button('ac-guides'), settings, '.ac-guides', `${settings} [data-anchor="keys.open"]`, settings)
   await pressed('what stands below a fold', `${find(button('ac-levels'))}.click()`, button('ac-guides'), `${find(button('ac-guides'))}.ariaExpanded === 'true'`)
+  // In a low window the menu scrolls: a scrollbar comes, and its edge stays.
+  const resize = (height) => cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })
+  const high = await ev('innerHeight')
+  await resize(300)
+  await until('innerHeight === 300')
+  await sleep(50)
+  for (const id of ['ac-levels', 'ac-guides']) for (const what of ['one way', 'and back']) {
+    assert.deepEqual(await ev(`(() => { ${find(button(id))}.click(); return [${motions}.length, ${pictures}.length] })()`), [0, 0], `${id} in a low window, ${what}: at once`)
+  }
+  await resize(high)
+  await until(`innerHeight === ${high}`)
+  await sleep(50)
   await ev(`${find('[data-anchor="header.settings"]')}.click()`)
 
   // An entry at full width. The page under it is laid out once: only the entry moves.
@@ -139,9 +159,22 @@ export async function scene({ ev, cdp, sleep, OUT, logs }) {
   const place = `(({ x, y, width }) => [x, y, width])((document.querySelector('.body > .wide[inert]') ?? document.querySelector('.wide')).getBoundingClientRect())`
   const row = await ev(`(({ x, y, width }) => [x, y, width])(${find(comment)}.getBoundingClientRect())`), code = "[document.querySelector('.diff').clientWidth, document.querySelector('.plist').clientWidth, document.documentElement.scrollWidth, document.documentElement.scrollHeight]"
   const room = await ev(code)
+  if (narrow) {
+    // The entry is wider in the list than over the code.
+    for (const [what, act] of [['opens', go], ['closes', back]]) assert.deepEqual(await ev(`(() => { ${act}; return [${motions}.length, ${pictures}.length, ...${code}] })()`), [0, 0, ...room], `a narrow window: it ${what} at once`)
+    assert.deepEqual(logs.filter((line) => line.startsWith('EXC ')), [])
+    return console.log('PASS folds-motion')
+  }
   assert.deepEqual(await at(0, go, `[document.activeElement.className, document.querySelector('.diff').inert, document.querySelector('.wide').hidden]`), ['wide', true, false], 'wide: open at once, with the focus')
   for (const [i, x] of (await ev(place)).entries()) near(x, row[i], 'it starts as its entry in the list')
   assert.deepEqual(await ev(code), room, 'nothing gets another size for it')
+  // Nor for one that starts low on the screen.
+  await ev(`document.querySelector('.wide').getAnimations()[0].effect.setKeyframes([{ transform: 'translateY(600px)' }, {}]); true`)
+  assert.deepEqual(await ev(code), room, 'the page gets no longer')
+  await end('true')
+  await ev(`${back}; true`)
+  await end('true')
+  await at(0, go, '1')
   const growing = await at(30, '', place)
   await shot('wide-opening')
   const full = await end(place)
@@ -151,6 +184,7 @@ export async function scene({ ev, cdp, sleep, OUT, logs }) {
   await nameless('wide')
   const shrinking = await at(100, '', place)
   await shot('wide-closing')
+  assert.equal(await ev(`(() => { const x = document.body.appendChild(document.createElement('div')); x.className = 'ac'; const seen = getComputedStyle(x).visibility; x.remove(); return seen })()`), 'visible', 'the cursor is there again with the code')
   for (const i of [0, 2]) between(shrinking[i], row[i], full[i], 'the entry shrinks')
   assert.deepEqual(await ev(`(() => { const el = document.querySelector('.body > .wide[inert]'), { x, y, width, height } = el.getBoundingClientRect()
     el.inert = false
@@ -174,6 +208,14 @@ export async function scene({ ev, cdp, sleep, OUT, logs }) {
   await ev(go)
   await end('true')
   await ends('the entry that shrinks', back, async () => { await ev(`${go}; true`); await end('true') })
+  await ev(drawing(true, '.wide'))
+  assert.deepEqual(await ev(`(() => { ${back}; return [${motions}.length, ${pictures}.length] })()`), [0, 0], 'an entry with a drawing goes back at once')
+  // What arrives from GitHub meanwhile is there without the rest of the motion.
+  await ev(`window.__reloadHeld = new Promise((done) => { window.__release = done }); __gh.posts.find((x) => x.id === 'general').body += '\\n\\nOne more line.'; document.querySelector('.gh-pr button:last-child').click(); true`)
+  assert.equal(await at(30, go, `${motions}.length`), 1, 'it grows while the page asks')
+  await ev('__release(); delete window.__reloadHeld; true')
+  await until("document.querySelector('.wide').textContent.includes('One more line.')")
+  assert.equal(await ev(`${motions}.length`), 0, 'new content ends the motion')
   // Its entry is out of sight: there is nothing it could go back into.
   await ev("document.querySelector('.plist').style.paddingBottom = '3000px'; document.querySelector('.plist').scrollTop = 2500; true")
   await sleep(50)

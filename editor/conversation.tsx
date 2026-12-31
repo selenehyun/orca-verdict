@@ -9,7 +9,7 @@ import { cardLeft, checkCheckout, focusAnchor, focusKey, h, lineLabel, openResol
 import type { MergeMethod, PrStack, StackEntry } from '../src/gh-model'
 import { StackList } from './stack'
 import { FoldArrow, Icon } from './icons'
-import { endGrow, grewOn, grows, leaves, shrinks, unfolds } from './appear'
+import { endGlide, endGrow, grewOn, grows, hasDrawing, leaves, shrinks, unfolds } from './appear'
 import { moveRows, rowsMove } from './panel/panel'
 import { screensEl } from './screens'
 import { commentCard, threadCard, threadStart } from './thread'
@@ -63,10 +63,12 @@ export function Cut({ c, words }: { c: GhComment; words: ReactNode }) {
   }
   /** The comment is uncovered, or covered, by what stands under it. */
   const press = (button: HTMLElement) => {
-    const row = button.closest<HTMLElement>('.conv-item'), list = row?.closest<HTMLElement>('.plist')
-    const rows = row && rowsMove(`.conv-item[data-id=${JSON.stringify(row.dataset.id)}] .conv-more`)
-    const part = row && list ? unfolds(row, '.conv-cut', '.conv-more', list) : undefined
-    show(button.previousElementSibling as HTMLElement, !shownWhole.has(c.id))
+    const row = button.closest<HTMLElement>('.conv-item'), list = row?.closest<HTMLElement>('.plist'), on = !shownWhole.has(c.id)
+    const moves = !!row && !!list && (on || !hasDrawing(row))
+    if (!moves) endGlide()
+    const rows = moves ? rowsMove(`.conv-item[data-id=${JSON.stringify(row.dataset.id)}] .conv-more`) : undefined
+    const part = moves ? unfolds(row, '.conv-cut', '.conv-more', list) : undefined
+    show(button.previousElementSibling as HTMLElement, on)
     const placed = [rows?.(), part?.()]
     for (const place of placed) place?.()
   }

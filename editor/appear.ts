@@ -59,14 +59,15 @@ function alone(a: Animation, goesOn = (e: Event) => e.type !== 'change') {
   return a
 }
 /** A picture of what goes away: nobody can press it, and nothing that looks for the living one finds it. */
-export function hiddenCopy(el: HTMLElement, deep = true) {
-  const copy = el.cloneNode(deep) as HTMLElement
-  // A drawing needs its own ids: its arrows and colors go by them.
-  for (const x of [copy, ...copy.querySelectorAll('*')]) for (const { name } of [...x.attributes]) if (!(name === 'id' && x instanceof SVGElement) && /^(id|role|name|for|aria-current|data-(?!md-|(alert|align|side|slot|suggestion)$).*)$/.test(name)) x.removeAttribute(name)
+export function hiddenCopy(el: HTMLElement, copy = el.cloneNode(true) as HTMLElement) {
+  for (const x of [copy, ...copy.querySelectorAll('*')]) for (const { name } of [...x.attributes]) if (/^(id|role|name|for|aria-current|data-(?!md-|(alert|align|side|slot|suggestion)$).*)$/.test(name)) x.removeAttribute(name)
   copy.inert = true
   copy.ariaHidden = 'true'
   return copy
 }
+
+/** A drawing's arrows and colors go by its ids, which a picture has not: what holds one goes at once. */
+export const hasDrawing = (el: HTMLElement) => !!el.querySelector('svg [id]')
 
 const isPress = (e: Event) => ['pointerdown', 'click', 'keydown'].includes(e.type)
 const isEnter = (e: Event) => e instanceof KeyboardEvent && (e.key === 'Enter' || e.key === ' ')
@@ -101,7 +102,7 @@ function picture(box: HTMLElement, row: HTMLElement) {
   const el = hiddenCopy(row)
   let whole = el
   for (let up = row.parentElement ?? box; ; up = up.parentElement ?? box) {
-    const around = hiddenCopy(up, false)
+    const around = hiddenCopy(up, up.cloneNode() as HTMLElement)
     around.append(whole)
     whole = around
     if (up === box) return { el, whole }
@@ -265,11 +266,12 @@ type Unfold = { button: Element; /** How much of it is in sight now, 0 to 1. */ 
 let unfolding: Unfold | undefined
 /** `part` of `box` opens or folds: `by`, its button, says which, and pressed again it turns back from where it is. What stands under the part slides, and
  *  uncovers it or covers it. Folding plays on a picture of the open box, as the box itself is small already. `list`: `box` is a row of it, and it glides
- *  (`glide`, called first). */
+ *  (`glide`, called first). One that scrolls, or would, opens and folds at once: its scrollbar moves what is in it, and its edge stays. */
 export function unfolds(box: HTMLElement, part: string, by: string, list?: HTMLElement): (() => () => void) | undefined {
   const button = box.querySelector<HTMLElement>(by)!, from = unfolding?.button === button ? unfolding.share() : undefined
-  if (still()) return void unfolding?.end()
-  const folds = button.ariaExpanded === 'true', scroll = box.scrollTop
+  const scrolls = () => !list && box.scrollHeight > box.clientHeight
+  if (still() || scrolls()) return void unfolding?.end()
+  const folds = button.ariaExpanded === 'true'
   const sizes = () => ({ y: box.getBoundingClientRect().y, whole: box.offsetHeight, part: box.querySelector<HTMLElement>(part)!.offsetHeight })
   const was = sizes(), { x, width } = box.getBoundingClientRect()
   const copy = !folds ? undefined : list ? picture(list, box) : (({ el }) => ({ el, whole: el }))({ el: hiddenCopy(box) })
@@ -289,7 +291,6 @@ export function unfolds(box: HTMLElement, part: string, by: string, list?: HTMLE
     pressed?.replaceChildren(...button.cloneNode(true).childNodes)
     const moves = [el, inner, ...below].map((x) => x.animate([{ clipPath: 'none' }, {}], { ...SLIDE, fill: copy ? 'forwards' : 'none' }))
     if (copy) list ? list.after(copy.whole) : document.body.append(copy.whole)
-    if (scroll) copy?.el.scrollTo(0, scroll)
     let top = NaN
     const me: Unfold = unfolding = {
       button,
@@ -309,6 +310,7 @@ export function unfolds(box: HTMLElement, part: string, by: string, list?: HTMLE
     if (list && gliding) gliding.with = { moves, end: me.end }
     moves[0]!.finished.then(() => unfolding === me && me.end(), () => {})
     return () => {
+      if (scrolls()) return me.end()
       const now = sizes(), whole = Math.abs(now.whole - was.whole), tall = Math.abs(now.part - was.part)
       top = box.scrollTop
       /** `hidden`: the share that is out of sight. The box's shadow and side borders stay outside its cut. */
@@ -419,7 +421,7 @@ export function leavesRight(el: HTMLElement, into: HTMLElement) {
 
 type Look = { transform: string; opacity: string }
 /** One entry at a time goes between its row and the page. `goes`: a picture of it on its way back. */
-let growing: { id: string; el: HTMLElement; goes: boolean; /** Drawn once since: for its own press. */ drawn?: boolean; end(): void } | undefined
+let growing: { id: string; el: HTMLElement; goes: boolean; /** By its own press. */ drawn?: boolean; end(): void } | undefined
 const looks = (el: HTMLElement): Look => (({ transform, opacity }) => ({ transform, opacity }))(getComputedStyle(el))
 /** `el`, by its top left corner, as small as `row` and over it. `el` may be on its way. */
 function small(el: HTMLElement, row: DOMRect): Look {
@@ -433,7 +435,7 @@ function grow(id: string, el: HTMLElement, list: HTMLElement, goes: boolean, fra
   // Its buttons turn it back from where it is, and so does Escape.
   const off = endsEarly(() => me.end(), (e) => e.type === 'scroll' ? !(e.target as Node).contains(list) && (e.target !== el || el.scrollTop === scroll)
     : presses(e, '[data-anchor="wide.close"], .conv-wide') || (e instanceof KeyboardEvent && e.key === 'Escape'), () => [move])
-  const me: NonNullable<typeof growing> = growing = { id, el, goes, end() {
+  const me: NonNullable<typeof growing> = growing = { id, el, goes, drawn: !goes, end() {
     off()
     if (growing === me) growing = undefined
     move.cancel()
@@ -442,23 +444,32 @@ function grow(id: string, el: HTMLElement, list: HTMLElement, goes: boolean, fra
   move.finished.then(() => growing === me && me.end(), () => {})
   return move.effect as KeyframeEffect
 }
-/** `row` of a list grows over the page as `el`, or from where it is on its way back. */
+/** `row` of a list grows over the page as `el`, or from where it is on its way back. In a window so narrow that the row is the wider one, it is there at once. */
 export function grows(id: string, el: HTMLElement, row: HTMLElement) {
   const from = growing?.id === id && growing.goes ? looks(growing.el) : undefined, at = row.getBoundingClientRect(), list = row.closest<HTMLElement>('.plist')!
   growing?.end()
   return () => {
     if (still()) return
     const effect = grow(id, el, list, false, [{ transform: 'none', opacity: 0 }, {}], { ...SLIDE, duration: 240 }, 0)
-    return () => effect.setKeyframes([from ?? small(el, at), { opacity: 1, offset: 0.3 }, {}])
+    return () => at.width < el.offsetWidth ? effect.setKeyframes([from ?? small(el, at), { opacity: 1, offset: 0.3 }, {}]) : growing?.end()
   }
+}
+/** A copy down to `bottom` only: the rest of a long one takes time and is not seen. */
+function inSight(el: Element, bottom: number) {
+  const copy = el.cloneNode() as HTMLElement
+  if (el instanceof HTMLTextAreaElement) (copy as HTMLTextAreaElement).value = el.value
+  else for (const x of el.childNodes) {
+    if (x instanceof Element && x.getBoundingClientRect().top > bottom) break
+    copy.append(x instanceof Element ? inSight(x, bottom) : x.cloneNode())
+  }
+  return copy
 }
 /** `el` goes back into `row`, as a picture: what this returns puts it there. A row out of sight takes nothing back. */
 export function shrinks(id: string, el: HTMLElement, row: HTMLElement | undefined, list: HTMLElement | null | undefined) {
   const at = row?.getBoundingClientRect(), view = list?.getBoundingClientRect()
-  const to = at?.width && view && at.bottom > view.top && at.top < view.bottom && !still() ? small(el, at) : undefined
+  const to = at?.width && at.width < el.offsetWidth && !hasDrawing(el) && view && at.bottom > view.top && at.top < view.bottom && !still() ? small(el, at) : undefined
   const from = growing?.el === el ? looks(el) : {}, scroll = el.scrollTop
-  const copy = to && hiddenCopy(el)
-  if (copy) for (const [i, box] of el.querySelectorAll('textarea').entries()) copy.querySelectorAll('textarea')[i]!.value = box.value
+  const copy = to && hiddenCopy(el, inSight(el, el.getBoundingClientRect().bottom))
   growing?.end()
   return copy && (() => {
     copy.style.zIndex = '30' // the heads of the files are in front of the code again
@@ -468,9 +479,9 @@ export function shrinks(id: string, el: HTMLElement, row: HTMLElement | undefine
   })
 }
 export const endGrow = () => growing?.end()
-/** The page is drawn: a picture on its way back stays for its own press only, as the next draw may move its row. */
+/** The page is drawn: the motion goes on through the draw of its own press only, as the next one may move its row or change what it shows. */
 export function grewOn() {
-  if (growing?.goes && growing.drawn) growing.end()
+  if (growing?.drawn) growing.end()
   else if (growing) growing.drawn = true
 }
 

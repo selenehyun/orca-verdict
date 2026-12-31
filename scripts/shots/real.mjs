@@ -12823,7 +12823,7 @@ if (process.argv[5] === 'gh') {
     }
 
     // The person reads on: the diagram above is drawn now.
-    await ev(`(() => { const list = document.querySelector('.plist'); document.querySelector('${item('flow')} .conv-more').click(); list.scrollTop += document.querySelector('${item('cannot')}').getBoundingClientRect().top - list.getBoundingClientRect().top + 2 })()`)
+    await ev(`(() => { const list = document.querySelector('.plist'); document.querySelector('${item('flow')} .conv-more').click(); dispatchEvent(new Event('resize')) /* the rows are at their end */; list.scrollTop += document.querySelector('${item('cannot')}').getBoundingClientRect().top - list.getBoundingClientRect().top + 2 })()`)
     await sleep(300)
     const place = () => ev(`document.querySelector('${item('cannot')}').getBoundingClientRect().top`)
     const tall = () => ev(`document.querySelector('${item('flow')}').offsetHeight`)
