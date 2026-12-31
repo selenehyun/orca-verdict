@@ -4,6 +4,7 @@
 //   removed Orca removes the frame right after a scroll: the place is there on a return, for each split pane its own
 //   comments the comments of GitHub come after the code was put back (GH=remote LOCAL=intent-late, sandbox-pr1-finding): the code, or
 //           the comment, stays where it was read, and where the person went meanwhile
+//   wrapped (WRAP=on) no comments: the part of a long line that was read is on screen in a narrower window too, and a folded file is not held
 //   walk    the file of a walkthrough's step is read again while the code glides to it: it still arrives
 import assert from 'node:assert/strict'
 import { writeFileSync } from 'node:fs'
@@ -13,8 +14,22 @@ const code = (n, name = 'step') => Array.from({ length: n }, (_, i) => `export c
 const added = (lines) => [{ header: `@@ -0,0 +1,${lines.length} @@`, lines: lines.map((text, i) => ({ type: 'add', newNo: i + 1, text })) }]
 const deep = Array.from({ length: 6 }, (_, i) => `a-rather-long-folder-name-${i}`).join('/')
 
+/** A long line, wrapped: a new one, and a deleted one with a short new line for it. Then a file that the scene folds. */
+function wrapped() {
+  const words = Array.from({ length: 300 }, (_, i) => `word${i}`).join(' ')
+  const lines = (n, name, from = 0) => code(n, name).map((text, i) => ({ type: 'ctx', oldNo: from + i + 1, newNo: from + i + 1, text }))
+  const file = (path, changed) => ({ path, status: 'modified', hunks: [{ header: '@@ -1,81 +1,81 @@', lines: [...lines(20, 'before'), ...changed, ...lines(60, 'after', 21)] }] })
+  return [
+    file('src/new.ts', [{ type: 'del', oldNo: 21, text: 'short' }, { type: 'add', newNo: 21, text: words }]),
+    file('src/old.ts', [{ type: 'del', oldNo: 21, text: words }, { type: 'add', newNo: 21, text: 'short' }]),
+    { path: 'src/gone.ts', status: 'deleted', hunks: [{ header: '@@ -1,30 +0,0 @@', lines: code(30, 'gone').map((text, i) => ({ type: 'del', oldNo: i + 1, text })) }] },
+    { path: 'src/tail.ts', status: 'added', hunks: added(code(120, 'tail')) }
+  ]
+}
+
 /** The review the page opens with. */
 export function seed(what) {
+  if (what === 'wrapped') return JSON.stringify({ version: 3, title: 'Reading place', summary: '', status: 'open', repo: { base: 'main', head: 'reading' }, files: wrapped(), notes: [], findings: [] })
   const many = what === 'many'
   const lines = code(160)
   const files = many
@@ -280,6 +295,8 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, what }) {
       await sleep(1000)
       await still()
     }
+    const stored = () => ev(`(() => { const mem = JSON.parse(sessionStorage.getItem('mem')); return mem[Object.keys(mem).find((x) => x.startsWith('view:'))].scroll.read })()`)
+    const held = () => ev(`${diff}.style.overflowAnchor === 'none'`)
     await sleep(1500)
     await come()
     if (await folded('src/checkout.ts')) await fold('src/checkout.ts')
@@ -338,6 +355,24 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, what }) {
       await comePicture(path)
       same(await lineAt(text), under, `under a comment with a picture: ${path}`)
     }
+    // A line of that file, which is folded until the comments open it, is held by its head. Not any more once the person scrolls or opens it.
+    for (const [how, move] of [
+      ['the wheel', (x, y) => cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY: -60 })],
+      ['a click on its head', (x, y) => click(x, y)]
+    ]) {
+      await back()
+      const kept = await stored()
+      assert.ok(await folded('src/checkout.ts') && kept.file === 'src/checkout.ts' && kept.no, `a line of the folded file is saved: ${JSON.stringify(kept)}`)
+      const [x, y] = await ev(`(({ x, y, height }) => [x + 20, y + height / 2])(${file('src/checkout.ts')}.querySelector('.file-head .name').getBoundingClientRect())`)
+      assert.ok(await held(), `the line of a folded file is held before ${how}`)
+      const mem = await ev("sessionStorage.getItem('mem')")
+      await move(x, y)
+      await still()
+      await sleep(500)
+      const now = await stored()
+      if (now?.file === kept.file && now.no === kept.no && now.y === kept.y) wrong.push(`the line of a folded file is still held after ${how}`)
+      await ev(`sessionStorage.setItem('mem', ${JSON.stringify(mem)})`)
+    }
     // Marked viewed on GitHub meanwhile: the file that was read folds under its head.
     await to(500)
     await back()
@@ -364,8 +399,6 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, what }) {
     assert.ok(first, 'Orca gets the place')
     if (first !== settled) wrong.push(`the place after a scroll without input: ${first}, then ${settled}`)
     await come()
-    const stored = () => ev(`(() => { const mem = JSON.parse(sessionStorage.getItem('mem')); return mem[Object.keys(mem).find((x) => x.startsWith('view:'))].scroll.read })()`)
-    const held = () => ev(`${diff}.style.overflowAnchor === 'none'`)
     const [width, height] = await ev('[innerWidth, innerHeight]')
     const wide = async (width) => { await cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false }); await sleep(300); await still() }
     // The line stays while Orca hides the tab for a moment before the comments come, and in a narrower window (unified: a card above gets taller).
@@ -420,6 +453,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, what }) {
     for (const [what, files] of [['file', [long]], ['line', [shorter, long]]]) {
       await open()
       await to(620)
+      await to(620 + await lineAt('  return total') - 143)
       const { file: path, no } = await stored()
       assert.ok(path === cart.path && no > 1, `a line of the file is read: ${path}:${no}`)
       await back()
@@ -479,6 +513,66 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, what }) {
     await still()
     assert.ok(await folded('src/cart.ts'), 'the file stays folded')
     same(await lineAt(below), at, `under a folded file: ${below}`)
+    assert.deepEqual(wrong, [])
+  }
+
+  if (what === 'wrapped') {
+    const diff = "document.querySelector('.diff')", file = (path) => `document.querySelector('.file[aria-label="${path}"]')`
+    const wide = async (width) => { await cdp('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false }); await sleep(800) }
+    /** The words of the long line on screen, first to last. */
+    const words = (path) => ev(`(() => {
+      const { top, bottom } = ${diff}.getBoundingClientRect(), edge = top + ${file(path)}.querySelector('.file-head').offsetHeight, all = []
+      const texts = document.createTreeWalker(${file(path)}, NodeFilter.SHOW_TEXT)
+      for (let text; text = texts.nextNode();) for (const m of text.data.matchAll(/\\bword\\d+\\b/g)) {
+        const range = document.createRange()
+        range.setStart(text, m.index)
+        range.setEnd(text, m.index + m[0].length)
+        const y = range.getBoundingClientRect().top
+        if (y >= edge && y < bottom - 20) all.push(Number(m[0].slice(4)))
+      }
+      return all.sort((a, b) => a - b)
+    })()`)
+    const back = async () => {
+      // The frame that is left has saved its place, and does not see the new width.
+      const mem = await ev("sessionStorage.getItem('mem')")
+      return async (width) => {
+        await wide(width)
+        await ev(`sessionStorage.setItem('mem', ${JSON.stringify(mem)}), window.__left = true`)
+        await cdp('Page.reload')
+        await wait(`!window.__left && !!document.querySelector('.diff .file') && ${diff}.style.opacity !== '0'`)
+        await sleep(1200)
+      }
+    }
+    const held = () => ev(`${diff}.style.overflowAnchor === 'none'`)
+    const wrong = []
+    await sleep(1500)
+    for (const path of ['src/new.ts', 'src/old.ts']) {
+      await wide(1400)
+      await ev(`${file(path)}.scrollIntoView()`)
+      await sleep(500)
+      await scrollBy(700)
+      await sleep(800)
+      const [read] = await words(path)
+      assert.ok(read > 20, `inside the long line: ${path} from word ${read}`)
+      await shot(`${path.slice(4, 7)}-left`)
+      await (await back())(900)
+      const now = await words(path)
+      if (!now.includes(read)) wrong.push(`${path}: word ${read} was read, but ${now[0]} to ${now.at(-1)} are on screen`)
+      if (await held()) wrong.push(`${path}: held inside a long line`)
+      await shot(`${path.slice(4, 7)}-returned`)
+    }
+    // The folded file is the first thing on screen.
+    await wide(1400)
+    await ev(`${file('src/gone.ts')}.classList.contains('collapsed') || ${file('src/gone.ts')}.querySelector('.file-head .name').click()`)
+    await wait(`${file('src/gone.ts')}.classList.contains('collapsed')`)
+    await sleep(500)
+    const head = `Math.round(${file('src/gone.ts')}.getBoundingClientRect().top)`
+    await scrollBy(await ev(`${head} - ${diff}.getBoundingClientRect().top - 8`))
+    await sleep(800)
+    const y = await ev(head)
+    await (await back())(1400)
+    if (await ev(head) !== y) wrong.push(`the folded file: ${await ev(head)}, not ${y}`)
+    if (await held()) wrong.push('the head of a folded file is held')
     assert.deepEqual(wrong, [])
   }
 

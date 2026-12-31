@@ -37,7 +37,7 @@ import { anchorLine, diffKey, type DiffSide, diffSource, fitted, jsonSize, oldAn
 import { ledgerKey } from '../src/cost'
 import { NOTED_MS } from '../src/storage'
 import { type ReviewOrder, latestAgentAnswer } from '../src/panel-model'
-import { clearBehaviorRows, refreshBehaviorWidgets, updateBehaviorPositions, applyTheme, backToBox, colour, DIFF_PAD, DIFF_ZONE_WAIT, fileFolded, filesShown, fitHeight, focusUnseen, h, inView, layOut, newId, now, offPlace, outOfView, renderDiff, scrollDiffTo, scrollFor, scrollIntoDiffView, scrollToZone, showFirst, showOpened, type Section, sections, selHere, snippet, snipsShown, sweepSnips, syncScroll, wireDiff, zoneIsDrawn } from './diff'
+import { clearBehaviorRows, lineHeight, refreshBehaviorWidgets, updateBehaviorPositions, applyTheme, backToBox, colour, DIFF_PAD, DIFF_ZONE_WAIT, fileFolded, filesShown, fitHeight, focusUnseen, h, inView, layOut, newId, now, offPlace, outOfView, renderDiff, scrollDiffTo, scrollFor, scrollIntoDiffView, scrollToZone, showFirst, showOpened, type Section, sections, selHere, snippet, snipsShown, sweepSnips, syncScroll, wireDiff, zoneIsDrawn } from './diff'
 import { type FormKind, KINDS } from '../src/form-spans'
 import { foldAgain, hiddenLines, hiddenMoves, openForm, shownFile, standIns } from './forms'
 import { addLive, askLive, cachedFileText, fixPending, focusCurrent, costKey, keepRemovedAgentQuestions, hasStop, layoutWalk, leaveReview, leaveWalk, delta, pendingAgentRequests, questionOf, dropFailedChecks, gh, listenExplain, live, type Live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, stopKey, stopNow, trailFile, walk, openAnswerWalk, readCitation, walkAtShownStop, walkFinding, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
@@ -1840,6 +1840,11 @@ function yOf({ file, line, no }: Omit<Place, 'y'>) {
   return placeTop(s, placeLine(s.sides, { line, no })) - diffEl.getBoundingClientRect().top + edgeNow()
 }
 const placeTop = (s: Section, line?: number) => line && s.editor && !s.host.hidden ? s.track.getBoundingClientRect().top + s.editor.getModifiedEditor().getTopForLineNumber(line) : s.section.getBoundingClientRect().top
+/** Under the sticky head of a file. */
+const codeTop = (s: Section) => diffEl.getBoundingClientRect().top + s.head.offsetHeight - 1
+/** Whether a line of code, not a row without a number, is whole on screen. */
+const wholeLine = (s: Section, line: number) => !!s.sides.newNos[line - 1] && !!s.editor && !s.host.hidden && placeTop(s, line) >= codeTop(s)
+  && s.track.getBoundingClientRect().top + s.editor.getModifiedEditor().getBottomForLineNumber(line) <= diffEl.getBoundingClientRect().bottom
 function placeRead({ readCode = false, adjust = readCode, saved = false }: { readCode?: boolean; adjust?: boolean; saved?: boolean } = {}): Place | undefined {
   const file = diffEl.scrollTop > 0 && readingOrder.reading()?.getAttribute('aria-label') // the top of the page stays the top
   const s = file && sections.get(file)
@@ -1852,12 +1857,16 @@ function placeRead({ readCode = false, adjust = readCode, saved = false }: { rea
   // Keep the editor's anchor for a saved place that may be restored before its lines are in.
   const top = diffEl.getBoundingClientRect().top
   while ((adjust || s.gaps?.opened.size) && first < s.sides.newNos.length && placeTop(s, first + 1) < top) first++
-  // A saved place is the first whole line on screen, if there is one: a comment above it can come late after a return.
-  let whole = first
-  while (whole < s.sides.newNos.length && placeTop(s, whole) < top) whole++
-  if (saved && placeTop(s, whole) >= top && placeTop(s, whole) < top + diffEl.clientHeight) first = whole
   // A row without a number of its own gives way to the next line.
-  const line = s.sides.newNos.findIndex((n, i) => n && i >= first - 1) + 1 || first
+  const numbered = (from: number) => s.sides.newNos.findIndex((n, i) => n && i >= from - 1) + 1 || from
+  // A saved place is the first whole line on screen, if there is one: a comment above it can come late after a return. Not below a row of
+  // a long wrapped line or of deleted code: that is what is read, and another width gives it another height.
+  let whole = first
+  while (whole < s.sides.newNos.length && placeTop(s, whole) < codeTop(s)) whole++
+  const cards = s.cardZones.filter(({ zone }) => zone.afterLineNumber === whole - 1).reduce((px, { zone }) => px + zone.heightInPx!, 0)
+  const above = whole > 1 ? placeTop(s, whole) - codeTop(s) - cards : 0
+  if (saved && above < lineHeight() && wholeLine(s, numbered(whole))) first = whole
+  const line = numbered(first)
   const no = s.sides.newNos[line - 1]
   return { file, y: yOf({ file, line, no })!, line, ...(no ? { no } : {}) }
 }
@@ -2180,8 +2189,10 @@ function restoreScroll(from: ScrollRestore) {
     // From when the code shows, whatever scrolls it gets there.
     if (!saved.placed && (same >= 3 || (quiet && saved.anchor))) {
       saved.placed = true
-      if (saved.read && !saved.anchor && saved.read.y >= edgeNow() && topFor(saved.read) !== undefined) { // not a place above the screen, as in a long comment
-        backAt = { read: saved.read, top: diffEl.scrollTop, hold: (was) => void putHeld(was) }
+      const { read } = saved, s = read?.no && sections.get(read.file)
+      // A line of code whole on screen, or in a file that is folded until the comments open it. Not a head, nor a line above the screen, as in a long comment.
+      if (read && s && !saved.anchor && topFor(read) !== undefined && (s.host.hidden || wholeLine(s, placeLine(s.sides, read)!))) {
+        backAt = { read, top: diffEl.scrollTop, hold: (was) => void putHeld(was) }
         holdZone = backAt.hold
         diffEl.style.overflowAnchor = 'none'
       }
