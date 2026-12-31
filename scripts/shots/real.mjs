@@ -2658,9 +2658,12 @@ if (process.argv[5] === 'changed-behavior') {
       const box = document.querySelector('.changed-behavior-box')
       return box.getBoundingClientRect().right <= box.closest('.track').getBoundingClientRect().right + 1
     })()`)
+    const toast = "document.querySelector('.workspace-toast')"
+    await ev(`window.__pon['gh.openedElsewhere'].forEach(f => f({ file: '/Users/me/work/sample/.orca/reviews/sample${REVIEW_EXT}', workspace: 'feature-a', expires: Date.now() + 30000 })); true`)
+    await wait(`!!(${toast})`)
     await key('Escape', 'Escape')
     await sleep(170)
-    assert.deepEqual({ fits, closed: !await ev("!!document.querySelector('.changed-behavior-box')") }, { fits: true, closed: true })
+    assert.deepEqual({ fits, closed: !await ev("!!document.querySelector('.changed-behavior-box')"), toast: await ev(`!!(${toast})`) }, { fits: true, closed: true, toast: true })
     finish()
   }
   if (scenario === 'toggle') {
