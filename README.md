@@ -73,7 +73,7 @@ On your first review, a short guide points out the list, code selection, and whe
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <a href="docs/features/images.md#go-through-the-images-that-changed"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.19.0/changed-images.gif" alt="The arrow goes to the second of two changed images in a file, then Open wide goes on to the changed image of the next file." width="480"></a><br>
+      <a href="docs/features/images.md#go-through-the-images-that-changed"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.19.0/changed-images.gif" alt="The next arrow shows the second changed image in a file. Open wide keeps that image in view, and the next arrow goes to the next file’s changed image." width="480"></a><br>
       <a href="docs/features/images.md#go-through-the-images-that-changed">Go through the images that changed</a>
     </td>
     <td width="50%" valign="top">
