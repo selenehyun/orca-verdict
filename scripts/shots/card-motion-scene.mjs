@@ -158,15 +158,17 @@ export async function scene({ ev, cdp, click, key, sleep, OUT }, thread) {
   } finally {
     await ev('Element.prototype.animate = window.__motionAnimate; delete window.__motionAnimate')
   }
+  // Apply reduced motion before navigation so the setup does not start a smooth scroll under the next click.
+  await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
   if (thread) await reset()
   else {
     const below = q('[data-anchor="row.below"]')
     await ev(`${below}.click()`)
     await wait(q('#card-near.chip'))
   }
-  await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
   if (thread) await trigger()
   else await press('#card-near.chip')
-  assert.equal(await ev(`!${copy} && ${focus}`), true)
+  const opened = thread ? `${q(open)}.getAttribute('aria-expanded') === 'true'` : q('#card-near.card')
+  assert.equal(await ev(`!!(${opened}) && !${copy} && ${focus}`), true, 'the card opens with its usual focus and without motion')
   console.log('PASS card-motion', thread ? 'thread' : 'finding')
 }
