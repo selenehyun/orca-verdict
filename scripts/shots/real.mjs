@@ -1119,12 +1119,24 @@ if (process.argv[5] === 'toast-decisions') {
       resolve(sliding ? ${cards}[1].getBoundingClientRect().top : null)
     }))`)
     const resume = () => ev(`${animations}.forEach(animation => animation.play()); true`)
+    const scroll = () => ev("document.querySelector('main.diff').scrollTop")
+    const wheels = async (state, ...ys) => {
+      const scrolled = await scroll()
+      for (const wheelY of ys) for (const deltaY of [-40, 40]) {
+        await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y: wheelY, deltaX: 0, deltaY })
+        await sleep(300)
+        assert.equal(await scroll(), deltaY < 0 ? scrolled - 40 : scrolled, `the wheel over the ${state} stack scrolls the code`)
+      }
+    }
+    await wheels('folded', y)
+    assert.deepEqual(await tops(), folded, 'the wheel alone leaves the stack folded')
     await move(x, y)
     const middle = await step(200)
     if (reduced) assert.equal(middle, null, 'reduced motion expands without a transition')
     else {
       assert.ok(middle < folded[1] && middle !== null, 'the second toast moves through an intermediate position')
       await picture('halfway')
+      await wheels('moving', y, Math.round(middle + 8))
       await resume()
     }
     await quiet()
@@ -1138,13 +1150,7 @@ if (process.argv[5] === 'toast-decisions') {
     assert.match(await ev(`${cards}[1].textContent`), /기각했어요/)
     await picture('open')
     // Over a card, and over the empty space between two open ones.
-    const scroll = () => ev("document.querySelector('main.diff').scrollTop")
-    const scrolled = await scroll()
-    for (const wheelY of [y, Math.round(open[1] - 4)]) for (const deltaY of [-40, 40]) {
-      await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y: wheelY, deltaX: 0, deltaY })
-      await sleep(300)
-      assert.equal(await scroll(), deltaY < 0 ? scrolled - 40 : scrolled, 'the wheel over the stack scrolls the code')
-    }
+    await wheels('open', y, Math.round(open[1] - 4))
     await move(x, Math.round(open[1] - 4))
     await quiet()
     assert.deepEqual(await tops(), open, 'the expanded gap stays open under the pointer')
