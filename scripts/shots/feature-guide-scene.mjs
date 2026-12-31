@@ -46,7 +46,8 @@ export async function scene({ ev, cdp, click, drag, mouse, key, sleep, MOD, OUT,
   const card = '.feature-guide'
   const any = `!!document.querySelector('${card}')`
   const shown = `!!document.querySelector('${card}[data-feature="${kind}"]')`
-  const place = () => ev(`[document.querySelector('.diff').scrollTop, document.activeElement?.outerHTML.split('>')[0]]`)
+  const readingPlace = `[document.querySelector('.diff').scrollTop, document.activeElement?.outerHTML.split('>')[0]]`
+  const place = () => ev(readingPlace)
   const hit = (selector) => wait(`[...document.querySelectorAll(${JSON.stringify(selector)})].map(el => {
     const r = el.getBoundingClientRect()
     return [el, r.left + r.width / 2, r.top + r.height / 2]
@@ -57,7 +58,10 @@ export async function scene({ ev, cdp, click, drag, mouse, key, sleep, MOD, OUT,
     await ev(`(() => {
       const pane = document.querySelector('.diff')
       pane.addEventListener('scroll', () => { window.__featureScrolling = true })
-      pane.addEventListener('scrollend', () => { window.__featureScrolling = false })
+      pane.addEventListener('scrollend', () => {
+        window.__featureScrolling = false
+        window.__featureScrollEnds = (window.__featureScrollEnds ?? 0) + 1
+      })
     })()`)
   }
   const target = '[data-move-side=new] .moved-place'
@@ -248,10 +252,22 @@ export async function scene({ ev, cdp, click, drag, mouse, key, sleep, MOD, OUT,
   writeFileSync(join(OUT, `${kind}-${process.env.W}-${process.env.THEME}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
   if (kind === 'gap') {
     const [x, y] = await hit(card)
-    await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY: 40 })
-    await wait(`document.querySelector('.diff').scrollTop > ${before[0]}`)
-    await settled()
-    before = await place()
+    await ev(`document.querySelector('${card}').addEventListener('wheel', (event) => {
+      window.__featureWheelCanceled = event.defaultPrevented
+    }, { once: true, passive: true })`)
+    const [top, ends] = await ev(`[document.querySelector('.diff').scrollTop, window.__featureScrollEnds ?? 0]`)
+    const deltaY = 40
+    await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY })
+    // The forwarded wheel can scroll synchronously, before the browser dispatches its scroll events.
+    before = await wait(`window.__featureScrollEnds > ${ends} && new Promise(done => requestAnimationFrame(() => {
+      const top = document.querySelector('.diff').scrollTop
+      requestAnimationFrame(() => {
+        const place = ${readingPlace}
+        done(!window.__featureScrolling && place[0] === top && top > ${top} && place)
+      })
+    }))`)
+    assert.equal(before[0] - top, deltaY, 'one wheel over the card moves the code by its delta')
+    assert.equal(await ev('window.__featureWheelCanceled'), true, 'the forwarded wheel cannot also scroll natively')
   }
   await key('Escape', 'Escape')
   await wait(`!(${any})`)
