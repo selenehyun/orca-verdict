@@ -7,6 +7,10 @@ import { modEnter, keyLabel } from '../src/cursor/geometry'
 import { finishSummary, progress } from '../src/decisions'
 import { type Action, keyOf, t } from '../src/i18n'
 import { again, blocked, handoffBusy, nextUncheckedFile, sendLabel } from './cards'
+import { h } from './diff'
+import { announce } from './github'
+import { Icon } from './icons'
+import { Btn } from './ui'
 import { boxKey, briefMessage, currentId, currentLine, draft, hub, message, mode, openMode, prefs, review, selected, setDraft, showFile, slots } from './main'
 import { costOpen, costTick, ledger, toggleCost } from './walk'
 import { drawSlot } from './review-root'
@@ -113,4 +117,57 @@ function Cost() {
       </Popover>
     </span>
   )
+}
+
+export const workspaceToastSlot = h('div', { class: 'workspace-toast-slot' })
+let last: { file: string; expires: number } | undefined
+let timer: ReturnType<typeof setTimeout> | undefined
+let started: number | undefined
+let left = 0
+
+function elapsedToastTime() {
+  const elapsed = started === undefined ? 0 : performance.now() - started
+  started = undefined
+  return elapsed
+}
+
+function toastPaused() {
+  return document.hidden || workspaceToastSlot.matches(':hover, :focus-within')
+}
+
+function updateToastTimer() {
+  clearTimeout(timer)
+  left -= elapsedToastTime()
+  if (!workspaceToastSlot.firstChild || toastPaused()) return
+  if (left <= 0) return void closeWorkspaceToast()
+  started = performance.now()
+  timer = setTimeout(updateToastTimer, Math.ceil(left))
+}
+
+const recheckToastTimer = () => queueMicrotask(updateToastTimer)
+document.addEventListener('visibilitychange', updateToastTimer)
+
+export function closeWorkspaceToast() {
+  clearTimeout(timer)
+  started = undefined
+  const shown = !!workspaceToastSlot.firstChild
+  drawSlot(workspaceToastSlot, null)
+  return shown
+}
+
+export function showWorkspaceToast(note: { file: string; workspace: string; expires: number }) {
+  // A push and a bind can carry the same notice, including after dismissal.
+  if (last?.file === note.file && last.expires === note.expires) return
+  last = note
+  started = undefined
+  left = 4000
+  const text = t('gh.openedElsewhere', { workspace: note.workspace })
+  drawSlot(workspaceToastSlot, <div key={note.expires} className="workspace-toast"
+    onMouseEnter={recheckToastTimer} onMouseLeave={recheckToastTimer} onFocus={recheckToastTimer} onBlur={recheckToastTimer}>
+    <Icon name="info" />
+    <span>{text}</span>
+    <Btn className="icon-btn" aria-label={t('action.close')} onPointerDown={(e) => e.preventDefault()} onClick={closeWorkspaceToast}><Icon name="close" size={14} /></Btn>
+  </div>)
+  announce(text, 'workspace')
+  updateToastTimer()
 }

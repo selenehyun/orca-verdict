@@ -20,6 +20,7 @@ const FINE = {
   'src/pr-ask.test.ts: a login GitHub does not know changes nothing: leaving that author out would empty the list': 'its own `ask` answers, no CLI starts',
   'src/pr-ask.test.ts: a refusal is passed on and changes nothing, also beside changes, and an unusable answer says so': 'its own `ask` answers, no CLI starts',
   'src/pr-ask.test.ts: a checked date order can accompany a filter, and a bad order refuses both': 'its own `ask` answers, no CLI starts',
+  'src/pr-ask.test.ts: an explicit request still names Claude when neither CLI is installed': 'both CLI file lookups are stubbed to fail before any process starts',
   'src/worker.test.ts: a CLI path set inside the review’s checkout starts for no role: the director and the explainer refuse it too': 'a set path is not tried, and it is refused before a start',
   'src/worker.test.ts: no REVIEW.md, a huge one or a link gives today’s order and no model call': 'without a text to read no CLI is looked for'
 }

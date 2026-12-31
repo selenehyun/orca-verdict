@@ -937,6 +937,23 @@ html.dark .card-foot.options .btn.opt[aria-pressed="true"] { background: var(--o
 .btn.primary kbd { border: 0; background: color-mix(in oklab, currentColor 15%, transparent); color: inherit; }
 @media (forced-colors: active) { .btn.primary, .btn.primary kbd { border: 1px solid; } }
 .btn[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--focus); }
+.workspace-toast-slot { position: relative; height: 0; }
+.workspace-toast {
+  position: absolute; right: 16px; bottom: 16px; z-index: 8;
+  display: flex; align-items: flex-start; gap: 10px;
+  box-sizing: border-box; width: min(26rem, calc(100vw - 32px));
+  padding: 14px 16px; border: 1px solid var(--floating-border); border-radius: 10px;
+  background: var(--orca-popover); color: var(--orca-popover-foreground); box-shadow: var(--pop-shadow);
+  font-size: 13px; line-height: 1.35;
+}
+html.dark .workspace-toast { background: color-mix(in srgb, var(--orca-foreground) 15%, var(--orca-popover)); }
+.workspace-toast > svg { flex: none; margin-top: 1px; }
+.workspace-toast > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.workspace-toast .icon-btn { flex: none; width: 24px; height: 24px; margin-block: -3px; }
+@media (prefers-reduced-motion: no-preference) {
+  .workspace-toast { animation: workspace-toast-in 180ms ease-out; }
+  @keyframes workspace-toast-in { from { opacity: 0; transform: translateY(8px); } }
+}
 .bar-wrap { box-shadow: 0 -1px 0 var(--line); }
 .bar-wrap > .compose { margin: 0; padding: 8px 16px 0; }
 .compose.in-card { margin: 0; padding: 8px 16px; border-top: 1px solid var(--line); }

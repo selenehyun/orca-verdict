@@ -975,17 +975,93 @@ if (process.argv[5] === 'pr-reused') {
     await until("!!document.querySelector('.monaco-diff-editor.side-by-side .view-line')")
   }
   const shot = async (name) => writeFileSync(join(OUT, `pr-reused-${name}-${width}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
-  const hint = "Array.from(document.querySelectorAll('.hintbar')).find(x => x.textContent.includes('feature-a'))"
-  assert.equal(await ev(`!!(${hint})`), false)
+  const toast = "document.querySelector('.workspace-toast')"
+  const layout = () => ev(`JSON.stringify(['.body', '.bar-wrap', 'main.diff'].map(s => {
+    const el = document.querySelector(s), r = el.getBoundingClientRect()
+    return [r.x, r.y, r.width, r.height, el.scrollTop]
+  }))`)
+  assert.equal(await ev(`!!(${toast})`), false)
   await shot('before')
-  const say = async (file) => ev(`(window.__pon['gh.openedElsewhere'] ?? []).forEach(f => f({ file: ${JSON.stringify(file)}, workspace: 'feature-a', expires: Date.now() + 1800 })); true`)
-  await say(`/ws/other${REVIEW_EXT}`)
-  assert.equal(await ev(`!!(${hint})`), false)
-  await say(`/Users/me/work/sample/.orca/reviews/sample${REVIEW_EXT}`)
-  await until(`Boolean((${hint})?.checkVisibility())`)
-  assert.equal(await ev(`Boolean((${hint})?.querySelector('button'))`), false)
+  // Opening Monaco's boxes can still move the reading place after the first lines paint.
+  await key('Shift', 'ShiftLeft') // Finish the lazy draws that a review key would otherwise start later.
+  await ev('document.fonts.ready.then(() => true)')
+  let place
+  let sameSince = 0
+  for (let i = 0; i < 100; i++) {
+    const next = [await layout(), await ev("document.querySelector('main.diff').scrollHeight")].join(':')
+    if (next !== place) {
+      place = next
+      sameSince = performance.now()
+    } else if (performance.now() - sameSince >= 750) break
+    await sleep(50)
+  }
+  assert.ok(performance.now() - sameSince >= 750, 'the opening reading place settles')
+  const before = await layout()
+  await ev('window.toastFocus = document.activeElement; true')
+  const file = `/Users/me/work/sample/.orca/reviews/sample${REVIEW_EXT}`
+  const note = { file, workspace: 'feature-a', expires: Date.now() + 30000 }
+  const say = async (value) => ev(`(window.__pon['gh.openedElsewhere'] ?? []).forEach(f => f(${JSON.stringify(value)})); true`)
+  await say({ ...note, file: `/ws/other${REVIEW_EXT}` })
+  assert.equal(await ev(`!!(${toast})`), false)
+  await say(note)
+  await until(`Boolean((${toast})?.checkVisibility())`)
+  assert.equal(await ev("Array.from(document.querySelectorAll('.hintbar')).some(x => x.textContent.includes('feature-a'))"), false)
+  assert.equal(await ev("document.activeElement === window.toastFocus"), true)
+  assert.equal(await layout(), before)
+  assert.equal(await ev(`(${toast}).getBoundingClientRect().bottom < document.querySelector('.bar-wrap').getBoundingClientRect().top`), true)
+  await until(`!(${toast}).getAnimations().length`)
   await shot('after')
-  await until(`!(${hint})`)
+  await say(note)
+  assert.equal(await ev("document.querySelectorAll('.question-status [data-kind=workspace]').length"), 1)
+  await ev("window.toastEscaped = 0; window.addEventListener('keydown', () => window.toastEscaped++, { once: true }); true")
+  await key('Escape', 'Escape')
+  assert.equal(await ev(`!!(${toast}) || !!window.toastEscaped`), false)
+  await say(note)
+  assert.equal(await ev(`!!(${toast})`), false)
+
+  await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
+  await say({ ...note, expires: note.expires + 1, workspace: 'feature-'.repeat(10) })
+  assert.equal(await ev(`getComputedStyle(${toast}).animationName`), 'none')
+  assert.equal(await ev(`(${toast}).scrollWidth === (${toast}).clientWidth`), true)
+  if (width === 320) await shot('long')
+  const [x, y] = await ev(`(() => { const r = (${toast}).getBoundingClientRect(); return [r.x + 5, r.y + 5] })()`)
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y })
+  await sleep(4200)
+  assert.equal(await ev(`!!(${toast})`), true)
+  await ev(`(${toast}).querySelector('button').click(); true`)
+  assert.equal(await ev(`!!(${toast})`), false)
+
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 0, y: 0 })
+  await say({ ...note, expires: note.expires + 2 })
+  await until(`!(${toast})`)
+  assert.equal(await layout(), before)
+  const cases = []
+  for (const [selector, open] of [
+    ['.summary', () => ev("document.querySelector('[data-anchor=\"bar.send\"]').click(); true")],
+    ['.compose textarea', () => key('c', 'KeyC')]
+  ]) {
+    await open()
+    await until(`!!document.querySelector(${JSON.stringify(selector)})`)
+    await say({ ...note, expires: note.expires + 3 + cases.length })
+    await key('Escape', 'Escape')
+    cases.push(await ev(`[!!document.querySelector(${JSON.stringify(selector)}), !!(${toast})]`))
+    await key('Escape', 'Escape')
+    await until(`!document.querySelector(${JSON.stringify(selector)}) && !(${toast})`)
+  }
+  assert.deepEqual(cases, [[false, true], [false, true]], 'Escape closes the dialog or composer before the toast')
+
+  await say({ ...note, expires: note.expires + 5 })
+  const hide = (value) => ev(`Object.defineProperty(document, 'hidden', { configurable: true, value: ${value} }); document.dispatchEvent(new Event('visibilitychange')); true`)
+  await hide(true)
+  await sleep(4200)
+  assert.equal(await ev(`!!(${toast})`), true, 'time spent hidden does not dismiss the toast')
+  await hide(false)
+  await ev(`(${toast}).querySelector('button').focus(); true`)
+  await sleep(4200)
+  assert.equal(await ev(`document.activeElement === (${toast})?.querySelector('button')`), true, 'the Close button stays focused past the timeout')
+  await ev('document.activeElement.blur(); true')
+  await until(`!(${toast})`)
+  await ev("delete document.hidden; true")
   console.log('PASS pr-reused')
   process.exit(0)
 }
@@ -2654,9 +2730,12 @@ if (process.argv[5] === 'changed-behavior') {
       const box = document.querySelector('.behavior-lines')
       return box.getBoundingClientRect().right <= box.closest('.track').getBoundingClientRect().right + 1
     })()`)
+    const toast = "document.querySelector('.workspace-toast')"
+    await ev(`window.__pon['gh.openedElsewhere'].forEach(f => f({ file: '/Users/me/work/sample/.orca/reviews/sample${REVIEW_EXT}', workspace: 'feature-a', expires: Date.now() + 30000 })); true`)
+    await wait(`!!(${toast})`)
     await key('Escape', 'Escape')
     await sleep(170)
-    assert.deepEqual({ fits, closed: !await ev("!!document.querySelector('.behavior-lines')") }, { fits: true, closed: true })
+    assert.deepEqual({ fits, closed: !await ev("!!document.querySelector('.behavior-lines')"), toast: await ev(`!!(${toast})`) }, { fits: true, closed: true, toast: true })
     finish()
   }
   if (scenario === 'toggle') {
@@ -10465,10 +10544,11 @@ if (process.argv[5] === 'finding-answers') {
   }
   const file = JSON.parse(await ev('window.__text'))
   const f = file.findings.find((f) => f.id === 'post-not-idempotent')
-  const at = new Date(Date.now() - 20000).toISOString()
+  const now = await ev('Date.now()')
+  const at = new Date(now - 20_000).toISOString()
   const question = { id: 'retry', agent: true, kind: 'question', text: '문제가 생기는 경로', at }
   const requests = [
-    { ...question, id: 'old', kind: 'trace', error: 'text: Too big: expected string to have <=4096 characters', at: new Date(Date.now() - 30000).toISOString() },
+    { ...question, id: 'old', kind: 'trace', error: 'text: Too big: expected string to have <=4096 characters', at: new Date(now - 30_000).toISOString() },
     question,
     { ...question, id: 'why', text: '왜 문제인지' },
     { ...question, id: 'more', kind: 'more', text: '어떻게 고치는지' },
@@ -10505,7 +10585,7 @@ if (process.argv[5] === 'finding-answers') {
   f.explain.steps.push({ id: 'fix-step', kind: 'code', ...place, note: '재시도해도 같은 멱등성 키를 사용합니다.' },
     { id: 'path-step', kind: 'trace', hops: [{ ...place, symbol: 'post' }, { ...place, symbol: 'fetch' }, { ...place, symbol: 'retry' }] },
     { id: 'new-step', kind: 'trace', hops: [{ ...place, symbol: 'send' }, { ...place, symbol: 'timeout' }] })
-  const answeredAt = new Date().toISOString()
+  const answeredAt = await ev('new Date().toISOString()')
   for (const q of requests) q.answeredAt = answeredAt
   requests[3].stepIds = ['fix-step']
   requests[4].stepIds = ['missing-step']
@@ -10635,7 +10715,7 @@ if (process.argv[5] === 'finding-answers') {
     // J with an answer in the same moment: both are said, the focus stays, and the status outlives the redraws.
     await said()
     await ev("document.activeElement.blur(); window.__status = document.querySelector('body > .question-status')")
-    f.thread.push({ id: 'second-answer', from: 'agent', at: new Date().toISOString(), text: '한 번 더 확인했습니다.' })
+    f.thread.push({ id: 'second-answer', from: 'agent', at: await ev('new Date().toISOString()'), text: '한 번 더 확인했습니다.' })
     await ev(`window.__replace(${JSON.stringify(JSON.stringify(file))}); 0`)
     await key('j', 'KeyJ')
     await sleep(600)
@@ -10692,10 +10772,11 @@ if (process.argv[5] === 'finding-ask') {
   const f = file.findings.find((f) => f.id === id)
   const other = file.findings.find((f) => f.id === 'retry-on-4xx')
   delete other.decision
-  const q = { id: 'sample-question', kind: 'question', agent: true, at: new Date(Date.now() - 12000).toISOString(),
+  const iso = (ago = 0) => ev(`new Date(Date.now() - ${ago}).toISOString()`)
+  await show(id)
+  const q = { id: 'sample-question', kind: 'question', agent: true, at: await iso(12000),
     text: process.env.LOC === 'en' ? 'When can the POST be sent twice?' : 'POST가 두 번 전송되는 경우는 언제인가요?' }
   f.explain = { steps: [], requests: [q] }
-  await show(id)
   await replace(file)
   if (!baseline) {
     assert.ok(await ev("document.querySelector('.question-elapsed').textContent.startsWith('0:1')"), 'elapsed comes from sent time')
@@ -10711,7 +10792,7 @@ if (process.argv[5] === 'finding-ask') {
   const top = await position()
   const cardPosition = () => ev("document.querySelector('#card-post-not-idempotent .card-body').scrollTop")
   const cardTop = await cardPosition()
-  q.answeredAt = new Date().toISOString()
+  q.answeredAt = await iso()
   f.thread.push({ id: 'sample-answer', from: 'agent', requestId: q.id, at: q.answeredAt,
     text: process.env.LOC === 'en' ? 'When the first POST succeeds but its response times out.' : '첫 POST는 성공했지만 응답이 타임아웃될 때입니다.' })
   await replace(file)
@@ -10728,7 +10809,7 @@ if (process.argv[5] === 'finding-ask') {
   await show(other.id)
   await ev("document.querySelector('.diff').scrollBy(0, 220)")
   await sleep(400)
-  followup.answeredAt = new Date().toISOString()
+  followup.answeredAt = await iso()
   f.thread.push({ ...f.thread[0], id: 'sample-followup-answer', requestId: followup.id, at: followup.answeredAt })
   await replace(file)
   if (!baseline) assert.ok(await ev("!!document.querySelector('.question-new') && !!document.querySelector('.badge.answered')"), 'unread gutter and list')
@@ -10738,7 +10819,7 @@ if (process.argv[5] === 'finding-ask') {
     assert.ok(await ev("!document.querySelector('.question-new')"), 'opening finding marks answer read')
     f.thread.pop()
     delete followup.answeredAt
-    followup.at = new Date(Date.now() - 61000).toISOString()
+    followup.at = await iso(61000)
     await replace(file)
     assert.ok(await ev(`!!document.querySelector('.question-response button') && !document.querySelector('.question-wait, [data-anchor="row.post-not-idempotent"] .badge.waiting')`), 'expired request offers retry and clears waiting marks')
     delete followup.agent
@@ -16008,6 +16089,10 @@ if (process.argv[5] === 'gh') {
     await ev(`window.__replace(${JSON.stringify(saved)})`)
     await cdp('Page.reload')
     const mark = `${checkout} .selection-mark-dot[title="${question}"]`
+    await until(`!!document.querySelector('${checkout} .name')`)
+    await scrollTo(`${checkout} .name`)
+    await until(`!!document.querySelector('${checkout} .gh-top .gh-thread') && !!document.querySelector('${mark}')`)
+    await scrollTo(mark)
     // The file comment arrives after reload and moves the saved mark down.
     await until(`(async () => {
       const place = () => {
@@ -16789,7 +16874,7 @@ if (process.argv[5] === 'gh') {
       return { fits: b.bottom <= a.bottom && b.right <= a.right && a.left >= 0 && a.right <= innerWidth, contrast: (hi + .05) / (lo + .05), about: ta.getAttribute('aria-description'), name: ta.getAttribute('aria-label'), hint: document.querySelector('${thread} .composer-reply-risk').checkVisibility() }
     })()`
     await stubs()
-    await until(`!!${box}`)
+    await until(`!!${box} && !!document.querySelector('[data-anchor="btn.ghPr"]')`)
     await toBox()
 
     // No question: the box as it always was. Nor while the first answer is on its way.
@@ -20332,7 +20417,7 @@ async function noteSubmission(check, stale) {
   if (!parsed.ok) throw new Error(parsed.errors.join('\n'))
   const review = stale === 'refused' ? { ...parsed.review, repo: { ...parsed.review.repo, mergeBase: '1'.repeat(40), headSha: '2'.repeat(40) } } : parsed.review
   const note = { id: 'held-note', file: 'src/api/retry.ts', line: 1, text: 'Keep the first line of the retry options', at: '2026-12-17T10:00:00Z' }
-  const key = `sent:${JSON.stringify(['/ws/sample', `/Users/me/work/sample/.orca/reviews/sample${REVIEW_EXT}`])}@${Date.now().toString(36)}-note`
+  const key = `sent:${JSON.stringify(['/ws/sample', `/Users/me/work/sample/.orca/reviews/sample${REVIEW_EXT}`])}@${await ev('Date.now().toString(36)')}-note`
   const copy = { of: review, at: note.at, send: 'second-send', last: 'first-send', status: 'submitted', was: [], sent: [], notes: [[], [note]], notesTag: textTag(diffSource(review)) }
   const seed = { 'cursor.tutorial': 'done', [key]: [key + '.p0-note'], [key + '.p0-note']: JSON.stringify(copy) }
   const opened = JSON.stringify({ ...review, sends: ['first-send'] })
