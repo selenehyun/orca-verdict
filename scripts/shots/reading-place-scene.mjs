@@ -455,6 +455,14 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, what }) {
         await onScreen(`the comments were not read (${when})`)
         same(await lineAt(code), at, `the code on screen, as the read fails (${when})`)
         assert.ok(!(await ev(`!!${long1}`)), 'no comment came')
+        // A narrower window makes a card above taller (unified): the code stays, and so it does as the window is wide again.
+        const [width, height] = await ev('[innerWidth, innerHeight]')
+        for (const w of [1100, width]) {
+          await cdp('Emulation.setDeviceMetricsOverride', { width: w, height, deviceScaleFactor: 1, mobile: false })
+          await sleep(500)
+          await still()
+          same(await lineAt(code), at, `the code on screen, ${w} wide after a failed read (${when})`)
+        }
         await ev("window.__handlers['gh.load'] = window.__handlers['gh.reload']; 0")
         if (when !== 'network') await ev("dispatchEvent(new Event('focus'))") // that one is read again by itself, 3 seconds after it failed
         await wait(`!!${long1}`)

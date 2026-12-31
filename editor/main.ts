@@ -1903,7 +1903,9 @@ function leaveHeld(when?: 'redrawn' | 'kept') {
 /** Holds what `place` puts in place, through the layout changes that follow, until the person's next input or a scroll by anything else. */
 function holdPlace(place: () => void, read?: Place) {
   const put = () => {
-    if (!read || !gone(read)) place()
+    const seen = prefs.scroll?.read // after a failed read of the comments, the line on screen (takePlace)
+    if (heldInVain() && seen && seen !== read) putRead(seen)
+    else if (!read || !gone(read)) place()
     now.top = diffEl.scrollTop
   }
   const now = { top: 0, read, hold: (was: number) => { if (was === now.top) put() } }
