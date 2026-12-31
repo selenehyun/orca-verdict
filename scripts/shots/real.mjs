@@ -1137,6 +1137,14 @@ if (process.argv[5] === 'toast-decisions') {
     assert.deepEqual(await ev(`${cards}.map(el => [el.textContent.includes('U 되돌리기'), !!el.querySelector('.workspace-toast-action button')])`), [[true, true], [false, false], [false, false]])
     assert.match(await ev(`${cards}[1].textContent`), /기각했어요/)
     await picture('open')
+    // Over a card, and over the empty space between two open ones.
+    const scroll = () => ev("document.querySelector('main.diff').scrollTop")
+    const scrolled = await scroll()
+    for (const wheelY of [y, Math.round(open[1] - 4)]) for (const deltaY of [-40, 40]) {
+      await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y: wheelY, deltaX: 0, deltaY })
+      await sleep(300)
+      assert.equal(await scroll(), deltaY < 0 ? scrolled - 40 : scrolled, 'the wheel over the stack scrolls the code')
+    }
     await move(x, Math.round(open[1] - 4))
     await quiet()
     assert.deepEqual(await tops(), open, 'the expanded gap stays open under the pointer')

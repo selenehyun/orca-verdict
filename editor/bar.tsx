@@ -4,6 +4,7 @@ import { Button, Input, Popover, PopoverContent, PopoverTrigger, ShortcutKeyComb
 import { useLayoutEffect, useRef, useState, type PointerEvent } from '../vendor/react/react.js'
 import { breakdown, usd } from '../src/cost'
 import { modEnter, keyLabel } from '../src/cursor/geometry'
+import { passWheel } from './cursor/renderer'
 import { finishSummary, progress } from '../src/decisions'
 import { type Action, keyOf, t } from '../src/i18n'
 import { again, blocked, handoffBusy, nextUncheckedFile, sendLabel } from './cards'
@@ -211,7 +212,7 @@ function ToastStack({ shown }: { shown: Notice[] }) {
     return () => resize.disconnect()
   }, [shown])
   const stay = (e: PointerEvent) => e.preventDefault()
-  return <div ref={ref} className="workspace-toast-stack"
+  return <div ref={ref} className="workspace-toast-stack" onWheel={(e) => passWheel(e.nativeEvent, e.currentTarget)}
     onMouseEnter={recheckToastTimer} onMouseLeave={recheckToastTimer} onFocus={recheckToastTimer} onBlur={recheckToastTimer}>
     {shown.map(({ id, text, undo, finding }, i) => {
       const action = undo?.available() ? undo : undefined
