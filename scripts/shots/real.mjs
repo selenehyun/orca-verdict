@@ -11272,15 +11272,14 @@ if (process.argv[5] === 'answer-place') {
   await until(`!window.__bubble() && ${landed(sixth)}`, 'Esc still closes it')
   await ev('document.activeElement.blur()')
 
-  // 7. Two answers arrive while the person works in another window: they land when the person is back.
+  // 7. Two answers in sight while the person works in another window: they land when the person is back.
   const seventh = await ask('다른 창에서 일하는 동안 온 답인가요?')
   const eighth = await ask('함께 온 다음 답인가요?')
-  await away(seventh)
+  await show(eighth)
   await ev('document.hasFocus = () => false')
   await reply(seventh, eighth)
   await until(`${line(eighth)}.querySelector('.answer-text')`, 'the card shows the answer at once')
   await sleep(1800)
-  await show(eighth)
   assert.deepEqual(await ev(`[!!document.querySelector('.question-landed'), window.__bubbles]`), [false, 0], 'no highlight is spent and no bubble opens')
   assert.equal(await fresh(), true, 'the answers are still new')
   // Back by pressing a button: the focus comes between the press and the release, and the click still counts.

@@ -549,24 +549,22 @@ export function mountCursor(host: CursorHost): CursorApi {
       return true
     }
     renderer.el.style.visibility = ''
-    const focused = document.hasFocus()
     // Read in their cards while an earlier question holds the cursor: they need no turn.
-    const read = questions.slice(1).filter((next) => focused && inSight(answerRow(next.id)))
+    const read = questions.slice(1).filter((next) => document.hasFocus() && inSight(answerRow(next.id)))
     if (read.length) {
       questions.splice(0, questions.length, ...questions.filter((next) => !read.includes(next)))
       read.forEach(land)
       return placeQuestion()
     }
     if (next && inSight(answerRow(q.id)) && !inBubble()) {
-      if (focused) {
+      if (document.hasFocus()) {
         response = next
         closeQuestion()
         return true
       }
       next = undefined // in another window: keep the dots and land when the person is back
+      unsettle() // a card drawn again later has its wait anew
     }
-    // The card can be outside the viewport or between layouts when the answer comes.
-    if (!focused && !response && !q.opened) next = undefined
     if (next && q.finding && !response && settle !== -1) {
       settle ||= window.setTimeout(() => ((settle = -1), draw()), 200)
       return true
