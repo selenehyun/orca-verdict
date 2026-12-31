@@ -957,6 +957,37 @@ if (process.argv[6] === 'line-tools') await cdp('Page.addScriptToEvaluateOnNewDo
   ready.observe(document, { subtree: true, childList: true })
 }` })
 await cdp('Page.navigate', { url: `${site}/index.html?symbolPackageBeta=${process.argv[6] === 'package-beta' ? '1' : ''}&pickerPr=${process.argv[5] === 'agent-picker-pr' ? process.env.PICKER_PR ?? 'ok' : ''}&part=${process.argv[5] === 'parts' ? process.argv[6] ?? '' : ''}&file=${file}&level=${level}&mode=${mode}&color=${process.env.COLOR ?? 'purple'}&theme=${process.env.THEME ?? 'dark'}&wrap=${process.env.WRAP ?? 'off'}&explainLineHeight=${process.env.EXPLAIN_LINE_HEIGHT ?? ''}&gh=${process.env.GH ?? ''}&rec=${process.env.REC ?? 'sandbox-pr1.rec.json'}&moved=${process.env.MOVED ?? ''}&agent=${process.env.AGENT ?? ''}&locale=${process.argv[5] === 'pr-read-state' ? 'en' : process.env.LOC ?? 'ko'}&director=${process.env.DIRECTOR ?? ""}&avatars=${process.env.AVATARS ?? ''}&many=${process.env.MANY ?? ''}&local=${process.env.LOCAL ?? ''}&real=${process.env.REAL_DIRECTOR ? 1 : ''}&stale=${process.env.STALE ?? ''}&home=${process.env.HOME_WS ?? (['popup', 'finish-dialog'].includes(process.argv[5]) ? '1' : '')}&live=${process.env.LIVE ?? ''}&persist=${process.env.PERSIST ?? (process.argv[5] === 'finding-height' ? 'marks' : process.argv[5] === 'order' ? '1' : '')}&nohunks=${process.env.NOHUNKS ?? ''}&answerBox=${process.env.ANSWER_BOX ?? ""}&answerSelf=${process.env.ANSWER_SELF ?? ""}&selectionSlow=${process.env.SELECTION_SLOW ?? ''}&selection=${limitFixture ? 'limit' : sandbox ? process.env.SELECTION_LIVE ? 'live' : '1' : ''}${limitFixture?.mode === 'behavior' ? '&behavior=on' : process.argv[5] === 'order' ? `&order=${process.argv[6] ?? 'mixed'}` : process.argv[5] === 'changed-behavior' ? `&behavior=${process.argv[6] ?? 'on'}&behaviorDefault=${JSON.parse(readFileSync(join(root, 'orca-plugin.json'), 'utf8')).contributes.settings.find((s) => s.key === 'changedBehavior').default}` : ''}` })
+if (process.argv[5] === 'pr-reused') {
+  const assert = (await import('node:assert/strict')).default
+  const until = async (expr) => {
+    for (let i = 0; i < 100; i++) {
+      if (await ev(expr)) return
+      await sleep(50)
+    }
+    assert.fail(expr)
+  }
+  const width = Number(process.env.W ?? 1400)
+  await until("!!document.querySelector('.monaco-diff-editor .view-line')")
+  if (width === 1200) {
+    if (await ev("document.body.classList.contains('list-collapsed')")) await key('b', 'KeyB')
+    await ev("document.body.style.setProperty('--panel-w', '304px'); document.body.classList.add('list-sized')")
+    await until("!!document.querySelector('.monaco-diff-editor.side-by-side .view-line')")
+  }
+  const shot = async (name) => writeFileSync(join(OUT, `pr-reused-${name}-${width}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
+  const hint = "Array.from(document.querySelectorAll('.hintbar')).find(x => x.textContent.includes('feature-a'))"
+  assert.equal(await ev(`!!(${hint})`), false)
+  await shot('before')
+  const say = async (file) => ev(`(window.__pon['gh.openedElsewhere'] ?? []).forEach(f => f({ file: ${JSON.stringify(file)}, workspace: 'feature-a', expires: Date.now() + 1800 })); true`)
+  await say(`/ws/other${REVIEW_EXT}`)
+  assert.equal(await ev(`!!(${hint})`), false)
+  await say(`/Users/me/work/sample/.orca/reviews/sample${REVIEW_EXT}`)
+  await until(`Boolean((${hint})?.checkVisibility())`)
+  assert.equal(await ev(`Boolean((${hint})?.querySelector('button'))`), false)
+  await shot('after')
+  await until(`!(${hint})`)
+  console.log('PASS pr-reused')
+  process.exit(0)
+}
 if (process.argv[5] === 'pr-read-state') {
   const assert = (await import('node:assert/strict')).default
   const until = async (expression) => {

@@ -22,7 +22,7 @@ import { cameWith, cameWithBranch, entriesOf, excludeReviews, forAgent, importId
 import { callTool, readReport, updateReview } from '../mcp/tools'
 import { citedFileAt, GhError, ghExec, ghPrChecks, GitHub, githubAccount, githubCom, mergeBaseOf, type PrRef, viewerNow } from './github'
 import { autoOpened, branchPrOf, githubRequests, openCreatedPr, openPrForm, openPullRequest, openQuietly, resolvePrInput, sweepChanges } from './gh-worker'
-import { partNow, partsOf } from './gh-model'
+import { partNow, partsOf, samePr } from './gh-model'
 import { closeRequests, directorRequests, keepChosen, newestTurns, sessionRequests } from './agent-session'
 import { marksOf, newsSince, resend, roundDone, type Marks } from './decisions'
 import { askRequests } from './pr-ask'
@@ -53,10 +53,10 @@ const pick = <W extends { hostId: string | null }>(rows: W[]) => rows.find(isLoc
  *  machine: the editor never gets to pick an arbitrary folder for git or editor.open. A remote (SSH,
  *  runtime) one is refused by name: git and the review files are read with this machine's node:fs and git,
  *  and the host API has no file or process call that reaches another host. */
-async function resolveWorkspace(orca: OrcaWorkerApi, workspacePath?: string): Promise<Workspace> {
+async function resolveWorkspace(orca: OrcaWorkerApi, workspacePath?: string, allowRemote = false): Promise<Workspace> {
   const { workspaces } = await orca.host.call('workspace.list')
   const here = <W extends { name: string; hostId: string | null }>(w: W) => {
-    if (!isLocal(w)) throw new Error(coded('workspace.remote', { name: w.name, host: w.hostId ?? '' }))
+    if (!allowRemote && !isLocal(w)) throw new Error(coded('workspace.remote', { name: w.name, host: w.hostId ?? '' }))
     return w
   }
   if (workspacePath) {
@@ -246,7 +246,7 @@ export default function activate(host: OrcaWorkerApi): void {
   if (process.env.ORCA_USER_DATA_PATH && !process.env.ORCA_PLUGIN_TEST_ROOT && !process.env.VERDICT_SKIP_MCP_POINTER && MCP_POINTER_PATH) void recordMcpServer().catch((e: Error) => console.warn(`${MCP_NAME}: could not write ${MCP_POINTER}: ${e.message}`))
   // Until an editor reports Orca's language: the system's (unless already set, as tests do).
   if (locale() === 'en') setLocale(Intl.DateTimeFormat().resolvedOptions().locale)
-  const ghDeps = { resolveWorkspace: (p?: string) => resolveWorkspace(orca, p), openInEditor: (ws: Workspace, rel: string) => openInEditor(orca, ws, rel), tabWs: (panel: string, tell?: boolean) => tabWs(panel, tell), tabPath: (panel: string) => tabAt(panel, false, reach).then(({ real }) => real), peekWorkspace, opened: (ref: PrRef) => noteSidebarReview.opened(ref) }
+  const ghDeps = { resolveWorkspace: (p?: string) => resolveWorkspace(orca, p), openInEditor: (ws: Workspace, rel: string) => openInEditor(orca, ws, rel), tabWs: (panel: string, tell?: boolean) => tabWs(panel, tell), tabPath: (panel: string) => tabAt(panel, false, reach).then(({ real }) => real), peekWorkspace, focusedWorkspace, existingPr, openedElsewhere, opened: (ref: PrRef) => noteSidebarReview.opened(ref) }
   // Editors left open across a restart still wait for events of jobs this worker never had.
   orca.panels.post('worker.started', { gen: WORKER_GEN })
   // Only the exact bytes written by session bookkeeping can follow a known tag. An agent or editor
@@ -565,6 +565,43 @@ export default function activate(host: OrcaWorkerApi): void {
     const at = await reach(file, real)
     return { ...at, text: await readFile(at.real, 'utf8').catch(() => Promise.reject(reopen(file))) }
   }
+  const movedReviews = new Map<string, { workspace: string; expires: number }>()
+  function focusedWorkspace() {
+    return resolveWorkspace(orca, undefined, true).then((ws) => ws.id, () => undefined)
+  }
+  async function existingPr(ref: PrRef, focused?: string) {
+    const { workspaces } = await orca.host.call('workspace.list')
+    const suffix = new RegExp(`-${ref.number}(?:-[0-9a-f]{7}(?:-[0-9]+)?)?$`, 'i')
+    await boundLoaded
+    const used = [...boundFiles.values()].map(({ file }) => file)
+    const matches = await Promise.all(workspaces.filter(isLocal).map(async (ws) => {
+      const dir = join(ws.path, REVIEWS)
+      const home = await realpath(ws.path).catch(() => undefined)
+      if (!home || await realpath(dir).catch(() => undefined) !== join(home, REVIEWS)) return []
+      const entries = await readdir(dir, { withFileTypes: true }).catch(() => [])
+      return (await Promise.all(entries.filter((entry) => entry.isFile() && entry.name.endsWith(REVIEW_EXT) &&
+        suffix.test(entry.name.slice(0, -REVIEW_EXT.length))).map(async ({ name }) => {
+        const file = join(dir, name)
+        const real = await realpath(file).catch(() => undefined)
+        if (real !== join(home, REVIEWS, name)) return undefined
+        const r = parseReview(await readFile(real, 'utf8').catch(() => ''))
+        if (!r.ok || !samePr(r.review.github, ref)) return undefined
+        const time = await stat(real).then((s) => s.mtimeMs, () => undefined)
+        return time === undefined ? undefined : { ws, used: used.lastIndexOf(file), time }
+      }))).filter((match) => match !== undefined)
+    }))
+    return matches.flat().sort((a, b) => Number(b.ws.id === focused) - Number(a.ws.id === focused) ||
+      b.used - a.used || b.time - a.time)[0]?.ws
+  }
+  function openedElsewhere(ws: Workspace, rel: string) {
+    const file = join(ws.path, rel)
+    const note = { workspace: ws.name, expires: Date.now() + 10_000 }
+    movedReviews.set(file, note)
+    for (const [path, previous] of movedReviews) if (previous.expires <= Date.now()) movedReviews.delete(path)
+    for (const [panel, b] of boundFiles) {
+      if (!b.kept && b.file === file) orca.panels.post('gh.openedElsewhere', { file, ...note }, { panel })
+    }
+  }
   /** The tab's bound file as it is now. `tell`: a tab with no binding, or a lost one, is asked to bind again (review.rebind),
    *  so it shows the outcome; the status report does not ask (every 30 s). `look`: reach, or reachText for its text too. */
   async function tabAt<T>(panel: string, tell: boolean, look: (file: string, real: string) => Promise<T>) {
@@ -616,7 +653,7 @@ export default function activate(host: OrcaWorkerApi): void {
       // Not awaited, nor is what came with the branch (review.came): the tab's other requests wait for this answer.
       if (relative(ws.path, file).startsWith(REVIEWS)) void excludeReviews(ws.path, (m) => orca.log(m))
       orca.log(`review.bind bound ${Math.round(performance.now() - began)} ms`)
-      return { workspacePath: ws.path, gen: WORKER_GEN, file, ...(tags?.includes(tag) ? {} : { diskTag: tag }) }
+      return { workspacePath: ws.path, gen: WORKER_GEN, file, ...(movedReviews.has(file) ? { openedElsewhere: movedReviews.get(file)! } : {}), ...(tags?.includes(tag) ? {} : { diskTag: tag }) }
     }
     const bindText = (file: string, at: Awaited<ReturnType<typeof reachText>>) => {
       const tag = textTag(at.text)

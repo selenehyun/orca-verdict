@@ -1561,7 +1561,7 @@ async function freshenOnce(here: () => boolean): Promise<boolean> {
       if (lost || !next || !fits) {
         await release() // Opening another file can unmount this frame and never replaces its review.
         if (closed || !same()) return false
-        const apart = await tab('gh.openPr', { url: fresh.github!.url }, LONG).catch(late)
+        const apart = await tab('gh.openPr', { url: fresh.github!.url, newRound: true }, LONG).catch(late)
         return !!apart && (host.flash(t('gh.refreshedApart')), true)
       }
       freshened = nextDiff // before adopted runs: this swap is not another tab's
