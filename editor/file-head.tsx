@@ -7,6 +7,7 @@ import { sizeChange } from '../src/screens'
 import { selectionChanged } from '../src/cursor/interact'
 import { fileAt, hiddenLines, hiddenMoves, onlyForm, turnHidden, turnMoves, whyOnly } from './forms'
 import { linesNote, markTitle, pressMark, sections, selIcon } from './diff'
+import { pressFold } from './fold-motion'
 import { canComment, headMatches, refused, snapshotHead, startReason, viewed, viewedToggle, waitsFor } from './github'
 import { focusFileBehavior, foldFile, hub, lineCounts, openFileSection, openInOrca, pickedBehavior, render, review } from './main'
 import { FileBehaviorCount } from './file-behavior-count'
@@ -54,6 +55,7 @@ function fileHead(r: Review, file: ReviewFile, reason: false | 'automatic' | 'vi
   return <Fragment key={JSON.stringify([collapsed, snapshotHead, viewed[path]])}>
     <span role="heading" aria-level={2} style={{ display: 'contents' }}><button type="button" className="name" data-anchor={`file-name.${path}`} aria-expanded={!collapsed} onClick={() => {
       foldFile(path, !collapsed)
+      pressFold(path)
       if (collapsed) openFileSection(path)
       render()
       sections.get(path)?.head.querySelector<HTMLElement>('.name')?.focus({ preventScroll: true })

@@ -27,139 +27,229 @@ export async function scene({ ev, cdp, click, key, sleep, OUT }) {
   const between = (now, a, b, why) => assert.ok(now > Math.min(a, b) + 2 && now < Math.max(a, b) - 2, `${why}: ${now} is not between ${a} and ${b}`)
   const near = (a, b, why) => assert.ok(Math.abs(a - b) <= 1, `${why}: ${a}, not ${b}`)
 
-  // Picked by hand, so that the late finding below does not turn to its own tab, which folds the other files.
-  await wait(`document.querySelector('[data-anchor="tab.files"]')`)
-  await press(`document.querySelector('[data-anchor="tab.files"]')`)
-  await wait(`${box(0)} && !${box(0)}.disabled && ${file(0)}.querySelector('.view-line') && ${file(1)}.querySelector('.view-line')`)
-  await sleep(500)
-  await ev(`(() => {
-    window.__slides = []
-    const animate = Element.prototype.animate
-    Element.prototype.animate = function (frames, options) {
-      const run = animate.call(this, frames, options)
-      if (this.matches('.file, .fold-picture')) { run.pause(); run.currentTime = 0; __slides.push(run) }
-      return run
+  const pane = `document.querySelector('.diff')`
+  const range = () => ev(`[${pane}.scrollHeight, ${pane}.scrollTop]`)
+  /** Every case starts from a fresh page, so that one that fails does not hide the next. */
+  const load = async () => {
+    await ev('window.__old = true')
+    await cdp('Page.reload')
+    // Picked by hand, so that a late finding does not turn to its own tab, which folds the other files.
+    await wait(`!window.__old && document.querySelector('[data-anchor="tab.files"]')`)
+    await press(`document.querySelector('[data-anchor="tab.files"]')`)
+    await wait(`${box(0)} && !${box(0)}.disabled && ${file(0)}.querySelector('.view-line') && ${file(1)}.querySelector('.view-line')`)
+    await sleep(500)
+    await ev(`(() => {
+      window.__slides = []
+      const animate = Element.prototype.animate
+      Element.prototype.animate = function (frames, options) {
+        const run = animate.call(this, frames, options)
+        if (this.matches('.file, .fold-picture')) { run.pause(); run.currentTime = 0; __slides.push(run) }
+        return run
+      }
+      return true
+    })()`)
+  }
+  const failed = []
+  const test = async (title, run) => {
+    if (process.env.CASE && !title.includes(process.env.CASE)) return
+    try { await load(); await run(); console.log('PASS', title) } catch (e) { failed.push(title); console.log('FAIL', title + ':', e.message.split('\n').slice(0, 9).join(' ')) }
+  }
+  /** What someone else writes into the review: a finding on a file. */
+  const agentWrites = (n = 0) => ev(`(() => { const r = JSON.parse(window.__text); r.findings.push({ id: 'late', file: 'src/widget-0${n}.tsx', line: 3, severity: 'minor', title: 'A late finding', message: 'Seeded.', thread: [] }); window.__replace(JSON.stringify(r)); return true })()`)
+  const [here, next, after, long] = [0, 1, 2, 3]
+
+  await test('the title folds and opens the file, and turns round on the way', async () => {
+    const start = await tops()
+    await press(title(here))
+    assert.equal(await open(here), false)
+    assert.equal(await ev(`document.activeElement === ${title(here)}`), true)
+    near(await top(next), start[1], 'the file below starts where it was')
+    await at(60)
+    const half = await top(next)
+    near((await top(after)) - half, start[2] - start[1], 'all below go together')
+    near(half - await cut(here), 24, 'the code is cut where the next file comes')
+    await shot('fold')
+    await finish()
+    await clean('folded')
+    const folded = await tops()
+    assert.equal(folded[0], start[0], 'the title stays')
+    between(half, start[1], folded[1], 'a frame in between')
+
+    await press(title(here))
+    near(await top(next), folded[1], 'opening starts from the folded place')
+    await at(60)
+    await shot('open')
+    const way = await top(next)
+    between(way, start[1], folded[1], 'on its way')
+    near(way - await cut(here), 24, 'the code is cut where the next file is')
+    await press(title(here))
+    assert.equal(await open(here), false, 'the second press counts at once')
+    near(await top(next), way, 'it turns round where it is')
+    await at(60)
+    await press(title(here))
+    await finish()
+    assert.deepEqual(await tops(), start, 'open again, everything is where it was')
+    await clean('opened')
+  })
+
+  await test('a comment that comes on the way moves nothing at once', async () => {
+    const start = await tops()
+    await press(title(here))
+    await finish()
+    await press(title(here))
+    await at(60)
+    const before = await top(next)
+    await agentWrites()
+    await wait(`${file(here)}.querySelector('.card')`)
+    await sleep(300)
+    near(await top(next), before, 'on the way')
+    assert.ok(await moving(), 'it still slides')
+    await finish()
+    await sleep(300)
+    assert.ok(await top(next) > start[1] + 20, 'the comment has its room')
+    await clean('with a comment')
+  })
+
+  await test('Viewed slides, by the box in the head, the one in the list and V', async () => {
+    const start = await tops()
+    for (const [how, go] of [['head', () => press(box(here))], ['list', () => press(`document.querySelector('[data-anchor="file.viewed.src/widget-00.tsx"]')`)], ['V', async () => { await ev('document.activeElement.blur()'); await key('v', 'KeyV') }]]) {
+      const was = await open(here)
+      await go()
+      await frame()
+      assert.equal(await open(here), !was, how)
+      await at(60)
+      assert.ok(await moving(), 'it slides')
+      assert.ok(await top(next) < start[1])
+      await finish()
+      await clean('Viewed')
     }
-    return true
-  })()`)
+  })
 
-  const start = await tops()
-  const [here, next, after] = [0, 1, 2]
-  // Fold by the title: the layout and the focus are at the end at once, and the file below comes along.
-  await press(title(here))
-  assert.equal(await open(here), false)
-  assert.equal(await ev(`document.activeElement === ${title(here)}`), true)
-  assert.equal(await ev(`(({ inert, ariaHidden }) => inert && ariaHidden === 'true' && !${file(here)}.querySelector('.fold-picture :is([id], [data-anchor], [data-now])'))(${file(here)}.querySelector('.fold-picture'))`), true, 'the picture is only to look at')
-  near(await top(next), start[1], 'the file below starts where it was')
-  await at(60)
-  const half = await top(next)
-  near((await top(after)) - half, start[2] - start[1], 'all below go together')
-  near(half - await cut(here), 24, 'the code is cut where the next file comes')
-  await shot('fold')
-  await finish()
-  await clean('folded')
-  const folded = await tops()
-  assert.equal(folded[0], start[0], 'the title stays')
-  between(half, start[1], folded[1], 'a frame in between')
+  await test('only what was pressed slides', async () => {
+    const still = async (why) => { await frame(); assert.equal(await ev('__slides.length'), 0, why) }
+    await ev(`(() => { const send = window.__handlers['gh.mutate']; window.__handlers['gh.mutate'] = async (input) => { await new Promise((done) => { window.__refuse = done }); window.__handlers['gh.mutate'] = send; throw new Error('\u2063i18n:gh.err.graphql{"detail":"Seeded refusal"}') } })()`.replace('\u2063', '\\u2063'))
+    await press(box(here))
+    await finish()
+    await wait('!!window.__refuse')
+    await ev('__slides.length = 0; __refuse(); true')
+    await wait(`${title(here)}.ariaExpanded === 'true'`)
+    await still('a refused Viewed is back at once')
+    // All files, with one of them left to turn.
+    await press(title(here))
+    await finish()
+    await ev(`__slides.length = 0; document.querySelector('[data-anchor="file-fold-all"]').click(); true`)
+    assert.equal(await open(here), true)
+    await still('all files, though one turns')
+    await ev(`document.querySelector('[data-anchor="file-fold-all"]').click(); true`)
+    assert.deepEqual(await ev(`[...document.querySelectorAll('.diff > .file .name')].map((x) => x.ariaExpanded)`), Array(7).fill('false'))
+    await still('all files')
+    // Marked as viewed on another page, and read with the next answer.
+    await ev(`document.querySelector('[data-anchor="file-fold-all"]').click(); window.__gh.viewed['src/widget-00.tsx'] = 'VIEWED'; document.querySelector('[data-anchor="btn.ghRefresh"]').click(); true`)
+    await wait(`${title(here)}.ariaExpanded === 'false'`)
+    await still('what GitHub says later')
+  })
 
-  // Open again, and press once more on the way: it turns round where it is.
-  await press(title(here))
-  near(await top(next), folded[1], 'opening starts from the folded place')
-  await at(60)
-  await shot('open')
-  const way = await top(next)
-  between(way, start[1], folded[1], 'on its way')
-  near(way - await cut(here), 24, 'the code is cut where the next file is')
-  await press(title(here))
-  assert.equal(await open(here), false, 'the second press counts at once')
-  near(await top(next), way, 'it turns round where it is')
-  await at(60)
-  await press(title(here))
-  await finish()
-  assert.deepEqual(await tops(), start, 'open again, everything is where it was')
-  await clean('opened')
+  await test('a draft in the folded file is known to be off the screen', async () => {
+    await ev(`document.querySelector('[data-anchor="comment-file:src/widget-00.tsx"]').click(); true`)
+    await wait(`${file(here)}.querySelector('.gh-compose textarea')`)
+    await ev(`${file(here)}.querySelector('.gh-compose textarea').focus()`)
+    await cdp('Input.insertText', { text: 'Half a thought' })
+    await sleep(300)
+    await press(title(here))
+    await at(60)
+    await agentWrites()
+    await frame()
+    assert.ok(await moving(), 'it still slides')
+    assert.equal(await ev(`${file(here)}.querySelector('.fold-picture textarea').value`), 'Half a thought', 'its picture shows it')
+    assert.deepEqual(await ev(`[...new Set([...${file(here)}.querySelectorAll('.fold-picture, .fold-picture *')].flatMap((x) => x.getAttributeNames()).filter((x) => /^(id|name|data-(?!md-|slot|suggestion|side|align))/.test(x)))]`), [], 'the picture is not found as the box')
+    assert.equal(await ev(`(({ inert, ariaHidden }) => inert && ariaHidden === 'true')(${file(here)}.querySelector('.fold-picture'))`), true)
+    assert.match(await ev(`document.querySelector('#gh-away')?.textContent ?? ''`), /보내지 않은 글 1개/, 'the line of unsent texts names it')
+  })
 
-  // A comment comes in the middle: no jump, and the place it ends at is the new one.
-  await press(title(here))
-  await finish()
-  await press(title(here))
-  await at(60)
-  const before = await top(next)
-  await ev(`(() => { const r = JSON.parse(window.__text); r.findings.push({ id: 'late', file: 'src/widget-00.tsx', line: 3, severity: 'minor', title: 'A late finding', message: 'Seeded.', thread: [] }); window.__replace(JSON.stringify(r)); return true })()`)
-  await wait(`${file(here)}.querySelector('.card')`)
-  await sleep(300)
-  near(await top(next), before, 'what comes on the way moves nothing at once')
-  assert.ok(await moving(), 'it still slides')
-  await finish()
-  await sleep(300)
-  assert.ok(await top(next) > start[1] + 20, 'the comment has its room')
-  await clean('with a comment')
+  await test('the diff is never longer than it ends up, also at its end', async () => {
+    // The last one with less than a screen below it, so that the files that come from under the screen would reach past the end.
+    for (const [n, where, folds = []] of [[here, 0], [5, 1e6], [6, 1e6], [long, 40000, [4, 5, 6]]]) {
+      for (const x of folds) if (await open(x)) { await ev(`${title(x)}.click(); true`); await frame(); await finish() }
+      await ev(`${pane}.scrollTop = ${where}; true`)
+      await sleep(400)
+      for (const way of ['folds', 'opens']) {
+        await press(title(n))
+        const seen = [await range()]
+        await at(60)
+        seen.push(await range())
+        await finish()
+        const last = await range()
+        assert.deepEqual(seen, [last, last], `file ${n} ${way}`)
+        await clean(`file ${n} ${way}`)
+      }
+    }
+  })
 
-  // Viewed folds it; GitHub refuses, and it comes back the same way.
-  const open2 = await tops()
-  await ev(`(() => { const send = window.__handlers['gh.mutate']; window.__handlers['gh.mutate'] = async (input) => { await new Promise((done) => { window.__refuse = done }); window.__handlers['gh.mutate'] = send; throw new Error('\\u2063i18n:gh.err.graphql{"detail":"Seeded refusal"}') } })()`)
-  await press(box(here))
-  assert.equal(await open(here), false)
-  await at(60)
-  between(await top(next), open2[1], folded[1], 'Viewed slides too')
-  await finish()
-  await wait('!!window.__refuse')
-  await ev('__refuse(); true')
-  await wait(`${title(here)}.ariaExpanded === 'true'`)
-  await frame()
-  assert.ok(await moving(), 'a refused Viewed slides back')
-  await finish()
-  // The message about it can take room above the diff.
-  assert.equal(await top(next) - await top(here), open2[1] - open2[0])
-  await clean('refused')
+  await test('a scroll, another size or a hidden page ends it', async () => {
+    const wheel = async () => {
+      const [x, y] = await ev(`(({ x, y, width, height }) => [x + width / 2, y + height / 2])(${pane}.getBoundingClientRect())`)
+      await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY: 40 })
+    }
+    for (const [why, act] of [
+      ['a wheel', wheel],
+      ['a scroll by code', () => ev(`${pane}.scrollTop += 30; true`)],
+      ['another size', () => cdp('Emulation.setDeviceMetricsOverride', { width: 1300, height: 860, deviceScaleFactor: 1, mobile: false })],
+      ['a hidden page', () => ev(`document.body.style.display = 'none'; true`)],
+      ['a key', () => key('Shift', 'ShiftLeft')]
+    ]) {
+      await press(title(here))
+      await at(60)
+      assert.ok(await moving(), `${why}: it slides first`)
+      await act()
+      await sleep(200)
+      await clean(why)
+      await ev(`document.body.style.display = ''; ${pane}.scrollTop = 0; true`)
+      await sleep(200)
+    }
+  })
 
-  // A key can go anywhere in the code: everything is at its place for it.
-  await press(title(here))
-  assert.ok(await moving())
-  await key('Shift', 'ShiftLeft')
-  await clean('after a key')
-  await press(title(here))
-  await finish()
+  await test('the code being read stays, though the review changes on the way', async () => {
+    await press(title(here))
+    await at(60)
+    // The next file is the first on screen, and the press no longer holds the page.
+    const [x, y] = await ev(`(({ x, y, width, height }) => [x + width / 2, y + height / 2])(${pane}.getBoundingClientRect())`)
+    await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY: 200 })
+    await sleep(500)
+    const place = async () => [(await range())[1], await top(next)]
+    const was = await place()
+    await agentWrites(5)
+    await sleep(300)
+    await finish()
+    assert.deepEqual(await place(), was)
+  })
 
-  // The tab hidden on the way.
-  await press(title(here))
-  await ev(`document.body.style.display = 'none'; true`)
-  await finish()
-  await ev(`document.body.style.display = ''; true`)
-  await frame()
-  await clean('hidden meanwhile')
-  near(await top(next) - await top(here), folded[1] - folded[0], 'folded after the tab was hidden')
+  await test('5,000 lines with the title stuck at the top', async () => {
+    await ev(`${pane}.scrollTop += ${file(long)}.getBoundingClientRect().top + 20000; true`)
+    await sleep(500)
+    const stuck = await ev(`${title(long)}.getBoundingClientRect().top`)
+    const view = await ev(`${pane}.getBoundingClientRect().bottom`)
+    await press(title(long))
+    near(await ev(`${title(long)}.getBoundingClientRect().top`), stuck, 'the title stays')
+    near(await top(long + 1), view + 24, 'the next file comes from the end of the screen')
+    assert.match(await ev(`${file(long)}.querySelector('.fold-picture').textContent`), /const.widget1\d\d\d\b/, 'the lines that were read roll up')
+    await at(60)
+    await shot('long')
+    await finish()
+    await clean('a long file')
+    near(await ev(`${title(long)}.getBoundingClientRect().top`), stuck, 'and after it')
+    await press(title(long))
+    await at(60)
+    assert.ok(await cut(long) < view, 'it rolls out')
+    await finish()
+    await clean('a long file opened')
+  })
 
-  // 5,000 lines, read far down: the title sticks to the top, stays there, and the next file comes from under the screen.
-  const long = 3
-  await ev(`document.querySelector('.diff').scrollTop += ${file(long)}.getBoundingClientRect().top + 20000; true`)
-  await sleep(500)
-  const stuck = await ev(`${title(long)}.getBoundingClientRect().top`)
-  const view = await ev(`document.querySelector('.diff').getBoundingClientRect().bottom`)
-  await press(title(long))
-  near(await ev(`${title(long)}.getBoundingClientRect().top`), stuck, 'a stuck title stays')
-  near(await top(long + 1), view + 24, 'the next file comes from the end of the screen')
-  assert.match(await ev(`${file(long)}.querySelector('.fold-picture').textContent`), /const.widget1\d\d\d\b/, 'the lines that were read roll up')
-  await at(60)
-  await shot('long')
-  await finish()
-  await clean('a long file')
-  near(await ev(`${title(long)}.getBoundingClientRect().top`), stuck, 'and after it')
-  await press(title(long))
-  await at(60)
-  assert.ok(await cut(long) < view, 'it rolls out')
-  await finish()
-  await clean('a long file opened')
-
-  // All at once: nothing slides.
-  await ev('__slides.length = 0')
-  await ev(`document.querySelector('[data-anchor="file-fold-all"]').click(); true`)
-  await frame()
-  assert.equal(await ev('__slides.length'), 0, 'all files at once do not slide')
-
-  await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
-  await ev(`${title(here)}.click(); true`)
-  await frame()
-  assert.equal(await ev('__slides.length'), 0, 'with reduced motion it is there at once')
+  await test('with reduced motion it is there at once', async () => {
+    await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
+    await press(title(here))
+    assert.equal(await open(here), false)
+    assert.equal(await ev('__slides.length'), 0)
+  })
+  assert.deepEqual(failed, [])
   console.log('PASS fold-slide')
 }

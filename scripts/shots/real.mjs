@@ -20372,7 +20372,7 @@ if (process.argv[5] === 'gh') {
     const folded = (path) => ev(`(() => {
       const f = document.querySelector('${file(path)}'), closed = f.classList.contains('collapsed')
       if (f.querySelector('.name').getAttribute('aria-expanded') !== String(!closed)) throw new Error('aria-expanded')
-      if (closed && [...f.querySelectorAll(':scope > :is(.track, .loose, .gh-top)')].some(e => e.offsetHeight)) throw new Error('code still shown')
+      if (closed && [...f.querySelectorAll('.track, .loose, .gh-top')].some(e => e.offsetHeight && !e.closest('.fold-picture'))) throw new Error('code still shown')
       return closed
     })()`)
     const checked = (path) => ev(`document.querySelector('${box(path)}').checked`)
