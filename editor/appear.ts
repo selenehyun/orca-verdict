@@ -28,19 +28,20 @@ function hold(a: Animation) {
 }
 /** What a click must reach. Anywhere else, as in code, a press may begin a selection or a drag, which needs all in its place at once. */
 const CONTROL = 'a, button, input, label, select, summary, textarea, [role="button"]'
+/** What is held ends only by the pointer that pressed, or by what has no pointer: a key, a scroll, `click()` (its `pointerId` is below 1). */
+const counts = (x: Early, e: Event) => x.held === undefined || !(e instanceof PointerEvent) || e.pointerId < 1 || e.pointerId === x.held
 const early = (e: Event) => {
   const presses = e.type === 'pointerdown' && (e as PointerEvent).button === 0 && e.target instanceof Element && e.target.closest(CONTROL)
   for (const x of [...ends]) {
-    if (x.goesOn(e)) continue
+    if (!counts(x, e) || x.goesOn(e)) continue
     if (!presses) endNow(x)
     // Still under the pointer until it is let go, else the click would find something else there. The click ends it.
-    else for (const a of (x.held ??= (e as PointerEvent).pointerId, x.moves())) hold(a)
+    else for (const a of (x.held = (e as PointerEvent).pointerId, x.moves())) hold(a)
   }
 }
-/** Another pointer, as a pen above the page, lets nothing go. Without `by` all is let go. */
-const letGo = (by?: number) => { for (const x of [...ends]) if (x.held !== undefined && (by ?? x.held) === x.held) endNow(x) }
-/** The click comes first, if one does. A menu takes the release of any pointer. */
-const released = (e: Event) => setTimeout(letGo, 0, e.type === 'contextmenu' ? undefined : (e as PointerEvent).pointerId)
+const letGo = (e: Event) => { for (const x of [...ends]) if (x.held !== undefined && counts(x, e)) endNow(x) }
+/** The click comes first, if one does. */
+const released = (e: Event) => setTimeout(letGo, 0, e)
 let listens = false
 /** `end` is called when a press, a key, a scroll, another window size, a hidden page or a change of reduced motion comes before the motion is over, save for
  *  what `goesOn` says. A press on a control holds `moves` still, and `end` comes with its click. The contract: `end` is called once at most, and what this
@@ -51,8 +52,8 @@ export function endsEarly(end: () => void, goesOn: (e: Event) => boolean = () =>
     for (const type of ['pointerdown', 'click', 'keydown', 'scroll', 'resize', 'visibilitychange']) addEventListener(type, early, { capture: true, passive: true })
     for (const type of ['pointerup', 'pointercancel', 'contextmenu']) addEventListener(type, released, true)
     // Another window took the release: no click comes. `blur` only of the window, as a press takes the focus from what had it.
-    addEventListener('blur', () => letGo())
-    addEventListener('pointermove', (e) => { if (!e.buttons && e.pointerType !== 'touch') letGo(e.pointerId) }, { capture: true, passive: true })
+    addEventListener('blur', letGo)
+    addEventListener('pointermove', (e) => { if (!e.buttons && e.pointerType !== 'touch') letGo(e) }, { capture: true, passive: true })
     matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', early)
   }
   const x: Early = { end, goesOn, moves }
