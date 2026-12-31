@@ -1770,6 +1770,7 @@ function takePlace(at: number) {
     shownAt &&= { ...shownAt, list }
     return
   }
+  leaveHeld() // the scroll event may be still to come
   const read = heldRead() ?? placeRead()
   const tall: Record<string, number> = {}
   review?.files.forEach((f, i) => {
@@ -1784,7 +1785,6 @@ const keepScroll = () => (takePlace(Date.now()), savePrefs())
 let lineLate = false
 /** A file's height changed: late lines, a card, a fold. */
 export const fileSizes = new ResizeObserver(() => {
-  leaveHeld()
   if (heldRead()) holdZone!(diffEl.scrollTop)
   for (const s of sections.values()) syncScroll(s) // no scroll event comes where nothing scrolls
   if (prefs.scroll) savePrefs()
@@ -1866,17 +1866,20 @@ function putRead(read: Place) {
 let placeHeld: { hold: typeof holdZone; top: number; read?: Place } | undefined
 const heldRead = () => holdZone && holdZone === placeHeld?.hold ? placeHeld.read : undefined
 /** Nothing is left of a place: its file, or all code from its line on (before later code it is only a skipped line). Not told while the file's lines are read. */
-function gone({ file, line, no }: Place) {
+function gone({ file, line, no }: Omit<Place, 'y'>) {
   const f = review?.files.find((f) => f.path === file)
-  if (!f) return !!line || !sections.has(file) // cards can stay without the code
+  if (!f) return !!line || !review || !filesShown(review).some((f) => f.path === file) // cards can stay without the code
   const side = fileStatus(f) === 'deleted' ? 'oldNo' : 'newNo'
   return !!no && !!f.hunks && !f.hunks.some((h) => h.lines.some((l) => (l[side] ?? 0) >= no))
 }
-/** Before the place is kept: ends the hold once something else scrolled the diff (a screen reader sends no input). Once a redraw left nothing
- *  of the line, the first one on screen is held instead: without a scroll, Chrome goes on keeping in place what was there before the hold. */
-function leaveHeld() {
+/** Ends the hold once something else scrolled the diff (a screen reader sends no input): before a place is kept and before a redraw, which scrolls
+ *  it too. `redrawn`: after one, the first line on screen is held in place of one that is gone. Without a scroll, Chrome would go on keeping in
+ *  place what was there before the hold. */
+function leaveHeld(redrawn = false) {
   if (!holdZone || holdZone !== placeHeld?.hold) return
-  if (!placeHeld.read || !gone(placeHeld.read)) return diffEl.scrollTop === placeHeld.top ? undefined : cancelAnswerJump()
+  if (!redrawn) return void (diffEl.clientHeight && diffEl.scrollTop !== placeHeld.top && cancelAnswerJump()) // hidden with the tab, it reads 0
+  if (!placeHeld.read || !gone(placeHeld.read)) return
+  savePrefs() // nothing may scroll or change size
   const spot = diffEl.scrollTop > 0 && topSpot()
   if (!spot) return cancelAnswerJump()
   const { s, line } = spot, no = s.sides.newNos[line - 1]
@@ -2039,6 +2042,7 @@ function keepTopFile(r: Review) {
     // On screen, as the line of unsent texts may have moved the diff itself. A head stuck to the diff's top stays stuck, also when that line goes.
     const want = head - from < 1 ? head - from : Math.max(head - edge(), 0)
     holdPlace(() => {
+      if (gone({ file: path })) return cancelAnswerJump() // its section goes last, under the new files
       if (x.section.offsetHeight + want <= 0) return // the file would end above the screen: nothing of it is left to hold
       const now = x.head.getBoundingClientRect().top - edge()
       const top = Math.max(0, diffEl.scrollTop + now - want)
@@ -2760,6 +2764,7 @@ function renderReview() {
   walkEl.setAttribute('aria-label', t('aria.walk'))
   const list = listState()
   document.body.classList.toggle('list-collapsed', list.collapsed)
+  leaveHeld()
   const from = same ? readFrom() : undefined
   showHeader(r, list.collapsed)
   const hint = list.auto
@@ -2802,6 +2807,7 @@ function renderReview() {
     drawAway()
     layoutWalk() // the line takes room from the walkthrough's code too
   }
+  leaveHeld(true)
   updateQuestionFeedback()
   showBar()
   // Behind a modal dialog nothing takes the focus (Tab) or the pointer.

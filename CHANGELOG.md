@@ -9,6 +9,7 @@
 - Fixed the question box opening out of view when you press `?` after scrolling down a long finding card. The first `1`, `2`, `3` or `Enter` there now asks, instead of only bringing the box back.
 - Fixed the tooltip that opens as you press Tab closing by itself when the review was drawn again under a mouse that didn’t move.
 - Fixed the diff moving away from the code you were reading when you come back to a review and its GitHub comments arrive late. The code now stays where you left it, unless you scroll, press a key or click first.
+- Fixed the diff jumping to its end when the file you had just folded left the review.
 
 ## 0.18.2
 

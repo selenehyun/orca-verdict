@@ -369,15 +369,15 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, what }) {
     // back to. The code on screen then stays when they come back. The place is held after a return, or since another file folded.
     const stored = () => ev(`(() => { const mem = JSON.parse(sessionStorage.getItem('mem')); return mem[Object.keys(mem).find((x) => x.startsWith('view:'))].scroll.read })()`)
     /** The line that was read is not the stored one any more, 3 seconds later at most. */
-    const dropped = async (about) => {
+    const dropped = async (about, last = 1) => {
       let kept
-      for (let i = 0; i < 60 && (kept = await stored())?.file === 'src/cart.ts' && kept.no > 1; i++) await sleep(50)
-      if (kept?.file === 'src/cart.ts' && kept.no > 1) wrong.push(`${about}, but kept: ${JSON.stringify(kept)}`)
+      for (let i = 0; i < 60 && (kept = await stored())?.file === 'src/cart.ts' && kept.no > last; i++) await sleep(50)
+      if (kept?.file === 'src/cart.ts' && kept.no > last) wrong.push(`${about}, but kept: ${JSON.stringify(kept)}`)
     }
     const was = JSON.parse(await ev('window.__text')), cart = was.files.find((x) => x.path === 'src/cart.ts')
     const shorter = { ...cart, hunks: [{ ...cart.hunks[0], header: '@@ -1 +1 @@', lines: cart.hunks[0].lines.filter((x) => x.type === 'ctx').slice(0, 1) }] }
     const long = { path: 'src/long.ts', status: 'added', hunks: [{ header: '@@ -0,0 +1,200 @@', lines: Array.from({ length: 200 }, (_, i) => ({ type: 'add', newNo: i + 1, text: `export const long${i + 1} = ${i + 1}` })) }] }
-    const text = (files, notes = []) => JSON.stringify({ ...was, files, notes, findings: files.map((x) => ({ ...was.findings[0], id: x.path, file: x.path, line: 1, endLine: 1 })) })
+    const text = (files, notes = []) => JSON.stringify({ ...was, files, notes, findings: files.map((x) => { const line = x.hunks[0].lines.find((l) => l.newNo).newNo; return { ...was.findings[0], id: x.path, file: x.path, line, endLine: line } }) })
     const write = async (...review) => {
       await ev(`window.__replace(${JSON.stringify(text(...review))})`)
       await wait(`!!${file(long.path)}`)
@@ -408,6 +408,56 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, what }) {
     const [next, nextY] = await seen(long.path)
     await ev(`${diff}.dispatchEvent(new Event('scroll'))`)
     same(await lineAt(next), nextY, `drawn at its place: ${next}`)
+    await ev("sessionStorage.removeItem('review-document')")
+    await open()
+    await come()
+    // Orca hides the tab for a moment before the comments come: the diff has no size and no scroll meanwhile.
+    await to(871)
+    const [shown, shownY] = await seen()
+    await back()
+    for (const display of ['none', '']) await ev(`document.documentElement.style.display = '${display}'; new Promise((done) => setTimeout(done, 300))`)
+    await come()
+    same(await lineAt(shown), shownY, `after the tab was hidden: ${shown}`)
+    // Only the number of the line goes, and every height stays: nothing scrolls or changes size.
+    const later = { ...cart, hunks: [{ header: '@@ -101,16 +101,14 @@', lines: cart.hunks[0].lines.map((x) => ({ ...x, ...(x.oldNo ? { oldNo: x.oldNo + 100 } : {}), ...(x.newNo ? { newNo: x.newNo + 100 } : {}) })) }] }
+    await ev(`sessionStorage.setItem('review-document', ${JSON.stringify(text([later, long]))})`)
+    await open()
+    await to(560) // the last case ended at 620: no new place would be stored
+    await to(620)
+    assert.ok((await stored()).no > 100, 'a line of the later hunk is read')
+    await back()
+    await write([cart, long])
+    await dropped('the number is gone', 14)
+    // The file goes as something scrolls the diff without input, just after or just before: the hold ends all the same.
+    for (const order of [['go', 'scroll'], ['scroll', 'go']]) {
+      await ev(`sessionStorage.setItem('review-document', ${JSON.stringify(text([cart, long]))})`)
+      await open()
+      await to(620)
+      await back()
+      await ev(`(() => { const go = () => window.__replace(${JSON.stringify(text([long]))}), scroll = () => { ${diff}.scrollTop -= 100 }; ${order.map((x) => `${x}()`).join('; ')} })()`)
+      await still()
+      if (await ev(`${diff}.style.overflowAnchor`) === 'none') wrong.push(`still held after ${order.join(', then ')}`)
+    }
+    // The file goes while only its head is held, since it folded or after a return: the diff does not follow it below the new one.
+    for (const how of ['fold', 'return']) {
+      const mem = await ev("sessionStorage.getItem('mem')")
+      await open()
+      await to(30)
+      await fold(cart.path)
+      await still()
+      await sleep(500)
+      if (how === 'return') await back()
+      await write([long])
+      const top = await ev(`${diff}.scrollTop`)
+      if (top > 100) wrong.push(`the file went with its head held after a ${how}: scrolled to ${top}`)
+      await ev(`sessionStorage.setItem('mem', ${JSON.stringify(mem)})`)
+    }
+    // Saved before the scroll event comes, as when the frame goes at once: the new place, not the held line.
+    await open()
+    await to(620)
+    await back()
+    const left = await ev(`(() => { let read; orca.document.setViewState = (x) => { read = x.scroll.read }; ${diff}.scrollTop = 1500; dispatchEvent(new Event('pagehide')); return read })()`)
+    if (left && left.file !== long.path) wrong.push(`left at once after a scroll, but kept: ${JSON.stringify(left)}`)
     await ev("sessionStorage.removeItem('review-document')")
     await open()
     await come()
