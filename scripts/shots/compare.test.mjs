@@ -218,6 +218,16 @@ test("the page's timers and frames come in the order of its own clock, which onl
   for (const end = page.performance.now() + 1700; page.performance.now() < end;);
 })
 
+test('frames at the end of a wait do not depend on floating-point rounding', async () => {
+  for (const ms of [100 - 1e-8, 100 + 1e-8]) {
+    const { page } = await recorded()
+    const drawn = [], next = (at) => { drawn.push(Math.round(at)); page.requestAnimationFrame(next) }
+    page.requestAnimationFrame(next)
+    await page.__trace.pass(ms)
+    assert.deepEqual(drawn, [17, 33, 50, 67, 83, 100])
+  }
+})
+
 test('the page clock waits for a late message before the next virtual frame', async () => {
   class MessageChannel {
     port1 = { addEventListener: (_, fn) => { this.heard = fn } }
