@@ -33,7 +33,8 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
     const at = b.getBoundingClientRect(), host = b.closest('.host').getBoundingClientRect()
     return [b.textContent, at.left >= host.left && at.right <= host.right && at.height >= 24 && !b.closest('[aria-hidden="true"]')]
   })`)
-  const code = (path) => ev(`[...document.querySelectorAll('section.file')].find((x) => x.ariaLabel === '${path}').querySelector('.host').innerText.replaceAll('\\u00a0', ' ')`)
+  const codeAt = (file) => `${file}.querySelector('.host').innerText.replaceAll('\\u00a0', ' ')`
+  const code = (path) => ev(codeAt(`document.querySelector('section.file[aria-label="${path}"]')`))
   const box = (sel) => ev(`(() => { const b = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return { x: b.left + Math.min(40, b.width / 2), y: b.top + b.height / 2, top: b.top } })()`)
   const call = '[data-anchor="form.src/send.ts:8"]', body = '[data-anchor="form.src/send.ts:28"]', twin = '[data-anchor="form.src/send.ts:46"]'
 
@@ -423,11 +424,14 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
   await flip('off')
   assert.equal(await ev(low), still, 'the code below stood still')
   assert.equal(await ev(`document.querySelectorAll('.form-row').length`), 0)
-  await ev(`[...document.querySelectorAll('section.file')].find((x) => x.ariaLabel === 'src/labels.ts').scrollIntoView({ behavior: 'instant' })`)
-  // Monaco draws only the lines near the viewport. Wait for the top of the new code to be drawn after scrolling.
-  await wait(`[...document.querySelectorAll('section.file[aria-label="src/labels.ts"] .editor.modified .view-lines > .view-line')]
-    .some(line => line.textContent.replaceAll('\u00a0', ' ').trim() === 'export const labels = {')`)
-  assert.match(await code('src/labels.ts'), /paid: "Paid"/)
+  // Monaco draws the lines near the viewport in the next frame: read after that one is painted.
+  assert.match(await ev(`(async () => {
+    const { port1, port2 } = new MessageChannel()
+    const file = document.querySelector('section.file[aria-label="src/labels.ts"]')
+    file.scrollIntoView({ behavior: 'instant' })
+    await new Promise((done) => { port1.onmessage = done; requestAnimationFrame(() => port2.postMessage(0)) })
+    return ${codeAt('file')}
+  })()`), /paid: "Paid"/)
   await flip('lines')
   assert.equal((await rows('src/labels.ts')).length, 1)
   // The other look: the first line of the code, on each side in Split, as it stands in the text, with its colours.
