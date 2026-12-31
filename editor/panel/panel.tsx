@@ -8,6 +8,7 @@ import { createRef, type CSSProperties, Fragment, type PointerEvent as Press, ty
 import { type countsOf, type Finding, type Review, levelOf } from '../../src/format'
 import { inPopup } from '../../src/cursor/geometry'
 import { t, text as textOf } from '../../src/i18n'
+import { endGlide, fills, glide, glideOn, slideLine } from '../appear'
 import { FoldArrow } from '../icons'
 import { store } from '../pending'
 import { bulkIds, cleanFiles, groupTargets, latestAgentAnswer, listTitle, panelModel, panelTurns, rowAt, stepRow, undecidedAfter, TURN_GLYPH, type Group, type PanelModel, type SevSection, type Turn } from '../../src/panel-model'
@@ -76,7 +77,7 @@ html.dark .panel .row .m .badge.waiting { color: #a78bfa; }
 .cov:hover { background: var(--ctl-hover); }
 .cov .tx { font-size: 12px; color: var(--focus); font-variant-numeric: tabular-nums; white-space: nowrap; line-height: 18px; }
 .cov .covbar { flex: 1; height: 4px; min-width: 24px; border-radius: 2px; background: var(--orca-muted); overflow: hidden; display: block; }
-.cov .covbar i { display: block; height: 100%; background: var(--add); }
+.cov .covbar i { display: block; height: 100%; transform-origin: 0 0; background: var(--add); }
 .resize { position: absolute; right: -3px; top: 0; bottom: 0; width: 6px; cursor: col-resize; z-index: 3; }
 /* On the panel's own edge, which is its line at rest. A border: high contrast drops backgrounds. */
 .resize::after { content: ''; position: absolute; inset: 0 auto 0 3px; border-left: 1px solid transparent; }
@@ -96,7 +97,7 @@ html.dark .panel .row .m .badge.waiting { color: #a78bfa; }
 .tab::before { content: attr(data-count-space); visibility: hidden; }
 .tab:hover { color: var(--orca-foreground); }
 .tab[aria-selected="true"] { color: var(--orca-foreground); }
-.tab[aria-selected="true"]::after { content: ''; position: absolute; inset: auto 0 -4px; border-bottom: 2px solid; }
+.tab[aria-selected="true"]::after { content: ''; position: absolute; inset: auto 0 -4px; border-bottom: 2px solid; transform-origin: 0 0; }
 .files .dir { font-family: var(--orca-font-mono); }
 .frow { display: flex; align-items: center; gap: 4px; margin: 0 6px; padding: 0 6px 0 5px; border-radius: var(--btn-radius); }
 .panel .frow:hover:not(.cur) { background: var(--ctl-hover); }
@@ -188,6 +189,19 @@ const openFolds: Record<string, boolean | undefined> = {}
 
 let at: HTMLElement
 let made = 0
+let slide: ReturnType<typeof glide>
+/** The rows of the next draw come from where they are now: for one that folds, never for one that only moves the current row. `by`: what was pressed. */
+export const moveRows = (by: string) => { slide = list.current ? glide(list.current, ROWS, rowName, by) : undefined }
+/** Runs now: a draw in the middle of it goes on from there. */
+let lining: Animation | undefined
+const ROWS = '.row, .sub, .frow, .dir, .sec, .fold, .bulk, .done-line, .changed-behavior-head, .review-order-disclosure, .review-order-group > p, .conv-item'
+const rowName = (el: HTMLElement) => {
+  if (el.matches('.review-order-disclosure')) return `order:${el.parentElement!.dataset.orderGroup}`
+  // A folder and a reason stand for the first file under them: two may read the same.
+  const next = el.matches('.dir, p') ? el.nextElementSibling : undefined
+  const first = next?.matches('.frow') ? next : next?.querySelector('.frow')
+  return el.dataset.anchor ?? el.dataset.id ?? (el.matches('.changed-behavior-head') ? `behavior:${el.role}` : undefined) ?? (first ? `${el.className}:${(first as HTMLElement).dataset.anchor}` : undefined)
+}
 const panel = createRef<HTMLElement>()
 const head = createRef<HTMLDivElement>()
 const list = createRef<HTMLDivElement>()
@@ -241,11 +255,18 @@ function after(id: string | undefined): Finding[] {
 
 /** Only the rows follow a skill chip's filter; counts and coverage stay the review's. */
 function paint(r: Review, handoff = r.handoff) {
+  const tab = host!.tab()
+  // Before anything is drawn: the conversation draws its own entries.
+  let go = slide
+  slide = undefined
+  if (shownTab !== tab || document.body.classList.contains('list-collapsed')) endGlide()
+  else go ??= glideOn()
+  const line = shownTab && (shownTab !== tab || lining?.playState === 'running') ? slideLine(() => head.current?.querySelector<HTMLElement>('.tab[aria-selected="true"]') ?? null) : undefined
+  const fill = fills(() => at.querySelector<HTMLElement>('.covbar i'))
   const rows = host!.filtered(r)
   const turn = panelTurns(r, handoff)
   const m = panelModel(r, turn)
   const talk = host!.conversation?.()
-  const tab = host!.tab()
   const files = host!.files()
   // Each list keeps its own place while another one shows.
   if (shownTab && shownTab !== tab && list.current) scrolls[shownTab] = list.current.scrollTop
@@ -305,9 +326,14 @@ function paint(r: Review, handoff = r.handoff) {
     shownTab = undefined
     return
   }
+  const place = go?.(), lined = line?.()
+  lining = lined?.line
   settle()
   if (tab !== 'conversation' || shownTab !== tab) list.current!.scrollTop = scroll
   shownTab = tab
+  fill()
+  place?.()
+  lined?.from()
 }
 
 /** The panel's own elements stay: the list keeps its scroll and the handle its drag. What is in them is new at each draw (the key). */
@@ -440,7 +466,7 @@ function Row({ f, cur, group, turn }: { f: Finding; cur: string | undefined; gro
   return (
     <>
       <button type="button" className={`row${g ? ' dup' : ''}${f.decision ? ' mute' : ''}`} style={sev(levelFor(f).tone)} aria-current={isCur} data-now-row={isCur ? `card:${cur}` : undefined} aria-expanded={g ? open : undefined} aria-description={g ? levelFor(f).label : `${levelFor(f).label}, ${f.file}`} data-anchor={g ? `group.${g.lead.id}` : `row.${f.id}`} onClick={() => {
-        if (g && isCur) toggleGroup(g.key)
+        if (g && isCur) toggleGroup(g)
         host!.focus(f.id)
       }}>
         <span className="g" aria-hidden="true">{TURN_GLYPH[turn(f)]}</span>
@@ -463,7 +489,8 @@ function Row({ f, cur, group, turn }: { f: Finding; cur: string | undefined; gro
     </>
   )
 }
-function toggleGroup(key: string) {
+function toggleGroup({ key, lead }: Group) {
+  moveRows(`[data-anchor=${JSON.stringify(`group.${lead.id}`)}]`)
   openGroups.has(key) ? openGroups.delete(key) : openGroups.add(key)
 }
 
@@ -513,6 +540,7 @@ function Fold({ id, label, n, desc }: { id: string; label: string; n: number; de
     <div className={`fold${open ? ' open' : ''}`} data-anchor={`fold.${id}`}>
       <button type="button" className="fold-toggle" aria-expanded={open} onClick={() => {
         openFolds[id] = !open
+        moveRows(`[data-anchor="fold.${id}"]`)
         host?.render()
       }}><FoldArrow /><span className="n">{`${label} ${n}`}</span><span className="d">{desc}</span></button>
     </div>
@@ -624,7 +652,7 @@ document.addEventListener(
       const m = cur ? drawn() : undefined
       const g = m && m.first.concat(m.batch).flatMap((s) => s.groups).find((x) => x.members.length > 1 && x.members.some((f) => f.id === cur))
       if (!g) return
-      if (!e.repeat) (toggleGroup(g.key), host.render())
+      if (!e.repeat) (toggleGroup(g), host.render())
     } else if (e.key === 'Escape' && t.closest('.card')) t.blur()
     // Only from nowhere (the page), the start card's end or read-only code before the card: Tab on any other control goes on to the next one, and
     // from code after the card (a later file, the walkthrough) it would go round for ever.

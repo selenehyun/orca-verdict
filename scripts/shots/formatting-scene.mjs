@@ -213,7 +213,12 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
     for (const lines of frames) assert.deepEqual(lines.filter(([kind, , text]) => kind !== 'context' && contextOnly.has(text)), [],
       'an unchanged line never looks removed or added during a frame')
   }
-  const folded = await ev(painted)
+  // Monaco can replace its deleted zones in a timer before drawing them in the next frame.
+  const readPainted = () => ev(`new Promise((done) => new ResizeObserver((_, seen) => {
+    seen.disconnect()
+    done(${painted})
+  }).observe(document.body))`)
+  const folded = await readPainted()
   const at = await box(call)
   await beforeToggle()
   await click(at.x, at.y)
@@ -229,7 +234,7 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
   await expanded(call, false)
   await checkFrames()
   await wait("!document.querySelector('.rediffing-forms')")
-  assert.deepEqual(await ev(painted), folded, 'the settled kind, number and text match before opening')
+  assert.deepEqual(await readPainted(), folded, 'the settled kind, number and text match before opening')
   assert.equal((await box(call)).top, at.top)
   assert.doesNotMatch(await code("src/send.ts"), /currency: invoice\.currency,/)
   await sleep(300)
@@ -259,7 +264,7 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
 
   // send.ts also deletes "return early", well below the formatting row. Finish opening
   // while the tab has no frames, then load a new commit whose worker never answers.
-  assert.ok((await ev(painted)).some(([kind, , text]) => kind === 'removed' && text === 'return early'))
+  assert.ok((await readPainted()).some(([kind, , text]) => kind === 'removed' && text === 'return early'))
   const file = '.file[aria-label="src/send.ts"]'
   await ev(`(() => {
     const post = Worker.prototype.postMessage

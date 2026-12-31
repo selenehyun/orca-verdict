@@ -50,7 +50,7 @@ import { commitTab, drawTab, wireCommitTab } from './commit-tab'
 import { followHistory, type LeftHistory, reopenHistory, wireHistory } from './line-history'
 import { hideNote } from './line-note'
 import { definitionGuideRect, definitionGuideSpot, requestDefinitionGuide, hideTypeHover, jumpToMoved, seedSharedEnabled, wireSymbols } from './symbols'
-import { appearDialog } from './appear'
+import { appearDialog, endCardMotion, endFold, pressFold, slideFold, takePress } from './appear'
 import { wireTips } from './tip'
 import { orcaCss } from '../vendor/orca-ui/orca-ui.js'
 import { clearBar, clearWorkspaceToasts, dismissToast, showBar, showWorkspaceToast, toast, workspaceToastSlot } from './bar'
@@ -495,7 +495,7 @@ export function glideFar(place: () => number | undefined, mark?: () => void, don
 }
 function markPlace(el: Element) {
   const backgroundColor = 'color-mix(in srgb, var(--focus) 28%, var(--surface))'
-  el.animate([{ backgroundColor }, { backgroundColor }], 3000)
+  el.animate([{ backgroundColor }, { backgroundColor, offset: 0.95 }, {}], 3000)
 }
 export function toggleFocus(say = false) {
   focusMode = !focusMode
@@ -1578,6 +1578,7 @@ function endFixFile(path: string) {
 /** Viewed was pressed: folds the file, or opens it. `queued`: an earlier press is still on its way. */
 function foldViewed(path: string, viewed: boolean, queued: boolean) {
   if (!review) return
+  pressFold(path)
   settleUntil = 0
   if (!queued) beforeViewed.set(path, foldAt(path))
   endFixFile(path)
@@ -1831,6 +1832,7 @@ const keepScroll = () => (takePlace(Date.now()), savePrefs())
 let lineLate: Place | undefined
 /** A file's height changed: late lines, a card, a fold. */
 export const fileSizes = new ResizeObserver(() => {
+  endFold(true)
   putHeld()
   if (prefs.scroll) savePrefs()
 })
@@ -2003,6 +2005,7 @@ function drawLine(from?: ReturnType<typeof readFrom>) {
 }
 /** For what changes the height of something in the diff outside a redraw: the code being read stays where it is on screen. */
 export function keepRead(change: () => void) {
+  endFold()
   keepReadingScroll(() => {
     const from = readFrom(), was = diffEl.scrollTop
     change()
@@ -2063,12 +2066,13 @@ export function roomBelow(top: number) {
 }
 /** Before a redraw that folds or opens files: afterwards the first file on screen is put back where it was, by its head
  *  (which may be stuck to the top) when it is the one that folds. */
-function keepTopFile(r: Review) {
+function keepTopFile(r: Review, pressedFile?: string) {
   const jumps = leaving
   leaving = false
   const files = new Set(filesShown(r).map((f) => f.path)) // the others go with this redraw
   const stay = [...sections].filter(([path]) => files.has(path))
   const turns = stay.filter(([path, s]) => s.section.classList.contains('collapsed') !== fileFolded(r, path)).map(([path]) => path)
+  if (turns.length === 1 && turns[0] === pressedFile && !jumps && !restore) slideFold(sections.get(pressedFile)!, diffEl, () => (updateBehaviorPositions(), cursor?.moved()))
   const back = heldRead() // also without a turn: a scroll cut at the end is only told before the files grow again
   // An opening still settles on the current finding, until that one's file folds.
   if (jumps || restore || !turns.length || (back && !(turns.includes(back.file) && fileFolded(r, back.file))) || (performance.now() < settleUntil && current() && !turns.includes(current()!.file))) return
@@ -2799,8 +2803,13 @@ export function drawBar() {
 function coverPage(on: boolean) {
   for (const el of document.body.children) if (el !== slots.overlay && !el.matches('.question-status')) (el as HTMLElement).inert = on
 }
-export function render() { keepReadingScroll(renderReview) }
-function renderReview() {
+export function render() {
+  endFold()
+  endCardMotion()
+  const pressedFile = takePress()
+  keepReadingScroll(() => renderReview(pressedFile))
+}
+function renderReview(pressedFile?: string) {
   syncScreens()
   drawTab()
   if (!review || !drawn || waitsForText(render)) return
@@ -2856,7 +2865,7 @@ function renderReview() {
   for (const x of slots.overlay.children) if (!shown.includes(x.firstElementChild?.className)) appearDialog(x as HTMLElement)
   // Monaco needs the visible diff width before swapping models or laying out its zones.
   if (!diffEl.hidden) {
-    const settle = keepTopFile(r)
+    const settle = keepTopFile(r, pressedFile)
     renderDiff(r, returningFromWalk, resizeCard, comingBack && (comingBack.tall ?? {}))
     if (comingBack) drawSeen(() => putBack(comingBack))
     const keepRead = drawLine(from)
@@ -3498,9 +3507,11 @@ document.addEventListener('visibilitychange', () => {
 })
 let wasHidden = false
 const diffResize = new ResizeObserver(() => {
+  endFold(true)
   cancelAnimationFrame(resizeFrame)
   resizeFrame = requestAnimationFrame(() => {
     resizeFrame = 0
+    endCardMotion()
     // Orca hid the tab (display:none, 0 wide): keep the last layout, and the place, for when it shows again.
     if (!innerWidth) return void ((wasHidden = true), resumeMoved(), hideTypeHover(), composed(), released())
     const roomy = splitRoom()
