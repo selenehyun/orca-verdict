@@ -252,8 +252,12 @@ export async function scene({ ev, cdp, click, drag, mouse, key, sleep, MOD, OUT,
   writeFileSync(join(OUT, `${kind}-${process.env.W}-${process.env.THEME}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
   if (kind === 'gap') {
     const [x, y] = await hit(card)
+    await ev(`document.querySelector('${card}').addEventListener('wheel', (event) => {
+      window.__featureWheelCanceled = event.defaultPrevented
+    }, { once: true, passive: true })`)
     const [top, ends] = await ev(`[document.querySelector('.diff').scrollTop, window.__featureScrollEnds ?? 0]`)
-    await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY: 40 })
+    const deltaY = 40
+    await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY })
     // The forwarded wheel can scroll synchronously, before the browser dispatches its scroll events.
     before = await wait(`window.__featureScrollEnds > ${ends} && new Promise(done => requestAnimationFrame(() => {
       const top = document.querySelector('.diff').scrollTop
@@ -262,6 +266,8 @@ export async function scene({ ev, cdp, click, drag, mouse, key, sleep, MOD, OUT,
         done(!window.__featureScrolling && place[0] === top && top > ${top} && place)
       })
     }))`)
+    assert.equal(before[0] - top, deltaY, 'one wheel over the card moves the code by its delta')
+    assert.equal(await ev('window.__featureWheelCanceled'), true, 'the forwarded wheel cannot also scroll natively')
   }
   await key('Escape', 'Escape')
   await wait(`!(${any})`)

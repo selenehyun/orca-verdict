@@ -45,15 +45,27 @@ function scroller(at: Element | null, { deltaX: x, deltaY: y }: WheelEvent, end?
 
 const wheeled = new WeakMap<Element, number>()
 /** A turn that reaches the end of the overlay's text stops there; the next turns the code. */
-export function passWheel(e: WheelEvent, overlay: Element) {
+function passWheel(e: WheelEvent, overlay: Element) {
   if (e.ctrlKey) return // zoom
-  if (scroller(e.target as Element, e, overlay) || e.timeStamp - (wheeled.get(overlay) ?? -Infinity) < 150) {
+  const inside = scroller(e.target as Element, e, overlay)
+  if (inside || e.timeStamp - (wheeled.get(overlay) ?? -Infinity) < 150) {
     wheeled.set(overlay, e.timeStamp)
+    if (!inside) e.preventDefault()
     return
   }
+  e.preventDefault()
+  if (!e.defaultPrevented) return
   const under = document.elementsFromPoint(e.clientX, e.clientY).find((x) => !x.closest('.ac, .feature-guide, .workspace-toast-stack'))
   // Monaco takes the event itself; the page's own scrolling follows only the person's.
   if (under?.dispatchEvent(new WheelEvent('wheel', e))) scroller(under, e)?.scrollBy(e.deltaX, e.deltaY)
+}
+
+/** React delegates wheel events passively, so listen on the overlay itself. */
+export function forwardOverlayWheel(el: HTMLElement | null) {
+  if (!el) return
+  const wheel = (e: WheelEvent) => passWheel(e, el)
+  el.addEventListener('wheel', wheel, { passive: false })
+  return () => el.removeEventListener('wheel', wheel)
 }
 
 export class CursorRenderer {
@@ -99,7 +111,7 @@ export class CursorRenderer {
     this.capEl.className = 'ac-cap'
     this.detEl.className = 'ac-det'
     document.body.append(this.el, this.tagEl, this.capEl, this.detEl, this.sizeEl)
-    this.el.addEventListener('wheel', (e) => passWheel(e, this.el), { passive: true })
+    forwardOverlayWheel(this.el)
     // The only per-move work: one distance check against the spring values (no layout read).
     document.addEventListener('mousemove', (e) => this.pointerAt(e.clientX, e.clientY), { passive: true })
     // Gone from the frame: no pointer to step aside for.
