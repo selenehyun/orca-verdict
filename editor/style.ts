@@ -1542,6 +1542,8 @@ html.dark .skill-chip:hover { background: var(--ghost-hover); } html.dark .skill
   :is([aria-current="true"], [aria-current="step"], [aria-pressed="true"], [aria-selected="true"], [aria-checked="true"]:not([role="switch"])) { outline: 2px solid Highlight; outline-offset: -2px; }
   :is([aria-current="true"], [aria-current="step"], [aria-pressed="true"], [aria-selected="true"], [aria-checked="true"]:not([role="switch"])):focus-visible { outline-width: 4px; }
   .dot, .cdot, .agent-dot, .summary-dot, .selection-mark-point, .hot-edge, .gap-edge::after, .host [class*='form-edge'], .moved-bar, .moved-cut, .host .gm::before, .zone-link::before, .zone-link::after, .behavior-side.ranged::before, .panel .row::before, .meter span, .covbar i, .ac-swatches button, [role="switch"] > i { forced-color-adjust: none; }
+  /* The code above the description keeps the theme's colours, the description does not. */
+  .behavior-side.ranged::before { background: linear-gradient(var(--orca-foreground) var(--join, 0px), CanvasText 0); }
   .host .form-row code span { color: inherit; }
 }
 :is(.gh-compose, .gh-thread:not(.gh-lost, .folded, [data-held]), .gh-asked:not(.about-behavior), .conv-item:has(> .gh-thread:not(.gh-lost)), .ask-more) {

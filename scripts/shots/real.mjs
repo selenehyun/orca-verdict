@@ -1,6 +1,7 @@
 import { AI, keepUsed, scene as cursorOff, turnedOff } from './cursor-off-scene.mjs'
 import { answer, hostAnswer, REFUSAL_PREFIX, refusedAnswers, requestBody } from './wire.mjs'
 import { PR_FORM_EXT, REVIEW_EXT } from '../../src/build.mjs'
+import { pixels } from './compare.mjs'
 // Harness only: drives the real editor bundle (real Monaco) in headless Chrome with trusted input
 // (CDP Input.dispatchMouseEvent / dispatchKeyEvent, the same path a person's mouse takes), not synthetic DOM events.
 // node scripts/shots/real.mjs [level] [file] [mode] [scene]   (after scripts/shots/build.sh)
@@ -2591,6 +2592,35 @@ if (process.argv[5] === 'changed-behavior') {
         assert.deepEqual(await covered(), [[[0, 180, 6]], [[60, 160, 0]]])
         await wrap(false)
         assert.deepEqual(await covered(), [[[0, 100, 6]], [[60, 80, 0]]], 'not wrapped, a row each')
+      }
+      // High contrast: the browser colours the description, and the code keeps the theme's. The bar is seen on both.
+      await wrap(true)
+      await ev("document.querySelector('main.diff').scrollTop = 0")
+      const seen = {}
+      for (const palette of ['light', 'dark']) {
+        await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'forced-colors', value: 'active' }, { name: 'prefers-color-scheme', value: palette }] })
+        await sleep(400)
+        /** In each part, a point on the bar in every 5px of its height, and one 2px to its right. */
+        const points = await ev(`(() => {
+          const file = document.querySelector('${file}'), out = { row: [], wrapped: [], join: [], note: [] }, box = (e) => e.getBoundingClientRect()
+          const add = (part, x, width, from, to) => { for (let y = from + 2; y < to; y += 5) out[part].push([x + 1, x + width + 2, y].map(Math.floor)) }
+          for (const e of file.querySelectorAll('.gh-range-edge:not(.gh-range)')) if (getComputedStyle(e).boxShadow !== 'none') add(e.closest('.row-bars') ? 'wrapped' : 'row', box(e).left, 3, box(e).top, box(e).bottom)
+          for (const e of file.querySelectorAll('.behavior-side.ranged')) {
+            const bar = getComputedStyle(e, '::before'), x = box(e).left + parseFloat(bar.left) + parseFloat(bar.marginLeft)
+            add('join', x, 3, box(e).top + parseFloat(bar.top), box(e).top)
+            add('note', x, 3, box(e).top, box(e).bottom)
+          }
+          return out
+        })()`)
+        await shot(`wrap-forced-${palette}-${color}`)
+        const { width, size, data } = pixels(Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
+        const light = (x, y) => [0.2126, 0.7152, 0.0722].reduce((sum, part, i) => { const v = data[(y * width + x) * size + i] / 255; return sum + part * (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4) }, 0.05)
+        seen[palette] = Object.fromEntries(Object.entries(points).filter(([, at]) => at.length).map(([part, at]) => [part, +Math.min(...at.map(([x, beside, y]) => { const [a, b] = [light(x, y), light(beside, y)]; return Math.max(a, b) / Math.min(a, b) })).toFixed(2)]))
+      }
+      console.log(`contrast of the bar, ${color} theme`, JSON.stringify(seen))
+      for (const parts of Object.values(seen)) {
+        assert.deepEqual(Object.keys(parts), split ? ['row', 'join', 'note'] : ['row', 'wrapped', 'note'])
+        assert.ok(Object.values(parts).every((x) => x >= 3), `at least 3:1 in every part: ${JSON.stringify(seen)}`)
       }
       finish()
     }
