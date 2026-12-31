@@ -10850,16 +10850,18 @@ if (process.argv[5] === 'walk-bubble') {
       await ev(`(() => {
         const bubble = document.querySelector('.ac-question')
         const stop = new AbortController()
-        const counts = { first: false, continued: 0, forwarded: 0, continuedForwarded: 0, interrupted: false }
+        const counts = { first: false, continued: 0, forwarded: 0, continuedForwarded: 0, interrupted: false, settled: false }
         let last, end
         window.__wheelCounts = counts
         window.__wheelResult = () => (stop.abort(), counts)
+        bubble.addEventListener('scrollend', () => (counts.settled = bubble.scrollTop + bubble.clientHeight >= bubble.scrollHeight - 1), { signal: stop.signal })
         addEventListener('wheel', event => {
           if (!event.isTrusted) {
             counts.forwarded++
             if (!event.cancelable) counts.continuedForwarded++
             return
           }
+          counts.settled = false
           if (!bubble.contains(event.target)) return
           const at = event.timeStamp
           const atEnd = bubble.scrollTop + bubble.clientHeight >= bubble.scrollHeight - 1
@@ -10877,13 +10879,8 @@ if (process.argv[5] === 'walk-bubble') {
       await cdp('Input.synthesizeScrollGesture', { x, y, yDistance: -(range + (pause ? 500 : 60)), speed: 800, gestureSourceType: 'mouse', preventFling: true })
       // A native retry can take a different number of tries. Let the recorder settle a valid gesture before reading its result.
       if (await ev('__wheelCounts.first && __wheelCounts.continued && !__wheelCounts.interrupted')) {
-        await until(`new Promise(done => {
-          const bubble = document.querySelector('.ac-question')
-          requestAnimationFrame(() => {
-            const at = bubble.scrollTop
-            requestAnimationFrame(() => done(at === bubble.scrollTop && at + bubble.clientHeight >= bubble.scrollHeight - 1))
-          })
-        })`, 'the answer settles at the end of its text')
+        // `scrollTop` is rounded: it says the end while Chrome still draws the text a pixel off, until the gesture's own `scrollend`.
+        await until('__wheelCounts.settled', "Chrome ends the gesture's scroll at the end of the text")
         received = await ev('__wheelResult()')
         break
       }
