@@ -10725,65 +10725,6 @@ if (process.argv[5] === 'walk-bubble') {
   await sleep(900)
 
   const full = await look()
-  const scroll = await ev(`(async () => {
-    const { editor } = await import('/vendor/monaco/monaco.js')
-    const host = document.querySelector('.walk-host')
-    window.__wheelEditor = editor.getEditors().find(ed => host.contains(ed.getDomNode()))
-    return __wheelEditor.getScrollTop()
-  })()`)
-  for (const pause of [0, 250]) {
-    let received
-    for (let attempt = 0; attempt < 3; attempt++) {
-      const { x, y, range } = await ev(`(() => {
-        const bubble = document.querySelector('.ac-question')
-        bubble.scrollTop = 0
-        const r = bubble.getBoundingClientRect()
-        return { x: r.left + r.width / 2, y: r.top + r.height / 2, range: bubble.scrollHeight - bubble.clientHeight }
-      })()`)
-      await ev(`(() => {
-        const bubble = document.querySelector('.ac-question')
-        const stop = new AbortController()
-        const counts = { first: false, continued: 0, forwarded: 0, continuedForwarded: 0, interrupted: false }
-        let last, end
-        window.__wheelResult = () => (stop.abort(), counts)
-        addEventListener('wheel', event => {
-          if (!event.isTrusted) {
-            counts.forwarded++
-            if (!event.cancelable) counts.continuedForwarded++
-            return
-          }
-          if (!bubble.contains(event.target)) return
-          const at = event.timeStamp
-          counts.first ||= bubble.scrollTop === 0
-          if (bubble.scrollTop + bubble.clientHeight >= bubble.scrollHeight - 1) {
-            end ??= at
-            // Let the browser keep its gesture latched to the text while making a pause in what the card receives.
-            if (at - end < ${pause}) { event.stopImmediatePropagation(); return }
-            counts.interrupted ||= !${pause} && at - last >= 150
-            if (!event.cancelable) counts.continued++
-          }
-          last = at
-        }, { capture: true, passive: true, signal: stop.signal })
-      })()`)
-      await cdp('Input.synthesizeScrollGesture', { x, y, yDistance: -(range + (pause ? 500 : 60)), speed: 800, gestureSourceType: 'mouse', preventFling: true })
-      received = await ev('__wheelResult()')
-      if (received.first && received.continued && !received.interrupted) break
-      await ev(`__wheelEditor.setScrollTop(${scroll})`)
-    }
-    assert.ok(received.first && received.continued && !received.interrupted, `one gesture reached the text and continued past its end: ${JSON.stringify(received)}`)
-    console.log('walk-bubble wheel gesture', pause, JSON.stringify(received))
-    if (pause) {
-      assert.ok(received.continuedForwarded > 0, 'a pause lets the rest of the same wheel gesture reach the code')
-      await until(`__wheelEditor.getScrollTop() > ${scroll}`, 'the continued gesture moves the code')
-    } else {
-      assert.equal(received.forwarded, 0, 'the same gesture without a pause stays at the end of the text')
-      assert.equal(await ev('__wheelEditor.getScrollTop()'), scroll, 'the uninterrupted gesture leaves the code still')
-    }
-  }
-  await ev(`(__wheelEditor.setScrollTop(${scroll}), document.querySelector('.ac-question').scrollTop = 0)`)
-  await until(`Math.round(Math.max(...Array.from(document.querySelectorAll('.walk-host .walk-line'), line => line.getBoundingClientRect().bottom))) === ${full.lines[1]}`,
-    'the walkthrough returns to its starting place after the wheel check')
-
   // The step fills the pane: the bubble has no room beside it, but the wheel over it gets the code out from under it.
   assert.ok(full.pane[1] - full.lines[1] < 96, `the step fills the pane: ${JSON.stringify(full)}`)
   await wheel(100)
@@ -10871,6 +10812,71 @@ if (process.argv[5] === 'walk-bubble') {
   await mouse('mouseReleased', line[2], line[1], 1, 0)
   assert.ok((await ev('getSelection().toString()')).startsWith('재시도'), 'its text can be selected')
   await ev('getSelection().removeAllRanges()')
+  await ev(`(async () => {
+    const { editor } = await import('/vendor/monaco/monaco.js')
+    const host = document.querySelector('.walk-host')
+    window.__wheelEditor = editor.getEditors().find(ed => host.contains(ed.getDomNode()))
+  })()`)
+  for (const pause of [0, 250]) {
+    let received, scroll
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if (await ev("__wheelEditor.getScrollTop() + __wheelEditor.getLayoutInfo().height >= __wheelEditor.getScrollHeight() - 1")) {
+        await ev("__wheelEditor.setScrollTop(__wheelEditor.getScrollTop() - 300)")
+        await until(`new Promise(done => requestAnimationFrame(() => {
+          const at = __wheelEditor.getScrollTop()
+          requestAnimationFrame(() => done(at === __wheelEditor.getScrollTop() && !__wheelEditor.hasPendingScrollAnimation()))
+        }))`, "the walkthrough settles after scrolling back")
+      }
+      const { point, range, at } = await ev(`(() => {
+        const bubble = document.querySelector('.ac-question')
+        bubble.scrollTop = 0
+        const r = bubble.getBoundingClientRect()
+        const point = [0.5, 0.75, 0.25].flatMap(y => [0.5, 0.75, 0.25].map(x => [r.left + x * r.width, r.top + y * r.height]))
+          .find(([x, y]) => bubble.contains(document.elementFromPoint(x, y)))
+        return { point, range: bubble.scrollHeight - bubble.clientHeight, at: __wheelEditor.getScrollTop() }
+      })()`)
+      assert.ok(range > 0 && point, "the answer overflows and can receive the wheel")
+      const [x, y] = point
+      scroll = at
+      await ev(`(() => {
+        const bubble = document.querySelector('.ac-question')
+        const stop = new AbortController()
+        const counts = { first: false, continued: 0, forwarded: 0, continuedForwarded: 0, interrupted: false }
+        let last, end
+        window.__wheelResult = () => (stop.abort(), counts)
+        addEventListener('wheel', event => {
+          if (!event.isTrusted) {
+            counts.forwarded++
+            if (!event.cancelable) counts.continuedForwarded++
+            return
+          }
+          if (!bubble.contains(event.target)) return
+          const at = event.timeStamp
+          counts.first ||= bubble.scrollTop === 0
+          if (bubble.scrollTop + bubble.clientHeight >= bubble.scrollHeight - 1) {
+            end ??= at
+            // Let the browser keep its gesture latched to the text while making a pause in what the card receives.
+            if (at - end < ${pause}) { event.stopImmediatePropagation(); return }
+            counts.interrupted ||= !${pause} && at - last >= 150
+            if (!event.cancelable) counts.continued++
+          }
+          last = at
+        }, { capture: true, passive: true, signal: stop.signal })
+      })()`)
+      await cdp('Input.synthesizeScrollGesture', { x, y, yDistance: -(range + (pause ? 500 : 60)), speed: 800, gestureSourceType: 'mouse', preventFling: true })
+      received = await ev('__wheelResult()')
+      if (received.first && received.continued && !received.interrupted) break
+    }
+    assert.ok(received.first && received.continued && !received.interrupted, `one gesture reached the text and continued past its end: ${JSON.stringify(received)}`)
+    console.log('walk-bubble wheel gesture', pause, JSON.stringify(received))
+    if (pause) {
+      assert.ok(received.continuedForwarded > 0, 'a pause lets the rest of the same wheel gesture reach the code')
+      await until(`__wheelEditor.getScrollTop() > ${scroll}`, 'the continued gesture moves the code')
+    } else {
+      assert.equal(received.forwarded, 0, 'the same gesture without a pause stays at the end of the text')
+      assert.equal(await ev('__wheelEditor.getScrollTop()'), scroll, 'the uninterrupted gesture leaves the code still')
+    }
+  }
   await press('.ac-question-close')
   await until(`!(${open})`, 'its close button works')
   assert.ok(!logs.some((l) => l.startsWith('EXC')), logs.join('\n'))
