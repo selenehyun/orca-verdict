@@ -13358,7 +13358,16 @@ if (process.argv[5] === 'gh') {
     // The same words below other lines are not its line: only its file, as the entry says.
     const fileOnly = (id) => ev(`document.querySelector('${item(id)} .gh-th-head').textContent.includes('파일만 열어요')`)
     assert.deepEqual([await fileOnly('apart-0'), await fileOnly('apart-1')], [false, true])
-    assert.deepEqual([await marks(place('apart-0')), await marks(place('apart-1'))], [true, false], 'only a certain line is lit up')
+    assert.equal(await marks(place('apart-0')), true, 'a certain line is lit up')
+    const { checkMotion } = await import('./review-motion.mjs')
+    await checkMotion(ev, '.diff .shown-line', 'opacity', 1, 0, 0.975)
+    await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
+    assert.deepEqual(await ev(`(() => {
+      const mark = document.querySelector('.diff .shown-line')
+      return [mark.getAnimations().length, getComputedStyle(mark).opacity]
+    })()`), [0, '1'])
+    await cdp('Emulation.setEmulatedMedia', { features: [] })
+    assert.equal(await marks(place('apart-1')), false, 'an uncertain line is not lit up')
     await settled()
     await shot(`conversation-file-only-${tag}`)
 
@@ -15159,6 +15168,25 @@ if (process.argv[5] === 'gh') {
     for (const index of [2, 4]) assert.equal(menu.traces[index][1][4], true, 'Space and Enter open on the first choice')
     for (const index of [1, 3, 5]) assert.deepEqual(menu.traces[index][1].slice(0, 2), ['설명 2개', false])
     assert.equal(await ev(`!!document.querySelector('${picker}')`), false)
+    if (!process.env.TRACE) {
+      const { checkMotion } = await import('./review-motion.mjs')
+      await cdp('Animation.setPlaybackRate', { playbackRate: 0 })
+      try {
+        await press(stack)
+        await checkMotion(ev, picker, 'opacity', 0.65, 1)
+      } finally {
+        await cdp('Animation.setPlaybackRate', { playbackRate: 1 })
+      }
+      await key('Escape', 'Escape')
+      await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
+      try {
+        await press(stack)
+        assert.deepEqual(await ev(`[document.querySelector('${picker}').getAnimations().length, getComputedStyle(document.querySelector('${picker}')).opacity]`), [0, '1'])
+        await key('Escape', 'Escape')
+      } finally {
+        await cdp('Emulation.setEmulatedMedia', { features: [] })
+      }
+    }
     if (!process.env.TRACE) {
       const agentWrite = (step) => ev(`(() => {
         const r = JSON.parse(window.__text)
@@ -20409,8 +20437,22 @@ if (process.argv[5] === 'gh') {
     await press(tab('files'))
     assert.equal(await folded(), 0, 'the file tab keeps manual opens over the limit')
     await shot('file-fold-all-open')
+    const { checkMotion } = await import('./review-motion.mjs')
+    await cdp('Animation.setPlaybackRate', { playbackRate: 0 })
+    try {
+      await press(toggle)
+      assert.equal(await folded(), 61)
+      await checkMotion(ev, toggle + ' .fold-arrow', 'rotate', 90, 0)
+    } finally {
+      await cdp('Animation.setPlaybackRate', { playbackRate: 1 })
+    }
+    await press(toggle)
+    assert.equal(await folded(), 0)
+    await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
     await press(toggle)
     assert.equal(await folded(), 61)
+    assert.equal(await ev(`${find(toggle + ' .fold-arrow')}.getAnimations().length`), 0)
+    await cdp('Emulation.setEmulatedMedia', { features: [] })
     assert.equal(await reason(1), 'manual', 'the manual reason takes priority over Viewed')
     assert.equal(await ev(`${find(viewed)}.checked`), true)
     await wait(`Object.values(JSON.parse(sessionStorage.getItem('mem') ?? '{}')).some((v) =>

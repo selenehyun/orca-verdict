@@ -225,10 +225,22 @@ export async function scene({ ev, cdp, key, sleep, OUT }) {
   }
   await wait(`!!document.querySelector('${fileRow}')`)
   await pressGlide(fileRow)
-  assert.ok(await ev(`document.querySelector('.file[aria-label="src/widget-01.tsx"] .file-head').getAnimations().length > 0`))
+  const fileHead = '.file[aria-label="src/widget-01.tsx"] .file-head'
+  assert.equal(await ev(`(() => {
+    const head = document.querySelector('${fileHead}'), mark = head.getAnimations()[0]
+    if (!mark) return false
+    const read = () => getComputedStyle(head).backgroundColor
+    mark.pause()
+    const colors = [0, 0.975, 1].map(fraction => {
+      mark.currentTime = mark.effect.getTiming().duration * fraction
+      return read()
+    })
+    mark.currentTime = 0
+    mark.play()
+    return new Set(colors).size === 3
+  })()`), true, 'the title highlight has a colour between its hold and its end')
   await shot('file-landed')
 
-  const fileHead = '.file[aria-label="src/widget-01.tsx"] .file-head'
   const farFile = '[data-anchor="file.src/widget-24.tsx"] .fname'
   const fileTop = await top()
   await start(fileTop + 160)
