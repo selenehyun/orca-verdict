@@ -381,7 +381,9 @@ export function walkStep(delta: number) {
   if (!f) return
   const n = walkStops(f, walk!.track).length
   if (walk!.at + delta >= n) return closeWalk(true)
-  walk = { ...walk!, at: Math.max(0, walk!.at + delta) }
+  const at = Math.max(0, walk!.at + delta)
+  if (at !== walk!.at) getSelection()?.removeAllRanges()
+  walk = { ...walk!, at }
   render()
 }
 

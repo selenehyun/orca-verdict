@@ -6655,6 +6655,120 @@ if (process.argv[5] === 'drag-explain') {
   assert.deepEqual(failures, [])
   process.exit(0)
 }
+if (process.argv[5] === 'step-title-selection') {
+  const assert = (await import('node:assert/strict')).default
+  const wait = async (expression) => {
+    for (let i = 0; i < 100; i++) {
+      const value = await ev(expression)
+      if (value) return value
+      await sleep(50)
+    }
+  }
+  await key('e', 'KeyE')
+  assert.ok(await wait("document.querySelector('.walk-note > p')?.checkVisibility()"), 'Walkthrough note is visible')
+  const rowPoints = (selector) => ev(`(() => {
+    const text = document.querySelector(${JSON.stringify(selector)})
+    const range = document.createRange()
+    range.selectNodeContents(text)
+    const row = [...range.getClientRects()].find(r => r.width && r.height >= 12)
+    const y = row.top + row.height / 2
+    return [[row.left, y], [row.right - 1, y]]
+  })()`)
+  const points = await rowPoints('.narration [data-anchor="walk.claim"]')
+  assert.ok(points, 'Walkthrough title has a selectable first row')
+  const calls = "window.__log.filter(e => e.plan === 'select').map(e => [e.sel.where, e.sel.how, e.sel.text, !!e.selectionId])"
+  const card = "document.querySelector('.ac-selection:not(.ac-question)')"
+  const visible = `${card}?.checkVisibility({ visibilityProperty: true })`
+  const answer = `${visible} && ${card}.querySelector('[role=status][aria-busy=false]')?.textContent.startsWith('수량을 0 이상으로')`
+  if (process.argv[6] === 'across') {
+    const note = '.walk-note > p'
+    const notePosition = `(() => {
+      const p = document.querySelector('${note}'), range = document.createRange()
+      range.selectNodeContents(p)
+      const row = range.getClientRects()[0]
+      const view = document.querySelector('.walk-host').getBoundingClientRect()
+      const y = row.top + row.height / 2
+      return {
+        ready: row.bottom + 24 < view.bottom && p.contains(document.elementFromPoint(row.right - 1, y)),
+        delta: y - (view.top + view.bottom - 24) / 2,
+      }
+    })()`
+    const { ready, delta } = await ev(notePosition)
+    if (!ready) {
+      await ev(`(async () => {
+        const { editor } = await import('/vendor/monaco/monaco.js')
+        const ed = editor.getEditors().find(e => e.getDomNode()?.closest('.walk-host'))
+        ed.setScrollTop(ed.getScrollTop() + ${delta})
+      })()`)
+      assert.ok(await wait(`${notePosition}.ready`), 'Scrolling brings the note into the code viewport')
+    }
+    const [, end] = await rowPoints(note)
+    await drag(points[0], end)
+    assert.ok(await ev(`getSelection().anchorNode?.parentElement?.closest('[data-anchor="walk.claim"]') &&
+      getSelection().focusNode?.parentElement?.closest('${note}')`), 'The drag starts in the title and ends in the note')
+    assert.ok(await wait(`${calls}.length === 1`), 'One explanation request for the cross-header selection')
+    assert.ok(await wait(answer), 'Dragging from the title to the note shows the explanation')
+    console.log('PASS step-title-selection across')
+    process.exit(0)
+  }
+  await drag(...points)
+  const answered = await wait(answer)
+  if (process.argv[6] === 'advance') {
+    assert.ok(answered, 'The initial title explanation is visible')
+    await key('Escape', 'Escape')
+    assert.ok(await ev(`!(${visible}) && !getSelection().isCollapsed`), 'Escape closes the card with the title still selected')
+    const next = '[data-anchor="walk.next"]'
+    const [x, y] = await ev(`(() => {
+      const r = document.querySelector('${next}').getBoundingClientRect()
+      return [r.x + r.width / 2, r.y + r.height / 2]
+    })()`)
+    await click(x, y)
+    assert.ok(await wait("document.querySelector('.narration .where').textContent.includes('2/6')"), 'Clicking Next advances the walkthrough')
+    assert.equal(await wait(`${visible} || ${calls}.length > 1`), undefined, 'Next does not reopen or re-request the dismissed explanation')
+    console.log('PASS step-title-selection advance')
+    process.exit(0)
+  }
+  if (answered) assert.ok(await wait(`${card}.parentElement.getBoundingClientRect().height >= ${card}.offsetHeight`), 'The card has finished opening')
+  const { data } = await cdp('Page.captureScreenshot')
+  writeFileSync(join(OUT, 'step-title-selection.png'), Buffer.from(data, 'base64'))
+  const selection = await ev("getSelection().toString().trim()")
+  assert.match(selection, /^POST를 재시도하면/)
+  assert.deepEqual(await ev(calls), [['step', 'drag', selection, true]], 'One explanation request for the selected title')
+  assert.ok(answered, 'The explanation for the dragged title is visible')
+  assert.ok(await ev(`(() => {
+    const title = getSelection().getRangeAt(0).getBoundingClientRect()
+    const box = ${card}.parentElement.getBoundingClientRect()
+    return box.left >= 0 && box.right <= innerWidth + 1 && box.top >= title.bottom && box.top - title.bottom <= 6 &&
+      box.left <= (title.left + title.right) / 2 && box.right >= (title.left + title.right) / 2
+  })()`), 'The card opens beside the selected row inside the screen')
+  const ask = `${card}.querySelector('.ac-selection-actions button')`
+  await ev(`${ask}.focus()`)
+  assert.equal(await ev(`document.activeElement === ${ask}`), true)
+  await key('Tab', 'Tab')
+  assert.ok(await wait(`document.activeElement !== ${ask} && ${visible}`), 'Tab leaves the card control without closing the card')
+  await key('Escape', 'Escape')
+  assert.ok(await wait(`!(${visible}) && document.querySelector('.walk').checkVisibility()`), 'Escape closes the card and keeps the walkthrough open')
+  await ev(`(() => {
+    const plan = window.__handlers['director.plan']
+    window.__handlers['director.plan'] = async (args) => {
+      const result = await plan(args)
+      if (args.selectionId && result.cues[0]) result.cues[0].text = (result.cues[0].text + ' ').repeat(50)
+      return result
+    }
+  })()`)
+  await drag(...points)
+  assert.ok(await wait(`${visible} && ${card}.scrollHeight > ${card}.clientHeight`), 'The longer answer overflows the card')
+  const [x, y] = await ev(`(() => {
+    const r = ${card}.getBoundingClientRect()
+    return [r.x + r.width / 2, r.y + 20]
+  })()`)
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY: 70 })
+  assert.ok(await wait(`${card}.scrollTop > 0 && ${visible}`), 'The card scrolls without closing')
+  await click(10, 10)
+  assert.ok(await wait(`!(${visible}) && document.querySelector('.walk').checkVisibility()`), 'Clicking outside closes only the card')
+  console.log('PASS step-title-selection', process.env.W ?? 1400)
+  process.exit(0)
+}
 if (process.argv[5] === 'step-selection') {
   if (process.env.ANSWER_BOX) {
     await ev(`(() => {
