@@ -151,7 +151,6 @@ export async function scene({ ev, cdp, key, sleep, OUT }) {
 
   await click('[data-anchor="header.list"]')
   await wait("document.body.classList.contains('list-collapsed')")
-  const waiting = { ...open, explain: { steps: [], requests: [{ kind: 'question', id: 'ask-discount', text: 'Can it go below zero?', at: new Date().toISOString(), agent: true }] } }
   const handoff = { at: '2026-12-18T09:00:00Z', path: 'live', agent: 'claude', terminalId: 'fixture', workspace: 'fixture', key: 'v6;', send: 'fixture-send' }
   const resend = { handoff, status: 'submitted', ...cost({ costUsd: 0 }) }
   await replace([open, accepted], resend)
@@ -172,6 +171,8 @@ export async function scene({ ev, cdp, key, sleep, OUT }) {
   const footerAt = await boxes('.bar .send')
   const headerAt = await boxes('.top button')
   const waitingText = `document.querySelector('${number}')?.innerText.includes(${JSON.stringify(waiter)})`
+  const at = await ev('new Date().toISOString()')
+  const waiting = { ...open, explain: { steps: [], requests: [{ kind: 'question', id: 'ask-discount', text: 'Can it go below zero?', at, agent: true }] } }
   await replace([waiting, accepted], resend)
   await wait(waitingText)
   assert.equal(await label(number), waiter)
@@ -183,7 +184,8 @@ export async function scene({ ev, cdp, key, sleep, OUT }) {
   assert.deepEqual(await boxes('.bar .send'), footerAt)
   await shot('resend-320')
 
-  const answered = { ...waiting, explain: { ...waiting.explain, requests: waiting.explain.requests.map((q) => ({ ...q, answeredAt: new Date().toISOString() })) } }
+  const answeredAt = await ev('new Date().toISOString()')
+  const answered = { ...waiting, explain: { ...waiting.explain, requests: waiting.explain.requests.map((q) => ({ ...q, answeredAt })) } }
   await replace([answered, accepted], resend)
   await wait(`!document.querySelector('${number} .waiting')`)
   assert.equal(await shownCount('decided'), decidedOne)
