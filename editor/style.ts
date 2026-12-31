@@ -519,6 +519,8 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 .file-view .seg { min-height: 24px; font-weight: 500; }
 .file-preview { min-width: 0; min-height: 64px; border: 1px solid var(--line); border-radius: var(--orca-radius); }
 .preview-status { margin: 16px; color: var(--orca-muted-foreground); }
+.file-preview.preview-waiting { position: sticky; top: var(--preview-stick); z-index: 2; height: 0; min-height: 0; border: 0; pointer-events: none; }
+.preview-waiting > .preview-status { position: absolute; inset: 0 auto auto 0; margin: 0; padding: 4px 8px; background: var(--orca-background); }
 .md-preview { padding: clamp(12px, 4vw, 36px); font: 13px/1.6 var(--orca-font-sans); overflow-wrap: anywhere; }
 .md-preview :is(h1, h2, h3, h4, h5, h6) { margin: 20px 0 12px; line-height: 1.25; scroll-margin-top: 72px; }
 .md-preview h1 { font-size: 24px; } /* style-ok: a rendered document title has the scale of GitHub's Markdown headings. */

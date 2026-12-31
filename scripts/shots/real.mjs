@@ -6027,6 +6027,10 @@ if (process.argv[5] === 'finish-dialog') {
   assert.ok(!logs.some(l => l.startsWith('EXC')), logs.join('\n'))
   process.exit(0)
 }
+if (process.argv[5] === 'card-motion') {
+  await (await import('./card-motion-scene.mjs')).scene({ ev, cdp, click, key, sleep, OUT }, process.argv[6] === 'thread')
+  process.exit(0)
+}
 const threadWidth = process.argv[5] === 'finding-thread-width'
 const cardHeight = process.argv[5] === 'finding-height'
 if (process.argv[5] === 'finding-range' || threadWidth || cardHeight) {

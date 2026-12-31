@@ -50,7 +50,7 @@ import { commitTab, drawTab, wireCommitTab } from './commit-tab'
 import { followHistory, type LeftHistory, reopenHistory, wireHistory } from './line-history'
 import { hideNote } from './line-note'
 import { definitionGuideRect, definitionGuideSpot, requestDefinitionGuide, hideTypeHover, jumpToMoved, seedSharedEnabled, wireSymbols } from './symbols'
-import { appearDialog, endFold, pressFold, slideFold, takePress } from './appear'
+import { appearDialog, endCardMotion, endFold, pressFold, slideFold, takePress } from './appear'
 import { wireTips } from './tip'
 import { orcaCss } from '../vendor/orca-ui/orca-ui.js'
 import { clearBar, clearWorkspaceToasts, dismissToast, showBar, showWorkspaceToast, toast, workspaceToastSlot } from './bar'
@@ -2805,6 +2805,7 @@ function coverPage(on: boolean) {
 }
 export function render() {
   endFold()
+  endCardMotion()
   const pressedFile = takePress()
   keepReadingScroll(() => renderReview(pressedFile))
 }
@@ -3510,6 +3511,7 @@ const diffResize = new ResizeObserver(() => {
   cancelAnimationFrame(resizeFrame)
   resizeFrame = requestAnimationFrame(() => {
     resizeFrame = 0
+    endCardMotion()
     // Orca hid the tab (display:none, 0 wide): keep the last layout, and the place, for when it shows again.
     if (!innerWidth) return void ((wasHidden = true), resumeMoved(), hideTypeHover(), composed(), released())
     const roomy = splitRoom()
