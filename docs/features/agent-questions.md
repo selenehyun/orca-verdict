@@ -18,6 +18,12 @@ You can ask for an edit in a PR question card and approve it there once the agen
 
 See [inline questions and answers](../reference.md#묻기-answered-on-the-spot) and [agent setup and availability](../reference.md#agent-clis).
 
+## Read changed behavior
+
+<img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.19.0/changed-behavior.gif" alt="Pressing Changed behavior at the end of a line opens a Before and an After line under it, with a bar beside the code they are about." width="720">
+
+To check how a PR changes behavior, read up to three agent suggestions in **Findings** or move through them with `J` and `K`. Press **Changed behavior** at the end of a line or in the thin row below it to open what changed as lines of the diff; the code above stays in place. If a row would move code you are reading, it waits until you scroll away. A file's **Changed behavior** count opens its first suggestion, even when the file is folded. Press it again to close a single note or cycle through several. An open suggestion shows **− Before** under the old code and **+ After** under the new code, or one under the other in Unified. A behavior that starts or stops has one line. A bar at the left marks the code the suggestion is about, and shows faintly when you point at **Changed behavior**. Without a bar, the agent gave no lines that fit the diff. Point at the line, or go to it with the keyboard, and press **Ask** at its right end to ask about the change. The descriptions stay in the question card under the same line, across both columns in split view. **Changed behavior** is on by default, uses your Claude login and tokens for each PR, and can miss important changes. Turn it off in Settings → Plugins → Verdict.
+
 ## Other help in a review
 
 <picture>
@@ -26,7 +32,5 @@ See [inline questions and answers](../reference.md#묻기-answered-on-the-spot) 
 </picture>
 
 The **agent cursor** can suggest where to start and summarize the diff. Select code to get a saved explanation. See [cursor controls](../reference.md#the-agent-cursor). **Cursor features…** in View settings shows each thing it does with a short animation and [a switch to turn it off](../reference.md#six-switches). All are on by default. It also shows how often each came up in the last 30 days and what you did with it. It keeps only these [counts and times](../reference.md#usage-record) on this computer until you turn that off.
-
-To check how a PR changes behavior, read up to three agent suggestions in **Findings** or move through them with `J` and `K`. Press **Changed behavior** at the end of a line or in the thin row below it to open what changed as lines of the diff; the code above stays in place. If a row would move code you are reading, it waits until you scroll away. A file's **Changed behavior** count opens its first suggestion, even when the file is folded. Press it again to close a single note or cycle through several. An open suggestion shows **− Before** under the old code and **+ After** under the new code, or one under the other in Unified. A behavior that starts or stops has one line. A bar at the left marks the code the suggestion is about, and shows faintly when you point at **Changed behavior**. Without a bar, the agent gave no lines that fit the diff. Point at the line, or go to it with the keyboard, and press **Ask** at its right end to ask about the change. The descriptions stay in the question card under the same line, across both columns in split view. **Changed behavior** is on by default, uses your Claude login and tokens for each PR, and can miss important changes. Turn it off in Settings → Plugins → Verdict.
 
 With **Agent for the plugin's own calls** set to **Auto**, a signed-in Codex CLI can explain a selection or finding and run a check when Claude reaches its usage limit. The answer shows which agent took over and when the limit resets, if known. A specific agent choice turns off automatic switching. Selections start with Claude in every mode.

@@ -495,7 +495,7 @@ export function glideFar(place: () => number | undefined, mark?: () => void, don
 }
 function markPlace(el: Element) {
   const backgroundColor = 'color-mix(in srgb, var(--focus) 28%, var(--surface))'
-  el.animate([{ backgroundColor }, { backgroundColor }], 3000)
+  el.animate([{ backgroundColor }, { backgroundColor, offset: 0.95 }, {}], 3000)
 }
 export function toggleFocus(say = false) {
   focusMode = !focusMode
@@ -2072,7 +2072,7 @@ function keepTopFile(r: Review, pressedFile?: string) {
   const files = new Set(filesShown(r).map((f) => f.path)) // the others go with this redraw
   const stay = [...sections].filter(([path]) => files.has(path))
   const turns = stay.filter(([path, s]) => s.section.classList.contains('collapsed') !== fileFolded(r, path)).map(([path]) => path)
-  if (turns.length === 1 && turns[0] === pressedFile && !jumps && !restore) slideFold(sections.get(pressedFile)!)
+  if (turns.length === 1 && turns[0] === pressedFile && !jumps && !restore) slideFold(sections.get(pressedFile)!, diffEl, () => (updateBehaviorPositions(), cursor?.moved()))
   const back = heldRead() // also without a turn: a scroll cut at the end is only told before the files grow again
   // An opening still settles on the current finding, until that one's file folds.
   if (jumps || restore || !turns.length || (back && !(turns.includes(back.file) && fileFolded(r, back.file))) || (performance.now() < settleUntil && current() && !turns.includes(current()!.file))) return

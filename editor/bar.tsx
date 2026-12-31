@@ -4,7 +4,7 @@ import { Button, Input, Popover, PopoverContent, PopoverTrigger, ShortcutKeyComb
 import { useLayoutEffect, useRef, useState, type PointerEvent } from '../vendor/react/react.js'
 import { breakdown, usd } from '../src/cost'
 import { modEnter, keyLabel } from '../src/cursor/geometry'
-import { passWheel } from './cursor/renderer'
+import { forwardOverlayWheel } from './cursor/renderer'
 import { finishSummary, progress } from '../src/decisions'
 import { type Action, keyOf, t } from '../src/i18n'
 import { again, blocked, handoffBusy, nextUncheckedFile, sendLabel } from './cards'
@@ -191,6 +191,7 @@ const toastText = (text: Notice['text']) => typeof text === 'string' ? text : te
 
 function ToastStack({ shown }: { shown: Notice[] }) {
   const ref = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => forwardOverlayWheel(ref.current), [])
   // Measure the natural content, never the box whose height is in flight.
   useLayoutEffect(() => {
     const stack = ref.current!
@@ -212,7 +213,7 @@ function ToastStack({ shown }: { shown: Notice[] }) {
     return () => resize.disconnect()
   }, [shown])
   const stay = (e: PointerEvent) => e.preventDefault()
-  return <div ref={ref} className="workspace-toast-stack" onWheel={(e) => passWheel(e.nativeEvent, e.currentTarget)}
+  return <div ref={ref} className="workspace-toast-stack"
     onMouseEnter={recheckToastTimer} onMouseLeave={recheckToastTimer} onFocus={recheckToastTimer} onBlur={recheckToastTimer}>
     {shown.map(({ id, text, undo, finding }, i) => {
       const action = undo?.available() ? undo : undefined

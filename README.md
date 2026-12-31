@@ -19,15 +19,15 @@ orca plugin install selenehyun/orca-verdict
 
 Approve the install, sign in to `gh`, and pick a pull request from **Verdict** in Orca’s right sidebar.
 
-On your first review, a short guide points out the list, code selection, and where to submit. Press **H** to see it again. Short tips appear when you first encounter features such as moved code or skipped lines. Reopen a tip from **Guides** in [View settings](docs/features/settings.md).
+On your first review, a short guide points out the list, code selection, and where to submit. Press **H** to see it again. Short tips can appear on later days when you encounter features such as moved code or skipped lines. Reopen a tip from **Guides** in [View settings](docs/features/settings.md).
 
 ## Find and start a review
 
 <table width="100%">
   <tr>
     <td width="50%" valign="top">
-      <a href="docs/features/pull-requests.md"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.11.0/sidebar-filters.gif" alt="The Review requested filter changes which pull requests are listed under sample-shop." width="480"></a><br>
-      <a href="docs/features/pull-requests.md">Filter pull requests</a>
+      <a href="docs/features/pull-requests.md"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.19.0/sort-prs.gif" alt="The list changes to Least recently updated, then “Put the newest PRs first” is typed under the filters and saved as the order Newest first." width="480"></a><br>
+      <a href="docs/features/pull-requests.md">Filter and sort pull requests</a>
     </td>
     <td width="50%" valign="top">
       <a href="docs/features/review-order.md"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.18.1/skim.gif" alt="The Files tab opens Safe to skim to show a mock, a Storybook story and a lockfile." width="480"></a><br>
@@ -43,7 +43,7 @@ On your first review, a short guide points out the list, code selection, and whe
 <table width="100%">
   <tr>
     <td width="50%" valign="top">
-      <a href="docs/features/moved-code.md"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.18.0/moved-hide.gif" alt="Moved code is set to Hide in Editor settings: both places get shorter, the edited line stays, and the count in the file’s title shows the lines again." width="480"></a><br>
+      <a href="docs/features/moved-code.md"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.19.0/moved-hide.gif" alt="Moved code is set to Hide in Editor settings: both places get shorter, the edited line stays, and the count in the file’s title shows the lines again." width="480"></a><br>
       <a href="docs/features/moved-code.md">Fold or hide moved code</a>
     </td>
     <td width="50%" valign="top">
@@ -57,7 +57,7 @@ On your first review, a short guide points out the list, code selection, and whe
       <a href="docs/features/skipped-lines.md">Open skipped lines</a>
     </td>
     <td width="50%" valign="top">
-      <a href="docs/features/markdown-preview.md"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.16.0/preview-markdown.gif" alt="The packing guide switches from code to a rendered list with a changed word marked." width="480"></a><br>
+      <a href="docs/features/markdown-preview.md"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.19.0/all-files.gif" alt="Expand all files opens two folded guides, then pressing Preview with Shift held shows both as formatted pages." width="480"></a><br>
       <a href="docs/features/markdown-preview.md">Read rendered Markdown</a>
     </td>
   </tr>
@@ -69,6 +69,16 @@ On your first review, a short guide points out the list, code selection, and whe
     <td width="50%" valign="top">
       <a href="docs/features/images.md"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.18.0/image-changes.gif" alt="A thin new line in a product card is marked green in the after image, and the Highlight switch shows the original colors." width="480"></a><br>
       <a href="docs/features/images.md">Compare before and after images</a>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="docs/features/images.md#go-through-the-images-that-changed"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.19.0/changed-images.gif" alt="The next arrow shows the second changed image in a file. Open wide keeps that image in view, and the next arrow goes to the next file’s changed image." width="480"></a><br>
+      <a href="docs/features/images.md#go-through-the-images-that-changed">Go through the images that changed</a>
+    </td>
+    <td width="50%" valign="top">
+      <a href="docs/features/agent-questions.md#read-changed-behavior"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.19.0/changed-behavior.gif" alt="Pressing Changed behavior at the end of a line opens a Before and an After line under it, with a bar beside the code they are about." width="480"></a><br>
+      <a href="docs/features/agent-questions.md#read-changed-behavior">Read changed behavior</a>
     </td>
   </tr>
 </table>
@@ -138,6 +148,6 @@ On your first review, a short guide points out the list, code selection, and whe
 
 - Node.js on `PATH` for the Verdict MCP server; types, definitions and usages of names, and folding changes that are only formatting, need Node.js 22 or later.
 - The shared type server beta appears in the review’s cursor settings on supported Macs and Linux computers. Turn it on to share one server across reviews. Verdict can download the exact version it names for you, without automatic updates, or you can install it yourself with `npm install -g shared-tsserver`.
-- Optional [agent CLIs](docs/reference.md#agent-clis) for live explanations and checks, and to change the sidebar's filters in words.
+- Optional [agent CLIs](docs/reference.md#agent-clis) for live explanations and checks, and to change the sidebar's filters and orders in words.
 
 [Settings](docs/features/settings.md) · [Commands](docs/features/commands.md) · [MCP tools](docs/features/mcp-tools.md) · [Judge an agent’s review](docs/features/judge-agent-review.md) · [Draft a REVIEW.md](docs/features/review-md.md) · [Help](docs/features/help.md) · [Development](docs/reference.md#develop) · [License](docs/features/license.md)

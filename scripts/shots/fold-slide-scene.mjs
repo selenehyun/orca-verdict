@@ -48,14 +48,12 @@ export async function scene({ ev, cdp, click, key, sleep, OUT }) {
       }
       return true
     })()`)
-  }
-  /** Whether a file is folded at first depends on the size of the page and of the code. */
-  const opened = async (...ns) => {
-    for (const n of ns.toReversed()) if (!await open(n)) { await ev(`${title(n)}.click(); true`); await frame(); await finish() }
-    await wait(ns.map((n) => `${file(n)}.querySelector('.view-line')`).join(' && '))
-    await sleep(300)
-    assert.deepEqual(await Promise.all(ns.map(open)), ns.map(() => true), 'the files are open')
+    // Whether a file is folded at first depends on the size of the page and of the code.
+    for (let n = await ev(`document.querySelectorAll('.diff > .file').length`) - 1; n >= 0; n--) if (!await open(n)) { await ev(`${title(n)}.click(); true`); await frame(); await finish() }
     await ev(`${pane}.scrollTop = 0; true`)
+    await sleep(300)
+    assert.equal(await ev(`[...document.querySelectorAll('.diff > .file .name')].every((x) => x.ariaExpanded === 'true') && !!${file(0)}.querySelector('.view-line')`), true, 'all files are open')
+    await ev('__slides.length = 0; true')
   }
   const failed = []
   const test = async (title, run, sizes) => {
@@ -140,7 +138,6 @@ export async function scene({ ev, cdp, click, key, sleep, OUT }) {
   })
 
   await test('in a small change files slide within the diff, unless hardly any of the way is left', async () => {
-    await opened(0, 1, 2)
     for (const n of [0, 1, 2]) for (const way of ['folds', 'opens']) {
       await ev(`${title(n)}.scrollIntoView({ block: 'nearest', behavior: 'instant' }); true`)
       await sleep(200)
@@ -158,7 +155,6 @@ export async function scene({ ev, cdp, click, key, sleep, OUT }) {
   }, [20, 20, 20])
 
   await test('nothing that stands out of a file below makes the diff longer', async () => {
-    await opened(here, next)
     // A pane of 240px, 90px of code, and below it a file with 6px more in it than its box is high.
     await ev(`(() => { ${pane}.style.height = '240px'; ${file(1)}.insertAdjacentHTML('beforeend', '<div style="height: 0"><div style="height: 6px"></div></div>'); return true })()`)
     await sleep(300)
@@ -218,7 +214,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT }) {
     await press(title(here))
     assert.equal(await ev(`${file(here)}.querySelector('.fold-picture textarea').value`), 'Half a thought', 'its picture shows it')
     assert.deepEqual(await ev(`[...new Set([...${file(here)}.querySelectorAll('.fold-picture, .fold-picture *')].flatMap((x) => x.getAttributeNames()).filter((x) => /^(id|name|data-(?!md-|slot|suggestion|side|align))/.test(x)))]`), [], 'the picture is not found as the box')
-    assert.equal(await ev(`(({ inert, ariaHidden }) => inert && ariaHidden === 'true')(${file(here)}.querySelector('.fold-picture'))`), true)
+    assert.equal(await ev(`[...${file(here)}.querySelector('.fold-picture').children].every((x) => x.inert && x.ariaHidden === 'true')`), true)
     assert.match(await ev(`document.querySelector('#gh-away')?.textContent ?? ''`), /보내지 않은 글 1개/, 'the line of unsent texts names it')
   })
 

@@ -310,6 +310,15 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, mode, name, logs 
         const text = [...document.querySelectorAll('.file[aria-label="${path}"] .view-line')].find((x) => x.textContent.includes('oldWay') && x.checkVisibility()).getBoundingClientRect()
         return { width: right - left, off: Math.abs(b.top - text.top) } })()`)
       assert.ok(row.width > (wide ? 300 : 100) && row.off < 2, `${side}: the dropped line is lit: ${JSON.stringify(row)}`)
+      if (!wide && side === 'new') assert.equal(await ev(`(() => {
+        const text = [...document.querySelectorAll('.file[aria-label="${path}"] .view-line')].find(x => x.textContent.includes('oldWay(saved)') && x.checkVisibility())
+        if (!text) return null
+        const animations = text.getAnimations()
+        for (const a of animations) { a.pause(); a.currentTime = 2990 }
+        const opacity = getComputedStyle(text).opacity
+        for (const a of animations) a.play()
+        return opacity
+      })()`), '1', 'the removed code stays readable when the mark ends')
       await sleep(700)
       await capture(`lit-${side}`)
       if (side === 'new') await wait(`!document.querySelector('.shown-line')`)

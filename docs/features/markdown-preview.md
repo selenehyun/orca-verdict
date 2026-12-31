@@ -1,6 +1,6 @@
 # Markdown preview
 
-<img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.16.0/preview-markdown.gif" alt="The packing guide switches from code to a rendered list with a changed word marked." width="720">
+<img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.19.0/all-files.gif" alt="Expand all files opens two folded guides, then pressing Preview with Shift held shows both as formatted pages." width="720">
 
 Choose **Preview** in a Markdown file's header to read its formatted changes. The preview can mark individual words. Jump to a finding or line comment to return to **Code**.
 
