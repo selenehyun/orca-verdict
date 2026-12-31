@@ -180,6 +180,15 @@ async function recorded(over = {}) {
   return { page, kept, tell, change }
 }
 
+test('the recorder installs a non-blinking caret rule when the page loads', async () => {
+  const { page, tell } = await recorded({ CSSStyleSheet: class { replaceSync(css) { this.css = css } } })
+  const existing = {}
+  page.document.adoptedStyleSheets = [existing]
+  tell('DOMContentLoaded', page.document)
+  assert.equal(page.document.adoptedStyleSheets[0], existing)
+  assert.match(page.document.adoptedStyleSheets[1].css, /^\* \{[^}]*caret-animation: manual !important/)
+})
+
 test('the page notes a deleted draft, a saved setting and an opened page', async () => {
   const { page, kept } = await recorded()
   page.orca = { plugin: {}, storage: { set() {}, delete() {} }, settings: { set() {} }, document: {} }
@@ -216,6 +225,33 @@ test("the page's timers and frames come in the order of its own clock, which onl
   assert.deepEqual(ran, ['early 11', 'frame 17', 'late 60'])
   // A scene that keeps the page busy.
   for (const end = page.performance.now() + 1700; page.performance.now() < end;);
+})
+
+test('frames at the end of a wait do not depend on floating-point rounding', async () => {
+  for (const ms of [100 - 1e-8, 100 + 1e-8]) {
+    const { page } = await recorded()
+    const drawn = [], next = (at) => { drawn.push(Math.round(at)); page.requestAnimationFrame(next) }
+    page.requestAnimationFrame(next)
+    await page.__trace.pass(ms)
+    assert.deepEqual(drawn, [17, 33, 50, 67, 83, 100])
+  }
+})
+
+test('the page clock waits for a late message before the next virtual frame', async () => {
+  class MessageChannel {
+    port1 = { addEventListener: (_, fn) => { this.heard = fn } }
+    port2 = { addEventListener() {}, postMessage: (delay) => {
+      const deliver = () => { this.port1.onmessage(); this.heard?.() }
+      delay ? setTimeout(deliver, delay) : setImmediate(deliver)
+    } }
+  }
+  const { page } = await recorded({ MessageChannel })
+  const channel = new page.MessageChannel(), ran = []
+  channel.port1.onmessage = () => ran.push(['message', page.performance.now()])
+  channel.port2.postMessage(150)
+  page.requestAnimationFrame(() => ran.push(['frame', Math.round(page.performance.now())]))
+  await page.__trace.pass(20)
+  assert.deepEqual(ran, [['message', 0], ['frame', 17]])
 })
 
 test('a text is heard when another takes its place two frames later, at whatever time that is, and not when one frame later', async () => {
@@ -260,9 +296,9 @@ test('a glide passes the same places on a slow machine, and stops where the page
     box.scrollTo({ top: 36, behavior: 'smooth' }) // 0.1 s
     assert.equal(tell('scrollend', box), false)
     await page.__trace.pass(60)
-    assert.deepEqual(heard, [])
+    assert.deepEqual(heard, ['scroll', 'scroll', 'scroll'])
     await page.__trace.pass(100)
-    assert.deepEqual([box.at, heard], [36, ['scrollend']])
+    assert.deepEqual([box.at, heard], [36, ['scroll', 'scroll', 'scroll', 'scroll', 'scroll', 'scroll', 'scrollend']])
     const first = places.splice(0)
     box.scrollTo({ top: 72, behavior: 'smooth' })
     await page.__trace.pass(50)
@@ -273,15 +309,46 @@ test('a glide passes the same places on a slow machine, and stops where the page
       heard.length = 0
       box.scrollTo({ top: 10_005, behavior: 'smooth' }) // 1.5 s, the most
       await page.__trace.pass(1400)
-      assert.deepEqual(heard, [])
+      assert.equal(heard.includes('scrollend'), false)
       await page.__trace.pass(200)
-      assert.deepEqual([box.at, heard], [10_005, ['scrollend']])
+      assert.equal(box.at, 10_005)
+      assert.equal(heard.at(-1), 'scrollend')
     }
     return first
   }
   const quick = await play((fn) => setImmediate(fn), true)
   assert.deepEqual(quick, [0, 4, 23, 31, 34, 36, 36]) // the places Chrome 158 itself shows
   assert.deepEqual(await play((fn) => setTimeout(fn, 20)), quick)
+})
+
+test('a virtual glide delivers its positions and end even if Chrome echoes them late', async () => {
+  class Element {
+    top = 0; scrollLeft = 0
+    get scrollTop() { return this.top }
+    set scrollTop(value) { this.top = Math.round(value) }
+    scrollTo({ top }) { this.top = top }
+    scrollBy() {} scrollIntoView() {}
+    dispatchEvent(e) { seen.push([e.type, Math.round(page.performance.now()), this.top]) }
+  }
+  const { page, tell } = await recorded({ Element })
+  const box = new Element(), seen = []
+  box.scrollTo({ top: 36, behavior: 'smooth' })
+  await page.__trace.pass(117)
+  assert.deepEqual(seen, [['scroll', 17, 4], ['scroll', 33, 23], ['scroll', 50, 31], ['scroll', 67, 34], ['scroll', 83, 36], ['scrollend', 117, 36]])
+  tell('scroll', box)
+  tell('scrollend', box)
+  await page.__trace.pass(20)
+  assert.equal(seen.length, 6)
+  box.scrollTop = 0
+  box.scrollTo({ top: 36 })
+  tell('scroll', box)
+  tell('scrollend', box)
+  await page.__trace.pass(20)
+  assert.deepEqual(seen.slice(6), [['scroll', 137, 36], ['scrollend', 137, 36]])
+  box.scrollTop = 12
+  tell('scroll', box)
+  await page.__trace.pass(20)
+  assert.deepEqual(seen.at(-1), ['scroll', 157, 12])
 })
 
 test('a scroll gets its real frames also when a record takes long', async () => {

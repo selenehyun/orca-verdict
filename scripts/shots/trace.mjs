@@ -30,11 +30,24 @@ function page() {
   // Real frames since the page began a scroll or Chrome told of one: its first word comes some frames after the call.
   let still = 3
   const { set, ...rest } = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollTop')
-  Object.defineProperty(Element.prototype, 'scrollTop', { ...rest, set(v) { still = 0; gliding.delete(this); set.call(this, v) } })
+  Object.defineProperty(Element.prototype, 'scrollTop', { ...rest, set(v) { still = 0; gliding.delete(this); leaves(this); set.call(this, v); leaves(this) } })
   // Chrome glides by the real clock, and a slow machine shows fewer places on the way: a file that only passes was read in some
   // plays. So a glide moves in the frames of the page's clock, as long and as fast as Chrome 158's: measured from 4 to 60,000 px,
   // it takes a sixtieth of a second for each root of a pixel, 1.5 s at most, and goes by cubic-bezier(.4, 0, 0, 1).
   const gliding = new Map()
+  const glideMoves = new Set(), glideEnds = new Set(), glidePlace = new WeakMap()
+  const glideCopy = (el) => {
+    const place = glidePlace.get(el)
+    return place && el.scrollLeft === place[0] && el.scrollTop === place[1]
+  }
+  // Moved by something else, even for a moment: Chrome's next word is not an echo of the glide.
+  const leaves = (el) => { if (!glideCopy(el)) glidePlace.delete(el), glideMoves.delete(el) }
+  const tellGlides = () => {
+    for (const el of glideMoves) el.dispatchEvent(new Event('scroll'))
+    glideMoves.clear()
+    for (const el of glideEnds) if (!gliding.has(el)) el.dispatchEvent(new Event('scrollend'))
+    glideEnds.clear()
+  }
   const boxes = (el) => { const all = []; for (; el; el = el.parentElement) all.push(el); return all }
   const glide = (of, jump) => {
     const from = of.map((el) => [el, el.scrollLeft, el.scrollTop])
@@ -42,18 +55,29 @@ function page() {
     for (const [el, x, y] of from) {
       const left = el.scrollLeft, end = el.scrollTop, begun = clock, ms = Math.min(Math.sqrt(Math.max(Math.abs(left - x), Math.abs(end - y))), 90) / 0.06
       if (!ms) continue
-      const to = (part) => { still = 1; el.scrollLeft = x + (left - x) * part; set.call(el, y + (end - y) * part) }
+      const to = (part, initial = false) => {
+        const before = [el.scrollLeft, el.scrollTop]
+        still = 1
+        el.scrollLeft = x + (left - x) * part
+        set.call(el, y + (end - y) * part)
+        const at = [el.scrollLeft, el.scrollTop]
+        glidePlace.set(el, at)
+        if (!initial && (at[0] !== before[0] || at[1] !== before[1])) {
+          last = clock
+          glideMoves.add(el)
+        }
+      }
       const step = () => {
         if (gliding.get(el) !== step) return
         const part = Math.min(1, (clock - begun) / ms)
-        // Its end is told a frame later: by then Chrome's own word on the last step, or on none when it moved by nothing, is past.
-        requestAnimationFrame(part < 1 ? step : () => { if (gliding.get(el) === step) gliding.delete(el), el.dispatchEvent(new Event('scrollend')) })
+        // Tell its end one virtual frame after its last position.
+        requestAnimationFrame(part < 1 ? step : () => { if (gliding.get(el) === step) gliding.delete(el), glideEnds.add(el) })
         let low = 0, high = 1
         for (let i = 0; i < 30; i++) { const s = (low + high) / 2; 1.2 * s * (1 - s) ** 2 + s ** 3 < part ? low = s : high = s }
         to(part < 1 ? 3 * low ** 2 - 2 * low ** 3 : 1)
       }
       gliding.set(el, step)
-      to(0)
+      to(0, true)
       requestAnimationFrame(step)
     }
   }
@@ -62,8 +86,11 @@ function page() {
     of.prototype[name] = function (...a) {
       still = 0
       const of = name === 'scrollIntoView' ? boxes(this) : name === 'focus' ? [] : [this]
-      for (const el of of) gliding.delete(el)
-      return top && of.length && a[0]?.behavior === 'smooth' ? glide(of, () => call.call(this, { ...a[0], behavior: 'instant' })) : call.apply(this, a)
+      for (const el of of) gliding.delete(el), leaves(el)
+      if (top && of.length && a[0]?.behavior === 'smooth') return glide(of, () => call.call(this, { ...a[0], behavior: 'instant' }))
+      const done = call.apply(this, a)
+      for (const el of of) leaves(el)
+      return done
     }
   }
   const hear = () => { for (const [type, of] of [['scroll', scrolled], ['scrollend', ended]]) for (const el of [...of]) of.delete(el), el.dispatchEvent(new Event(type, { bubbles: el === document })) }
@@ -181,6 +208,18 @@ function page() {
     paint(() => { stop(late); behind = false; r() })
   })
   const channel = new MessageChannel(), FRAME = 1000 / 60
+  // React draws and starts its effects in messages to itself: the page's clock stands until they are there.
+  let messages = 0
+  if (top) globalThis.MessageChannel = class extends MessageChannel {
+    constructor() {
+      super()
+      for (const port of [this.port1, this.port2]) {
+        const post = port.postMessage
+        port.postMessage = (...args) => { post.apply(port, args); messages++ }
+        port.addEventListener('message', () => messages--)
+      }
+    }
+  }
   const task = () => new Promise((r) => { channel.port1.onmessage = r; channel.port2.postMessage(0) })
   // A picture in the page, from what the page has.
   const drawing = () => [...document.querySelectorAll('img:is([src^="data:"], [src^="blob:"]):not([loading=lazy])')].some((img) => !img.complete)
@@ -194,10 +233,18 @@ function page() {
       // Chrome's own answer to the scene must come within 60 s.
       return real() - began < 5000 && (loads > 0 || drawing()) || real() - began < 50_000 && missing().some((it) => !it.late)
     }
+    let messageDeadline
     for (let drew = false, fresh = false, busy = false, shown = -Infinity, heard = -1; ;) {
+      if (messages > 0) {
+        messageDeadline ??= real() + 5000
+        while (messages > 0 && real() < messageDeadline) await frame()
+        if (!messages) messageDeadline = undefined
+      } else messageDeadline = undefined
       const next = [...timers.values()].reduce((a, b) => ((all || !b.long) && b.at < (a?.at ?? Infinity) ? b : a), undefined)
       const paints = frames.size ? Math.max(painted + FRAME, asked + 1) : Infinity, draws = paints < (next?.at ?? Infinity)
-      const at = Math.max(clock, draws ? paints : next?.at ?? Infinity)
+      const due = Math.max(clock, draws ? paints : next?.at ?? Infinity), until = limit()
+      // Repeated frame additions need not round like a scene's wait to the same boundary.
+      const at = Math.abs(due - until) < 1e-6 ? Math.max(clock, until) : due
       if (busy || !fresh && (at >= shown + FRAME || at > limit())) {
         await frame()
         if (!drew) await frame() // a scroll that a timer started shows a frame later
@@ -230,7 +277,7 @@ function page() {
       own = true
       fresh = false
       drew = draws
-      if (draws) { painted = heard = at; hear(); for (const [key, fn] of [...frames]) if (frames.delete(key)) run(fn) }
+      if (draws) { painted = heard = at; hear(); for (const [key, fn] of [...frames]) if (frames.delete(key)) run(fn); tellGlides() }
       else { next.every ? next.at = clock + next.every : timers.delete(next.key); run(next.fn) }
       await task()
       reads = 0
@@ -262,18 +309,18 @@ function page() {
   // Whether Chrome draws between two scrolls, and so tells of one or of two, depends on the machine: the page hears once in a frame of its clock.
   if (top) addEventListener('scroll', (e) => {
     if (!e.isTrusted) return
-    if (gliding.has(e.target)) last = clock
-    else {
-      touch()
-      stirred = real()
-      still = 0
-    }
     e.stopImmediatePropagation()
+    // The virtual frame already announced this position, even if Chrome reports it after the glide ends.
+    if (glideCopy(e.target)) return
+    glidePlace.delete(e.target)
+    touch()
+    stirred = real()
+    still = 0
     scrolled.add(e.target)
   }, true)
   // The end of a scroll that the page has not heard of yet comes after it.
   addEventListener('scrollend', (e) => {
-    if (e.isTrusted && gliding.has(e.target)) return e.stopImmediatePropagation()
+    if (e.isTrusted && (gliding.has(e.target) || glideCopy(e.target))) return e.stopImmediatePropagation()
     if (!e.isTrusted || !scrolled.has(e.target)) return
     e.stopImmediatePropagation()
     ended.add(e.target)
@@ -282,7 +329,7 @@ function page() {
   addEventListener('wheel', (e) => { if (e.isTrusted) for (const el of boxes(e.target)) gliding.delete(el) }, { capture: true, passive: true })
   addEventListener('DOMContentLoaded', () => {
     const style = new CSSStyleSheet()
-    style.replaceSync('* { caret-color: transparent !important } /* the ruler shows only where the caret is */ .monaco-editor :is(.cursors-layer, .decorationsOverviewRuler) { visibility: hidden !important } /* Chrome checks the spelling when it likes */ ::spelling-error { text-decoration: none !important }')
+    style.replaceSync('* { caret-color: transparent !important; caret-animation: manual !important } /* the ruler shows only where the caret is */ .monaco-editor :is(.cursors-layer, .decorationsOverviewRuler) { visibility: hidden !important } /* Chrome checks the spelling when it likes */ ::spelling-error { text-decoration: none !important }')
     document.adoptedStyleSheets = [...document.adoptedStyleSheets, style]
   })
   const body = (value) => (JSON.stringify(value) ?? '').replace(/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/g, '<id>').replace(/("(?:\w*[mM]s|at)":)[\d.]+/g, '$1<time>').replace(/\b1[78]\d{11}(\.\d+)?\b/g, '<time>')
