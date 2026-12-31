@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Verdict toasts name the finding you accepted or dismissed. The stack slides open when you point at it or focus a button, and only the decision you can undo now shows its shortcut.
+- Pull request filter examples type at their intended speed, use shorter wording, and stay still when there is only one example.
 
 - Opening the pull request filter list asks your agent CLI once for examples of requests you can type. Examples already available for the same situation are reused.
 - With automatic agent selection, pull request filter examples and requests you send switch to the other agent if the first reaches its usage limit.

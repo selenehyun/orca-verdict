@@ -36,32 +36,34 @@ function conditionKey(terms: PrTerm[]) {
   ).sort())
 }
 
-export function visibleSuggestions(examples: PrSuggestion[], filters: PrFilter[], orders: Orders, locale: Locale, label?: string, redundant: PrTerm[] = []) {
+export function visibleSuggestions(examples: PrSuggestion[], filters: PrFilter[], orders: Orders, locale: Locale, label?: string, redundant: PrTerm[] = [], drop?: (reason: 'label' | 'width' | 'duplicate' | 'limit' | 'order' | 'unchanged') => void) {
   const known = new Set(filters.map(filter => filter.group + conditionKey(filter.terms)))
   const always = new Set(redundant.map(term => conditionKey([term])))
   const result: string[] = []
   const seen = new Set<string>()
   for (const example of examples) {
-    if (example.sentence.includes('{label}') && (!label || !safeSuggestionLabel.test(label))) continue
+    if (example.sentence.includes('{label}') && (!label || !safeSuggestionLabel.test(label))) { drop?.('label'); continue }
     const sentence = example.sentence.replaceAll('{label}', label ?? '')
-    if (!suggestionFits(sentence, locale) || result.includes(sentence) || filters.length + example.filters.length > MOST_FILTERS) continue
+    if (!suggestionFits(sentence, locale)) { drop?.('width'); continue }
+    if (filters.length + example.filters.length > MOST_FILTERS) { drop?.('limit'); continue }
+    if (result.includes(sentence)) { drop?.('duplicate'); continue }
     const onlyNarrow = example.filters.every(filter => filter.group === 'narrow' &&
       !filter.terms.some(term => ['state', 'closed', 'merged'].includes(term.field)))
     const key = JSON.stringify([example.filters.map(filter => [filter.group, conditionKey(filter.terms)]).sort(), example.order?.sort, example.order?.id, example.order?.id ? example.order.name : undefined])
-    if (seen.has(key)) continue
+    if (seen.has(key)) { drop?.('duplicate'); continue }
     const newFilter = example.filters.some(({ group, terms }) => {
       const bound = terms.map(term => ({ ...term, values: term.values.map(value => value.replaceAll('{label}', label ?? '')) }))
       return !known.has(group + conditionKey(bound)) && (!onlyNarrow || bound.some(term => !always.has(conditionKey([term]))))
     })
     const order = example.order
     const target = order?.id ? orders.made.find(saved => saved.id === order.id) : undefined
-    if (order && (order.id && !target || orderIssue(orders, { ...order, id: order.id ?? '' }))) continue
+    if (order && (order.id && !target || orderIssue(orders, { ...order, id: order.id ?? '' }))) { drop?.('order'); continue }
     const newOrder = order && (target ? target.name !== order.name || target.sort !== order.sort :
       order.sort !== sortOf(orders) && !orders.made.some(saved => saved.sort === order.sort))
     if (newFilter || newOrder) {
       seen.add(key)
       result.push(sentence)
-    }
+    } else drop?.('unchanged')
   }
   return result
 }
