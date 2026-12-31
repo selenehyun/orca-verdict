@@ -1625,6 +1625,14 @@ if (process.argv[5] === 'changed-behavior') {
     tabs: [...document.querySelectorAll('.tabs .tab')].map(e => [e.textContent, e.getAttribute('aria-selected')]),
     code: [...document.querySelectorAll('.editor.modified .view-line')].slice(0, 12).map(e => e.textContent)
   })`)
+  if (scenario === 'line-end-key') {
+    // The returning reviewer has seen the start card. Escape is for the behavior note.
+    await wait('!!window.__text && !!window.orca')
+    await ev(`(() => {
+      const { url, headSha } = JSON.parse(window.__text).github
+      return orca.storage.set('pr-start:' + url + '@' + headSha, 'shown')
+    })()`)
+  }
   await wait("!!document.querySelector('.file-head')")
   const before = await ev("document.querySelector('[data-anchor=\"tab.findings\"]').textContent")
   if (scenario === 'off' || scenario === 'toggle') {
@@ -8673,19 +8681,24 @@ if (process.argv[5] === 'sent-composing') {
           const read = window.__handlers['gh.load']
           window.__handlers['gh.load'] = async (x) => {
             window.__handlers['gh.load'] = read
-            await new Promise((done) => setTimeout(done, 300))
+            await new Promise((done) => (window.__letComposingRead = done))
             for (const t of window.__gh.threads()) for (const c of t.comments) if (${changed} ? c.id === '${own}' : c.id !== '${own}') c.body += ' Changed on GitHub.'
             setTimeout(() => (window.__answered = true), 300)
             return read(x)
           }
           document.querySelector('[data-anchor="btn.ghRefresh"]').click()
         })()`)
-        await sleep(100)
+        await until('!!window.__letComposingRead')
       }
       await compose('ㅎ', '하', '한')
       // Taken only now: a redraw before the composition puts another box in its place, and the button of the old one is at 0,0.
       await ev('window.__box = document.activeElement')
-      if (waits) await until('window.__answered'), await sleep(200), assert.equal(await ev('window.__box === document.activeElement'), true, 'the redraw waits')
+      if (waits) {
+        await ev('window.__letComposingRead()')
+        await until('window.__answered')
+        await sleep(200)
+        assert.equal(await ev('window.__box === document.activeElement'), true, 'the redraw waits')
+      }
       if (['button', 'waited', 'changed'].includes(how)) {
         const send = `[...window.__box.closest('.gh-compose, .gh-foot, .gh-ask, .gh-edit, .gh-submit, .ask-more').querySelectorAll('button')].filter((x) => x.matches('[data-send], .primary')).at(${name === 'findingQuestion' ? 0 : -1})`
         await ev(`${send}.scrollIntoView({ block: 'center' })`)
@@ -8701,8 +8714,14 @@ if (process.argv[5] === 'sent-composing') {
       } else {
         const at = Date.now() / 1000
         const [down, up] = enter(how === 'late' ? 229 : 13, at)
-        // Together: the commit is on its way before the page has handled the key. Then the same press once more, as the key it is.
-        await Promise.all([down(), ...(how === 'late' ? [cdp('Input.insertText', { text: '한' })] : []), up(), ...(how === 'late' ? enter(13, at).map((step) => step()) : [])])
+        // The recorder can hold keydown for a picture while keyup goes through. Keep the IME's events in order and at the same time.
+        const send = async () => {
+          await down()
+          if (how === 'late') await cdp('Input.insertText', { text: '한' })
+          await up()
+          if (how === 'late') for (const step of enter(13, at)) await step()
+        }
+        await (cdp.together?.('send composed text', send) ?? send())
       }
       if (changed) {
         await until(`document.querySelector('[data-anchor="bar.message"]').textContent.includes('다시 눌러')`)
@@ -17909,12 +17928,21 @@ if (process.argv[5] === 'gh') {
   // AVATARS=fail makes the first read fail. Advance the timer without redrawing the review.
   if (scene === 'avatar-retry') {
     const assert = (await import('node:assert/strict')).default
-    assert.equal(await ev("(window.__avatar = document.querySelector('.gh-avatar'))?.querySelector('img')"), null)
+    const avatar = "document.querySelector('.gh-avatar')"
+    for (let i = 0; i < 100 && !await ev(`!!${avatar}`); i++) await sleep(50)
+    assert.equal(await ev(`(window.__avatar = ${avatar})?.querySelector('img')`), null)
+    await shot('avatar-initial')
     await ev(`window.__handlers['gh.avatar'] = async () => ({
       data: 'data:image/svg+xml;base64,' + btoa('<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>')
     })`)
-    await cdp('Emulation.setVirtualTimePolicy', { policy: 'pauseIfNetworkFetchesPending', budget: 61_000 })
-    await sleep(500)
+    // Chrome's virtual time cannot run the recorder's page timers. Advance its clock in waits shorter than the CDP timeout.
+    if (process.env.TRACE) {
+      await sleep(31_000)
+      await sleep(31_000)
+    } else {
+      await cdp('Emulation.setVirtualTimePolicy', { policy: 'pauseIfNetworkFetchesPending', budget: 61_000 })
+      await sleep(500)
+    }
     assert.equal(await ev("window.__avatar.isConnected && window.__avatar.querySelector('img')?.alt"), 'selenehyun')
   }
   if (scene === 'comment') {
@@ -23230,23 +23258,25 @@ if (process.argv[5] === 'tabswitch') {
 // 1. drag over code (real Monaco)
 // A point in the visible code line whose text contains `has`, at the start (or end) of `tok` in it.
 function at(has, tok, end = false, side = 'modified') { return ev(`(() => { for (const l of document.querySelectorAll('.editor.${side} .view-line')) { const t = l.textContent.replace(/\u00a0/g, ' '); if (!t.includes(${JSON.stringify(has)})) continue; const b0 = l.getBoundingClientRect(); if (b0.top < 110 || b0.bottom > innerHeight - 60) continue; const tw = document.createTreeWalker(l, NodeFilter.SHOW_TEXT); for (let n; (n = tw.nextNode());) { const i = n.data.indexOf(${JSON.stringify(tok)}); if (i < 0) continue; const r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + ${tok.length}); const b = r.getBoundingClientRect(); return [${end} ? b.right - 1 : b.left + 1, b.top + b.height / 2] } } return null })()`) }
+// A record between presses can make a preparatory click become a settled selection of its own.
+const gesture = (name, act) => step(name, () => cdp.together?.(name, act) ?? act())
 const d1 = await at("method: 'POST'", 'method'), d2 = await at("method: 'POST'", "'POST'", true)
-await step('drag', () => drag(d1, d2))
+await gesture('drag', () => drag(d1, d2))
 await step('copy', () => key('c', 'KeyC', MOD))
 // 1b. split: a drag on the old side too (the original editor)
 if (mode === 'split') {
   const o1 = await at("const res = await fetch(this.baseUrl + path, {", 'fetch', false, 'original'), o2 = await at("const res = await fetch(this.baseUrl + path, {", 'path', true, 'original')
-  await step('old-drag', () => drag(o1, o2))
+  await gesture('old-drag', () => drag(o1, o2))
 }
 // 2. double-click an identifier
 const w = await at('JSON.stringify(body)', 'stringify')
-await step('double', () => click(w[0] + 10, w[1], 2))
+await gesture('double', () => click(w[0] + 10, w[1], 2))
 await step('click-elsewhere', () => click(900, 184))
 // 3. select text in the card's claim (DOM text, not Monaco)
 await ev(`document.querySelector('article.card .claim').scrollIntoView({ block: 'center' })`)
 await sleep(1500)
 const c = await ev(`(() => { const n = document.querySelector('article.card .claim').firstChild; const r = document.createRange(); r.setStart(n, 0); r.setEnd(n, 12); const b = r.getBoundingClientRect(); return [b.left + 1, b.top + b.height/2, b.right - 1, b.top + b.height/2] })()`)
-await step('card', () => drag([c[0], c[1]], [c[2], c[3]]))
+await gesture('card', () => drag([c[0], c[1]], [c[2], c[3]]))
 await sleep(6000)
 const all = await ev(`(window.__log||[]).filter(e => e.ev === 'instant' || e.ev === 'start' || e.plan === 'select').map(e => e.ms + ' ' + (e.ev === 'instant' ? 'instant:' + e.how + ':' + e.kind + ' cues=' + e.cues : e.ev === 'start' ? 'start:' + e.source + ':' + e.form + ' ' + (e.text||'') : 'plan:' + e.sel?.how))`)
 console.log(JSON.stringify({ level, all, results, logs: logs.filter((l) => !/^\[vite|DevTools/.test(l)).slice(-60) }, null, 1))
