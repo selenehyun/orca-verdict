@@ -6657,20 +6657,63 @@ if (process.argv[5] === 'step-title-selection') {
   }
   await key('e', 'KeyE')
   assert.ok(await wait("document.querySelector('.walk-note > p')?.checkVisibility()"), 'Walkthrough note is visible')
-  const points = await ev(`(() => {
-    const title = document.querySelector('.narration [data-anchor="walk.claim"]')
+  const rowPoints = (selector) => ev(`(() => {
+    const text = document.querySelector(${JSON.stringify(selector)})
     const range = document.createRange()
-    range.selectNodeContents(title)
+    range.selectNodeContents(text)
     const row = [...range.getClientRects()].find(r => r.width && r.height >= 12)
     const y = row.top + row.height / 2
     return [[row.left, y], [row.right - 1, y]]
   })()`)
+  const points = await rowPoints('.narration [data-anchor="walk.claim"]')
   assert.ok(points, 'Walkthrough title has a selectable first row')
-  await drag(...points)
   const calls = "window.__log.filter(e => e.plan === 'select').map(e => [e.sel.where, e.sel.how, e.sel.text, !!e.selectionId])"
   const card = "document.querySelector('.ac-selection:not(.ac-question)')"
   const visible = `${card}?.checkVisibility({ visibilityProperty: true })`
-  const answered = await wait(`${visible} && ${card}.querySelector('[role=status][aria-busy=false]')?.textContent.startsWith('수량을 0 이상으로')`)
+  const answer = `${visible} && ${card}.querySelector('[role=status][aria-busy=false]')?.textContent.startsWith('수량을 0 이상으로')`
+  if (process.argv[6] === 'across') {
+    const note = '.walk-note > p'
+    const noteHit = `(() => {
+      const p = document.querySelector('${note}'), range = document.createRange()
+      range.selectNodeContents(p)
+      const row = range.getClientRects()[0]
+      return row && row.bottom + 24 < document.querySelector('.walk-host').getBoundingClientRect().bottom &&
+        p.contains(document.elementFromPoint(row.right - 1, row.top + row.height / 2))
+    })()`
+    if (!await ev(noteHit)) {
+      const [x, y] = await ev(`(() => {
+        const r = document.querySelector('.walk-host').getBoundingClientRect()
+        return [r.x + r.width / 2, r.y + r.height / 2]
+      })()`)
+      await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY: 120 })
+      assert.ok(await wait(noteHit), 'Scrolling brings the note into the code viewport')
+    }
+    const [, end] = await rowPoints(note)
+    await drag(points[0], end)
+    assert.ok(await ev(`getSelection().anchorNode?.parentElement?.closest('[data-anchor="walk.claim"]') &&
+      getSelection().focusNode?.parentElement?.closest('${note}')`), 'The drag starts in the title and ends in the note')
+    assert.ok(await wait(`${calls}.length === 1`), 'One explanation request for the cross-header selection')
+    assert.ok(await wait(answer), 'Dragging from the title to the note shows the explanation')
+    console.log('PASS step-title-selection across')
+    process.exit(0)
+  }
+  await drag(...points)
+  const answered = await wait(answer)
+  if (process.argv[6] === 'advance') {
+    assert.ok(answered, 'The initial title explanation is visible')
+    await key('Escape', 'Escape')
+    assert.ok(await ev(`!(${visible}) && !getSelection().isCollapsed`), 'Escape closes the card with the title still selected')
+    const next = '[data-anchor="walk.next"]'
+    const [x, y] = await ev(`(() => {
+      const r = document.querySelector('${next}').getBoundingClientRect()
+      return [r.x + r.width / 2, r.y + r.height / 2]
+    })()`)
+    await click(x, y)
+    assert.ok(await wait("document.querySelector('.narration .where').textContent.includes('2/6')"), 'Clicking Next advances the walkthrough')
+    assert.equal(await wait(`${visible} || ${calls}.length > 1`), undefined, 'Next does not reopen or re-request the dismissed explanation')
+    console.log('PASS step-title-selection advance')
+    process.exit(0)
+  }
   if (answered) assert.ok(await wait(`${card}.parentElement.getBoundingClientRect().height >= ${card}.offsetHeight`), 'The card has finished opening')
   const { data } = await cdp('Page.captureScreenshot')
   writeFileSync(join(OUT, 'step-title-selection.png'), Buffer.from(data, 'base64'))

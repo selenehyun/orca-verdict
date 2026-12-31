@@ -485,7 +485,8 @@ export class Signals {
       return
     }
     const range = s!.getRangeAt(0).cloneRange()
-    const titleHeader = at?.closest('[data-anchor="walk.claim"]')?.closest('.walk > .narration')
+    const header = at?.closest('[data-anchor="walk.claim"]')?.closest('.walk > .narration')
+    const titleHeader = header?.contains(range.endContainer) ? header : undefined
     this.rangeAt = () => {
       const rects = [...range.getClientRects()].filter((r) => r.width > 0)
       const first = rects[0], last = rects.at(-1)

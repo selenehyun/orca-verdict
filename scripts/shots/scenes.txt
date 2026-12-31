@@ -287,6 +287,14 @@
 11 ANSWER_BOX=1 node scripts/shots/real.mjs quiet sample-ex unified step-selection
 9 W=1200 node scripts/shots/real.mjs quiet sample-ex unified step-title-selection
 9 W=320 node scripts/shots/real.mjs quiet sample-ex unified step-title-selection
+10 W=1200 EXPLAIN_LINE_HEIGHT=18 node scripts/shots/real.mjs quiet sample-ex unified step-title-selection across
+10 W=1200 EXPLAIN_LINE_HEIGHT=18 node scripts/shots/real.mjs quiet sample-ex unified step-title-selection advance
+10 W=1200 EXPLAIN_LINE_HEIGHT=20 node scripts/shots/real.mjs quiet sample-ex unified step-title-selection across
+10 W=1200 EXPLAIN_LINE_HEIGHT=20 node scripts/shots/real.mjs quiet sample-ex unified step-title-selection advance
+10 W=320 EXPLAIN_LINE_HEIGHT=18 node scripts/shots/real.mjs quiet sample-ex unified step-title-selection across
+10 W=320 EXPLAIN_LINE_HEIGHT=18 node scripts/shots/real.mjs quiet sample-ex unified step-title-selection advance
+10 W=320 EXPLAIN_LINE_HEIGHT=20 node scripts/shots/real.mjs quiet sample-ex unified step-title-selection across
+10 W=320 EXPLAIN_LINE_HEIGHT=20 node scripts/shots/real.mjs quiet sample-ex unified step-title-selection advance
 19 node scripts/shots/real.mjs quiet sample unified drag-explain
 16 GH=remote PERSIST=marks node scripts/shots/real.mjs quiet sandbox-pr1-finding unified gh select-buttons
 40 GH=remote AGENT=working PERSIST=marks node scripts/shots/real.mjs quiet sandbox-pr1-finding unified gh select-buttons one
