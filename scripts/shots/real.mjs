@@ -1109,25 +1109,31 @@ if (process.argv[5] === 'toast-decisions') {
     await k('a')
     await settled(before + ids.length)
     assert.match(await ev(`${button}.closest('.workspace-toast').textContent`), ids.length === 1 ? /수락했어요/ : /3개 수락했어요/)
-    const offscreen = (id) => ev(`(() => {
+    const offscreen = (id) => `(() => {
       const card = document.getElementById(${JSON.stringify('card-' + id)}), view = document.querySelector('.diff').getBoundingClientRect()
       if (!card?.checkVisibility()) return true
       const r = card.getBoundingClientRect()
       return r.bottom <= view.top || r.top >= view.bottom
+    })()`
+    // A wheel ends the next finding's layout hold. A scrollTop write can be taken back by Monaco.
+    const [x, y, deltaY] = await ev(`(() => {
+      const diff = document.querySelector('main.diff'), r = diff.getBoundingClientRect()
+      diff.scrollTo({ top: diff.scrollTop, behavior: 'instant' })
+      return [r.left + 4, r.top + r.height / 2, -diff.scrollHeight]
     })()`)
-    await ev("(() => { const diff = document.querySelector('main.diff'); diff.scrollTop = diff.scrollHeight; return true })()")
-    await sleep(120)
-    if (!await offscreen(first)) {
-      await ev("document.querySelector('main.diff').scrollTop = 0; true")
-      await sleep(120)
-    }
-    assert.ok(await offscreen(first), 'the first decided finding is out of view')
+    await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY })
+    await awaitState(`document.querySelector('main.diff').scrollTop === 0`)
+    await ev('new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))')
+    assert.ok(await ev(offscreen(first)), 'the first decided finding is out of view')
     let remaining = ids
     if (scenario === 'partial') {
+      await ev(`window.__toastReturned = new Promise(done => addEventListener('keydown', () => {
+        requestAnimationFrame(() => requestAnimationFrame(() => done(!${offscreen(first)})))
+      }, { capture: true, once: true })); true`)
       await k('u')
       assert.equal(await count(), before + 3, 'U first shows the finding without undoing it')
-      await awaitState(`${current} === ${JSON.stringify(first)}`)
-      await sleep(350)
+      assert.equal(await ev(current), first)
+      assert.equal(await ev('window.__toastReturned'), true, 'U brings the first decided finding into view')
       await k('u')
       await settled(before + 2)
       remaining = ids.slice(1)
