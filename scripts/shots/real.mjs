@@ -7529,6 +7529,7 @@ if (process.argv[5] === 'decision-autosave') {
   bundle('src/format.ts')
   const { textTag } = await import(join(OUT, 'rd', 'format.mjs'))
   const press = async (selector) => {
+    await until("!document.getAnimations().some((a) => a.id === 'glide')", 'The list still moves') // a press ends the motion, and the row leaves the pointer
     const rect = await ev(`document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect().toJSON()`)
     await click(rect.x + rect.width / 2, rect.y + rect.height / 2)
     await ev('document.activeElement.blur()')
