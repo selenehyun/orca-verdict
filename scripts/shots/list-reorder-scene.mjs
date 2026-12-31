@@ -64,7 +64,8 @@ export async function scene({ ev, cdp, key, sleep }, order) {
       return el.getBoundingClientRect().y !== start
     })()`), true)
     if (!order) {
-      await key('u', 'KeyU')
+      await wait("document.querySelector('.workspace-toast-action button')")
+      await ev("document.querySelector('.workspace-toast-action button').click()")
       await wait(`${row}?.checkVisibility()`)
     }
     await ev(`${moves}.forEach(a => a.finish())`)
@@ -79,7 +80,7 @@ export async function scene({ ev, cdp, key, sleep }, order) {
     await wait("!!document.querySelector('.plist [data-order-group=\"step:-1\"]')")
   } else {
     await ev("document.querySelector('.card [data-anchor=\"btn.accept\"]').click()")
-    await wait(`!${row}`)
+    await wait(`!${row} || ${row}.closest('.section')?.dataset.anchor === 'section.decided'`)
   }
   assert.equal(await ev(`${moves}.length`), 0)
   console.log('PASS list-motion', order ? 'order' : 'decision')
