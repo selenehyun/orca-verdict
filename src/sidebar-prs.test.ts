@@ -184,6 +184,46 @@ async function seed(options: { onScope?: (part: { read: number; keys: string[] }
 
 const answer = (value: unknown) => ({ code: 0, stdout: `HTTP/2.0 200 OK\nContent-Type: application/json\n\n${JSON.stringify(value)}`, stderr: '' })
 
+test('worker replies type a sidebar example even when frame timers only fire once a second', async () => {
+  const projects = [{ key: 'org/app', name: 'App', count: 1, next: null, error: null,
+    rows: [{ number: 1, title: 'Seed PR', author: 'dev' }] }]
+  const ticks: { wait: number; reply: () => void }[] = []
+  const view = await mount(sidebar, { locale: 'en', host: mockHost({ requests: {
+    'prs.account': { ok: true, value: 'dev' },
+    'prs.counts': { ok: false, error: 'not counted' },
+    'prs.read': { ok: true, value: { account: 'dev', current: null, list: { [keys.review]: { at: Date.now(), warning: null, projects } } } },
+    'prs.suggest': [{ sentence: '닫기', filters: [{ group: 'show', terms: [{ field: 'state', values: ['closed'] }] }] }],
+    'prs.hintStep': ({ wait }) => new Promise<true>(resolve => ticks.push({ wait, reply: () => resolve(true) }))
+  } }) })
+  const timeout = globalThis.setTimeout
+  const flush = () => new Promise<void>(resolve => timeout(resolve, 0))
+  const slow = mock.method(globalThis, 'setTimeout', (fn: () => void, ms?: number) =>
+    timeout(fn, ms === 180 || ms === 240 ? 1000 : ms))
+  const input = () => view.findAll({ type: 'Input' }).find(node => node.props.label === 'Write what to add, change or remove')
+  try {
+    const filters = view.findAll({ type: 'IconButton' }).find(node => node.props.label === 'Filters')
+    assert.ok(filters)
+    const opening = view.press(filters)
+    await flush()
+    assert.equal(input()?.props.placeholder, 'What to change?')
+    const first = ticks.shift()
+    assert.equal(first?.wait, 180)
+    first!.reply()
+    await flush()
+    assert.equal(input()?.props.placeholder, '닫')
+    const last = ticks.shift()
+    assert.equal(last?.wait, 180)
+    last!.reply()
+    await opening
+    await view.settled()
+    assert.equal(input()?.props.placeholder, '닫기')
+    assert.equal(ticks.length, 0)
+  } finally {
+    slow.mock.restore()
+    await view.unmount()
+  }
+})
+
 test('groups distinct local repositories, keeps readable rows and pages All by repository cursor', async () => {
   const { worker } = await seed()
   try {

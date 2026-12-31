@@ -242,6 +242,31 @@ test('a checked date order can accompany a filter, and a bad order refuses both'
   }
 })
 
+test('Korean filter examples retain short requests and log the rejected width without its words', async () => {
+  const merge = { ...add, group: 'show', terms: [{ field: 'merged', not: false, values: ['newer 7 days'] }] }
+  const examples = [
+    { sentence: '지난 이틀간 병합된 PR 보기', answer: { changes: [merge], refusal: '' } },
+    { sentence: '최근 7일 병합', answer: { changes: [merge], refusal: '' } },
+    { sentence: '변경 요청만', answer: { changes: [{ ...add, terms: [{ field: 'review', values: ['changes_requested'] }] }], refusal: '' } },
+    { sentence: '검사 실패만', answer: { changes: [{ ...add, terms: [{ field: 'status', values: ['failure'] }] }], refusal: '' } }
+  ]
+  const logs: string[] = []
+  const worker = await mountWorker({ default: orca => askRequests({ ...orca, log: message => logs.push(message) }, {
+    gh: githubCom(async () => { throw new Error('Unexpected GitHub request') }),
+    ask: async () => ({ suggestions: examples })
+  }) })
+  try {
+    const orders = { made: [], selected: 'updated-desc' }
+    const result = await worker.request('prs.suggest', { filters, orders: [], selectedOrder: orders.selected, locale: 'ko',
+      facts: { drafts: true, old: true, bot: true, frequentLabel: true } })
+    assert.deepEqual(visibleSuggestions(result ?? [], filters, orders, 'ko'), ['최근 7일 병합', '변경 요청만', '검사 실패만'])
+    assert.deepEqual(logs.filter(message => message.startsWith('filter examples rejected')), ['filter examples rejected: {"width":1}'])
+    await worker.request('prs.hintRejected', { unchanged: 2 })
+    assert.ok(logs.includes('filter examples hidden: {"unchanged":2}'))
+    assert.ok(examples.every(({ sentence }) => logs.every(message => !message.includes(sentence))))
+  } finally { await worker.deactivate() }
+})
+
 test('a refusal is passed on and changes nothing, also beside changes, and an unusable answer says so', async () => {
   for (const [answer, result] of [
     [{ changes: [add], refusal: ' GitHub cannot search by size. ' }, { ok: true, value: { refusal: 'GitHub cannot search by size.' } }],

@@ -245,6 +245,8 @@ Return five short suggestions of different kinds, with a sentence and its matchi
 Mix supported kinds: recently merged or closed PRs, review state, failed checks, PRs I opened, dates, and sorting.
 The facts describe loaded rows only. A merged or closed filter may add PRs the person has not loaded.
 Do not repeat saved filters or orders or suggest changing a setting to its current value.
+Check the terms in the person's saved filters, even the ones that are off. Choose five different operations, one per sentence, avoiding filters and sorts already available there. With no drafts, suggest a different condition; if drafts are already excluded, do not suggest excluding them again.
+Write compact labels, omitting filler such as “show me”, “save this”, or “pull requests” when the meaning is clear. Aim below the stated width budget, especially in Korean, Japanese and Chinese.
 Only use {label} for the local exact label; put it in both the sentence and the label term.
 Suggest adding filters and adding or editing orders only. Use @me or accounts from the saved filters. Do not guess labels or accounts.
 Return fewer examples if necessary.
@@ -257,7 +259,7 @@ const SUGGEST_ANSWER = {
   } } }
 }
 
-function validateSuggestions(raw: unknown, filters: PrFilter[], orders: ReturnType<typeof savedOrders>, lang: ReturnType<typeof resolveLocale>) {
+function validateSuggestions(raw: unknown, filters: PrFilter[], orders: ReturnType<typeof savedOrders>, lang: ReturnType<typeof resolveLocale>, drop: (reason: string) => void) {
   const suggestions = (raw as { suggestions?: unknown } | null)?.suggestions
   if (!Array.isArray(suggestions)) throw new Error(coded('prs.askUnusable'))
   const terms = filters.flatMap(filter => filter.terms)
@@ -266,29 +268,31 @@ function validateSuggestions(raw: unknown, filters: PrFilter[], orders: ReturnTy
   const out: PrSuggestion[] = []
   for (const candidate of suggestions.slice(0, 5)) {
     try {
-      if (typeof candidate?.sentence !== 'string' || candidate.sentence.length > SUGGESTION_MAX || candidate?.answer?.refusal) continue
+      if (candidate?.answer?.refusal) { drop('refused'); continue }
+      if (typeof candidate?.sentence !== 'string' || candidate.sentence.length > SUGGESTION_MAX) { drop('sentence'); continue }
       const sentence = line(candidate.sentence, SUGGESTION_MAX)
       const templateText = sentence.replaceAll('{label}', '')
-      if (!sentence || /[{}]/.test(templateText) || !suggestionFits(templateText, lang)) continue
+      if (!sentence || /[{}]/.test(templateText)) { drop('sentence'); continue }
+      if (!suggestionFits(templateText, lang)) { drop('width'); continue }
       const rawAnswer = JSON.stringify(candidate.answer)
-      if (rawAnswer.length > 3000) continue
+      if (rawAnswer.length > 3000) { drop('answer'); continue }
       const answer = JSON.parse(rawAnswer, (_, value: unknown) => {
         if (typeof value === 'string' && /[{}]/.test(value.replaceAll('{label}', ''))) throw new Error('Unknown placeholder')
         return value
       })
       if (!Array.isArray(answer.changes) || answer.changes.some((step: { do?: string }) => step?.do !== 'add') ||
-        (answer.order && !['add', 'change', 'none'].includes(answer.order.do))) continue
+        (answer.order && !['add', 'change', 'none'].includes(answer.order.do))) { drop('operation'); continue }
       const { changes, order } = checkedAnswer(answer, filters, orders)
       const added = changes.flatMap(({ filter }) => filter ? [filter] : [])
       const addedTerms = added.flatMap(filter => filter.terms)
       const usesLabel = addedTerms.some(term => term.field === 'label' && term.values.includes('{label}'))
-      if (sentence.includes('{label}') !== usesLabel || rawAnswer.includes('{label}') !== usesLabel) continue
+      if (sentence.includes('{label}') !== usesLabel || rawAnswer.includes('{label}') !== usesLabel) { drop('label'); continue }
       if (addedTerms.some(term => term.values.some(value => term.field === 'label' ? !knownLabels.has(value) :
-        value.includes('{label}') || (PEOPLE.includes(term.field) && !people.has(value.toLowerCase()))))) continue
-      if (out.some(example => example.sentence === sentence)) continue
+        value.includes('{label}') || (PEOPLE.includes(term.field) && !people.has(value.toLowerCase()))))) { drop('unknown value'); continue }
+      if (out.some(example => example.sentence === sentence)) { drop('duplicate'); continue }
       out.push({ sentence, filters: added.map(({ group, terms }) => ({ group, terms })),
         ...(order?.order && { order: { ...(answer.order.do === 'change' && { id: order.id }), name: order.order.name, sort: order.order.sort } }) })
-    } catch { /* A bad example does not hide the usable ones. */ }
+    } catch { drop('answer') }
   }
   return out
 }
@@ -299,6 +303,26 @@ export function askRequests(orca: OrcaWorkerApi, io: {
   turn?: typeof askOnce
 } = { gh: githubCom(ghExec(undefined, 25_000)) }) {
   const ask = io.ask ?? ((prompt, signal, suggestions) => askAgent(orca, prompt, signal, suggestions, io.turn))
+  orca.panels.handle('prs.hintStep', async ({ wait }, { signal }) => {
+    signal.throwIfAborted()
+    return new Promise<true>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        signal.removeEventListener('abort', stop)
+        resolve(true)
+      }, wait === 3000 ? 3000 : wait === 180 ? 180 : 240)
+      const stop = () => {
+        clearTimeout(timer)
+        reject(signal.reason)
+      }
+      signal.addEventListener('abort', stop, { once: true })
+    })
+  })
+  orca.panels.handle('prs.hintRejected', input => {
+    const counts = Object.fromEntries((['label', 'width', 'duplicate', 'limit', 'order', 'unchanged'] as const)
+      .map(reason => [reason, input?.[reason]] as const).filter(([, count]) => Number.isInteger(count) && count! > 0 && count! <= 5))
+    if (Object.keys(counts).length) orca.log(`filter examples hidden: ${JSON.stringify(counts)}`)
+    return null
+  })
   orca.panels.handle('prs.suggest', async (input, { signal }) => {
     const started = Date.now()
     let outcome = 'refused'
@@ -313,7 +337,9 @@ export function askRequests(orca: OrcaWorkerApi, io: {
       }), filters, orders.made, orders.selected, LANGUAGE_NAME[lang]) +
         `\nThe placeholder budget is ${SUGGESTION_WIDTH[lang]} px at 14 px Geist: Latin lowercase about 7–8 px, CJK about ${suggestionLook(lang)} px, and W about 12.5 px. Leave room for the local label.`
       const answer = await ask(prompt, signal, true)
-      const suggestions = validateSuggestions(answer, filters, orders, lang)
+      const rejected = new Map<string, number>()
+      const suggestions = validateSuggestions(answer, filters, orders, lang, reason => rejected.set(reason, (rejected.get(reason) ?? 0) + 1))
+      if (rejected.size) orca.log(`filter examples rejected: ${JSON.stringify(Object.fromEntries(rejected))}`)
       outcome = suggestions.length ? `${suggestions.length} examples` : 'no usable examples'
       return suggestions.length ? suggestions : null
     } catch (error) {

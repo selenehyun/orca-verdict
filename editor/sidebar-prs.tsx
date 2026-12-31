@@ -49,7 +49,7 @@ let sentences: string[][] = []
 let sentenceIndex = 0
 let letterIndex = 0
 let hintInterval = 180
-let askHintTimer: ReturnType<typeof setTimeout> | undefined
+let askHintWait: AbortController | undefined
 /** The words the agent works on, or why nothing came of them. */
 const asking = atom<{ text: string; problem?: string } | null>(null)
 /** The last delete or change in words, with the filters before and after it: Undo takes all of it back. */
@@ -671,8 +671,8 @@ function askHintsCanRun() {
 }
 
 function stopAskHints() {
-  clearTimeout(askHintTimer)
-  askHintTimer = undefined
+  askHintWait?.abort()
+  askHintWait = undefined
 }
 
 function clearAskHints() {
@@ -686,11 +686,14 @@ function clearAskHints() {
   set(askHint, '')
 }
 
-function refreshAskHints() {
+function refreshAskHints(report = false) {
   const locale = resolveLocale(env.locale)
+  const rejected: Partial<Record<'label' | 'width' | 'duplicate' | 'limit' | 'order' | 'unchanged', number>> = {}
   const texts = hintAccount === read(state).account
-    ? visibleSuggestions(hintExamples, filters.value() ?? [], ordersNow(), locale, hintLabel, hintRedundant)
+    ? visibleSuggestions(hintExamples, filters.value() ?? [], ordersNow(), locale, hintLabel, hintRedundant,
+      report ? reason => { rejected[reason] = (rejected[reason] ?? 0) + 1 } : undefined)
     : []
+  if (Object.keys(rejected).length) void plugin.request('prs.hintRejected', rejected, { signal: panelSignal }).catch(() => {})
   if (JSON.stringify(texts) === JSON.stringify(hintTexts)) return
   const current = hintTexts[sentenceIndex]
   const index = current ? texts.indexOf(current) : -1
@@ -775,7 +778,7 @@ async function loadAskHints() {
     return
   }
   hintExamples = hints ?? []
-  refreshAskHints()
+  refreshAskHints(true)
 }
 
 function syncAskHints() {
@@ -784,9 +787,13 @@ function syncAskHints() {
     return
   }
   const current = sentences[sentenceIndex]
-  if (!current?.length) return
-  askHintTimer ??= setTimeout(() => {
-    askHintTimer = undefined
+  if (!current?.length || askHintWait || (sentences.length === 1 && letterIndex === current.length)) return
+  const step = askHintWait = new AbortController()
+  // The components webview throttles its timers. Let the worker wait for one step at a time.
+  const wait = letterIndex < current.length ? hintInterval : 3000
+  void plugin.request('prs.hintStep', { wait }, { signal: step.signal }).then(() => {
+    if (askHintWait !== step) return
+    askHintWait = undefined
     if (!askHintsCanRun()) return
     if (letterIndex === current.length) {
       sentenceIndex = (sentenceIndex + 1) % sentences.length
@@ -795,7 +802,7 @@ function syncAskHints() {
     letterIndex++
     set(askHint, sentences[sentenceIndex]!.slice(0, letterIndex).join(''))
     syncAskHints()
-  }, letterIndex < current.length ? hintInterval : 3000)
+  }, () => { if (askHintWait === step) askHintWait = undefined })
 }
 
 /** Hands the words to the agent. Valid filter and order changes take effect together. */
@@ -805,6 +812,7 @@ async function ask() {
   if (!all || !words || (read(asking) && !read(asking)!.problem)) return
   const signal = panelSignal
   set(asking, { text: words })
+  stopAskHints()
   const sent = all.map(filter => ({ ...filter, name: nameOf(filter), description: hintOf(filter) }))
   const sentOrders = ordersNow()
   const editingOrder = sentOrders.made.find(order => order.id === read(editing)?.id)
@@ -1406,7 +1414,10 @@ function askBox(value: PrRead) {
     .flatMap(({ terms }) => terms).flatMap(({ field, not, values }) => !not && (field === 'label' || field === 'base') ? values : [])
   return <>
     <Row gap="xs">
-      <Box grow><Input label={t('prs.ask')} labelHidden placeholder={read(askHint) || t('prs.askShort')} value={read(wish)} maxLength={MOST_ASKED} onChange={text => set(wish, text)} onSubmit={ask} /></Box>
+      <Box grow><Input label={t('prs.ask')} labelHidden placeholder={read(askHint) || t('prs.askShort')} value={read(wish)} maxLength={MOST_ASKED} onChange={text => {
+        set(wish, text)
+        if (text) stopAskHints()
+      }} onSubmit={ask} /></Box>
       <Button size="sm" variant="outline" disabled={running || !read(wish).trim()} onPress={ask}>{t('agent.send')}</Button>
     </Row>
     {asked && <Stack gap="xs">
@@ -1584,6 +1595,7 @@ export default function Sidebar() {
   if (transitioning) {
     visible = shown
     if (!shown) {
+      stopAskHints()
       request?.abort()
       requestSearch()
       wantedSearch = ''
@@ -1593,10 +1605,7 @@ export default function Sidebar() {
   }
   setLocale(env.locale)
   if (read(choosing)) queueMicrotask(() => {
-    if (!read(visibility)) {
-      stopAskHints()
-      return
-    }
+    if (!read(visibility)) return
     if (hintAccount && hintAccount !== read(state).account) clearAskHints()
     void loadAskHints()
     syncAskHints()
