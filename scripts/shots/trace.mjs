@@ -35,6 +35,17 @@ function page() {
   // plays. So a glide moves in the frames of the page's clock, as long and as fast as Chrome 158's: measured from 4 to 60,000 px,
   // it takes a sixtieth of a second for each root of a pixel, 1.5 s at most, and goes by cubic-bezier(.4, 0, 0, 1).
   const gliding = new Map()
+  const glideMoves = new Set(), glideEnds = new Set(), glidePlace = new WeakMap()
+  const glideCopy = (el) => {
+    const place = glidePlace.get(el)
+    return place && el.scrollLeft === place[0] && el.scrollTop === place[1]
+  }
+  const tellGlides = () => {
+    for (const el of glideMoves) el.dispatchEvent(new Event('scroll'))
+    glideMoves.clear()
+    for (const el of glideEnds) if (!gliding.has(el)) el.dispatchEvent(new Event('scrollend'))
+    glideEnds.clear()
+  }
   const boxes = (el) => { const all = []; for (; el; el = el.parentElement) all.push(el); return all }
   const glide = (of, jump) => {
     const from = of.map((el) => [el, el.scrollLeft, el.scrollTop])
@@ -42,18 +53,29 @@ function page() {
     for (const [el, x, y] of from) {
       const left = el.scrollLeft, end = el.scrollTop, begun = clock, ms = Math.min(Math.sqrt(Math.max(Math.abs(left - x), Math.abs(end - y))), 90) / 0.06
       if (!ms) continue
-      const to = (part) => { still = 1; el.scrollLeft = x + (left - x) * part; set.call(el, y + (end - y) * part) }
+      const to = (part, initial = false) => {
+        const before = [el.scrollLeft, el.scrollTop]
+        still = 1
+        el.scrollLeft = x + (left - x) * part
+        set.call(el, y + (end - y) * part)
+        const at = [el.scrollLeft, el.scrollTop]
+        glidePlace.set(el, at)
+        if (!initial && (at[0] !== before[0] || at[1] !== before[1])) {
+          last = clock
+          glideMoves.add(el)
+        }
+      }
       const step = () => {
         if (gliding.get(el) !== step) return
         const part = Math.min(1, (clock - begun) / ms)
-        // Its end is told a frame later: by then Chrome's own word on the last step, or on none when it moved by nothing, is past.
-        requestAnimationFrame(part < 1 ? step : () => { if (gliding.get(el) === step) gliding.delete(el), el.dispatchEvent(new Event('scrollend')) })
+        // Tell its end one virtual frame after its last position.
+        requestAnimationFrame(part < 1 ? step : () => { if (gliding.get(el) === step) gliding.delete(el), glideEnds.add(el) })
         let low = 0, high = 1
         for (let i = 0; i < 30; i++) { const s = (low + high) / 2; 1.2 * s * (1 - s) ** 2 + s ** 3 < part ? low = s : high = s }
         to(part < 1 ? 3 * low ** 2 - 2 * low ** 3 : 1)
       }
       gliding.set(el, step)
-      to(0)
+      to(0, true)
       requestAnimationFrame(step)
     }
   }
@@ -230,7 +252,7 @@ function page() {
       own = true
       fresh = false
       drew = draws
-      if (draws) { painted = heard = at; hear(); for (const [key, fn] of [...frames]) if (frames.delete(key)) run(fn) }
+      if (draws) { painted = heard = at; hear(); for (const [key, fn] of [...frames]) if (frames.delete(key)) run(fn); tellGlides() }
       else { next.every ? next.at = clock + next.every : timers.delete(next.key); run(next.fn) }
       await task()
       reads = 0
@@ -262,18 +284,18 @@ function page() {
   // Whether Chrome draws between two scrolls, and so tells of one or of two, depends on the machine: the page hears once in a frame of its clock.
   if (top) addEventListener('scroll', (e) => {
     if (!e.isTrusted) return
-    if (gliding.has(e.target)) last = clock
-    else {
-      touch()
-      stirred = real()
-      still = 0
-    }
     e.stopImmediatePropagation()
+    // The virtual frame already announced this position, even if Chrome reports it after the glide ends.
+    if (glideCopy(e.target)) return
+    glidePlace.delete(e.target)
+    touch()
+    stirred = real()
+    still = 0
     scrolled.add(e.target)
   }, true)
   // The end of a scroll that the page has not heard of yet comes after it.
   addEventListener('scrollend', (e) => {
-    if (e.isTrusted && gliding.has(e.target)) return e.stopImmediatePropagation()
+    if (e.isTrusted && (gliding.has(e.target) || glideCopy(e.target))) return e.stopImmediatePropagation()
     if (!e.isTrusted || !scrolled.has(e.target)) return
     e.stopImmediatePropagation()
     ended.add(e.target)
