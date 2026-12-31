@@ -43,7 +43,7 @@ On your first review, a short guide points out the list, code selection, and whe
 <table width="100%">
   <tr>
     <td width="50%" valign="top">
-      <a href="docs/features/moved-code.md"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.18.0/moved-hide.gif" alt="Moved code is set to Hide in Editor settings: both places get shorter, the edited line stays, and the count in the file’s title shows the lines again." width="480"></a><br>
+      <a href="docs/features/moved-code.md"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.19.0/moved-hide.gif" alt="Moved code is set to Hide in Editor settings: both places get shorter, the edited line stays, and the count in the file’s title shows the lines again." width="480"></a><br>
       <a href="docs/features/moved-code.md">Fold or hide moved code</a>
     </td>
     <td width="50%" valign="top">
