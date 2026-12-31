@@ -984,6 +984,7 @@ export const zh: Catalog = {
   'file.note.rebuiltTitle': "GitHub 没有返回补丁，此 diff 由 base 和 head 文件重建。GitHub 可能拒绝对其自身 diff 之外的行评论。",
   'gh.loading': "GitHub：正在加载 PR…",
   'gh.failed': "GitHub：未连接",
+  'gh.openedElsewhere': '此评审位于 {workspace}，已打开对应的标签页。',
   'gh.cachedReadFailed': "无法刷新拉取请求。当前显示的信息可能不是最新的。",
   'gh.readFailed': "无法加载拉取请求信息。",
   'gh.retry': "重试",

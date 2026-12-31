@@ -984,6 +984,7 @@ export const pt: Catalog = {
   'file.note.rebuiltTitle': "O GitHub não enviou patch; este diff foi reconstruído a partir dos arquivos base e head. O GitHub pode recusar comentários em linhas fora do próprio diff.",
   'gh.loading': "GitHub: carregando o PR…",
   'gh.failed': "GitHub: não conectado",
+  'gh.openedElsewhere': 'Esta revisão está em {workspace}. A aba foi aberta.',
   'gh.cachedReadFailed': "Não foi possível atualizar a solicitação de pull. As informações exibidas podem estar desatualizadas.",
   'gh.readFailed': "Não foi possível carregar os dados do pull request.",
   'gh.retry': "Tentar de novo",

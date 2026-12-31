@@ -45,7 +45,9 @@ export async function scene({ ev, cdp, click, mouse, key, sleep, OUT, logs, mode
     }
   }
   const type = (fontSize, lineHeight) => ev(`window.__on['editor.typography.changed'].forEach((f) => f({ cssFontFamily: 'Menlo, monospace', fontSize: ${fontSize}, lineHeight: ${lineHeight}, fontLigatures: false, wordWrap: 'on' }))`)
-  await wait(`(() => { const tab = document.querySelector('[data-anchor="tab.files"]'); tab?.click(); return tab })()`)
+  // One press, once the tab is there: a record (TRACE) of each try would leave as many as the machine is slow.
+  await wait(`!!document.querySelector('[data-anchor="tab.files"]')`)
+  await ev(`document.querySelector('[data-anchor="tab.files"]').click()`)
   await wait(`document.querySelectorAll('section.file .monaco-diff-editor').length === 4`)
   await type(13, 20)
   await sleep(500)

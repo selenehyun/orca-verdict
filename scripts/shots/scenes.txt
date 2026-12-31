@@ -12,6 +12,11 @@
 5 GH=remote HOME_WS=1 PERSIST=1 THEME=light LOC=ko W=320 node scripts/shots/real.mjs normal sandbox-pr1 split changed-behavior line-end
 5 GH=remote HOME_WS=1 PERSIST=1 THEME=light LOC=en W=1200 node scripts/shots/real.mjs normal sandbox-pr1 unified changed-behavior line-end-delete
 5 GH=remote HOME_WS=1 PERSIST=1 THEME=light LOC=ko W=1200 node scripts/shots/real.mjs normal sandbox-pr1 split changed-behavior line-end-delete
+15 GH=remote HOME_WS=1 PERSIST=1 THEME=dark LOC=ko W=1200 node scripts/shots/real.mjs normal sandbox-pr1 split changed-behavior line-end-delete-scroll
+15 GH=remote HOME_WS=1 PERSIST=1 THEME=dark LOC=ko W=1200 node scripts/shots/real.mjs normal sandbox-pr1 unified changed-behavior line-end-delete-scroll
+15 GH=remote HOME_WS=1 PERSIST=1 THEME=dark LOC=ko W=1200 WRAP=on node scripts/shots/real.mjs normal sandbox-pr1 split changed-behavior line-end-delete-scroll
+15 GH=remote HOME_WS=1 PERSIST=1 THEME=dark LOC=ko W=320 node scripts/shots/real.mjs normal sandbox-pr1 split changed-behavior line-end-delete-scroll
+15 GH=remote HOME_WS=1 PERSIST=1 THEME=dark LOC=ko W=1200 node scripts/shots/real.mjs normal sandbox-pr1 split changed-behavior line-end-delete-end
 4 GH=remote HOME_WS=1 PERSIST=1 THEME=dark LOC=ko W=1200 WRAP=on node scripts/shots/real.mjs normal sandbox-pr1 split changed-behavior line-end-wrap
 6 GH=remote HOME_WS=1 PERSIST=1 THEME=dark LOC=ko W=1200 node scripts/shots/real.mjs normal sandbox-pr1 split changed-behavior title
 6 GH=remote HOME_WS=1 PERSIST=1 THEME=light LOC=ko W=320 node scripts/shots/real.mjs normal sandbox-pr1 split changed-behavior title
@@ -612,3 +617,5 @@
 14 LOC=ko THEME=dark W=1200 PERSIST=1 node scripts/shots/real.mjs quiet symbols split guide-menu definition
 14 LOC=ko THEME=dark W=1200 PERSIST=1 node scripts/shots/real.mjs quiet moved split guide-menu moved
 14 LOC=ko THEME=light W=320 PERSIST=1 node scripts/shots/real.mjs quiet symbols split guide-menu definition
+
+8 HOME_WS=1 THEME=dark LOC=ko node scripts/shots/real.mjs off sample split pr-reused

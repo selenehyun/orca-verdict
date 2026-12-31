@@ -265,8 +265,8 @@
       },
       {
         "key": "autoOpenPr",
-        "title": "Open the PR's review in a new workspace",
-        "description": "When Orca creates a workspace whose branch heads an open GitHub PR (for example its worktree palette's create from a PR), Verdict opens that PR's review in it, without switching to it.",
+        "title": "Automatic PR review opening",
+        "description": "When Orca creates a workspace for an open GitHub PR branch, Verdict opens the review there in the background. If a local workspace already has the review, Verdict opens it there instead.",
         "type": "boolean",
         "default": true
       },

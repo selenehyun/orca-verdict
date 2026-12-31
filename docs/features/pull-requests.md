@@ -30,7 +30,7 @@ The last lists, including titles and authors of private PRs, are stored unencryp
 
 To open a PR by URL, press **⌘⌥G** (**Ctrl+Alt+G** on Windows and Linux), paste a PR URL, and click **View without checkout** to see files and threads.
 
-You can open a PR in a worktree to work on it locally. Verdict can also open a branch's PR when Orca creates its workspace. See [threads, refresh and other PR actions](../reference.md#github-pull-requests).
+You can open a PR in a worktree to work on it locally. Opening a PR takes you to its existing local review, even in another workspace. When Orca creates a workspace, Verdict can open its branch’s PR in the background and reuse the same review. See [threads, refresh and other PR actions](../reference.md#github-pull-requests).
 
 When you return to a recently opened review, Verdict can show the last PR and agent details while it reconnects to the review file. It restores unsent reply drafts once it confirms the file. When you come back to an open one, it reads the PR again by itself if the last read failed or is over a minute old.
 

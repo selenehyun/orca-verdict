@@ -385,8 +385,9 @@ process.on('uncaughtException', async (error) => {
   // The scene goes on during the screenshot: its own process.exit(0) must not make this run pass.
   process.on('exit', () => { process.exitCode = 1 })
   console.error(error)
-  setTimeout(() => process.exit(1), 5_000)
-  const shot = await cdp('Page.captureScreenshot')
+  // A recorded capture can take longer to settle. Let its CDP deadline apply so it releases the page before the final record.
+  if (!process.env.TRACE) setTimeout(() => process.exit(1), 5_000)
+  const shot = await cdp('Page.captureScreenshot').catch(() => undefined)
   if (shot) writeFileSync(join(OUT, 'failure.png'), Buffer.from(shot.data, 'base64'))
   process.exit(1)
 })
@@ -957,6 +958,37 @@ if (process.argv[6] === 'line-tools') await cdp('Page.addScriptToEvaluateOnNewDo
   ready.observe(document, { subtree: true, childList: true })
 }` })
 await cdp('Page.navigate', { url: `${site}/index.html?symbolPackageBeta=${process.argv[6] === 'package-beta' ? '1' : ''}&pickerPr=${process.argv[5] === 'agent-picker-pr' ? process.env.PICKER_PR ?? 'ok' : ''}&part=${process.argv[5] === 'parts' ? process.argv[6] ?? '' : ''}&file=${file}&level=${level}&mode=${mode}&color=${process.env.COLOR ?? 'purple'}&theme=${process.env.THEME ?? 'dark'}&wrap=${process.env.WRAP ?? 'off'}&explainLineHeight=${process.env.EXPLAIN_LINE_HEIGHT ?? ''}&gh=${process.env.GH ?? ''}&rec=${process.env.REC ?? 'sandbox-pr1.rec.json'}&moved=${process.env.MOVED ?? ''}&agent=${process.env.AGENT ?? ''}&locale=${process.argv[5] === 'pr-read-state' ? 'en' : process.env.LOC ?? 'ko'}&director=${process.env.DIRECTOR ?? ""}&avatars=${process.env.AVATARS ?? ''}&many=${process.env.MANY ?? ''}&local=${process.env.LOCAL ?? ''}&real=${process.env.REAL_DIRECTOR ? 1 : ''}&stale=${process.env.STALE ?? ''}&home=${process.env.HOME_WS ?? (['popup', 'finish-dialog'].includes(process.argv[5]) ? '1' : '')}&live=${process.env.LIVE ?? ''}&persist=${process.env.PERSIST ?? (process.argv[5] === 'finding-height' ? 'marks' : process.argv[5] === 'order' ? '1' : '')}&nohunks=${process.env.NOHUNKS ?? ''}&answerBox=${process.env.ANSWER_BOX ?? ""}&answerSelf=${process.env.ANSWER_SELF ?? ""}&selectionSlow=${process.env.SELECTION_SLOW ?? ''}&selection=${limitFixture ? 'limit' : sandbox ? process.env.SELECTION_LIVE ? 'live' : '1' : ''}${limitFixture?.mode === 'behavior' ? '&behavior=on' : process.argv[5] === 'order' ? `&order=${process.argv[6] ?? 'mixed'}` : process.argv[5] === 'changed-behavior' ? `&behavior=${process.argv[6] ?? 'on'}&behaviorDefault=${JSON.parse(readFileSync(join(root, 'orca-plugin.json'), 'utf8')).contributes.settings.find((s) => s.key === 'changedBehavior').default}` : ''}` })
+if (process.argv[5] === 'pr-reused') {
+  const assert = (await import('node:assert/strict')).default
+  const until = async (expr) => {
+    for (let i = 0; i < 100; i++) {
+      if (await ev(expr)) return
+      await sleep(50)
+    }
+    assert.fail(expr)
+  }
+  const width = Number(process.env.W ?? 1400)
+  await until("!!document.querySelector('.monaco-diff-editor .view-line')")
+  if (width === 1200) {
+    if (await ev("document.body.classList.contains('list-collapsed')")) await key('b', 'KeyB')
+    await ev("document.body.style.setProperty('--panel-w', '304px'); document.body.classList.add('list-sized')")
+    await until("!!document.querySelector('.monaco-diff-editor.side-by-side .view-line')")
+  }
+  const shot = async (name) => writeFileSync(join(OUT, `pr-reused-${name}-${width}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
+  const hint = "Array.from(document.querySelectorAll('.hintbar')).find(x => x.textContent.includes('feature-a'))"
+  assert.equal(await ev(`!!(${hint})`), false)
+  await shot('before')
+  const say = async (file) => ev(`(window.__pon['gh.openedElsewhere'] ?? []).forEach(f => f({ file: ${JSON.stringify(file)}, workspace: 'feature-a', expires: Date.now() + 1800 })); true`)
+  await say(`/ws/other${REVIEW_EXT}`)
+  assert.equal(await ev(`!!(${hint})`), false)
+  await say(`/Users/me/work/sample/.orca/reviews/sample${REVIEW_EXT}`)
+  await until(`Boolean((${hint})?.checkVisibility())`)
+  assert.equal(await ev(`Boolean((${hint})?.querySelector('button'))`), false)
+  await shot('after')
+  await until(`!(${hint})`)
+  console.log('PASS pr-reused')
+  process.exit(0)
+}
 if (process.argv[5] === 'pr-read-state') {
   const assert = (await import('node:assert/strict')).default
   const until = async (expression) => {
@@ -1625,6 +1657,14 @@ if (process.argv[5] === 'changed-behavior') {
     tabs: [...document.querySelectorAll('.tabs .tab')].map(e => [e.textContent, e.getAttribute('aria-selected')]),
     code: [...document.querySelectorAll('.editor.modified .view-line')].slice(0, 12).map(e => e.textContent)
   })`)
+  if (scenario === 'line-end-key') {
+    // The returning reviewer has seen the start card. Escape is for the behavior note.
+    await wait('!!window.__text && !!window.orca')
+    await ev(`(() => {
+      const { url, headSha } = JSON.parse(window.__text).github
+      return orca.storage.set('pr-start:' + url + '@' + headSha, 'shown')
+    })()`)
+  }
   await wait("!!document.querySelector('.file-head')")
   const before = await ev("document.querySelector('[data-anchor=\"tab.findings\"]').textContent")
   if (scenario === 'off' || scenario === 'toggle') {
@@ -1707,7 +1747,7 @@ if (process.argv[5] === 'changed-behavior') {
       return { room: clip - code, need };
     })()`)
   if (scenario.startsWith('line-end')) {
-    const deleted = scenario === 'line-end-delete'
+    const deleted = scenario.startsWith('line-end-delete')
     const width = Number(process.env.W ?? 1200)
     const side = deleted ? 'old' : 'new'
     const line = deleted ? 6 : 10
@@ -1738,6 +1778,79 @@ if (process.argv[5] === 'changed-behavior') {
       await sleep(250)
     }
     const late = ['line-end-preceding', 'line-end-below'].includes(scenario)
+    // Past a deleted line in both directions, with the row as high as it is and higher.
+    if (['line-end-delete-scroll', 'line-end-delete-end'].includes(scenario)) {
+      await cdp('Emulation.setDeviceMetricsOverride', { width, height: 480, deviceScaleFactor: 1, mobile: false })
+      const split = mode === 'split' && width > 320 // there Split has no room and is Unified
+      await wait(`!!document.querySelector('[aria-label="src/cart.ts"] .monaco-diff-editor')?.classList.contains('side-by-side') === ${split}`)
+      await ev(`import('/vendor/monaco/monaco.js').then(({ editor }) => {
+        // Over every line's end, so that there is no room for the name there with any wrapping.
+        document.body.insertAdjacentHTML('beforeend', '<style id="row-height"></style><div class="moved-title" style="position: fixed; inset: -9999px 0; opacity: .01; pointer-events: none"></div>')
+        // Where a model line is, on screen or not.
+        window.__lineTop = (side, line) => {
+          const ed = editor.getEditors().find((e) => e.getDomNode()?.closest('[aria-label="src/cart.ts"] .editor.' + side))
+          return ed.getDomNode().getBoundingClientRect().top + ed.getTopForLineNumber(line) - ed.getScrollTop()
+        }
+        // The code a person sees, both sides: each row that is there once, and its place.
+        window.__codeTops = () => {
+          const view = ${scroller}.getBoundingClientRect(), tops = new Map()
+          for (const el of document.querySelectorAll('.file .editor .view-line')) {
+            const r = el.getBoundingClientRect(), key = (el.closest('.original') ? '-' : '+') + el.textContent
+            if (el.checkVisibility() && r.width && r.bottom > view.top && r.top < view.bottom) tops.set(key, tops.has(key) ? NaN : r.top)
+          }
+          return tops
+        }
+      })`)
+      const jumps = []
+      const tall = split && scenario === 'line-end-delete-scroll' && process.env.WRAP === 'on' // the old line 8 is higher than the screen
+      for (const height of [16, 20, 40]) for (const by of [16, -16, ...(tall ? [124] : [])]) {
+        await ev(`document.querySelector('#row-height').textContent = '.behavior-under { height: ${height}px !important; } [aria-label="src/cart.ts"] { margin-top: 400px; }'`)
+        // Down from where the row's place is a little under the top, up from where its line is just on screen. The margin is room to go up.
+        // Model lines count the @@ row. Unified has the deleted lines between the new lines 2 and 3.
+        const start = split ? "'original', 7" : `'modified', ${by > 0 ? 4 : 3}`
+        for (let i = 0; i < 2; i++) { // again, as wrapped lines get their height on screen
+          await ev(`${scroller}.scrollTop += __lineTop(${start}) - ${scroller}.getBoundingClientRect().${by > 0 ? 'top - 60' : 'bottom + 60'}`)
+          await sleep(250)
+        }
+        await ev('window.__finishBehavior(); window.__behaviorSetting(true)') // the first answer, then the kept one
+        await wait(present)
+        await sleep(250)
+        if (by === 124) { // at once from the start of the high line to inside it
+          await ev(`${scroller}.scrollTop += __lineTop('original', 9) - ${scroller}.getBoundingClientRect().top - 4`)
+          await sleep(250)
+        }
+        assert.equal(await ev(`!!document.querySelector('${row}')`), false, 'the row waits while its line is on screen')
+        for (let i = 0; i < 40 && !await ev(`!!document.querySelector('${row}')`); i++) {
+          // How far any code is from its place in each painted frame. All in one call: the row can enter between two.
+          const moved = await ev(`(async () => {
+            const box = ${scroller}, from = __codeTops(), top = box.scrollTop
+            box.dispatchEvent(new WheelEvent('wheel'))
+            box.scrollTop += ${by}
+            const went = box.scrollTop - top, moved = []
+            const { port1, port2 } = new MessageChannel()
+            for (let i = 0; i < 6; i++) {
+              await new Promise((done) => { port1.onmessage = done; requestAnimationFrame(() => port2.postMessage(0)) })
+              const off = [...__codeTops()].map(([key, y]) => y - from.get(key) + went).filter((px) => !isNaN(px))
+              moved.push(off.length ? off.find((px) => Math.abs(px) > 0.5) ?? 0 : 'no code')
+            }
+            return moved
+          })()`)
+          if (moved.some(Boolean)) jumps.push({ height, by, step: i, moved: moved.join() })
+        }
+        assert.equal(await ev(`document.querySelector('${row}')?.offsetHeight`), height, `the row entered once its line was off screen (${by})`)
+        if (scenario === 'line-end-delete-end' && split) {
+          await ev(`${scroller}.scrollTop = ${scroller}.scrollHeight`)
+          await sleep(250)
+          await ev(`${scroller}.scrollTop += __lineTop('original', 7) - ${scroller}.getBoundingClientRect().top - 100`)
+          await wait(visible(row))
+          assert.equal(await ev(`__lineTop('original', 8) - document.querySelector('${row}').getBoundingClientRect().top`), height, 'back from the end, the row is right under its line')
+        }
+        await ev('window.__behaviorSetting(false)')
+        await wait(`!(${present})`)
+      }
+      assert.deepEqual(jumps, [], 'scrolling moves the code only by the amount scrolled')
+      finish()
+    }
     if (late) {
       const progress = scenario === 'line-end-below'
         ? await ev(`${reading}.getBoundingClientRect().top - ${scroller}.getBoundingClientRect().top - 20`)
@@ -8673,19 +8786,24 @@ if (process.argv[5] === 'sent-composing') {
           const read = window.__handlers['gh.load']
           window.__handlers['gh.load'] = async (x) => {
             window.__handlers['gh.load'] = read
-            await new Promise((done) => setTimeout(done, 300))
+            await new Promise((done) => (window.__letComposingRead = done))
             for (const t of window.__gh.threads()) for (const c of t.comments) if (${changed} ? c.id === '${own}' : c.id !== '${own}') c.body += ' Changed on GitHub.'
             setTimeout(() => (window.__answered = true), 300)
             return read(x)
           }
           document.querySelector('[data-anchor="btn.ghRefresh"]').click()
         })()`)
-        await sleep(100)
+        await until('!!window.__letComposingRead')
       }
       await compose('ㅎ', '하', '한')
       // Taken only now: a redraw before the composition puts another box in its place, and the button of the old one is at 0,0.
       await ev('window.__box = document.activeElement')
-      if (waits) await until('window.__answered'), await sleep(200), assert.equal(await ev('window.__box === document.activeElement'), true, 'the redraw waits')
+      if (waits) {
+        await ev('window.__letComposingRead()')
+        await until('window.__answered')
+        await sleep(200)
+        assert.equal(await ev('window.__box === document.activeElement'), true, 'the redraw waits')
+      }
       if (['button', 'waited', 'changed'].includes(how)) {
         const send = `[...window.__box.closest('.gh-compose, .gh-foot, .gh-ask, .gh-edit, .gh-submit, .ask-more').querySelectorAll('button')].filter((x) => x.matches('[data-send], .primary')).at(${name === 'findingQuestion' ? 0 : -1})`
         await ev(`${send}.scrollIntoView({ block: 'center' })`)
@@ -8701,8 +8819,14 @@ if (process.argv[5] === 'sent-composing') {
       } else {
         const at = Date.now() / 1000
         const [down, up] = enter(how === 'late' ? 229 : 13, at)
-        // Together: the commit is on its way before the page has handled the key. Then the same press once more, as the key it is.
-        await Promise.all([down(), ...(how === 'late' ? [cdp('Input.insertText', { text: '한' })] : []), up(), ...(how === 'late' ? enter(13, at).map((step) => step()) : [])])
+        // The recorder can hold keydown for a picture while keyup goes through. Keep the IME's events in order and at the same time.
+        const send = async () => {
+          await down()
+          if (how === 'late') await cdp('Input.insertText', { text: '한' })
+          await up()
+          if (how === 'late') for (const step of enter(13, at)) await step()
+        }
+        await (cdp.together?.('send composed text', send) ?? send())
       }
       if (changed) {
         await until(`document.querySelector('[data-anchor="bar.message"]').textContent.includes('다시 눌러')`)
@@ -14413,8 +14537,8 @@ if (process.argv[5] === 'gh') {
     await until(ready)
     assert.equal(await ev(`!!${dialog}`), false, 'only a press opens it')
 
-    // Long waits pass at once from here on.
-    await ev(`{ const wait = window.setTimeout; window.__waits = []; window.setTimeout = (f, ms, ...a) => (ms >= 2_000 && ms <= 30_000 && window.__waits.push(ms), wait(f, ms >= 2_000 && ms <= 30_000 ? 60 : ms, ...a)) }`)
+    // Compress the merge polling until the final notification check.
+    await ev(`{ const wait = window.__mergeTimer = window.setTimeout; window.__waits = []; window.setTimeout = (f, ms, ...a) => (ms >= 2_000 && ms <= 30_000 && window.__waits.push(ms), wait(f, ms >= 2_000 && ms <= 30_000 ? 60 : ms, ...a)) }`)
     // GitHub takes long to work it out: still read, ever more slowly.
     await ev(`window.__merge.block = { why: 'checking' }`)
     await refresh()
@@ -14478,6 +14602,7 @@ if (process.argv[5] === 'gh') {
     assert.equal(await merges(), 1)
 
     // Lost while the tab shows another review by then: told there too.
+    await ev('window.setTimeout = window.__mergeTimer')
     await ev(`window.__merge = window.__checking; window.__gh.pr.reviewDecision = 'APPROVED'; window.__handlers['gh.mutate'] = () => new Promise((_, no) => { window.__lose = () => no(new Error('\\u2063i18n:gh.err.unknownOutcome{"detail":"timeout"}')) })`)
     await refresh()
     await until(ready)
@@ -17908,12 +18033,21 @@ if (process.argv[5] === 'gh') {
   // AVATARS=fail makes the first read fail. Advance the timer without redrawing the review.
   if (scene === 'avatar-retry') {
     const assert = (await import('node:assert/strict')).default
-    assert.equal(await ev("(window.__avatar = document.querySelector('.gh-avatar'))?.querySelector('img')"), null)
+    const avatar = "document.querySelector('.gh-avatar')"
+    for (let i = 0; i < 100 && !await ev(`!!${avatar}`); i++) await sleep(50)
+    assert.equal(await ev(`(window.__avatar = ${avatar})?.querySelector('img')`), null)
+    await shot('avatar-initial')
     await ev(`window.__handlers['gh.avatar'] = async () => ({
       data: 'data:image/svg+xml;base64,' + btoa('<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>')
     })`)
-    await cdp('Emulation.setVirtualTimePolicy', { policy: 'pauseIfNetworkFetchesPending', budget: 61_000 })
-    await sleep(500)
+    // Chrome's virtual time cannot run the recorder's page timers. Advance its clock in waits shorter than the CDP timeout.
+    if (process.env.TRACE) {
+      await sleep(31_000)
+      await sleep(31_000)
+    } else {
+      await cdp('Emulation.setVirtualTimePolicy', { policy: 'pauseIfNetworkFetchesPending', budget: 61_000 })
+      await sleep(500)
+    }
     assert.equal(await ev("window.__avatar.isConnected && window.__avatar.querySelector('img')?.alt"), 'selenehyun')
   }
   if (scene === 'comment') {
@@ -23229,23 +23363,25 @@ if (process.argv[5] === 'tabswitch') {
 // 1. drag over code (real Monaco)
 // A point in the visible code line whose text contains `has`, at the start (or end) of `tok` in it.
 function at(has, tok, end = false, side = 'modified') { return ev(`(() => { for (const l of document.querySelectorAll('.editor.${side} .view-line')) { const t = l.textContent.replace(/\u00a0/g, ' '); if (!t.includes(${JSON.stringify(has)})) continue; const b0 = l.getBoundingClientRect(); if (b0.top < 110 || b0.bottom > innerHeight - 60) continue; const tw = document.createTreeWalker(l, NodeFilter.SHOW_TEXT); for (let n; (n = tw.nextNode());) { const i = n.data.indexOf(${JSON.stringify(tok)}); if (i < 0) continue; const r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + ${tok.length}); const b = r.getBoundingClientRect(); return [${end} ? b.right - 1 : b.left + 1, b.top + b.height / 2] } } return null })()`) }
+// A record between presses can make a preparatory click become a settled selection of its own.
+const gesture = (name, act) => step(name, () => cdp.together?.(name, act) ?? act())
 const d1 = await at("method: 'POST'", 'method'), d2 = await at("method: 'POST'", "'POST'", true)
-await step('drag', () => drag(d1, d2))
+await gesture('drag', () => drag(d1, d2))
 await step('copy', () => key('c', 'KeyC', MOD))
 // 1b. split: a drag on the old side too (the original editor)
 if (mode === 'split') {
   const o1 = await at("const res = await fetch(this.baseUrl + path, {", 'fetch', false, 'original'), o2 = await at("const res = await fetch(this.baseUrl + path, {", 'path', true, 'original')
-  await step('old-drag', () => drag(o1, o2))
+  await gesture('old-drag', () => drag(o1, o2))
 }
 // 2. double-click an identifier
 const w = await at('JSON.stringify(body)', 'stringify')
-await step('double', () => click(w[0] + 10, w[1], 2))
+await gesture('double', () => click(w[0] + 10, w[1], 2))
 await step('click-elsewhere', () => click(900, 184))
 // 3. select text in the card's claim (DOM text, not Monaco)
 await ev(`document.querySelector('article.card .claim').scrollIntoView({ block: 'center' })`)
 await sleep(1500)
 const c = await ev(`(() => { const n = document.querySelector('article.card .claim').firstChild; const r = document.createRange(); r.setStart(n, 0); r.setEnd(n, 12); const b = r.getBoundingClientRect(); return [b.left + 1, b.top + b.height/2, b.right - 1, b.top + b.height/2] })()`)
-await step('card', () => drag([c[0], c[1]], [c[2], c[3]]))
+await gesture('card', () => drag([c[0], c[1]], [c[2], c[3]]))
 await sleep(6000)
 const all = await ev(`(window.__log||[]).filter(e => e.ev === 'instant' || e.ev === 'start' || e.plan === 'select').map(e => e.ms + ' ' + (e.ev === 'instant' ? 'instant:' + e.how + ':' + e.kind + ' cues=' + e.cues : e.ev === 'start' ? 'start:' + e.source + ':' + e.form + ' ' + (e.text||'') : 'plan:' + e.sel?.how))`)
 console.log(JSON.stringify({ level, all, results, logs: logs.filter((l) => !/^\[vite|DevTools/.test(l)).slice(-60) }, null, 1))

@@ -9,7 +9,7 @@ import { behaviorId, btn, composerReturns, failNote, focusAnchor, focusSoon, typ
 import { anchorLine, type DiffSide, dragLines, type LineAnchor, oldAnchor, rangeAnchor, showsAnchor } from '../src/gh-model'
 import { type Action, ariaKey, keyOf, keyStamp, locale, mac, t, withKey } from '../src/i18n'
 import { quoteOf, selectionBase, selectionChanged, selectionHead } from '../src/cursor/interact'
-import { allDrawn, cancelAnswerJump, endRestore, keepDiffPosition, foldFile, openFileSection, visibilityChanged, leaveReadingPlace, readingPlace, keepReadingScroll, render, foldForms, formKindsOff, hideForms, changedPlaces, fileSizes, focusBehavior, pickedBehavior, autoOpen, beforePress, cancelFarTravel, counts, cursor, explanationMarks, current, currentId, currentLine, diffEl, endedHold, farTravelActive, diffLoad, loadDiff, expanded, flash, focusFinding, focusMode, foldKept, holdDiff, holdZone, hub, isSplit, prefersSplit, lvl, mode, openInOrca, openSelectionAnswer, openTexts, putBack, readingOrder, rememberFileView, restore, review, setCurrentLine, settleUntil, sevVar, showing, splitRoom, typography } from './main'
+import { allDrawn, cancelAnswerJump, endRestore, keepDiffPosition, foldFile, openFileSection, visibilityChanged, leaveReadingPlace, readingPlace, keepReadingScroll, render, foldForms, formKindsOff, hideForms, changedPlaces, fileSizes, focusBehavior, pickedBehavior, autoOpen, beforePress, cancelFarTravel, counts, cursor, explanationMarks, current, currentId, currentLine, diffEl, endedHold, farTravelActive, diffLoad, loadDiff, expanded, flash, focusFinding, focusMode, foldKept, holdDiff, holdZone, hub, isSplit, jumping, prefersSplit, lvl, mode, openInOrca, openSelectionAnswer, openTexts, putBack, readingOrder, rememberFileView, restore, review, setCurrentLine, settleUntil, sevVar, showing, splitRoom, typography } from './main'
 import { checksOf, delta, diffText, live, pendingAgentRequests, scrollToCurrent, walk } from './walk'
 import { deferFindingCardRedraw, earlierOpen, openSuggestions } from './cards'
 import { findingCard } from './finding-card'
@@ -174,7 +174,11 @@ export function updateBehaviorPositions() {
       const changed = [...rowChanges]
       rowChanges.clear()
       for (const [s, rows] of changed) s.behaviorRows = rows
+      // The redraw holds a new line. In a deleted run that one is above the row, so hold the old line on screen too. Not while a jump, a hold or a restore moves the page.
+      const old = jumping() || holdZone || restore ? undefined : changed.map(([s]) => s.split ? oldOnScreen(s) : undefined).find(Boolean)
+      const was = old?.()
       render()
+      if (old && old() !== was) keepReadingScroll(() => { diffEl.scrollTop += old() - was! })
       // Paint the new zones at the scroll position the redraw just corrected.
       for (const [s] of changed) {
         syncScroll(s)
@@ -184,6 +188,15 @@ export function updateBehaviorPositions() {
     }
     yieldNote()
   })
+}
+
+/** Where the first old line with text on screen is, now and whenever asked again. */
+function oldOnScreen(s: Section) {
+  const editor = s.editor!.getOriginalEditor(), view = diffEl.getBoundingClientRect()
+  const at = (y: number) => s.track.getBoundingClientRect().top + y
+  const top = (line: number) => at(editor.getTopForLineNumber(line))
+  for (let line = editor.getVisibleRanges()[0]?.startLineNumber ?? Infinity; line <= editor.getModel()!.getLineCount() && top(line) < view.bottom; line++)
+    if (at(editor.getBottomForLineNumber(line)) > view.top) return () => top(line)
 }
 
 function rowWanted(s: Section, editor: monaco.editor.ICodeEditor, line: number, id: string, wants: boolean, open: boolean) {
@@ -919,7 +932,9 @@ function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>
   // A shorter pane can clamp Monaco's scroll while the track still includes stale filler from the other pane.
   // Between Split and Unified, Monaco's old room for a card and ours (besides) would both be drawn, or neither.
   let aligned = false
-  if (turned || before && (original.getContentHeight() < before[0] || modified.getContentHeight() < before[1])) {
+  // Beside a deleted line there is only filler: until Monaco makes it taller, the line being read has not moved yet and cannot be kept in place.
+  const grown = before && [original.getContentHeight() - before[0], modified.getContentHeight() - before[1]]
+  if (turned || grown && (grown[0] !== grown[1] || grown[0]! < 0)) {
     aligned = ed.flushViewZoneAlignment() && !!s.diffed && !s.stale
   }
   fitHeight(s, aligned)

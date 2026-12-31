@@ -122,7 +122,24 @@ if (behaviorScenario === 'column' || behaviorScenario?.startsWith('title') || li
   const { hunks } = doc.files.find((f) => f.path === 'src/cart.ts')
   hunks.splice(0, 1, { header: '@@ -1,10 +1,7 @@', lines: hunks[0].lines.slice(0, 13) }, { header: '@@ -11,6 +8,7 @@', lines: hunks[0].lines.slice(13) })
   if (lineEnd) hunks[1].lines.find((l) => l.newNo === 10).text = longBehavior
-  if (behaviorScenario === 'line-end-delete') hunks[0].lines.find((l) => l.oldNo === 6).text = longRemovedBehavior
+  if (behaviorScenario?.startsWith('line-end-delete')) hunks[0].lines.find((l) => l.oldNo === 6).text = longRemovedBehavior
+  if (['line-end-delete-scroll', 'line-end-delete-end'].includes(behaviorScenario)) {
+    // More deleted lines below it than the file's sticky head covers. `end`: they go on to the end of the last file.
+    const end = behaviorScenario === 'line-end-delete-end', more = end ? 60 : 6
+    const { lines } = hunks[0], at = lines.findIndex((l) => l.oldNo === 6) + 1
+    for (const l of hunks.flatMap((h) => h.lines)) if (l.oldNo > 6) l.oldNo += more
+    lines.splice(at, 0, ...Array.from({ length: more }, (_, i) => ({ type: 'del', oldNo: 7 + i, text: `    count += ${i}` })))
+    // Wrapped, one of them is higher than the screen.
+    if (!end && q.get('wrap') === 'on') lines[at + 1].text = '// ' + Array.from({ length: 400 }, (_, i) => `part${i}`).join(' ')
+    hunks[0].header = `@@ -1,${10 + more} +1,7 @@`
+    hunks[1].header = `@@ -${11 + more},6 +8,7 @@`
+    if (end) {
+      hunks[0].lines = [...lines.slice(0, at), ...lines.filter((l) => l.type === 'add'), ...lines.slice(at, at + more)].sort((a, b) => (a.type === 'add') - (b.type === 'add'))
+      hunks[0].header = `@@ -1,${6 + more} +1,5 @@`
+      hunks.length = 1
+      doc.files = doc.files.filter((f) => f.path === 'src/cart.ts')
+    }
+  }
   if (doc.findings.length) {
     hunks[1].header = '@@ -11,6 +8,6 @@'
     hunks[1].lines = hunks[1].lines.filter((l) => l.newNo !== 11).map((l) => (l.newNo > 11 ? { ...l, newNo: l.newNo - 1 } : l))
@@ -262,7 +279,7 @@ const handlers = {
     })
     if (lineEnd) checks.splice(0, checks.length,
       { hunk: 'src/cart.ts#1', basis: longBehavior, text: eng ? 'Totals stop at the minimum.' : '할인한 금액이 최솟값에서 멈춰요.', ...ten },
-      behaviorScenario === 'line-end-delete'
+      behaviorScenario?.startsWith('line-end-delete')
         ? { hunk: 'src/cart.ts#0', basis: longRemovedBehavior, text: eng ? 'Negative quantities lowered the subtotal.' : '음수 수량이 소계를 낮췄어요.', ...quantity }
         : { hunk: 'src/cart.ts#0', basis: '  // Quantities below zero count as zero.', text: eng ? 'Negative quantities now count as zero.' : '음수 수량을 0으로 계산해요.', ...quantity })
     if (behaviorScenario === 'ask-twins') checks[1] = { ...checks[0], hunk: 'src/cart.ts#1' }

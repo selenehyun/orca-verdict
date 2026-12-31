@@ -147,3 +147,124 @@ process.stdout.write('HTTP/2.0 200 OK\\nX-Fake: 1\\n\\n' + JSON.stringify(body))
     for (const d of [bin, ws]) await rm(d, { recursive: true, force: true })
   }
 })
+
+test('PR opening chooses focused, then last bound, then newest, in the reviews folder only', async () => {
+  async function step(name: string, check: () => Promise<void>) {
+    try { await check() } catch (error) { throw new Error(name, { cause: error }) }
+  }
+  const { mkdtemp, mkdir, readFile, readdir, realpath, rm, utimes, writeFile } = await import('node:fs/promises')
+  const { join } = await import('node:path')
+  const { tmpdir } = await import('node:os')
+  const { mockHost, mountWorker } = await import('orca/testing')
+  const { textTag } = await import('./format')
+  const { openPullRequest } = await import('./gh-worker')
+  const main = await import('./worker')
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'existing-pr-')))
+  const [a, b, c] = ['A', 'B', 'C'].map((name) => join(root, name))
+  const url = `https://github.com/${ref.owner}/${ref.repo}/pull/${ref.number}`
+  const rel = `.orca/reviews/gh-${ref.owner}-${ref.repo}-${ref.number}${REVIEW_EXT}`
+  const github = { ...ref, url, headSha: 'a'.repeat(40), baseSha: 'b'.repeat(40) }
+  const sample = JSON.stringify({ version: 4, id: 'saved', title: 'Saved review', files: [{ path: 'a.ts', hunks: [] }], findings: [], github })
+  const path = process.env.PATH
+  let worker
+  try {
+    await Promise.all([a, b, c].map((workspace) => mkdir(join(workspace, '.orca/reviews'), { recursive: true })))
+    await writeFile(join(root, 'gh'), `#!${process.execPath}
+const endpoint = process.argv.at(-1)
+const body = endpoint.includes('/files') ? [{filename:'a.ts', status:'modified', changes:1, patch:'@@ -1 +1 @@\\n-a\\n+b'}]
+  : endpoint.includes('/compare/') ? {merge_base_commit:{sha:${JSON.stringify(github.baseSha)}}}
+  : {title:'T', html_url:${JSON.stringify(url)}, changed_files:1, head:{sha:${JSON.stringify(github.headSha)}}, base:{sha:${JSON.stringify(github.baseSha)}}}
+process.stdout.write('HTTP/2.0 200 OK\\nX-Fake: 1\\n\\n' + JSON.stringify(body))
+`, { mode: 0o755 })
+    process.env.PATH = `${root}:${path}`
+    const workspaces = [a, b, c].map((path, i) => ({ id: 'ABC'[i]!, kind: 'folder', name: 'ABC'[i]!, path, branch: '', hostId: 'local' }))
+    const remote = { id: 'R', kind: 'folder', name: 'R', path: '/remote', branch: '', hostId: 'ssh' }
+    let focused = 'C'
+    const host = mockHost({ results: {
+      'workspace.list': { workspaces: [...workspaces, remote], truncated: false },
+      'workspace.readContext': () => ({ workspaceId: focused, displayName: focused, branch: '', terminals: [] }),
+      'workspace.open': { opened: true }, 'editor.open': { opened: true }
+    } })
+    const mounted = worker = await mountWorker(main, { host })
+    const open = () => mounted.command('review.openPr', { url })
+    const where = () => host.callsOf('editor.open').at(-1)
+    const bindA = async () => {
+      const chosen = join(a, rel)
+      const text = await readFile(chosen, 'utf8')
+      const { title, id } = JSON.parse(text)
+      return mounted.request('review.bind', { title, findingIds: [], id, tags: [textTag(text)], chosen })
+    }
+    await step('newest wins and a source example does not count', async () => {
+      await Promise.all([writeFile(join(a, rel), sample), writeFile(join(b, rel), sample), writeFile(join(c, `sample-${ref.number}${REVIEW_EXT}`), sample)])
+      await utimes(join(a, rel), new Date(1000), new Date(1000))
+      assert.equal(await open(), `Opened ${rel}`)
+      assert.deepEqual(where(), { workspaceId: 'B', path: rel })
+      assert.deepEqual(await readdir(join(c, '.orca/reviews')), [])
+    })
+    await step('the same PR number in another repository does not count', async () => {
+      const other = JSON.stringify({ ...JSON.parse(sample), github: { ...github, repo: 'other' } })
+      await writeFile(join(c, rel), other)
+      await open()
+      assert.deepEqual(where(), { workspaceId: 'B', path: rel })
+      assert.equal(await readFile(join(c, rel), 'utf8'), other)
+    })
+    await step('opening from a local tab shows the notice when focus was on a remote workspace', async () => {
+      assert.equal((await bindA()).openedElsewhere, undefined)
+      focused = 'R'
+      await mounted.request('gh.openPr', { url })
+      assert.deepEqual(where(), { workspaceId: 'A', path: rel })
+      assert.equal((await bindA()).openedElsewhere?.workspace, 'A')
+    })
+    await step('the last bound review wins outside the focused workspace', async () => {
+      focused = 'C'
+      await bindA()
+      await open()
+      assert.deepEqual(where(), { workspaceId: 'A', path: rel })
+    })
+    await step('the focused workspace wins over the last bound file', async () => {
+      focused = 'B'
+      await open()
+      assert.deepEqual(where(), { workspaceId: 'B', path: rel })
+    })
+    await step('concurrent opens from two workspaces create one file', async () => {
+      const second = { ...ref, number: 9 }
+      const orca = { log() {} } as unknown as OrcaWorkerApi
+      const reviews = [a, b, c].map((path) => join(path, '.orca/reviews'))
+      const count = async () => (await Promise.all(reviews.map((dir) => readdir(dir)))).flat().filter((name) => name.endsWith(`-9${REVIEW_EXT}`)).length
+      const deps = {
+        focusedWorkspace: async () => focused,
+        existingPr: async () => (await readdir(reviews[0]!)).some((name) => name.endsWith(`-9${REVIEW_EXT}`)) ? workspaces[0] : undefined,
+        resolveWorkspace: async (path?: string) => workspaces.find((ws) => ws.path === path) ?? workspaces[0]!,
+        openInEditor: async () => {}, tabWs: async () => assert.fail('no tab')
+      }
+      await Promise.all([openPullRequest(orca, deps, second, a), openPullRequest(orca, deps, second, b)])
+      assert.equal(await count(), 1)
+    })
+    await step('the notice compares with focus instead of the remembered sidebar workspace', async () => {
+      const { orca, deps } = fake()
+      Object.assign(orca, { log() {} })
+      const moved: string[] = []
+      const routed = {
+        ...deps, existingPr: async () => workspaces[0],
+        focusedWorkspace: async () => focused,
+        resolveWorkspace: async (path?: string) => workspaces.find((ws) => path ? ws.path === path : ws.id === focused)!,
+        openedElsewhere: (ws: { id: string }) => moved.push(ws.id)
+      }
+      focused = 'A'
+      await openPullRequest(orca, routed, ref, b)
+      assert.deepEqual(moved, [])
+      focused = 'B'
+      await openPullRequest(orca, routed, ref, a)
+      assert.deepEqual(moved, ['A'])
+      const calls: unknown[] = []
+      Object.assign(orca, { host: { call: async (...args: unknown[]) => (calls.push(args), { opened: true }) } })
+      await openCreatedPr(orca, routed, event({ path: b }), new Set(), async () => ref)
+      assert.deepEqual(calls, [['editor.open', { workspaceId: 'A', path: rel }]])
+      assert.deepEqual(moved, ['A'])
+    })
+  } finally {
+    process.env.PATH = path
+    await worker?.deactivate()
+    await rm(root, { recursive: true, force: true })
+  }
+})
