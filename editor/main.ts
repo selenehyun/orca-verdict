@@ -385,7 +385,7 @@ let finishFarTravel: (() => boolean) | undefined
 let resumeFarTravel: (() => void) | undefined
 export const farTravelActive = () => !!finishFarTravel
 export const cancelFarTravel = () => { if (farTravelActive()) travelling?.() }
-const jumping = () => !!travelling || performance.now() - jumpedAt < 1600
+export const jumping = () => !!travelling || performance.now() - jumpedAt < 1600
 const TRAVEL_MS = 420
 export type MovedTravel = {
   label: string

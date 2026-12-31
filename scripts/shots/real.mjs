@@ -1746,7 +1746,7 @@ if (process.argv[5] === 'changed-behavior') {
       return { room: clip - code, need };
     })()`)
   if (scenario.startsWith('line-end')) {
-    const deleted = scenario === 'line-end-delete'
+    const deleted = scenario.startsWith('line-end-delete')
     const width = Number(process.env.W ?? 1200)
     const side = deleted ? 'old' : 'new'
     const line = deleted ? 6 : 10
@@ -1777,6 +1777,79 @@ if (process.argv[5] === 'changed-behavior') {
       await sleep(250)
     }
     const late = ['line-end-preceding', 'line-end-below'].includes(scenario)
+    // Past a deleted line in both directions, with the row as high as it is and higher.
+    if (['line-end-delete-scroll', 'line-end-delete-end'].includes(scenario)) {
+      await cdp('Emulation.setDeviceMetricsOverride', { width, height: 480, deviceScaleFactor: 1, mobile: false })
+      const split = mode === 'split' && width > 320 // there Split has no room and is Unified
+      await wait(`!!document.querySelector('[aria-label="src/cart.ts"] .monaco-diff-editor')?.classList.contains('side-by-side') === ${split}`)
+      await ev(`import('/vendor/monaco/monaco.js').then(({ editor }) => {
+        // Over every line's end, so that there is no room for the name there with any wrapping.
+        document.body.insertAdjacentHTML('beforeend', '<style id="row-height"></style><div class="moved-title" style="position: fixed; inset: -9999px 0; opacity: .01; pointer-events: none"></div>')
+        // Where a model line is, on screen or not.
+        window.__lineTop = (side, line) => {
+          const ed = editor.getEditors().find((e) => e.getDomNode()?.closest('[aria-label="src/cart.ts"] .editor.' + side))
+          return ed.getDomNode().getBoundingClientRect().top + ed.getTopForLineNumber(line) - ed.getScrollTop()
+        }
+        // The code a person sees, both sides: each row that is there once, and its place.
+        window.__codeTops = () => {
+          const view = ${scroller}.getBoundingClientRect(), tops = new Map()
+          for (const el of document.querySelectorAll('.file .editor .view-line')) {
+            const r = el.getBoundingClientRect(), key = (el.closest('.original') ? '-' : '+') + el.textContent
+            if (el.checkVisibility() && r.width && r.bottom > view.top && r.top < view.bottom) tops.set(key, tops.has(key) ? NaN : r.top)
+          }
+          return tops
+        }
+      })`)
+      const jumps = []
+      const tall = split && scenario === 'line-end-delete-scroll' && process.env.WRAP === 'on' // the old line 8 is higher than the screen
+      for (const height of [16, 20, 40]) for (const by of [16, -16, ...(tall ? [124] : [])]) {
+        await ev(`document.querySelector('#row-height').textContent = '.behavior-under { height: ${height}px !important; } [aria-label="src/cart.ts"] { margin-top: 400px; }'`)
+        // Down from where the row's place is a little under the top, up from where its line is just on screen. The margin is room to go up.
+        // Model lines count the @@ row. Unified has the deleted lines between the new lines 2 and 3.
+        const start = split ? "'original', 7" : `'modified', ${by > 0 ? 4 : 3}`
+        for (let i = 0; i < 2; i++) { // again, as wrapped lines get their height on screen
+          await ev(`${scroller}.scrollTop += __lineTop(${start}) - ${scroller}.getBoundingClientRect().${by > 0 ? 'top - 60' : 'bottom + 60'}`)
+          await sleep(250)
+        }
+        await ev('window.__finishBehavior(); window.__behaviorSetting(true)') // the first answer, then the kept one
+        await wait(present)
+        await sleep(250)
+        if (by === 124) { // at once from the start of the high line to inside it
+          await ev(`${scroller}.scrollTop += __lineTop('original', 9) - ${scroller}.getBoundingClientRect().top - 4`)
+          await sleep(250)
+        }
+        assert.equal(await ev(`!!document.querySelector('${row}')`), false, 'the row waits while its line is on screen')
+        for (let i = 0; i < 40 && !await ev(`!!document.querySelector('${row}')`); i++) {
+          // How far any code is from its place in each painted frame. All in one call: the row can enter between two.
+          const moved = await ev(`(async () => {
+            const box = ${scroller}, from = __codeTops(), top = box.scrollTop
+            box.dispatchEvent(new WheelEvent('wheel'))
+            box.scrollTop += ${by}
+            const went = box.scrollTop - top, moved = []
+            const { port1, port2 } = new MessageChannel()
+            for (let i = 0; i < 6; i++) {
+              await new Promise((done) => { port1.onmessage = done; requestAnimationFrame(() => port2.postMessage(0)) })
+              const off = [...__codeTops()].map(([key, y]) => y - from.get(key) + went).filter((px) => !isNaN(px))
+              moved.push(off.length ? off.find((px) => Math.abs(px) > 0.5) ?? 0 : 'no code')
+            }
+            return moved
+          })()`)
+          if (moved.some(Boolean)) jumps.push({ height, by, step: i, moved: moved.join() })
+        }
+        assert.equal(await ev(`document.querySelector('${row}')?.offsetHeight`), height, `the row entered once its line was off screen (${by})`)
+        if (scenario === 'line-end-delete-end' && split) {
+          await ev(`${scroller}.scrollTop = ${scroller}.scrollHeight`)
+          await sleep(250)
+          await ev(`${scroller}.scrollTop += __lineTop('original', 7) - ${scroller}.getBoundingClientRect().top - 100`)
+          await wait(visible(row))
+          assert.equal(await ev(`__lineTop('original', 8) - document.querySelector('${row}').getBoundingClientRect().top`), height, 'back from the end, the row is right under its line')
+        }
+        await ev('window.__behaviorSetting(false)')
+        await wait(`!(${present})`)
+      }
+      assert.deepEqual(jumps, [], 'scrolling moves the code only by the amount scrolled')
+      finish()
+    }
     if (late) {
       const progress = scenario === 'line-end-below'
         ? await ev(`${reading}.getBoundingClientRect().top - ${scroller}.getBoundingClientRect().top - 20`)
