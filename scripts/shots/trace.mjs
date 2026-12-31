@@ -30,7 +30,7 @@ function page() {
   // Real frames since the page began a scroll or Chrome told of one: its first word comes some frames after the call.
   let still = 3
   const { set, ...rest } = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollTop')
-  Object.defineProperty(Element.prototype, 'scrollTop', { ...rest, set(v) { still = 0; gliding.delete(this); set.call(this, v) } })
+  Object.defineProperty(Element.prototype, 'scrollTop', { ...rest, set(v) { still = 0; gliding.delete(this); leaves(this); set.call(this, v); leaves(this) } })
   // Chrome glides by the real clock, and a slow machine shows fewer places on the way: a file that only passes was read in some
   // plays. So a glide moves in the frames of the page's clock, as long and as fast as Chrome 158's: measured from 4 to 60,000 px,
   // it takes a sixtieth of a second for each root of a pixel, 1.5 s at most, and goes by cubic-bezier(.4, 0, 0, 1).
@@ -40,6 +40,8 @@ function page() {
     const place = glidePlace.get(el)
     return place && el.scrollLeft === place[0] && el.scrollTop === place[1]
   }
+  // Moved by something else, even for a moment: Chrome's next word is not an echo of the glide.
+  const leaves = (el) => { if (!glideCopy(el)) glidePlace.delete(el), glideMoves.delete(el) }
   const tellGlides = () => {
     for (const el of glideMoves) el.dispatchEvent(new Event('scroll'))
     glideMoves.clear()
@@ -84,8 +86,11 @@ function page() {
     of.prototype[name] = function (...a) {
       still = 0
       const of = name === 'scrollIntoView' ? boxes(this) : name === 'focus' ? [] : [this]
-      for (const el of of) gliding.delete(el)
-      return top && of.length && a[0]?.behavior === 'smooth' ? glide(of, () => call.call(this, { ...a[0], behavior: 'instant' })) : call.apply(this, a)
+      for (const el of of) gliding.delete(el), leaves(el)
+      if (top && of.length && a[0]?.behavior === 'smooth') return glide(of, () => call.call(this, { ...a[0], behavior: 'instant' }))
+      const done = call.apply(this, a)
+      for (const el of of) leaves(el)
+      return done
     }
   }
   const hear = () => { for (const [type, of] of [['scroll', scrolled], ['scrollend', ended]]) for (const el of [...of]) of.delete(el), el.dispatchEvent(new Event(type, { bubbles: el === document })) }

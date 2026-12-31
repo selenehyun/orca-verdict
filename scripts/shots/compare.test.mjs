@@ -303,10 +303,16 @@ test('a virtual glide delivers its positions and end even if Chrome echoes them 
   tell('scrollend', box)
   await page.__trace.pass(20)
   assert.equal(seen.length, 6)
+  box.scrollTop = 0
+  box.scrollTo({ top: 36 })
+  tell('scroll', box)
+  tell('scrollend', box)
+  await page.__trace.pass(20)
+  assert.deepEqual(seen.slice(6), [['scroll', 137, 36], ['scrollend', 137, 36]])
   box.scrollTop = 12
   tell('scroll', box)
   await page.__trace.pass(20)
-  assert.deepEqual(seen.at(-1), ['scroll', 137, 12])
+  assert.deepEqual(seen.at(-1), ['scroll', 157, 12])
 })
 
 test('a scroll gets its real frames also when a record takes long', async () => {
