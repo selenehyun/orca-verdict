@@ -45,7 +45,7 @@ export function viewSettings({ host, level, setLevel, color, setColor, reopenGui
     const now = [host.view().layout, level()]
     // The mark goes to what was chosen, and on from there when it is drawn again on the way.
     const slides = ['.segmented', '.ac-levels'].map((group, i) => shown && (now[i] !== marked[i] || sliding[i]?.playState === 'running')
-      ? slideMark(() => el.querySelector<HTMLElement>(`.ac-menu ${group} [aria-checked="true"] .ac-mark`), undefined, !i) : undefined)
+      ? slideMark(() => el.querySelector<HTMLElement>(`.ac-menu ${group} [aria-checked="true"]`), undefined, !i) : undefined)
     marked = now
     drawSlot(el, <Controls />)
     const started = slides.map((slide) => slide?.())
@@ -79,14 +79,14 @@ export function viewSettings({ host, level, setLevel, color, setColor, reopenGui
         </button>
         <div className="ac-menu" role="dialog" tabIndex={-1} aria-label={t('view.settings')} hidden={!shown}>
           <Row label={t('aria.changes')} a="layout">
-            <Radios className="segmented" label={t('aria.changes')} keys={ariaKey('layout')} values={['unified', 'split']} chosen={() => host.view().layout} choose={host.toggleLayout} item={(m) => ({ className: 'seg', children: <><i className="ac-mark" />{t(`diff.${m}`)}</> })} />
+            <Radios className="segmented" label={t('aria.changes')} keys={ariaKey('layout')} values={['unified', 'split']} chosen={() => host.view().layout} choose={host.toggleLayout} item={(m) => ({ className: 'seg', children: t(`diff.${m}`) })} />
           </Row>
           <button type="button" className="ac-row" data-anchor="editorSet.open" onClick={() => { open(false); host.openEditor() }}><span>{t('editorSet.open')}</span></button>
           <hr />
           <Row label={t('level.label')} a="guideLevel">
             <button type="button" className="btn" aria-controls="ac-levels" aria-keyshortcuts={ariaKey('guideLevel')} aria-expanded={levelsShown} title={levelTitle} aria-label={levelTitle} onClick={() => { levelsShown = !levelsShown; draw() }}>{levelLabel(level())}<Icon name="down" size={14} /></button>
           </Row>
-          <Radios className="ac-levels" id="ac-levels" hidden={!levelsShown} label={t('level.label')} values={LEVELS} chosen={level} choose={setLevel} item={(l) => ({ children: <><i className="ac-mark" /><span>{levelLabel(l)}</span><small>{t(`level.help.${l}`)}</small></> })} />
+          <Radios className="ac-levels" id="ac-levels" hidden={!levelsShown} label={t('level.label')} values={LEVELS} chosen={level} choose={setLevel} item={(l) => ({ children: <><span>{levelLabel(l)}</span><small>{t(`level.help.${l}`)}</small></> })} />
           <button type="button" className="ac-row" data-anchor="cursorSet.open" onClick={() => { open(false); details() }}><span>{t('cursorSet.open')}</span></button>
           <Row label={t('color.title')}>
             <Radios className="ac-swatches" label={t('color.title')} values={COLORS} chosen={color} choose={setColor} item={(c) => ({ title: t(`color.${c}`), 'aria-label': t(`color.${c}`), style: { background: c === 'accent' ? 'var(--orca-primary, #a78bfa)' : PALETTES[c].fill } })} />

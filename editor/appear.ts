@@ -209,29 +209,44 @@ export function fills(bar: () => HTMLElement | null) {
 }
 
 const isPress = (e: Event) => ['pointerdown', 'click', 'keydown'].includes(e.type)
-/** The mark of the chosen one slides over from the one chosen before: `chosen` itself, or a pseudo-element of it. `fits`: it is as large as what it marks.
- *  It needs `transform-origin: 0 0` then. `list`: what it scrolls in. Both places have to be whole in there, or its edge would cut the mark. */
+/** The mark of the chosen one slides over from the one chosen before: its pseudo-element, or its own background, as large as it is. For that a box stands in
+ *  for the time it moves: `.mark` in the chosen one, which is `.marking` then and has no mark of its own (style there). `fits`: the mark is stretched
+ *  along. `list`: what it scrolls in. Both places have to be whole in there, or its edge would cut the mark. */
 export function slideMark(chosen: () => HTMLElement | null, pseudoElement?: '::after', fits = true, list?: HTMLElement | null) {
-  const place = (el = chosen()) => {
-    if (!el) return
-    const { x, y, width, height } = el.getBoundingClientRect()
-    if (!pseudoElement) return { x, y, width, height }
-    const { a, d, e, f } = new DOMMatrix(getComputedStyle(el, pseudoElement).transform)
+  const boxOf = (el: HTMLElement) => el.querySelector<HTMLElement>(':scope > .mark')
+  const place = (el: HTMLElement) => {
+    const { x, y, width, height } = el.getBoundingClientRect(), box = pseudoElement ? el : boxOf(el)
+    if (!box) return { x, y, width, height }
+    const { a, d, e, f } = new DOMMatrix(getComputedStyle(box, pseudoElement).transform)
     return { x: x + e, y: y + f, width: width * a, height: height * d }
   }
-  const was = place()
+  /** The whole of it is in sight. */
+  const whole = ({ x, y, width, height }: NonNullable<typeof was>) => {
+    if (!list) return true
+    const view = list.getBoundingClientRect(), left = view.x + list.clientLeft - 0.5, top = view.y + list.clientTop - 0.5
+    return x >= left && y >= top && x + width <= left + list.clientWidth + 1 && y + height <= top + list.clientHeight + 1
+  }
+  const old = chosen(), was = old && place(old), starts = !!was?.width && whole(was)
+  const clean = (el: HTMLElement) => (boxOf(el)?.remove(), el.classList.remove('marking'))
   return () => {
-    const el = was?.width && !still() ? chosen() : null, motion = el?.animate([{ transform: 'none' }, {}], { ...SLIDE, pseudoElement })
+    const el = starts && !still() ? chosen() : null, going = el === old && el && boxOf(el)?.getAnimations()[0]
+    if (going) return { motion: going, from() {} } // the same one is drawn again
+    if (old && !pseudoElement) clean(old)
+    if (!el) return
+    const box = pseudoElement ? el : Object.assign(document.createElement('i'), { className: 'mark', ariaHidden: 'true' })
+    if (box !== el) (el.append(box), el.classList.add('marking'))
+    const motion = box.animate([{ transform: 'none' }, {}], { ...SLIDE, pseudoElement })
+    const over = () => void (box !== el && box.isConnected && clean(el))
+    motion.finished.then(over, over)
     // Another choice of the same group: on from there. The code, which a key scrolls too, does not carry the mark.
-    const group = el?.closest('[role="radiogroup"], [role="tablist"]')
+    const group = el.closest('[role="radiogroup"], [role="tablist"]')
     let top = NaN, left = NaN
-    return motion && {
-      motion: alone(motion, (e) => isPress(e) ? !!group?.contains(e.target as Node) : e.type === 'scroll' && (!(e.target as Node).contains(el!) || (e.target === list && Math.abs(list!.scrollTop - top) < 1 && Math.abs(list!.scrollLeft - left) < 1))),
+    return {
+      motion: alone(motion, (e) => isPress(e) ? !!group?.contains(e.target as Node) : e.type === 'scroll' && (!(e.target as Node).contains(el) || (e.target === list && Math.abs(list!.scrollTop - top) < 1 && Math.abs(list!.scrollLeft - left) < 1))),
       from() {
-        const now = place(), view = list?.getBoundingClientRect()
-        const whole = ({ x, y, width, height }: NonNullable<typeof now>) => !list || (x >= view!.x + list.clientLeft - 0.5 && y >= view!.y + list.clientTop - 0.5 && x + width <= view!.x + list.clientLeft + list.clientWidth + 0.5 && y + height <= view!.y + list.clientTop + list.clientHeight + 0.5)
+        const now = el.getBoundingClientRect()
         if (list) ({ scrollTop: top, scrollLeft: left } = list)
-        if (!now?.width || !whole(was!) || !whole(now)) motion.cancel()
+        if (!now.width || !whole(now)) motion.cancel()
         else (motion.effect as KeyframeEffect).setKeyframes([{ transform: `translate(${was!.x - now.x}px, ${was!.y - now.y}px)${fits ? ` scale(${was!.width / now.width}, ${was!.height / now.height})` : ''}` }, {}])
       }
     }

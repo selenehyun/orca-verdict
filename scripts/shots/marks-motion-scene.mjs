@@ -32,8 +32,10 @@ export async function scene({ ev, cdp, sleep, OUT, logs }) {
   }
   const between = (x, a, b, what) => assert.ok(x > Math.min(a, b) + 1 && x < Math.max(a, b) - 1, `${what}: ${x} is on the way from ${a} to ${b}`)
   const near = (a, b, what) => assert.ok(Math.abs(a - b) < 1, `${what}: ${a}, ${b}`)
-  /** Where the mark of `el`, its pseudo-element, is painted: [x, y] of its box. */
-  const mark = (el) => `(() => { const el = ${find(el)}, { x, y } = el.getBoundingClientRect(), { e, f } = new DOMMatrix(getComputedStyle(el, '::after').transform); return [x + e, y + f] })()`
+  /** Where the mark of `el` is painted, [x, y]: its own background at rest, a box of its own on the way. */
+  const mark = (el) => `(() => { const el = ${find(el)}, { x, y } = el.getBoundingClientRect(), box = el.querySelector(':scope > .mark'), { e, f } = new DOMMatrix(box ? getComputedStyle(box).transform : 'none'); return [x + e, y + f] })()`
+  /** At rest there is no box, and the element has its own look. */
+  const bare = async (what) => assert.deepEqual(await ev("[document.querySelectorAll('.mark, .marking').length, document.querySelectorAll('.ac-mark').length]"), [0, 0], `${what}: no box is left at rest`)
   /** What comes before a motion is over and moves the page ends it. `act` starts it; `left` is what may not be there after. */
   const ends = async (what, act, undo, left = `${motions}.length`) => {
     for (const [why, event] of [
@@ -55,12 +57,13 @@ export async function scene({ ev, cdp, sleep, OUT, logs }) {
   const choose = (selector) => `(async () => { ${press(selector)}; while (${find(selector)}.ariaChecked !== 'true') await new Promise((ok) => setTimeout(ok)) })()`
   /** `go` and `back` choose one and the other. `axis`: 0 across, 1 down. */
   const slides = async (name, el, axis, go, back) => {
-    const read = `(() => { const { x, y } = ${find(`${el} .ac-mark`)}.getBoundingClientRect(); return [x, y] })()`
+    const read = mark(el)
     const from = (await ev(read))[axis], way = (await at(40, `await ${go}`, read))[axis]
     await shot(name)
     // The other one pressed in the middle: from there.
     await goesOn(`await ${back}`, `${read}[${axis}]`, `${name}: a press on the way goes on from there`)
     near((await end(read))[axis], from, `${name}: and back`)
+    await bare(name)
     await ev(go)
     const to = (await end(read))[axis]
     between(way, from, to, name)
@@ -77,14 +80,19 @@ export async function scene({ ev, cdp, sleep, OUT, logs }) {
   // The current row, by key: pressed again at once, the mark is there at once.
   const row = '.panel .row[aria-current="true"]', now = mark(row), calm = () => sleep(260)
   await calm()
-  // The mark is a box as large as its row, and it is what is painted there: not at the same place of a row that is not the current one.
-  const [content, seen, size, room, spot, plain] = await ev(`(() => { const el = ${find(row)}, mark = getComputedStyle(el, '::after'), at = (x) => { const r = x.getBoundingClientRect(); return { x: Math.round(r.x) + 3, y: Math.round(r.y + r.height / 2), width: 1, height: 1 } }; return [mark.content, mark.visibility, [parseFloat(mark.width), parseFloat(mark.height)], (({ width, height }) => [width, height])(el.getBoundingClientRect()), at(el), at([...document.querySelectorAll('.panel .row:not([aria-current="true"])')].find((x) => x.getBoundingClientRect().y > 0))] })()`)
-  assert.deepEqual([content, seen, size], ['""', 'visible', room], 'the mark of the row is there')
+  // The mark is the row's own background, and it is what is painted there: not at the same place of a row that is not the current one.
+  await bare('the row')
+  const [spot, plain] = await ev(`(() => { const at = (x) => { const r = x.getBoundingClientRect(); return { x: Math.round(r.x) + 3, y: Math.round(r.y + r.height / 2), width: 1, height: 1 } }; return [at(${find(row)}), at([...document.querySelectorAll('.panel .row:not([aria-current="true"])')].find((x) => x.getBoundingClientRect().y > 0))] })()`)
   const marked = await painted(spot)
   assert.notDeepEqual(marked, await painted(plain), 'the mark of the row is seen')
   const from = (await ev(now))[1], way = (await at(40, key('j'), now))[1]
   await shot('row')
-  assert.deepEqual(await ev(`(() => { ${key('j')}; const el = ${find(row)}; return [${now}[1] - el.getBoundingClientRect().y, ${motions}.length, getComputedStyle(el, '::after').borderRadius, getComputedStyle(el, '::after').clipPath] })()`), [0, 0, '0px', 'none'], 'a key pressed again soon moves nothing, and the mark has all its corners')
+  // On the way a box has that look, as large as the row, and the row has none.
+  const look = `(({ backgroundColor, boxShadow, borderRadius }) => [backgroundColor, boxShadow, borderRadius])`
+  const [box, own, size, room] = await ev(`(() => { const el = ${find(row)}, box = el.querySelector(':scope > .mark'); return [${look}(getComputedStyle(box)), ${look}(getComputedStyle(el)), [box.offsetWidth, box.offsetHeight], [el.offsetWidth, el.offsetHeight]] })()`)
+  assert.deepEqual([own, size], [['rgba(0, 0, 0, 0)', 'none', '0px'], room], 'on the way the mark is a box as large as its row')
+  assert.deepEqual(await ev(`(() => { ${key('j')}; const el = ${find(row)}; return [${now}[1] - el.getBoundingClientRect().y, ${motions}.length, ...${look}(getComputedStyle(el))] })()`), [0, 0, ...box], 'a key pressed again soon moves nothing, and the mark has all its corners')
+  await bare('a key pressed again')
   await ev(key('k'))
   between(way, from, (await ev(now))[1], 'the mark of the row')
   await calm()
@@ -100,7 +108,7 @@ export async function scene({ ev, cdp, sleep, OUT, logs }) {
   assert.deepEqual(await ev(`(() => { ${key('j')}; return [${now}[1] - ${find(row)}.getBoundingClientRect().y, ${motions}.length] })()`), [0, 0], 'the mark with reduced motion')
   await reduce(false)
   await calm()
-  const moving = `${motions}.filter((a) => a.effect.pseudoElement === '::after').length`
+  const moving = `${motions}.filter((a) => a.effect.target.matches('.mark')).length`
   await ends('the mark', key('k'), async () => (await calm(), await ev(key('j')), await end('true'), await calm()), moving)
   // Held down: the first repeat comes long after the press.
   await ev(key('k'))

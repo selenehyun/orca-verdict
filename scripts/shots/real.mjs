@@ -7949,7 +7949,7 @@ if (process.argv[5] === 'left-list') {
     await sleep(500)
     assert.deepEqual([await drawn('Under the pointer on a file'), await ev('[...new Set(window.__frames)]')], [true, [await colour('var(--ctl-hover)')]], 'the row keeps its look while the list is drawn anew')
     await ev(`document.querySelector('${file}').classList.add('cur')`) // as a walkthrough marks its file
-    assert.deepEqual(await style('.plist .frow.cur', ['content', 'visibility', 'width', 'backgroundColor'], '::after'), ['""', 'visible', `${await ev(`document.querySelector('.plist .frow.cur').getBoundingClientRect().width`)}px`, await colour('var(--orca-accent)')], 'the current file keeps its mark under the pointer')
+    assert.deepEqual(await style('.plist .frow.cur', ['backgroundColor']), [await colour('var(--orca-accent)')], 'the current file keeps its mark under the pointer')
     await press('#tab-findings')
   }
 

@@ -54,11 +54,10 @@ html.dark .panel .row .m .badge.waiting { color: #a78bfa; }
 .panel .row .m .badge.agreed { font: 11px var(--code-font); padding: 0 4px; border-radius: 3px; box-shadow: inset 0 0 0 1px var(--ctl-line); }
 .panel .row.outside::before { background: var(--orca-muted-foreground); opacity: .4; }
 .panel .row.outside .m { grid-column: 3; font: 11px var(--code-font); }
-.panel .row[aria-current="true"] { border-radius: 0; background: none; }
-/* The mark is a box of its own, under the words of every row, so that it can slide from one to the next. */
-:is(.panel .row[aria-current="true"], .frow.cur)::after { content: ''; position: absolute; inset: 0; z-index: -1; transform-origin: 0 0; }
-.panel .row[aria-current="true"]::after { background: color-mix(in srgb, var(--focus) 14%, var(--orca-card)); box-shadow: inset 0 0 0 1px var(--focus); }
-.frow.cur::after { background: var(--orca-accent); }
+:is(.panel .row[aria-current="true"], .panel .row > .mark) { border-radius: 0; background: color-mix(in srgb, var(--focus) 14%, var(--orca-card)); box-shadow: inset 0 0 0 1px var(--focus); }
+/* While the mark slides it is a box of its own, under the words of every row (slideMark). */
+:is(.panel .row, .frow).marking { position: relative; background: none; box-shadow: none; }
+:is(.row, .frow) > .mark { position: absolute; inset: 0; z-index: -1; transform-origin: 0 0; }
 .panel .row[aria-current="true"] .m .badge:is(.unverified, .revisit) { color: color-mix(in srgb, var(--tone-caution) 80%, var(--orca-foreground)); }
 .panel .row.dup .x { color: var(--orca-foreground); font-weight: 600; }
 .panel .row.mute .t { color: var(--orca-muted-foreground); }
@@ -103,9 +102,9 @@ html.dark .panel .row .m .badge.waiting { color: #a78bfa; }
 .tab[aria-selected="true"] { color: var(--orca-foreground); }
 .tab[aria-selected="true"]::after { content: ''; position: absolute; inset: auto 0 -4px; border-bottom: 2px solid; transform-origin: 0 0; }
 .files .dir { font-family: var(--orca-font-mono); }
-.frow { position: relative; display: flex; align-items: center; gap: 4px; margin: 0 6px; padding: 0 6px 0 5px; border-radius: var(--btn-radius); }
+.frow { display: flex; align-items: center; gap: 4px; margin: 0 6px; padding: 0 6px 0 5px; border-radius: var(--btn-radius); }
 .panel .frow:hover:not(.cur) { background: var(--ctl-hover); }
-.frow.cur { border-radius: 0; }
+.frow.cur, .frow > .mark { border-radius: 0; background: var(--orca-accent); }
 .frow.mute .t { color: var(--orca-muted-foreground); }
 /* The checkbox sits in a 24px label so the hit target is not just the 14px box. */
 .frow .cb { display: inline-grid; place-items: center; width: 24px; height: 24px; flex: none; border-radius: var(--ctl-radius); cursor: pointer; }
@@ -276,7 +275,7 @@ function paint(r: Review, handoff = r.handoff) {
   const now = tab === 'files' ? files.find((f) => f.current)?.path : host!.currentId()
   const input = window.event, went = now !== marked
   const calm = !!input && (input.type === 'click' || (input.type === 'keydown' && !(input as KeyboardEvent).repeat)) && input.timeStamp - markedAt > 220
-  const mark = shownTab === tab && tab !== 'conversation' && !go && (went ? calm : marking?.playState === 'running') ? slideMark(() => list.current?.querySelector<HTMLElement>('.row[aria-current="true"], .frow.cur') ?? null, '::after', true, list.current) : undefined
+  const mark = shownTab === tab && tab !== 'conversation' && !go && (went ? calm : marking?.playState === 'running') ? slideMark(() => list.current?.querySelector<HTMLElement>('.row[aria-current="true"], .frow.cur') ?? null, undefined, true, list.current) : undefined
   if (went) markedAt = input?.timeStamp ?? performance.now()
   marked = now
   const fill = fills(() => at.querySelector<HTMLElement>('.covbar i'))
