@@ -387,7 +387,7 @@ process.on('uncaughtException', async (error) => {
   console.error(error)
   // A recorded capture can take longer to settle. Let its CDP deadline apply so it releases the page before the final record.
   if (!process.env.TRACE) setTimeout(() => process.exit(1), 5_000)
-  const shot = await cdp('Page.captureScreenshot')
+  const shot = await cdp('Page.captureScreenshot').catch(() => undefined)
   if (shot) writeFileSync(join(OUT, 'failure.png'), Buffer.from(shot.data, 'base64'))
   process.exit(1)
 })
