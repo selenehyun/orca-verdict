@@ -15951,6 +15951,10 @@ if (process.argv[5] === 'gh') {
     await ev(`window.__replace(${JSON.stringify(saved)})`)
     await cdp('Page.reload')
     const mark = `${checkout} .selection-mark-dot[title="${question}"]`
+    await until(`!!document.querySelector('${checkout} .name')`)
+    await scrollTo(`${checkout} .name`)
+    await until(`!!document.querySelector('${checkout} .gh-top .gh-thread') && !!document.querySelector('${mark}')`)
+    await scrollTo(mark)
     // The file comment arrives after reload and moves the saved mark down.
     await until(`(async () => {
       const place = () => {
@@ -16732,7 +16736,7 @@ if (process.argv[5] === 'gh') {
       return { fits: b.bottom <= a.bottom && b.right <= a.right && a.left >= 0 && a.right <= innerWidth, contrast: (hi + .05) / (lo + .05), about: ta.getAttribute('aria-description'), name: ta.getAttribute('aria-label'), hint: document.querySelector('${thread} .composer-reply-risk').checkVisibility() }
     })()`
     await stubs()
-    await until(`!!${box}`)
+    await until(`!!${box} && !!document.querySelector('[data-anchor="btn.ghPr"]')`)
     await toBox()
 
     // No question: the box as it always was. Nor while the first answer is on its way.
