@@ -12,6 +12,7 @@ import { promptPath } from '../src/pr-digest'
 import { coded, codeOf, locale, t, text as textOf } from '../src/i18n'
 import { onFrame, frameRequest, ofTab, sent, tab, waits, whole, why, store } from './pending'
 import { asLedger, emptyLedger, type Ledger, ledgerKey } from '../src/cost'
+import { toast } from './bar'
 import { act, bound, boundIn, cancelAnswerJump, cancelFarTravel, endBatch, endRestore, current, currentId, cursor, diffEl, discardBox, discarded, draft, drawBar, drawn, flash, focusBox, focusFinding, glideFar, heldQuestion, hub, intoReview, inWorkspace, listFile, markLine, mode, notKept, openMode, openSelectionAnswer, render, review, selectWalkFile, scrollBehavior, setDraft, setMode, setReview, sevVar, shows, syncDisk, typography, walkEl } from './main'
 import { addZone, exposeZones, fitHeight, h, measureAgain, measureZones, newId, now, overflow, scrollDiffTo, scrollFor, sections, syncScroll } from './diff'
 import { drawAnew, drawSlot, dropSlot } from './review-root'
@@ -352,7 +353,7 @@ export function closeWalk(understood = false) {
   const from = walk?.answer
   if (from?.trail) return from.trail.leave()
   leaveWalk()
-  if (understood) flash(t('walk.done'), 2000, false)
+  if (understood) toast(t('walk.done'))
   render()
   requestAnimationFrame(() => {
     if (from) {
@@ -1385,7 +1386,7 @@ export function deltaLine() {
 export const fixPending = (f: Finding) => !!f.fix && f.decision?.state === 'accepted' && !!f.decision.submitted && fixAnswers(f.fix, f.decision) && !f.fix.verdict
 export function fixVerdict(id: string, verdict: 'ok' | 'reopened') {
   if (!act({ type: 'fixVerdict', id, verdict, at: now() })) return
-  flash(t(verdict === 'ok' ? 'fix.okToast' : 'fix.reopenToast'), 2500, false)
+  toast(t(verdict === 'ok' ? 'fix.okToast' : 'fix.reopenToast'))
   if (delta().fixed.includes(id)) lookAt({ kind: 'finding', id })
   const next = review && deltaItems(delta(), orderFindings(review).map((f) => f.id)).find((x) => x.kind === 'finding')
   next ? focusFinding(next.id) : render()

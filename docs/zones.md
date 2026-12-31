@@ -93,7 +93,7 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 - **Keys:** `Enter` in the note dismisses; `1`, `2`, `3` choose the reason; `Esc` closes.
 - **Focus:** **Next unchecked file** keeps the focus over its own press; when it is gone, the finish button gets it.
 - **Kept:** the note's text, caret and draft record.
-- **Said:** its message through `flash` and `announce`, not by the line itself. When all is decided, the line shows the next step and says it (`data-say`), but not while a comment, question or dismiss box is open. What a start still waits for is said once after 400 ms, and again when an agent starts to make the review order from `REVIEW.md` (`startSign` in `github.ts`).
+- **Said:** its status through `flash` and `announce`. Brief results use `toast`. When all is decided, the line shows the next step and says it (`data-say`), but not while a comment, question or dismiss box is open. What a start still waits for is said once after 400 ms, and again when an agent starts to make the review order from `REVIEW.md` (`startSign` in `github.ts`).
 - **State:** reads `review`, `mode`, `draft`, `message`, `briefMessage`, `selected`, `currentId`, `currentLine`, `prefs`, `ledger`, `handoff`, and `loaded`, `prAsked`, `prRead`, `lookedFor` and the review order's `ordering` through `startSign`. Writes `draft` (`setDraft`) and `costOpen`.
 - **Scenes:** `starting`, `order`, `finish-dialog`, `decision-autosave`, `last-decision`, `popup`, `view-settings`, `gh selection-marks`, `bottom-bar`.
 

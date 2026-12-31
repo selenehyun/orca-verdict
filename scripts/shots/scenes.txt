@@ -617,3 +617,10 @@
 14 LOC=ko THEME=light W=320 PERSIST=1 node scripts/shots/real.mjs quiet symbols split guide-menu definition
 
 8 HOME_WS=1 THEME=dark LOC=ko node scripts/shots/real.mjs off sample split pr-reused
+
+8 HOME_WS=1 THEME=dark LOC=ko node scripts/shots/real.mjs off sample split review-feedback-toasts
+4 HOME_WS=1 LOC=ko THEME=dark W=1200 node scripts/shots/real.mjs off sample split toast-decisions error
+4 HOME_WS=1 LOC=ko THEME=dark W=1200 node scripts/shots/real.mjs off sample split toast-decisions single
+4 HOME_WS=1 LOC=ko THEME=dark W=1200 node scripts/shots/real.mjs off sample split toast-decisions batch
+4 HOME_WS=1 LOC=ko THEME=dark W=1200 node scripts/shots/real.mjs off sample split toast-decisions partial
+4 HOME_WS=1 LOC=ko THEME=dark W=1200 node scripts/shots/real.mjs off sample split toast-decisions stack

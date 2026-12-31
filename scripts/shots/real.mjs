@@ -958,6 +958,181 @@ if (process.argv[6] === 'line-tools') await cdp('Page.addScriptToEvaluateOnNewDo
   ready.observe(document, { subtree: true, childList: true })
 }` })
 await cdp('Page.navigate', { url: `${site}/index.html?symbolPackageBeta=${process.argv[6] === 'package-beta' ? '1' : ''}&pickerPr=${process.argv[5] === 'agent-picker-pr' ? process.env.PICKER_PR ?? 'ok' : ''}&part=${process.argv[5] === 'parts' ? process.argv[6] ?? '' : ''}&file=${file}&level=${level}&mode=${mode}&color=${process.env.COLOR ?? 'purple'}&theme=${process.env.THEME ?? 'dark'}&wrap=${process.env.WRAP ?? 'off'}&explainLineHeight=${process.env.EXPLAIN_LINE_HEIGHT ?? ''}&gh=${process.env.GH ?? ''}&rec=${process.env.REC ?? 'sandbox-pr1.rec.json'}&moved=${process.env.MOVED ?? ''}&agent=${process.env.AGENT ?? ''}&locale=${process.argv[5] === 'pr-read-state' ? 'en' : process.env.LOC ?? 'ko'}&director=${process.env.DIRECTOR ?? ""}&avatars=${process.env.AVATARS ?? ''}&many=${process.env.MANY ?? ''}&local=${process.env.LOCAL ?? ''}&real=${process.env.REAL_DIRECTOR ? 1 : ''}&stale=${process.env.STALE ?? ''}&home=${process.env.HOME_WS ?? (['popup', 'finish-dialog'].includes(process.argv[5]) ? '1' : '')}&live=${process.env.LIVE ?? ''}&persist=${process.env.PERSIST ?? (process.argv[5] === 'finding-height' ? 'marks' : process.argv[5] === 'order' ? '1' : '')}&nohunks=${process.env.NOHUNKS ?? ''}&answerBox=${process.env.ANSWER_BOX ?? ""}&answerSelf=${process.env.ANSWER_SELF ?? ""}&selectionSlow=${process.env.SELECTION_SLOW ?? ''}&selection=${limitFixture ? 'limit' : sandbox ? process.env.SELECTION_LIVE ? 'live' : '1' : ''}${limitFixture?.mode === 'behavior' ? '&behavior=on' : process.argv[5] === 'order' ? `&order=${process.argv[6] ?? 'mixed'}` : process.argv[5] === 'changed-behavior' ? `&behavior=${process.argv[6] ?? 'on'}&behaviorDefault=${JSON.parse(readFileSync(join(root, 'orca-plugin.json'), 'utf8')).contributes.settings.find((s) => s.key === 'changedBehavior').default}` : ''}` })
+if (process.argv[5] === 'review-feedback-toasts') {
+  const assert = (await import('node:assert/strict')).default
+  const baseline = process.env.TOAST_BASELINE === '1'
+  const width = Number(process.env.W ?? 1400)
+  const theme = process.env.THEME ?? 'dark'
+  const selector = '.workspace-toast[data-front=true] > span'
+  const text = () => ev(`document.querySelector(${JSON.stringify(baseline ? '.bar .msg-line' : selector)})?.textContent ?? ''`)
+  const shot = async (name) => {
+    await sleep(250)
+    writeFileSync(join(OUT, `toast-all-${name}-${theme}-${width}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
+  }
+  const layout = () => ev(`JSON.stringify(['main.diff', '.bar-wrap', '.bar .send'].map(s => {
+    const el = document.querySelector(s), r = el.getBoundingClientRect()
+    return [r.x, r.y, r.width, r.height, el.scrollTop]
+  }))`)
+  await cdp('Emulation.setFocusEmulationEnabled', { enabled: true })
+  await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
+  await sleep(1800)
+  await key('Escape', 'Escape')
+  await key('f', 'KeyF')
+  assert.match(await text(), /집중/)
+  await shot('view')
+  // Record the geometry after the key changes layout, then a notice that does not change the review.
+  if (!baseline) {
+    const before = await layout()
+    await ev('window.toastFocus = document.activeElement; true')
+    const file = `/Users/me/work/sample/.orca/reviews/sample${REVIEW_EXT}`
+    await ev(`{ const n = { file: ${JSON.stringify(file)}, workspace: 'feature-a', expires: Date.now() + 30000 }; const send = () => window.__pon['gh.openedElsewhere'].forEach(f => f(n)); send(); send(); true }`)
+    assert.match(await text(), /feature-a/)
+    assert.equal(await layout(), before)
+    assert.equal(await ev('document.activeElement === window.toastFocus'), true)
+    assert.deepEqual(await ev(`[...document.querySelectorAll('.workspace-toast')].map(e => [e.dataset.front, getComputedStyle(e).animationName])`), [['true', 'none'], ['false', 'none']])
+    assert.equal(await ev("document.querySelectorAll('.question-status [data-kind=workspace]').length"), 1)
+    assert.equal(await ev("document.querySelectorAll('.question-status [data-kind^=toast-]').length"), 1)
+    assert.equal(await ev("document.querySelector('.workspace-toast-stack').getBoundingClientRect().bottom < document.querySelector('.bar-wrap').getBoundingClientRect().top"), true)
+    await shot('stack')
+    await key('Escape', 'Escape')
+    assert.equal(await text(), '', 'one Escape closes the whole stack')
+  }
+  await key('f', 'KeyF')
+  if (!baseline) await key('Escape', 'Escape')
+  await key('a', 'KeyA')
+  assert.match(await text(), /수락/)
+  await shot('decision')
+  const undo = () => baseline ? key('u', 'KeyU') : ev("document.querySelector('.workspace-toast-action button').click(); true")
+  if (!baseline) {
+    assert.equal(await ev("document.querySelector('.bar .msg-line').textContent.includes('수락')"), false)
+    await ev("document.querySelector('[data-anchor=\"bar.send\"]').click(); true")
+    assert.equal(await ev("!!document.querySelector('.summary')"), true)
+    await key('Escape', 'Escape')
+    assert.deepEqual(await ev("[!!document.querySelector('.summary'), !!document.querySelector('.workspace-toast-action button')]"),
+      [false, true], 'Escape closes the dialog before the toast that offers Undo')
+    await sleep(4200)
+    assert.equal(await ev("document.querySelector('.workspace-toast-action button').textContent"), '되돌리기')
+    await ev("Object.defineProperty(document, 'hidden', { configurable: true, value: true }); document.dispatchEvent(new Event('visibilitychange')); true")
+    await sleep(6200)
+    assert.equal(await ev("document.querySelector('.workspace-toast-action button')?.textContent"), '되돌리기', 'the decision toast still offers Undo after the hidden interval')
+    await ev("delete document.hidden; document.dispatchEvent(new Event('visibilitychange')); true")
+  }
+  await undo()
+  if (baseline && (await text()).includes('수락')) {
+    // The keyboard shortcut brings an offscreen finding back into view on the first press.
+    await sleep(500)
+    await undo()
+  }
+  assert.match(await text(), /되돌렸어요/)
+  await shot('undo')
+  console.log('PASS review-feedback-toasts')
+  process.exit(0)
+}
+
+if (process.argv[5] === 'toast-decisions') {
+  const assert = (await import('node:assert/strict')).default
+  const scenario = process.argv[6]
+  const awaitState = async (expr) => {
+    for (let i = 0; i < 100; i++) {
+      if (await ev(expr)) return
+      await sleep(40)
+    }
+    assert.fail(expr)
+  }
+  const bar = "document.querySelector('.bar .msg-line').textContent"
+  const cards = "[...document.querySelectorAll('.workspace-toast')]"
+  const button = "document.querySelector('.workspace-toast-action button')"
+  const current = "document.querySelector('.row[aria-current=true]')?.dataset.anchor?.slice(4)"
+  const saved = 'JSON.parse(window.__ackBuffer()).findings'
+  const count = () => ev(`${saved}.filter(f => f.decision).length`)
+  const settled = (n) => awaitState(`${saved}.filter(f => f.decision).length === ${n}`)
+  const k = (letter) => key(letter, 'Key' + letter.toUpperCase())
+  const shot = async (name) => writeFileSync(join(OUT, name + '.png'), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
+  await cdp('Emulation.setFocusEmulationEnabled', { enabled: true })
+  await sleep(1800)
+  await key('Escape', 'Escape')
+  const before = await count()
+  const first = await ev(current)
+  assert.ok(first)
+
+  if (scenario === 'error') {
+    await ev("window.__handlers['review.openFile'] = async () => { throw new Error('no such file') }; true")
+    await k('o')
+    await awaitState(`${bar}.includes('no such file')`)
+    await k('a')
+    await settled(before + 1)
+    assert.equal(await ev(bar), '', 'a verdict clears the old file error')
+    const total = await ev(`${saved}.length`)
+    for (let n = before + 1; n < total; n++) {
+      await k('a')
+      await settled(n + 1)
+    }
+    assert.match(await ev(bar), /모두 판정했어요/, 'the old error cannot mask the finish cue')
+  } else if (scenario === 'stack') {
+    for (let i = 1; i <= 3; i++) {
+      await k('a')
+      await settled(before + i)
+    }
+    await awaitState(`${cards}.every(el => !el.getAnimations().length)`)
+    assert.deepEqual(await ev(`${cards}.map(el => getComputedStyle(el.querySelector('span')).visibility)`), ['visible', 'hidden', 'hidden'])
+    await shot('stack3')
+    const [x, y] = await ev(`(() => { const r = ${cards}[0].getBoundingClientRect(); return [r.x + 12, r.y + 12] })()`)
+    await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y })
+    await awaitState(`${cards}.every(el => getComputedStyle(el.querySelector('span')).visibility === 'visible')`)
+    assert.deepEqual(await ev(`${cards}.map(el => { const b = el.querySelector('.icon-btn'), r = b.getBoundingClientRect(); return el.textContent.includes('수락') && b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)) })`), [true, true, true])
+    await shot('stack3-open')
+    await ev(`${cards}[1].querySelector('.icon-btn').click(); true`)
+    assert.equal(await ev(`${cards}.length`), 2)
+    assert.equal(await count(), before + 3, 'closing a toast does not undo its finding')
+    await key('Escape', 'Escape')
+    assert.equal(await ev(`${cards}.length`), 0, 'Escape closes the rest of the stack')
+  } else {
+    const ids = [first]
+    if (scenario !== 'single') {
+      await k('x')
+      for (let i = 0; i < 2; i++) {
+        await k('j')
+        const id = await ev(current)
+        assert.ok(id && !ids.includes(id))
+        ids.push(id)
+        await k('x')
+      }
+    }
+    await k('a')
+    await settled(before + ids.length)
+    assert.match(await ev(`${button}.closest('.workspace-toast').textContent`), ids.length === 1 ? /수락했어요/ : /3개 수락했어요/)
+    const offscreen = (id) => ev(`(() => {
+      const card = document.getElementById(${JSON.stringify('card-' + id)}), view = document.querySelector('.diff').getBoundingClientRect()
+      if (!card?.checkVisibility()) return true
+      const r = card.getBoundingClientRect()
+      return r.bottom <= view.top || r.top >= view.bottom
+    })()`)
+    await ev("(() => { const diff = document.querySelector('main.diff'); diff.scrollTop = diff.scrollHeight; return true })()")
+    await sleep(120)
+    if (!await offscreen(first)) {
+      await ev("document.querySelector('main.diff').scrollTop = 0; true")
+      await sleep(120)
+    }
+    assert.ok(await offscreen(first), 'the first decided finding is out of view')
+    let remaining = ids
+    if (scenario === 'partial') {
+      await k('u')
+      assert.equal(await count(), before + 3, 'U first shows the finding without undoing it')
+      await awaitState(`${current} === ${JSON.stringify(first)}`)
+      await sleep(350)
+      await k('u')
+      await settled(before + 2)
+      remaining = ids.slice(1)
+    }
+    await ev(`${button}.click(); true`)
+    await settled(before)
+    assert.equal(await ev(current), remaining[0], 'one click undoes the remainder and shows its first finding')
+    assert.equal(await ev(`${saved}.filter(f => ${JSON.stringify(ids)}.includes(f.id) && f.decision).length`), 0)
+  }
+  console.log('PASS toast-decisions', scenario)
+  process.exit(0)
+}
+
 if (process.argv[5] === 'pr-reused') {
   const assert = (await import('node:assert/strict')).default
   const until = async (expr) => {
@@ -1575,9 +1750,9 @@ async function currentBox(assert) {
   const note = ['changed-behavior-box', 'changed-behavior-row']
   const heights = () => ev(`['.card', '.gh-thread'].map((s) => document.querySelector(s)?.offsetHeight)`)
   const press = async (selector) => { await ev(`document.querySelector('${selector}').click()`); await sleep(400) }
-  /** The bar's word after going back: to press again only where that does something. */
+  /** The toast after going back: to press again only where that does something. */
   const words = {}
-  const said = async (again, why) => { const now = await ev(`document.querySelector('[data-anchor="bar.message"]').textContent`); assert.ok(now && now === (words[again] ??= now) && now !== words[!again], why) }
+  const said = async (again, why) => { const now = await ev(`document.querySelector('.workspace-toast[data-front=true] > span').textContent`); assert.ok(now && now === (words[again] ??= now) && now !== words[!again], why) }
   await is(...note, 'J went to the note')
   await capture('note')
   const before = await heights()
@@ -6299,6 +6474,12 @@ if (process.argv[5] === 'pr-intent') {
   await why()
   await until('!!window.__sent.agent', 'the question did not reach the agent')
   const sent = await ev('window.__sent.agent')
+  const sentAt = process.env.TOAST_BASELINE === '1' ? '.bar .msg-line' : '.workspace-toast[data-front=true] > span'
+  await until(`document.querySelector(${JSON.stringify(sentAt)})?.textContent.includes('에게 보냈어요')`, 'the agent send confirmation did not show')
+  if (process.env.TOAST_BOARD === '1') {
+    await sleep(250)
+    writeFileSync(join(OUT, 'toast-all-agent-dark-1200.png'), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
+  }
   const { keep, ...about } = sent.pr ?? {}
   assert.deepEqual(sent.pr && about, pr)
   if (pr) assert.ok(sent.prompt.slice(0, keep).includes('문제인 이유') && sent.prompt.slice(keep).startsWith('Finding "'), 'the question is kept, its context may be cut')
@@ -6936,6 +7117,8 @@ if (process.argv[5] === 'walk-decide') {
   await push('2', 'Digit2')
   assert.deepEqual(await decision('magic-retries'), ['dismissed', 'intended'], '2 dismisses with the second reason')
   assert.deepEqual(await state(), card('lost-attempts'), 'and the next finding has its card open')
+  assert.match(await ev("document.querySelector('.workspace-toast[data-front=true] > span').textContent"), /기각했어요/)
+  await ev("document.querySelector('.workspace-toast[data-front=true] .icon-btn').click(); true")
 
   await walkTo('post-not-idempotent')
   assert.deepEqual(await state(), at('post-not-idempotent', 'walk.next'), 'the second step of another finding')
@@ -13024,7 +13207,12 @@ if (process.argv[5] === 'gh') {
       await ev(`window.__copied = undefined; { const set = DataTransfer.prototype.setData; DataTransfer.prototype.setData = function (type, text) { window.__copied = [type, text]; return set.call(this, type, text) } }`)
       await press(`${at} .gh-asked .md .md-code button`)
       assert.deepEqual(await ev('window.__copied'), ['text/plain', code], name)
-      assert.match(await ev(`document.querySelector('.bar').textContent`), /복사했어요/)
+      const copiedAt = process.env.TOAST_BASELINE === '1' ? '.bar .msg-line' : '.workspace-toast[data-front=true] > span'
+      assert.match(await ev(`document.querySelector(${JSON.stringify(copiedAt)}).textContent`), /복사했어요/)
+      if (process.env.TOAST_BOARD === '1' && name === 'diff') {
+        await sleep(250)
+        writeFileSync(join(OUT, 'toast-all-copy-dark-1200.png'), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
+      }
       // Another answer while the keyboard is on the second block's button: it stays there, not on the first with the same words.
       // On the diff `press` alone gets only 30 px closer a try, and this card is taller than the screen.
       const more = `${at} [data-anchor^="more:"]`
@@ -14197,6 +14385,9 @@ if (process.argv[5] === 'gh') {
       const assert = (await import('node:assert/strict')).default
       const after = await state()
       assert.equal(after.review?.head, 'c0ffee9')
+      const refreshedAt = process.env.TOAST_BASELINE === '1' ? '.bar .msg-line' : '.workspace-toast[data-front=true] > span'
+      assert.match(await ev(`document.querySelector(${JSON.stringify(refreshedAt)}).textContent`), /PR 최신 커밋으로 새로고침했어요/)
+      if (process.env.TOAST_BOARD === '1') writeFileSync(join(OUT, 'toast-all-refresh-dark-1200.png'), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
       const loads = await ev('window.__loads')
       assert.deepEqual(loads.map((x) => x.carry !== undefined), [false, true], 'the new diff takes the threads just read')
       assert.equal(after.review?.findings[0]?.[3], 'accepted')
@@ -20897,7 +21088,7 @@ if (process.argv[5] === 'keys') {
   assert.equal(await listOpen(), true, 'nothing behind a dialog')
   await press('Escape', 'Escape')
 
-  const accepted = () => ev(`document.querySelector('[data-anchor="bar.message"]').textContent`)
+  const accepted = () => ev(`document.querySelector('.workspace-toast[data-front=true] > span')?.textContent ?? ''`)
   await press('a', 'KeyA')
   assert.doesNotMatch(await accepted(), /수락/, 'A no longer accepts')
   await press('g', 'KeyG')
@@ -21150,7 +21341,7 @@ if (process.argv[5] === 'view-settings') {
   const onGear = () => ev(`document.activeElement === document.querySelector('${gear}')`)
   const chosen = (name) => ev(`(() => { const b = document.querySelector('.ac-menu [role="radiogroup"][aria-label="${name}"] > [aria-checked="true"]'); return b.ariaLabel ?? b.firstChild.textContent })()`)
   const saved = () => ev(`Promise.all([orca.storage.get('diffMode'), orca.storage.get('focusMode'), orca.storage.get('selectionExplanationMarks'), orca.settings.get('cursorLevel'), orca.settings.get('cursorColor')])`)
-  const message = () => ev(`document.querySelector('[data-anchor="bar.message"]')?.textContent`)
+  const message = () => ev(`document.querySelector('.workspace-toast[data-front=true] > span')?.textContent`)
   const shot = async (name, w = process.env.W ?? 1400) => writeFileSync(join(OUT, `view-settings-${name}-${process.env.THEME ?? 'dark'}-${w}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
   await sleep(1500)
   await key('Escape', 'Escape') // the guide of a first open
@@ -21274,9 +21465,9 @@ if (process.argv[5] === 'view-settings') {
   // gear fit their label.
   const width = (w) => cdp('Emulation.setDeviceMetricsOverride', { width: w, height: 900, deviceScaleFactor: 1, mobile: false })
   const bar = () => ev(`(() => {
-    const bar = document.querySelector('.bar'), m = bar.querySelector('.msg-line'), b = m.getBoundingClientRect()
-    const front = m.textContent && [[b.left + 1, 0], [b.right - 1, 0]].every(([x]) => document.elementFromPoint(x, b.top + b.height / 2) === m)
-    return { text: m.textContent, whole: !!front && m.scrollWidth <= m.clientWidth && b.left >= 0 && b.right <= innerWidth, at: [bar.offsetHeight, ...[...bar.children].filter((x) => !x.matches('.keys, .msg-line, .spacer')).map((x) => x.getBoundingClientRect().left)].join() }
+    const bar = document.querySelector('.bar'), m = document.querySelector('.workspace-toast[data-front=true] > span'), b = m?.getBoundingClientRect()
+    const front = m?.textContent && [[b.left + 1, 0], [b.right - 1, 0]].every(([x]) => document.elementFromPoint(x, b.top + b.height / 2) === m)
+    return { text: m?.textContent, whole: !!front && m.scrollWidth <= m.clientWidth && b.left >= 0 && b.right <= innerWidth, at: [bar.offsetHeight, ...[...bar.children].filter((x) => !x.matches('.keys, .msg-line, .spacer')).map((x) => x.getBoundingClientRect().left)].join() }
   })()`)
   const cut = []
   for (const locale of ['ko', 'en', 'es', 'fr', 'ja', 'pt', 'zh']) {
@@ -21284,7 +21475,6 @@ if (process.argv[5] === 'view-settings') {
     for (const w of [320, 480, 760, 1000]) {
       await width(w)
       await key('Escape', 'Escape')
-      await ev(`(() => { const m = document.querySelector('.msg-line'); m.textContent = '' })()`)
       await sleep(150)
       const { at } = await bar()
       for (const [k, code, n] of [['l', 'KeyL', 4], ['m', 'KeyM', 3], ['f', 'KeyF', 2], ['s', 'KeyS', 2]]) for (let i = 0; i < n; i++) {
@@ -21374,9 +21564,9 @@ if (process.argv[5] === 'view-settings') {
     await ev(`orca.locale = '${locale}'; dispatchEvent(new Event('focus'))`)
     for (const w of [320, 361, 400, 480]) {
       await width(w)
-      await key('f', 'KeyF')
       const [x, y, read, layout] = await ev(`(async () => {
-        const m = document.querySelector('.msg-line.passing')
+        const m = document.querySelector('.bar .msg-line')
+        m.classList.add('passing')
         m.textContent = ${JSON.stringify(strings['handoff.recalled'])}
         // Lay out the replacement text before waiting for its font and the frame at this width.
         m.getBoundingClientRect()
@@ -21989,6 +22179,7 @@ if (process.argv[5] === 'popup') {
   await ev('window.__attach()')
   await sleep(800)
   check((await ev('window.__typed.join()')) === 'run', `a skill pressed before the first bind is sent once bound: ${await ev('window.__typed.join()')}`)
+  check(await ev("document.querySelector('.workspace-toast[data-front=true] > span')?.textContent.includes('early을(를) 보냈어요')"), 'the successful skill send has one toast')
   await ev(`window.__handlers['agent.attach'] = window.__attachWas; window.__lists.length = 0; window.__bindTo('/ws/a')`)
   await sleep(1500)
   await ev(`window.__bindTo('/ws/b')`)
