@@ -1,9 +1,10 @@
+import { safeSuggestionLabel, visibleSuggestions, type PrSuggestion } from '../src/pr-suggestions'
 import { atom, Badge, Box, Button, Callout, Checkbox, Collapsible, EmptyState, env, Heading, IconButton, Image, Input, List, ListItem, on, plugin, read, RelativeTime, Row, Separator, set, settings, Skeleton, Spinner, Stack, storage, Text, update, type Atom, type JsonValue, type OrcaNode, type PanelContext } from 'orca'
 import { applied, atFirst, builtIns, MOST, MOST_ASKED, savedFilters, searchOf, setOf, undone, wordsOf } from '../src/pr-filters'
 import { applyOrder, orderIssue, savedOrders, SORTS, sortedListKey, sortOf, validSort, type OrderChange, type Orders } from '../src/pr-sort'
 import { hiddenRepos, IN_PROGRESS_SETTING, inProgressLabels, rehide, withoutMerged } from '../src/pr-labels'
 import { combineHits, currentSearch, localHits, searchInput } from '../src/pr-search'
-import { codeOf, setLocale, t, text } from '../src/i18n'
+import { codeOf, resolveLocale, setLocale, t, text } from '../src/i18n'
 import type { HiddenRepo, PrFilter, PrList, PrListKey, PrOrder, PrProject, PrRead, PrResult, PrSearchHit, PrSearchPage, PrSnapshot, PrTerm, PrView, SidebarPr } from 'orca'
 
 /** The worker keeps as many, one for each set of filters used last. */
@@ -22,6 +23,7 @@ const sortAnchor = atom<{ value: string; key: string } | null>(null)
 const lastSort = atom<Orders | null>('prs.lastSort', null, { persist: 'plugin' })
 let applyingChoices = false
 const sorting = savedChoice('prs.sort', lastSort, savedOrders, (now, before) => {
+  if (askedForHints) refreshAskHints()
   if (applyingChoices) return
   const all = filters.value() ?? []
   const search = searchOf(setOf(all))
@@ -34,6 +36,20 @@ const editOrders = (edit: (saved: Orders) => Orders) => sorting.press(edit(order
 const editing = atom<{ id: string; name?: string; description?: string } | null>(null)
 /** What the person writes to change the filters. */
 const wish = atom('')
+const askHint = atom('')
+const suggestionCache = new Map<string, PrSuggestion[] | number>()
+let hintExamples: PrSuggestion[] = []
+let hintLabel: string | undefined
+let hintRedundant: PrTerm[] = []
+let hintAccount = ''
+let hintTexts: string[] = []
+let hintRequest: AbortController | undefined
+let askedForHints = false
+let sentences: string[][] = []
+let sentenceIndex = 0
+let letterIndex = 0
+let hintInterval = 180
+let askHintTimer: ReturnType<typeof setTimeout> | undefined
 /** The words the agent works on, or why nothing came of them. */
 const asking = atom<{ text: string; problem?: string } | null>(null)
 /** The last delete or change in words, with the filters before and after it: Undo takes all of it back. */
@@ -414,6 +430,9 @@ export function setup(ctx: PanelContext) {
   set(behind, null)
   set(editing, null)
   set(wish, '')
+  hintRequest = undefined
+  clearAskHints()
+  suggestionCache.clear()
   set(asking, null)
   set(undoable, null)
   // Another window can change any of them.
@@ -506,6 +525,8 @@ export function setup(ctx: PanelContext) {
     if (visible && !read(busy) && list[keyNow()]?.stale) void refresh()
   }))
   return () => {
+    hintRequest?.abort()
+    clearAskHints()
     visible = false
     requestSearch()
     request?.abort()
@@ -525,6 +546,8 @@ async function loadFilters() {
 }
 
 function filtersChanged(now: PrFilter[], before: PrFilter[]) {
+  hintRedundant = []
+  if (askedForHints) refreshAskHints()
   if (applyingChoices) return
   const [key, old] = [now, before].map(all => sortedListKey(searchOf(setOf(all)), sortNow())) as [string, string]
   if (key === old) {
@@ -638,6 +661,141 @@ function editMadeOrder(id: string, name?: string) {
     const updated = applyOrder(saved, { id, order: name === undefined ? null : { ...existing, name } })
     return updated && name !== undefined ? { ...updated, selected: saved.selected } : updated ?? saved
   })
+}
+
+function askHintsCanRun() {
+  const asked = read(asking)
+  const edited = read(editing)
+  return !panelSignal.aborted && read(visibility) && read(choosing) && !read(wish) && (!asked || !!asked.problem) &&
+    !(edited && filters.value()?.some(({ id }) => id === edited.id))
+}
+
+function stopAskHints() {
+  clearTimeout(askHintTimer)
+  askHintTimer = undefined
+}
+
+function clearAskHints() {
+  hintAccount = ''
+  stopAskHints()
+  askedForHints = false
+  hintExamples = []
+  hintTexts = []
+  sentences = []
+  sentenceIndex = letterIndex = 0
+  set(askHint, '')
+}
+
+function refreshAskHints() {
+  const locale = resolveLocale(env.locale)
+  const texts = hintAccount === read(state).account
+    ? visibleSuggestions(hintExamples, filters.value() ?? [], ordersNow(), locale, hintLabel, hintRedundant)
+    : []
+  if (JSON.stringify(texts) === JSON.stringify(hintTexts)) return
+  const current = hintTexts[sentenceIndex]
+  const index = current ? texts.indexOf(current) : -1
+  stopAskHints()
+  hintTexts = texts
+  sentenceIndex = Math.max(0, index)
+  if (index < 0) {
+    letterIndex = 0
+    set(askHint, '')
+  }
+  const segmenter = new Intl.Segmenter(locale, { granularity: 'grapheme' })
+  sentences = texts.map(hint => Array.from(segmenter.segment(hint), part => part.segment))
+  syncAskHints()
+}
+
+function setFiltersOpen(open: boolean) {
+  set(choosing, open)
+  if (!open) clearAskHints()
+}
+
+async function loadAskHints() {
+  if (askedForHints || hintRequest || !read(choosing) || !read(visibility) || panelSignal.aborted) return
+  const all = filters.value()
+  const current = read(state)
+  const page = current.list[keyNow()]
+  if (!all || !page?.at || loading(page)) return
+  const rows = page.projects.flatMap(project => project.rows)
+  const complete = !page.more && page.projects.every(project =>
+    !project.next && !project.error && project.count === project.rows.length)
+  // Larger lists take longer to commit in Orca. Space out the same grapheme updates.
+  hintInterval = rows.length > 20 ? 240 : 180
+  askedForHints = true
+  const counts = new Map<string, number>()
+  for (const row of rows) for (const { name } of row.labels ?? [])
+    counts.set(name, (counts.get(name) ?? 0) + 1)
+  const ranked = [...counts].filter(([name, count]) =>
+    count >= 2 && (!complete || count < rows.length) && safeSuggestionLabel.test(name) &&
+    !all.some(filter => filter.terms.some(term => term.field === 'label' && term.values.some(value => value.toLowerCase() === name.toLowerCase()))))
+    .sort(([left, a], [right, b]) => b - a || left.localeCompare(right))
+  const label = ranked[0]?.[0]
+  const old = Date.now() - 7 * 86_400_000
+  const facts = {
+    drafts: rows.some(row => row.review === 'draft'),
+    old: rows.some(row => row.updated !== undefined && row.updated < old),
+    bot: rows.some(row => /^(dependabot|renovate)\[bot\]$/i.test(row.author)),
+    frequentLabel: [...counts.values()].some(count => count >= 2)
+  }
+  const orders = ordersNow()
+  const locale = resolveLocale(env.locale)
+  const lifetime = panelSignal
+  const redundant: PrTerm[] = []
+  if (rows.length && complete) {
+    if (rows.every(row => row.review !== 'draft')) redundant.push({ field: 'draft', values: ['false'] }, { field: 'draft', not: true, values: ['true'] })
+    if (rows.every(row => row.review === 'draft')) redundant.push({ field: 'draft', values: ['true'] }, { field: 'draft', not: true, values: ['false'] })
+    if (current.account && rows.every(row => row.author.toLowerCase() === current.account.toLowerCase()))
+      redundant.push({ field: 'author', values: ['@me'] })
+  }
+  const input = {
+    filters: all.map(filter => ({ ...filter, name: nameOf(filter), description: hintOf(filter) })),
+    orders: orders.made, selectedOrder: orders.selected, locale, facts
+  }
+  const context = JSON.stringify(input)
+  const cached = suggestionCache.get(context)
+  const account = current.account
+  hintAccount = account
+  hintLabel = label
+  hintRedundant = redundant
+  if (Array.isArray(cached)) {
+    hintExamples = cached
+    refreshAskHints()
+    return
+  }
+  if (cached !== undefined && cached > Date.now()) return
+  const run = hintRequest = new AbortController()
+  const hints = await plugin.request('prs.suggest', input, { signal: run.signal, timeoutMs: 65_000 }).catch(() => null)
+  if (lifetime.aborted) return
+  hintRequest = undefined
+  if (!suggestionCache.has(context) && suggestionCache.size >= 8) suggestionCache.delete(suggestionCache.keys().next().value!)
+  suggestionCache.set(context, hints ?? Date.now() + 30 * 60_000)
+  if (!askedForHints) {
+    void loadAskHints()
+    return
+  }
+  hintExamples = hints ?? []
+  refreshAskHints()
+}
+
+function syncAskHints() {
+  if (!askHintsCanRun()) {
+    stopAskHints()
+    return
+  }
+  const current = sentences[sentenceIndex]
+  if (!current?.length) return
+  askHintTimer ??= setTimeout(() => {
+    askHintTimer = undefined
+    if (!askHintsCanRun()) return
+    if (letterIndex === current.length) {
+      sentenceIndex = (sentenceIndex + 1) % sentences.length
+      letterIndex = 0
+    }
+    letterIndex++
+    set(askHint, sentences[sentenceIndex]!.slice(0, letterIndex).join(''))
+    syncAskHints()
+  }, letterIndex < current.length ? hintInterval : 3000)
 }
 
 /** Hands the words to the agent. Valid filter and order changes take effect together. */
@@ -1117,7 +1275,7 @@ function filterButtons(value: PrRead, showSort: boolean) {
     {kept('narrow')}
     {all && <IconButton icon="filter" size="xs" variant={read(choosing) ? 'solid' : 'ghost'} label={t('prs.filters')} onPress={() => {
       set(choosingSort, false)
-      set(choosing, !read(choosing))
+      setFiltersOpen(!read(choosing))
     }} />}
     {/* Orca prefixes array positions to keys. The activated choice and trigger share one array. */}
     {[
@@ -1125,7 +1283,7 @@ function filterButtons(value: PrRead, showSort: boolean) {
         <Box key="choice" direction="row">
           <Button key="pick" size="xs" variant="ghost" icon={open ? 'collapse' : 'expand'}
             tooltip={`${t('prs.sort')} · ${current.label}`} onPress={() => {
-              set(choosing, false)
+              setFiltersOpen(false)
               set(choosingSort, !read(choosingSort))
             }}>{shortName(current.label)}</Button>
         </Box>
@@ -1248,7 +1406,7 @@ function askBox(value: PrRead) {
     .flatMap(({ terms }) => terms).flatMap(({ field, not, values }) => !not && (field === 'label' || field === 'base') ? values : [])
   return <>
     <Row gap="xs">
-      <Box grow><Input label={t('prs.ask')} labelHidden placeholder={t('prs.askShort')} value={read(wish)} maxLength={MOST_ASKED} onChange={text => set(wish, text)} onSubmit={ask} /></Box>
+      <Box grow><Input label={t('prs.ask')} labelHidden placeholder={read(askHint) || t('prs.askShort')} value={read(wish)} maxLength={MOST_ASKED} onChange={text => set(wish, text)} onSubmit={ask} /></Box>
       <Button size="sm" variant="outline" disabled={running || !read(wish).trim()} onPress={ask}>{t('agent.send')}</Button>
     </Row>
     {asked && <Stack gap="xs">
@@ -1434,6 +1592,15 @@ export default function Sidebar() {
     else queueMicrotask(() => { if (visible) void refresh() })
   }
   setLocale(env.locale)
+  if (read(choosing)) queueMicrotask(() => {
+    if (!read(visibility)) {
+      stopAskHints()
+      return
+    }
+    if (hintAccount && hintAccount !== read(state).account) clearAskHints()
+    void loadAskHints()
+    syncAskHints()
+  })
   const value = read(state)
   const { search, groups } = read(view)
   const query = search.trim()

@@ -1227,6 +1227,287 @@ const box = field(/^Write what to add/)
 const waitingFilter = { id: 'own-1', group: 'narrow' as const, on: true, kept: true, name: 'Over two days', description: 'Only PRs opened more than two days ago', terms: [{ field: 'created' as const, values: ['older 2 days'] }] }
 const says = (text: string | RegExp) => ({ type: 'Text', text })
 
+const examplesOf = (...sentences: string[]) => sentences.map(sentence => ({
+  sentence, filters: [{ group: 'narrow' as const, terms: [{ field: 'title' as const, values: [sentence] }] }]
+}))
+
+test('suggestions load on opening, type whole graphemes, and pause for drafts, requests and a hidden panel', async () => {
+  const reply = gate()
+  let calls = 0
+  const { host } = countedHost({ requests: {
+    'prs.suggest': () => { calls++; return examplesOf('한X', 'Next') },
+    'prs.ask': async () => { await reply.wait; return { ok: true, value: { refusal: 'Try again' } } }
+  } })
+  const view = await mount(sidebar, { host, locale: 'en' })
+  const hint = () => view.find(box)?.props.placeholder
+  const tick = async (ms: number) => { mock.timers.tick(ms); await view.settled() }
+  mock.timers.enable({ apis: ['setTimeout'] })
+  try {
+    assert.equal(calls, 0)
+    await view.press(funnel)
+    assert.equal(hint(), 'What to change?')
+    assert.equal(calls, 1)
+    await tick(180)
+    assert.equal(hint(), '한')
+    await view.type(box, 'Waiting')
+    await tick(180)
+    assert.equal(hint(), '한')
+    assert.equal(view.valueOf(box), 'Waiting')
+    pressNow(/^Send$/)
+    await turn()
+    const input = nodes(now(), 'Input').find(({ props }) => String(props.label).startsWith('Write what to add'))!
+    const change = input.props.onChange as (value: string) => void
+    change('')
+    await turn()
+    mock.timers.tick(8000)
+    await turn()
+    assert.equal(nodes(now(), 'Input').find(({ props }) => props.label === input.props.label)?.props.placeholder, '한')
+    reply.open()
+    await view.settled()
+    await view.setVisible(false)
+    await tick(180)
+    assert.equal(hint(), '한')
+    await view.setVisible(true)
+    await tick(180)
+    assert.equal(hint(), '한X')
+    await tick(3000)
+    assert.equal(hint(), 'N')
+    for (let i = 0; i < 3; i++) await tick(180)
+    assert.equal(hint(), 'Next')
+    await tick(3000)
+    assert.equal(hint(), '한')
+    await view.press(funnel)
+    await view.press(funnel)
+    assert.equal(calls, 1)
+    assert.equal(hint(), 'What to change?')
+  } finally {
+    reply.open()
+    await view.unmount()
+    mock.timers.reset()
+  }
+})
+
+test('larger lists type suggestions at a slower cadence', async () => {
+  const page = samples.review
+  const project = page.projects[0]!
+  const rows = Array.from({ length: 24 }, (_, index) => ({ ...project.rows[0]!, number: index + 1 }))
+  const { host } = countedHost({
+    storage: { 'prs.filters': filtersOn('requested', 'wip') },
+    requests: {
+      'prs.read': answer({ review: { ...page, projects: [{ ...project, rows, count: rows.length }] } }),
+      'prs.suggest': examplesOf('Hide drafts', 'Show old PRs')
+    }
+  })
+  const view = await mount(sidebar, { host, locale: 'en' })
+  mock.timers.enable({ apis: ['setTimeout'] })
+  const hint = () => view.find(box)?.props.placeholder
+  try {
+    await view.press(funnel)
+    mock.timers.tick(239)
+    await view.settled()
+    assert.equal(hint(), 'What to change?')
+    mock.timers.tick(1)
+    await view.settled()
+    assert.equal(hint(), 'H')
+    mock.timers.tick(240)
+    await view.settled()
+    assert.equal(hint(), 'Hi')
+  } finally {
+    await view.unmount()
+    mock.timers.reset()
+  }
+})
+
+test('a failed suggestion leaves the original placeholder across reopening', async () => {
+  let calls = 0
+  const { host } = countedHost({ requests: { 'prs.suggest': () => { calls++; throw Error('offline') } } })
+  const view = await mount(sidebar, { host, locale: 'en' })
+  let time = 1000
+  const clock = mock.method(Date, 'now', () => time)
+  try {
+    for (let i = 0; i < 2; i++) {
+      await view.press(funnel)
+      assert.equal(view.find(box)?.props.placeholder, 'What to change?')
+      await view.press(funnel)
+    }
+    assert.equal(calls, 1)
+    time = 30 * 60_000 + 1001
+    await view.press(funnel)
+    assert.equal(calls, 2)
+  } finally { clock.mock.restore(); await view.unmount() }
+})
+
+test('a successful request drops its example and filter changes keep the remaining ones', async () => {
+  let calls = 0
+  const example = { sentence: 'Only drafts', filters: [{ group: 'narrow' as const, terms: [{ field: 'draft' as const, values: ['true'] }] }] }
+  const { host } = countedHost({ requests: {
+    'prs.suggest': () => { calls++; return [example, ...examplesOf('Other PRs')] },
+    'prs.ask': { ok: true, value: { changes: [{
+      id: 'own-drafts', filter: { ...example.filters[0]!, id: 'own-drafts', name: 'Drafts', on: true, kept: true }
+    }] } }
+  } })
+  const view = await mount(sidebar, { host, locale: 'en' })
+  mock.timers.enable({ apis: ['setTimeout'] })
+  const tick = async () => { mock.timers.tick(180); await view.settled() }
+  try {
+    await view.press(funnel)
+    await tick()
+    assert.equal(view.find(box)?.props.placeholder, 'O')
+    await view.type(box, 'Only drafts')
+    await view.press(button(/^Send$/))
+    await tick()
+    await tick()
+    assert.equal(view.find(box)?.props.placeholder, 'Ot')
+    await view.toggle(checkbox('Mine'))
+    await tick()
+    assert.equal(view.find(box)?.props.placeholder, 'Oth')
+    assert.equal(calls, 1)
+  } finally {
+    await view.unmount()
+    mock.timers.reset()
+  }
+})
+
+test('a pending example can finish across closing and hiding the list', async () => {
+  const reply = gate()
+  const started = gate()
+  let calls = 0
+  const { host } = countedHost({ requests: { 'prs.suggest': async () => {
+    calls++
+    started.open()
+    await reply.wait
+    return examplesOf('After waiting')
+  } } })
+  const view = await mount(sidebar, { host, locale: 'en' })
+  const Controller = AbortController
+  let requested: AbortSignal | undefined
+  globalThis.AbortController = class extends Controller {
+    constructor() {
+      super()
+      if (new Error().stack?.includes('loadAskHints')) requested = this.signal
+    }
+  }
+  const presses: Promise<void>[] = []
+  const draw = async (open: boolean) => {
+    presses.push(view.press(funnel))
+    for (let attempt = 0; attempt < 100 && !!view.find(box) !== open; attempt++) await turn()
+    assert.equal(!!view.find(box), open)
+    await turn()
+  }
+  try {
+    await draw(true)
+    await started.wait
+    assert.equal(calls, 1)
+    assert.ok(requested)
+    for (let i = 0; i < 5; i++) {
+      await draw(false)
+      await draw(true)
+    }
+    assert.equal(calls, 1)
+    void view.setVisible(false)
+    await turn()
+    assert.equal(requested.aborted, false)
+    reply.open()
+    await Promise.all(presses)
+    await view.settled()
+    assert.equal(calls, 1)
+    mock.timers.enable({ apis: ['setTimeout'] })
+    await view.setVisible(true)
+    mock.timers.tick(180)
+    await view.settled()
+    assert.equal(view.find(box)?.props.placeholder, 'A')
+    assert.equal(calls, 1)
+    await view.press(pencil('Mine'))
+    mock.timers.tick(180)
+    await view.settled()
+    await view.press(button(/^Cancel$/))
+    assert.equal(view.find(box)?.props.placeholder, 'A')
+  } finally {
+    reply.open()
+    await Promise.allSettled(presses)
+    await view.unmount()
+    mock.timers.reset()
+    globalThis.AbortController = Controller
+  }
+})
+
+test('unloading aborts the outstanding example request', async () => {
+  const started = gate()
+  const reply = gate()
+  const { host } = countedHost({ requests: { 'prs.suggest': async () => {
+    started.open()
+    await reply.wait
+    return null
+  } } })
+  const view = await mount(sidebar, { host, locale: 'en' })
+  const Controller = AbortController
+  let requested: AbortSignal | undefined
+  globalThis.AbortController = class extends Controller {
+    constructor() {
+      super()
+      if (new Error().stack?.includes('loadAskHints')) requested = this.signal
+    }
+  }
+  try {
+    void view.press(funnel)
+    await started.wait
+    assert.ok(requested)
+    const unloading = view.unmount()
+    await turn()
+    assert.equal(requested.aborted, true)
+    reply.open()
+    await unloading
+  } finally {
+    reply.open()
+    globalThis.AbortController = Controller
+  }
+})
+
+test('opening with new loaded labels reuses the template and skips labels already in a filter', async () => {
+  let calls = 0
+  let label = 'docs'
+  const project = samples.review.projects[0]!
+  const saved = [...filtersOn('requested', 'wip'), {
+    id: 'own-bug', name: 'Bug', group: 'narrow' as const, on: false, kept: false,
+    terms: [{ field: 'label' as const, values: ['bug'] }]
+  }]
+  const { host } = countedHost({
+    storage: { 'prs.filters': saved },
+    requests: {
+      'prs.read': () => {
+        const rows = Array.from({ length: 4 }, (_, i) => ({
+          ...project.rows[0]!, number: i + 1,
+          labels: [{ name: 'bug', color: '123456' }, ...(i < 2 ? [{ name: label, color: '123456' }] : [])]
+        }))
+        return answer({ review: { ...samples.review, projects: [{ ...project, rows, count: 8 }] } })
+      },
+      'prs.suggest': () => { calls++; return [{ sentence: '{label}', filters: [{
+        group: 'narrow' as const, terms: [{ field: 'label' as const, values: ['{label}'] }]
+      }] }] }
+    }
+  })
+  const view = await mount(sidebar, { host, locale: 'en' })
+  mock.timers.enable({ apis: ['setTimeout'] })
+  const first = async () => {
+    mock.timers.tick(180)
+    await view.settled()
+    return view.find(box)?.props.placeholder
+  }
+  try {
+    await view.press(funnel)
+    assert.equal(await first(), 'd')
+    await view.press(funnel)
+    label = 'feature'
+    await view.press({ type: 'IconButton', label: 'Refresh' })
+    await view.press(funnel)
+    assert.equal(await first(), 'f')
+    assert.equal(calls, 1)
+  } finally {
+    await view.unmount()
+    mock.timers.reset()
+  }
+})
+
 test('words add two selectable orders and Undo keeps the older one', async () => {
   const sorts: (string | undefined)[] = []
   const { host } = countedHost({ requests: {
