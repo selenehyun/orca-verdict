@@ -40,8 +40,8 @@ const early = (e: Event) => {
   }
 }
 const letGo = (e: Event) => { for (const x of [...ends]) if (x.held !== undefined && counts(x, e)) endNow(x) }
-/** The click comes first, if one does. */
-const released = (e: Event) => setTimeout(letGo, 0, e)
+/** The click comes first, if one does: that of a finger is sent on its own, some milliseconds after the release. */
+const released = (e: Event) => setTimeout(letGo, (e as PointerEvent).pointerType === 'touch' ? 300 : 0, e)
 let listens = false
 /** `end` is called when a press, a key, a scroll, another window size, a hidden page or a change of reduced motion comes before the motion is over, save for
  *  what `goesOn` says. A press on a control holds `moves` still, and `end` comes with its click. The contract: `end` is called once at most, and what this

@@ -297,8 +297,8 @@ export async function scene({ ev, cdp, click, key, sleep, OUT }) {
         assert.deepEqual(await middle(), under, `${what} lets nothing go`)
       }
       await holds('mouseReleased', under)
-      await frame()
-      assert.equal(await open(next), clicks ? !was : was, `${what}: the click`)
+      if (clicks) await wait(`${title(next)}.ariaExpanded === '${!was}'`)
+      else { await frame(); assert.equal(await open(next), was, `${what}: no click`) }
       await finish()
       await clean(what)
     }
@@ -334,7 +334,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT }) {
 
   await test('a press holds what was painted last', async () => {
     await press(title(here))
-    const [painted, held, touched] = await ev(`(async () => {
+    const [painted, held, touched, released] = await ev(`(async () => {
       const place = () => ${title(next)}.getBoundingClientRect().top, frame = () => new Promise(requestAnimationFrame)
       const send = async (type, buttons) => {
         ${title(next)}.dispatchEvent(new PointerEvent(type, { bubbles: true, button: type === 'pointermove' ? -1 : 0, buttons, pointerId: 7, pointerType: 'touch' }))
@@ -347,10 +347,12 @@ export async function scene({ ev, cdp, click, key, sleep, OUT }) {
       const painted = place()
       await new Promise((done) => setTimeout(done)) // between two frames, as a real press comes
       const held = await send('pointerdown', 1), touched = await send('pointermove', 0) // a finger has no hover
-      await send('pointerup', 0)
-      return [painted, held, touched]
+      send('pointerup', 0)
+      await new Promise((done) => setTimeout(done, 10)) // the click of a finger comes this much later, on its own
+      return [painted, held, touched, place()]
     })()`)
-    assert.deepEqual([held, touched], [painted, painted])
+    assert.deepEqual([held, touched, released], [painted, painted, painted])
+    await wait('!document.querySelector(".fold-picture")') // no click comes
     await clean('let go')
   })
 
