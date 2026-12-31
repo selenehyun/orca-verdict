@@ -10874,7 +10874,8 @@ if (process.argv[5] === 'walk-bubble') {
         }, { capture: true, passive: true, signal: stop.signal })
       })()`)
       await cdp('Input.synthesizeScrollGesture', { x, y, yDistance: -(range + (pause ? 500 : 60)), speed: 800, gestureSourceType: 'mouse', preventFling: true })
-      received = await ev('__wheelResult()')
+      // A native retry can take a different number of tries. Record the checked gesture once below.
+      received = await ev("window['__wheelResult']()")
       if (received.first && received.continued && !received.interrupted) break
     }
     assert.ok(received.first && received.continued && !received.interrupted, `one gesture reached the text and continued past its end: ${JSON.stringify(received)}`)
@@ -10886,6 +10887,7 @@ if (process.argv[5] === 'walk-bubble') {
       assert.equal(received.forwarded, 0, 'the same gesture without a pause stays at the end of the text')
       assert.equal(await ev('__wheelEditor.getScrollTop()'), scroll, 'the uninterrupted gesture leaves the code still')
     }
+    await ev('__wheelResult()')
   }
   await press('.ac-question-close')
   await until(`!(${open})`, 'its close button works')
