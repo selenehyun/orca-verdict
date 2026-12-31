@@ -81,6 +81,8 @@ declare module 'orca' {
     'prs.counts': { input: { account: string; lists: PrFilterSet[]; hidden?: HiddenRepo[] }; output: PrResult<number[]> }
     /** The person's words for what to add, change or delete, turned into changes by their agent. The filters carry the names on screen. */
     'prs.ask': { input: { text: string; filters: PrFilter[]; orders?: MadeOrder[]; selectedOrder?: string }; output: PrResult<{ changes: PrFilterChange[]; order?: OrderChange } | { refusal: string }> }
+    'prs.hintStep': { input: { wait: number }; output: true }
+    'prs.hintRejected': { input: Partial<Record<'label' | 'width' | 'duplicate' | 'limit' | 'order' | 'unchanged', number>>; output: null }
     'prs.suggest': {
       input: { filters: PrFilter[]; orders: MadeOrder[]; selectedOrder: string; locale: string;
         facts: { drafts: boolean; old: boolean; bot: boolean; frequentLabel: boolean } }
