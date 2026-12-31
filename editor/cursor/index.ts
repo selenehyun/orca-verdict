@@ -683,9 +683,10 @@ export function mountCursor(host: CursorHost): CursorApi {
   }
   document.body.append(card)
   const diagramSize = new ResizeObserver(() => placeSelection())
+  let saidNo = 0
   function drawSelection() {
     drawSlot(card, createElement(SelectionCard, {
-      state: { ...selectionCard }, meaning, details, question: questionRef, ask: askFromSelection,
+      state: { ...selectionCard }, told: saidNo, meaning, details, question: questionRef, ask: askFromSelection,
       retry: retrySelection, place: () => placeSelection(),
     }))
     if (selectionCard.diagram && meaning.current) diagramSize.observe(meaning.current)
@@ -694,6 +695,7 @@ export function mountCursor(host: CursorHost): CursorApi {
   // The status must already be in the page when the first explanation puts text in it.
   drawSelection()
   const showMeaning = (text: string, saved?: SelectionExplanation) => {
+    saidNo++
     selectionCard.partial = !!answer?.event.sel.omitted || ((saved ?? answer?.saved)?.code.length ?? 0) > MAX_EXPLAIN_SELECTION
     selectionCard.diagram = hasMermaidFence(text)
     if (selectionCard.diagram) {
@@ -912,6 +914,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     const near = a.event.near
     const finding = near?.overlaps ? a.source?.findings.find((f) => f.id === near.id) : undefined
     const hunk = studied(a.event)
+    saidNo++
     selectionCard.content = textOf(reason) || finding?.title || (hunk && summaryOf(hunk.key)) || t('select.noAnswer')
     selectionCard.diagram = false
     selectionCard.reading = false
@@ -966,6 +969,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     const waiting = t('select.reading')
     a.streamed = undefined
     a.agentId = undefined
+    saidNo++
     Object.assign(selectionCard, { agent: undefined, notice: undefined, partial: false, content: waiting,
       diagram: false, reading: true, canRetry: false })
     drawSelection()

@@ -14703,6 +14703,7 @@ if (process.argv[5] === 'gh') {
     const a = await at(line, 'Math')
     const b = await at(line, 'max', true)
     if (!a || !b) throw new Error('No cart line visible')
+    const retargetWhileReading = scene === 'selection-marks' && !process.env.TRACE && !sandbox
     const busy = process.env.SELECTION_BUSY === '1'
     if (busy) {
       await key('h', 'KeyH')
@@ -14725,7 +14726,7 @@ if (process.argv[5] === 'gh') {
     })()`)
     // A SELECTION_SANDBOX checkout answers from git. In selection, release the fixture once the history is open.
     if (!sandbox) await ev(`(() => {
-      const ready = ${scene === 'selection'} ? new Promise(resolve => { window.__finishTrace = resolve }) : Promise.resolve()
+      const ready = ${scene === 'selection' || retargetWhileReading} ? new Promise(resolve => { window.__finishTrace = resolve }) : Promise.resolve()
       window.__handlers['cursor.selectionTrace'] = async () => {
         await ready
         return {
@@ -14742,7 +14743,7 @@ if (process.argv[5] === 'gh') {
       }).observe(status, { childList: true, characterData: true, subtree: true })
     })()`)
     await shot('selection-before')
-    await drag(a, b, !busy)
+    await drag(retargetWhileReading ? await at(line, 'max') : a, b, !busy)
     const started = await ev('performance.now()')
     const until = async (predicate, ms) => {
       const start = Date.now()
@@ -14766,6 +14767,16 @@ if (process.argv[5] === 'gh') {
         throw new Error('The waiting message must update the existing status once')
       }
       await until("!!window.__answerSelection", 24_000)
+      if (retargetWhileReading) {
+        await ev('window.__firstSelectionAnswer = window.__answerSelection')
+        await drag(a, b, false)
+        await until('window.__answerSelection !== window.__firstSelectionAnswer', 5000)
+        const updates = `window.__selectionLiveText.filter(text => text === ${JSON.stringify(pendingText)}).length`
+        if (await ev(updates) !== 2) throw new Error('Selecting different code must repeat the waiting announcement once')
+        await ev('window.__finishTrace()')
+        await until("!!document.querySelector('.ac-selection:not([hidden]) details p')", 5000)
+        if (await ev(updates) !== 2) throw new Error('Showing the history must not repeat the waiting announcement')
+      }
       await ev('window.__answerSelection()')
     }
     await until("!!document.querySelector('.ac-selection:not([hidden]) [aria-busy=false]')", 24_000)

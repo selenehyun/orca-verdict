@@ -1,4 +1,5 @@
 /** @jsxImportSource ../../vendor/react */
+import { Fragment } from '../../vendor/react/react.js'
 import type { ReactNode, RefObject } from '../../vendor/react/react.js'
 import type { AnswerAgentId } from '../../src/format'
 import { t } from '../../src/i18n'
@@ -22,8 +23,9 @@ export type SelectionCardState = {
   trace?: SelectionTrace
 }
 
-export function SelectionCard({ state, meaning, question, details, ask, retry, place }: {
+export function SelectionCard({ state, told, meaning, question, details, ask, retry, place }: {
   state: SelectionCardState
+  told: number
   meaning: RefObject<HTMLDivElement | null>
   question: (el: HTMLButtonElement | null) => void
   details: RefObject<HTMLDetailsElement | null>
@@ -36,7 +38,7 @@ export function SelectionCard({ state, meaning, question, details, ask, retry, p
     <small className="ac-selection-stale" hidden={!changed}>{t('selectionMarks.changed')}</small>
     <small hidden={!partial}>{t('select.partial')}</small>
     <div hidden={!agent}>{agent && <AnswerAgent agent={agent} />}</div>
-    <div role="status" aria-busy={reading} ref={meaning}>{apart([content])}</div>
+    <div role="status" aria-busy={reading} ref={meaning}><Fragment key={told}>{apart([content])}</Fragment></div>
     <p className="ac-selection-stale" hidden={!notice}>{notice && <small>{notice}</small>}</p>
     <div className="ac-selection-actions">
       <Btn className="btn primary sm" ref={question} onClick={ask}>{t('select.ask')}</Btn>

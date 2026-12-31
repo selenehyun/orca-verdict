@@ -9,7 +9,7 @@ export const Answer = {
   render() {
     const noop = () => {}
     return <><style>{cursorCss}</style><section className="ac-selection">
-      <SelectionCard state={{ changed: false, partial: false, reading: false, canRetry: true,
+      <SelectionCard told={1} state={{ changed: false, partial: false, reading: false, canRetry: true,
         content: 'Counts each item once.', saved: true, hasHistory: true, diagram: false }}
         meaning={createRef()} details={createRef()} question={noop} ask={noop} retry={noop} place={noop} />
     </section></>
