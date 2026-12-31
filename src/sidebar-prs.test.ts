@@ -1,3 +1,4 @@
+import { askRequests } from './pr-ask'
 import { mock } from 'node:test'
 import { storage, type JsonValue, type PrFilterSet, type PrPart, type PrTerm } from 'orca'
 import { assert, mockHost, mount, mountWorker, test, type MockHost, type TestWorker, type TreeSnapshot } from 'orca/testing'
@@ -184,48 +185,66 @@ async function seed(options: { onScope?: (part: { read: number; keys: string[] }
 
 const answer = (value: unknown) => ({ code: 0, stdout: `HTTP/2.0 200 OK\nContent-Type: application/json\n\n${JSON.stringify(value)}`, stderr: '' })
 
-test('worker replies type a sidebar example even when frame timers only fire once a second', async () => {
+test('the worker types an example into the sidebar, and folding the filters ends its timer', async () => {
   const projects = [{ key: 'org/app', name: 'App', count: 1, next: null, error: null,
     rows: [{ number: 1, title: 'Seed PR', author: 'dev' }] }]
-  const ticks: { wait: number; reply: () => void }[] = []
+  let arrive: (post: { id: number; step: number }) => void = () => {}
+  const worker = await mountWorker({ default: orca => askRequests({ ...orca, panels: { ...orca.panels,
+    post(...[, payload]: Parameters<typeof orca.panels.post>) { arrive(payload as { id: number; step: number }) }
+  } as typeof orca.panels }) })
   const view = await mount(sidebar, { locale: 'en', host: mockHost({ requests: {
     'prs.account': { ok: true, value: 'dev' },
     'prs.counts': { ok: false, error: 'not counted' },
     'prs.read': { ok: true, value: { account: 'dev', current: null, list: { [keys.review]: { at: Date.now(), warning: null, projects } } } },
     'prs.suggest': [{ sentence: '닫기', filters: [{ group: 'show', terms: [{ field: 'state', values: ['closed'] }] }] }],
-    'prs.hintStep': ({ wait }) => new Promise<true>(resolve => ticks.push({ wait, reply: () => resolve(true) }))
+    // Like Orca, this passes on nothing of a request the panel gave up.
+    'prs.hintStep': input => worker.request('prs.hintStep', input)
   } }) })
-  const timeout = globalThis.setTimeout
+  arrive = post => { void view.post('prs.hintStep', post) }
+  const { setTimeout: timeout, clearTimeout: clear } = globalThis
+  // The worker's timers wait for the test. The frame's own are as slow as Orca makes them.
+  const waiting = new Map<unknown, () => void>()
+  const slow = mock.method(globalThis, 'setTimeout', (fn: () => void, ms = 0) => {
+    if (!new Error().stack?.includes('pr-ask')) return timeout(fn, ms >= 50 && ms < 1000 ? 1000 : ms)
+    const timer = {}
+    waiting.set(timer, fn)
+    return timer
+  })
+  const cleared = mock.method(globalThis, 'clearTimeout', (timer: Parameters<typeof clearTimeout>[0]) => { if (!waiting.delete(timer)) clear(timer) })
   // The kit can defer a commit to keep its 16 ms render interval.
   const until = async (ready: () => boolean) => {
     const deadline = performance.now() + 1000
     while (!ready() && performance.now() < deadline) await new Promise<void>(resolve => timeout(resolve, 1))
-    assert.ok(ready(), 'expected the sidebar to render or request the next step')
+    assert.ok(ready(), 'expected the sidebar to render or the worker to wait')
   }
-  const slow = mock.method(globalThis, 'setTimeout', (fn: () => void, ms?: number) =>
-    timeout(fn, [180, 240, 360, 480].includes(ms ?? 0) ? 1000 : ms))
-  const input = () => view.findAll({ type: 'Input' }).find(node => node.props.label === 'Write what to add, change or remove')
+  const hint = () => view.findAll({ type: 'Input' }).find(node => node.props.label === 'Write what to add, change or remove')?.props.placeholder
+  const next = async (text: string) => {
+    await until(() => waiting.size === 1)
+    const [[timer, key]] = waiting as unknown as [[unknown, () => void]]
+    waiting.delete(timer)
+    key()
+    await until(() => hint() === text)
+  }
+  const fold = () => { void view.press({ type: 'IconButton', label: 'Filters' }) }
   try {
-    const filters = view.findAll({ type: 'IconButton' }).find(node => node.props.label === 'Filters')
-    assert.ok(filters)
-    const opening = view.press(filters)
-    await until(() => ticks.length > 0 && !!input())
-    assert.equal(input()?.props.placeholder, 'What to change?')
-    const first = ticks.shift()
-    assert.equal(first?.wait, 180)
-    first!.reply()
-    await until(() => ticks.length > 0 && input()?.props.placeholder === '닫')
-    assert.equal(input()?.props.placeholder, '닫')
-    const last = ticks.shift()
-    assert.equal(last?.wait, 180)
-    last!.reply()
-    await opening
+    fold()
+    await until(() => waiting.size === 1)
+    assert.equal(hint(), 'What to change?')
+    for (const text of ['ㄷ', '다']) await next(text)
+    await until(() => waiting.size === 1)
+    fold()
+    await until(() => waiting.size === 0)
+    fold()
+    // The only example stays once it is whole, and nothing more is asked of the worker.
+    for (const text of ['ㄷ', '다', '닫', '닫ㄱ', '닫기']) await next(text)
     await view.settled()
-    assert.equal(input()?.props.placeholder, '닫기')
-    assert.equal(ticks.length, 0)
+    assert.equal(hint(), '닫기')
+    assert.equal(waiting.size, 0)
   } finally {
-    slow.mock.restore()
     await view.unmount()
+    slow.mock.restore()
+    cleared.mock.restore()
+    await worker.deactivate()
   }
 })
 

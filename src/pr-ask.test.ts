@@ -10,7 +10,7 @@ import { githubCom } from './github'
 import { askRequests, changesOf } from './pr-ask'
 import { applied } from './pr-filters'
 import { text } from './i18n'
-import { visibleSuggestions } from './pr-suggestions'
+import { visibleSuggestions, type PrFacts } from './pr-suggestions'
 import { noteUsageLimit } from './usage-limit'
 import { hostedTest } from './test-jail'
 
@@ -19,45 +19,105 @@ const filters: PrFilter[] = [
   { id: 'own-1', group: 'narrow', on: false, kept: false, name: 'Small talk', description: 'Few comments', terms: [{ field: 'comments', values: ['<=2'] }] }
 ]
 
-test('worker bounds the hint delay and clears its timer when cancelled', async () => {
-  const controller = new AbortController()
-  let started!: () => void
-  const reached = () => new Promise<void>(resolve => { started = resolve })
+const facts: PrFacts = { complete: false, shown: 0, drafts: 0, failing: 0, changesRequested: 0, approved: 0, reviewRequired: 0, waiting: 0, merged: 0, bots: 0, label: 0 }
+
+/** The worker with a clock the test turns. A request is in once `type` resolves, and keys arrive as the clock passes them. */
+async function typist() {
+  let panel = 'one'
+  let arrived = () => {}
+  const panels: Record<string, AbortController> = { one: new AbortController(), two: new AbortController() }
+  const posts: { at: number; panel?: string; id: number; step: number }[] = []
   const worker = await mountWorker({ default: orca => askRequests({ ...orca, panels: { ...orca.panels,
+    post(...[, payload, to]: Parameters<typeof orca.panels.post>) { posts.push({ at: Date.now(), ...to, ...payload as { id: number; step: number } }) },
     handle(...[name, handler]: Parameters<typeof orca.panels.handle>) {
       return orca.panels.handle(name, (input, ctx) => {
-        const result = handler(input, { ...ctx, signal: controller.signal })
-        started()
-        return result
+        try { return handler(input, { ...ctx, panel: { ...ctx.panel, id: panel }, signal: panels[panel]!.signal }) } finally { arrived() }
       })
     }
   } as typeof orca.panels }) })
-  mock.timers.enable({ apis: ['setTimeout'] })
-  const clear = globalThis.clearTimeout
-  let cleared = false
-  const spy = mock.method(globalThis, 'clearTimeout', (timer: Parameters<typeof clearTimeout>[0]) => {
-    cleared = true
-    return clear(timer)
-  })
-  try {
-    const first = reached()
-    const pending = worker.request('prs.hintStep', { wait: 60_000 })
-    await first
-    mock.timers.tick(240)
-    assert.equal(await Promise.race([pending, new Promise(resolve => setImmediate(() => resolve('still waiting')))]), true)
-    const second = reached()
-    const cancelling = worker.request('prs.hintStep', { wait: 3000 })
-    await second
-    cleared = false
-    controller.abort()
-    assert.equal(cleared, true)
-    await assert.rejects(cancelling)
-  } finally {
-    controller.abort()
-    spy.mock.restore()
-    mock.timers.reset()
-    await worker.deactivate()
+  mock.timers.enable({ apis: ['setTimeout', 'Date'] })
+  return {
+    posts, panels,
+    async type(from: string, id: number, waits: unknown) {
+      panel = from
+      const come = new Promise<void>(resolve => { arrived = resolve })
+      const answer = worker.request('prs.hintStep', { id, waits: waits as number[] }).catch(() => 'refused' as const)
+      await come
+      return { answer }
+    },
+    /** The keys posted while this much time passes. */
+    after(ms: number) {
+      const before = posts.length
+      mock.timers.tick(ms)
+      return posts.slice(before).map(({ panel, id, step }) => `${panel} ${id} ${step}`)
+    },
+    async end() { mock.timers.reset(); await worker.deactivate() }
   }
+}
+
+test('one example is typed at a time, and stops at once for its panel, a newer one or another window', async () => {
+  const { type, after, panels, end } = await typist()
+  try {
+    const whole = await type('one', 1, [50, 60, 2800])
+    assert.deepEqual([after(49), after(1), after(60)], [[], ['one 1 0'], ['one 1 1']])
+    assert.deepEqual(after(2800), [])
+    assert.equal(await whole.answer, true)
+
+    // Orca tells the worker nothing of a request given up in the frame: the panel does, and need not come back.
+    const folded = await type('one', 2, [60, 60, 60])
+    assert.deepEqual(after(60), ['one 2 0'])
+    await type('two', 2, [])
+    await type('one', 1, [])
+    assert.deepEqual(after(60), ['one 2 1'])
+    await type('one', 2, [])
+    assert.equal(await folded.answer, false)
+    assert.deepEqual(after(9000), [])
+
+    // Orca can bring a stop before its start, and an older request after a newer one.
+    await type('one', 4, [])
+    assert.equal(await (await type('one', 4, [60, 60])).answer, false)
+    const second = await type('one', 5, [60, 60, 60])
+    assert.equal(await (await type('one', 3, [60, 60])).answer, false)
+    await type('one', 4, [])
+    assert.deepEqual([after(59), after(1)], [[], ['one 5 0']])
+
+    const other = await type('two', 4, [60, 60, 60])
+    assert.equal(await second.answer, false)
+    assert.deepEqual(after(60), ['two 4 0'])
+    // The first window closes: the second one types on, until it closes too.
+    panels.one!.abort()
+    assert.deepEqual(after(60), ['two 4 1'])
+    panels.two!.abort()
+    assert.equal(await other.answer, false)
+    assert.deepEqual(after(9000), [])
+  } finally { await end() }
+})
+
+test('unusable typing steps are refused before any of them starts, and stop nothing', async () => {
+  const { type, after, end } = await typist()
+  try {
+    await type('one', 1, [60, 60])
+    for (const waits of ['oops', null, [60, NaN], ['60', '60'], [49], [Infinity], Array(61).fill(50), Array(4).fill(2800)])
+      assert.equal(await (await type('two', 2, waits)).answer, 'refused', String(waits))
+    assert.equal(await (await type('two', NaN, [60])).answer, 'refused')
+    assert.deepEqual(after(60), ['one 1 0'])
+    assert.deepEqual(after(9000), [])
+  } finally { await end() }
+})
+
+test('typing never takes more than 80 of the posts in 10 seconds, whatever the panels ask for', async () => {
+  const { type, posts, end } = await typist()
+  try {
+    for (let run = 0; run < 12; run++) {
+      const { answer } = await type(run % 2 ? 'one' : 'two', run, Array(60).fill(50))
+      // A timer set while the clock moves counts from where it stops: one key at a time.
+      for (let key = 0; key < 60; key++) mock.timers.tick(50)
+      assert.equal(await answer, true)
+    }
+    const most = Math.max(...posts.map(({ at }) => posts.filter(post => post.at > at - 10_000 && post.at <= at).length))
+    assert.equal(most, 80)
+    assert.ok(posts.at(-1)!.at - posts[0]!.at > 30_000)
+  } finally { await end() }
 })
 const old = { field: 'created', not: false, values: ['older 2 days'] }
 const add = { do: 'add', id: 'waiting', name: '이틀 넘음', description: '만든 지 이틀이 지난 PR만 남깁니다.', group: 'narrow', terms: [old] }
@@ -169,7 +229,7 @@ test('sidebar questions switch agents at a usage limit only with automatic selec
           const succeeds = agentRunner === 'auto' && when !== 'both'
           if (suggest) {
             const result = await worker.request('prs.suggest', { filters, orders: [], selectedOrder: 'updated-desc', locale: 'en',
-              facts: { drafts: false, old: true, frequentLabel: false, bot: false } })
+              facts })
             assert.equal(result?.[0]?.sentence, succeeds ? sentence : undefined)
             if (!succeeds) assert.ok(logs.some(log => log.includes('filter examples: cli.usageLimit,')))
           } else {
@@ -199,7 +259,7 @@ test('a checked date order can accompany a filter, and a bad order refuses both'
       host: mockHost({ capabilities: ['settings:own'], settings: { agentRunner: 'auto', codexCliPath: '/no-such-verdict-test-codex' } })
     })
     assert.equal(await limited.request('prs.suggest', { filters, orders: [], selectedOrder: 'updated-desc', locale: 'en',
-      facts: { drafts: false, old: false, frequentLabel: false, bot: false } }), null)
+      facts }), null)
     assert.ok(logs.some(log => log.includes('filter examples: cli.usageLimit,')))
   } finally { await limited?.deactivate(); clock.mock.restore() }
   const label = 'privtag'
@@ -215,15 +275,15 @@ test('a checked date order can accompany a filter, and a bad order refuses both'
       terms: [{ field: 'state', values: ['merged'] }, { field: 'merged', values: ['newer 7 days'] }] }] } }
   ] })
   try {
-    const facts = { drafts: false, old: false, frequentLabel: true, bot: false, title: 'private-title', author: 'private-user', repo: 'private/repo', number: 9831, label }
-    const input = { filters, orders: [], selectedOrder: 'updated-desc', locale: 'en', facts }
+    const seen = { ...facts, shown: 12, failing: 3, label: 4, approved: 'private-title' as unknown as number, title: 'private-title', author: 'private-user', repo: 'private/repo', number: 9831 }
+    const input = { filters, orders: [], selectedOrder: 'updated-desc', locale: 'en', facts: seen }
     const examples = await worker.request('prs.suggest', input)
     assert.deepEqual(visibleSuggestions(examples!, filters, { made: [], selected: 'updated-desc' }, 'en', label),
       ['Show privtag', 'Hide drafts', 'Merged <7d'])
-    assert.equal(prompts[0]!.split('\n').at(-2), '{"drafts":false,"old":false,"bot":false,"frequentLabel":true}')
+    assert.equal(prompts[0]!.split('\n').at(-2), '{"complete":false,"shown":12,"drafts":0,"failing":3,"changesRequested":0,"approved":0,"reviewRequired":0,"waiting":0,"merged":0,"bots":0,"label":4}')
     assert.deepEqual(visibleSuggestions(examples!, filters, { made: [], selected: 'updated-desc' }, 'en', undefined,
       [{ field: 'draft', values: ['false'] }]), ['Merged <7d'])
-    for (const value of [label, facts.title, facts.author, facts.repo, String(facts.number)]) assert.ok(!prompts[0]!.includes(value))
+    for (const value of [label, seen.title, seen.author, seen.repo, String(seen.number)]) assert.ok(!prompts[0]!.includes(value))
     assert.deepEqual(searched, [])
   } finally { worker.deactivate() }
   const varied = await asking({ suggestions: [
@@ -235,8 +295,7 @@ test('a checked date order can accompany a filter, and a bad order refuses both'
   ] })
   try {
     const examples = await varied.worker.request('prs.suggest', {
-      filters, orders: [], selectedOrder: 'updated-desc', locale: 'en',
-      facts: { drafts: false, old: false, frequentLabel: false, bot: false }
+      filters, orders: [], selectedOrder: 'updated-desc', locale: 'en', facts
     })
     assert.deepEqual(visibleSuggestions(examples!, filters, { made: [], selected: 'updated-desc' }, 'en'), ['My PRs only', 'Failed checks', 'Approved only', 'Newest first', 'Oldest update'])
   } finally { varied.worker.deactivate() }
@@ -249,8 +308,7 @@ test('a checked date order can accompany a filter, and a bad order refuses both'
   ] })
   try {
     const input = {
-      filters, orders: [], selectedOrder: 'updated-desc', locale: 'en',
-      facts: { drafts: true, old: false, frequentLabel: true, bot: false }
+      filters, orders: [], selectedOrder: 'updated-desc', locale: 'en', facts: { ...facts, drafts: 1, label: 2 }
     }
     assert.equal(await rejected.worker.request('prs.suggest', input), null)
     const saved = [...filters, { ...filters[1]!, id: 'own-mentions', terms: [{ field: 'mentions' as const, values: ['octocat'] }] }]
@@ -298,8 +356,7 @@ test('Korean filter examples retain short requests and log the rejected width wi
   }) })
   try {
     const orders = { made: [], selected: 'updated-desc' }
-    const result = await worker.request('prs.suggest', { filters, orders: [], selectedOrder: orders.selected, locale: 'ko',
-      facts: { drafts: true, old: true, bot: true, frequentLabel: true } })
+    const result = await worker.request('prs.suggest', { filters, orders: [], selectedOrder: orders.selected, locale: 'ko', facts })
     assert.deepEqual(visibleSuggestions(result ?? [], filters, orders, 'ko'), ['최근 7일 병합', '변경 요청만', '검사 실패만'])
     assert.deepEqual(logs.filter(message => message.startsWith('filter examples rejected')), ['filter examples rejected: {"width":1}'])
     await worker.request('prs.hintRejected', { unchanged: 2 })
