@@ -8,7 +8,7 @@ import { openedFile } from './gaps'
 import { hasBehaviorRow, syntaxLanguage } from './diff'
 import type { AgentChoice, AgentModel, AgentPicker, ChangeDelivery, ChangeStep, ChangeTarget, GhQuestion as Asked, GhSending, GhTurn as Turn, GhView } from '../src/protocol'
 import { MCP_NAME } from '../src/build.mjs'
-import { anchorLine, ASKS_DESK, carryReview, changedFiles, codeLink, diffKey, diffSource, editSpan, replyRequest, samePr, showsAnchor, commentTime, conversationOf, fitted, hunkTail, lineNow, usedPaths, whichPrs, carryAnchor, carryReturnLine, diffAt, diffDiffers, findingDraft, isOwn, joinThreads, jsonSize, sideText, hunkView, oldAnchor, parsePrInput, placeThread, rangeEnds, threadLines, unsentComments, type GhComment, type GhLoad, type GhThread, type LineAnchor, type Placement, type DiffSide, type PostsFailed, type LostMerge, type MergeInfo, type MergeMethod, type PrChoice, type ThreadState, type ViewedState, withSaved, isAsk } from '../src/gh-model'
+import { anchorLine, ASKS_DESK, carryReview, changedFiles, codeLink, diffKey, diffSource, editSpan, replyRequest, samePr, showsAnchor, commentTime, conversationOf, fitted, hunkTail, lineNow, usedPaths, whichPrs, carryAnchor, carryReturnLine, diffAt, diffDiffers, findingDraft, isOwn, joinThreads, jsonSize, sideText, hunkView, oldAnchor, parsePrInput, placeThread, rangeEnds, shownEnds, threadLines, unsentComments, type GhComment, type GhLoad, type GhThread, type LineAnchor, type Placement, type DiffSide, type PostsFailed, type LostMerge, type MergeInfo, type MergeMethod, type PrChoice, type ThreadState, type ViewedState, withSaved, isAsk } from '../src/gh-model'
 import { stackScope, type PrStack, type StackMergeResult, type StackOffer } from '../src/gh-model'
 import type { Applied, Mutation } from '../src/github'
 import { routeMode, answerPlaces as blockPlaces, answerRefs, citationPlace, type CitationOrigin, type CitationPlace, citationRevision, diagramRefs, mermaidSourceRefs } from '../src/explain'
@@ -36,6 +36,7 @@ import { onFrame, frameRequest, answered, ofTab, pendingActions, type Pending, s
 import { promptPath } from '../src/pr-digest'
 import { rangeCode, selectionBase, selectionHead, type Quote } from '../src/cursor/interact'
 import { hunkDiff } from '../src/cursor/pr-signals'
+import type { SideLine } from '../src/diff-model'
 import { keyLabel, modKey } from '../src/cursor/geometry'
 import { answerAgentId, type AnswerAgentId, type ExplainRequest, fileStatus, type Finding, type GithubSource, isRepoPath, parseExplain, parseReview, readHead, unread, type Review, type ReviewFile, serializeReview, type Step, textTag, welcomeWorkspace, type SelectionExplanation, type SelectionRange } from '../src/format'
 
@@ -2292,16 +2293,30 @@ export function writtenOn(x: GhThread, whole: boolean) {
  *  hovering a card never re-renders. */
 const markClass = (id: string) => `ghr-${id.replace(/[^\w-]/g, '_')}`
 function marks(file: ReviewFile): { cls: string; edge?: boolean; original: number[]; modified: number[] }[] {
+  const out = commentMarks(file)
+  // The code a changed behavior is about: the bar alone, seen while it is open or its name is pointed at (markBehaviors).
+  for (const p of host.behaviors()) if (p.path === file.path) for (const bar of Object.values(behaviorCode(file, p))) if (bar)
+    out.push({ cls: `${markClass(behaviorId(p))}${bar.aside ? ' aside' : ''}`, edge: true, original: bar.original, modified: bar.modified })
+  return out
+}
+function commentMarks(file: ReviewFile) {
   const out: ReturnType<typeof marks> = active() ? threads.filter((x) => x.path === file.path && placementOf(x).kind === 'line').map((x) => ({ cls: markClass(x.id), ...threadLines(shownFile(file), x) })) : []
   // The box's own lines stay marked (strong) while it is open.
   const a = desk.composer?.path === file.path ? desk.composer.anchor : undefined
   if (a) out.push({ cls: 'ghr-composer', ...threadLines(shownFile(file), { line: a.line, diffSide: a.side, startLine: a.startLine ?? null, startDiffSide: a.startSide ?? null } as GhThread) })
-  // The code a changed behavior is about: the bar alone, seen while it is open or its name is pointed at (markBehaviors).
-  for (const p of host.behaviors()) if (p.path === file.path) for (const [side, range] of [['LEFT', p.old], ['RIGHT', p.now]] as const) if (range) {
-    const { original, modified } = threadLines(shownFile(file), { line: range[1], diffSide: side, startLine: range[0], startDiffSide: side } as GhThread)
-    out.push({ cls: markClass(behaviorId(p)), edge: true, original: side === 'LEFT' ? original : [], modified: side === 'LEFT' && original.length ? [] : modified })
-  }
   return out
+}
+/** What is on screen of the code a changed behavior is about: its lines on each side, where its bar is, and whether that stands beside a comment's (`aside`). */
+function behaviorCode(file: ReviewFile, p: BehaviorPlace) {
+  const comments = commentMarks(file)
+  const read = (side: DiffSide, all?: [number, number]) => {
+    const range = all && shownEnds(shownFile(file), side, all)
+    if (!range) return
+    const lines = threadLines(shownFile(file), { line: range[1], diffSide: side, startLine: range[0], startDiffSide: side } as GhThread)
+    const original = side === 'LEFT' ? lines.original : [], modified = original.length ? [] : lines.modified
+    return { range, original, modified, aside: comments.some((m) => m.original.some((n) => original.includes(n)) || m.modified.some((n) => modified.includes(n))) }
+  }
+  return { old: read('LEFT', p.old), now: read('RIGHT', p.now) }
 }
 let hovered: string | undefined
 export let picked: string | undefined
@@ -2541,28 +2556,35 @@ function findingComment(f: Finding): (() => void) | undefined {
 }
 
 /** Line threads and the composer as cards under their line (afterLine is a modified-model line).
- *  `own`: the box being written stays under its last line in split too (a card moves to the change end). */
+ *  `own`: the box being written stays under its last line in split too (a card moves to the change end).
+ *  `other`: in split it goes under this line instead where that one is lower. */
 function zones(file: ReviewFile, split: boolean) {
-  const out: { afterLine: number; fromLine: number; oldLine?: number; own?: boolean; afterDeleted?: boolean; node: ReactElement }[] = []
-  const place = (a: LineAnchor, node: ReactElement, afterDeleted?: boolean) => {
+  const out: { afterLine: number; fromLine: number; oldLine?: number; own?: boolean; afterDeleted?: boolean; other?: SideLine; node: ReactElement }[] = []
+  const place = (a: LineAnchor, node: ReactElement, afterDeleted?: boolean, other?: LineAnchor) => {
     const at = anchorLine(shownFile(file), a.side, a.line)
     const oldLine = oldAnchor(shownFile(file), a.side, a.line)
-    if (at) out.push({ afterLine: at, fromLine: at, ...(oldLine ? { oldLine } : {}), own: true, afterDeleted, node })
+    const otherOld = other && oldAnchor(shownFile(file), other.side, other.line), otherLine = otherOld ?? (other && anchorLine(shownFile(file), other.side, other.line))
+    if (at) out.push({ afterLine: at, fromLine: at, ...(oldLine ? { oldLine } : {}), own: true, afterDeleted, ...(otherLine ? { other: { side: otherOld ? 'old' : 'new', line: otherLine } } : {}), node })
   }
   // A card without lines sits under the file's header (looseAsks).
   const mine = cards().filter((x) => x.path === file.path && !x.thread && x.anchor)
-  // An opened one stands under the last line it is about, on its own side.
-  const under = (p: BehaviorPlace): LineAnchor => ({ line: (p.side === 'old' ? p.old : p.now)?.[1] ?? p.line, side: p.side === 'old' ? 'LEFT' : 'RIGHT' })
+  // An opened one stands under the last line on screen that it is about, on its own side; in split, below the other side's too.
+  const under = (p: BehaviorPlace, { old, now }: ReturnType<typeof behaviorCode>): [LineAnchor, LineAnchor | undefined] => {
+    const [left, right] = [old && { line: old.range[1], side: 'LEFT' as const }, now && { line: now.range[1], side: 'RIGHT' as const }]
+    return p.side === 'old' ? [left ?? { line: p.line, side: 'LEFT' }, right] : [right ?? { line: p.line, side: 'RIGHT' }, left]
+  }
   // Above the threads of its line, a note and then its card in the same place.
   for (const open of [true, false]) for (const p of host.behaviors()) {
     if (p.open !== open || p.path !== file.path || !(open ? !mine.some((a) => a.behavior && noteId({ ...a, text: a.behavior }) === behaviorId(p)) : hasBehaviorRow(p))) continue
-    const at = open ? under(p) : { line: p.line, side: p.side === 'old' ? 'LEFT' as const : 'RIGHT' as const }
+    const code = behaviorCode(file, p)
+    const [at, other] = open ? under(p, code) : [{ line: p.line, side: p.side === 'old' ? 'LEFT' as const : 'RIGHT' as const }]
     const afterDeleted = !split && p.side === 'old' && fileStatus(file) !== 'deleted' && file.hunks!.some((x) => x.lines.some((l) => l.type === 'del' && l.oldNo === at.line))
-    place(at, open ? behaviorNote(p, split, afterDeleted) : behaviorRow(p, afterDeleted), afterDeleted)
+    place(at, open ? behaviorNote(p, split, afterDeleted, code) : behaviorRow(p, afterDeleted), afterDeleted, other)
   }
   for (const a of mine) if (a.behavior) {
     const p = host.behaviors().find((p) => p.path === a.path && noteId({ ...a, text: a.behavior! }) === behaviorId(p))
-    place(p ? under(p) : a.anchor!, askedCard(a))
+    const [at, other] = p ? under(p, behaviorCode(file, p)) : [a.anchor!]
+    place(at, askedCard(a), false, other)
   }
   for (const x of active() ? threads.filter((y) => y.path === file.path) : []) {
     const p = placementOf(x)

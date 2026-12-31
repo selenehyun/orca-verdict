@@ -2464,9 +2464,9 @@ if (process.argv[5] === 'changed-behavior') {
   await wait("!!sessionStorage.getItem('mem') && JSON.parse(sessionStorage.getItem('mem')) && !!document.querySelector('.changed-behavior-row')")
   assert.equal(await position(), scroll)
   assert.equal(await ev("document.querySelector('[data-anchor=\"tab.findings\"]').textContent"), before)
-  assert.equal(await ev("document.querySelectorAll('.changed-behavior-row').length"), ['ask-twins', 'column', 'long-delete', 'range'].includes(scenario) ? 2 : 1)
+  assert.equal(await ev("document.querySelectorAll('.changed-behavior-row').length"), ['ask-twins', 'column', 'long-delete'].includes(scenario) || scenario?.startsWith('range') ? 2 : 1)
   // The code a changed behavior is about has a bar beside it: faint while its name is pointed at, strong while it is open, down to its description.
-  if (scenario === 'range') {
+  if (scenario?.startsWith('range')) {
     const split = mode === 'split', file = '[aria-label="src/cart.ts"]', name = '.changed-behavior-inline[data-line="6"]'
     await key('Escape', 'Escape') // the start card
     await sleep(350)
@@ -2481,7 +2481,7 @@ if (process.argv[5] === 'changed-behavior') {
         const lines = on.map((e) => [Number(numbers.find((n) => Math.abs(box(n).top - box(e).top) < 2)?.textContent.trim().split(/\\s+/).at(-1)), width(e)]).sort((a, b) => a[0] - b[0])
         const el = file.querySelector('.behavior-side.' + row), bar = el && getComputedStyle(el, '::before')
         const end = Math.max(...on.map((e) => box(e).bottom))
-        out[row] = { lines: lines.map(([n]) => n), width: [...new Set(lines.map(([, w]) => w))], note: el && bar.content !== 'none' ? [Math.round(box(el).top + parseFloat(bar.top) - end), Math.round(box(el).bottom - end)] : null, x: el && on[0] && bar.content !== 'none' ? Math.round(box(el).left + parseFloat(bar.left) - box(on[0]).left) : null }
+        out[row] = { lines: lines.map(([n]) => n), width: [...new Set(lines.map(([, w]) => w))], note: el && bar.content !== 'none' ? [Math.round(box(el).top + parseFloat(bar.top) - end), Math.round(box(el).bottom - end)] : null, x: el && on[0] && bar.content !== 'none' ? Math.round(box(el).left + parseFloat(bar.left) + parseFloat(bar.marginLeft) - box(on[0]).left) : null }
       }
       return out
     })()`)
@@ -2492,6 +2492,73 @@ if (process.argv[5] === 'changed-behavior') {
       await sleep(250)
     }
     const none = { lines: [], width: [], note: null, x: null }
+    const open = async (line) => {
+      await ev(`document.querySelector('.changed-behavior-inline[data-line="${line}"]').click()`)
+      await wait(`!!document.querySelector('.behavior-lines[data-line="${line}"]')`)
+      await move()
+      await sleep(600)
+    }
+    // Asks about the open one: the question card takes its place.
+    const askIt = async () => {
+      await ev(`document.querySelector('.behavior-lines [aria-expanded]').click()`)
+      await wait("!!document.activeElement?.matches('.behavior-ask textarea')")
+      await cdp('Input.insertText', { text: '환불도 달라져?' })
+      await key('Enter', 'Enter', process.platform === 'darwin' ? 4 : 2)
+      await wait("!!document.querySelector('.about-behavior')")
+      await sleep(600)
+    }
+    /** The question card stands right below this line of a side. */
+    const askedUnder = async (side, no) => {
+      const px = await ev(`(() => {
+        const row = [...document.querySelectorAll('${file} .editor.${side} .margin .line-numbers')].find((e) => e.textContent.trim().split(/\\s+/).at(-1) === '${no}')
+        return Math.round(document.querySelector('.about-behavior').getBoundingClientRect().top - row.getBoundingClientRect().bottom)
+      })()`)
+      assert.ok(px >= 0 && px < 20, `the question card stands under ${side} ${no}: ${px}`)
+    }
+    // Its last lines are folded to one row: it stands under the last one on screen, and so does its question.
+    if (scenario === 'range-folded') {
+      await wait(`!!document.querySelector('.changed-behavior-inline[data-line="5"]')`)
+      await wait(`document.querySelectorAll('${file} .form-row').length > 0`)
+      await open(5)
+      await shot('folded')
+      const { before, after } = await bars()
+      assert.deepEqual([before.lines, after.lines], [[5, 6, 7, 8], [2, 3, 4, 5]])
+      if (split) assert.deepEqual([before.note, after.note], [[0, 20], [0, 20]])
+      await askIt()
+      await shot('folded-asked')
+      if (split) await askedUnder('original', 8)
+      finish()
+    }
+    if (scenario === 'range-lower') {
+      const other = '.changed-behavior-inline[data-line="13"]', color = process.env.THEME
+      await wait(`!!document.querySelector('${name}') && !!document.querySelector('${other}')`)
+      /** The comment's bar on new 10 and 11, and the changed behavior's: [left, right] of each. */
+      const beside = () => ev(`(() => {
+        const at = (e) => { const x = e.getBoundingClientRect().left; return [x, x + Number(/(\\d+)px (?:0px ){3}inset/.exec(getComputedStyle(e).boxShadow)?.[1] ?? 0)] }
+        const all = [...document.querySelectorAll('${file} .editor.modified .margin .gh-range-edge')], comment = all.filter((e) => e.matches('.gh-range'))
+        const left = at(comment[0])[0]
+        return [comment, all.filter((e) => !e.matches('.gh-range') && at(e)[1] > at(e)[0])].map((on) => on.map((e) => at(e).map((x) => Math.round(x - left))))
+      })()`)
+      await move(other)
+      await shot(`beside-hover-${color}`)
+      assert.deepEqual(await beside(), [[[0, 2], [0, 2]], [[6, 8], [6, 8]]], 'the two bars stand beside each other')
+      await open(13)
+      await shot(`beside-open-${color}`)
+      assert.deepEqual(await beside(), [[[0, 2], [0, 2]], [[6, 9], [6, 9]]])
+      const second = await bars()
+      if (split) {
+        // Under new 11, with the old side's bar over the row it does not have.
+        assert.deepEqual(second, { before: { lines: [13], width: [3], note: [0, 40], x: 0 }, after: { lines: [10, 11], width: [3], note: [0, 20], x: 0 } })
+        await open(6)
+        await shot(`lower-${color}`)
+        // Under new 7. Old 9 and 10 are not in its range: no bar beside them.
+        assert.deepEqual(await bars(), { before: { lines: [4, 5, 6, 7, 8], width: [3], note: [40, 60], x: 0 }, after: { lines: [4, 5, 6, 7], width: [3], note: [0, 20], x: 0 } })
+        await askIt()
+        await shot(`lower-asked-${color}`)
+        await askedUnder('modified', 7)
+      } else assert.equal(second.after.x, 0)
+      finish()
+    }
     await wait(`!!document.querySelector('${name}')`)
     await move()
     assert.deepEqual(await bars(), { before: none, after: none }, 'no bar before it is pointed at')
@@ -2515,19 +2582,10 @@ if (process.argv[5] === 'changed-behavior') {
     // A question about it takes its place, below the last line too.
     await ev(`document.querySelector('${name}').click()`)
     await wait("!!document.querySelector('.behavior-lines [aria-expanded]')")
-    await ev(`document.querySelector('.behavior-lines [aria-expanded]').click()`)
-    await wait("!!document.querySelector('.behavior-ask textarea')")
-    await cdp('Input.insertText', { text: '환불도 달라져?' })
-    await key('Enter', 'Enter', process.platform === 'darwin' ? 4 : 2)
-    await wait("!!document.querySelector('.about-behavior')")
-    await sleep(600)
+    await askIt()
     await shot('asked')
-    const below = await ev(`(() => {
-      const row = [...document.querySelectorAll('${file} :is(.view-line, .line-delete > .view-line)')].find((e) => e.textContent.replaceAll('\\u00a0', ' ').trim() === 'return sum')
-      return document.querySelector('.about-behavior').getBoundingClientRect().top - row.getBoundingClientRect().bottom
-    })()`)
     // Unified, the card of a deleted line stands before the deleted run, as for every question.
-    if (split) assert.ok(below >= 0 && below < 20, `the question card stands under old 8: ${below}`)
+    if (split) await askedUnder('original', 8)
     // A range that is not in the hunk is left out: the description opens as before, without a bar on that side.
     await ev("document.querySelectorAll('.changed-behavior-row')[1].click()")
     await wait(`!!document.querySelector('.behavior-lines[data-line="13"]')`)

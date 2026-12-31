@@ -153,6 +153,8 @@ export function hunkChanges(s: Sides): LineChange[] {
 }
 
 type Pair = { old: number; new: number }
+/** A model line of one side. */
+export type SideLine = { side: 'old' | 'new'; line: number }
 /** Split: the lines Monaco lines up as one step around line `n` of side `from`, `end` not included: a shared line, or a part of a change.
  *  It lines the sides up in steps inside a change too (its computeRangeAlignment). `width`: an original line's last column. */
 function splitStep(changes: LineChange[], n: number, from: 'old' | 'new', width: (line: number) => number): { at: Pair; end: Pair } {
@@ -216,6 +218,17 @@ export function splitTwins(
     below = { [side]: line + 1, [other]: twin + 1 } as Pair
   }
   return out
+}
+
+/** Split: whether line `b` ends below line `a`, each of either side, as Monaco lines the sides up. `tall`, `width`: as for splitTwins. */
+export function isLower(a: SideLine, b: SideLine, changes: LineChange[], tall: (side: 'old' | 'new', line: number) => number, width: (line: number) => number = () => Infinity): boolean {
+  const [x, y] = [a, b].map(({ side, line }) => {
+    const { at } = splitStep(changes, line, side, width)
+    let px = 0
+    for (let n = at[side]; n <= line; n++) px += tall(side, n)
+    return { step: at.old + at.new, px }
+  }) as [{ step: number; px: number }, { step: number; px: number }]
+  return y.step === x.step ? y.px > x.px : y.step > x.step
 }
 
 /** Split view: the modified model line a card for line `m` goes under. `m` itself when the next line is shared (context, a

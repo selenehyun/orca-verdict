@@ -2,7 +2,7 @@
 // threads and outdated snippets as zones; and the Monaco theme from Orca's --orca-* variables.
 import { fileStatus, type Finding, type Hunk, type Review, type ReviewFile, type SelectionExplanation } from '../src/format'
 import { needsDecision, orderFindings } from '../src/decisions'
-import { buildSides, findingLines, foldAround, hunkChanges, hunkOf, hunkRanges, modelLine, sameShared, type Sides, placeLine, splitAnchor, splitTwins, zoneAnchors } from '../src/diff-model'
+import { buildSides, findingLines, foldAround, hunkChanges, hunkOf, hunkRanges, isLower, modelLine, sameShared, type SideLine, type Sides, placeLine, splitAnchor, splitTwins, zoneAnchors } from '../src/diff-model'
 import { agentQuestionError, latestAgentAnswer, turnOf, waitingForAgent } from '../src/panel-model'
 import * as monaco from '../vendor/monaco/monaco.js'
 import { behaviorId, markBehaviors, btn, composerReturns, failNote, focusAnchor, focusSoon, type BehaviorPlace, type Composer, type HubHost } from './github'
@@ -114,6 +114,8 @@ export type Section = {
   /** Its opened gaps, and what stands on their rows (gaps.ts). */
   gaps?: Look
   gapRows?: GapRows
+  /** Split: the two ends of what the description or question of each changed behavior is about, and whether the other side's was the lower one. */
+  lows?: { own: SideLine; other: SideLine; low: boolean }[]
   split: boolean
   /** Beside files in Split: a file with one side has no empty column for the numbers of the other, so its code starts where their left side does. */
   narrow?: boolean
@@ -819,6 +821,11 @@ function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>
         if (s.editor !== ed || sections.get(file.path) !== s) return
         layTwins(s) // lines can wrap to other rows now
         fitHeight(s)
+        // Or the other side's end is the lower one now: what stands under it goes there.
+        if (s.lows?.some(({ own, other, low }) => isLower(own, other, ...grid(s)) !== low)) {
+          s.sig = undefined
+          redrawFile(file.path)
+        }
       })
     }
     ed.getOriginalEditor().onDidContentSizeChange(fit)
@@ -1780,9 +1787,10 @@ function joinRange(s: Section) {
   if (note) for (const [row, range, side] of [['before', pickedBehavior!.old, 'old'], ['after', pickedBehavior!.now, 'new']] as const) {
     const el = note.querySelector<HTMLElement>(`.${row}`)
     if (!el || !range) continue
-    const own = side === 'old' && s.sides.oldNos.includes(range[1])
+    const last = (nos: (number | undefined)[]) => nos.reduce<number>((at, no, i) => no && no >= range[0] && no <= range[1] ? i + 1 : at, 0) // the last one shown
+    const own = side === 'old' && !!last(s.sides.oldNos)
     const editor = own ? s.editor!.getOriginalEditor() : s.editor!.getModifiedEditor()
-    const line = (own ? s.sides.oldNos : s.sides.newNos).indexOf(range[1]) + 1, count = editor.getModel()!.getLineCount()
+    const line = last(own ? s.sides.oldNos : s.sides.newNos), count = editor.getModel()!.getLineCount()
     if (!line || line > count) continue
     const top = editor.getDomNode()!.getBoundingClientRect().top - editor.getScrollTop(), at = el.getBoundingClientRect().top + offPlace(el)
     const gap = at - top - editor.getBottomForLineNumber(line)
@@ -1843,9 +1851,16 @@ function placeZones(s: Section, path: string, r: Review) {
   for (const [i, n] of r.notes.filter((x) => x.file === path).entries()) add(byLine, modelLine(s.sides, n.line) ?? Math.max(s.sides.newNos.length, 1), noteCard(n, i))
   const ghFile = r.files.find((f) => f.path === path)
   requestAnimationFrame(() => fitBehaviorBox(s))
+  s.lows = []
+  const lower = (own: SideLine, other: SideLine) => {
+    const low = isLower(own, other, ...grid(s))
+    s.lows!.push({ own, other, low })
+    return low
+  }
   if (ghFile)
     for (const z of [...historyZone(ghFile), ...hub.zones(ghFile, s.split)])
       if ('afterDeleted' in z && z.afterDeleted) add(underDeleted, z.afterLine, z.node)
+      else if ('other' in z && z.other && s.split && lower(z.oldLine ? { side: 'old', line: z.oldLine } : { side: 'new', line: z.afterLine }, z.other)) add(z.other.side === 'new' ? beingWritten : isBehavior(z.node) ? behaviorOld : underOld, z.other.line, z.node)
       else if (z.oldLine && s.split) add(isBehavior(z.node) ? behaviorOld : underOld, z.oldLine, z.node)
       else if (z.own && s.split) add(beingWritten, z.afterLine, z.node)
       else add(byLine, z.afterLine, z.node)
@@ -1993,21 +2008,29 @@ function placeZones(s: Section, path: string, r: Review) {
   })
 }
 
+/** How the two sides' lines stand beside each other now: the changes, how high a line is with the card in its column, and an original line's last column. */
+function grid(s: Section) {
+  const editors = { old: s.editor!.getOriginalEditor(), new: s.editor!.getModifiedEditor() }
+  const { original } = s.models!
+  return [
+    // After a refresh this is the old text's diff until the new one comes and calls layTwins again: its lines may be past the end.
+    s.editor!.getLineChanges() ?? hunkChanges(s.sides),
+    (side: 'old' | 'new', n: number) => n > editors[side].getModel()!.getLineCount() ? 0
+      : editors[side].getBottomForLineNumber(n) - editors[side].getTopForLineNumber(n) + ((side === 'new' ? s.inline.get(n) : s.besides.get(n)?.zone)?.heightInPx ?? 0),
+    (n: number) => n <= original.getLineCount() ? original.getLineMaxColumn(n) : Infinity
+  ] as const
+}
+
 /** Lays each card's twin and the room above the card, as the two sides' lines and the cards in the new side's column are now (splitTwins). */
 function layTwins(s: Section) {
   const editors = { old: s.editor!.getOriginalEditor(), new: s.editor!.getModifiedEditor() }
-  const { original } = s.models!
+  const [changes, ...sizes] = grid(s)
   const moved: Record<'old' | 'new', string[]> = { old: [], new: [] }
   for (const { card, zone, id } of s.besides.values()) if (zone.heightInPx !== card.heightInPx) {
     zone.heightInPx = card.heightInPx
     moved.old.push(id)
   }
-  // After a refresh this is the old text's diff until the new one comes and calls this again: its lines may be past the end.
-  const changes = s.editor!.getLineChanges() ?? hunkChanges(s.sides)
-  const laid = splitTwins(changes, s.mates.map(({ side, line, card }) => ({ side, line, px: card.heightInPx! - card.pad, first: card.ordinal === BEHAVIOR_FIRST })),
-    (side, n) => n > editors[side].getModel()!.getLineCount() ? 0
-      : editors[side].getBottomForLineNumber(n) - editors[side].getTopForLineNumber(n) + ((side === 'new' ? s.inline.get(n) : s.besides.get(n)?.zone)?.heightInPx ?? 0),
-    (n) => n <= original.getLineCount() ? original.getLineMaxColumn(n) : Infinity)
+  const laid = splitTwins(changes, s.mates.map(({ side, line, card }) => ({ side, line, px: card.heightInPx! - card.pad, first: card.ordinal === BEHAVIOR_FIRST })), ...sizes)
   for (const [i, { card, cardId, line: at, side, zone, id, above }] of s.mates.entries()) {
     const { line = zone.afterLineNumber, px, pad: room } = laid[i]!
     const lay = (zone: monaco.editor.IViewZone, id: string, px: number, line: number, on: 'old' | 'new') => {

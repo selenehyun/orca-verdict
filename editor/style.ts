@@ -32,6 +32,7 @@ export const css = String.raw`
 .behavior-side.after { --behavior-tone: var(--add); }
 .behavior-side.ranged::before { content: ''; position: absolute; left: 0; top: calc(-1 * var(--join, 0px)); bottom: 0; width: 3px; background: var(--orca-foreground); }
 .behavior-side.after.ranged::before { left: var(--edge, 0px); }
+.behavior-side.aside::before { margin-left: 6px; }
 .behavior-side > i { position: absolute; left: calc(var(--at) - 9px); font: 10px/20px var(--code-font); }
 .behavior-side > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .behavior-side b { margin-right: 6px; color: var(--orca-muted-foreground); font-weight: 500; }
@@ -1132,6 +1133,8 @@ body:has(.gh :is(textarea, input):focus) .bar .msg-line.next { visibility: hidde
    severity tint and the cursor's colour. Without --gh-k (a changed behavior that is not open or pointed at) there is no bar. */
 .host .monaco-editor .gh-range { --gh-k: 0; background: color-mix(in srgb, var(--orca-foreground) calc(5% + var(--gh-k) * 9%), transparent); }
 .host .monaco-editor .gh-range-edge { box-shadow: inset calc(2px + var(--gh-k) * 1px) 0 0 color-mix(in srgb, var(--orca-foreground) calc(45% + var(--gh-k) * 55%), transparent); }
+/* On a row with a comment's, a changed behavior's bar stands beside it. */
+.host .monaco-editor .gh-range-edge.aside { margin-left: 6px; }
 .host .monaco-editor .gh-range.ghr-composer { --gh-k: 1; }
 /* GitHub's gutter "+": on the hovered line, over the line numbers' right edge; press and drag for a range. */
 .host .monaco-editor .gh-plus { overflow: visible; }

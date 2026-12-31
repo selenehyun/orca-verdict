@@ -1,7 +1,7 @@
 import { assert, test } from 'orca/testing'
 import { REVIEW_EXT } from './build.mjs'
 import { buildSides } from './diff-model'
-import { anchorLine, carryAnchor, carryReturnLine, codeLink, commentTime, conversationOf, diffAt, dragLines, fitted, findingDraft, editSpan, hunkLines, hunkTail, hunkView, joinThreads, jsonSize, lineNow, oldAnchor, ownFiles, partOf, partsOf, rangeEnds, pageOf, splitThreads, parsePrInput, parsePrUrl, placeThread, rangeAnchor, replyRequest, repoOfRemote, threadLines, threadState, unsentComments, withSaved, type GhComment, type GhThread } from './gh-model'
+import { anchorLine, carryAnchor, carryReturnLine, codeLink, commentTime, conversationOf, diffAt, dragLines, fitted, findingDraft, editSpan, hunkLines, hunkTail, hunkView, joinThreads, jsonSize, lineNow, oldAnchor, ownFiles, partOf, partsOf, rangeEnds, pageOf, splitThreads, parsePrInput, parsePrUrl, placeThread, rangeAnchor, replyRequest, repoOfRemote, threadLines, threadState, unsentComments, withSaved, type GhComment, type GhThread, shownEnds } from './gh-model'
 import { parseUnifiedDiff } from './git'
 import type { Review } from './format'
 import { locale, setLocale } from './i18n'
@@ -9,6 +9,11 @@ import { locale, setLocale } from './i18n'
 const [file] = parseUnifiedDiff(
   ['--- a/a.ts', '+++ b/a.ts', '@@ -1,4 +1,4 @@', ' one', '-two', '+TWO', '+two-b', ' three', '@@ -20,2 +21,3 @@', ' twenty', '-gone', '+x', '+y'].join('\n')
 )
+test('lines of which one end is folded away end at the last one shown', () => {
+  // Shown: old 1, 2, 3 and 20, 21; new 1 to 4 and 21 to 23.
+  assert.deepEqual([shownEnds(file!, 'LEFT', [2, 9]), shownEnds(file!, 'RIGHT', [3, 9]), shownEnds(file!, 'RIGHT', [15, 22])], [[2, 3], [3, 4], [21, 22]])
+  assert.equal(shownEnds(file!, 'RIGHT', [6, 9]), undefined)
+})
 test('fitting a PR review preserves a small file with hunks', () => {
   const review: Review = { version: 4, title: 'PR', summary: '', status: 'open', files: [file], findings: [], notes: [] }
   assert.equal(fitted(review)?.files[0].hunks?.[0].lines[2].text, 'TWO')
