@@ -1,3 +1,4 @@
+import { checkMotion } from './review-motion.mjs'
 import assert from 'node:assert/strict'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -279,11 +280,17 @@ export async function scene({ ev, cdp, sleep, logs, OUT }) {
   await ev(`window.__originalPictures = [...document.querySelectorAll(${JSON.stringify(box + ' .screens-frame img')})]; true`)
   await space(control('highlight.base'))
   await wait(`document.querySelector(${JSON.stringify(control('highlight.base'))})?.ariaChecked === 'false'`)
-  assert.equal(await ev(`getComputedStyle(document.querySelector(${JSON.stringify(beforeMask)})).display`), 'none')
+  await checkMotion(ev, beforeMask, 'opacity', 1, 0)
   if (exportPictures) await shot('e-before-off')
+  await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
+  const basePaint = `document.querySelector(${JSON.stringify(beforeMask)})`
+  await press(control('highlight.base'))
+  assert.deepEqual(await ev(`[${basePaint}.getAnimations().length, getComputedStyle(${basePaint}).opacity]`), [0, '1'])
+  await press(control('highlight.base'))
+  await cdp('Emulation.setEmulatedMedia', { features: [] })
   await press(control('highlight.base'))
   await press(control('highlight.head'))
-  assert.equal(await ev(`getComputedStyle(document.querySelector(${JSON.stringify(mask)})).display`), 'none')
+  assert.equal(await ev(`(() => { const paint = document.querySelector(${JSON.stringify(mask)}); paint.getAnimations().forEach(a => a.finish()); return getComputedStyle(paint).opacity })()`), '0')
   assert.ok(await ev(`window.__originalPictures.every((img, i) => img === document.querySelectorAll(${JSON.stringify(box + ' .screens-frame img')})[i])`))
   if (exportPictures) await shot('e-after-off')
   await ev(`window.__failNextMask = ${JSON.stringify(process.env.PICTURE_DIFF_PROBE === 'shared' ? true : 'decode')}; true`)
@@ -297,7 +304,7 @@ export async function scene({ ev, cdp, sleep, logs, OUT }) {
   await press(control('next'))
   await at('Dialog')
   await painted()
-  assert.equal(await ev(`getComputedStyle(document.querySelector(${JSON.stringify(mask)})).display`), 'none')
+  assert.equal(await ev(`(() => { const paint = document.querySelector(${JSON.stringify(mask)}); paint.getAnimations().forEach(a => a.finish()); return getComputedStyle(paint).opacity })()`), '0')
   await wait(`document.querySelector('.question-status')?.textContent.includes('이미지 3개 중 2번째') && document.querySelector('.question-status')?.textContent.includes('변경 3개')`)
   await press(control('highlight.head'))
   await press(control('next'))

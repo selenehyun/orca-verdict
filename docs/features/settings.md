@@ -2,7 +2,9 @@
 
 Find these under Settings → Plugins → Verdict. The [reference](../reference.md#settings) says what each one does.
 
-The gear at the right end of the review header opens **View settings**. Choose Unified or Split, set the cursor's guidance level and color, or open **Guides** to replay the first look or a feature card. Guides whose targets are unavailable in the review are disabled. **Editor settings…** has formatting changes, moved code, Focus view, who last changed a line, and Explanations. To [change a review shortcut](../reference.md#changing-keys), choose **Change shortcuts…**, press an action's key, then press the new one.
+The gear at the right end of the review header opens **View settings**. Choose Unified or Split, set the cursor's guidance level and color, or open **Guides** to replay the first look or a feature card. Guides whose targets are unavailable in the review are disabled. **Editor settings…** has formatting changes, moved code, the view Markdown and HTML files open in, Focus view, who last changed a line, and Explanations. To [change a review shortcut](../reference.md#changing-keys), choose **Change shortcuts…**, press an action's key, then press the new one.
+
+<img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.19.0/guide.gif" alt="Guide cards point at the code and at Submit review, then Moved code is picked under Guides and its card opens beside the moved lines." width="720">
 
 <!-- generated:settings (scripts/docs.mjs; do not edit) -->
 

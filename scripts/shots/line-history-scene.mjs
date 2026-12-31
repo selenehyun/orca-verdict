@@ -669,7 +669,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name, narro
       const from = await ev(places)
       await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: wheelX, y: wheelY, deltaX: 0, deltaY })
       await sleep(300)
-      return (await ev(places)).map((at, i) => Math.round(at - from[i]))
+      return (await ev(places)).map((at, i) => at - from[i])
     }
     assert.ok(await ev(`(() => { const pane = document.querySelector('.diff'); return pane.scrollTop + pane.clientHeight < pane.scrollHeight - 40 })()`), 'the code could scroll on')
     assert.deepEqual(await turned(40), [0, 0], 'the wheel at the end of the history does not reach the code')

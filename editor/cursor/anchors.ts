@@ -225,7 +225,8 @@ export class Anchors {
     this.schedule = schedule
     this.refresh()
   }
-  private schedule = () => {}
+  /** The same, for a move that no scroll or layout tells. */
+  schedule = () => {}
 
   /** Picks up editors created since (the controller calls it after each render). */
   refresh() {

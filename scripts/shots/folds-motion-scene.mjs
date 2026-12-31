@@ -13,7 +13,11 @@ export async function scene({ ev, cdp, sleep, OUT, logs }) {
     assert.fail(`Timed out: ${expr}\n${logs.join('\n')}`)
   }
   const shot = async (name) => writeFileSync(join(OUT, `folds-motion-${name}-${process.env.THEME ?? 'dark'}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
-  const reduce = (on) => cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: on ? 'reduce' : 'no-preference' }] })
+  /** The page is told of it with a frame: that would end the next motion. */
+  const reduce = async (on) => {
+    await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: on ? 'reduce' : 'no-preference' }] })
+    await ev('new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))')
+  }
   const find = (selector) => `document.querySelector(${JSON.stringify(selector)})`
   const motions = `document.getAnimations().filter((a) => a.effect.target.closest('.panel, .ac-menu, .wide') && a.constructor === Animation)`
   /** What is on its way out: the picture of a fold or of an entry. */
@@ -50,6 +54,18 @@ export async function scene({ ev, cdp, sleep, OUT, logs }) {
       await ev("document.querySelector('.plist').scrollTop = 0; true")
       await undo()
     }
+  }
+  /** A real press on what is on its way: it stays under the pointer, and the click finds it. */
+  const pressed = async (what, start, button, reached) => {
+    const middle = `(({ x, y, width, height }) => [x + width / 2, y + height / 2])(${find(button)}.getBoundingClientRect())`
+    const mouse = (type, [x, y]) => cdp('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mousePressed' ? 1 : 0, clickCount: 1 })
+    const on = await at(40, start, middle)
+    await mouse('mousePressed', on)
+    const held = await ev(`[${middle}, ${motions}.length > 0 && ${motions}.every((a) => a.playState === 'paused')]`)
+    await mouse('mouseReleased', on)
+    assert.deepEqual(held, [on, true], `${what}: held under the pointer`)
+    assert.equal(await ev(reached), true, `${what}: the click gets there`)
+    await end('true')
   }
   await cdp('Emulation.setFocusEmulationEnabled', { enabled: true })
   await reduce(false)
@@ -98,6 +114,7 @@ export async function scene({ ev, cdp, sleep, OUT, logs }) {
   const comment = '.conv-item[data-id="general"]', next = `${comment} + .conv-item`
   await ev("document.querySelector('.plist').scrollTop = 0; true")
   await fold('comment', `${comment} .conv-more`, comment, '.conv-cut', next, '.plist')
+  await pressed('the button of a comment that opens', `${find(`${comment} .conv-more`)}.click()`, `${comment} .conv-more`, `${find(`${comment} .conv-more`)}.ariaExpanded === 'false'`)
   // In a list that is just too long for its place: no longer than it is at the end, from the first frame.
   await ev(`(() => { const list = document.querySelector('.plist'); list.style.cssText = 'flex: none; height: 0'; list.style.height = list.scrollHeight - 20 + 'px'; return true })()`)
   const long = "document.querySelector('.plist').scrollHeight", more = `${find(`${comment} .conv-more`)}.click()`, short = await ev(long)
@@ -112,6 +129,7 @@ export async function scene({ ev, cdp, sleep, OUT, logs }) {
   const settings = '.ac-ctl .ac-menu', button = (id) => `${settings} [aria-controls="${id}"]`
   await fold('levels', button('ac-levels'), settings, '.ac-levels', `${settings} [data-anchor="cursorSet.open"]`, settings)
   await fold('guides', button('ac-guides'), settings, '.ac-guides', `${settings} [data-anchor="keys.open"]`, settings)
+  await pressed('what stands below a fold', `${find(button('ac-levels'))}.click()`, button('ac-guides'), `${find(button('ac-guides'))}.ariaExpanded === 'true'`)
   await ev(`${find('[data-anchor="header.settings"]')}.click()`)
 
   // An entry at full width. The page under it is laid out once: only the entry moves.
@@ -151,6 +169,7 @@ export async function scene({ ev, cdp, sleep, OUT, logs }) {
   await reduce(true)
   assert.deepEqual(await ev(`(() => { ${go}; const there = [${place}, ${motions}.length]; ${back}; return [...there, ${motions}.length, ${pictures}.length] })()`), [full, 0, 0, 0], 'wide with reduced motion')
   await reduce(false)
+  await pressed('the way back in an entry that grows', go, '.wide:not([inert]) [data-anchor="wide.close"]', "document.querySelector('.wide').hidden")
   await ends('the entry that grows', go, async () => { await ev(`if (!document.querySelector('.wide').hidden) ${back}; true`); await end('true') })
   await ev(go)
   await end('true')

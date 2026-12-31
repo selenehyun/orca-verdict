@@ -39,6 +39,7 @@ body.list-collapsed .invite { width: calc(var(--panel-w, 340px) - 1px); }
 .panel .row { position: relative; display: grid; grid-template-columns: 16px 1fr auto; column-gap: 8px; width: calc(100% - 12px); margin: 0 6px; padding: 5px 14px 5px 16px; border-radius: var(--btn-radius); text-align: left; }
 .panel .row::before { content: ''; position: absolute; left: 0; top: 8px; bottom: 8px; width: 3px; border-radius: 2px; background: var(--sev); }
 .panel .row:hover { background: var(--ctl-hover); }
+.panel .row.settling-decision { background: var(--orca-card); }
 .panel .row .g { color: var(--orca-muted-foreground); font-size: 12px; line-height: 19px; text-align: center; }
 .panel .row .t { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 19px; }
 .panel .row .x { color: var(--orca-muted-foreground); font-size: 12px; line-height: 19px; }
@@ -193,8 +194,36 @@ const openFolds: Record<string, boolean | undefined> = {}
 let at: HTMLElement
 let made = 0
 let slide: ReturnType<typeof glide>
+let decisionSlide: ReturnType<typeof glide>
 /** The rows of the next draw come from where they are now: for one that folds, never for one that only moves the current row. `by`: what was pressed. */
-export const moveRows = (by: string) => { slide = rowsMove(by) }
+export function moveRows(by?: string, tab = shownTab) {
+  const box = list.current
+  if (!box || shownTab !== tab || host?.tab() !== tab || document.body.classList.contains('list-collapsed')) return
+  const next = slide = glide(box, ROWS, rowName, by)
+  if (!by && next) queueMicrotask(() => { if (slide === next) { slide = undefined; endGlide() } })
+}
+/** The next finding can be focused in a second draw of the same decision. */
+export function moveDecision(id: string) {
+  // shortcut: skip at 100 findings, revisit when glide reads only visible rows.
+  if ((host?.review()?.findings.length ?? 0) >= 100 || shownTab !== 'findings' || host?.tab() !== 'findings') return
+  if (!list.current || document.body.classList.contains('list-collapsed')) return
+  const start = glide(list.current, ROWS, rowName, undefined, false, (name) => name === `row.${id}` || name === `group.${id}` ? 'fold.decided' : undefined)
+  if (!start) return
+  decisionSlide = start
+  queueMicrotask(() => {
+    if (decisionSlide === start) {
+      decisionSlide = undefined
+      start()?.()
+    } else if (slide === start) {
+      slide = undefined
+      endGlide()
+    }
+  })
+}
+/** Install the animation before the last draw reads layout. */
+export function drawDecisionMotion() {
+  if (decisionSlide) (slide = decisionSlide, decisionSlide = undefined)
+}
 /** The same without a draw. */
 export const rowsMove = (by: string) => list.current ? glide(list.current, ROWS, rowName, by) : undefined
 /** Runs now: a draw in the middle of it goes on from there. */
@@ -269,7 +298,7 @@ function paint(r: Review, handoff = r.handoff) {
   let go = slide
   slide = undefined
   if (shownTab !== tab || document.body.classList.contains('list-collapsed')) endGlide()
-  else go ??= glideOn()
+  else if (!decisionSlide) go ??= glideOn()
   const line = shownTab && (shownTab !== tab || lining?.playState === 'running') ? slideMark(() => head.current?.querySelector<HTMLElement>('.tab[aria-selected="true"]') ?? null, '::after') : undefined
   const files = host!.files()
   // The mark of the current row slides to the next one when a press takes it there. For a key pressed again soon, or held down, and for a review that
@@ -277,7 +306,7 @@ function paint(r: Review, handoff = r.handoff) {
   const now = tab === 'files' ? files.find((f) => f.current)?.path : host!.currentId()
   const input = window.event, went = now !== marked
   const calm = !!input && (input.type === 'click' || (input.type === 'keydown' && !(input as KeyboardEvent).repeat)) && input.timeStamp - markedAt > 220
-  const mark = shownTab === tab && tab !== 'conversation' && !go && (went ? calm : marking?.playState === 'running') ? slideMark(() => list.current?.querySelector<HTMLElement>('.row[aria-current="true"], .frow.cur') ?? null, undefined, true, list.current) : undefined
+  const mark = shownTab === tab && tab !== 'conversation' && !go && !decisionSlide && (went ? calm : marking?.playState === 'running') ? slideMark(() => list.current?.querySelector<HTMLElement>('.row[aria-current="true"], .frow.cur') ?? null, undefined, true, list.current) : undefined
   if (went) markedAt = input?.timeStamp ?? performance.now()
   marked = now
   const fill = fills(() => at.querySelector<HTMLElement>('.covbar i'))

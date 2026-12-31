@@ -185,10 +185,10 @@ export const hasStop = (f: Finding, key: string) => [undefined, ...answersOf(f).
 /** A card's step checks as they stand, for its redraw key (editor/diff.ts sectionSig): without what a dropped one said, as the redraw makes it again. */
 export const checksOf = (f: Finding) => stopsOf(f).map((s) => checks.get(checkKey(f, s)))
 /** One redraw for a burst of checks landing together (a card's stops resolve in the same few ms on open). */
-let soonFrame = 0
+let soon = 0
 function renderSoon() {
-  cancelAnimationFrame(soonFrame)
-  soonFrame = requestAnimationFrame(() => render())
+  clearTimeout(soon)
+  soon = window.setTimeout(() => render(), 250) // not in the middle of the motion that brought the card: a redraw ends it
 }
 export function checkStops(f: Finding) {
   const src = JSON.stringify([inWorkspace(review), review?.repo, review?.github])
