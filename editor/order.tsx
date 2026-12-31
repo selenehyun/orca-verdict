@@ -8,7 +8,7 @@ import { bundlesOf, byReason, guidedReason, guideOrder, type OrderStep, readFirs
 import { DIFF_PAD, inView } from './diff'
 import { FoldArrow } from './icons'
 import { changedPlaces, cursor, diffEl, restore } from './main'
-import type { FileRow } from './panel/panel'
+import { type FileRow, moveRows } from './panel/panel'
 import { frameRequest, onFrame, sent, tab } from './pending'
 import { drawSlot } from './review-root'
 
@@ -575,6 +575,7 @@ export function mountReviewOrder(slot: HTMLElement, host: {
           <div key={id} ref={reveal(id)} className="review-order-group" data-order-group={id}>
             <button type="button" className="review-order-disclosure" aria-expanded={isOpen} title={reason ?? name} onClick={() => {
               host.expand(id, !isOpen)
+              moveRows(`[data-order-group="${CSS.escape(id)}"] > button`)
               host.draw()
               document.querySelector<HTMLElement>(`[data-order-group="${CSS.escape(id)}"] > button`)?.focus({ preventScroll: true })
             }}><FoldArrow /><span>{name}</span><small>{`${count(paths, looked)}/${paths.length}`}</small></button>
