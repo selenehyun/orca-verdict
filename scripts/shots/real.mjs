@@ -10634,10 +10634,11 @@ if (process.argv[5] === 'finding-ask') {
   const f = file.findings.find((f) => f.id === id)
   const other = file.findings.find((f) => f.id === 'retry-on-4xx')
   delete other.decision
-  const q = { id: 'sample-question', kind: 'question', agent: true, at: new Date(Date.now() - 12000).toISOString(),
+  const iso = (ago = 0) => ev(`new Date(Date.now() - ${ago}).toISOString()`)
+  await show(id)
+  const q = { id: 'sample-question', kind: 'question', agent: true, at: await iso(12000),
     text: process.env.LOC === 'en' ? 'When can the POST be sent twice?' : 'POST가 두 번 전송되는 경우는 언제인가요?' }
   f.explain = { steps: [], requests: [q] }
-  await show(id)
   await replace(file)
   if (!baseline) {
     assert.ok(await ev("document.querySelector('.question-elapsed').textContent.startsWith('0:1')"), 'elapsed comes from sent time')
@@ -10653,7 +10654,7 @@ if (process.argv[5] === 'finding-ask') {
   const top = await position()
   const cardPosition = () => ev("document.querySelector('#card-post-not-idempotent .card-body').scrollTop")
   const cardTop = await cardPosition()
-  q.answeredAt = new Date().toISOString()
+  q.answeredAt = await iso()
   f.thread.push({ id: 'sample-answer', from: 'agent', requestId: q.id, at: q.answeredAt,
     text: process.env.LOC === 'en' ? 'When the first POST succeeds but its response times out.' : '첫 POST는 성공했지만 응답이 타임아웃될 때입니다.' })
   await replace(file)
@@ -10670,7 +10671,7 @@ if (process.argv[5] === 'finding-ask') {
   await show(other.id)
   await ev("document.querySelector('.diff').scrollBy(0, 220)")
   await sleep(400)
-  followup.answeredAt = new Date().toISOString()
+  followup.answeredAt = await iso()
   f.thread.push({ ...f.thread[0], id: 'sample-followup-answer', requestId: followup.id, at: followup.answeredAt })
   await replace(file)
   if (!baseline) assert.ok(await ev("!!document.querySelector('.question-new') && !!document.querySelector('.badge.answered')"), 'unread gutter and list')
@@ -10680,7 +10681,7 @@ if (process.argv[5] === 'finding-ask') {
     assert.ok(await ev("!document.querySelector('.question-new')"), 'opening finding marks answer read')
     f.thread.pop()
     delete followup.answeredAt
-    followup.at = new Date(Date.now() - 61000).toISOString()
+    followup.at = await iso(61000)
     await replace(file)
     assert.ok(await ev(`!!document.querySelector('.question-response button') && !document.querySelector('.question-wait, [data-anchor="row.post-not-idempotent"] .badge.waiting')`), 'expired request offers retry and clears waiting marks')
     delete followup.agent
