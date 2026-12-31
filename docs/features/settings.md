@@ -32,7 +32,7 @@ The gear at the right end of the review header opens **View settings**. Choose U
 | claude CLI path | empty | text |
 | codex CLI path | empty | text |
 | Agent to open | empty | text |
-| Open the PR's review in a new workspace | on | on, off |
+| Automatic PR review opening | on | on, off |
 | Agent cursor: record director traces | off | on, off |
 | Key: Next finding | `J` | text |
 | Key: Previous finding | `K` | text |

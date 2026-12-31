@@ -152,7 +152,7 @@ test('PR opening chooses focused, then last bound, then newest, in the reviews f
   async function step(name: string, check: () => Promise<void>) {
     try { await check() } catch (error) { throw new Error(name, { cause: error }) }
   }
-  const { mkdtemp, mkdir, readdir, realpath, rm, utimes, writeFile } = await import('node:fs/promises')
+  const { mkdtemp, mkdir, readFile, readdir, realpath, rm, utimes, writeFile } = await import('node:fs/promises')
   const { join } = await import('node:path')
   const { tmpdir } = await import('node:os')
   const { mockHost, mountWorker } = await import('orca/testing')
@@ -178,15 +178,22 @@ process.stdout.write('HTTP/2.0 200 OK\\nX-Fake: 1\\n\\n' + JSON.stringify(body))
 `, { mode: 0o755 })
     process.env.PATH = `${root}:${path}`
     const workspaces = [a, b, c].map((path, i) => ({ id: 'ABC'[i]!, kind: 'folder', name: 'ABC'[i]!, path, branch: '', hostId: 'local' }))
+    const remote = { id: 'R', kind: 'folder', name: 'R', path: '/remote', branch: '', hostId: 'ssh' }
     let focused = 'C'
     const host = mockHost({ results: {
-      'workspace.list': { workspaces, truncated: false },
+      'workspace.list': { workspaces: [...workspaces, remote], truncated: false },
       'workspace.readContext': () => ({ workspaceId: focused, displayName: focused, branch: '', terminals: [] }),
       'workspace.open': { opened: true }, 'editor.open': { opened: true }
     } })
     const mounted = worker = await mountWorker(main, { host })
     const open = () => mounted.command('review.openPr', { url })
     const where = () => host.callsOf('editor.open').at(-1)
+    const bindA = async () => {
+      const chosen = join(a, rel)
+      const text = await readFile(chosen, 'utf8')
+      const { title, id } = JSON.parse(text)
+      return mounted.request('review.bind', { title, findingIds: [], id, tags: [textTag(text)], chosen })
+    }
     await step('newest wins and a source example does not count', async () => {
       await Promise.all([writeFile(join(a, rel), sample), writeFile(join(b, rel), sample), writeFile(join(c, `sample-${ref.number}${REVIEW_EXT}`), sample)])
       await utimes(join(a, rel), new Date(1000), new Date(1000))
@@ -194,8 +201,23 @@ process.stdout.write('HTTP/2.0 200 OK\\nX-Fake: 1\\n\\n' + JSON.stringify(body))
       assert.deepEqual(where(), { workspaceId: 'B', path: rel })
       assert.deepEqual(await readdir(join(c, '.orca/reviews')), [])
     })
+    await step('the same PR number in another repository does not count', async () => {
+      const other = JSON.stringify({ ...JSON.parse(sample), github: { ...github, repo: 'other' } })
+      await writeFile(join(c, rel), other)
+      await open()
+      assert.deepEqual(where(), { workspaceId: 'B', path: rel })
+      assert.equal(await readFile(join(c, rel), 'utf8'), other)
+    })
+    await step('opening from a local tab shows the notice when focus was on a remote workspace', async () => {
+      assert.equal((await bindA()).openedElsewhere, undefined)
+      focused = 'R'
+      await mounted.request('gh.openPr', { url })
+      assert.deepEqual(where(), { workspaceId: 'A', path: rel })
+      assert.equal((await bindA()).openedElsewhere?.workspace, 'A')
+    })
     await step('the last bound review wins outside the focused workspace', async () => {
-      await mounted.request('review.bind', { title: 'Saved review', findingIds: [], id: 'saved', tags: [textTag(sample)], chosen: join(a, rel) })
+      focused = 'C'
+      await bindA()
       await open()
       assert.deepEqual(where(), { workspaceId: 'A', path: rel })
     })
@@ -210,6 +232,7 @@ process.stdout.write('HTTP/2.0 200 OK\\nX-Fake: 1\\n\\n' + JSON.stringify(body))
       const reviews = [a, b, c].map((path) => join(path, '.orca/reviews'))
       const count = async () => (await Promise.all(reviews.map((dir) => readdir(dir)))).flat().filter((name) => name.endsWith(`-9${REVIEW_EXT}`)).length
       const deps = {
+        focusedWorkspace: async () => focused,
         existingPr: async () => (await readdir(reviews[0]!)).some((name) => name.endsWith(`-9${REVIEW_EXT}`)) ? workspaces[0] : undefined,
         resolveWorkspace: async (path?: string) => workspaces.find((ws) => ws.path === path) ?? workspaces[0]!,
         openInEditor: async () => {}, tabWs: async () => assert.fail('no tab')
@@ -223,6 +246,7 @@ process.stdout.write('HTTP/2.0 200 OK\\nX-Fake: 1\\n\\n' + JSON.stringify(body))
       const moved: string[] = []
       const routed = {
         ...deps, existingPr: async () => workspaces[0],
+        focusedWorkspace: async () => focused,
         resolveWorkspace: async (path?: string) => workspaces.find((ws) => path ? ws.path === path : ws.id === focused)!,
         openedElsewhere: (ws: { id: string }) => moved.push(ws.id)
       }

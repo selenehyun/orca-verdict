@@ -96,10 +96,9 @@ export function capFiles(files: ReviewFile[], budget = DELTA_BUDGET): ReviewFile
 async function openInEditor(orca: OrcaWorkerApi, ws: Workspace, rel: string) {
   if (rel.startsWith(REVIEWS)) await excludeReviews(ws.path, (m) => orca.log(m))
   // editor.open alone does not show another workspace (a bot chat may have the focus): show it first.
-  const shown = await orca.host.call('workspace.open', { workspaceId: ws.id })
+  await orca.host.call('workspace.open', { workspaceId: ws.id })
   // shortcut: editor.open has no line/column, so the file opens at its top; add one when Orca does.
   await orca.host.call('editor.open', { workspaceId: ws.id, path: rel })
-  return shown.opened
 }
 
 /** Ends the worker's background waits (a self-review hand-over, the status expiry) on deactivate. */
@@ -481,7 +480,7 @@ export default function activate(host: OrcaWorkerApi): void {
   })
 
   const { ahead } = historyRequests(orca, async (panel, tell) => (await commitTabs.wsOf(panel)) ?? tabWs(panel, tell), life.signal)
-  const commitTabs = commitTabRequests(orca, { tabAt: (panel) => tabAt(panel, true, reach), reach, openInEditor: async (ws, rel) => { await ghDeps.openInEditor(ws, rel) } }, ahead)
+  const commitTabs = commitTabRequests(orca, { tabAt: (panel) => tabAt(panel, true, reach), reach, openInEditor: ghDeps.openInEditor }, ahead)
   const { sourceOf } = symbolRequests(orca, { tabWs, workspaces: async () => {
     const listed = await orca.host.call('workspace.list')
     if (listed.truncated) throw new Error('Workspace list is incomplete')

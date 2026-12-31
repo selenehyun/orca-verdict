@@ -27,7 +27,7 @@ const PR_FORM = `open-pull-request${REVIEW_EXT}`
 type Workspace = { id: string; name: string; path: string }
 type Deps = {
   resolveWorkspace: (path?: string) => Promise<Workspace>
-  openInEditor: (ws: Workspace, rel: string) => Promise<void | boolean>
+  openInEditor: (ws: Workspace, rel: string) => Promise<void>
   /** The verified workspace of the file a review tab is bound to (worker.ts): a tab's requests run there only. */
   tabWs: (panel: string, tell?: boolean) => Promise<Workspace>
   tabPath?: (panel: string) => Promise<string>
@@ -173,13 +173,12 @@ export async function openPullRequest(orca: OrcaWorkerApi, deps: Deps, ref: PrRe
   const find = deps.existingPr
   if (!find) return buildAndOpenPr(orca, deps, ref, workspacePath, as)
   const key = `${ref.owner.toLowerCase()}/${ref.repo.toLowerCase()}#${ref.number}`
-  const focus = deps.focusedWorkspace ?? (() => deps.resolveWorkspace().then((ws) => ws.id, () => undefined))
   const open = async () => {
-    const workspace = await find(ref, await focus())
+    const workspace = await find(ref, await deps.focusedWorkspace?.())
     const show = async (ws: Workspace, rel: string) => {
-      const before = await focus()
-      const moved = await deps.openInEditor(ws, rel)
-      if (before && before !== ws.id && moved !== false) deps.openedElsewhere?.(ws, rel)
+      const before = await deps.focusedWorkspace?.()
+      await deps.openInEditor(ws, rel)
+      if (before && before !== ws.id) deps.openedElsewhere?.(ws, rel)
     }
     return buildAndOpenPr(orca, { ...deps, ...(deps.openedElsewhere ? { openInEditor: show } : {}) }, ref, workspace?.path ?? workspacePath, as)
   }
@@ -1055,7 +1054,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
     }
   })
 
-  const drafts = reviewMdDrafts(orca, { autoOpened, quietly: openQuietly(orca), show: async (ws, rel) => { await deps.openInEditor(ws, rel) } })
+  const drafts = reviewMdDrafts(orca, { autoOpened, quietly: openQuietly(orca), show: deps.openInEditor })
   orca.panels.handle('skills.draftReviewMd', async ({ github, adds }, { panel }) => {
     const project = await reviewMdProject(orca, await deps.tabWs(panel.id), github)
     if (!project) throw new Error(coded('skills.draftNoProject'))
