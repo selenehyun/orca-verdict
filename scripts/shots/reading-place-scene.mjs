@@ -22,6 +22,8 @@ function wrapped() {
   return [
     file('src/new.ts', [{ type: 'del', oldNo: 21, text: 'short' }, { type: 'add', newNo: 21, text: words }]),
     file('src/old.ts', [{ type: 'del', oldNo: 21, text: words }, { type: 'add', newNo: 21, text: 'short' }]),
+    // The long deleted line comes right under the head of the second hunk.
+    { path: 'src/hunks.ts', status: 'modified', hunks: [{ header: '@@ -1,30 +1,30 @@', lines: lines(30, 'first') }, { header: '@@ -100,61 +100,60 @@', lines: [{ type: 'del', oldNo: 100, text: words }, ...lines(60, 'second', 99).map((l) => ({ ...l, oldNo: l.oldNo + 1 }))] }] },
     { path: 'src/gone.ts', status: 'deleted', hunks: [{ header: '@@ -1,30 +0,0 @@', lines: code(30, 'gone').map((text, i) => ({ type: 'del', oldNo: i + 1, text })) }] },
     { path: 'src/tail.ts', status: 'added', hunks: added(code(120, 'tail')) }
   ]
@@ -358,7 +360,8 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, what }) {
     // A line of that file, which is folded until the comments open it, is held by its head. Not any more once the person scrolls or opens it.
     for (const [how, move] of [
       ['the wheel', (x, y) => cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY: -60 })],
-      ['a click on its head', (x, y) => click(x, y)]
+      ['a click on its head', (x, y) => click(x, y)],
+      ['a click without a press, as from a screen reader', () => fold('src/checkout.ts')]
     ]) {
       await back()
       const kept = await stored()
@@ -561,6 +564,17 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, what }) {
       if (await held()) wrong.push(`${path}: held inside a long line`)
       await shot(`${path.slice(4, 7)}-returned`)
     }
+    // The last line of the first hunk is half under the file's head: the first whole row is the head of the second hunk.
+    await wide(1400)
+    await ev(`${file('src/hunks.ts')}.scrollIntoView()`)
+    await sleep(500)
+    await scrollBy(await lineAt('export const first30 = 30') - await ev(`${diff}.getBoundingClientRect().top + ${file('src/hunks.ts')}.querySelector('.file-head').offsetHeight`) + 9)
+    await sleep(800)
+    assert.equal((await words('src/hunks.ts'))[0], 0, 'the long line starts on screen')
+    await (await back())(900)
+    const [first] = await words('src/hunks.ts')
+    if (first !== 0) wrong.push(`src/hunks.ts: the long line was read from its start, but starts at word ${first}`)
+    if (await held()) wrong.push('src/hunks.ts: held at a hunk')
     // The folded file is the first thing on screen.
     await wide(1400)
     await ev(`${file('src/gone.ts')}.classList.contains('collapsed') || ${file('src/gone.ts')}.querySelector('.file-head .name').click()`)

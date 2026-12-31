@@ -1857,16 +1857,16 @@ function placeRead({ readCode = false, adjust = readCode, saved = false }: { rea
   // Keep the editor's anchor for a saved place that may be restored before its lines are in.
   const top = diffEl.getBoundingClientRect().top
   while ((adjust || s.gaps?.opened.size) && first < s.sides.newNos.length && placeTop(s, first + 1) < top) first++
+  // A saved place is the first line on screen, if that is a whole one with a number: a comment above it can come late after a return. Not below
+  // a row of a long wrapped line or of deleted code: that is what is read, and another width gives it another height.
+  if (saved) {
+    let whole = first
+    while (whole < s.sides.newNos.length && placeTop(s, whole) < codeTop(s)) whole++
+    const cards = s.cardZones.filter(({ zone }) => zone.afterLineNumber === whole - 1).reduce((px, { zone }) => px + zone.heightInPx!, 0)
+    if (wholeLine(s, whole) && placeTop(s, whole) - codeTop(s) - cards < lineHeight()) first = whole
+  }
   // A row without a number of its own gives way to the next line.
-  const numbered = (from: number) => s.sides.newNos.findIndex((n, i) => n && i >= from - 1) + 1 || from
-  // A saved place is the first whole line on screen, if there is one: a comment above it can come late after a return. Not below a row of
-  // a long wrapped line or of deleted code: that is what is read, and another width gives it another height.
-  let whole = first
-  while (whole < s.sides.newNos.length && placeTop(s, whole) < codeTop(s)) whole++
-  const cards = s.cardZones.filter(({ zone }) => zone.afterLineNumber === whole - 1).reduce((px, { zone }) => px + zone.heightInPx!, 0)
-  const above = whole > 1 ? placeTop(s, whole) - codeTop(s) - cards : 0
-  if (saved && above < lineHeight() && wholeLine(s, numbered(whole))) first = whole
-  const line = numbered(first)
+  const line = s.sides.newNos.findIndex((n, i) => n && i >= first - 1) + 1 || first
   const no = s.sides.newNos[line - 1]
   return { file, y: yOf({ file, line, no })!, line, ...(no ? { no } : {}) }
 }
@@ -1907,8 +1907,8 @@ addEventListener('focusin', () => {
 })
 diffEl.addEventListener('scroll', () => (showing?.(), (lineLate = false), undrawn.size && drawSeen(), keepScroll()), { passive: true })
 slots.list.addEventListener('scroll', keepScroll, { capture: true, passive: true })
-/** What a return put back, held as the `holdZone` while GitHub's comments, and pictures in them, come and change the heights above it. */
-let backAt: { read: Place; top: number; hold: typeof holdZone } | undefined
+/** What a return put back, held (`holdZone` is putHeld) while GitHub's comments, and pictures in them, come and change the heights above it. */
+let backAt: { read: Place; top: number } | undefined
 /** The scroll that has `read` at its place on screen. None: its file or line is gone. A folded file counts by its head: it can open with the comments. */
 function topFor(read: Place) {
   const s = sections.get(read.file)
@@ -1918,7 +1918,7 @@ function topFor(read: Place) {
 /** The held place. The hold ends here once something else scrolled the diff (a screen reader sends no input), or the place cannot be put back.
  *  `was`: the scroll before a layout change. Hidden with the tab, the diff has no size and no scroll: it waits. */
 function heldRead(was = diffEl.scrollTop) {
-  if (!backAt || holdZone !== backAt.hold) return
+  if (!backAt || holdZone !== putHeld) return
   if (!diffEl.clientHeight) return backAt.read
   const now = diffEl.scrollTop, end = diffEl.scrollHeight - diffEl.clientHeight - 1 // a diff that got shorter cuts the scroll at its end
   if ((was === backAt.top || (now <= backAt.top && now >= Math.min(backAt.top, end))) && topFor(backAt.read) !== undefined) {
@@ -1930,12 +1930,11 @@ function heldRead(was = diffEl.scrollTop) {
 /** Puts the held place back after a layout change. False: none is held. */
 function putHeld(was?: number) {
   const read = heldRead(was)
-  if (!read) return false
-  if (!diffEl.clientHeight) return true
-  const top = topFor(read)!
-  keepReadingScroll(() => { diffEl.scrollTop = top })
-  backAt!.top = diffEl.scrollTop
-  return true
+  if (read && diffEl.clientHeight) {
+    keepReadingScroll(() => { diffEl.scrollTop = topFor(read)! })
+    backAt!.top = diffEl.scrollTop
+  }
+  return !!read
 }
 export function putBack(at: ScrollRestore | undefined = restore) {
   if (!at) return
@@ -2041,6 +2040,7 @@ for (const type of ['wheel', 'pointerdown', 'keydown'] as const) addEventListene
 }, { capture: true, passive: true })
 // A key or a click (a screen reader sends only the click) can go to any file, so all of them are there first.
 for (const type of ['keydown', 'click'] as const) addEventListener(type, (event) => {
+  if (holdZone === putHeld) cancelAnswerJump()
   // A moved-title button draws its own destination. Materializing the whole review delays it.
   if (event.target instanceof Element && event.target.closest('.moved-place, .moved-go')
     && (type === 'click' || ['Enter', ' '].includes((event as KeyboardEvent).key))) return
@@ -2191,9 +2191,9 @@ function restoreScroll(from: ScrollRestore) {
       saved.placed = true
       const { read } = saved, s = read?.no && sections.get(read.file)
       // A line of code whole on screen, or in a file that is folded until the comments open it. Not a head, nor a line above the screen, as in a long comment.
-      if (read && s && !saved.anchor && topFor(read) !== undefined && (s.host.hidden || wholeLine(s, placeLine(s.sides, read)!))) {
-        backAt = { read, top: diffEl.scrollTop, hold: (was) => void putHeld(was) }
-        holdZone = backAt.hold
+      if (read && s && !saved.anchor && topFor(read) !== undefined && (s.section.classList.contains('collapsed') || wholeLine(s, placeLine(s.sides, read)!))) {
+        backAt = { read, top: diffEl.scrollTop }
+        holdZone = putHeld
         diffEl.style.overflowAnchor = 'none'
       }
     }
