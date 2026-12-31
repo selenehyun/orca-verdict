@@ -266,7 +266,7 @@ export default function activate(host: OrcaWorkerApi): void {
   const sessionDeps = { ...ghDeps, peekWorkspace, tabFile: (panel: string, tags: string[] | undefined) => tabFile(panel, tags), sessionWrite, shares: records.shares }
   directorRequests(orca, sessionDeps)
   const noteSidebarReview = sidebarRequests(orca, (ref, path, as) => openPullRequest(orca, ghDeps, ref, path, as))
-  askRequests(orca)
+  life.signal.addEventListener('abort', askRequests(orca), { once: true })
   const { drafts } = githubRequests(orca, ghDeps, noteSidebarReview.reviewed)
   void drafts.resume()
   void sweepChanges(orca).catch((e: unknown) => orca.log(`change records: ${String(e)}`)).then(() => records.free())

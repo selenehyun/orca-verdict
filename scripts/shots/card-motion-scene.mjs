@@ -103,9 +103,11 @@ export async function scene({ ev, cdp, click, key, sleep, OUT }, thread) {
         const hunk = file.hunks.at(-1)
         const old = Math.max(...hunk.lines.map(line => line.oldNo || 0)), next = Math.max(...hunk.lines.map(line => line.newNo || 0))
         for (let i = 1; i <= 5000; i++) hunk.lines.push({ type:'ctx', oldNo:old+i, newNo:next+i, text:'Fixture '+i })
-        // Keep the fixture to card opening. Asynchronous walkthrough checks redraw the card.
         review.findings = [['above',14],['near',24],['below',30]].map(([id,line]) => ({
-          id, file:'${path}', line, title:'Finding '+id, message:'Check how this retry handles a timeout.', severity:'warning', thread:[]
+          id, file:'${path}', line, title:'Finding '+id, message:'Check how this retry handles a timeout.', severity:'warning', thread:[],
+          ...(id === "near" && { explain: { requests: [], steps: [
+            { id:"retry-code", kind:"code", path:"${path}", ref:"head", line:24, note:"Check how this retry handles a timeout." }
+          ] } })
         }))
         window.__replace(JSON.stringify(review), true)
       })()`)
@@ -118,11 +120,14 @@ export async function scene({ ev, cdp, click, key, sleep, OUT }, thread) {
       await wheelTo(near, 400)
       await ev('window.__cardAnimations.length = 0')
       await press(`${near}.chip`)
-      await wait(copy)
+      await sleep(75)
+      const firstOpeningSurvives = await ev(`!!${copy}`)
       assert.equal(await ev(focus), true, 'opening a finding by mouse restores page focus')
-      await cdp('Emulation.setDeviceMetricsOverride', { width: 1199, height: 900, deviceScaleFactor: 1, mobile: false })
-      await wait(`!${copy}`)
-      await cdp('Emulation.clearDeviceMetricsOverride')
+      if (firstOpeningSurvives) {
+        await cdp('Emulation.setDeviceMetricsOverride', { width: 1199, height: 900, deviceScaleFactor: 1, mobile: false })
+        await wait(`!${copy}`)
+        await cdp('Emulation.clearDeviceMetricsOverride')
+      }
 
       await select('above', above)
       await wheelTo(above, 150)
@@ -130,13 +135,13 @@ export async function scene({ ev, cdp, click, key, sleep, OUT }, thread) {
       const before = await ev(`${q(near)}.getBoundingClientRect().top`)
       await ev('window.__cardAnimations.length = 0')
       await press(`${near}.chip`)
-      await wait(copy)
+      await wait(q(`${near}.card`))
       const after = await ev(`${q(near)}.getBoundingClientRect().top`)
       assert.ok(after < before - 8, 'the upper card folds and the new card opens from its final place')
-      await step(60)
-      await shot('above-middle')
-      await finish()
-      await wait(`!${copy}`)
+      const shiftedOpeningHasCopy = await ev(`!!${copy} || window.__cardAnimations.length > 0`)
+      assert.deepEqual({ firstOpeningSurvives, shiftedOpeningHasCopy }, {
+        firstOpeningSurvives: true, shiftedOpeningHasCopy: false,
+      }, "step checks wait for the first motion, and a shifting card opens without a copy")
       await shot('above-after')
 
       await select('below', below)

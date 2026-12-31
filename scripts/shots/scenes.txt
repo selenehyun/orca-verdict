@@ -661,3 +661,6 @@
 4 HOME_WS=1 LOC=ko THEME=light W=1200 node scripts/shots/real.mjs off sample split toast-decisions stack
 4 HOME_WS=1 LOC=ko THEME=dark W=1200 SELECTION_REDUCED=1 node scripts/shots/real.mjs off sample split toast-decisions reduced
 4 HOME_WS=1 LOC=ko THEME=dark W=320 PERSIST=1 node scripts/shots/real.mjs off sample split toast-decisions long
+
+6 LOC=ko THEME=dark W=1200 node scripts/shots/real.mjs off sample split list-motion
+6 GH=remote LOC=ko THEME=light W=1200 node scripts/shots/real.mjs off sandbox-pr1 split list-motion conversation
