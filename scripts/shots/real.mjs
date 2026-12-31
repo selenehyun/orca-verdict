@@ -6646,6 +6646,72 @@ if (process.argv[5] === 'drag-explain') {
   assert.deepEqual(failures, [])
   process.exit(0)
 }
+if (process.argv[5] === 'step-title-selection') {
+  const assert = (await import('node:assert/strict')).default
+  const wait = async (expression) => {
+    for (let i = 0; i < 100; i++) {
+      const value = await ev(expression)
+      if (value) return value
+      await sleep(50)
+    }
+  }
+  await key('e', 'KeyE')
+  assert.ok(await wait("document.querySelector('.walk-note > p')?.checkVisibility()"), 'Walkthrough note is visible')
+  const points = await ev(`(() => {
+    const title = document.querySelector('.narration [data-anchor="walk.claim"]')
+    const range = document.createRange()
+    range.selectNodeContents(title)
+    const row = [...range.getClientRects()].find(r => r.width && r.height >= 12)
+    const y = row.top + row.height / 2
+    return [[row.left, y], [row.right - 1, y]]
+  })()`)
+  assert.ok(points, 'Walkthrough title has a selectable first row')
+  await drag(...points)
+  const calls = "window.__log.filter(e => e.plan === 'select').map(e => [e.sel.where, e.sel.how, e.sel.text, !!e.selectionId])"
+  const card = "document.querySelector('.ac-selection:not(.ac-question)')"
+  const visible = `${card}?.checkVisibility({ visibilityProperty: true })`
+  const answered = await wait(`${visible} && ${card}.querySelector('[role=status][aria-busy=false]')?.textContent.startsWith('수량을 0 이상으로')`)
+  if (answered) assert.ok(await wait(`${card}.parentElement.getBoundingClientRect().height >= ${card}.offsetHeight`), 'The card has finished opening')
+  const { data } = await cdp('Page.captureScreenshot')
+  writeFileSync(join(OUT, 'step-title-selection.png'), Buffer.from(data, 'base64'))
+  const selection = await ev("getSelection().toString().trim()")
+  assert.match(selection, /^POST를 재시도하면/)
+  assert.deepEqual(await ev(calls), [['step', 'drag', selection, true]], 'One explanation request for the selected title')
+  assert.ok(answered, 'The explanation for the dragged title is visible')
+  assert.ok(await ev(`(() => {
+    const title = getSelection().getRangeAt(0).getBoundingClientRect()
+    const box = ${card}.parentElement.getBoundingClientRect()
+    return box.left >= 0 && box.right <= innerWidth + 1 && box.top >= title.bottom && box.top - title.bottom <= 6 &&
+      box.left <= (title.left + title.right) / 2 && box.right >= (title.left + title.right) / 2
+  })()`), 'The card opens beside the selected row inside the screen')
+  const ask = `${card}.querySelector('.ac-selection-actions button')`
+  await ev(`${ask}.focus()`)
+  assert.equal(await ev(`document.activeElement === ${ask}`), true)
+  await key('Tab', 'Tab')
+  assert.ok(await wait(`document.activeElement !== ${ask} && ${visible}`), 'Tab leaves the card control without closing the card')
+  await key('Escape', 'Escape')
+  assert.ok(await wait(`!(${visible}) && document.querySelector('.walk').checkVisibility()`), 'Escape closes the card and keeps the walkthrough open')
+  await ev(`(() => {
+    const plan = window.__handlers['director.plan']
+    window.__handlers['director.plan'] = async (args) => {
+      const result = await plan(args)
+      if (args.selectionId && result.cues[0]) result.cues[0].text = (result.cues[0].text + ' ').repeat(50)
+      return result
+    }
+  })()`)
+  await drag(...points)
+  assert.ok(await wait(`${visible} && ${card}.scrollHeight > ${card}.clientHeight`), 'The longer answer overflows the card')
+  const [x, y] = await ev(`(() => {
+    const r = ${card}.getBoundingClientRect()
+    return [r.x + r.width / 2, r.y + 20]
+  })()`)
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY: 70 })
+  assert.ok(await wait(`${card}.scrollTop > 0 && ${visible}`), 'The card scrolls without closing')
+  await click(10, 10)
+  assert.ok(await wait(`!(${visible}) && document.querySelector('.walk').checkVisibility()`), 'Clicking outside closes only the card')
+  console.log('PASS step-title-selection', process.env.W ?? 1400)
+  process.exit(0)
+}
 if (process.argv[5] === 'step-selection') {
   if (process.env.ANSWER_BOX) {
     await ev(`(() => {

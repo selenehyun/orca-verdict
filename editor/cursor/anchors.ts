@@ -310,7 +310,7 @@ export class Signals {
   private codePress: Selected | null | undefined
   /** Where the last selection ends on screen now (it moves with scrolling). */
   private rangeAt?: () => { first: Rect; last: Rect } | null
-  private endAt: (() => { x: number; y: number; h: number } | null) | null = null
+  private endAt: (() => { x: number; y: number; h: number; viewport?: HTMLElement } | null) | null = null
 
   constructor(
     private anchors: Anchors,
@@ -485,6 +485,7 @@ export class Signals {
       return
     }
     const range = s!.getRangeAt(0).cloneRange()
+    const titleHeader = at?.closest('[data-anchor="walk.claim"]')?.closest('.walk > .narration')
     this.rangeAt = () => {
       const rects = [...range.getClientRects()].filter((r) => r.width > 0)
       const first = rects[0], last = rects.at(-1)
@@ -493,7 +494,10 @@ export class Signals {
     this.endAt = () => {
       const rs = range.getClientRects()
       const r = rs[rs.length - 1]
-      return r ? { x: r.right, y: r.top, h: r.height } : null
+      if (!r) return null
+      const clip = titleHeader?.getBoundingClientRect()
+      if (clip && (r.bottom <= clip.top || r.top >= clip.bottom)) return null
+      return { x: r.right, y: r.top, h: r.height, viewport: titleHeader?.parentElement ?? undefined }
     }
     this.changed({ how: this.clicks >= 2 && !/\s/.test(text) ? 'double' : 'drag', where: card ? 'card' : 'step', ...(card ? { text: text.slice(0, TEXT_MAX), findingId: card.id.replace(/^card-/, '') } : selectionExcerpt(text)) })
   }

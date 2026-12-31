@@ -381,17 +381,17 @@ export function mountCursor(host: CursorHost): CursorApi {
       .map(toRect)
   }
   /** Where the selection's text is: code lines (with their neighbours), or the DOM selection's end. */
-  function selectionText() {
+  function selectionText(): { text: Rect; line: number; view?: Rect } | null {
     const s = selected
     if (s?.where === 'code' && s.path && s.side && s.line) return anchors.text({ kind: 'lines', path: s.path, side: s.side, line: s.line, endLine: s.endLine ?? s.line })
     const at = signals.selectionEnd()
-    return at ? { text: { x: at.x - 1, y: at.y, w: 1, h: at.h }, line: at.h } : null
+    return at ? { text: { x: at.x - 1, y: at.y, w: 1, h: at.h }, line: at.h, view: at.viewport && toRect(at.viewport.getBoundingClientRect()) } : null
   }
   /** The offer goes first, after the selection's line end; a label then goes after the offer. */
   function placeOffer() {
     if (offer.hidden) return
     const t = selectionText()
-    const view = anchors.view()
+    const view = t?.view ?? anchors.view()
     // The card's own button asks while it shows.
     if (!t || (answer && question && !question.hidden && question.checkVisibility({ visibilityProperty: true })) || t.text.y + t.text.h < view.y || t.text.y > view.y + view.h) return void (offer.style.visibility = 'hidden')
     offer.style.visibility = ''
@@ -794,8 +794,9 @@ export function mountCursor(host: CursorHost): CursorApi {
   function placeSelection(ask = false) {
     if (!answer || !question) return
     const fallback = answer.fallback?.getBoundingClientRect()
-    const at = selectionText() ?? (fallback?.width ? { text: toRect(fallback), line: fallback.height } : null)
-    const view = anchors.view()
+    const selection = selectionText()
+    const at = selection ?? (fallback?.width ? { text: toRect(fallback), line: fallback.height } : null)
+    const view = selection?.view ?? anchors.view()
     const visible = at && !handsFull() && at.text.y + at.text.h >= view.y && at.text.y <= view.y + view.h
     if (!answerRenderer) return
     answerRenderer.el.style.visibility = visible ? '' : 'hidden'
