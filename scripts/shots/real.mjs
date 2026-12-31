@@ -14413,8 +14413,8 @@ if (process.argv[5] === 'gh') {
     await until(ready)
     assert.equal(await ev(`!!${dialog}`), false, 'only a press opens it')
 
-    // Long waits pass at once from here on.
-    await ev(`{ const wait = window.setTimeout; window.__waits = []; window.setTimeout = (f, ms, ...a) => (ms >= 2_000 && ms <= 30_000 && window.__waits.push(ms), wait(f, ms >= 2_000 && ms <= 30_000 ? 60 : ms, ...a)) }`)
+    // Compress the merge polling until the final notification check.
+    await ev(`{ const wait = window.__mergeTimer = window.setTimeout; window.__waits = []; window.setTimeout = (f, ms, ...a) => (ms >= 2_000 && ms <= 30_000 && window.__waits.push(ms), wait(f, ms >= 2_000 && ms <= 30_000 ? 60 : ms, ...a)) }`)
     // GitHub takes long to work it out: still read, ever more slowly.
     await ev(`window.__merge.block = { why: 'checking' }`)
     await refresh()
@@ -14478,6 +14478,7 @@ if (process.argv[5] === 'gh') {
     assert.equal(await merges(), 1)
 
     // Lost while the tab shows another review by then: told there too.
+    await ev('window.setTimeout = window.__mergeTimer')
     await ev(`window.__merge = window.__checking; window.__gh.pr.reviewDecision = 'APPROVED'; window.__handlers['gh.mutate'] = () => new Promise((_, no) => { window.__lose = () => no(new Error('\\u2063i18n:gh.err.unknownOutcome{"detail":"timeout"}')) })`)
     await refresh()
     await until(ready)
