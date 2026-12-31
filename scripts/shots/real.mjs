@@ -4416,6 +4416,15 @@ if (process.argv[5] === 'order') {
       await check('their own scroll', px, theirs, false)
       results.at(-1).ok &&= Math.abs(await ev(fileTop) - 55) > 20
 
+      // Another review comes in the tab while the lines load: the line that is waited for is not its.
+      await start(80)
+      await scrollTo(fileTop, -900)
+      await back('for (const file of review.files) delete file.hunks')
+      await ev("window.__replace(JSON.stringify({ ...JSON.parse(window.__text), id: 'another' }))")
+      await sleep(900)
+      assert.equal(await ev(px), 0, 'the other review is at its top')
+      assert.deepEqual(logs.filter((line) => line.startsWith('EXC')), [])
+
       for (const { ok, ...result } of results) console.log(ok ? 'ok  ' : 'FAIL', JSON.stringify(result))
       assert.ok(results.every(({ ok }) => ok), 'What was being read moved')
       console.log(`PASS return to the tab ${tag}`)

@@ -1203,7 +1203,7 @@ function followReview(was: Review, now: Review) {
   clearWorkspaceToasts()
   if (restore) endRestore()
   cancelAnswerJump()
-  shownAt = undefined
+  shownAt = lineLate = undefined
   hub.closeWide()
   leaveReview(was)
 }
@@ -1827,7 +1827,7 @@ function takePlace(at: number) {
 }
 const keepScroll = () => (takePlace(Date.now()), savePrefs())
 /** The restore ended before the lines of the file being read were in: the saved line stays until the diff is scrolled, not the list. */
-let lineLate = false
+let lineLate: Place | undefined
 /** A file's height changed: late lines, a card, a fold. */
 export const fileSizes = new ResizeObserver(() => {
   putHeld()
@@ -1907,7 +1907,7 @@ addEventListener('focusin', () => {
   showing?.()
 })
 // A scroll that leaves the late line's file in its place is not the person's: the browser's own, as a file above changes its height.
-diffEl.addEventListener('scroll', () => (showing?.(), (lineLate &&= Math.abs(yOf(prefs.scroll!.read!)! - prefs.scroll!.read!.y) < 2), undrawn.size && drawSeen(), keepScroll()), { passive: true })
+diffEl.addEventListener('scroll', () => (showing?.(), (lineLate &&= Math.abs(yOf(lineLate)! - lineLate.y) < 2 ? lineLate : undefined), undrawn.size && drawSeen(), keepScroll()), { passive: true })
 slots.list.addEventListener('scroll', keepScroll, { capture: true, passive: true })
 /** What a return put back, held (`holdZone` is putHeld) while GitHub's comments, and pictures in them, come and change the heights above it. */
 let backAt: { read: Place; top: number } | undefined
@@ -1958,7 +1958,7 @@ export function putBack(at: ScrollRestore | undefined = restore) {
 export function endRestore() {
   if (restore) {
     const { read } = restore
-    lineLate = !!read?.line && !!review?.files.some((f) => f.path === read.file && !f.hunks)
+    lineLate = read?.line && review?.files.some((f) => f.path === read.file && !f.hunks) ? read : undefined
     savePrefs() // our own scrolls were not kept: the pixels are still those of the order it was left in
   }
   restore = undefined
