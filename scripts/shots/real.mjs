@@ -5886,23 +5886,25 @@ if (process.argv[5] === 'step-selection') {
   await key('e', 'KeyE')
   await sleep(2200)
   const selectedAt = await ev(`(() => {
-    const claim = document.querySelector('.claim-line[data-anchor=\"walk.claim\"]')
-    const text = claim && [...claim.childNodes].find(n => n.nodeType === Node.TEXT_NODE && n.textContent.trim())
-    if (!text) throw new Error('Walkthrough note missing')
+    const text = document.querySelector('.walk-note > p')?.firstChild
+    if (!text || text.nodeType !== Node.TEXT_NODE || !text.textContent.trim()) throw new Error('Walkthrough note missing')
     document.activeElement.blur()
     getSelection().setBaseAndExtent(text, 0, text, text.length)
     return performance.now()
   })()`)
   if (!selectedAt) throw new Error('Could not select walkthrough text')
+  const answer = '.ac-selection:not(.ac-question):not([hidden]) [role=status][aria-busy=false]'
+  const answerText = `document.querySelector('${answer}')?.textContent.trim()`
+  const diagram = `document.querySelector('${answer} .diagram-image svg')?.checkVisibility({ visibilityProperty: true })`
+  const ready = process.env.ANSWER_BOX ? diagram : answerText
   for (let i = 0; i < 80; i++) {
-    if (await ev("!!document.querySelector('.ac-selection [aria-busy=false]')")) break
+    if (await ev(ready)) break
     await sleep(200)
   }
   if (process.env.ANSWER_BOX) {
     const assert = (await import('node:assert/strict')).default
-    await sleep(1200)
-    assert.equal(await ev("!!document.querySelector('.ac-selection .diagram-image svg')"), true, 'Selection explanation renders its Mermaid diagram')
-    await ev(`document.querySelector('.ac-selection .diagram-ref').dispatchEvent(new MouseEvent('click', { bubbles: true }))`)
+    assert.ok(await ev(diagram), 'Selection explanation renders its Mermaid diagram')
+    await ev(`document.querySelector('${answer} .diagram-ref').dispatchEvent(new MouseEvent('click', { bubbles: true }))`)
     await sleep(500)
     assert.ok(await ev(`window.__reads.some(x => x.path === 'other.ts' && x.ref.startsWith('b'.repeat(40)))`), 'A diagram explained from a base walkthrough note jumps using that base')
     process.exit(0)
@@ -5910,7 +5912,7 @@ if (process.argv[5] === 'step-selection') {
   const proof = await ev(`({
     ready: window.__log.find(e => e.directorReady)?.directorReady,
     calls: window.__log.filter(e => e.plan === 'select'),
-    text: document.querySelector('.ac-selection [aria-busy=false]')?.textContent
+    text: ${answerText}
   })`)
   if (!proof?.ready || proof.ready <= selectedAt || proof.calls.length !== 1 || !proof.calls[0].selectionId || proof.calls[0].at < proof.ready || !proof.text?.startsWith('수량을 0 이상으로')) {
     throw new Error('Walkthrough selection did not get one answer after warm-up: ' + JSON.stringify(proof) + '\n' + JSON.stringify(await ev('window.__log.slice(-14)')))
