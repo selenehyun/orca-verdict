@@ -194,7 +194,9 @@ let at: HTMLElement
 let made = 0
 let slide: ReturnType<typeof glide>
 /** The rows of the next draw come from where they are now: for one that folds, never for one that only moves the current row. `by`: what was pressed. */
-export const moveRows = (by: string) => { slide = list.current ? glide(list.current, ROWS, rowName, by) : undefined }
+export const moveRows = (by: string) => { slide = rowsMove(by) }
+/** The same without a draw. */
+export const rowsMove = (by: string) => list.current ? glide(list.current, ROWS, rowName, by) : undefined
 /** Runs now: a draw in the middle of it goes on from there. */
 let lining: Animation | undefined
 let marking: Animation | undefined

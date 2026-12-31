@@ -11574,6 +11574,10 @@ if (process.argv[5] === 'review-dialogs') {
   await (await import('./review-dialogs-scene.mjs')).scene({ ev, cdp, key, sleep, OUT, logs, mode: process.argv[6] })
   ws.close(); chrome.kill(); process.exit(0)
 }
+if (process.argv[5] === 'folds-motion') {
+  await (await import('./folds-motion-scene.mjs')).scene({ ev, cdp, sleep, OUT, logs })
+  ws.close(); chrome.kill(); process.exit(0)
+}
 if (process.argv[5] === 'marks-motion') {
   await (await import('./marks-motion-scene.mjs')).scene({ ev, cdp, sleep, OUT, logs })
   ws.close(); chrome.kill(); process.exit(0)

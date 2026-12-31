@@ -7,7 +7,7 @@ import { type Level, levelLabel, LEVELS } from '../../src/cursor/screen'
 import { type Action, ACTIONS, ariaKey, clause, keyOf, lostKeys, t, unreadKeys } from '../../src/i18n'
 import { FEATURE_GUIDES } from '../../src/guide'
 import type { GuideChoice } from '../guide'
-import { appear, slideMark } from '../appear'
+import { appear, slideMark, unfolds } from '../appear'
 import { h } from '../diff'
 import { Icon } from '../icons'
 import { drawSlot } from '../review-root'
@@ -41,6 +41,9 @@ export function viewSettings({ host, level, setLevel, color, setColor, reopenGui
   }
   let marked: unknown[] = []
   let sliding: (Animation | undefined)[] = []
+  let folds: ReturnType<typeof unfolds>
+  /** What folds in the menu: the rows under it slide, and the menu's edge with them. */
+  const fold = (id: string) => { folds = unfolds(el.querySelector<HTMLElement>('.ac-menu')!, `.${id}`, `[aria-controls="${id}"]`) }
   const draw = () => {
     const now = [host.view().layout, level()]
     // The mark goes to what was chosen, and on from there when it is drawn again on the way.
@@ -50,7 +53,10 @@ export function viewSettings({ host, level, setLevel, color, setColor, reopenGui
     drawSlot(el, <Controls />)
     const started = slides.map((slide) => slide?.())
     sliding = started.map((x) => x?.motion)
+    const folded = folds?.()
+    folds = undefined
     place()
+    folded?.()
     for (const x of started) x?.from()
   }
   const open = (on: boolean) => {
@@ -84,7 +90,7 @@ export function viewSettings({ host, level, setLevel, color, setColor, reopenGui
           <button type="button" className="ac-row" data-anchor="editorSet.open" onClick={() => { open(false); host.openEditor() }}><span>{t('editorSet.open')}</span></button>
           <hr />
           <Row label={t('level.label')} a="guideLevel">
-            <button type="button" className="btn" aria-controls="ac-levels" aria-keyshortcuts={ariaKey('guideLevel')} aria-expanded={levelsShown} title={levelTitle} aria-label={levelTitle} onClick={() => { levelsShown = !levelsShown; draw() }}>{levelLabel(level())}<Icon name="down" size={14} /></button>
+            <button type="button" className="btn" aria-controls="ac-levels" aria-keyshortcuts={ariaKey('guideLevel')} aria-expanded={levelsShown} title={levelTitle} aria-label={levelTitle} onClick={() => { fold('ac-levels'); levelsShown = !levelsShown; draw() }}>{levelLabel(level())}<Icon name="down" size={14} /></button>
           </Row>
           <Radios className="ac-levels" id="ac-levels" hidden={!levelsShown} label={t('level.label')} values={LEVELS} chosen={level} choose={setLevel} item={(l) => ({ children: <><span>{levelLabel(l)}</span><small>{t(`level.help.${l}`)}</small></> })} />
           <button type="button" className="ac-row" data-anchor="cursorSet.open" onClick={() => { open(false); details() }}><span>{t('cursorSet.open')}</span></button>
@@ -92,7 +98,7 @@ export function viewSettings({ host, level, setLevel, color, setColor, reopenGui
             <Radios className="ac-swatches" label={t('color.title')} values={COLORS} chosen={color} choose={setColor} item={(c) => ({ title: t(`color.${c}`), 'aria-label': t(`color.${c}`), style: { background: c === 'accent' ? 'var(--orca-primary, #a78bfa)' : PALETTES[c].fill } })} />
           </Row>
           <hr />
-          <GuideMenu shown={guidesShown} toggle={() => { guidesShown = !guidesShown; draw() }}
+          <GuideMenu shown={guidesShown} toggle={() => { fold('ac-guides'); guidesShown = !guidesShown; draw() }}
             available={(id) => shown && host.guideAvailable(id)} choose={(id) => {
               open(false)
               reopenGuide(id, () => gear().focus({ preventScroll: true }))
@@ -119,7 +125,7 @@ export function GuideMenu({ shown, toggle, available, choose }: {
         <button type="button" className="btn" aria-controls="ac-guides" aria-expanded={shown}
           aria-label={`${label} · ${count}`} onClick={toggle}>{count}<Icon name="down" size={14} /></button>
       </Row>
-      <div id="ac-guides" hidden={!shown}>
+      <div className="ac-guides" id="ac-guides" hidden={!shown}>
         {shown && GUIDES.map((id) => {
           const enabled = available(id)
           return <button key={id} type="button" className="ac-row" data-anchor={`guide.replay.${id}`}
