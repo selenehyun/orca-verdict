@@ -3,7 +3,7 @@ import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 // The list goes out at the left and comes in again, and the code goes along. Each motion is held at a moment of its own, never waited for.
-export async function scene({ ev, cdp, sleep, OUT, logs, mode }) {
+export async function scene({ ev, cdp, sleep, key, click, MOD, OUT, logs, mode }) {
   const until = async (expr) => {
     for (let i = 0; i < 120; i++) {
       if (await ev(expr)) return
@@ -59,8 +59,24 @@ export async function scene({ ev, cdp, sleep, OUT, logs, mode }) {
     assert.deepEqual(logs.filter((line) => line.startsWith('EXC ')), [])
     console.log(`PASS list-aside ${mode} ${width}`)
   }
+  /** Hidden and shown again: it moves both times, or never. */
+  const sameBothWays = async (moves, what) => {
+    for (const way of ['one way', 'the other way']) {
+      const [was, now, n] = await at(20, `const was = ${places}[0]; ${B}`, `[was, ${places}[0], ${motions}.length]`)
+      await end()
+      const to = (await ev(places))[0]
+      assert.ok(Math.abs(to - was) > 100, `${what}, ${way}: the code has another place`)
+      if (moves) between(now, was, to, `${what}, ${way}: the code`)
+      else assert.deepEqual([now, n], [to, 0], `${what}, ${way}: at once`)
+    }
+  }
   if (width <= 520) {
-    for (const to of [true, false]) assert.deepEqual(await ev(`(() => { ${B}; return [${motions}.length, ${folded}] })()`), [0, to], 'a narrow window: at once')
+    for (const [px, moves] of [[521, true], [520, false]]) {
+      await cdp('Emulation.setDeviceMetricsOverride', { width: px, height: 900, deviceScaleFactor: 1, mobile: false })
+      await until(`innerWidth === ${px}`)
+      await settled()
+      await sameBothWays(moves, `${px}px`)
+    }
     return done()
   }
 
@@ -145,8 +161,88 @@ export async function scene({ ev, cdp, sleep, OUT, logs, mode }) {
   assert.notEqual(await ev(`document.querySelector(${JSON.stringify(fold)}).ariaExpanded`), told, 'the click gets there')
   await end()
 
-  // More code than it could move without a wait.
-  await ev("document.querySelector('.diff').append(Object.assign(document.createElement('div'), { hidden: true, innerHTML: '<i></i>'.repeat(8000) })); true")
-  assert.equal(await ev(`(() => { ${B}; return ${motions}.length })()`), 0, 'a large review: at once')
+  // Space on its own button comes with a click on the release: back from where it is then.
+  await ev("document.querySelector('.diff').scrollTop = 0; document.querySelector('[data-anchor=\"header.list\"]').focus(); true")
+  await settled()
+  await at(20, B, '1')
+  const space = (type) => cdp('Input.dispatchKeyEvent', { type, key: ' ', code: 'Space', windowsVirtualKeyCode: 32, ...(type === 'keyDown' ? { text: ' ' } : {}) })
+  const held = (await ev(places))[0]
+  await ev(`addEventListener('click', () => { for (const a of ${motions}) { a.playbackRate = 1e-6; a.currentTime = 0 } window.__turned = [${motions}.length > 0, ${places}[0]] }, { once: true }); true`)
+  await space('keyDown')
+  near((await ev(places))[0], held, 'Space is down')
+  await space('keyUp')
+  await until('window.__turned')
+  const [turns, from] = await ev('window.__turned')
+  assert.ok(turns, 'Space turns it back')
+  near(from, held, 'Space turns it back from where it is')
+  await end()
+
+  // What the agent says at a line has its place on screen, not in the code: out of sight on the way, then beside its line at once.
+  const says = ".ac:not([hidden])"
+  const beside = async (what) => {
+    // Nothing of it moves any more.
+    let was = ''
+    for (let same = 0; same < 4;) {
+      await frames(5)
+      const now = JSON.stringify(await ev(`document.querySelector('${says}')?.getBoundingClientRect()`))
+      same = now && now === was ? same + 1 : 0
+      was = now
+    }
+    const x = `document.querySelector('${says}').getBoundingClientRect().x`, seen = `getComputedStyle(document.querySelector('${says}')).opacity`
+    for (const way of ['one way', 'the other way']) {
+      assert.deepEqual(await at(20, `document.querySelector('[data-anchor="header.list"]').click()`, `[${motions}.length > 0, ${seen}, getComputedStyle(document.querySelector('${says}')).pointerEvents]`), [true, '0', 'none'], `${what}, ${way}: out of sight on the way`)
+      await frames(3)
+      const first = await ev(`(async () => { dispatchEvent(new Event('resize')); await new Promise(requestAnimationFrame); return ${x} })()`)
+      await until(`${seen} === '1'`)
+      await settled()
+      near(first, await ev(x), `${what}, ${way}: in its last place as soon as it is seen`)
+    }
+  }
+  const finding = 'post-not-idempotent'
+  await ev(`(() => {
+    window.__handlers['agent.attach'] = async () => ({ workspace: { id: 'ws1', name: 'sample' }, agent: { terminalId: 't1', agent: 'claude', state: 'done' } })
+    window.__handlers['agent.ask'] = async ({ request }) => {
+      const r = JSON.parse(window.__text), f = r.findings.find((x) => x.id === '${finding}')
+      f.explain ??= { steps: [], requests: [] }
+      f.explain.requests.push(request)
+      window.__replace(JSON.stringify(r))
+      return { workspace: { id: 'ws1', name: 'sample' }, terminalId: 't1', agent: 'claude' }
+    }
+    document.querySelector('[data-anchor="header.agent"]').click()
+  })()`)
+  await until(`document.querySelector('[data-anchor="header.agent"] .agent-dot')`)
+  if (await ev(folded)) await ev(`${B}; true`)
+  await end()
+  await click(...await middle(`[data-anchor="row.${finding}"]`))
+  await settled()
+  await until("document.querySelector('.card')")
+  await key('?', 'Slash', 8)
+  await until("document.activeElement.matches('.ask-more textarea')")
+  // While something is written it rests beside the card.
+  await until("document.querySelector('.ac.idle:not([hidden])')")
+  await beside("the agent's cursor")
+  await ev("document.querySelector('.ask-more textarea').focus(); true")
+  await cdp('Input.insertText', { text: 'Does the request keep its key?' })
+  await key('Enter', 'Enter', MOD)
+  await until("document.querySelector('.ac-question.waiting:not([hidden])')")
+  await ev('document.activeElement.blur(); true')
+  await beside('a question that waits')
+
+  // A hunk's title is a line too. More lines than it could move without a wait: the same both ways, whatever is drawn at either width.
+  const lines = async (last) => {
+    await ev(`(() => { const r = JSON.parse(window.__text)
+      Object.assign(r, { findings: [], notes: [], files: Array.from({ length: 16 }, (_, k) => ({ path: 'src/part' + k + '.ts', status: 'added', hunks: [{ header: '@@ -0,0 +1 @@', lines: Array.from({ length: k < 15 ? k ? 80 : 57 : ${last} }, (_, i) => ({ type: 'add', newNo: i + 1, text: 'const part' + i + ' = 1' })) }] })) })
+      window.__replace(JSON.stringify(r)); document.querySelector('#tab-files').click(); return true })()`)
+    await until("document.querySelectorAll('.diff .file:not(.collapsed) .monaco-editor .view-line').length > 600 && document.querySelectorAll('.diff .file').length === 16 && [...document.querySelectorAll('.diff .file')].every((f) => f.querySelector('.view-line'))")
+    await ev("document.querySelector('.diff').scrollTop = 0; true")
+    await settled()
+  }
+  if (await ev(folded)) await ev(`${B}; true`)
+  await lines(1)
+  // Far more elements than lines.
+  assert.ok(await ev("document.querySelector('.diff').getElementsByTagName('*').length") > 8000)
+  await sameBothWays(true, '900 lines')
+  await lines(2)
+  await sameBothWays(false, '901 lines')
   done()
 }

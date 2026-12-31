@@ -492,6 +492,7 @@ export function grewOn() {
   else if (growing) growing.drawn = true
 }
 
+const ON_CODE = '.ac, .ac-tag, .ac-cap, .ac-det, .ac-ask'
 let aside: { placed: boolean; end(): void } | undefined
 /** Where the code was painted when a press ended the motion: the same press may turn it back from there. */
 let stopped: { x: number; by: Event | undefined } | undefined
@@ -507,6 +508,8 @@ export function slideAside(panel: HTMLElement, beside: HTMLElement[], opens: boo
     // Its place is gone at once: until it is out of sight it only looks as if it were there.
     if (!opens) ((panel.style.visibility = 'visible'), (panel.inert = true))
     const moves = [panel, ...beside].map((el) => el.animate([{ transform: 'none' }, {}], SLIDE))
+    // The agent's cursor and what it says stand beside a line by its place on screen: out of sight until the code has its place.
+    const unseen = { opacity: 0, pointerEvents: 'none' }, over = Array.from(document.querySelectorAll(ON_CODE), (el) => ({ el, away: el.animate([unseen, unseen], { duration: 1e6 }) }))
     const me: NonNullable<typeof aside> = aside = { placed: false, end() {
       off()
       if (aside === me) aside = undefined
@@ -514,8 +517,14 @@ export function slideAside(panel: HTMLElement, beside: HTMLElement[], opens: boo
       for (const a of moves) a.cancel()
       if (!opens) ((panel.style.visibility = ''), (panel.inert = false))
       settled()
+      for (const { el, away } of over) {
+        away.cancel()
+        // Not from 0: that counts as gone for what makes room for it.
+        el.animate([{ opacity: 0.01 }, {}], 120)
+      }
     } }
-    const off = endsEarly(me.end, (e) => e.type === 'scroll' && holds(), () => moves)
+    // Its button is on its way to a click with these keys, as with a press: that turns it back from where it is.
+    const off = endsEarly(me.end, (e) => (e.type === 'scroll' && holds()) || (e.type === 'keydown' && isEnter(e) && !!(e.target as Element).closest?.('[data-anchor="header.list"]')), () => moves)
     moves[0]!.finished.then(() => aside === me && me.end(), () => {})
     return () => {
       const dx = was - at(), away = opens ? 0 : -width

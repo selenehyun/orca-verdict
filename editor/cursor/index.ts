@@ -120,8 +120,8 @@ export type CursorApi = {
   keysChanged(): void
   /** After the page re-rendered: targets may have new elements or moved. */
   refresh(): void
-  /** What it stands on came to its place without a scroll. */
-  moved(): void
+  /** What it stands on came to its place without a scroll. `now`: it is beside that before this returns, with no flight there. */
+  moved(now?: boolean): void
   /** Something the person did that a cue may wait for (asking or noting counts as a decision). */
   user(kind: UserKind): void
   /** An on-the-spot explanation is being written: the cursor waits on the card's steps, busy. */
@@ -327,12 +327,13 @@ export function mountCursor(host: CursorHost): CursorApi {
     onEvent,
     onUser
   )
-  anchors.watch(() => {
+  const placeAll = () => {
     placeOffer()
     placeSelection()
     follow()
     signals.check()
-  })
+  }
+  anchors.watch(placeAll)
 
   // ---- what the person selected: its uses painted, the ask offer beside it ----
   let selected: Selected | null = null
@@ -2126,7 +2127,12 @@ export function mountCursor(host: CursorHost): CursorApi {
       if (director) endDirector()
       if (level !== savedLevel) setLevel(savedLevel, false)
     },
-    moved: () => anchors.schedule(),
+    moved(now) {
+      if (!now) return anchors.schedule()
+      placeAll()
+      renderer.land()
+      fork?.land()
+    },
     refresh() {
       changedBehavior()
       // Another head (or another diff of it): what was said and asked about the one before is not about this code.

@@ -11660,7 +11660,7 @@ if (process.argv[5] === 'folds-motion') {
   ws.close(); chrome.kill(); process.exit(0)
 }
 if (process.argv[5] === 'list-aside') {
-  await (await import('./list-aside-scene.mjs')).scene({ ev, cdp, sleep, OUT, logs, mode: process.argv[4] })
+  await (await import('./list-aside-scene.mjs')).scene({ ev, cdp, sleep, key, click, MOD, OUT, logs, mode: process.argv[4] })
   ws.close(); chrome.kill(); process.exit(0)
 }
 if (process.argv[5] === 'marks-motion') {
