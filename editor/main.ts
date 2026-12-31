@@ -823,6 +823,7 @@ export function closeBehavior() {
     const count = `behavior-count:${path}`
     // Monaco draws the deleted lines it goes back to some frames later, and can draw a name again that has the focus.
     const give = (tries: number) => {
+      if (pickedBehavior) return // opened again: its name is out of view, not lost
       const now = document.activeElement
       if (now === document.body) focusAnchor(...(tries ? [id, `under:${id}`] : [count]))
       else if (!now?.matches('.changed-behavior-inline, .behavior-under')) return // the person went on

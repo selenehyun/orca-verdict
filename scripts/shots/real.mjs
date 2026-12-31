@@ -2862,6 +2862,40 @@ if (process.argv[5] === 'changed-behavior') {
       if (!shown.every(Boolean) || !back || !focused) lost.push({ way, shown, back, focused })
     }
     assert.deepEqual(lost, [], 'the note and its question are on screen, and closing goes back to the name')
+    // Opened again while the close before it still gives the focus back: its last try, 30 frames after it, finds the name gone and must not go to the count.
+    // The page's frames are held and let go one by one, so each key comes in its frame. The one after a click goes before the timer in which Monaco draws the name's row anew.
+    await ev(`{
+      const frame = window.requestAnimationFrame.bind(window)
+      const held = []
+      window.requestAnimationFrame = (run) => held.push(run)
+      window.__step = async (n) => {
+        for (; n--; await new Promise(frame)) {
+          __at++
+          window.__before = document.activeElement.localName
+          for (const run of held.splice(0)) run(performance.now())
+        }
+      }
+      addEventListener('click', () => setTimeout(() => __step(1)), true)
+      addEventListener('keydown', (e) => __keys.push([e.key, __at]), true)
+      window.__at = 0
+      window.__keys = []
+    }`)
+    await ev("document.querySelector('main.diff').scrollTop = 0")
+    await ev('__step(40)')
+    await ways['name by key']()
+    await ev('__step(40)')
+    await ev('__at = 0; __keys = []')
+    await key('Escape', 'Escape')
+    await ev('__step(27)')
+    await enter()
+    await ev('__step(1)')
+    await wait('document.activeElement === document.body') // Monaco's timer, before the next frame
+    await ev('__step(1)')
+    assert.deepEqual(await ev(`[__keys, __at, __before, !!document.querySelector('${note}')]`), [[['Escape', 0], ['Enter', 27]], 30, 'body', true], 'the last try came with the note open and the name gone')
+    await ev('__step(2)')
+    await key('Escape', 'Escape')
+    await ev('__step(10)')
+    assert.equal(await ev(`!document.querySelector('${note}') && document.activeElement === document.querySelector('${name}')`), true, 'opened again right after a close, closing goes back to the name')
     finish()
   }
   if (scenario === 'note') {
