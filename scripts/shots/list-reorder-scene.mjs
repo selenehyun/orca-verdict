@@ -110,6 +110,23 @@ export async function scene({ ev, cdp, key, sleep }, order, decisionCase) {
       assert.equal(await ev(`${moves}.some(a => a.effect.target.closest('[inert]') && a.effect.getKeyframes().some(k => k.opacity === '0'))`), true)
       await ev(`${moves}.forEach(a => a.finish())`)
       await wait(`!${copies}.length`)
+      // A real press on a row that moves after a decision: it holds still under the pointer, and its card opens.
+      await ev(accept)
+      const spot = `(() => {
+        for (const a of ${moves}) {
+          a.currentTime = 40
+          const row = a.effect.target, { x, y, width, height } = row.getBoundingClientRect(), at = [x + width / 2, y + height / 2]
+          if (row.dataset.anchor?.startsWith('row.list-extra-') && row.ariaCurrent !== 'true' && new DOMMatrix(getComputedStyle(row).transform).f && row.contains(document.elementFromPoint(...at))) return [...at, row.dataset.anchor.slice(4)]
+        }
+      })()`
+      const [x, y, id] = await wait(spot)
+      const top = `document.querySelector('[data-anchor="row.${id}"]').getBoundingClientRect().top`, before = await ev(top)
+      const mouse = (type) => cdp('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 })
+      await mouse('mousePressed')
+      await sleep(60)
+      assert.equal(await ev(top), before, 'a press holds the row still')
+      await mouse('mouseReleased')
+      await wait(`document.querySelector('.card')?.id === 'card-${id}' && !${moves}.length`)
       console.log('PASS list-motion decision long')
       return
     }
