@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { setImmediate } from 'node:timers/promises'
 import { symbolWorker } from '../scripts/shots/symbol-worker.mjs'
+import { sharedTypeScript } from './shared-tsserver.ts'
 import { symbolRequests } from './symbols.ts'
 
 test('a review uses committed TS and JS over the shared socket and recovers with the existing worker', {
@@ -181,6 +182,59 @@ test('a review uses committed TS and JS over the shared socket and recovers with
       t.mock.timers.reset()
     }
   })
+
+  const checkoutSource = {
+    key: worker.before, sha: worker.before, gitRoot: opened[0].checkout, disk: opened[0].checkout,
+    tree: async () => ['tsconfig.json', 'main.ts'],
+    read: async (paths) => paths.map((path) => path === 'tsconfig.json' ? '{"files":["main.ts"]}' : 'function label() { return 1 }\n')
+  }
+  const direct = (t, enabled = () => true) => {
+    const life = new AbortController()
+    t.after(() => life.abort())
+    const service = sharedTypeScript(life.signal, () => {}, {
+      enabled,
+      choose: async () => ({ home, path: join(home, 'bin', 'shared-tsserver') }),
+      connect: async (_choice, _stop, open) => open(() => {})
+    })
+    const spot = { path: 'main.ts', line: 1, col: 10, word: 'label' }
+    return { service, find: (source, want = 'definition') => service.find('direct', source.key, source, want, spot, life.signal) }
+  }
+  await t.test('a definition reply survives the socket closing before its line is read', async (t) => {
+    const { service, find } = direct(t)
+    const reading = Promise.withResolvers()
+    const resume = Promise.withResolvers()
+    const source = { ...checkoutSource, read: async (paths) => {
+      if (paths.includes('main.ts')) { reading.resolve(); await resume.promise }
+      return checkoutSource.read(paths)
+    } }
+    const answer = find(source)
+    await reading.promise
+    viewSockets.at(-1).end()
+    while (service.loaded('direct', source.key)) await setImmediate()
+    resume.resolve()
+    assert.deepEqual(await answer, { state: 'found', self: true, places: [
+      { path: 'main.ts', line: 1, col: 10, name: 'label', text: 'function label() { return 1 }' }
+    ] })
+  })
+  await t.test('disabling the server during project selection lets the existing engine answer', async (t) => {
+    let enabled = true
+    const { service, find } = direct(t, () => enabled)
+    assert.deepEqual(await find(checkoutSource, 'type'), sharedType)
+    const selecting = Promise.withResolvers()
+    const resume = Promise.withResolvers()
+    const source = { ...checkoutSource, tree: async () => {
+      selecting.resolve()
+      await resume.promise
+      return checkoutSource.tree()
+    } }
+    const answer = find(source)
+    await selecting.promise
+    service.disable()
+    enabled = false
+    resume.resolve()
+    assert.equal(await answer, undefined)
+  })
+
   const nested = symbolWorker({
     'tsconfig.json': '{"files":["base.ts"]}', 'base.ts': 'export const label = 0\n',
     'pkg/tsconfig.json': '{"extends":"fixture-preset"}', 'pkg/nested.ts': 'export const label = 1\n'

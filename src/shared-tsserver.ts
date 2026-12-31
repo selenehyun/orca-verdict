@@ -383,7 +383,9 @@ export function sharedTypeScript(life: AbortSignal, log: (text: string) => void,
           const definitions = () => conn.ask<Location[] | null>('definition', params, signal)
           const confirmed = async <T>(answer: T) => {
             await checkInstallation()
-            if (signal.aborted || panels.get(panel) !== p) return { state: 'cancelled' } as const
+            // A reply can stay valid after its socket closes.
+            stop.throwIfAborted()
+            p?.stop.signal.throwIfAborted()
             return answer
           }
           const notice = async (targets?: Location[] | null): Promise<{ packagesDiffer?: SymbolPackageNotice }> => {
@@ -435,7 +437,8 @@ export function sharedTypeScript(life: AbortSignal, log: (text: string) => void,
           const places = [...rows.values()]
           return await confirmed({ state: 'found', places, ...warning, ...(self ? { self: true } : {}) })
         } catch (error) {
-          if (stop.aborted || p?.stop.signal.aborted) return { state: 'cancelled' }
+          if (stop.aborted) return { state: 'cancelled' }
+          if (p?.stop.signal.aborted) return release.enabled() ? { state: 'cancelled' } : undefined
           if (error instanceof ServerOff) return
           if (error instanceof ServerError && error.message === 'CANCELLED') return { state: 'cancelled' }
           if (error instanceof ServerError && error.message === 'STOPPED') {
