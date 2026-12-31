@@ -114,7 +114,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
         await release()
         // Markdown completes well before the first loading notice in this fixture.
         await sleep(500)
-        assert.equal(await ev(`!${ready} && ${track}.checkVisibility() && document.activeElement === window.__previewBox`), true)
+        assert.equal(await ev(`!${ready} && ${track}.checkVisibility() && document.activeElement === window.__previewBox`), true, 'a ready preview leaves a focused reply in place')
         await cdp('Input.insertText', { text: 'ad' })
         assert.match(await ev('window.__previewBox.value'), /please ad$/)
         await ev(`${query(control(packing, 'preview'))}.focus({preventScroll:true})`)
@@ -124,17 +124,23 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
     }
     await pick('code')
     await hold()
+    const findHead = await nextHead('e')
     await pick('preview')
-    await ev(`(async () => {
+    await wait(`window.__markdownReads.some(read => read.ref === '${findHead}' && read.path === 'docs/packing.md')`)
+    assert.equal(await ev(`(async () => {
       const { editor } = await import('/vendor/monaco/monaco.js')
-      const code = editor.getEditors().find(ed => ${track}.contains(ed.getDomNode()) && ed.getDomNode().closest('.editor.modified'))
-      await code.getAction('actions.find').run()
-    })()`)
+      const code = editor.getEditors().find(ed => ${track}.contains(ed.getDomNode()) && !ed.getDomNode().closest('.editor.original'))
+      const find = code?.getAction('actions.find')
+      if (!find) return false
+      code.focus()
+      await find.run()
+      return true
+    })()`), true, 'the real Monaco find action opened while the new commit was still reading')
     await wait(`document.activeElement?.closest('.find-widget') && ${track}.contains(document.activeElement)`)
     await release()
     await sleep(500)
     assert.equal(await ev(`!${ready} && !!document.activeElement.closest('.find-widget')`), true, 'a ready preview also waits for the find box')
-    await key('Escape', 'Escape')
+    await ev(`${query(control(packing, 'preview'))}.focus({preventScroll:true})`)
     await wait(ready)
     console.log('PASS markdown-preview wait-motion-focus')
     return
@@ -154,13 +160,22 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
     await shot('motion-before')
     await cdp('Animation.setPlaybackRate', { playbackRate: 0 })
     try {
-      await ev('window.__releaseMarkdown()')
+      await ev(`(() => {
+        const outgoing = ${track}.querySelector('.host')
+        for (const name of ['id', 'data-anchor', 'data-key', 'data-kept']) outgoing.setAttribute(name, 'preview-motion-fixture')
+        window.__releaseMarkdown()
+      })()`)
       await wait(`${copy} && ${preview(packing)}?.checkVisibility()`)
       assert.equal(await ev(`(() => {
         const original = ${track}.querySelector('.host'), copy = ${copy}
         return ${track}.nextElementSibling === copy && ${query(file(packing))}.querySelector('.host') === original
           && ![copy, ...copy.querySelectorAll('*')].some(el => ['id','data-anchor','data-key','data-kept'].some(name => el.hasAttribute(name)))
       })()`), true, 'the inert copy follows real code and carries no identifiers')
+      assert.equal(await ev(`(() => {
+        const copy = ${copy}, clip = copy.style.clipPath.match(/-?[0-9.]+px/g).map(parseFloat)
+        const bottom = clip.length > 2 ? clip[2] : clip[0]
+        return copy.getBoundingClientRect().bottom - bottom <= ${query(file(packing))}.getBoundingClientRect().bottom + 1
+      })()`), true, 'the copy is clipped at the bottom of its file')
       const frame = await ev(`(() => {
         const copy = ${copy}, animation = copy.getAnimations()[0]
         animation.pause()
