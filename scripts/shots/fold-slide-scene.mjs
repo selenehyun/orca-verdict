@@ -263,6 +263,36 @@ export async function scene({ ev, cdp, click, key, sleep, OUT }) {
     }
   })
 
+  await test('a press reaches the title that slides under it', async () => {
+    const mouse = (type, [x, y]) => cdp('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 })
+    const middle = () => ev(`(({ x, y, width, height }) => [x + width / 2, y + height / 2])(${title(next)}.getBoundingClientRect())`)
+    await press(title(here))
+    await at(36)
+    const on = await middle()
+    await mouse('mousePressed', on)
+    const held = await middle()
+    await mouse('mouseReleased', on)
+    assert.equal(await open(next), false, 'the click folds it')
+    assert.deepEqual(held, on, 'it is held under the pointer')
+    await finish()
+    await clean('pressed')
+    // Let go somewhere else: no click, and nothing stays on its way.
+    await press(title(here))
+    await at(36)
+    await mouse('mousePressed', await middle())
+    await mouse('mouseMoved', [5, 5])
+    await mouse('mouseReleased', [5, 5])
+    await frame()
+    await clean('let go elsewhere')
+    assert.equal(await open(next), false)
+    // In code all is in its place at once, for a selection or a drag.
+    await press(title(here))
+    await at(36)
+    await mouse('mousePressed', await ev(`(({ x, y, height }) => [x + 40, y + height / 2])(${file(after)}.querySelector('.modified .view-line').getBoundingClientRect())`))
+    await clean('pressed in code')
+    await mouse('mouseReleased', [5, 5])
+  })
+
   await test('5,000 lines with the title stuck at the top', async () => {
     await ev(`${pane}.scrollTop += ${file(long)}.getBoundingClientRect().top + 20000; true`)
     await sleep(500)

@@ -169,8 +169,8 @@
 7@ GH=remote HOME_WS=1 DIRECTOR=off node scripts/shots/real.mjs quiet sandbox-pr1 unified refresh-pinned small
 7@ GH=remote HOME_WS=1 DIRECTOR=off node scripts/shots/real.mjs quiet sandbox-pr1 unified refresh-pinned large
 6 GH=checkout HOME_WS=1 node scripts/shots/real.mjs off sandbox-pr1 unified file-heads
-22 GH=remote LOCAL=fold-slide node scripts/shots/real.mjs off thread-scroll unified fold-slide
-22 GH=remote LOCAL=fold-slide THEME=light node scripts/shots/real.mjs off thread-scroll split fold-slide
+30 GH=remote LOCAL=fold-slide node scripts/shots/real.mjs off thread-scroll unified fold-slide
+30 GH=remote LOCAL=fold-slide THEME=light node scripts/shots/real.mjs off thread-scroll split fold-slide
 8 GH=remote node scripts/shots/real.mjs off markdown-preview unified markdown-preview
 4 GH=remote PERSIST=1 FORMS='{"hideForms":true}' node scripts/shots/real.mjs off markdown-preview unified markdown-preview counts
 15 GH=remote REC=html-preview.rec.json node scripts/shots/real.mjs off html-preview unified html-preview

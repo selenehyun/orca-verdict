@@ -17,19 +17,36 @@ export function appearDialog(overlay: HTMLElement, content = overlay.firstElemen
 // a place, and gets where it comes from (`setKeyframes`: no layout) once the places are there: each helper is called before the draw, what it returns right
 // after, and what that returns at the end.
 
-const ends = new Map<() => void, (e: Event) => boolean>()
-const early = (e: Event) => { for (const [end, goesOn] of [...ends]) if (!goesOn(e) && ends.delete(end)) end() }
+type Early = { end(): void; goesOn(e: Event): boolean; moves(): Animation[]; held?: true }
+const ends = new Set<Early>()
+const endNow = (x: Early) => { if (ends.delete(x)) x.end() }
+/** What a click must reach. Anywhere else, as in code, a press may begin a selection or a drag, which needs all in its place at once. */
+const CONTROL = 'a, button, input, label, select, summary, textarea, [role="button"]'
+const early = (e: Event) => {
+  const presses = e.type === 'pointerdown' && (e as PointerEvent).button === 0 && e.target instanceof Element && e.target.closest(CONTROL)
+  for (const x of [...ends]) {
+    if (x.goesOn(e)) continue
+    if (!presses) endNow(x)
+    // Still under the pointer until it is let go, else the click would find something else there. The click ends it.
+    else for (const a of (x.held = true, x.moves())) a.pause()
+  }
+}
+/** Let go elsewhere, no click comes. */
+const released = () => setTimeout(() => { for (const x of [...ends]) if (x.held) endNow(x) })
 let listens = false
 /** `end` is called when a press, a key, a scroll, another window size, a hidden page or a change of reduced motion comes before the motion is over, save for
- *  what `goesOn` says. The contract: `end` is called once at most, and what this returns must be called when the motion finishes or is cancelled. */
-export function endsEarly(end: () => void, goesOn: (e: Event) => boolean = () => false) {
+ *  what `goesOn` says. A press on a control holds `moves` still, and `end` comes with its click. The contract: `end` is called once at most, and what this
+ *  returns must be called when the motion finishes or is cancelled. */
+export function endsEarly(end: () => void, goesOn: (e: Event) => boolean = () => false, moves: () => Animation[] = () => []) {
   if (!listens) {
     listens = true
     for (const type of ['pointerdown', 'click', 'keydown', 'scroll', 'resize', 'visibilitychange']) addEventListener(type, early, { capture: true, passive: true })
+    for (const type of ['pointerup', 'pointercancel', 'contextmenu']) addEventListener(type, released, true)
     matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', early)
   }
-  ends.set(end, goesOn)
-  return () => void ends.delete(end)
+  const x: Early = { end, goesOn, moves }
+  ends.add(x)
+  return () => void ends.delete(x)
 }
 /** A motion in which nothing can be out of place: only reduced motion ends it. */
 function alone(a: Animation) {
@@ -40,7 +57,7 @@ function alone(a: Animation) {
 /** A picture of what goes away: nobody can press it, and nothing that looks for the living one finds it. */
 export function hiddenCopy(el: HTMLElement, deep = true) {
   const copy = el.cloneNode(deep) as HTMLElement
-  for (const x of [copy, ...copy.querySelectorAll('*')]) for (const { name } of [...x.attributes]) if (/^(id|role|name|for|aria-current|data-(?!md-|alert|align|side|slot|suggestion).*)$/.test(name)) x.removeAttribute(name)
+  for (const x of [copy, ...copy.querySelectorAll('*')]) for (const { name } of [...x.attributes]) if (/^(id|role|name|for|aria-current|data-(?!md-|(alert|align|side|slot|suggestion)$).*)$/.test(name)) x.removeAttribute(name)
   copy.inert = true
   copy.ariaHidden = 'true'
   return copy
@@ -141,7 +158,7 @@ export function glide(box: HTMLElement, rows: string, nameOf: Glide['nameOf'], b
       const at = e.target as Element
       // Enter from nowhere opens and folds the current row (panel.tsx).
       return e.type === 'pointerdown' || e.type === 'click' ? !!at.closest(by) : e instanceof KeyboardEvent && (e.key === 'Enter' || e.key === ' ') && (at === document.body || !!at.closest(by))
-    })
+    }, () => [...me.moves, ...Array.from(out.values(), ({ move }) => move)])
   }
   return () => {
     if (gliding !== me) return // ended before the draw
@@ -304,7 +321,7 @@ function roll(x: Fold) {
   for (const el of below) move(el, (edge) => ({ translate: `0 ${edge - box.bottom}px` }))
   x.runs[0]!.onfinish = () => endFold()
   // The scroll of the press itself is told a frame later, with the file still in its place.
-  x.off = endsEarly(endFold, (e) => e.type === 'scroll' && where(x) === x.at)
+  x.off = endsEarly(endFold, (e) => e.type === 'scroll' && where(x) === x.at, () => x.runs)
 }
 
 /** What shows from `top` to `bottom` now. Monaco draws only what is on screen, so a long file costs no more than a short one. */
