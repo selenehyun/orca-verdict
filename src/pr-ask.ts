@@ -5,8 +5,8 @@ import { randomUUID } from 'node:crypto'
 import type { PrFilter, PrFilterChange, PrResult, PluginRequests, PrTerm } from 'orca'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { SUGGESTION_MAX, SUGGESTION_WIDTH, suggestionFits, suggestionLook, type PrSuggestion } from './pr-suggestions'
-import { usageLimit } from './usage-limit'
-import { runnerOf } from './agent-session'
+import { isUsageLimit } from './usage-limit'
+import { runnerOf, withFallback } from './agent-session'
 import { CodexProcess } from './agents'
 import { cliArgs, CliProcess } from './director'
 import { cliProblem, EXPLAIN_MODEL } from './explainer'
@@ -151,18 +151,38 @@ export function changesOf(answer: unknown, filters: PrFilter[], newId = () => `o
   return applied(filters, out) && out
 }
 
-/** One question to the person's agent, in a process of its own without shell or file tools. */
-async function askAgent(orca: OrcaWorkerApi, prompt: string, signal: AbortSignal, suggestions = false): Promise<unknown> {
-  const chosen = await runnerOf(orca, 'explain', undefined, undefined, { respectLimit: suggestions })
-  if (suggestions) { const limit = usageLimit(chosen.agent); if (limit) throw new Error(limit) }
-  // No review names an agent here, so `auto` is Claude, or Codex on a computer without it. A runner or a Claude path the person
-  // set stays, also one that does not work: its error is how they learn of it.
+type Runner = Awaited<ReturnType<typeof runnerOf>>
+
+async function askAgent(orca: OrcaWorkerApi, prompt: string, signal: AbortSignal, suggestions = false, turn = askOnce): Promise<unknown> {
+  const deadline = performance.now() + ASK_MS
+  const cancelled = () => signal.aborted || performance.now() >= deadline
+  const chosen = await runnerOf(orca, 'explain', undefined, undefined, { respectLimit: true })
   const path = await orca.settings.get('directorCliPath').catch(() => undefined)
-  const { agent, model, effort, cli, missing } = chosen.cli || (typeof path === 'string' && path.trim()) ? chosen :
-    await runnerOf(orca, 'explain', 'codex', undefined, { respectLimit: suggestions })
+  // Keep the ordinary CLI discovery fallback and the original manual error if neither CLI exists.
+  const preferred = chosen.cli || isUsageLimit(chosen.missing) || (typeof path === 'string' && path.trim()) ? chosen :
+    await runnerOf(orca, 'explain', 'codex', undefined, { respectLimit: true })
+  const call = async (run: Runner & { cli: string }): Promise<{ answer?: unknown; error?: string }> => {
+    signal.throwIfAborted()
+    const remaining = deadline - performance.now()
+    if (remaining <= 0) return { error: coded('live.timeout', { s: ASK_MS / 1000 }) }
+    try {
+      return { answer: await turn(run, prompt, signal, suggestions, remaining) }
+    } catch (error) {
+      return { error: error instanceof Error ? error.message : String(error) }
+    }
+  }
+  const primary = preferred.cli ? await call({ ...preferred, cli: preferred.cli }) :
+    { error: suggestions || isUsageLimit(preferred.missing) ? preferred.missing : chosen.missing }
+  const result = await withFallback(orca, substitute =>
+    runnerOf(orca, 'explain', undefined, undefined, { respectLimit: true, substitute }), preferred.agent, primary, call, cancelled)
+  if (result.error) throw new Error(result.error)
+  return result.answer
+}
+
+/** One question to the person's agent, in a process of its own without shell or file tools. */
+async function askOnce({ agent, model, effort, cli }: Runner & { cli: string }, prompt: string, signal: AbortSignal, suggestions: boolean, remaining: number): Promise<unknown> {
   const system = suggestions ? SUGGEST_SYSTEM : SYSTEM
   const schema = suggestions ? SUGGEST_ANSWER : ANSWER
-  if (!cli) throw new Error(suggestions ? missing : chosen.missing)
   signal.throwIfAborted()
   const process = agent === 'codex' ? new CodexProcess([cli], { system, schema, model: model || undefined, effort })
     : new CliProcess([cli], cliArgs(model || EXPLAIN_MODEL, effort, { title: '', findings: [] }, { system, schema }), () => {})
@@ -171,7 +191,7 @@ async function askAgent(orca: OrcaWorkerApi, prompt: string, signal: AbortSignal
   signal.addEventListener('abort', stop)
   try {
     return await new Promise((resolve, reject) => {
-      late = setTimeout(() => reject(new Error(coded('live.timeout', { s: ASK_MS / 1000 }))), ASK_MS)
+      late = setTimeout(() => reject(new Error(coded('live.timeout', { s: ASK_MS / 1000 }))), remaining)
       process.send(prompt, ({ raw, error }) => error ? reject(new Error(cliProblem(error, cli))) : resolve(raw))
     })
   } finally {
@@ -273,10 +293,12 @@ function validateSuggestions(raw: unknown, filters: PrFilter[], orders: ReturnTy
   return out
 }
 
-export function askRequests(orca: OrcaWorkerApi, io = {
-  gh: githubCom(ghExec(undefined, 25_000)),
-  ask: (prompt: string, signal: AbortSignal, suggestions?: boolean) => askAgent(orca, prompt, signal, suggestions)
-}) {
+export function askRequests(orca: OrcaWorkerApi, io: {
+  gh: ReturnType<typeof githubCom>
+  ask?: (prompt: string, signal: AbortSignal, suggestions?: boolean) => Promise<unknown>
+  turn?: typeof askOnce
+} = { gh: githubCom(ghExec(undefined, 25_000)) }) {
+  const ask = io.ask ?? ((prompt, signal, suggestions) => askAgent(orca, prompt, signal, suggestions, io.turn))
   orca.panels.handle('prs.suggest', async (input, { signal }) => {
     const started = Date.now()
     let outcome = 'refused'
@@ -290,7 +312,7 @@ export function askRequests(orca: OrcaWorkerApi, io = {
         bot: facts?.bot === true, frequentLabel: facts?.frequentLabel === true
       }), filters, orders.made, orders.selected, LANGUAGE_NAME[lang]) +
         `\nThe placeholder budget is ${SUGGESTION_WIDTH[lang]} px at 14 px Geist: Latin lowercase about 7–8 px, CJK about ${suggestionLook(lang)} px, and W about 12.5 px. Leave room for the local label.`
-      const answer = await io.ask(prompt, signal, true)
+      const answer = await ask(prompt, signal, true)
       const suggestions = validateSuggestions(answer, filters, orders, lang)
       outcome = suggestions.length ? `${suggestions.length} examples` : 'no usable examples'
       return suggestions.length ? suggestions : null
@@ -309,7 +331,7 @@ export function askRequests(orca: OrcaWorkerApi, io = {
       const filters = Array.isArray(input.filters) ? savedFilters(input.filters) : []
       const orders = savedOrders({ made: input.orders, selected: input.selectedOrder })
       if (!text || text.length > MOST_ASKED) throw new Error(coded('prs.askUnusable'))
-      const answer = await io.ask(promptOf(text, filters, orders.made, orders.selected, LANGUAGE_NAME[locale()]), signal)
+      const answer = await ask(promptOf(text, filters, orders.made, orders.selected, LANGUAGE_NAME[locale()]), signal)
       const refusal = line((answer as { refusal?: unknown } | null | undefined)?.refusal, 400)
       if (refusal) return { ok: true, value: { refusal } }
       const { changes, order } = checkedAnswer(answer, filters, orders)

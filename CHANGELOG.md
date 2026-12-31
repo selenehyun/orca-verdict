@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Opening the pull request filter list asks your agent CLI once for examples of requests you can type. Examples already available for the same situation are reused.
+- With automatic agent selection, pull request filter examples and requests you send switch to the other agent if the first reaches its usage limit.
 
 - The pull request sidebar puts the current sort order on the right of the filter row. Open the order there to choose a different one.
 - If the shared-tsserver you installed doesn’t start or doesn’t work with this version of Verdict, turning on the shared type server (beta) now offers Verdict’s own download. Before, it only asked you to update your version. Once you repair your installation, Verdict uses it again.
