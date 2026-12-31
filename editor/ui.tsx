@@ -1,5 +1,5 @@
 /** @jsxImportSource ../vendor/react */
-// What the zones in React share: where they are drawn (drawIn), what still makes its own elements inside them (Own), the buttons, and
+// What the zones in React share: what still makes its own elements inside them (Own), the buttons, and
 // the text box of a comment, a reply or a question. docs/zones.md says who owns what.
 import type { ComponentProps, MouseEvent, ReactElement, ReactNode } from '../vendor/react/react.js'
 import { createElement, Fragment } from '../vendor/react/react.js'
@@ -16,8 +16,7 @@ export function mountReviewSlots(top: HTMLElement[], body: HTMLElement[], bottom
 const roots = new WeakMap<Element, Root>()
 let made = 0
 let thrown: { error: unknown } | undefined
-/** Draws `node` in `box`, an element that stays, at once. Each call makes new elements, as `replaceChildren` did: what gives back the
- *  focus, the text and the selection (main.ts) counts on that. Throws what a component threw, for the caller to try again. */
+/** Draws a part for the picture tool at once, with fresh elements. Throws what a component threw. */
 export const drawIn = (box: Element, node: ReactNode) => drawOver(box, node ? <Fragment key={++made}>{node}</Fragment> : null)
 /** The same, but what has the key and the type it had stays the same element: for a box that is being written in (walkthrough.tsx). */
 export function drawOver(box: Element, node: ReactNode) {
@@ -30,12 +29,6 @@ export function drawOver(box: Element, node: ReactNode) {
   const failed = thrown
   thrown = undefined
   if (failed) throw failed.error
-}
-
-/** A slot is leaving the page. */
-export function dropDraw(box: Element) {
-  roots.get(box)?.unmount()
-  roots.delete(box)
 }
 
 /** The other way round: an element of its own, to keep and to put anywhere, and what is in it a slot of the review root. React hears a press only
