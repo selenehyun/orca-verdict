@@ -189,7 +189,7 @@ export function mountReviewOrder(slot: HTMLElement, host: {
     // The chosen file and the files under the eye keep their step. What is read stays where it is on screen.
     const chosen = host.current() ?? ''
     const pinned = pinnedRows(chosen)
-    moveRows('files')
+    moveRows(undefined, 'files')
     order = { ...guideOrder(order, files, locale(), { rules: read.rules, keep: keptUp(r), pinned: early ? nobody : pinned }), review: read.hash, unrefined: true }
     requested = ''
     host.store(at, order)
@@ -225,7 +225,7 @@ export function mountReviewOrder(slot: HTMLElement, host: {
       if (own !== turn) return
       const moved = refined !== initial
       if (moved) {
-        moveRows('files')
+        moveRows(undefined, 'files')
         order = refined
         host.store(head, order)
       }
@@ -577,7 +577,7 @@ export function mountReviewOrder(slot: HTMLElement, host: {
           <div key={id} ref={reveal(id)} className="review-order-group" data-order-group={id}>
             <button type="button" className="review-order-disclosure" aria-expanded={isOpen} title={reason ?? name} onClick={() => {
               host.expand(id, !isOpen)
-              moveRows()
+              moveRows(`[data-order-group="${CSS.escape(id)}"] > button`)
               host.draw()
               document.querySelector<HTMLElement>(`[data-order-group="${CSS.escape(id)}"] > button`)?.focus({ preventScroll: true })
             }}><FoldArrow /><span>{name}</span><small>{`${count(paths, looked)}/${paths.length}`}</small></button>

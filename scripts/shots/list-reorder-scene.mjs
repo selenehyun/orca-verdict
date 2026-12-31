@@ -29,6 +29,8 @@ export async function scene({ ev, cdp, key, sleep }, order) {
   }
   const release = () => ev("sessionStorage.removeItem('hold-rules'); window.__releaseRules()")
   const moves = "document.getAnimations().filter(a => a.id === 'glide')"
+  const copies = "document.querySelectorAll('.panel > [inert][aria-hidden=true]')"
+  const range = "[document.querySelector('.plist').scrollHeight, document.querySelector('.plist').scrollWidth]"
   await prepare()
   const active = order ? undefined : await wait("document.querySelector('.card')?.id.slice(5)")
   const row = `document.querySelector('[data-anchor="row.${active}"]')`
@@ -58,19 +60,27 @@ export async function scene({ ev, cdp, key, sleep }, order) {
       ? "a.effect.target.closest('.plist') && a.effect.target.dataset.anchor?.startsWith('file.')"
       : "a.effect.target.closest('[inert]') && a.effect.getKeyframes().some(k => k.transform?.includes('scale(0.9)'))"
     await wait(`${moves}.some(a => ${relevant})`)
+    const during = await ev(range)
     assert.equal(await ev(`(() => {
       const a = ${moves}.find(a => ${relevant}), el = a.effect.target, start = el.getBoundingClientRect().y
       a.currentTime = a.effect.getTiming().duration / 2
       return el.getBoundingClientRect().y !== start
     })()`), true)
     if (!order) {
+      assert.equal(await ev(`${copies}.length`), 1, 'only the decided finding is copied')
+      assert.equal(await ev(`${copies}[0].querySelectorAll('[id], [name], [data-anchor], [data-now], [data-now-row], [data-key], [data-kept]').length`), 0)
       await wait("document.querySelector('.workspace-toast-action button')")
       await ev("document.querySelector('.workspace-toast-action button').click()")
       await wait(`${row}?.checkVisibility()`)
+      await wait(`${moves}.length`)
+      await ev("document.querySelector('.plist').style.height = '100px'; document.querySelector('.plist').style.flex = 'none'")
+    } else {
+      await ev("window.__on.theme.forEach(fn => fn())")
     }
-    await ev(`${moves}.forEach(a => a.finish())`)
     await wait(`!${moves}.length`)
-    await wait("!document.querySelector('.panel > [inert][aria-hidden=true]')")
+    assert.equal(await ev(`${copies}.length`), 0)
+    if (order) assert.deepEqual(await ev(range), during, 'sorting never extends the scroll range')
+    else await ev("document.querySelector('.plist').style.cssText = ''")
   } finally {
     await ev('Element.prototype.animate = window.__glideAnimate; delete window.__glideAnimate')
   }

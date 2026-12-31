@@ -15,7 +15,7 @@ import { invite } from './invite'
 import { mountReviewOrder } from './order'
 import type { FeatureGuide } from '../src/guide'
 import { mountGuide, movedGuideRect, type GuideChoice, type GuideTarget } from './guide'
-import { inviteRoom, mountPanel } from './panel/panel'
+import { inviteRoom, mountPanel, moveDecision } from './panel/panel'
 import { announce, announceDrawn, awayDue, behaviorId, type BehaviorPlace, closeCodeQuestion, closeOpenForm, focusAnchor, focusSoon, keepOn, mountGithub, tickCommentTimes, refreshWelcomeKeys } from './github'
 import { mountSkills } from './skills'
 import { openKeys } from './keys'
@@ -648,6 +648,7 @@ export function act(action: Action): boolean {
   if (on.length && !review.findings.some((f) => on.includes(f.id))) return false
   const { review: next, undo } = reduce(review, action)
   if (undo) undoStack.push(undo)
+  if (undo && (action.type === 'accept' || action.type === 'dismiss' || action.type === 'choose') && action.ids.length === 1) moveDecision(action.ids[0]!)
   // Any decision ends the X picks, also the ones that waited behind a walkthrough: the next key is for the card it moves to.
   if (['accept', 'dismiss', 'choose', 'fixVerdict'].includes(action.type)) selected = new Set()
   setReview(next, newMarks(review, next, action))
@@ -1015,6 +1016,7 @@ export function undo(decision?: Undo) {
   // Decided again in another tab, or answered by the agent since: that stays.
   if (next === review) return toast(t('toast.undoStale'))
   const undone = next.findings.filter((f) => !review!.findings.includes(f)).map((f) => f.id)
+  if (undone.length === 1) moveDecision(undone[0]!)
   setReview(next)
   if (decision) {
     leaveWalk()

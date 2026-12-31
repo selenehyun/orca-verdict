@@ -8,10 +8,9 @@ import { createRef, type CSSProperties, Fragment, type PointerEvent as Press, ty
 import { type countsOf, type Finding, type Review, levelOf } from '../../src/format'
 import { inPopup } from '../../src/cursor/geometry'
 import { t, text as textOf } from '../../src/i18n'
-import { fills, glide, slideLine } from '../appear'
+import { endGlide, fills, glide, glideOn, slideLine } from '../appear'
 import { FoldArrow } from '../icons'
 import { store } from '../pending'
-import { sameReview } from '../../src/merge'
 import { bulkIds, cleanFiles, groupTargets, latestAgentAnswer, listTitle, panelModel, panelTurns, rowAt, stepRow, undecidedAfter, TURN_GLYPH, type Group, type PanelModel, type SevSection, type Turn } from '../../src/panel-model'
 import { drawSlot } from '../review-root'
 
@@ -182,8 +181,6 @@ document.head.append(style)
 let host: PanelHost | undefined
 const openGroups = new Set<string>()
 let shownTab: ListTab | undefined
-let shownReview: Review | undefined
-let movingDecisions = new Set<string>()
 const scrolls: Partial<Record<ListTab, number>> = {}
 /** The invitation's height when the files tab was left, and whether a change of it waits for the pointer to leave the list. */
 let inviteLeft = 0
@@ -193,16 +190,32 @@ const openFolds: Record<string, boolean | undefined> = {}
 
 let at: HTMLElement
 let made = 0
-let moving = false
-/** The rows of the next draw come from where they are now: for one that folds, never for one that only moves the current row. */
-export const moveRows = (tab?: ListTab) => { if (!tab || host?.tab() === tab) moving = true }
-/** What moves now: a draw in the middle of it goes on from there. */
-let gliding: Animation | undefined
+let slide: ReturnType<typeof glide>
+let decisionFold: ((name: string) => string | undefined) | undefined
+/** The rows of the next draw come from where they are now: for one that folds, never for one that only moves the current row. `by`: what was pressed. */
+export function moveRows(by?: string, tab = shownTab) {
+  const box = list.current
+  if (!box || shownTab !== tab || host?.tab() !== tab || document.body.classList.contains('list-collapsed')) return
+  const next = slide = glide(box, ROWS, rowName, by, false, !by && tab === 'findings' ? decisionFold : undefined)
+  if (!by && next) queueMicrotask(() => { if (slide === next) { slide = undefined; endGlide() } })
+}
+/** The next finding can be focused in a second draw of the same decision. */
+export function moveDecision(id: string) {
+  // shortcut: skip at 400 findings, revisit when glide reads only visible rows.
+  if ((host?.review()?.findings.length ?? 0) >= 400 || shownTab !== 'findings' || host?.tab() !== 'findings') return
+  const fold = decisionFold = (name: string) => name === `row.${id}` || name === `group.${id}` ? 'fold.decided' : undefined
+  moveRows(undefined, 'findings')
+  queueMicrotask(() => { if (decisionFold === fold) decisionFold = undefined })
+}
+/** Runs now: a draw in the middle of it goes on from there. */
 let lining: Animation | undefined
 const ROWS = '.row, .sub, .frow, .dir, .sec, .fold, .bulk, .done-line, .changed-behavior-head, .review-order-disclosure, .review-order-group > p, .conv-item'
 const rowName = (el: HTMLElement) => {
-  const group = el.closest<HTMLElement>('[data-order-group]')?.dataset.orderGroup
-  return el.dataset.anchor ?? el.dataset.id ?? `${group}:${el.matches('.review-order-disclosure') || el.textContent}`
+  if (el.matches('.review-order-disclosure')) return `order:${el.parentElement!.dataset.orderGroup}`
+  // A folder and a reason stand for the first file under them: two may read the same.
+  const next = el.matches('.dir, p') ? el.nextElementSibling : undefined
+  const first = next?.matches('.frow') ? next : next?.querySelector('.frow')
+  return el.dataset.anchor ?? el.dataset.id ?? (el.matches('.changed-behavior-head') ? `behavior:${el.role}` : undefined) ?? (first ? `${el.className}:${(first as HTMLElement).dataset.anchor}` : undefined)
 }
 const panel = createRef<HTMLElement>()
 const head = createRef<HTMLDivElement>()
@@ -258,24 +271,14 @@ function after(id: string | undefined): Finding[] {
 /** Only the rows follow a skill chip's filter; counts and coverage stay the review's. */
 function paint(r: Review, handoff = r.handoff) {
   const tab = host!.tab()
-  const decisions = new Set<string>()
-  // shortcut: skip decision motion at 400 findings, revisit when glide can read only visible rows.
-  if (tab === 'findings' && r.findings.length < 400 && shownTab === tab && shownReview && shownReview !== r && sameReview(shownReview, r)) {
-    const before = new Map(shownReview.findings.map((f) => [f.id, !!f.decision]))
-    for (const f of r.findings) {
-      if (before.has(f.id) && before.get(f.id) !== !!f.decision) decisions.add(f.id)
-    }
-  }
-  shownReview = r
-  // Picking the next finding can redraw again and close Decided in the same press.
-  if (decisions.size) {
-    movingDecisions = decisions
-    queueMicrotask(() => { if (movingDecisions === decisions) movingDecisions = new Set() })
-  }
   // Before anything is drawn: the conversation draws its own entries.
-  const slide = (moving || (tab === 'findings' && movingDecisions.size) || gliding?.playState === 'running') && shownTab === tab && list.current
-    ? glide(list.current, ROWS, rowName, (name) => /^(row|group)\./.test(name) && movingDecisions.has(name.slice(name.indexOf('.') + 1)) ? 'fold.decided' : undefined) : undefined
-  moving = false
+  if (shownTab !== tab || document.body.classList.contains('list-collapsed')) {
+    slide = undefined
+    endGlide()
+  } else if (!slide) {
+    if (tab === 'findings' && decisionFold) moveRows(undefined, tab)
+    else slide = glideOn()
+  }
   const line = shownTab && (shownTab !== tab || lining?.playState === 'running') ? slideLine(() => head.current?.querySelector<HTMLElement>('.tab[aria-selected="true"]') ?? null) : undefined
   const fill = fills(() => at.querySelector<HTMLElement>('.covbar i'))
   const rows = host!.filtered(r)
@@ -341,12 +344,15 @@ function paint(r: Review, handoff = r.handoff) {
     shownTab = undefined
     return
   }
+  const place = slide?.(), lined = line?.()
+  slide = undefined
+  lining = lined?.line
   settle()
   if (tab !== 'conversation' || shownTab !== tab) list.current!.scrollTop = scroll
   shownTab = tab
-  gliding = slide?.()
-  lining = line?.()
   fill()
+  place?.()
+  lined?.from()
 }
 
 /** The panel's own elements stay: the list keeps its scroll and the handle its drag. What is in them is new at each draw (the key). */
@@ -479,7 +485,7 @@ function Row({ f, cur, group, turn }: { f: Finding; cur: string | undefined; gro
   return (
     <>
       <button type="button" className={`row${g ? ' dup' : ''}${f.decision ? ' mute' : ''}`} style={sev(levelFor(f).tone)} aria-current={isCur} data-now-row={isCur ? `card:${cur}` : undefined} aria-expanded={g ? open : undefined} aria-description={g ? levelFor(f).label : `${levelFor(f).label}, ${f.file}`} data-anchor={g ? `group.${g.lead.id}` : `row.${f.id}`} onClick={() => {
-        if (g && isCur) toggleGroup(g.key)
+        if (g && isCur) toggleGroup(g)
         host!.focus(f.id)
       }}>
         <span className="g" aria-hidden="true">{TURN_GLYPH[turn(f)]}</span>
@@ -502,8 +508,8 @@ function Row({ f, cur, group, turn }: { f: Finding; cur: string | undefined; gro
     </>
   )
 }
-function toggleGroup(key: string) {
-  moveRows()
+function toggleGroup({ key, lead }: Group) {
+  moveRows(`[data-anchor=${JSON.stringify(`group.${lead.id}`)}]`)
   openGroups.has(key) ? openGroups.delete(key) : openGroups.add(key)
 }
 
@@ -553,7 +559,7 @@ function Fold({ id, label, n, desc }: { id: string; label: string; n: number; de
     <div className={`fold${open ? ' open' : ''}`} data-anchor={`fold.${id}`}>
       <button type="button" className="fold-toggle" aria-expanded={open} onClick={() => {
         openFolds[id] = !open
-        moveRows()
+        moveRows(`[data-anchor="fold.${id}"]`)
         host?.render()
       }}><FoldArrow /><span className="n">{`${label} ${n}`}</span><span className="d">{desc}</span></button>
     </div>
@@ -665,7 +671,7 @@ document.addEventListener(
       const m = cur ? drawn() : undefined
       const g = m && m.first.concat(m.batch).flatMap((s) => s.groups).find((x) => x.members.length > 1 && x.members.some((f) => f.id === cur))
       if (!g) return
-      if (!e.repeat) (toggleGroup(g.key), host.render())
+      if (!e.repeat) (toggleGroup(g), host.render())
     } else if (e.key === 'Escape' && t.closest('.card')) t.blur()
     // Only from nowhere (the page), the start card's end or read-only code before the card: Tab on any other control goes on to the next one, and
     // from code after the card (a later file, the walkthrough) it would go round for ever.
