@@ -418,6 +418,48 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, what }) {
     for (const display of ['none', '']) await ev(`document.documentElement.style.display = '${display}'; new Promise((done) => setTimeout(done, 300))`)
     await come()
     same(await lineAt(shown), shownY, `after the tab was hidden: ${shown}`)
+    // A long comment was read, the line it is on far above the screen. It is deleted on GitHub while away, or once it is back: the place waits for
+    // the comments, and then a line on screen is the stored one. A failed read says nothing of them: the place still waits.
+    const long1 = "[...document.querySelectorAll('.diff .gh-thread')].find((x) => x.textContent.includes('Paragraph 0'))"
+    const longer = () => ev("window.__gh.threads().find((x) => x.path === 'src/cart.ts' && !x.isResolved).comments[0].body = Array.from({ length: 80 }, (_, i) => 'Paragraph ' + i).join('\\n\\n'); 0")
+    const deleted = () => ev("window.__gh.threads().splice(0, 2); 0") // both of src/cart.ts
+    await ev(`sessionStorage.setItem('review-document', ${JSON.stringify(text([cart, was.files.find((x) => x.path === 'src/checkout.ts'), long]))})`)
+    for (const when of ['away', 'back', 'failed']) {
+      await open()
+      await longer()
+      await come()
+      await ev(`${diff}.scrollTop += ${long1}.getBoundingClientRect().top - ${diff}.getBoundingClientRect().top + 900`)
+      await still()
+      await sleep(500)
+      const read = await stored()
+      assert.ok(read.file === 'src/cart.ts' && read.y < -600, `the comment is read: ${JSON.stringify(read)}`)
+      await back()
+      const waits = async (about) => { await sleep(500); assert.deepEqual(await stored(), read, about) }
+      await waits('it waits for the comments')
+      if (when === 'failed') {
+        await ev(`window.__handlers['gh.load'] = async () => { throw new Error('\\u2063i18n:gh.err.auth') }; window.__loadPr()`)
+        await waits('it waits after a failed read')
+        continue
+      }
+      await (when === 'away' ? deleted() : longer())
+      await ev('window.__loadPr()')
+      await wait(`${threads} >= 1`)
+      await still()
+      if (when === 'back') {
+        await waits('the comment is there')
+        await deleted()
+        await ev("window.__pon['gh.reopened'].forEach((fn) => fn({ owner: 'selenehyun', repo: 'verdict-sandbox', number: 1 }))")
+        await wait(`!${long1}`)
+        await still()
+      }
+      await sleep(1000)
+      const kept = await stored()
+      const [from, to, height] = await ev(`(() => { const x = ${file(kept.file)}.getBoundingClientRect(), y = ${diff}.getBoundingClientRect(); return [x.top - y.top, x.bottom - y.top, y.height] })()`)
+      if ((kept.file === read.file && kept.no === read.no) || to <= 0 || from >= height || kept.y < -100) wrong.push(`the comment was deleted (${when}), but kept: ${JSON.stringify(kept)}, its file at ${from} to ${to}`)
+    }
+    await ev("sessionStorage.removeItem('review-document')")
+    await open()
+    await come()
     // Only the number of the line goes, and every height stays: nothing scrolls or changes size.
     const later = { ...cart, hunks: [{ header: '@@ -101,16 +101,14 @@', lines: cart.hunks[0].lines.map((x) => ({ ...x, ...(x.oldNo ? { oldNo: x.oldNo + 100 } : {}), ...(x.newNo ? { newNo: x.newNo + 100 } : {}) })) }] }
     await ev(`sessionStorage.setItem('review-document', ${JSON.stringify(text([later, long]))})`)
@@ -456,8 +498,15 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, what }) {
     await open()
     await to(620)
     await back()
-    const left = await ev(`(() => { let read; orca.document.setViewState = (x) => { read = x.scroll.read }; ${diff}.scrollTop = 1500; dispatchEvent(new Event('pagehide')); return read })()`)
-    if (left && left.file !== long.path) wrong.push(`left at once after a scroll, but kept: ${JSON.stringify(left)}`)
+    const left = await ev(`(() => {
+      ${diff}.dispatchEvent(new Event('scroll')) // a save is on its way: only then does the frame save as it goes
+      const reads = []
+      orca.document.setViewState = (x) => { reads.push(x.scroll.read) }
+      ${diff}.scrollTop = 1500
+      dispatchEvent(new Event('pagehide'))
+      return reads
+    })()`)
+    if (!left.length || left.some((x) => x?.file !== long.path)) wrong.push(`left at once after a scroll, but Orca got: ${JSON.stringify(left)}`)
     await ev("sessionStorage.removeItem('review-document')")
     await open()
     await come()

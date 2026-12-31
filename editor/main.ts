@@ -190,7 +190,7 @@ const savePrefs = () => {
 }
 /** What is read may have moved without a scroll, as when a file opens above it: its place is taken again. Not before the draw: nothing is there yet. */
 const flushPrefs = () => {
-  if (drawn && prefs.scroll && !diffEl.hidden) takePlace(prefs.scroll.at)
+  if (drawn && prefs.scroll && !diffEl.hidden) (leaveHeld('kept'), takePlace(prefs.scroll.at))
   handPlace()
   writePrefs()
 }
@@ -1851,12 +1851,16 @@ addEventListener('focusin', () => {
 })
 diffEl.addEventListener('scroll', () => (leaveHeld(), showing?.(), (lineLate = false), undrawn.size && drawSeen(), keepScroll()), { passive: true })
 slots.list.addEventListener('scroll', keepScroll, { capture: true, passive: true })
-/** Scrolls the diff until `read` is at its place on screen again. False: its file is gone, or would end above the screen, as without
+/** The scroll that has `read` at its place on screen again. None: its file is gone, or would end above the screen, as without
  *  the comment that was read: nothing of it is left to show there. */
-function putRead(read: Place) {
+function topFor(read: Place) {
   const now = yOf(read)
-  if (now === undefined || sections.get(read.file)!.section.getBoundingClientRect().bottom - now + read.y <= diffEl.getBoundingClientRect().top) return false
-  const top = Math.max(0, diffEl.scrollTop + now - read.y)
+  if (now === undefined || sections.get(read.file)!.section.getBoundingClientRect().bottom - now + read.y <= diffEl.getBoundingClientRect().top) return
+  return Math.max(0, diffEl.scrollTop + now - read.y)
+}
+function putRead(read: Place) {
+  const top = topFor(read)
+  if (top === undefined) return false
   roomBelow(top)
   keepReadingScroll(() => { diffEl.scrollTop = top })
   return true
@@ -1873,13 +1877,18 @@ function gone({ file, line, no }: Omit<Place, 'y'>) {
   return !!no && !!f.hunks && !f.hunks.some((h) => h.lines.some((l) => (l[side] ?? 0) >= no))
 }
 /** Ends the hold once something else scrolled the diff (a screen reader sends no input): before a place is kept and before a redraw, which scrolls
- *  it too. `redrawn`: after one, the first line on screen is held in place of one that is gone. Without a scroll, Chrome would go on keeping in
- *  place what was there before the hold. */
-function leaveHeld(redrawn = false) {
-  if (!holdZone || holdZone !== placeHeld?.hold) return
-  if (!redrawn) return void (diffEl.clientHeight && diffEl.scrollTop !== placeHeld.top && cancelAnswerJump()) // hidden with the tab, it reads 0
-  if (!placeHeld.read || !gone(placeHeld.read)) return
-  savePrefs() // nothing may scroll or change size
+ *  it too. After one (`redrawn`), the first line on screen is held in place of one that is gone. So it is for one that cannot be put back, but
+ *  not before the comments are in and every height came to rest (`kept`: the late save). Without a scroll, Chrome would go on keeping in place
+ *  what was there before the hold. */
+function leaveHeld(when?: 'redrawn' | 'kept') {
+  if (!holdZone || holdZone !== placeHeld?.hold || !diffEl.clientHeight) return // hidden with the tab, it reads 0
+  if (when !== 'redrawn' && diffEl.scrollTop !== placeHeld.top) return cancelAnswerJump()
+  const { read: was } = placeHeld
+  if (!when || !was) return
+  const left = !gone(was)
+  if (left && topFor(was) !== undefined) return
+  if (when === 'redrawn') savePrefs() // nothing may scroll or change size
+  if (left && !(when === 'kept' && hub.settled(false) && codeIn(false))) return
   const spot = diffEl.scrollTop > 0 && topSpot()
   if (!spot) return cancelAnswerJump()
   const { s, line } = spot, no = s.sides.newNos[line - 1]
@@ -2807,7 +2816,7 @@ function renderReview() {
     drawAway()
     layoutWalk() // the line takes room from the walkthrough's code too
   }
-  leaveHeld(true)
+  leaveHeld('redrawn')
   updateQuestionFeedback()
   showBar()
   // Behind a modal dialog nothing takes the focus (Tab) or the pointer.
