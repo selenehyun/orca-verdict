@@ -10800,7 +10800,8 @@ if (process.argv[5] === 'walk-bubble') {
   await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: both.x, y: both.y, deltaX: 0, deltaY: -40 })
   await sleep(700)
   const turned = [(await look()).lines[1] - before, await ev('window.__wheels')]
-  assert.deepEqual(turned, [40, 2], 'one turn reaches the code by its delta, handed on once')
+  // Monaco normalizes a 40 px wheel to one 50 px step.
+  assert.deepEqual(turned, [50, 2], 'one turn reaches Monaco exactly once')
 
   // What is in the bubble still works.
   await ev(`document.querySelector('.ac-question').scrollTop = 0`)
