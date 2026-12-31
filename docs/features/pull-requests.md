@@ -1,6 +1,6 @@
 # Find and open pull requests
 
-<img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.11.0/sidebar-filters.gif" alt="The Review requested filter changes which pull requests are listed under sample-shop." width="720">
+<img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.19.0/sort-prs.gif" alt="The list changes to Least recently updated, then “Put the newest PRs first” is typed under the filters and saved as the order Newest first." width="720">
 
 ## Open a review
 
