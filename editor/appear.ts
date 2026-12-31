@@ -1,3 +1,6 @@
+// Through here: editor/main.ts already loads as many files as `orca plugin validate` reads at once.
+export { pressFold, slideFold, slideOn } from './fold-motion'
+
 const play = (el: HTMLElement, from: Keyframe, duration: number) => {
   if (!matchMedia('(prefers-reduced-motion: reduce)').matches) el.animate([from, {}], { duration, easing: 'ease' })
 }
