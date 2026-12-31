@@ -6,6 +6,7 @@ import scenarios, { answer, asked, filtersOn, keys, listRequests, samples, searc
 import { searchOf } from '../src/pr-filters'
 import { sortedListKey } from '../src/pr-sort'
 import { githubCom } from '../src/github'
+import { CATALOGS } from '../src/i18n'
 import { sidebarRequests } from '../src/pr-local'
 
 type Drawn = { type: string; props: { title?: string; label?: string; description?: string; value?: string; checked?: boolean; children?: unknown; onChange(value: string | boolean): void } }
@@ -1226,6 +1227,98 @@ test('a filter deleted in another window while it is edited here closes the form
 const box = field(/^Write what to add/)
 const waitingFilter = { id: 'own-1', group: 'narrow' as const, on: true, kept: true, name: 'Over two days', description: 'Only PRs opened more than two days ago', terms: [{ field: 'created' as const, values: ['older 2 days'] }] }
 const says = (text: string | RegExp) => ({ type: 'Text', text })
+
+test('filter examples make one round and wait while the box is busy', async () => {
+  const reply = gate()
+  const { host } = countedHost({ requests: { 'prs.ask': async () => {
+    await reply.wait
+    return { ok: true, value: { refusal: 'Try again' } }
+  } } })
+  const view = await mount(sidebar, { host, locale: 'en' })
+  const hint = () => view.find(box)?.props.placeholder
+  const tick = async () => { mock.timers.tick(4000); await view.settled() }
+  mock.timers.enable({ apis: ['setTimeout'] })
+  const timer = globalThis.setTimeout
+  const clear = globalThis.clearTimeout
+  let pending: ReturnType<typeof setTimeout> | undefined
+  const schedule = mock.method(globalThis, 'setTimeout', (run: () => void, delay: number) => {
+    const id = timer(run, delay)
+    if (delay === 4000) pending = id
+    return id
+  })
+  const cancel = mock.method(globalThis, 'clearTimeout', (id?: ReturnType<typeof setTimeout>) => {
+    if (id === pending) pending = undefined
+    clear(id)
+  })
+  try {
+    await view.press(funnel)
+    const first = 'Merged last 2 weeks'
+    const second = 'Longest waiting first'
+    assert.equal(hint(), first)
+    mock.timers.tick(3999)
+    await view.settled()
+    assert.equal(hint(), first)
+    mock.timers.tick(1)
+    await view.settled()
+    assert.equal(hint(), second)
+
+    await view.type(box, ' ')
+    assert.equal(pending, undefined)
+    await tick()
+    assert.equal(hint(), second)
+    assert.equal(view.valueOf(box), ' ')
+    await view.type(box, 'Waiting')
+    await tick()
+    assert.equal(hint(), second)
+    assert.equal(view.valueOf(box), ' Waiting')
+    pressNow(/^Send$/)
+    await turn()
+    const input = nodes(now(), 'Input').find(({ props }) => String(props.label).startsWith('Write what to add'))
+    const change = input!.props.onChange as (value: string) => void
+    change('')
+    mock.timers.tick(8000)
+    assert.equal(nodes(now(), 'Input').find(({ props }) => props.label === input!.props.label)?.props.placeholder, second)
+    reply.open()
+    await view.settled()
+
+    for (const expected of ['PRs with the bug label', 'Hide draft PRs', 'Rename/delete filters', first, first]) {
+      await tick()
+      assert.equal(hint(), expected)
+    }
+
+    await view.press(funnel)
+    assert.equal(hint(), undefined)
+    await view.press(funnel)
+    assert.equal(hint(), first)
+    await tick()
+    assert.equal(hint(), second)
+    assert.ok(pending)
+    await view.setVisible(false)
+    assert.equal(pending, undefined)
+    await tick()
+    await view.setVisible(true)
+    assert.equal(hint(), second)
+    await tick()
+    assert.equal(hint(), 'PRs with the bug label')
+    await view.press(funnel)
+    await tick()
+    await view.press(funnel)
+    assert.equal(hint(), first)
+    await tick()
+    assert.equal(hint(), second)
+  } finally {
+    reply.open()
+    await view.unmount()
+    schedule.mock.restore()
+    cancel.mock.restore()
+    mock.timers.reset()
+  }
+})
+
+test('all seven languages have five filter examples', () => {
+  for (const [language, words] of Object.entries(CATALOGS))
+    assert.equal(Object.entries(words).filter(([key, value]) => key.startsWith('prs.askHint.') && value.trim()).length, 5, language)
+})
 
 test('words add two selectable orders and Undo keeps the older one', async () => {
   const sorts: (string | undefined)[] = []

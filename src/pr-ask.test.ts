@@ -250,6 +250,17 @@ test('a fixed answer can add a merge-date filter without changing the saved open
   assert.deepEqual(next[2]?.terms, [{ field: 'state', values: ['merged'] }, { field: 'merged', values: ['newer 14 days'] }])
 })
 
+test('fixed answers for the filter examples can show an exact label and hide drafts', () => {
+  const examples = changes(
+    { ...add, id: 'bug', name: 'Bug', group: 'show', description: 'Shows PRs with the bug label', terms: [{ field: 'label', values: ['bug'] }] }
+  )
+  const drafts = changes(
+    { ...add, id: 'drafts', name: 'Hide drafts', description: 'Leaves out draft PRs', terms: [{ field: 'draft', values: ['false'] }] }
+  )
+  assert.deepEqual(examples?.[0]?.filter?.terms, [{ field: 'label', values: ['bug'] }])
+  assert.deepEqual(drafts?.[0]?.filter?.terms, [{ field: 'draft', values: ['false'] }])
+})
+
 test('fixed answers distinguish only merged PRs from a word in the title', () => {
   const only = changes({ do: 'change', id: 'requested', on: false },
     { ...add, group: 'show', terms: [{ field: 'state', values: ['merged'] }] })

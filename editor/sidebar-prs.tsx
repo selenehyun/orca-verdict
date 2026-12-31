@@ -34,6 +34,9 @@ const editOrders = (edit: (saved: Orders) => Orders) => sorting.press(edit(order
 const editing = atom<{ id: string; name?: string; description?: string } | null>(null)
 /** What the person writes to change the filters. */
 const wish = atom('')
+const ASK_HINTS = ['merged', 'waiting', 'label', 'drafts', 'edit'] as const
+const askHintStep = atom(0)
+let askHintTimer: ReturnType<typeof setTimeout> | undefined
 /** The words the agent works on, or why nothing came of them. */
 const asking = atom<{ text: string; problem?: string } | null>(null)
 /** The last delete or change in words, with the filters before and after it: Undo takes all of it back. */
@@ -414,6 +417,7 @@ export function setup(ctx: PanelContext) {
   set(behind, null)
   set(editing, null)
   set(wish, '')
+  set(askHintStep, 0)
   set(asking, null)
   set(undoable, null)
   // Another window can change any of them.
@@ -506,6 +510,7 @@ export function setup(ctx: PanelContext) {
     if (visible && !read(busy) && list[keyNow()]?.stale) void refresh()
   }))
   return () => {
+    stopAskHints()
     visible = false
     requestSearch()
     request?.abort()
@@ -638,6 +643,37 @@ function editMadeOrder(id: string, name?: string) {
     const updated = applyOrder(saved, { id, order: name === undefined ? null : { ...existing, name } })
     return updated && name !== undefined ? { ...updated, selected: saved.selected } : updated ?? saved
   })
+}
+
+function askHintsCanRun() {
+  const asked = read(asking)
+  const edited = read(editing)
+  return !panelSignal.aborted && read(visibility) && read(choosing) && !read(wish) && (!asked || !!asked.problem) &&
+    !(edited && filters.value()?.some(({ id }) => id === edited.id))
+}
+
+function stopAskHints() {
+  clearTimeout(askHintTimer)
+  askHintTimer = undefined
+}
+
+function setFiltersOpen(open: boolean) {
+  set(choosing, open)
+  if (!open) {
+    stopAskHints()
+    set(askHintStep, 0)
+  }
+}
+
+function syncAskHints() {
+  if (!askHintsCanRun() || read(askHintStep) >= ASK_HINTS.length) {
+    stopAskHints()
+    return
+  }
+  askHintTimer ??= setTimeout(() => {
+    askHintTimer = undefined
+    if (askHintsCanRun()) update(askHintStep, step => step + 1)
+  }, 4000)
 }
 
 /** Hands the words to the agent. Valid filter and order changes take effect together. */
@@ -1117,7 +1153,7 @@ function filterButtons(value: PrRead, showSort: boolean) {
     {kept('narrow')}
     {all && <IconButton icon="filter" size="xs" variant={read(choosing) ? 'solid' : 'ghost'} label={t('prs.filters')} onPress={() => {
       set(choosingSort, false)
-      set(choosing, !read(choosing))
+      setFiltersOpen(!read(choosing))
     }} />}
     {/* Orca prefixes array positions to keys. The activated choice and trigger share one array. */}
     {[
@@ -1125,7 +1161,7 @@ function filterButtons(value: PrRead, showSort: boolean) {
         <Box key="choice" direction="row">
           <Button key="pick" size="xs" variant="ghost" icon={open ? 'collapse' : 'expand'}
             tooltip={`${t('prs.sort')} · ${current.label}`} onPress={() => {
-              set(choosing, false)
+              setFiltersOpen(false)
               set(choosingSort, !read(choosingSort))
             }}>{shortName(current.label)}</Button>
         </Box>
@@ -1236,6 +1272,7 @@ function filterList(value: PrRead) {
 /** The box that changes filters in words, and below it what the last change did. */
 function askBox(value: PrRead) {
   const asked = read(asking)
+  const hint = ASK_HINTS[read(askHintStep)] ?? ASK_HINTS[0]
   const last = read(undoable)
   const running = !!asked && !asked.problem
   const key = keyNow()
@@ -1248,7 +1285,7 @@ function askBox(value: PrRead) {
     .flatMap(({ terms }) => terms).flatMap(({ field, not, values }) => !not && (field === 'label' || field === 'base') ? values : [])
   return <>
     <Row gap="xs">
-      <Box grow><Input label={t('prs.ask')} labelHidden placeholder={t('prs.askShort')} value={read(wish)} maxLength={MOST_ASKED} onChange={text => set(wish, text)} onSubmit={ask} /></Box>
+      <Box grow><Input label={t('prs.ask')} labelHidden placeholder={t(`prs.askHint.${hint}`)} value={read(wish)} maxLength={MOST_ASKED} onChange={text => set(wish, text)} onSubmit={ask} /></Box>
       <Button size="sm" variant="outline" disabled={running || !read(wish).trim()} onPress={ask}>{t('agent.send')}</Button>
     </Row>
     {asked && <Stack gap="xs">
@@ -1434,6 +1471,7 @@ export default function Sidebar() {
     else queueMicrotask(() => { if (visible) void refresh() })
   }
   setLocale(env.locale)
+  if (read(choosing) || askHintTimer !== undefined) queueMicrotask(syncAskHints)
   const value = read(state)
   const { search, groups } = read(view)
   const query = search.trim()

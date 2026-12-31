@@ -9,6 +9,11 @@ Severity names are not here: each review declares its own scale (`scale[].label`
 | order of pull requests | Sort | 정렬 | 並べ替え | 排序 | Orden | Tri | Ordenação |
 | remove a saved PR sort order | Delete order | 정렬 삭제 | 並べ替えを削除 | 删除排序 | Eliminar orden | Supprimer le tri | Excluir ordenação |
 | a saved PR sort has been removed | Deleted the order “{name}”. | ‘{name}’ 정렬을 삭제했어요. | 並べ替え「{name}」を削除しました。 | 已删除排序“{name}”。 | Se eliminó el orden «{name}». | Le tri « {name} » a été supprimé. | A ordenação “{name}” foi excluída. |
+| PR filter example for a recent merge | Merged last 2 weeks | 최근 2주 안에 머지된 PR | 過去2週間にマージしたPR | 近两周合并的 PR | Fusionadas ≤14 días | Fusionnées ces 14 j | Mescladas há até 14 d |
+| PR sort example for the longest wait | Longest waiting first | 오래 기다린 순으로 보여줘 | 待ち時間が長い順 | 等待最久的排在前面 | Mayor espera primero | Plus longue attente | Maior espera primeiro |
+| PR filter example for an exact label | PRs with the bug label | bug 라벨이 붙은 PR | bug ラベル付きのPR | 带有 bug 标签的 PR | Con etiqueta bug | Avec le label bug | Com etiqueta bug |
+| PR filter example for hiding drafts | Hide draft PRs | 초안 PR 숨기기 | ドラフトPRを非表示 | 隐藏草稿 PR | Ocultar borradores | Sans brouillons | Ocultar rascunhos |
+| available changes to an existing PR filter | Rename/delete filters | 필터 이름 변경·삭제 가능 | フィルターの名前変更・削除 | 重命名或删除筛选器 | Renombrar o eliminar | Modifier/supprimer | Renomear ou excluir |
 | product name (never translated) | Verdict | Verdict | Verdict | Verdict | Verdict | Verdict | Verdict |
 | the choice between the pictures that changed and every one | Changed / All | 변경 / 전체 | 変更あり / すべて | 有改动 / 全部 | Con cambios / Todas | Modifiées / Toutes | Com mudanças / Todas |
 | saved answer attached to dragged code | Explanation | 설명 | 説明 | 解释 | explicación | explication | explicação |
@@ -132,7 +137,7 @@ Register: ko 해요체; ja です/ます; zh neutral written Mandarin; es tú; f
 | ko | 고정, 고정 해제 | `꺼내 두`, `꺼내 뒀`, `치우기`, `치웠` | `prs.*` | |
 | ko | 판정 | `판단` | | `cue.unsure`: what a person finds hard, not the decision itself |
 | ko | 줄 히스토리, 히스토리 | `이력` | | |
-| ko | 표시해요 | `보여줘`, `보여 줘`, `보여줄`, `보여 줄`, `보여 드려` | | |
+| ko | 표시해요 | `보여줘`, `보여 줘`, `보여줄`, `보여 줄`, `보여 드려` | | `prs.askHint.waiting`: words the person can type as a request |
 | ko | 질문하세요 | `물어보세요` | | |
 | ko | 생성 | `엶` | | |
 | ko | 다시 시도하세요, 다시 질문하세요 | `다시 시도해 주세요`, `다시 질문해 주세요` | | |
