@@ -29,9 +29,9 @@ export function endsEarly(end: () => void, goesOn: (e: Event) => boolean = () =>
   ends.set(end, goesOn)
   return () => void ends.delete(end)
 }
-/** A motion in which nothing can be out of place: only reduced motion ends it. */
-function alone(a: Animation) {
-  const over = endsEarly(() => a.finish(), (e) => e.type !== 'change')
+/** A motion that ends as said, at its end. Without `goesOn` nothing can be out of place in it: only reduced motion ends it. */
+function alone(a: Animation, goesOn = (e: Event) => e.type !== 'change') {
+  const over = endsEarly(() => a.finish(), goesOn)
   a.finished.then(over, over)
   return a
 }
@@ -208,9 +208,10 @@ export function fills(bar: () => HTMLElement | null) {
   }
 }
 
+const isPress = (e: Event) => ['pointerdown', 'click', 'keydown'].includes(e.type)
 /** The mark of the chosen one slides over from the one chosen before: `chosen` itself, or a pseudo-element of it. `fits`: it is as large as what it marks.
- *  It needs `transform-origin: 0 0` then. */
-export function slideMark(chosen: () => HTMLElement | null, pseudoElement?: '::after', fits = true) {
+ *  It needs `transform-origin: 0 0` then. `list`: what it scrolls in. Both places have to be whole in there, or its edge would cut the mark. */
+export function slideMark(chosen: () => HTMLElement | null, pseudoElement?: '::after', fits = true, list?: HTMLElement | null) {
   const place = (el = chosen()) => {
     if (!el) return
     const { x, y, width, height } = el.getBoundingClientRect()
@@ -220,25 +221,31 @@ export function slideMark(chosen: () => HTMLElement | null, pseudoElement?: '::a
   }
   const was = place()
   return () => {
-    const motion = was?.width && !still() ? chosen()?.animate([{ transform: 'none' }, {}], { ...SLIDE, pseudoElement }) : undefined
+    const el = was?.width && !still() ? chosen() : null, motion = el?.animate([{ transform: 'none' }, {}], { ...SLIDE, pseudoElement })
+    // Another choice of the same group: on from there. The code, which a key scrolls too, does not carry the mark.
+    const group = el?.closest('[role="radiogroup"], [role="tablist"]')
+    let top = NaN
     return motion && {
-      motion: alone(motion),
+      motion: alone(motion, (e) => isPress(e) ? !!group?.contains(e.target as Node) : e.type === 'scroll' && (!(e.target as Node).contains(el!) || (e.target === list && Math.abs(list!.scrollTop - top) < 1))),
       from() {
-        const now = place()
-        if (now?.width) (motion.effect as KeyframeEffect).setKeyframes([{ transform: `translate(${was!.x - now.x}px, ${was!.y - now.y}px)${fits ? ` scale(${was!.width / now.width}, ${was!.height / now.height})` : ''}` }, {}])
+        const now = place(), view = list?.getBoundingClientRect()
+        top = list?.scrollTop ?? NaN
+        const whole = (at: typeof now) => !view || (at!.y >= view.top - 0.5 && at!.y + at!.height <= view.bottom + 0.5)
+        if (!now?.width || !whole(was) || !whole(now)) motion.cancel()
+        else (motion.effect as KeyframeEffect).setKeyframes([{ transform: `translate(${was!.x - now.x}px, ${was!.y - now.y}px)${fits ? ` scale(${was!.width / now.width}, ${was!.height / now.height})` : ''}` }, {}])
       }
     }
   }
 }
 
-/** The same card at another place goes there. */
+/** The same card at another place goes there. A press in it goes on from where it is. */
 export function goes(card: () => Element | null) {
   const was = card()?.getBoundingClientRect()
   return () => {
     const el = card()
     if (!el || !was || still()) return
     for (const a of el.getAnimations()) if (a.id === 'goes') a.cancel()
-    const motion = alone(el.animate([{ transform: 'none' }, {}], { ...SLIDE, duration: 240, id: 'goes' }))
+    const motion = alone(el.animate([{ transform: 'none' }, {}], { ...SLIDE, duration: 240, id: 'goes' }), (e) => isPress(e) && el.contains(e.target as Node))
     return () => {
       const { x, y } = el.getBoundingClientRect()
       ;(motion.effect as KeyframeEffect).setKeyframes([{ transform: `translate(${was.x - x}px, ${was.y - y}px)` }, {}])
@@ -246,8 +253,10 @@ export function goes(card: () => Element | null) {
   }
 }
 
+/** What a toast looks like. To copy every property there is takes 15 ms. */
+const LOOK = 'display flex place-items align-self flex-wrap place-content gap box-sizing width height min-width min-height margin padding border-width border-style border-color border-radius background-color box-shadow color font letter-spacing text-align text-overflow white-space word-break overflow-wrap overflow opacity visibility outline outline-offset'.split(' ')
 /** What is about to be taken away leaves the window at its right, as a picture in `into`. Call it before the draw, and what it returns after. It has no
- *  class, as those that are there are counted by theirs. */
+ *  class, as those that are there are counted by theirs. A press leaves it alone; what moves the page or cancels it takes it away. */
 export function leavesRight(el: HTMLElement, into: HTMLElement) {
   if (still()) return () => {}
   const { x, y, width, height } = el.getBoundingClientRect(), whole = hiddenCopy(el)
@@ -255,12 +264,12 @@ export function leavesRight(el: HTMLElement, into: HTMLElement) {
   for (const [i, from] of [el, ...el.querySelectorAll('*')].entries()) {
     const copy = copies[i]!, style = getComputedStyle(from)
     copy.removeAttribute('class')
-    for (const name of style) copy.style.setProperty(name, style.getPropertyValue(name))
-    Object.assign(copy.style, { animation: 'none', transition: 'none' })
+    for (const name of LOOK) copy.style.setProperty(name, style.getPropertyValue(name))
   }
-  Object.assign(whole.style, { position: 'fixed', inset: 'auto', left: `${x}px`, top: `${y}px`, width: `${width}px`, height: `${height}px`, transform: 'none', pointerEvents: 'none' })
+  Object.assign(whole.style, { position: 'fixed', inset: 'auto', left: `${x}px`, top: `${y}px`, width: `${width}px`, height: `${height}px`, zIndex: '8', pointerEvents: 'none' })
   return () => {
     into.append(whole)
-    void alone(whole.animate([{}, { transform: `translateX(${innerWidth - x}px)` }], { duration: 200, easing: 'ease-in', fill: 'forwards' })).finished.then(() => whole.remove())
+    const gone = () => (over(), whole.remove()), over = endsEarly(gone, isPress)
+    whole.animate([{}, { transform: `translateX(${innerWidth - x}px)` }], { duration: 200, easing: 'ease-in', fill: 'forwards' }).finished.then(gone, gone)
   }
 }

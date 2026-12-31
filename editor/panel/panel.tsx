@@ -199,7 +199,7 @@ export const moveRows = (by: string) => { slide = list.current ? glide(list.curr
 /** Runs now: a draw in the middle of it goes on from there. */
 let lining: Animation | undefined
 let marking: Animation | undefined
-/** What the mark of the current row was on in the last draw, and when it last went to another. */
+/** What the mark of the current row was on in the last draw, and when the input was that last took it to another. */
 let marked: string | undefined
 let markedAt = -1e9
 const ROWS = '.row, .sub, .frow, .dir, .sec, .fold, .bulk, .done-line, .changed-behavior-head, .review-order-disclosure, .review-order-group > p, .conv-item'
@@ -271,11 +271,13 @@ function paint(r: Review, handoff = r.handoff) {
   else go ??= glideOn()
   const line = shownTab && (shownTab !== tab || lining?.playState === 'running') ? slideMark(() => head.current?.querySelector<HTMLElement>('.tab[aria-selected="true"]') ?? null, '::after') : undefined
   const files = host!.files()
-  // The mark of the current row slides to the next one. A key pressed again soon, or held down, is faster than that: then it is there at once.
+  // The mark of the current row slides to the next one when a press takes it there. For a key pressed again soon, or held down, and for a review that
+  // opens or changes, it is there at once.
   const now = tab === 'files' ? files.find((f) => f.current)?.path : host!.currentId()
-  const went = now !== marked, calm = performance.now() - markedAt > 220
-  const mark = shownTab === tab && tab !== 'conversation' && !go && (went ? calm : marking?.playState === 'running') ? slideMark(() => list.current?.querySelector<HTMLElement>('.row[aria-current="true"], .frow.cur') ?? null, '::after') : undefined
-  if (went) markedAt = performance.now()
+  const input = window.event, went = now !== marked
+  const calm = !!input && (input.type === 'click' || (input.type === 'keydown' && !(input as KeyboardEvent).repeat)) && input.timeStamp - markedAt > 220
+  const mark = shownTab === tab && tab !== 'conversation' && !go && (went ? calm : marking?.playState === 'running') ? slideMark(() => list.current?.querySelector<HTMLElement>('.row[aria-current="true"], .frow.cur') ?? null, '::after', true, list.current) : undefined
+  if (went) markedAt = input?.timeStamp ?? performance.now()
   marked = now
   const fill = fills(() => at.querySelector<HTMLElement>('.covbar i'))
   const rows = host!.filtered(r)
