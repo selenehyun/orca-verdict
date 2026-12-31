@@ -91,7 +91,7 @@ export async function scene({ ev, cdp, mouse, click, drag, key, sleep, MOD, OUT,
     await wait("window.__log.some((x) => x.plan === 'select')", 'the click is asked about')
     await select('lastError = error', 'lastError')
     await wait(card, 'the explanation card')
-    await wait("document.querySelector('.ac-selection:not(.ac-question) [aria-busy=false]')?.textContent.includes('수량을 0 이상으로')", 'its answer')
+    await wait("document.querySelector('.ac-selection:not(.ac-question):not([hidden]) [aria-busy=false]')?.textContent.includes('수량을 0 이상으로')", 'its answer')
     assert.equal(await plans('select'), 2, 'one call for the click, one for the drag')
     // Closed by a click on the word, the same drag brings it back, from the saved answer: right after the click, and once it has settled.
     for (const pause of [100, 700]) {
@@ -122,7 +122,7 @@ export async function scene({ ev, cdp, mouse, click, drag, key, sleep, MOD, OUT,
     await set('cursorDrag', true)
     await select('lastError = error', 'lastError')
     await wait(card, 'its card')
-    await wait("document.querySelector('.ac-selection:not(.ac-question) [aria-busy=false]')?.textContent.includes('수량을 0 이상으로')", 'the explanation')
+    await wait("document.querySelector('.ac-selection:not(.ac-question):not([hidden]) [aria-busy=false]')?.textContent.includes('수량을 0 이상으로')", 'the explanation')
     const askButton = await ev(`(() => { const r = [...document.querySelectorAll('.gh-sel button[aria-keyshortcuts="?"]')].find((e) => e.checkVisibility({ visibilityProperty: true })).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2] })()`)
     await click(...askButton)
     await wait("document.activeElement.matches('textarea')", 'the question box opens')

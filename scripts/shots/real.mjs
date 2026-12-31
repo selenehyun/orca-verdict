@@ -213,6 +213,7 @@ const server = createServer(async (req, res) => {
       requestBody(payload)
       const output = hostAnswer(selectionName, await selectionRequest(selectionName, payload))
       res.end(JSON.stringify({ output }) + '\n')
+      if (selectionName === 'director.open' && output.warming) limitFixture?.releaseWarm()
     } catch (e) {
       res.end(JSON.stringify({ error: String(e) }) + '\n')
     } finally {
@@ -1120,13 +1121,33 @@ if (process.argv[5] === 'toast-decisions') {
       resolve(sliding ? ${cards}[1].getBoundingClientRect().top : null)
     }))`)
     const resume = () => ev(`${animations}.forEach(animation => animation.play()); true`)
-    const scroll = () => ev("document.querySelector('main.diff').scrollTop")
+    const still = (quietFor = 0) => ev(`new Promise(done => {
+      const pane = document.querySelector('main.diff')
+      let last, same = 0, changedAt = 0
+      const frame = (now) => {
+        const position = [pane.scrollTop, pane.scrollHeight, pane.clientHeight].join(':')
+        if (position === last) same++
+        else {
+          last = position
+          same = 0
+          changedAt = now
+        }
+        if (same >= 3 && now - changedAt >= ${quietFor}) done(true)
+        else requestAnimationFrame(frame)
+      }
+      requestAnimationFrame(frame)
+    })`)
     const wheels = async (state, ...ys) => {
-      const scrolled = await scroll()
       for (const wheelY of ys) for (const deltaY of [-40, 40]) {
+        await still()
+        // Layout can still change between the CDP calls: the start is read as this wheel arrives, before its handlers run.
+        await ev(`window.__wheelFrom = undefined; window.addEventListener('wheel', () => {
+          window.__wheelFrom = document.querySelector('main.diff').scrollTop
+        }, { capture: true, once: true }); true`)
         await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y: wheelY, deltaX: 0, deltaY })
-        await sleep(300)
-        assert.equal(await scroll(), deltaY < 0 ? scrolled - 40 : scrolled, `the wheel over the ${state} stack scrolls the code`)
+        // Native scrolling can start after the forwarded scroll. Require a quiet interval after the last change.
+        await still(120)
+        assert.equal(await ev("document.querySelector('main.diff').scrollTop - window.__wheelFrom"), deltaY, `the wheel over the ${state} stack scrolls the code`)
       }
     }
     await wheels('folded', y)
@@ -1196,25 +1217,31 @@ if (process.argv[5] === 'toast-decisions') {
     await k('a')
     await settled(before + ids.length)
     assert.match(await ev(`${button}.closest('.workspace-toast').textContent`), ids.length === 1 ? /수락했어요/ : /3개 수락했어요/)
-    const offscreen = (id) => ev(`(() => {
+    const offscreen = (id) => `(() => {
       const card = document.getElementById(${JSON.stringify('card-' + id)}), view = document.querySelector('.diff').getBoundingClientRect()
       if (!card?.checkVisibility()) return true
       const r = card.getBoundingClientRect()
       return r.bottom <= view.top || r.top >= view.bottom
+    })()`
+    // A wheel ends the next finding's layout hold. A scrollTop write can be taken back by Monaco.
+    const [x, y, deltaY] = await ev(`(() => {
+      const diff = document.querySelector('main.diff'), r = diff.getBoundingClientRect()
+      diff.scrollTo({ top: diff.scrollTop, behavior: 'instant' })
+      return [r.left + 4, r.top + r.height / 2, -diff.scrollHeight]
     })()`)
-    await ev("(() => { const diff = document.querySelector('main.diff'); diff.scrollTop = diff.scrollHeight; return true })()")
-    await sleep(120)
-    if (!await offscreen(first)) {
-      await ev("document.querySelector('main.diff').scrollTop = 0; true")
-      await sleep(120)
-    }
-    assert.ok(await offscreen(first), 'the first decided finding is out of view')
+    await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY })
+    await awaitState(`document.querySelector('main.diff').scrollTop === 0`)
+    await ev('new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))')
+    assert.ok(await ev(offscreen(first)), 'the first decided finding is out of view')
     let remaining = ids
     if (scenario === 'partial') {
+      await ev(`window.__toastReturned = new Promise(done => addEventListener('keydown', () => {
+        requestAnimationFrame(() => requestAnimationFrame(() => done(!${offscreen(first)})))
+      }, { capture: true, once: true })); true`)
       await k('u')
       assert.equal(await count(), before + 3, 'U first shows the finding without undoing it')
-      await awaitState(`${current} === ${JSON.stringify(first)}`)
-      await sleep(350)
+      assert.equal(await ev(current), first)
+      assert.equal(await ev('window.__toastReturned'), true, 'U brings the first decided finding into view')
       await k('u')
       await settled(before + 2)
       remaining = ids.slice(1)
@@ -2020,6 +2047,8 @@ if (process.argv[5] === 'changed-behavior') {
     assert.equal(await ev(present), false)
     assert.equal(await ev("!!document.querySelector('.changed-behavior-inline, .behavior-lines')"), false)
     if (scenario === 'off') {
+      assert.ok(await ev("document.body.firstElementChild?.matches('.ac-start')"), 'the start card is at the front of the page')
+      writeFileSync(join(OUT, 'cursor-start.png'), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
       await key('Tab', 'Tab')
       assert.ok(await ev("!!document.activeElement.closest('.ac-start')"), 'the start card is the first stop of Tab')
       finish()
@@ -2186,10 +2215,15 @@ if (process.argv[5] === 'changed-behavior') {
         assert.equal(await ev(`document.querySelector('${row}')?.offsetHeight`), height, `the row entered once its line was off screen (${by})`)
         if (scenario === 'line-end-delete-end' && split) {
           await ev(`${scroller}.scrollTop = ${scroller}.scrollHeight`)
-          await sleep(250)
-          await ev(`${scroller}.scrollTop += __lineTop('original', 7) - ${scroller}.getBoundingClientRect().top - 100`)
-          await wait(visible(row))
-          assert.equal(await ev(`__lineTop('original', 8) - document.querySelector('${row}').getBoundingClientRect().top`), height, 'back from the end, the row is right under its line')
+          // The return offset uses Monaco's scroll position, so first let it draw the last deleted line.
+          await wait("[...__codeTops().keys()].some(text => text.replaceAll('\\u00a0', ' ').trimEnd().endsWith('count += 59'))")
+          // Monaco places its zones as the next frame is drawn: read what that first frame shows, as no later one may be the first right one.
+          assert.equal(await ev(`(async () => {
+            const { port1, port2 } = new MessageChannel()
+            ${scroller}.scrollTop += __lineTop('original', 7) - ${scroller}.getBoundingClientRect().top - 100
+            await new Promise((done) => { port1.onmessage = done; requestAnimationFrame(() => port2.postMessage(0)) })
+            return ${visible(row)} && __lineTop('original', 8) - document.querySelector('${row}').getBoundingClientRect().top
+          })()`), height, 'back from the end, the row is right under its line')
         }
         await ev('window.__behaviorSetting(false)')
         await wait(`!(${present})`)
@@ -6535,11 +6569,14 @@ if (process.argv[5] === 'drag-explain') {
       const text = plan.sel.text.includes('ZENITH_FINISHED')
         ? context?.includes('includes(event.type)') ? '이벤트 이름 목록으로 처리할 이벤트를 고릅니다.' : '이벤트 이름 목록입니다.'
         : '선택 설명 ' + plan.sel.line
+      const status = () => ${view}?.querySelector('[role=status]')
+      const reading = status()
       await new Promise(resolve => setTimeout(resolve, 200))
       for (const fn of window.__pon['cursor.selectionAnswer'] ?? []) fn({ id: selectionId, text, verdictFrame })
       plan.first = performance.now()
       await new Promise(resolve => setTimeout(resolve, 100))
       plan.done = performance.now()
+      plan.keptStatus = !!reading && reading === status() && status().textContent === text
       return { cues: [{ form: 'label', text }], dropped: [], source: 'director', ms: 300 }
     }
   })()`)
@@ -6568,6 +6605,7 @@ if (process.argv[5] === 'drag-explain') {
     assert.ok(await until(`window.__dragPlans.length > ${count} && window.__dragPlans.at(-1).done && ${bubble}`))
     const plan = await ev('window.__dragPlans.at(-1)')
     console.log(name, 'first text / total (ms)', Math.round(plan.first - plan.at), Math.round(plan.done - plan.at))
+    expect(plan.keptStatus, `${name} keeps the status element while the answer comes in`)
     if (name === '20-line') {
       await shot('20-line')
       expect(plan.sel.text.includes(first) && plan.sel.text.includes(last) &&
@@ -6636,23 +6674,25 @@ if (process.argv[5] === 'step-selection') {
   await key('e', 'KeyE')
   await sleep(2200)
   const selectedAt = await ev(`(() => {
-    const claim = document.querySelector('.claim-line[data-anchor=\"walk.claim\"]')
-    const text = claim && [...claim.childNodes].find(n => n.nodeType === Node.TEXT_NODE && n.textContent.trim())
-    if (!text) throw new Error('Walkthrough note missing')
+    const text = document.querySelector('.walk-note > p')?.firstChild
+    if (!text || text.nodeType !== Node.TEXT_NODE || !text.textContent.trim()) throw new Error('Walkthrough note missing')
     document.activeElement.blur()
     getSelection().setBaseAndExtent(text, 0, text, text.length)
     return performance.now()
   })()`)
   if (!selectedAt) throw new Error('Could not select walkthrough text')
+  const answer = '.ac-selection:not(.ac-question):not([hidden]) [role=status][aria-busy=false]'
+  const answerText = `document.querySelector('${answer}')?.textContent.trim()`
+  const diagram = `document.querySelector('${answer} .diagram-image svg')?.checkVisibility({ visibilityProperty: true })`
+  const ready = process.env.ANSWER_BOX ? diagram : answerText
   for (let i = 0; i < 80; i++) {
-    if (await ev("!!document.querySelector('.ac-selection [aria-busy=false]')")) break
+    if (await ev(ready)) break
     await sleep(200)
   }
   if (process.env.ANSWER_BOX) {
     const assert = (await import('node:assert/strict')).default
-    await sleep(1200)
-    assert.equal(await ev("!!document.querySelector('.ac-selection .diagram-image svg')"), true, 'Selection explanation renders its Mermaid diagram')
-    await ev(`document.querySelector('.ac-selection .diagram-ref').dispatchEvent(new MouseEvent('click', { bubbles: true }))`)
+    assert.ok(await ev(diagram), 'Selection explanation renders its Mermaid diagram')
+    await ev(`document.querySelector('${answer} .diagram-ref').dispatchEvent(new MouseEvent('click', { bubbles: true }))`)
     await sleep(500)
     assert.ok(await ev(`window.__reads.some(x => x.path === 'other.ts' && x.ref.startsWith('b'.repeat(40)))`), 'A diagram explained from a base walkthrough note jumps using that base')
     process.exit(0)
@@ -6660,7 +6700,7 @@ if (process.argv[5] === 'step-selection') {
   const proof = await ev(`({
     ready: window.__log.find(e => e.directorReady)?.directorReady,
     calls: window.__log.filter(e => e.plan === 'select'),
-    text: document.querySelector('.ac-selection [aria-busy=false]')?.textContent
+    text: ${answerText}
   })`)
   if (!proof?.ready || proof.ready <= selectedAt || proof.calls.length !== 1 || !proof.calls[0].selectionId || proof.calls[0].at < proof.ready || !proof.text?.startsWith('수량을 0 이상으로')) {
     throw new Error('Walkthrough selection did not get one answer after warm-up: ' + JSON.stringify(proof) + '\n' + JSON.stringify(await ev('window.__log.slice(-14)')))
@@ -7065,6 +7105,22 @@ if (process.argv[5] === 'remark-keys') {
   await ev('document.activeElement.blur()')
   await key('Tab', 'Tab')
   assert.ok(await ev("document.activeElement.matches('.ac-basis')"), 'Tab goes to the quote')
+  const { width, height } = await ev(`(() => {
+    const quote = document.activeElement
+    window.__remarkQuote = quote
+    window.__remarkPainted = false
+    const observer = new MutationObserver(() => { window.__remarkPainted = true; observer.disconnect() })
+    observer.observe(quote.closest('.ac-det'), { attributes: true, attributeFilter: ['class'] })
+    return { width: innerWidth, height: innerHeight }
+  })()`)
+  writeFileSync(join(OUT, 'cursor-remark-detail.png'), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
+  const resize = (w) => cdp('Emulation.setDeviceMetricsOverride', { width: w, height, deviceScaleFactor: 1, mobile: false })
+  await resize(width > 640 ? width - 80 : width + 40)
+  await until("window.__remarkPainted && !!document.querySelector('.ac-det.in')", 'the open remark redraws after resize')
+  assert.ok(await ev("document.activeElement.matches('.ac-basis')"), 'a redrawn remark keeps focus on the quote')
+  // The old renderer replaced the quote and restored focus. Compare the visible behavior in same-screen.
+  if (!process.env.TRACE) assert.ok(await ev('document.activeElement === window.__remarkQuote'), 'a redrawn remark keeps the same quote')
+  await resize(width)
   await opens('Enter', () => key('Enter', 'Enter'))
   await opens('Space', () => key(' ', 'Space'))
   await key('Tab', 'Tab')
@@ -10525,6 +10581,23 @@ if (process.argv[5] === 'walk-bubble') {
   assert.ok(full.pane[1] - full.lines[1] < 96, `the step fills the pane: ${JSON.stringify(full)}`)
   await wheel(100)
   assert.deepEqual([(await read())[0], (await look()).lines[1]], [100, full.lines[1]], 'a long answer takes the wheel first')
+  const redraw = await ev(`(() => {
+    const bubble = document.querySelector('.ac-question')
+    const close = bubble.querySelector('.ac-question-close')
+    close.focus({ preventScroll: true })
+    getSelection().selectAllChildren(bubble.querySelector('strong'))
+    window.__readingBubble = { bubble, close, scroll: bubble.scrollTop, text: getSelection().toString() }
+    const { renders } = window.__verdict
+    window.__replace(JSON.stringify({ ...JSON.parse(window.__text), title: 'Retry after timeout' }))
+    return renders
+  })()`)
+  await until(`window.__verdict.renders > ${redraw}`, 'the review redraws while the answer is open')
+  assert.ok(await ev(`(() => {
+    const { bubble, close, scroll, text } = window.__readingBubble
+    return !bubble.hidden && document.activeElement === close && scroll > 0 && bubble.scrollTop === scroll &&
+      text && getSelection().toString() === text && bubble.contains(getSelection().anchorNode)
+  })()`), 'redrawing the review keeps the bubble focus, selection and scroll')
+  await ev('getSelection().removeAllRanges(); document.activeElement.blur()')
   await wheel(1000)
   const [end, most] = await read()
   assert.ok(end >= most - 1 && (await look()).lines[1] === full.lines[1], 'the turn that reaches its end stops there')
@@ -10856,8 +10929,10 @@ if (process.argv[5] === 'answer-place') {
   // 2. Out of sight: the bubble, until the card is back.
   const second = await ask('키는 어디에서 만드나요?')
   await away(second)
+  const replyStarted = await ev('performance.now()')
   await reply(second)
   await until(`window.__bubble() === '${second}'`, 'the bubble opens for an answer out of sight')
+  console.log('ANSWER opening in', Math.round(await ev('performance.now()') - replyStarted), 'ms after reply')
   await sleep(700)
   await shot('bubble')
   assert.equal((await place())[0], 0, 'the page does not scroll by itself')
@@ -15485,6 +15560,7 @@ if (process.argv[5] === 'gh') {
     const a = await at(line, 'Math')
     const b = await at(line, 'max', true)
     if (!a || !b) throw new Error('No cart line visible')
+    const retargetWhileReading = scene === 'selection-marks' && !process.env.TRACE && !sandbox
     const busy = process.env.SELECTION_BUSY === '1'
     if (busy) {
       await key('h', 'KeyH')
@@ -15505,13 +15581,26 @@ if (process.argv[5] === 'gh') {
         })
       }
     })()`)
-    // A SELECTION_SANDBOX checkout answers this from git.
-    if (!sandbox) await ev(`window.__handlers['cursor.selectionTrace'] = async () => ({
-      commits: [{ sha: 'b2b6a19efede89fc0a0c473b46cc38c4828a4d1b', author: 'A', date: '2026-12-18', subject: 'Ignore negative quantities' }],
-      decisions: [], notes: [{ line: 4, text: 'Quantities below zero count as zero.' }]
-    })`)
+    // A SELECTION_SANDBOX checkout answers from git. In selection, release the fixture once the history is open.
+    if (!sandbox) await ev(`(() => {
+      const ready = ${scene === 'selection' || retargetWhileReading} ? new Promise(resolve => { window.__finishTrace = resolve }) : Promise.resolve()
+      window.__handlers['cursor.selectionTrace'] = async () => {
+        await ready
+        return {
+          commits: [{ sha: 'b2b6a19efede89fc0a0c473b46cc38c4828a4d1b', author: 'A', date: '2026-12-18', subject: 'Ignore negative quantities' }],
+          decisions: [], notes: [{ line: 4, text: 'Quantities below zero count as zero.' }]
+        }
+      }
+    })()`)
+    if (scene === 'selection-marks') await ev(`(() => {
+      const status = document.querySelector('.ac-selection:not(.ac-question) > [role=status]')
+      window.__selectionLiveText = []
+      if (status) new MutationObserver(() => {
+        if (status.checkVisibility()) window.__selectionLiveText.push(status.textContent.trim())
+      }).observe(status, { childList: true, characterData: true, subtree: true })
+    })()`)
     await shot('selection-before')
-    await drag(a, b, !busy)
+    await drag(retargetWhileReading ? await at(line, 'max') : a, b, !busy)
     const started = await ev('performance.now()')
     const until = async (predicate, ms) => {
       const start = Date.now()
@@ -15530,7 +15619,21 @@ if (process.argv[5] === 'gh') {
     await sleep(140)
     await shot('selection-reading')
     if (scene === 'selection-marks') {
+      const pendingText = await ev("document.querySelector('.ac-selection:not([hidden]) [role=status]').textContent")
+      if (!(await ev(`window.__selectionLiveText.filter(text => text === ${JSON.stringify(pendingText)}).length === 1`))) {
+        throw new Error('The waiting message must update the existing status once')
+      }
       await until("!!window.__answerSelection", 24_000)
+      if (retargetWhileReading) {
+        await ev('window.__firstSelectionAnswer = window.__answerSelection')
+        await drag(a, b, false)
+        await until('window.__answerSelection !== window.__firstSelectionAnswer', 5000)
+        const updates = `window.__selectionLiveText.filter(text => text === ${JSON.stringify(pendingText)}).length`
+        if (await ev(updates) !== 2) throw new Error('Selecting different code must repeat the waiting announcement once')
+        await ev('window.__finishTrace()')
+        await until("!!document.querySelector('.ac-selection:not([hidden]) details p')", 5000)
+        if (await ev(updates) !== 2) throw new Error('Showing the history must not repeat the waiting announcement')
+      }
       await ev('window.__answerSelection()')
     }
     await until("!!document.querySelector('.ac-selection:not([hidden]) [aria-busy=false]')", 24_000)
@@ -15541,6 +15644,9 @@ if (process.argv[5] === 'gh') {
       const has = (sel) => `!!document.querySelector(${JSON.stringify(sel)})`
       const diagram = `${saved} .diagram-image svg`
       await until(`${has(dot)} && ${has(diagram)}`, 3000)
+      const leftover = await ev(`[...document.querySelector('${saved}').childNodes]
+        .filter(node => node.nodeType === Node.TEXT_NODE).map(node => node.textContent).join('').trim()`)
+      if (leftover) throw new Error('The diagram left the previous explanation text: ' + leftover)
       await ev('window.__finishSelectionPlan()')
       await sleep(250)
       await until(has(diagram), 3000)
@@ -15648,26 +15754,59 @@ if (process.argv[5] === 'gh') {
       if (keys.length !== 2 || keys[0] === keys[1]) throw new Error('Retry reused a selection request')
       await shot('selection-retry')
     }
-    await press('.ac-selection summary')
-    await until("document.querySelector('.ac-selection details').innerText.includes('Ignore negative quantities') && document.querySelector('.ac-selection details').innerText.includes('Quantities below zero count as zero')", 9000)
+    const summary = '.ac-selection:not(.ac-question):not([hidden]) summary'
+    await ev(`(() => {
+      const title = document.querySelector('${summary}')
+      title.focus({ preventScroll: true })
+      getSelection().selectAllChildren(title.closest('section').querySelector('[role=status]'))
+    })()`)
+    const selectedText = await ev('getSelection().toString()')
+    const summaryPoint = await rectOf(summary)
+    if (!selectedText || !summaryPoint) throw new Error('The explanation text and its history must be reachable')
+    await mouse('mousePressed', ...summaryPoint)
+    const kept = await ev(`document.activeElement === document.querySelector('${summary}') && getSelection().toString() === ${JSON.stringify(selectedText)}`)
+    await mouse('mouseReleased', ...summaryPoint, 1, 0)
+    if (!kept || !(await ev(`document.querySelector('${summary}').parentElement.open`))) throw new Error('Pressing history must keep focus and the selected explanation text')
+    await ev('window.__finishTrace?.()')
+    const details = `document.querySelector('${summary}')?.parentElement`
+    await until(`${details}?.textContent.includes('Ignore negative quantities') && ${details}.textContent.includes('Quantities below zero count as zero')`, 9000)
+    if (!(await ev(`${details}.open && document.activeElement === document.querySelector('${summary}') && getSelection().toString() === ${JSON.stringify(selectedText)}`))) {
+      throw new Error('History that arrives must leave it open, with the focus and the selected explanation text')
+    }
+    await ev(`getSelection().removeAllRanges(); document.querySelector('${summary}').blur()`)
     console.log('SELECTION history', await ev("document.querySelector('.ac-selection').innerText"))
     if (!(await ev("!!document.querySelector('.ac-answer:not([hidden])')"))) throw new Error('Opening history hid the answer')
     await shot('selection-history')
     if (!busy && !process.env.SELECTION_LIVE) {
       await ev("window.__answerCursor = document.querySelector('.ac-answer')")
+      if (!sandbox) await ev("window.__handlers['cursor.selectionTrace'] = async () => null")
       const next = await at(line, 'max')
       await drag(next, b, false)
       await until("document.querySelector('.ac-answer [aria-busy=true]') !== null", 420)
       if (!await ev("window.__answerCursor === document.querySelector('.ac-answer')")) throw new Error('Reselecting replaced the cursor')
+      if (!sandbox) await until("!!document.querySelector('.ac-answer details > div > p')", 2500)
       await shot('selection-retarget')
     }
     if (process.env.SELECTION_LIVE && !(await ev("window.__log.some(e => e.name === 'cursor.selectionAnswer')"))) throw new Error('The real director did not stream an answer')
+    if (!busy && !process.env.SELECTION_LIVE) await ev(`(() => {
+      const card = document.querySelector('.ac-selection:not(.ac-question):not([hidden])')
+      window.__selectionHost = { card, cursor: card.parentElement, status: card.querySelector('[role=status]') }
+    })()`)
     await key('Escape', 'Escape')
     await shot('selection-closing')
     if (busy) process.exit(0)
     if (!(await ev("document.querySelector('.ac-selection').hidden"))) throw new Error('Esc did not close the selection card')
-    await drag(a, b)
-    await until("!!document.querySelector('.ac-selection:not([hidden])')", 320)
+    if (process.env.SELECTION_LIVE) await drag(a, b)
+    else {
+      await key('h', 'KeyH')
+      await sleep(1000)
+      await drag(a, b, false)
+    }
+    await until("!!document.querySelector('.ac-selection:not(.ac-question):not([hidden])')", 420)
+    if (!process.env.SELECTION_LIVE && !(await ev(`(() => {
+      const { card, cursor, status } = window.__selectionHost
+      return card.checkVisibility() && card.parentElement !== cursor && status === card.querySelector('[role=status]')
+    })()`))) throw new Error('Moving an explanation to the other cursor must keep the card and its status')
     await press('.gh-sel [aria-keyshortcuts="?"]')
     await until("!!document.querySelector('.gh-compose textarea')", 2000)
     await type('이 줄에서 Math.max가 없으면 어떻게 되나요?')
@@ -15768,7 +15907,35 @@ if (process.argv[5] === 'gh') {
     check('the card text and its ask button', said, [words, true])
     await shot('redraw-text')
     await landed('a drag over a card')
-    await click(...await ev("(() => { const r = [...document.querySelectorAll('.ac-ask')].find(e => e.checkVisibility()).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()")); await sleep(500)
+    if (process.argv[7] === 'wide-offer') {
+      await conversation(true)
+      const focused = await ev(`(() => {
+        const button = [...document.querySelectorAll('.conv-wide')].find(el => el.checkVisibility())
+        button?.focus({ preventScroll: true })
+        return !!button && document.activeElement === button
+      })()`)
+      check('the wide-view button has focus', focused, true)
+      check('the selection still offers Ask', await ev("[getSelection().toString(), document.querySelector('.ac-ask').checkVisibility({ visibilityProperty: true })]"), [words, true])
+      await ev(`window.__wideOfferFrames = new Promise(resolve => {
+        const frames = []
+        const start = performance.now()
+        const sample = () => {
+          if (!document.querySelector('.wide').hidden) frames.push(document.querySelector('.ac-ask').checkVisibility({ visibilityProperty: true }))
+          if (frames.length === 10 || performance.now() - start > 3000) resolve(frames)
+          else requestAnimationFrame(sample)
+        }
+        requestAnimationFrame(sample)
+      }); true`)
+      await key(' ', 'Space')
+      check('Ask stays hidden from the first wide-view frame', await ev('window.__wideOfferFrames'), Array(10).fill(false))
+      if (wrong.length) throw new Error(wrong.join('\n'))
+      console.log('PASS wide view hides the selection offer')
+      process.exit(0)
+    }
+    const offer = await ev("(() => { window.__offerFocus = document.activeElement; const r = [...document.querySelectorAll('.ac-ask')].find(e => e.checkVisibility()).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()")
+    await mouse('mousePressed', ...offer)
+    check('holding Ask keeps focus and selected text', await ev('[document.activeElement === window.__offerFocus, getSelection().toString()]'), [true, words])
+    await mouse('mouseReleased', ...offer, 1, 0); await sleep(500)
     check('the ask box after the drag over a card', await ev(`document.querySelector('${card} .ask-more')?.textContent.includes(${JSON.stringify(words)})`), true)
     await key('Escape', 'Escape'); await sleep(400)
 
@@ -16563,7 +16730,7 @@ if (process.argv[5] === 'gh') {
       throw new Error(condition)
     }
     const question = '다른 파일의 합계는 왜 여기서 계산하나요?'
-    const answer = '선택된 checkout 줄에서만 사용하는 **전체 답변**입니다.'
+    const answer = '선택된 checkout 줄에서만 사용하는 **전체 답변**입니다.\n\n```mermaid\nflowchart LR\n Subtotal --> Total\n```'
     await press('[data-anchor="row.negative-total"]')
     const checkout = '.file[aria-label="src/checkout.ts"]'
     if (await ev(`!!document.querySelector('${checkout} .name[aria-expanded="false"]')`)) await press(`${checkout} .name`)
@@ -16586,19 +16753,31 @@ if (process.argv[5] === 'gh') {
     await shot('selection-question-sent')
     assert.ok(id, 'selection in another file must have its own reply ID')
     await until("!!document.querySelector('.ac-question.waiting:not([hidden])')")
+    const waiting = '.ac-question.waiting:not([hidden]) [role=status]'
+    const waitingLabel = await ev(`(() => {
+      window.__waitingAnswer = document.querySelector('${waiting}')
+      return window.__waitingAnswer?.getAttribute('aria-label')
+    })()`)
+    assert.ok(waitingLabel, 'the waiting dots announce the reply')
     const nextStart = await at('const base =', 'const')
     const nextEnd = await at('const base =', 'base', true)
     assert.ok(nextStart && nextEnd, 'another line remains reachable while waiting')
     await drag(nextStart, nextEnd)
     await until("!!document.querySelector('.ac-selection:not(.ac-question):not([hidden])') && !!document.querySelector('.ac-question.waiting:not([hidden])')")
+    assert.ok(await ev(`(() => {
+      const status = document.querySelector('${waiting}')
+      return status === window.__waitingAnswer && status?.getAttribute('aria-label') === ${JSON.stringify(waitingLabel)}
+    })()`), 'redrawing while waiting keeps the status and its name')
     await key('Escape', 'Escape')
     await ev(`window.__handlers['ask.replies'] = ({ ids }) => ({ replies: ids.includes(${JSON.stringify(id)}) ? {
       ${JSON.stringify(id)}: { text: ${JSON.stringify(answer)}, steps: [{ id: 'checkout-total', kind: 'code', ref: 'head', path: 'src/checkout.ts', line: 6, note: '세금을 더합니다.' }] }
     } : {} })`)
     await until("document.querySelector('.ac-question:not([hidden]) strong')?.textContent === '전체 답변'")
+    await until("!!document.querySelector('.ac-question:not([hidden]) .diagram-image svg')")
     assert.equal(await ev(`[...document.querySelectorAll('.question-response')].some(row => row.textContent.includes('전체 답변'))`), false)
     await shot('selection-question-answer')
     await press('.ac-question-close')
+    await until("document.querySelector('.ac-question').hidden && !document.querySelector('.ac-question .answer-diagram, .ac-question .gh-q')")
     await press('[data-anchor="btn.newAnswer"]')
     await until("document.querySelector('.ac-question:not([hidden]) strong')?.textContent === '전체 답변'")
     await press('.ac-question-close')
@@ -16615,6 +16794,17 @@ if (process.argv[5] === 'gh') {
     await scrollTo(`${checkout} .name`)
     await until(`!!document.querySelector('${checkout} .gh-top .gh-thread') && !!document.querySelector('${mark}')`)
     await scrollTo(mark)
+    await ev(`(() => {
+      const diff = document.querySelector('main.diff')
+      const trail = window.__selectionReopen = []
+      const scroll = () => [diff.scrollTop, diff.scrollHeight - diff.clientHeight, diff.style.opacity]
+      const hit = (e) => {
+        const target = e.target
+        const dot = target.closest('.selection-mark-dot')
+        trail.push({ event: e.type, point: [e.clientX, e.clientY], target: target.tagName, className: target.getAttribute('class'), mark: dot?.getAttribute('aria-label'), scroll: scroll() })
+      }
+      for (const type of ['pointerdown', 'pointerup', 'click']) addEventListener(type, hit, { capture: true, once: true })
+    })()`)
     // The file comment arrives after reload and moves the saved mark down.
     await until(`(async () => {
       const place = () => {
@@ -16631,11 +16821,65 @@ if (process.argv[5] === 'gh') {
       await new Promise(requestAnimationFrame)
       return place() === at
     })()`)
-    await click(...await rectOf(mark))
-    await until("document.querySelector('.ac-question:not([hidden]) strong')?.textContent === '전체 답변'")
+    const point = await rectOf(mark)
+    try {
+      assert.ok(point, "the reloaded mark has a clickable position")
+      await click(...point)
+      await until("document.querySelector('.ac-question:not([hidden]) strong')?.textContent === '전체 답변'")
+    } catch (error) {
+      const state = await ev(`(() => {
+        const diff = document.querySelector('main.diff')
+        const dot = [...document.querySelectorAll('.selection-mark-dot')].find(el => el.getAttribute('aria-label')?.endsWith(${JSON.stringify(question)}))
+        const answer = document.querySelector('.ac-question')
+        return {
+          events: window.__selectionReopen,
+          scroll: [diff.scrollTop, diff.scrollHeight - diff.clientHeight, diff.style.opacity],
+          mark: dot?.getBoundingClientRect().toJSON(),
+          answer: answer && { hidden: answer.hidden, title: answer.querySelector('strong')?.textContent }
+        }
+      })()`)
+      console.error('selection question after reload', JSON.stringify({ point, ...state }))
+      throw error
+    }
     assert.ok(await ev(`document.querySelector('.ac-question:not([hidden])').textContent.includes(${JSON.stringify(question)})`))
     assert.ok(await ev(`[...document.querySelectorAll('.ac-question:not([hidden]) button')].some(button => button.textContent.includes('따라가기'))`))
     await shot('selection-question-reopened')
+    if (!process.env.TRACE) {
+      await press('.ac-question-close')
+      await ev(`{
+        const { replaceWith } = Element.prototype
+        const { appendChild } = Node.prototype
+        window.__restoreCursorAnswer = () => {
+          Element.prototype.replaceWith = replaceWith
+          Node.prototype.appendChild = appendChild
+        }
+        const fail = child => {
+          if (child instanceof Element && child.matches('p.gh-q')) {
+            window.__cursorAnswerThrew = true
+            throw new Error('fixture: cursor answer failed')
+          }
+        }
+        Element.prototype.replaceWith = function (child, ...rest) {
+          fail(child)
+          return replaceWith.call(this, child, ...rest)
+        }
+        Node.prototype.appendChild = function (child) {
+          fail(child)
+          return appendChild.call(this, child)
+        }
+      }`)
+      try {
+        await click(...await rectOf(mark))
+        await until('window.__cursorAnswerThrew')
+        await until("document.querySelector('.ac-question:not([hidden]) .ac-question-close')")
+        assert.deepEqual(logs.filter(line => line.startsWith('EXC ') && line.includes('fixture: cursor answer failed')), [])
+      } finally {
+        await ev('window.__restoreCursorAnswer()')
+      }
+      await press('.ac-question-close')
+      await click(...await rectOf(mark))
+      await until("document.querySelector('.ac-question:not([hidden]) strong')?.textContent === '전체 답변'")
+    }
     console.log('PASS selection question owns its reply, count and saved mark')
     process.exit(0)
   }

@@ -28,9 +28,14 @@ if (process.argv[2] === 'auth') {
   process.exit(0)
 }
 fs.appendFileSync(__filename + '.starts', 'start\\n')
-require('node:readline').createInterface({ input: process.stdin }).on('line', (line) => {
+require('node:readline').createInterface({ input: process.stdin }).on('line', async (line) => {
   const mode = fs.readFileSync(__filename + '.mode', 'utf8')
   const prompt = JSON.parse(line).message.content
+  // The structured PR warm-up answers after the first open reports it is still warming.
+  if (${mode !== 'behavior'} && prompt.startsWith('event: opened the review') && prompt.includes(' and fill ')) {
+    const { setTimeout } = require('node:timers/promises')
+    while (!fs.existsSync(__filename + '.warm-ready')) await setTimeout(10)
+  }
   const selected = prompt.startsWith('Explicit code explanation request.')
   if ((mode === 'overage' || mode === 'event-only') && selected) {
     console.log(JSON.stringify({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', rateLimitType: 'five_hour',
@@ -96,6 +101,7 @@ else {
   })
   return {
     checkout, claude, codex, mode, starts: readStarts,
+    releaseWarm: () => writeFileSync(claude + '.warm-ready', ''),
     limited: () => readFileSync(claude + '.limits', 'utf8').trim(),
     turns: () => readFileSync(codex + '.turns', 'utf8').trim().split('\n').filter(Boolean).length,
     slow: () => readFileSync(codex + '.cancelled', 'utf8'),

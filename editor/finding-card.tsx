@@ -13,7 +13,7 @@ import { earlierOpen, openSuggestions, resizeFindingCard, startComment } from '.
 import { agentWho, answerMarkdown, answerPlaces, askMark, elapsed } from './github'
 import { FoldArrow, Icon } from './icons'
 import { accept, boxKey, cancel, choose, currentId, dismiss, draft, focusBox, focusFinding, hub, lvl, mode, openInOrca, openMode, openTexts, render, review, send, setDraft, setMode, targets } from './main'
-import { Btn, drawIn, keepScroll, Own, type ReactNode } from './ui'
+import { Btn, keepScroll, Own, type ReactNode } from './ui'
 import { AnswerAgent, limitNoticeText } from './agent-limit'
 import { askLive, cancelAgentQuestion, cancelLive, checkOf, checkStops, CIRCLED, delta, fixPending, fixVerdict, live, type Live, lookAt, openAnswerWalk, openWalk, pendingAgentRequests, questionOf, questionStop, requestMore, retryLive, sendMore, setLive, stopKey, stopNow, unreadReply, walk } from './walk'
 
@@ -506,12 +506,6 @@ export function stepAsk(f: Finding, stop: Stop): { asking: boolean; rest: ReactN
   }
 }
 
-// ---- the same as an element, for what is not in React yet: the cursor ----
 export function questionAnswer(f: Finding, q: ExplainRequest) {
-  const { body } = questionReply(f, q, f.thread.find((m) => m.from === 'agent' && m.requestId === q.id))
-  if (!body) return
-  const el = document.createElement('div')
-  el.className = body.props.className
-  drawIn(el, body.props.children)
-  return el
+  return questionReply(f, q, f.thread.find((m) => m.from === 'agent' && m.requestId === q.id)).body || undefined
 }

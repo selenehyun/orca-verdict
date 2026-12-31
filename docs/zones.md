@@ -34,14 +34,14 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 
 ## Who owns what in a zone in React
 
-- **Where it is drawn:** `drawIn` in `editor/ui.tsx` keeps one React root per box that is on the page anyway, such as the row of folded formatting changes. `.zone-inner` for the cards of one line and for the note of a walkthrough, `.narration` above its code, `.gh-top` and `.loose` of a file and `.conv-item` are such boxes too, but slots of the review root (`drawSlot` and `drawAnew` in `review-root.tsx`; `.gh-top` with `drawSlot`, as the box of pictures in it stays the same element). At full width each entry is its own element (`elementOf`), as an entry shown again is the same one, and what is in it is a slot. No box is added for React, and Monaco moves the box with what is in it. A part that still makes its own elements goes in with `Own`, which adds nothing around it. React draws Markdown blocks and inline text for comments, answers and file preview. For Mermaid it also draws the figure, its controls and its status, with the rendered SVG in its own slot. Decoded pictures and a snippet's Monaco keep their adapters.
+- **Where it is drawn:** The review uses the boxes already on the page as slots of the review root. These include the row of folded formatting changes, `.zone-inner` for the cards of one line and for the note of a walkthrough, `.narration` above its code, `.gh-top` and `.loose` of a file and `.conv-item` (`drawSlot` and `drawAnew` in `review-root.tsx`; `.gh-top` with `drawSlot`, as the box of pictures in it stays the same element). At full width each entry is its own element (`elementOf`), as an entry shown again is the same one, and what is in it is a slot. No box is added for React, and Monaco moves the box with what is in it. A part that still makes its own elements goes in with `Own`, which adds nothing around it. React draws Markdown blocks and inline text for comments, answers and file preview. For Mermaid it also draws the figure, its controls and its status, with the rendered SVG in its own slot. Decoded pictures and a snippet's Monaco keep their adapters.
 - **Elements:** each draw makes them anew, so the rules above hold unchanged. Only the walkthrough's open ask box and its list of files (`drawSlot`) and the heads of the files (`drawHead`) stay. A button that stays must be named in `leftFocus` (`main.ts`), as those in the bottom bar and in the heads are: else it keeps the focus after a click, and the next `Space` presses it again. Nothing is kept with `useState`, as the next draw would lose it.
 - **Text:** the desk's (`desk.drafts`) or the open card's (`draft`). The box is uncontrolled: `TextBox` makes it, and `wireBox` in `github.ts` fills it, listens to it and keeps its caret. A new one is scrolled to where its text was (`keepScroll`).
 - **Text composition:** no draw comes while one is open (`waitsForText`), so no box sees one end.
 - **Focus and selection:** `main.ts` gives them back by the names above. `focusKey` names the box that takes the focus when it is new.
-- **Height:** `placeZones` draws a zone's cards first, then `measureZones` reads their height before Monaco shows them. So a draw is never left for later (`flushSync` in `drawTogether` and `drawIn`). The zones before them leave only after that: a text box that leaves the page blurs, and a card drawn then would not know that it is being written in.
+- **Height:** `placeZones` draws a zone's cards first, then `measureZones` reads their height before Monaco shows them. So a draw is never left for later (`flushSync` in `review-root.tsx`). The zones before them leave only after that: a text box that leaves the page blurs, and a card drawn then would not know that it is being written in.
 - **A card that throws** on a line, in `.gh-top` or in `.loose` leaves the ones beside it (`apart`), so does each part above a walkthrough's code, so an open ask box keeps its text, and an entry of the conversation, also at full width, the rest of the page. It is tried again on the next draw.
-- **A draw that fails** throws out of `drawIn`, and `drawFile` tries that file again on the next draw.
+- The picture tool (`scripts/shots/parts.ts`) uses `drawIn` to give a part its own React root.
 
 ## Header
 
@@ -178,7 +178,7 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 
 ## Cursor
 
-- **Drawn by:** `editor/cursor/`: layers over the page, placed from `data-anchor` names and Monaco coordinates.
+- **Drawn by:** `editor/cursor/`: layers over the page, placed from `data-anchor` names and Monaco coordinates. `answer-bubble.tsx` draws the answer in one slot. `selection-card.tsx` draws the selection explanation in one slot inside the section that moves between cursors. The start card, question offer and remark detail draw through slots too.
 - **Keys:** `M`, `L`, `Esc`; `Enter` jumps to what the guide points at; on a remark `Tab` opens it, then goes to its quote.
 - **Focus:** it takes none, except the quote of an opened remark and View settings.
 - **Kept:** cursor level in settings.

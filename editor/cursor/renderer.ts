@@ -5,6 +5,9 @@
 import type { Form } from '../../src/cursor/cue'
 import { distanceTo, EDGE, isSettled, LABEL_H, LABEL_LINE_H, LABEL_MAX_W, SHAPE_KEYS, springOf, stepSpring, type Rect, type Shape, type SpringState } from '../../src/cursor/geometry'
 import { t } from '../../src/i18n'
+import { createElement } from '../../vendor/react/react.js'
+import { drawSlot } from '../review-root'
+import { RemarkDetail } from './cards'
 
 export type ShowOptions = {
   target?: Rect
@@ -273,19 +276,13 @@ export class CursorRenderer {
       this.detEl.classList.remove('in')
       return
     }
-    const focused = this.detEl.contains(document.activeElement)
-    const basis = document.createElement('button')
-    basis.className = 'ac-basis'
-    basis.textContent = d.basis
     this.reveal = d.reveal
-    const line = (cls: string, text: string) => Object.assign(document.createElement('div'), { className: cls, textContent: text })
-    this.detEl.replaceChildren(line('ac-det-head', d.head), basis, line('ac-det-why', d.reason), line('ac-det-keys', d.keys))
+    drawSlot(this.detEl, createElement(RemarkDetail, d))
     const { width: w, height: h } = this.detEl.getBoundingClientRect()
     const below = at.y + at.h + 6
     this.placeDetail(Math.max(8, Math.min(at.x, innerWidth - w - 8)), below + h > innerHeight - 8 ? Math.max(8, at.y - h - 6) : below)
     this.detEl.classList.remove('in')
     this.fadeIn(this.detEl)
-    if (focused) basis.focus({ preventScroll: true })
   }
   /** From the detail's quote, gives the keyboard back to where it was; false when it is not there. */
   leaveBasis() {
