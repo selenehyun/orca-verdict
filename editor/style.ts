@@ -1259,11 +1259,10 @@ body:has(> .body > .wide:not([hidden])) .ac-ask { visibility: hidden !important;
   .screens-paint { transition: opacity 150ms ease; }
   .file-fold-toolbar .fold-arrow { transition: rotate 150ms ease; }
   .selection-mark-picker:popover-open { animation: saved-picker-in 150ms ease; }
-  .host .monaco-editor .shown-line { animation: arrival-mark 3000ms linear both; }
+  .host .monaco-editor .cdr.shown-line { animation: arrival-mark 3000ms linear both; }
 }
 @keyframes saved-picker-in { from { opacity: .65; } to { opacity: 1; } }
 @keyframes arrival-mark { 0%, 95% { opacity: 1; } 100% { opacity: 0; } }
-.file-head::before { content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none; background: color-mix(in srgb, var(--focus) 28%, var(--surface)); opacity: 0; }
 .host .monaco-editor .shown-line { background: color-mix(in srgb, var(--focus) 28%, transparent); }
 .host .monaco-editor .line-delete > .shown-line { background: none; box-shadow: inset 0 0 0 100vmax color-mix(in srgb, var(--focus) 45%, transparent); } /* over its own colour, among blue lines */
 .gh-viewed { display: inline-flex; align-items: center; gap: var(--ctl-gap); height: var(--ctl-h); padding: 0 8px; border-radius: var(--ctl-radius); font-size: var(--ctl-font); color: var(--orca-foreground); cursor: pointer; white-space: nowrap; }

@@ -20370,10 +20370,15 @@ if (process.argv[5] === 'gh') {
     await press(tab('files'))
     assert.equal(await folded(), 0, 'the file tab keeps manual opens over the limit')
     await shot('file-fold-all-open')
-    await press(toggle)
-    assert.equal(await folded(), 61)
     const { checkMotion } = await import('./review-motion.mjs')
-    await checkMotion(ev, toggle + ' .fold-arrow', 'rotate', 90, 0)
+    await cdp('Animation.setPlaybackRate', { playbackRate: 0 })
+    try {
+      await press(toggle)
+      assert.equal(await folded(), 61)
+      await checkMotion(ev, toggle + ' .fold-arrow', 'rotate', 90, 0)
+    } finally {
+      await cdp('Animation.setPlaybackRate', { playbackRate: 1 })
+    }
     await press(toggle)
     assert.equal(await folded(), 0)
     await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
