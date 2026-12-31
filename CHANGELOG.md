@@ -1,20 +1,26 @@
 # Changelog
 
-## Unreleased
+## 0.19.0
 
-- Verdict toasts name the finding you accepted or dismissed. The stack slides open when you point at it or focus a button, and only the decision you can undo now shows its shortcut.
-- Pull request filter examples type at their intended speed, use shorter wording, and stay still when there is only one example.
-
-- Opening the pull request filter list asks your agent CLI once for examples of requests you can type. Examples already available for the same situation are reused.
-- With automatic agent selection, pull request filter examples and requests you send switch to the other agent if the first reaches its usage limit.
-
-- The pull request sidebar puts the current sort order on the right of the filter row. Open the order there to choose a different one.
-- If the shared-tsserver you installed doesn’t start or doesn’t work with this version of Verdict, turning on the shared type server (beta) now offers Verdict’s own download. Before, it only asked you to update your version. Once you repair your installation, Verdict uses it again.
-- Before and after images now start with only the images that changed; press **All** for the others, in their usual order: the changed ones no longer come first there. **Open wide** goes on to the next file’s images, through the whole pull request.
-- Fixed the guide going back a step when you press the button that asks about a file. It now goes on after you ask.
-- Fixed the question box opening out of view when you press `?` after scrolling down a long finding card. The first `1`, `2`, `3` or `Enter` there now asks, instead of only bringing the box back.
-- Fixed the tooltip that opens as you press Tab closing by itself when the review was drawn again under a mouse that didn’t move.
-- Fixed the diff moving away from the code you were reading when you come back to a review and its GitHub comments arrive late. The code now stays where you left it, unless you scroll, press a key or click first.
+- **Read changed behavior in the diff.** Press **Changed behavior** at the end of a line or in the row below it. **Before** opens under the old code and **After** under the new code, or one under the other in Unified. A bar marks the code when the agent named its lines. The count in a file’s header opens the first note and goes on through the others, even when the file is folded. Press **Ask** beside a description to ask about the change.
+- **Open the PR review you already started.** Opening a pull request from the sidebar, with a command or with **View without checkout** takes you to its existing local review, and a toast names the workspace if it is another one. **Open as local worktree** still starts a review in the new checkout. If automatic PR review opening is on, Verdict reopens the existing review in the background when Orca creates a workspace for the PR.
+- **Go through only the images that changed.** **Changed** is on at first. **All** brings back the others in their usual order, with those that come out differently on each run. **Open wide** goes on through the whole pull request, and `Esc` returns to the file of the image on screen.
+- **Choose how Markdown and HTML open.** Under **Markdown / HTML default view** in **Editor settings…**, choose **Code**, **Preview** or **Last chosen**. Hold Shift while choosing a view in a file’s header to switch all files with a preview in that review. Folded files stay folded.
+- **Sort pull requests in the sidebar.** Open the current order at the right of the filter row. Choose **Recently updated**, **Least recently updated**, **Oldest opened** or an order you saved by asking in words. It applies within each project. Use the pencil in the filter list to rename or remove a saved order.
+- **Learn the review controls where they appear.** Tips can appear for moved code, skipped lines and Go to definition, at most one a day. If you are new to Verdict, a first guide points out the list, code selection and where to submit, and tips for the review order map and pending comments can follow. If you used Verdict before, press `H` for the first guide. **Guides** in **View settings** replays the ones available in the review.
+- **See review confirmations in toasts.** They appear above the bottom bar and spread out when you point at them or focus a button. A toast for a single decision names the finding you decided on. **Undo** on the newest decision takes back all of it, also when you decided on several findings at once. Scrolling over a toast scrolls the code or list behind it.
+- **Expand or collapse all files** above the diff with one press. GitHub **Viewed** marks stay as they are. A folded file’s title says why it is folded.
+- **Examples in the pull request filters.** When you open the filters, Verdict asks your agent CLI for short examples of requests and types them in the empty box. This uses your agent’s tokens. It pauses while you type, and reuses examples it already has for the same situation. With automatic agent selection, examples and requests switch to the other agent at a usage limit.
+- A review disconnects from the shared type server (beta) five minutes after its last type or definition lookup, and reconnects at the next one.
+- If the shared-tsserver you installed doesn’t start or doesn’t work with this version of Verdict, turning on the shared type server (beta) now offers Verdict’s own download if you don’t already have it. Before, it only asked you to update yours. Once yours works, Verdict uses it again.
+- Fixed the shared type server switch sometimes ignoring a press while an earlier change was being saved or settings were loading.
+- Fixed hidden GitHub comments folding again and open explanation pickers losing focus when an agent writes to the review.
+- Fixed the question box opening out of view when you press `?` after scrolling down a long finding card. The first `1`, `2`, `3` or `Enter` now asks the question.
+- Fixed a tooltip opened with Tab disappearing when the review redraws under a stationary pointer.
+- Fixed the bottom of the diff slipping below the toolbar in short review windows.
+- Fixed the code you were reading moving when you return to a review and its GitHub comments arrive late.
+- Fixed explanations for selected walkthrough titles opening out of view. The card opens under the selected title, and moving to another step clears the selection.
+- **No new access from 0.18.2.** This version adds no permissions and no settings. It only rewords the setting that opens a PR’s review in a new workspace. Orca 1.4.285 or newer keeps the approval you gave. An older Orca asks you to approve the update because of the new wording. If you come from 0.17.0 or older, Orca asks because of the two settings that 0.18.0 added.
 
 ## 0.18.2
 

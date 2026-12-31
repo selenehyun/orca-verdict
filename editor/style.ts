@@ -699,7 +699,7 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 .screens-caption > span:first-child { overflow: hidden; text-overflow: ellipsis; }
 .screens-caption-tools { display: flex; flex: none; align-items: center; gap: 6px; }
 .screens-paint { position: absolute; inset: 0; background-image: var(--paint); background-size: 100% 100%; pointer-events: none; }
-.screens-frame[data-emphasis="false"] > .screens-paint { display: none; }
+.screens-frame[data-emphasis="false"] > .screens-paint { opacity: 0; }
 .screens-shot.screens-crop { display: block; overflow: auto; }
 .screens .screens-crop .screens-frame { width: 100%; }
 .wide .screens .screens-shot.screens-crop { height: min(65vh, 560px); }
@@ -1254,6 +1254,15 @@ body:has(.gh :is(textarea, input):focus) .bar .msg-line.next { visibility: hidde
 /* The agent's cursor and its cards are about the code behind. */
 body:has(> .body > .wide:not([hidden])) > :is(.ac, .ac-dim, .ac-tag, .ac-cap, .ac-det),
 body:has(> .body > .wide:not([hidden])) .ac-ask { visibility: hidden !important; }
+/* Keep the controls and the final layout in place while their marks move. */
+@media (prefers-reduced-motion: no-preference) {
+  .screens-paint { transition: opacity 150ms ease; }
+  .file-fold-toolbar .fold-arrow { transition: rotate 150ms ease; }
+  .selection-mark-picker:popover-open { animation: saved-picker-in 150ms ease; }
+  .host .monaco-editor .cdr.shown-line { animation: arrival-mark 3000ms linear both; }
+}
+@keyframes saved-picker-in { from { opacity: .65; } to { opacity: 1; } }
+@keyframes arrival-mark { 0%, 95% { opacity: 1; } 100% { opacity: 0; } }
 .host .monaco-editor .shown-line { background: color-mix(in srgb, var(--focus) 28%, transparent); }
 .host .monaco-editor .line-delete > .shown-line { background: none; box-shadow: inset 0 0 0 100vmax color-mix(in srgb, var(--focus) 45%, transparent); } /* over its own colour, among blue lines */
 .gh-viewed { display: inline-flex; align-items: center; gap: var(--ctl-gap); height: var(--ctl-h); padding: 0 8px; border-radius: var(--ctl-radius); font-size: var(--ctl-font); color: var(--orca-foreground); cursor: pointer; white-space: nowrap; }

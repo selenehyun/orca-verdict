@@ -15,7 +15,7 @@ import { invite } from './invite'
 import { mountReviewOrder } from './order'
 import type { FeatureGuide } from '../src/guide'
 import { mountGuide, movedGuideRect, type GuideChoice, type GuideTarget } from './guide'
-import { inviteRoom, mountPanel, moveDecision } from './panel/panel'
+import { drawDecisionMotion, inviteRoom, mountPanel, moveDecision } from './panel/panel'
 import { announce, announceDrawn, awayDue, behaviorId, type BehaviorPlace, closeCodeQuestion, closeOpenForm, focusAnchor, focusSoon, keepOn, mountGithub, tickCommentTimes, refreshWelcomeKeys } from './github'
 import { mountSkills } from './skills'
 import { openKeys } from './keys'
@@ -495,7 +495,7 @@ export function glideFar(place: () => number | undefined, mark?: () => void, don
 }
 function markPlace(el: Element) {
   const backgroundColor = 'color-mix(in srgb, var(--focus) 28%, var(--surface))'
-  el.animate([{ backgroundColor }, { backgroundColor }], 3000)
+  el.animate([{ backgroundColor }, { backgroundColor, offset: 0.95 }, {}], 3000)
 }
 export function toggleFocus(say = false) {
   focusMode = !focusMode
@@ -708,7 +708,7 @@ export const cancelAnswerJump = () => {
   holdZone = undefined
   if (!travelling) diffEl.style.overflowAnchor = ''
 }
-export function focusFinding(id: string | undefined, scroll = true, far = false) {
+export function focusFinding(id: string | undefined, scroll = true, far = false, afterDecision = false) {
   if (!id || !review) return
   cancelAnswerJump()
   hub.closeWide()
@@ -732,6 +732,7 @@ export function focusFinding(id: string | undefined, scroll = true, far = false)
   prefs.closed = false
   savePrefs()
   if (delta().fixed.includes(id) || delta().answered.includes(id)) lookAt({ kind: 'finding', id })
+  if (afterDecision) drawDecisionMotion()
   render()
   if (scroll) {
     if (restore) endRestore()
@@ -934,9 +935,9 @@ function decide(action: Extract<Action, { type: 'accept' | 'dismiss' | 'choose' 
   putAside()
   justDecided = currentId
   const next = rows.find((x) => !review?.findings.find((f) => f.id === x.id)?.decision)
-  if (next) focusFinding(next.id)
+  if (next) focusFinding(next.id, true, false, true)
   else if (before && !undecided()) closeLast()
-  else render()
+  else (drawDecisionMotion(), render())
   return true
 }
 export function accept() {
@@ -1020,8 +1021,8 @@ export function undo(decision?: Undo) {
   setReview(next)
   if (decision) {
     leaveWalk()
-    focusFinding(ids.find((id) => undone.includes(id)))
-  } else if (walk ? !undone.includes(walk.id) : !current() || fileFolded(review!, current()!.file)) focusFinding(undone[0]) // what was undone is shown, not another finding's walkthrough
+    focusFinding(ids.find((id) => undone.includes(id)), true, false, true)
+  } else if (walk ? !undone.includes(walk.id) : !current() || fileFolded(review!, current()!.file)) focusFinding(undone[0], true, false, true) // what was undone is shown, not another finding's walkthrough
   toast(t('toast.undone'))
 }
 const undecided = () => {
@@ -1036,6 +1037,7 @@ function closeLast() {
   savePrefs()
   currentId = undefined
   chosenBoxes = []
+  drawDecisionMotion()
   render()
   byPointer = false // also after a click the focus is there to stay: redraws keep it (backOn)
   document.querySelector<HTMLElement>('[data-anchor="bar.send"]')?.focus({ preventScroll: true })

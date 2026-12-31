@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 
-export async function scene({ ev, cdp, key, sleep }, order) {
+export async function scene({ ev, cdp, key, sleep }, order, decisionCase) {
   const wait = async (expr) => {
     for (let i = 0; i < 120; i++) {
       const value = await ev(expr)
@@ -31,6 +31,7 @@ export async function scene({ ev, cdp, key, sleep }, order) {
   const moves = "document.getAnimations().filter(a => a.id === 'glide')"
   const copies = "document.querySelectorAll('.panel > [inert][aria-hidden=true]')"
   const range = "[document.querySelector('.plist').scrollHeight, document.querySelector('.plist').scrollWidth]"
+  const accept = "document.querySelector('.card [data-anchor=\"btn.accept\"]').click()"
   await prepare()
   const active = order ? undefined : await wait("document.querySelector('.card')?.id.slice(5)")
   const row = `document.querySelector('[data-anchor="row.${active}"]')`
@@ -40,12 +41,60 @@ export async function scene({ ev, cdp, key, sleep }, order) {
       const current = r.findings.find(f => f.id === ${JSON.stringify(active)})
       const next = r.findings.find(f => f.id !== current.id && !f.decision)
       const decided = r.findings.find(f => f.decision)
-      r.findings = [{ ...current, decision: undefined }, next, decided].filter(Boolean)
+      if (${decisionCase === 'steps'}) {
+        current.explain = undefined
+        next.explain = { steps: [
+          { id: 'claim', kind: 'claim', text: next.message },
+          { id: 'late-check', kind: 'code', path: 'fixture/decision-step.ts', ref: 'head', line: 2, note: 'Missing line' }
+        ] }
+      }
+      const extra = ${decisionCase === 'long'}
+        ? Array.from({ length: 50 }, (_, i) => ({ ...current, id: 'list-extra-' + i, title: 'Finding ' + (i + 1), explain: undefined, thread: undefined, decision: undefined }))
+        : []
+      r.findings = [{ ...current, decision: undefined }, next, ...extra, decided].filter(Boolean)
       window.__replace(JSON.stringify(r), true)
     })()`)
-    await wait("document.querySelectorAll('.plist [data-anchor^=\"row.\"]').length < 4")
+    await wait(decisionCase === 'long' ? "document.querySelector('[data-anchor=\"row.list-extra-49\"]')" : "document.querySelectorAll('.plist [data-anchor^=\"row.\"]').length < 4")
     await wait(`${row}?.checkVisibility()`)
     await ev(`${row}.scrollIntoView({block:'nearest'})`)
+  }
+  if (decisionCase === 'steps') {
+    const warning = "document.querySelector('.card .steps .step.unverified')"
+    assert.equal(await ev(`!!${warning}`), false, 'the next card has not been checked yet')
+    await ev(`(() => {
+      const read = window.__handlers['file.read']
+      window.__handlers['file.read'] = input => input.path === 'fixture/decision-step.ts'
+        ? new Promise(resolve => { window.__releaseStep = () => resolve({ text: 'const example = 1' }) })
+        : read(input)
+      window.__glideAnimate = Element.prototype.animate
+      Element.prototype.animate = function(frames, options) {
+        const animation = window.__glideAnimate.call(this, frames, options)
+        if (animation.id === 'glide' && this.closest('[inert]')) {
+          animation.pause()
+          animation.currentTime = 0
+          window.__decisionFlight = animation
+        }
+        return animation
+      }
+    })()`)
+    try {
+      await ev(accept)
+      await wait('window.__releaseStep && window.__decisionFlight?.playState === "paused"')
+      const inFlight = await ev(`(async () => {
+        const flight = window.__decisionFlight
+        window.__releaseStep()
+        await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))
+        const inFlight = flight.playState === 'paused' && !${warning}
+        if (inFlight) flight.finish()
+        return inFlight
+      })()`)
+      assert.ok(inFlight, 'the next step check lets the decision flight finish')
+      await wait(`!!${warning}`)
+    } finally {
+      await ev('Element.prototype.animate = window.__glideAnimate; delete window.__glideAnimate')
+    }
+    console.log('PASS list-motion decision steps')
+    return
   }
   await ev(`window.__glideAnimate = Element.prototype.animate
     Element.prototype.animate = function(frames, options) {
@@ -54,8 +103,18 @@ export async function scene({ ev, cdp, key, sleep }, order) {
       return animation
     }`)
   try {
+    if (decisionCase === 'long') {
+      assert.ok(await ev(`document.querySelector('[data-anchor="fold.decided"]').getBoundingClientRect().top >= document.querySelector('.plist').getBoundingClientRect().bottom`), 'Decided is below the list viewport')
+      await ev(accept)
+      assert.equal(await ev(`${copies}.length`), 1, 'the visible row flies even when Decided is off screen')
+      assert.equal(await ev(`${moves}.some(a => a.effect.target.closest('[inert]') && a.effect.getKeyframes().some(k => k.opacity === '0'))`), true)
+      await ev(`${moves}.forEach(a => a.finish())`)
+      await wait(`!${copies}.length`)
+      console.log('PASS list-motion decision long')
+      return
+    }
     if (order) await release()
-    else await ev("document.querySelector('.card [data-anchor=\"btn.accept\"]').click()")
+    else await ev(accept)
     const relevant = order
       ? "a.effect.target.closest('.plist') && a.effect.target.dataset.anchor?.startsWith('file.')"
       : "a.effect.target.closest('[inert]') && a.effect.getKeyframes().some(k => k.transform?.includes('scale(0.9)'))"
@@ -89,7 +148,7 @@ export async function scene({ ev, cdp, key, sleep }, order) {
     await release()
     await wait("!!document.querySelector('.plist [data-order-group=\"step:-1\"]')")
   } else {
-    await ev("document.querySelector('.card [data-anchor=\"btn.accept\"]').click()")
+    await ev(accept)
     await wait(`!${row} || ${row}.closest('.section')?.dataset.anchor === 'section.decided'`)
   }
   assert.equal(await ev(`${moves}.length`), 0)

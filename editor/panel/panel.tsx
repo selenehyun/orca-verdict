@@ -191,21 +191,35 @@ const openFolds: Record<string, boolean | undefined> = {}
 let at: HTMLElement
 let made = 0
 let slide: ReturnType<typeof glide>
-let decisionFold: ((name: string) => string | undefined) | undefined
+let decisionSlide: ReturnType<typeof glide>
 /** The rows of the next draw come from where they are now: for one that folds, never for one that only moves the current row. `by`: what was pressed. */
 export function moveRows(by?: string, tab = shownTab) {
   const box = list.current
   if (!box || shownTab !== tab || host?.tab() !== tab || document.body.classList.contains('list-collapsed')) return
-  const next = slide = glide(box, ROWS, rowName, by, false, !by && tab === 'findings' ? decisionFold : undefined)
+  const next = slide = glide(box, ROWS, rowName, by)
   if (!by && next) queueMicrotask(() => { if (slide === next) { slide = undefined; endGlide() } })
 }
 /** The next finding can be focused in a second draw of the same decision. */
 export function moveDecision(id: string) {
-  // shortcut: skip at 400 findings, revisit when glide reads only visible rows.
-  if ((host?.review()?.findings.length ?? 0) >= 400 || shownTab !== 'findings' || host?.tab() !== 'findings') return
-  const fold = decisionFold = (name: string) => name === `row.${id}` || name === `group.${id}` ? 'fold.decided' : undefined
-  moveRows(undefined, 'findings')
-  queueMicrotask(() => { if (decisionFold === fold) decisionFold = undefined })
+  // shortcut: skip at 100 findings, revisit when glide reads only visible rows.
+  if ((host?.review()?.findings.length ?? 0) >= 100 || shownTab !== 'findings' || host?.tab() !== 'findings') return
+  if (!list.current || document.body.classList.contains('list-collapsed')) return
+  const start = glide(list.current, ROWS, rowName, undefined, false, (name) => name === `row.${id}` || name === `group.${id}` ? 'fold.decided' : undefined)
+  if (!start) return
+  decisionSlide = start
+  queueMicrotask(() => {
+    if (decisionSlide === start) {
+      decisionSlide = undefined
+      start()?.()
+    } else if (slide === start) {
+      slide = undefined
+      endGlide()
+    }
+  })
+}
+/** Install the animation before the last draw reads layout. */
+export function drawDecisionMotion() {
+  if (decisionSlide) (slide = decisionSlide, decisionSlide = undefined)
 }
 /** Runs now: a draw in the middle of it goes on from there. */
 let lining: Animation | undefined
@@ -272,13 +286,10 @@ function after(id: string | undefined): Finding[] {
 function paint(r: Review, handoff = r.handoff) {
   const tab = host!.tab()
   // Before anything is drawn: the conversation draws its own entries.
-  if (shownTab !== tab || document.body.classList.contains('list-collapsed')) {
-    slide = undefined
-    endGlide()
-  } else if (!slide) {
-    if (tab === 'findings' && decisionFold) moveRows(undefined, tab)
-    else slide = glideOn()
-  }
+  let go = slide
+  slide = undefined
+  if (shownTab !== tab || document.body.classList.contains('list-collapsed')) endGlide()
+  else if (!decisionSlide) go ??= glideOn()
   const line = shownTab && (shownTab !== tab || lining?.playState === 'running') ? slideLine(() => head.current?.querySelector<HTMLElement>('.tab[aria-selected="true"]') ?? null) : undefined
   const fill = fills(() => at.querySelector<HTMLElement>('.covbar i'))
   const rows = host!.filtered(r)
@@ -344,8 +355,7 @@ function paint(r: Review, handoff = r.handoff) {
     shownTab = undefined
     return
   }
-  const place = slide?.(), lined = line?.()
-  slide = undefined
+  const place = go?.(), lined = line?.()
   lining = lined?.line
   settle()
   if (tab !== 'conversation' || shownTab !== tab) list.current!.scrollTop = scroll
