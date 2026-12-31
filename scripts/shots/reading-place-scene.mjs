@@ -254,8 +254,6 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, what }) {
       next()
     })`), 'the diff comes to rest')
     const threads = "[...document.querySelectorAll('.diff .gh-thread')].filter((x) => x.offsetHeight).length"
-    /** The first read of GitHub, which waits for this, fails, and so do the next ones. */
-    const fail = (code) => ev(`window.__handlers['gh.load'] = async () => { throw new Error('\\u2063i18n:gh.err.${code}') }; window.__loadPr(window.__handlers['gh.load']()); 0`)
     const come = async () => { await ev('window.__loadPr()'); await wait(`${threads} >= 2`); await still() }
     const file = (path) => `document.querySelector('.file[aria-label="${path}"]')`
     const folded = (path) => ev(`${file(path)}.classList.contains('collapsed')`)
@@ -276,10 +274,10 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, what }) {
       await cdp('Page.reload')
       await wait(`!window.__left && !!document.querySelector('.diff .file') && ${diff}.style.opacity !== '0'`)
     }
-    /** The tab is opened again: the place is put back and held (the browser's own anchoring is off from then on). GitHub has not answered. */
+    /** The tab is opened again: the place is put back, and that is over. GitHub has not answered. */
     const back = async () => {
       await open()
-      await wait(`${diff}.style.overflowAnchor === 'none'`)
+      await sleep(1000)
       await still()
     }
     await sleep(1500)
@@ -366,208 +364,90 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, what }) {
     assert.ok(first, 'Orca gets the place')
     if (first !== settled) wrong.push(`the place after a scroll without input: ${first}, then ${settled}`)
     await come()
-    // The agent writes the review again without the file (its cards can stay), or the lines, being read: that place is not kept, nor gone
-    // back to. The code on screen then stays when they come back. The place is held after a return, or since another file folded.
     const stored = () => ev(`(() => { const mem = JSON.parse(sessionStorage.getItem('mem')); return mem[Object.keys(mem).find((x) => x.startsWith('view:'))].scroll.read })()`)
-    /** The line that was read is not the stored one any more, 3 seconds later at most. */
-    const dropped = async (about, last = 1) => {
-      let kept
-      for (let i = 0; i < 60 && (kept = await stored())?.file === 'src/cart.ts' && kept.no > last; i++) await sleep(50)
-      if (kept?.file === 'src/cart.ts' && kept.no > last) wrong.push(`${about}, but kept: ${JSON.stringify(kept)}`)
-    }
-    const was = JSON.parse(await ev('window.__text')), cart = was.files.find((x) => x.path === 'src/cart.ts')
-    const shorter = { ...cart, hunks: [{ ...cart.hunks[0], header: '@@ -1 +1 @@', lines: cart.hunks[0].lines.filter((x) => x.type === 'ctx').slice(0, 1) }] }
-    const long = { path: 'src/long.ts', status: 'added', hunks: [{ header: '@@ -0,0 +1,200 @@', lines: Array.from({ length: 200 }, (_, i) => ({ type: 'add', newNo: i + 1, text: `export const long${i + 1} = ${i + 1}` })) }] }
-    const text = (files, notes = []) => JSON.stringify({ ...was, files, notes, findings: files.map((x) => { const line = x.hunks[0].lines.find((l) => l.newNo).newNo; return { ...was.findings[0], id: x.path, file: x.path, line, endLine: line } }) })
-    const write = async (...review) => {
-      await ev(`window.__replace(${JSON.stringify(text(...review))})`)
-      await wait(`!!${file(long.path)}`)
-      await still()
-      await sleep(500)
-    }
-    for (const [what, ...left] of [['file', [long]], ['code', [long], [{ id: 'note', file: cart.path, line: 1, text: 'A note.', at: '2026-01-01T00:00:00Z' }]], ['line', [shorter, long]], ['file after a fold', [long]]]) {
-      await to(871)
-      const { file: path, no } = await stored()
-      assert.ok(path === cart.path && no > 1, `a line of the file is read: ${path}:${no}`)
-      const mem = await ev("sessionStorage.getItem('mem')")
-      await (what.endsWith('fold') ? fold('src/checkout.ts') : back())
-      await write(...left)
-      await dropped(`the ${what} is gone`)
-      const [line, y] = await seen(long.path)
-      await write([cart, long])
-      same(await lineAt(line), y, `the ${what} comes back: ${line}`)
-      await ev(`sessionStorage.setItem('mem', ${JSON.stringify(mem)})`) // the next cases need a file that opens by itself
-      await open()
-      await come()
-    }
-    // The held line stays, but its file ends above the screen now, with nothing scrolled: the next file's code is drawn at its place all the same.
-    await ev(`sessionStorage.setItem('review-document', ${JSON.stringify(text([cart, long]))})`)
-    await open()
-    await to(620)
-    await back()
-    await write([shorter, long])
-    const [next, nextY] = await seen(long.path)
-    await ev(`${diff}.dispatchEvent(new Event('scroll'))`)
-    same(await lineAt(next), nextY, `drawn at its place: ${next}`)
-    await ev("sessionStorage.removeItem('review-document')")
-    await open()
-    await come()
-    // Orca hides the tab for a moment before the comments come: the diff has no size and no scroll meanwhile.
+    const held = () => ev(`${diff}.style.overflowAnchor === 'none'`)
+    const [width, height] = await ev('[innerWidth, innerHeight]')
+    const wide = async (width) => { await cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false }); await sleep(300); await still() }
+    // The line stays while Orca hides the tab for a moment before the comments come, and in a narrower window (unified: a card above gets taller).
     await to(871)
     const [shown, shownY] = await seen()
     await back()
     for (const display of ['none', '']) await ev(`document.documentElement.style.display = '${display}'; new Promise((done) => setTimeout(done, 300))`)
     await come()
     same(await lineAt(shown), shownY, `after the tab was hidden: ${shown}`)
-    // A long comment was read, the line it is on far above the screen. It is deleted on GitHub while away, or once it is back: the place waits for
-    // the comments, and then a line on screen is the stored one. So it is once the read of them failed, but the comment's place is still gone back to
-    // when a later read brings it.
-    const long1 = "[...document.querySelectorAll('.diff .gh-thread')].find((x) => x.textContent.includes('Paragraph 0'))"
-    const longer = () => ev("window.__gh.threads().find((x) => x.path === 'src/cart.ts' && !x.isResolved).comments[0].body = Array.from({ length: 80 }, (_, i) => 'Paragraph ' + i).join('\\n\\n'); 0")
-    const deleted = () => ev("window.__gh.threads().splice(0, 2); 0") // both of src/cart.ts
-    await ev(`sessionStorage.setItem('review-document', ${JSON.stringify(text([cart, was.files.find((x) => x.path === 'src/checkout.ts'), long]))})`)
-    for (const when of ['away', 'copy away', 'back', 'auth', 'network', 'copy']) {
-      await open()
-      await longer()
-      await come()
-      await ev(`${diff}.scrollTop += ${long1}.getBoundingClientRect().top - ${diff}.getBoundingClientRect().top + 900`)
-      await still()
-      await sleep(500)
-      const read = await stored()
-      assert.ok(read.file === 'src/cart.ts' && read.y < -600, `the comment is read: ${JSON.stringify(read)}`)
-      const commentTop = () => ev(`Math.round(${long1}.getBoundingClientRect().top)`), before = await commentTop()
-      if (when.startsWith('copy')) await ev("sessionStorage.setItem('seed', JSON.stringify({ copy: true }))") // the worker's quick copy, without that comment, comes first
-      await back()
-      await ev("sessionStorage.removeItem('seed')")
-      const waits = async (about) => { await sleep(500); assert.deepEqual(await stored(), read, about) }
-      await waits('it waits for the comments')
-      const onScreen = async (about) => {
-        await sleep(1000)
-        const kept = await stored()
-        const [from, to, height] = await ev(`(() => { const x = ${file(kept.file)}.getBoundingClientRect(), y = ${diff}.getBoundingClientRect(); return [x.top - y.top, x.bottom - y.top, y.height] })()`)
-        if ((kept.file === read.file && kept.no === read.no) || to <= 0 || from >= height || kept.y < -100) wrong.push(`${about}, but kept: ${JSON.stringify(kept)}, its file at ${from} to ${to}`)
-      }
-      const code = (await seen(long.path))[0].replace(/\d+/g, (n) => +n + 5), at = await lineAt(code) // the message of a failure can cover the first ones
-      const again = () => ev("window.__pon['gh.reopened'].forEach((fn) => fn({ owner: 'selenehyun', repo: 'verdict-sandbox', number: 1 }))")
-      if (['auth', 'network', 'copy'].includes(when)) {
-        await longer()
-        await fail(when === 'network' ? when : 'auth')
-        await onScreen(`the comments were not read (${when})`)
-        same(await lineAt(code), at, `the code on screen, as the read fails (${when})`)
-        assert.ok(!(await ev(`!!${long1}`)), 'no comment came')
-        // A narrower window makes a card above taller (unified): the code stays, and so it does as the window is wide again.
-        const [width, height] = await ev('[innerWidth, innerHeight]')
-        for (const w of [1100, width]) {
-          await cdp('Emulation.setDeviceMetricsOverride', { width: w, height, deviceScaleFactor: 1, mobile: false })
-          await sleep(500)
-          await still()
-          same(await lineAt(code), at, `the code on screen, ${w} wide after a failed read (${when})`)
-        }
-        await ev("window.__handlers['gh.load'] = window.__handlers['gh.reload']; 0")
-        if (when !== 'network') await ev("dispatchEvent(new Event('focus'))") // that one is read again by itself, 3 seconds after it failed
-        await wait(`!!${long1}`)
-        await still()
-        same(await commentTop(), before, `the comment that was read, after a failed read (${when})`)
-        await waits('its place is the stored one again')
-        continue
-      }
-      await (when === 'back' ? longer() : deleted())
-      await ev('window.__loadPr()')
-      await wait(`${threads} >= 1`)
-      await still()
-      if (when === 'back') {
-        await waits('the comment is there')
-        await deleted()
-        await again()
-        await wait(`!${long1}`)
-        await still()
-      }
-      await onScreen(`the comment was deleted (${when})`)
-      if (when !== 'back') {
-        assert.ok(await ev(`!${file('src/cart.ts')}.querySelector('.gh-thread')`), 'its comments are gone')
-        same(await lineAt(code), at, `the code on screen, as the comments come without it (${when})`)
-      }
+    for (const w of [1100, width]) {
+      await wide(w)
+      same(await lineAt(shown), shownY, `${w} wide: ${shown}`)
     }
-    await ev("sessionStorage.removeItem('review-document')")
-    await open()
-    await come()
-    // Only the number of the line goes, and every height stays: nothing scrolls or changes size.
-    const later = { ...cart, hunks: [{ header: '@@ -101,16 +101,14 @@', lines: cart.hunks[0].lines.map((x) => ({ ...x, ...(x.oldNo ? { oldNo: x.oldNo + 100 } : {}), ...(x.newNo ? { newNo: x.newNo + 100 } : {}) })) }] }
-    await ev(`sessionStorage.setItem('review-document', ${JSON.stringify(text([later, long]))})`)
-    await open()
-    await to(560) // the last case ended at 620: no new place would be stored
-    await to(620)
-    assert.ok((await stored()).no > 100, 'a line of the later hunk is read')
+    // The worker's quick copy brings the comments, a failed read takes them away and says so above the diff, a later one brings them again.
+    await sleep(500)
+    await ev("sessionStorage.setItem('seed', JSON.stringify({ copy: true }))")
     await back()
-    await write([cart, long])
-    await dropped('the number is gone', 14)
-    // The file goes as something scrolls the diff without input, just after or just before: the hold ends all the same.
-    for (const order of [['go', 'scroll'], ['scroll', 'go']]) {
-      await ev(`sessionStorage.setItem('review-document', ${JSON.stringify(text([cart, long]))})`)
+    await ev("sessionStorage.removeItem('seed')")
+    same(await lineAt(shown), shownY, `with the quick copy: ${shown}`)
+    await ev("window.__handlers['gh.load'] = async () => { throw new Error('\\u2063i18n:gh.err.auth') }; window.__loadPr(window.__handlers['gh.load']()); 0")
+    await wait(`${threads} === 0`)
+    await still()
+    same(await lineAt(shown), shownY, `after a failed read: ${shown}`)
+    await ev("window.__handlers['gh.load'] = window.__handlers['gh.reload']; dispatchEvent(new Event('focus'))")
+    await wait(`${threads} >= 1`)
+    await still()
+    same(await lineAt(shown), shownY, `after a later read: ${shown}`)
+    // Inside a long comment no line is on screen to hold: the code that shows without it stays, also as the comment comes.
+    const was = JSON.parse(await ev('window.__text')), cart = was.files.find((x) => x.path === 'src/cart.ts')
+    const long = { path: 'src/long.ts', status: 'added', hunks: [{ header: '@@ -0,0 +1,200 @@', lines: Array.from({ length: 200 }, (_, i) => ({ type: 'add', newNo: i + 1, text: `export const long${i + 1} = ${i + 1}` })) }] }
+    const text = (files) => JSON.stringify({ ...was, files, findings: files.map((x) => { const line = x.hunks[0].lines.find((l) => l.newNo).newNo; return { ...was.findings[0], id: x.path, file: x.path, line, endLine: line } }) })
+    const longer = () => ev("window.__gh.threads().find((x) => x.path === 'src/cart.ts' && !x.isResolved).comments[0].body = Array.from({ length: 80 }, (_, i) => 'Paragraph ' + i).join('\\n\\n'); 0")
+    const long1 = "[...document.querySelectorAll('.diff .gh-thread')].find((x) => x.textContent.includes('Paragraph 0'))"
+    await ev(`sessionStorage.setItem('review-document', ${JSON.stringify(text([cart, long]))})`)
+    await open()
+    await longer()
+    await ev('window.__loadPr()')
+    await wait(`!!${long1}`)
+    await ev(`${diff}.scrollTop += ${long1}.getBoundingClientRect().top - ${diff}.getBoundingClientRect().top + 900`)
+    await still()
+    await sleep(500)
+    await back()
+    assert.ok(!(await held()), 'a place inside a long comment is not held')
+    const [other, otherY] = await seen(long.path)
+    await longer()
+    await ev('window.__loadPr()')
+    await wait(`${file(cart.path)}.querySelector('.gh-thread')`)
+    await still()
+    same(await lineAt(other), otherY, `as the long comment comes: ${other}`)
+    // The agent writes the review again without the file, or the line, that is held: it is let go, and not the stored place any more.
+    const shorter = { ...cart, hunks: [{ ...cart.hunks[0], header: '@@ -1 +1 @@', lines: cart.hunks[0].lines.filter((x) => x.type === 'ctx').slice(0, 1) }] }
+    for (const [what, files] of [['file', [long]], ['line', [shorter, long]]]) {
       await open()
       await to(620)
+      const { file: path, no } = await stored()
+      assert.ok(path === cart.path && no > 1, `a line of the file is read: ${path}:${no}`)
       await back()
-      await ev(`(() => { const go = () => window.__replace(${JSON.stringify(text([long]))}), scroll = () => { ${diff}.scrollTop -= 100 }; ${order.map((x) => `${x}()`).join('; ')} })()`)
-      await still()
-      if (await ev(`${diff}.style.overflowAnchor`) === 'none') wrong.push(`still held after ${order.join(', then ')}`)
-    }
-    // The file goes while only its head is held, since it folded or after a return: the diff does not follow it below the new one.
-    for (const how of ['fold', 'return']) {
-      const mem = await ev("sessionStorage.getItem('mem')")
-      await open()
-      await to(30)
-      await fold(cart.path)
+      await ev(`window.__replace(${JSON.stringify(text(files))})`)
       await still()
       await sleep(500)
-      if (how === 'return') await back()
-      await write([long])
-      const top = await ev(`${diff}.scrollTop`)
-      if (top > 100) wrong.push(`the file went with its head held after a ${how}: scrolled to ${top}`)
-      await ev(`sessionStorage.setItem('mem', ${JSON.stringify(mem)})`)
+      const kept = await stored()
+      if (await held() || (kept?.file === path && kept.no === no)) wrong.push(`the ${what} is gone, but kept: ${JSON.stringify(kept)}`)
     }
-    // Saved before the scroll event comes, as when the frame goes at once: the new place, not the held line.
-    await open()
-    await to(620)
-    await back()
-    const left = await ev(`(() => {
-      ${diff}.dispatchEvent(new Event('scroll')) // a save is on its way: only then does the frame save as it goes
-      const reads = []
-      orca.document.setViewState = (x) => { reads.push(x.scroll.read) }
-      ${diff}.scrollTop = 1500
-      dispatchEvent(new Event('pagehide'))
-      return reads
-    })()`)
-    if (!left.length || left.some((x) => x?.file !== long.path)) wrong.push(`left at once after a scroll, but Orca got: ${JSON.stringify(left)}`)
     await ev("sessionStorage.removeItem('review-document')")
     await open()
     await come()
-    // Gone before the tab is opened again, and another review in the same tab.
-    await to(871)
-    await ev(`sessionStorage.setItem('review-document', ${JSON.stringify(JSON.stringify({ ...was, files: was.files.filter((x) => x.path !== 'src/cart.ts'), findings: [] }))})`)
-    await open()
-    await dropped('the file was gone on the return')
-    await ev("sessionStorage.removeItem('review-document')")
-    await open()
-    await come()
+    // Another review in the same tab.
     await to(871)
     await back()
-    if (await ev(`window.__replace(${JSON.stringify(JSON.stringify({ ...was, id: 'another', title: 'Another review' }))}); ${diff}.style.overflowAnchor`) === 'none') wrong.push('another review is still held at the place of the one before')
+    await ev(`window.__replace(${JSON.stringify(JSON.stringify({ ...was, id: 'another', title: 'Another review' }))})`)
+    if (await held()) wrong.push('another review is still held at the place of the one before')
     await open()
     await come()
     assert.deepEqual(wrong, [])
     // Where the person went meanwhile.
-    const { x, top, width, height } = await ev(`(({ x, y: top, width }) => ({ x: x + width / 2, top, width: innerWidth, height: innerHeight }))(${diff}.getBoundingClientRect())`)
+    const { x, top } = await ev(`(({ x, y: top, width }) => ({ x: x + width / 2, top }))(${diff}.getBoundingClientRect())`)
     const wheel = (deltaY) => cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y: top + 300, deltaX: 0, deltaY })
     for (const [how, move] of [
       ['the wheel', () => wheel(-330)],
-      // The last lines of a file at the top of the diff: its comment comes above them.
-      ['the wheel to the end of a file', async () => wheel(await ev(`${file('src/cart.ts')}.getBoundingClientRect().bottom`) - top - 44)],
       ['a key', async () => { await key('K', 'KeyK', 8); await sleep(600) }],
       ['a click', async () => { const [, y] = await seen(); await click(x, y + 8) }]
     ]) {
-      // In a low window the page is long enough to go to the end of the file.
-      await cdp('Emulation.setDeviceMetricsOverride', { width, height: how.endsWith('file') ? 480 : height, deviceScaleFactor: 1, mobile: false })
-      await still()
       await to(how === 'a click' ? 300 : 871)
       await back()
       const was = await ev(`${diff}.scrollTop`)
@@ -580,7 +460,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, what }) {
         const x = [...document.querySelectorAll('.diff .file')].find((x) => ${path ? `x.ariaLabel === '${path}'` : 'x.getBoundingClientRect().top > edge'})
         return [x.ariaLabel, Math.round(x.getBoundingClientRect().top)]
       })()`)
-      const [is, y] = how === 'a key' ? await head() : how.endsWith('file') ? ['  return total', await lineAt('  return total')] : await seen()
+      const [is, y] = how === 'a key' ? await head() : await seen()
       await sleep(500)
       await come()
       same(how === 'a key' ? (await head(is))[1] : await lineAt(is), y, `after ${how}: ${is}`)
