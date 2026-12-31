@@ -122,42 +122,52 @@ function Cost() {
 export const workspaceToastSlot = h('div', { class: 'workspace-toast-slot' })
 let last: { file: string; expires: number } | undefined
 let timer: ReturnType<typeof setTimeout> | undefined
+let started: number | undefined
+let left = 0
+
+function elapsedToastTime() {
+  const elapsed = started === undefined ? 0 : performance.now() - started
+  started = undefined
+  return elapsed
+}
+
+function toastPaused() {
+  return document.hidden || workspaceToastSlot.matches(':hover, :focus-within')
+}
+
+function updateToastTimer() {
+  clearTimeout(timer)
+  left -= elapsedToastTime()
+  if (!workspaceToastSlot.firstChild || toastPaused()) return
+  if (left <= 0) return void closeWorkspaceToast()
+  started = performance.now()
+  timer = setTimeout(updateToastTimer, Math.ceil(left))
+}
+
+const recheckToastTimer = () => queueMicrotask(updateToastTimer)
+document.addEventListener('visibilitychange', updateToastTimer)
 
 export function closeWorkspaceToast() {
   clearTimeout(timer)
-  window.removeEventListener('keydown', escape, true)
+  started = undefined
+  const shown = !!workspaceToastSlot.firstChild
   drawSlot(workspaceToastSlot, null)
-}
-
-function escape(e: KeyboardEvent) {
-  if (e.key !== 'Escape') return
-  e.preventDefault()
-  e.stopImmediatePropagation()
-  closeWorkspaceToast()
+  return shown
 }
 
 export function showWorkspaceToast(note: { file: string; workspace: string; expires: number }) {
   // A push and a bind can carry the same notice, including after dismissal.
   if (last?.file === note.file && last.expires === note.expires) return
   last = note
-  clearTimeout(timer)
+  started = undefined
+  left = 4000
   const text = t('gh.openedElsewhere', { workspace: note.workspace })
-  let left = 4000
-  let until = 0
-  const resume = () => {
-    until = performance.now() + left
-    timer = setTimeout(closeWorkspaceToast, left)
-  }
-  const pause = () => {
-    clearTimeout(timer)
-    left = Math.max(0, until - performance.now())
-  }
-  drawSlot(workspaceToastSlot, <div key={note.expires} className="workspace-toast" onMouseEnter={pause} onMouseLeave={resume}>
+  drawSlot(workspaceToastSlot, <div key={note.expires} className="workspace-toast"
+    onMouseEnter={recheckToastTimer} onMouseLeave={recheckToastTimer} onFocus={recheckToastTimer} onBlur={recheckToastTimer}>
     <Icon name="info" />
     <span>{text}</span>
     <Btn className="icon-btn" aria-label={t('action.close')} onPointerDown={(e) => e.preventDefault()} onClick={closeWorkspaceToast}><Icon name="close" size={14} /></Btn>
   </div>)
   announce(text, 'workspace')
-  window.addEventListener('keydown', escape, true)
-  resume()
+  updateToastTimer()
 }

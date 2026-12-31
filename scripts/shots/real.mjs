@@ -1021,6 +1021,33 @@ if (process.argv[5] === 'pr-reused') {
   await say({ ...note, expires: note.expires + 2 })
   await until(`!(${toast})`)
   assert.equal(await layout(), before)
+  const cases = []
+  for (const [selector, open] of [
+    ['.summary', () => ev("document.querySelector('[data-anchor=\"bar.send\"]').click(); true")],
+    ['.compose textarea', () => key('c', 'KeyC')]
+  ]) {
+    await open()
+    await until(`!!document.querySelector(${JSON.stringify(selector)})`)
+    await say({ ...note, expires: note.expires + 3 + cases.length })
+    await key('Escape', 'Escape')
+    cases.push(await ev(`[!!document.querySelector(${JSON.stringify(selector)}), !!(${toast})]`))
+    await key('Escape', 'Escape')
+    await until(`!document.querySelector(${JSON.stringify(selector)}) && !(${toast})`)
+  }
+  assert.deepEqual(cases, [[false, true], [false, true]], 'Escape closes the dialog or composer before the toast')
+
+  await say({ ...note, expires: note.expires + 5 })
+  const hide = (value) => ev(`Object.defineProperty(document, 'hidden', { configurable: true, value: ${value} }); document.dispatchEvent(new Event('visibilitychange')); true`)
+  await hide(true)
+  await sleep(4200)
+  assert.equal(await ev(`!!(${toast})`), true, 'time spent hidden does not dismiss the toast')
+  await hide(false)
+  await ev(`(${toast}).querySelector('button').focus(); true`)
+  await sleep(4200)
+  assert.equal(await ev(`document.activeElement === (${toast})?.querySelector('button')`), true, 'the Close button stays focused past the timeout')
+  await ev('document.activeElement.blur(); true')
+  await until(`!(${toast})`)
+  await ev("delete document.hidden; true")
   console.log('PASS pr-reused')
   process.exit(0)
 }

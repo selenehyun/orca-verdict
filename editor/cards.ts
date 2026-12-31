@@ -1,5 +1,6 @@
 // What the finding cards (finding-card.tsx) keep: their height, what is unfolded, the clocks of their questions; the hand-off to an agent
 // (다시 리뷰 요청, the header's status; its dialog is finish.tsx); and the editor's keys.
+import { closeWorkspaceToast } from './bar'
 import { type Finding, type HandoffResult, parseReview, type Review, serializeReview } from '../src/format'
 import { CHOICES, walkStops } from '../src/explain'
 import { ASK_AGAIN_MS, canAskAgain, needsDecision, newSend, resend, roundDone, roundState, sendBlocked, submissionKey, workOwed } from '../src/decisions'
@@ -552,7 +553,7 @@ export function bindKeys() {
     if (walk && kind === 'none' && !typing && !mod && !e.altKey && (walk.answer?.trail ? ['Escape'] : [' ', 'ArrowRight', 'ArrowLeft', 'Escape']).includes(e.key)) {
       if (e.key === 'Escape') once(closeWalk)
       else walkStep(e.key === 'ArrowLeft' ? -1 : 1)
-    } else if (e.key === 'Escape' && kind === 'none' && !typing && (leaveCard() || closeHistory())) { /* as Esc in it does */
+    } else if (e.key === 'Escape' && kind === 'none' && !typing && (closeWorkspaceToast() || leaveCard() || closeHistory())) { /* as Esc in it does */
     } else if (e.key === 'Escape') {
       if (kind === 'none' && !selected.size) {
         const asking = document.querySelector<HTMLButtonElement>('.changed-behavior-box.asking [aria-expanded]')
