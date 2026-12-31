@@ -10,7 +10,7 @@ import { h } from './diff'
 import { HunksDiff } from './finding-card'
 import { awayLine } from './github'
 import { FoldArrow, Icon } from './icons'
-import { bindTo, binding, boundFile, came, choices, diskChanged, type hub, rebind, refusal, reload, reloadDisk, render, skills, slots } from './main'
+import { bindTo, binding, boundFile, came, choices, diskChanged, openedElsewhere, type hub, rebind, refusal, reload, reloadDisk, render, skills, slots } from './main'
 import { discardUnsent, submitting, unsent } from './sync'
 import { Btn, BusyBtn } from './ui'
 import { deltaLine, stepDelta } from './walk'
@@ -30,7 +30,9 @@ export function showHint(r: Review, gh: ReturnType<typeof hub.banners>, lost: Lo
   made++
   const delta = deltaLine()
   above = <><Brief r={r} />{came && <div className="hintbar came">{cameText(came)}</div>}<LeftOut all={r.leftOut ?? []} /><DraftReady /><Unread {...gh} /></>
-  below = <><Banners {...gh} />{lost.map((x, i) => <Lost key={i} {...x} />)}<Tab /><Unsent boxes={unsentBoxes()} />{narrow && <Narrow say={narrow} />}{delta && <Delta {...delta} />}</>
+  const moved = openedElsewhere?.file === boundFile && openedElsewhere && openedElsewhere.expires > Date.now()
+    ? t('gh.openedElsewhere', { workspace: openedElsewhere.workspace }) : undefined
+  below = <>{moved && <div className="hintbar" data-say={moved}>{moved}</div>}<Banners {...gh} />{lost.map((x, i) => <Lost key={i} {...x} />)}<Tab /><Unsent boxes={unsentBoxes()} />{narrow && <Narrow say={narrow} />}{delta && <Delta {...delta} />}</>
   draw()
 }
 export function drawAway(later?: Set<string>) {

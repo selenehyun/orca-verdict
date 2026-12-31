@@ -2897,7 +2897,13 @@ const BIND_MAX_MS = 60_000
 /** This frame and its binds so far: the worker tells a late bind from the newest by them (a reloaded frame is another one). */
 const frame = newId()
 let binds = 0
-type Bound = { workspacePath?: string; gen?: string; file?: string; diskTag?: string; draftReview?: Review } | { refused: string; choices?: Candidate[] }
+export let openedElsewhere: { file: string; workspace: string; expires: number } | undefined
+onFrame('gh.openedElsewhere', (note) => {
+  if (note.file !== boundFile || note.expires <= Date.now()) return
+  openedElsewhere = note
+  render()
+})
+type Bound = { openedElsewhere?: { workspace: string; expires: number }; workspacePath?: string; gen?: string; file?: string; diskTag?: string; draftReview?: Review } | { refused: string; choices?: Candidate[] }
 function bindHome(r: Review, again = false): Promise<void> {
   if (binding) return (rebindAfter ||= again), binding
   if (!again && bound) return Promise.resolve()
@@ -2930,6 +2936,7 @@ function bindEnded(x: Bound, pick: string | undefined) {
     home = x.workspacePath
     boundGen = x.gen
     boundFile = x.file ?? boundFile
+    if (x.openedElsewhere && x.file) openedElsewhere = { file: x.file, ...x.openedElsewhere }
     if (x.diskTag) bindingDisk = syncDisk(x.diskTag)
     if (review && x.draftReview && reviewKey(review) === reviewKey(x.draftReview) && draftScope(review)) {
       for (const box of [{ mode, draft }, ...asideBoxes]) {

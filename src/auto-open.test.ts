@@ -147,3 +147,49 @@ process.stdout.write('HTTP/2.0 200 OK\\nX-Fake: 1\\n\\n' + JSON.stringify(body))
     for (const d of [bin, ws]) await rm(d, { recursive: true, force: true })
   }
 })
+
+test('opening an existing PR from another workspace keeps the same file, including auto-open', async () => {
+  const { mkdtemp, mkdir, readFile, readdir, realpath, rm, writeFile } = await import('node:fs/promises')
+  const { join } = await import('node:path')
+  const { tmpdir } = await import('node:os')
+  const { mockHost, mountWorker } = await import('orca/testing')
+  const main = await import('./worker')
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'existing-pr-')))
+  const a = join(root, 'a'), b = join(root, 'b')
+  const rel = `saved${REVIEW_EXT}`
+  const sample = JSON.stringify({
+    version: 4, id: 'saved', title: 'Saved review', files: [{ path: 'a.ts', hunks: [] }], findings: [],
+    github: { ...ref, url: `https://github.com/${ref.owner}/${ref.repo}/pull/${ref.number}`, headSha: 'a'.repeat(40), baseSha: 'b'.repeat(40) }
+  })
+  let worker
+  try {
+    await Promise.all([mkdir(a), mkdir(b)])
+    await writeFile(join(a, rel), sample)
+    const workspaces = [a, b].map((path, i) => ({ id: i ? 'B' : 'A', kind: 'folder', name: i ? 'B' : 'A', path, branch: '', hostId: 'local' }))
+    const host = mockHost({ results: {
+      'workspace.list': { workspaces, truncated: false },
+      'workspace.readContext': { workspaceId: 'B', displayName: 'B', branch: '', terminals: [] },
+      'workspace.open': { opened: true },
+      'editor.open': { opened: true }
+    } })
+    worker = await mountWorker(main, { host })
+    assert.equal(await worker.command('review.openPr', { url: `https://github.com/${ref.owner}/${ref.repo}/pull/${ref.number}` }), `Opened ${rel}`)
+    assert.deepEqual(host.callsOf('workspace.open'), [{ workspaceId: 'A' }])
+    assert.deepEqual(host.callsOf('editor.open'), [{ workspaceId: 'A', path: rel }])
+    assert.deepEqual(await readdir(b), [])
+    assert.equal(await readFile(join(a, rel), 'utf8'), sample)
+  } finally {
+    await worker?.deactivate()
+    await rm(root, { recursive: true, force: true })
+  }
+
+  const { orca, deps, calls } = fake()
+  const target = { id: 'A', name: 'A', path: '/other' }
+  Object.assign(orca, { log() {}, panels: { post() {} } })
+  const auto = await openCreatedPr(orca, {
+    ...deps, existingPr: async () => ({ ws: target, rel }),
+    openedElsewhere: () => assert.fail('background open should not announce a move')
+  }, event(), new Set(), async () => ref)
+  assert.equal(auto, rel)
+  assert.deepEqual(calls, [{ method: 'editor.open', params: { workspaceId: 'A', path: rel } }])
+})

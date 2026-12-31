@@ -58,7 +58,7 @@ export const AGAIN_NOTE = (folder: string, pr: string) =>
 const SKIP = new Set(['node_modules', '.git', 'dist', 'build', 'out', 'target', 'coverage', '.next'])
 /** Every review file under `root` (hidden folders but .orca, SKIP, and names with control characters left out).
  *  shortcut: stops after 20 000 entries per workspace; a review deeper in a huge tree is not found, raise it then. */
-async function reviewFiles(root: string, depth = 8, budget = { n: 20_000 }, found: string[] = []): Promise<string[]> {
+export async function reviewFiles(root: string, depth = 8, budget = { n: 20_000 }, found: string[] = []): Promise<string[]> {
   for (const e of await readdir(root, { withFileTypes: true }).catch(() => [])) {
     if (--budget.n < 0) break
     if (typable(e.name) !== e.name) continue // prompts name the file by its path

@@ -32,6 +32,8 @@ type Deps = {
   tabWs: (panel: string, tell?: boolean) => Promise<Workspace>
   tabPath?: (panel: string) => Promise<string>
   peekWorkspace?: (review?: string, tag?: string) => string | undefined
+  existingPr?: (ref: PrRef) => Promise<{ ws: Workspace; rel: string } | undefined>
+  openedElsewhere?: (ws: Workspace, rel: string) => void
   /** A PR was opened, whichever way. */
   opened?: (ref: PrRef) => void
 }
@@ -167,6 +169,28 @@ const refreshing = new Set<string>()
 /** Builds the PR's review file from GitHub (no checkout) in the workspace's .orca/reviews and opens it. `as`: pressed in the sidebar
  *  by that account; the review kept for it opens at once and GitHub is read behind it. */
 export async function openPullRequest(orca: OrcaWorkerApi, deps: Deps, ref: PrRef, workspacePath?: string, as?: { account: string; verify: () => Promise<void> }): Promise<string> {
+  if (!deps.existingPr) return buildAndOpenPr(orca, deps, ref, workspacePath, as)
+  const key = `${ref.owner.toLowerCase()}/${ref.repo.toLowerCase()}#${ref.number}`
+  const open = async () => {
+    const requested = await deps.resolveWorkspace(workspacePath)
+    const existing = await deps.existingPr!(ref)
+    await as?.verify()
+    if (!existing) return buildAndOpenPr(orca, deps, ref, requested.path, as)
+    const { ws, rel } = existing
+    await deps.openInEditor(ws, rel)
+    if (ws.id !== requested.id) deps.openedElsewhere?.(ws, rel)
+    deps.opened?.(ref)
+    orca.panels.post('gh.reopened', ref)
+    return rel
+  }
+  const result = (openingPr.get(key) ?? Promise.resolve()).then(open, open)
+  openingPr.set(key, result)
+  try { return await result } finally { if (openingPr.get(key) === result) openingPr.delete(key) }
+}
+
+const openingPr = new Map<string, Promise<string>>()
+
+async function buildAndOpenPr(orca: OrcaWorkerApi, deps: Deps, ref: PrRef, workspacePath?: string, as?: { account: string; verify: () => Promise<void> }): Promise<string> {
   const [ws, account] = workspacePath === undefined
     ? await deps.resolveWorkspace().then(async ws => [ws, await githubAccount(ghExec([ws.path]))] as const)
     : await Promise.all([deps.resolveWorkspace(workspacePath), githubAccount(ghExec([workspacePath]))])
@@ -301,7 +325,7 @@ export async function openCreatedPr(
   e: { workspaceId: string; kind: string; path: string; branch: string },
   seen: Set<string>,
   prOf = (cwd: string, branch: string): Promise<PrRef | undefined> => prOfHead(cwd, `refs/heads/${branch.replace(/^refs\/heads\//, '')}`, { open: true }).catch(unlessWhich),
-  open = (ref: PrRef, path: string) => openPullRequest(orca, { ...deps, openInEditor: openQuietly(orca) }, ref, path),
+  open = (ref: PrRef, path: string) => openPullRequest(orca, { ...deps, openedElsewhere: undefined, openInEditor: openQuietly(orca) }, ref, path),
   choose = async (which: string, path: string) => openPrForm(orca, openQuietly(orca), await deps.resolveWorkspace(path), which)
 ): Promise<string | undefined> {
   if (e.kind !== 'worktree' || !isSafeRef(e.branch) || seen.has(e.workspaceId)) return undefined
@@ -935,14 +959,14 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
   }
 
   // The launcher names where choices were offered; only the host's focused workspace can be their destination.
-  orca.panels.handle('gh.openPr', async ({ url, focused, picked, workspacePath }, { panel }) => {
+  orca.panels.handle('gh.openPr', async ({ url, focused, picked, workspacePath, newRound }, { panel }) => {
     const offeredIn = typeof workspacePath === 'string' ? workspacePath : undefined
     const ws = focused ? await deps.resolveWorkspace() : await deps.tabWs(panel.id)
     if (offeredIn && ws.path !== offeredIn) throw new Error(coded('handoff.reopen', { files: join(offeredIn, '.orca', 'reviews') }))
     const ref = await resolvePrInput(url, async () => ws.path)
     try {
       if (picked) await prOfHead(ws.path, undefined, { pick: ref })
-      return { file: await openPullRequest(orca, deps, ref, ws.path) }
+      return { file: await (newRound ? buildAndOpenPr : openPullRequest)(orca, deps, ref, ws.path) }
     } catch (e) {
       throw toError(e)
     }
@@ -1025,7 +1049,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
     const ref = { owner: github.owner, repo: github.repo, number: github.number }
     const to = { panel: panel.id }
     try {
-      return await openPrLocally(orca, ref, projectId, (step) => orca.panels.post('gh.localStep', { step }, to), (path) => openPullRequest(orca, deps, ref, path), autoOpened)
+      return await openPrLocally(orca, ref, projectId, (step) => orca.panels.post('gh.localStep', { step }, to), (path) => buildAndOpenPr(orca, deps, ref, path), autoOpened)
     } catch (e) {
       throw toError(e)
     }

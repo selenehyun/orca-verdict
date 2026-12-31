@@ -156,3 +156,8 @@ Register: ko 해요체; ja です/ます; zh neutral written Mandarin; es tú; f
 | en | Cursor features | `Cursor details` | | |
 | en | Used | `Followed` | `cursorSet.*` | |
 | en | Ignored | `Passed by` | `cursorSet.*` | |
+
+
+### Opening a review in another workspace
+
+Use the workspace’s display name in the notice. Workspace is 워크스페이스 in Korean.
