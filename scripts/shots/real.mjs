@@ -2193,10 +2193,15 @@ if (process.argv[5] === 'changed-behavior') {
         assert.equal(await ev(`document.querySelector('${row}')?.offsetHeight`), height, `the row entered once its line was off screen (${by})`)
         if (scenario === 'line-end-delete-end' && split) {
           await ev(`${scroller}.scrollTop = ${scroller}.scrollHeight`)
-          await sleep(250)
-          await ev(`${scroller}.scrollTop += __lineTop('original', 7) - ${scroller}.getBoundingClientRect().top - 100`)
-          await wait(visible(row))
-          assert.equal(await ev(`__lineTop('original', 8) - document.querySelector('${row}').getBoundingClientRect().top`), height, 'back from the end, the row is right under its line')
+          // The return offset uses Monaco's scroll position, so first let it draw the last deleted line.
+          await wait("[...__codeTops().keys()].some(text => text.replaceAll('\\u00a0', ' ').trimEnd().endsWith('count += 59'))")
+          // Monaco places its zones as the next frame is drawn: read what that first frame shows, as no later one may be the first right one.
+          assert.equal(await ev(`(async () => {
+            const { port1, port2 } = new MessageChannel()
+            ${scroller}.scrollTop += __lineTop('original', 7) - ${scroller}.getBoundingClientRect().top - 100
+            await new Promise((done) => { port1.onmessage = done; requestAnimationFrame(() => port2.postMessage(0)) })
+            return ${visible(row)} && __lineTop('original', 8) - document.querySelector('${row}').getBoundingClientRect().top
+          })()`), height, 'back from the end, the row is right under its line')
         }
         await ev('window.__behaviorSetting(false)')
         await wait(`!(${present})`)
