@@ -23,6 +23,7 @@ const endNow = (x: Early) => { if (ends.delete(x)) x.end() }
 /** Still where it was last painted: a pause alone waits for the next frame, and goes on to there. */
 function hold(a: Animation) {
   const at = a.currentTime
+  if (at === null) return // cancelled, as a row that keeps its place
   a.pause()
   a.currentTime = at
 }
