@@ -21,9 +21,13 @@ body .body { grid-template-columns: var(--panel-w, 340px) minmax(0, 1fr); }
 /* A narrow editor keeps most of its width for the diff: the list gets at most 30% of it, never under 240px,
    until the person drags the handle in this tab. */
 @media (max-width: 1100px) { body:not(.list-sized, .list-collapsed) .body { grid-template-columns: min(var(--panel-w, 340px), max(240px, 30vw)) minmax(0, 1fr); } }
-/* As wide as in the open list: it is not laid out again, and its place counts the REVIEW.md box's height, also while the list is folded. */
-body.list-collapsed .panel { visibility: hidden; width: var(--panel-w, 340px); }
-@media (max-width: 1100px) { body.list-collapsed:not(.list-sized) .panel { width: min(var(--panel-w, 340px), max(240px, 30vw)); } }
+body.list-collapsed .panel { visibility: hidden; }
+/* As wide as in the open list (less its edge): the list's place counts the box's height, also while the list is folded. */
+body.list-collapsed .invite { width: calc(var(--panel-w, 340px) - 1px); }
+@media (max-width: 1100px) { body.list-collapsed:not(.list-sized) .invite { width: calc(min(var(--panel-w, 340px), max(240px, 30vw)) - 1px); } }
+/* Where it slides (not in a tiny window), all of it: it is not laid out again. */
+@media (min-width: 521px) { body.list-collapsed .panel { width: var(--panel-w, 340px); } }
+@media (min-width: 521px) and (max-width: 1100px) { body.list-collapsed:not(.list-sized) .panel { width: min(var(--panel-w, 340px), max(240px, 30vw)); } }
 .panel { position: relative; display: flex; flex-direction: column; min-height: 0; min-width: 0; background: var(--orca-card); color: var(--orca-card-foreground); box-shadow: 1px 0 0 var(--orca-border); }
 .panel kbd { height: 16px; min-width: 16px; font-size: 10px; }
 
