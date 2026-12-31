@@ -31,8 +31,9 @@ const early = (e: Event) => {
     else for (const a of (x.held = true, x.moves())) a.pause()
   }
 }
-/** Let go elsewhere, no click comes. */
-const released = () => setTimeout(() => { for (const x of [...ends]) if (x.held) endNow(x) })
+const letGo = () => { for (const x of [...ends]) if (x.held) endNow(x) }
+/** The click comes first, if one does. */
+const released = () => setTimeout(letGo)
 let listens = false
 /** `end` is called when a press, a key, a scroll, another window size, a hidden page or a change of reduced motion comes before the motion is over, save for
  *  what `goesOn` says. A press on a control holds `moves` still, and `end` comes with its click. The contract: `end` is called once at most, and what this
@@ -42,6 +43,9 @@ export function endsEarly(end: () => void, goesOn: (e: Event) => boolean = () =>
     listens = true
     for (const type of ['pointerdown', 'click', 'keydown', 'scroll', 'resize', 'visibilitychange']) addEventListener(type, early, { capture: true, passive: true })
     for (const type of ['pointerup', 'pointercancel', 'contextmenu']) addEventListener(type, released, true)
+    // Another window took the release: no click comes. `blur` only of the window, as a press takes the focus from what had it.
+    addEventListener('blur', letGo)
+    addEventListener('pointermove', (e) => { if (!e.buttons) letGo() }, { capture: true, passive: true })
     matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', early)
   }
   const x: Early = { end, goesOn, moves }
