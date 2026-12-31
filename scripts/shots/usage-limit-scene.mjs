@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
+import { setTimeout as delay } from 'node:timers/promises'
 import { join } from 'node:path'
 
 const limit = "You've hit your 5-hour limit · resets 3:10pm (Asia/Seoul)"
@@ -66,7 +67,8 @@ else {
         fs.appendFileSync(__filename + '.cancelled', 'cancelled\\n')
         process.exit(0)
       })
-      setTimeout(() => send({ type: 'turn.completed' }), 4000)
+      // The superseded turn stays outstanding until it receives cancellation.
+      setInterval(() => {}, 1000)
       fs.appendFileSync(__filename + '.cancelled', 'ready\\n')
       return
     }
@@ -135,6 +137,7 @@ export async function scene({ ev, cdp, at, drag, key, sleep, path, fixture, requ
     if (wait) assert.ok(await until(() => ev(`!!${meaning}`)), 'A selection must reach its final state')
   }
   const retry = `${bubble}?.querySelector('.ac-selection-actions button:last-child')`
+  assert.ok(await until(() => ev("!!document.querySelector('.diff .editor.modified .view-line')")), 'The review is drawn before the first Escape')
   await select('retries?: number', 'retries')
   assert.match(fixture.limited(), /^selection/, 'Claude hits the quota during this selection, after warm-up')
   if (process.env.LIMIT_BEFORE) {
@@ -203,6 +206,8 @@ export async function scene({ ev, cdp, at, drag, key, sleep, path, fixture, requ
   assert.ok(await until(() => fixture.slow().includes('ready')), 'The superseded turn reached the fake CLI')
   fixture.codexMode('ok')
   await select('export type RetryOptions', 'export')
+  // The fake CLI writes the signal receipt on the host clock, not the page clock.
+  for (let i = 0; i < 120 && !fixture.slow().includes('cancelled'); i++) await delay(50)
   assert.ok(fixture.slow().includes('cancelled'), 'The next drag cancels the previous Codex process')
   assert.equal(fixture.turns(), turns + 2)
   assert.equal(await ev(`${meaning}.textContent`), answer)

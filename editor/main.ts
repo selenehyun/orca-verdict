@@ -41,7 +41,7 @@ import { clearBehaviorRows, refreshBehaviorWidgets, updateBehaviorPositions, app
 import { type FormKind, KINDS } from '../src/form-spans'
 import { foldAgain, hiddenLines, hiddenMoves, openForm, shownFile, standIns } from './forms'
 import { addLive, askLive, cachedFileText, fixPending, focusCurrent, costKey, keepRemovedAgentQuestions, hasStop, layoutWalk, leaveReview, leaveWalk, delta, pendingAgentRequests, questionOf, dropFailedChecks, gh, listenExplain, live, type Live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, stopKey, stopNow, trailFile, walk, openAnswerWalk, readCitation, walkAtShownStop, walkFinding, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
-import { drawRest, drawSeen, redrawFile, undrawn } from './diff'
+import { drawRest, drawSeen, redrawFile, scrollForOpened, undrawn } from './diff'
 import { gapsOf } from '../src/gaps'
 import { ofEdge, showGaps } from './gaps'
 import { fileViews, previewReview, showFileCode } from './preview'
@@ -53,7 +53,7 @@ import { definitionGuideRect, definitionGuideSpot, requestDefinitionGuide, hideT
 import { appearDialog } from './appear'
 import { wireTips } from './tip'
 import { orcaCss } from '../vendor/orca-ui/orca-ui.js'
-import { clearBar, showBar } from './bar'
+import { clearBar, clearWorkspaceToasts, dismissToast, showBar, showWorkspaceToast, toast, workspaceToastSlot } from './bar'
 import { drawLayers, drawSlot } from './review-root'
 import { mountReviewSlots, Own } from './ui'
 import { clearHeader, showHeader } from './header'
@@ -246,7 +246,7 @@ export function setView(next: ViewState) {
 /** `say`: by its key, with the menu that shows it closed. */
 export function toggleLayout(say = false) {
   const next = toggleAll(viewState())
-  if (say) flash(`${t('aria.changes')}: ${t(`diff.${next.mode}`)}`, 3000, false) // a walkthrough or one-sided files look the same in both
+  if (say) toast(`${t('aria.changes')}: ${t(`diff.${next.mode}`)}`) // a walkthrough or one-sided files look the same in both
   setView(next)
 }
 
@@ -265,6 +265,7 @@ export let currentId: string | undefined
 export let currentLine: { file: string; line: number } | undefined
 export let selected = new Set<string>()
 let undoStack: Undo[] = []
+const undoToasts = new WeakMap<Undo, number>()
 export let mode: Mode = { kind: 'none' }
 export let draft = ''
 export let expanded = new Set<string>()
@@ -498,7 +499,7 @@ function markPlace(el: Element) {
 }
 export function toggleFocus(say = false) {
   focusMode = !focusMode
-  if (say) flash(t(focusMode ? 'focus.on' : 'focus.off'), 3000, false)
+  if (say) toast(t(focusMode ? 'focus.on' : 'focus.off'))
   void store(FOCUS_KEY, focusMode).catch((e: unknown) => console.warn('focus mode not saved', e))
   render()
   scrollToCurrent()
@@ -777,7 +778,7 @@ export function backToFinding(again: (f: Finding) => boolean, only = false): boo
   if (!f || walk?.id === f.id || (nowBox() === cardBox(f.id) && (!returned || cardOnScreen(f))) || (only && !again(f))) return false
   leaveWalk()
   focusFinding(f.id)
-  flash(t('toast.backToFinding', { again: String(again(f)) }), 4000)
+  toast(t('toast.backToFinding', { again: String(again(f)) }))
   return true
 }
 /** A file is shown that has nothing undecided (showFile): no finding is current, so no key decides or undoes one out of sight. */
@@ -805,20 +806,39 @@ export function closeBehavior() {
   const { path, side } = pickedBehavior
   const id = behaviorId(pickedBehavior)
   const active = document.activeElement
-  const returnFocus = !lastOn?.pointer && active?.closest('.changed-behavior-box, .changed-behavior-inline, .behavior-under')
   const inline = document.querySelector(`.changed-behavior-inline[data-anchor="${CSS.escape(id)}"]`)
-  const inlineShown = inline?.checkVisibility({ visibilityProperty: true }) && !!inline.getBoundingClientRect().width
+  const name = inline?.getBoundingClientRect(), view = diffEl.getBoundingClientRect(), s = sections.get(path)
+  const inlineShown = inline?.checkVisibility({ visibilityProperty: true }) && !!name!.width
+  const onScreen = inlineShown && name!.top >= view.top + (s?.head.offsetHeight ?? 0) && name!.bottom <= view.bottom
+  const back = !onScreen && openedFrom !== undefined
+  // Monaco takes a name of a deleted line away as the page leaves it, and its focus goes to the body.
+  const returnFocus = !lastOn?.pointer && (active?.closest('.behavior-lines, .changed-behavior-inline, .behavior-under') || back && active === document.body)
   pickedBehavior = undefined
   render()
+  if (back) {
+    diffEl.scrollTo({ top: openedFrom, behavior: 'instant' })
+    if (s) syncScroll(s)
+  }
   if (returnFocus) {
     const count = `behavior-count:${path}`
-    // A deferred row is gone while its note is open, and Monaco redraws Unified deletion widgets separately.
-    if (!inlineShown || side === 'old' && !sections.get(path)?.split) focusAnchor(count, `under:${id}`)
+    // Monaco draws the deleted lines it goes back to some frames later, and can draw a name again that has the focus.
+    const give = (tries: number) => {
+      const now = document.activeElement
+      if (now === document.body) focusAnchor(...(tries ? [id, `under:${id}`] : [count]))
+      else if (!now?.matches('.changed-behavior-inline, .behavior-under')) return // the person went on
+      if (tries) requestAnimationFrame(() => requestAnimationFrame(() => give(tries - 1)))
+    }
+    if (back) return give(15), true
+    // A deferred row is gone while its note is open. Behind a deleted run the name can be far above the note.
+    if (!inlineShown || side === 'old' && !s?.split && !onScreen) focusAnchor(count, `under:${id}`)
     else focusAnchor(id, `under:${id}`, count)
   }
   return true
 }
-export function focusBehavior(place: Behavior, toggle = true) {
+/** Where the page was when a name on the line opened what was out of view: closing goes back there. */
+let openedFrom: number | undefined
+/** `inPlace`: from its name on the line, so the code stays where it is read, unless what opens is out of view. */
+export function focusBehavior(place: Behavior, toggle = true, inPlace = false) {
   if (!review) return
   if (sameBehavior(pickedBehavior, place) && !sections.get(place.path)?.host.hidden) {
     if (toggle) closeBehavior()
@@ -826,7 +846,18 @@ export function focusBehavior(place: Behavior, toggle = true) {
   }
   showFile(place.path, true, place)
   announce(place.text, 'finding')
-  revealTarget({ kind: 'lines', path: place.path, side: place.side, line: place.line, endLine: place.line })
+  openedFrom = undefined
+  const opened = () => document.querySelector(`[data-now="${CSS.escape(behaviorId(place))}"]`)
+  if (!inPlace) return revealTarget({ kind: 'lines', path: place.path, side: place.side, line: place.line, endLine: place.line }, false, false, false, opened)
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    const s = sections.get(place.path), el = opened()
+    if (!s || !el) return
+    const from = diffEl.scrollTop, to = scrollForOpened(s, el, from)
+    if (to === from) return
+    openedFrom = from
+    cancelFarTravel()
+    diffEl.scrollTo({ top: to, behavior: 'instant' })
+  }))
 }
 export function focusFileBehavior(path: string) {
   const places = changedPlaces().filter((p) => p.path === path)
@@ -888,8 +919,14 @@ export function showFile(path: string, header = false, place?: Behavior, far = t
 function decide(action: Action, said: string | (() => string)): boolean {
   const rows = panel.after(currentId)
   const before = review ? undecided() : 0
+  const prior = undoStack.at(-1)
   if (!act(action)) return false
-  flash(said, 2000, false)
+  const decision = undoStack.at(-1)
+  if (decision && decision !== prior) undoToasts.set(decision, toast(said, {
+    available: () => undoStack.at(-1) === decision,
+    run: () => undo(decision)
+  }))
+  else toast(said)
   if (action.type === 'dismiss') (discardBox(mode), mode = { kind: 'none' }) // its note went with it
   putAside()
   justDecided = currentId
@@ -946,10 +983,10 @@ function cardOnScreen(f: Finding) {
   return Math.max(top, viewport.top, clip.top, headerBottom, 0) < Math.min(bottom, viewport.bottom, clip.bottom, innerHeight)
     && Math.max(left, viewport.left, clip.left, 0) < Math.min(right, viewport.right, clip.right, innerWidth)
 }
-export function undo() {
+export function undo(decision?: Undo) {
   if (!review || !drawn) return
   const last = undoStack.at(-1)
-  if (!last || notKept()) return
+  if (!last || (decision && decision !== last) || notKept()) return
   // Open a hidden finding before undoing its decision.
   const ids = last.type === 'restore' ? last.entries.map((x) => x.id) : [last.id]
   const findings = ids.flatMap((id) => review!.findings.filter((f) => f.id === id))
@@ -958,23 +995,30 @@ export function undo() {
     if (f.id === justDecided && (!currentId || fileFolded(review!, f.file))) return true // just closed by its decision (closeLast, or its file was open for the fix only)
     return cardOnScreen(f)
   }
-  const shown = new Set(findings.filter(visible).map((f) => f.id))
-  if (findings.length && ((!currentId && !justDecided) || !shown.size)) {
+  const shown = new Set(findings.filter((f) => decision || visible(f)).map((f) => f.id))
+  if (!decision && findings.length && ((!currentId && !justDecided) || !shown.size)) {
     const f = findings[0]
     focusFinding(f.id, false)
     return scrollToCard(f.id)
   }
-  undoStack.pop()
   const hidden = last.type === 'restore' ? last.entries.filter((e) => findings.some((f) => f.id === e.id) && !shown.has(e.id)) : []
-  if (hidden.length) undoStack.push({ type: 'restore', entries: hidden })
   const action = last.type === 'restore' ? { ...last, entries: last.entries.filter((e) => shown.has(e.id)) } : last
+  if (last.type === 'restore' && hidden.length) last.entries = hidden
+  else {
+    undoStack.pop()
+    const notice = undoToasts.get(last)
+    if (notice !== undefined) dismissToast(notice)
+  }
   const { review: next } = reduce(review, { ...action, at: now() })
   // Decided again in another tab, or answered by the agent since: that stays.
-  if (next === review) return flash(t('toast.undoStale'), 4000)
+  if (next === review) return toast(t('toast.undoStale'))
   const undone = next.findings.filter((f) => !review!.findings.includes(f)).map((f) => f.id)
   setReview(next)
-  if (walk ? !undone.includes(walk.id) : !current() || fileFolded(review!, current()!.file)) focusFinding(undone[0]) // what was undone is shown, not another finding's walkthrough
-  flash(t('toast.undone'), 2000)
+  if (decision) {
+    leaveWalk()
+    focusFinding(ids.find((id) => undone.includes(id)))
+  } else if (walk ? !undone.includes(walk.id) : !current() || fileFolded(review!, current()!.file)) focusFinding(undone[0]) // what was undone is shown, not another finding's walkthrough
+  toast(t('toast.undone'))
 }
 const undecided = () => {
   const p = progress(review!)
@@ -1155,6 +1199,7 @@ function followReview(was: Review, now: Review) {
   onFile = false
   selected = new Set()
   undoStack = []
+  clearWorkspaceToasts()
   if (restore) endRestore()
   cancelAnswerJump()
   shownAt = undefined
@@ -1650,7 +1695,7 @@ export const canOfferDefinitionGuide = (rect?: DOMRect) => guide.canOfferDefinit
 export const offerFeatureGuide = (id: FeatureGuide, rect: () => DOMRect | undefined) => guide.offer(id, rect)
 export const usedFeatureGuide = (id: FeatureGuide) => guide.used(id)
 const guideSlot = h('div', { class: 'feature-guide-slot' })
-mountReviewSlots([slots.top, orderSlot, slots.hint], [slots.list, diffEl, walkEl], [slots.bar, guideSlot, slots.overlay])
+mountReviewSlots([slots.top, orderSlot, slots.hint], [slots.list, diffEl, walkEl], [workspaceToastSlot, slots.bar, guideSlot, slots.overlay])
 const guide = mountGuide(guideSlot, {
   diff: diffEl,
   file: listFile,
@@ -2230,6 +2275,7 @@ export const hub = mountGithub({
   viewedRefused,
   afterText: (draw) => { if (!waitsForText(() => { draw(); render() })) draw() },
   flash: (text) => flash(text, 4000),
+  toast,
   replace: (next, changed, previouslyViewed) => {
     // The view state follows the new file list (its key hashes the paths); a changed file is not seen any more.
     const nextPaths = new Set(next.files.map(({ path }) => path))
@@ -2335,7 +2381,8 @@ export const skills = mountSkills({
   render: () => render(),
   // What X picked may not be in the list any more: A never decides a finding the person cannot see.
   filtered: () => ((selected = new Set()), render()),
-  flash: (text) => flash(text, 4000)
+  flash: (text) => flash(text, 4000),
+  toast
 })
 
 /** Handoff error codes that only mean "open the review's workspace and press again". */
@@ -2632,7 +2679,7 @@ let byPointer = false
 addEventListener('pointerdown', () => void (byPointer = true), true)
 addEventListener('keydown', () => void (byPointer = false), true)
 const DIALOGS = ['[aria-modal="true"]', '.summary', '[role="dialog"]', '[role="menu"]', '.comment-delete']
-const LAYERS = [...DIALOGS, '.ask-more', '.compose', '.gh-edit', '.gh-ask', '.changed-behavior-box', '.card-foot[role="group"]', '.walk']
+const LAYERS = [...DIALOGS, '.ask-more', '.compose', '.gh-edit', '.gh-ask', '.behavior-lines', '.card-foot[role="group"]', '.walk']
 const labelOf = (el: Element) => el.getAttribute('aria-label') ?? (el.textContent || el.closest('label')?.textContent)
 const keptName = (el: HTMLElement) =>
   el.id ? `[id="${CSS.escape(el.id)}"]` : (['anchor', 'question', 'key', 'box', 'change'] as const).filter((k) => el.dataset[k]).map((k) => `[data-${k}="${CSS.escape(el.dataset[k]!)}"]`)[0]
@@ -2944,21 +2991,10 @@ const BIND_MAX_MS = 60_000
 /** This frame and its binds so far: the worker tells a late bind from the newest by them (a reloaded frame is another one). */
 const frame = newId()
 let binds = 0
-export let openedElsewhere: { file: string; workspace: string; expires: number } | undefined
-let movedTimer: ReturnType<typeof setTimeout> | undefined
-function showOpenedElsewhere(note: NonNullable<typeof openedElsewhere>) {
-  if (note.file !== boundFile || note.expires <= Date.now()) return false
-  clearTimeout(movedTimer)
-  openedElsewhere = note
-  movedTimer = setTimeout(() => {
-    openedElsewhere = undefined
-    render()
-  }, note.expires - Date.now())
-  return true
+function showOpenedElsewhere(note: { file: string; workspace: string; expires: number }) {
+  if (note.file === boundFile && note.expires > Date.now()) showWorkspaceToast(note)
 }
-onFrame('gh.openedElsewhere', (note) => {
-  if (showOpenedElsewhere(note)) render()
-})
+onFrame('gh.openedElsewhere', showOpenedElsewhere)
 type Bound = { openedElsewhere?: { workspace: string; expires: number }; workspacePath?: string; gen?: string; file?: string; diskTag?: string; draftReview?: Review } | { refused: string; choices?: Candidate[] }
 function bindHome(r: Review, again = false): Promise<void> {
   if (binding) return (rebindAfter ||= again), binding
@@ -2991,6 +3027,7 @@ function bindEnded(x: Bound, pick: string | undefined) {
     if (x.gen) waits.seen(x.gen)
     home = x.workspacePath
     boundGen = x.gen
+    if (x.file && x.file !== boundFile) clearWorkspaceToasts()
     boundFile = x.file ?? boundFile
     if (x.openedElsewhere && x.file) showOpenedElsewhere({ file: x.file, ...x.openedElsewhere })
     if (x.diskTag) bindingDisk = syncDisk(x.diskTag)
@@ -3848,7 +3885,8 @@ function revealDiffZone(path: string, target: () => HTMLElement | null, height: 
   }
   requestAnimationFrame(reveal)
 }
-function revealTarget(ref: AnchorRef, mark = false, row = false, far = false) {
+/** `opened`: what opens with the line. It is on screen too, behind a deleted run also where the line then is not. */
+function revealTarget(ref: AnchorRef, mark = false, row = false, far = false, opened?: () => Element | null) {
   if (restore?.waiting) endRestore()
   if (ref.kind === 'element') {
     const el = document.querySelector(`[data-anchor="${CSS.escape(ref.id)}"]`)
@@ -3883,8 +3921,21 @@ function revealTarget(ref: AnchorRef, mark = false, row = false, far = false) {
     if (!s.editor || s.host.hidden) return scrollFile(ref.path, false)
     const at = lineAt(ref, row)
     if (!at) return
-    scrollDiffTo(s, at.top(), scrollBehavior())
+    const show = () => {
+      const top = scrollFor(s, at.top()), el = opened?.()
+      diffEl.scrollTo({ top: el ? scrollForOpened(s, el, top) : top, behavior: scrollBehavior() })
+    }
+    show()
     if (mark) markLine(at.ed, at.m)
+    if (!opened || s.diffed && !s.stale) return
+    // Until Monaco has the diff there is no deleted run, and the room it takes is not known.
+    const jump = answerJump, deadline = performance.now() + DIFF_ZONE_WAIT
+    const wait = () => {
+      if (jump !== answerJump || performance.now() > deadline) return
+      if (s.diffed && !s.stale) requestAnimationFrame(show)
+      else requestAnimationFrame(wait)
+    }
+    wait()
   }))
 }
 const writing = () => (mode.kind !== 'none' && mode.kind !== 'finish') || !!document.activeElement?.matches('textarea:not(.inputarea), input[type="text"]')
@@ -3967,7 +4018,7 @@ cursor = mountCursor({
     const line = sel.endLine
     hub.compose(sel.path, { side, line, ...(line === sel.line ? {} : { startLine: sel.line, startSide: side }) }, undefined, quote, 'ask', false, sel)
   },
-  flash: (text) => flash(text, 3000),
+  toast,
   codeViews,
   viewport: () => (walk ? walkHost : diffEl)
 })

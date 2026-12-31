@@ -184,10 +184,10 @@ function splitStep(changes: LineChange[], n: number, from: 'old' | 'new', width:
 /** Split: each card lies over both columns, so its other side keeps room for it too: a twin on the card's row, as tall as the card.
  *  Where a line of one side wraps to more rows or has a card in its own column, the shorter side gets the difference on top: in the twin, or as `pad` above the card. In the same zone: Monaco pairs the zones under a shared line one by one.
  *  No twin (0 px) where the other side has only filler: Monaco makes that taller for the card, and would count a twin on another row once more.
- *  `tall`: how high a line of a side is, with the card in its column. */
+ *  `tall`: how high a line of a side is, with the card in its column. `first`: before the other cards of its row. */
 export function splitTwins(
   changes: LineChange[],
-  cards: { side: 'old' | 'new'; line: number; px: number }[],
+  cards: { side: 'old' | 'new'; line: number; px: number; first?: boolean }[],
   tall: (side: 'old' | 'new', line: number) => number,
   width: (line: number) => number = () => Infinity
 ): { line?: number; px: number; pad: number }[] {
@@ -195,7 +195,7 @@ export function splitTwins(
   const all = cards.map((card, i) => {
     const step = splitStep(changes, card.line, card.side, width)
     return { ...card, ...step, i, row: card.line - step.at[card.side] }
-  }).sort((a, b) => a.at.old + a.at.new - b.at.old - b.at.new || a.row - b.row || Number(a.side === 'old') - Number(b.side === 'old'))
+  }).sort((a, b) => a.at.old + a.at.new - b.at.old - b.at.new || a.row - b.row || Number(!!b.first) - Number(!!a.first) || Number(a.side === 'old') - Number(b.side === 'old'))
   /** The first line of each side below the last twin of this step: down to there both sides are level. */
   let below: Pair = { old: 0, new: 0 }
   const height = (side: 'old' | 'new', to: number) => {
