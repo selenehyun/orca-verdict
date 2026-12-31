@@ -169,7 +169,13 @@
 7@ GH=remote HOME_WS=1 DIRECTOR=off node scripts/shots/real.mjs quiet sandbox-pr1 unified refresh-pinned small
 7@ GH=remote HOME_WS=1 DIRECTOR=off node scripts/shots/real.mjs quiet sandbox-pr1 unified refresh-pinned large
 6 GH=checkout HOME_WS=1 node scripts/shots/real.mjs off sandbox-pr1 unified file-heads
+30 GH=remote LOCAL=fold-slide node scripts/shots/real.mjs off thread-scroll unified fold-slide
+30 GH=remote LOCAL=fold-slide THEME=light node scripts/shots/real.mjs off thread-scroll split fold-slide
 8 GH=remote node scripts/shots/real.mjs off markdown-preview unified markdown-preview
+5 GH=remote node scripts/shots/real.mjs off markdown-preview unified markdown-preview motion
+7 GH=remote node scripts/shots/real.mjs off markdown-preview unified markdown-preview wait-motion-focus
+7 GH=remote node scripts/shots/real.mjs off markdown-preview unified markdown-preview wait-motion-place
+7 GH=remote node scripts/shots/real.mjs off markdown-preview unified markdown-preview wait-motion-status
 4 GH=remote PERSIST=1 FORMS='{"hideForms":true}' node scripts/shots/real.mjs off markdown-preview unified markdown-preview counts
 15 GH=remote REC=html-preview.rec.json node scripts/shots/real.mjs off html-preview unified html-preview
 12 GH=remote REC=html-preview.rec.json THEME=light W=320 node scripts/shots/real.mjs off html-preview unified html-preview
@@ -361,6 +367,8 @@
 12 GH=remote LOCAL=steady node scripts/shots/real.mjs off thread-scroll unified gh submit-unsent
 9 GH=remote THEME=light LOC=en node scripts/shots/real.mjs off sandbox-pr1 unified gh comment-times
 9 GH=remote HOME_WS=1 PREFIX=remote- node scripts/shots/real.mjs off sandbox-pr1 unified gh resolved-thread
+5 W=1200 node scripts/shots/real.mjs off sample split card-motion finding
+5 GH=remote W=1200 node scripts/shots/real.mjs off markdown-preview split card-motion thread
 10 GH=checkout HOME_WS=1 PREFIX=checkout- node scripts/shots/real.mjs off sandbox-pr1 unified gh resolved-thread
 8 GH=remote LOCAL=line node scripts/shots/real.mjs off thread-scroll unified gh thread-scroll
 8 GH=remote LOCAL=folded node scripts/shots/real.mjs off thread-scroll unified gh thread-scroll

@@ -9,12 +9,13 @@ import { behaviorId, markBehaviors, btn, composerReturns, failNote, focusAnchor,
 import { anchorLine, type DiffSide, dragLines, type LineAnchor, oldAnchor, rangeAnchor, showsAnchor } from '../src/gh-model'
 import { type Action, ariaKey, keyOf, keyStamp, locale, mac, t, withKey } from '../src/i18n'
 import { quoteOf, selectionBase, selectionChanged, selectionHead } from '../src/cursor/interact'
-import { allDrawn, cancelAnswerJump, endRestore, keepDiffPosition, foldFile, openFileSection, visibilityChanged, leaveReadingPlace, readingPlace, keepReadingScroll, render, foldForms, formKindsOff, hideForms, changedPlaces, fileSizes, focusBehavior, pickedBehavior, autoOpen, beforePress, cancelFarTravel, counts, cursor, explanationMarks, current, currentId, currentLine, diffEl, endedHold, farTravelActive, diffLoad, loadDiff, expanded, flash, focusFinding, focusMode, foldKept, holdDiff, holdZone, hub, isSplit, jumping, prefersSplit, lvl, mode, openInOrca, openSelectionAnswer, openTexts, putBack, readingOrder, rememberFileView, restore, review, setCurrentLine, settleUntil, sevVar, showing, splitRoom, typography } from './main'
+import { allDrawn, cancelAnswerJump, endRestore, keepDiffPosition, foldFile, openFileSection, visibilityChanged, leaveReadingPlace, readingPlace, keepRead, keepReadingScroll, render, foldForms, formKindsOff, hideForms, changedPlaces, fileSizes, focusBehavior, pickedBehavior, autoOpen, beforePress, cancelFarTravel, counts, cursor, explanationMarks, current, currentId, currentLine, diffEl, endedHold, farTravelActive, diffLoad, loadDiff, expanded, flash, focusFinding, focusMode, foldKept, holdDiff, holdZone, hub, isSplit, jumping, prefersSplit, lvl, mode, openInOrca, openSelectionAnswer, openTexts, putBack, readingOrder, rememberFileView, restore, review, setCurrentLine, settleUntil, sevVar, showing, splitRoom, typography } from './main'
 import { checksOf, delta, diffText, live, pendingAgentRequests, scrollToCurrent, walk } from './walk'
 import { deferFindingCardRedraw, earlierOpen, openSuggestions } from './cards'
 import { findingCard } from './finding-card'
 import { drawHead, noLines, underHead, type FileView } from './file-head'
 import { FileFoldToggle } from './file-fold'
+import { coverFade } from './appear'
 import { type PreviewBatch, fileViews, hasPreview, mountPreview, previewReview, previewsFile, removePreview } from './preview'
 import { forgetForms, formLook, hiddenIn, holdForms, keptForm, onlyForm, openNew, openRows, rowsIn, shownFile, showForms, spacesSeen, standIns } from './forms'
 import { gapDragActive, type GapRows, gapSig, type Look, lookOf, openedFile, openedLines, refitGapDrag, showGaps } from './gaps'
@@ -403,13 +404,34 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string, fi
     const cards = () => [...findings.map(findingCard), ...r.notes.filter((n) => n.file === file.path).map(noteCard)]
     const note = away ? t('section.outside') : file.note && file.note !== 'rebuilt' && file.note !== 'emptied' && !file.hunks?.length ? t(`file.note.${file.note}`) : undefined
     const showPreview = !collapsed && preview
-    s.track.hidden = s.host.hidden = collapsed || showPreview || !file.hunks || !!note
-    if (s.host.hidden) for (const { widget } of s.marks ?? []) widget.getDomNode().querySelector<HTMLElement>(':popover-open')?.hidePopover()
-    if (showPreview) s.preview = mountPreview(s.preview, s.track, r, file, previewBatch)
+    const hideCode = () => {
+      s.track.hidden = s.host.hidden = true
+      for (const { widget } of s.marks ?? []) widget.getDomNode().querySelector<HTMLElement>(':popover-open')?.hidePopover()
+    }
+    const canKeepCode = showPreview && s.editor && !s.track.hidden && !note
+    if (showPreview) s.preview = mountPreview(s.preview, s.track, r, file, previewBatch, canKeepCode ? (preview, show) => {
+      const title = s.head.getBoundingClientRect()
+      const view = diffEl.getBoundingClientRect()
+      const visible = title.bottom > view.top && title.top < view.bottom
+      const inBody = s.section.getBoundingClientRect().top < title.top
+      const active = document.activeElement
+      if (active && s.track.contains(active)) s.head.querySelector<HTMLElement>('.file-view [aria-checked="true"]')?.focus({ preventScroll: true })
+      const fade = coverFade(s.host, preview)
+      const swap = () => { hideCode(); show() }
+      if (visible) keepReadingScroll(() => {
+        swap()
+        diffEl.scrollTop += (inBody ? s.section : s.head).getBoundingClientRect().top - title.top
+      })
+      else keepRead(swap)
+      fade?.()
+    } : undefined)
     else if (s.preview) {
       removePreview(s.preview)
       s.preview = undefined
     }
+    const showCode = !collapsed && (!showPreview || s.preview?.holding) && file.hunks && !note
+    if (showCode) s.track.hidden = s.host.hidden = false
+    else hideCode()
     const pictures = !collapsed && !away && screensShown(r, file.path)
     around.push(() => {
       s.drawHead!()
@@ -423,7 +445,7 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string, fi
         dropCardZones(s)
         s.sig = undefined
       }
-      if (!collapsed && !showPreview && file.hunks && !note) {
+      if (showCode) {
         if (first && !s.editor) {
           undrawn.add(file.path)
           s.tall = first[r.files.indexOf(file)]
@@ -487,6 +509,7 @@ let previewBatch: PreviewBatch | undefined
 const switchFileView = (path: string, view: FileView, all?: boolean) => keepReadingScroll(() => {
   const s = sections.get(path)
   if (!s) return
+  const keptCode = view === 'code' && s.preview?.holding
   const top = s.head.getBoundingClientRect().top
   const inBody = s.section.getBoundingClientRect().top < top
   rememberFileView(view)
@@ -505,12 +528,13 @@ const switchFileView = (path: string, view: FileView, all?: boolean) => keepRead
   if (all) {
     if (view === 'preview') previewBatch = { first: path, tail: Promise.resolve() }
     try { render() } finally { previewBatch = undefined }
-    keepDiffPosition(() => s.section.isConnected ? inBody ? s.section : s.head : undefined, top, () =>
+    if (!inBody || (!keptCode && !s.preview?.holding)) keepDiffPosition(() => s.section.isConnected ? inBody ? s.section : s.head : undefined, top, () =>
       s.section.isConnected && [...sections.values()].some((file) => file.preview?.pending &&
         !!(s.section.compareDocumentPosition(file.section) & Node.DOCUMENT_POSITION_PRECEDING)))
     return
   }
   render()
+  if (keptCode || s.preview?.holding) return
   const newTop = (inBody ? s.section : s.head).getBoundingClientRect().top
   if (newTop !== top) diffEl.scrollTop += newTop - top
 })

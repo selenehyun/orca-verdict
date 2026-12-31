@@ -1,3 +1,5 @@
+import type { Section } from './diff'
+
 const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches
 const play = (el: HTMLElement, from: Keyframe, duration: number) => {
   if (!still()) el.animate([from, {}], { duration, easing: 'ease' })
@@ -15,19 +17,36 @@ export function appearDialog(overlay: HTMLElement, content = overlay.firstElemen
 // a place, and gets where it comes from (`setKeyframes`: no layout) once the places are there: each helper is called before the draw, what it returns right
 // after, and what that returns at the end.
 
-const ends = new Map<() => void, (e: Event) => boolean>()
-const early = (e: Event) => { for (const [end, goesOn] of [...ends]) if (!goesOn(e) && ends.delete(end)) end() }
+type Early = { end(): void; goesOn(e: Event): boolean; moves(): Animation[]; held?: true }
+const ends = new Set<Early>()
+const endNow = (x: Early) => { if (ends.delete(x)) x.end() }
+/** What a click must reach. Anywhere else, as in code, a press may begin a selection or a drag, which needs all in its place at once. */
+const CONTROL = 'a, button, input, label, select, summary, textarea, [role="button"]'
+const early = (e: Event) => {
+  const presses = e.type === 'pointerdown' && (e as PointerEvent).button === 0 && e.target instanceof Element && e.target.closest(CONTROL)
+  for (const x of [...ends]) {
+    if (x.goesOn(e)) continue
+    if (!presses) endNow(x)
+    // Still under the pointer until it is let go, else the click would find something else there. The click ends it.
+    else for (const a of (x.held = true, x.moves())) a.pause()
+  }
+}
+/** Let go elsewhere, no click comes. */
+const released = () => setTimeout(() => { for (const x of [...ends]) if (x.held) endNow(x) })
 let listens = false
 /** `end` is called when a press, a key, a scroll, another window size, a hidden page or a change of reduced motion comes before the motion is over, save for
- *  what `goesOn` says. The contract: `end` is called once at most, and what this returns must be called when the motion finishes or is cancelled. */
-export function endsEarly(end: () => void, goesOn: (e: Event) => boolean = () => false) {
+ *  what `goesOn` says. A press on a control holds `moves` still, and `end` comes with its click. The contract: `end` is called once at most, and what this
+ *  returns must be called when the motion finishes or is cancelled. */
+export function endsEarly(end: () => void, goesOn: (e: Event) => boolean = () => false, moves: () => Animation[] = () => []) {
   if (!listens) {
     listens = true
     for (const type of ['pointerdown', 'click', 'keydown', 'scroll', 'resize', 'visibilitychange']) addEventListener(type, early, { capture: true, passive: true })
+    for (const type of ['pointerup', 'pointercancel', 'contextmenu']) addEventListener(type, released, true)
     matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', early)
   }
-  ends.set(end, goesOn)
-  return () => void ends.delete(end)
+  const x: Early = { end, goesOn, moves }
+  ends.add(x)
+  return () => void ends.delete(x)
 }
 /** A motion in which nothing can be out of place: only reduced motion ends it. */
 function alone(a: Animation) {
@@ -38,7 +57,7 @@ function alone(a: Animation) {
 /** A picture of what goes away: nobody can press it, and nothing that looks for the living one finds it. */
 export function hiddenCopy(el: HTMLElement, deep = true) {
   const copy = el.cloneNode(deep) as HTMLElement
-  for (const x of [copy, ...copy.querySelectorAll('*')]) for (const { name } of [...x.attributes]) if (/^(id|role|name|for|aria-current|data-(?!md-|alert).*)$/.test(name)) x.removeAttribute(name)
+  for (const x of [copy, ...copy.querySelectorAll('*')]) for (const { name } of [...x.attributes]) if (/^(id|role|name|for|aria-current|data-(?!md-|(alert|align|side|slot|suggestion)$).*)$/.test(name)) x.removeAttribute(name)
   copy.inert = true
   copy.ariaHidden = 'true'
   return copy
@@ -132,7 +151,7 @@ export function glide(box: HTMLElement, rows: string, nameOf: Glide['nameOf'], b
     const at = e.target
     // Enter from nowhere opens and folds the current row (panel.tsx).
     return e.type === 'pointerdown' || e.type === 'click' ? !!at.closest(by) : e instanceof KeyboardEvent && (e.key === 'Enter' || e.key === ' ') && (at === document.body || !!at.closest(by))
-  })
+  }, () => [...me.moves, ...Array.from(out.values(), ({ move }) => move)])
   const me: Glide = gliding = {
     box, rows, nameOf, by, out, moves: before?.moves ?? [], placed: false,
     leaves(row) {
@@ -258,5 +277,202 @@ export function slideLine(tab: () => HTMLElement | null) {
         if (now?.width) (line.effect as KeyframeEffect).setKeyframes([{ transform: `translate(${was!.x - now.x}px, ${was!.y - now.y}px) scaleX(${was!.width / now.width})` }, {}])
       }
     }
+  }
+}
+
+// ---- A file folds under its title, or comes out from under it, and the files below slide along: only what is on screen. ----
+
+/** `from`: where on screen the file seemed to end, never below the pane. `top`: of its title. `picture`: of the code that is gone, from `pictureTop` down.
+ *  `off`: of `endsEarly`. `settled`: for what stands on the code by its place on screen, and may have looked for it on the way. */
+type Fold = { s: Section; pane: HTMLElement; top: number; from: number; at?: string; runs: Animation[]; picture?: HTMLElement; pictureTop: number; settled(): void; off?(): void }
+let folding: Fold | undefined
+/** The file whose title or Viewed the person just pressed: no other one slides. */
+let pressed: string | undefined
+export const pressFold = (path: string) => { pressed = path }
+/** Only for the redraw that asks: one that is held back or hidden shows no motion later. */
+export function takePress() {
+  const path = pressed
+  pressed = undefined
+  return path
+}
+
+const rect = (el: Element) => el.getBoundingClientRect()
+const where = ({ s, pane }: Fold, { left, width, bottom } = rect(s.section)) => [left, width, bottom, pane.clientHeight].join()
+/** Everything is at its real place at once. For what measures the code, changes it or scrolls it, before it does. `ifMoved`: only when the file or the
+ *  pane is no longer as it was. */
+export function endFold(ifMoved = false) {
+  if (!folding || (ifMoved && where(folding) === folding.at)) return
+  const { s, runs, picture, settled, off } = folding
+  folding = undefined
+  off?.()
+  for (const run of runs) run.cancel()
+  picture?.remove()
+  s.section.style.removeProperty('position')
+  if (runs.length) settled()
+}
+
+/** Before the redraw that folds or opens this file: it slides once that and what follows it are done, still before the next frame. */
+export function slideFold(s: Section, pane: HTMLElement, settled: () => void) {
+  if (still() || !pane.clientHeight) return
+  const box = rect(s.section), head = rect(s.head)
+  const from = Math.min(rect(pane).top + pane.clientHeight, box.bottom)
+  const picture = s.section.classList.contains('collapsed') || from <= head.bottom ? undefined : codePicture(s, box, head.bottom, from)
+  const next: Fold = folding = { s, pane, top: head.top, from, runs: [], picture, pictureTop: head.bottom, settled }
+  queueMicrotask(() => { if (folding === next) roll(next) })
+}
+
+function roll(x: Fold) {
+  const { s: { section, head }, pane, picture } = x
+  const box = rect(section), { top } = rect(pane), view = top + pane.clientHeight
+  const to = Math.min(view, box.bottom)
+  x.at = where(x, box)
+  // The title went elsewhere: the page moved, and nothing here is where it was.
+  if (Math.abs(rect(head).top - x.top) > 1) return endFold()
+  // All is read before anything moves: each look after a change would lay out every file again.
+  const below: Element[] = []
+  let last = box.bottom
+  for (let el = section.nextElementSibling; el; el = el.nextElementSibling) {
+    const at = rect(el)
+    if (at.top - box.bottom + Math.min(x.from, to) >= view) break
+    below.push(el)
+    last = Math.max(last, at.bottom, at.top + el.scrollHeight) // what stands out of a file counts too
+  }
+  // Past its end the diff would get longer for a moment, to be scrolled into and cut again: there the files, and the picture, come from as far as it reaches.
+  const from = Math.min(x.from, box.bottom + top + pane.scrollHeight - pane.scrollTop - last)
+  // The last bit of a long way looks like a twitch.
+  if (Math.abs(from - to) <= Math.abs(x.from - to) / 5) return endFold()
+  if (picture) {
+    section.style.position = 'relative'
+    // Without the 2px it may paint below itself: they count as its length.
+    Object.assign(picture.style, { top: `${x.pictureTop - box.top}px`, height: `${from - x.pictureTop - 2}px` })
+    section.append(picture)
+  }
+  const bottom = picture ? from - 2 : box.bottom
+  const move = (el: Element, at: (edge: number) => Keyframe) => x.runs.push(el.animate([at(from), at(to)], { duration: 150, easing: 'ease' }))
+  // Outlines stand up to 2px outside.
+  move(picture ?? section, (edge) => ({ clipPath: `inset(-2px -2px ${bottom - edge - 2}px)` }))
+  for (const el of below) move(el, (edge) => ({ translate: `0 ${edge - box.bottom}px` }))
+  x.runs[0]!.onfinish = () => endFold()
+  // The scroll of the press itself is told a frame later, with the file still in its place.
+  x.off = endsEarly(endFold, (e) => e.type === 'scroll' && where(x) === x.at, () => x.runs)
+}
+
+/** What shows from `top` to `bottom` now. Monaco draws only what is on screen, so a long file costs no more than a short one. */
+function codePicture({ section, head }: Section, { left, width }: DOMRect, top: number, bottom: number) {
+  const picture = document.createElement('div')
+  picture.className = 'fold-picture'
+  picture.style.width = `${width}px`
+  for (const part of section.children) {
+    if (part === head) continue
+    const box = rect(part)
+    // A page in a frame would load again.
+    if (!box.height || box.top >= bottom || box.bottom <= top || part.querySelector('iframe')) continue
+    const copy = hiddenCopy(part as HTMLElement)
+    Object.assign(copy.style, { position: 'absolute', margin: '0', left: `${box.left - left}px`, top: `${box.top - top}px`, width: `${box.width}px`, height: `${box.height}px` })
+    picture.append(copy)
+  }
+  return picture
+}
+
+/** Capture code before the swap, then fade it within the finished file's edges. */
+export function coverFade(from: HTMLElement, into: HTMLElement) {
+  if (still()) return
+  const { top, left, width, height } = from.getBoundingClientRect()
+  const diff = from.closest<HTMLElement>('.diff'), file = from.closest('.file'), track = from.parentElement
+  const view = diff?.getBoundingClientRect()
+  if (!height || !width || !diff || !file || !track || !view || top >= view.bottom || top + height <= view.top) return
+  const copy = hiddenCopy(from)
+  copy.classList.add('preview-fade')
+  return () => {
+    const bottom = Math.min(file.getBoundingClientRect().bottom, view.bottom)
+    if (bottom <= Math.max(top, view.top)) return
+    Object.assign(copy.style, {
+      position: 'fixed', zIndex: '1', pointerEvents: 'none', top: `${top}px`, left: `${left}px`,
+      width: `${width}px`, height: `${height}px`, clipPath: `inset(${Math.max(0, view.top - top)}px 0 ${Math.max(0, top + height - bottom)}px 0)`,
+    })
+    track.after(copy)
+    const timing = { duration: 150, easing: 'ease' }
+    // Only one set of text is legible at a time.
+    const out = copy.animate([{ opacity: 1 }, { opacity: 0.72, offset: 0.499 }, { opacity: 0, offset: 0.5 }, { opacity: 0 }], timing)
+    const enter = into.animate([{ opacity: 0 }, { opacity: 0, offset: 0.499 }, { opacity: 0.72, offset: 0.5 }, { opacity: 1 }], timing)
+    const input = new AbortController()
+    const finish = () => {
+      if (input.signal.aborted) return
+      input.abort()
+      off()
+      out.cancel()
+      enter.cancel()
+      copy.remove()
+    }
+    const scrollTop = diff.scrollTop
+    const off = endsEarly(finish, (e) => e.type === 'scroll' && (e.target !== diff || diff.scrollTop === scrollTop), () => [out, enter])
+    addEventListener('wheel', finish, { capture: true, signal: input.signal })
+    void out.finished.then(finish, finish)
+  }
+}
+
+let endCard: (() => void) | undefined
+export const endCardMotion = () => endCard?.()
+
+/** Open into the card's final place while the visible code follows its lower edge. */
+export function prepareCardOpen(chip: HTMLElement, title?: Element | null) {
+  if (still()) return
+  const host = chip.closest<HTMLElement>('.host'), track = host?.parentElement
+  const view = host?.closest('.diff')?.getBoundingClientRect()
+  if (!host || !track || !view) return
+  endCardMotion()
+  const before = chip.getBoundingClientRect(), at = host.getBoundingClientRect()
+  const start = title?.getBoundingClientRect()
+  if (before.top < view.top || before.bottom >= Math.min(at.bottom, view.bottom)) return
+  const copy = hiddenCopy(host)
+  return (card: HTMLElement, title?: HTMLElement | null) => {
+    if (!host.contains(card)) return
+    const end = host.getBoundingClientRect(), after = card.getBoundingClientRect()
+    const to = title?.getBoundingClientRect()
+    const edgeAt = before.bottom
+    const distance = after.bottom - edgeAt
+    if (distance < 1 || Math.abs(after.top - before.top) > 8 || Math.abs(end.width - at.width) > 1 || after.top < view.top || edgeAt >= Math.min(end.bottom, view.bottom)) return
+    const layer = document.createElement('div'), shade = document.createElement('div'), edge = document.createElement('div')
+    layer.className = 'card-motion-copy'
+    layer.inert = true
+    layer.setAttribute('aria-hidden', 'true')
+    Object.assign(layer.style, {
+      position: 'fixed', inset: '0', contain: 'layout paint',
+      clipPath: `inset(${Math.max(view.top, end.top)}px 0 ${innerHeight - Math.min(view.bottom, end.bottom)}px 0)`,
+      pointerEvents: 'none', zIndex: '2',
+    })
+    Object.assign(copy.style, {
+      position: 'fixed', inset: 'auto', top: `${at.top}px`, left: `${at.left}px`, width: `${at.width}px`, height: `${at.height}px`,
+      clipPath: `inset(${before.bottom - at.top}px 0 0)`,
+    })
+    Object.assign(shade.style, {
+      position: 'fixed', left: `${end.left}px`, top: `${edgeAt}px`, width: `${end.width}px`,
+      bottom: '0', background: 'var(--orca-background)',
+    })
+    Object.assign(edge.style, {
+      position: 'fixed', left: `${after.left - end.left}px`, top: '-1px', width: `${after.width}px`,
+      height: '1px', background: 'var(--orca-border)',
+    })
+    // Cover the real layout visually while its controls remain pressable.
+    shade.append(edge)
+    layer.append(shade, copy)
+    track.append(layer)
+    const timing = { duration: 150, easing: 'ease' }
+    const slide = [{ translate: '0 0' }, { translate: `0 ${distance}px` }]
+    const animations = [copy.animate(slide, timing), shade.animate(slide, timing)]
+    if (title && start && to) {
+      const dx = start.left - to.left, dy = start.top - to.top
+      if (Math.abs(dx) <= 64 && Math.abs(dy) <= 24) animations.push(title.animate([{ translate: `${dx}px ${dy}px` }, {}], timing))
+    }
+    const finish = () => {
+      if (endCard !== finish) return
+      off()
+      endCard = undefined
+      for (const animation of animations) animation.cancel()
+      layer.remove()
+    }
+    const off = endsEarly(finish, undefined, () => animations)
+    endCard = finish
+    void animations[0]!.finished.then(finish, finish)
   }
 }
