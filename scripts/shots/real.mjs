@@ -10852,6 +10852,7 @@ if (process.argv[5] === 'walk-bubble') {
         const stop = new AbortController()
         const counts = { first: false, continued: 0, forwarded: 0, continuedForwarded: 0, interrupted: false }
         let last, end
+        window.__wheelCounts = counts
         window.__wheelResult = () => (stop.abort(), counts)
         addEventListener('wheel', event => {
           if (!event.isTrusted) {
@@ -10874,9 +10875,12 @@ if (process.argv[5] === 'walk-bubble') {
         }, { capture: true, passive: true, signal: stop.signal })
       })()`)
       await cdp('Input.synthesizeScrollGesture', { x, y, yDistance: -(range + (pause ? 500 : 60)), speed: 800, gestureSourceType: 'mouse', preventFling: true })
-      // A native retry can take a different number of tries. Record the checked gesture once below.
+      // A native retry can take a different number of tries. Let the recorder settle a valid gesture before reading its result.
+      if (await ev('__wheelCounts.first && __wheelCounts.continued && !__wheelCounts.interrupted')) {
+        received = await ev('__wheelResult()')
+        break
+      }
       received = await ev("window['__wheelResult']()")
-      if (received.first && received.continued && !received.interrupted) break
     }
     assert.ok(received.first && received.continued && !received.interrupted, `one gesture reached the text and continued past its end: ${JSON.stringify(received)}`)
     console.log('walk-bubble wheel gesture', pause, JSON.stringify(received))
@@ -10887,7 +10891,6 @@ if (process.argv[5] === 'walk-bubble') {
       assert.equal(received.forwarded, 0, 'the same gesture without a pause stays at the end of the text')
       assert.equal(await ev('__wheelEditor.getScrollTop()'), scroll, 'the uninterrupted gesture leaves the code still')
     }
-    await ev('__wheelResult()')
   }
   await press('.ac-question-close')
   await until(`!(${open})`, 'its close button works')
