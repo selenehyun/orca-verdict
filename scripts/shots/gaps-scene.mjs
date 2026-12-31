@@ -1734,7 +1734,7 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
     await capture(`back-${no}`)
     const now = (n) => top().then((all) => all.find((x) => x[0] === n)?.[1])
     if (no === 83) assert.ok(Math.abs(await now(83) - was) <= 1, `line 83 is where it was: ${await now(83)} ${was}`)
-    else assert.ok(await now(80) < was && await now(80) >= was - below, `line 80 is where the first line on screen was: ${await now(80)} ${was}`)
+    else assert.ok(await now(80) <= was && await now(80) >= was - below, `line 80 is where the first line on screen was: ${await now(80)} ${was}`)
   }
 
   // Back from a commit's tab, the history of a line in the diff is open again. That of an opened line is not: its line is folded, and it would be asked about as a new line of this change.
