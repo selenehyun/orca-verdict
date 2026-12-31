@@ -2090,10 +2090,15 @@ if (process.argv[5] === 'changed-behavior') {
         }
         assert.equal(await ev(`document.querySelector('${row}')?.offsetHeight`), height, `the row entered once its line was off screen (${by})`)
         if (scenario === 'line-end-delete-end' && split) {
+          const inView = `(() => {
+            const el = document.querySelector('${row}'), view = ${scroller}.getBoundingClientRect()
+            const at = el?.getBoundingClientRect()
+            return !!at && at.height > 0 && at.bottom > view.top && at.top < view.bottom && el.checkVisibility({ visibilityProperty: true })
+          })()`
           await ev(`${scroller}.scrollTop = ${scroller}.scrollHeight`)
-          await sleep(250)
+          await wait(`!${inView}`)
           await ev(`${scroller}.scrollTop += __lineTop('original', 7) - ${scroller}.getBoundingClientRect().top - 100`)
-          await wait(visible(row))
+          await wait(inView) // the layer is still CSS-visible when Monaco parks its zone off screen
           assert.equal(await ev(`__lineTop('original', 8) - document.querySelector('${row}').getBoundingClientRect().top`), height, 'back from the end, the row is right under its line')
         }
         await ev('window.__behaviorSetting(false)')

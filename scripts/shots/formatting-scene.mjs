@@ -424,7 +424,9 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
   assert.equal(await ev(low), still, 'the code below stood still')
   assert.equal(await ev(`document.querySelectorAll('.form-row').length`), 0)
   await ev(`[...document.querySelectorAll('section.file')].find((x) => x.ariaLabel === 'src/labels.ts').scrollIntoView({ behavior: 'instant' })`)
-  await sleep(300)
+  // Monaco draws only the lines near the viewport. Wait for the top of the new code to be drawn after scrolling.
+  await wait(`[...document.querySelectorAll('section.file[aria-label="src/labels.ts"] .editor.modified .view-lines > .view-line')]
+    .some(line => line.textContent.replaceAll('\u00a0', ' ').trim() === 'export const labels = {')`)
   assert.match(await code('src/labels.ts'), /paid: "Paid"/)
   await flip('lines')
   assert.equal((await rows('src/labels.ts')).length, 1)
