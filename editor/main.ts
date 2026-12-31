@@ -494,8 +494,10 @@ export function glideFar(place: () => number | undefined, mark?: () => void, don
   return true
 }
 function markPlace(el: Element) {
-  const backgroundColor = 'color-mix(in srgb, var(--focus) 28%, var(--surface))'
-  el.animate([{ backgroundColor }, { backgroundColor }], 3000)
+  if (reduceMotion.matches) return
+  for (const animation of el.getAnimations()) if (animation.id === 'file-arrival') animation.cancel()
+  el.animate([{ opacity: 1 }, { opacity: 1, offset: 0.95 }, { opacity: 0 }],
+    { id: 'file-arrival', pseudoElement: '::before', duration: 3000 })
 }
 export function toggleFocus(say = false) {
   focusMode = !focusMode

@@ -13291,7 +13291,16 @@ if (process.argv[5] === 'gh') {
     // The same words below other lines are not its line: only its file, as the entry says.
     const fileOnly = (id) => ev(`document.querySelector('${item(id)} .gh-th-head').textContent.includes('파일만 열어요')`)
     assert.deepEqual([await fileOnly('apart-0'), await fileOnly('apart-1')], [false, true])
-    assert.deepEqual([await marks(place('apart-0')), await marks(place('apart-1'))], [true, false], 'only a certain line is lit up')
+    assert.equal(await marks(place('apart-0')), true, 'a certain line is lit up')
+    const { checkMotion } = await import('./review-motion.mjs')
+    await checkMotion(ev, '.diff .shown-line', 'opacity', 1, 0, 0.975)
+    await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
+    assert.deepEqual(await ev(`(() => {
+      const mark = document.querySelector('.diff .shown-line')
+      return [mark.getAnimations().length, getComputedStyle(mark).opacity]
+    })()`), [0, '1'])
+    await cdp('Emulation.setEmulatedMedia', { features: [] })
+    assert.equal(await marks(place('apart-1')), false, 'an uncertain line is not lit up')
     await settled()
     await shot(`conversation-file-only-${tag}`)
 
@@ -15077,11 +15086,22 @@ if (process.argv[5] === 'gh') {
     if (mode === 'split' && !(process.env.TRACE && Number(process.env.W) === 320)) {
       assert.ok(await ev(`!!document.querySelector('.monaco-diff-editor.side-by-side ${stack}')`), 'Split shows both sides')
     }
+    await cdp('Animation.setPlaybackRate', { playbackRate: 0 })
     await press(stack)
     await wait(`document.activeElement === document.querySelector('${picker} button')`)
+    const { checkMotion } = await import('./review-motion.mjs')
+    await checkMotion(ev, picker, 'opacity', 0.65, 1)
+    await cdp('Animation.setPlaybackRate', { playbackRate: 1 })
     await shot('line-tools-picker')
     await ev(`window.__pickerChoice = document.activeElement; window.__on.theme.forEach(fn => fn())`)
     assert.equal(await ev(`window.__pickerChoice === document.activeElement && document.activeElement.matches('${picker} button')`), true, 'a page redraw keeps the open picker and its focused choice')
+    await key('Escape', 'Escape')
+    await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
+    await press(stack)
+    assert.deepEqual(await ev(`[document.querySelector('${picker}').getAnimations().length, getComputedStyle(document.querySelector('${picker}')).opacity]`), [0, '1'])
+    await key('Escape', 'Escape')
+    await cdp('Emulation.setEmulatedMedia', { features: [] })
+    await press(stack)
     const menu = await lineToolsSnapshot('line-tools-picker', `${stack}, ${picker}, ${picker} button`, [
       [null, 'Tab', 'Tab'], [null, 'Escape', 'Escape'], [stack, ' ', 'Space'], [null, 'Escape', 'Escape'],
       [stack, 'Enter', 'Enter'], [null, 'Escape', 'Escape'], [stack, 'F10', 'F10', 8]
@@ -20344,6 +20364,15 @@ if (process.argv[5] === 'gh') {
     await shot('file-fold-all-open')
     await press(toggle)
     assert.equal(await folded(), 61)
+    const { checkMotion } = await import('./review-motion.mjs')
+    await checkMotion(ev, toggle + ' .fold-arrow', 'rotate', 90, 0)
+    await press(toggle)
+    assert.equal(await folded(), 0)
+    await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
+    await press(toggle)
+    assert.equal(await folded(), 61)
+    assert.equal(await ev(`${find(toggle + ' .fold-arrow')}.getAnimations().length`), 0)
+    await cdp('Emulation.setEmulatedMedia', { features: [] })
     assert.equal(await reason(1), 'manual', 'the manual reason takes priority over Viewed')
     assert.equal(await ev(`${find(viewed)}.checked`), true)
     await wait(`Object.values(JSON.parse(sessionStorage.getItem('mem') ?? '{}')).some((v) =>
