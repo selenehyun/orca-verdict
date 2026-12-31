@@ -129,6 +129,8 @@ if (behaviorScenario === 'column' || behaviorScenario?.startsWith('title') || li
     const { lines } = hunks[0], at = lines.findIndex((l) => l.oldNo === 6) + 1
     for (const l of hunks.flatMap((h) => h.lines)) if (l.oldNo > 6) l.oldNo += more
     lines.splice(at, 0, ...Array.from({ length: more }, (_, i) => ({ type: 'del', oldNo: 7 + i, text: `    count += ${i}` })))
+    // Wrapped, one of them is higher than the screen.
+    if (!end && q.get('wrap') === 'on') lines[at + 1].text = '// ' + Array.from({ length: 400 }, (_, i) => `part${i}`).join(' ')
     hunks[0].header = `@@ -1,${10 + more} +1,7 @@`
     hunks[1].header = `@@ -${11 + more},6 +8,7 @@`
     if (end) {

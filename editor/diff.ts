@@ -190,12 +190,13 @@ export function updateBehaviorPositions() {
   })
 }
 
-/** Where the first old line on screen is, now and whenever asked again. */
+/** Where the first old line with text on screen is, now and whenever asked again. */
 function oldOnScreen(s: Section) {
   const editor = s.editor!.getOriginalEditor(), view = diffEl.getBoundingClientRect()
-  const top = (line: number) => s.track.getBoundingClientRect().top + editor.getTopForLineNumber(line)
+  const at = (y: number) => s.track.getBoundingClientRect().top + y
+  const top = (line: number) => at(editor.getTopForLineNumber(line))
   for (let line = editor.getVisibleRanges()[0]?.startLineNumber ?? Infinity; line <= editor.getModel()!.getLineCount() && top(line) < view.bottom; line++)
-    if (top(line) >= view.top) return () => top(line)
+    if (at(editor.getBottomForLineNumber(line)) > view.top) return () => top(line)
 }
 
 function rowWanted(s: Section, editor: monaco.editor.ICodeEditor, line: number, id: string, wants: boolean, open: boolean) {

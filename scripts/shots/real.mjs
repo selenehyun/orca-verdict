@@ -1770,7 +1770,8 @@ if (process.argv[5] === 'changed-behavior') {
         }
       })`)
       const jumps = []
-      for (const height of [16, 20, 40]) for (const by of [16, -16]) {
+      const tall = split && scenario === 'line-end-delete-scroll' && process.env.WRAP === 'on' // the old line 8 is higher than the screen
+      for (const height of [16, 20, 40]) for (const by of [16, -16, ...(tall ? [124] : [])]) {
         await ev(`document.querySelector('#row-height').textContent = '.behavior-under { height: ${height}px !important; } [aria-label="src/cart.ts"] { margin-top: 400px; }'`)
         // Down from where the row's place is a little under the top, up from where its line is just on screen. The margin is room to go up.
         // Model lines count the @@ row. Unified has the deleted lines between the new lines 2 and 3.
@@ -1782,6 +1783,10 @@ if (process.argv[5] === 'changed-behavior') {
         await ev('window.__finishBehavior(); window.__behaviorSetting(true)') // the first answer, then the kept one
         await wait(present)
         await sleep(250)
+        if (by === 124) { // at once from the start of the high line to inside it
+          await ev(`${scroller}.scrollTop += __lineTop('original', 9) - ${scroller}.getBoundingClientRect().top - 4`)
+          await sleep(250)
+        }
         assert.equal(await ev(`!!document.querySelector('${row}')`), false, 'the row waits while its line is on screen')
         for (let i = 0; i < 40 && !await ev(`!!document.querySelector('${row}')`); i++) {
           // How far any code is from its place in each painted frame. All in one call: the row can enter between two.
