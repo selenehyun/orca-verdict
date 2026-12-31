@@ -276,20 +276,32 @@ export async function scene({ ev, cdp, click, key, sleep, OUT }) {
     assert.deepEqual(held, on, 'it is held under the pointer')
     await finish()
     await clean('pressed')
-    // A pen above the page is not the pointer that pressed.
-    await press(title(here))
-    await at(36)
-    const under = await middle()
-    await mouse('mousePressed', under)
-    await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: under[0], y: under[1], button: 'none', buttons: 0, pointerType: 'pen' })
-    assert.deepEqual(await middle(), under, 'a pen lets nothing go')
-    await mouse('mouseReleased', under)
-    assert.equal(await open(next), true, 'the click opens it, with a pen above')
-    await finish()
-    await clean('pressed under a pen')
-    await ev(`${title(next)}.click(); true`)
-    await frame()
-    await finish()
+    // Whatever another pointer does meanwhile, it is not the one that pressed. Once a pen has clicked, Chrome itself sends no click of the mouse.
+    const pen = (type, [x, y], buttons) => cdp('Input.dispatchMouseEvent', { type, x, y, button: buttons || type === 'mouseReleased' ? 'left' : 'none', buttons, clickCount: type === 'mouseMoved' ? 0 : 1, pointerType: 'pen' })
+    const finger = (type, on) => cdp('Input.dispatchTouchEvent', { type: type === 'mousePressed' ? 'touchStart' : 'touchEnd', touchPoints: type === 'mousePressed' ? [{ x: on[0], y: on[1] }] : [] })
+    const code = () => ev(`(({ x, y, height }) => [x + 40, y + height / 2])(${file(after)}.querySelector('.modified .view-line').getBoundingClientRect())`)
+    for (const [what, holds, clicks, ...acts] of [
+      ['a pen above the title', mouse, true, (on) => pen('mouseMoved', on, 0)],
+      ['a pen dragged off the title', mouse, false, (on) => pen('mousePressed', on, 1), () => pen('mouseMoved', [5, 5], 1), () => pen('mouseReleased', [5, 5], 0)],
+      ['a pen pressed in the code', mouse, false, async () => pen('mousePressed', await code(), 1), async () => pen('mouseReleased', await code(), 0)],
+      ['the mouse pressed in the code, under a finger', finger, true, async () => mouse('mousePressed', await code()), async () => mouse('mouseReleased', await code())]
+    ]) {
+      const was = await open(next)
+      await press(title(here))
+      await at(36)
+      const under = await middle()
+      await holds('mousePressed', under)
+      for (const act of acts) {
+        await act(under)
+        await frame()
+        assert.deepEqual(await middle(), under, `${what} lets nothing go`)
+      }
+      await holds('mouseReleased', under)
+      await frame()
+      assert.equal(await open(next), clicks ? !was : was, `${what}: the click`)
+      await finish()
+      await clean(what)
+    }
     // Let go somewhere else: no click, and nothing stays on its way.
     await press(title(here))
     await at(36)
@@ -315,7 +327,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT }) {
     // In code all is in its place at once, for a selection or a drag.
     await press(title(here))
     await at(36)
-    await mouse('mousePressed', await ev(`(({ x, y, height }) => [x + 40, y + height / 2])(${file(after)}.querySelector('.modified .view-line').getBoundingClientRect())`))
+    await mouse('mousePressed', await code())
     await clean('pressed in code')
     await mouse('mouseReleased', [5, 5])
   })
