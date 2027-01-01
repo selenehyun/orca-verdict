@@ -1854,7 +1854,7 @@ test('a refusal, a failure and an answer for a filter that is gone change nothin
   }
 })
 
-test('a new filter never shows previous rows and the cached page keeps its position when chosen again', async () => {
+test('a recent list keeps its page position during a filter read and when chosen again', async () => {
   const old = [partProject('a/one', 45)]
   const { host, reads } = partsHost(old)
   const { mounting } = mountPending(host)
@@ -1865,11 +1865,11 @@ test('a new filter never shows previous rows and the cached page keeps its posit
     await pressed(nodes(now(), 'Button').find(({ props }) => props.children === 'Next'))
     assert.equal(shownRows()[0], 'a/one row 21')
     pressNow(/^Hide work/)
-    assert.deepEqual(shownRows(), [])
+    assert.equal(shownRows()[0], 'a/one row 21')
     await reading(reads, 2)
     void view.post('prs.part', { read: reads[1]!.read, start: { more: false }, projects: waiting('a/one') })
     for (let i = 0; i < 5; i++) await turn()
-    assert.deepEqual(shownRows(), [])
+    assert.equal(shownRows()[0], 'a/one row 21')
 
     pressNow(/^Hide work/)
     assert.equal(shownRows()[0], 'a/one row 21')
@@ -2478,7 +2478,7 @@ const partProject = (key: string, count: number, title = 'row'): PrProject => ({
 const waiting = (...keys: string[]) => keys.map(key => ({ ...partProject(key, 0), loading: true as const }))
 /** A host whose reads answer only when told, one at a time. The kit's own finders wait for them, so look at what the panel draws now. */
 function partsHost(cached?: PrProject[], searching?: Promise<void>) {
-  const reads: { read: number; hidden: string[]; missing: boolean; answer(projects: PrProject[]): void; fail(error: string): void }[] = []
+  const reads: { read: number; hidden: string[]; missing: boolean; answer(projects: PrProject[], at?: number, more?: boolean): void; fail(error: string): void }[] = []
   const now = { account: 'dev', hold: Promise.resolve(), checks: 0, live: 0, most: 0 }
   const told: string[][] = []
   const opened: string[] = []
@@ -2499,7 +2499,7 @@ function partsHost(cached?: PrProject[], searching?: Promise<void>) {
       return slot === 0 && cached ? { account: 'dev', key: keys.review, offset: 0, page: { at: 1_000, warning: null, more: false, stale: true, projects: cached } } : {}
     },
     'prs.read': ({ filters, read, hidden, missing }) => new Promise<PrResult<PrRead>>(resolve => reads.push({ read: read!, hidden: hidden!.map(repo => repo.key), missing: missing!,
-      answer: projects => resolve({ ok: true, value: { account: now.account, current: null, list: { [searchOf(filters)]: { at: Date.now(), warning: null, more: false, projects } } } }), fail: error => resolve({ ok: false, error }) })),
+      answer: (projects, at = Date.now(), more = false) => resolve({ ok: true, value: { account: now.account, current: null, list: { [searchOf(filters)]: { at, warning: null, more, projects } } } }), fail: error => resolve({ ok: false, error }) })),
     'prs.open': ({ key, number }) => { opened.push(`${key}#${number}`); return { ok: true, value: `${key}#${number}` } }
   } })
   return { host, reads, now, told, opened }
@@ -2649,7 +2649,9 @@ test('late parts are dropped after a filter or account change and after a newer 
       if (change === 'filter') {
         for (const read of reads) read.answer(old)
         void choose(view, 'review')
-        for (let i = 0; i < 5; i++) await turn()
+        await reading(reads, 4)
+        reads[3]!.answer(old)
+        await view.settled()
         assert.deepEqual(shownRows(), ['a/one row 1'], change)
       }
     } finally {
@@ -3740,7 +3742,7 @@ test('a choice read again says so at once, and projects that were empty are not 
   const { mounting } = mountPending(host)
   await reading(reads, 1)
   const projects = [partProject('a/one', 2), partProject('b/two', 0), partProject('c/three', 0)]
-  reads[0]!.answer(projects)
+  reads[0]!.answer(projects, Date.now() - 300_001)
   const view = await mounting
   const headings = () => nodes(now(), 'Collapsible').map(({ props }) => props.title)
   try {
@@ -3767,13 +3769,158 @@ test('a choice read again says so at once, and projects that were empty are not 
     // After an empty list every project is named: a blank panel would look finished.
     pressNow(/^Hide work/)
     await reading(reads, 4)
-    reads[3]!.answer(waiting('a/one', 'b/two').map(({ loading: _, ...project }) => project))
+    reads[3]!.answer(waiting('a/one', 'b/two').map(({ loading: _, ...project }) => project), Date.now() - 300_001)
     for (let i = 0; i < 10; i++) await turn()
     pressNow(/^Mine/)
     await reading(reads, 5)
     void view.post('prs.part', { read: reads[4]!.read, start: { more: false }, projects: waiting('a/one', 'b/two') })
     for (let i = 0; i < 5; i++) await turn()
     assert.deepEqual(headings(), ['one', 'two'])
+  } finally {
+    for (const read of reads) read.answer([])
+    await view.unmount()
+  }
+})
+
+test('a recent list for the chosen filter wins over the list on screen and is replaced only at completion', async () => {
+  const { host, reads } = partsHost()
+  const { mounting } = mountPending(host)
+  await reading(reads, 1)
+  reads[0]!.answer([partProject('a/one', 1)])
+  const view = await mounting
+  try {
+    pressNow(/^Hide work/)
+    await reading(reads, 2)
+    reads[1]!.answer([partProject('b/two', 1)])
+    await view.settled()
+
+    pressNow(/^Hide work/)
+    assert.deepEqual(shownRows(), ['a/one row 1'])
+    await reading(reads, 3)
+    assert.equal(nodes(now(), 'Spinner').length, 1)
+    assert.equal(reads[2]!.missing, false)
+    void view.post('prs.part', { read: reads[2]!.read, start: { more: false }, projects: waiting('a/one') })
+    void view.post('prs.part', { read: reads[2]!.read, projects: [partProject('a/one', 2, 'partial')] })
+    for (let i = 0; i < 5; i++) await turn()
+    assert.deepEqual(shownRows(), ['a/one row 1'])
+    reads[2]!.answer([partProject('a/one', 2, 'new')])
+    await view.settled()
+    assert.deepEqual(shownRows(), ['a/one new 1', 'a/one new 2'])
+  } finally {
+    for (const read of reads) read.answer([])
+    await view.unmount()
+  }
+})
+
+test('a recent list for another filter stays during the new read and leaves on failure', async () => {
+  const { host, reads } = partsHost()
+  const { mounting } = mountPending(host)
+  await reading(reads, 1)
+  reads[0]!.answer([partProject('a/one', 1)])
+  const view = await mounting
+  try {
+    pressNow(/^Hide work/)
+    await reading(reads, 2)
+    assert.deepEqual(shownRows(), ['a/one row 1'])
+    assert.equal(nodes(now(), 'Spinner').length, 1)
+    reads[1]!.fail('offline')
+    await view.settled()
+    assert.deepEqual(shownRows(), [])
+    assert.equal(nodes(now(), 'Spinner').length, 0)
+    assert.ok(view.find({ type: 'Callout', text: /offline/ }))
+  } finally {
+    for (const read of reads) read.answer([])
+    await view.unmount()
+  }
+})
+
+test('when both filter lists are old, show loading rows even on a revisit', async () => {
+  const { host, reads } = partsHost()
+  const { mounting } = mountPending(host)
+  const old = Date.now() - 300_001
+  await reading(reads, 1)
+  reads[0]!.answer([partProject('a/one', 1)], old)
+  const view = await mounting
+  try {
+    pressNow(/^Hide work/)
+    await reading(reads, 2)
+    reads[1]!.answer([partProject('b/two', 1)], old)
+    await view.settled()
+
+    pressNow(/^Hide work/)
+    await reading(reads, 3)
+    assert.deepEqual(shownRows(), [])
+    assert.equal(nodes(now(), 'ListItem').length, 4)
+    assert.equal(reads[2]!.missing, false)
+    reads[2]!.answer([partProject('a/one', 1, 'new')])
+    await view.settled()
+    assert.deepEqual(shownRows(), ['a/one new 1'])
+  } finally {
+    for (const read of reads) read.answer([])
+    await view.unmount()
+  }
+})
+
+test('the complete filter reply keeps the surviving row key, filter controls and typed search', async () => {
+  const { host, reads, opened } = partsHost()
+  const { mounting, change } = mountPending(host)
+  await reading(reads, 1)
+  reads[0]!.answer([partProject('b/two', 1)])
+  const view = await mounting
+  try {
+    await view.press(funnel)
+    const row = nodes(now(), 'ListItem').find(node => node.key === 'b/two#1')
+    assert.ok(row)
+    pressNow(/^Hide work/)
+    await reading(reads, 2)
+    void view.post('prs.part', { read: reads[1]!.read, start: { more: false }, projects: waiting('a/one', 'b/two') })
+    void view.post('prs.part', { read: reads[1]!.read, projects: [partProject('a/one', 1)] })
+    for (let i = 0; i < 5; i++) await turn()
+    assert.deepEqual(shownRows(), ['b/two row 1'])
+    reads[1]!.answer([partProject('a/one', 1), partProject('b/two', 1)])
+    await view.settled()
+    assert.deepEqual(shownRows(), ['a/one row 1', 'b/two row 1'])
+    assert.equal(nodes(now(), 'ListItem').find(node => node.key === row.key)?.key, 'b/two#1')
+    await pressed(row)
+    assert.deepEqual(opened, ['b/two#1'])
+    assert.ok(view.find(box))
+
+    pressNow(/^Hide work/)
+    await reading(reads, 3)
+    change('Input', 'checkout', 'Title, number')
+    reads[2]!.answer([partProject('b/two', 1)])
+    await view.settled()
+    assert.equal(view.valueOf({ type: 'Input', label: /Title, number/ }), 'checkout')
+    assert.ok(view.find(box))
+  } finally {
+    for (const read of reads) read.answer([])
+    await view.unmount()
+  }
+})
+
+test('the kept list uses its own count, folding and hiding, and group paging waits', async () => {
+  const { host, reads, told } = partsHost()
+  const { mounting, change } = mountPending(host)
+  await reading(reads, 1)
+  reads[0]!.answer([{ ...partProject('a/one', 2), next: 'after' }], Date.now(), true)
+  const view = await mounting
+  try {
+    pressNow(/^Review requested/)
+    await reading(reads, 2)
+    assert.equal(nodes(now(), 'Badge')[0]?.props.children, '2')
+    await pressed(nodes(now(), 'Button').find(node => node.props.children === 'Load more'))
+    await pressed(nodes(now(), 'Button').find(node => node.props.children === 'Reading pull requests…'))
+    assert.equal(reads.length, 2)
+    change('Collapsible', false, 'one')
+    assert.deepEqual(shownRows(), [])
+    change('Collapsible', true, 'one')
+    assert.deepEqual(shownRows(), ['a/one row 1', 'a/one row 2'])
+    await pressed(nodes(now(), 'IconButton').find(node => String(node.props.label).includes('a/one')))
+    assert.deepEqual(told.at(-1), ['a/one'])
+    reads[1]!.answer([partProject('a/one', 2), partProject('b/two', 1)])
+    await view.settled()
+    change('Collapsible', true, 'two')
+    assert.deepEqual(shownRows(), ['b/two row 1'])
   } finally {
     for (const read of reads) read.answer([])
     await view.unmount()
