@@ -35,7 +35,7 @@ export async function scene({ ev, cdp, sleep, OUT, logs }) {
     return ev(read)
   }
   const between = (x, a, b, what) => assert.ok(x > Math.min(a, b) + 1 && x < Math.max(a, b) - 1, `${what}: ${x} is on the way from ${a} to ${b}`)
-  const near = (a, b, what) => assert.ok(Math.abs(a - b) < 1, `${what}: ${a}, ${b}`)
+  const near = (a, b, what, by = 1) => assert.ok(Math.abs(a - b) < by, `${what}: ${a}, ${b}`)
   const nameless = async (what) => assert.equal(await ev(`[...${pictures}].flatMap((x) => [x, ...x.querySelectorAll('*')]).filter((x) => !(x instanceof SVGElement) && x.matches('[id], [role], [name], [aria-current], [data-id], [data-anchor], [data-key], [data-send]')).length`), 0, `${what}: nothing finds the picture`)
   /** Whatever comes before a motion is over ends it, and no picture stays. `start` begins it, `undo` goes back to where it can begin. */
   const ends = async (what, start, undo) => {
@@ -61,9 +61,11 @@ export async function scene({ ev, cdp, sleep, OUT, logs }) {
     const mouse = (type, [x, y]) => cdp('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mousePressed' ? 1 : 0, clickCount: 1 })
     const on = await at(40, start, middle)
     await mouse('mousePressed', on)
-    const held = await ev(`[${middle}, ${motions}.length > 0 && ${motions}.every((a) => a.playState === 'paused')]`)
+    const [held, still] = await ev(`[${middle}, ${motions}.length > 0 && ${motions}.every((a) => a.playState === 'paused')]`)
     await mouse('mouseReleased', on)
-    assert.deepEqual(held, [on, true], `${what}: held under the pointer`)
+    assert.equal(still, true, `${what}: held`)
+    // Until the press comes it goes on by a hair, however slow it is made.
+    held.forEach((x, i) => near(x, on[i], `${what}: held under the pointer`, 0.01))
     assert.equal(await ev(reached), true, `${what}: the click gets there`)
     await end('true')
   }

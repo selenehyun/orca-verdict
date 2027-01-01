@@ -34,7 +34,7 @@ export async function scene({ ev, cdp, sleep, key, click, MOD, OUT, logs, mode }
       was = now
     }
   }
-  const near = (a, b, what) => assert.ok(Math.abs(a - b) < 1, `${what}: ${a}, ${b}`)
+  const near = (a, b, what, by = 1) => assert.ok(Math.abs(a - b) < by, `${what}: ${a}, ${b}`)
   const between = (x, a, b, what) => assert.ok(x > Math.min(a, b) + 1 && x < Math.max(a, b) - 1, `${what}: ${x} is on the way from ${a} to ${b}`)
   const end = async () => {
     await ev(`${motions}.forEach((a) => a.finish()); true`)
@@ -163,7 +163,7 @@ export async function scene({ ev, cdp, sleep, key, click, MOD, OUT, logs, mode }
   const on = await middle(fold)
   await mouse('mousePressed', on, { buttons: 1 })
   // Until the press comes it goes on by a hair, however slow it is made.
-  for (const [i, x] of (await middle(fold)).entries()) near(x, on[i], 'held under the pointer')
+  for (const [i, x] of (await middle(fold)).entries()) near(x, on[i], 'held under the pointer', 0.01)
   assert.equal(await ev(`${motions}.length > 0 && ${motions}.every((a) => a.playState === 'paused')`), true, 'held')
   await mouse('mouseReleased', on)
   assert.notEqual(await ev(`document.querySelector(${JSON.stringify(fold)}).ariaExpanded`), told, 'the click gets there')
