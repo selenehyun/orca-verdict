@@ -270,7 +270,7 @@ export function markEntry(id: string | undefined, show = false) {
 export const wideEl = h('main', { class: 'wide', hidden: true, tabindex: '-1' })
 function showWide(shown: boolean) {
   wideEl.hidden = !shown
-  document.body.classList.toggle('wide-open', shown && !wideEl.inert)
+  document.body.classList.toggle('wide-open', shown)
 }
 /** The entry shown there; `go`: pressed just now, so the next draw goes there. */
 let wideAt: { id: string; go?: boolean; /** From its entry in the list. */ grows?: ReturnType<typeof grows>; /** The id is a file's path, and this draws it. */ screens?: (path: string, wide: true) => HTMLElement | undefined; /** Takes that element out again; `back`: the person closed it. */ back?: (back: boolean) => void } | undefined
