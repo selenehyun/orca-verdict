@@ -1535,6 +1535,10 @@ if (process.argv[5] === 'large-open') {
   console.log(`PASS large-open ${mode}`)
   ws.close(); chrome.kill(); process.exit(0)
 }
+if (process.argv[5] === 'explanation-saves') {
+  await (await import('./explanation-saves-scene.mjs')).scene({ ev, sleep, logs })
+  ws.close(); chrome.kill(); process.exit(0)
+}
 if (process.argv[5] === 'reading-place') {
   await (await import('./reading-place-scene.mjs')).scene({ ev, cdp, click, key, sleep, OUT, logs, what: process.argv[6] })
   process.exit(0)
@@ -1545,6 +1549,10 @@ if (process.argv[5] === 'refresh-redraw') {
 }
 if (process.argv[5] === 'comment-return') {
   await (await import('./comment-return-scene.mjs')).scene({ ev, cdp, click, key, sleep, logs, mode, side: process.argv[6] })
+  process.exit(0)
+}
+if (process.argv[5] === 'ime-bounds') {
+  await (await import('./ime-bounds-scene.mjs')).scene({ ev, cdp, logs })
   process.exit(0)
 }
 if (process.argv[5] === 'failed-read') {
@@ -5810,6 +5818,10 @@ if (process.argv[5] === 'explanation-dot-stack') {
   assert.deepEqual([await inCode('modified'), await caret('modified')], [true, false], 'a caret moved by code does not show')
   await onFinding('and C is the finding')
   console.log(`PASS explanation-dot-stack (${mode}, ${process.env.THEME ?? 'dark'})`)
+  process.exit(0)
+}
+if (process.argv[5] === 'finish-footer') {
+  await (await import('./finish-footer-scene.mjs')).scene({ ev, cdp, sleep, key, mouse, OUT, mode: process.argv[6] })
   process.exit(0)
 }
 if (process.argv[5] === 'finish-dialog') {
