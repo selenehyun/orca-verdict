@@ -20,6 +20,7 @@ import { ledgerKey } from '../src/cost'
 import { appear } from './appear'
 import { diskTags, held } from './sync'
 import { FoldArrow } from './icons'
+import { keepRead } from './main'
 import { drawSlot, dropSlot } from './review-root'
 import { Btn, Own, type ReactElement, type ReactNode } from './ui'
 import { cloneElement, createElement as jsx, Fragment, isValidElement, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type ToggleEvent } from '../vendor/react/react.js'
@@ -251,10 +252,21 @@ export function pictureNear(el: HTMLElement, signal: AbortSignal, read: () => vo
   pictureSeen.observe(el)
   signal.addEventListener('abort', () => pictureSeen.unobserve(el), { once: true })
 }
-/** Draws what changes the height of `el` in a comment; the text being read stays where it is. */
-function drawLate(el: HTMLElement, draw: () => void) {
+/** Draws a late picture or diagram while holding the reading place. */
+export function drawLate(el: HTMLElement, draw: () => void) {
   const card = el.closest('.zone-inner')
-  if (!card) return draw()
+  if (!card) {
+    const preview = el.closest('.md-preview')
+    const viewport = preview?.closest('.diff')?.getBoundingClientRect()
+    if (!preview || !viewport || !el.getClientRects().length) return draw()
+    const bottom = el.getBoundingClientRect().bottom
+    if (bottom >= viewport.bottom) return draw()
+    const anchor = Array.from(preview.querySelectorAll('h1,h2,h3,h4,h5,h6,p,li,pre,table,blockquote')).find(node => {
+      const box = node.getBoundingClientRect()
+      return box.height && box.top >= bottom && box.bottom > viewport.top && box.top < viewport.bottom
+    })
+    return anchor ? keepRead(draw, anchor) : draw()
+  }
   // Monaco has put the card away since: drawn once it is back, or the card would grow under the person's eyes.
   if (!el.getClientRects().length || !host.zoneIsDrawn(card.firstElementChild!)) return pictureSeen.observe(el)
   const code = card.closest('.host')!.getBoundingClientRect()

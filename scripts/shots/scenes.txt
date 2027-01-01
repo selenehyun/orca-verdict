@@ -173,6 +173,7 @@
 30 GH=remote LOCAL=fold-slide node scripts/shots/real.mjs off thread-scroll unified fold-slide
 30 GH=remote LOCAL=fold-slide THEME=light node scripts/shots/real.mjs off thread-scroll split fold-slide
 8 GH=remote node scripts/shots/real.mjs off markdown-preview unified markdown-preview
+4 GH=remote W=1200 node scripts/shots/real.mjs off markdown-preview unified settled-layout markdown
 5 GH=remote node scripts/shots/real.mjs off markdown-preview unified markdown-preview motion
 7 GH=remote node scripts/shots/real.mjs off markdown-preview unified markdown-preview wait-motion-focus
 7 GH=remote node scripts/shots/real.mjs off markdown-preview unified markdown-preview wait-motion-place

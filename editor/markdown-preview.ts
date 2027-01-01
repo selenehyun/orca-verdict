@@ -5,7 +5,7 @@ import { diffMarkdownBlocks } from '../src/markdown-diff'
 import { button, h } from './diff'
 import { createElement as jsx, Fragment, memo, type ReactNode } from '../vendor/react/react.js'
 import { t } from '../src/i18n'
-import { decoded, lessMotion, markdownLink, markdownView, pictureNear } from './github'
+import { decoded, drawLate, lessMotion, markdownLink, markdownView, pictureNear } from './github'
 import { whole } from './pending'
 import { broke, drawSlot, dropSlot } from './review-root'
 import { whereOf } from './walk'
@@ -14,7 +14,7 @@ const encodePath = (path: string) => path.split('/').map(encodeURIComponent).joi
 const PreviewSlice = memo(({ children }: { children?: ReactNode }) => children)
 const pause = () => new Promise<void>(resolve => setTimeout(resolve))
 
-export async function drawMarkdownPreview(el: HTMLElement, signal: AbortSignal, review: Review, file: ReviewFile, before?: string, after?: string) {
+export async function drawMarkdownPreview(el: HTMLElement, signal: AbortSignal, review: Review, file: ReviewFile, before?: string, after?: string, beside?: HTMLElement) {
   // Let the selected control and its header paint before working on the document.
   await pause()
   if (signal.aborted) return
@@ -38,6 +38,7 @@ export async function drawMarkdownPreview(el: HTMLElement, signal: AbortSignal, 
   const blocks = before === undefined || sourceOnly ? updated : after === undefined ? original : diffMarkdownBlocks(original, updated)
   const deleted = after === undefined
   const images = new Map<string, Promise<HTMLImageElement | null>>()
+  const pictures = new Map<HTMLElement, () => Promise<void>>()
   let imageReads = Promise.resolve<HTMLImageElement | null>(null)
   let imageRoom = 32 * 1024 * 1024
   const node = markdownView({ link: (part, children, old) => {
@@ -59,7 +60,8 @@ export async function drawMarkdownPreview(el: HTMLElement, signal: AbortSignal, 
       a.dataset.previewPicture = ''
       const alt = a.textContent ?? ''
       const fallback = [...a.childNodes]
-      pictureNear(a, signal, () => {
+      pictures.set(a, () => {
+        pictures.delete(a)
         const key = JSON.stringify([ref, picture.path])
         if (!images.has(key)) {
           imageReads = imageReads.then(async () => {
@@ -72,14 +74,13 @@ export async function drawMarkdownPreview(el: HTMLElement, signal: AbortSignal, 
           }).catch(() => null)
           images.set(key, imageReads)
         }
-        void images.get(key)!.then(img => {
+        return images.get(key)!.then(img => {
           if (signal.aborted) return
-          if (!img && a.querySelector('img')) a.replaceChildren(...fallback)
-          if (img) {
-            const copy = img.cloneNode() as HTMLImageElement
-            copy.alt = alt
-            a.replaceChildren(copy)
-          }
+          if (!img && !a.querySelector('img')) return
+          drawLate(a, () => {
+            if (!img) return a.replaceChildren(...fallback)
+            a.replaceChildren(Object.assign(img.cloneNode(), { alt }))
+          })
         })
       })
     })]
@@ -112,4 +113,33 @@ export async function drawMarkdownPreview(el: HTMLElement, signal: AbortSignal, 
     }
   }
   commit()
+  if (beside && pictures.size) await preparePictures(el, beside, signal, pictures)
+  if (!signal.aborted) for (const [element, read] of pictures) pictureNear(element, signal, read)
+}
+
+async function preparePictures(stage: HTMLElement, beside: HTMLElement, signal: AbortSignal, pictures: Map<HTMLElement, () => Promise<void>>) {
+  if (signal.aborted) return
+  const viewport = beside.closest('.diff')?.getBoundingClientRect()
+  const bounds = beside.getBoundingClientRect()
+  const head = beside.closest('.file')?.querySelector('.file-head')?.getBoundingClientRect()
+  const top = Math.max(bounds.top, head?.bottom ?? bounds.top)
+  if (!viewport || !bounds.width || top >= viewport.bottom || bounds.bottom <= viewport.top) return
+  // Measure the document where it will take the code's place, out of the page's flow.
+  stage.classList.add('file-preview')
+  stage.style.cssText = `position:fixed;top:${top}px;left:${bounds.left}px;width:${bounds.width}px;visibility:hidden;pointer-events:none`
+  document.body.append(stage)
+  try {
+    const visible = [...pictures].filter(([element]) => {
+      const box = element.getBoundingClientRect()
+      return box.bottom > viewport.top && box.top < viewport.bottom
+    })
+    if (!visible.length) return
+    const end = AbortSignal.any([signal, AbortSignal.timeout(800)])
+    await Promise.race([
+      Promise.all(visible.map(([, read]) => read())),
+      new Promise<void>(done => end.addEventListener('abort', () => done(), { once: true })),
+    ])
+  } finally {
+    stage.remove()
+  }
 }
