@@ -273,6 +273,7 @@ export async function scene({ ev, cdp, sleep, key, click, MOD, OUT, logs, mode }
   for (const [what, act] of [
     ['the wheel, then a press', `${wheel}; move(diff, 'scrollTop', step); ${press}`],
     ["the wheel sideways after the page's own scroll, then a press", `${own}; ${wheel}; move(diff, 'scrollLeft', 20); ${press}`],
+    ["the wheel sideways in the editor before the page's own event, then a press", `${own}; ${wheel}; moved = true; ${press}`], // Monaco's: no scroll of its own here
     ['a press, then a scroll in a card', `${own}; ${later}; ${press}; held = ${motions}.length > 0; const card = document.querySelector('.card .card-body'); move(card, 'scrollTop', card.scrollTop ? -card.scrollTop : 20)`],
     ['a press, then a scroll sideways', `${own}; ${later}; ${press}; held = ${motions}.length > 0; move(diff, 'scrollLeft', 20)`],
     ["a press, then a scroll sideways in the same event as the page's own", `${own}; ${press}; held = ${motions}.length > 0; move(diff, 'scrollLeft', 20)`]
