@@ -469,6 +469,8 @@
 11 THEME=light node scripts/shots/real.mjs off symbols split symbols
 9 THEME=dark node scripts/shots/real.mjs off symbols unified symbols types
 9 THEME=light node scripts/shots/real.mjs off symbols split symbols types
+8 THEME=dark LOC=ko W=1200 node scripts/shots/real.mjs off symbols split symbols types-names
+8 THEME=light node scripts/shots/real.mjs off symbols unified symbols types-names
 5 THEME=light node scripts/shots/real.mjs off symbols split symbols types-progress
 5 THEME=dark node scripts/shots/real.mjs off symbols split symbols types-progress
 5 THEME=dark node scripts/shots/real.mjs off symbols unified symbols types-progress

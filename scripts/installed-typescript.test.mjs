@@ -16,9 +16,9 @@ async function ask(range, spot = { path: 'm.ts', line: 1, col: 7, word: 'v' }, m
   const files = { 'package.json': JSON.stringify({ devDependencies: { typescript: range } }), 'tsconfig.json': '{ "compilerOptions": { "strict": true, "target": "es2022" } }', 'm.ts': CODE, 'n.ts': "import './m'\n", ...more }
   const log = []
   const finder = new Finder({ tree: async () => Object.keys(files), read: async (paths) => paths.map((p) => files[p]), grep: async () => [], log: (text) => log.push(text) }, { disk, types: true })
-  const { state, signature } = await finder.type(spot)
+  const { state, signature, unsure } = await finder.type(spot)
   finder.dispose()
-  return { told: signature ?? state, log }
+  return { told: signature ?? state, ...(unsure ? { unsure } : {}), log }
 }
 
 test("a project's own TypeScript tells its types, and only with the bytes npm has", async () => {
@@ -44,7 +44,7 @@ test("a project's own TypeScript tells its types, and only with the bytes npm ha
     const changed = Buffer.from(bytes)
     changed[changed.length - 1] ^= 1
     writeFileSync(at, changed)
-    assert.deepEqual(await ask('~5.4.5'), { told: 'unknown', log: ["the project's TypeScript is not one Verdict knows the bytes of: Verdict's own is used"] }, name)
+    assert.deepEqual(await ask('~5.4.5'), { told: 'const v: number[]', unsure: true, log: ["the project's TypeScript is not one Verdict knows the bytes of: Verdict's own is used"] }, name)
     writeFileSync(at, bytes)
   }
   assert.equal((await ask('~5.4.5')).told, 'const v: (number | undefined)[]')

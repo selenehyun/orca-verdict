@@ -414,10 +414,10 @@ function engine(orca: OrcaWorkerApi, sources: Map<string, Source>, life: AbortSi
       heard()
       const { answer } = m
       if (answer?.state === 'found') job.done({ ...answer, ...(job.rows ? { sent: job.rows } : {}), ...(job.source.scope ? { scope: job.source.scope } : {}), ...(job.room?.out && !answer.places ? { limit: true } : {}) })
-      else if (answer?.state === 'unknown') {
+      else if (answer?.state === 'unknown' || (answer?.state === 'type' && answer.unsure)) {
         // Without a clone no package can be read either, and `out` is GitHub's limit, not ours.
         const cause = answer.limit ? (job.room?.out ? 'remote' : 'limit') : answer.cause === 'packages' && job.source.scope ? 'remote' : answer.cause
-        job.done({ ...answer, ...(cause ? { cause } : {}) })
+        job.done({ ...answer, ...(cause ? { cause } : {}) } as Answer)
       } else if (answer) job.done(answer)
       else job.fail(new Error(m.error))
       rest()
@@ -662,16 +662,22 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
     if (!pending) return initial
     const original = await initial.then((answer) => ({ answer }), (error: unknown) => ({ error }))
     const answer = 'answer' in original ? original.answer : undefined
-    if (answer && ['type', 'found', 'library', 'none'].includes(answer.state)) return answer
+    // With all of the commit a type that is not sure may be a better one.
+    const had = answer?.state === 'type' ? answer : undefined
+    if (answer && !had?.unsure && ['type', 'found', 'library', 'none'].includes(answer.state)) return answer
     const result = await new Promise<Source | 'limit' | 'fetch' | undefined>((done, fail) => {
       const cancel = () => done(undefined)
       if (signal.aborted) return cancel()
       signal.addEventListener('abort', cancel, { once: true })
       void pending.then(done, fail).finally(() => signal.removeEventListener('abort', cancel))
     })
-    if (!signal.aborted && typeof result === 'object') return read(keep(result))
+    if (!signal.aborted && typeof result === 'object') {
+      if (!had) return read(keep(result))
+      const next = await read(keep(result)).catch(() => undefined)
+      return next?.state === 'type' ? next : had
+    }
     if ('error' in original) throw original.error
-    if (result && original.answer.state === 'unknown' && original.answer.cause === 'remote') return { ...original.answer, cause: result === 'limit' ? 'fetchLimit' : 'fetch' }
+    if (result && answer && 'cause' in answer && answer.cause === 'remote') return { ...answer, cause: result === 'limit' ? 'fetchLimit' : 'fetch' }
     return original.answer
   }
   /** A name of the code, or of a package in a package.json. */
@@ -719,11 +725,16 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
       const most = Math.min(HOVER_REMOTE_FILES, left)
       const read = async (source: Source): Promise<SymbolAnswer> => {
         const sharedAnswer = await share(source)
-        if (sharedAnswer) return sharedAnswer
-        if (left <= 0 && source.scope) return { state: 'unknown', limit: true, cause: 'remote' }
+        // The shared server does not say whether an `any` is all there is to know: the other engine does, of its own answer.
+        if (sharedAnswer && !(sharedAnswer.state === 'type' && /\bany\b/.test(sharedAnswer.signature))) return sharedAnswer
         await hovers.ready(source)
         const room = source.scope ? { left: most } : undefined
-        return hovers.find(commit, source, { want, spot }, stop, room).then((answer) => answered('existing', answer)).finally(() => { if (room) hovered.set(at, (hovered.get(at) ?? 0) + most - room.left) })
+        const own = hovers.find(commit, source, { want, spot }, stop, room).finally(() => { if (room) hovered.set(at, (hovered.get(at) ?? 0) + most - room.left) })
+        if (!sharedAnswer) return answered('existing', await own)
+        const told = await own.catch(() => undefined)
+        // `import x` alone names no type either; below another signature it only says where that is from.
+        const bare = (a: SymbolAnswer) => a.state === 'type' && /^import |(^|: )any$/.test(a.signature.replace(/\nimport .*$/, ''))
+        return told?.state === 'type' && (bare(sharedAnswer) || !bare(told)) ? answered('existing', told) : sharedAnswer
       }
       const source = await kept(panel.id, where, { follow: explicit ? follow : undefined, noLazy: !!quiet })
       return afterFetch(read(source), pending, waiting, read)
