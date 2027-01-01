@@ -11794,6 +11794,10 @@ if (process.argv[5] === 'list-place') {
   await (await import('./list-place-scene.mjs')).scene({ ev, cdp, sleep, key, click, logs, mode: process.argv[4] })
   ws.close(); chrome.kill(); process.exit(0)
 }
+if (process.argv[5] === 'cursor-hidden') {
+  await (await import('./cursor-hidden-scene.mjs')).scene({ ev, cdp, sleep, click, logs })
+  ws.close(); chrome.kill(); process.exit(0)
+}
 if (process.argv[5] === 'marks-motion') {
   await (await import('./marks-motion-scene.mjs')).scene({ ev, cdp, sleep, OUT, logs })
   ws.close(); chrome.kill(); process.exit(0)
