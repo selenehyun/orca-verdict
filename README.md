@@ -1,6 +1,6 @@
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="assets/readme/hero-light.png">
-  <img src="assets/readme/hero-dark.png" alt="Verdict: Review the review. Own the decision. A blocking finding is open under its line of code, with Accept, Dismiss and Comment buttons">
+  <img src="assets/readme/hero-dark.png" alt="Verdict: Read. Ask. Comment. Submit. Beside each word: two changed lines of code, your question about them, your pending comment, and the Submit review button">
 </picture>
 
 # Verdict
