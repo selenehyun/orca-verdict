@@ -9951,8 +9951,11 @@ if (process.argv[5] === 'last-decision') {
     await key('c', 'KeyC')
     await until("document.activeElement.matches('.gh-compose textarea')")
     assert.deepEqual(await ev(`[${SAYS}, ${visible}]`), [true, false], 'hidden in the composer')
+    // The first Esc takes the suggested text away, the next one closes the box. Left open, its opening can still give it the focus back.
     await key('Escape', 'Escape')
-    await ev('document.activeElement.blur()')
+    await until("!document.activeElement.matches('[data-suggestion]')")
+    await key('Escape', 'Escape')
+    await until("!document.querySelector('.gh-compose')")
     await until(visible)
     // The box that opened above still moves this thread, and Monaco hides it while it is past the edge: then its reply box takes no focus.
     await until(`new Promise((resolve) => {

@@ -37,3 +37,7 @@ Choose **Hand to agent** in the summary. The agent fixes accepted findings and r
 </picture>
 
 See [review keys and drafts](../reference.md#using-it) and [how the agent receives your decisions](../reference.md#에이전트에게-고치게-하기).
+
+## Run review skills
+
+Open **Review skills** in the header, select the skills you want and press **Run (1)**. The number is how many you selected. They run in the review’s agent session, and Verdict opens one if there is none. Keep reading the diff while the agent works. Its findings appear in your review. The chips in the header show how each skill ended. Press one to see only its findings.

@@ -4,7 +4,7 @@
 
 ## Open a review
 
-After installing Verdict, review the requested access in Orca’s output and run the printed approval command. Sign in to the GitHub CLI (`gh`) with an account that can access the pull request.
+After installing Verdict, review the requested access in Orca’s output and run the printed approval command. Install the GitHub CLI (`gh`) and run `gh auth login` with an account that can access the pull request.
 
 The first tab offers to open a pull request or ask an agent to review your changes. **Verdict: get started** reopens it.
 
@@ -12,7 +12,9 @@ Open **Verdict** in Orca’s right sidebar to browse open PRs by project and ope
 
 ## Find the pull requests you want
 
-Choose **Review requested**, **Mine** or **Hide work in progress** under the search box. **Hide work in progress** leaves out PRs labelled `WIP` or `DMG`. With no filter that chooses which PRs to show, the list starts with open PRs. Changing a filter or the sort asks GitHub for an update. If that choice has results from the last five minutes, those show at once. Otherwise the current list stays on screen if it has PRs and is that recent. When neither list is recent, loading rows appear. Press **Refresh** to show loading rows until the updated list is ready. If GitHub returns an error, the previous list comes back with the error.
+Choose **Review requested**, **Mine** or **Hide work in progress** under the search box. **Hide work in progress** leaves out PRs labeled `WIP` or `DMG`, unless you change its labels. The list starts with open PRs unless you filter for other states, such as closed or merged.
+
+Changing a filter or the sort asks GitHub for an update. If that choice has results from the last five minutes, those show at once. Otherwise the current list stays on screen until the complete update arrives if it has PRs and is that recent. Loading rows appear when neither list can stay. Press **Refresh** to show loading rows at once. If a refresh fails, the previous list comes back with the error.
 
 Choose the current order on the right of the filter row to expand the sort choices in place. Choose **Recently updated**, **Least recently updated**, **Oldest opened**, or a saved order to close the choices and reorder the results within each project, including the next page. With the keyboard, press Enter to open the choices and Tab to reach the one you want. Enter applies it and keeps focus on the chosen order.
 
