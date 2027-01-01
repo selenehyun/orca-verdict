@@ -851,6 +851,10 @@ if (process.argv[6] === 'thread-reopen') {
 }
 // The keys scene: Orca refuses the first read of the settings, until the scene lets it answer.
 // Changes outside every finding, from the first look on; the worker lists one too long to show without its lines.
+if (process.argv[5] === 'skills-refresh-size') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `Object.defineProperty(window, '__handlers', { configurable: true, set(handlers) {
+  handlers['skills.scan'] = async () => ({ list: [] })
+  Object.defineProperty(window, '__handlers', { value: handlers, writable: true, configurable: true })
+} })` })
 if (process.argv[5] === 'hint-line') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `Object.defineProperty(window, '__handlers', { configurable: true, set(handlers) {
   const news = ${process.argv[6] === 'news'}
   const baseline = 'f'.repeat(40), worktree = 'e'.repeat(40)
@@ -918,6 +922,7 @@ if (process.argv[5] === 'guide-menu') {
     await cdp('Page.addScriptToEvaluateOnNewDocument', { source: (await import('./gaps-scene.mjs')).seed(false, false) + '\n' + farGap })
   }
 }
+if (process.argv[5] === 'closed-list') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `sessionStorage.setItem('review-document', ${JSON.stringify((await import('./closed-list-scene.mjs')).seed())})` })
 if (process.argv[5] === 'gaps') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: (await import('./gaps-scene.mjs')).seed(!!process.env.GH, process.argv[6] === 'late') })
 if (process.argv[5] === 'reading-place' && process.argv[6] !== 'comments') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `sessionStorage.setItem('review-document', ${JSON.stringify((await import('./reading-place-scene.mjs')).seed(process.argv[6]))})` })
 if (process.argv[5] === 'refresh-redraw') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `sessionStorage.setItem('review-document', ${JSON.stringify((await import('./refresh-redraw-scene.mjs')).seed())})` })
@@ -1099,7 +1104,7 @@ if (process.argv[5] === 'toast-decisions') {
   const bar = "document.querySelector('.bar .msg-line').textContent"
   const cards = "[...document.querySelectorAll('.workspace-toast')]"
   const button = "document.querySelector('.workspace-toast-action button')"
-  const current = "document.querySelector('.row[aria-current=true]')?.dataset.anchor?.slice(4)"
+  const current = "document.querySelector('article.card')?.id.slice(5)" // not from the list, which is closed at this width
   const saved = 'JSON.parse(window.__ackBuffer()).findings'
   const count = () => ev(`${saved}.filter(f => f.decision).length`)
   const settled = (n) => awaitState(`${saved}.filter(f => f.decision).length === ${n}`)
@@ -11765,6 +11770,10 @@ if (process.argv[5] === 'finding-ask') {
 }
 // GitHub sync scenes (GH=remote node real.mjs quiet sandbox-pr1 unified gh <scene>): the recorded
 // verdict-sandbox PR replayed by gh-stub.js, driven with trusted input; each scene saves .shots/gh-<scene>-*.png.
+if (process.argv[5] === 'piling-listeners') {
+  await (await import('./piling-listeners-scene.mjs')).scene({ ev, cdp, key, sleep })
+  ws.close(); chrome.kill(); process.exit(0)
+}
 if (process.argv[5] === 'merge-escape') {
   await (await import('./merge-escape-scene.mjs')).scene({ ev, cdp, key, sleep, click })
   process.exit(0)
@@ -11775,6 +11784,10 @@ if (process.argv[5] === 'review-dialogs') {
 }
 if (process.argv[5] === 'folds-motion') {
   await (await import('./folds-motion-scene.mjs')).scene({ ev, cdp, sleep, OUT, logs })
+  ws.close(); chrome.kill(); process.exit(0)
+}
+if (process.argv[5] === 'closed-list') {
+  await (await import('./closed-list-scene.mjs')).scene({ ev, key, sleep, logs })
   ws.close(); chrome.kill(); process.exit(0)
 }
 if (process.argv[5] === 'list-aside') {
@@ -11969,8 +11982,13 @@ if (process.argv[5] === 'gh') {
     // Coming back to the tab (PERSIST=1): the files off screen get their boxes after the first draw, and count as drawn until then.
     if (process.argv[7] === 'return') {
       await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `window.__seen = []
+        const line = () => document.querySelector('#gh-away .fold-toggle')?.textContent ?? ''
+        new MutationObserver(() => {
+          const d = document.querySelector('.diff')
+          if (d && d.style.opacity !== '0' && line()) window.__awayBeforeAll ??= __verdict.editors < d.querySelectorAll('.file:not(.collapsed)').length
+        }).observe(document, { childList: true, subtree: true })
         const look = () => { const d = document.querySelector('.diff'), f = d?.querySelector('.file')
-          if (f && d.style.opacity !== '0') window.__seen.push([document.querySelector('#gh-away .fold-toggle')?.textContent ?? '', Math.round(f.getBoundingClientRect().top)].join())
+          if (f && d.style.opacity !== '0') window.__seen.push([line(), Math.round(f.getBoundingClientRect().top)].join())
           requestAnimationFrame(look) }
         requestAnimationFrame(look)` })
       const back = async (box = reply, text = 'Half a thought') => {
@@ -12004,6 +12022,7 @@ if (process.argv[5] === 'gh') {
       await ev(ask)
       left = await leave()
       for (const time of [1, 2, 3]) same(`a closed box, return ${time}`, await back(), [`,${left}`, `보내지 않은 글 1개,${left}`])
+      assert.equal(await ev('__awayBeforeAll'), true, 'a closed box is listed when its file is drawn, before the last file')
       // Its answer, and a follow-up left in its open box: no line for that one either.
       await toThread()
       await ev(ask)
@@ -22861,6 +22880,10 @@ async function looks(check) {
 // Popovers and late answers (node real.mjs quiet sample unified popup): with each popover and the cursor's menu open
 // and the focus dropped on the page, A decides nothing and Esc closes it; a redraw keeps the focus in it. Then an explanation that a
 // check on another finding replaced still lands on its own finding. Exits 1 on the first rule broken.
+if (process.argv[5] === 'skills-refresh-size') {
+  await (await import('./skills-refresh-size-scene.mjs')).scene({ ev, cdp, key, sleep, OUT })
+  process.exit(0)
+}
 if (process.argv[5] === 'popup') {
   const check = (ok, what) => (console.log(ok ? 'ok  ' : 'FAIL', what), ok || process.exit(1))
   const press = async (sel) => { const p = await ev(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return null; const b = e.getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2] })()`); if (!p) throw new Error('no ' + sel); await click(...p); await sleep(400) }
@@ -24722,8 +24745,8 @@ if (process.argv[5] === 'tabswitch-cache') {
   ws.close(); chrome.kill(); process.exit(0)
 }
 // A return draws the files on screen first (PERSIST=1 node real.mjs quiet sample unified tabswitch-first): when the diff
-// shows, only they have an editor, computed and in place. The others follow without moving anything, or at once on a key,
-// and a scroll in the meantime is not taken back.
+// shows, only they have an editor, computed and in place. The others follow without moving anything, a key does not wait for
+// them, and a scroll in the meantime is not taken back.
 if (process.argv[5] === 'tabswitch-first') {
   const assert = (await import('node:assert/strict')).default
   const wait = async (expr) => {
@@ -24764,7 +24787,7 @@ if (process.argv[5] === 'tabswitch-first') {
   assert.equal(shown.at(-1).editors, was.open, 'then each other open file got one, once')
   for (const { lines } of shown) assert.deepEqual(lines, was.lines, 'the lines on screen are there from the first shown frame on, and stay')
   await ev("sessionStorage.setItem('press', '1')")
-  assert.equal((await back()).pressed.editors, was.open, 'a key finds every file drawn')
+  assert.equal((await back()).pressed.editors, was.seen, 'a key does not wait for the files off screen')
   await ev("sessionStorage.removeItem('press'); sessionStorage.setItem('scroll', '1')")
   await back()
   assert.deepEqual(await ev("[window.__to > 0, document.querySelector('main.diff').scrollTop - window.__to]"), [true, 0], 'a scroll once the diff shows is not taken back')

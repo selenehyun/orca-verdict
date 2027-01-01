@@ -193,9 +193,12 @@ function Thread({ x, tab }: { x: GhThread; tab?: Tab }) {
     </section>
   )
 }
+const followed = new WeakSet<HTMLElement>()
 /** The lines of the thread the person is on are strong in the code, and on the diff it is the chosen one. Listened to on the element: React
  *  tells nothing of a focus that its own drawing took. */
 function follow(el: HTMLElement, id: string, onDiff: boolean) {
+  if (followed.has(el)) return // each redraw calls `ref` with the same one again
+  followed.add(el)
   for (const [on, off] of [['mouseenter', 'mouseleave'], ['focusin', 'focusout']] as const) {
     el.addEventListener(on, () => hover(id))
     el.addEventListener(off, (e) => (e as FocusEvent).relatedTarget instanceof Node && el.contains((e as FocusEvent).relatedTarget as Node) ? null : hover(undefined))
