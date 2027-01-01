@@ -11729,7 +11729,7 @@ if (process.argv[5] === 'finding-ask') {
 // GitHub sync scenes (GH=remote node real.mjs quiet sandbox-pr1 unified gh <scene>): the recorded
 // verdict-sandbox PR replayed by gh-stub.js, driven with trusted input; each scene saves .shots/gh-<scene>-*.png.
 if (process.argv[5] === 'merge-escape') {
-  await (await import('./merge-escape-scene.mjs')).scene({ ev, cdp, key, sleep })
+  await (await import('./merge-escape-scene.mjs')).scene({ ev, cdp, key, sleep, click })
   process.exit(0)
 }
 if (process.argv[5] === 'review-dialogs') {

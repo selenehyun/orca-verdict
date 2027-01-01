@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 
-export async function scene({ ev, cdp, key, sleep }) {
+export async function scene({ ev, cdp, key, sleep, click }) {
   const until = async expression => {
     for (let i = 0; i < 120; i++) {
       if (await ev(expression)) return
@@ -10,24 +10,25 @@ export async function scene({ ev, cdp, key, sleep }) {
   }
   await cdp('Emulation.setFocusEmulationEnabled', { enabled: true })
   await cdp('Emulation.setDeviceMetricsOverride', { width: 1200, height: 500, deviceScaleFactor: 1, mobile: false })
-  const opener = `document.querySelector('[data-anchor="btn.ghMerge"]')`
-  await until(`!!${opener}`)
-  await ev(`${opener}.focus(); ${opener}.click(); true`)
-  await until("document.activeElement.dataset.anchor === 'merge.cancel'")
-  const active = () => ev('document.activeElement.dataset.anchor ?? document.activeElement.tagName')
-  await key('Tab', 'Tab')
-  assert.equal(await active(), 'merge.go')
-  await key('Tab', 'Tab')
-  const wrapped = await active()
-  await key('Escape', 'Escape')
-  const closed = await ev("!document.querySelector('.gh-merge')")
-  assert.deepEqual([wrapped, closed], ['merge.cancel', true], 'Tab stays in the dialog so Escape reaches it')
-  await until(`document.activeElement === ${opener}`)
-  await ev(`${opener}.click(); true`)
-  await until("document.activeElement.dataset.anchor === 'merge.cancel'")
-  await key('Tab', 'Tab', 8)
-  assert.equal(await active(), 'merge.go', 'Shift+Tab wraps the other way')
-  await key('Escape', 'Escape')
-  await until(`document.activeElement === ${opener}`)
+  const active = () => ev('document.activeElement.dataset.anchor ?? document.activeElement.className')
+  for (const [name, box, first, last] of [['btn.ghMerge', '.gh-merge', 'merge.cancel', 'merge.go'], ['btn.ghSubmit', '.gh-submit', 'submit.text', 'btn primary']]) {
+    const opener = `document.querySelector('[data-anchor="${name}"]')`
+    const open = async () => {
+      await until(`!!${opener}`)
+      await ev(`${opener}.focus(); ${opener}.click(); true`)
+      await until(`document.activeElement.dataset.anchor === '${first}'`)
+    }
+    await open()
+    await key('Tab', 'Tab', 8)
+    assert.equal(await active(), last, 'Shift+Tab wraps')
+    await key('Tab', 'Tab')
+    assert.equal(await active(), first, 'Tab wraps')
+    await key('Escape', 'Escape')
+    await until(`!document.querySelector('${box}') && document.activeElement === ${opener}`)
+    await open()
+    await click(...await ev(`(() => { const b = document.querySelector('${box} h2').getBoundingClientRect(); return [b.x + 9, b.y + 9] })()`))
+    await key('Escape', 'Escape')
+    assert.ok(await ev(`!document.querySelector('${box}')`), 'Escape closes it after a press on its title')
+  }
   console.log('PASS merge-escape')
 }
