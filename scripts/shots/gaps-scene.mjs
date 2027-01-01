@@ -557,6 +557,11 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
     assert.deepEqual(heldLines, [15], 'the edge keeps its one opened line')
     await enter()
     await wait(`${middleButton}.ariaLabel === 'Fold 4 lines'`)
+    // The button changes before Monaco paints the opened rows on both sides.
+    await wait(`["original", "modified"].every((side) => {
+      const numbers = [...${section(file)}.querySelectorAll(".editor." + side + " .margin .line-numbers")].map((n) => n.textContent)
+      return ["15", "16", "17", "18"].every((no) => numbers.includes(no))
+    })`)
     await shown(15, 18)
     console.log('Whole button during and after drag:', whileHeld, await ev(`${middleButton}.ariaLabel`))
     await press(file, 1)
@@ -732,8 +737,10 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
     await key('Escape', 'Escape')
     await wait(`!document.querySelector('main.diff').hidden`)
     await ev(`${section(plain)}.querySelector('.file-head .name[aria-expanded=false]')?.click()`)
-    await wait(`${plainButton}?.checkVisibility()`)
+    await wait(plainButton)
     await bring(plain, 1, 'all')
+    // Laid out at once, but out of reach until the file has slid open that far.
+    await wait(`(() => { const b = ${plainButton}, at = b?.getBoundingClientRect(); return at?.width && document.elementFromPoint(at.x + at.width / 2, at.y + at.height / 2)?.closest('button') === b })()`)
     await press(plain, 1)
     const retryReads = await reads() - beforeRetry
     console.log('Requests after mismatch, including the citation:', retryReads)
