@@ -11791,7 +11791,7 @@ if (process.argv[5] === 'list-aside') {
   ws.close(); chrome.kill(); process.exit(0)
 }
 if (process.argv[5] === 'list-place') {
-  await (await import('./list-place-scene.mjs')).scene({ ev, sleep, key, click, logs, mode: process.argv[4] })
+  await (await import('./list-place-scene.mjs')).scene({ ev, cdp, sleep, key, click, logs, mode: process.argv[4] })
   ws.close(); chrome.kill(); process.exit(0)
 }
 if (process.argv[5] === 'marks-motion') {

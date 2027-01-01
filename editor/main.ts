@@ -1418,7 +1418,8 @@ function listState() {
 type Spot = { s: Section; line: number; under?: boolean; y: () => number }
 /** The first file head or line whole on screen under the sticky head, else the last one above (a tall card fills the screen).
  *  By position, not by what is at a point: Monaco's shadow, a card or the gap between files can be there.
- *  `cards`: also a card, as what comes `under` its line: with other widths it moves against the lines after it. */
+ *  `cards`: also a card, as what comes `under` its line: with other widths it moves against the lines after it. One partly behind the head counts while
+ *  most of it still shows; with less, the code after it is what is read. */
 function topSpot(cards = false) {
   const top = (x: Element) => x.getBoundingClientRect().top
   const { top: edge, bottom } = diffEl.getBoundingClientRect()
@@ -1431,7 +1432,8 @@ function topSpot(cards = false) {
         const y = () => (ed && line ? top(s.track) + (under ? ed.getBottomForLineNumber(line) : ed.getTopForLineNumber(line)) : top(s.section))
         if (y() >= bottom) return spot
         spot = { s, line, under, y }
-        if (y() >= edge + (line ? s.head.offsetHeight : 0) - 1) return spot
+        const half = under ? (ed!.getBottomForLineNumber(line, true) - ed!.getBottomForLineNumber(line)) / 2 : 0
+        if (y() + half >= edge + (line ? s.head.offsetHeight : 0) - 1) return spot
       }
     }
   }
@@ -2095,6 +2097,7 @@ function scrollsDiff(e: WheelEvent | PointerEvent | KeyboardEvent) {
 export let endedHold = false
 for (const type of ['wheel', 'pointerdown', 'keydown'] as const) addEventListener(type, (e) => {
   const scroll = scrollsDiff(e)
+  if (scroll) listHeld = undefined // also when it goes only one pixel
   toEnd = false
   endedHold = !!restore?.anchor && (!restore.waiting || scroll)
   if (endedHold && e.type === 'keydown') putBack() // lines may have come in since the last frame

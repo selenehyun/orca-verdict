@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 
 // The list is opened and closed with a slow press of its button or B: what is read stays where it is on screen, both times, and no empty room is
 // left below the files. A row pressed in the list is where the page stays once the list is closed.
-export async function scene({ ev, sleep, key, click, logs, mode }) {
+export async function scene({ ev, cdp, sleep, key, click, logs, mode }) {
   const until = async (expr) => {
     for (let i = 0; i < 120; i++) {
       if (await ev(expr)) return
@@ -63,6 +63,39 @@ export async function scene({ ev, sleep, key, click, logs, mode }) {
   const same = (now, before, what) => {
     const { read } = before
     assert.ok(Math.abs(now.all[read] - before.all[read]) <= 1, `${what}: ${read} was at ${before.all[read]}, now ${now.all[read]}`)
+  }
+  if (width > 520) {
+    /** The card's top goes `by` pixels behind the head of its file. */
+    const behind = async (by) => {
+      await ev(`document.getElementById('card-first').scrollIntoView(); true`)
+      await settled()
+      await ev(`{ const d = ${pane}, card = document.getElementById('card-first'); d.scrollTop += card.getBoundingClientRect().top - card.closest('.file').querySelector('.file-head').getBoundingClientRect().bottom + ${by} }; true`)
+      await settled()
+      return look()
+    }
+    const card = (at) => at.all['card-first']
+    // A wheel of one pixel between the presses is kept.
+    let before = await behind(-12)
+    await toggle(false)
+    const top = await ev(`${pane}.scrollTop`)
+    const [x, y] = await ev(`(() => { const r = ${pane}.getBoundingClientRect(); return [r.left + 8, r.top + r.height / 2] })()`)
+    await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY: 1 })
+    await until(`${pane}.scrollTop === ${top + 1}`)
+    await settled()
+    await toggle(false)
+    let after = await look()
+    assert.ok(Math.abs(card(after) - card(before) + 1) <= 0.5, `a wheel of one pixel is kept: the card was at ${card(before)}, now ${card(after)}`)
+    // A card that mostly shows stays, and with only its end on screen the code after it does.
+    for (const most of [true, false]) {
+      before = await behind(most ? 12 : await ev(`document.getElementById('card-first').offsetHeight - 24`))
+      const read = most ? 'card-first' : before.read
+      assert.ok(most || read !== 'card-first')
+      for (const turn of ['other', 'first']) {
+        await toggle(false)
+        after = await look()
+        assert.ok(Math.abs(after.all[read] - before.all[read]) <= 1, `the card ${most ? 'mostly' : 'hardly'} on screen, in the ${turn} width: ${read} was at ${before.all[read]}, now ${after.all[read]}`)
+      }
+    }
   }
   // At the card, then along the page to its end.
   const places = [`d.scrollTop += document.getElementById('card-first').getBoundingClientRect().top - document.querySelectorAll('.file-head')[1].getBoundingClientRect().bottom - 12`,
