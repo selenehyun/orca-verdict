@@ -40,4 +40,4 @@ See [review keys and drafts](../reference.md#using-it) and [how the agent receiv
 
 ## Run review skills
 
-Open **Review skills** in the header and select the skills you want. The button shows how many you selected, for example **Run (1)**. Press it to start the agent and keep reading the diff while it works. The skill chips show the results in your review.
+Open **Review skills** in the header, select the skills you want and press **Run (1)**. The number is how many you selected. They run in the review’s agent session, and Verdict opens one if there is none. Keep reading the diff while the agent works. Its findings appear in your review. The chips in the header show how each skill ended. Press one to see only its findings.

@@ -17,7 +17,7 @@ Review GitHub pull requests in [Orca](https://www.onorca.dev). Read the diff, fo
 orca plugin install selenehyun/orca-verdict
 ```
 
-Approve the install. Install the GitHub CLI (`gh`), run `gh auth login`, and pick a pull request from **Verdict** in Orca’s right sidebar.
+Approve the install. Install the [GitHub CLI](https://cli.github.com) (`gh`), run `gh auth login`, and pick a pull request from **Verdict** in Orca’s right sidebar.
 
 On your first review, a short guide points out the list, code selection, and where to submit. Press **H** to see it again. Short tips can appear on later days when you encounter features such as moved code or skipped lines. Reopen a tip from **Guides** in [View settings](docs/features/settings.md).
 
