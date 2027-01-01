@@ -2045,12 +2045,13 @@ export function keepOn(el: HTMLElement) {
 }
 /** The box `key` takes the focus when it is drawn. */
 export const focusOn = (key: string) => { focusKey = key }
-function renderAndFocus(key: string) {
+function renderAndFocus(key: string, within: ParentNode = document) {
   focusKey = key
   host.render()
-  const fields = document.querySelectorAll<HTMLTextAreaElement>(`textarea[data-key="${CSS.escape(key)}"][data-box-scope="${desk.scope}"]`)
+  const fields = within.querySelectorAll<HTMLTextAreaElement>(`textarea[data-key="${CSS.escape(key)}"][data-box-scope="${desk.scope}"]`)
   const box = [...fields].find((field) => !field.closest('[hidden], [inert]'))
   if (box && document.hasFocus() && document.activeElement !== box) host.focusUnseen(box)
+  return box
 }
 let focusEpoch = 0
 addEventListener('blur', () => focusEpoch++)
@@ -2661,10 +2662,12 @@ function lostTexts(): LostText[] {
 }
 
 /** Opens a comment's edit box, with the focus. */
-export function editComment({ id, body }: GhComment) {
+export function editComment({ id, body }: GhComment, button: HTMLElement) {
   if (untouched(desk, `edit:${desk.editing}`)) desk.drafts.delete(`edit:${desk.editing}`)
   Object.assign(desk, { editing: id, editFrom: body })
-  renderAndFocus(`edit:${id}`)
+  const wide = button.closest('.wide')
+  const box = renderAndFocus(`edit:${id}`, wide ?? document)
+  if (wide) box?.closest('.gh-edit')?.scrollIntoView({ block: 'nearest', behavior: 'instant' })
 }
 /** An edit box opened and left as it was holds nothing of the person's. */
 const untouched = (d: Desk, key: string) => key === `edit:${d.editing}` && d.drafts.get(key) === d.editFrom

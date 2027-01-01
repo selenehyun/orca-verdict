@@ -95,7 +95,7 @@ function Comment({ c, readOnly, short, names, end, wide, threadWide }: { c: GhCo
             cancelDelete()
           }}>
           <span className="comment-actions" inert={!!deleting}>
-            {c.viewerCanUpdate && <Btn orca="ghost-muted" title={t('gh.edit')} aria-label={t('gh.edit')} data-anchor={`edit.${c.id}`} disabled={!!busy} data-write="" onClick={() => editComment(c)}><Icon name="edit" size={12} /></Btn>}
+            {c.viewerCanUpdate && <Btn orca="ghost-muted" title={t('gh.edit')} aria-label={t('gh.edit')} data-anchor={`edit.${c.id}`} disabled={!!busy} data-write="" onClick={(e) => editComment(c, e.currentTarget)}><Icon name="edit" size={12} /></Btn>}
             {c.viewerCanDelete && <Btn orca="ghost-muted" title={t('gh.delete')} aria-label={t('gh.delete')} needs="pr" data-anchor={bin} disabled={!!busy} data-write="" onClick={() => setDeleting(true)}><Icon name="trash" size={12} /></Btn>}
           </span>
           {c.viewerCanDelete && <span className="comment-delete" data-asks={asks} inert={!deleting} role="group" aria-label={t('gh.deleteConfirm')}>
