@@ -5614,7 +5614,7 @@ if (process.argv[5] === 'explanation-dot-stack') {
       const mark = review.selectionExplanations[0]
       const text = review.files.find(f => f.path === mark.path).hunks.flatMap(h => h.lines).find(x => x.newNo === 6).text
       review.selectionExplanations = [
-        { ...mark, summary: ${JSON.stringify(first)} },
+        { ...mark, id: 'replacement', summary: ${JSON.stringify(first)} },
         { ...mark, id: 'neighbour', line: 6, endLine: 6, col: 1, endCol: 2, code: text[0], summary: ${JSON.stringify(second)} }
       ]
       window.__replace(JSON.stringify(review))
@@ -17157,7 +17157,7 @@ if (process.argv[5] === 'gh') {
     await ev(`window.__replace(${JSON.stringify(JSON.stringify({ ...JSON.parse(saved), id: 'second-selection-review' }))})`)
     await ev(`window.__replace(${JSON.stringify(saved)})`)
     await cdp('Page.reload')
-    const mark = `${checkout} .selection-mark-dot[title="${question}"]`
+    const mark = `${checkout} .selection-mark-dot[aria-label$="${question}"]`
     await until(`!!document.querySelector('${checkout} .name')`)
     await scrollTo(`${checkout} .name`)
     await until(`!!document.querySelector('${checkout} .gh-top .gh-thread') && !!document.querySelector('${mark}')`)
@@ -17167,11 +17167,13 @@ if (process.argv[5] === 'gh') {
       const trail = window.__selectionReopen = []
       const scroll = () => [diff.scrollTop, diff.scrollHeight - diff.clientHeight, diff.style.opacity]
       const hit = (e) => {
+        if (!e.isTrusted) return
+        removeEventListener(e.type, hit, true)
         const target = e.target
         const dot = target.closest('.selection-mark-dot')
         trail.push({ event: e.type, point: [e.clientX, e.clientY], target: target.tagName, className: target.getAttribute('class'), mark: dot?.getAttribute('aria-label'), scroll: scroll() })
       }
-      for (const type of ['pointerdown', 'pointerup', 'click']) addEventListener(type, hit, { capture: true, once: true })
+      for (const type of ['pointerdown', 'pointerup', 'click']) addEventListener(type, hit, true)
     })()`)
     // The file comment arrives after reload and moves the saved mark down.
     await until(`(async () => {
@@ -17192,6 +17194,15 @@ if (process.argv[5] === 'gh') {
     const point = await rectOf(mark)
     try {
       assert.ok(point, "the reloaded mark has a clickable position")
+      // A GitHub update redraws the file, even when the mark stays on the same line.
+      await ev(`(() => {
+        window.__restoredMark = document.querySelector('${mark}')
+        const thread = window.__gh.threads().find(t => t.path === 'src/checkout.ts' && t.subjectType === 'FILE')
+        thread.comments[0].body = 'Updated file comment'
+        document.querySelector('[data-anchor="btn.ghRefresh"]').click()
+      })()`)
+      await until(`document.querySelector('${checkout} .gh-top .gh-thread')?.textContent.includes('Updated file comment')`)
+      assert.ok(await ev(`document.querySelector('${mark}') === window.__restoredMark`), 'the redraw keeps the same restored mark button')
       await click(...point)
       await until("document.querySelector('.ac-question:not([hidden]) strong')?.textContent === '전체 답변'")
     } catch (error) {
