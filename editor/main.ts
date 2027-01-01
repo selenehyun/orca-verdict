@@ -2040,13 +2040,15 @@ function drawLine(from?: ReturnType<typeof readFrom>) {
   }
 }
 /** For what changes the height of something in the diff outside a redraw: the code being read stays where it is on screen. */
-export function keepRead(change: () => void) {
+export function keepRead(change: () => void, anchor?: Element) {
   endFold()
   keepReadingScroll(() => {
     const from = readFrom(), was = diffEl.scrollTop
+    const y = anchor?.getBoundingClientRect().top
     change()
     if (!restore) holdZone?.(was) // a file just folded, or a thread gone to, is held instead of the code being read
     drawLine(from)()
+    if (anchor && y !== undefined && !restore && !jumping()) put(diffEl, diffEl.scrollTop + anchor.getBoundingClientRect().top - y)
   })
 }
 /** The last file drawn after a return is in (diff.ts), or a file gone to has its box. */

@@ -2185,10 +2185,14 @@ function placeZones(s: Section, path: string, r: Review) {
   for (const slot of slots) slot.remove()
   layTwins(s)
   requestAnimationFrame(historyScroll)
+  // Monaco reparents the card during the redraw. Restore its scroll after that draw, before the next frame.
+  if (cardId && cardScroll) queueMicrotask(() => {
+    const body = document.getElementById(cardId)?.querySelector('.card-body')
+    if (body) body.scrollTop = cardScroll
+  })
   if (cardId && (cardScroll || waitingAtEnd)) requestAnimationFrame(() => {
     const body = document.getElementById(cardId)?.querySelector('.card-body')
     if (!body) return
-    body.scrollTop = cardScroll
     // A box opened by this draw is shown whole. One that had the focus before stays where the person scrolled it.
     const opened = !asking && body.contains(document.activeElement) && document.activeElement!.closest('.ask-more')
     if (opened) {

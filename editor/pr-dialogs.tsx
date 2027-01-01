@@ -1,7 +1,7 @@
 /** @jsxImportSource ../vendor/react */
 // The dialogs of a pull request: submit the review, and merge. main.ts draws them last, over the page; what they show and send is
 // github.ts's (desk, load, write).
-import { useState } from '../vendor/react/react.js'
+import { type KeyboardEvent, useState } from '../vendor/react/react.js'
 import { Dialog, DialogContent, PortalContainerContext } from '../vendor/orca-ui/orca-ui.js'
 import { modEnter, keyLabel, modKey } from '../src/cursor/geometry'
 import { coded, t, text as textOf } from '../src/i18n'
@@ -11,7 +11,17 @@ import { StackList } from './stack'
 import { Btn, BusyBtn, type ReactNode, TextBox } from './ui'
 
 let made = 0
-const inOverlay = (dialog: ReactNode) => <div key={++made} className="overlay">{dialog}</div>
+/** The page behind is inert: Tab past an end, or a press beside the controls, would leave the keyboard where `onKeyDown` hears nothing. */
+const inOverlay = (onKeyDown: (e: KeyboardEvent<HTMLElement>) => void, dialog: ReactNode) => (
+  <div key={++made} className="overlay" tabIndex={-1} onKeyDown={onKeyDown} onKeyDownCapture={(e) => {
+    if (e.key !== 'Tab') return
+    const all = e.currentTarget.querySelectorAll<HTMLElement>('textarea, button:not(:disabled)')
+    const first = all[0], last = all[all.length - 1]
+    if (e.target !== (e.shiftKey ? first : last) && !(e.shiftKey && e.target === e.currentTarget)) return
+    e.preventDefault()
+    ;(e.shiftKey ? last : first)?.focus()
+  }}>{dialog}</div>
+)
 
 /** One question before a merge, which cannot be taken back. */
 function mergeDialog(): ReactNode {
@@ -55,14 +65,15 @@ function mergeDialog(): ReactNode {
     ;(at || document.querySelector<HTMLElement>('.gh-merge [data-anchor="merge.cancel"]'))?.focus()
   })
   return inOverlay(
-    <div className="gh gh-submit gh-merge" role="dialog" aria-modal="true" aria-label={title} aria-describedby="gh-merge-facts" onKeyDown={(e) => {
+    (e) => {
       e.stopPropagation()
       if (e.key === 'Escape') close()
       else if (e.key === 'Enter' && modKey(e.nativeEvent)) {
         e.preventDefault()
         if (!e.repeat) go()
       }
-    }}>
+    },
+    <div className="gh gh-submit gh-merge" role="dialog" aria-modal="true" aria-label={title} aria-describedby="gh-merge-facts">
       <h2>{title}</h2>
       <div id="gh-merge-facts">
         <p className="gh-merge-refs"><code>{pr.headRef ?? shortSha(pr.headSha)}</code>{' → '}<code>{base}</code></p>
@@ -139,10 +150,11 @@ export function overlay(): ReactNode {
   const close = () => ((desk.submitOpen = false), host.render())
   const armed = desk.discardArmed === armKey()
   return inOverlay(
-    <div className="gh gh-submit" role="dialog" aria-modal="true" aria-label={t('gh.submitTitle')} aria-describedby={unsent.length ? 'gh-submit-unsent' : undefined} onKeyDown={(e) => {
+    (e) => {
       if (e.key === 'Escape') close()
       e.stopPropagation()
-    }}>
+    },
+    <div className="gh gh-submit" role="dialog" aria-modal="true" aria-label={t('gh.submitTitle')} aria-describedby={unsent.length ? 'gh-submit-unsent' : undefined}>
       <h2>{t('gh.submitTitle')}</h2>
       <p className="gh-hint">{pending ? t('gh.submitPending', { n: pending }) : t('gh.submitNoPending')}</p>
       {unsent.length > 0 && <div className="gh-banner warn"><span id="gh-submit-unsent">{t('gh.submitUnsent', { n: unsent.length })}</span><Btn className="btn sm" data-anchor="submit.unsent" onClick={() => goToUnsent(unsent[0]!)}>{t('gh.submitUnsentShow')}</Btn></div>}

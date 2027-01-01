@@ -1569,6 +1569,10 @@ if (process.argv[5] === 'preview-default') {
   await (await import('./preview-default-scene.mjs')).scene({ ev, cdp, key, sleep, OUT, logs })
   process.exit(0)
 }
+if (process.argv[5] === 'answer-stream') {
+  await (await import('./answer-stream-scene.mjs')).scene({ ev, cdp, key, sleep })
+  process.exit(0)
+}
 if (process.argv[5] === 'markdown-preview') {
   await (await import('./markdown-preview-scene.mjs')).scene({ ev, cdp, click, key, sleep, OUT, logs, name: [process.env.THEME ?? 'dark', process.env.W ?? 1400].join('-') })
   process.exit(0)
@@ -9955,8 +9959,11 @@ if (process.argv[5] === 'last-decision') {
     await key('c', 'KeyC')
     await until("document.activeElement.matches('.gh-compose textarea')")
     assert.deepEqual(await ev(`[${SAYS}, ${visible}]`), [true, false], 'hidden in the composer')
+    // The first Esc takes the suggested text away, the next one closes the box. Left open, its opening can still give it the focus back.
     await key('Escape', 'Escape')
-    await ev('document.activeElement.blur()')
+    await until("!document.activeElement.matches('[data-suggestion]')")
+    await key('Escape', 'Escape')
+    await until("!document.querySelector('.gh-compose')")
     await until(visible)
     // The box that opened above still moves this thread, and Monaco hides it while it is past the edge: then its reply box takes no focus.
     await until(`new Promise((resolve) => {
@@ -11729,6 +11736,10 @@ if (process.argv[5] === 'finding-ask') {
 }
 // GitHub sync scenes (GH=remote node real.mjs quiet sandbox-pr1 unified gh <scene>): the recorded
 // verdict-sandbox PR replayed by gh-stub.js, driven with trusted input; each scene saves .shots/gh-<scene>-*.png.
+if (process.argv[5] === 'merge-escape') {
+  await (await import('./merge-escape-scene.mjs')).scene({ ev, cdp, key, sleep, click })
+  process.exit(0)
+}
 if (process.argv[5] === 'review-dialogs') {
   await (await import('./review-dialogs-scene.mjs')).scene({ ev, cdp, key, sleep, OUT, logs, mode: process.argv[6] })
   ws.close(); chrome.kill(); process.exit(0)
@@ -22415,6 +22426,10 @@ if (process.argv[5] === 'keys-window') {
   await press('z', 'KeyZ')
   assert.deepEqual([await open(), await ev(`!!document.querySelector('body > [inert]')`), await saved('keyAccept')], [false, false, ''], 'the finding is in reach, and Z is no new key')
   console.log('PASS keys-window')
+  process.exit(0)
+}
+if (process.argv[5] === 'settings-server-rows') {
+  await (await import('./settings-server-rows-scene.mjs')).scene({ ev, cdp, key, sleep, mouse, OUT })
   process.exit(0)
 }
 if (process.argv[5] === 'settings-hover') {

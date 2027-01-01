@@ -1345,6 +1345,7 @@ body:has(> .body > .wide:not([hidden], [inert])) .ac-ask { visibility: hidden !i
 @media (max-width: 520px) { .hw-name { display: none; } .hw-at { min-width: 7ch; } .commit-tab > .hw-box { margin: 0 8px 8px; } .hw-head, .hw-commit, .hw-order { padding-inline: 8px; } .hw-order .gh-hint { flex-basis: 100%; } }
 /* The cursor's settings window (editor/cursor-settings.tsx): the list, and the picture of one of them. */
 .keys-win:has(.cur-set) { width: min(760px, calc(100vw - 32px)); height: auto; max-height: calc(100dvh - 32px); }
+.overlay:has(.cur-set[hidden]) { visibility: hidden; } /* until the type server's state is read */
 .cur-set { flex-shrink: 1; display: grid; grid-template: minmax(0, 1fr) auto / 318px minmax(0, 1fr); min-height: 0; border-top: 1px solid var(--line); }
 .cur-list { position: relative; grid-row: 1 / 3; overflow: auto; overscroll-behavior: contain; padding: 0 12px 12px; border-right: 1px solid var(--line); }
 .settings-preview-mark { position: absolute; top: 0; left: 0; pointer-events: none; border-left: 2px solid var(--orca-foreground); }
