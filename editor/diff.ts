@@ -744,23 +744,49 @@ type Lines = { startLineNumber: number; endLineNumberExclusive: number; delta(by
 type Span = { startLineNumber: number; startColumn: number; endLineNumber: number; endColumn: number }
 type Mapped = { original: Lines; modified: Lines; innerChanges?: { originalRange: Span; modifiedRange: Span }[]; constructor: Function }
 type ShownDiff = { mappings: { lineRangeMapping: Mapped; constructor: Function }[]; movedTexts: unknown[]; identical: boolean; quitEarly: boolean; constructor: Function }
+
+/** A mark can follow the same lines when both their numbers and text still match. An empty range
+ *  sits between lines: both neighbours have to move together to keep the insertion point. */
+function keptRanges(was: Nos, now: Nos, oldText: string, newText: string) {
+  const old = oldText.split('\n'), text = newText.split('\n')
+  const at = new Map(now.map((no, i) => [no, i + 1]))
+  const lines = [0, ...old.map((line, i) => {
+    const n = was[i] && at.get(was[i])
+    return n && text[n - 1] === line ? n : undefined
+  }), text.length + 1]
+  return ({ startLineNumber: from, endLineNumberExclusive: to }: Lines) => {
+    const start = lines[from]
+    if (start === undefined) return
+    const by = start - from
+    if (from === to) return lines[from - 1] === start - 1 ? by : undefined
+    for (let n = from + 1; n < to; n++) if (lines[n] !== n + by) return
+    return by
+  }
+}
+
 /** Shared lines came or went: the changes below move along in the same frame. Monaco itself leaves its colours, blank rows and removed lines at
  *  their old line numbers until its next diff, 200 ms after the last edit: while an edge of skipped lines is dragged they would never fit.
  *  It has no API for that, so this reaches into the vendored Monaco, here only. Where another version has other names, it says false and those 200 ms
  *  are back; the scene `gaps` fails then. */
-function moveDiff(ed: monaco.editor.IStandaloneDiffEditor, old: ReturnType<typeof replaceLines>, now: ReturnType<typeof replaceLines>): boolean {
+function moveDiff(ed: monaco.editor.IStandaloneDiffEditor, old: ReturnType<typeof replaceLines>, now: ReturnType<typeof replaceLines>, forms?: { was: Sides; sides: Sides }): boolean {
   try {
     const state = (ed as unknown as { _diffModel: { get(): { _diff: { get(): ShownDiff | undefined; set(to: ShownDiff, tx: undefined): void } } } })._diffModel.get()._diff
     const diff = state.get()
     const above = (x: Mapped) => x.original.endLineNumberExclusive <= old.from && x.modified.endLineNumberExclusive <= now.from
     const below = (x: Mapped) => x.original.startLineNumber > old.last && x.modified.startLineNumber > now.last
-    // Rows of formatting changes open with changed lines: those need a real diff.
-    if (!diff?.mappings.every((m) => above(m.lineRangeMapping) || below(m.lineRangeMapping))) return false
+    if (!diff || !forms && !diff.mappings.every((m) => above(m.lineRangeMapping) || below(m.lineRangeMapping))) return false
+    const [keepOld, keepNew] = forms ? [
+      keptRanges(forms.was.oldNos, forms.sides.oldNos, forms.was.original, forms.sides.original),
+      keptRanges(forms.was.newNos, forms.sides.newNos, forms.was.modified, forms.sides.modified)
+    ] : []
     const make = <T,>(like: T & { constructor: Function }, ...args: unknown[]) => Reflect.construct(like.constructor, args) as T
     const shift = (r: Span, by: number) => new monaco.Range(r.startLineNumber + by, r.startColumn, r.endLineNumber + by, r.endColumn)
-    state.set(make(diff, diff.mappings.map((m) => {
+    state.set(make(diff, diff.mappings.flatMap((m) => {
       const x = m.lineRangeMapping
-      return above(x) ? m : make(m, make(x, x.original.delta(old.by), x.modified.delta(now.by), x.innerChanges?.map((c) => make(c, shift(c.originalRange, old.by), shift(c.modifiedRange, now.by)))))
+      if (!forms && above(x)) return [m]
+      const [left, right] = forms ? [keepOld!(x.original), keepNew!(x.modified)] : [old.by, now.by]
+      if (left === undefined || right === undefined) return []
+      return [make(m, make(x, x.original.delta(left), x.modified.delta(right), x.innerChanges?.map((c) => make(c, shift(c.originalRange, left), shift(c.modifiedRange, right)))))]
     }), diff.movedTexts, diff.identical, diff.quitEarly), undefined)
     return true
   } catch {
@@ -774,6 +800,7 @@ const FORM_DIFF_WAIT = 7_000
 function formDiff(s: Section, state: 'shown' | 'waiting' | 'retrying' | 'failed') {
   clearTimeout(s.formDiffTimer)
   s.host.classList.toggle('rediffing-forms', state !== 'shown')
+  if (state === 'shown') s.host.classList.remove('stale-form-marks')
   if (s.formDiffNote || state === 'failed') {
     if (!s.host.hidden) holdDiff()
     if (s.formDiffNote?.contains(document.activeElement)) s.head.querySelector<HTMLElement>('.name')?.focus({ preventScroll: true })
@@ -811,6 +838,8 @@ function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>
   const moved = endsIn(file.path)
   const key = JSON.stringify([file.hunks, look.rows.map((x) => x.id), look.open && [...look.open].map((x) => x.id), look.hidden.map((x) => x.id), moved, endsSig(look.ends), gapSig(file)])
   const changedForms = (s.forms?.length ?? 0) !== look.rows.length || s.openForms?.size !== look.open?.size
+    || s.forms?.some((x, i) => x.id !== look.rows[i].id)
+    || (s.hidden?.length ?? 0) !== look.hidden.length || s.hidden?.some((x, i) => x.id !== look.hidden[i].id)
     || [...s.openForms ?? []].some((span) => !look.open?.has(span)) || JSON.stringify(endsSig(s.ends)) !== JSON.stringify(endsSig(look.ends))
   if (s.key !== key) (s.forms = look.rows, s.openForms = look.open, s.hidden = look.hidden, s.moved = moved, s.ends = look.ends)
   s.formWait = look.wait
@@ -934,17 +963,21 @@ function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>
     const sides = buildSides(shownFile(file))
     const changed = s.sides.original !== sides.original || s.sides.modified !== sides.modified
     const replaced = s.drawn !== file.hunks
-    if (changed && (changedForms || replaced || s.host.classList.contains('rediffing-forms'))) formDiff(s, 'waiting')
+    const pendingForms = changedForms || s.host.classList.contains('rediffing-forms')
+    if (changed && (pendingForms || replaced)) formDiff(s, 'waiting')
     if (!replaced) {
       // Only rows or gaps opened or closed, or code found moved: the code around them keeps its colours meanwhile.
+      const was = s.sides
       s.sides = sides
       if (changed) { // else Monaco compares nothing anew
-        const right = !changedForms && (!s.stale || s.along)
+        const right = !s.stale || s.along
         const [old, now] = [replaceLines(s.models!.original, s.sides.original), replaceLines(s.models!.modified, s.sides.modified)]
-        s.along = right && moveDiff(ed, old, now)
+        s.along = right && moveDiff(ed, old, now, pendingForms ? { was, sides } : undefined)
+        if (pendingForms) s.host.classList.toggle('stale-form-marks', !s.along)
         s.stale = true // last: moving it counts as a diff to its listeners, but what holds the code in place (main.ts) waits for the real one
       }
     } else {
+      if (changed) s.host.classList.add('stale-form-marks')
       s.along = false
       s.stale = true
       s.refold ??= { sides: s.sides, lines: focusMode ? unfolded(ed) : [] }

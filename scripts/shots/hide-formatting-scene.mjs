@@ -397,6 +397,41 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
     process.exit(0)
   }
 
+  if (kind === 'marks') {
+    const row = '[data-anchor="form.src/send.ts:8"]'
+    await cdp('Emulation.setDeviceMetricsOverride', { width: await ev('innerWidth'), height: 1400, deviceScaleFactor: 1, mobile: false })
+    await wait(`document.querySelector(${JSON.stringify(row)})?.ariaExpanded === "false"`)
+    await answer()
+    await seen('const RETRIES = 5')
+    await scrollTo('const RETRIES = 5', 150)
+    await capture('settled')
+    const results = []
+    for (let i = 0; i < 6; i++) {
+      results.push(await ev(`new Promise((done) => {
+        const file = ${section('src/send.ts')}, start = performance.now()
+        let frames = 0, missing = 0, misplaced = 0
+        const sample = (now) => {
+          const pending = file.querySelector('.rediffing-forms')
+          if ((!pending && frames) || now - start > 2000) return done({ frames, missing, misplaced, ms: Math.round(now - start) })
+          if (!pending) return requestAnimationFrame(sample)
+          const deleted = [...file.querySelectorAll('.line-delete-selectable .view-line')]
+            .filter((line) => getComputedStyle(line).visibility === 'visible')
+            .map((line) => line.textContent.replaceAll('\\u00a0', ' '))
+          frames++
+          if (!['RETRIES = 3', 'if (invoice.paid)'].every((text) => deleted.some((line) => line.includes(text)))) missing++
+          if (deleted.some((line) => line.includes('render(invoice, { currency'))) misplaced++
+          requestAnimationFrame(sample)
+        }
+        document.querySelector(${JSON.stringify(row)}).click()
+        requestAnimationFrame(sample)
+      })`))
+      await wait(`document.querySelector(${JSON.stringify(row)})?.ariaExpanded === ${JSON.stringify(String(i % 2 === 0))}`)
+    }
+    console.log('FORM MARKS', JSON.stringify(results))
+    assert.ok(results.every(({ frames, missing, misplaced }) => frames && !missing && !misplaced),
+      'deleted lines above and below the formatting row keep their marks while its own changes are compared')
+    process.exit(0)
+  }
   if (kind === 'gaps') {
     // Lines the diff skips, right beside lines of form only: opened, they and the row or the hidden lines keep their numbers and looks.
     const hide = process.env.FORMS.includes('hideForms')

@@ -680,3 +680,4 @@
 6 PERSIST=marks node scripts/shots/real.mjs off sample unified list-reorder steps
 6 PERSIST=marks node scripts/shots/real.mjs off sample unified list-reorder long
 6 PERSIST=1 node scripts/shots/real.mjs off sample unified order list-reorder
+8 PERSIST=1 FORMS='{"foldForms":"code"}' LOC=en THEME=dark node scripts/shots/real.mjs off formatting unified formatting marks
