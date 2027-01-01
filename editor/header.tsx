@@ -26,11 +26,20 @@ export function showHeader(r: Review, folded: boolean) {
   const parts = { gh: hub.header(), session: hub.sessionChip(), menu: skills.button(), chips: skills.chips(), checks: checksPill(r), gear: cursor?.controls() }
   const popover = () => slots.top.querySelector<HTMLElement>('.skills-pop, .checks-pop')
   const old = popover(), was = old?.className, at = old?.scrollTop ?? 0
+  // An open skills list keeps its box while its rows change, so Run stays under the pointer.
+  const rows = old?.querySelector('.skills-rows[style], .skills-list:has(li)')
+  const kept = rows && { width: getComputedStyle(old!).width, height: getComputedStyle(rows).height, scroll: old!.querySelector('.skills-list')!.scrollTop }
   const fill = fills(() => slots.top.querySelector<HTMLElement>('.meter span'))
   drawSlot(slots.top, <Header key={++made} r={r} folded={folded} {...parts} />)
   fill()
   const now = popover()
   placeChecks()
+  const rowsNow = now?.querySelector<HTMLElement>('.skills-rows')
+  if (kept && rowsNow) {
+    now!.style.width = kept.width
+    rowsNow.style.height = kept.height
+    rowsNow.querySelector('.skills-list')!.scrollTop = kept.scroll
+  }
   if (now && now.className !== was) appear(now)
   else if (now) now.scrollTop = at
 }
@@ -173,7 +182,7 @@ function SkillsPopover(p: Popover) {
     // The review's own keys (A, D, J, ...) stay out of it.
     <div className="skills-pop" role="dialog" tabIndex={-1} aria-label={t('skills.aria')} onKeyDown={(e) => e.stopPropagation()}>
       <div className="skills-head"><b>{t('skills.button')}</b>{refreshing ? <span className="hint" data-say={t('skills.refreshing')}><Spin />{' '}{t('skills.refreshing')}</span> : <Btn className="link" onClick={refresh}>{t('skills.refresh')}</Btn>}</div>
-      {list ? <>{!list.length && <p className="hint">{t('skills.empty')}</p>}<SkillList {...p} list={list} /></> : (
+      {list ? <SkillList {...p} list={list} /> : (
         <>
           {pending ? <p className="hint" data-say={t('skills.loading')}><Spin />{' '}{t('skills.loading')}</p> : failed && <p className="hint" role="alert">{failed}</p>}
           {session && <p className="hint">{t('skills.mcpHelp', { server: MCP_NAME })}</p>}
@@ -198,16 +207,19 @@ function SkillList({ list, session, running, sending, needs, run, runKey, presse
   const n = list.filter((x) => ticked(x.name)).length
   return (
     <>
-      <ul className="skills-list">
-        {list.map((sk) => (
-          <li key={sk.name}><label>
-            <input type="checkbox" defaultChecked={ticked(sk.name)} onChange={(e) => { tick(sk.name, e.currentTarget.checked); count((x) => x + 1) }} />
-            {/* A user-only skill: Verdict types /name into the session, as the person would. */}
-            <span className="skills-name">{sk.name}{sk.userOnly && <span className="skills-typed" title={t('skills.typedTitle')} aria-label={t('skills.typedTitle')}>{t('skills.typed')}</span>}</span>
-            {sk.description && <span className="skills-desc">{sk.description}</span>}
-          </label></li>
-        ))}
-      </ul>
+      <div className="skills-rows">
+        {!list.length && <p className="hint">{t('skills.empty')}</p>}
+        <ul className="skills-list">
+          {list.map((sk) => (
+            <li key={sk.name}><label>
+              <input type="checkbox" defaultChecked={ticked(sk.name)} onChange={(e) => { tick(sk.name, e.currentTarget.checked); count((x) => x + 1) }} />
+              {/* A user-only skill: Verdict types /name into the session, as the person would. */}
+              <span className="skills-name">{sk.name}{sk.userOnly && <span className="skills-typed" title={t('skills.typedTitle')} aria-label={t('skills.typedTitle')}>{t('skills.typed')}</span>}</span>
+              {sk.description && <span className="skills-desc">{sk.description}</span>}
+            </label></li>
+          ))}
+        </ul>
+      </div>
       <div className="skills-foot">
         {running ? <span className="hint">{t('skills.running')}</span> : !session && <span className="hint">{t('skills.opensAgent')}</span>}
         <span className="spacer" />
