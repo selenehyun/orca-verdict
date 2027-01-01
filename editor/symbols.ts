@@ -368,10 +368,10 @@ function contentsOf(type: NameType) {
   const { signature, docs } = type
   const fence = '~'.repeat(Math.max(3, ...[...signature.matchAll(/~+/g)].map((m) => m[0].length + 1)))
   const contents: { value: string; supportHtml?: true }[] = [{ value: `${fence}typescript\n${signature}\n${fence}` }]
-  if (docs) contents.push({ value: docs.replaceAll('![', '! [') })
   const note = packageNote(type)
   if (type.cause) contents.push(typeNotice(mayDiffer(type.cause)))
   if (note) contents.push(typeNotice(note))
+  if (docs) contents.push({ value: docs.replaceAll('![', '! [') })
   return contents
 }
 /** Replace the Markdown part of the open hover so its Monaco anchor and lifecycle stay in place. */
@@ -402,9 +402,11 @@ function improveType(widget: HoverWidget, initial: HoverContents, id: string, st
     const { top, left } = node.getBoundingClientRect()
     const name = nameRect()
     const bottom = name && top < name.top ? Math.min(name.top, innerHeight) : innerHeight
-    const keepLeft = hasReason || started
-    if (hasReason) node.style.setProperty('--verdict-npm-hover-height', `${Math.max(0, bottom - top - 2)}px`)
-    if (keepLeft) node.style.setProperty('--verdict-npm-hover-width', `${Math.max(0, innerWidth - left - 2)}px`)
+    const keep = hasReason || started
+    if (keep) {
+      node.style.setProperty('--verdict-npm-hover-height', `${Math.max(0, bottom - top - 2)}px`)
+      node.style.setProperty('--verdict-npm-hover-width', `${Math.max(0, innerWidth - left - 2)}px`)
+    }
     node.style.removeProperty('translate')
     contents = next
     const parts = result.hoverParts.map((old) => old === part
@@ -413,7 +415,7 @@ function improveType(widget: HoverWidget, initial: HoverContents, id: string, st
     const Result = (result.original ?? result).constructor as new (parts: HoverPart[], complete: boolean, options: unknown) => HoverResult
     widget._setCurrentResult?.(new Result(parts, result.isComplete, result.options))
     const after = node.getBoundingClientRect()
-    if (keepLeft) node.style.translate = `${left - after.left}px ${hasReason ? top - after.top : 0}px`
+    if (keep) node.style.translate = `${left - after.left}px ${top - after.top}px`
     applied?.()
   }
   const until = performance.now() + 750
@@ -635,7 +637,7 @@ async function hoverFor(model: monaco.editor.ITextModel, at: { lineNumber: numbe
   if (virtual && !type) releaseRemoved(virtual)
   if (virtual && type) virtual.ready = true
   if (!type) return void (keyed && say(t('symbols.noType', { name: spot.word })))
-  if (keyed) say(type.state === 'unknown' ? whyType(type) : [type.signature, type.docs, type.cause && mayDiffer(type.cause)].filter(Boolean).join('. '))
+  if (keyed) say(type.state === 'unknown' ? whyType(type) : [type.signature, type.cause && mayDiffer(type.cause), type.docs].filter(Boolean).join('. '))
   const box = widget?.getDomNode()
   if (type.state === 'type' && source && box && !editor.getDomNode()?.closest('.peekview-widget'))
     watchDefinitionGuide(spot, source, box, nameRect)
@@ -646,7 +648,7 @@ async function hoverFor(model: monaco.editor.ITextModel, at: { lineNumber: numbe
   const where = source && type.npmOffer && widget && whereFor(source, spot)
   if (where && source && widget) improveType(widget, contents, id, stop, keyed,
     () => source === review && editor.getModel() === model && !document.querySelector(SPEAKS),
-    type.state === 'unknown' ? 0 : type.docs ? 2 : 1, !!type.cause, type.state === 'unknown', nameRect, (answer = type) => {
+    type.state === 'unknown' ? 0 : 1, !!type.cause, type.state === 'unknown', nameRect, (answer = type) => {
       if (answer.state !== 'type' || answer.unsure) return
       const answers = npmAnswers.get(source.files) ?? new Map<string, NameType>()
       answers.set(typeKey(where.ref, spot), { ...answer, npmOffer: undefined })

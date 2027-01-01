@@ -141,7 +141,7 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
             glyphColor: style?.color, expectedColor, mutedText: icon?.classList.contains('codicon-modifier-muted'),
             textColor: notes[0] && getComputedStyle(notes[0].lastElementChild).color,
             decorative: !!style && style.content.endsWith('/ ""'),
-            separate: !!docs && !docs.querySelector('.codicon') && docs.compareDocumentPosition(notes[0]) & Node.DOCUMENT_POSITION_FOLLOWING,
+            separate: !!docs && !docs.querySelector('.codicon') && docs.compareDocumentPosition(notes[0]) & Node.DOCUMENT_POSITION_PRECEDING,
             loading: !!box.querySelector('.codicon-loading')};
         })()`)
         const {count, lines, bounds, width, loading, decorative, separate} = geometry
@@ -161,6 +161,46 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
         await away()
         await wait(`!(${hover})`)
       }
+      // Long documentation: what Verdict says stands right under the type, in sight without a scroll, and a later answer leaves the type where it was.
+      const may = (cause) => catalog['symbols.typeMay'].replace('{why}', catalog[`symbols.why.${cause}`])
+      const layout = () => ev(`(() => {
+        const box = ${hover}, view = box.querySelector('.monaco-hover-content'), within = view.getBoundingClientRect();
+        const notes = [...box.querySelectorAll('p:has(> .codicon)')];
+        return {scrolled: view.scrollTop, long: view.scrollHeight > view.clientHeight, type: box.querySelector('[data-code]').getBoundingClientRect().top,
+          seen: notes.every((p) => p.getBoundingClientRect().bottom <= Math.min(within.bottom, innerHeight) + 1),
+          order: [...box.querySelectorAll('[data-code], p')].map((e) => e.matches('[data-code]') ? 'type' : notes.includes(e) ? e.textContent : 'docs').filter((x, i, all) => x !== all[i - 1])};
+      })()`)
+      for (const [engine, typed, long] of [['own', false, true], ['shared', false, true], ['own', true, true], ['shared', false, false], ['shared', true, false]]) {
+        const docs = '이메일 입력 형식이에요.' + (long ? '\n\n유효한 이메일 주소를 확인해요.'.repeat(18) : '')
+        await ev(`
+          __handlers['symbols.find'] = async () => ({ state: 'type', signature: 'const email: any', docs: ${JSON.stringify(docs)},
+            packagesDiffer: true, npmOffer: true, ...(${engine === 'own'} ? { unsure: true, cause: 'packages' } : {}) });
+          __handlers['symbols.npmTypes'] = ({ id }) => {
+            for (const listener of __pon['symbols.npmLoading'] ?? []) listener({ id, name: 'zod' });
+            return new Promise((done) => { window.__npmAnswer = () => done(${typed} ? { state: 'type', signature: 'const email: ZodString', unsure: true, cause: 'npmProject', docs: ${JSON.stringify(docs)} } : { reason: 'npmProject' }) });
+          }; true`)
+        await at()
+        await wait(`${hover}?.querySelector('.codicon-loading')`)
+        const before = await layout()
+        assert.deepEqual(before.order, ['type', catalog['symbols.npm.loading'].replace('{name}', 'zod'), catalog['symbols.packagesDiffer'], 'docs'], `${engine}: while it loads`)
+        await ev('__npmAnswer(); true')
+        await wait(`${hover} && !${hover}.querySelector('.codicon-loading')`)
+        const after = await layout()
+        assert.deepEqual(after.order, ['type', may('npmProject'), ...(typed ? [] : [catalog['symbols.packagesDiffer']]), 'docs'], engine)
+        for (const x of [before, after]) assert.ok((x.long || !long) && x.seen && x.scrolled === 0, `${engine}: ${JSON.stringify(x)}`)
+        assert.ok(Math.abs(after.type - before.type) <= 1, `${engine}: the type moved: ${JSON.stringify({ before, after })}`)
+        if (engine === 'own' && !typed) await capture('npm-note-first')
+        await away()
+        await wait(`!(${hover})`)
+      }
+      // A screen reader hears the same order.
+      await ev(`__handlers['symbols.find'] = async () => ({ state: 'type', signature: 'const email: any', docs: '이메일 입력 형식이에요.', unsure: true, cause: 'packages' }); true`)
+      await click(...await namePoint())
+      await away()
+      for (const [k, code] of [['k', 75], ['i', 73]]) for (const type of ['rawKeyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: k, code: `Key${k.toUpperCase()}`, windowsVirtualKeyCode: code, modifiers: MOD })
+      await wait(`document.querySelector('.symbols-said').textContent === ${JSON.stringify(['const email: any', may('packages'), '이메일 입력 형식이에요.'].join('. '))}`)
+      await key('Escape', 'Escape')
+      await wait(`!(${hover})`)
       await ev("window.__on['editor.typography.changed'].forEach((f) => f({ cssFontFamily: 'monospace', fontSize: 16, lineHeight: 24, fontLigatures: false, wordWrap: 'off' })); true")
       await sleep(300)
       await at()
