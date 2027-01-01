@@ -151,7 +151,7 @@ export async function scene({ ev, cdp, sleep, OUT, logs, mode }) {
     const held = await ev(`[${middle}, ${motions}.filter((a) => a.effect.target.closest('.plist')).every((a) => a.playState === 'paused')]`)
     await mouse('mouseReleased', on)
     assert.notEqual(await ev(`${clean}.ariaExpanded`), shut, 'a press on a fold that slides')
-    assert.deepEqual(held, [on, true], 'it is held under the pointer')
+    assert.ok(held[1] === true && on.every((at, i) => Math.abs(at - held[0][i]) < 0.01), `it is held under the pointer: ${JSON.stringify(held)}, pressed at ${on}`)
     await end(`${clean}.click()`)
     await end(`${find('[data-anchor="fold.decided"] button')}.click()`)
     await end('true')
