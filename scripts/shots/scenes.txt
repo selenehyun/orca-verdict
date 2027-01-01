@@ -570,6 +570,8 @@
 4 LOC=en THEME=dark node scripts/shots/real.mjs off formatting split formatting again
 8 LOC=en THEME=light W=320 node scripts/shots/real.mjs off formatting unified formatting wrapped
 8 PERSIST=1 FORMS='{"foldForms":"code"}' LOC=en THEME=light W=320 node scripts/shots/real.mjs off formatting unified formatting wrapped
+6 GH=remote PERSIST=1 node scripts/shots/real.mjs off sandbox-pr1-finding split refresh-redraw
+6 GH=remote PERSIST=1 node scripts/shots/real.mjs off sandbox-pr1-finding unified refresh-redraw
 5 LOC=en PERSIST=1 node scripts/shots/real.mjs off sample unified comment-return right
 5 LOC=en PERSIST=1 node scripts/shots/real.mjs off sample split comment-return right
 5 LOC=en PERSIST=1 node scripts/shots/real.mjs off sample unified comment-return left

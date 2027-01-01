@@ -656,6 +656,7 @@ function sectionSig(file: ReviewFile, r: Review, fixed: Set<string>, news: Set<s
   const cur = current()
   const mine = cur?.file === file.path
   const look = formLook(file)
+  const explained = r.selectionExplanations?.filter((x) => x.path === file.path)
   return JSON.stringify([
     r.findings.filter((f) => f.file === file.path),
     r.notes.filter((n) => n.file === file.path),
@@ -664,7 +665,7 @@ function sectionSig(file: ReviewFile, r: Review, fixed: Set<string>, news: Set<s
     r.findings.filter((f) => f.file === file.path).map((f) => [f.explain?.requests.filter((q) => q.agent).map(agentQuestionError), news.has(f.id), pendingAgentRequests(f)]),
     hub.sig(file.path), historySig(file.path),
     file.previousPath, r.repo?.base, r.repo?.mergeBase, r.github?.baseSha, r.github?.mergeBase,
-    explanationMarks, selectionHead(r), r.selectionExplanations?.filter((x) => x.path === file.path),
+    explanationMarks, explained?.length && selectionHead(r), explained, // whether the code is still the explained one goes by the commit
     pickedBehavior?.path === file.path ? pickedBehavior : null,
     changedPlaces().flatMap((p) => p.path === file.path && (p.old || p.now) ? [[behaviorId(p), p.old, p.now]] : []),
     [...(sections.get(file.path)?.behaviorRows ?? [])],

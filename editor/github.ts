@@ -3193,7 +3193,10 @@ function sig(path: string): string {
   const asking = host.behaviors().some((p) => p.open && p.path === path && desk.askOpen.has(behaviorId(p))) && [sessionReady() && session.agent?.agent]
   if (!active()) return desk.composer?.path === path || mine.length || asking ? JSON.stringify([desk.scope, desk.composer?.path === path && desk.composer, mine, proposalsOf(mine), cut, asking, [...desk.failed]]) : ''
   const composer = desk.composer?.path === path ? desk.composer : undefined
-  return JSON.stringify([desk.scope, mine, proposalsOf(mine), cut, [...desk.failed], threads.filter((x) => x.path === path), composer, composer && suggestionOf(composer), desk.editing, !!busy, [...openResolved], [...desk.askOpen], sessionReady() && session.agent?.agent, canComment(), signDue && startWaits().pr, load?.pr.pending?.id, hasCheckout(), checkoutFailure, threads.some((x) => x.path === path && x.id === wideId()) && wideId()])
+  const here = threads.filter((x) => x.path === path)
+  // Nothing of GitHub's in the file: what follows is only what its cards say of the PR.
+  if (!here.length && !mine.length && !composer && !asking && !host.behaviors().some((p) => p.path === path)) return ''
+  return JSON.stringify([desk.scope, mine, proposalsOf(mine), cut, [...desk.failed], here, composer, composer && suggestionOf(composer), desk.editing, !!busy, [...openResolved], [...desk.askOpen], sessionReady() && session.agent?.agent, canComment(), signDue && startWaits().pr, load?.pr.pending?.id, hasCheckout(), checkoutFailure, threads.some((x) => x.path === path && x.id === wideId()) && wideId()])
 }
 
 // ---- questions about selected lines, answered in place ----

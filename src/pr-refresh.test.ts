@@ -35,6 +35,15 @@ test('carryReview takes the new diff and head and keeps the id, decisions and no
   assert.deepEqual(changed.sort(), ['a.ts', 'c.ts'])
 })
 
+test('a refresh keeps the very hunks of a file the push left alone, and takes the new ones where only a hunk head differs', () => {
+  const hunks = (r: Review, i: number) => r.files[i]!.hunks
+  assert.equal(hunks(carryReview(old, fresh).review, 1), hunks(old, 1))
+  assert.notEqual(hunks(carryReview(old, fresh).review, 0), hunks(old, 0))
+  const named = file('b.ts', ['same'])
+  named.hunks![0]!.header += ' function b()'
+  assert.equal(hunks(carryReview(old, { ...fresh, files: [fresh.files[0]!, named] } as Review).review, 1)![0]!.header, '@@ -0,0 +1,1 @@ function b()')
+})
+
 test('a finding on a changed file follows its quoted line; one on an unchanged file stays', () => {
   const { review } = carryReview(old, fresh)
   assert.equal(review.findings[0]!.line, 3)
