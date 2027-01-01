@@ -636,10 +636,10 @@ function saveExplanation(entry: SelectionExplanation, source: Review, streamed =
     flash(t('error.tooBig'), 4000)
     return false
   }
-  // Orca can take the frame away without an event, so each piece goes to the document. Only the first draws the review, for its dot, whose words
-  // follow once no more pieces come, however the answer ended. Code off the screen (folded, behind a walkthrough) is drawn when it shows.
+  // Each piece goes to the document at once. Only the first draws the review, for its dot, whose words follow once no more pieces come,
+  // however the answer ended. All of it is drawn then: another file's dot, or one in a hidden tab, can wait for its words too.
   clearTimeout(pieceTimer)
-  setReview(next, [], streamed && previous ? () => void (pieceTimer = window.setTimeout(() => sections.get(entry.path)?.host.clientWidth && redrawFile(entry.path), 500)) : render)
+  setReview(next, [], streamed && previous ? () => void (pieceTimer = window.setTimeout(render, 500)) : render)
   return true
 }
 /** Whether the document is read-only, and says so: Orca would drop a change to it without a word. */

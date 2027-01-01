@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 
-// An explanation that comes in pieces: each one is in the document at once, as the frame can go without an event, and only the first and the whole one draw the review.
+// Each piece reaches the document session at once. The dot follows when the pieces stop.
 export async function scene({ ev, sleep, logs }) {
   const until = async (expr) => {
     for (let i = 0; i < 200; i++) {
@@ -33,33 +33,34 @@ export async function scene({ ev, sleep, logs }) {
     })()`)
     await until('!!window.__piece')
   }
-  // The frame may go right after a piece: what is in the document then is all that stays.
-  const piece = (text) => ev(`(() => {
-    const was = window.__verdict.renders
+  const piece = (text, previousTitle) => ev(`(() => {
     window.__piece('${text}')
-    return { shown: ${shown}, saved: ${saved}, renders: window.__verdict.renders - was }
+    return { shown: ${shown}, saved: ${saved}, oldDot: !!${dot(previousTitle)} }
   })()`)
 
   await select('Math.max')
   await piece('First part')
   await until(`!!${dot('First part')}`)
-  assert.deepEqual(await piece('Latest part'), { shown: 'Latest part', saved: '["Latest part"]', renders: 0 })
+  assert.deepEqual(await piece('Latest part', 'First part'), { shown: 'Latest part', saved: '["Latest part"]', oldDot: true })
   await ev("window.__end('The whole answer')")
   await until(`${saved} === '["The whole answer"]' && !!${dot('The whole answer')}`)
   await ev("document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))")
 
-  // Closed before its end, its dot opens the last text at once, and names it soon.
+  // Closed before its end, its dot opens the last text at once, and is named after it soon.
   await select('price')
   await piece('Begun')
   await until(`!!${dot('Begun')}`)
-  assert.deepEqual(await piece('Left here'), { shown: 'Left here', saved: '["The whole answer","Left here"]', renders: 0 })
+  assert.deepEqual(await piece('Left here', 'Begun'), { shown: 'Left here', saved: '["The whole answer","Left here"]', oldDot: true })
   assert.deepEqual(await ev(`(() => {
     document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
     const closed = !document.querySelector('${card}');
     ${dot('Begun')}.click()
     return { closed, shown: ${shown} }
   })()`), { closed: true, shown: 'Left here' })
+  // Also in a tab that Orca hides meanwhile.
+  await ev("document.querySelector('main.diff').style.display = 'none'")
   await until(`!!${dot('Left here')}`)
+  await ev("document.querySelector('main.diff').style.display = ''")
   assert.deepEqual(logs.filter((line) => line.startsWith('EXC ')), [])
   console.log('PASS explanation-saves')
 }
