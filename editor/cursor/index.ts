@@ -10,7 +10,7 @@ import { instantFor, MAX_EXPLAIN_SELECTION, nearestFinding, quoteOf, rangeCode, 
 import { atLeast, lookAt, rulesFor, asLevel, DEFAULT_LEVEL, describeEvent, featureOf, levelLabel, LEVELS, screenKey, type CursorEvent, type Level, type ScreenState } from '../../src/cursor/screen'
 import { kindOf, passedBy, tells, type Kind, type Outcome, type Used } from '../../src/cursor/use'
 import { codeKey, firstChange, HUNK_LINES, hunkAt, hunkDiff, hunkKey, startKey, startRows, StartGate, type HunkInView } from '../../src/cursor/pr-signals'
-import { codeLine, prDigest, type PrDigest, prBriefOf, type PrFacts, type PrIntent, behaviorAnchor, behaviorCacheKey, behaviorIdentity, BEHAVIOR_SETTING, prChecksOf, validateChecks, type PrCheck, type StartRow } from '../../src/pr-digest'
+import { codeLine, prDigest, type PrDigest, prBriefOf, type PrFacts, type PrIntent, behaviorAnchor, behaviorCacheKey, behaviorIdentity, BEHAVIOR_SETTING, isCheckSource, prChecksOf, validateChecks, type PrCheck, type StartRow } from '../../src/pr-digest'
 import { ledgerKey } from '../../src/cost'
 import { findingState, looseHunks, orderFindings, progress } from '../../src/decisions'
 import { type CitationOrigin, citationRevision, claimOf, type Stop } from '../../src/explain'
@@ -38,7 +38,7 @@ import * as monaco from '../../vendor/monaco/monaco.js'
 
 type LineTarget = Extract<AnchorRef, { kind: 'lines' }>
 
-export { behaviorAnchor, type PrCheck }
+export { behaviorAnchor, BEHAVIOR_SETTING, isCheckSource, type PrCheck }
 
 /** How saved explanations show on the code, in the order M goes through them. */
 export const MARKS = ['off', 'dot', 'highlight'] as const
