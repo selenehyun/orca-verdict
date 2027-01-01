@@ -55,7 +55,7 @@ test('a make waits for the startup cleanup to remove a stale run', {}, async () 
     try {
       await assert.rejects(make({
         ...order,
-        get avoid() {
+        get avoid(): never {
           assert.equal(existsSync(run), false)
           throw new Error('reached Make after cleanup')
         }
