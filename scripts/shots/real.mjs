@@ -985,9 +985,16 @@ if (process.argv[5] === 'first-card-place') {
   const results = []
   for (let i = 0; i < Number(process.env.OPENINGS ?? 5); i++) {
     await cdp('Page.reload')
-    for (let frame = 0; frame < 200 && !(await ev('window.__firstCard?.length >= 15')); frame++) await sleep(50)
-    const trace = await ev('window.__firstCard?.slice(0, 15)')
-    assert.ok(trace?.length >= 15)
+    let trace
+    for (let attempt = 0; attempt < 200 && !trace; attempt++) {
+      trace = await ev(`(() => {
+        const frames = window.__firstCard ?? []
+        const compared = frames.findIndex(([, , deleted]) => deleted === 3)
+        return compared >= 0 && frames.length >= compared + 15 ? frames.slice(0, compared + 15) : null
+      })()`)
+      if (!trace) await sleep(50)
+    }
+    assert.ok(trace, 'the fixture has three deleted rows followed by a settled card')
     const [, top, deleted] = trace.at(-1)
     assert.equal(deleted, 3, 'the fixture has three deleted rows')
     const beforeCorrect = trace.findLastIndex(([, y, dels]) => y !== top || dels !== deleted)
