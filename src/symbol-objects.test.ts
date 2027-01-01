@@ -178,7 +178,7 @@ if (url >= 0 && ${held}) {
     type Find = (input: { want: string; id: string; where: SymbolWhere; spot: SymbolSpot; loaded?: true; quiet?: true }, context: { panel: { id: string }; signal: AbortSignal }) => Promise<SymbolAnswer>
     let changed!: (input: { was: SymbolWhere & { path: string }; now: SymbolWhere & { path: string } }, context: Parameters<Find>[1]) => Promise<unknown>
     let find!: Find
-    const host = { log() {}, settings: offSettings, panels: { post() {}, handle(name: string, fn: Find | typeof changed) { if (name === 'symbols.find') find = fn as Find; if (name === 'symbols.changed') changed = fn as typeof changed } } }
+    const host = { log() {}, settings: offSettings, storage: offSettings, panels: { post() {}, handle(name: string, fn: Find | typeof changed) { if (name === 'symbols.find') find = fn as Find; if (name === 'symbols.changed') changed = fn as typeof changed } } }
     symbolRequests(host as unknown as OrcaWorkerApi, { tabWs: async () => { if (cloned) return { path: clone }; throw new Error('no checkout') }, tabText: async () => '' }, stop.signal)
     const context = { panel: { id: 'review' }, signal: stop.signal }
     const input = { id: 'hover', where: { ref, github: { owner: 'demo', repo: 'shop', number: 3 } }, spot: { path: 'total.ts', line: 1, col: 14, word: 'total' } }

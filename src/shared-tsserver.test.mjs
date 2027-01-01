@@ -1,3 +1,4 @@
+import { offSettings } from '../scripts/test-settings.mjs'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { chmodSync, globSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
@@ -309,6 +310,7 @@ test('a review uses committed TS and JS over the shared socket and recovers with
   const change = (value) => { on = value; notification = tell({ key: 'symbolServerBeta' }) }
   symbolRequests({
     log() {},
+    storage: offSettings,
     panels: { handle: (method, fn) => { if (method === 'symbols.server') settingsServer = fn }, post() {} },
     settings: {
       get: async () => { const value = on; await holdRead; return value },
@@ -395,7 +397,7 @@ test('a review uses committed TS and JS over the shared socket and recovers with
     const reads = Promise.withResolvers()
     const checking = Promise.withResolvers(), finishCheck = Promise.withResolvers()
     let on = false, watch, initial = true, inspect = false
-    symbolRequests({ log() {}, panels: { handle: (method, fn) => handlers.set(method, fn), post() {} }, settings: {
+    symbolRequests({ log() {}, storage: offSettings, panels: { handle: (method, fn) => handlers.set(method, fn), post() {} }, settings: {
       get: async () => {
         if (initial) { initial = false; throw new Error('Settings not available yet') }
         const value = on

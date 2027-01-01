@@ -1,8 +1,10 @@
 /** @jsxImportSource ../vendor/react */
 // The window with a switch for each thing the agent cursor does, and a moving picture of the one the pointer or the keyboard is on.
+import { clearNpmTypeAnswers } from './symbols'
 import { AI_FEATURES, type Feature } from '../src/cursor/cue'
 import type { Level } from '../src/cursor/screen'
 import { asUse, OUTCOMES, USE_KEY, USE_SETTING, useOf, type Use } from '../src/cursor/use'
+import { NPM_TYPES_CONSENT, NPM_TYPES_KEY, npmTypesEnabled } from '../src/npm-types-setting'
 import { locale, t } from '../src/i18n'
 import { Fragment, useEffect, useState } from '../vendor/react/react.js'
 import { Preview } from './cursor-preview'
@@ -20,7 +22,7 @@ export function openCursorSettings(settings: CursorSettings) {
   openWindow({
     draw: () => <Features key={locale()} settings={settings} />,
     key: (event) => {
-      const cancel = document.querySelector<HTMLButtonElement>('[data-key="symbolServerBeta.cancel"]')
+      const cancel = document.querySelector<HTMLButtonElement>('[data-key="symbolServerBeta.cancel"], [data-key="npmTypes.cancel"]:not([disabled])')
       if (!cancel || !isEsc(event)) return false
       event.preventDefault()
       if (!event.repeat) cancel.click()
@@ -82,7 +84,35 @@ function Numbers({ use, of }: { use: Use; of: Feature }) {
 }
 
 function Features({ settings }: { settings: CursorSettings }) {
-  const [selected, setAt] = useState<Feature | 'packageBeta' | 'serverBeta'>('drag')
+  const [selected, setAt] = useState<Feature | 'packageBeta' | 'serverBeta' | 'npmBeta'>('drag')
+  const [npm, setNpm] = useState<unknown>()
+  const [npmAsk, askNpm] = useState(false)
+  const [npmBusy, setNpmBusy] = useState(false)
+  const [npmFailed, setNpmFailed] = useState(false)
+  const npmOn = npmTypesEnabled(npm)
+  useEffect(() => {
+    let live = true
+    const read = () => void orca.storage.get(NPM_TYPES_KEY).then((value) => { if (live) setNpm(value ?? null) }, () => {})
+    const change = orca.storage.onDidChange(({ key }) => { if (key === NPM_TYPES_KEY) read() })
+    read()
+    return () => { live = false; change.dispose() }
+  }, [])
+  useEffect(() => {
+    if (npmAsk) document.querySelector<HTMLButtonElement>('[data-key="npmTypes.cancel"]')?.focus()
+  }, [npmAsk])
+  const keepNpm = async (on: boolean) => {
+    setNpmBusy(true)
+    setNpmFailed(false)
+    const value = { on, consent: NPM_TYPES_CONSENT }
+    try {
+      await orca.storage.set(NPM_TYPES_KEY, value)
+      setNpm(value)
+      if (!on) clearNpmTypeAnswers()
+      askNpm(false)
+      document.querySelector<HTMLButtonElement>('[data-key="npmTypes"]')?.focus()
+    } catch { setNpmFailed(true) }
+    finally { setNpmBusy(false) }
+  }
   const [packageBeta, setPackageBeta] = useState<boolean>()
   useEffect(() => {
     const read = () => void orca.settings.get('symbolPackageBeta').then((value) => setPackageBeta(value === true), () => {})
@@ -110,6 +140,7 @@ function Features({ settings }: { settings: CursorSettings }) {
   }, [busy])
   let at = selected
   if (server?.state === 'confirm' || server?.state === 'confirm-local' || selected === 'packageBeta' && !on) at = 'serverBeta'
+  if (npmAsk) at = 'npmBeta'
   if (at === 'serverBeta' && !available) at = 'names'
   const serverLine = server?.state === 'ready'
     ? t(server.installed ? 'symbols.server.installed' : 'symbols.server.downloaded', { version: server.version })
@@ -162,6 +193,19 @@ function Features({ settings }: { settings: CursorSettings }) {
                       <span>{t('symbols.packageBeta')}</span><i />
                     </button>
                   )}
+                  {f === 'names' && (
+                    <button type="button" role="switch" className="ac-row" data-key="npmTypes"
+                      data-preview-setting={at === 'npmBeta' || undefined} aria-checked={npmOn} aria-disabled={npm === undefined || npmBusy || npmAsk}
+                      aria-describedby="cur-about-npmBeta" onFocus={() => setAt('npmBeta')} onPointerMove={() => setAt('npmBeta')}
+                      onClick={() => {
+                        if (npm === undefined || npmBusy || npmAsk) return
+                        setAt('npmBeta')
+                        if (!npmOn && !npmTypesEnabled({ ...(npm as object), on: true })) askNpm(true)
+                        else void keepNpm(!npmOn)
+                      }}>
+                      <span>{t('symbols.npm.beta')}</span><i />
+                    </button>
+                  )}
                 </Fragment>
               ))}
             </section>
@@ -169,7 +213,7 @@ function Features({ settings }: { settings: CursorSettings }) {
           <p className={settings.unsaved() ? 'gh-hint bad' : 'gh-hint'} role="status">{t(settings.unsaved() ? 'cursorSet.notSaved' : settings.level() === 'off' ? 'cursorSet.guideOff' : 'cursorSet.often')}</p>
         </div>
         <div className="cur-show">
-          <Preview key={at} of={at === 'packageBeta' || at === 'serverBeta' ? 'names' : at} />
+          <Preview key={at} of={at === 'packageBeta' || at === 'serverBeta' || at === 'npmBeta' ? 'names' : at} />
           {/* All six share one place, as tall as the longest: the list under it never moves. */}
           <div className="cur-about">
             {all.map((f) => <div key={f} hidden={f !== at}><b id={`cur-name-${f}`}>{t(`cursorSet.${f}`)}</b><p id={`cur-about-${f}`}>{t(`cursorSet.${f}.about`)}</p></div>)}
@@ -187,10 +231,26 @@ function Features({ settings }: { settings: CursorSettings }) {
                 </section>
                 : <p>{on && server.unusable && t('symbols.server.incompatible') + ' '}{on ? t('symbols.server.aboutOff') : t('symbols.server.install')}</p>}
             </div>
+            <div hidden={at !== 'npmBeta'}>
+              <b id="cur-name-npmBeta">{t(npmAsk ? 'symbols.npm.ask' : 'symbols.npm.beta')}</b>
+              <p className="cur-server-about" id="cur-about-npmBeta">{t('symbols.npm.about')}</p>
+              {at === 'npmBeta' && <section role={npmAsk ? 'alertdialog' : undefined} style={{ visibility: npmAsk ? undefined : 'hidden' }}
+                aria-labelledby="cur-name-npmBeta" aria-describedby="cur-about-npmBeta cur-npm-consent">
+                <p id="cur-npm-consent">{t('symbols.npm.consent')}</p>
+                <div className="gh-row gh-actions">
+                  <button type="button" className="btn" data-key="npmTypes.cancel" disabled={!npmAsk || npmBusy} onClick={() => {
+                    askNpm(false)
+                    document.querySelector<HTMLButtonElement>('[data-key="npmTypes"]')?.focus()
+                  }}>{t('action.cancel')}</button>
+                  <button type="button" className="btn primary" disabled={!npmAsk || npmBusy} onClick={() => void keepNpm(true)}>{t('symbols.npm.enable')}</button>
+                </div>
+              </section>}
+              {npmFailed && <p role="alert" className="gh-hint bad">{t('cursorSet.notSaved')}</p>}
+            </div>
             <div hidden={at !== 'packageBeta'}><b id="cur-name-packageBeta">{t('symbols.packageBeta')}</b><p id="cur-about-packageBeta">{t('symbols.packageBeta.about')}</p></div>
           </div>
         </div>
-        <section className="cur-use" style={{ visibility: at === 'packageBeta' || at === 'serverBeta' ? 'hidden' : undefined }} aria-labelledby={`cur-use cur-name-${at}`}>
+        <section className="cur-use" style={{ visibility: at === 'packageBeta' || at === 'serverBeta' || at === 'npmBeta' ? 'hidden' : undefined }} aria-labelledby={`cur-use cur-name-${at}`}>
           <h3 id="cur-use">{t('cursorSet.use')}</h3>
           <div className="cur-about">{all.map((f) => <div key={f} hidden={f !== at}><Numbers use={record?.use ?? asUse(null)} of={f} /></div>)}</div>
         </section>

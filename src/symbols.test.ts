@@ -1359,7 +1359,7 @@ test('a search paused on a commit that is let go starts over', async () => {
 async function handler(life: AbortSignal) {
   type Find = (input: object, context: object) => Promise<{ state: string; limit?: true; places?: { path: string; line: number }[]; signature?: string; cause?: string; name?: string }>
   let ask!: Find
-  symbolRequests({ log() {}, settings: offSettings, panels: { post() {}, handle: (name: string, answer: Find) => name === 'symbols.find' && (ask = answer) } } as never, { tabWs: async () => ({ path: root }), tabText: async () => '' }, life)
+  symbolRequests({ log() {}, settings: offSettings, storage: offSettings, panels: { post() {}, handle: (name: string, answer: Find) => name === 'symbols.find' && (ask = answer) } } as never, { tabWs: async () => ({ path: root }), tabText: async () => '' }, life)
   return (path: string, line: number, col: number, word: string, signal = life, want = 'definition', ref = 'feature') => ask({ id: path, want, where: { ref }, spot: { path, line, col, word } }, { panel: { id: 'p' }, signal })
 }
 /** The process the next search starts, once it was sent a message that `is` the one. */
@@ -1501,7 +1501,7 @@ for (const hears of [true, false])
     syncBuiltinESMExports()
     try {
       const on: Record<string, (input: object, context: object) => Promise<unknown>> = {}
-      symbolRequests({ log() {}, settings: offSettings, panels: { post() {}, handle: (name: string, answer: (typeof on)[string]) => { on[name] = answer } } } as never, { tabWs: async () => ({ path: root }), tabText: async () => '' }, life.signal)
+      symbolRequests({ log() {}, settings: offSettings, storage: offSettings, panels: { post() {}, handle: (name: string, answer: (typeof on)[string]) => { on[name] = answer } } } as never, { tabWs: async () => ({ path: root }), tabText: async () => '' }, life.signal)
       const context = { panel: { id: 'p' }, signal: life.signal }
       const find = (quiet?: true) => on['symbols.find']({ id: 'x', want: 'usages', where: { ref: 'feature' }, spot: { path: 'src/tax.ts', line: 2, col: 17, word: 'taxFor' }, ...(quiet ? { quiet } : {}) }, context)
       const quiet = find(true)

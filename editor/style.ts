@@ -340,6 +340,10 @@ html .monaco-editor .monaco-editor-overlaymessage .message { border-radius: var(
 /* Monaco's hover: the type of a name, and the definition behind the link. It goes while the agent cursor speaks. */
 html .monaco-editor .monaco-resizable-hover, html .monaco-editor .monaco-hover { border-radius: var(--ctl-radius); }
 html .monaco-editor .monaco-resizable-hover { box-shadow: var(--shadow); }
+.monaco-hover[style*="--verdict-npm-hover-height"],
+[style*="--verdict-npm-hover-height"] :is(.monaco-hover, .monaco-scrollable-element, .monaco-hover-content) {
+  max-height: var(--verdict-npm-hover-height) !important;
+}
 .monaco-hover .codicon-copy { --verdict-icon: '⧉'; }
 body:has(${SPEAKS}, .line-card:popover-open) .monaco-resizable-hover { display: none !important; } /* Monaco sets it on the element */
 .peekview-widget .monaco-progress-container { position: relative; height: 0; overflow: visible; z-index: 1; }

@@ -32,6 +32,152 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
     await cdp('Page.navigate', { url: `${await ev('location.href')}&named=1` })
     await wait("location.search.includes('named=1') && !!window.__handlers")
   }
+  if (process.argv[6] === 'npm-types') {
+    await wait('!!window.__replace && !!document.querySelector(".view-line")')
+    const sample = JSON.stringify({ ...review, title: '지역별 세율 적용', files: review.files.map((file) => ({
+      ...file, hunks: file.hunks.map((hunk) => ({
+        ...hunk, lines: hunk.lines.map((line) => ({ ...line, text: line.text
+          .replace("import { Mode } from './mode'", "import { z } from 'zod'")
+          .replace('const mode = Mode.live', 'const email = z.string()')
+          .replace('return { mode, total:', 'return { email, total:') }))
+      }))
+    })) })
+    await ev(`window.__replace(${JSON.stringify(sample)}); true`)
+    await cdp('Emulation.setFocusEmulationEnabled', { enabled: true })
+    await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
+    await ev(`window.__asked = []; window.__npmRequests = 0; __handlers['symbols.server'] = async () => ({state: 'ready', installed: true, version: '1.2.3'}); true`)
+    const clickSel = (selector) => ev(`document.querySelector(${JSON.stringify(selector)}).click(); true`)
+    const settings = async () => {
+      await clickSel('[data-anchor="header.settings"]')
+      await wait(`!!document.querySelector('[data-anchor="cursorSet.open"]')`)
+      await clickSel('[data-anchor="cursorSet.open"]')
+      await wait(`document.querySelector('[data-key="npmTypes"]')?.getAttribute('aria-disabled') === 'false'`)
+    }
+    const row = '[data-key="npmTypes"]'
+    await settings()
+    await ev(`document.querySelector('${row}').focus(); true`)
+    await sleep(200)
+    await capture('npm-settings')
+    assert.equal(await ev(`document.querySelector('${row}').getAttribute('aria-checked')`), 'false')
+    await clickSel(row)
+    await wait("document.activeElement?.dataset.key === 'npmTypes.cancel'")
+    await capture('npm-consent')
+    await clickSel('[role="alertdialog"] .btn.primary')
+    await wait(`document.querySelector('${row}')?.getAttribute('aria-checked') === 'true'`)
+    await key('Escape', 'Escape')
+    await wait("!document.querySelector('.cur-set')")
+    await ev(`
+      __handlers['symbols.find'] = async () => ({
+        state: 'type', signature: 'const email: any', docs: '이메일 입력 형식이에요.', unsure: true, cause: 'packages',
+        npmOffer: (await orca.storage.get('npmTypes'))?.on === true
+      });
+      __handlers['symbols.npmTypes'] = ({ id }) => {
+        window.__npmRequests++;
+        for (const listener of __pon['symbols.npmLoading'] ?? []) listener({ id, name: 'zod' });
+        return new Promise((done) => { window.__npmFinish = (failed = false, long = false) => done(failed ? null : { state: 'type', signature: 'const email: ZodString', docs: '이메일 입력 형식이에요.' + (long ? '\\n\\n유효한 이메일 주소를 확인해요.'.repeat(18) : '') }) });
+      }; true`)
+    const namePoint = () => wait(`(() => {
+      for (const line of document.querySelectorAll('.view-line')) {
+        if (!line.checkVisibility() || !line.innerText.replaceAll('\u00a0', ' ').includes('const email = z.string()')) continue
+        const nodes = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
+        for (let part = nodes.nextNode(); part; part = nodes.nextNode()) {
+          const offset = part.textContent.indexOf('email');
+          if (offset < 0) continue;
+          const range = document.createRange();
+          range.setStart(part, offset);
+          range.setEnd(part, offset + 5);
+          const b = range.getBoundingClientRect();
+          const x = b.x + b.width / 2, y = b.y + b.height / 2;
+          if (b.width && line.contains(document.elementFromPoint(x, y))) return [x, y];
+        }
+      }
+    })()`)
+    const at = async () => mouse('mouseMoved', ...await namePoint(), 0, 0)
+    const away = () => mouse('mouseMoved', 5, 5, 0, 0)
+    const hover = `[...document.querySelectorAll('.monaco-hover:not(.hidden)')].find((e) => e.checkVisibility() && e.innerText.replaceAll('\u00a0',' ').includes('const email'))`
+    const loading = async () => {
+      await at()
+      await wait(`${hover}?.querySelector('.codicon-loading') && (window.__npmBox = ${hover}, window.__npmTop = ${hover}.getBoundingClientRect().top, true)`)
+      assert.equal(await ev(`getComputedStyle(${hover}.querySelector('.codicon-loading')).animationName`), 'none')
+      assert.equal(await ev(`${hover}.innerText.includes('이메일 입력 형식이에요.')`), true)
+    }
+    const finishWhileSelecting = async (failed) => {
+      const [x, y, end] = await ev(`(() => {
+        const text = [...${hover}.querySelectorAll('p')].find((p) => p.textContent.includes('이메일 입력')).firstChild;
+        const range = document.createRange();
+        range.setStart(text, 0); range.setEnd(text, 4);
+        const b = range.getBoundingClientRect();
+        return [b.left + 1, b.top + b.height / 2, b.right];
+      })()`)
+      await mouse('mouseMoved', x, y, 0, 0)
+      await mouse('mousePressed', x, y, 1, 1)
+      await mouse('mouseMoved', end, y, 0, 1)
+      const selected = await ev('getSelection()?.toString()')
+      assert.ok(selected.includes('이메'), selected)
+      await ev(`__npmFinish(${failed}); true`)
+      await sleep(120)
+      assert.equal(await ev('getSelection()?.toString()'), selected)
+      assert.equal(await ev(`!!${hover}?.querySelector('.codicon-loading')`), true)
+      await mouse('mouseReleased', end, y, 1, 0)
+    }
+    await loading()
+    await finishWhileSelecting(true)
+    await wait(`${hover} && !${hover}.querySelector('.codicon-loading') && ${hover}.innerText.includes('설치되어 있지 않음')`)
+    assert.equal(await ev(`Math.abs(${hover}.getBoundingClientRect().top - __npmTop) <= 1`), true)
+    await capture('npm-failed')
+    await away()
+    await wait(`!(${hover})`)
+    await at()
+    await wait('__npmRequests === 2')
+    await away()
+    await wait(`!(${hover})`)
+    await ev('__npmFinish(); true')
+    await sleep(250)
+    assert.equal(await ev(`!!(${hover})`), false)
+    await loading()
+    await capture('npm-loading')
+    const loadingHeight = await ev(`${hover}.getBoundingClientRect().height`)
+    await finishWhileSelecting(false)
+    await wait(`${hover}?.innerText.includes('ZodString')`)
+    assert.equal(await ev(`${hover} === __npmBox && !${hover}.querySelector('.codicon-loading') && Math.abs(${hover}.getBoundingClientRect().top - __npmTop) <= 1`), true)
+    assert.ok(await ev(`${hover}.getBoundingClientRect().height`) < loadingHeight)
+    await capture('npm-ready')
+    await away()
+    await wait(`!(${hover})`)
+    await at()
+    await wait(`${hover}?.innerText.includes('ZodString')`)
+    assert.equal(await ev('__npmRequests'), 3)
+    await away()
+    await settings()
+    await clickSel(row)
+    await wait(`document.querySelector('${row}')?.getAttribute('aria-checked') === 'false'`)
+    await key('Escape', 'Escape')
+    await at()
+    await wait(`${hover}?.innerText.includes('any')`)
+    await sleep(550)
+    assert.equal(await ev('__npmRequests'), 3)
+    await capture('npm-off')
+    if (await ev('innerWidth') >= 1000) {
+      await away()
+      await settings()
+      await clickSel(row)
+      await wait(`document.querySelector('${row}')?.getAttribute('aria-checked') === 'true'`)
+      await key('Escape', 'Escape')
+      const width = await ev('innerWidth')
+      await cdp('Emulation.setDeviceMetricsOverride', { width, height: 470, deviceScaleFactor: 1, mobile: false })
+      await loading()
+      const [, y] = await namePoint()
+      await ev('__npmFinish(false, true); true')
+      await wait(`${hover}?.innerText.includes('ZodString')`)
+      const bounds = await ev(`(() => { const b = ${hover}.getBoundingClientRect(); return {top:b.top,bottom:b.bottom,first:__npmTop,scroll: ${hover}.querySelector('.monaco-hover-content').scrollHeight > ${hover}.querySelector('.monaco-hover-content').clientHeight} })()`)
+      assert.ok(bounds.top >= 0 && bounds.bottom <= y && Math.abs(bounds.top - bounds.first) <= 1 && bounds.scroll, JSON.stringify(bounds))
+      await capture('npm-long-low')
+      const [sx, sy] = await ev(`(() => { const b = ${hover}.getBoundingClientRect(); return [b.left + 20, b.top + 25] })()`)
+      await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: sx, y: sy, deltaX: 0, deltaY: 70 })
+      await wait(`${hover}.querySelector('.monaco-hover-content').scrollTop > 0`)
+    }
+    return console.log('PASS npm types beta')
+  }
   if (['server-beta', 'server-copy'].includes(process.argv[6])) {
     await ev(`window.__asked = []; window.__serverState = { state: 'off' }; window.__actions = []; window.__handlers['symbols.server'] = async ({action, agreement}) => {
       if (action !== 'status' && action !== 'open') __actions.push(action)

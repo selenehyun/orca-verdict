@@ -8939,7 +8939,7 @@ if (process.argv[5] === 'finish-command') {
     panels: { handle: (name, fn) => requests.set(name, async (input, context) => (requestBody(input), hostAnswer(name, await fn(input, context)))), post: (event, payload, target) => posts.push({ event, payload, target }) },
     commands: { register: (name, fn) => commands.set(name, fn) },
     hooks: { on() {} }, events: { on() {} }, log() {},
-    storage: { keys: async () => ['welcome.seen'], get: async (key) => key === 'welcome.seen' ? true : undefined, set: async () => {} },
+    storage: { keys: async () => ['welcome.seen'], get: async (key) => key === 'welcome.seen' ? true : undefined, set: async () => {}, onDidChange: () => ({ dispose() {} }) },
     settings: { get: async () => undefined, onDidChange: () => ({ dispose() {} }) }
   })
   const context = { panel: { id: 'review', surface: 'editor' } }

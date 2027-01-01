@@ -34,7 +34,7 @@ export function countsOf(f: ReviewFile, same?: boolean): { plus: number; minus: 
   return { plus: lines.filter((l) => l.type === 'add').length, minus: lines.filter((l) => l.type === 'del').length }
 }
 /** A review of a GitHub PR opened by URL (no checkout): the diff is GitHub's at `headSha`. */
-export type GithubSource = { url: string; owner: string; repo: string; number: number; headSha: string; baseSha: string; /** The merge base the diff was built on (GitHub's old side). */ mergeBase?: string; baseRef?: string; filesCapped?: number }
+export type GithubSource = { url: string; owner: string; repo: string; number: number; headSha: string; baseSha: string; headOwner?: string; /** The merge base the diff was built on (GitHub's old side). */ mergeBase?: string; baseRef?: string; filesCapped?: number }
 export type DismissReason = 'false-positive' | 'intended' | 'out-of-scope'
 export type Decision = {
   state: 'accepted' | 'dismissed'
@@ -726,7 +726,7 @@ export function parseReview(text: string): ParseResult {
     const g = data.github
     const ok = isObj(g) && typeof g.url === 'string' && /^https:\/\/github\.com\//.test(g.url) && isRepoSlug(g.owner, g.repo) && Number.isInteger(g.number) && (g.number as number) > 0 && typeof g.headSha === 'string' && /^[0-9a-f]{40}$/.test(g.headSha) && typeof g.baseSha === 'string' && /^[0-9a-f]{40}$/.test(g.baseSha)
     if (!ok) err('$.github: expected { url: https://github.com/…, owner, repo, number, headSha, baseSha, mergeBase?, baseRef?, filesCapped? }')
-    else github = { url: g.url as string, owner: g.owner as string, repo: g.repo as string, number: g.number as number, headSha: g.headSha as string, baseSha: g.baseSha as string, ...(typeof g.mergeBase === 'string' && /^[0-9a-f]{40}$/.test(g.mergeBase) ? { mergeBase: g.mergeBase } : {}), ...(typeof g.baseRef === 'string' ? { baseRef: g.baseRef } : {}), ...(Number.isInteger(g.filesCapped) ? { filesCapped: g.filesCapped as number } : {}) }
+    else github = { url: g.url as string, owner: g.owner as string, repo: g.repo as string, number: g.number as number, headSha: g.headSha as string, baseSha: g.baseSha as string, ...(typeof g.headOwner === 'string' && isRepoSlug(g.headOwner, 'repo') ? { headOwner: g.headOwner } : {}), ...(typeof g.mergeBase === 'string' && /^[0-9a-f]{40}$/.test(g.mergeBase) ? { mergeBase: g.mergeBase } : {}), ...(typeof g.baseRef === 'string' ? { baseRef: g.baseRef } : {}), ...(Number.isInteger(g.filesCapped) ? { filesCapped: g.filesCapped as number } : {}) }
   }
   const skills = data.skills === undefined ? undefined : parseSkillList(data.skills)
   if (typeof skills === 'string') err(`$.skills: ${skills}`)

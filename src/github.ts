@@ -1182,7 +1182,7 @@ const stopsAll = (e: unknown) => e instanceof GhError && ['auth', 'sso', 'rateLi
 
 /** `keep`: files whose lines are kept before others' when not all fit (fitted); those a review that takes this diff has something on. */
 export async function buildRemoteReview(gh: GitHub, ref: PrRef, keep: string[] = [], checkout?: string): Promise<Review> {
-  type Pull = { title: string; body: string | null; html_url: string; changed_files: number; head: { sha: string }; base: { sha: string; ref?: string } }
+  type Pull = { title: string; body: string | null; html_url: string; changed_files: number; head: { sha: string; repo?: { owner?: { login?: string } } }; base: { sha: string; ref?: string } }
   const at = `repos/${ref.owner}/${ref.repo}/pulls/${ref.number}`
   // GitHub's PR diff is against the merge base, not base's tip: rebuilt files read their old side there (unknown:
   // they are `missing`, as base's tip would show base's own changes as the PR's), and line writes check it has not moved.
@@ -1247,7 +1247,7 @@ export async function buildRemoteReview(gh: GitHub, ref: PrRef, keep: string[] =
     notes: [],
     // The number survives the 80-char cap: a cut one would give two PRs one file. In GitHub's own casing, whatever was typed.
     id: `gh-${named.owner}-${named.repo}`.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 79 - String(ref.number).length) + `-${ref.number}`,
-    github: { url: pull.html_url, owner: named.owner, repo: named.repo, number: ref.number, headSha: pull.head.sha, baseSha: pull.base.sha, ...(mergeBase ? { mergeBase } : {}), ...(pull.base.ref ? { baseRef: pull.base.ref } : {}), ...(more || pull.changed_files > items.length ? { filesCapped: pull.changed_files } : {}) }
+    github: { url: pull.html_url, owner: named.owner, repo: named.repo, number: ref.number, headSha: pull.head.sha, baseSha: pull.base.sha, ...(pull.head.repo?.owner?.login ? { headOwner: pull.head.repo.owner.login } : {}), ...(mergeBase ? { mergeBase } : {}), ...(pull.base.ref ? { baseRef: pull.base.ref } : {}), ...(more || pull.changed_files > items.length ? { filesCapped: pull.changed_files } : {}) }
   }
   return fitted(review, keep) ?? review
 }

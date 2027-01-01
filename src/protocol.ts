@@ -94,7 +94,7 @@ export type ReviewMdLook = {
 export type DirectorStatus = { available: boolean; cli?: string; model: string; effort: string; reason?: string; trace?: string; /** PR mode: the start order and hunk summaries for this head (static order when the model could not answer). */ prWarm?: PrWarm; /** PR mode: the model's start order and summaries are still coming; `director.open` again answers once they are there. */ warming?: boolean }
 
 /** A side of the review as file.read names it, and the review's files: usages in them come first. */
-export type SymbolWhere = { ref: string; github?: Pick<GithubSource, 'owner' | 'repo' | 'number'>; files?: string[] }
+export type SymbolWhere = { ref: string; owners?: string[]; github?: Pick<GithubSource, 'owner' | 'repo' | 'number'>; files?: string[] }
 /** A name where the person sees it, 1-based. */
 export type SymbolSpot = { path: string; line: number; col: number; word: string }
 export type SymbolPlace = { path: string; line: number; col: number; /** What is written there. */ name: string; /** The line, trimmed. */ text: string }
@@ -107,7 +107,7 @@ export type SymbolRows = { rows: SymbolPlace[]; searched: number; files: number;
  *  search the worker no longer holds. `limit`: memory or file limits ended it. */
 export type SymbolCause = 'packages' | 'remote' | 'limit' | 'fetch' | 'fetchLimit'
 export type SymbolPackageNotice = true | { name: string; installed: string; expected: string }
-export type SymbolAnswer = { packagesDiffer?: SymbolPackageNotice } & (
+export type SymbolAnswer = { packagesDiffer?: SymbolPackageNotice; npmMissing?: string[]; npmOffer?: true } & (
   | { state: 'found'; places?: SymbolPlace[]; self?: true; more?: true; resume?: number; limit?: true; stopped?: true; scope?: 'pr'; /** No usages, and the name stands in a file of a kind that is not searched. */ elsewhere?: true; unsure?: number; searched?: number; files?: number; /** Rows this search sent as `symbols.live`, which may arrive after the answer. */ sent?: number }
   | { state: 'library'; name: string }
   /** `cause`: why, where that is certain. */
@@ -205,6 +205,7 @@ declare module 'orca' {
     /** Go to definition, or usages, of a name: by meaning, in the reviewed commit (src/symbols.ts). Usages arrive as
      *  `symbols.live` while they are confirmed; aborting the request ends the search. `resume` goes on with one a limit cut. `type`: what a hover
      *  shows of it, from a process of its own. */
+    'symbols.npmTypes': { input: { id: string }; output: SymbolAnswer | null }
     'symbols.find': { input: { id: string; want: 'definition' | 'usages' | 'type'; where: SymbolWhere; spot: SymbolSpot; resume?: number; /** Only when the service has this commit loaded already (a pointer resting on a name); otherwise `gone`. */ loaded?: true; /** Nobody asked: it ends as `cancelled` when somebody asks for anything. */ quiet?: true }; output: SymbolAnswer }
     'symbols.server': { input: { action: import('./shared-server-release').SharedServerAction; agreement?: { version: string; sha256: string } }; output: import('./shared-server-release').SharedServerStatus }
     'symbols.close': { input: Record<string, never>; output: void }
@@ -430,6 +431,7 @@ declare module 'orca' {
     'cursor.selectionAnswer': { id: string; text: string }
     'screens.live': { key: string; making: Making }
     'screens.setup': ScreenSetup
+    'symbols.npmLoading': { id: string; name: string }
     'symbols.live': SymbolRows & { id: string }
     'history.live': { id: string; rows: HistoryRow[] }
     'explain.live': { requestId: string; answer?: string; step?: Step; progress?: string }

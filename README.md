@@ -89,7 +89,7 @@ On your first review, a short guide points out the list, code selection, and whe
   <tr>
     <td width="50%" valign="top">
       <a href="docs/features/types.md"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.14.0/types.gif" alt="Hovering over taxFor opens its function signature and documentation." width="480"></a><br>
-      <a href="docs/features/types.md">Read a type on hover</a>
+      <a href="docs/features/types.md">Read a type on hover</a> · <a href="docs/features/types.md#npm-type-downloads-beta">Download missing types (beta)</a>
     </td>
     <td width="50%" valign="top">
       <a href="docs/features/definitions.md"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.10.0/definitions.gif" alt="The diff jumps from taxFor to its definition and lists its confirmed usages." width="480"></a><br>

@@ -1,0 +1,98 @@
+import { posix } from 'node:path'
+import { npmTypeLock, TYPE_LOCKS, type TypeLock } from './npm-type-locks'
+import type { Room, Source } from './symbols'
+import type { npmTypesCache, TypeFiles } from './npm-types'
+
+type Manifest = { name?: string; packageManager?: string; dependencies?: Record<string, string>; devDependencies?: Record<string, string>; peerDependencies?: Record<string, string>; optionalDependencies?: Record<string, string> }
+const encoder = new TextEncoder()
+const nameOf = (text: string) => /^(?:@[^/]+\/)?[^/]+/.exec(text)?.[0]
+const typesOf = (name: string) => '@types/' + name.replace(/^@/, '').replace('/', '__')
+function dependencies(pkg: Manifest) {
+  return { ...pkg.peerDependencies, ...pkg.optionalDependencies, ...pkg.devDependencies, ...pkg.dependencies }
+}
+
+export async function npmDeclarations(source: Source, owner: string | string[], path: string, missing: string[], cache: ReturnType<typeof npmTypesCache>, stop: AbortSignal, progress: (name: string) => void, room?: Room) {
+  const tree = new Set(await source.tree(stop, true))
+  const manifests = [...tree].filter((file) => /(?:^|\/)package\.json$/.test(file) && !file.split('/').includes('node_modules'))
+  if (manifests.length > (source.scope ? 16 : 300) || [...tree].some((file) => /(?:^|\/)package\.json\/$/.test(file))) return
+  const text = await source.read(manifests, stop, room)
+  if (text.some((value) => !value || value.length > 256 * 1024)) return
+  const packages = new Map<string, Manifest>()
+  for (let i = 0; i < manifests.length; i++) {
+    const json = JSON.parse(text[i]!) as Manifest
+    if (!json || typeof json !== 'object') return
+    packages.set(posix.dirname(manifests[i]!), json)
+  }
+  const importer = [...packages.keys()].filter((dir) => dir === '.' || path.startsWith(dir + '/')).sort((a, b) => b.length - a.length)[0]
+  if (!importer) return
+  let root = importer
+  let lock: TypeLock | undefined
+  while (true) {
+    const found = TYPE_LOCKS.filter((name) => tree.has(posix.join(root, name)))
+    const manager = packages.get(root)?.packageManager?.split('@')[0]
+    if (found.length) {
+      const eligible = found.filter((name) => !manager || manager === ({ 'npm-shrinkwrap.json': 'npm', 'package-lock.json': 'npm', 'pnpm-lock.yaml': 'pnpm', 'yarn.lock': 'yarn', 'bun.lock': 'bun' } as const)[name])
+      lock = eligible.length === 1 ? eligible[0] : eligible.length === 2 && eligible[0] === 'npm-shrinkwrap.json' && eligible[1] === 'package-lock.json' ? eligible[0] : undefined
+      break
+    }
+    if (root === '.') return
+    root = posix.dirname(root)
+  }
+  if (!lock) return
+  const [lockText] = await source.read([posix.join(root, lock)], stop, room)
+  if (!lockText) return
+  const locked = npmTypeLock(lock, lockText, owner, [...packages.values()].flatMap((json) => typeof json.name === 'string' ? json.name : []))
+  if (!locked) return
+  const importDir = posix.relative(root, importer)
+  const asked = dependencies(packages.get(importer)!)
+  const rootDeps = dependencies(packages.get(root) ?? {})
+  const selected = (name: string) => asked[name] ?? rootDeps[name]
+  const declarationFiles: TypeFiles = Object.create(null)
+  const visited = new Set<string>()
+  let bytes = 0
+  let count = 0
+  let attempts = 0
+  async function add(name: string, range: string, parent: string, depth: number): Promise<boolean> {
+    if (stop.aborted || depth > 2 || attempts >= 8 || typeof range !== 'string' || /^(?:file:|link:|workspace:|patch:|npm:|https?:|git[+:]|github:)/.test(range)) return false
+    if (!locked) return false
+    const pkg = locked(name, depth ? undefined : range, parent)
+    if (!pkg) return false
+    const patch = posix.join(root, 'patches', name.replace('/', '+') + '+' + pkg.version)
+    if ([...tree].some((file) => file.startsWith(patch) && file.endsWith('.patch'))) return false
+    const folder = posix.join(parent || '.', 'node_modules', name)
+    if (visited.has(folder)) return true
+    visited.add(folder)
+    attempts++
+    const files = await cache.get(pkg, stop, () => progress(name))
+    if (!files || stop.aborted) return false
+    const entries = Object.entries(files)
+    const nextBytes = entries.reduce((n, [path, text]) => n + encoder.encode(path).length + encoder.encode(text).length, 0)
+    if (count + entries.length > 1500 || bytes + nextBytes > 12 * 1024 ** 2) return false
+    if (!entries.some(([file]) => file !== 'package.json')) return false
+    bytes += nextBytes
+    count += entries.length
+    for (const [file, text] of entries) declarationFiles[posix.join('/r', root, folder, file)] = text
+    const deps = dependencies(JSON.parse(files['package.json'] ?? '{}') as Manifest)
+    const referenced = new Set<string>()
+    for (const [file, text] of entries) if (file !== 'package.json') {
+      for (const [, spec] of text.matchAll(/(?:\bfrom\s*|\bimport\s*(?:\(\s*)?|\brequire\s*\(\s*)["']([^"'\n]+)["']/g)) {
+        const name = nameOf(spec!)
+        if (name && deps[name]) referenced.add(name)
+      }
+      for (const [, spec] of text.matchAll(/<reference\s+types=["']([^"']+)["']/g)) {
+        const name = typesOf(spec!)
+        if (deps[name]) referenced.add(name)
+      }
+    }
+    for (const name of referenced) await add(name, deps[name]!, folder, depth + 1)
+    return true
+  }
+  for (const name of missing) {
+    const range = selected(name)
+    if (range && await add(name, range, importDir, 0) || name.startsWith('@types/')) continue
+    const types = typesOf(name)
+    const typeRange = selected(types)
+    if (typeRange) await add(types, typeRange, importDir, 0)
+  }
+  if (count) return declarationFiles
+}
