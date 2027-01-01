@@ -922,6 +922,7 @@ if (process.argv[5] === 'guide-menu') {
     await cdp('Page.addScriptToEvaluateOnNewDocument', { source: (await import('./gaps-scene.mjs')).seed(false, false) + '\n' + farGap })
   }
 }
+if (process.argv[5] === 'closed-list') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `sessionStorage.setItem('review-document', ${JSON.stringify((await import('./closed-list-scene.mjs')).seed())})` })
 if (process.argv[5] === 'gaps') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: (await import('./gaps-scene.mjs')).seed(!!process.env.GH, process.argv[6] === 'late') })
 if (process.argv[5] === 'reading-place' && process.argv[6] !== 'comments') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `sessionStorage.setItem('review-document', ${JSON.stringify((await import('./reading-place-scene.mjs')).seed(process.argv[6]))})` })
 if (process.argv[5] === 'refresh-redraw') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `sessionStorage.setItem('review-document', ${JSON.stringify((await import('./refresh-redraw-scene.mjs')).seed())})` })
@@ -1103,7 +1104,7 @@ if (process.argv[5] === 'toast-decisions') {
   const bar = "document.querySelector('.bar .msg-line').textContent"
   const cards = "[...document.querySelectorAll('.workspace-toast')]"
   const button = "document.querySelector('.workspace-toast-action button')"
-  const current = "document.querySelector('.row[aria-current=true]')?.dataset.anchor?.slice(4)"
+  const current = "document.querySelector('article.card')?.id.slice(5)" // not from the list, which is closed at this width
   const saved = 'JSON.parse(window.__ackBuffer()).findings'
   const count = () => ev(`${saved}.filter(f => f.decision).length`)
   const settled = (n) => awaitState(`${saved}.filter(f => f.decision).length === ${n}`)
@@ -11765,6 +11766,10 @@ if (process.argv[5] === 'finding-ask') {
 }
 // GitHub sync scenes (GH=remote node real.mjs quiet sandbox-pr1 unified gh <scene>): the recorded
 // verdict-sandbox PR replayed by gh-stub.js, driven with trusted input; each scene saves .shots/gh-<scene>-*.png.
+if (process.argv[5] === 'piling-listeners') {
+  await (await import('./piling-listeners-scene.mjs')).scene({ ev, cdp, key, sleep })
+  ws.close(); chrome.kill(); process.exit(0)
+}
 if (process.argv[5] === 'merge-escape') {
   await (await import('./merge-escape-scene.mjs')).scene({ ev, cdp, key, sleep, click })
   process.exit(0)
@@ -11775,6 +11780,10 @@ if (process.argv[5] === 'review-dialogs') {
 }
 if (process.argv[5] === 'folds-motion') {
   await (await import('./folds-motion-scene.mjs')).scene({ ev, cdp, sleep, OUT, logs })
+  ws.close(); chrome.kill(); process.exit(0)
+}
+if (process.argv[5] === 'closed-list') {
+  await (await import('./closed-list-scene.mjs')).scene({ ev, key, sleep, logs })
   ws.close(); chrome.kill(); process.exit(0)
 }
 if (process.argv[5] === 'list-aside') {
