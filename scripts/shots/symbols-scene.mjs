@@ -120,13 +120,35 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
           const box = ${hover}, bounds = box.getBoundingClientRect();
           const notes = [...box.querySelectorAll('p')].filter((p) => p.textContent === ${JSON.stringify(note)});
           const range = document.createRange();
-          if (notes[0]) range.selectNodeContents(notes[0]);
+          if (notes[0]?.lastElementChild) range.selectNodeContents(notes[0].lastElementChild);
           const lines = [...range.getClientRects()].map(({left, right, top, bottom}) => ({left, right, top, bottom}));
+          const docs = [...box.querySelectorAll('p')].find((p) => p.textContent === '이메일 입력 형식이에요.');
+          const icon = notes[0]?.querySelector('.codicon-info');
+          const style = icon && getComputedStyle(icon, '::before');
+          const glyph = style && JSON.parse(style.content.split(' / ')[0]);
+          const context = document.createElement('canvas').getContext('2d');
+          if (style) context.font = style.fontSize + ' ' + style.fontFamily;
+          const frame = icon?.getBoundingClientRect(), glyphWidth = parseFloat(style?.width);
+          const drawnRight = frame && frame.left + Math.max(0, (frame.width - glyphWidth) / 2) + context.measureText(glyph).actualBoundingBoxRight;
+          const probe = document.createElement('span');
+          probe.style.color = 'var(--orca-muted-foreground)';
+          box.append(probe);
+          const expectedColor = getComputedStyle(probe).color;
+          probe.remove();
           return {count: notes.length, lines, bounds: bounds.toJSON(), width: innerWidth,
+            gap: lines[0]?.left - drawnRight, iconWidth: frame?.width,
+            centered: !!frame && !!lines[0] && Math.abs((frame.top + frame.bottom - lines[0].top - lines[0].bottom) / 2) <= 1,
+            glyphColor: style?.color, expectedColor,
+            textColor: notes[0] && getComputedStyle(notes[0].lastElementChild).color,
+            decorative: !!style && style.content.endsWith('/ ""'),
+            separate: !!docs && !docs.querySelector('.codicon') && docs.compareDocumentPosition(notes[0]) & Node.DOCUMENT_POSITION_PRECEDING,
             loading: !!box.querySelector('.codicon-loading')};
         })()`)
-        const {count, lines, bounds, width, loading} = geometry
-        assert.ok(count === 1 && lines.length > 0 && !loading && lines.every((line) => line.left >= -1 && line.right <= width + 1 && line.top >= bounds.top - 1), `${locale} ${cause}: ${JSON.stringify(geometry)}`)
+        const {count, lines, bounds, width, loading, decorative, separate} = geometry
+        assert.ok(geometry.iconWidth === 14 && geometry.centered && geometry.gap >= 4 && geometry.glyphColor === geometry.expectedColor, `${locale} ${cause}: ${JSON.stringify(geometry)}`)
+        assert.equal(geometry.textColor, geometry.glyphColor)
+        if (cause === 'npmProject') console.log('NOTICE PAINT', JSON.stringify({ gap: geometry.gap, glyph: geometry.glyphColor, expected: geometry.expectedColor, text: geometry.textColor }))
+        assert.ok(count === 1 && decorative && separate && lines.length > 0 && lines.every((line) => Math.abs(line.left - lines[0].left) <= 1) && !loading && lines.every((line) => line.left >= -1 && line.right <= width + 1 && line.top >= bounds.top - 1), `${locale} ${cause}: ${JSON.stringify(geometry)}`)
         if (lines.at(-1).bottom > bounds.bottom + 1) {
           const x = (bounds.left + bounds.right) / 2, y = (bounds.top + bounds.bottom) / 2
           await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY: 200 })
@@ -139,14 +161,81 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
         await away()
         await wait(`!(${hover})`)
       }
+      // Long documentation: what Verdict says stands right under the type, in sight without a scroll, and a later answer leaves the type where it was.
+      const may = (cause) => catalog['symbols.typeMay'].replace('{why}', catalog[`symbols.why.${cause}`])
+      const layout = () => ev(`(() => {
+        const box = ${hover}, view = box.querySelector('.monaco-hover-content'), within = view.getBoundingClientRect();
+        const notes = [...box.querySelectorAll('p:has(> .codicon)')];
+        return {scrolled: view.scrollTop, long: view.scrollHeight > view.clientHeight, type: box.querySelector('[data-code]').getBoundingClientRect().top,
+          seen: notes.every((p) => p.getBoundingClientRect().bottom <= Math.min(within.bottom, innerHeight) + 1),
+          order: [...box.querySelectorAll('[data-code], p')].map((e) => e.matches('[data-code]') ? 'type' : notes.includes(e) ? e.textContent : 'docs').filter((x, i, all) => x !== all[i - 1])};
+      })()`)
+      for (const [engine, typed, long] of [['own', false, true], ['shared', false, true], ['own', true, true], ['shared', false, false], ['shared', true, false]]) {
+        const docs = '이메일 입력 형식이에요.' + (long ? '\n\n유효한 이메일 주소를 확인해요.'.repeat(18) : '')
+        await ev(`
+          __handlers['symbols.find'] = async () => ({ state: 'type', signature: 'const email: any', docs: ${JSON.stringify(docs)},
+            packagesDiffer: true, npmOffer: true, ...(${engine === 'own'} ? { unsure: true, cause: 'packages' } : {}) });
+          __handlers['symbols.npmTypes'] = ({ id }) => {
+            for (const listener of __pon['symbols.npmLoading'] ?? []) listener({ id, name: 'zod' });
+            return new Promise((done) => { window.__npmAnswer = () => done(${typed} ? { state: 'type', signature: 'const email: ZodString', unsure: true, cause: 'npmProject', docs: ${JSON.stringify(docs)} } : { reason: 'npmProject' }) });
+          }; true`)
+        await at()
+        await wait(`${hover}?.querySelector('.codicon-loading')`)
+        const before = await layout()
+        assert.deepEqual(before.order, ['type', catalog['symbols.npm.loading'].replace('{name}', 'zod'), catalog['symbols.packagesDiffer'], 'docs'], `${engine}: while it loads`)
+        await ev('__npmAnswer(); true')
+        await wait(`${hover} && !${hover}.querySelector('.codicon-loading')`)
+        const after = await layout()
+        assert.deepEqual(after.order, ['type', may('npmProject'), ...(typed ? [] : [catalog['symbols.packagesDiffer']]), 'docs'], engine)
+        for (const x of [before, after]) assert.ok((x.long || !long) && x.seen && x.scrolled === 0, `${engine}: ${JSON.stringify(x)}`)
+        assert.ok(Math.abs(after.type - before.type) <= 1, `${engine}: the type moved: ${JSON.stringify({ before, after })}`)
+        if (engine === 'own' && !typed) await capture('npm-note-first')
+        await away()
+        await wait(`!(${hover})`)
+      }
+      // An answer before any spinner that takes a note away: the smaller box leaves the type where it was too.
+      await ev(`
+        __handlers['symbols.find'] = async () => ({ state: 'type', signature: 'const email: string', docs: '이메일 입력 형식이에요.', packagesDiffer: true, npmOffer: true });
+        __handlers['symbols.npmTypes'] = () => new Promise((done) => { window.__npmQuick = () => done({ state: 'type', signature: 'const email: ZodString', unsure: true, docs: '이메일 입력 형식이에요.' }) }); true`)
+      await at()
+      await wait(`!!window.__npmQuick && !!${hover}?.querySelector('.codicon-info')`)
+      const { type } = await layout()
+      await ev('__npmQuick(); true')
+      await wait(`${hover}?.innerText.includes('ZodString')`)
+      const quick = await layout()
+      assert.deepEqual(quick.order, ['type', 'docs'])
+      assert.ok(Math.abs(quick.type - type) <= 1, `the type moved by ${quick.type - type}px as the box got smaller`)
+      await away()
+      await wait(`!(${hover})`)
+      // A screen reader hears the same order.
+      await ev(`__handlers['symbols.find'] = async () => ({ state: 'type', signature: 'const email: any', docs: '이메일 입력 형식이에요.', unsure: true, cause: 'packages', packagesDiffer: true }); true`)
+      await click(...await namePoint())
+      await away()
+      for (const [k, code] of [['k', 75], ['i', 73]]) for (const type of ['rawKeyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: k, code: `Key${k.toUpperCase()}`, windowsVirtualKeyCode: code, modifiers: MOD })
+      await wait(`document.querySelector('.symbols-said').textContent === ${JSON.stringify(['const email: any', may('packages'), catalog['symbols.packagesDiffer'], '이메일 입력 형식이에요.'].join('. '))}`)
+      await key('Escape', 'Escape')
+      await wait(`!(${hover})`)
+      await ev("window.__on['editor.typography.changed'].forEach((f) => f({ cssFontFamily: 'monospace', fontSize: 16, lineHeight: 24, fontLigatures: false, wordWrap: 'off' })); true")
+      await sleep(300)
+      await at()
+      await wait(`${hover}?.querySelector('.codicon-info')`)
+      const off = await ev(`(() => {
+        const icon = ${hover}.querySelector('.codicon-info'), box = icon.getBoundingClientRect();
+        const text = document.createRange(); text.selectNodeContents(icon.nextElementSibling);
+        const row = text.getClientRects()[0];
+        return (box.top + box.bottom - row.top - row.bottom) / 2;
+      })()`)
+      assert.ok(Math.abs(off) <= 1, `large text: the icon is ${off}px off its row`)
       console.log('PASS npm type reasons')
       return
     }
     const loading = async () => {
       await at()
-      await wait(`${hover}?.querySelector('.codicon-loading') && (window.__npmBox = ${hover}, window.__npmTop = ${hover}.getBoundingClientRect().top, true)`)
+      await wait(`${hover}?.querySelector('.codicon-loading') && (window.__npmBox = ${hover}, window.__npmTop = ${hover}.getBoundingClientRect().top, window.__npmTextX = ${hover}.querySelector('.codicon-loading').nextElementSibling.getBoundingClientRect().left, true)`)
       assert.equal(await ev(`getComputedStyle(${hover}.querySelector('.codicon-loading')).animationName`), 'none')
+      assert.ok(await ev(`__npmTextX - ${hover}.querySelector('.codicon-loading').getBoundingClientRect().right >= 4`))
       assert.equal(await ev(`${hover}.innerText.includes('이메일 입력 형식이에요.')`), true)
+      await ev(`window.__npmColor = getComputedStyle(${hover}.querySelector('.codicon-loading').nextElementSibling).color`)
     }
     const finishWhileSelecting = async (failed) => {
       const [x, y, end] = await ev(`(() => {
@@ -171,6 +260,8 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
     await finishWhileSelecting(true)
     await wait(`${hover} && !${hover}.querySelector('.codicon-loading') && ${hover}.innerText.includes('설치되어 있지 않음')`)
     assert.equal(await ev(`Math.abs(${hover}.getBoundingClientRect().top - __npmTop) <= 1`), true)
+    assert.equal(await ev(`Math.abs(${hover}.querySelector('.codicon-info').nextElementSibling.getBoundingClientRect().left - __npmTextX) <= 1`), true)
+    assert.equal(await ev(`getComputedStyle(${hover}.querySelector('.codicon-info').nextElementSibling).color === __npmColor`), true)
     await capture('npm-failed')
     await away()
     await wait(`!(${hover})`)
