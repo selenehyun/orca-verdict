@@ -1485,6 +1485,7 @@ export class Finder {
             }
           }
           for (const name of candidates) {
+            await new Promise((next) => setImmediate(next)) // The cancel of a hover that ended is heard only here.
             this.check()
             if (due((spec, from) => packageName(spec) === name && missing(spec, from))) this.npmMissing.add(name)
             if (this.npmMissing.size >= 8) break

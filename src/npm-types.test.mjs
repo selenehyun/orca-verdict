@@ -192,6 +192,10 @@ test('only the package that changes the hovered type is offered even after unrel
   assert.deepEqual((await finder.type({ path: 'app.ts', line: 13, col: 14, word: 'amount' }, true)).npmMissing, ['pkg11'])
   assert.equal((await finder.type({ path: 'app.ts', line: 14, col: 14, word: 'plain' })).npmMissing, undefined)
   assert.deepEqual((await finder.type({ path: 'app.ts', line: 15, col: 14, word: 'cwd' }, true)).npmMissing, ['@types/node'])
+  let gone = false
+  finder.stopped = () => gone
+  setImmediate(() => { gone = true })
+  await assert.rejects(finder.type({ path: 'app.ts', line: 13, col: 14, word: 'amount' }, true))
   finder.dispose()
 })
 
