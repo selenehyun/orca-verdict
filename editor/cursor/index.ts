@@ -816,7 +816,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     const verticalRoom = Math.max(first.y - view.y, view.y + view.h - last.y - last.h) - 6
     card.style.maxHeight = verticalRoom >= 96 ? `min(337px, 55vh, ${verticalRoom}px)` : ''
     const chips = [...document.querySelectorAll('.gh-sel button')].map((chip) => chip.getBoundingClientRect()).filter((r) => r.width).map(toRect)
-    // One place to ask: the selection's own button, else the card. A long line's end is past its editor's edge, behind the other side.
+    // One place to ask: the selection's own button, else the card. An overflowing line's end is past its editor's edge, behind the other side.
     // Code the diff does not have as one piece has no box of its own here: the question would go to the current finding.
     question.hidden = !!host.walk()?.source || !answer.asks || !ask && [...document.querySelectorAll('.gh-sel button:last-child')].some((chip) => {
       const [r, box] = [chip, chip.closest('.monaco-editor')!].map((el) => el.getBoundingClientRect())

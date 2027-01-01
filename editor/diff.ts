@@ -139,7 +139,7 @@ export type Section = {
   /** The height it had at the last visit, held until its diff is in. */
   tall?: number
   /** Draws the head again as at the last draw. */
-  drawHead?: () => void
+  drawHead?: () => boolean | undefined
   /** What the editor last drew (sectionSig); render() skips files whose signature is the same. */
   sig?: string
   /** The same for its opened gaps alone: the cards are what they were when only that changed. */
@@ -372,6 +372,7 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string, fi
   const toolbar = diffEl.querySelector<HTMLElement>(':scope > .file-fold-toolbar') ?? h('div', { class: 'file-fold-toolbar' })
   if (!toolbar.isConnected) diffEl.prepend(toolbar)
   const around: (() => void)[] = [] // the heads, and what stands above the code or in its place
+  const changedHeads: Section[] = []
   const markDraws: DrawMarks[] = []
   let held: (Node | null | undefined)[] = [] // what has the focus and the selection, asked once: it lays the page out
   const code = files.map((file, i) => {
@@ -437,7 +438,7 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string, fi
     else hideCode()
     const pictures = !collapsed && !away && screensShown(r, file.path)
     around.push(() => {
-      s.drawHead!()
+      if (s.drawHead!()) changedHeads.push(s)
       drawSlot(s.top, collapsed ? null : underHead(pictures ? file.path : undefined, hub.fileThreads(file.path)))
       drawAnew(s.loose, collapsed || showPreview ? null
         : note ? apart([!pictures && noLines(note), ...cards()])
@@ -473,6 +474,10 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string, fi
   })
   held = [document.activeElement, getSelection()?.anchorNode]
   for (const draw of code) draw()
+  // A header can wrap without changing any editor content. Move its sticky pane in this draw.
+  for (const s of changedHeads) {
+    if (s.editor && !s.track.hidden && s.track.style.getPropertyValue('--stick') !== `${stickyOffset(s)}px`) fitHeight(s, true)
+  }
   commitMarks(markDraws)
   drawTogether(() => {
     for (const [path, s] of sections)
@@ -1091,7 +1096,7 @@ function drawSnip(id: string, sn: Snip) {
     sn.editor.setModel(sn.models)
     repaintDeleted(sn.editor, sn.models.original, () => false)
     const ed = sn.editor
-    // The panel scrolls, not the editor; a sideways wheel scrolls its long lines (as the file diffs do).
+    // The panel scrolls, not the editor; a sideways wheel scrolls its overflowing lines (as the file diffs do).
     sn.el.addEventListener('wheel', (e) => {
       if (Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return
       e.preventDefault()
@@ -1612,6 +1617,8 @@ function levelEnds(s: Section) {
   }
 }
 
+const stickyOffset = (s: Section) => Math.max(0, s.head.offsetHeight - DIFF_PAD)
+
 export function fitHeight(s: Section, aligned = false) {
   const ed = s.editor
   const width = s.host.clientWidth
@@ -1625,7 +1632,7 @@ export function fitHeight(s: Section, aligned = false) {
   if (s.diffed && orig !== mod && !aligned) return void setTimeout(() => s.editor === ed && fitHeight(s, true))
   if (s.diffed) (levelEnds(s), [mod, orig] = heights())
   const content = s.diffed ? Math.max(mod, orig) : (s.tall ?? Math.max(mod, orig))
-  const stick = Math.max(0, s.head.offsetHeight - DIFF_PAD)
+  const stick = stickyOffset(s)
   const was = holdZone && diffEl.scrollTop
   const height = Math.min(content, Math.max(200, diffEl.clientHeight - stick))
   if (s.track.style.height !== `${content}px`) s.track.style.height = `${content}px`

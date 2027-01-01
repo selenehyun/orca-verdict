@@ -32,6 +32,7 @@ export function drawHead(head: HTMLElement, ...[r, file, reason, away, marks, be
     if (was?.shows === shows && was.diffNote === diffNote && head.firstChild) return // empty: it threw, and is tried again
     drawn.set(head, { shows, diffNote })
     drawSlot(head, node)
+    return true
   } catch (e) {
     reportError(e) // Called outside React, so no slot catches it. The other files still have to be drawn; this head stays as it was until the next draw.
   }

@@ -7,40 +7,32 @@ on:
         type: string
         required: true
       film:
-        description: The demo, one README film, or all eight README films
+        description: One README feature film or all eight
         type: choice
-        default: demo
-        options: [demo, moved, formatting, history, hover, pictures, ask, review-md, usages, all]
+        default: all
+        options: [moved, formatting, history, hover, pictures, ask, review-md, usages, all]
 permissions:
   contents: read
 jobs:
   film:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
-    env:
-      HYPERFRAMES_NO_TELEMETRY: 1
-      DO_NOT_TRACK: 1
-      HYPERFRAMES_NO_UPDATE_CHECK: 1
-      HYPERFRAMES_SKIP_SKILLS: 1
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ inputs.ref }}
           persist-credentials: false
-          fetch-depth: 0 # The tab strip age comes from the commit that last changed it.
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
-      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg imagemagick webp
-      - run: npm install --global --no-audit --no-fund hyperframes@0.10.79
-        if: inputs.film == 'demo'
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq imagemagick webp
       - run: sh scripts/shots/film.sh "$FILM"
         env:
           FILM: ${{ inputs.film }}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: verdict-${{ inputs.film }}
-          path: .shots/film/${{ inputs.film == 'demo' && 'out' || 'readme' }}/
+          path: .shots/film/readme/
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 14
@@ -48,8 +40,6 @@ jobs:
         if: failure()
         with:
           name: film-failure
-          path: |
-            .shots/film/pics/failed-*.png
-            .shots/film/frames.log
+          path: .shots/film/pics/failed-*.png
           include-hidden-files: true
           retention-days: 14
