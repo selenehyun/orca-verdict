@@ -196,6 +196,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
     await ev(`document.querySelector('${ui}').scrollIntoView({block:'start'}); true`)
     await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 1 })
     const normal = await header(box)
+    if (!reference) for (const [name, width, room] of await ev(`[...document.querySelectorAll('${box} .screens-caption > span:first-child')].map((x) => [x.innerText, x.scrollWidth, x.clientWidth])`)) assert.ok(width <= room, `${name} is whole: ${width} in ${room}`)
     await shot(`header-${process.env.LOC ?? 'ko'}-normal`)
     await ev(`document.querySelector('${box} [data-anchor^="screens.wide"]').click(); true`)
     await wait(reference ? `document.querySelectorAll('.wide .swipe img').length === 2`
@@ -284,7 +285,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
       await wait(`(() => { const box = ${found}.getBoundingClientRect(); return box.top >= document.querySelector('.diff').getBoundingClientRect().top && box.bottom <= document.querySelector('.bar-wrap').getBoundingClientRect().top })()`)
       const language = process.env.LOC ?? 'ko'
       const named = name === 'vip' && Number(process.env.W ?? 1400) >= 1400
-      const values = named && language === 'es' ? [0, 4, 50, 87, 88, 96, 100] : [0, 4, 50, 96, 100]
+      const values = named && language === 'es' ? [0, 4, 50, 85, 86, 96, 100] : [0, 4, 50, 96, 100]
       for (const value of values) {
         const actual = await ev(`(async () => {
           const range = ${found}.querySelector('input');
@@ -322,18 +323,24 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
           assert.ok(Math.abs(x + w / 2 - at) < 1 && Math.abs(y + h / 2 - height / 2) < 1, JSON.stringify(actual))
           assert.ok(x >= -.05 && y >= -.05 && x + w <= width + .05 && y + h <= height + .05, JSON.stringify(actual))
         }
-        assert.deepEqual(actual.visible, [named && value >= 50, named && value <= 87])
+        assert.deepEqual(actual.visible, [named && value >= 50, named && value <= 85])
         const [[beforeLeft, beforeRight], [afterLeft, afterRight]] = actual.bounds
         if (actual.visible[0]) assert.ok(beforeLeft >= 7.95 && beforeRight <= actual.line - 7.95)
         if (actual.visible[1]) assert.ok(afterLeft >= actual.line + 7.95 && afterRight <= width - 7.95)
         assert.deepEqual(actual.words, actual.captions)
-        if (language === 'en' || language === 'ko') assert.deepEqual(actual.words, language === 'en' ? ['Before', 'After'] : ['이전', '이후'])
-        if (named && language === 'es') assert.deepEqual(actual.words, ['Antes', 'Después'])
+        if (language === 'en' || language === 'ko') assert.deepEqual(actual.words, language === 'en' ? ['Original', 'Modified'] : ['원본', '수정본'])
+        if (named && language === 'es') assert.deepEqual(actual.words, ['Original', 'Modificado'])
         if (named && value === 50) {
           const chips = [beforeRight - beforeLeft, afterRight - afterLeft]
-          assert.ok(Math.max(...chips) + 16 <= 76, JSON.stringify({ language, chips }))
+          assert.ok(Math.max(...chips) + 16 <= 89, JSON.stringify({ language, chips }))
           console.log('Swipe label widths:', language, ...chips)
         }
+        // Between two stops of the slider: 88.25 px is under what Modificado needs, so a limit of 88 px fails here.
+        if (named && language === 'es' && value === 86) assert.equal(await ev(`(() => {
+          const frame = ${found};
+          frame.style.setProperty('--split', 1 - 88.25 / frame.getBoundingClientRect().width);
+          return getComputedStyle(frame.querySelectorAll('.swipe-label')[1]).opacity;
+        })()`), '0', 'no room for the name at 88.25 px')
         await shot(`grip-${name}-${process.env.LOC ?? 'ko'}-${value}`)
       }
     }
@@ -495,12 +502,12 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   await wait(`document.querySelectorAll('${file(added)} img').length === 1`)
   assert.equal(await top(`${file(added)} .track`), addedCode, 'one image arriving moves no code')
   assert.equal(await comparisonHeight(added), addedHeight, 'one image arriving keeps the header height')
-  assert.match(await text(`${file(added)} .screens`), /새 이미지라 이전 이미지가 없어요/)
+  assert.match(await text(`${file(added)} .screens`), /새 이미지라 원본이 없어요/)
   await isSized(added, '+245 KB')
   await shot('added')
   assert.equal(await ev(`document.querySelector('${file(added)} [role="radio"]')`), null)
   await go('assets/old-logo.png')
-  assert.match(await text(`${file('assets/old-logo.png')} .screens`), /삭제된 이미지라 이후 이미지가 없어요/)
+  assert.match(await text(`${file('assets/old-logo.png')} .screens`), /삭제된 이미지라 수정본이 없어요/)
   await wait(`document.querySelectorAll('${file('assets/old-logo.png')} img').length === 1`)
   await isSized('assets/old-logo.png', '−18.5 KB')
   await shot('deleted')

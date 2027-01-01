@@ -44,7 +44,7 @@ const el = (selector) => `document.querySelector(${JSON.stringify(selector)})`
 const btn = (text, selector = 'button') => `[...document.querySelectorAll(${JSON.stringify(selector)})].find(b => b.checkVisibility() && b.innerText.trim() === ${JSON.stringify(text)})`
 const part = (path) => `section.file[aria-label="${path}"]`
 const anchor = (name) => el(`[data-anchor="${name}"]`)
-const titleAt = [[0, 'Open a pull request'], [4.5, 'Read the diff'], [10, 'See the type'], [14, 'Line history'], [19, 'Start a review'], [25, 'Before and after'], [30, 'Ask about the code'], [35.5, 'Submit the review']]
+const titleAt = [[0, 'Open a pull request'], [4.5, 'Read the diff'], [10, 'See the type'], [14, 'Line history'], [19, 'Start a review'], [25, 'Original and modified'], [30, 'Ask about the code'], [35.5, 'Submit the review']]
 const marks = [], pointer = [{ time: 0, duration: 0, at: [365, 290] }]
 for (const name of ['open-dark', 'passed-dark', 'running-dark']) {
   const asset = `editor/pr-row/${name}.png`
@@ -219,10 +219,10 @@ try {
     const emphasis = (base, head) => `[${highlights.join(', ')}].map(b => b?.getAttribute('aria-checked')).join() === '${base},${head}'`
     await t.until(emphasis(false, false))
     await move(26.69, [369, 241], .42)
-    await snap(26.25, 'Before and after without highlight')
+    await snap(26.25, 'Original and modified without highlight')
     await click(27.75, highlights[0], .43)
     await t.until(emphasis(true, false))
-    await snap(27.80, 'Highlight before')
+    await snap(27.80, 'Highlight original')
     await click(28.33, highlights[1], .52)
     await t.until(emphasis(true, true))
     await snap(28.39, 'Highlight both pictures')

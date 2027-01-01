@@ -125,7 +125,7 @@ export const seeds = {
     review: () => review('Charge tax by region', [change(path, flat, shop[path])]),
     init: `window.__asked = []; window.__extra = () => ({ 'symbols.find': (input) => new Promise((done) => __asked.push({ input, done })) });`
   },
-  pictures: { title: ['See the change, not only the code.', 'Before and after, side by side. What changed is outlined.'],
+  pictures: { title: ['See the change, not only the code.', 'Original and modified, side by side. What changed is outlined.'],
     review: () => review('Free shipping for VIP customers', pictureFiles(),
       { repo: { base: 'main', head: 'a'.repeat(40), headSha: 'a'.repeat(40), mergeBase: 'b'.repeat(40) } }),
     prepare: async (browser, theme) => {

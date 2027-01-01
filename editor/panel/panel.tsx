@@ -637,15 +637,16 @@ function Findings({ m, cur, turn }: { m: PanelModel; cur: string | undefined; tu
   )
 }
 
-/** Files without findings, last: one plain row each, folded by default; opening one marks it seen. */
+/** Files without findings, last: one plain row each, folded by default. */
 function CleanFiles({ r }: { r: Review }) {
-  const cov = cleanFiles(r, seenPaths())
+  const viewed = host?.viewed?.()
+  const cov = cleanFiles(r, viewed ?? host?.opened() ?? [])
   return cov.total > 0 && (
     <div className="section" data-anchor="section.clean">
-      <Fold id="clean" label={t('fold.clean')} n={cov.total} desc={cov.seen < cov.total ? t('clean.unseen', { n: cov.total - cov.seen }) : t('clean.allSeen')} />
+      <Fold id="clean" label={t('fold.clean')} n={cov.total} desc={cov.seen < cov.total ? t(viewed ? 'clean.notViewed' : 'clean.unseen', { n: cov.total - cov.seen }) : t(viewed ? 'clean.allViewed' : 'clean.allSeen')} />
       {isOpen('clean') && cov.files.map((f) => (
         <button key={f.path} type="button" className={`row compact clean${f.seen ? ' mute' : ''}`} aria-description={f.path} data-anchor={`file.${f.path}`} onClick={() => host!.showFile(f.path)}>
-          <span className="g" aria-hidden="true">{f.seen ? '✓' : '○'}</span><span className="t" title={f.path}>{short(f.path)}</span><span className="x">{f.seen ? t('clean.seen') : ''}</span>
+          <span className="g" aria-hidden="true">{f.seen ? '✓' : '○'}</span><span className="t" title={f.path}>{short(f.path)}</span><span className="x">{f.seen ? t(viewed ? 'gh.viewed' : 'clean.seen') : ''}</span>
         </button>
       ))}
     </div>
@@ -733,6 +734,3 @@ document.addEventListener(
   },
   true
 )
-
-/** Seen files: GitHub's Viewed when the review is linked to a PR (only an explicit check sets it), else the opened ones. */
-const seenPaths = () => host?.viewed?.() ?? host?.opened() ?? []

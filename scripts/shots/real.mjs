@@ -4217,7 +4217,7 @@ if (process.argv[5] === 'order') {
         await sleep(300)
       }
       const rules = (answer) => ev(`sessionStorage.setItem('rules-answer', ${JSON.stringify(JSON.stringify(answer))})`)
-      const none = ['REVIEW.md가 없어요', ['REVIEW.md 초안 만들기']]
+      const none = ['REVIEW.md가 없어요', ['REVIEW.md 제안 작성']]
       const kept = { project: 'p', terminalId: 't-draft' }
       await rules({ hash: 'x', text: 'x', rules: [] })
       await load()
@@ -11956,7 +11956,7 @@ if (process.argv[5] === 'gh') {
       await comment(away, 3)
       await type('Not sent')
       await comment('src/widget-00.tsx', 3)
-      assert.equal(await line(), '보내지 않은 글 1개')
+      assert.equal(await line(), '임시 글 1개')
       await press('[data-anchor="btn.ghSubmit"]')
       await wait(`!!document.querySelector('[data-anchor="submit.unsent"]')`)
       const [there, still] = await ev(`(async () => {
@@ -11986,7 +11986,7 @@ if (process.argv[5] === 'gh') {
       })()`)
       console.log('UNSENT LAYOUT folded', said, rest, changed)
       assert.ok(changed > 0 && rest > 5, `others wait: ${rest}`)
-      assert.equal(said, '보내지 않은 글 1개')
+      assert.equal(said, '임시 글 1개')
       console.log('PASS unsent-line layout')
       process.exit(logs.some((l) => l.startsWith('EXC')) ? 1 : 0)
     }
@@ -12034,7 +12034,7 @@ if (process.argv[5] === 'gh') {
       await type('Why this name?')
       await ev(ask)
       left = await leave()
-      for (const time of [1, 2, 3]) same(`a closed box, return ${time}`, await back(), [`,${left}`, `보내지 않은 글 1개,${left}`])
+      for (const time of [1, 2, 3]) same(`a closed box, return ${time}`, await back(), [`,${left}`, `임시 글 1개,${left}`])
       assert.equal(await ev('__awayBeforeAll'), true, 'a closed box is listed when its file is drawn, before the last file')
       // Its answer, and a follow-up left in its open box: no line for that one either.
       await toThread()
@@ -12053,7 +12053,7 @@ if (process.argv[5] === 'gh') {
       await type('For apart-3')
       left = await leave()
       const seen = await back(`${thread} textarea[data-key^="ask-more:"]`, 'Half a question')
-      same('a text in the conversation tab', [seen.at(-1), seen.filter((x) => !x.endsWith(`,${left}`))], [`보내지 않은 글 1개,${left}`, []])
+      same('a text in the conversation tab', [seen.at(-1), seen.filter((x) => !x.endsWith(`,${left}`))], [`임시 글 1개,${left}`, []])
       assert.deepEqual(failures, [])
       console.log('PASS unsent-line return')
       process.exit(logs.some((l) => l.startsWith('EXC')) ? 1 : 0)
@@ -12077,7 +12077,7 @@ if (process.argv[5] === 'gh') {
     const [x, y] = await rectOf(file), headTop = await top(file)
     await click(x, y)
     await sleep(500)
-    await check('its file is folded by a click', '보내지 않은 글 1개')
+    await check('its file is folded by a click', '임시 글 1개')
     await stays('its file is folded by a click', file, headTop)
     await click(x, y)
     await sleep(500)
@@ -12086,7 +12086,7 @@ if (process.argv[5] === 'gh') {
     assert.deepEqual(failed, {})
     await ev(`document.querySelector('${file}').click()`)
     await sleep(500)
-    await check('its file is folded', '보내지 않은 글 1개')
+    await check('its file is folded', '임시 글 1개')
     await shot('folded')
     await scrollTo(1e6)
     const end = await ev("document.querySelector('.diff').scrollTop")
@@ -12107,7 +12107,7 @@ if (process.argv[5] === 'gh') {
     const title = `${thread} .gh-th-head`, titleTop = await top(title)
     await ev(ask)
     await sleep(500)
-    await check('the question box is closed', '보내지 않은 글 1개')
+    await check('the question box is closed', '임시 글 1개')
     await stays('the question box is closed', title, titleTop)
     await ev(ask)
     await sleep(500)
@@ -12129,7 +12129,7 @@ if (process.argv[5] === 'gh') {
     const list = `document.querySelector('[data-anchor="header.list"]').click()`
     await ev(list)
     await sleep(400)
-    await check('the list is folded', '보내지 않은 글 1개')
+    await check('the list is folded', '임시 글 1개')
     await ev(list)
     await sleep(400)
     await check('the list is open again', '')
@@ -12138,7 +12138,7 @@ if (process.argv[5] === 'gh') {
     for (const [where, from] of [['top', 0], ['middle', 500], ['end', 1e6]]) {
       await scrollTo(from)
       const was = await top(file)
-      for (const [what, act, want] of [['another tab', tab('files'), '보내지 않은 글 1개'], ['its list opens', fold, '보내지 않은 글 1개'], ['its list folds', fold, '보내지 않은 글 1개'], ['its tab again', tab('conversation'), '']]) {
+      for (const [what, act, want] of [['another tab', tab('files'), '임시 글 1개'], ['its list opens', fold, '임시 글 1개'], ['its list folds', fold, '임시 글 1개'], ['its tab again', tab('conversation'), '']]) {
         await ev(act)
         await sleep(400)
         await check(`${what}, ${where}`, want)
@@ -12154,7 +12154,7 @@ if (process.argv[5] === 'gh') {
     await ev(`window.__handlers['gh.load'] = async () => { throw new Error('\\u2063i18n:gh.err.auth') }; { const review = JSON.parse(window.__text); Object.assign(review, { id: 'other-pr', title: 'Another PR' }); Object.assign(review.github, { number: 43, url: 'https://github.com/fixture/widgets/pull/43' }); window.__replace(JSON.stringify(review)) }; 0`)
     await sleep(1200)
     assert.deepEqual(await ev("[!!document.querySelector('.gh-banner.err'), document.querySelectorAll('textarea[data-key]').length]"), [true, 0], 'the PR did not load')
-    await check('the PR did not load', '보내지 않은 글 3개')
+    await check('the PR did not load', '임시 글 3개')
     assert.deepEqual(failed, {})
     await ev("document.querySelector('#gh-away .fold-toggle[aria-expanded=\"false\"]')?.click()")
     await sleep(300)
@@ -14277,11 +14277,11 @@ if (process.argv[5] === 'gh') {
       await press(`${at} .gh-reply textarea`)
       await type('Half a reply')
       await press(`${at} button`, '이어서 질문')
-      await is('a follow-up', { boxes: ['ask-more'], line: '답글: 쓰던 글이 있어요', on: 'ask-more' })
+      await is('a follow-up', { boxes: ['ask-more'], line: '답글: 임시 글이 있어요', on: 'ask-more' })
       await type('Half a question')
       await ev(`window.__gh.threads().find((x) => x.id === '${id}').comments.at(-1).body += ' Edited.'; document.querySelector('.gh-pr button:last-child').click()`)
       await wait(`document.querySelector('${at}').textContent.includes('Edited.')`)
-      await is('a refresh', { boxes: ['ask-more'], line: '답글: 쓰던 글이 있어요', on: 'ask-more' })
+      await is('a refresh', { boxes: ['ask-more'], line: '답글: 임시 글이 있어요', on: 'ask-more' })
       assert.equal(await value('ask-more'), 'Half a question')
       await show('.gh-ask')
       await shot(`one-box-${name}-asking-${tag}`)
@@ -14321,7 +14321,7 @@ if (process.argv[5] === 'gh') {
         await cdp('Page.reload')
         await wait(`document.querySelectorAll('.conv-item').length > 9 && !!document.querySelector('${at} .gh-asked')`)
         await setup()
-        await is('opened again', { boxes: ['ask-more'], line: '답글: 쓰던 글이 있어요' })
+        await is('opened again', { boxes: ['ask-more'], line: '답글: 임시 글이 있어요' })
         assert.equal(await value('ask-more'), 'Not sent')
         await press(`${at} .one-line`)
         assert.equal(await value('reply'), 'Half a reply more')
@@ -14350,11 +14350,11 @@ if (process.argv[5] === 'gh') {
       await wait('!!window.__fail')
       await more(ids[1])
       const unsent = () => ev("document.querySelector('#gh-away .fold-toggle')?.textContent ?? ''")
-      assert.equal(await unsent(), '보내지 않은 글 1개', 'the closed card\'s; a question on its way is not unsent')
+      assert.equal(await unsent(), '임시 글 1개', 'the closed card\'s; a question on its way is not unsent')
       await ev(`window.__fail(); window.__handlers['agent.ask'] = window.__send`)
       await sleep(600)
       await is('one box after the failure', { boxes: ['ask-more'], ask: ['이어서 질문'] })
-      assert.equal(await unsent(), '보내지 않은 글 2개', 'it failed, and its box is closed')
+      assert.equal(await unsent(), '임시 글 2개', 'it failed, and its box is closed')
       assert.equal(await value('ask-more'), '')
       await more(ids[0])
       assert.equal(await value('ask-more'), 'Kept')
@@ -18994,7 +18994,7 @@ if (process.argv[5] === 'gh') {
       process.exit(0)
     }
     if (kind === 'late') {
-      assert.equal(await ev('document.body.textContent.includes("이 기기에서 초안을 저장하지 못했어요")'), false)
+      assert.equal(await ev('document.body.textContent.includes("이 기기에 임시 글을 저장하지 못했어요")'), false)
       await ev('window.__releaseDraftBind()')
       await sleep(600)
     }
@@ -20154,7 +20154,7 @@ if (process.argv[5] === 'gh') {
     assert.equal(await openMenu(null), null, 'a failed read')
     assert.equal(await openMenu({ hash: 'x', text: 'x', rules: [] }), null, 'a REVIEW.md that says nothing of the order')
     assert.equal(await openMenu({ hash: '', rules: [] }), null, 'nowhere to draft one')
-    assert.equal(await openMenu({ hash: '', rules: [], draftable: true }), 'REVIEW.md 초안 만들기')
+    assert.equal(await openMenu({ hash: '', rules: [], draftable: true }), 'REVIEW.md 제안 작성')
     await sleep(3000) // the skill list
     assert.equal(await ev("document.querySelector('.skills-pop').lastElementChild.className"), 'skills-md')
     await shot('review-md-row')
@@ -20251,7 +20251,7 @@ if (process.argv[5] === 'gh') {
     await sleep(1500); await press('header .skills-btn'); await sleep(300)
     assert.deepEqual([await ev("!!document.querySelector('.skills-pop')"), await menu()], [true, null])
     await said({})
-    assert.deepEqual(await menu(), ['REVIEW.md가 없어요', ['REVIEW.md 초안 만들기']])
+    assert.deepEqual(await menu(), ['REVIEW.md가 없어요', ['REVIEW.md 제안 작성']])
     await press('header .skills-btn')
     // The change under review adds one itself: no row.
     await ev("(() => { const r = JSON.parse(window.__text); window.__replace(JSON.stringify({ ...r, files: [...r.files, { ...r.files[0], path: 'REVIEW.md' }] })) })()")
@@ -20732,6 +20732,15 @@ if (process.argv[5] === 'gh') {
 
     await wait(`document.querySelectorAll('.file').length === 61 && ${find(viewed)}?.checked`)
     await press(tab('files'))
+    if (process.env.LOC === 'pt' && process.env.W === '320') {
+      const [nameTop, nameBottom, badgeTop] = await ev(`(() => {
+        const name = ${find(section(1) + ' .name')}.getBoundingClientRect()
+        return [name.top, name.bottom, ${find(section(1) + ' [data-fold-reason=viewed]')}.getBoundingClientRect().top]
+      })()`)
+      assert.ok(badgeTop >= nameTop && badgeTop < nameBottom, 'GitHub viewed badge fits beside the file name')
+      await shot('file-fold-all-pt-320')
+      process.exit(0)
+    }
     await shot('file-fold-all-initial')
     assert.deepEqual(await Promise.all([reason(0), reason(1), reason(60)]), [null, 'viewed', 'automatic'])
     await press(section(0) + ' .name')
@@ -22568,14 +22577,14 @@ if (process.argv[5] === 'view-settings') {
   await press(gear)
   assert.ok(await isOpen(), 'the gear opens the menu')
   await shot('open')
-  await press('[aria-label="변경 내용"] > :nth-child(2)')
+  await press('[aria-label="diff"] > :nth-child(2)')
   await press('[aria-controls="ac-levels"]')
   assert.equal(await ev(`[...document.querySelectorAll('.ac-levels small')].filter((x) => x.getClientRects().length && x.textContent).length`), 4, 'each level says what it does')
   await shot('levels')
   await press('.ac-levels > :nth-child(2)')
   await press('[aria-label="커서 색"] > :nth-child(4)')
   assert.deepEqual(await saved(), ['split', false, null, 'quiet', 'green'], 'each choice is saved')
-  assert.deepEqual([await chosen('변경 내용'), await chosen('커서 안내'), await chosen('커서 색')], ['분할', '최소', '초록'])
+  assert.deepEqual([await chosen('diff'), await chosen('커서 안내'), await chosen('커서 색')], ['분할', '최소', '초록'])
   assert.ok(await isOpen(), 'choosing keeps the menu open')
 
   // The keys, with the menu open.
@@ -22611,7 +22620,7 @@ if (process.argv[5] === 'view-settings') {
   await type('Enter', 'Enter', 13, '\r')
   assert.ok(await isOpen(), 'Enter on the gear opens it')
   await type('ArrowRight', 'ArrowRight', 39)
-  assert.equal(await chosen('변경 내용'), '분할', 'an arrow moves the choice')
+  assert.equal(await chosen('diff'), '분할', 'an arrow moves the choice')
   const stops = []
   for (let i = 0; i < 6; i++) {
     stops.push(await ev(`(() => { const e = document.activeElement.closest('[role="radiogroup"]') ?? document.activeElement; return e.getAttribute('aria-keyshortcuts') ?? e.className })()`))
@@ -22624,7 +22633,7 @@ if (process.argv[5] === 'view-settings') {
   assert.ok(!(await isOpen()) && (await onGear()), 'a press outside closes it and the focus goes back to the gear')
 
   // The keys, with the menu closed: the bottom message says it.
-  for (const [k, code, says] of [['s', 'KeyS', '변경 내용: 통합'], ['m', 'KeyM', '설명: 끔'], ['l', 'KeyL', '커서 안내: 자세히'], ['f', 'KeyF', '집중 보기: 끔']]) {
+  for (const [k, code, says] of [['s', 'KeyS', 'diff: 통합'], ['m', 'KeyM', '설명: 끔'], ['l', 'KeyL', '커서 안내: 자세히'], ['f', 'KeyF', '집중 보기: 끔']]) {
     await key(k, code)
     await sleep(300)
     assert.equal(await message(), says)
@@ -22763,10 +22772,10 @@ if (process.argv[5] === 'view-settings') {
     window.__replace(JSON.stringify({ ...review, files: [{ ...file, status: 'added' }], findings: review.findings.filter((f) => f.file === file.path), notes: [] }))
   })()`)
   await sleep(700)
-  const before = await chosen('변경 내용')
+  const before = await chosen('diff')
   await key('s', 'KeyS')
   await sleep(300)
-  assert.equal(await message(), `변경 내용: ${before === '통합' ? '분할' : '통합'}`, 'S says its state in a review of added files')
+  assert.equal(await message(), `diff: ${before === '통합' ? '분할' : '통합'}`, 'S says its state in a review of added files')
 
   // The full hand-off message fits beside Finish review in each language, and the button still works.
   for (const locale of ['ko', 'en', 'es', 'fr', 'ja', 'pt', 'zh']) {
@@ -24466,7 +24475,7 @@ if (process.argv[5] === 'return-read') {
     assert.deepEqual(await ev(`[!!document.querySelector('.agent-picker'), !!document.querySelector('[data-key=submit]')]`), [false, false], 'nothing opens over it')
     await cdp('Input.insertText', { text: ' right' })
     assert.equal((await ev(typing))[1], 'typed right now')
-    await ev(`[...document.querySelectorAll('button')].find((x) => x.textContent.includes('보내지 않은 글')).click()`)
+    await ev(`[...document.querySelectorAll('button')].find((x) => x.textContent.includes('임시 글')).click()`)
     await wait(`[...document.querySelectorAll('.gh-lost textarea')].some((x) => x.value === 'from the visit before')`, 'the text of the saved box is listed')
   })
   await check('same box', async () => {

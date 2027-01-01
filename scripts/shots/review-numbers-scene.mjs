@@ -94,7 +94,7 @@ export async function scene({ ev, cdp, key, sleep, OUT }) {
   await wait(`document.querySelector('${number}')?.innerText.includes('1/2')`)
   assert.ok(await noCost(), 'tokens alone do not create a cost')
   const coverageName = await ev(`document.querySelector('${coverage}').ariaLabel`)
-  const viewedText = isKo ? '확인' : 'Viewed'
+  const viewedText = isKo ? '확인함' : 'Viewed'
   assert.equal(coverageName, `${openFiles} ${viewedText} 3/5`)
   await shot('partial')
   await ev("document.querySelector('#tab-findings').focus()")

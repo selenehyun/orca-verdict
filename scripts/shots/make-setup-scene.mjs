@@ -140,7 +140,7 @@ export async function scene({ ev, cdp, key, sleep, OUT, logs, name }) {
   await press('make')
   assert.deepEqual([(await asked()).at(-1)[0], (await asked()).at(-1)[1].build, (await asked()).filter(([x]) => x === 'make').length], ['make', turbo, 1])
   await ev(`window.__say({ state: 'failed', why: 'output', side: 'after', out: 'Tasks: 2 successful, 2 total', build: ${JSON.stringify(turbo)} }); true`)
-  await has('이후: 명령은 끝났지만 결과 폴더에 빌드된 Storybook이 없어요')
+  await has('수정본: 명령은 끝났지만 결과 폴더에 빌드된 Storybook이 없어요')
   await has('Tasks: 2 successful')
   assert.deepEqual(await buttons(), ['다시 시도', '빌드 방법 수정', '닫기'])
   await shot('no-output')

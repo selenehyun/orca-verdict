@@ -67,8 +67,8 @@ On your first review, a short guide points out the list, code selection, and whe
       <a href="docs/features/html-preview.md">Try an HTML preview</a>
     </td>
     <td width="50%" valign="top">
-      <a href="docs/features/images.md"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.18.0/image-changes.gif" alt="A thin new line in a product card is marked green in the after image, and the Highlight switch shows the original colors." width="100%"></a><br>
-      <a href="docs/features/images.md">Compare before and after images</a> · <a href="docs/features/images.md#make-images-with-storybook">Make images with Storybook</a>
+      <a href="docs/features/images.md"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.18.0/image-changes.gif" alt="A thin new line in a product card is marked green in the modified image, and the Highlight switch shows the original colors." width="100%"></a><br>
+      <a href="docs/features/images.md">Compare original and modified images</a> · <a href="docs/features/images.md#make-images-with-storybook">Make images with Storybook</a>
     </td>
   </tr>
   <tr>

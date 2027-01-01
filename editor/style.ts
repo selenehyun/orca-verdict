@@ -733,6 +733,8 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 .screens .screens-caption { height: var(--ctl-h-sm); align-items: center; }
 .screens-caption > span:first-child { overflow: hidden; text-overflow: ellipsis; }
 .screens-caption-tools { display: flex; flex: none; align-items: center; gap: 6px; }
+/* In a narrow box the name of the side goes before the size of the picture. */
+@container (max-width: 280px) { .screens-caption .gh-hint { display: none; } }
 .screens-paint { position: absolute; inset: 0; background-image: var(--paint); background-size: 100% 100%; pointer-events: none; }
 .screens-frame[data-emphasis="false"] > .screens-paint { opacity: 0; }
 .screens-shot.screens-crop { display: block; overflow: auto; }
@@ -750,7 +752,7 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 }
 @container (min-width: 480px) and (min-height: 72px) {
   /* The widest translated chip plus 8px on each side. */
-  .swipe-label { display: block; --share: var(--split); top: 8px; right: calc(100% - var(--cut) + 8px); padding: 0 6px; border: 1px solid var(--line); border-radius: var(--chip-radius); font-size: var(--chip-font); white-space: nowrap; opacity: max(0, sign(calc(100cqw * var(--share) - 76px))); }
+  .swipe-label { display: block; --share: var(--split); top: 8px; right: calc(100% - var(--cut) + 8px); padding: 0 6px; border: 1px solid var(--line); border-radius: var(--chip-radius); font-size: var(--chip-font); white-space: nowrap; opacity: max(0, sign(calc(100cqw * var(--share) - 89px))); }
   .swipe-label + .swipe-label { --share: calc(1 - var(--split)); left: calc(var(--cut) + 8px); right: auto; }
 }
 .swipe input { position: absolute; z-index: 1; inset: 0; width: 100%; height: 100%; margin: 0; appearance: none; background: none; cursor: ew-resize; }

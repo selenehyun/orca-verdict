@@ -215,7 +215,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT }) {
     assert.equal(await ev(`${file(here)}.querySelector('.fold-picture textarea').value`), 'Half a thought', 'its picture shows it')
     assert.deepEqual(await ev(`[...new Set([...${file(here)}.querySelectorAll('.fold-picture, .fold-picture *')].flatMap((x) => x.getAttributeNames()).filter((x) => /^(id|name|data-(?!md-|slot|suggestion|side|align))/.test(x)))]`), [], 'the picture is not found as the box')
     assert.equal(await ev(`[...${file(here)}.querySelector('.fold-picture').children].every((x) => x.inert && x.ariaHidden === 'true')`), true)
-    assert.match(await ev(`document.querySelector('#gh-away')?.textContent ?? ''`), /보내지 않은 글 1개/, 'the line of unsent texts names it')
+    assert.match(await ev(`document.querySelector('#gh-away')?.textContent ?? ''`), /임시 글 1개/, 'the line of unsent texts names it')
   })
 
   await test('the diff is never longer than it ends up, also at its end', async () => {

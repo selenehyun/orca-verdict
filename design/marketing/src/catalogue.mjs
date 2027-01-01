@@ -77,7 +77,7 @@ export const catalogue = {
   }),
   images: screen('Compare the screen before and after', {
     w: 700, h: 640, review: seeds.pictures.review, prepare: seeds.pictures.prepare,
-    cut: { images: { box: [images, images, images, images], pad: [0, 0, 0, 0], text: ['Before', 'After', 'changed area'] } },
+    cut: { images: { box: [images, images, images, images], pad: [0, 0, 0, 0], text: ['Original', 'Modified', 'changed area'] } },
     act: async (p, t) => {
       await t.press(el('[data-anchor^="screens:"]'))
       await p.until(`(() => {

@@ -74,7 +74,7 @@ export async function scene({ ev, cdp, sleep, OUT, logs, click, mode }) {
   for (const [why, change, updated] of [
     ['another file', `const r = JSON.parse(window.__text); r.files[299].previousPath = 'src/prior.ts'; window.__replace(JSON.stringify(r))`, 'document.querySelector(\'.file[aria-label="src/part299.ts"] .renamed\')'],
     ['a new commit', `const r = JSON.parse(window.__text); r.repo.headSha = 'a'.repeat(40); r.files[299].previousPath = 'src/before-commit.ts'; window.__replace(JSON.stringify(r))`, 'document.querySelector(\'.file[aria-label="src/part299.ts"] .renamed[title="src/before-commit.ts"]\')'],
-    ['language', `orca.locale = 'ko'; window.__on.theme.forEach((fn) => fn())`, 'document.querySelector(".diff").getAttribute("aria-label") !== "Changes"'],
+    ['language', `orca.locale = 'ko'; window.__on.theme.forEach((fn) => fn())`, 'document.querySelector(".diff").getAttribute("aria-label") !== "Diff"'],
     ['theme', `const page = document.documentElement; const dark = page.classList.toggle('dark'); page.style.setProperty('--orca-background', dark ? '#1e1e1e' : '#ffffff'); window.__on.theme.forEach((fn) => fn())`, 'document.querySelector(".top h1") !== window.__slotTitle'],
   ]) {
     await sameState(before, `${why}: before update`)
@@ -107,7 +107,7 @@ export async function scene({ ev, cdp, sleep, OUT, logs, click, mode }) {
     orca.locale = 'en'; window.__on.theme.forEach((fn) => fn())
     return true
   })()`)
-  assert.equal(await ev("!document.querySelector('.top h1') && document.querySelector('.diff')?.getAttribute('aria-label') === 'Changes'"), true, 'only the failed header is removed')
+  assert.equal(await ev("!document.querySelector('.top h1') && document.querySelector('.diff')?.getAttribute('aria-label') === 'Diff'"), true, 'only the failed header is removed')
   assert.equal(await ev("window.__slotList?.isConnected && window.__slotSend?.isConnected"), true, 'the list and bar survive a header error')
   await sameState({ text: 'Sample draft', start: 11, end: 11, focused: true }, 'the question survives a header error')
   assert.deepEqual(logs.filter((line) => line.startsWith('EXC ')), [], 'the header failure is caught in its slot')

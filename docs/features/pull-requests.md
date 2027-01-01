@@ -36,7 +36,7 @@ To open a PR by URL, press **⌘⌥G** (**Ctrl+Alt+G** on Windows and Linux), pa
 
 Use **Open as local worktree** to start a review in a checkout. Opening a PR from the sidebar or choosing **View without checkout** takes you to its existing local review, even in another workspace. A toast names the workspace when Verdict switches to it. Brief confirmations, such as a copied snippet or a refreshed review, appear above the bottom bar. When Orca creates a workspace, Verdict can open its branch’s PR in the background and reuse the same review. See [threads, refresh and other PR actions](../reference.md#github-pull-requests).
 
-When you return to a recently opened review, Verdict can show the last PR and agent details while it reconnects to the review file. It restores unsent reply drafts once it confirms the file. When you come back to an open one, it reads the PR again by itself if the last read failed or is over a minute old.
+When you return to a recently opened review, Verdict can show the last PR and agent details while it reconnects to the review file. It restores unsent drafts of replies once it confirms the file. When you come back to an open one, it reads the PR again by itself if the last read failed or is over a minute old.
 
 ## Stacked pull requests
 
