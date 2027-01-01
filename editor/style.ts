@@ -1291,6 +1291,7 @@ body.wide-open .ac-ask { visibility: hidden !important; }
 .gh-viewed { display: inline-flex; align-items: center; gap: var(--ctl-gap); height: var(--ctl-h); padding: 0 8px; border-radius: var(--ctl-radius); font-size: var(--ctl-font); color: var(--orca-foreground); cursor: pointer; white-space: nowrap; }
 .gh-viewed:hover { background: var(--ctl-hover); }
 .gh-sel { padding-left: 16px; margin-top: -2px; }
+.gh-sel.over .btn-group { border-radius: var(--ctl-radius); background: var(--orca-popover); } /* on code, which would show through */
 .gh-pair { flex: none; margin-left: auto; /* on a second line too: a button's name goes to its left */ }
 .gh-sel-why { display: inline-flex; align-items: center; min-height: var(--ctl-h-sm); font-size: 11px; padding: 0 8px; border-radius: var(--ctl-radius); background: var(--orca-popover); color: var(--orca-muted-foreground); box-shadow: 0 0 0 1px var(--orca-border); }
 .gh-submit { width: min(560px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow: auto; border: 1px solid var(--floating-border); background: var(--orca-popover); color: var(--orca-foreground); border-radius: var(--orca-radius); padding: 24px; box-shadow: var(--dialog-shadow); display: flex; flex-direction: column; gap: 8px; }

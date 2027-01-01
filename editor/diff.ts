@@ -9,7 +9,7 @@ import { behaviorId, markBehaviors, btn, composerReturns, failNote, focusAnchor,
 import { anchorLine, type DiffSide, dragLines, type LineAnchor, oldAnchor, rangeAnchor, showsAnchor } from '../src/gh-model'
 import { type Action, ariaKey, keyOf, keyStamp, locale, mac, t, withKey } from '../src/i18n'
 import { quoteOf, selectionBase, selectionChanged, selectionHead } from '../src/cursor/interact'
-import { allDrawn, cancelAnswerJump, endRestore, keepDiffPosition, foldFile, openFileSection, visibilityChanged, leaveReadingPlace, readingPlace, keepRead, keepReadingScroll, render, foldForms, formKindsOff, hideForms, changedPlaces, fileSizes, focusBehavior, pickedBehavior, autoOpen, beforePress, cancelFarTravel, counts, cursor, explanationMarks, current, currentId, currentLine, diffEl, endedHold, farTravelActive, diffLoad, loadDiff, expanded, flash, focusFinding, focusMode, foldKept, holdDiff, holdZone, hub, isSplit, jumping, prefersSplit, lvl, mode, openInOrca, openSelectionAnswer, openTexts, putBack, readingOrder, rememberFileView, restore, review, setCurrentLine, settleUntil, sevVar, showing, splitRoom, typography } from './main'
+import { allDrawn, cancelAnswerJump, endRestore, keepDiffPosition, foldFile, openFileSection, visibilityChanged, leaveReadingPlace, readingPlace, keepRead, keepReadingScroll, render, foldForms, formKindsOff, hideForms, changedPlaces, fileSizes, focusBehavior, pickedBehavior, autoOpen, beforePress, cancelFarTravel, counts, cursor, explanationMarks, current, currentId, currentLine, diffEl, endedHold, farTravelActive, diffLoad, loadDiff, expanded, flash, focusFinding, focusMode, foldKept, holdDiff, holdZone, hub, isSplit, jumping, prefersSplit, pressed as pointerPressed, lvl, mode, openInOrca, openSelectionAnswer, openTexts, putBack, readingOrder, rememberFileView, restore, review, setCurrentLine, settleUntil, sevVar, showing, splitRoom, typography } from './main'
 import { checksOf, delta, diffText, live, pendingAgentRequests, scrollToCurrent, walk } from './walk'
 import { deferFindingCardRedraw, earlierOpen, openSuggestions } from './cards'
 import { findingCard } from './finding-card'
@@ -1182,16 +1182,85 @@ function commentWidget(s: Section, path: string, ed: monaco.editor.ICodeEditor, 
   const widget: monaco.editor.IContentWidget = { getId: () => `gh-sel-${view}-${path}`, getDomNode: () => node, getPosition: () => pos }
   let release: (() => void) | undefined
   let opened = 0
+  let place = 0
+  let put: ((stay?: boolean) => void) | undefined
+  /** Puts the buttons in the first of their places where they are in sight. `stay`: only when they no longer are. */
+  const placeTools = (sel: monaco.editor.ISelection, end: number) => {
+    const { EXACT, BELOW, ABOVE } = monaco.editor.ContentWidgetPositionPreference
+    const last = { lineNumber: end, column: ed.getModel()?.getLineMaxColumn(end) ?? 1 }
+    const tail = sel.endLineNumber > end ? last : { lineNumber: end, column: sel.endColumn }
+    const start = { lineNumber: sel.startLineNumber, column: sel.startColumn }
+    // Right of the last line's text, under the selection, over it, and at the edge of the last row: only that one can cover selected code.
+    const places = [[last, EXACT], [tail, BELOW], [start, ABOVE], [last, EXACT]] as const
+    const edge = places.length - 1
+    place = 0
+    return (stay = false) => {
+      const frame = ed.getDomNode()!.getBoundingClientRect()
+      const { contentLeft, contentWidth } = ed.getLayoutInfo()
+      const { top: viewTop, height } = roomIn(s, true)
+      const left = frame.left + contentLeft
+      const right = left + contentWidth
+      const top = Math.max(viewTop, frame.top)
+      const bottom = Math.min(viewTop + height, frame.bottom)
+      const inSight = () => {
+        const box = (node.firstElementChild ?? node).getBoundingClientRect()
+        if (!box.width || box.left < left || box.right > right || box.top < top || box.bottom > bottom) return false
+        // The pane clips the whole row at its edges. Hit tests inside it catch cards and deleted lines.
+        const { pointerEvents } = node.style
+        node.style.pointerEvents = ''
+        const reached = [box.left + 1, box.left + box.width / 2, box.right - 1].every((x) => [0.25, 0.75].every((part) => node.contains(document.elementFromPoint(x, box.top + box.height * part))))
+        node.style.pointerEvents = pointerEvents
+        return reached
+      }
+      const was = place
+      if (stay) {
+        if (inSight()) return
+        const first = ed.getScrolledVisiblePosition(start)
+        const last = ed.getScrolledVisiblePosition(tail)
+        if (!first || !last || frame.top + first.top >= bottom || frame.top + last.top + last.height <= top) return
+      }
+      const lay = (at: number) => {
+        place = at
+        const [position, preference] = places[at]!
+        pos = { position, preference: [preference] }
+        node.classList.toggle('over', at > 0)
+        // Monaco keeps an EXACT widget where the text ends, also out of sight: pull it back to the edge.
+        const text = at === edge ? ed.getScrolledVisiblePosition(last) : null
+        node.style.marginLeft = text ? `${Math.max(contentLeft, Math.min(text.left, contentLeft + contentWidth - node.offsetWidth)) - text.left}px` : ''
+        ed.layoutContentWidget(widget)
+        ed.render()
+      }
+      const found = places.some((_, at) => {
+        if (stay && at === was) return false
+        lay(at)
+        return inSight()
+      })
+      const fallback = was || edge
+      if (!found && place !== fallback) lay(fallback)
+      updateBehaviorPositions()
+    }
+  }
+  let placeFrame = 0
+  const keepInSight = () => {
+    if (shown) placeFrame ||= requestAnimationFrame(() => {
+      placeFrame = 0
+      if (shown) put?.(true)
+    })
+  }
+  addEventListener('resize', keepInSight)
   const hide = () => {
+    cancelAnimationFrame(placeFrame)
+    placeFrame = 0
     if (shown) {
       ed.removeContentWidget(widget)
       updateBehaviorPositions()
     }
     shown = false
     dropSlot(node)
-    if (buttonsEd === ed) drawButtons = undefined
+    if (buttonsEd === ed) drawButtons = keepSelectionInSight = undefined
   }
   ;(s.selectionTools ??= []).push(() => {
+    removeEventListener('resize', keepInSight)
     release?.()
     clearTimeout(opened)
     hide()
@@ -1261,6 +1330,8 @@ function commentWidget(s: Section, path: string, ed: monaco.editor.ICodeEditor, 
   // Not when the window comes back to the editor it left: the person may have moved on with J since.
   ed.onDidFocusEditorText(() => void (ed !== tookEd && take(ed.getSelection())))
   ed.onDidBlurEditorText(() => void (document.hasFocus() && (tookEd = undefined))) // left for another place on the page, not with the window
+  ed.onDidScrollChange((e) => void (e.scrollLeftChanged && keepInSight()))
+  ed.onDidLayoutChange(keepInSight)
   ed.onDidChangeCursorSelection((e) => {
     const sel = e.selection
     const over = e.source !== 'api' && !sel.isEmpty() && standIns(s, view, sel.startLineNumber, lastLine(sel)).length > 0
@@ -1294,6 +1365,7 @@ function commentWidget(s: Section, path: string, ed: monaco.editor.ICodeEditor, 
     const previous = buttonsEd !== ed ? buttonsEd : undefined
     const before = previous?.getPosition()
     buttonsEd = ed
+    keepSelectionInSight = keepInSight
     if (typeof anchor === 'string') drawButtons = undefined, drawSlot(node, jsx('span', { className: 'gh-sel-why' }, t(anchor === 'crossHunk' ? 'gh.crossHunk' : 'gh.notInDiff')))
     else {
       const open = (action?: 'ask') => () => {
@@ -1308,11 +1380,19 @@ function commentWidget(s: Section, path: string, ed: monaco.editor.ICodeEditor, 
       }))
       drawButtons()
     }
-    // On the last selected line, right of its text: below it a thread card (a view zone) would cover the button.
-    pos = { position: { lineNumber: end, column: ed.getModel()?.getLineMaxColumn(end) ?? 1 }, preference: [monaco.editor.ContentWidgetPositionPreference.EXACT] }
-    if (shown) ed.layoutContentWidget(widget)
-    else (ed.addContentWidget(widget), (shown = true))
-    updateBehaviorPositions()
+    if (!shown) ed.addContentWidget(widget), (shown = true)
+    // A drag goes through the buttons. Monaco also reports a double tap as mouse input, after pointerup.
+    if (e.source === 'mouse' && pointerPressed && node.style.pointerEvents !== 'none') {
+      node.style.pointerEvents = 'none'
+      const dropped = () => {
+        node.style.pointerEvents = ''
+        for (const type of ['pointerup', 'pointercancel']) removeEventListener(type, dropped, true)
+        if (shown) put?.()
+      }
+      for (const type of ['pointerup', 'pointercancel']) addEventListener(type, dropped, true)
+    }
+    put = placeTools(sel, end)
+    put()
     if (before) previous!.setPosition(before)
   })
 }
@@ -1322,6 +1402,7 @@ function commentWidget(s: Section, path: string, ed: monaco.editor.ICodeEditor, 
 let tookEd: monaco.editor.ICodeEditor | undefined // the code editor the person was in last
 /** The newest selection's buttons again, with the key they name now. */
 export let drawButtons: (() => void) | undefined
+let keepSelectionInSight: (() => void) | undefined
 let buttonsEd: monaco.editor.ICodeEditor | undefined // the last selection to clear, even after its buttons hide
 export let codeSel: { ed: monaco.editor.ICodeEditor; at: string | undefined; path: string; open: () => void } | undefined
 /** Whether ? is about that selection: its editor has the keyboard, and the person has not moved on to another finding or file. */
@@ -2418,6 +2499,7 @@ export function wireDiff() {
     readingOrder.followScroll()
     updateBehaviorPositions()
   }, { passive: true })
+  diffEl.addEventListener('scrollend', () => keepSelectionInSight?.())
   // From a covered button (a redraw gives the focus back without a scroll) the browser takes the next one for already in view.
   addEventListener('keydown', (e) => {
     if (e.key === 'Tab') requestAnimationFrame(() => {

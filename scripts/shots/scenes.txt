@@ -719,3 +719,9 @@
 5 LOC=ko THEME=dark W=1200 node scripts/shots/real.mjs off sample unified settings-double-press
 5! LOC=en THEME=dark W=320 node scripts/shots/real.mjs off sample unified settings-server-rows
 5! LOC=en THEME=dark W=1200 node scripts/shots/real.mjs off sample unified settings-server-rows
+26 GH=remote THEME=dark W=1200 node scripts/shots/real.mjs off selection-place split selection-place
+26 GH=remote THEME=light W=1200 EXPLAIN_LINE_HEIGHT=18 node scripts/shots/real.mjs off selection-place unified selection-place
+26 GH=remote THEME=light W=320 EXPLAIN_LINE_HEIGHT=18 node scripts/shots/real.mjs off selection-place split selection-place
+26 GH=remote THEME=dark W=320 node scripts/shots/real.mjs off selection-place unified selection-place
+13 GH=remote THEME=dark W=1200 node scripts/shots/real.mjs quiet selection-place split selection-place card
+13 GH=remote THEME=light W=320 node scripts/shots/real.mjs quiet selection-place unified selection-place card
