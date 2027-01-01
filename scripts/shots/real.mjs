@@ -13658,6 +13658,7 @@ if (process.argv[5] === 'gh') {
     await ev(`(() => {
       const seed = window.__gh.posts.find((c) => c.id === 'general')
       window.__gh.posts.push({ ...seed, id: 'code', author: 'reviewer', body: ${JSON.stringify(body)}, createdAt: '2026-12-10T08:00:00Z' })
+      window.__gh.threads().find((x) => x.id === 'apart-0').comments[0].diffHunk += ' // ' + 'long comment '.repeat(32)
       const said = window.__gh.threads().find((x) => x.id === 'seed-thread').comments
       said[0].body += ${JSON.stringify('\n\n```ts\nconst label = shorten(name)\n```')}
       said[1].body += ${JSON.stringify('\n\n```ts\nconst short = name.slice(0, 12)\n```')}
@@ -13822,6 +13823,13 @@ if (process.argv[5] === 'gh') {
       await wait(`document.querySelectorAll('.wide ${id === 'code' ? 'pre' : '.gh-snip .editor.modified .view-line'}').length > 1`)
       const shown = `document.querySelectorAll('.wide :is(pre, .gh-snip .editor.modified .view-line)').length`
       const was = await ev(shown)
+      const snip = `import('/vendor/monaco/monaco.js').then(({ editor }) => editor.getDiffEditors().find((ed) =>
+        ed.getModifiedEditor().getDomNode().closest('.wide .gh-snip'))?.getModifiedEditor())`
+      if (id === 'apart-0') {
+        await wait(`${snip}.then(ed => ed.getScrollWidth() - ed.getLayoutInfo().contentWidth >= 80)`)
+        assert.equal(await ev(`${snip}.then(ed => { ed.setScrollLeft(80); return ed.getScrollLeft() })`), 80)
+      }
+
       await ev(`(() => {
         const load = window.__handlers['gh.load']
         window.__handlers['gh.load'] = async (input) => {
@@ -13846,6 +13854,11 @@ if (process.argv[5] === 'gh') {
       await wait(`document.querySelector('[data-anchor="btn.ghPr"]')?.title.endsWith('#loaded-${sha}')`)
       await wait(`document.querySelector('.wide').hidden || ${shown} === ${was}`)
       assert.deepEqual([await open(), await ev(shown), await focused(), await ev(`document.querySelector('.diff').inert`)], [true, was, 'wide', true], `a new commit leaves ${id} open`)
+      if (id === 'apart-0') {
+        const left = await ev(`${snip}.then(ed => ed.getScrollLeft())`)
+        await shot(`wide-code-old-refresh-${tag}`)
+        assert.equal(left, 80, 'a new commit keeps the old snippet’s sideways place')
+      }
     }
     // Signed out: what it showed cannot be read, so the code is in front again.
     await reopen()
