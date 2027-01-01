@@ -5,7 +5,7 @@ import { join } from 'node:path'
 
 const BASE = 'b'.repeat(40)
 /** Runs in the page before anything else: answers file.picture. `__asked`: what was read; `__held`: a promise the answers wait for; `__broken`: the paths that fail, or one side of one. */
-function pictures(BASE) {
+export function pictures(BASE) {
   const draw = (w, h, paint, ground = '#f6f6f7') => {
     const c = Object.assign(document.createElement('canvas'), { width: w, height: h }), g = c.getContext('2d')
     g.fillStyle = ground
