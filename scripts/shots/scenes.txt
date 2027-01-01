@@ -707,4 +707,4 @@
 16 LOC=ko THEME=dark W=1200 node scripts/shots/real.mjs off sample unified settings-hover
 5 LOC=ko THEME=dark W=1200 node scripts/shots/real.mjs off sample unified settings-double-press
 5! LOC=en THEME=dark W=320 node scripts/shots/real.mjs off sample unified settings-server-rows
-5! LOC=en THEME=dark W=1200 node scripts/shots/real.mjs off sample unified settings-server-rows upper
+5! LOC=en THEME=dark W=1200 node scripts/shots/real.mjs off sample unified settings-server-rows

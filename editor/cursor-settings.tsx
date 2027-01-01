@@ -31,6 +31,7 @@ export function openCursorSettings(settings: CursorSettings) {
       return true
     }
   })
+  document.querySelector<HTMLElement>('.cur-set [role=switch]')?.focus()
 }
 
 /** The usage record: read when the window opens, and again when it or its switch changes. None until it is read. */
@@ -126,7 +127,8 @@ function Features({ settings }: { settings: CursorSettings }) {
   const list = useRef<HTMLDivElement>(null)
   const request = useRef(0)
   function keepServer(next: SharedServerStatus) {
-    if (next.state !== 'confirm' && next.state !== 'confirm-local' && next.state !== 'checking' && next.state !== 'download') lastServer = next
+    // An answer without a state is no server: it must not keep the list from showing.
+    if (!['confirm', 'confirm-local', 'checking', 'download'].includes(next?.state)) lastServer = next
     setServer(next)
   }
   const serverAction = (action: SharedServerAction) => {
@@ -143,26 +145,23 @@ function Features({ settings }: { settings: CursorSettings }) {
       if (id !== request.current) return
       clearTimeout(timer)
       const rows = list.current
-      const row = rows?.querySelector<HTMLButtonElement>('button:hover') ?? rows?.querySelector<HTMLButtonElement>('button:focus')
-      if (!rows || !row) {
+      if (!rows) {
         keepServer(next)
         show(true)
         return
       }
-      // After the first wait, keep the switch someone is already pointing at or using.
-      const y = row.getBoundingClientRect().top
+      // The list is on the page already: the window keeps its size, and the list scrolls so that the switch in use stays where it is.
+      const row = rows.querySelector('button:hover') ?? rows.querySelector('button:focus')
       const dialog = rows.closest<HTMLElement>('.keys-win')!
-      const top = dialog.offsetTop
-      flushSync(() => { keepServer(next); show(true) })
-      if (row.isConnected) {
-        const scroller = getComputedStyle(rows).overflowY === 'visible' ? rows.parentElement! : rows
-        scroller.scrollTop += row.getBoundingClientRect().top - y
-        if (row.getBoundingClientRect().top < y && dialog.offsetTop < top && scroller.scrollTop === 0) {
-          dialog.style.alignSelf = 'start'
-          dialog.style.marginBlockStart = `min(${top}px, 40dvh)`
-          dialog.style.maxHeight = `calc(100dvh - ${dialog.style.marginBlockStart} - 16px)`
-        }
-      }
+      const top = () => (row?.isConnected ? row.getBoundingClientRect().top : 0)
+      const was = top(), { height } = getComputedStyle(dialog)
+      const room = rows.getBoundingClientRect().bottom - rows.lastElementChild!.getBoundingClientRect().bottom
+      flushSync(() => keepServer(next))
+      if (!row?.isConnected || top() === was && getComputedStyle(dialog).height === height) return
+      dialog.style.height = height
+      rows.style.paddingBottom = `${room}px` // a list that did not fill its box has no scroll without it
+      const scroller = getComputedStyle(rows).overflowY === 'visible' ? rows.parentElement! : rows
+      scroller.scrollTop += top() - was
     }
     void tab('symbols.server', { action: 'open' }).then(done, () => done({ state: 'failed', reason: 'start' }))
     return () => { clearTimeout(timer); request.current++ }

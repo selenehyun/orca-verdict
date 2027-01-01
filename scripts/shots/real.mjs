@@ -22417,7 +22417,7 @@ if (process.argv[5] === 'keys-window') {
   process.exit(0)
 }
 if (process.argv[5] === 'settings-server-rows') {
-  await (await import('./settings-server-rows-scene.mjs')).scene({ ev, cdp, key, sleep, mouse, OUT, upper: process.argv[6] === 'upper' })
+  await (await import('./settings-server-rows-scene.mjs')).scene({ ev, cdp, key, sleep, mouse, OUT })
   process.exit(0)
 }
 if (process.argv[5] === 'settings-hover') {
