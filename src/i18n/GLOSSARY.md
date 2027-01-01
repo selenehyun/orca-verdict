@@ -37,6 +37,7 @@ Severity names are not here: each review declares its own scale (`scale[].label`
 | shared type server | shared type server | 공유 타입 서버 | 共有型サーバー | 共享类型服务器 | servidor de tipos compartido | serveur de types partagé | servidor de tipos compartilhado |
 | npm command to install the shared type server (never translated) | `npm install -g shared-tsserver` | same | same | same | same | same | same |
 | installed package | installed package | 설치된 패키지 | インストール済みパッケージ | 已安装的包 | paquete instalado | paquet installé | pacote instalado |
+| npm type downloads | npm type downloads (beta) | npm 타입 가져오기 (베타) | npm の型取得（ベータ） | 获取 npm 类型（测试版） | Descarga de tipos de npm (beta) | Téléchargement des types npm (bêta) | Download de tipos do npm (beta) |
 | a code name’s type | type | 타입 | 型 | 类型 | tipo | type | tipo |
 | the shown type is the best there is, not a certain one | The real type may be different. | 실제 타입과 다를 수 있어요. | 実際の型と異なる場合があります。 | 可能与实际类型不同。 | El tipo real puede ser otro. | Le type réel peut être différent. | O tipo real pode ser outro. |
 | check (investigate) | check | 확인 | 確認 | 核实 | comprobación | vérification | verificação |

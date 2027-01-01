@@ -1,0 +1,99 @@
+import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
+import { mkdtemp, rm, stat } from 'node:fs/promises'
+import { createServer } from 'node:http'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import { gzipSync } from 'node:zlib'
+import { npmTypeLock } from './npm-type-locks.ts'
+import { npmTypesCache, unpackTypes } from './npm-types.ts'
+
+function tar(entries) {
+  return gzipSync(Buffer.concat([...entries.flatMap(([path, text, kind]) => {
+    const head = Buffer.alloc(512)
+    const body = Buffer.from(text)
+    head.write(path)
+    head.write(body.length.toString(8).padStart(11, '0'), 124)
+    head.write(kind ?? '0', 156)
+    return [head, body, Buffer.alloc((512 - body.length % 512) % 512)]
+  }), Buffer.alloc(1024)]))
+}
+const packed = tar([['package/package.json', '{"name":"sample","version":"1.2.3","types":"index.d.ts"}'], ['package/index.d.ts', 'export declare const n: number'], ['package/index.js', 'ignored']])
+const integrity = 'sha512-' + createHash('sha512').update(packed).digest('base64')
+const pkg = { name: 'sample', version: '1.2.3', integrity }
+const fixtures = [
+  ['package-lock.json', JSON.stringify({ lockfileVersion: 3, packages: { 'node_modules/sample': { version: '1.2.3', integrity } } }), '^1', false],
+  ['package-lock.json', JSON.stringify({ lockfileVersion: 1, dependencies: { sample: { version: '1.2.3', integrity } } }), '^1', false],
+  ['pnpm-lock.yaml', `lockfileVersion: '9.0'\nimporters:\n  .:\n    dependencies:\n      sample:\n        specifier: ^1\n        version: 1.2.3\npackages:\n  sample@1.2.3:\n    resolution: {integrity: ${integrity}}\n  sample@2.0.0:\n    resolution: {integrity: ${integrity}}\n`, '^1', false],
+  ['yarn.lock', `# yarn lockfile v1\nsample@^1:\n  version "1.2.3"\n  resolved "https://registry.yarnpkg.com/sample/-/sample-1.2.3.tgz"\n  integrity ${integrity}\n`, '^1', false],
+  ['yarn.lock', `sample@^1:\n  version "1.2.3"\n  resolved "https://registry.npmjs.org/sample/-/sample-1.2.3.tgz#aabbccddeeaabbccddeeaabbccddeeaabbccddee"\n`, '^1', true],
+  ['yarn.lock', `__metadata:\n  version: 8\n"sample@npm:^1":\n  version: 1.2.3\n  resolution: "sample@npm:1.2.3"\n  checksum: 10c0/123\n`, '^1', true],
+  ['bun.lock', `{ "packages": { "sample": ["sample@1.2.3", "", {}, "${integrity}"], }, }`, '^1', false]
+]
+for (const [lock, source, version, metadata] of fixtures) test(`reads ${lock} (${source.length} bytes)`, () => {
+  assert.deepEqual(npmTypeLock(lock, source, 'team', [])?.('sample', version, ''), metadata ? { name: 'sample', version: '1.2.3', metadata: true } : pkg)
+})
+
+test('repository, workspace, and foreign registry names never become download candidates', () => {
+  const row = (resolved?: string) => ({ version: '1.2.3', integrity, resolved })
+  const lock = JSON.stringify({ lockfileVersion: 3, packages: {
+    'node_modules/@team/tool': row(), 'node_modules/@workspace/tool': row(), 'node_modules/local': row(),
+    'node_modules/@foreign/private': row('https://private.invalid/tool.tgz'), 'node_modules/@foreign/other': row(),
+    'node_modules/foreign': row('https://private.invalid/tool.tgz'), 'node_modules/sample': row()
+  } })
+  const get = npmTypeLock('package-lock.json', lock, 'team', ['@workspace/one', 'local'])!
+  assert.deepEqual(['@team/tool', '@workspace/tool', 'local', '@foreign/private', '@foreign/other', 'foreign'].flatMap((name) => get(name, '^1', '') ?? []), [])
+  assert.deepEqual(get('sample', '^1', ''), pkg)
+})
+
+test('rejects links, absolute paths, parent paths, and oversized declarations', async () => {
+  for (const [path, body, kind] of [
+    ['package/link.d.ts', '', '2'], ['package/hard.d.ts', '', '1'],
+    ['/tmp/out.d.ts', '', '0'], ['package/../out.d.ts', '', '0'], ['package/big.d.ts', 'a'.repeat(512 * 1024 + 1), '0']
+  ]) await assert.rejects(unpackTypes(tar([[path, body, kind]]), pkg))
+})
+
+test('downloads verified declarations and handles redirects, offline, and turning off', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'verdict-npm-types-'))
+  const directory = join(root, 'cache')
+  const why = new AbortController()
+  let mode = 'good'
+  let begin
+  const server = createServer((req, res) => {
+    if (mode === 'redirect') return void res.writeHead(302, { location: '/forbidden' }).end()
+    if (mode === 'wait') { res.writeHead(200); res.flushHeaders(); begin?.(); return }
+    if (mode === 'large') return void res.end(Buffer.alloc(4 * 1024 ** 2 + 1))
+    res.end(packed)
+  })
+  await new Promise((done) => server.listen(0, '127.0.0.1', done))
+  try {
+    const target = server.address()
+    assert.ok(target && typeof target !== 'string')
+    const cache = npmTypesCache(directory, (url, options) => {
+      if (mode === 'offline') throw new Error('offline')
+      return fetch(`http://127.0.0.1:${target.port}${new URL(String(url)).pathname}`, options)
+    })
+    assert.equal((await cache.get(pkg, why.signal))?.['index.d.ts'], 'export declare const n: number')
+    mode = 'offline'
+    assert.equal((await cache.get(pkg, why.signal))?.['index.js'], undefined)
+    assert.equal(await cache.get({ ...pkg, version: '2.0.0' }, why.signal), undefined)
+    mode = 'good'
+    assert.equal(await cache.get({ ...pkg, integrity: 'sha512-' + Buffer.alloc(64).toString('base64') }, why.signal), undefined)
+    mode = 'redirect'
+    assert.equal(await cache.get({ ...pkg, version: '3.0.0' }, why.signal), undefined)
+    mode = 'large'
+    assert.equal(await cache.get({ ...pkg, version: '4.0.0' }, why.signal), undefined)
+    mode = 'wait'
+    const started = new Promise((done) => { begin = done })
+    const pending = cache.get({ ...pkg, version: '5.0.0' }, why.signal)
+    await started
+    await cache.off()
+    assert.equal(await pending, undefined)
+    await assert.rejects(stat(directory), { code: 'ENOENT' })
+  } finally {
+    server.closeAllConnections()
+    await new Promise((done) => server.close(() => done()))
+    await rm(root, { recursive: true, force: true })
+  }
+})
