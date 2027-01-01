@@ -354,12 +354,9 @@ async function typeOf(spot: Spot, signal: AbortSignal, id: string): Promise<Name
   if (!signal.aborted && ((answer?.state === 'type' && !answer.unsure && !answer.passing && !answer.npmOffer) || answer?.state === 'none')) known.set(key, answer)
   return (answer?.state === 'type' || (answer?.state === 'unknown' && answer.cause)) && !signal.aborted && !quiet() ? (answer as NameType) : undefined
 }
-const typeNoticeLook = { icon: 'info', muted: true }
 function typeNotice(text: string, loading = false) {
-  const icon = loading ? 'loading' : typeNoticeLook.icon
-  const muted = typeNoticeLook.muted ? ' codicon-modifier-muted' : ''
   const escaped = text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
-  return { value: `<span class="codicon codicon-${icon}${muted}"></span><span>${escaped}</span>`, supportHtml: true as const }
+  return { value: `<span class="codicon codicon-${loading ? 'loading' : 'info'}"></span><span>${escaped}</span>`, supportHtml: true as const }
 }
 /** Both are text of the reviewed code: Monaco shows no HTML of it, and a picture would be a request to anywhere. A space parts `!`
  *  from `[`, as a backslash may be escaped itself, and nothing in the signature is long enough to end its block. */

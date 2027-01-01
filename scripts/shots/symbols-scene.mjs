@@ -123,7 +123,7 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
           if (notes[0]?.lastElementChild) range.selectNodeContents(notes[0].lastElementChild);
           const lines = [...range.getClientRects()].map(({left, right, top, bottom}) => ({left, right, top, bottom}));
           const docs = [...box.querySelectorAll('p')].find((p) => p.textContent === '이메일 입력 형식이에요.');
-          const icon = notes[0]?.querySelector('.codicon-info, .codicon-warning');
+          const icon = notes[0]?.querySelector('.codicon-info');
           const style = icon && getComputedStyle(icon, '::before');
           const glyph = style && JSON.parse(style.content.split(' / ')[0]);
           const context = document.createElement('canvas').getContext('2d');
@@ -131,14 +131,14 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
           const frame = icon?.getBoundingClientRect(), glyphWidth = parseFloat(style?.width);
           const drawnRight = frame && frame.left + Math.max(0, (frame.width - glyphWidth) / 2) + context.measureText(glyph).actualBoundingBoxRight;
           const probe = document.createElement('span');
-          probe.style.color = icon?.classList.contains('codicon-warning') ? 'var(--tone-caution)' : 'var(--orca-muted-foreground)';
+          probe.style.color = 'var(--orca-muted-foreground)';
           box.append(probe);
           const expectedColor = getComputedStyle(probe).color;
           probe.remove();
           return {count: notes.length, lines, bounds: bounds.toJSON(), width: innerWidth,
             gap: lines[0]?.left - drawnRight, iconWidth: frame?.width,
             centered: !!frame && !!lines[0] && Math.abs((frame.top + frame.bottom - lines[0].top - lines[0].bottom) / 2) <= 1,
-            glyphColor: style?.color, expectedColor, mutedText: icon?.classList.contains('codicon-modifier-muted'),
+            glyphColor: style?.color, expectedColor,
             textColor: notes[0] && getComputedStyle(notes[0].lastElementChild).color,
             decorative: !!style && style.content.endsWith('/ ""'),
             separate: !!docs && !docs.querySelector('.codicon') && docs.compareDocumentPosition(notes[0]) & Node.DOCUMENT_POSITION_PRECEDING,
@@ -146,7 +146,7 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
         })()`)
         const {count, lines, bounds, width, loading, decorative, separate} = geometry
         assert.ok(geometry.iconWidth === 14 && geometry.centered && geometry.gap >= 4 && geometry.glyphColor === geometry.expectedColor, `${locale} ${cause}: ${JSON.stringify(geometry)}`)
-        assert.equal(geometry.textColor === geometry.glyphColor, geometry.mutedText)
+        assert.equal(geometry.textColor, geometry.glyphColor)
         if (cause === 'npmProject') console.log('NOTICE PAINT', JSON.stringify({ gap: geometry.gap, glyph: geometry.glyphColor, expected: geometry.expectedColor, text: geometry.textColor }))
         assert.ok(count === 1 && decorative && separate && lines.length > 0 && lines.every((line) => Math.abs(line.left - lines[0].left) <= 1) && !loading && lines.every((line) => line.left >= -1 && line.right <= width + 1 && line.top >= bounds.top - 1), `${locale} ${cause}: ${JSON.stringify(geometry)}`)
         if (lines.at(-1).bottom > bounds.bottom + 1) {
