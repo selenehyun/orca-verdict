@@ -48,9 +48,10 @@ export async function scene({ ev, cdp, sleep, OUT, logs }) {
       await undo()
     }
   }
-  /** The pixels painted in a part of the page, as a list of channels. */
-  const painted = async (clip) => {
+  /** The pixels painted in a part of the page, as a list of channels. `name`: of the file it is kept in. */
+  const painted = async (clip, name) => {
     const { data } = await cdp('Page.captureScreenshot', { clip: { ...clip, scale: 1 } })
+    if (name) writeFileSync(join(OUT, `marks-motion-${name}.png`), Buffer.from(data, 'base64'))
     return ev(`(async () => { const img = new Image(); img.src = 'data:image/png;base64,${data}'; await img.decode(); const el = Object.assign(document.createElement('canvas'), { width: img.width, height: img.height }), pen = el.getContext('2d'); pen.drawImage(img, 0, 0); return [...pen.getImageData(0, 0, img.width, img.height).data] })()`)
   }
   /** Presses a choice, up to where it is the chosen one: the layout takes a moment. */
@@ -214,14 +215,15 @@ export async function scene({ ev, cdp, sleep, OUT, logs }) {
     await until(`!!${find('.workspace-toast .icon-btn')} && !${find('.workspace-toast')}.getAnimations().length`) // it has come in
   }
   await accept()
+  await until('!document.getAnimations().length') // the page under it is at rest too, as is all that the decision moved
   const close = press('.workspace-toast .icon-btn'), left = `document.querySelectorAll(${JSON.stringify(picture)}).length`
   const place = `(({ x, y }) => [x, y])(${find('.workspace-toast')}.getBoundingClientRect())`, leaving = place.replace('.workspace-toast', picture)
   const was = await ev(place)
-  const toast = await ev(`(({ x, y, width, height }) => ({ x: x + 1, y: y + 1, width: width - 2, height: height - 2 }))(${find('.workspace-toast')}.getBoundingClientRect())`), whole = await painted(toast)
+  const toast = await ev(`(({ x, y, width, height }) => ({ x: x + 1, y: y + 1, width: width - 2, height: height - 2 }))(${find('.workspace-toast')}.getBoundingClientRect())`), whole = await painted(toast, 'toast-before')
   assert.deepEqual(await at(0, close, `[document.querySelectorAll('.workspace-toast, .workspace-toast-slot button:not([inert] *)').length, ${left}]`), [0, 1], 'closed at once, and a picture of it goes')
   assert.deepEqual(await ev(leaving), was, 'from where it was')
   // Save for the soft edge of a ring.
-  assert.equal((await painted(toast)).filter((x, i) => Math.abs(x - whole[i]) > 32).length, 0, 'the picture looks as the toast did')
+  assert.equal((await painted(toast, 'toast-picture')).filter((x, i) => Math.abs(x - whole[i]) > 32).length, 0, 'the picture looks as the toast did')
   /** Where it is at `ms`. */
   const later = (ms) => ev(`(() => { ${motions}[0].currentTime = ${ms}; return [...${leaving}, innerWidth, document.documentElement.scrollWidth] })()`)
   const [x, y] = await later(100)
