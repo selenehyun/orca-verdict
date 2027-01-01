@@ -50,7 +50,7 @@ for (const name of ['open-dark', 'passed-dark', 'running-dark']) {
   const asset = `editor/pr-row/${name}.png`
   virtual.set('/' + asset, readFileSync(join(root, asset)))
 }
-if (process.env.ORCA_GEIST_FONT) virtual.set('/film-geist.woff2', readFileSync(process.env.ORCA_GEIST_FONT))
+virtual.set('/film-geist.woff2', readFileSync(process.env.ORCA_GEIST_FONT))
 const opening = (tree) => `<!doctype html><html class="film-opening"><meta charset="utf-8"><style>${sidebarCss}</style>
   <div id="film-empty"><header>shop</header></div><aside id="film-sidebar">${sidebarHtml(tree)}</aside></html>`
 virtual.set('/film-opening.html', opening(sidebar.tree))
@@ -263,7 +263,7 @@ try {
     writeFileSync(join(work, 'timeline.json'), JSON.stringify({ size, titleAt, stills, marks, pointer }))
   } catch (error) {
     console.error(await p.ev(`document.body.innerText.slice(0, 2600)`))
-    writeFileSync(join(work, 'failed.png'), await p.shot())
+    writeFileSync(join(work, '../failed.png'), await p.shot()) // intro.sh deletes work
     throw error
   } finally { await p.close() }
 } finally { browser.close() }

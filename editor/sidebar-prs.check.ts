@@ -146,23 +146,21 @@ const introRows = [
 const introPage: PrSnapshot = {
   at: now, warning: null, projects: [{ key: introPr.key, name: 'shop', count: introRows.length, next: null, error: null, rows: introRows }]
 }
-export const introSidebar = (current: string | null = null) => ({
+export const introSidebar = {
   storage: { 'prs.filters': filtersOn('requested', 'wip') },
   requests: {
     'prs.cache': {},
     'prs.order': { focused: introPr.key, recent: [] },
-    'prs.current': current,
+    'prs.current': null,
     'prs.account': { ok: true as const, value: 'you' },
     'prs.read': ({ filters, sort = 'updated-desc' }: { filters: PrFilterSet; sort?: PrSort }) => ({
-      ok: true as const, value: { account: 'you', current, list: { [sortedListKey(searchOf(filters), sort)]: introPage } }
+      ok: true as const, value: { account: 'you', current: null, list: { [sortedListKey(searchOf(filters), sort)]: introPage } }
     }),
     'prs.counts': ({ lists }: { lists: PrFilterSet[] }) => ({ ok: true as const, value: lists.map(filters => asked(filters) === 'mine' ? 0 : introRows.length) })
   }
-})
+}
 
 export default defineCheck({
-  introFilm: introSidebar(),
-  introFilmSelected: introSidebar(`${introPr.key}#${introPr.number}`),
   sortToday: sortStudy('최근에 바뀐 PR'), // i18n-exempt: seeded sort order
   sortClosed: sortStudy('최근에 바뀐 PR'), // i18n-exempt: seeded sort order
   sortLongName: sortStudy('이번 주에 다시 살펴볼 결제 수단과 주문 확인 및 배송 안내 변경 순서'), // i18n-exempt: seeded sort order

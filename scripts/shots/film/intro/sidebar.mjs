@@ -8,12 +8,11 @@ import { introPr, introSidebar } from '../../../../editor/sidebar-prs.check.ts'
 const work = process.argv[2]
 const { title, key, number } = introPr
 let opened
-const seed = introSidebar()
 const host = mockHost({
   capabilities: ['workspace:read', 'storage:own', 'settings:own'],
-  ...seed,
+  ...introSidebar,
   requests: {
-    ...seed.requests,
+    ...introSidebar.requests,
     'prs.open': (input) => { opened = input; return { ok: true, value: key + '#' + number } }
   }
 })

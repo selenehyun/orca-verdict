@@ -1181,7 +1181,7 @@ sh scripts/shots/film/intro.sh .shots/intro
 cp .shots/intro/main.mp4 .shots/intro/verdict-in-40-seconds.mp4
 ```
 
-Set `ORCA_GEIST_FONT` to Orca’s `Geist-Variable.woff2` to match the sidebar type. If Orca is installed elsewhere, set `ORCA_PLUGIN_TEST_REGISTER` to its `orca-test-register.mjs`. The script films the seeded editor and sidebar, then writes a 40-second H.264 MP4 under 10 MB, eight stills and a contact sheet. It decodes every frame to check timing, blank frames and flashes. Watch the film and check the stills at README width before replacing it.
+If Orca is installed elsewhere, set `ORCA_PLUGIN_TEST_REGISTER` to its `orca-test-register.mjs` and `ORCA_GEIST_FONT` to its `Geist-Variable-*.woff2`. The script films the seeded editor and sidebar, then writes a 40-second H.264 MP4 under 10 MB, eight stills and a contact sheet. It decodes every frame to check timing, blank frames and flashes. If filming stops on a missing target, `failed.png` in the output folder shows the screen. Watch the film and check the stills at README width before replacing it.
 
 Use GitHub CLI 2.108 or later to attach `verdict-in-40-seconds.mp4` to this repository’s README pull request. Use `gh pr create --attach .shots/intro/verdict-in-40-seconds.mp4` when opening it or `gh pr edit <number> --attach .shots/intro/verdict-in-40-seconds.mp4` when it already exists. GitHub renders the video as a player without alt text and displays the filename above it. Copy the uploaded asset URL from the PR body into `README.md` in place of the present URL, on a line by itself.
 
