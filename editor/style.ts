@@ -1405,6 +1405,8 @@ body:has(> .body > .wide:not([hidden], [inert])) .ac-ask { visibility: hidden !i
 .cur-about p { margin: 4px 0 0; color: var(--orca-muted-foreground); }
 .cur-about .cur-server-about { color: var(--orca-foreground); }
 .cur-about .cur-server-about + :is(p, section) { margin-top: 8px; }
+/* The npm consent form takes space only while asking for consent. */
+.cur-about section:has(> #cur-npm-consent):not([role="alertdialog"]) { display: none; }
 .cur-about .gh-actions { margin-top: 8px; }
 :is(.cur-set, .cur-keep):lang(ko) { word-break: keep-all; }
 @media (max-width: 680px) {
