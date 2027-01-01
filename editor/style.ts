@@ -1389,13 +1389,18 @@ body:has(> .body > .wide:not([hidden], [inert])) .ac-ask { visibility: hidden !i
 .cur-about p { margin: 4px 0 0; color: var(--orca-muted-foreground); }
 .cur-about .cur-server-about { color: var(--orca-foreground); }
 .cur-about .cur-server-about + :is(p, section) { margin-top: 8px; }
+/* The npm consent form takes space only while asking for consent. */
+.cur-about section:has(> #cur-npm-consent):not([role="alertdialog"]) { display: none; }
 .cur-about .gh-actions { margin-top: 8px; }
 :is(.cur-set, .cur-keep):lang(ko) { word-break: keep-all; }
 @media (max-width: 680px) {
   .cur-set { grid-template: none / minmax(0, 1fr); overflow: auto; overscroll-behavior: contain; }
   .cur-show { order: -1; overflow: visible; padding-bottom: 8px; }
   .cur-stage { max-height: 34dvh; }
-  .ed-stage { height: 34dvh; overflow: auto; }
+  /* Keep the preview's space below the description when this choice has no picture. */
+  .ed-set .cur-show { display: grid; grid-template-rows: 34dvh auto; }
+  .ed-set .cur-show:not(:has(.ed-stage)) { grid-template-rows: auto 34dvh; }
+  .ed-stage { overflow: auto; }
   .cur-list { grid-row: auto; overflow: visible; border-right: 0; border-top: 1px solid var(--line); }
 }
 .gh-merge p { margin: 0; overflow-wrap: anywhere; } #gh-merge-facts { display: flex; flex-direction: column; gap: 8px; }
