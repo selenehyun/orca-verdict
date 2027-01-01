@@ -3256,6 +3256,7 @@ test('showing a repository during a refresh the person started keeps that refres
     await reading(reads, 3)
     assert.equal(reads[2]!.missing, false)
     assert.equal(nodes(now(), 'Spinner').length, 1)
+    assert.deepEqual(shownRows(), [])
   } finally {
     for (const read of reads) read.answer(abc)
     await view.unmount()
@@ -3655,13 +3656,13 @@ test('sort selection reaches the worker and only the newest answer replaces the 
     chooseSortNow(/^Least recently updated$/)
     await reading(reads, 2)
     assert.equal(reads[1]!.sort, 'updated-asc')
-    assert.deepEqual(shownRows(), [])
+    assert.deepEqual(shownRows(), ['a/one row 1'])
     chooseSortNow(/^Oldest opened$/)
     await reading(reads, 3)
     assert.equal(reads[2]!.sort, 'created-asc')
     reads[1]!.answer([partProject('x/late', 1)])
     await turn()
-    assert.deepEqual(shownRows(), [])
+    assert.deepEqual(shownRows(), ['a/one row 1'])
     reads[2]!.answer([partProject('a/one', 2, 'new')])
     await view.settled()
     assert.deepEqual(shownRows(), ['a/one new 1', 'a/one new 2'])
@@ -3836,7 +3837,7 @@ test('a recent list for another filter stays during the new read and leaves on f
   }
 })
 
-test('when both filter lists are old, show loading rows even on a revisit', async () => {
+test('when both filter lists are old, loading rows cover the chosen one until the answer, and it comes back after a failure', async () => {
   const { host, reads } = partsHost()
   const { mounting } = mountPending(host)
   const old = Date.now() - 300_001
@@ -3852,11 +3853,18 @@ test('when both filter lists are old, show loading rows even on a revisit', asyn
     pressNow(/^Hide work/)
     await reading(reads, 3)
     assert.deepEqual(shownRows(), [])
-    assert.equal(nodes(now(), 'ListItem').length, 4)
+    assert.equal(nodes(now(), 'ListItem').length, 1)
     assert.equal(reads[2]!.missing, false)
-    reads[2]!.answer([partProject('a/one', 1, 'new')])
+    reads[2]!.fail('offline')
     await view.settled()
-    assert.deepEqual(shownRows(), ['a/one new 1'])
+    assert.deepEqual(shownRows(), ['a/one row 1'])
+    assert.ok(view.find({ type: 'Callout', text: /offline/ }))
+    pressNow(/^Hide work/)
+    await reading(reads, 4)
+    assert.deepEqual(shownRows(), [])
+    reads[3]!.answer([partProject('b/two', 1, 'new')])
+    await view.settled()
+    assert.deepEqual(shownRows(), ['b/two new 1'])
   } finally {
     for (const read of reads) read.answer([])
     await view.unmount()
@@ -3978,6 +3986,125 @@ test('pressing Refresh immediately masks recent rows, then commits the full repl
     assert.deepEqual(rowKeys(), ['a/one#21', 'a/one#22'])
   } finally {
     account.open()
+    for (const read of reads) read.answer([])
+    await view.unmount()
+  }
+})
+
+test('an empty list is not kept for another filter, nor one that grew old while the sidebar was hidden', async () => {
+  const { host, reads } = partsHost()
+  const { mounting } = mountPending(host)
+  await reading(reads, 1)
+  reads[0]!.answer([])
+  const view = await mounting
+  const time = Date.now
+  let later = 0
+  const clock = mock.method(Date, 'now', () => time() + later)
+  try {
+    pressNow(/^Hide work/)
+    await reading(reads, 2)
+    assert.equal(nodes(now(), 'EmptyState').length, 0)
+    assert.equal(nodes(now(), 'ListItem').length, 4)
+    reads[1]!.answer([partProject('a/one', 1)])
+    await view.settled()
+
+    pressNow(/^Mine/)
+    await reading(reads, 3)
+    assert.deepEqual(shownRows(), ['a/one row 1'])
+    const hidden = view.setVisible(false)
+    await turn()
+    reads[2]!.answer([])
+    await hidden
+    later = 300_001
+    void view.setVisible(true)
+    await reading(reads, 4)
+    assert.deepEqual(shownRows(), [])
+    reads[3]!.answer([partProject('b/two', 1)])
+    await view.settled()
+    assert.deepEqual(shownRows(), ['b/two row 1'])
+  } finally {
+    clock.mock.restore()
+    for (const read of reads) read.answer([])
+    await view.unmount()
+  }
+})
+
+test('reopening during a filter change covers the chosen cached list when both lists have grown old', async () => {
+  const { host, reads } = partsHost()
+  const { mounting } = mountPending(host)
+  await reading(reads, 1)
+  reads[0]!.answer([partProject('a/one', 1)], Date.now() - 300_001)
+  const view = await mounting
+  const time = Date.now
+  let later = 0
+  const clock = mock.method(Date, 'now', () => time() + later)
+  try {
+    pressNow(/^Hide work/)
+    await reading(reads, 2)
+    reads[1]!.answer([partProject('b/two', 1)])
+    await view.settled()
+    pressNow(/^Hide work/)
+    await reading(reads, 3)
+    assert.deepEqual(shownRows(), ['b/two row 1'])
+
+    const hidden = view.setVisible(false)
+    await turn()
+    reads[2]!.answer([])
+    await hidden
+    later = 300_001
+    void view.setVisible(true)
+    await reading(reads, 4)
+    assert.deepEqual(shownRows(), [])
+    assert.equal(nodes(now(), 'ListItem').length, 1)
+    reads[3]!.fail('offline')
+    await view.settled()
+    assert.deepEqual(shownRows(), ['a/one row 1'])
+  } finally {
+    clock.mock.restore()
+    for (const read of reads) read.answer([])
+    await view.unmount()
+  }
+})
+
+test('hiding the last repository of the kept list shows loading until the selected filter finishes', async () => {
+  const { host, reads } = partsHost()
+  const { mounting } = mountPending(host)
+  await reading(reads, 1)
+  reads[0]!.answer([partProject('a/one', 1)])
+  const view = await mounting
+  try {
+    pressNow(/^Hide work/)
+    await reading(reads, 2)
+    assert.deepEqual(shownRows(), ['a/one row 1'])
+    await pressed(nodes(now(), 'IconButton').find(node => String(node.props.label).includes('a/one')))
+    assert.equal(nodes(now(), 'EmptyState').length, 0)
+    assert.equal(nodes(now(), 'ListItem').length, 4)
+    reads[1]!.answer([partProject('b/two', 1)])
+    await view.settled()
+    assert.deepEqual(shownRows(), ['b/two row 1'])
+  } finally {
+    for (const read of reads) read.answer([])
+    await view.unmount()
+  }
+})
+
+test('pressing Refresh on folded projects draws their headings as loading, not rows that never come', async () => {
+  const { host, reads } = partsHost()
+  const { mounting } = mountPending(host)
+  await reading(reads, 1)
+  reads[0]!.answer([partProject('a/one', 1)])
+  const view = await mounting
+  try {
+    void choose(view, 'everything')
+    await reading(reads, 2)
+    reads[1]!.answer([partProject('a/one', 1)])
+    await view.settled()
+    assert.equal(nodes(now(), 'ListItem').length, 0)
+    void view.press({ type: 'IconButton', label: 'Refresh' })
+    await reading(reads, 3)
+    assert.equal(nodes(now(), 'Skeleton').length, 1)
+    assert.equal(nodes(now(), 'ListItem').length, 0)
+  } finally {
     for (const read of reads) read.answer([])
     await view.unmount()
   }
