@@ -9,7 +9,7 @@ import { fileAt, hiddenLines, hiddenMoves, onlyForm, turnHidden, turnMoves, whyO
 import { linesNote, markTitle, pressMark, sections, selIcon } from './diff'
 import { pressFold } from './appear'
 import { canComment, headMatches, refused, snapshotHead, startReason, viewed, viewedToggle, waitsFor } from './github'
-import { focusFileBehavior, foldFile, hub, lineCounts, openFileSection, openInOrca, pickedBehavior, render, review } from './main'
+import { focusFileBehavior, foldFile, hub, lineCounts, openFileSection, openInOrca, pickedBehavior, render, reserveBehaviorCount, review } from './main'
 import { FileBehaviorCount } from './file-behavior-count'
 import { Counts } from './panel/panel'
 import { drawSlot } from './review-root'
@@ -32,6 +32,7 @@ export function drawHead(head: HTMLElement, ...[r, file, reason, away, marks, be
     if (was?.shows === shows && was.diffNote === diffNote && head.firstChild) return // empty: it threw, and is tried again
     drawn.set(head, { shows, diffNote })
     drawSlot(head, node)
+    return true
   } catch (e) {
     reportError(e) // Called outside React, so no slot catches it. The other files still have to be drawn; this head stays as it was until the next draw.
   }
@@ -67,21 +68,29 @@ function fileHead(r: Review, file: ReviewFile, reason: false | 'automatic' | 'vi
     {hidden ? <button type="button" className="btn forms-turn" data-anchor={`forms.turn.${path}`} title={[whyOnly(file, hidden.of), t(hidden.plus ? 'forms.show' : 'forms.hide')].filter(Boolean).join('. ')} onClick={() => turnHidden(fileAt(path)!)}>{t(!hidden.plus ? 'forms.shown' : only ? 'forms.fileHidden' : 'forms.hidden', { n: hidden.all })}</button>
       : only && <span className="file-status" title={whyOnly(file)}>{t('forms.file')}</span>}
     {!!moves?.all && <button type="button" className="btn forms-turn" data-anchor={`moved.turn.${path}`} title={t(moves.hides ? 'forms.show' : 'forms.hide')} onClick={() => turnMoves(fileAt(path)!)}>{t(!moves.hides ? 'moved.shown' : counts === 'moved' ? 'moved.fileHidden' : 'moved.hidden', { n: moves.all })}</button>}
-    {!away && <><span className={`counts${picture ? ' picture' : ''}${size || picture === 'reading' ? ` sized${status === 'modified' ? ' both' : ''}` : ''}`}><Counts of={counts === 'form' || counts === 'moved' ? { plus: 0, minus: 0 } : counts} />{size && <span className={`size ${size[0] === '+' ? 'plus' : 'minus'}`}>{size}</span>}</span><FileBehaviorCount count={behaviorCount} anchor={`behavior-count:${path}`} open={!collapsed && pickedBehavior?.path === path} activate={() => focusFileBehavior(path)} /><ScreensButton r={r} path={path} collapsed={collapsed} />{hub.active() && <Viewed path={path} />}</>}
-    {preview && <FileViewSwitch path={path} {...preview} />}
-    <span className="gh-pair btn-group">
-      {(hub.active() && !away ? ['comment', 'ask'] as const : ['ask'] as const).map((x) => {
-        const name = t(x === 'ask' ? 'gh.askFile' : 'gh.commentFile')
-        return <button key={x} type="button" className="btn icon" aria-label={name} title={name} data-anchor={`${x}-file:${path}`} onClick={() => hub.compose(path, undefined, undefined, undefined, x === 'ask' ? x : undefined)} dangerouslySetInnerHTML={{ __html: selIcon(x) }} />
-      })}
+    {!away && <span className={`counts${picture ? ' picture' : ''}${size || picture === 'reading' ? ` sized${status === 'modified' ? ' both' : ''}` : ''}`}><Counts of={counts === 'form' || counts === 'moved' ? { plus: 0, minus: 0 } : counts} />{size && <span className={`size ${size[0] === '+' ? 'plus' : 'minus'}`}>{size}</span>}</span>}
+    <span className="file-head-meta">
+      {!away && <><ScreensButton r={r} path={path} collapsed={collapsed} />{hub.active() && <Viewed path={path} />}</>}
+      {preview && <FileViewSwitch path={path} {...preview} />}
     </span>
-    <button type="button" className="btn" aria-label={t('file.openAria', { path })} aria-keyshortcuts={ariaKey('openFile')} onClick={() => openInOrca(path)}>{t('file.open')}{keyOf('openFile') && <kbd>{keyOf('openFile')}</kbd>}</button>
-    {marks.map((x) => {
-      const title = markTitle(r, x)
-      return <button key={x.id} type="button" className={`selection-mark-dot in-file${selectionChanged(r, x) ? ' changed' : ''}`} title={title} aria-label={`${t('selectionMarks.count', { n: 1 })} · ${title}`} data-line={x.line}
-        onMouseDown={(e) => e.stopPropagation()} onClick={(e) => pressMark(review!.selectionExplanations?.find((y) => y.id === x.id) ?? x, e.currentTarget)}>{`L${x.line}`}</button>
-    })}
-    {diffNote && <Own el={diffNote} />}
+    <span className={away ? 'file-head-actions away' : 'file-head-actions'}>
+      {!away && (behaviorCount > 0 || (r.github?.headSha && reserveBehaviorCount(path))) && <span className="file-head-count" data-label={t('behavior.count', { n: 1 })}><FileBehaviorCount count={behaviorCount} anchor={`behavior-count:${path}`} open={!collapsed && pickedBehavior?.path === path} activate={() => focusFileBehavior(path)} fileHead /></span>}
+      <span className="gh-pair btn-group">
+        {(hub.active() && !away ? ['comment', 'ask'] as const : ['ask'] as const).map((x) => {
+          const name = t(x === 'ask' ? 'gh.askFile' : 'gh.commentFile')
+          return <button key={x} type="button" className="btn icon" aria-label={name} title={name} data-anchor={`${x}-file:${path}`} onClick={() => hub.compose(path, undefined, undefined, undefined, x === 'ask' ? x : undefined)} dangerouslySetInnerHTML={{ __html: selIcon(x) }} />
+        })}
+      </span>
+      <button type="button" className="btn" aria-label={t('file.openAria', { path })} aria-keyshortcuts={ariaKey('openFile')} onClick={() => openInOrca(path)}>{t('file.open')}{keyOf('openFile') && <kbd>{keyOf('openFile')}</kbd>}</button>
+    </span>
+    <span className="file-head-end">
+      {marks.map((x) => {
+        const title = markTitle(r, x)
+        return <button key={x.id} type="button" className={`selection-mark-dot in-file${selectionChanged(r, x) ? ' changed' : ''}`} title={title} aria-label={`${t('selectionMarks.count', { n: 1 })} · ${title}`} data-line={x.line}
+          onMouseDown={(e) => e.stopPropagation()} onClick={(e) => pressMark(review!.selectionExplanations?.find((y) => y.id === x.id) ?? x, e.currentTarget)}>{`L${x.line}`}</button>
+      })}
+      {diffNote && <Own el={diffNote} />}
+    </span>
   </Fragment>
 }
 

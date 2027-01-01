@@ -65,7 +65,7 @@ export function boards(sizes) {
         ${say(0, 72, 56)}
         ${frag('claim', { x: 72, y: 122, scale: 1.86, crop: [0, 0, 300, 69] })}
         ${say(1, 392, 494)}
-        ${frag('actions', { x: 392, y: 372, scale: 1.86, crop: [0, 0, 306, 51] })}
+        ${frag('actions', { x: 392, y: 372, scale: 1.86, crop: [0, 0, need('actions').width, 51] })}
         ${text('div', 876, 292, 24, [copy.link], 'support')}
         ${say(2, 772, 56)}
         ${frag('patch', { x: 772, y: 122, scale: 1.38, crop: [0, 0, 512, 92.7] })}
