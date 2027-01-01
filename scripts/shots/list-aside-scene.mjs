@@ -260,6 +260,32 @@ export async function scene({ ev, cdp, sleep, key, click, MOD, OUT, logs, mode }
   assert.deepEqual(await ev(`[${opacity}, document.querySelector('${says}').getAnimations().length, ${motions}.length]`), [1, 0, 0], 'reduced motion on the way: all at its end at once')
   await reduce(false)
   await settled()
+  // So does a scroll of the person, also where a press holds it still: just before the press, in a card or sideways. Only the page's own is not one.
+  await ev(`(() => { const wide = document.createElement('div'); wide.id = 'wide'; wide.style.cssText = 'width: 3000px; height: 1px'; document.querySelector('.diff').append(wide); document.querySelector('.card .card-body').style.maxHeight = '40px'; return true })()`)
+  await settled()
+  const wheel = "diff.dispatchEvent(new WheelEvent('wheel', { bubbles: true }))", press = `document.querySelector(${JSON.stringify(fold)}).dispatchEvent(new PointerEvent('pointerdown', { pointerId: 1, buttons: 1, bubbles: true }))`
+  const own = 'diff.scrollTop += 40; await frame()', later = 'await frame(); await frame()'
+  for (const [what, act] of [
+    ['the wheel, then a press', `${wheel}; diff.scrollTop += 40; ${press}`],
+    ["the wheel sideways after the page's own scroll, then a press", `${own}; ${wheel}; diff.scrollLeft += 20; ${press}`],
+    ['a press, then a scroll in a card', `${own}; ${later}; ${press}; held = ${motions}.length > 0; document.querySelector('.card .card-body').scrollTop += 20`],
+    ['a press, then a scroll sideways', `${own}; ${later}; ${press}; held = ${motions}.length > 0; diff.scrollLeft += 20`]
+  ]) {
+    const [out, held, moved, ...now] = await at(20, B, `await (async () => {
+      const diff = document.querySelector('.diff'), frame = () => new Promise(requestAnimationFrame), out = ${opacity}
+      let held = true, moved = false
+      addEventListener('scroll', () => { moved = true }, { capture: true, once: true })
+      ${act}
+      ${later}
+      return [out, held, moved, ${opacity}, ...${over}]
+    })()`)
+    assert.deepEqual([out, held, moved], [0, true, true], `${what}: on its way until then`)
+    assert.deepEqual(now, [1, 0, await ev(folded) ? 0 : wide, false, ''], `${what}: the list and the note are back at once`)
+    await ev(`document.querySelector(${JSON.stringify(fold)}).dispatchEvent(new PointerEvent('pointerup', { pointerId: 1, bubbles: true })); document.querySelector('.diff').scrollLeft = document.querySelector('.card .card-body').scrollTop = 0; true`)
+    await settled()
+  }
+  await ev("document.querySelector('#wide').remove(); document.querySelector('.card .card-body').style.maxHeight = ''; true")
+  await settled()
   // An answer opens beside its line while its card is out of sight.
   const height = await ev('innerHeight'), tall = async (px) => {
     await cdp('Emulation.setDeviceMetricsOverride', { width, height: px, deviceScaleFactor: 1, mobile: false })
