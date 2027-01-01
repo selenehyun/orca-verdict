@@ -4,6 +4,25 @@ import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writ
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
+import { docParts } from './docs-parts.mjs'
+import { Marked } from '../vendor/marked/marked.js'
+
+test('README table GIFs avoid fixed pixel widths', () => {
+  const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8')
+  for (const [table] of readme.matchAll(/<table\b[\s\S]*?<\/table>/gi)) {
+    for (const [gif] of table.matchAll(/<img\b[^>]*\.gif[^>]*>/gi)) {
+      assert.doesNotMatch(gif, /\bwidth\s*=\s*["']?\d+(?:px)?(?=["'\s>])/i)
+    }
+  }
+})
+
+test('the settings table keeps each default in the same cell as its choices', () => {
+  const settings = [{ title: 'Example', type: 'string', enum: ['first', 'second'], default: 'second' }]
+  const contributes = { settings, commands: [], keybindings: [] }
+  const parts = docParts({ engines: { orca: '*' }, contributes }, [])
+  const [table] = new Marked().lexer(parts['docs/features/settings.md'].settings)
+  assert.deepEqual(table.rows[0].map(({ text }) => text), ['Example', '`first`, `second` (default: `second`)'])
+})
 
 test('the former Korean Explain term is absent from shipped copy and documentation', () => {
   const oldTerm = ['여백', '점'].join(' ')
