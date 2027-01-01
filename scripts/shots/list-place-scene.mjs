@@ -90,9 +90,27 @@ export async function scene({ ev, cdp, sleep, key, click, logs, mode }) {
       } else await ev(`${pane}.scrollTop += ${by}; true`)
       await until(`${pane}.scrollTop === ${top + by}`)
       await settled()
+      const { edges } = await look()
       await toggle(false)
       after = await look()
-      assert.ok(Math.abs(card(after) - card(before) + by) <= 0.5, `a ${wheel ? 'wheel' : 'scroll by a script'} of ${by} px is kept, the list ${listOpen ? 'open' : 'closed'} at first: the card was at ${card(before)}, now ${card(after)}`)
+      // Less of it is kept only where the head of the file wraps again and would cover the line above.
+      const off = card(after) - card(before) + by
+      assert.ok(Math.abs(off) <= 0.5 || (off > 0 && off <= by && before.edges['card-first'] > edges['card-first']), `a ${wheel ? 'wheel' : 'scroll by a script'} of ${by} px is kept, the list ${listOpen ? 'open' : 'closed'} at first: the card was at ${card(before)}, now ${card(after)}`)
+    }
+    // A small scroll in either width, where the head of the file wraps in one of them: the card does not go behind it, and two more presses bring it back.
+    for (const [listOpen, by] of [[true, 15], [false, -6]]) {
+      if (await ev(open) !== listOpen) await toggle(false)
+      await behind(-12)
+      await toggle(false)
+      await ev(`${pane}.scrollTop += ${by}; true`)
+      await settled()
+      before = await look()
+      await toggle(false)
+      after = await look()
+      assert.ok(card(before) < before.edges['card-first'] || card(after) >= after.edges['card-first'] - 1, `after a scroll of ${by} px the card was whole at ${card(before)}, now at ${card(after)} behind the head that ends at ${after.edges['card-first']}`)
+      await toggle(false)
+      after = await look()
+      assert.ok(Math.abs(card(after) - card(before)) <= 1, `after a scroll of ${by} px and two presses the card was at ${card(before)}, now ${card(after)}`)
     }
     // Once the reading place was left by a row, scrolling partway back must not revive the list's old anchor.
     if (!await ev(open)) await toggle(false)
@@ -155,6 +173,27 @@ export async function scene({ ev, cdp, sleep, key, click, logs, mode }) {
   await toggle(false)
   assert.ok(await ev(shown), 'the finding pressed in the list is on screen once the list is closed')
   if (width > 520) {
+    // A small scroll while the list is closed can make the taller header cover the line on reopening.
+    if (!await ev(open)) await toggle(false)
+    await ev(`${pane}.scrollTop = 450; true`)
+    await settled()
+    const initial = await look()
+    const id = initial.read
+    await ev(`${pane}.scrollTop += ${initial.all[id] - initial.edges[id] - 3}; true`)
+    await settled()
+    const start = await look()
+    await toggle(false)
+    await ev(`${pane}.scrollTop += 8; true`)
+    await settled()
+    const closed = await look()
+    await toggle(false)
+    const reopened = await look()
+    // The same width may wrap on Linux and fit on a Mac.
+    if (start.edges[id] > closed.edges[id]) {
+      assert.equal(closed.read, id, 'the same line is still read after a small scroll')
+      assert.equal(reopened.read, id, 'the taller header must leave the held code line visible')
+    }
+    await toggle(false)
     // Changed lines: the deleted ones, or the room beside them, wrap in another way than the line after them, which is what is read.
     await ev(`(() => {
       const r = JSON.parse(window.__text), [file] = r.files, [f] = r.findings

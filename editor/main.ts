@@ -1444,11 +1444,11 @@ function topSpot(cards = false) {
   }
   return spot
 }
-/** What the last press of the list's button held, and where it was before that one; `from`: where the first press found it. `moved`: the shift if the hold still fits.
- *  `end`: where the head of its file ended then. */
-let listHeld: Spot & { no?: number; was: number; headWas: number; end: number; from: number; moved: () => number | undefined } | undefined
+/** What the last press of the list's button held, and where it was before that press: its place in that width. `hid`: how much of it the head of its file covered there.
+ *  `left`: where the press put it. `scrolled`: in all since it is held. `moved`: the scroll since the press, if the hold still fits. */
+let listHeld: Spot & { no?: number; was: number; headWas: number; hid: number; left: () => number; scrolled: number; moved: () => number | undefined } | undefined
 /** Keeps the top of the diff (or `place`, a line of a file) where it is on screen while a new width wraps the lines and cards again.
- *  `list`: for the list's button. In the other width another line can be the first one, so the next press holds the same one again, where it was at first.
+ *  `list`: for the list's button. In the other width another line can be the first one, so the next press holds the same one again, where it was in this one.
  *  A scroll of less than a row from where it began moves that place along. Reaching a row ends the hold. */
 export function holdDiff(place?: { s: Section; view: 'old' | 'new'; line: number; column?: number; no?: number; lineAfter?: () => number | undefined }, list = false) {
   if (!place && restore?.chosen) return // the redraw it was held for
@@ -1472,10 +1472,11 @@ export function holdDiff(place?: { s: Section; view: 'old' | 'new'; line: number
     const next = place?.lineAfter?.()
     return next && s.editor ? topOf(s, next) : no === undefined || !s.editor ? y() : topOf(s, nos().indexOf(no) + 1 || line)
   }
-  // A narrower file head can wrap and get taller: what is read goes down by what that would cover of it.
+  // A narrower file head can wrap and get taller: it covers no more of what is read than it does now, or did in that width.
   const headEnd = () => diffEl.getBoundingClientRect().top + s.head.offsetHeight
-  const end = again?.end ?? headEnd()
-  const covered = () => (list && line ? Math.max(0, headEnd() - Math.max(was, end)) : 0)
+  const now = again && moved !== undefined ? again.left() + moved : was
+  const hid = Math.max(0, headEnd() - now)
+  const covered = () => (list && line ? Math.max(0, headEnd() - Math.max(hid, again?.hid ?? 0) - was) : 0)
   let left = NaN
   restoreScroll({ diff: diffEl.scrollTop, list: listPlace(), at: Date.now(), chosen: !!place, anchor: () => {
     if (!s.section.isConnected || diffEl.hidden) return
@@ -1494,12 +1495,12 @@ export function holdDiff(place?: { s: Section; view: 'old' | 'new'; line: number
   } })
   const mine = restore
   if (list) {
-    const from = again?.from ?? was
-    listHeld = { s, line, under, y, no, was, headWas, end, from, moved: () => {
+    const scrolled = (again?.scrolled ?? 0) + (moved ?? 0)
+    listHeld = { s, line, under, y, no, was: now, headWas, hid, left: () => left, scrolled, moved: () => {
       if (!s.section.isConnected || (line && s.host.hidden)) return
       const by = restore === mine ? 0 : at() - left
       const shift = Math.abs(by) < 1 ? 0 : by // the scroll is rounded
-      if (Math.abs(was + shift - from) < lineHeight()) return shift
+      if (Math.abs(scrolled + shift) < lineHeight()) return shift
     } }
   }
 }

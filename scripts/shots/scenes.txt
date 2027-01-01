@@ -722,8 +722,8 @@
 12 THEME=dark W=1200 node scripts/shots/real.mjs normal sample unified list-aside
 4 THEME=dark W=320 node scripts/shots/real.mjs normal sample unified list-aside
 23 PERSIST=1 WRAP=on W=320 node scripts/shots/real.mjs off sample unified list-place
-51 PERSIST=1 WRAP=on W=700 node scripts/shots/real.mjs off sample unified list-place
-51 PERSIST=1 WRAP=on W=1200 node scripts/shots/real.mjs off sample split list-place
+62 PERSIST=1 WRAP=on W=700 node scripts/shots/real.mjs off sample unified list-place
+62 PERSIST=1 WRAP=on W=1200 node scripts/shots/real.mjs off sample split list-place
 6 PERSIST=marks node scripts/shots/real.mjs off sample unified list-reorder
 6 PERSIST=marks node scripts/shots/real.mjs off sample unified list-reorder steps
 6 PERSIST=marks node scripts/shots/real.mjs off sample unified list-reorder long
