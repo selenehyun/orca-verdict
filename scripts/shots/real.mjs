@@ -1526,7 +1526,7 @@ if (process.argv[5] === 'large-open') {
   ws.close(); chrome.kill(); process.exit(0)
 }
 if (process.argv[5] === 'explanation-saves') {
-  await (await import('./explanation-saves-scene.mjs')).scene({ ev, cdp, key, drag, sleep, logs })
+  await (await import('./explanation-saves-scene.mjs')).scene({ ev, sleep, logs })
   ws.close(); chrome.kill(); process.exit(0)
 }
 if (process.argv[5] === 'reading-place') {

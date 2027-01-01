@@ -601,7 +601,7 @@ export const docApi = await start(markDiskChanged)
 await firstKeys
 
 /** `own`: what the person just made theirs in it (newMarks); none for an undo, which can put back what came with the branch. */
-export function setReview(next: Review, own: string[] = []) {
+export function setReview(next: Review, own: string[] = [], redraw = render) {
   const was = review
   if (own.length) void sent('review.own', { marks: own }).then(() => came && askCame()).catch((e: unknown) => console.warn('not remembered as decided here', e))
   review = next
@@ -609,7 +609,7 @@ export function setReview(next: Review, own: string[] = []) {
   reviewMoved?.()
   if (was) followReview(was, next)
   docApi.change({ ok: true, review: next })
-  render()
+  redraw()
 }
 
 export function openSelectionAnswer(entry: SelectionExplanation) {
@@ -625,7 +625,8 @@ export function openSelectionAnswer(entry: SelectionExplanation) {
   }
 }
 
-function saveExplanation(entry: SelectionExplanation, source: Review) {
+let pieceTimer = 0
+function saveExplanation(entry: SelectionExplanation, source: Review, streamed = false) {
   if (!review || !sameReview(source, review) || docApi.readOnly) return false
   const entries = review.selectionExplanations ?? []
   const previous = entries.find((x) => selectionMarkKey(x) === selectionMarkKey(entry))
@@ -635,7 +636,10 @@ function saveExplanation(entry: SelectionExplanation, source: Review) {
     flash(t('error.tooBig'), 4000)
     return false
   }
-  setReview(next)
+  // Orca can take the frame away without an event, so each piece goes to the document. Only the first draws the review, for its dot, whose words
+  // follow once no more pieces come, however the answer ended.
+  clearTimeout(pieceTimer)
+  setReview(next, [], streamed && previous ? () => void (pieceTimer = window.setTimeout(() => sections.get(entry.path)?.host.hidden || redrawFile(entry.path), 500)) : render)
   return true
 }
 /** Whether the document is read-only, and says so: Orca would drop a change to it without a word. */
