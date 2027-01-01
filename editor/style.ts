@@ -1007,7 +1007,7 @@ html.dark .workspace-toast { background: color-mix(in srgb, var(--orca-foregroun
 .bar:has(.msg-line.passing:not(:empty)) { height: auto; min-height: 48px; }
 .bar .msg-line.passing:not(:empty) { flex: 1; line-height: normal; white-space: normal; overflow-wrap: anywhere; }
 .bar .msg-line.passing:not(:empty) + .spacer { display: none; }
-body:has(.gh :is(textarea, input):focus) .bar .msg-line.next { visibility: hidden; } /* ⌘↵ sends that text */
+.gh-field-focused .bar .msg-line.next { visibility: hidden; } /* ⌘↵ sends that text */
 .bar .spacer { flex: 1; }
 .bar .starting { min-width: 11px; font-size: var(--ctl-font); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bar .starting .spin { margin-right: 6px; }
