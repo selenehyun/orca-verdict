@@ -351,6 +351,7 @@
 7 GH=remote node scripts/shots/real.mjs off sandbox-pr1 unified gh press-covered
 24 GH=remote LOCAL=conversation node scripts/shots/real.mjs off thread-scroll unified gh unsent-line
 50 GH=remote LOCAL=conversation PERSIST=1 node scripts/shots/real.mjs off thread-scroll unified gh unsent-line return
+35 GH=remote LOCAL=conversation node scripts/shots/real.mjs off thread-scroll unified gh unsent-line layout
 30 GH=remote node scripts/shots/real.mjs quiet sandbox-pr1 unified gh saved-at-once
 10 GH=remote LOCAL=merge node scripts/shots/real.mjs quiet sandbox-pr1-finding unified gh dialog-cursor
 25 GH=remote LOCAL=merge node scripts/shots/real.mjs quiet sandbox-pr1 unified gh merge

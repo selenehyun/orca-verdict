@@ -456,7 +456,7 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string, fi
           else undrawn.delete(file.path)
         }
         if (!undrawn.has(file.path)) drawFile(s, file, r, fixed, news, returning, room, markDraws)
-      }
+      } else undrawn.delete(file.path) // folded, or shown as a preview
     }
   })
   drawTogether(() => {
@@ -594,7 +594,7 @@ function redrawOne(path: string) {
 }
 /** Draws the undrawn file that starts nearest to the top of the screen, of those `among` takes. */
 function drawNext(among: (box: DOMRect, screen: DOMRect, s: Section) => boolean): boolean {
-  if (!review || diffEl.hidden) return false
+  if (!review || !diffEl.offsetWidth) return false // nor while Orca hides the tab: no layout fits no width, and showing it goes on (main.ts diffResize)
   const screen = diffEl.getBoundingClientRect()
   const next = [...undrawn].map((path) => ({ path, s: sections.get(path)! })).map((x) => ({ ...x, box: x.s.track.getBoundingClientRect() })).filter(({ box, s }) => among(box, screen, s))
     .sort((a, b) => Math.abs(a.box.top - screen.top) - Math.abs(b.box.top - screen.top))[0]
@@ -627,6 +627,8 @@ export function drawAround(path: string) {
   }));
   refreshBehaviorWidgets()
 }
+/** The files without an editor yet. One that only waits for its other layout has its boxes. */
+export const unmade = () => new Set([...undrawn].filter((path) => !sections.get(path)?.editor))
 let restTimer = 0
 /** The files not on screen, one a task from the next one on, so that the screen shows first and stays free; `now`: all without an
  *  editor, for a press that may go to any. The others wait on, for drawAround too. Under a walkthrough none is drawn: leaving it draws them all. */

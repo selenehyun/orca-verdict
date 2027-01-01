@@ -201,6 +201,35 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, what }) {
       await shot(name.toLowerCase())
     }
 
+    // Orca hides the tab right after the press (display:none, 0 wide), or only the diff has no width: the others wait, and it shows again as it was left.
+    for (const tab of [true, false]) {
+      const [before, hidden, back, after] = await ev(`(async () => {
+        const el = ${tab ? 'document.documentElement' : "document.querySelector('.diff')"}, wait = (ms) => new Promise((done) => setTimeout(done, ms))
+        __press('s'); await __frame()
+        const before = __layout(true)[0]
+        el.style.display = 'none'
+        const width = Object.getOwnPropertyDescriptor(window, 'innerWidth')
+        if (${tab}) Object.defineProperty(window, 'innerWidth', { configurable: true, value: 0 })
+        await wait(500)
+        const hidden = __layout(true)[0]
+        el.style.display = ''
+        if (${tab}) Object.defineProperty(window, 'innerWidth', width)
+        await __frame()
+        const back = __layout(true)
+        __watch(true)
+        await wait(100)
+        return [before, hidden, back[1], __layout(true)[0]]
+      })()`)
+      const name = tab ? 'a hidden tab' : 'a diff without width'
+      assert.equal(hidden, before, `${name}: nothing is drawn`)
+      assert.equal(back, 0, `${name}: its first frame is in the new layout`)
+      assert.ok(after < 24, `${name}: the others come after it`)
+      await all(true)
+      assert.equal(await ev('__wrong'), 0, `${name}: no file on screen in the other layout`)
+      await ev("__press('s'); true")
+      await all(false)
+    }
+
     // Right after the press the person goes on: to the files below, to a finding, to the next file.
     const diff = "document.querySelector('.diff')"
     await ev(`(async () => { __press('s'); await __frame(); __watch(true) })()`)
@@ -215,7 +244,11 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, what }) {
     for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: 'End', code: 'End', windowsVirtualKeyCode: 35 }) // with its number, or nothing scrolls
     await all(false)
     assert.ok(await ev(`${diff}.scrollHeight - ${diff}.clientHeight - ${diff}.scrollTop`) <= 1, 'End goes to the end')
-    await ev(`${diff}.scrollTop = 0; __press('s'); true`)
+    // In the code End moves the caret: the next scroll is not sent to the end.
+    await ev(`(async () => { ${diff}.scrollTop = 0; await new Promise((done) => setTimeout(done, 300)); __press('s'); ${diff}.querySelector('.editor.modified :is(textarea.inputarea, .native-edit-context)').dispatchEvent(new KeyboardEvent('keydown', { key: 'End', code: 'End', bubbles: true })); ${diff}.scrollTop = 200 })()`)
+    await sleep(300)
+    assert.ok(await ev(`${diff}.scrollTop`) < 1000, 'End in the code does not move the page')
+    await ev(`${diff}.scrollTop = 0; true`)
     await all(true)
     for (const [what, go, place] of [
       ['a finding', "__press('j')", "Math.round(document.querySelector('.card').getBoundingClientRect().top)"],

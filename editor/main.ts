@@ -29,7 +29,7 @@ import { onFrame, onFull, PIECE, bindSettles, frameRequest, ofTab, pendingAction
 import { lookAgain } from './make-screens'
 import { endsIn, labelId as moveLabelId, showMoves } from './moved'
 import { css, featureGuideCss, reviewOrderCss } from './style'
-import { type Action as KeyAction, actionOf, coded, codeOf, isKeySetting, type Key, locale, setKeys, setLocale, t, text as textOf } from '../src/i18n'
+import { type Action as KeyAction, actionOf, coded, codeOf, isKeySetting, type Key, locale, mac, setKeys, setLocale, t, text as textOf } from '../src/i18n'
 import { acceptDiskUpdate, adoptKept, diskTags, draftSlot, readDrafts, giveBack, held, merged as mergedWith, mergedHere, mergesFor, recallSubmission, revertToDisk, sameAsShown, start, submitting, withSubmission } from './sync'
 import { fillHunks, mergeReview, nameOf, type Named, sameFinding, sameReview, spotOf, type Tags } from '../src/merge'
 import { dropObsoleteEntries } from './conversation'
@@ -41,7 +41,7 @@ import { clearBehaviorRows, lineHeight, refreshBehaviorWidgets, updateBehaviorPo
 import { type FormKind, KINDS } from '../src/form-spans'
 import { foldAgain, hiddenLines, hiddenMoves, openForm, shownFile, standIns } from './forms'
 import { addLive, askLive, cachedFileText, fixPending, focusCurrent, costKey, keepRemovedAgentQuestions, hasStop, layoutWalk, leaveReview, leaveWalk, delta, pendingAgentRequests, questionOf, dropFailedChecks, gh, listenExplain, live, type Live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, stopKey, stopNow, trailFile, walk, openAnswerWalk, readCitation, walkAtShownStop, walkFinding, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
-import { drawAround, drawRest, drawSeen, redrawFile, scrollForOpened, undrawn } from './diff'
+import { drawAround, drawRest, drawSeen, redrawFile, scrollForOpened, undrawn, unmade } from './diff'
 import { gapsOf } from '../src/gaps'
 import { ofEdge, showGaps } from './gaps'
 import { fileViews, previewReview, showFileCode } from './preview'
@@ -1393,7 +1393,9 @@ export function toggleFileSplit(path = currentLine?.file ?? current()?.file) {
 }
 /** New and deleted files have one side only: always one full-width editor, whatever Unified/Split says. */
 // Use the outer width so a scrollbar appearing in split view cannot flip the layout back.
-export const splitRoom = () => diffEl.offsetWidth >= 720
+// Hidden it has no width: what fits is what did.
+let roomy = false
+export const splitRoom = () => (diffEl.offsetWidth ? (roomy = diffEl.offsetWidth >= 720) : roomy)
 /** What the person chose, whether or not the file has two sides. */
 export const prefersSplit = (path: string) => splitIn(viewState(), path)
 export const isSplit = (path: string) => prefersSplit(path) && !oneSided(path)
@@ -2015,7 +2017,7 @@ function readFrom() {
  *  over all that changed above it since. */
 function drawLine(from?: ReturnType<typeof readFrom>) {
   const { top, at } = from ?? { top: edgeNow(), at: diffEl.scrollTop }
-  drawAway(undrawn)
+  drawAway(unmade())
   const moved = edgeNow() - top
   // From `at`: a diff that got taller has already cut the scroll at its end, and the browser may have made up for a part.
   // Not while a restore still puts the code back itself.
@@ -2041,13 +2043,13 @@ export function keepRead(change: () => void) {
     drawLine(from)()
   })
 }
-/** The last file drawn after a return is in (diff.ts). */
+/** The last file drawn after a return is in (diff.ts), or a file gone to has its box. */
 export function allDrawn() {
-  if (diffEl.hidden || undrawn.size || !awayDue() || waitsForText(allDrawn)) return
+  if (diffEl.hidden || unmade().size || !awayDue() || waitsForText(allDrawn)) return
   keepReadingScroll(() => drawLine()())
 }
 let mapArrival: (() => void) | undefined
-/** End was pressed while files wait in the other layout: those on the way move the end. Any other input ends it. */
+/** The diff is on its way to its end (End) while files wait in the other layout: those on the way move the end. Any other input ends it. */
 let toEnd = false
 diffEl.addEventListener('scrollend', () => {
   if (diffEl.scrollTop !== jumpedFrom) jumpedAt = -Infinity // where the jump began, it is the end of the scroll before it
@@ -2066,8 +2068,12 @@ function scrollsDiff(e: WheelEvent | PointerEvent | KeyboardEvent) {
 export let endedHold = false
 for (const type of ['wheel', 'pointerdown', 'keydown'] as const) addEventListener(type, (e) => {
   const scroll = scrollsDiff(e)
-  toEnd = scroll && undrawn.size > 0 && e instanceof KeyboardEvent && (e.key === 'End' || (e.metaKey && e.key === 'ArrowDown'))
-  if (toEnd) drawAround(filesShown(review!).at(-1)!.path)
+  // In the code these keys move Monaco's caret.
+  toEnd = scroll && undrawn.size > 0 && e instanceof KeyboardEvent && (e.key === 'End' || (mac() && e.metaKey && e.key === 'ArrowDown')) && !(e.target as Element).closest('.monaco-editor')
+  if (toEnd) {
+    drawAround(filesShown(review!).at(-1)!.path)
+    toEnd = diffEl.scrollTop + diffEl.clientHeight < diffEl.scrollHeight - 1 // there already, no scroll ends
+  }
   endedHold = !!restore?.anchor && (!restore.waiting || scroll)
   if (endedHold && e.type === 'keydown') putBack() // lines may have come in since the last frame
   if (e.isTrusted && e.type === 'pointerdown' && diffEl.contains(e.target as Node)) leaveReadingPlace()
@@ -2359,6 +2365,8 @@ export const hub = mountGithub({
       expanded.add(p)
     }
     render()
+    // Gone to: its box is there now, also while the file waits for its other layout.
+    if (go === true && undrawn.size) (paths.forEach(drawAround), allDrawn())
   },
   hasSection,
   keepReadingScroll,
@@ -3559,6 +3567,7 @@ const diffResize = new ResizeObserver(() => {
     if (review && (listState().collapsed !== document.body.classList.contains('list-collapsed') ||
       [...sections].some(([path, s]) => s.editor && !s.host.hidden && (s.split || !!s.narrow) !== (roomy && prefersSplit(path))))) render()
     for (const [path, s] of sections) if (!undrawn.has(path)) fitHeight(s) // the others get it as they are drawn
+    if (undrawn.size && !diffEl.style.opacity) (drawSeen(putBack), drawRest()) // they stop while there is no width
     if (!walkEl.hidden) layoutWalk()
     if (wasHidden) {
       if (!restore) putBack(shownAt)
