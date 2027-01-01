@@ -16,6 +16,7 @@
 - Fixed the first finding in Unified jumping briefly as deleted lines appear when a review opens.
 - Fixed other changes losing their red and green marks or deleted lines briefly when you open or fold formatting changes.
 - Fixed clicks on saved explanations in the gutter sometimes missing while GitHub comments refresh.
+- Fixed a scrollbar on just one side of a Split diff covering the last line of a file and making the code stay still when you first scroll back up.
 - **Orca keeps your approval from 0.19.0.** This release asks for no new access. If you come from 0.18.x, Orca 1.4.285 or newer also keeps your approval. Earlier supported Orca versions ask again because the **Automatic PR review opening** setting was reworded in 0.19.0. If you come from 0.17.0 or older, Orca asks for approval for the two settings added in 0.18.0.
 
 ## 0.19.0
