@@ -1,5 +1,6 @@
 #!/bin/sh
 # Run with Node 24, macOS Swift and ImageMagick. Chrome goes through the shots harness.
+# ORCA_GEIST_FONT can point to Orca's Geist-Variable.woff2 for the sidebar close-up.
 set -eu
 out=$(cd "${1:?Usage: sh scripts/shots/film/intro.sh <output directory>}" && pwd)
 cd "$(dirname "$0")/../../.."

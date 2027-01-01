@@ -3,8 +3,9 @@ const escape = (str) => String(str).replaceAll('&', '&amp;').replaceAll('<', '&l
 const icon = {
   refresh: 'M20 7v5h-5M4 17v-5h5M4 12a8 8 0 0 1 14-5l2 5M20 12a8 8 0 0 1-14 5l-2-5',
   close: 'M6 6l12 12M18 6 6 18',
-  filter: 'M3 6h18M6 12h12M10 18h4',
-  expand: 'm7 9 5-5 5 5m-10 6 5 5 5-5',
+  filter: 'M3 4h18l-7 8v7l-4 2v-9z',
+  chevron: 'm5 9 7 7 7-7',
+  expand: 'm7 10 5 5 5-5',
   check: 'm5 12 4 4L19 6'
 }
 const glyph = (name) => icon[name] ? `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="${icon[name]}"/></svg>` : ''
@@ -23,7 +24,7 @@ export function sidebarHtml(node) {
     case 'Input': return `<input aria-label="${escape(props.label)}" placeholder="${escape(props.placeholder)}">`
     case 'Text':
     case 'Badge': return render('span')
-    case 'Collapsible': return render('span', '⌄ ' + escape(props.title))
+    case 'Collapsible': return render('span', escape(props.title) + glyph('chevron'))
     case 'RelativeTime': return render('span', 'now')
     case 'Image': return `<img src="/${escape(props.src.replace(/^\//, ''))}" width="${props.alt === 'Open' ? 16 : 12}" alt="${escape(props.alt ?? '')}">`
     default: return render('div')
@@ -31,27 +32,51 @@ export function sidebarHtml(node) {
 }
 
 export const sidebarCss = `
-#film-plate { position: absolute; inset: 0; z-index: 29; display: flex; align-items: center; background: #141417; }
-#film-plate img { display: block; width: 100%; height: auto; }
-#film-sidebar { position: absolute; inset: 0 0 0 auto; width: 310px; padding: 15px 14px; z-index: 30; overflow: hidden; background: #18181b; border-left: 1px solid #39393f; font: 13px 'Verdict Sans', sans-serif; }
+@font-face { font-family: 'Film Geist'; src: url('/film-geist.woff2') format('woff2'); font-weight: 100 900; }
+html.film-opening, html.film-opening body { margin: 0; height: 100%; background: #15171b; }
+#film-empty { position: absolute; inset: 0 310px 0 0; background: #17191d; }
+#film-empty header { box-sizing: border-box; height: 37px; padding: 9px 13px; border-bottom: 1px solid #23262b; background: #141619; color: #aab0bc; font: 13px 'Film Geist', system-ui, sans-serif; }
+#film-sidebar { position: absolute; inset: 0 0 0 auto; box-sizing: border-box; width: 310px; padding: 12px 23px 12px 12px; box-shadow: -1px 0 #292d34; overflow: hidden; background: #141619; color: #e8ebf2; font: 14px/20px 'Film Geist', system-ui, sans-serif; }
+#film-sidebar * { box-sizing: border-box; }
 #film-sidebar button { font: inherit; color: inherit; cursor: pointer; }
-#film-sidebar h2 { margin: 0; font-size: 16px; }
-#film-sidebar input { width: 100%; padding: 6px 8px; border: 1px solid #404047; border-radius: 6px; background: #161619; color: inherit; }
-#film-sidebar :is(.Row, .Box.row) { display: flex; gap: 6px; }
+#film-sidebar h2 { margin: 0; font-size: 14px; font-weight: 600; }
+#film-sidebar input { display: block; width: 100%; height: 36px; padding: 0 12px; border: 1px solid #20232a; border-radius: 9px; background: #17191e; color: inherit; font: inherit; letter-spacing: .16px; }
+#film-sidebar input::placeholder { color: #aab0bd; opacity: 1; }
+#film-sidebar :is(.Row, .Box.row) { display: flex; gap: 4px; }
 #film-sidebar .between { justify-content: space-between; }
 #film-sidebar .end { justify-content: flex-end; }
 #film-sidebar .grow { flex: 1; }
 #film-sidebar .center { align-items: center; }
 #film-sidebar .wrap { flex-wrap: wrap; }
-#film-sidebar > .Box { display: grid; gap: 10px; }
-#film-sidebar .ListItem { display: block; width: 100%; padding: 8px; text-align: left; background: transparent; border: 0; border-radius: 5px; }
-#film-sidebar .ListItem:is(:hover, .current) { background: #2a3350; }
-#film-sidebar .ListItem .Row { gap: 5px; }
-#film-sidebar button:is(.Button, .IconButton) { display: inline-flex; align-items: center; gap: 4px; padding: 4px 6px; border: 1px solid #404047; border-radius: 5px; background: transparent; font-size: 11px; }
-#film-sidebar button.solid { background: #262f44; border-color: #3a5a84; }
-#film-sidebar button.ghost { border-color: transparent; }
-#film-sidebar .muted { color: #9b9bb0; }
-#film-sidebar .xs { font-size: 11px; }
-#film-sidebar .semibold { font-weight: 600; }
-#film-sidebar .Badge { background: #2b2b30; padding: 1px 5px; border-radius: 5px; }
+#film-sidebar > .Box { display: grid; gap: 8px; }
+#film-sidebar > .Box > .Row:first-child { height: 32px; }
+#film-sidebar > .Box > .Row:nth-child(3) { position: relative; height: 108px; }
+#film-sidebar > .Box > .Row:nth-child(3) > * { position: absolute; }
+#film-sidebar > .Box > .Row:nth-child(3) > :nth-child(1) { left: 0; top: 0; }
+#film-sidebar > .Box > .Row:nth-child(3) > :nth-child(2) { left: 146px; top: 0; }
+#film-sidebar > .Box > .Row:nth-child(3) > :nth-child(3) { left: 0; top: 28px; }
+#film-sidebar > .Box > .Row:nth-child(3) > :nth-child(4) { left: 0; top: 56px; }
+#film-sidebar > .Box > .Row:nth-child(3) > :nth-child(5) { left: 157px; top: 56px; }
+#film-sidebar > .Box > .Row:nth-child(3) > :nth-child(6) { right: 0; top: 84px; }
+#film-sidebar :is(.Button,.IconButton) { display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 24px; padding: 0 7px; border: 1px solid #20232a; border-radius: 8px; background: #17191e; font-size: 12px; font-weight: 500; white-space: nowrap; }
+#film-sidebar .solid { padding-inline: 6px; color: #15171b; background: #e8ebf2; border-color: #e8ebf2; }
+#film-sidebar .ghost { border-color: transparent; background: transparent; }
+#film-sidebar .IconButton { width: 24px; padding: 0; }
+#film-sidebar .IconButton.outline { width: 32px; height: 32px; }
+#film-sidebar .IconButton.outline svg { width: 16px; height: 16px; }
+#film-sidebar .muted { color: #aab0bd; }
+#film-sidebar .xs:is(.Text) { font-size: 12px; line-height: 16px; }
+#film-sidebar .semibold { font-weight: 550; letter-spacing: .16px; }
+#film-sidebar .Badge { display: grid; place-items: center; align-self: center; min-width: 26px; height: 22px; background: #242830; border-radius: 11px; font-size: 12px; }
+#film-sidebar .Collapsible { display: flex; align-items: center; gap: 10px; }
+#film-sidebar .Stack.sm > .Row:first-child { height: 36px; align-items: center; }
+#film-sidebar .Stack.sm > .Row:first-child > .Row { gap: 8px; }
+#film-sidebar .List { margin-top: 8px; }
+#film-sidebar .ListItem { display: block; width: 100%; min-height: 68px; padding: 6px 8px; text-align: left; background: transparent; border: 0; border-radius: 8px; }
+#film-sidebar .ListItem:first-child { min-height: 72px; }
+#film-sidebar .ListItem.current { background: #272b35; }
+#film-sidebar .ListItem .Stack { display: grid; gap: 4px; }
+#film-sidebar .ListItem .Row.between { align-items: end; justify-content: space-between; min-height: 12px; }
+#film-sidebar .ListItem img { display: block; height: auto; }
+#film-sidebar .ListItem .Row.between img { transform: translateY(-2px); }
 `

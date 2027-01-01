@@ -42,12 +42,16 @@ const btn = (text, selector = 'button') => `[...document.querySelectorAll(${JSON
 const part = (path) => `section.file[aria-label="${path}"]`
 const anchor = (name) => el(`[data-anchor="${name}"]`)
 const titleAt = [[0, 'Open a pull request'], [4.5, 'Read the diff'], [10, 'See the type'], [14, 'Line history'], [19, 'Start a review'], [25, 'Before and after'], [30, 'Ask about the code'], [35.5, 'Submit the review']]
-const marks = [], pointer = [{ time: 0, duration: 0, at: [312, 285] }]
+const marks = [], pointer = [{ time: 0, duration: 0, at: [365, 290] }]
 for (const name of ['open-dark', 'passed-dark', 'running-dark']) {
   const asset = `editor/pr-row/${name}.png`
   virtual.set('/' + asset, readFileSync(join(root, asset)))
 }
-const stills = [2.15, 8.8, 12.5, 17.8, 23.4, 28.5, 34.9, 39.3]
+if (process.env.ORCA_GEIST_FONT) virtual.set('/film-geist.woff2', readFileSync(process.env.ORCA_GEIST_FONT))
+const opening = (tree) => `<!doctype html><html class="film-opening"><meta charset="utf-8"><style>${sidebarCss}</style>
+  <div id="film-empty"><header>shop</header></div><aside id="film-sidebar">${sidebarHtml(tree)}</aside></html>`
+virtual.set('/film-opening.html', opening(sidebar.tree))
+const stills = [0, 8.8, 12.5, 17.8, 23.4, 28.5, 34.9, 39.3]
 
 try {
   const pictures = await orderImages(browser, 'dark', 2)
@@ -137,28 +141,32 @@ try {
     }
   }
   try {
+    await p.go('/film-opening.html')
+    await p.until(`document.readyState === 'complete' && [...document.querySelectorAll('#film-sidebar img')].every(i => i.naturalWidth)`, 'PR sidebar')
+    await p.ev(`document.fonts.ready.then(() => true)`)
+    await snap(0, 'PR list beside the empty editor')
+    if (process.env.FILM_SIDEBAR_CHECK) {
+      const clip = { x: W - 310, y: 0, width: 310, height: 476, scale: 1 }
+      const { data } = await p.cdp('Page.captureScreenshot', { clip })
+      writeFileSync(process.env.FILM_SIDEBAR_CHECK, Buffer.from(data, 'base64'))
+    }
+    const row = `#film-sidebar [data-pr="${sidebar.row}"]`
+    // The row press uses the selected tree checked by the real panel's mock host.
+    await p.ev(`document.querySelector(${JSON.stringify(row)}).addEventListener('click', () => {
+      document.querySelector('#film-sidebar').innerHTML = ${JSON.stringify(sidebarHtml(sidebar.active))}
+    }); true`)
+    await click(1.67, el(row), .68)
+    await t.until(el(row + '.current'))
+    await snap(1.76, 'Selected pull request')
+
     await p.go(`/scripts/shots/index.html?file=${file}&gh=remote&rec=intro.rec.json&home=1&level=off&mode=unified&theme=dark&locale=en&color=purple&director=off`)
     await t.until(anchor('btn.ghSubmit'))
     await fonts(p)
     await t.press(anchor('tab.files'))
     await t.until(el('.moved-go'))
     await t.press(anchor('header.list'))
-    await snap(0, 'First look at the code')
-    virtual.set('/film-opening.png', readFileSync(join(work, marks[0].image)))
-    await p.ev(`document.head.append(Object.assign(document.createElement('style'), { textContent: ${JSON.stringify(sidebarCss)} }));
-      document.body.append(Object.assign(document.createElement('div'), { id: 'film-plate', innerHTML: '<img src="/film-opening.png" alt="">' }),
-        Object.assign(document.createElement('aside'), { id: 'film-sidebar', innerHTML: ${JSON.stringify(sidebarHtml(sidebar.tree))} })); true`)
-    await p.until(`[...document.querySelectorAll('#film-sidebar img, #film-plate img')].every(i => i.complete && i.naturalWidth)`, 'PR icons')
-    const panelAt = (q) => `document.querySelector('#film-sidebar').style.transform = 'translateX(${(1 - q) * 310}px)';
-      document.querySelector('#film-plate img').style.width = '${W - q * 310}px'; true`
-    await motion(.85, .4, panelAt)
-    await snap(1.3, 'Pull requests sidebar')
-    await click(2.27, el(`#film-sidebar [data-pr="${sidebar.row}"]`))
-    await p.ev(`document.querySelector('#film-sidebar').innerHTML = ${JSON.stringify(sidebarHtml(sidebar.active))}`)
-    await snap(2.37, 'Selected pull request')
-    await motion(2.45, .45, q => panelAt(1 - q))
-    await p.ev(`document.querySelector('#film-sidebar').remove(); document.querySelector('#film-plate').remove()`)
-    await snap(2.95, 'Room for the diff')
+    await snap(2.13, 'The review opens')
+    await move(2.83, [278, 255], .55)
     const moved = el(part('src/total.ts') + ' .moved-go')
     const scrollWas = await p.ev(`document.querySelector('.diff').scrollTop`)
     await click(7.5, moved)
@@ -207,10 +215,22 @@ try {
     await click(26.05, el('[data-anchor^="screens:"]'))
     await t.until(`document.querySelectorAll('.screens .screens-shot img').length >= 2 && document.querySelector('.screens').innerText.includes('changed area')`)
     await visible(part('src/ui/OrderSummary.tsx') + ' .screens', 150)
-    await snap(26.25, 'Before and after')
+    const comparison = part('src/ui/OrderSummary.tsx') + ' .screens'
+    const highlights = ['base', 'head'].map(side => el(`${comparison} [data-anchor^="screens.highlight.${side}:"]`))
+    for (const button of highlights) await t.press(button)
+    const emphasis = (base, head) => `[${highlights.join(', ')}].map(b => b?.getAttribute('aria-checked')).join() === '${base},${head}'`
+    await t.until(emphasis(false, false))
+    await move(26.69, [369, 241], .42)
+    await snap(26.25, 'Before and after without highlight')
+    await click(27.75, highlights[0], .43)
+    await t.until(emphasis(true, false))
+    await snap(27.80, 'Highlight before')
+    await click(28.33, highlights[1], .52)
+    await t.until(emphasis(true, true))
+    await snap(28.39, 'Highlight both pictures')
 
-    await visible(part('src/subtotal.ts'), 116, [29.4, .56])
-    await snap(30, 'Read the selected code')
+    await visible(part('src/subtotal.ts'), 116, [30, .4])
+    await snap(30.43, 'Read the selected code')
     await selection(30.65, 'const sold = items.filter((item) => item.qty > 0)', 'qty')
     await snap(31.13, 'Selected code')
     await click(31.65, el('.gh-sel [aria-keyshortcuts="?"]'))
@@ -233,9 +253,12 @@ try {
     await snap(36.4, 'Submit dialog')
     await click(38.04, el('.gh-submit button.primary'))
     await t.until(`!document.querySelector('.gh-submit') && window.__gh.writes.some(m => m.op === 'submit') && window.__gh.threads().some(t => t.comments.some(c => c.state === 'SUBMITTED'))`)
-    await visible(part('src/price.ts') + ' .gh-thread', 160)
+    await visible(part('src/price.ts') + ' .gh-thread', 227)
     await t.until(`document.querySelector('section[aria-label="src/price.ts"] .gh-thread')?.innerText.includes('Can we test a cart outside the EU?')`)
     await snap(38.27, 'Published comment')
+    const rest = [24, 376]
+    if (await p.ev(`!!document.elementFromPoint(${rest.join(', ')})?.closest('button, a, input, textarea, [role="button"]')`)) throw new Error('The final pointer would rest on a control')
+    await move(39.0, rest, .72)
     const errors = p.errors.filter(e => !e.startsWith('Canceled'))
     if (errors.length) throw new Error(errors.join('\n'))
     console.log(await browser.version())
