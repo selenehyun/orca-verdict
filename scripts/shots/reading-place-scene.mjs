@@ -210,6 +210,13 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, what }) {
     }
     await all(true)
     assert.equal(await ev('__wrong'), 0, 'a scroll meets no file in the other layout')
+    // The files are higher in Unified: End goes to the end they have there.
+    await ev(`${diff}.tabIndex = -1; ${diff}.focus({ preventScroll: true }); __press('s'); true`)
+    for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: 'End', code: 'End', windowsVirtualKeyCode: 35 }) // with its number, or nothing scrolls
+    await all(false)
+    assert.ok(await ev(`${diff}.scrollHeight - ${diff}.clientHeight - ${diff}.scrollTop`) <= 1, 'End goes to the end')
+    await ev(`${diff}.scrollTop = 0; __press('s'); true`)
+    await all(true)
     for (const [what, go, place] of [
       ['a finding', "__press('j')", "Math.round(document.querySelector('.card').getBoundingClientRect().top)"],
       ['a file', "document.querySelector('.frow[data-anchor=\"file.src/part15.ts\"] .fname').click()", "Math.round(document.querySelector('.file[aria-label=\"src/part15.ts\"]').getBoundingClientRect().top)"]

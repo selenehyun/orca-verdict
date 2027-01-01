@@ -2047,9 +2047,12 @@ export function allDrawn() {
   keepReadingScroll(() => drawLine()())
 }
 let mapArrival: (() => void) | undefined
+/** End was pressed while files wait in the other layout: those on the way move the end. Any other input ends it. */
+let toEnd = false
 diffEl.addEventListener('scrollend', () => {
   if (diffEl.scrollTop !== jumpedFrom) jumpedAt = -Infinity // where the jump began, it is the end of the scroll before it
   mapArrival?.()
+  if (toEnd) (toEnd = false, diffEl.scrollTop = diffEl.scrollHeight)
 })
 const SCROLL_KEYS = ['PageUp', 'PageDown', 'Home', 'End', 'ArrowUp', 'ArrowDown', ' ']
 /** Input that scrolls the diff: the wheel, a finger, the middle button or the scrollbar (a press on the scroller itself), an edge of skipped lines, and the keys for it. */
@@ -2063,6 +2066,8 @@ function scrollsDiff(e: WheelEvent | PointerEvent | KeyboardEvent) {
 export let endedHold = false
 for (const type of ['wheel', 'pointerdown', 'keydown'] as const) addEventListener(type, (e) => {
   const scroll = scrollsDiff(e)
+  toEnd = scroll && undrawn.size > 0 && e instanceof KeyboardEvent && (e.key === 'End' || (e.metaKey && e.key === 'ArrowDown'))
+  if (toEnd) drawAround(filesShown(review!).at(-1)!.path)
   endedHold = !!restore?.anchor && (!restore.waiting || scroll)
   if (endedHold && e.type === 'keydown') putBack() // lines may have come in since the last frame
   if (e.isTrusted && e.type === 'pointerdown' && diffEl.contains(e.target as Node)) leaveReadingPlace()
