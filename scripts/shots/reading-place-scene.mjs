@@ -314,6 +314,9 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, what }) {
     assert.deepEqual(await ev(`[${inFile}, !!document.activeElement.closest('.host')]`), [file(16), true], 'Shift+Tab goes back into the code of the file before')
     // End in a list of its own in the diff, as the history of a line, is not for the page.
     assert.equal(await ev(has(23)), false)
+    // The removed lines of the files that the Tabs drew come in later, and Chrome adds those above the screen to the scroll: first each such file has all its 40 rows.
+    await wait(`files().every((f) => !f.made || f.box.height >= 40 * parseFloat(getComputedStyle(${diff}.querySelector('.editor.modified .view-line')).lineHeight))`)
+    await ev('__frame()')
     const before = await top()
     await ev("document.activeElement.closest('.file').addEventListener('keydown', (e) => e.preventDefault(), { once: true }); document.activeElement.closest('.file').querySelector('.file-head .name').focus({ preventScroll: true }); true")
     await real('End', 'End', 35)
