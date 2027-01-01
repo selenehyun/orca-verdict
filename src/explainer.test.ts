@@ -1,6 +1,6 @@
 // The on-the-spot explainer against the fake CLI (src/fixtures/fake-claude.mjs): the prompt, step
 // checks, streaming one step at a time, the deadlines and a missing CLI.
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { appendFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { mock } from 'node:test'
@@ -29,6 +29,9 @@ const ask: ExplainAsk = {
 
 let dir = ''
 const explainers: Explainer[] = []
+// The last line can still be getting written while a test polls for a turn.
+const linesOf = async (log: string) => (await readFile(log, 'utf8').catch(() => ''))
+  .split('\n').slice(0, -1).filter(Boolean).map((l) => JSON.parse(l) as { spawn?: boolean; args?: string[]; user?: string })
 afterEach(async () => {
   mock.timers.reset()
   for (const e of explainers.splice(0)) e.close()
@@ -41,9 +44,17 @@ async function make(mode: string, delay: number, opts: { firstStepMs?: number; t
   const log = join(dir, 'log.jsonl')
   const e = new Explainer({ command: [process.execPath, STUB, mode, String(delay), log], model: 'claude-sonnet-5-5', effort: 'low', ...opts })
   explainers.push(e)
-  const lines = async () => (await readFile(log, 'utf8').catch(() => '')).trim().split('\n').filter(Boolean).map((l) => JSON.parse(l) as { spawn?: boolean; args?: string[]; user?: string })
-  return { e, lines }
+  return { e, lines: () => linesOf(log) }
 }
+
+test('the CLI log only shows complete records while an append is in progress', async () => {
+  dir = await mkdtemp(join(tmpdir(), 'explainer-'))
+  const log = join(dir, 'log.jsonl')
+  await writeFile(log, '{"spawn":true}\n{"user":"warm')
+  assert.deepEqual(await linesOf(log), [{ spawn: true }])
+  await appendFile(log, '-up"}\n')
+  assert.deepEqual(await linesOf(log), [{ spawn: true }, { user: 'warm-up' }])
+})
 
 test('the prompt carries the finding, its steps, the question and numbered code', () => {
   const p = explainPrompt(ask)
