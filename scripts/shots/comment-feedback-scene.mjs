@@ -20,7 +20,7 @@ export async function commentFeedback({ ev, cdp, key, click, sleep, out }) {
   const top = () => ev("document.querySelector('main.diff').getBoundingClientRect().top")
   const noBanner = `![...document.querySelectorAll('.gh-banner')].some(e => e.checkVisibility() && (e.textContent.includes('GitHub') || e.textContent.includes('Seeded refusal')))`
   const scenario = process.env.CASE
-  const cases = scenario ? [scenario] : ['file', 'finding', 'line', 'reply', 'edit', 'closed']
+  const cases = scenario ? [scenario] : ['file', 'finding', 'line', 'reply', 'edit', 'closed', 'away', 'account']
   await cdp('Emulation.setFocusEmulationEnabled', { enabled: true })
   for (const [i, kind] of cases.entries()) {
     if (i) {
@@ -63,8 +63,11 @@ export async function commentFeedback({ ev, cdp, key, click, sleep, out }) {
     assert.equal(await ev(`document.querySelector('${box}').value`), draft, kind)
     await ev(`window.__handlers['gh.mutate'] = () => new Promise((_, reject) => {
       window.__refuseComment = () => reject(new Error(${JSON.stringify(refused)}))
+      window.__refuseAccount = () => reject(new Error(${JSON.stringify('\u2063i18n:gh.err.account{"detail":"other"}')}))
     })`)
     const start = await top()
+    const height = () => ev(`document.querySelector('${box}').closest('.gh-compose, .gh-edit, .gh-foot').getBoundingClientRect().height`)
+    const tall = await height()
     if (kind === 'file') await shot('draft')
     await ev(`document.querySelector('${box}').closest('.gh-compose, .gh-edit, .gh-foot').querySelector('button.primary').click()`)
     await wait('!!window.__refuseComment')
@@ -76,14 +79,32 @@ export async function commentFeedback({ ev, cdp, key, click, sleep, out }) {
       const status = '.comment-feedback[data-sending]'
       await wait(`document.querySelector('${status}')?.checkVisibility()`)
       assert.equal(await top(), start, `${kind}: the top of the diff does not move`)
+      assert.equal(await height(), tall, `${kind}: the box keeps its height while it sends`)
+      assert.ok(await ev(`document.querySelector('${status}').clientWidth > 90 || [...document.querySelector('${box}').closest('.gh-compose, .gh-edit, .gh-foot').querySelectorAll('button[aria-busy] .spin')].some(e => e.checkVisibility())`), `${kind}: sending shows in the box`)
       assert.equal(await ev(noBanner), true)
       assert.ok(await ev(`document.querySelector('.question-status [data-kind=comment-send]')?.textContent.includes(document.querySelector('${status}').textContent.trim())`), 'the sending notice is announced')
     }
+    if (kind === 'away') {
+      await ev("dispatchEvent(new WheelEvent('wheel')); document.querySelector('main.diff').scrollTop = 1e6")
+      await wait(`document.querySelector('${box}').getBoundingClientRect().bottom < document.querySelector('main.diff').getBoundingClientRect().top`)
+    } else if (kind === 'account') {
+      await ev(`(() => {
+        for (const name of ['gh.load', 'gh.reload']) {
+          const read = window.__handlers[name]
+          window.__handlers[name] = async (...args) => { const got = await read(...args); return { ...got, pr: { ...got.pr, viewer: 'other' } } }
+        }
+        window.__refuseComment = window.__refuseAccount
+      })()`)
+    } else if (kind !== 'closed') await ev(`document.querySelector('${box}').closest('.gh-compose, .gh-edit, .gh-foot').scrollIntoView({ block: 'center' })`)
     await ev('window.__refuseComment()')
-    const error = kind === 'closed' || process.env.SHOT_ONLY === 'base' ? '.gh-banner.err[role=alert]' : '.comment-feedback[role=alert]'
+    if (kind === 'account') {
+      await wait(`!document.querySelector('${box}') && document.querySelector('.gh-banner.err[role=alert]')?.textContent.includes('other')`)
+      continue
+    }
+    const error = ['closed', 'away'].includes(kind) || process.env.SHOT_ONLY === 'base' ? '.gh-banner.err[role=alert]' : '.comment-feedback[role=alert]'
     await wait(`document.querySelector('${error}')?.textContent.includes('Seeded refusal')`)
     if (kind === 'file') await shot('failed')
-    if (kind === 'closed' || process.env.SHOT_ONLY) continue
+    if (['closed', 'away'].includes(kind) || process.env.SHOT_ONLY) continue
     assert.equal(await ev(noBanner), true)
     const state = await ev(`(() => {
       const alert = document.querySelector('${error}')

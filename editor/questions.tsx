@@ -181,7 +181,7 @@ function Compose({ c }: { c: Composer }) {
         {canAsk && <BusyBtn className={gh ? 'btn sm' : 'btn primary sm'} data-send={`${key}:ask`} title={hint} aria-description={hint} busy={isAsking(key, on.drafts)} onClick={ask}>{t('agent.ask')}{!gh && send}</BusyBtn>}
         {alternate}
         {gh && (
-          <Btn className="btn primary sm" disabled={off} data-send={`${key}:post`} title={hint + ' (' + keyLabel('⌘↵') + ')'} aria-keyshortcuts={keyLabel('⌘↵').startsWith('⌘') ? 'Meta+Enter' : 'Control+Enter'} aria-description={hint} onClick={() => post(false)}>{t(pending ? 'gh.addReviewComment' : 'gh.startReview')}{send}</Btn>
+          <BusyBtn className="btn primary sm" busy={!!feedback?.sending} disabled={off} data-send={`${key}:post`} title={hint + ' (' + keyLabel('⌘↵') + ')'} aria-keyshortcuts={keyLabel('⌘↵').startsWith('⌘') ? 'Meta+Enter' : 'Control+Enter'} aria-description={hint} onClick={() => post(false)}>{t(pending ? 'gh.addReviewComment' : 'gh.startReview')}{send}</BusyBtn>
         )}
       </div>
     </section>

@@ -257,10 +257,9 @@ function Foot({ x, area, mine, canReply, children }: { x: GhThread; area: Commen
       <div className="gh-row composer-thread-actions" onMouseDown={(e) => { if (document.activeElement?.matches('textarea') && e.currentTarget.parentElement!.contains(document.activeElement)) e.preventDefault() }}>
         {controls}
         {canReply && !oneLine && <>
-          {feedback ? <CommentFeedback {...feedback} /> : <>
-            {!pending && <span className="gh-hint composer-reply-risk">{t('gh.replyNowHint')}</span>}
-            <span className="spacer composer-reply-spacer" />
-          </>}
+          {!pending && <span className="gh-hint composer-reply-risk">{t('gh.replyNowHint')}</span>}
+          {feedback && <CommentFeedback {...feedback} />}
+          {!feedback?.sending && <span className="spacer composer-reply-spacer" />}
           <BusyBtn needs="pr" className="btn sm primary composer-reply-send" busy={on.inflight?.key === replyKey} disabled={!!busy} data-write="" data-send={replyKey}
             title={t(pending ? 'gh.replyPendingHint' : 'gh.replyNowHint')} aria-description={t(pending ? 'gh.replyPendingHint' : 'gh.replyNowHint')}
             onClick={(e) => reply(e.currentTarget)}>{t('gh.reply')}</BusyBtn>

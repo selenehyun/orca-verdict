@@ -1698,12 +1698,20 @@ html :is(.gh-compose, .gh-asked:not(.about-behavior), .ask-more):has(textarea:fo
 }
 .gh-row > .comment-feedback { flex: 1 1 100px; min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
 .gh-row > .comment-feedback.fail-note { color: var(--orca-destructive); }
-.composer-thread-actions > .comment-feedback { order: -1; }
+.composer-thread-actions > .comment-feedback.fail-note { flex-basis: 100%; order: -1; }
+/* Only the room left beside the buttons: the box keeps its height while it sends. */
+.gh-row > .comment-feedback[data-sending] { flex: 1 1 0; margin-inline-end: -4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 body:has(.comment-feedback:not([hidden] *, [inert] *, .list-collapsed .list-slot *)) .gh-comment-sending { display: none; }
 .composer-thread-actions > .composer-reply-spacer { min-width: 0; }
 .gh-compose { container-type: inline-size; }
 .gh-compose > .gh-row { column-gap: 4px; }
-.composer-hint { display: none; }
+.composer-hint, .gh-compose[data-destination="github"] .btn.primary > .spin { display: none; }
+@container (max-width: 300px) { /* too narrow for the words beside the buttons: the pressed button shows it */
+  .gh-compose[data-destination="github"] .btn.primary[aria-busy] { position: relative; color: transparent; }
+  .gh-compose[data-destination="github"] .btn.primary[aria-busy] > kbd { visibility: hidden; }
+  .gh-compose[data-destination="github"] .btn.primary[aria-busy] > .spin { display: block; position: absolute; inset: 0; margin: auto; color: var(--orca-primary-foreground); }
+}
+@container (max-width: 200px) { .gh-compose > .gh-row > .comment-feedback[data-sending] { visibility: hidden; } }
 @container (min-width: 720px) {
   .gh-compose[data-destination="github"] .composer-hint { display: block; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 }
