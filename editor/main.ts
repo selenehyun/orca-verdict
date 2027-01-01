@@ -1419,7 +1419,8 @@ type Spot = { s: Section; line: number; under?: boolean; y: () => number }
 /** The first file head or line whole on screen under the sticky head, else the last one above (a tall card fills the screen).
  *  By position, not by what is at a point: Monaco's shadow, a card or the gap between files can be there.
  *  `cards`: also a card, as what comes `under` its line: with other widths it moves against the lines after it. One partly behind the head counts while
- *  most of it still shows; with less, the code after it is what is read. */
+ *  most of it still shows; with less, the code after it is what is read.
+ *  Deleted lines and the room that lines up both sides are zones too, but no cards. */
 function topSpot(cards = false) {
   const top = (x: Element) => x.getBoundingClientRect().top
   const { top: edge, bottom } = diffEl.getBoundingClientRect()
@@ -1428,7 +1429,7 @@ function topSpot(cards = false) {
     const ed = s.host.hidden ? undefined : s.editor?.getModifiedEditor()
     const lines = ed?.getModel()?.getLineCount() ?? 0
     for (let line = 0; line <= lines; line++) {
-      for (const under of cards && ed && line && ed.getBottomForLineNumber(line, true) > ed.getBottomForLineNumber(line) ? [false, true] : [false]) {
+      for (const under of cards && ed && line && s.cardZones.some(({ zone }) => zone.at === line) ? [false, true] : [false]) {
         const y = () => (ed && line ? top(s.track) + (under ? ed.getBottomForLineNumber(line) : ed.getTopForLineNumber(line)) : top(s.section))
         if (y() >= bottom) return spot
         spot = { s, line, under, y }

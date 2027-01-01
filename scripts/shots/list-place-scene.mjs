@@ -133,6 +133,33 @@ export async function scene({ ev, cdp, sleep, key, click, logs, mode }) {
   await settled()
   await toggle(false)
   assert.ok(await ev(shown), 'the finding pressed in the list is on screen once the list is closed')
+  if (width > 520) {
+    // Changed lines: the deleted ones, or the room beside them, wrap in another way than the line after them, which is what is read.
+    await ev(`(() => {
+      const r = JSON.parse(window.__text), [file] = r.files, [f] = r.findings
+      const text = (length) => "const v = '" + 'some words that wrap '.repeat(14).slice(0, length) + "'"
+      const lines = Array.from({ length: 40 }, (_, i) => [
+        { type: 'del', oldNo: i * 2 + 1, text: text(60 + i * 37 % 200) },
+        { type: 'add', newNo: i * 2 + 1, text: text(5 + i * 23 % 60) },
+        { type: 'ctx', oldNo: i * 2 + 2, newNo: i * 2 + 2, text: 'const c = ' + i }]).flat()
+      const path = 'src/changed.ts'
+      window.__replace(JSON.stringify({ ...r, files: [{ ...file, path, status: 'modified', hunks: [{ header: '@@ -1,80 +1,80 @@', lines }] }], findings: [{ ...f, id: 'changed', file: path, line: 78, endLine: undefined }], notes: [] }))
+    })()`)
+    await until(`document.querySelector('.file')?.ariaLabel === 'src/changed.ts' && !!document.querySelector('.view-line')`)
+    await settled()
+    for (const gap of [24, 44, 64]) {
+      await ev(`${pane}.scrollTop = 450; true`)
+      await settled()
+      const { all, read } = await look()
+      await ev(`{ const d = ${pane}; d.scrollTop += ${all[read]} - d.querySelector('.file-head').getBoundingClientRect().bottom - ${gap} }; true`)
+      await settled()
+      const before = await look()
+      for (const turn of ['other', 'first']) {
+        await toggle(false)
+        same(await look(), before, `changed lines, ${gap} px below the head, in the ${turn} width`)
+      }
+    }
+  }
   assert.deepEqual(logs.filter((line) => line.startsWith('EXC ')), [])
   console.log(`PASS list-place ${mode} ${width}`)
 }
