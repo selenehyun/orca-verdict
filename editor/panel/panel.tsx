@@ -306,7 +306,7 @@ function paint(r: Review, handoff = r.handoff) {
   // Nobody sees a closed list: it is drawn as it closes and as it opens, not between. What the keys and the counts go by is read from the review
   // (drawn). The conversation is left out, as its entries also show at full width, and so is a list whose place is still put back.
   const shut = document.body.classList.contains('list-collapsed')
-  if (shut && shutWith && sameReview(shutWith, r) && shownTab === tab && tab !== 'conversation' && !host!.restoring?.()) return void (missed = true)
+  if (shut && shutWith && shownTab === tab && tab !== 'conversation' && !host!.restoring?.() && (shutWith === r || sameReview(shutWith, r))) return void (missed = true)
   shutWith = shut ? r : undefined
   const late = missed // what changed meanwhile is there at once, without a motion
   missed = false
