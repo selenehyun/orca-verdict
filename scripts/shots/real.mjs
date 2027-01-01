@@ -1569,8 +1569,8 @@ if (process.argv[5] === 'preview-default') {
   await (await import('./preview-default-scene.mjs')).scene({ ev, cdp, key, sleep, OUT, logs })
   process.exit(0)
 }
-if (process.argv[5] === 'settled-layout') {
-  await (await import('./settled-layout-scene.mjs')).scene({ ev, cdp, click, mouse, key, sleep, OUT })
+if (process.argv[5] === 'answer-stream') {
+  await (await import('./answer-stream-scene.mjs')).scene({ ev, cdp, key, sleep })
   process.exit(0)
 }
 if (process.argv[5] === 'markdown-preview') {
