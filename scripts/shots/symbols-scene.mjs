@@ -243,6 +243,12 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
     await at()
     await wait(`${hover}?.innerText.includes('const email: string')`)
     assert.deepEqual(await ev('[__sharedFind, __sharedCheck]'), [1, 1])
+    await ev("orca.settings.set('symbolServerBeta', false)")
+    await wait(`!(${hover})`)
+    await away()
+    await at()
+    await wait(`${hover}?.innerText.includes('const email: string')`)
+    assert.equal(await ev('__sharedFind'), 2)
     return console.log('PASS npm types beta')
   }
   if (['server-beta', 'server-copy'].includes(process.argv[6])) {

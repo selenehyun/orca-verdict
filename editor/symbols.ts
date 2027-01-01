@@ -471,6 +471,7 @@ orca.settings.onDidChange(({ key }) => {
   if (key === 'symbolServerBeta') readSharedEnabled()
   if (key === 'symbolServerBeta' || key === 'symbolPackageBeta') {
     types = new WeakMap()
+    npmAnswers = new WeakMap()
     hideTypeHover()
     if (key === 'symbolServerBeta') shown?.close()
   }
