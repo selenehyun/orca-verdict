@@ -14,6 +14,8 @@ Press the question icon in a file's header. The agent reads the file, and its an
 
 Where a comment box has the GitHub mark, a question box has the icon of the agent that gets the question. Ask an agent about a GitHub thread, and its answer can suggest a reply in grey in the reply box, written from your side as the author or a reviewer. Press `Tab` to use it, edit it, then press reply to post it. **Ask a follow-up** at the end of an answer opens a question box there.
 
+An answer about a finding can come with steps through the code. It stays in the card while you read; press **Follow walkthrough** to go through the steps, also while more are still coming.
+
 You can ask for an edit in a PR question card and approve it there once the agent proposes one. A new agent does the work in the PR's workspace while your review stays where it is, and its result appears in the card.
 
 See [inline questions and answers](../reference.md#묻기-answered-on-the-spot) and [agent setup and availability](../reference.md#agent-clis).
