@@ -404,6 +404,7 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
     await answer()
     await seen('const RETRIES = 5')
     await scrollTo('const RETRIES = 5', 150)
+    await wait(`${section('src/send.ts')}.querySelector('.line-delete-selectable')`)
     await capture('settled')
     const results = []
     for (let i = 0; i < 6; i++) {
