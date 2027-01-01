@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 
-// A consent form can move the list before the second press reaches Chrome.
+// A consent form can move the list, and a removed key its row, before the second press reaches Chrome.
 export async function scene({ ev, cdp, key, sleep, mouse }) {
   const until = async (expression) => {
     for (let i = 0; i < 120; i++) {
@@ -64,6 +64,25 @@ export async function scene({ ev, cdp, key, sleep, mouse }) {
       await key('Escape', 'Escape')
       await until(`!document.querySelector('.cur-set')`)
     }
+    // A removed key shows its Reset button, about where the Remove button was.
+    await ev(`document.querySelector('[data-anchor="header.settings"]').click()
+      document.querySelector('[data-anchor="keys.open"]').click()`)
+    const keys = `${row('keys.nextFinding')}.closest('.keys-row')`
+    const center = (name) => ev(`(() => {
+      const r = ${keys}.querySelector('${name}').getBoundingClientRect()
+      return [Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2)]
+    })()`)
+    const removed = `!${keys}.querySelector('.keys-reset').hidden`
+    await press(...await center('.keys-remove'))
+    await until(removed)
+    const reset = await center('.keys-reset')
+    await press(...reset, 2)
+    await sleep(100)
+    assert.equal(await ev(removed), true, `${width}px: a double-click on Remove does not reset the key`)
+    await press(...reset)
+    await until(`!(${removed})`)
+    await key('Escape', 'Escape')
+    await until(`!document.querySelector('.keys-win')`)
   }
   console.log('PASS settings-double-press: consent keeps the second press from reaching another row')
 }

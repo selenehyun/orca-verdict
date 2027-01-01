@@ -6,7 +6,7 @@ import type { Level } from '../src/cursor/screen'
 import { asUse, OUTCOMES, USE_KEY, USE_SETTING, useOf, type Use } from '../src/cursor/use'
 import { NPM_TYPES_CONSENT, NPM_TYPES_KEY, npmTypesEnabled } from '../src/npm-types-setting'
 import { locale, t } from '../src/i18n'
-import { Fragment, useEffect, useRef, useState, type MouseEvent } from '../vendor/react/react.js'
+import { Fragment, useEffect, useState } from '../vendor/react/react.js'
 import { Preview } from './cursor-preview'
 import { SettingsPreviewMark } from './settings-preview-mark'
 import type { SharedServerAction, SharedServerStatus } from '../src/shared-server-release'
@@ -84,17 +84,6 @@ function Numbers({ use, of }: { use: Use; of: Feature }) {
 }
 
 function Features({ settings }: { settings: CursorSettings }) {
-  const firstButton = useRef<HTMLButtonElement | null>(null)
-  const keepPressOnButton = (event: MouseEvent) => {
-    if (!event.detail || event.button !== 0) return
-    const button = (event.target as Element).closest('button')
-    if (event.detail === 1 && event.type === 'click') firstButton.current = button
-    // Consent or a status change can move another button under a multi-click.
-    if (event.detail > 1 && button && firstButton.current && button !== firstButton.current) {
-      event.preventDefault()
-      event.stopPropagation()
-    }
-  }
   const [selected, setAt] = useState<Feature | 'packageBeta' | 'serverBeta' | 'npmBeta'>('drag')
   const [npm, setNpm] = useState<unknown>()
   const [npmAsk, askNpm] = useState(false)
@@ -166,7 +155,7 @@ function Features({ settings }: { settings: CursorSettings }) {
   const { record, keep, unsaved } = useRecord(settings.sendUse)
   return (
     <Window id="cursor-set" title={t('cursorSet.title')} help={t('cursorSet.help')}>
-      <div className="cur-set" onMouseDownCapture={keepPressOnButton} onClickCapture={keepPressOnButton}>
+      <div className="cur-set">
         <div className="cur-list">
           <SettingsPreviewMark />
           {GROUPS.map(([group, features]) => (
@@ -266,7 +255,7 @@ function Features({ settings }: { settings: CursorSettings }) {
           <div className="cur-about">{all.map((f) => <div key={f} hidden={f !== at}><Numbers use={record?.use ?? asUse(null)} of={f} /></div>)}</div>
         </section>
       </div>
-      <div className="cur-keep" onMouseDownCapture={keepPressOnButton} onClickCapture={keepPressOnButton}>
+      <div className="cur-keep">
         <button type="button" role="switch" className="ac-row" data-key="cursor.use" disabled={!record} aria-checked={record?.on ?? true} aria-labelledby="cur-keep" aria-describedby="cur-keep-about" onClick={() => keep(!record?.on)}>
           <span><span id="cur-keep">{t('cursorSet.use.keep')}</span><small id="cur-keep-about">{t('cursorSet.use.keep.about')}</small></span>
           <i />
