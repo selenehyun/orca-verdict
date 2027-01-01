@@ -1546,6 +1546,10 @@ if (process.argv[5] === 'comment-return') {
   await (await import('./comment-return-scene.mjs')).scene({ ev, cdp, click, key, sleep, logs, mode, side: process.argv[6] })
   process.exit(0)
 }
+if (process.argv[5] === 'ime-bounds') {
+  await (await import('./ime-bounds-scene.mjs')).scene({ ev, cdp, logs })
+  process.exit(0)
+}
 if (process.argv[5] === 'failed-read') {
   await (await import('./failed-read-scene.mjs')).scene({ ev, cdp, click, key, sleep, MOD, OUT, logs, name: process.env.THEME ?? 'dark' })
   process.exit(0)
