@@ -14157,7 +14157,7 @@ if (process.argv[5] === 'gh') {
       await wait(`!!document.querySelector('${at} .answer-diagram pre')?.checkVisibility()`)
       await sleep(400)
       assert.equal(await ev(`document.activeElement.closest('.md-code')?.querySelector('pre').previousElementSibling.textContent`), 'HTML복사', `${name}: the focus stays on its own Copy`)
-      assert.ok(await ev(`(() => { const e = document.querySelector('${at} .answer-diagram pre'); e.scrollLeft = 1e6; return e.scrollWidth > e.clientWidth && getComputedStyle(e).overflowX === 'auto' && e.scrollLeft > 0 })()`), `${name}: a long line of a diagram's source can be scrolled to`)
+      assert.ok(await ev(`(() => { const e = document.querySelector('${at} .answer-diagram pre'); e.scrollLeft = 1e6; return e.scrollWidth > e.clientWidth && getComputedStyle(e).overflowX === 'auto' && e.scrollLeft > 0 })()`), `${name}: the end of an overflowing line of diagram source can be reached by scrolling`)
     }
     const sizes = await ev('Object.values(window.__sizes).map(({ sizes }) => [...sizes])')
     assert.deepEqual(sizes.map((seen) => seen.length), [1, 1], 'the block has one size from its first frame: ' + JSON.stringify(sizes))
@@ -16713,8 +16713,8 @@ if (process.argv[5] === 'gh') {
       await pick("(code === 'VIP')", "'VIP'")
       await pick('export type Item', 'type', 'original')
       await until(answered)
-      await shot('select-one-cut-off')
-      check('ask buttons when the newest line is cut off', await asks(), ['selection'])
+      await shot('select-one-overflowing')
+      check('ask buttons when the newest selection is on an overflowing line', await asks(), ['selection'])
       await key('Escape', 'Escape')
       const file = '.file[aria-label="src/checkout.ts"]'
       if (await ev(`!!document.querySelector('${file} .name[aria-expanded="false"]')`)) await press(`${file} .name`)
@@ -16900,20 +16900,20 @@ if (process.argv[5] === 'gh') {
     assert.deepEqual(await asks(), ['card'], 'lines outside the diff')
     await key('Escape', 'Escape')
     if (gh) {
-      // Side by side, the end of a long line is cut off: on the right past the page, on the left behind the other side. The buttons stay beside the selection.
+      // Side by side, the end of an overflowing line is hidden: on the right past the page, on the left behind the other side. The buttons stay beside the selection.
       await key('s', 'KeyS')
       await until("!!document.querySelector('.monaco-diff-editor.side-by-side')")
       for (const side of ['original', 'modified']) {
         await scrollTo(`.editor.${side} .view-line`, 'export\u00a0type')
         await sleep(500)
         const [a, b] = [await at('export type Item', 'type', false, side), await at('export type Item', 'type', true, side)]
-        assert.ok(a && b, 'the long line is on screen')
+        assert.ok(a && b, 'the overflowing line is on screen')
         await drag(a, b)
         await until("!!document.querySelector('.gh-sel button')")
         await until(answered)
         await sleep(700)
-        await shot('select-buttons-long-' + side)
-        assert.deepEqual(await asks(), ['selection'], 'a long line on the ' + side + ' side')
+        await shot('select-buttons-overflowing-' + side)
+        assert.deepEqual(await asks(), ['selection'], 'an overflowing line on the ' + side + ' side')
         await key('Escape', 'Escape')
         await sleep(400)
       }
@@ -19565,7 +19565,7 @@ if (process.argv[5] === 'gh') {
       split: !!document.querySelector('.monaco-diff-editor.side-by-side')
     })`)
     assert.ok(layout.width > 0 && layout.width < 720 && layout.editor && !layout.split, JSON.stringify(layout))
-    // Boxes between the lines, over code that runs far past the edge with word wrap off.
+    // Boxes between the lines, over overflowing lines, with word wrap off.
     await ev(`(() => {
       const review = JSON.parse(window.__text)
       for (const line of review.files.find(f => f.path === 'src/cart.ts').hunks[0].lines) if (line.type === 'ctx') line.text += ' // ' + 'a long line '.repeat(30)

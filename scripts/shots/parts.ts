@@ -137,7 +137,7 @@ const PARTS: Record<string, Record<string, () => Drawn | Promise<Drawn>>> = {
   'code-block': {
     'Known language': () => drawn(markdown("```ts\nexport const label = (name: string) => name.trim() || 'Untitled' // a widget's own name\n```")),
     'No language': () => drawn(markdown('```\nwidgets: 28 checked, 0 failed\n```')),
-    'A line wider than the box': () => drawn(markdown(`\`\`\`ts\nconst labels = [${Array.from({ length: 20 }, (_, i) => `'Example ${i}'`).join(', ')}]\n\`\`\``)),
+    'An overflowing line': () => drawn(markdown(`\`\`\`ts\nconst labels = [${Array.from({ length: 20 }, (_, i) => `'Example ${i}'`).join(', ')}]\n\`\`\``)),
     'In an answer': () => drawn(answerMarkdown('The width is set once:\n\n```ts\nconst widget2 = "Example 2"; // src/widget-00.tsx:2\n```'))
   },
   table: {

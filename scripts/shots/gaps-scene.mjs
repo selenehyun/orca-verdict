@@ -780,7 +780,7 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
       await wait(`document.querySelector('.gh-sel button')?.checkVisibility()`)
       return ev(`[...document.querySelectorAll('.gh-sel button')].map((b) => b.ariaLabel)`)
     }
-    // The explanation has its own Ask where the selection's button is out of sight, as past the end of a long line. An opened line has none there: it would ask about another finding.
+    // The explanation has its own Ask where the selection's button is out of sight, as at the end of an overflowing line. An opened line has none there: it would ask about another finding.
     await ev(`window.__handlers['director.plan'] = async ({ selectionId }) => (selectionId ? { cues: [{ form: 'label', text: 'Explained.' }], dropped: [], source: 'director', ms: 1 } : { cues: [], dropped: [], source: 'director', ms: 0 })`)
     const card = ".ac-selection:not(.ac-question):not([hidden])"
     const asks = async () => {

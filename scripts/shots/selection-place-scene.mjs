@@ -84,7 +84,7 @@ export async function scene({ ev, cdp, mouse, click, drag, key, sleep, OUT, logs
   if (cards) {
     // The explanation card comes after the buttons have their place: it leaves them free.
     const answered = `document.querySelector('.ac-selection:not(.ac-question):not([hidden]) [aria-busy=false]')?.checkVisibility({ visibilityProperty: true })`
-    for (const [what, from, to] of [['a word on a long line', ...word], ['several lines', ['void 0', 3], ['const footer', 12]], ['deleted lines under it', ['const header', 9], ['const header', 15]]]) {
+    for (const [what, from, to] of [['a word on an overflowing line', ...word], ['several lines', ['void 0', 3], ['const footer', 12]], ['deleted lines under it', ['const header', 9], ['const header', 15]]]) {
       await select(from, to)
       const before = await read()
       await wait(answered)
@@ -105,7 +105,7 @@ export async function scene({ ev, cdp, mouse, click, drag, key, sleep, OUT, logs
   check('three named buttons', short.names.length === 3 && short.names.every((x) => /^\S/.test(x) && !x.startsWith(',')), short.names)
 
   await select(...word)
-  const one = await seen('one word on a long line', 'under')
+  const one = await seen('one word on an overflowing line', 'under')
   check('the same names', String(one?.names) === String(short.names), one?.names)
   await shot('word')
 
@@ -125,22 +125,22 @@ export async function scene({ ev, cdp, mouse, click, drag, key, sleep, OUT, logs
   }
 
   await select(['const first', 15], ['const first', 3])
-  await seen('a long line, to the left', 'under')
+  await seen('an overflowing line, to the left', 'under')
   await select(['const first', 3], ['const first', 0])
-  await seen('a long line, to the right', 'under')
+  await seen('an overflowing line, to the right', 'under')
   await select(['void 0', 3], ['const footer', 12])
-  const down = await seen('several lines, down, the last one long', 'under')
+  const down = await seen('several lines, down, the last one overflowing', 'under')
   await select(['const footer', 12], ['void 0', 3])
-  const up = await seen('several lines, up, the last one long', 'under')
+  const up = await seen('several lines, up, the last one overflowing', 'under')
   check('up and down select the same', up?.selected === down?.selected && up?.selected.split('\n').length === 4, [up?.selected, down?.selected])
-  // At the end of the longest line, scrolled there: the text ends in sight, with no room for all of the buttons.
+  // At the end of the longest overflowing line, scrolled there: the text ends in sight, with no room for all of the buttons.
   await ready(['const header', 9], ['const header', 15])
   await toLeft(9999)
   await still()
   const end = await spot('const header', 0)
   await drag([end[0] - 40, end[1]], end)
   await still()
-  await seen('the end of the longest line, scrolled there', 'under', 'over')
+  await seen('the end of the longest overflowing line, scrolled there', 'under', 'over')
 
   const unified = await ev(`!document.querySelector('.monaco-diff-editor.side-by-side')`)
   await select(['const header', 9], ['const header', 15])
