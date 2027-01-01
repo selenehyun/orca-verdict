@@ -62,6 +62,14 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
     await clickSel(row)
     await wait("document.activeElement?.dataset.key === 'npmTypes.cancel'")
     await capture('npm-consent')
+    if (process.argv[6] === 'npm-types') {
+      await ev(`window.__saveNpm = orca.storage.set; orca.storage.set = (key, value) => key === 'npmTypes' ? Promise.reject(new Error('fixture save failed')) : __saveNpm(key, value); true`)
+      await clickSel('[role="alertdialog"] .btn.primary')
+      await wait(`document.querySelector('.cur-set [role="alert"]')?.textContent.includes('설정을 저장하지 못해')`)
+      assert.equal(await ev(`document.querySelector('${row}').getAttribute('aria-checked')`), 'false')
+      assert.equal(await ev("orca.storage.get('npmTypes').then((value) => value?.on === true)"), false)
+      await ev('orca.storage.set = __saveNpm; true')
+    }
     await clickSel('[role="alertdialog"] .btn.primary')
     await wait(`document.querySelector('${row}')?.getAttribute('aria-checked') === 'true'`)
     await key('Escape', 'Escape')
@@ -96,27 +104,36 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
     const away = () => mouse('mouseMoved', 5, 5, 0, 0)
     const hover = `[...document.querySelectorAll('.monaco-hover:not(.hidden)')].find((e) => e.checkVisibility() && e.innerText.replaceAll('\u00a0',' ').includes('const email'))`
     if (process.argv[6] === 'npm-reasons') {
-      const korean = process.env.LOC === 'ko'
-      const reasons = {
-        npmOwner: ['저장소 소유자를 알 수 없음', 'repository owner unknown'],
-        npmExcluded: ['다운로드에서 제외된 패키지', 'package excluded from downloads'],
-        npmNetwork: ['npm에 연결할 수 없음', 'npm unavailable'],
-        npmNoTypes: ['npm에 쓸 수 있는 타입 없음', 'no usable types on npm'],
-        npmLimit: ['다운로드 한도에 도달함', 'download limit reached'],
-        npmProject: ['필요한 패키지를 확인할 수 없음', 'required packages unclear'],
-        npmConsent: ['npm 다운로드 동의가 필요함', 'npm download consent needed'],
-      }
-      for (const [cause, names] of Object.entries(reasons)) {
+      const locale = process.env.LOC ?? 'ko'
+      const catalog = (await import(`../../src/i18n/${locale}.ts`))[locale]
+      const reasons = ['npmOwner', 'npmExcluded', 'npmNetwork', 'npmNoTypes', 'npmLimit', 'npmProject', 'npmVersion', 'npmConsent']
+      for (const cause of reasons) {
         await ev(`__handlers['symbols.npmTypes'] = async () => ({ reason: '${cause}' }); true`)
         await at()
-        const text = names[korean ? 0 : 1]
+        const text = catalog[`symbols.why.${cause}`]
+        const note = catalog['symbols.typeMay'].replace('{why}', text)
         await wait(`${hover}?.innerText.includes(${JSON.stringify(text)})`)
-        assert.deepEqual(await ev(`(() => {
-          const box = ${hover}, bounds = box.getBoundingClientRect();
-          const notes = [...box.querySelectorAll('p')].filter((p) => p.textContent.includes(${JSON.stringify(korean ? '실제 타입과 다를 수 있어요' : 'The real type may be different')}));
-          return [notes.length, bounds.left >= -1 && bounds.right <= innerWidth + 1, !box.querySelector('.codicon-loading')];
-        })()`), [1, true, true])
         await capture(cause)
+        const geometry = await ev(`(() => {
+          const box = ${hover}, bounds = box.getBoundingClientRect();
+          const notes = [...box.querySelectorAll('p')].filter((p) => p.textContent === ${JSON.stringify(note)});
+          const range = document.createRange();
+          if (notes[0]) range.selectNodeContents(notes[0]);
+          const lines = [...range.getClientRects()].map(({left, right, top, bottom}) => ({left, right, top, bottom}));
+          return {count: notes.length, lines, bounds: bounds.toJSON(), width: innerWidth,
+            loading: !!box.querySelector('.codicon-loading')};
+        })()`)
+        const {count, lines, bounds, width, loading} = geometry
+        assert.ok(count === 1 && lines.length > 0 && !loading && lines.every((line) => line.left >= -1 && line.right <= width + 1 && line.top >= bounds.top - 1), `${locale} ${cause}: ${JSON.stringify(geometry)}`)
+        if (lines.at(-1).bottom > bounds.bottom + 1) {
+          const x = (bounds.left + bounds.right) / 2, y = (bounds.top + bounds.bottom) / 2
+          await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY: 200 })
+          await wait(`(() => {
+            const box = ${hover};
+            const p = box && [...box.querySelectorAll('p')].find((part) => part.textContent === ${JSON.stringify(note)});
+            return p && p.getBoundingClientRect().bottom <= box.getBoundingClientRect().bottom + 1;
+          })()`)
+        }
         await away()
         await wait(`!(${hover})`)
       }

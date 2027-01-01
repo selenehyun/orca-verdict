@@ -22,6 +22,7 @@ function dependencies(pkg: Manifest) {
 
 export async function npmDeclarations(source: Source, owner: string | string[], path: string, missing: string[], cache: ReturnType<typeof npmTypesCache>, stop: AbortSignal, progress: (name: string) => void, room?: Room, report: (reason: NpmTypeCause) => void = () => {}) {
   const unavailable = () => void report('npmProject')
+  const noVersion = () => void report('npmVersion')
   const tree = new Set(await source.tree(stop, true))
   const manifests = [...tree].filter((file) => /(?:^|\/)package\.json$/.test(file) && !file.split('/').includes('node_modules'))
   if (manifests.length > (source.scope ? 16 : 300) || [...tree].some((file) => /(?:^|\/)package\.json\/$/.test(file))) return void report('npmLimit')
@@ -46,14 +47,14 @@ export async function npmDeclarations(source: Source, owner: string | string[], 
       lock = eligible.length === 1 ? eligible[0] : eligible.length === 2 && eligible[0] === 'npm-shrinkwrap.json' && eligible[1] === 'package-lock.json' ? eligible[0] : undefined
       break
     }
-    if (root === '.') return unavailable()
+    if (root === '.') return noVersion()
     root = posix.dirname(root)
   }
-  if (!lock) return unavailable()
-  const [lockText] = await source.read([posix.join(root, lock)], stop, room)
-  if (!lockText) return unavailable()
+  if (!lock) return noVersion()
+  const [lockText] = await source.read([posix.join(root, lock)], stop, room).catch(() => [])
+  if (!lockText) return noVersion()
   const locked = npmTypeLock(lock, lockText, owner, [...packages.values()].flatMap((json) => typeof json.name === 'string' ? json.name : []))
-  if (!locked) return void report(lockText.length > 4_000_000 ? 'npmLimit' : 'npmProject')
+  if (!locked) return void report(lockText.length > 4_000_000 ? 'npmLimit' : 'npmVersion')
   const importDir = posix.relative(root, importer)
   const asked = dependencies(packages.get(importer)!)
   const rootDeps = dependencies(packages.get(root) ?? {})
@@ -68,8 +69,9 @@ export async function npmDeclarations(source: Source, owner: string | string[], 
     if (depth > 2 || attempts >= 8) { report('npmLimit'); return false }
     if (typeof range !== 'string' || /^(?:file:|link:|workspace:|patch:|npm:|https?:|git[+:]|github:)/.test(range)) return false
     if (!locked) return false
-    const pkg = locked(name, depth ? undefined : range, parent, report)
-    if (!pkg) return false
+    let reason: NpmTypeCause = 'npmVersion'
+    const pkg = locked(name, depth ? undefined : range, parent, (why) => { reason = why })
+    if (!pkg) { report(reason); return false }
     const patch = posix.join(root, 'patches', name.replace('/', '+') + '+' + pkg.version)
     if ([...tree].some((file) => file.startsWith(patch) && file.endsWith('.patch'))) return false
     const folder = posix.join(parent || '.', 'node_modules', name)

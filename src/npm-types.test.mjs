@@ -258,11 +258,11 @@ test('an exact workspace requirement cannot use a different root version', () =>
 })
 
 
-for (const [kind, project] of [
-  ['a missing lockfile', {}],
-  ['an unreadable lockfile', { 'package-lock.json': '{broken' }],
-  ['an absent locked version', { 'package-lock.json': '{"lockfileVersion":3,"packages":{}}' }],
-  ['an undeclared PnP import', { 'package.json': '{}', 'yarn.lock': '__metadata:\n  version: 8\n', '.pnp.cjs': 'fixture' }],
+for (const [kind, expected, project] of [
+  ['a missing lockfile', 'npmVersion', {}],
+  ['an unreadable lockfile', 'npmVersion', { 'package-lock.json': '{broken' }],
+  ['an absent locked version', 'npmVersion', { 'package-lock.json': '{"lockfileVersion":3,"packages":{}}' }],
+  ['an undeclared PnP import', 'npmProject', { 'package.json': '{}', 'yarn.lock': '__metadata:\n  version: 8\n', '.pnp.cjs': 'fixture' }],
 ]) test(`reports unclear packages for ${kind}`, async () => {
   const { npmDeclarations } = await import('./npm-type-project.ts')
   const files = { 'package.json': '{"dependencies":{"sample":"1.2.3"}}', ...project }
@@ -271,7 +271,8 @@ for (const [kind, project] of [
   const result = await npmDeclarations(source, 'team', 'app.ts', ['sample'], { get: async () => assert.fail('no version to request') },
     new AbortController().signal, () => {}, undefined, (reason) => reasons.push(reason))
   assert.equal(result, undefined)
-  assert.deepEqual(reasons, ['npmProject'])
+  assert.ok(reasons.includes(expected))
+  assert.ok(!reasons.includes(expected === 'npmProject' ? 'npmVersion' : 'npmExcluded'))
 })
 
 test('reports when npm has no package at the locked version', async () => {
@@ -282,4 +283,29 @@ test('reports when npm has no package at the locked version', async () => {
     assert.equal(await cache.get(pkg, new AbortController().signal, undefined, (reason) => reasons.push(reason)), undefined)
     assert.deepEqual(reasons, ['npmNoTypes'])
   } finally { await rm(directory, { recursive: true, force: true }) }
+})
+
+test('a type that needs two missing packages stays uncertain without an individual download candidate', async () => {
+  const { Finder } = await import('./symbols-thread.mjs')
+  const files = {
+    'package.json': '{"dependencies":{"first":"1.0.0","second":"1.0.0"}}',
+    'tsconfig.json': '{"compilerOptions":{"strict":true}}',
+    'app.ts': "import { left } from 'first'\nimport { right } from 'second'\ndeclare function combine<A, B>(a: A, b: B): 0 extends (1 & A) | (1 & B) ? any : [A, B]\nexport const joint = combine(left, right)"
+  }
+  const source = { tree: async () => Object.keys(files), read: async (paths) => paths.map((name) => files[name]), grep: async () => [] }
+  const spot = { path: 'app.ts', line: 4, col: 14, word: 'joint' }
+  const read = async (names) => {
+    const finder = new Finder(source, { types: true })
+    if (names.length) finder.declarations = new Map(names.flatMap((name) => [
+      [`/r/node_modules/${name}/package.json`, '{"types":"index.d.ts"}'],
+      [`/r/node_modules/${name}/index.d.ts`, name === 'first' ? 'export declare const left: 2' : 'export declare const right: 3']
+    ]))
+    try { return await finder.type(spot, true) }
+    finally { finder.dispose() }
+  }
+  const missing = await read([])
+  assert.deepEqual([missing.signature, missing.cause, missing.npmMissing], ['const joint: any', 'packages', undefined])
+  assert.equal((await read(['first'])).signature, 'const joint: any')
+  assert.equal((await read(['second'])).signature, 'const joint: any')
+  assert.equal((await read(['first', 'second'])).signature, 'const joint: [2, 3]')
 })

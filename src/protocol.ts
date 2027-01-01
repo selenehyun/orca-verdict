@@ -105,7 +105,7 @@ export type SymbolRows = { rows: SymbolPlace[]; searched: number; files: number;
 /** `found`: the definitions (`self`: the name asked about is one), or the end of a usages search, `more` when a limit stopped it
  *  and it can go on. `library`: defined in that package. `unknown`: no certain answer. `none`: no name there. `gone`: a stopped
  *  search the worker no longer holds. `limit`: memory or file limits ended it. */
-export type NpmTypeCause = 'npmOwner' | 'npmExcluded' | 'npmNetwork' | 'npmNoTypes' | 'npmLimit' | 'npmProject' | 'npmConsent'
+export type NpmTypeCause = 'npmOwner' | 'npmExcluded' | 'npmNetwork' | 'npmNoTypes' | 'npmLimit' | 'npmProject' | 'npmVersion' | 'npmConsent'
 export type SymbolCause = NpmTypeCause | 'packages' | 'remote' | 'limit' | 'fetch' | 'fetchLimit'
 export type SymbolPackageNotice = true | { name: string; installed: string; expected: string }
 export type SymbolAnswer = { packagesDiffer?: SymbolPackageNotice; npmMissing?: string[]; npmOffer?: true } & (
