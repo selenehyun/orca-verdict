@@ -86,22 +86,29 @@ export function BusyBtn({ busy, disabled, children, ...attrs }: Button & { busy:
 
 /** How far the text in each box was scrolled, and that text. */
 const tops = new Map<string, [number, string]>()
+/** The boxes listened to: each redraw calls `ref` with the same one again. */
+const kept = new WeakSet<HTMLTextAreaElement>()
 /** A new text box is scrolled to where the one before it was, when it holds the same text: another one opens at its start. */
 export function keepScroll(ta: HTMLTextAreaElement) {
-  const { boxScope, key, box } = ta.dataset
-  const name = JSON.stringify([boxScope, key, box])
-  const [top, text] = tops.get(name) ?? [0]
-  for (const type of ['scroll', 'input']) ta.addEventListener(type, () => { if (ta.clientHeight) tops.set(name, [ta.scrollTop, ta.value]) }) // off the page it reads 0
+  const name = () => JSON.stringify([ta.dataset.boxScope, ta.dataset.key, ta.dataset.box])
+  const [top, text] = tops.get(name()) ?? [0]
+  if (!kept.has(ta)) for (const type of ['scroll', 'input']) ta.addEventListener(type, () => { if (ta.clientHeight) tops.set(name(), [ta.scrollTop, ta.value]) }) // off the page it reads 0
+  kept.add(ta)
   if (!top || text !== ta.value) return
   // Once it has a size: Monaco shows a card some frames later, or only when the page is scrolled to it.
   const shown = new ResizeObserver(() => { if (ta.clientHeight) shown.disconnect(), ta.scrollTop = top })
   shown.observe(ta)
+  return () => shown.disconnect()
 }
 
 /** The text box of a comment, a reply or a question. React makes the element and never touches it again: the text is the desk's, and the
  *  caret, the suggestion and the keys are github.ts `wireBox`'s. */
 export function TextBox({ box, placeholder, anchor, operation, ...wiring }: { box: string; placeholder: string; anchor?: string; /** What it sends, where one key can send two things. */ operation?: string } & Parameters<typeof wireBox>[3]) {
   const focused = focusKey === box // now: React takes the box before off the page first, and its blur clears focusKey
-  return <textarea className="gh-input" rows={3} aria-label={placeholder} data-anchor={anchor} data-key={box} data-box={operation} data-box-scope={desk.scope} ref={(ta) => { if (ta) wireBox(ta, box, placeholder, wiring, focused), keepScroll(ta) }} />
+  return <textarea className="gh-input" rows={3} aria-label={placeholder} data-anchor={anchor} data-key={box} data-box={operation} data-box-scope={desk.scope} ref={(ta) => {
+    if (!ta) return
+    wireBox(ta, box, placeholder, wiring, focused)
+    return keepScroll(ta)
+  }} />
 }
 export type { ReactElement, ReactNode }

@@ -146,6 +146,7 @@ input[type="checkbox"]:disabled { opacity: .5; cursor: not-allowed; }
 /* The box's top line and corners, over the code and the title row's last pixel, with the page's colour outside the corners. */
 .track::before { content: ''; position: sticky; z-index: 3; height: calc(var(--orca-radius) + 2px); margin-bottom: calc(var(--box-end) - var(--orca-radius) - 2px); border-radius: var(--orca-radius) var(--orca-radius) 0 0; outline: 1px solid var(--orca-border); box-shadow: 0 0 0 var(--orca-radius) var(--orca-background); clip-path: inset(-2px -2px 2px); /* 2px, or its bottom line shows in a zoomed window */ pointer-events: none; }
 .host { position: sticky; isolation: isolate; border-radius: var(--orca-radius); overflow: hidden; outline: 1px solid var(--orca-border); }
+.host.waits { content-visibility: hidden; }
 .host.stale-form-marks .monaco-editor :is(.line-delete-selectable, .inline-deleted-margin-view-zone, .view-overlays .line-delete, .view-overlays .line-insert, .gutter-delete, .gutter-insert, .delete-sign, .insert-sign) { visibility: hidden; }
 .host.stale-form-marks .monaco-editor :is(.char-insert, .char-delete) { background: none; border: 0; }
 /* The halves meet in the box's own line, not in Monaco's shadows. */
@@ -283,6 +284,8 @@ span.unverified-why { margin-left: 8px; }
 /* An on-the-spot answer: its own short track under the chain, set off by a rule on the left. */
 .answer-row { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; padding-left: 10px; border-left: 2px solid var(--line); }
 .answer-head { font-size: 11px; color: var(--orca-muted-foreground); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.answer-tail { display: inline-grid; white-space: nowrap; }
+.answer-tail > * { grid-area: 1 / 1; }
 .more-coming { margin-left: 6px; }
 .spin, .monaco-hover .codicon-loading { display: inline-block; width: 8px; height: 8px; border: 1.5px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin 1s linear infinite; vertical-align: -1px; }
 @keyframes spin { to { transform: rotate(360deg); } }

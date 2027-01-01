@@ -4,6 +4,7 @@
 // `real.mjs active white-space unified formatting point`: the agent's cursor points into one of its rows.
 import assert from 'node:assert/strict'
 import { checkMark, moveMark } from './settings-preview-mark.mjs'
+import { inOpenList } from './closed-list-scene.mjs'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { REVIEW_EXT } from '../../src/build.mjs'
@@ -60,7 +61,7 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
   const gone = (text) => ev(`[...document.querySelectorAll('${split ? '.editor.original .view-line' : '.view-lines.line-delete .view-line'}')].some((x) => x.textContent.replaceAll('\\u00a0', ' ').includes(${JSON.stringify(text)}))`)
   const counts = (path) => ev(`[...${section(path)}.querySelector('.file-head').querySelectorAll('.plus, .minus')].map((x) => x.textContent)`)
   const turn = (path) => `document.querySelector('[data-anchor="forms.turn.${path}"]')`
-  const listed = (path) => ev(`[...document.querySelectorAll('[data-anchor="file.${path}"] :is(.plus, .minus, .form)')].map((x) => x.textContent)`)
+  const listed = (path) => ev(inOpenList(`[...document.querySelectorAll('[data-anchor="file.${path}"] :is(.plus, .minus, .form)')].map((x) => x.textContent)`))
   if (kind === 'wrapped') {
     const file = '.file[aria-label="src/send.ts"]'
     const call = '[data-anchor="form.src/send.ts:8"]'
@@ -562,8 +563,9 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
     assert.equal((await seen('currency: invoice.currency,')).changed, !is)
     assert.equal(await gone('render(invoice, { currency'), !is)
     assert.deepEqual(await counts('src/send.ts'), is ? ['+5', '−3'] : ['+22', '−17'])
-    assert.deepEqual(await listed('src/send.ts'), is ? ['+5', '−3'] : ['+22', '−17'])
   }
+  /** The same in the list. Apart, as at 320 px reading it moves the code: before what scrolls anyway. */
+  const inList = async (is) => assert.deepEqual(await listed('src/send.ts'), is ? ['+5', '−3'] : ['+22', '−17'])
   /** A line that only moved sideways, further down: it has the colours of a change once it is shown. */
   const sideways = async (changed) => {
     await scrollTo('const due = dueDate', 300)
@@ -584,6 +586,7 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
   // In Split both sides stand level.
   if (split) for (const text of ['currency: invoice.currency,', 'const sent', 'const due = dueDate']) assert.equal((await seen(text, 'original')).top, (await seen(text)).top, text)
   await capture('hidden')
+  await inList(true)
   await sideways(false)
 
   // The history of a hidden line is that of the changed line it is.
@@ -614,11 +617,13 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
   assert.match(await ev(`${turn('src/labels.ts')}?.textContent ?? 'not near yet'`), /hidden|not near yet/)
   await history('locale: invoice.locale,')
   assert.deepEqual(...await ev('__of'), 'the same question')
+  await inList(false)
   await sideways(true)
   await ev(`${turn('src/send.ts')}.click()`)
   await wait(`${turn('src/send.ts')}?.textContent === '31 formatting lines hidden'`)
   await sleep(500)
   await hidden(true)
+  await inList(true)
 
   // A finding on one of them: that block is a normal change, the others stay hidden.
   const edit = (change) => ev(`(() => { const r = JSON.parse(window.__text); (${change})(r); window.__replace(JSON.stringify(r)) })()`)

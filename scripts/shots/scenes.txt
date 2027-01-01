@@ -120,6 +120,8 @@
 7@ node scripts/shots/real.mjs off sample unified finish-command
 16 node scripts/shots/real.mjs off sample unified finding-answers
 5 GH=remote LOCAL=merge LOC=en W=700 node scripts/shots/real.mjs off sandbox-pr1-finding unified answer-stream
+12 GH=remote LOCAL=merge LOC=ko node scripts/shots/real.mjs off sandbox-pr1-finding unified answer-stream stays
+12 GH=remote LOCAL=merge LOC=es node scripts/shots/real.mjs off sandbox-pr1-finding unified answer-stream stays
 8 node scripts/shots/real.mjs off sample unified plus-under-card
 8 node scripts/shots/real.mjs off sample split plus-under-card
 28 node scripts/shots/real.mjs off sample unified answer-place
@@ -132,6 +134,8 @@
 12 THEME=light LOC=en node scripts/shots/real.mjs normal sample unified cursor-off window
 20 node scripts/shots/real.mjs normal sample unified cursor-off use
 20 THEME=light W=320 node scripts/shots/real.mjs normal sample unified cursor-off use
+6 W=1200 node scripts/shots/real.mjs normal sample unified cursor-hidden
+6 W=320 node scripts/shots/real.mjs normal sample unified cursor-hidden
 12 node scripts/shots/real.mjs off sample unified self-review-github
 6 node scripts/shots/real.mjs off sample unified walk-question-local
 8 node scripts/shots/real.mjs off sample unified agent-picker
@@ -148,6 +152,7 @@
 9 GH=checkout LOCAL=intent-late PERSIST=1 node scripts/shots/real.mjs off sample unified reading-place github
 12 PERSIST=1 node scripts/shots/real.mjs off sample unified reading-place many
 30 PERSIST=1 W=1200 node scripts/shots/real.mjs off sample unified reading-place layout
+45 PERSIST=1 W=1200 node scripts/shots/real.mjs off sample unified reading-place first
 9 PERSIST=1 node scripts/shots/real.mjs off sample unified reading-place walk
 25 PERSIST=1 node scripts/shots/real.mjs off sample unified reading-place removed
 15 PERSIST=1 WRAP=on node scripts/shots/real.mjs off sample unified reading-place wrapped
@@ -322,6 +327,7 @@
 34 HOME_WS=1 PERSIST=1 THEME=light node scripts/shots/real.mjs off sample unified gh file-ask
 30 GH=remote node scripts/shots/real.mjs quiet sandbox-pr1-finding unified gh redraw-press
 12 GH=remote LOCAL=conversation node scripts/shots/real.mjs quiet sandbox-pr1-finding unified gh redraw-press wide-offer
+6 GH=remote node scripts/shots/real.mjs off sandbox-pr1 unified piling-listeners
 18 HOME=$SCENE_HOME GH=remote PERSIST=marks AGENT=working ANSWER_BOX=1 node scripts/shots/real.mjs quiet sandbox-pr1-finding unified gh selection-question
 60 GH=remote AGENT=working node scripts/shots/real.mjs quiet sandbox-pr1 unified gh line-answers
 6 THEME=dark W=1000 node scripts/shots/real.mjs off sample unified gh skill-none
@@ -704,6 +710,7 @@
 6 LOC=ko THEME=dark W=1200 node scripts/shots/real.mjs off sample split marks-motion
 6 GH=remote LOCAL=conversation LOC=ko THEME=dark W=1200 node scripts/shots/real.mjs off thread-scroll split folds-motion
 6 GH=remote LOCAL=conversation LOC=ko THEME=light W=320 node scripts/shots/real.mjs off thread-scroll split folds-motion
+10 PERSIST=1 node scripts/shots/real.mjs off sample unified closed-list
 12 THEME=dark W=1800 node scripts/shots/real.mjs normal sample split list-aside
 12 THEME=light W=1200 node scripts/shots/real.mjs normal sample split list-aside
 12 THEME=light W=1800 node scripts/shots/real.mjs normal sample unified list-aside

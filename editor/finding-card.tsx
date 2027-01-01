@@ -16,7 +16,7 @@ import { FoldArrow, Icon } from './icons'
 import { accept, boxKey, cancel, choose, currentId, dismiss, draft, focusBox, focusFinding, hub, lvl, mode, openInOrca, openMode, openTexts, render, review, send, setDraft, setMode, targets } from './main'
 import { Btn, keepScroll, Own, type ReactNode } from './ui'
 import { AnswerAgent, limitNoticeText } from './agent-limit'
-import { askLive, cancelAgentQuestion, cancelLive, checkOf, checkStops, CIRCLED, delta, fixPending, fixVerdict, live, type Live, lookAt, openAnswerWalk, openWalk, pendingAgentRequests, questionOf, questionStop, requestMore, retryLive, sendMore, setLive, stopKey, stopNow, unreadReply, walk } from './walk'
+import { askLive, cancelAgentQuestion, cancelLive, checkOf, checkStops, CIRCLED, delta, fixPending, fixVerdict, live, type Live, lookAt, openAnswerWalk, openWalk, pendingAgentRequests, questionOf, questionStop, requestMore, retryLive, sendMore, setLive, stopKey, stopNow, unreadReply, walk, writtenHere } from './walk'
 
 /** The current finding is the one open card; every other finding is a one-line row. */
 export const findingCard = (f: Finding) => <Card key={`card-${f.id}`} f={f} />
@@ -317,12 +317,13 @@ function ExplainParts({ f }: { f: Finding }) {
   return <>
     <div className="explain-row" data-anchor="card.steps">
       {stops.length > 1 && <StopStrip f={f} stops={stops} />}
-      {choosing || l?.state === 'thinking'
-        ? null // the live row below shows the progress
+      {choosing
+        ? null
         : l?.state === 'error'
           ? <LiveError f={f} l={l} />
-          : <span className="more-row">
-              <button type="button" className="link" aria-keyshortcuts={ariaKey('ask')} data-anchor="btn.more" onClick={() => requestMore()}>{t('ask.button')}{keyOf('ask') && <kbd>{keyOf('ask')}</kbd>}</button>
+          // While an answer is written the live row below shows the progress: the place stays, so the text does not move when it ends.
+          : <span className="more-row" style={{ visibility: l?.state === 'thinking' ? 'hidden' : undefined }}>
+              <button type="button" className="link" aria-keyshortcuts={ariaKey('ask')} data-anchor={l?.state === 'thinking' ? undefined : 'btn.more'} onClick={() => requestMore()}>{t('ask.button')}{keyOf('ask') && <kbd>{keyOf('ask')}</kbd>}</button>
               {asked && <span className="asked">{t('ask.alsoAgent')}</span>}
             </span>}
     </div>
@@ -384,13 +385,21 @@ function AnswerRow({ f, a }: { f: Finding; a: Answer }) {
   const origin = questionOrigin(request ?? { text: a.question }, review?.files)
   const cited = stops.length || !source ? [] : answerPlaces(a.answer ?? '', source.files, [], origin)
   const l = live?.answerId === a.id ? live : undefined
+  const writing = l?.state === 'thinking'
+  const count = stops.length && !writing ? `· ${t('answer.steps', { n: stops.length })}` : ''
   const notice = limitNoticeText(a.limitNotice)
   const head = a.mode === 'investigate' ? t('answer.check', { q: a.question ?? '' }) : questionLabel(a)
   return (
     <div className="answer-row">
       <div className="answer-head">
-        {`${stepLabel(f, a.stepId)}${head}${stops.length ? ` · ${t('answer.steps', { n: stops.length })}` : ''}`}
-        {l?.state === 'thinking' && <span className="more-coming" data-say={t('answer.coming')}><span className="spin" aria-hidden="true" />{` ${t('answer.coming')}`}</span>}
+        {stepLabel(f, a.stepId)}{head}
+        {/* One place for both, as wide as the status: the head wraps the same before and after, and the text being read stays. */}
+        {writtenHere.has(a.id)
+          ? <span className="answer-tail">
+              <span className="more-coming" style={{ visibility: writing ? undefined : 'hidden' }} data-say={writing ? t('answer.coming') : undefined}><span className="spin" aria-hidden="true" />{` ${t('answer.coming')}`}</span>
+              {count && <span>{`\u00a0${count}`}</span>}
+            </span>
+          : count && ` ${count}`}
       </div>
       {a.agentId && <AnswerAgent agent={a.agentId} />}
       {(a.answer || a.verdict) && (
@@ -411,7 +420,7 @@ function AnswerRow({ f, a }: { f: Finding; a: Answer }) {
       )}
       {notice && <small className="ac-selection-stale">{notice}</small>}
       {l?.state === 'partial' && <div className="live-error" role="alert">{t('answer.partial', { n: stops.length, error: textOf(l.error) })}<Again f={f} l={l} /></div>}
-      {(stops.length > 0 || cited.length >= 2) && <button type="button" className="btn sm" onClick={() => {
+      {(stops.length > 0 || cited.length >= 2) && <button type="button" className="btn sm" data-say={writing && stops.length > 0 ? `${t('steps.aria')} · ${t('answer.follow')}` : undefined} onClick={() => {
         if (stops.length) openWalk(f.id, 0, a.id)
         else openAnswerWalk(a.id, head, cited)
       }}>{t('answer.follow')}</button>}
@@ -460,8 +469,8 @@ export function AskMore({ atStep = false }: { atStep?: boolean }) {
         ref={(input) => {
           if (!input) return
           input.value = draft
-          keepScroll(input)
           requestAnimationFrame(() => grow(input))
+          return keepScroll(input)
         }}
         onInput={({ currentTarget: input }) => {
           setDraft(input.value)
@@ -483,7 +492,11 @@ export function AskMore({ atStep = false }: { atStep?: boolean }) {
  *  (the finding stays the person's); ⇧⌘↵ hands the finding over (it moves to 에이전트 until a reply). */
 const CommentBox = () => (
   <div className="compose in-card">
-    <textarea rows={2} aria-label={t('aria.comments')} placeholder={t('comment.placeholder')} data-autofocus="" data-box={boxKey()} ref={(ta) => { if (ta) (ta.value = draft), keepScroll(ta) }} onInput={(e) => setDraft(e.currentTarget.value)} />
+    <textarea rows={2} aria-label={t('aria.comments')} placeholder={t('comment.placeholder')} data-autofocus="" data-box={boxKey()} ref={(ta) => {
+      if (!ta) return
+      ta.value = draft
+      return keepScroll(ta)
+    }} onInput={(e) => setDraft(e.currentTarget.value)} />
     <div className="reasons">
       <span className="spacer" />
       <button type="button" className="btn" onClick={cancel}>{t('action.cancel')}<kbd>Esc</kbd></button>
