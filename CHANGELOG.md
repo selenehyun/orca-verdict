@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.21.0
+
+- **Large reviews and many files open faster.** The code on screen appears first when you open a review, open **Files** for the first time or expand all files. The rest follows as you read. Opening a comment or question with the list closed takes less work, and the review does less redrawing when GitHub refreshes or an explanation arrives in pieces.
+- **Read an answer in place as its code steps arrive.** Press **Follow walkthrough** in the answer to open the steps, even while more are coming.
+- Scrolling through a large Split diff does less work, and the agent cursor and its controls stay hidden when a conversation, image or page covers the diff.
+- The pull request sidebar refreshes when you change filters or sort, keeps recent rows visible while it reads, and reloads long lists in fewer requests when GitHub accepts larger pages.
+- Fixed the comment, question and line history buttons sometimes falling out of sight when you select code on an overflowing line.
+- Fixed the skills popover and **Cursor features** controls moving under the pointer when their contents arrive.
+- Fixed the **Finish review** buttons moving when its summary changes.
+- Fixed `Tab` leaving the merge confirmation or review submission dialog, and `Esc` failing to close it after a click on the title.
+- Fixed the text you were reading in a finding jumping when the answer starts, and Markdown text moving as a picture loads.
+- Fixed the agent cursor putting labels over the code for rows in a closed list.
+- In narrow file headers, the **Changed behavior** count appears under the file name, with room set aside so the buttons and code stay in place when it arrives.
+- GitHub comment boxes show when they are sending and keep your draft with the reason if sending fails. Editing a comment in a wide thread brings the whole box into view.
+- **Orca keeps your approval on a same-source update from 0.20.x or 0.19.0.** This release asks for no new access. If you come from 0.18.x, Orca 1.4.285 or newer keeps your approval. Earlier supported Orca versions ask again because the **Automatic PR review opening** setting was reworded in 0.19.0. If you come from 0.17.0 or older, Orca asks for approval for the settings added since your version.
+
 ## 0.20.1
 
 - **Switch between Unified and Split without waiting for the whole diff.** The files on screen change right away and the other open files follow. With 120 open files in a sample review on one Mac, the files on screen changed in about 0.1 seconds instead of 3.3.
