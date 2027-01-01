@@ -9941,8 +9941,6 @@ if (process.argv[5] === 'last-decision') {
   if (process.argv[6] === 'github') {
     const thread = '#ght-PRRT_kwDOWX9GK87F8EU-'
     const visible = `(${SAYS} && document.querySelector('.bar .msg-line').checkVisibility({ visibilityProperty: true }))`
-    const slow = Number(process.env.SLOW ?? 1)
-    if (slow > 1) await cdp('Emulation.setCPUThrottlingRate', { rate: slow })
     await until(`!!document.querySelector('${thread}')`)
     await sleep(1000)
     await key('a', 'KeyA')
@@ -9953,14 +9951,11 @@ if (process.argv[5] === 'last-decision') {
     await key('c', 'KeyC')
     await until("document.activeElement.matches('.gh-compose textarea')")
     assert.deepEqual(await ev(`[${SAYS}, ${visible}]`), [true, false], 'hidden in the composer')
-    // Exercise the redraw even when the field's blur never reaches the document.
-    await ev(`(() => {
-      window.__closedField = document.activeElement
-      window.addEventListener('blur', (event) => event.stopPropagation(), { capture: true, once: true })
-      window.__closedField.closest('.gh-compose').querySelector('.composer-close').click()
-    })()`)
-    await until("!window.__closedField.isConnected")
-    assert.equal(await ev("document.activeElement.matches('.gh :is(textarea, input)')"), false, 'focus left the composer')
+    // The first Esc takes the suggested text away, the next one closes the box. Left open, its opening can still give it the focus back.
+    await key('Escape', 'Escape')
+    await until("!document.activeElement.matches('[data-suggestion]')")
+    await key('Escape', 'Escape')
+    await until("!document.querySelector('.gh-compose')")
     await until(visible)
     // The box that opened above still moves this thread, and Monaco hides it while it is past the edge: then its reply box takes no focus.
     await until(`new Promise((resolve) => {

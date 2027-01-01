@@ -1677,25 +1677,11 @@ export const sevVar = (f: { severity: string }) => `--sev: var(--tone-${lvl(f).t
 // The page keeps one skeleton; render() refills its slots so the Monaco editors inside `.diff` are never
 // detached (a detached editor loses its layout and scroll position).
 export const slots = { top: h('div', { class: 'slot' }), hint: h('div', { class: 'slot' }), list: h('div', { class: 'slot list-slot' }), bar: h('div', { class: 'slot' }), overlay: h('div', { class: 'slot' }) }
-const ghFocusChanges = new MutationObserver(syncGhFieldFocus)
-function syncGhFieldFocus() {
-  const field = document.activeElement
-  ghFocusChanges.disconnect()
-  if (!field?.matches('.gh :is(textarea, input)') || document.hidden || !document.hasFocus()) {
-    slots.bar.classList.remove('gh-field-focused')
-    return
-  }
-  // A redraw can take the active field away between focus events. Watch only its own branch.
-  for (let el: Element | null = field; el; el = el.parentElement) {
-    ghFocusChanges.observe(el, { childList: true, attributes: true, attributeFilter: ['class', 'disabled', 'hidden', 'inert', 'style'] })
-  }
-  slots.bar.classList.toggle('gh-field-focused', !field.matches(':disabled') &&
-    !field.closest('[inert]') && field.checkVisibility({ visibilityProperty: true }))
-}
-addEventListener('focus', syncGhFieldFocus, true)
-document.addEventListener('blur', () => queueMicrotask(syncGhFieldFocus), true)
-addEventListener('blur', syncGhFieldFocus)
-document.addEventListener('visibilitychange', syncGhFieldFocus)
+// A document-wide focus selector makes each update to Monaco restyle the page.
+for (const type of ['focus', 'blur'] as const) document.addEventListener(type, (event) => {
+  const target = type === 'focus' ? event.target : event.relatedTarget
+  slots.bar.classList.toggle('gh-field-focused', target instanceof Element && target.matches('.gh :is(textarea, input)'))
+}, true)
 
 export const diffEl = h('main', { class: 'diff' })
 // The walkthrough takes the diff's place while it is open (E).
