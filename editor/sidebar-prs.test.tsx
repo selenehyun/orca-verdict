@@ -3734,3 +3734,48 @@ test('deleting an active order says what was removed in Korean and Undo restores
     assert.deepEqual(reads, ['updated-asc', undefined, 'updated-asc'])
   } finally { await view.unmount() }
 })
+
+test('a choice read again says so at once, and projects that were empty are not named while it loads', async () => {
+  const { host, reads } = partsHost()
+  const { mounting } = mountPending(host)
+  await reading(reads, 1)
+  const projects = [partProject('a/one', 2), partProject('b/two', 0), partProject('c/three', 0)]
+  reads[0]!.answer(projects)
+  const view = await mounting
+  const headings = () => nodes(now(), 'Collapsible').map(({ props }) => props.title)
+  try {
+    assert.deepEqual(headings(), ['one'])
+    pressNow(/^Hide work/)
+    await reading(reads, 2)
+    void view.post('prs.part', { read: reads[1]!.read, start: { more: false }, projects: waiting('a/one', 'b/two', 'c/three') })
+    for (let i = 0; i < 5; i++) await turn()
+    assert.deepEqual(headings(), ['one'])
+    void view.post('prs.part', { read: reads[1]!.read, projects: [partProject('c/three', 1)] })
+    for (let i = 0; i < 5; i++) await turn()
+    assert.deepEqual(headings(), ['one', 'three'])
+    reads[1]!.answer(projects)
+    for (let i = 0; i < 10; i++) await turn()
+
+    pressNow(/^Hide work/)
+    await reading(reads, 3)
+    assert.deepEqual(shownRows(), ['a/one row 1', 'a/one row 2'])
+    assert.equal(nodes(now(), 'Spinner').length, 1)
+    reads[2]!.answer(projects)
+    await view.settled()
+    assert.equal(nodes(now(), 'Spinner').length, 0)
+
+    // After an empty list every project is named: a blank panel would look finished.
+    pressNow(/^Hide work/)
+    await reading(reads, 4)
+    reads[3]!.answer(waiting('a/one', 'b/two').map(({ loading: _, ...project }) => project))
+    for (let i = 0; i < 10; i++) await turn()
+    pressNow(/^Mine/)
+    await reading(reads, 5)
+    void view.post('prs.part', { read: reads[4]!.read, start: { more: false }, projects: waiting('a/one', 'b/two') })
+    for (let i = 0; i < 5; i++) await turn()
+    assert.deepEqual(headings(), ['one', 'two'])
+  } finally {
+    for (const read of reads) read.answer([])
+    await view.unmount()
+  }
+})

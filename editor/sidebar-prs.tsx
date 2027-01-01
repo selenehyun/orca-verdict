@@ -189,6 +189,8 @@ let counted = ''
 let request: AbortController | undefined
 /** A choice changed and its list has yet to be read, even after hiding or a failed request. */
 let choicePending = false
+/** The last complete list with PRs shown before the choice changed. */
+let leftKey: PrListKey | undefined
 let checking: Promise<PrResult<string>> | undefined
 let lastRead = Date.now()
 let hidAt = 0
@@ -356,11 +358,11 @@ async function refresh(force = false, groupPage?: number) {
       let page = value.list[selected]
       if (part.start) {
         if (!samePage()) page = undefined
-        const known = new Map(page?.projects.map(p => [p.key, p]))
+        // A project without PRs in the list before is only named once it has some.
+        const none = leftKey === undefined ? [] : value.list[leftKey]?.projects.filter(p => !p.loading && !p.count) ?? []
+        const known = new Map([...none, ...page?.projects ?? []].map(p => [p.key, p]))
         const projects = withoutHidden(part.projects).map(p => known.get(p.key) ?? p)
-        // A project that had no PRs in the list before is only named once it has some.
-        const none = new Set(page?.projects.filter(p => !p.loading && !p.count).map(p => p.key))
-        set(held, projects.filter(p => p.loading ? !none.has(p.key) : p.count).map(p => p.key))
+        set(held, projects.filter(p => p.loading || p.count).map(p => p.key))
         page = { at: 0, warning: null, ...page, ...part.start, projects }
       } else if (page) {
         const arrived = new Map(part.projects.map(p => [p.key, p]))
@@ -432,6 +434,7 @@ export function setup(ctx: PanelContext) {
   hidAt = 0
   counted = ''
   choicePending = false
+  leftKey = undefined
   set(editing, null)
   set(wish, '')
   hintRequest = undefined
@@ -479,6 +482,9 @@ export function setup(ctx: PanelContext) {
       list[cached.key] = { ...cached.page, projects: rehide(cached.page.projects, hiddenBefore, hidden.value() ?? []) }
       if (cached.offset !== undefined) groups[cached.key] = cached.offset
     }
+    // Closing the sidebar unloads it: a choice made right before, or in another window since, was not read yet.
+    const [last] = Object.entries(list).sort(([, a], [, b]) => (b?.at ?? 0) - (a?.at ?? 0))
+    if (last && last[0] !== keyNow()) choicePending = true
     set(view, { ...read(view), groups })
     set(state, { account, list, current: read(state).current })
   })
@@ -565,10 +571,12 @@ function filtersChanged(now: PrFilter[], before: PrFilter[]) {
 function changeList(key: PrListKey, old: PrListKey) {
   if (key === old) return
   choicePending = true
+  const page = read(state).list[old]
+  if (page && !loading(page)) leftKey = page.projects.some(p => p.count) ? old : undefined
   if (!visible) return
   void refresh()
   // The person waits for this one: say that it is on its way.
-  if (!read(state).list[key]) set(manual, true)
+  set(manual, true)
 }
 
 function changeFilter(id: string, change: Partial<PrFilter>) {

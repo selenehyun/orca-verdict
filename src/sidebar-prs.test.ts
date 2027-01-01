@@ -1694,3 +1694,27 @@ test('HTTP rate limits pause both new and paged searches until the retry time', 
     clock.mock.restore()
   }
 })
+
+test('a filter chosen right before the sidebar closes is read when it opens again', async () => {
+  const { worker, host } = await seed({ readableDenied: true })
+  const reads = () => host.callsOf('plugin.request').filter(call => (call as { name: string }).name === 'prs.read').length
+  let view = await mount(sidebar, { host, locale: 'en' })
+  try {
+    await storage.set('prs.filters', filtersOn('mine', 'wip'))
+    await view.settled()
+    assert.equal(reads(), 2)
+    void storage.set('prs.filters', filtersOn('requested', 'wip'))
+    await view.unmount()
+    view = await mount(sidebar, { host, locale: 'en' })
+    await view.settled()
+    assert.equal(reads(), 3)
+    await view.unmount()
+    // Nothing changed since: the fresh list is enough.
+    view = await mount(sidebar, { host, locale: 'en' })
+    await view.settled()
+    assert.equal(reads(), 3)
+  } finally {
+    await view.unmount()
+    worker.deactivate()
+  }
+})
