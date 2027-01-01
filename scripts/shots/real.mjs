@@ -968,6 +968,36 @@ if (process.argv[5] === 'toast-decisions' && process.argv[6] === 'long') {
   await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `sessionStorage.setItem('review-document', ${JSON.stringify(JSON.stringify(seed))})` })
 }
 await cdp('Page.navigate', { url: `${site}/index.html?symbolPackageBeta=${process.argv[6] === 'package-beta' ? '1' : ''}&pickerPr=${process.argv[5] === 'agent-picker-pr' ? process.env.PICKER_PR ?? 'ok' : ''}&part=${process.argv[5] === 'parts' ? process.argv[6] ?? '' : ''}&file=${file}&level=${level}&mode=${mode}&color=${process.env.COLOR ?? 'purple'}&theme=${process.env.THEME ?? 'dark'}&wrap=${process.env.WRAP ?? 'off'}&explainLineHeight=${process.env.EXPLAIN_LINE_HEIGHT ?? ''}&gh=${process.env.GH ?? ''}&rec=${process.env.REC ?? 'sandbox-pr1.rec.json'}&moved=${process.env.MOVED ?? ''}&agent=${process.env.AGENT ?? ''}&locale=${process.argv[5] === 'pr-read-state' ? 'en' : process.env.LOC ?? 'ko'}&director=${process.env.DIRECTOR ?? ""}&avatars=${process.env.AVATARS ?? ''}&many=${process.env.MANY ?? ''}&local=${process.env.LOCAL ?? ''}&real=${process.env.REAL_DIRECTOR ? 1 : ''}&stale=${process.env.STALE ?? ''}&home=${process.env.HOME_WS ?? (['popup', 'finish-dialog'].includes(process.argv[5]) ? '1' : '')}&live=${process.env.LIVE ?? ''}&persist=${process.env.PERSIST ?? (process.argv[5] === 'finding-height' ? 'marks' : process.argv[5] === 'order' ? '1' : '')}&nohunks=${process.env.NOHUNKS ?? ''}&answerBox=${process.env.ANSWER_BOX ?? ""}&answerSelf=${process.env.ANSWER_SELF ?? ""}&selectionSlow=${process.env.SELECTION_SLOW ?? ''}&selection=${limitFixture ? 'limit' : sandbox ? process.env.SELECTION_LIVE ? 'live' : '1' : ''}${limitFixture?.mode === 'behavior' ? '&behavior=on' : process.argv[5] === 'order' ? `&order=${process.argv[6] ?? 'mixed'}` : process.argv[5] === 'changed-behavior' ? `&behavior=${process.argv[6] ?? 'on'}&behaviorDefault=${JSON.parse(readFileSync(join(root, 'orca-plugin.json'), 'utf8')).contributes.settings.find((s) => s.key === 'changedBehavior').default}` : ''}` })
+if (process.argv[5] === 'first-card-place') {
+  const assert = (await import('node:assert/strict')).default
+  await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `
+    window.__firstCard = []
+    requestAnimationFrame(function sample(at) {
+      const card = document.querySelector('#card-post-not-idempotent')
+      const box = card?.getBoundingClientRect()
+      const clip = document.querySelector('.diff')?.getBoundingClientRect()
+      if (box?.height && box.top < clip.bottom && box.bottom > clip.top && card.checkVisibility()) {
+        window.__firstCard.push([Math.round(at), Math.round(box.top), card.closest('.file').querySelectorAll('.line-delete-selectable').length])
+      }
+      requestAnimationFrame(sample)
+    })
+  ` })
+  const results = []
+  for (let i = 0; i < Number(process.env.OPENINGS ?? 5); i++) {
+    await cdp('Page.reload')
+    for (let frame = 0; frame < 200 && !(await ev('window.__firstCard?.length >= 15')); frame++) await sleep(50)
+    const trace = await ev('window.__firstCard?.slice(0, 15)')
+    assert.ok(trace?.length >= 15)
+    const [, top, deleted] = trace.at(-1)
+    assert.equal(deleted, 3, 'the fixture has three deleted rows')
+    const beforeCorrect = trace.findLastIndex(([, y, dels]) => y !== top || dels !== deleted)
+    results.push({ first: trace[0][0], correct: trace[beforeCorrect + 1][0], shift: Math.max(...trace.map(([, y]) => Math.abs(y - top))) })
+  }
+  console.log('FIRST CARD', JSON.stringify(results))
+  writeFileSync(join(OUT, 'first-card-place.png'), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
+  assert.ok(results.every(({ shift }) => shift <= 1), 'the first card stays at its first position')
+  process.exit(0)
+}
 if (process.argv[5] === 'review-feedback-toasts') {
   const assert = (await import('node:assert/strict')).default
   const baseline = process.env.TOAST_BASELINE === '1'
