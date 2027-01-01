@@ -11,6 +11,8 @@ export async function scene({ ev, cdp, key, sleep, OUT }) {
     assert.fail(expression)
   }
   const bounds = () => ev(`['.skills-pop', '.skills-pop .skills-foot button'].flatMap(x => { const {x:left,y,width,height} = document.querySelector(x).getBoundingClientRect(); return [left,y,width,height] })`)
+  // Within half a pixel: a width written back from getComputedStyle can come out 1/64 px smaller.
+  const same = (now, was) => now.every((x, i) => Math.abs(x - was[i]) < 0.5)
   const shot = async name => writeFileSync(join(OUT, `skills-refresh-${name}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
   await until("!!document.querySelector('.skills-btn')")
   await key('Escape', 'Escape')
@@ -29,14 +31,15 @@ export async function scene({ ev, cdp, key, sleep, OUT }) {
     await until(n
       ? `document.querySelector('.skills-pop .skills-list')?.textContent.includes('fixture-review-${n}-0')`
       : "document.querySelector('.skills-pop .skills-list')?.children.length === 0")
-    assert.deepEqual(await bounds(), before, `a refresh to ${n} keeps the popover and Run in their places`)
+    const now = await bounds()
+    assert.ok(same(now, before), `a refresh to ${n} moved the popover or Run: ${before} → ${now}`)
   }
   await shot('reply')
   assert.ok(await ev("(() => { const list = document.querySelector('.skills-pop .skills-list'); return list.scrollHeight > list.clientHeight })()"), 'the longer list scrolls inside')
   await open()
   await until("!document.querySelector('.skills-pop')")
   await open()
-  assert.notDeepEqual(await bounds(), before, 'a fresh opening measures the new list')
+  assert.ok(!same(await bounds(), before), 'a fresh opening measures the new list')
   await shot('reopen')
   console.log('PASS skills-refresh-size')
 }
