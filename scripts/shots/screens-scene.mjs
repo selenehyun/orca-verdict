@@ -2,10 +2,11 @@
 import assert from 'node:assert/strict'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { inOpenList } from './closed-list-scene.mjs'
 
 const BASE = 'b'.repeat(40)
 /** Runs in the page before anything else: answers file.picture. `__asked`: what was read; `__held`: a promise the answers wait for; `__broken`: the paths that fail, or one side of one. */
-function pictures(BASE) {
+export function pictures(BASE) {
   const draw = (w, h, paint, ground = '#f6f6f7') => {
     const c = Object.assign(document.createElement('canvas'), { width: w, height: h }), g = c.getContext('2d')
     g.fillStyle = ground
@@ -568,9 +569,9 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   await isSized('assets/empty-cart.png', '+3.77 KB (190%)')
   assert.equal(await headTall('assets/empty-cart.png'), tall, 'the size makes the header no taller')
   // In the files list too, in a folded group of a folded step.
-  for (const name of ['훑어봐도 되는 것', 'assets/']) await ev(`(() => { const b = [...document.querySelectorAll('.review-order-disclosure')].find((x) => x.textContent.includes(${JSON.stringify(name)})); if (b.ariaExpanded === 'false') b.click() })()`)
+  for (const name of ['훑어봐도 되는 것', 'assets/']) await ev(inOpenList(`(() => { const b = [...document.querySelectorAll('.review-order-disclosure')].find((x) => x.textContent.includes(${JSON.stringify(name)})); if (b.ariaExpanded === 'false') b.click() })()`))
   await wait(`!!document.querySelector('[data-anchor="file.assets/old-logo.png"]')`)
-  const inList = (path) => ev(`[...document.querySelectorAll('[data-anchor="file.${path}"] :is(.bin, .zero, .plus, .minus)')].map((x) => x.textContent).join(' ')`)
+  const inList = (path) => ev(inOpenList(`[...document.querySelectorAll('[data-anchor="file.${path}"] :is(.bin, .zero, .plus, .minus)')].map((x) => x.textContent).join(' ')`))
   assert.equal(await inList('assets/old-logo.png'), 'BIN')
   await shot('changed')
   // Gone to from the list, from above and from below: the size shows whole, under a title row of four lines too.
@@ -593,6 +594,8 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   const answered = () => wait(`${heading} !== window.__heading`)
   /** Presses the heading, which must do it: at 320 px the row reads the same folded and open. */
   const fold = async (open) => {
+    // At 320 px reading the list moves the code, and the page holds that place for a while: until the heading stays where a press meets it.
+    await wait(`(() => { const e = ${heading}, r = e.getBoundingClientRect(); return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest('.name') === e || void e.scrollIntoView({ block: 'center' }) })()`)
     await press(`${file(renamed)} .file-head .name`)
     await wait(`${heading}.ariaExpanded === '${open}'`)
   }

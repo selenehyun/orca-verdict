@@ -5,11 +5,11 @@ import { needsDecision, orderFindings } from '../src/decisions'
 import { buildSides, findingLines, foldAround, hunkChanges, hunkOf, hunkRanges, isLower, modelLine, sameShared, type SideLine, type Sides, placeLine, splitAnchor, splitTwins, zoneAnchors } from '../src/diff-model'
 import { agentQuestionError, latestAgentAnswer, turnOf, waitingForAgent } from '../src/panel-model'
 import * as monaco from '../vendor/monaco/monaco.js'
-import { behaviorId, markBehaviors, btn, composerReturns, failNote, focusAnchor, focusSoon, type BehaviorPlace, type Composer, type HubHost } from './github'
+import { behaviorId, markBehaviors, btn, composerReturns, failNote, focusAnchor, focusSoon, waitsForDraftFile, type BehaviorPlace, type Composer, type HubHost } from './github'
 import { anchorLine, type DiffSide, dragLines, type LineAnchor, oldAnchor, rangeAnchor, showsAnchor } from '../src/gh-model'
 import { type Action, ariaKey, keyOf, keyStamp, locale, mac, t, withKey } from '../src/i18n'
 import { quoteOf, selectionBase, selectionChanged, selectionHead } from '../src/cursor/interact'
-import { allDrawn, cancelAnswerJump, endRestore, keepDiffPosition, foldFile, openFileSection, visibilityChanged, leaveReadingPlace, readingPlace, keepRead, keepReadingScroll, render, foldForms, formKindsOff, hideForms, changedPlaces, fileSizes, focusBehavior, pickedBehavior, autoOpen, beforePress, cancelFarTravel, counts, cursor, explanationMarks, current, currentId, currentLine, diffEl, endedHold, farTravelActive, diffLoad, loadDiff, expanded, flash, focusFinding, focusMode, foldKept, holdDiff, holdZone, hub, isSplit, jumping, prefersSplit, lvl, mode, openInOrca, openSelectionAnswer, openTexts, putBack, readingOrder, rememberFileView, restore, review, setCurrentLine, settleUntil, sevVar, showing, splitRoom, typography } from './main'
+import { allDrawn, cancelAnswerJump, endRestore, keepDiffPosition, foldFile, openFileSection, visibilityChanged, leaveReadingPlace, readingPlace, keepRead, keepReadingScroll, render, foldForms, formKindsOff, hideForms, changedPlaces, fileSizes, focusBehavior, pickedBehavior, autoOpen, beforePress, cancelFarTravel, counts, cursor, explanationMarks, current, currentId, currentLine, diffEl, endedHold, farTravelActive, diffLoad, loadDiff, expanded, flash, focusFinding, focusMode, foldKept, holdDiff, holdZone, hub, isSplit, jumping, prefersSplit, pressed as pointerPressed, lvl, mode, openInOrca, openSelectionAnswer, openTexts, putBack, readingOrder, rememberFileView, restore, review, setCurrentLine, settleUntil, sevVar, showing, splitRoom, typography } from './main'
 import { checksOf, delta, diffText, live, pendingAgentRequests, scrollToCurrent, walk } from './walk'
 import { deferFindingCardRedraw, earlierOpen, openSuggestions } from './cards'
 import { findingCard } from './finding-card'
@@ -352,8 +352,8 @@ const fileFoldReason = (r: Review, path: string) =>
   foldKept(r, path) ?? (!(opensItself(r, path) || expanded.has(path)) && 'automatic')
 export const fileFolded = (r: Review, path: string) => !!fileFoldReason(r, path)
 
-/** `first`: a return's first draw, given the heights the files had. Only what is on screen gets its editor. */
-export function renderDiff(r: Review, returning = false, resizeCard?: string, first?: Record<string, number>) {
+/** A file without its editor only gets its height here: drawSeen and drawRest make the editor, on screen first. `first`: a return's first draw, given the heights the files had, or null when its place counts by pixels alone. */
+export function renderDiff(r: Review, returning = false, resizeCard?: string, first?: Record<string, number> | null) {
   previewReview(r)
   diffEl.classList.toggle('focus', focusMode)
   const cur = current()
@@ -373,6 +373,7 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string, fi
   if (!toolbar.isConnected) diffEl.prepend(toolbar)
   const around: (() => void)[] = [] // the heads, and what stands above the code or in its place
   const markDraws: DrawMarks[] = []
+  let held: (Node | null | undefined)[] = [] // what has the focus and the selection, asked once: it lays the page out
   const code = files.map((file, i) => {
     let s = sections.get(file.path)
     if (!s) {
@@ -430,6 +431,8 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string, fi
       s.preview = undefined
     }
     const showCode = !collapsed && (!showPreview || s.preview?.holding) && file.hunks && !note
+    // Opened again: what is off screen stays out of the layout until its turn (drawFile), as all files at once take most of a second.
+    if (showCode && s.host.hidden && s.editor && !returning) s.host.classList.add('waits')
     if (showCode) s.track.hidden = s.host.hidden = false
     else hideCode()
     const pictures = !collapsed && !away && screensShown(r, file.path)
@@ -446,14 +449,13 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string, fi
         s.sig = undefined
       }
       if (showCode) {
-        if (first && !s.editor) {
-          undrawn.add(file.path)
-          s.tall = first[r.files.indexOf(file)]
+        const inUse = [cur?.file, currentLine?.file].includes(file.path) || held.some((x) => x && s.section.contains(x))
+        if (first !== null && (s.editor ? !returning && !inUse && (s.host.classList.contains('waits') || (s.split || !!s.narrow) !== (room && prefersSplit(file.path))) : first || (restore && !restore.anchor) || !inUse)) undrawn.add(file.path)
+        else undrawn.delete(file.path)
+        if (!s.editor && undrawn.has(file.path)) {
+          if (s.drawn !== file.hunks) (s.sides = buildSides(file), s.drawn = file.hunks) // its lines can come after the file
+          s.tall = first?.[r.files.indexOf(file)] ?? s.tall
           s.track.style.height = `${s.tall ?? s.sides.newNos.length * lineHeight()}px`
-        } else if (s.editor) {
-          const inUse = currentLine?.file === file.path || [document.activeElement, getSelection()?.anchorNode].some((x) => x && s.section.contains(x))
-          if (!returning && !inUse && (s.split || !!s.narrow) !== (room && prefersSplit(file.path))) undrawn.add(file.path)
-          else undrawn.delete(file.path)
         }
         if (!undrawn.has(file.path)) drawFile(s, file, r, fixed, news, returning, room, markDraws)
       } else undrawn.delete(file.path) // folded, or shown as a preview
@@ -469,6 +471,7 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string, fi
       try { draw() } catch (e) { reportError(e) } // as in drawFile: what is called outside React here has no slot to catch it
     })
   })
+  held = [document.activeElement, getSelection()?.anchorNode]
   for (const draw of code) draw()
   commitMarks(markDraws)
   drawTogether(() => {
@@ -545,6 +548,7 @@ const switchFileView = (path: string, view: FileView, all?: boolean) => keepRead
 
 /** Draws an open file: its editor is only redone when something it shows changed (each redo relays its zones). */
 function drawFile(s: Section, file: ReviewFile, r: Review, fixed: Set<string>, news: Set<string>, returning = false, room = splitRoom(), batch?: DrawMarks[]) {
+  s.host.classList.remove('waits')
   const split = room && isSplit(file.path)
   const narrow = room && prefersSplit(file.path) && !split
   const sig = sectionSig(file, r, fixed, news, split, narrow)
@@ -586,17 +590,17 @@ export function redrawFile(path: string) {
 function redrawOne(path: string) {
   const [s, file] = [sections.get(path), review && filesShown(review).find((f) => f.path === path)]
   if (!s || !file) return
-  if (undrawn.delete(path) && !undrawn.size) window.setTimeout(allDrawn)
+  if (undrawn.delete(path) && (!undrawn.size || waitsForDraftFile(path))) window.setTimeout(allDrawn)
   const changes = delta()
   drawSlot(s.top, underHead(screensShown(review!, path) ? path : undefined, hub.fileThreads(path))) // a box goes there while its line is hidden
   drawFile(s, file, review!, new Set(changes.fixed), new Set(changes.answered))
   refreshBehaviorWidgets()
 }
 /** Draws the undrawn file that starts nearest to the top of the screen, of those `among` takes. */
-function drawNext(among: (box: DOMRect, screen: DOMRect, s: Section) => boolean): boolean {
+function drawNext(among: (box: DOMRect, screen: DOMRect) => boolean): boolean {
   if (!review || !diffEl.offsetWidth) return false // nor while Orca hides the tab: no layout fits no width, and showing it goes on (main.ts diffResize)
   const screen = diffEl.getBoundingClientRect()
-  const next = [...undrawn].map((path) => ({ path, s: sections.get(path)! })).map((x) => ({ ...x, box: x.s.track.getBoundingClientRect() })).filter(({ box, s }) => among(box, screen, s))
+  const next = [...undrawn].map((path) => ({ path, s: sections.get(path)! })).map((x) => ({ ...x, box: x.s.track.getBoundingClientRect() })).filter(({ box }) => among(box, screen))
     .sort((a, b) => Math.abs(a.box.top - screen.top) - Math.abs(b.box.top - screen.top))[0]
   if (!next) return false
   undrawn.delete(next.path)
@@ -607,7 +611,7 @@ function drawNext(among: (box: DOMRect, screen: DOMRect, s: Section) => boolean)
   try {
     if (file && !s.host.hidden) drawFile(s, file, review, new Set(changes.fixed), new Set(changes.answered))
   } finally { keepCards = false }
-  if (!undrawn.size) window.setTimeout(allDrawn) // after the press or the redraw this may be part of
+  if (!undrawn.size || waitsForDraftFile(next.path)) window.setTimeout(allDrawn) // after the press or redraw this may be part of
   return true
 }
 /** The undrawn files on screen; `place` puts the screen back where it was, as each one drawn can move the others. */
@@ -627,18 +631,13 @@ export function drawAround(path: string) {
   }));
   refreshBehaviorWidgets()
 }
-/** The files without an editor yet. One that only waits for its other layout has its boxes. */
+/** The files without an editor yet. One that only waits for its other layout, or to be laid out again, has its boxes. */
 export const unmade = () => new Set([...undrawn].filter((path) => !sections.get(path)?.editor))
 let restTimer = 0
-/** The files not on screen, one a task from the next one on, so that the screen shows first and stays free; `now`: all without an
- *  editor, for a press that may go to any. The others wait on, for drawAround too. Under a walkthrough none is drawn: leaving it draws them all. */
-export function drawRest(now = false) {
+/** The files not on screen, one a task from the next one on, so that the screen shows first and stays free. Under a walkthrough none is drawn: leaving it goes on. */
+export function drawRest() {
   clearTimeout(restTimer)
   if (!undrawn.size) return
-  if (now && [...undrawn].some((path) => !sections.get(path)!.editor)) {
-    while (drawNext((_box, _screen, s) => !s.editor));
-    refreshBehaviorWidgets()
-  }
   // Not during a jump: a file that gets taller would move its end.
   restTimer = window.setTimeout(() => jumping() ? drawRest() : drawNext(() => true) && (refreshBehaviorWidgets(), drawRest()), jumping() ? 100 : 0)
 }
@@ -656,6 +655,7 @@ function sectionSig(file: ReviewFile, r: Review, fixed: Set<string>, news: Set<s
   const cur = current()
   const mine = cur?.file === file.path
   const look = formLook(file)
+  const explained = r.selectionExplanations?.filter((x) => x.path === file.path)
   return JSON.stringify([
     r.findings.filter((f) => f.file === file.path),
     r.notes.filter((n) => n.file === file.path),
@@ -664,7 +664,7 @@ function sectionSig(file: ReviewFile, r: Review, fixed: Set<string>, news: Set<s
     r.findings.filter((f) => f.file === file.path).map((f) => [f.explain?.requests.filter((q) => q.agent).map(agentQuestionError), news.has(f.id), pendingAgentRequests(f)]),
     hub.sig(file.path), historySig(file.path),
     file.previousPath, r.repo?.base, r.repo?.mergeBase, r.github?.baseSha, r.github?.mergeBase,
-    explanationMarks, selectionHead(r), r.selectionExplanations?.filter((x) => x.path === file.path),
+    explanationMarks, (explained?.length || hub.box()?.path === file.path) && selectionHead(r), explained, // whether the code is still the explained one goes by the commit, and so does what an open box may send
     pickedBehavior?.path === file.path ? pickedBehavior : null,
     changedPlaces().flatMap((p) => p.path === file.path && (p.old || p.now) ? [[behaviorId(p), p.old, p.now]] : []),
     [...(sections.get(file.path)?.behaviorRows ?? [])],
@@ -1181,16 +1181,85 @@ function commentWidget(s: Section, path: string, ed: monaco.editor.ICodeEditor, 
   const widget: monaco.editor.IContentWidget = { getId: () => `gh-sel-${view}-${path}`, getDomNode: () => node, getPosition: () => pos }
   let release: (() => void) | undefined
   let opened = 0
+  let place = 0
+  let put: ((stay?: boolean) => void) | undefined
+  /** Puts the buttons in the first of their places where they are in sight. `stay`: only when they no longer are. */
+  const placeTools = (sel: monaco.editor.ISelection, end: number) => {
+    const { EXACT, BELOW, ABOVE } = monaco.editor.ContentWidgetPositionPreference
+    const last = { lineNumber: end, column: ed.getModel()?.getLineMaxColumn(end) ?? 1 }
+    const tail = sel.endLineNumber > end ? last : { lineNumber: end, column: sel.endColumn }
+    const start = { lineNumber: sel.startLineNumber, column: sel.startColumn }
+    // Right of the last line's text, under the selection, over it, and at the edge of the last row: only that one can cover selected code.
+    const places = [[last, EXACT], [tail, BELOW], [start, ABOVE], [last, EXACT]] as const
+    const edge = places.length - 1
+    place = 0
+    return (stay = false) => {
+      const frame = ed.getDomNode()!.getBoundingClientRect()
+      const { contentLeft, contentWidth } = ed.getLayoutInfo()
+      const { top: viewTop, height } = roomIn(s, true)
+      const left = frame.left + contentLeft
+      const right = left + contentWidth
+      const top = Math.max(viewTop, frame.top)
+      const bottom = Math.min(viewTop + height, frame.bottom)
+      const inSight = () => {
+        const box = (node.firstElementChild ?? node).getBoundingClientRect()
+        if (!box.width || box.left < left || box.right > right || box.top < top || box.bottom > bottom) return false
+        // The pane clips the whole row at its edges. Hit tests inside it catch cards and deleted lines.
+        const { pointerEvents } = node.style
+        node.style.pointerEvents = ''
+        const reached = [box.left + 1, box.left + box.width / 2, box.right - 1].every((x) => [0.25, 0.75].every((part) => node.contains(document.elementFromPoint(x, box.top + box.height * part))))
+        node.style.pointerEvents = pointerEvents
+        return reached
+      }
+      const was = place
+      if (stay) {
+        if (inSight()) return
+        const first = ed.getScrolledVisiblePosition(start)
+        const last = ed.getScrolledVisiblePosition(tail)
+        if (!first || !last || frame.top + first.top >= bottom || frame.top + last.top + last.height <= top) return
+      }
+      const lay = (at: number) => {
+        place = at
+        const [position, preference] = places[at]!
+        pos = { position, preference: [preference] }
+        node.classList.toggle('over', at > 0)
+        // Monaco keeps an EXACT widget where the text ends, also out of sight: pull it back to the edge.
+        const text = at === edge ? ed.getScrolledVisiblePosition(last) : null
+        node.style.marginLeft = text ? `${Math.max(contentLeft, Math.min(text.left, contentLeft + contentWidth - node.offsetWidth)) - text.left}px` : ''
+        ed.layoutContentWidget(widget)
+        ed.render()
+      }
+      const found = places.some((_, at) => {
+        if (stay && at === was) return false
+        lay(at)
+        return inSight()
+      })
+      const fallback = was || edge
+      if (!found && place !== fallback) lay(fallback)
+      updateBehaviorPositions()
+    }
+  }
+  let placeFrame = 0
+  const keepInSight = () => {
+    if (shown) placeFrame ||= requestAnimationFrame(() => {
+      placeFrame = 0
+      if (shown) put?.(true)
+    })
+  }
+  addEventListener('resize', keepInSight)
   const hide = () => {
+    cancelAnimationFrame(placeFrame)
+    placeFrame = 0
     if (shown) {
       ed.removeContentWidget(widget)
       updateBehaviorPositions()
     }
     shown = false
     dropSlot(node)
-    if (buttonsEd === ed) drawButtons = undefined
+    if (buttonsEd === ed) drawButtons = keepSelectionInSight = undefined
   }
   ;(s.selectionTools ??= []).push(() => {
+    removeEventListener('resize', keepInSight)
     release?.()
     clearTimeout(opened)
     hide()
@@ -1260,6 +1329,8 @@ function commentWidget(s: Section, path: string, ed: monaco.editor.ICodeEditor, 
   // Not when the window comes back to the editor it left: the person may have moved on with J since.
   ed.onDidFocusEditorText(() => void (ed !== tookEd && take(ed.getSelection())))
   ed.onDidBlurEditorText(() => void (document.hasFocus() && (tookEd = undefined))) // left for another place on the page, not with the window
+  ed.onDidScrollChange((e) => void (e.scrollLeftChanged && keepInSight()))
+  ed.onDidLayoutChange(keepInSight)
   ed.onDidChangeCursorSelection((e) => {
     const sel = e.selection
     const over = e.source !== 'api' && !sel.isEmpty() && standIns(s, view, sel.startLineNumber, lastLine(sel)).length > 0
@@ -1293,6 +1364,7 @@ function commentWidget(s: Section, path: string, ed: monaco.editor.ICodeEditor, 
     const previous = buttonsEd !== ed ? buttonsEd : undefined
     const before = previous?.getPosition()
     buttonsEd = ed
+    keepSelectionInSight = keepInSight
     if (typeof anchor === 'string') drawButtons = undefined, drawSlot(node, jsx('span', { className: 'gh-sel-why' }, t(anchor === 'crossHunk' ? 'gh.crossHunk' : 'gh.notInDiff')))
     else {
       const open = (action?: 'ask') => () => {
@@ -1307,11 +1379,19 @@ function commentWidget(s: Section, path: string, ed: monaco.editor.ICodeEditor, 
       }))
       drawButtons()
     }
-    // On the last selected line, right of its text: below it a thread card (a view zone) would cover the button.
-    pos = { position: { lineNumber: end, column: ed.getModel()?.getLineMaxColumn(end) ?? 1 }, preference: [monaco.editor.ContentWidgetPositionPreference.EXACT] }
-    if (shown) ed.layoutContentWidget(widget)
-    else (ed.addContentWidget(widget), (shown = true))
-    updateBehaviorPositions()
+    if (!shown) ed.addContentWidget(widget), (shown = true)
+    // A drag goes through the buttons. Monaco also reports a double tap as mouse input, after pointerup.
+    if (e.source === 'mouse' && pointerPressed && node.style.pointerEvents !== 'none') {
+      node.style.pointerEvents = 'none'
+      const dropped = () => {
+        node.style.pointerEvents = ''
+        for (const type of ['pointerup', 'pointercancel']) removeEventListener(type, dropped, true)
+        if (shown) put?.()
+      }
+      for (const type of ['pointerup', 'pointercancel']) addEventListener(type, dropped, true)
+    }
+    put = placeTools(sel, end)
+    put()
     if (before) previous!.setPosition(before)
   })
 }
@@ -1321,6 +1401,7 @@ function commentWidget(s: Section, path: string, ed: monaco.editor.ICodeEditor, 
 let tookEd: monaco.editor.ICodeEditor | undefined // the code editor the person was in last
 /** The newest selection's buttons again, with the key they name now. */
 export let drawButtons: (() => void) | undefined
+let keepSelectionInSight: (() => void) | undefined
 let buttonsEd: monaco.editor.ICodeEditor | undefined // the last selection to clear, even after its buttons hide
 export let codeSel: { ed: monaco.editor.ICodeEditor; at: string | undefined; path: string; open: () => void } | undefined
 /** Whether ? is about that selection: its editor has the keyboard, and the person has not moved on to another finding or file. */
@@ -2104,10 +2185,14 @@ function placeZones(s: Section, path: string, r: Review) {
   for (const slot of slots) slot.remove()
   layTwins(s)
   requestAnimationFrame(historyScroll)
+  // Monaco reparents the card during the redraw. Restore its scroll after that draw, before the next frame.
+  if (cardId && cardScroll) queueMicrotask(() => {
+    const body = document.getElementById(cardId)?.querySelector('.card-body')
+    if (body) body.scrollTop = cardScroll
+  })
   if (cardId && (cardScroll || waitingAtEnd)) requestAnimationFrame(() => {
     const body = document.getElementById(cardId)?.querySelector('.card-body')
     if (!body) return
-    body.scrollTop = cardScroll
     // A box opened by this draw is shown whole. One that had the focus before stays where the person scrolled it.
     const opened = !asking && body.contains(document.activeElement) && document.activeElement!.closest('.ask-more')
     if (opened) {
@@ -2413,6 +2498,7 @@ export function wireDiff() {
     readingOrder.followScroll()
     updateBehaviorPositions()
   }, { passive: true })
+  diffEl.addEventListener('scrollend', () => keepSelectionInSight?.())
   // From a covered button (a redraw gives the focus back without a scroll) the browser takes the next one for already in view.
   addEventListener('keydown', (e) => {
     if (e.key === 'Tab') requestAnimationFrame(() => {

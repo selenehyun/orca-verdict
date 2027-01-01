@@ -6,7 +6,8 @@ import type { Level } from '../src/cursor/screen'
 import { asUse, OUTCOMES, USE_KEY, USE_SETTING, useOf, type Use } from '../src/cursor/use'
 import { NPM_TYPES_CONSENT, NPM_TYPES_KEY, npmTypesEnabled } from '../src/npm-types-setting'
 import { locale, t } from '../src/i18n'
-import { Fragment, useEffect, useState } from '../vendor/react/react.js'
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from '../vendor/react/react.js'
+import { flushSync } from '../vendor/react/react-dom.js'
 import { Preview } from './cursor-preview'
 import { SettingsPreviewMark } from './settings-preview-mark'
 import type { SharedServerAction, SharedServerStatus } from '../src/shared-server-release'
@@ -17,6 +18,7 @@ export type CursorSettings = { level(): Level; off(): ReadonlySet<Feature>; set(
 
 const GROUPS: ['asked' | 'first', Feature[]][] = [['asked', ['drag', 'names', 'answers']], ['first', ['evidence', 'summary', 'next']]]
 const all = GROUPS.flatMap(([, features]) => features)
+let lastServer: SharedServerStatus | undefined
 
 export function openCursorSettings(settings: CursorSettings) {
   openWindow({
@@ -120,13 +122,55 @@ function Features({ settings }: { settings: CursorSettings }) {
     read()
     return () => change.dispose()
   }, [])
-  const [server, setServer] = useState<SharedServerStatus>()
+  const [server, setServer] = useState(lastServer)
+  const [ready, show] = useState(!!lastServer)
+  const list = useRef<HTMLDivElement>(null)
+  const request = useRef(0)
+  function keepServer(next: SharedServerStatus) {
+    // An answer without a state is no server: it must not keep the list from showing.
+    if (!['confirm', 'confirm-local', 'checking', 'download'].includes(next?.state)) lastServer = next
+    setServer(next)
+  }
   const serverAction = (action: SharedServerAction) => {
+    const id = action === 'status' ? request.current : ++request.current
     if (action === 'enable' || action === 'accept') setServer({ state: 'checking' })
     if (action === 'update') setServer({ state: 'checking', enabled: true, update: true })
-    void tab('symbols.server', { action, ...(action === 'accept' && (server?.state === 'confirm' || server?.state === 'confirm-local') ? { agreement: { version: server.version, sha256: server.state === 'confirm' ? server.sha256 : '' } } : {}) }).then(setServer, () => setServer({ state: 'failed', reason: 'start' }))
+    const done = (next: SharedServerStatus) => { if (id === request.current) keepServer(next) }
+    void tab('symbols.server', { action, ...(action === 'accept' && (server?.state === 'confirm' || server?.state === 'confirm-local') ? { agreement: { version: server.version, sha256: server.state === 'confirm' ? server.sha256 : '' } } : {}) }).then(done, () => done({ state: 'failed', reason: 'start' }))
   }
-  useEffect(() => { serverAction('open') }, [])
+  useEffect(() => {
+    const id = ++request.current
+    const timer = window.setTimeout(() => show(true), 180)
+    const done = (next: SharedServerStatus) => {
+      if (id !== request.current) return
+      clearTimeout(timer)
+      const rows = list.current
+      if (!rows) {
+        keepServer(next)
+        show(true)
+        return
+      }
+      // The list is on the page already: the window keeps its size, and the list scrolls so that the switch in use stays where it is.
+      const row = rows.querySelector('button:hover') ?? rows.querySelector('button:focus')
+      const dialog = rows.closest<HTMLElement>('.keys-win')!
+      const top = () => (row?.isConnected ? row.getBoundingClientRect().top : 0)
+      const was = top(), { height } = getComputedStyle(dialog)
+      const room = rows.getBoundingClientRect().bottom - rows.lastElementChild!.getBoundingClientRect().bottom
+      flushSync(() => keepServer(next))
+      if (!row?.isConnected || top() === was && getComputedStyle(dialog).height === height) return
+      dialog.style.height = height
+      rows.style.paddingBottom = `${room}px` // a list that did not fill its box has no scroll without it
+      const scroller = getComputedStyle(rows).overflowY === 'visible' ? rows.parentElement! : rows
+      scroller.scrollTop += top() - was
+    }
+    void tab('symbols.server', { action: 'open' }).then(done, () => done({ state: 'failed', reason: 'start' }))
+    return () => { clearTimeout(timer); request.current++ }
+  }, [])
+  useLayoutEffect(() => {
+    const dialog = list.current?.closest('.keys-win')
+    if (ready && (document.activeElement === dialog || !dialog?.contains(document.activeElement)))
+      list.current?.querySelector<HTMLButtonElement>('[role=switch]')?.focus()
+  }, [ready])
   useEffect(() => {
     if (server?.state === 'confirm' || server?.state === 'confirm-local') document.querySelector<HTMLButtonElement>('[data-key="symbolServerBeta.cancel"]')?.focus()
   }, [server?.state])
@@ -155,8 +199,8 @@ function Features({ settings }: { settings: CursorSettings }) {
   const { record, keep, unsaved } = useRecord(settings.sendUse)
   return (
     <Window id="cursor-set" title={t('cursorSet.title')} help={t('cursorSet.help')}>
-      <div className="cur-set">
-        <div className="cur-list">
+      <div className="cur-set" hidden={!ready}>
+        <div ref={ready ? list : undefined} className="cur-list">
           <SettingsPreviewMark />
           {GROUPS.map(([group, features]) => (
             <section key={group} aria-labelledby={`cur-${group}`}>
@@ -255,7 +299,7 @@ function Features({ settings }: { settings: CursorSettings }) {
           <div className="cur-about">{all.map((f) => <div key={f} hidden={f !== at}><Numbers use={record?.use ?? asUse(null)} of={f} /></div>)}</div>
         </section>
       </div>
-      <div className="cur-keep">
+      <div className="cur-keep" hidden={!ready}>
         <button type="button" role="switch" className="ac-row" data-key="cursor.use" disabled={!record} aria-checked={record?.on ?? true} aria-labelledby="cur-keep" aria-describedby="cur-keep-about" onClick={() => keep(!record?.on)}>
           <span><span id="cur-keep">{t('cursorSet.use.keep')}</span><small id="cur-keep-about">{t('cursorSet.use.keep.about')}</small></span>
           <i />

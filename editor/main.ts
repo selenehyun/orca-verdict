@@ -601,7 +601,7 @@ export const docApi = await start(markDiskChanged)
 await firstKeys
 
 /** `own`: what the person just made theirs in it (newMarks); none for an undo, which can put back what came with the branch. */
-export function setReview(next: Review, own: string[] = []) {
+export function setReview(next: Review, own: string[] = [], redraw = render) {
   const was = review
   if (own.length) void sent('review.own', { marks: own }).then(() => came && askCame()).catch((e: unknown) => console.warn('not remembered as decided here', e))
   review = next
@@ -609,7 +609,7 @@ export function setReview(next: Review, own: string[] = []) {
   reviewMoved?.()
   if (was) followReview(was, next)
   docApi.change({ ok: true, review: next })
-  render()
+  redraw()
 }
 
 export function openSelectionAnswer(entry: SelectionExplanation) {
@@ -625,7 +625,8 @@ export function openSelectionAnswer(entry: SelectionExplanation) {
   }
 }
 
-function saveExplanation(entry: SelectionExplanation, source: Review) {
+let pieceTimer = 0
+function saveExplanation(entry: SelectionExplanation, source: Review, streamed = false) {
   if (!review || !sameReview(source, review) || docApi.readOnly) return false
   const entries = review.selectionExplanations ?? []
   const previous = entries.find((x) => selectionMarkKey(x) === selectionMarkKey(entry))
@@ -635,7 +636,10 @@ function saveExplanation(entry: SelectionExplanation, source: Review) {
     flash(t('error.tooBig'), 4000)
     return false
   }
-  setReview(next)
+  // Each piece goes to the document at once. Only the first draws the review, for its dot, whose words follow once no more pieces come,
+  // however the answer ended. All of it is drawn then: another file's dot, or one in a hidden tab, can wait for its words too.
+  clearTimeout(pieceTimer)
+  setReview(next, [], streamed && previous ? () => void (pieceTimer = window.setTimeout(render, 500)) : render)
   return true
 }
 /** Whether the document is read-only, and says so: Orca would drop a change to it without a word. */
@@ -2013,11 +2017,12 @@ function readFrom() {
   if (diffEl.hidden || diffEl.scrollTop <= 0 || jumping()) return
   const read = placeRead({ adjust: true }), at = diffEl.scrollTop
   const s = read && sections.get(read.file)
-  const look = () => `${s!.split} ${s!.key}`
-  const looked = s && look()
-  const down = () => placeTop(s!, read!.line) - diffEl.getBoundingClientRect().top + diffEl.scrollTop
-  const was = s ? down() : 0
-  return { top: edgeNow(), at, grown: () => (s?.section.isConnected && look() === looked && !holdZone ? Math.round(down() - was) : 0) }
+  const split = s?.split, key = s?.key
+  const down = (top: number) => top - diffEl.getBoundingClientRect().top + diffEl.scrollTop
+  const line = () => down(placeTop(s!, read!.line)), head = () => down(s!.section.getBoundingClientRect().top)
+  const was = s && { line: line(), head: head() }
+  // With other code in its editor (a new head) the line says nothing, but the files above still do.
+  return { top: edgeNow(), at, grown: () => (was && s.section.isConnected && s.split === split && !holdZone ? Math.round(s.key === key ? line() - was.line : head() - was.head) : 0) }
 }
 /** The line of unsent texts above the diff. Returns what keeps the code being read where it is on screen: over that line, and with `from`
  *  over all that changed above it since. */
@@ -2040,22 +2045,24 @@ function drawLine(from?: ReturnType<typeof readFrom>) {
   }
 }
 /** For what changes the height of something in the diff outside a redraw: the code being read stays where it is on screen. */
-export function keepRead(change: () => void) {
+export function keepRead(change: () => void, anchor?: Element) {
   endFold()
   keepReadingScroll(() => {
     const from = readFrom(), was = diffEl.scrollTop
+    const y = anchor?.getBoundingClientRect().top
     change()
     if (!restore) holdZone?.(was) // a file just folded, or a thread gone to, is held instead of the code being read
     drawLine(from)()
+    if (anchor && y !== undefined && !restore && !jumping()) put(diffEl, diffEl.scrollTop + anchor.getBoundingClientRect().top - y)
   })
 }
-/** The last file drawn after a return is in (diff.ts), or a file gone to has its box. */
+/** A file with unsent text was drawn, or the last waiting file is in. */
 export function allDrawn() {
-  if (diffEl.hidden || unmade().size || !awayDue() || waitsForText(allDrawn)) return
+  if (diffEl.hidden || !awayDue(unmade()) || waitsForText(allDrawn)) return
   keepReadingScroll(() => drawLine()())
 }
 let mapArrival: (() => void) | undefined
-/** The diff is on its way to its end (End) while files wait in the other layout: those on the way move the end. Any other input ends it. */
+/** End went to the last file, whose final height may change by the next scrollend. Any other input ends the hold. */
 let toEnd = false
 diffEl.addEventListener('scrollend', () => {
   if (diffEl.scrollTop !== jumpedFrom) jumpedAt = -Infinity // where the jump began, it is the end of the scroll before it
@@ -2074,12 +2081,7 @@ function scrollsDiff(e: WheelEvent | PointerEvent | KeyboardEvent) {
 export let endedHold = false
 for (const type of ['wheel', 'pointerdown', 'keydown'] as const) addEventListener(type, (e) => {
   const scroll = scrollsDiff(e)
-  // In the code these keys move Monaco's caret.
-  toEnd = scroll && undrawn.size > 0 && e instanceof KeyboardEvent && (e.key === 'End' || (mac() && modKey(e) && e.key === 'ArrowDown')) && !(e.target as Element).closest('.monaco-editor')
-  if (toEnd) {
-    drawAround(filesShown(review!).at(-1)!.path)
-    toEnd = diffEl.scrollTop + diffEl.clientHeight < diffEl.scrollHeight - 1 // there already, no scroll ends
-  }
+  toEnd = false
   endedHold = !!restore?.anchor && (!restore.waiting || scroll)
   if (endedHold && e.type === 'keydown') putBack() // lines may have come in since the last frame
   if (e.isTrusted && e.type === 'pointerdown' && diffEl.contains(e.target as Node)) leaveReadingPlace()
@@ -2093,21 +2095,28 @@ for (const type of ['wheel', 'pointerdown', 'keydown'] as const) addEventListene
 /** The last press was on the diff. With the focus nowhere, Chrome scrolls what was pressed: it can be the list. */
 let pressedDiff = false
 addEventListener('pointerdown', (e) => void (pressedDiff = diffEl.contains(e.target as Node)), { capture: true, passive: true })
-// A waiting file can move Chrome's smooth-scroll destination away from the top.
+// A waiting file can move Chrome's smooth-scroll destination away from the top or the end. Once the event is through: a list in the diff has these keys too.
 addEventListener('keydown', (e) => {
   if (e.defaultPrevented || e.isComposing || e.shiftKey || e.altKey || diffEl.hidden || !undrawn.size || !scrollsDiff(e)
     || (e.target === document.body && !pressedDiff) || (e.target as Element).closest('.monaco-editor') || actionOf(e)) return
+  if (e.key === 'End' || mac() && modKey(e) && e.key === 'ArrowDown') {
+    drawAround(filesShown(review!).at(-1)!.path)
+    e.preventDefault()
+    toEnd = diffEl.scrollTop + diffEl.clientHeight < diffEl.scrollHeight - 1 // there already, no scroll ends
+    diffEl.scrollTo({ top: diffEl.scrollHeight, behavior: 'instant' })
+    return
+  }
   if (!(e.key === 'Home' && !e.ctrlKey && !e.metaKey || mac() && modKey(e) && e.key === 'ArrowUp')) return
   e.preventDefault()
   diffEl.scrollTo({ top: 0, behavior: 'instant' })
 })
-// A key or a click (a screen reader sends only the click) can go to any file, so all of them have an editor first.
-for (const type of ['keydown', 'click'] as const) addEventListener(type, (event) => {
+addEventListener('click', () => { if (holdZone === putHeld) cancelAnswerJump() }, { capture: true, passive: true })
+addEventListener('keydown', (e) => {
   if (holdZone === putHeld) cancelAnswerJump()
-  // A moved-title button draws its own destination. Materializing the whole review delays it.
-  if (event.target instanceof Element && event.target.closest('.moved-place, .moved-go')
-    && (type === 'click' || ['Enter', ' '].includes((event as KeyboardEvent).key))) return
-  drawRest(true)
+  // Tab goes on to what is next in the page, which can be in a file without an editor. Whatever else a key or a click goes to, its jump draws (drawAround).
+  if (e.key !== 'Tab' || !undrawn.size || !review) return
+  const at = (e.target as Element).closest?.('.diff > .file')?.getAttribute('aria-label'), all = filesShown(review).map((f) => f.path)
+  for (const path of at ? [at] : [all[0], all.at(-1)!]) drawAround(path)
 }, { capture: true, passive: true })
 
 /** The room to scroll below the files, as the style has it. */
@@ -2308,6 +2317,7 @@ const panel = mountPanel({
     savePrefs()
     render()
   },
+  restoring: () => !!restore,
   files: () => (review ? review.files.map((f) => ({ counts: lineCounts(f), path: f.path, status: f.status, threads: hub.threadCount(f.path), viewed: hub.viewedOf(f.path), seen: prefs.opened.includes(f.path), current: listFile() === f.path })) : []),
   fileGroups: readingOrder.groups,
   invite,
@@ -2382,8 +2392,8 @@ export const hub = mountGithub({
       expanded.add(p)
     }
     render()
-    // Gone to: its box is there now, also while the file waits for its other layout.
-    if (go === true && undrawn.size) (paths.forEach(drawAround), allDrawn())
+    // Gone to, or a box opens in it: its box is there now, also while the file waits.
+    if (go && undrawn.size) (paths.forEach(drawAround), allDrawn())
   },
   hasSection,
   keepReadingScroll,
@@ -2543,7 +2553,7 @@ addEventListener('keydown', (e) => {
 addEventListener('focus', keepTyping)
 // Keep the DOM in place through composition and the click that can end it.
 let composing: HTMLElement | undefined
-let pressed = false
+export let pressed = false
 /** The press began on a send button: a redraw before its release would replace the button, and the browser would send no click. */
 let pressedSend = false
 /** Space is down on a control: its click comes on the release, and only if the control is still there. */
@@ -2875,6 +2885,7 @@ function renderReview(pressedFile?: string) {
   syncScreens()
   drawTab()
   if (!review || !drawn || waitsForText(render)) return
+  clearTimeout(pieceTimer) // this draw includes the pieces already in the document
   // Keys act on the current finding, so a walkthrough is always that one's: whatever moved on (a decision, J/K, N, a row) leaves it. So does one whose
   // steps are gone: before the boxes settle, as its question goes to the card.
   if ((!walk?.answer && walk?.id !== currentId) || !stopNow()) leaveWalk()
@@ -2928,8 +2939,10 @@ function renderReview(pressedFile?: string) {
   // Monaco needs the visible diff width before swapping models or laying out its zones.
   if (!diffEl.hidden) {
     const settle = keepTopFile(r, pressedFile)
-    renderDiff(r, returningFromWalk, resizeCard, comingBack && (comingBack.tall ?? {}))
-    if (comingBack) drawSeen(() => putBack(comingBack))
+    const back: ScrollRestore | undefined = comingBack ?? restore
+    const pixels = back && back.diff > 0 && !back.read && !back.anchor
+    renderDiff(r, returningFromWalk, resizeCard, pixels ? null : comingBack && (comingBack.tall ?? {}))
+    if (comingBack && !pixels) drawSeen(() => putBack(comingBack))
     else if (undrawn.size) {
       drawSeen(putBack)
       if (!diffEl.style.opacity) drawRest() // else once a return shows (restoreScroll)
@@ -3277,7 +3290,7 @@ function drawOpen(another: boolean) {
   }
   const back = (first || another) && kept ? prefs.scroll : undefined
   if (first && prefs.history && !(kept && reopenHistory(prefs.history))) keepHistory()
-  if (back?.read || back?.diff === 0) comingBack = back // else only pixels: every file is drawn (restoreScroll)
+  comingBack = back
   draw()
   comingBack = undefined
   if (back) restoreScroll(back)

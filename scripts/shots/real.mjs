@@ -851,6 +851,10 @@ if (process.argv[6] === 'thread-reopen') {
 }
 // The keys scene: Orca refuses the first read of the settings, until the scene lets it answer.
 // Changes outside every finding, from the first look on; the worker lists one too long to show without its lines.
+if (process.argv[5] === 'skills-refresh-size') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `Object.defineProperty(window, '__handlers', { configurable: true, set(handlers) {
+  handlers['skills.scan'] = async () => ({ list: [] })
+  Object.defineProperty(window, '__handlers', { value: handlers, writable: true, configurable: true })
+} })` })
 if (process.argv[5] === 'hint-line') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `Object.defineProperty(window, '__handlers', { configurable: true, set(handlers) {
   const news = ${process.argv[6] === 'news'}
   const baseline = 'f'.repeat(40), worktree = 'e'.repeat(40)
@@ -918,8 +922,10 @@ if (process.argv[5] === 'guide-menu') {
     await cdp('Page.addScriptToEvaluateOnNewDocument', { source: (await import('./gaps-scene.mjs')).seed(false, false) + '\n' + farGap })
   }
 }
+if (process.argv[5] === 'closed-list') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `sessionStorage.setItem('review-document', ${JSON.stringify((await import('./closed-list-scene.mjs')).seed())})` })
 if (process.argv[5] === 'gaps') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: (await import('./gaps-scene.mjs')).seed(!!process.env.GH, process.argv[6] === 'late') })
 if (process.argv[5] === 'reading-place' && process.argv[6] !== 'comments') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `sessionStorage.setItem('review-document', ${JSON.stringify((await import('./reading-place-scene.mjs')).seed(process.argv[6]))})` })
+if (process.argv[5] === 'refresh-redraw') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `sessionStorage.setItem('review-document', ${JSON.stringify((await import('./refresh-redraw-scene.mjs')).seed())})` })
 if (process.argv[5] === 'comment-return') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `sessionStorage.setItem('review-document', ${JSON.stringify((await import('./comment-return-scene.mjs')).seed(mode, process.argv[6]))})` })
 // The start-together scene: what the page asks for while Orca holds the answer to its first read of the settings.
 if (process.argv[5] === 'start-together') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `window.__asked = []
@@ -967,7 +973,15 @@ if (process.argv[5] === 'toast-decisions' && process.argv[6] === 'long') {
   for (const finding of seed.findings) finding.title += ' — 이 제목은 좁은 화면에서도 한 줄에 보이고 마우스를 올리면 끝까지 읽을 수 있어요'
   await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `sessionStorage.setItem('review-document', ${JSON.stringify(JSON.stringify(seed))})` })
 }
+if (process.argv[5] === 'wide-cursor' && process.argv[6] === 'gallery') {
+  const { pictures } = await import('./screens-scene.mjs')
+  await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `(${pictures})(${JSON.stringify('b'.repeat(40))})` })
+}
 await cdp('Page.navigate', { url: `${site}/index.html?symbolPackageBeta=${process.argv[6] === 'package-beta' ? '1' : ''}&pickerPr=${process.argv[5] === 'agent-picker-pr' ? process.env.PICKER_PR ?? 'ok' : ''}&part=${process.argv[5] === 'parts' ? process.argv[6] ?? '' : ''}&file=${file}&level=${level}&mode=${mode}&color=${process.env.COLOR ?? 'purple'}&theme=${process.env.THEME ?? 'dark'}&wrap=${process.env.WRAP ?? 'off'}&explainLineHeight=${process.env.EXPLAIN_LINE_HEIGHT ?? ''}&gh=${process.env.GH ?? ''}&rec=${process.env.REC ?? 'sandbox-pr1.rec.json'}&moved=${process.env.MOVED ?? ''}&agent=${process.env.AGENT ?? ''}&locale=${process.argv[5] === 'pr-read-state' ? 'en' : process.env.LOC ?? 'ko'}&director=${process.env.DIRECTOR ?? ""}&avatars=${process.env.AVATARS ?? ''}&many=${process.env.MANY ?? ''}&local=${process.env.LOCAL ?? ''}&real=${process.env.REAL_DIRECTOR ? 1 : ''}&stale=${process.env.STALE ?? ''}&home=${process.env.HOME_WS ?? (['popup', 'finish-dialog'].includes(process.argv[5]) ? '1' : '')}&live=${process.env.LIVE ?? ''}&persist=${process.env.PERSIST ?? (process.argv[5] === 'finding-height' ? 'marks' : process.argv[5] === 'order' ? '1' : '')}&nohunks=${process.env.NOHUNKS ?? ''}&answerBox=${process.env.ANSWER_BOX ?? ""}&answerSelf=${process.env.ANSWER_SELF ?? ""}&selectionSlow=${process.env.SELECTION_SLOW ?? ''}&selection=${limitFixture ? 'limit' : sandbox ? process.env.SELECTION_LIVE ? 'live' : '1' : ''}${limitFixture?.mode === 'behavior' ? '&behavior=on' : process.argv[5] === 'order' ? `&order=${process.argv[6] ?? 'mixed'}` : process.argv[5] === 'changed-behavior' ? `&behavior=${process.argv[6] ?? 'on'}&behaviorDefault=${JSON.parse(readFileSync(join(root, 'orca-plugin.json'), 'utf8')).contributes.settings.find((s) => s.key === 'changedBehavior').default}` : ''}` })
+if (process.argv[5] === 'wide-cursor') {
+  await (await import('./wide-cursor-scene.mjs')).scene({ ev, key, sleep, logs, gallery: process.argv[6] === 'gallery' })
+  process.exit(0)
+}
 if (process.argv[5] === 'first-card-place') {
   const assert = (await import('node:assert/strict')).default
   await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `
@@ -1090,7 +1104,7 @@ if (process.argv[5] === 'toast-decisions') {
   const bar = "document.querySelector('.bar .msg-line').textContent"
   const cards = "[...document.querySelectorAll('.workspace-toast')]"
   const button = "document.querySelector('.workspace-toast-action button')"
-  const current = "document.querySelector('.row[aria-current=true]')?.dataset.anchor?.slice(4)"
+  const current = "document.querySelector('article.card')?.id.slice(5)" // not from the list, which is closed at this width
   const saved = 'JSON.parse(window.__ackBuffer()).findings'
   const count = () => ev(`${saved}.filter(f => f.decision).length`)
   const settled = (n) => awaitState(`${saved}.filter(f => f.decision).length === ${n}`)
@@ -1525,12 +1539,24 @@ if (process.argv[5] === 'large-open') {
   console.log(`PASS large-open ${mode}`)
   ws.close(); chrome.kill(); process.exit(0)
 }
+if (process.argv[5] === 'explanation-saves') {
+  await (await import('./explanation-saves-scene.mjs')).scene({ ev, sleep, logs })
+  ws.close(); chrome.kill(); process.exit(0)
+}
 if (process.argv[5] === 'reading-place') {
   await (await import('./reading-place-scene.mjs')).scene({ ev, cdp, click, key, sleep, OUT, logs, what: process.argv[6] })
   process.exit(0)
 }
+if (process.argv[5] === 'refresh-redraw') {
+  await (await import('./refresh-redraw-scene.mjs')).scene({ ev, sleep, logs })
+  ws.close(); chrome.kill(); process.exit(0)
+}
 if (process.argv[5] === 'comment-return') {
   await (await import('./comment-return-scene.mjs')).scene({ ev, cdp, click, key, sleep, logs, mode, side: process.argv[6] })
+  process.exit(0)
+}
+if (process.argv[5] === 'ime-bounds') {
+  await (await import('./ime-bounds-scene.mjs')).scene({ ev, cdp, logs })
   process.exit(0)
 }
 if (process.argv[5] === 'failed-read') {
@@ -1567,6 +1593,10 @@ if (process.argv[5] === 'preview-all') {
 }
 if (process.argv[5] === 'preview-default') {
   await (await import('./preview-default-scene.mjs')).scene({ ev, cdp, key, sleep, OUT, logs })
+  process.exit(0)
+}
+if (process.argv[5] === 'answer-stream') {
+  await (await import('./answer-stream-scene.mjs'))[process.argv[6] ?? 'scene']({ ev, cdp, key, sleep })
   process.exit(0)
 }
 if (process.argv[5] === 'markdown-preview') {
@@ -1615,6 +1645,10 @@ if (process.argv[5] === 'gaps') {
 if (process.argv[5] === 'formatting') {
   if (process.argv[6] && process.argv[6] !== 'again') await (await import('./hide-formatting-scene.mjs')).scene({ ev, cdp, click, drag, key, sleep, OUT, logs, kind: process.argv[6], name: [process.env.THEME ?? 'dark', mode, process.env.W ?? 1400].join('-') })
   await (await import('./formatting-scene.mjs')).scene({ ev, cdp, click, drag, sleep, OUT, logs, name: [process.env.THEME ?? 'dark', mode, process.env.W ?? 1400].join('-') })
+}
+if (process.argv[5] === 'selection-place') {
+  await (await import('./selection-place-scene.mjs')).scene({ ev, cdp, mouse, click, drag, key, sleep, OUT, logs, cards: process.argv[6] === 'card', name: [process.env.THEME ?? 'dark', mode, process.env.W ?? 1400].join('-') })
+  process.exit(0)
 }
 if (process.argv[5] === 'far-targets') {
   await (await import('./far-targets-scene.mjs')).scene({ ev, cdp, key, sleep, OUT })
@@ -5792,6 +5826,10 @@ if (process.argv[5] === 'explanation-dot-stack') {
   assert.deepEqual([await inCode('modified'), await caret('modified')], [true, false], 'a caret moved by code does not show')
   await onFinding('and C is the finding')
   console.log(`PASS explanation-dot-stack (${mode}, ${process.env.THEME ?? 'dark'})`)
+  process.exit(0)
+}
+if (process.argv[5] === 'finish-footer') {
+  await (await import('./finish-footer-scene.mjs')).scene({ ev, cdp, sleep, key, mouse, OUT, mode: process.argv[6] })
   process.exit(0)
 }
 if (process.argv[5] === 'finish-dialog') {
@@ -11728,6 +11766,14 @@ if (process.argv[5] === 'finding-ask') {
 }
 // GitHub sync scenes (GH=remote node real.mjs quiet sandbox-pr1 unified gh <scene>): the recorded
 // verdict-sandbox PR replayed by gh-stub.js, driven with trusted input; each scene saves .shots/gh-<scene>-*.png.
+if (process.argv[5] === 'piling-listeners') {
+  await (await import('./piling-listeners-scene.mjs')).scene({ ev, cdp, key, sleep })
+  ws.close(); chrome.kill(); process.exit(0)
+}
+if (process.argv[5] === 'merge-escape') {
+  await (await import('./merge-escape-scene.mjs')).scene({ ev, cdp, key, sleep, click })
+  process.exit(0)
+}
 if (process.argv[5] === 'review-dialogs') {
   await (await import('./review-dialogs-scene.mjs')).scene({ ev, cdp, key, sleep, OUT, logs, mode: process.argv[6] })
   ws.close(); chrome.kill(); process.exit(0)
@@ -11736,8 +11782,16 @@ if (process.argv[5] === 'folds-motion') {
   await (await import('./folds-motion-scene.mjs')).scene({ ev, cdp, sleep, OUT, logs })
   ws.close(); chrome.kill(); process.exit(0)
 }
+if (process.argv[5] === 'closed-list') {
+  await (await import('./closed-list-scene.mjs')).scene({ ev, key, sleep, logs })
+  ws.close(); chrome.kill(); process.exit(0)
+}
 if (process.argv[5] === 'list-aside') {
   await (await import('./list-aside-scene.mjs')).scene({ ev, cdp, sleep, key, click, MOD, OUT, logs, mode: process.argv[4] })
+  ws.close(); chrome.kill(); process.exit(0)
+}
+if (process.argv[5] === 'cursor-hidden') {
+  await (await import('./cursor-hidden-scene.mjs')).scene({ ev, cdp, sleep, click, logs })
   ws.close(); chrome.kill(); process.exit(0)
 }
 if (process.argv[5] === 'marks-motion') {
@@ -11928,8 +11982,13 @@ if (process.argv[5] === 'gh') {
     // Coming back to the tab (PERSIST=1): the files off screen get their boxes after the first draw, and count as drawn until then.
     if (process.argv[7] === 'return') {
       await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `window.__seen = []
+        const line = () => document.querySelector('#gh-away .fold-toggle')?.textContent ?? ''
+        new MutationObserver(() => {
+          const d = document.querySelector('.diff')
+          if (d && d.style.opacity !== '0' && line()) window.__awayBeforeAll ??= __verdict.editors < d.querySelectorAll('.file:not(.collapsed)').length
+        }).observe(document, { childList: true, subtree: true })
         const look = () => { const d = document.querySelector('.diff'), f = d?.querySelector('.file')
-          if (f && d.style.opacity !== '0') window.__seen.push([document.querySelector('#gh-away .fold-toggle')?.textContent ?? '', Math.round(f.getBoundingClientRect().top)].join())
+          if (f && d.style.opacity !== '0') window.__seen.push([line(), Math.round(f.getBoundingClientRect().top)].join())
           requestAnimationFrame(look) }
         requestAnimationFrame(look)` })
       const back = async (box = reply, text = 'Half a thought') => {
@@ -11963,6 +12022,7 @@ if (process.argv[5] === 'gh') {
       await ev(ask)
       left = await leave()
       for (const time of [1, 2, 3]) same(`a closed box, return ${time}`, await back(), [`,${left}`, `보내지 않은 글 1개,${left}`])
+      assert.equal(await ev('__awayBeforeAll'), true, 'a closed box is listed when its file is drawn, before the last file')
       // Its answer, and a follow-up left in its open box: no line for that one either.
       await toThread()
       await ev(ask)
@@ -16654,7 +16714,7 @@ if (process.argv[5] === 'gh') {
       await pick('export type Item', 'type', 'original')
       await until(answered)
       await shot('select-one-cut-off')
-      check('ask buttons when the newest line is cut off', await asks(), ['card'])
+      check('ask buttons when the newest line is cut off', await asks(), ['selection'])
       await key('Escape', 'Escape')
       const file = '.file[aria-label="src/checkout.ts"]'
       if (await ev(`!!document.querySelector('${file} .name[aria-expanded="false"]')`)) await press(`${file} .name`)
@@ -16840,7 +16900,7 @@ if (process.argv[5] === 'gh') {
     assert.deepEqual(await asks(), ['card'], 'lines outside the diff')
     await key('Escape', 'Escape')
     if (gh) {
-      // Side by side, the end of a long line is cut off: on the right past the page, on the left behind the other side.
+      // Side by side, the end of a long line is cut off: on the right past the page, on the left behind the other side. The buttons stay beside the selection.
       await key('s', 'KeyS')
       await until("!!document.querySelector('.monaco-diff-editor.side-by-side')")
       for (const side of ['original', 'modified']) {
@@ -16853,7 +16913,7 @@ if (process.argv[5] === 'gh') {
         await until(answered)
         await sleep(700)
         await shot('select-buttons-long-' + side)
-        assert.deepEqual(await asks(), ['card'], 'a long line on the ' + side + ' side')
+        assert.deepEqual(await asks(), ['selection'], 'a long line on the ' + side + ' side')
         await key('Escape', 'Escape')
         await sleep(400)
       }
@@ -22416,6 +22476,10 @@ if (process.argv[5] === 'keys-window') {
   console.log('PASS keys-window')
   process.exit(0)
 }
+if (process.argv[5] === 'settings-server-rows') {
+  await (await import('./settings-server-rows-scene.mjs')).scene({ ev, cdp, key, sleep, mouse, OUT })
+  process.exit(0)
+}
 if (process.argv[5] === 'settings-hover') {
   await (await import('./settings-hover-scene.mjs')).scene({ ev, cdp, key, sleep, mouse })
   process.exit(0)
@@ -22816,6 +22880,10 @@ async function looks(check) {
 // Popovers and late answers (node real.mjs quiet sample unified popup): with each popover and the cursor's menu open
 // and the focus dropped on the page, A decides nothing and Esc closes it; a redraw keeps the focus in it. Then an explanation that a
 // check on another finding replaced still lands on its own finding. Exits 1 on the first rule broken.
+if (process.argv[5] === 'skills-refresh-size') {
+  await (await import('./skills-refresh-size-scene.mjs')).scene({ ev, cdp, key, sleep, OUT })
+  process.exit(0)
+}
 if (process.argv[5] === 'popup') {
   const check = (ok, what) => (console.log(ok ? 'ok  ' : 'FAIL', what), ok || process.exit(1))
   const press = async (sel) => { const p = await ev(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return null; const b = e.getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2] })()`); if (!p) throw new Error('no ' + sel); await click(...p); await sleep(400) }
@@ -24677,8 +24745,8 @@ if (process.argv[5] === 'tabswitch-cache') {
   ws.close(); chrome.kill(); process.exit(0)
 }
 // A return draws the files on screen first (PERSIST=1 node real.mjs quiet sample unified tabswitch-first): when the diff
-// shows, only they have an editor, computed and in place. The others follow without moving anything, or at once on a key,
-// and a scroll in the meantime is not taken back.
+// shows, only they have an editor, computed and in place. The others follow without moving anything, a key does not wait for
+// them, and a scroll in the meantime is not taken back.
 if (process.argv[5] === 'tabswitch-first') {
   const assert = (await import('node:assert/strict')).default
   const wait = async (expr) => {
@@ -24719,7 +24787,7 @@ if (process.argv[5] === 'tabswitch-first') {
   assert.equal(shown.at(-1).editors, was.open, 'then each other open file got one, once')
   for (const { lines } of shown) assert.deepEqual(lines, was.lines, 'the lines on screen are there from the first shown frame on, and stay')
   await ev("sessionStorage.setItem('press', '1')")
-  assert.equal((await back()).pressed.editors, was.open, 'a key finds every file drawn')
+  assert.equal((await back()).pressed.editors, was.seen, 'a key does not wait for the files off screen')
   await ev("sessionStorage.removeItem('press'); sessionStorage.setItem('scroll', '1')")
   await back()
   assert.deepEqual(await ev("[window.__to > 0, document.querySelector('main.diff').scrollTop - window.__to]"), [true, 0], 'a scroll once the diff shows is not taken back')

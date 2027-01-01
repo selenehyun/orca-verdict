@@ -47,7 +47,7 @@ On your first review, a short guide points out the list, code selection, and whe
       <a href="docs/features/moved-code.md">Fold or hide moved code</a>
     </td>
     <td width="50%" valign="top">
-      <a href="docs/features/formatting.md"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.15.1/formatting.gif" alt="A folded row opens to show an invoice call reformatted across several lines." width="100%"></a><br>
+      <a href="docs/features/formatting.md"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.20.1/formatting.gif" alt="Two folded rows summarize formatting changes. Opening one reveals an invoice call split across several lines." width="100%"></a><br>
       <a href="docs/features/formatting.md">Fold formatting changes</a>
     </td>
   </tr>
@@ -92,13 +92,13 @@ On your first review, a short guide points out the list, code selection, and whe
       <a href="docs/features/types.md">Read a type on hover</a> · <a href="docs/features/types.md#npm-type-downloads-beta">Download missing types (beta)</a>
     </td>
     <td width="50%" valign="top">
-      <a href="docs/features/definitions.md"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.10.0/definitions.gif" alt="The diff jumps from taxFor to its definition and lists its confirmed usages." width="100%"></a><br>
+      <a href="docs/features/definitions.md"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.20.1/definitions.gif" alt="A name in the diff leads to its definition in the whole file. Back to the line you were on returns to the diff, where its confirmed usages in three files open under the line." width="100%"></a><br>
       <a href="docs/features/definitions.md">Follow definitions and usages</a> · <a href="docs/features/definitions.md#usages-outside-a-pull-request">Find usages outside the PR</a>
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <a href="docs/features/line-history.md"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.15.1/history-timeline.gif" alt="The clock button opens a line history timeline with a button showing the review comment count." width="100%"></a><br>
+      <a href="docs/features/line-history.md"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.20.1/line-history.gif" alt="A changed line is selected and its clock button pressed. The three commits that changed the line open under it, newest first, with a button for a review comment." width="100%"></a><br>
       <a href="docs/features/line-history.md">Trace line history</a>
     </td>
     <td width="50%" valign="top">

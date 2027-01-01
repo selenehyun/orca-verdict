@@ -146,6 +146,7 @@ input[type="checkbox"]:disabled { opacity: .5; cursor: not-allowed; }
 /* The box's top line and corners, over the code and the title row's last pixel, with the page's colour outside the corners. */
 .track::before { content: ''; position: sticky; z-index: 3; height: calc(var(--orca-radius) + 2px); margin-bottom: calc(var(--box-end) - var(--orca-radius) - 2px); border-radius: var(--orca-radius) var(--orca-radius) 0 0; outline: 1px solid var(--orca-border); box-shadow: 0 0 0 var(--orca-radius) var(--orca-background); clip-path: inset(-2px -2px 2px); /* 2px, or its bottom line shows in a zoomed window */ pointer-events: none; }
 .host { position: sticky; isolation: isolate; border-radius: var(--orca-radius); overflow: hidden; outline: 1px solid var(--orca-border); }
+.host.waits { content-visibility: hidden; }
 .host.stale-form-marks .monaco-editor :is(.line-delete-selectable, .inline-deleted-margin-view-zone, .view-overlays .line-delete, .view-overlays .line-insert, .gutter-delete, .gutter-insert, .delete-sign, .insert-sign) { visibility: hidden; }
 .host.stale-form-marks .monaco-editor :is(.char-insert, .char-delete) { background: none; border: 0; }
 /* The halves meet in the box's own line, not in Monaco's shadows. */
@@ -283,6 +284,8 @@ span.unverified-why { margin-left: 8px; }
 /* An on-the-spot answer: its own short track under the chain, set off by a rule on the left. */
 .answer-row { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; padding-left: 10px; border-left: 2px solid var(--line); }
 .answer-head { font-size: 11px; color: var(--orca-muted-foreground); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.answer-tail { display: inline-grid; white-space: nowrap; }
+.answer-tail > * { grid-area: 1 / 1; }
 .more-coming { margin-left: 6px; }
 .spin, .monaco-hover .codicon-loading { display: inline-block; width: 8px; height: 8px; border: 1.5px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin 1s linear infinite; vertical-align: -1px; }
 @keyframes spin { to { transform: rotate(360deg); } }
@@ -1020,7 +1023,11 @@ html.dark .workspace-toast { background: color-mix(in srgb, var(--orca-foregroun
 
 /* Finish summary */
 .overlay { position: fixed; inset: 0; background: var(--dialog-behind); display: grid; place-items: center; z-index: 10; }
-.summary { width: min(480px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow: auto; border: 1px solid var(--floating-border); background: var(--orca-popover); color: var(--orca-foreground); border-radius: var(--orca-radius); padding: 24px; box-shadow: var(--dialog-shadow); }
+.summary { width: min(480px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow: hidden auto; border: 1px solid var(--floating-border); background: var(--orca-popover); color: var(--orca-foreground); border-radius: var(--orca-radius); padding: 24px 24px 0; scroll-padding-bottom: 76px; box-shadow: var(--dialog-shadow); }
+/* Centred as it opened; then it grows and shrinks at its top. */
+.summary[style] { --foot: max(16px, calc(50dvh - var(--opened) / 2)); position: absolute; bottom: var(--foot); max-height: calc(100dvh - 16px - var(--foot)); }
+/* Its own width, so a scrollbar that appears moves no button. */
+.summary .actions { position: sticky; bottom: 0; z-index: 1; width: calc(min(480px, 100vw - 32px) - 50px); padding-bottom: 24px; background: var(--orca-popover); }
 .summary h2 { margin: 0 0 8px; font-size: 15px; }
 .summary-counts { display: flex; align-items: baseline; gap: 8px; color: var(--orca-muted-foreground); font-variant-numeric: tabular-nums; }
 .summary-dot { flex: 0 0 8px; height: 8px; border-radius: 50%; background: var(--orca-primary); }
@@ -1039,7 +1046,8 @@ html.dark .workspace-toast { background: color-mix(in srgb, var(--orca-foregroun
 .summary-files .fname:is(:hover, :focus-visible) .file-open { visibility: visible; }
 .summary .warn { background: var(--orca-card); margin: 8px 0 0; }
 @media (max-width: 520px) {
-  .summary { padding: 16px; }
+  .summary { padding: 16px 16px 0; }
+  .summary .actions { width: calc(min(480px, 100vw - 32px) - 34px); padding-bottom: 16px; }
   .bar { flex-wrap: wrap; justify-content: flex-end; height: auto; min-height: 48px; }
   .bar .keys { display: none; }
 }
@@ -1270,8 +1278,8 @@ html.dark .workspace-toast { background: color-mix(in srgb, var(--orca-foregroun
 .wide button.gh-where { padding-inline: 0; color: var(--focus); text-align: left; }
 .wide .link { color: var(--focus); }
 /* The agent's cursor and its cards are about the code behind. */
-body:has(> .body > .wide:not([hidden], [inert])) > :is(.ac, .ac-dim, .ac-tag, .ac-cap, .ac-det),
-body:has(> .body > .wide:not([hidden], [inert])) .ac-ask { visibility: hidden !important; }
+body.wide-open > :is(.ac, .ac-dim, .ac-tag, .ac-cap, .ac-det),
+body.wide-open .ac-ask { visibility: hidden !important; }
 /* Keep the controls and the final layout in place while their marks move. */
 @media (prefers-reduced-motion: no-preference) {
   .screens-paint { transition: opacity 150ms ease; }
@@ -1286,6 +1294,7 @@ body:has(> .body > .wide:not([hidden], [inert])) .ac-ask { visibility: hidden !i
 .gh-viewed { display: inline-flex; align-items: center; gap: var(--ctl-gap); height: var(--ctl-h); padding: 0 8px; border-radius: var(--ctl-radius); font-size: var(--ctl-font); color: var(--orca-foreground); cursor: pointer; white-space: nowrap; }
 .gh-viewed:hover { background: var(--ctl-hover); }
 .gh-sel { padding-left: 16px; margin-top: -2px; }
+.gh-sel.over .btn-group { border-radius: var(--ctl-radius); background: var(--orca-popover); } /* on code, which would show through */
 .gh-pair { flex: none; margin-left: auto; /* on a second line too: a button's name goes to its left */ }
 .gh-sel-why { display: inline-flex; align-items: center; min-height: var(--ctl-h-sm); font-size: 11px; padding: 0 8px; border-radius: var(--ctl-radius); background: var(--orca-popover); color: var(--orca-muted-foreground); box-shadow: 0 0 0 1px var(--orca-border); }
 .gh-submit { width: min(560px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow: auto; border: 1px solid var(--floating-border); background: var(--orca-popover); color: var(--orca-foreground); border-radius: var(--orca-radius); padding: 24px; box-shadow: var(--dialog-shadow); display: flex; flex-direction: column; gap: 8px; }
@@ -1344,6 +1353,7 @@ body:has(> .body > .wide:not([hidden], [inert])) .ac-ask { visibility: hidden !i
 @media (max-width: 520px) { .hw-name { display: none; } .hw-at { min-width: 7ch; } .commit-tab > .hw-box { margin: 0 8px 8px; } .hw-head, .hw-commit, .hw-order { padding-inline: 8px; } .hw-order .gh-hint { flex-basis: 100%; } }
 /* The cursor's settings window (editor/cursor-settings.tsx): the list, and the picture of one of them. */
 .keys-win:has(.cur-set) { width: min(760px, calc(100vw - 32px)); height: auto; max-height: calc(100dvh - 32px); }
+.overlay:has(.cur-set[hidden]) { visibility: hidden; } /* until the type server's state is read */
 .cur-set { flex-shrink: 1; display: grid; grid-template: minmax(0, 1fr) auto / 318px minmax(0, 1fr); min-height: 0; border-top: 1px solid var(--line); }
 .cur-list { position: relative; grid-row: 1 / 3; overflow: auto; overscroll-behavior: contain; padding: 0 12px 12px; border-right: 1px solid var(--line); }
 .settings-preview-mark { position: absolute; top: 0; left: 0; pointer-events: none; border-left: 2px solid var(--orca-foreground); }
@@ -1543,6 +1553,8 @@ html.dark :is(.welcome .gh-url, .gh-open :is(.gh-url, .gh-pick)) { background: c
 .invite .skills-head { align-items: flex-start; margin: 0; } .invite .icon-btn { width: var(--ctl-h-sm); height: var(--ctl-h-sm); margin: -4px -8px 0 0; } .invite .skills-foot { flex-wrap: wrap; }
 /* A slow press that failed (editor/pending.ts): why, beside the control, with 다시 시도. */
 .fail-note { color: var(--tone-critical, var(--del)); } .fail-note .link { margin-left: 2px; }
+.skills-rows { display: contents; }
+.skills-rows[style] { display: flex; flex-direction: column; }
 .skills-list { list-style: none; margin: 0; padding: 0; max-height: 320px; overflow: auto; }
 .skills-list label { display: grid; grid-template-columns: auto 1fr; column-gap: 8px; padding: 5px 4px; border-radius: 4px; cursor: pointer; }
 .skills-list label:hover { background: var(--orca-accent); }

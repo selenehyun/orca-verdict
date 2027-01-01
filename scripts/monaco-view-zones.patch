@@ -72,3 +72,17 @@
          const viewZoneManager = derivedDisposable(this, reader => /** @description ViewZoneManager */ this._instantiationService.createInstance(readHotReloadableExport(DiffEditorViewZones), getWindow(this._domElement), this._editors, this._diffModel, this._options, this, () => isUpdatingViewZones || unchangedRangesFeature.read(undefined).isUpdatingHiddenAreas, origViewZoneIdsToIgnore, modViewZoneIdsToIgnore)).recomputeInitiallyAndOnChange(this._store);
 +        this.flushViewZoneAlignment = () => viewZoneManager.get().flush();
          const originalViewZones = derived(this, (reader) => {
+--- a/esm/vs/editor/browser/controller/editContext/native/nativeEditContext.js
++++ b/esm/vs/editor/browser/controller/editContext/native/nativeEditContext.js
+@@ -206,7 +206,10 @@
+         this._updateSelectionAndControlBoundsData(ctx);
+     }
+     onDidRender() {
+-        this._updateSelectionAndControlBoundsAfterRender();
++        // Only the focused editor takes input. A focus change draws in the next frame, which gives its bounds.
++        if (this.isFocused()) {
++            this._updateSelectionAndControlBoundsAfterRender();
++        }
+     }
+     render(ctx) {
+         this._screenReaderSupport.render(ctx);

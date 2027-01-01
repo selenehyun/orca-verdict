@@ -268,6 +268,10 @@ export function markEntry(id: string | undefined, show = false) {
 
 // ---- One entry at full width, over the diff: that stays as it is below, only out of reach (main.ts render) ----
 export const wideEl = h('main', { class: 'wide', hidden: true, tabindex: '-1' })
+function showWide(shown: boolean) {
+  wideEl.hidden = !shown
+  document.body.classList.toggle('wide-open', shown)
+}
 /** The entry shown there; `go`: pressed just now, so the next draw goes there. */
 let wideAt: { id: string; go?: boolean; /** From its entry in the list. */ grows?: ReturnType<typeof grows>; /** The id is a file's path, and this draws it. */ screens?: (path: string, wide: true) => HTMLElement | undefined; /** Takes that element out again; `back`: the person closed it. */ back?: (back: boolean) => void } | undefined
 export const wideId = () => wideAt?.screens ? undefined : wideAt?.id
@@ -295,7 +299,7 @@ export function drawWideScreens(): boolean {
   if (el.isConnected && el.parentElement !== wideEl) wideEl.moveBefore(el, null)
   fill(wideEl, [el])
   wideEl.setAttribute('aria-label', el.getAttribute('aria-label')!)
-  wideEl.hidden = false
+  showWide(true)
   wideEl.dataset.now = 'wide'
   if (go) {
     wideEl.focus({ preventScroll: true })
@@ -314,7 +318,7 @@ export function closeWide(back = false) {
   wideAt = undefined
   takeOut?.(back)
   leave?.() // first, as to hide what has the focus lays the page out: once for both
-  wideEl.hidden = true
+  showWide(false)
   delete wideEl.dataset.now
   drawTogether(() => wides.forEach(dropEntry))
   wides.clear()
@@ -377,7 +381,7 @@ export function drawWide(rows: ReturnType<typeof conversationOf>, busy: boolean,
     }
   }
   wideEl.setAttribute('aria-label', nameOf(x))
-  wideEl.hidden = false
+  showWide(true)
   wideEl.dataset.now = 'wide'
   if (go) {
     const place = start?.()

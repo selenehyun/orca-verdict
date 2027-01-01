@@ -59,7 +59,7 @@ export type CursorHost = AnchorHost & {
   guideStep(): number
   review(): Review | undefined
   cachedFileText(ref: CodeRef, path: string, source: Review): string | undefined
-  saveExplanation(entry: SelectionExplanation, source: Review): void
+  saveExplanation(entry: SelectionExplanation, source: Review, streamed: boolean): void
   /** What the header's menu and the key of the marks go by. */
   view(): { layout: DiffMode; marks: (typeof MARKS)[number] }
   toggleLayout(): void
@@ -728,7 +728,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     selectionCard.reading = false
     drawSelection()
     placeSelection()
-    saveSelection(answer, text)
+    saveSelection(answer, text, true)
   })
   let pressing = false
   for (const type of ['pointerdown', 'pointerup', 'pointercancel']) addEventListener(type, () => { pressing = type === 'pointerdown' }, true)
@@ -839,7 +839,9 @@ export function mountCursor(host: CursorHost): CursorApi {
     })).sort((a, b) => a.movedY - b.movedY || a.movedX - b.movedX)
     // Keep the selected rows clear before trying to avoid neighbouring code and cards.
     const best = candidates[0]!
-    const { x, y, right, above, tx, ty } = candidates.find((p) => p.movedY === best.movedY && p.movedX === best.movedX && !avoid.some((r) => overlaps(p, r))) ?? best
+    const clearOf = (rects: Rect[]) => candidates.find((p) => p.movedY === best.movedY && p.movedX === best.movedX && !rects.some((r) => overlaps(p, r)))
+    // With no room clear of everything it may lie on code, but not on the selection's buttons.
+    const { x, y, right, above, tx, ty } = clearOf(avoid) ?? clearOf(chips) ?? best
     const button = question.hidden && !host.walk()?.source && chips.at(-1)
     if (button && overlaps({ x, y, w, h }, { x: button.x + button.w / 2, y: button.y + button.h / 2, w: 1, h: 1 })) return placeSelection(true)
     const corner = { x: x + (right ? w : 0), y: y + (above ? h : 0) }
@@ -1008,14 +1010,14 @@ export function mountCursor(host: CursorHost): CursorApi {
       drawSelection()
     }
   }
-  function saveSelection(a: SelectionAnswer, text: string) {
+  function saveSelection(a: SelectionAnswer, text: string, streamed = false) {
     const { source, event: { sel } } = a
     const mark = source && selectionMark(sel, source)
     const explained = text.trim()
     if (!source || !mark || !explained) return
     const short = explained.replace(/\s+/g, ' ')
     const summary = short.length > 140 ? short.slice(0, 139) + '…' : short
-    host.saveExplanation({ ...mark, id: a.saved?.id ?? a.id, summary, text: explained, ...(a.agentId ? { agentId: a.agentId } : {}), ...(a.limitNotice ? { limitNotice: a.limitNotice } : {}) }, source)
+    host.saveExplanation({ ...mark, id: a.saved?.id ?? a.id, summary, text: explained, ...(a.agentId ? { agentId: a.agentId } : {}), ...(a.limitNotice ? { limitNotice: a.limitNotice } : {}) }, source, streamed)
   }
   function clearSelection(byPerson = true) {
     closeSelectionAnswer(byPerson)
@@ -2056,6 +2058,7 @@ export function mountCursor(host: CursorHost): CursorApi {
       if (handsFull()) return
       signals.dismissSelection()
       clearSelection()
+      entry = host.review()?.selectionExplanations?.find((x) => x.id === entry.id) ?? entry // a dot is drawn later than its text comes
       dropCode()
       const { path, side, line, endLine, col, endCol, code } = entry
       selected = { where: 'code', how: 'click', text: code.slice(0, 4000), path, side, line, endLine, col, endCol }
