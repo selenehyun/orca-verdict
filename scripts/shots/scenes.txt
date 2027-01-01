@@ -30,6 +30,10 @@
 12 GH=remote AGENT=working HOME_WS=1 PERSIST=1 THEME=light LOC=ko W=1200 node scripts/shots/real.mjs off sandbox-pr1 split changed-behavior range-wrap
 12 GH=remote AGENT=working HOME_WS=1 PERSIST=1 THEME=light LOC=ko W=1200 node scripts/shots/real.mjs off sandbox-pr1 unified changed-behavior range-wrap
 4 GH=remote HOME_WS=1 PERSIST=1 THEME=dark LOC=ko W=1200 WRAP=on node scripts/shots/real.mjs normal sandbox-pr1 split changed-behavior line-end-wrap
+8 GH=remote HOME_WS=1 PERSIST=1 THEME=dark LOC=ko W=320 H=900 node scripts/shots/real.mjs normal sandbox-pr1-finding unified changed-behavior header-count
+8 GH=remote HOME_WS=1 PERSIST=1 THEME=dark LOC=es W=320 H=900 node scripts/shots/real.mjs normal sandbox-pr1-finding unified changed-behavior header-count
+8 GH=remote HOME_WS=1 PERSIST=1 THEME=dark LOC=ko W=1200 H=900 node scripts/shots/real.mjs normal sandbox-pr1-finding unified changed-behavior header-count
+8 GH=remote HOME_WS=1 PERSIST=1 THEME=dark LOC=ko W=900 H=900 node scripts/shots/real.mjs normal sandbox-pr1-finding unified changed-behavior header-count
 6 GH=remote HOME_WS=1 PERSIST=1 THEME=dark LOC=ko W=1200 node scripts/shots/real.mjs normal sandbox-pr1 split changed-behavior title
 6 GH=remote HOME_WS=1 PERSIST=1 THEME=light LOC=ko W=320 node scripts/shots/real.mjs normal sandbox-pr1 split changed-behavior title
 4 GH=remote HOME_WS=1 PERSIST=1 THEME=dark LOC=ko W=1200 node scripts/shots/real.mjs normal sandbox-pr1 split changed-behavior note
