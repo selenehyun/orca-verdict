@@ -57,6 +57,8 @@ export async function npmDeclarations(source: Source, owner: string, path: strin
     if (!locked) return false
     const pkg = locked(name, depth ? undefined : range, parent)
     if (!pkg) return false
+    const patch = posix.join(root, 'patches', name.replace('/', '+') + '+' + pkg.version)
+    if ([...tree].some((file) => file.startsWith(patch) && file.endsWith('.patch'))) return false
     const folder = posix.join(parent || '.', 'node_modules', name)
     if (visited.has(folder)) return true
     visited.add(folder)

@@ -475,7 +475,7 @@ export class Finder {
         if (f.startsWith(LIB)) return this.compiler.lib.has(f.slice(LIB.length))
         const at = real(f)
         const p = inTree(at)
-        return p !== undefined && (this.tree.has(p) || (at === f && !!(this.onDisk(f) ?? this.setting(f) ?? this.declarations?.get(f))))
+        return p !== undefined && (this.tree.has(p) || (at === f && (!!(this.onDisk(f) ?? this.setting(f)) || this.declarations?.has(f))))
       },
       directoryExists: (d) => {
         const at = real(d.replace(/\/$/, ''))

@@ -585,6 +585,7 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
   const npmSetting = orca.storage.onDidChange(({ key }) => {
     if (key === NPM_TYPES_KEY) void orca.storage.get(NPM_TYPES_KEY).then((value) => { if (!npmTypesEnabled(value)) npmOff() }, () => npmOff())
   })
+  void orca.storage.get(NPM_TYPES_KEY).then((value) => { if (!npmTypesEnabled(value)) void npmCache.off() }, () => {})
   life.addEventListener('abort', () => { npmSetting.dispose(); npmStop.abort() }, { once: true })
   orca.panels.handle('symbols.npmTypes', async ({ id }, { panel, signal }) => {
     const key = JSON.stringify([panel.id, id])

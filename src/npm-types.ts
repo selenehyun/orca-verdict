@@ -11,6 +11,7 @@ const DAY = 86_400_000
 const decode = new TextDecoder()
 const fileName = /^(?:[\w@.+ -]+\/)*(?:[\w@.+ -]+)$/
 const declaration = /\.d\.[cm]?ts$/
+const safePath = (path: string) => fileName.test(path) && !path.split('/').some((part) => part === '.' || part === '..')
 export type TypeFiles = Record<string, string>
 
 export async function unpackTypes(bytes: Uint8Array, { name, version }: LockedType): Promise<TypeFiles> {
@@ -19,6 +20,7 @@ export async function unpackTypes(bytes: Uint8Array, { name, version }: LockedTy
   const seen = new Set<string>()
   const text = (start: number, size: number) => decode.decode(tar.subarray(start, start + size)).split('\0')[0]!
   let kept = 0
+  let root: string | undefined
   for (let at = 0; at + 512 <= tar.length; ) {
     if (tar.subarray(at, at + 512).every((byte) => byte === 0)) {
       const manifest = JSON.parse(files['package.json'] ?? 'null')
@@ -29,15 +31,19 @@ export async function unpackTypes(bytes: Uint8Array, { name, version }: LockedTy
     const path = (prefix ? prefix + '/' : '') + text(at, 100)
     const kind = tar[at + 156]
     const normalized = kind === 53 ? path.replace(/\/$/, '') : path
-    if (seen.size >= 2048 || seen.has(normalized) || !fileName.test(normalized) || normalized.split('/').some((part) => part === '.' || part === '..') ||
-        !(normalized.startsWith('package/') || kind === 53 && normalized === 'package') || ![0, 48, 53].includes(kind!))
+    const first = normalized.split('/')[0]
+    if (first !== 'package' && first !== name.split('/').at(-1)) throw new Error('Unexpected tar root')
+    root ??= first
+    if (root !== first) throw new Error('Multiple tar roots')
+    if (seen.size >= 2048 || seen.has(normalized) || !safePath(normalized) ||
+        !(normalized.startsWith(root + '/') || kind === 53 && normalized === root) || ![0, 48, 53].includes(kind!))
       throw new Error('Invalid tar entry')
     seen.add(normalized)
     const sizeText = text(at + 124, 12).trim()
     const size = /^[0-7]+$/.test(sizeText) ? Number.parseInt(sizeText, 8) : NaN
     const start = at + 512
     if (!Number.isSafeInteger(size) || start + size > tar.length) throw new Error('Invalid tar size')
-    const relative = normalized.slice('package/'.length)
+    const relative = normalized.slice(root.length + 1)
     if (kind !== 53 && (relative === 'package.json' || declaration.test(relative))) {
       if (Object.keys(files).length >= 400 || size > 512 * 1024 || (kept += size) > 6 * MiB) throw new Error('Too many declaration bytes')
       files[relative] = decode.decode(tar.subarray(start, start + size))
@@ -126,9 +132,14 @@ export function npmTypesCache(directory = join(homedir(), DATA_DIR, 'npm-types-v
         const had = await owned(file, false).then((info) => info.size <= 12 * MiB && Date.now() - info.mtimeMs < 30 * DAY ? readFile(file, 'utf8') : undefined, () => undefined)
         if (had) {
           const files = JSON.parse(had) as TypeFiles
-          stop.throwIfAborted()
-          await utimes(file, new Date(), new Date()).catch(() => {})
-          return files
+          const entries = Object.entries(files)
+          const manifest = JSON.parse(files['package.json'] ?? 'null')
+          if (manifest?.name === pkg.name && manifest.version === pkg.version && entries.length <= 400 &&
+              entries.every(([path, value]) => safePath(path) && (path === 'package.json' || declaration.test(path)) && typeof value === 'string')) {
+            stop.throwIfAborted()
+            await utimes(file, new Date(), new Date()).catch(() => {})
+            return files
+          }
         }
         started()
         try {

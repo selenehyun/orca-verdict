@@ -69,14 +69,14 @@ function rowsOf(lock: TypeLock, text: string): Row[] {
     const archive = /(?:^|&)__archiveUrl=([^&]+)/.exec(locatorVersion.split('::')[1] ?? '')?.[1]
     const version = berry ? locatorVersion.split('::')[0]! : unquote(field('version') ?? '')
     const url = archive === undefined ? field('resolved') : decodeURIComponent(archive)
-    return [{ name, version, ranges, url: url && unquote(url).replace(/#[a-f\d]{40}$/i, ''), integrity: field('integrity'), metadata: true, skip: name !== asked || berry && !resolution.startsWith(name + '@npm:') }]
+    return [{ name, version, ranges, url: url && unquote(url).replace(/#[a-f\d]{40}$/i, ''), integrity: field('integrity')?.split(/\s+/).find((hash) => SRI.test(hash)),
+      metadata: berry || /#[a-f\d]{40}$/i.test(url ? unquote(url) : '') || /^sha1-[A-Za-z0-9+/]{27}=$/.test(field('integrity') ?? '') ? true : undefined, skip: name !== asked || berry && !resolution.startsWith(name + '@npm:') }]
   })
 }
 
 function publicUrl(row: Row) {
   if (!row.url) return true
-  const canonical = npmTypeUrl(row)
-  return row.url === canonical || row.url === canonical.replace('registry.npmjs.org', 'registry.yarnpkg.com')
+  return row.url === npmTypeUrl(row)
 }
 
 /** Only filter names locally. A registry request must never be used to discover whether a name is private. */

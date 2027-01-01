@@ -26,7 +26,7 @@ const fixtures = [
   ['package-lock.json', JSON.stringify({ lockfileVersion: 3, packages: { 'node_modules/sample': { version: '1.2.3', integrity } } }), '^1', false],
   ['package-lock.json', JSON.stringify({ lockfileVersion: 1, dependencies: { sample: { version: '1.2.3', integrity } } }), '^1', false],
   ['pnpm-lock.yaml', `lockfileVersion: '9.0'\nimporters:\n  .:\n    dependencies:\n      sample:\n        specifier: ^1\n        version: 1.2.3\npackages:\n  sample@1.2.3:\n    resolution: {integrity: ${integrity}}\n  sample@2.0.0:\n    resolution: {integrity: ${integrity}}\n`, '^1', false],
-  ['yarn.lock', `# yarn lockfile v1\nsample@^1:\n  version "1.2.3"\n  resolved "https://registry.yarnpkg.com/sample/-/sample-1.2.3.tgz"\n  integrity ${integrity}\n`, '^1', false],
+  ['yarn.lock', `# yarn lockfile v1\nsample@^1:\n  version "1.2.3"\n  resolved "https://registry.npmjs.org/sample/-/sample-1.2.3.tgz"\n  integrity ${integrity}\n`, '^1', false],
   ['yarn.lock', `sample@^1:\n  version "1.2.3"\n  resolved "https://registry.npmjs.org/sample/-/sample-1.2.3.tgz#aabbccddeeaabbccddeeaabbccddeeaabbccddee"\n`, '^1', true],
   ['yarn.lock', `__metadata:\n  version: 8\n"sample@npm:^1":\n  version: 1.2.3\n  resolution: "sample@npm:1.2.3"\n  checksum: 10c0/123\n`, '^1', true],
   ['bun.lock', `{ "packages": { "sample": ["sample@1.2.3", "", {}, "${integrity}"], }, }`, '^1', false]
@@ -52,6 +52,11 @@ test('rejects links, absolute paths, parent paths, and oversized declarations', 
     ['package/link.d.ts', '', '2'], ['package/hard.d.ts', '', '1'],
     ['/tmp/out.d.ts', '', '0'], ['package/../out.d.ts', '', '0'], ['package/big.d.ts', 'a'.repeat(512 * 1024 + 1), '0']
   ]) await assert.rejects(unpackTypes(tar([[path, body, kind]]), pkg))
+})
+
+test('reads a scoped DefinitelyTyped archive rooted at the package basename', async () => {
+  const archive = tar([['node/package.json', '{"name":"@types/node","version":"1.2.3"}'], ['node/index.d.ts', 'declare const example: true']])
+  assert.equal((await unpackTypes(archive, { name: '@types/node', version: '1.2.3' }))['index.d.ts'], 'declare const example: true')
 })
 
 test('downloads verified declarations and handles redirects, offline, and turning off', async () => {
@@ -96,4 +101,39 @@ test('downloads verified declarations and handles redirects, offline, and turnin
     await new Promise((done) => server.close(() => done()))
     await rm(root, { recursive: true, force: true })
   }
+})
+
+test('the project resolves locked declaration dependencies and never overlays workspace packages', async () => {
+  const { npmDeclarations } = await import('./npm-type-project.ts')
+  const { Finder } = await import('./symbols-thread.mjs')
+  const files = {
+    'src/app.ts': "import { n } from 'sample'\nexport const amount = n\n",
+    'tsconfig.json': '{"include":["src/**/*.ts"]}',
+    'package.json': '{"name":"app","dependencies":{"sample":"^1","@space/internal":"1.2.3"},"workspaces":["packages/*"]}',
+    'packages/lib/package.json': '{"name":"@space/lib"}',
+    'package-lock.json': JSON.stringify({ lockfileVersion: 3, packages: Object.fromEntries(
+      ['sample', 'sample/node_modules/inner', '@space/internal'].map((name) => ['node_modules/' + name, { version: '1.2.3', integrity }])
+    ) })
+  }
+  const source = { tree: async () => Object.keys(files), read: async (names) => names.map((name) => files[name]), grep: async () => [] }
+  const calls = []
+  const cache = { get: async ({ name }) => {
+    calls.push(name)
+    return name === 'sample'
+      ? { 'package.json': '{"name":"sample","version":"1.2.3","types":"index.d.ts","dependencies":{"inner":"1.2.3"}}', 'index.d.ts': "import type { Value } from 'inner'; export declare const n: Value" }
+      : { 'package.json': '{"name":"inner","version":"1.2.3","types":"index.d.ts"}', 'index.d.ts': 'export type Value = 17' }
+  } }
+  const spot = { path: 'src/app.ts', line: 2, col: 14, word: 'amount' }
+  const before = new Finder(source, { types: true })
+  const old = await before.type(spot)
+  before.dispose()
+  assert.equal(old.signature, 'const amount: any')
+  assert.deepEqual(old.npmMissing, ['sample'])
+  const declarations = await npmDeclarations(source, 'owner', spot.path, [...old.npmMissing, '@space/internal'], cache, new AbortController().signal, () => {})
+  assert.deepEqual(calls, ['sample', 'inner'])
+  const after = new Finder(source, { types: true })
+  after.declarations = new Map(Object.entries(declarations))
+  const improved = await after.type(spot)
+  after.dispose()
+  assert.equal(improved.signature, 'const amount: 17')
 })

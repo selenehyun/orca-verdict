@@ -336,7 +336,7 @@ async function typeOf(spot: Spot, signal: AbortSignal, id: string): Promise<Name
     return undefined
   })
   // What is not known, or not surely, may be the next time: a limit leaves more room, a package is installed, the commit fetched.
-  if (!signal.aborted && ((answer?.state === 'type' && !answer.unsure && !answer.passing && !answer.npmOffer) || answer?.state === 'none')) known.set(key, answer)
+  if (!signal.aborted && ((answer?.state === 'type' && !answer.unsure && !answer.passing && !answer.npmMissing?.length && !answer.npmOffer) || answer?.state === 'none')) known.set(key, answer)
   return (answer?.state === 'type' || (answer?.state === 'unknown' && answer.cause)) && !signal.aborted && !quiet() ? (answer as NameType) : undefined
 }
 /** Both are text of the reviewed code: Monaco shows no HTML of it, and a picture would be a request to anywhere. A space parts `!`
