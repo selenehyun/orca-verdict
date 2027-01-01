@@ -389,7 +389,8 @@ function AnswerRow({ f, a }: { f: Finding; a: Answer }) {
   return (
     <div className="answer-row">
       <div className="answer-head">
-        {`${stepLabel(f, a.stepId)}${head}${stops.length ? ` · ${t('answer.steps', { n: stops.length })}` : ''}`}
+        {/* While it is written its steps are counted by their chips only: a longer head can wrap and push the text being read. */}
+        {`${stepLabel(f, a.stepId)}${head}${stops.length && l?.state !== 'thinking' ? ` · ${t('answer.steps', { n: stops.length })}` : ''}`}
         {l?.state === 'thinking' && <span className="more-coming" data-say={t('answer.coming')}><span className="spin" aria-hidden="true" />{` ${t('answer.coming')}`}</span>}
       </div>
       {a.agentId && <AnswerAgent agent={a.agentId} />}
@@ -411,7 +412,7 @@ function AnswerRow({ f, a }: { f: Finding; a: Answer }) {
       )}
       {notice && <small className="ac-selection-stale">{notice}</small>}
       {l?.state === 'partial' && <div className="live-error" role="alert">{t('answer.partial', { n: stops.length, error: textOf(l.error) })}<Again f={f} l={l} /></div>}
-      {(stops.length > 0 || cited.length >= 2) && <button type="button" className="btn sm" onClick={() => {
+      {(stops.length > 0 || cited.length >= 2) && <button type="button" className="btn sm" data-say={l?.state === 'thinking' && stops.length > 0 ? `${t('steps.aria')} · ${t('answer.follow')}` : undefined} onClick={() => {
         if (stops.length) openWalk(f.id, 0, a.id)
         else openAnswerWalk(a.id, head, cited)
       }}>{t('answer.follow')}</button>}
