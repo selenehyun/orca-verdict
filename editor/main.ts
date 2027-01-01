@@ -2069,7 +2069,7 @@ export let endedHold = false
 for (const type of ['wheel', 'pointerdown', 'keydown'] as const) addEventListener(type, (e) => {
   const scroll = scrollsDiff(e)
   // In the code these keys move Monaco's caret.
-  toEnd = scroll && undrawn.size > 0 && e instanceof KeyboardEvent && (e.key === 'End' || (mac() && e.metaKey && e.key === 'ArrowDown')) && !(e.target as Element).closest('.monaco-editor')
+  toEnd = scroll && undrawn.size > 0 && e instanceof KeyboardEvent && (e.key === 'End' || (mac() && modKey(e) && e.key === 'ArrowDown')) && !(e.target as Element).closest('.monaco-editor')
   if (toEnd) {
     drawAround(filesShown(review!).at(-1)!.path)
     toEnd = diffEl.scrollTop + diffEl.clientHeight < diffEl.scrollHeight - 1 // there already, no scroll ends
