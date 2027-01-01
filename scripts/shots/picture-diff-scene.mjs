@@ -301,6 +301,9 @@ export async function scene({ ev, cdp, sleep, logs, OUT }) {
   await wait(`document.querySelector(${JSON.stringify(box)})?.ariaLabel.includes('바뀐 곳') && document.querySelector('.screens-position')?.title === '변경 3개 · 변경 없음 11개'`)
   await press(control('previous'))
   await at('Toolbar')
+  await ev(`window.__saidPictures = [];
+    new MutationObserver((records) => window.__saidPictures.push(...records.flatMap((record) => [...record.addedNodes].map((node) => node.textContent))))
+      .observe(document.querySelector('.question-status'), { childList: true }); true`)
   await press(control('next'))
   await at('Dialog')
   await painted()
@@ -310,6 +313,7 @@ export async function scene({ ev, cdp, sleep, logs, OUT }) {
   await press(control('next'))
   await at('Task list')
   await painted()
+  assert.deepEqual(await ev(`window.__saidPictures.map((sentence) => sentence.split(',')[0])`), ['Workspace / Dialog', 'Workspace / Task list'], 'repainting repeats no status, and a different picture is announced')
   await wait(`document.querySelector('.screens-crop')?.scrollTop > 500`)
   assert.equal(await ev(`new Set([...document.querySelectorAll('.screens-crop')].map((x) => x.scrollTop)).size`), 1)
   await press(control('wide'))
@@ -318,6 +322,7 @@ export async function scene({ ev, cdp, sleep, logs, OUT }) {
   await wait(`document.querySelector('.wide .screens-crop')?.scrollTop > 500`)
   const longPaint = [[60, 255, 110, 255], [0, 0, 0, 166]]
   assert.deepEqual(await settled(() => maskPixels([[600, 3578], [600, 3560]], '.wide [data-picture-side="head"] .screens-paint', 1200, 5000), (got) => JSON.stringify(got) === JSON.stringify(longPaint)), longPaint)
+  assert.equal(await ev(`window.__saidPictures.filter((sentence) => sentence.startsWith('Workspace / Task list, src/ui/Workspace.tsx,') && sentence.includes('이미지 3개 중 3번째') && sentence.includes('변경 3개')).length`), 1, 'full width announces the new status once')
   await header(wide)
   if (!exportPictures) await shot('product-long')
   const scroll = () => ev(`document.querySelector('.wide .screens-crop').scrollTop`)
