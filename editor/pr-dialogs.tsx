@@ -57,7 +57,15 @@ function mergeDialog(): ReactNode {
   return inOverlay(
     <div className="gh gh-submit gh-merge" role="dialog" aria-modal="true" aria-label={title} aria-describedby="gh-merge-facts" onKeyDown={(e) => {
       e.stopPropagation()
-      if (e.key === 'Escape') close()
+      if (e.key === 'Tab') {
+        // The rest of the review is inert, so the browser can leave the frame after the last button.
+        const buttons = e.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')
+        const first = buttons[0], last = buttons[buttons.length - 1]
+        if (e.target === (e.shiftKey ? first : last)) {
+          e.preventDefault()
+          ;(e.shiftKey ? last : first)?.focus()
+        }
+      } else if (e.key === 'Escape') close()
       else if (e.key === 'Enter' && modKey(e.nativeEvent)) {
         e.preventDefault()
         if (!e.repeat) go()
