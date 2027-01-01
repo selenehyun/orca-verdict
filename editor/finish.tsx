@@ -14,9 +14,14 @@ import { BusyBtn } from './ui'
 
 let made = 0
 /** New elements each time, as the zones around it: what gives the focus back (backOn) counts on that. */
-export const finishDialog = (r: Review) => <div key={++made} className="overlay" role="dialog" aria-modal="true" aria-labelledby="sum-title"><Finish r={r} /></div>
+export function finishDialog(r: Review) {
+  const was = document.querySelector<HTMLElement>('.summary')
+  return <div key={++made} className="overlay" role="dialog" aria-modal="true" aria-labelledby="sum-title">
+    <Finish r={r} bottom={was?.style.getPropertyValue('--summary-bottom')} scroll={was?.querySelector('.summary-body')?.scrollTop} />
+  </div>
+}
 
-function Finish({ r }: { r: Review }) {
+function Finish({ r, bottom, scroll }: { r: Review; bottom?: string; scroll?: number }) {
   const s = finishSummary(r, new Set(prefs.opened))
   const first = s.undecided ? orderFindings(r).find((f) => !f.decision && needsDecision(f)) : undefined
   const nextFile = nextUncheckedFile(r, s.unopenedFiles, currentLine?.file ?? current()?.file)
@@ -25,30 +30,36 @@ function Finish({ r }: { r: Review }) {
   const send = sendLabel(t('summary.handOff'))
   const counts = [['accepted', s.accepted], ['dismissed', s.dismissed], ['comments', s.comments]] as const
   return (
-    <div className="summary" tabIndex={-1}>
-      <h2 id="sum-title">{t('finish')}</h2>
-      <div className="summary-counts">
-        <span className="summary-dot" aria-hidden="true" />
-        {[...counts.map(([kind, n]) => `${t(`summary.${kind}`)} ${n}`), ...(s.acceptedWithSuggestion ? [t('summary.suggested', { n: s.acceptedWithSuggestion })] : [])].join(' · ')}
-      </div>
-      {(first || nextFile) && (
-        <div className="summary-remaining">
-          {first && (
-            <div className="summary-row">
-              {`${t('summary.undecided')} ${s.undecided}`}
-              <button type="button" className="btn primary" data-autofocus="" data-anchor="finish.finding" onClick={() => { cancel(); focusFinding(first.id, true, true) }}>{t('summary.undecidedJump')}</button>
-            </div>
-          )}
-          {nextFile && (
-            <div className="summary-row">
-              {t('summary.unseen', { n: s.unopenedFiles.length })}
-              <button type="button" className="btn" data-autofocus={!first && off ? '' : undefined} data-anchor="finish.nextFile" onClick={() => jumpFile(nextFile)}>{t('summary.nextUnchecked')}</button>
-            </div>
-          )}
-          {nextFile && <UncheckedFiles r={r} paths={s.unopenedFiles} jump={jumpFile} />}
+    <div className="summary" tabIndex={-1} ref={(el) => {
+      if (!el) return
+      el.style.setProperty('--summary-bottom', bottom || `${innerHeight - el.offsetTop - el.offsetHeight}px`)
+      if (scroll) el.querySelector('.summary-body')!.scrollTop = scroll
+    }}>
+      <div className="summary-body">
+        <h2 id="sum-title">{t('finish')}</h2>
+        <div className="summary-counts">
+          <span className="summary-dot" aria-hidden="true" />
+          {[...counts.map(([kind, n]) => `${t(`summary.${kind}`)} ${n}`), ...(s.acceptedWithSuggestion ? [t('summary.suggested', { n: s.acceptedWithSuggestion })] : [])].join(' · ')}
         </div>
-      )}
-      <Handoff r={r} />
+        {(first || nextFile) && (
+          <div className="summary-remaining">
+            {first && (
+              <div className="summary-row">
+                {`${t('summary.undecided')} ${s.undecided}`}
+                <button type="button" className="btn primary" data-autofocus="" data-anchor="finish.finding" onClick={() => { cancel(); focusFinding(first.id, true, true) }}>{t('summary.undecidedJump')}</button>
+              </div>
+            )}
+            {nextFile && (
+              <div className="summary-row">
+                {t('summary.unseen', { n: s.unopenedFiles.length })}
+                <button type="button" className="btn" data-autofocus={!first && off ? '' : undefined} data-anchor="finish.nextFile" onClick={() => jumpFile(nextFile)}>{t('summary.nextUnchecked')}</button>
+              </div>
+            )}
+            {nextFile && <UncheckedFiles r={r} paths={s.unopenedFiles} jump={jumpFile} />}
+          </div>
+        )}
+        <Handoff r={r} />
+      </div>
       <div className="actions">
         <button type="button" className="link" data-anchor="finish.cancel" onClick={cancel}>{t('action.cancel')}</button>
         <button type="button" className={first ? 'btn send-review' : 'btn primary send-review'} data-autofocus={first ? undefined : ''} data-anchor="finish.send" aria-label={send.ariaLabel} disabled={off} onClick={() => finish()}>{send.text}</button>

@@ -1020,7 +1020,9 @@ html.dark .workspace-toast { background: color-mix(in srgb, var(--orca-foregroun
 
 /* Finish summary */
 .overlay { position: fixed; inset: 0; background: var(--dialog-behind); display: grid; place-items: center; z-index: 10; }
-.summary { width: min(480px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow: auto; border: 1px solid var(--floating-border); background: var(--orca-popover); color: var(--orca-foreground); border-radius: var(--orca-radius); padding: 24px; box-shadow: var(--dialog-shadow); }
+.summary { display: flex; flex-direction: column; width: min(480px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); border: 1px solid var(--floating-border); background: var(--orca-popover); color: var(--orca-foreground); border-radius: var(--orca-radius); padding: 24px; box-shadow: var(--dialog-shadow); }
+.summary[style] { --summary-edge: min(var(--summary-bottom), max(16px, calc(50dvh - 16px))); position: absolute; bottom: var(--summary-edge); max-height: calc(100dvh - var(--summary-edge) - 16px); }
+.summary-body { min-height: 0; overflow: auto; }
 .summary h2 { margin: 0 0 8px; font-size: 15px; }
 .summary-counts { display: flex; align-items: baseline; gap: 8px; color: var(--orca-muted-foreground); font-variant-numeric: tabular-nums; }
 .summary-dot { flex: 0 0 8px; height: 8px; border-radius: 50%; background: var(--orca-primary); }
@@ -1065,7 +1067,7 @@ html.dark .workspace-toast { background: color-mix(in srgb, var(--orca-foregroun
 .cost-pop td.model { color: var(--orca-muted-foreground); } .cost-pop td.usd { font-weight: 600; }
 .cost-pop .warm { font-size: 11px; color: var(--orca-muted-foreground); }
 .cost-pop .hint { margin: 8px 0 0; font-size: 11px; color: var(--orca-muted-foreground); max-width: 46ch; }
-.summary .actions { display: flex; flex-wrap: wrap; gap: 16px; justify-content: flex-end; margin-top: 16px; }
+.summary .actions { display: flex; flex: none; flex-wrap: wrap; gap: 16px; justify-content: flex-end; margin-top: 16px; }
 .summary .primary { min-height: 32px; }
 .error { padding: 24px; overflow: auto; } .error li { font-family: var(--code-font); }
 /* GitHub PR sync (editor/github.ts). Threads are people's comments, not agent findings: a neutral rail, no

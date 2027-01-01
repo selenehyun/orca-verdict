@@ -5794,6 +5794,10 @@ if (process.argv[5] === 'explanation-dot-stack') {
   console.log(`PASS explanation-dot-stack (${mode}, ${process.env.THEME ?? 'dark'})`)
   process.exit(0)
 }
+if (process.argv[5] === 'finish-footer') {
+  await (await import('./finish-footer-scene.mjs')).scene({ ev, cdp, sleep, key, mouse, OUT, mode: process.argv[6] })
+  process.exit(0)
+}
 if (process.argv[5] === 'finish-dialog') {
   const assert = (await import('node:assert/strict')).default
   const { writeFileSync } = await import('node:fs')
