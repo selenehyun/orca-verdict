@@ -12,7 +12,7 @@ Open **Verdict** in Orca’s right sidebar to browse open PRs by project and ope
 
 ## Find the pull requests you want
 
-Choose **Review requested**, **Mine** or **Hide work in progress** under the search box. **Hide work in progress** leaves out PRs labelled `WIP` or `DMG`. With no filter that chooses which PRs to show, the list starts with open PRs.
+Choose **Review requested**, **Mine** or **Hide work in progress** under the search box. **Hide work in progress** leaves out PRs labelled `WIP` or `DMG`. With no filter that chooses which PRs to show, the list starts with open PRs. When you change the filters or sort, Verdict shows any results it already has for that choice while it asks GitHub for an update.
 
 Choose the current order on the right of the filter row to expand the sort choices in place. Choose **Recently updated**, **Least recently updated**, **Oldest opened**, or a saved order to close the choices and reorder the results within each project, including the next page. With the keyboard, press Enter to open the choices and Tab to reach the one you want. Enter applies it and keeps focus on the chosen order.
 

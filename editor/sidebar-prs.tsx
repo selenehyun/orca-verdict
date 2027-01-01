@@ -27,7 +27,7 @@ const sorting = savedChoice('prs.sort', lastSort, savedOrders, (now, before) => 
   if (applyingChoices) return
   const all = filters.value() ?? []
   const search = searchOf(setOf(all))
-  changeList(sortedListKey(search, sortOf(now)), sortedListKey(search, sortOf(before)), all)
+  changeList(sortedListKey(search, sortOf(now)), sortedListKey(search, sortOf(before)))
 })
 const ordersNow = () => sorting.value() ?? savedOrders(null)
 const sortNow = () => sortOf(ordersNow())
@@ -58,8 +58,6 @@ let hintTyping: { id: number; heard: { dispose(): void } } | undefined
 const asking = atom<{ text: string; problem?: string } | null>(null)
 /** The last delete or change in words, with the filters before and after it: Undo takes all of it back. */
 const undoable = atom<{ before: PrFilter[]; after: PrFilter[]; text?: string; order?: { id: string; before: Orders; after: Orders; line: string } } | null>(null)
-/** The list shown before the filters changed. It stays on screen, project by project, until the new one has arrived. */
-const behind = atom<{ key: PrListKey; all: boolean } | null>(null)
 /** What a filter asks for by itself. */
 const termsOf = ({ terms }: PrFilter) => searchOf({ show: [terms], narrow: [] })
 /** PRs of each filter of the first group alone, by its `termsOf`, as GitHub counted them last. `at` is 0 once they may be wrong. */
@@ -189,6 +187,8 @@ let countTurn = 0
 /** What the counts were asked for. */
 let counted = ''
 let request: AbortController | undefined
+/** A choice changed and its list has yet to be read, even after hiding or a failed request. */
+let choicePending = false
 let checking: Promise<PrResult<string>> | undefined
 let lastRead = Date.now()
 let hidAt = 0
@@ -211,11 +211,11 @@ const loading = (page: PrSnapshot) => page.projects.some(p => p.loading)
 const setNow = () => setOf(filters.value() ?? [])
 const keyNow = () => sortedListKey(searchOf(setNow()), sortNow())
 const showsAll = (all: PrFilter[] | null) => !setOf(all ?? []).show.length
-/** Adds a list. The ones longest unread make room, but never the one still on screen. */
+/** Adds a list. The ones longest unread make room. */
 function withList(list: PrList, key: PrListKey, page: PrSnapshot): PrList {
   const { [key]: _, ...others } = list
   const names = Object.keys(others)
-  for (const name of names.filter(name => name !== read(behind)?.key).slice(0, Math.max(0, names.length + 1 - LISTS))) delete others[name]
+  for (const name of names.slice(0, Math.max(0, names.length + 1 - LISTS))) delete others[name]
   return { ...others, [key]: page }
 }
 const changedLists = (list: PrList, change: (page: PrSnapshot) => PrSnapshot): PrList =>
@@ -335,7 +335,7 @@ async function refresh(force = false, groupPage?: number) {
       void loadFirstOrder()
     }
     const page = read(state).list[selected]
-    const fresh = !force && !!page && !page.stale && Date.now() - page.at < FRESH_MS
+    const fresh = !force && !choicePending && !!page && !page.stale && Date.now() - page.at < FRESH_MS
     if (fresh && !loading(page)) {
       const current = await plugin.request('prs.current', {}, { signal }).catch(() => null)
       if (!signal.aborted && currentRevision === revision) set(state, { ...read(state), current })
@@ -359,7 +359,7 @@ async function refresh(force = false, groupPage?: number) {
         const known = new Map(page?.projects.map(p => [p.key, p]))
         const projects = withoutHidden(part.projects).map(p => known.get(p.key) ?? p)
         // A project that had no PRs in the list before is only named once it has some.
-        const none = new Set(listBehind(selected)?.projects.filter(p => !p.count).map(p => p.key))
+        const none = new Set(page?.projects.filter(p => !p.loading && !p.count).map(p => p.key))
         set(held, projects.filter(p => p.loading ? !none.has(p.key) : p.count).map(p => p.key))
         page = { at: 0, warning: null, ...page, ...part.start, projects }
       } else if (page) {
@@ -384,13 +384,13 @@ async function refresh(force = false, groupPage?: number) {
     set(state, { account, list: withList(previous.list, selected, revisionAtStart !== reviewRevision ? { ...next, stale: true } : next),
       current: currentRevision === revision ? result.value.current : previous.current })
     samePage()
+    if (!answer.stale && !loading(answer)) choicePending = false
   } catch (e) {
     if (!signal.aborted) set(error, String(e))
   } finally {
     if (!signal.aborted) {
       set(held, [])
       set(busy, false)
-      set(behind, null)
       void loadCounts(force)
       if (revisionAtStart !== reviewRevision) void refresh()
     }
@@ -431,7 +431,7 @@ export function setup(ctx: PanelContext) {
   orderTaken = 0
   hidAt = 0
   counted = ''
-  set(behind, null)
+  choicePending = false
   set(editing, null)
   set(wish, '')
   hintRequest = undefined
@@ -559,25 +559,16 @@ function filtersChanged(now: PrFilter[], before: PrFilter[]) {
     if (visible && !read(busy) && now.some(filter => filter.group === 'show' && read(counts).of[termsOf(filter)] === undefined)) void loadCounts()
     return
   }
-  changeList(key, old, before)
+  changeList(key, old)
 }
 
-function changeList(key: PrListKey, old: PrListKey, before: PrFilter[]) {
+function changeList(key: PrListKey, old: PrListKey) {
   if (key === old) return
-  const { list } = read(state)
-  const page = list[old]
-  // Of filters changed in a row, the last list that was complete.
-  if (page && !loading(page)) set(behind, page.projects.some(p => p.count) ? { key: old, all: showsAll(before) } : null)
+  choicePending = true
   if (!visible) return
   void refresh()
   // The person waits for this one: say that it is on its way.
-  if (!list[key]) set(manual, true)
-}
-
-/** What stays on screen while the list `key` is being read. */
-function listBehind(key: PrListKey) {
-  const last = read(behind)
-  return last && last.key !== key && read(busy) ? read(state).list[last.key] : undefined
+  if (!read(state).list[key]) set(manual, true)
 }
 
 function changeFilter(id: string, change: Partial<PrFilter>) {
@@ -637,7 +628,7 @@ function applyChoices(edit: (all: PrFilter[]) => PrFilter[], orders?: (saved: Or
     if (orders) editOrders(orders)
   } finally { applyingChoices = false }
   if (orders) {
-    if (oldKey !== keyNow()) changeList(keyNow(), oldKey, before)
+    if (oldKey !== keyNow()) changeList(keyNow(), oldKey)
     else filtersChanged(after, before)
   }
 }
@@ -1554,15 +1545,8 @@ function searchContent(value: PrRead, query: string) {
 
 function content(key: PrListKey, value: PrRead) {
   const all = showsAll(filters.value())
-  const own = value.list[key]
-  const old = listBehind(key)
-  if (!own && !old) return read(error) ? null : placeholder(all)
-  // Each project keeps its old rows until its new ones are in.
-  const stays = new Map(old?.projects.map(p => [p.key, p]))
-  const page = own ? { ...own, projects: own.projects.map(p => p.loading ? stays.get(p.key) ?? p : p) } : old!
-  const isOld = (project: PrProject) => !!old && stays.get(project.key) === project
-  /** The list a project's rows are from: they stay at the page they were on there. */
-  const listOf = (project: PrProject) => isOld(project) ? read(behind)!.key : key
+  const page = value.list[key]
+  if (!page) return read(error) ? null : placeholder(all)
   const limit = Math.max(1, Math.min(PAGE, Math.floor(80 / page.projects.length)))
   const fold = read(folded)
   const { groups: pages, offsets: offsetsByGroup } = read(view)
@@ -1578,8 +1562,8 @@ function content(key: PrListKey, value: PrRead) {
   const groups = projects.flatMap((project): GroupPage[] => {
     const rows = project.rows
     if (!rows.length && !(project.count || (project.loading && read(busy)) || read(held).includes(project.key))) return []
-    const expanded = !(fold[project.key] ?? (isOld(project) ? read(behind)!.all : all))
-    const offset = Math.min(offsetsByGroup[`${listOf(project)}:${project.key}`] ?? 0, Math.max(0, Math.ceil(rows.length / limit) - 1) * limit)
+    const expanded = !(fold[project.key] ?? all)
+    const offset = Math.min(offsetsByGroup[`${key}:${project.key}`] ?? 0, Math.max(0, Math.ceil(rows.length / limit) - 1) * limit)
     const visibleRows = expanded ? rows.slice(offset, offset + limit) : null
     for (const row of visibleRows ?? []) remainingLabels -= Math.min(reserve, row.labels?.length ?? 0)
     return [{ project, rows, visibleRows, offset }]
@@ -1592,10 +1576,10 @@ function content(key: PrListKey, value: PrRead) {
       remainingLabels -= extra
       return reserved + extra
     })
-    return group(page, listOf(page.project), value.current, limit, labelCounts)
+    return group(page, key, value.current, limit, labelCounts)
   })
   const failed = page.projects.filter(project => project.error)
-  const unread = !own || loading(own)
+  const unread = loading(page)
   const allHidden = !page.projects.length && !groupOffset && !!hidden.value()?.length
   return <Stack gap="xs">
     {(groupOffset > 0 || page.more) && <Row gap="xs">
@@ -1639,7 +1623,7 @@ export default function Sidebar() {
   const target = JSON.stringify([query, value.account, hidden.value()])
   if (shown && target !== wantedSearch) queueMicrotask(() => { if (visible) syncSearch(read(view).search.trim(), read(state).account) })
   const list = keyNow()
-  const when = value.list[list]?.at || listBehind(list)?.at || undefined
+  const when = value.list[list]?.at || undefined
   const spinning = refreshing()
   const failure = read(error)
   return <Box gap="sm">
