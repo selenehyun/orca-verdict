@@ -398,6 +398,8 @@ export function setLive(next: Live | undefined) {
 }
 /** Explanations another question replaced on the card, by request id: what still arrives lands on their own finding. */
 const replaced = new Map<string, Live>()
+/** Answers written since the page opened, by id: someone may be reading them, so their head keeps its width. */
+export const writtenHere = new Set<string>()
 let liveChain = Promise.resolve()
 
 /** Opens the one ask box: in the walkthrough it asks about the step on screen, else about the finding.
@@ -722,7 +724,7 @@ export function listenExplain() {
 }
 
 /** One streamed piece of the answer (its sentence or a step): code checked against the real files,
- *  saved into the answer's own track, and on the first step the walkthrough starts on that track.
+ *  saved into the answer's own track. It never moves the person: the card's Follow opens the walkthrough on that track.
  *  In arrival order. `from`: its question, for a piece that waited for its review (intoReview). */
 export function addLive(requestId: string, piece: { answer?: string; step?: Step; agentId?: Answer['agentId']; limitNotice?: string }, from?: Live) {
   liveChain = liveChain.then(async () => {
@@ -764,12 +766,11 @@ export function addLive(requestId: string, piece: { answer?: string; step?: Step
     const latest = review.findings.find((x) => x.id === f.id)
     if (!latest) return unsaved(l)
     if (already(latest)) return
-    const had = answerOf(latest, l.answerId)
     const shown = l === live
     const first = !l.got
-    const firstStep = !!step && !had?.steps.length
     const prose = piece.answer ? { answer: piece.answer, ...staleCitations(l) } : {}
     l.got++
+    writtenHere.add(l.answerId)
     const update = (x: Finding): Finding => {
       const answers = answersOf(x)
       const cur = answers.find((a) => a.id === l.answerId) ?? newAnswer(l)
@@ -783,8 +784,6 @@ export function addLive(requestId: string, piece: { answer?: string; step?: Step
     setReview(next, newMarks(review, next))
     // Content is arriving: it is the answer now, so the cursor's busy label goes.
     if (shown && first) cursor?.thinking(false)
-    // Only when the person is still on that card and not already walking: never move them.
-    if (shown && firstStep && currentId === f.id && mode.kind === 'none' && !walk && hub.wideEl.hidden) openWalk(f.id, 0, l.answerId)
   }).catch(reportError) // the pieces after this one still land
 }
 
