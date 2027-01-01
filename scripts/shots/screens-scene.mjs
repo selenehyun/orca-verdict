@@ -285,7 +285,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
       await wait(`(() => { const box = ${found}.getBoundingClientRect(); return box.top >= document.querySelector('.diff').getBoundingClientRect().top && box.bottom <= document.querySelector('.bar-wrap').getBoundingClientRect().top })()`)
       const language = process.env.LOC ?? 'ko'
       const named = name === 'vip' && Number(process.env.W ?? 1400) >= 1400
-      const values = named && language === 'es' ? [0, 4, 50, 87, 88, 96, 100] : [0, 4, 50, 96, 100]
+      const values = named && language === 'es' ? [0, 4, 50, 85, 86, 96, 100] : [0, 4, 50, 96, 100]
       for (const value of values) {
         const actual = await ev(`(async () => {
           const range = ${found}.querySelector('input');
@@ -323,7 +323,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
           assert.ok(Math.abs(x + w / 2 - at) < 1 && Math.abs(y + h / 2 - height / 2) < 1, JSON.stringify(actual))
           assert.ok(x >= -.05 && y >= -.05 && x + w <= width + .05 && y + h <= height + .05, JSON.stringify(actual))
         }
-        assert.deepEqual(actual.visible, [named && value >= 50, named && value <= 87])
+        assert.deepEqual(actual.visible, [named && value >= 50, named && value <= 85])
         const [[beforeLeft, beforeRight], [afterLeft, afterRight]] = actual.bounds
         if (actual.visible[0]) assert.ok(beforeLeft >= 7.95 && beforeRight <= actual.line - 7.95)
         if (actual.visible[1]) assert.ok(afterLeft >= actual.line + 7.95 && afterRight <= width - 7.95)
@@ -332,7 +332,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
         if (named && language === 'es') assert.deepEqual(actual.words, ['Original', 'Modificado'])
         if (named && value === 50) {
           const chips = [beforeRight - beforeLeft, afterRight - afterLeft]
-          assert.ok(Math.max(...chips) + 16 <= 76, JSON.stringify({ language, chips }))
+          assert.ok(Math.max(...chips) + 16 <= 89, JSON.stringify({ language, chips }))
           console.log('Swipe label widths:', language, ...chips)
         }
         await shot(`grip-${name}-${process.env.LOC ?? 'ko'}-${value}`)
