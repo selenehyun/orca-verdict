@@ -694,20 +694,21 @@ test('after a failure nothing is tried again before ten more', async () => {
 })
 
 test('a clock that was set back holds back no look for longer than a day', async () => {
-  const { set, reviewed, launched, ask } = await onGitHub(others(10))
-  const later = Date.now() + 1000 * HOUR
+  const { set, reviewed, launched, ask, stored } = await onGitHub(others(10))
   const now = Date.now
   cleanups.push(() => { Date.now = now })
-  Date.now = () => later
+  Date.now = () => now() + 1000 * HOUR
   await reviewed()
-  await launched(1)
+  await until(() => stored().phase === 'search', 'the first look started')
   Date.now = now
   await ask({ count: true })
-  assert.ok((await ask()).look.at as number <= now())
+  await until(() => Number(stored().counted) <= now(), 'the count on the rolled-back clock is stored')
+  assert.ok(Number(stored().at) <= now())
   Date.now = () => now() + 25 * HOUR
   await set(others(10))
   await reviewed()
-  assert.equal((await ask()).look.reviewed, 10)
+  await launched(2)
+  await until(() => stored().phase === 'search', 'the next look started')
 })
 
 test('told only: the line offers a look at ten, nothing runs, and put away it waits for ten more', async () => {
