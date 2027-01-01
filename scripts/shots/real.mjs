@@ -14157,7 +14157,7 @@ if (process.argv[5] === 'gh') {
       await wait(`!!document.querySelector('${at} .answer-diagram pre')?.checkVisibility()`)
       await sleep(400)
       assert.equal(await ev(`document.activeElement.closest('.md-code')?.querySelector('pre').previousElementSibling.textContent`), 'HTML복사', `${name}: the focus stays on its own Copy`)
-      assert.ok(await ev(`(() => { const e = document.querySelector('${at} .answer-diagram pre'); e.scrollLeft = 1e6; return e.scrollWidth > e.clientWidth && getComputedStyle(e).overflowX === 'auto' && e.scrollLeft > 0 })()`), `${name}: a long line of a diagram's source can be scrolled to`)
+      assert.ok(await ev(`(() => { const e = document.querySelector('${at} .answer-diagram pre'); e.scrollLeft = 1e6; return e.scrollWidth > e.clientWidth && getComputedStyle(e).overflowX === 'auto' && e.scrollLeft > 0 })()`), `${name}: the end of an overflowing line of diagram source can be reached by scrolling`)
     }
     const sizes = await ev('Object.values(window.__sizes).map(({ sizes }) => [...sizes])')
     assert.deepEqual(sizes.map((seen) => seen.length), [1, 1], 'the block has one size from its first frame: ' + JSON.stringify(sizes))
@@ -16713,8 +16713,8 @@ if (process.argv[5] === 'gh') {
       await pick("(code === 'VIP')", "'VIP'")
       await pick('export type Item', 'type', 'original')
       await until(answered)
-      await shot('select-one-cut-off')
-      check('ask buttons when the newest line is cut off', await asks(), ['selection'])
+      await shot('select-one-overflowing')
+      check('ask buttons when the newest selection is on an overflowing line', await asks(), ['selection'])
       await key('Escape', 'Escape')
       const file = '.file[aria-label="src/checkout.ts"]'
       if (await ev(`!!document.querySelector('${file} .name[aria-expanded="false"]')`)) await press(`${file} .name`)

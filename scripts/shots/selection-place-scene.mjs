@@ -133,14 +133,14 @@ export async function scene({ ev, cdp, mouse, click, drag, key, sleep, OUT, logs
   await select(['const footer', 12], ['void 0', 3])
   const up = await seen('several lines, up, the last one overflowing', 'under')
   check('up and down select the same', up?.selected === down?.selected && up?.selected.split('\n').length === 4, [up?.selected, down?.selected])
-  // At the end of the longest line, scrolled there: the text ends in sight, with no room for all of the buttons.
+  // At the end of the longest overflowing line, scrolled there: the text ends in sight, with no room for all of the buttons.
   await ready(['const header', 9], ['const header', 15])
   await toLeft(9999)
   await still()
   const end = await spot('const header', 0)
   await drag([end[0] - 40, end[1]], end)
   await still()
-  await seen('the end of the longest line, scrolled there', 'under', 'over')
+  await seen('the end of the longest overflowing line, scrolled there', 'under', 'over')
 
   const unified = await ev(`!document.querySelector('.monaco-diff-editor.side-by-side')`)
   await select(['const header', 9], ['const header', 15])
