@@ -1971,7 +1971,8 @@ async function send(from: Desk, m: Mutation, draftKey?: string, done?: () => voi
     const code = codeOf(reason)
     const box = from.inflight
     const field = box?.area && document.querySelector(`.${box.area} textarea[data-key="${CSS.escape(box.key)}"][data-box-scope="${from.scope}"]${boxOnScreen}`)
-    const at = field?.getBoundingClientRect(), view = field?.closest(`.${box!.area}`)!.getBoundingClientRect()
+    const at = field?.getBoundingClientRect()
+    const view = field?.closest(box?.area === 'conv' ? '.plist' : `.${box?.area}`)?.getBoundingClientRect()
     // In the box only while it is in view and stays: another account or PR takes the box off the page.
     if (from === desk && box?.area && at && view && at.bottom > view.top && at.bottom < view.bottom && !['gh.err.account', 'gh.err.whichPr', 'gh.err.noPr'].includes(code ?? '')) {
       from.commentError = { key: box.key, area: box.area, reason }
