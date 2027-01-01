@@ -1440,11 +1440,11 @@ function topSpot(cards = false) {
   }
   return spot
 }
-/** What the last press of the list's button held, and where it was before that one; `from`: where the first press found it. `moved`: how far it was scrolled since. */
-let listHeld: Spot & { no?: number; was: number; headWas: number; from: number; moved: () => number } | undefined
+/** What the last press of the list's button held, and where it was before that one; `from`: where the first press found it. `moved`: the shift if the hold still fits. */
+let listHeld: Spot & { no?: number; was: number; headWas: number; from: number; moved: () => number | undefined } | undefined
 /** Keeps the top of the diff (or `place`, a line of a file) where it is on screen while a new width wraps the lines and cards again.
  *  `list`: for the list's button. In the other width another line can be the first one, so the next press holds the same one again, where it was at first.
- *  A scroll of less than a row in all since then moves that place along; a longer one chooses anew. */
+ *  A scroll of less than a row from where it began moves that place along. Reaching a row ends the hold. */
 export function holdDiff(place?: { s: Section; view: 'old' | 'new'; line: number; column?: number; no?: number; lineAfter?: () => number | undefined }, list = false) {
   if (!place && restore?.chosen) return // the redraw it was held for
   const old = place?.view === 'old'
@@ -1455,11 +1455,11 @@ export function holdDiff(place?: { s: Section; view: 'old' | 'new'; line: number
   // A jump goes on to its place (a far one takes 1.5 s), an opening to its finding, and a saved line stays until its file's lines are in.
   const spot = diffEl.hidden || lineLate || jumping() || (performance.now() < settleUntil && current()) ? undefined : place ? { ...place, y: () => topOf(place.s, place.line) } : topSpot(list)
   if (!spot) return
-  const moved = list && listHeld ? listHeld.moved() : 0
-  const again = list && listHeld && Math.abs(listHeld.was + moved - listHeld.from) < lineHeight() ? listHeld : undefined
+  const moved = list ? listHeld?.moved() : undefined
+  const again = moved === undefined ? undefined : listHeld
   const { s, line, under, y }: Spot = again ?? spot
   const head = () => s.head.getBoundingClientRect().top
-  const [was, headWas] = again ? [again.was + moved, again.headWas + moved] : [y(), head()]
+  const [was, headWas] = again && moved !== undefined ? [again.was + moved, again.headWas + moved] : [y(), head()]
   // Rows of formatting changes can open or close above it meanwhile: the line is told by its own number.
   const nos = () => (old ? s.sides.oldNos : s.sides.newNos)
   const no = again ? again.no : place?.no ?? (line && nos()[line - 1] || undefined)
@@ -1484,11 +1484,15 @@ export function holdDiff(place?: { s: Section; view: 'old' | 'new'; line: number
     }) }
   } })
   const mine = restore
-  if (list) listHeld = { s, line, under, y, no, was, headWas, from: again?.from ?? was, moved: () => {
-    if (!s.section.isConnected || (line && s.host.hidden)) return Infinity
-    const by = restore === mine ? 0 : at() - left
-    return Math.abs(by) < 1 ? 0 : by // the scroll is rounded
-  } }
+  if (list) {
+    const from = again?.from ?? was
+    listHeld = { s, line, under, y, no, was, headWas, from, moved: () => {
+      if (!s.section.isConnected || (line && s.host.hidden)) return
+      const by = restore === mine ? 0 : at() - left
+      const shift = Math.abs(by) < 1 ? 0 : by // the scroll is rounded
+      if (Math.abs(was + shift - from) < lineHeight()) return shift
+    } }
+  }
 }
 /** With the change of the list itself: what the draw reads before it would lay the page out once more. */
 let startAside: ReturnType<typeof slideAside>
@@ -1962,6 +1966,10 @@ addEventListener('focusin', () => {
 })
 // A scroll that leaves the late line's file in its place is not the person's: the browser's own, as a file above changes its height.
 diffEl.addEventListener('scroll', () => (showing?.(), (lineLate &&= Math.abs(yOf(lineLate)! - lineLate.y) < 2 ? lineLate : undefined), undrawn.size && drawSeen(), keepScroll()), { passive: true })
+// Once the reading place was left by a row, coming back cannot revive the hold.
+diffEl.addEventListener('scroll', () => {
+  if (!diffEl.hidden && listHeld?.moved() === undefined) listHeld = undefined
+}, { passive: true })
 slots.list.addEventListener('scroll', keepScroll, { capture: true, passive: true })
 /** What a return put back, held (`holdZone` is putHeld) while GitHub's comments, and pictures in them, come and change the heights above it. */
 let backAt: { read: Place; top: number } | undefined

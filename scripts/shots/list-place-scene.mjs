@@ -91,6 +91,18 @@ export async function scene({ ev, cdp, sleep, key, click, logs, mode }) {
       after = await look()
       assert.ok(Math.abs(card(after) - card(before) + by) <= 0.5, `a ${wheel ? 'wheel' : 'scroll by a script'} of ${by} px is kept, the list ${listOpen ? 'open' : 'closed'} at first: the card was at ${card(before)}, now ${card(after)}`)
     }
+    // Once the reading place was left by a row, scrolling partway back must not revive the list's old anchor.
+    if (!await ev(open)) await toggle(false)
+    await behind(-66)
+    await toggle(false)
+    for (const by of [8, 8, 8, -22]) {
+      await ev(`${pane}.scrollTop += ${by}; true`)
+      await settled()
+    }
+    before = await look()
+    assert.equal(before.read, 'src/place2.ts:30', 'the line above the card is what is read before reopening')
+    await toggle(false)
+    same(await look(), before, 'after scrolling a row away and partway back')
     if (await ev(open)) await toggle(false)
     // A card that mostly shows stays, and with only its end on screen the code after it does, also right after a card was held.
     for (const most of [true, false]) {
