@@ -460,8 +460,8 @@ export function AskMore({ atStep = false }: { atStep?: boolean }) {
         ref={(input) => {
           if (!input) return
           input.value = draft
-          keepScroll(input)
           requestAnimationFrame(() => grow(input))
+          return keepScroll(input)
         }}
         onInput={({ currentTarget: input }) => {
           setDraft(input.value)
@@ -483,7 +483,11 @@ export function AskMore({ atStep = false }: { atStep?: boolean }) {
  *  (the finding stays the person's); ⇧⌘↵ hands the finding over (it moves to 에이전트 until a reply). */
 const CommentBox = () => (
   <div className="compose in-card">
-    <textarea rows={2} aria-label={t('aria.comments')} placeholder={t('comment.placeholder')} data-autofocus="" data-box={boxKey()} ref={(ta) => { if (ta) (ta.value = draft), keepScroll(ta) }} onInput={(e) => setDraft(e.currentTarget.value)} />
+    <textarea rows={2} aria-label={t('aria.comments')} placeholder={t('comment.placeholder')} data-autofocus="" data-box={boxKey()} ref={(ta) => {
+      if (!ta) return
+      ta.value = draft
+      return keepScroll(ta)
+    }} onInput={(e) => setDraft(e.currentTarget.value)} />
     <div className="reasons">
       <span className="spacer" />
       <button type="button" className="btn" onClick={cancel}>{t('action.cancel')}<kbd>Esc</kbd></button>

@@ -98,12 +98,17 @@ export function keepScroll(ta: HTMLTextAreaElement) {
   // Once it has a size: Monaco shows a card some frames later, or only when the page is scrolled to it.
   const shown = new ResizeObserver(() => { if (ta.clientHeight) shown.disconnect(), ta.scrollTop = top })
   shown.observe(ta)
+  return () => shown.disconnect()
 }
 
 /** The text box of a comment, a reply or a question. React makes the element and never touches it again: the text is the desk's, and the
  *  caret, the suggestion and the keys are github.ts `wireBox`'s. */
 export function TextBox({ box, placeholder, anchor, operation, ...wiring }: { box: string; placeholder: string; anchor?: string; /** What it sends, where one key can send two things. */ operation?: string } & Parameters<typeof wireBox>[3]) {
   const focused = focusKey === box // now: React takes the box before off the page first, and its blur clears focusKey
-  return <textarea className="gh-input" rows={3} aria-label={placeholder} data-anchor={anchor} data-key={box} data-box={operation} data-box-scope={desk.scope} ref={(ta) => { if (ta) wireBox(ta, box, placeholder, wiring, focused), keepScroll(ta) }} />
+  return <textarea className="gh-input" rows={3} aria-label={placeholder} data-anchor={anchor} data-key={box} data-box={operation} data-box-scope={desk.scope} ref={(ta) => {
+    if (!ta) return
+    wireBox(ta, box, placeholder, wiring, focused)
+    return keepScroll(ta)
+  }} />
 }
 export type { ReactElement, ReactNode }

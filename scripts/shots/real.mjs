@@ -1525,10 +1525,6 @@ if (process.argv[5] === 'large-open') {
   console.log(`PASS large-open ${mode}`)
   ws.close(); chrome.kill(); process.exit(0)
 }
-if (process.argv[5] === 'piling-listeners') {
-  await (await import('./piling-listeners-scene.mjs')).scene({ ev, cdp, key, sleep, logs })
-  ws.close(); chrome.kill(); process.exit(0)
-}
 if (process.argv[5] === 'reading-place') {
   await (await import('./reading-place-scene.mjs')).scene({ ev, cdp, click, key, sleep, OUT, logs, what: process.argv[6] })
   process.exit(0)
@@ -11732,6 +11728,10 @@ if (process.argv[5] === 'finding-ask') {
 }
 // GitHub sync scenes (GH=remote node real.mjs quiet sandbox-pr1 unified gh <scene>): the recorded
 // verdict-sandbox PR replayed by gh-stub.js, driven with trusted input; each scene saves .shots/gh-<scene>-*.png.
+if (process.argv[5] === 'piling-listeners') {
+  await (await import('./piling-listeners-scene.mjs')).scene({ ev, cdp, key, sleep })
+  ws.close(); chrome.kill(); process.exit(0)
+}
 if (process.argv[5] === 'review-dialogs') {
   await (await import('./review-dialogs-scene.mjs')).scene({ ev, cdp, key, sleep, OUT, logs, mode: process.argv[6] })
   ws.close(); chrome.kill(); process.exit(0)
