@@ -228,6 +228,44 @@ export async function scene({ ev, cdp, sleep, key, click, MOD, OUT, logs, mode }
   await ev('document.activeElement.blur(); true')
   await beside('a question that waits')
 
+  // Whatever ends the motion, it is back at once: also where the focus is.
+  const opacity = `Number(getComputedStyle(document.querySelector('${says}')).opacity)`
+  assert.equal(await at(20, B, opacity), 0, 'out of sight before reduced motion')
+  await reduce(true)
+  assert.deepEqual(await ev(`[${opacity}, document.querySelector('${says}').getAnimations().length, ${motions}.length]`), [1, 0, 0], 'reduced motion on the way: all at its end at once')
+  await reduce(false)
+  await settled()
+  // An answer opens beside its line while its card is out of sight.
+  const height = await ev('innerHeight'), tall = async (px) => {
+    await cdp('Emulation.setDeviceMetricsOverride', { width, height: px, deviceScaleFactor: 1, mobile: false })
+    await until(`innerHeight === ${px}`)
+    await settled()
+  }
+  await tall(440)
+  await ev("document.querySelector('.diff').scrollTop = 0; true")
+  await settled()
+  await ev(`(() => {
+    const r = JSON.parse(window.__text), f = r.findings.find((x) => x.id === '${finding}'), asked = f.explain.requests.at(-1), at = new Date().toISOString()
+    asked.answeredAt = at
+    f.thread.push({ id: 'answer', requestId: asked.id, from: 'agent', agentId: 'claude', at, text: 'It does.' })
+    window.__replace(JSON.stringify(r))
+  })()`)
+  const closes = "document.querySelector('.ac-question-close')"
+  await until(`${closes}?.checkVisibility({ visibilityProperty: true })`)
+  await settled()
+  assert.deepEqual(await at(20, B, `(() => { const was = ${opacity}; document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true })); ${closes}.focus(); return [was, ${opacity}] })()`), [0, 1], 'a key ends it: what it brings the focus to is in sight')
+  await settled()
+  for (const way of ['one way', 'the other way']) {
+    const was = await ev(folded)
+    await ev(`(() => { ${closes}.focus(); window.__least = 1; const look = () => { window.__least = Math.min(window.__least, ${opacity}); window.__looks = requestAnimationFrame(look) }; look(); return true })()`)
+    await key('b', 'KeyB')
+    await frames(20)
+    assert.deepEqual(await ev(`(cancelAnimationFrame(window.__looks), [${folded}, window.__least, document.activeElement === ${closes}])`), [!was, 1, true], `B in an answer, ${way}: the focus stays in sight`)
+    await settled()
+  }
+  await ev('document.activeElement.blur(); true')
+  await tall(height)
+
   // A hunk's title is a line too. More lines than it could move without a wait: the same both ways, whatever is drawn at either width.
   const lines = async (last) => {
     await ev(`(() => { const r = JSON.parse(window.__text)

@@ -502,7 +502,8 @@ let stopped: { x: number; by: Event | undefined } | undefined
  *  reading place by scrolling. Call it before the draw, what it returns with the change of the list, and what that returns at the end. `settled`: for what stands on the code by its place on screen, and may have looked for it on the way. */
 export function slideAside(panel: HTMLElement, beside: HTMLElement[], opens: boolean, holds: () => boolean, settled: () => void) {
   const code = beside.find((el) => !el.hidden)
-  if (still() || !code) return
+  // Where the focus is, in an answer, stays in sight.
+  if (still() || !code || document.activeElement?.closest(ON_CODE)) return
   const at = () => code.getBoundingClientRect().x
   const was = stopped?.by && stopped.by === window.event ? stopped.x : at(), width = panel.offsetWidth
   aside?.end()
@@ -511,7 +512,7 @@ export function slideAside(panel: HTMLElement, beside: HTMLElement[], opens: boo
     if (!opens) ((panel.style.visibility = 'visible'), (panel.inert = true))
     const moves = [panel, ...beside].map((el) => el.animate([{ transform: 'none' }, {}], SLIDE))
     // The agent's cursor and what it says stand beside a line by its place on screen: out of sight until the code has its place.
-    const unseen = { opacity: 0, pointerEvents: 'none' }, over = Array.from(document.querySelectorAll(ON_CODE), (el) => ({ el, away: el.animate([unseen, unseen], { duration: 1e6 }) }))
+    const unseen = { opacity: 0, pointerEvents: 'none' }, away = Array.from(document.querySelectorAll(ON_CODE), (el) => el.animate([unseen, unseen], { duration: 1e6 }))
     const me: NonNullable<typeof aside> = aside = { placed: false, end() {
       off()
       if (aside === me) aside = undefined
@@ -519,11 +520,7 @@ export function slideAside(panel: HTMLElement, beside: HTMLElement[], opens: boo
       for (const a of moves) a.cancel()
       if (!opens) ((panel.style.visibility = ''), (panel.inert = false))
       settled()
-      for (const { el, away } of over) {
-        away.cancel()
-        // Not from 0: that counts as gone for what makes room for it.
-        el.animate([{ opacity: 0.01 }, {}], 120)
-      }
+      for (const a of away) a.cancel()
     } }
     // Its button is on its way to a click with these keys, as with a press: that turns it back from where it is.
     const off = endsEarly(me.end, (e) => (e.type === 'scroll' && holds()) || (e.type === 'keydown' && isEnter(e) && !!(e.target as Element).closest?.('[data-anchor="header.list"]')), () => moves)
