@@ -33,7 +33,7 @@ Choose **Hand to agent** in the summary. The agent fixes accepted findings and r
   <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: light)" srcset="../../assets/readme/ask-still-light.png">
   <source media="(prefers-reduced-motion: reduce)" srcset="../../assets/readme/ask-still-dark.png">
   <source media="(prefers-color-scheme: light)" srcset="../../assets/readme/ask-light.webp">
-  <img src="../../assets/readme/ask-dark.webp" alt="A question typed on a finding, and the agent's reply opening right below it in the same card">
+  <img src="../../assets/readme/ask-dark.webp" alt="A question about a finding with the agent’s reply directly below it in the same card">
 </picture>
 
 See [review keys and drafts](../reference.md#using-it) and [how the agent receives your decisions](../reference.md#에이전트에게-고치게-하기).
