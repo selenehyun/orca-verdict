@@ -1482,7 +1482,7 @@ export function holdDiff(place?: { s: Section; view: 'old' | 'new'; line: number
     }) }
   } })
   const mine = restore
-  if (list) listHeld = { s, line, under, y, no, was, headWas, here: () => s.section.isConnected && !(line && s.host.hidden) && (restore === mine || Math.abs(at() - left) <= 1) }
+  if (list) listHeld = { s, line, under, y, no, was, headWas, here: () => s.section.isConnected && !(line && s.host.hidden) && (restore === mine || Math.abs(at() - left) < 1) }
 }
 /** With the change of the list itself: what the draw reads before it would lay the page out once more. */
 let startAside: ReturnType<typeof slideAside>

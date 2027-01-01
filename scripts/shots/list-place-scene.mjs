@@ -74,8 +74,21 @@ export async function scene({ ev, cdp, sleep, key, click, logs, mode }) {
       return look()
     }
     const card = (at) => at.all['card-first']
+    // A one-pixel movement without a wheel or key event also changes the reading place.
+    let before, after
+    {
+      before = await behind(-12)
+      await toggle(false)
+      const top = await ev(`${pane}.scrollTop`)
+      await ev(`${pane}.scrollTop += 1; true`)
+      await until(`${pane}.scrollTop === ${top + 1}`)
+      await settled()
+      await toggle(false)
+      after = await look()
+      assert.ok(Math.abs(card(after) - card(before) + 1) <= 0.5, `a programmatic scroll of one pixel is kept: the card was at ${card(before)}, now ${card(after)}`)
+    }
     // A wheel of one pixel between the presses is kept.
-    let before = await behind(-12)
+    before = await behind(-12)
     await toggle(false)
     const top = await ev(`${pane}.scrollTop`)
     const [x, y] = await ev(`(() => { const r = ${pane}.getBoundingClientRect(); return [r.left + 8, r.top + r.height / 2] })()`)
@@ -83,7 +96,7 @@ export async function scene({ ev, cdp, sleep, key, click, logs, mode }) {
     await until(`${pane}.scrollTop === ${top + 1}`)
     await settled()
     await toggle(false)
-    let after = await look()
+    after = await look()
     assert.ok(Math.abs(card(after) - card(before) + 1) <= 0.5, `a wheel of one pixel is kept: the card was at ${card(before)}, now ${card(after)}`)
     // A card that mostly shows stays, and with only its end on screen the code after it does.
     for (const most of [true, false]) {
