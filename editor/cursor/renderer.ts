@@ -5,7 +5,8 @@
 import type { Form } from '../../src/cursor/cue'
 import { distanceTo, EDGE, isSettled, LABEL_H, LABEL_LINE_H, LABEL_MAX_W, SHAPE_KEYS, springOf, stepSpring, type Rect, type Shape, type SpringState } from '../../src/cursor/geometry'
 import { t } from '../../src/i18n'
-import { createElement } from '../../vendor/react/react.js'
+import { Component, createElement, createRef } from '../../vendor/react/react.js'
+import { createPortal } from '../../vendor/react/react-dom.js'
 import { drawSlot } from '../review-root'
 import { RemarkDetail } from './cards'
 
@@ -67,18 +68,37 @@ export function forwardOverlayWheel(el: HTMLElement | null) {
   return () => el.removeEventListener('wheel', wheel)
 }
 
+export class CursorBox extends Component {
+  readonly box = createRef<HTMLDivElement>()
+  readonly words = createRef<HTMLSpanElement>()
+  readonly size = createRef<HTMLDivElement>()
+  readonly tag = createRef<HTMLDivElement>()
+  readonly caption = createRef<HTMLDivElement>()
+  readonly detail = createRef<HTMLDivElement>()
+
+  render() {
+    return [
+      createElement('div', { key: 'box', ref: this.box, className: 'ac', hidden: true, 'aria-hidden': true }, createElement('span', { ref: this.words })),
+      createElement('div', { key: 'tag', ref: this.tag, className: 'ac-tag', hidden: true }),
+      createElement('div', { key: 'caption', ref: this.caption, className: 'ac-cap' }),
+      createElement('div', { key: 'detail', ref: this.detail, className: 'ac-det' }),
+      createElement('div', { key: 'size', ref: this.size, className: 'ac-size', 'aria-hidden': true })
+    ]
+  }
+}
+
+const words = (text: string, aside?: string) => aside ? [text, createElement('small', { key: 'aside' }, aside)] : text
+
 export class CursorRenderer {
-  readonly el = document.createElement('div')
+  readonly el: HTMLDivElement
+  private readonly txt: HTMLSpanElement
+  private readonly sizeEl: HTMLDivElement
+  private readonly tagEl: HTMLDivElement
+  private readonly capEl: HTMLDivElement
+  private readonly detEl: HTMLDivElement
   private target?: Rect
-  private txt = document.createElement('span')
-  /** Never seen: a label's words in the label's own CSS, for their size. */
-  private sizeEl = document.createElement('div')
-  private tagEl = document.createElement('div')
-  /** A box's caption: why this area. Its own bubble beside the box (the box keeps its outline). */
-  private capEl = document.createElement('div')
   private capAt: { x: number; y: number } | null = null
   /** A PR remark's detail, opened with Tab under its label: the quoted basis (click = its line) and one reason. */
-  private detEl = document.createElement('div')
   private detAt: { x: number; y: number } | null = null
   private reveal: (() => void) | null = null
   /** What had the keyboard before the detail's quote took it. */
@@ -98,18 +118,16 @@ export class CursorRenderer {
   private answerWidth = 0
 
   constructor(private readonly settled?: () => void, private readonly overlaysChanged?: () => void) {
-    this.el.className = 'ac'
-    this.el.setAttribute('aria-hidden', 'true')
-    this.el.hidden = true
-    this.el.append(this.txt)
-    this.sizeEl.className = 'ac-size'
-    this.sizeEl.setAttribute('aria-hidden', 'true')
-    this.tagEl.className = 'ac-tag'
-    this.tagEl.textContent = t('cursor.tag')
-    this.tagEl.hidden = true
-    this.capEl.className = 'ac-cap'
-    this.detEl.className = 'ac-det'
-    document.body.append(this.el, this.tagEl, this.capEl, this.detEl, this.sizeEl)
+    const ref = createRef<CursorBox>()
+    // Keep the layers next to the page in DOM order, in a slot of the review's root.
+    drawSlot(document.createElement('div'), createPortal(createElement(CursorBox, { ref }), document.body))
+    const nodes = ref.current!
+    this.el = nodes.box.current!
+    this.txt = nodes.words.current!
+    this.sizeEl = nodes.size.current!
+    this.tagEl = nodes.tag.current!
+    this.capEl = nodes.caption.current!
+    this.detEl = nodes.detail.current!
     forwardOverlayWheel(this.el)
     // The only per-move work: one distance check against the spring values (no layout read).
     document.addEventListener('mousemove', (e) => this.pointerAt(e.clientX, e.clientY), { passive: true })
@@ -172,9 +190,11 @@ export class CursorRenderer {
       this.set(shape)
       this.content(form, o, prev)
       this.tagEl.hidden = !o.tag
-      if (o.tag) this.tagEl.textContent = t('cursor.tag')
-      if (o.tag) this.fadeIn(this.tagEl)
-      else this.tagEl.classList.remove('in')
+      if (o.tag) {
+        const tag = t('cursor.tag')
+        if (this.tagEl.textContent !== tag) drawSlot(this.tagEl, tag)
+        this.fadeIn(this.tagEl)
+      } else this.tagEl.classList.remove('in')
       if (form === 'highlight') {
         if (o.handoff) {
           // Code lines: the bar lands at the start of the range, then the decoration takes over.
@@ -211,7 +231,7 @@ export class CursorRenderer {
       this.detail(null)
       this.tagEl.hidden = true
       this.txt.className = ''
-      this.txt.textContent = ''
+      if (this.txt.firstChild) drawSlot(this.txt, null)
       this.el.className = 'ac ac-answer'
       this.el.removeAttribute('aria-hidden')
       if ((!this.shown || from) && !this.reduced) this.set({ ...dot, ...(from ? { x: from.x, y: from.y } : {}) }, true)
@@ -267,7 +287,7 @@ export class CursorRenderer {
       return
     }
     const fresh = this.capEl.textContent !== text || !this.capEl.classList.contains('in')
-    this.capEl.textContent = text
+    if (this.capEl.textContent !== text) drawSlot(this.capEl, text)
     this.capAt = { x: at.x, y: at.y }
     this.capEl.style.transform = `translate(${Math.round(at.x)}px, ${Math.round(at.y)}px)`
     if (at.w) this.capEl.style.width = `${at.w}px`
@@ -338,22 +358,12 @@ export class CursorRenderer {
 
   /** The box a label (or a caption) needs for its words. The browser breaks the lines: where they may break differs by language. */
   labelSize(text: string, aside?: string, busy = false): { w: number; h: number } {
-    const txt = document.createElement('span')
-    txt.className = busy ? 'ac-txt busy' : 'ac-txt'
-    this.words(txt, text, aside)
     this.sizeEl.style.maxWidth = `${Math.min(LABEL_MAX_W, innerWidth - EDGE * 2)}px`
-    this.sizeEl.replaceChildren(txt)
-    const lines = Math.round(txt.offsetHeight / LABEL_LINE_H)
+    drawSlot(this.sizeEl, createElement('span', { className: busy ? 'ac-txt busy' : 'ac-txt' }, words(text, aside)))
+    const lines = Math.round((this.sizeEl.firstElementChild as HTMLElement).offsetHeight / LABEL_LINE_H)
     const w = Math.ceil(this.sizeEl.getBoundingClientRect().width)
-    this.sizeEl.replaceChildren()
+    drawSlot(this.sizeEl, null)
     return { w, h: lines <= 1 ? LABEL_H : lines * LABEL_LINE_H + 12 }
-  }
-  private words(el: HTMLElement, text: string, aside?: string) {
-    el.textContent = text
-    if (!aside) return
-    const small = document.createElement('small')
-    small.textContent = aside
-    el.append(small)
   }
 
   private content(form: Form, o: ShowOptions, prev: Form | null) {
@@ -362,15 +372,15 @@ export class CursorRenderer {
       const keep = prev === form && this.txt.classList.contains('ac-txt') && this.txt.classList.contains('in')
       this.txt.className = keep ? 'ac-txt in' : 'ac-txt'
       this.txt.classList.toggle('busy', !!o.busy)
-      this.words(this.txt, o.text, o.aside)
+      drawSlot(this.txt, words(o.text, o.aside))
       if (!keep) this.fadeIn(this.txt)
     } else if (form === 'scroll-hint') {
       this.txt.className = 'ac-arrow'
-      this.txt.textContent = o.arrow === 'up' ? '↑' : '↓'
+      drawSlot(this.txt, o.arrow === 'up' ? '↑' : '↓')
       this.fadeIn(this.txt)
     } else {
       this.txt.className = ''
-      this.txt.textContent = ''
+      if (this.txt.firstChild) drawSlot(this.txt, null)
     }
   }
 
