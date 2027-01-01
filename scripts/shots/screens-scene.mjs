@@ -329,7 +329,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
         if (actual.visible[1]) assert.ok(afterLeft >= actual.line + 7.95 && afterRight <= width - 7.95)
         assert.deepEqual(actual.words, actual.captions)
         if (language === 'en' || language === 'ko') assert.deepEqual(actual.words, language === 'en' ? ['Original', 'Modified'] : ['원본', '수정본'])
-        if (named && language === 'es') assert.deepEqual(actual.words, ['Antes', 'Después'])
+        if (named && language === 'es') assert.deepEqual(actual.words, ['Original', 'Modificado'])
         if (named && value === 50) {
           const chips = [beforeRight - beforeLeft, afterRight - afterLeft]
           assert.ok(Math.max(...chips) + 16 <= 76, JSON.stringify({ language, chips }))
