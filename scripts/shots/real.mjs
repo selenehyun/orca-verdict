@@ -2585,6 +2585,11 @@ if (process.argv[5] === 'changed-behavior') {
     assert.equal(await ev("!!document.querySelector('.changed-behavior-row')"), false)
     finish()
   }
+  if (scenario === 'header-count') {
+    const { headerCount } = await import('./header-count-scene.mjs')
+    await headerCount({ ev, wait, click, key, cdp, out: OUT })
+    finish()
+  }
   if (scenario === 'title' || scenario === 'title-scroll') {
     const cart = '.file[aria-label="src/cart.ts"]'
     const money = '.file[aria-label="src/text.ts"]'
@@ -2604,7 +2609,7 @@ if (process.argv[5] === 'changed-behavior') {
       const diff = document.querySelector('main.diff')
       const style = document.createElement('style')
       style.id = '${forcedWrap}'
-      style.textContent = '${cart} > .file-head > ${count} { flex: 0 0 100%; margin-inline: 0; }'
+      style.textContent = '${cart} .file-head :is(.file-head-actions, .file-head-count) { display: contents; } ${cart} .file-head ${count} { flex: 0 0 100%; margin-inline: 0; }'
       document.head.append(style)
       diff.style.overflowAnchor = 'none'
     })()`)
