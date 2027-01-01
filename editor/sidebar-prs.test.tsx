@@ -2532,7 +2532,8 @@ test('projects show in their place while loading, arrived rows open meanwhile, a
   // `mount` resolves once every answer is in, so the first read is let go and a second one is watched.
   reads[0]!.fail('GitHub is unavailable')
   const view = await mounting
-  const again = view.press({ type: 'IconButton', label: 'Refresh' })
+  await view.setVisible(false)
+  const again = view.setVisible(true)
   await reading(reads, 2)
   reads.shift()
   try {
@@ -2571,7 +2572,7 @@ test('projects show in their place while loading, arrived rows open meanwhile, a
   }
 })
 
-test('a refresh replaces each project when it arrives and touches nothing else', async () => {
+test('a background refresh replaces each project when it arrives and touches nothing else', async () => {
   const old = [partProject('a/one', 1), partProject('b/two', 2), partProject('c/three', 1), partProject('d/none', 0)]
   const { host, reads } = partsHost(old)
   const { frames, mounting } = mountPending(host)
@@ -2583,7 +2584,7 @@ test('a refresh replaces each project when it arrives and touches nothing else',
   const view = await mounting
   try {
     await view.toggle({ type: 'Collapsible', label: /three/ })
-    const refresh = view.press({ type: 'IconButton', label: 'Refresh' })
+    const refresh = view.post('prs.reviewed', { account: 'dev', key: 'a/one' })
     await reading(reads, 2)
     const send = async (projects: PrProject[], start?: { more: boolean }) => {
       void view.post('prs.part', { read: reads[1]!.read, projects, ...(start && { start }) })
@@ -2620,7 +2621,7 @@ test('late parts are dropped after a filter or account change and after a newer 
     reads[0]!.answer(old)
     const view = await mounting
     try {
-      void view.press({ type: 'IconButton', label: 'Refresh' })
+      void view.post('prs.reviewed', { account: 'dev', key: 'a/one' })
       await reading(reads, 2)
       void view.post('prs.part', { read: reads[1]!.read, start: { more: false }, projects: waiting('a/one', 'n/new') })
       for (let i = 0; i < 5; i++) await turn()
@@ -2843,7 +2844,7 @@ test('many workspace events check the account one at a time and still notice ano
   }
 })
 
-test('a read that fails halfway keeps what arrived, claims no total and is read again', async () => {
+test('a background read that fails halfway keeps what arrived, claims no total and is read again', async () => {
   const { host, reads } = partsHost()
   const { mounting } = mountPending(host)
   await reading(reads, 1)
@@ -2851,13 +2852,14 @@ test('a read that fails halfway keeps what arrived, claims no total and is read 
   const view = await mounting
   try {
     assert.equal(view.find({ type: 'EmptyState' }), null)
-    const press = view.press({ type: 'IconButton', label: 'Refresh' })
+    await view.setVisible(false)
+    const retry = view.setVisible(true)
     await reading(reads, 2)
     void view.post('prs.part', { read: reads[1]!.read, start: { more: false }, projects: waiting('a/one', 'b/two') })
     void view.post('prs.part', { read: reads[1]!.read, projects: [partProject('b/two', 1)] })
     for (let i = 0; i < 5; i++) await turn()
     reads[1]!.fail('GitHub is unavailable')
-    await press
+    await retry
     assert.deepEqual(shownGroups(), ['(1) two'])
     assert.equal(requestedLabel(), 'Review requested')
     assert.ok(view.find({ type: 'Callout', text: /GitHub is unavailable/ }))
@@ -2873,7 +2875,7 @@ test('a read that fails halfway keeps what arrived, claims no total and is read 
     assert.equal(requestedLabel(), 'Review requested 2')
 
     // A new project that never arrived: the list is not complete, however fresh the rest is.
-    const once = view.press({ type: 'IconButton', label: 'Refresh' })
+    const once = view.post('prs.reviewed', { account: 'dev', key: 'a/one' })
     await reading(reads, 4)
     void view.post('prs.part', { read: reads[3]!.read, start: { more: false }, projects: waiting('a/one', 'b/two', 'c/new') })
     for (let i = 0; i < 5; i++) await turn()
@@ -3028,7 +3030,7 @@ test('a repository can be hidden while it is loading and after its list failed',
   try {
     await pressed(hideButton('a/ant'))
     assert.deepEqual(shownGroups(), ['(1) bee', '(1) cat'])
-    void view.press({ type: 'IconButton', label: 'Refresh' })
+    void view.post('prs.reviewed', { account: 'dev', key: 'b/bee' })
     await reading(reads, 2)
     void view.post('prs.part', { read: reads[1]!.read, start: { more: false }, projects: waiting('b/bee', 'd/dog') })
     for (let i = 0; i < 5; i++) await turn()
@@ -3922,6 +3924,60 @@ test('the kept list uses its own count, folding and hiding, and group paging wai
     change('Collapsible', true, 'two')
     assert.deepEqual(shownRows(), ['b/two row 1'])
   } finally {
+    for (const read of reads) read.answer([])
+    await view.unmount()
+  }
+})
+
+test('pressing Refresh immediately masks recent rows, then commits the full reply or restores the list', async () => {
+  const { host, reads, now: state } = partsHost()
+  const { mounting } = mountPending(host)
+  const old = [partProject('a/one', 22)]
+  await reading(reads, 1)
+  reads[0]!.answer(old)
+  const view = await mounting
+  const refresh = () => view.press({ type: 'IconButton', label: 'Refresh' })
+  const rowKeys = () => nodes(now(), 'ListItem').map(row => row.key)
+  const account = gate()
+  try {
+    await pressed(nodes(now(), 'Button').find(({ props }) => props.children === 'Next'))
+    assert.deepEqual(shownRows(), ['a/one row 21', 'a/one row 22'])
+
+    state.hold = account.wait
+    const fail = refresh()
+    await turn()
+    assert.deepEqual(shownRows(), [])
+    assert.deepEqual(rowKeys(), ['a/one#21', 'a/one#22'])
+    assert.equal(reads.length, 1)
+    account.open()
+    await reading(reads, 2)
+    void view.post('prs.part', { read: reads[1]!.read, start: { more: false }, projects: waiting('a/one') })
+    void view.post('prs.part', { read: reads[1]!.read, projects: [partProject('a/one', 22, 'partial')] })
+    for (let i = 0; i < 5; i++) await turn()
+    assert.deepEqual(shownRows(), [])
+    reads[1]!.fail('GitHub is unavailable')
+    await fail
+    assert.deepEqual(shownRows(), ['a/one row 21', 'a/one row 22'])
+    assert.ok(view.find({ type: 'Callout', text: /GitHub is unavailable/ }))
+
+    const cancelled = refresh()
+    await reading(reads, 3)
+    const hidden = view.setVisible(false)
+    await turn()
+    reads[2]!.answer([partProject('a/one', 22, 'cancelled')])
+    await hidden
+    await cancelled
+    await view.setVisible(true)
+    assert.deepEqual(shownRows(), ['a/one row 21', 'a/one row 22'])
+
+    const success = refresh()
+    await reading(reads, 4)
+    reads[3]!.answer([partProject('a/one', 22, 'new')])
+    await success
+    assert.deepEqual(shownRows(), ['a/one new 21', 'a/one new 22'])
+    assert.deepEqual(rowKeys(), ['a/one#21', 'a/one#22'])
+  } finally {
+    account.open()
     for (const read of reads) read.answer([])
     await view.unmount()
   }

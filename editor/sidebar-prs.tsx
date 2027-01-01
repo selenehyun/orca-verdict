@@ -80,6 +80,7 @@ const order = atom<PrOrder>({ focused: null, recent: [] })
 const busy = atom(true)
 /** The running refresh was asked for by the person. */
 const manual = atom(false)
+const refreshRows = atom(false)
 const error = atom('')
 /** The row that opens last: the one being opened, or the one pressed meanwhile. */
 const opening = atom('')
@@ -302,14 +303,16 @@ function fail(message: string) {
   clear()
   void plugin.request('prs.cache', { clear: true }, { signal: panelSignal }).catch(() => {})
   set(error, message)
+  set(refreshRows, false)
   set(busy, false)
 }
 
-async function refresh(force = false, groupPage?: number) {
+async function refresh(force = false, groupPage?: number, button = false) {
   if (!read(visibility)) return
   request?.abort()
   const signal = (request = new AbortController()).signal
   set(manual, force || !!read(keptList))
+  set(refreshRows, button)
   set(held, [])
   set(busy, true)
   set(error, '')
@@ -357,7 +360,7 @@ async function refresh(force = false, groupPage?: number) {
     }
     const id = ++lastRead
     const parts = plugin.on('prs.part', part => {
-      if (part.read !== id || signal.aborted || read(keptList)) return
+      if (part.read !== id || signal.aborted || button || read(keptList)) return
       const value = read(state)
       let page = value.list[selected]
       if (part.start) {
@@ -396,6 +399,7 @@ async function refresh(force = false, groupPage?: number) {
   } finally {
     if (!signal.aborted) {
       set(keptList, null)
+      set(refreshRows, false)
       set(held, [])
       set(busy, false)
       void loadCounts(force)
@@ -441,6 +445,7 @@ export function setup(ctx: PanelContext) {
   choicePending = false
   leftKey = undefined
   set(keptList, null)
+  set(refreshRows, false)
   set(editing, null)
   set(wish, '')
   hintRequest = undefined
@@ -1091,8 +1096,8 @@ const someLabels = (names: string[]) => names.slice(0, 3).map(name => {
   return letters.length > 16 ? `${letters.slice(0, 15).join('')}…` : name
 }).join(', ') + (names.length > 3 ? ` +${names.length - 3}` : '')
 
-function placeholderRow(j: number, tall: boolean) {
-  return <ListItem key={j}>
+function placeholderRow(j: number, tall: boolean, key: string | number = j) {
+  return <ListItem key={key}>
     {rowLayout(bar(16, 16, 'full'), <Box gap="xs">{bar(j ? '68%' : '86%', 16)}{tall && bar('55%', 16)}</Box>,
       <>{labelChip(bar(8, 8, 'full'), bar(j ? 40 : 28))}{labelChip(bar(8, 8, 'full'), bar(48))}</>,
       bar(j ? 126 : 148), <Box gap="xs">{bar(j ? 86 : 104)}{tall && bar(74)}</Box>,
@@ -1157,7 +1162,7 @@ function rowDetails(pr: SidebarPr, message: string, failed: boolean, labelCount:
 
 type GroupPage = { project: PrProject; rows: SidebarPr[]; visibleRows: SidebarPr[] | null; offset: number }
 
-function group({ project, rows, visibleRows, offset }: GroupPage, key: PrListKey, current: string | null, limit: number, labelCounts: number[]) {
+function group({ project, rows, visibleRows, offset }: GroupPage, key: PrListKey, current: string | null, limit: number, labelCounts: number[], reloading: boolean) {
   const id = `${key}:${project.key}`
   const move = (to: number) => saveView({ ...read(view), offsets: { ...read(view).offsets, [id]: to } })
   const moreRows = offset + limit < rows.length
@@ -1178,8 +1183,10 @@ function group({ project, rows, visibleRows, offset }: GroupPage, key: PrListKey
     </Row>
     {visibleRows && (project.loading ? <List label={t('prs.loading')}>{placeholderRow(0, true)}</List> : <Stack gap="xs">
       {failedPr && <Callout tone="warning" title={`${t('prs.openFailed')} #${failedPr.number}`}>{text(failure?.message)}</Callout>}
-      <List label={project.name}>{visibleRows.map((pr, i) => {
+      <List label={reloading ? t('prs.loading') : project.name}>{visibleRows.map((pr, i) => {
         const id = `${project.key}#${pr.number}`
+        // The same list item can keep the browser's scroll anchor through the refresh.
+        if (reloading) return placeholderRow(i % 2, i === 0, id)
         const isOpening = read(opening) === id
         const reason = failure?.id === id ? text(failure.message) : ''
         // Not disabled while one opens: that would drop the keyboard focus. open() keeps the last press for later.
@@ -1572,8 +1579,9 @@ function searchContent(value: PrRead, query: string) {
 }
 
 function content(key: PrListKey, value: PrRead, all: boolean, filtered: boolean) {
+  const reloading = read(refreshRows)
   const page = value.list[key]
-  if (!page) return read(error) ? null : placeholder(all)
+  if (!page) return read(error) ? null : placeholder(all && !reloading)
   const limit = Math.max(1, Math.min(PAGE, Math.floor(80 / page.projects.length)))
   const fold = read(folded)
   const { groups: pages, offsets: offsetsByGroup } = read(view)
@@ -1596,6 +1604,7 @@ function content(key: PrListKey, value: PrRead, all: boolean, filtered: boolean)
     for (const row of visibleRows ?? []) remainingLabels -= Math.min(reserve, row.labels?.length ?? 0)
     return [{ project, rows, visibleRows, offset }]
   })
+  if (reloading && !groups.some(group => group.visibleRows?.length)) return placeholder(false)
   const rendered = groups.map(page => {
     const labelCounts = (page.visibleRows ?? []).map(row => {
       const count = row.labels?.length ?? 0
@@ -1604,7 +1613,7 @@ function content(key: PrListKey, value: PrRead, all: boolean, filtered: boolean)
       remainingLabels -= extra
       return reserved + extra
     })
-    return group(page, key, value.current, limit, labelCounts)
+    return group(page, key, value.current, limit, labelCounts, reloading)
   })
   const failed = page.projects.filter(project => project.error)
   const unread = loading(page)
@@ -1633,7 +1642,7 @@ export default function Sidebar() {
       request?.abort()
       requestSearch()
       wantedSearch = ''
-      queueMicrotask(() => { set(manual, false); set(hiddenOpen, false); set(choosingSort, false); loadHiddenOrder() })
+      queueMicrotask(() => { set(manual, false); set(refreshRows, false); set(hiddenOpen, false); set(choosingSort, false); loadHiddenOrder() })
     }
     else queueMicrotask(() => { if (visible) void refresh() })
   }
@@ -1666,7 +1675,7 @@ export default function Sidebar() {
           <Box width={spinning ? 0 : 32} height={spinning ? 0 : 32} shrink={false} scroll={spinning ? 'both' : undefined}>
             <IconButton icon="refresh" variant="outline" label={t('prs.refresh')} onPress={() => { if (refreshing()) return
               if (query) syncSearch(query, value.account, true)
-              return refresh(true, groups[list]) }} />
+              return refresh(true, groups[list], true) }} />
           </Box>
           {spinning && <Spinner label={t('prs.loading')} labelHidden />}
         </Box>
