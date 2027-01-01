@@ -85,6 +85,7 @@ export async function scene({ ev, cdp, click, key, sleep, MOD, OUT, logs, name }
   await until('Retry sends the question', 'window.__asks.length === 1')
   assert.ok((await ev('window.__asks[0]')).some((f) => f.path === 'src/cart.ts' && f.text.includes('const line10 = 10')), 'with the code')
   await until('the answer lands', `${finding}.explain.answers?.at(-1)?.steps.length === 1`)
+  await press(`#card-${ID} .answer-row .btn.sm`)
   await until('the walkthrough shows the code', `!!document.querySelector('.walk-host .view-line')`)
 
   // One piece of an answer that fails leaves the next one and the end of the question alone.
