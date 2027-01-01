@@ -32,9 +32,12 @@ export type AnchorHost = {
 const SWEEP_MS = 420
 export const toRect = (r: DOMRect): Rect => ({ x: r.left, y: r.top, w: r.width, h: r.height })
 /** The element's box. None where it cannot be seen: the closed list keeps its rows where they were, over the code. */
-function seenBox(el: HTMLElement): DOMRect | undefined {
+function seenBox(el: HTMLElement, allowWaiting = false): DOMRect | undefined {
   const r = el.getBoundingClientRect()
-  return (r.width || r.height) && el.checkVisibility({ visibilityProperty: true }) ? r : undefined
+  if (!(r.width || r.height)) return
+  if (el.checkVisibility({ visibilityProperty: true })) return r
+  // A cached editor waiting for its turn still gives a guide its direction.
+  if (allowWaiting && el.closest('.host.waits') && getComputedStyle(el).visibility === 'visible') return r
 }
 
 export class Anchors {
@@ -47,7 +50,7 @@ export class Anchors {
 
   element(id: string): HTMLElement | null {
     for (const el of document.querySelectorAll<HTMLElement>(`[data-anchor="${CSS.escape(id)}"]`)) {
-      if (seenBox(el)) return el
+      if (seenBox(el, true)) return el
     }
     return null
   }

@@ -22,8 +22,9 @@ export async function scene({ ev, cdp, sleep, click, logs }) {
     window.__handlers['director.plan'] = async ({ screen }) => {
       if (screen.event.kind !== 'select') return { cues: [], dropped: [], source: 'director', ms: 5 }
       const row = [...document.querySelectorAll('.plist .row[data-anchor]')].at(-1).dataset.anchor
+      const id = window.__aim?.() ?? row
       const text = 'Seeded ' + (window.__asked.push({ row, anchors: screen.anchors }))
-      return { cues: [{ id: text, form: 'label', target: { kind: 'element', id: row }, text, durationMs: 60000, priority: 90 }], dropped: [], source: 'director', ms: 5 }
+      return { cues: [{ id: text, form: 'label', target: { kind: 'element', id }, text, durationMs: 60000, priority: 90 }], dropped: [], source: 'director', ms: 5 }
     }
   }; true`)
   /** Selects the first `words` words of the open finding's text with the pointer, which asks the agent. */
@@ -49,7 +50,7 @@ export async function scene({ ev, cdp, sleep, click, logs }) {
   if (await ev('innerWidth > 520')) {
     if (await ev(closed)) await press()
     await until(`${visibility} === 'visible' && !document.querySelector('.panel').inert`)
-    const open = await select(2)
+    const open = await select(1)
     assert.ok(open.anchors.includes(open.row), 'a row in the open list is on screen')
     await until(label('Seeded 1'))
     await press()
@@ -61,9 +62,15 @@ export async function scene({ ev, cdp, sleep, click, logs }) {
   const shut = await select(3)
   assert.deepEqual(inList(shut.anchors), [], 'nothing of the closed list is told as on screen')
   assert.ok(shut.anchors.includes('header.list') && shut.anchors.includes('card'), 'what shows still is')
-  const text = `Seeded ${await ev('window.__asked.length')}`
-  const end = await until(async () => await ev(label(text)) ? 'shown' : logs.some((line) => line.includes('is not on screen') && line.includes(text)) && 'dropped')
-  assert.equal(end, 'dropped', 'a cue for a row of the closed list goes like one whose target is gone')
+  const end = () => until(async () => {
+    const text = `Seeded ${await ev('window.__asked.length')}`
+    return await ev(label(text)) ? 'shown' : logs.some((line) => line.includes('is not on screen') && line.includes(text)) && 'dropped'
+  })
+  assert.equal(await end(), 'dropped', 'a cue for a row of the closed list goes like one whose target is gone')
+  // An editor that waits for its turn to be drawn (diff.ts) shows in a moment: what stands in it is still a place to point at.
+  await ev(`window.__aim = () => (document.querySelector('article.card').closest('.host').classList.add('waits'), 'card'); true`)
+  await select(1)
+  assert.equal(await end(), 'shown', 'a cue for what is in a waiting editor stays')
   assert.deepEqual(logs.filter((line) => line.startsWith('EXC ')), [])
   console.log('PASS cursor-hidden')
 }
