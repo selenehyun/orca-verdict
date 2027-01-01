@@ -2550,7 +2550,7 @@ addEventListener('keydown', (e) => {
 addEventListener('focus', keepTyping)
 // Keep the DOM in place through composition and the click that can end it.
 let composing: HTMLElement | undefined
-let pressed = false
+export let pressed = false
 /** The press began on a send button: a redraw before its release would replace the button, and the browser would send no click. */
 let pressedSend = false
 /** Space is down on a control: its click comes on the release, and only if the control is still there. */

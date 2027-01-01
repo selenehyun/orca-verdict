@@ -851,6 +851,10 @@ if (process.argv[6] === 'thread-reopen') {
 }
 // The keys scene: Orca refuses the first read of the settings, until the scene lets it answer.
 // Changes outside every finding, from the first look on; the worker lists one too long to show without its lines.
+if (process.argv[5] === 'skills-refresh-size') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `Object.defineProperty(window, '__handlers', { configurable: true, set(handlers) {
+  handlers['skills.scan'] = async () => ({ list: [] })
+  Object.defineProperty(window, '__handlers', { value: handlers, writable: true, configurable: true })
+} })` })
 if (process.argv[5] === 'hint-line') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `Object.defineProperty(window, '__handlers', { configurable: true, set(handlers) {
   const news = ${process.argv[6] === 'news'}
   const baseline = 'f'.repeat(40), worktree = 'e'.repeat(40)
@@ -1641,6 +1645,10 @@ if (process.argv[5] === 'gaps') {
 if (process.argv[5] === 'formatting') {
   if (process.argv[6] && process.argv[6] !== 'again') await (await import('./hide-formatting-scene.mjs')).scene({ ev, cdp, click, drag, key, sleep, OUT, logs, kind: process.argv[6], name: [process.env.THEME ?? 'dark', mode, process.env.W ?? 1400].join('-') })
   await (await import('./formatting-scene.mjs')).scene({ ev, cdp, click, drag, sleep, OUT, logs, name: [process.env.THEME ?? 'dark', mode, process.env.W ?? 1400].join('-') })
+}
+if (process.argv[5] === 'selection-place') {
+  await (await import('./selection-place-scene.mjs')).scene({ ev, cdp, mouse, click, drag, key, sleep, OUT, logs, cards: process.argv[6] === 'card', name: [process.env.THEME ?? 'dark', mode, process.env.W ?? 1400].join('-') })
+  process.exit(0)
 }
 if (process.argv[5] === 'far-targets') {
   await (await import('./far-targets-scene.mjs')).scene({ ev, cdp, key, sleep, OUT })
@@ -16696,7 +16704,7 @@ if (process.argv[5] === 'gh') {
       await pick('export type Item', 'type', 'original')
       await until(answered)
       await shot('select-one-cut-off')
-      check('ask buttons when the newest line is cut off', await asks(), ['card'])
+      check('ask buttons when the newest line is cut off', await asks(), ['selection'])
       await key('Escape', 'Escape')
       const file = '.file[aria-label="src/checkout.ts"]'
       if (await ev(`!!document.querySelector('${file} .name[aria-expanded="false"]')`)) await press(`${file} .name`)
@@ -16882,7 +16890,7 @@ if (process.argv[5] === 'gh') {
     assert.deepEqual(await asks(), ['card'], 'lines outside the diff')
     await key('Escape', 'Escape')
     if (gh) {
-      // Side by side, the end of a long line is cut off: on the right past the page, on the left behind the other side.
+      // Side by side, the end of a long line is cut off: on the right past the page, on the left behind the other side. The buttons stay beside the selection.
       await key('s', 'KeyS')
       await until("!!document.querySelector('.monaco-diff-editor.side-by-side')")
       for (const side of ['original', 'modified']) {
@@ -16895,7 +16903,7 @@ if (process.argv[5] === 'gh') {
         await until(answered)
         await sleep(700)
         await shot('select-buttons-long-' + side)
-        assert.deepEqual(await asks(), ['card'], 'a long line on the ' + side + ' side')
+        assert.deepEqual(await asks(), ['selection'], 'a long line on the ' + side + ' side')
         await key('Escape', 'Escape')
         await sleep(400)
       }
@@ -22862,6 +22870,10 @@ async function looks(check) {
 // Popovers and late answers (node real.mjs quiet sample unified popup): with each popover and the cursor's menu open
 // and the focus dropped on the page, A decides nothing and Esc closes it; a redraw keeps the focus in it. Then an explanation that a
 // check on another finding replaced still lands on its own finding. Exits 1 on the first rule broken.
+if (process.argv[5] === 'skills-refresh-size') {
+  await (await import('./skills-refresh-size-scene.mjs')).scene({ ev, cdp, key, sleep, OUT })
+  process.exit(0)
+}
 if (process.argv[5] === 'popup') {
   const check = (ok, what) => (console.log(ok ? 'ok  ' : 'FAIL', what), ok || process.exit(1))
   const press = async (sel) => { const p = await ev(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return null; const b = e.getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2] })()`); if (!p) throw new Error('no ' + sel); await click(...p); await sleep(400) }
