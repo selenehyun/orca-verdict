@@ -7,28 +7,46 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   const file = (path) => `.file[aria-label="docs/${path}"]`
   const control = (path, view) => `[data-anchor="file-view:${view}:docs/${path}"]`
   const box = (path) => `${file(path)} .md-preview`
-  const wait = async (expr) => {
-    for (let i = 0; i < 160; i++) {
+  const wait = async (expr, until = Infinity) => {
+    for (let i = 0; i < 160 && performance.now() < until; i++) {
       const value = await ev(expr)
       if (value) return value
-      await sleep(50)
+      await sleep(Math.max(0, Math.min(50, until - performance.now())))
     }
     assert.fail(`Timed out: ${expr}\n${logs.slice(-8).join('\n')}`)
   }
   const press = async (selector) => {
     const el = query(selector)
-    await wait(el)
-    await ev('window.__previewPoint = undefined')
-    const at = `(() => {
+    const until = performance.now() + 8000
+    await wait(el, until)
+    const at = `(async () => {
       const target = ${el};
       if (!target) return false;
-      const r = target.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;
-      if (!target.contains(document.elementFromPoint(x, y))) { target.scrollIntoView({ block: 'center' }); return false }
-      const previous = String(window.__previewPoint);
-      window.__previewPoint = [x, y];
-      return previous === String(window.__previewPoint) && window.__previewPoint;
+      const point = () => {
+        const { x, y, width, height } = target.getBoundingClientRect();
+        const at = [x + width / 2, y + height / 2];
+        return target.contains(document.elementFromPoint(...at)) && at;
+      };
+      await new Promise(requestAnimationFrame);
+      const before = point();
+      if (!before) { target.scrollIntoView({ block: 'center' }); return false }
+      await new Promise(requestAnimationFrame);
+      const after = point();
+      return after && before.every((n, i) => n === after[i]) && after;
     })()`
-    await click(...await wait(at))
+    // Only a pointerdown that missed the moving button can be retried.
+    for (let i = 0; i < 5; i++) {
+      const point = await wait(at, until)
+      await ev(`window.__previewDown = undefined; addEventListener('pointerdown', (e) => {
+        window.__previewDown = !!${el}?.contains(e.target)
+      }, { capture: true, once: true }); true`)
+      assert.ok(performance.now() < until, `No press reached ${selector}`)
+      await click(...point)
+      const down = await ev('window.__previewDown')
+      assert.notEqual(down, undefined, `No pointerdown for ${selector}`)
+      if (down) return
+    }
+    assert.fail(`No press reached ${selector}`)
   }
   const shot = async (what) => {
     const { data } = await cdp('Page.captureScreenshot', { format: 'png' })
