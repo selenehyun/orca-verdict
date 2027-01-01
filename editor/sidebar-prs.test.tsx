@@ -4109,3 +4109,48 @@ test('pressing Refresh on folded projects draws their headings as loading, not r
     await view.unmount()
   }
 })
+
+test('rows on screen stay until the answer when they turn five minutes old or a review is posted during the read', async () => {
+  const { host, reads } = partsHost()
+  const { mounting } = mountPending(host)
+  await reading(reads, 1)
+  reads[0]!.answer([partProject('a/one', 1)])
+  const view = await mounting
+  const time = Date.now
+  let later = 0
+  const clock = mock.method(Date, 'now', () => time() + later)
+  try {
+    // Another choice's list, kept.
+    pressNow(/^Hide work/)
+    await reading(reads, 2)
+    later = 300_001
+    assert.deepEqual(shownRows(), ['a/one row 1'])
+    reads[1]!.answer([partProject('b/two', 1)], Date.now())
+    await view.settled()
+    assert.deepEqual(shownRows(), ['b/two row 1'])
+
+    // The chosen list itself.
+    pressNow(/^Mine/)
+    await reading(reads, 3)
+    reads[2]!.answer([partProject('c/three', 1)], Date.now())
+    await view.settled()
+    pressNow(/^Mine/)
+    await reading(reads, 4)
+    later = 600_002
+    assert.deepEqual(shownRows(), ['b/two row 1'])
+    reads[3]!.answer([partProject('b/two', 1)], Date.now())
+    await view.settled()
+
+    pressNow(/^Hide work/)
+    await reading(reads, 5)
+    void view.post('prs.reviewed', { account: 'dev', key: 'b/two' })
+    for (let i = 0; i < 5; i++) await turn()
+    assert.deepEqual(shownRows(), ['b/two row 1'])
+  } finally {
+    clock.mock.restore()
+    for (const read of reads) read.answer([])
+    await turn()
+    for (const read of reads) read.answer([])
+    await view.unmount()
+  }
+})

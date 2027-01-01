@@ -80,7 +80,7 @@ const order = atom<PrOrder>({ focused: null, recent: [] })
 const busy = atom(true)
 /** The running refresh was asked for by the person. */
 const manual = atom(false)
-/** The Refresh button covers the list even when it is recent. */
+/** Loading rows cover the chosen list: the Refresh button was pressed, or it was old when its choice was made. */
 const refreshRows = atom(false)
 const error = atom('')
 /** The row that opens last: the one being opened, or the one pressed meanwhile. */
@@ -217,9 +217,10 @@ const loading = (page: PrSnapshot) => page.projects.some(p => p.loading)
 const recentList = (page?: PrSnapshot) => !!page?.at && !page.stale && Date.now() - page.at < FRESH_MS && !loading(page)
 // An empty list cannot answer for another choice.
 const keepable = (page?: PrSnapshot) => recentList(page) && page?.projects.some(p => p.rows.length)
+// Age counts only when a read starts: rows on screen must not leave while it runs.
 function keptFor(key: PrListKey, list: PrList) {
   const kept = read(keptList)
-  return kept && kept.key !== key && keepable(list[kept.key]) ? kept : null
+  return kept && kept.key !== key && list[kept.key]?.projects.some(p => p.rows.length) ? kept : null
 }
 const setNow = () => setOf(filters.value() ?? [])
 const keyNow = () => sortedListKey(searchOf(setNow()), sortNow())
@@ -318,8 +319,12 @@ async function refresh(force = false, groupPage?: number, button = false) {
   if (!read(visibility)) return
   request?.abort()
   const signal = (request = new AbortController()).signal
-  set(manual, force || !!read(keptList))
-  set(refreshRows, button)
+  const choice = read(keptList)
+  const { list } = read(state)
+  const own = list[keyNow()]
+  if (choice && !keepable(list[choice.key])) set(keptList, { ...choice, key: keyNow() })
+  set(manual, force || !!choice)
+  set(refreshRows, button || (!!choice && !!own?.at && !recentList(own)))
   set(held, [])
   set(busy, true)
   set(error, '')
@@ -1657,8 +1662,6 @@ export default function Sidebar() {
   const list = keyNow()
   const kept = keptFor(list, value.list)
   const shownList = kept?.key ?? list
-  const page = value.list[shownList]
-  const reloading = read(refreshRows) || (read(busy) && !!read(keptList) && !!page?.at && !recentList(page))
   const when = value.list[shownList]?.at || undefined
   const spinning = refreshing()
   const failure = read(error)
@@ -1688,7 +1691,7 @@ export default function Sidebar() {
     }} />
     {filterButtons(value, !query)}
     {read(choosing) && filterList(value)}
-    {shown && (query && displayed ? searchContent(value, displayed) : content(shownList, value, kept?.all ?? showsAll(filters.value()), reloading))}
+    {shown && (query && displayed ? searchContent(value, displayed) : content(shownList, value, kept?.all ?? showsAll(filters.value()), !kept && read(refreshRows)))}
     {failure && <Callout tone="warning" title={when ? t('prs.refreshFailed') : undefined}>{text(failure)}</Callout>}
     {hiddenList()}
   </Box>
