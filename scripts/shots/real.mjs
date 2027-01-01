@@ -3725,34 +3725,36 @@ if (process.argv[5] === 'guide-card') {
   await tap('.review-order-step:nth-child(3)')
   await wait(`${file} === 'Quote.tsx'`)
   assert.equal(await ev(card), true, 'changing steps keeps the card')
+  // The line can be visible during the jump, while the next click would land somewhere else.
+  const hitLine = `(() => {
+    const pane = document.querySelector('.diff')
+    const quote = pane.querySelector('.file[aria-label="src/views/Quote.tsx"]')
+    const padding = parseFloat(getComputedStyle(pane).scrollPaddingTop)
+    if (Math.abs(quote.getBoundingClientRect().top - pane.getBoundingClientRect().top - padding) > 1) return
+    return [...quote.querySelectorAll('.editor.modified .view-line')].map((el) => {
+      const r = el.getBoundingClientRect()
+      return [el, r.left + Math.min(16, r.width / 2), r.top + r.height / 2]
+    }).find(([el, x, y]) => el.contains(document.elementFromPoint(x, y)))?.slice(1)
+  })()`
   await key('j', 'KeyJ')
   await wait(`${file} !== 'Quote.tsx' && !!(${file})`)
+  await wait(`!(${hitLine})`)
   assert.equal(await ev(card), true, 'J keeps the card')
-  await ev(`(() => {
-    const pane = document.querySelector('.diff')
-    pane.addEventListener('scroll', () => { window.__guideDiffScrolling = true })
-    pane.addEventListener('scrollend', () => { window.__guideDiffScrolling = false })
-  })()`)
   await key('k', 'KeyK')
   await wait(`${file} === 'Quote.tsx'`)
   assert.equal(await ev(card), true, 'K keeps the card')
-  const hitLine = `[...document.querySelectorAll('.diff .file[aria-label="src/views/Quote.tsx"] .editor.modified .view-line')].map((el) => {
-    const r = el.getBoundingClientRect()
-    return [el, r.left + Math.min(16, r.width / 2), r.top + r.height / 2]
-  }).find(([el, x, y]) => el.contains(document.elementFromPoint(x, y)))?.slice(1)`
   let line
   for (let i = 0; i < 100 && !line; i++) {
     line = await ev(hitLine)
     if (!line) await sleep(50)
   }
-  assert.ok(line, 'a visible line in Quote.tsx is clickable')
+  assert.ok(line, 'K brings a line of Quote.tsx to its place and it is clickable')
   await click(...line)
   await sleep(120)
   assert.equal(await ev(card), true, 'clicking a line keeps the card')
+  assert.ok(await ev(hitLine), 'the code stays in place after the line click')
 
   await ev(`window.__reviewEscape = 0; document.addEventListener('keydown', e => { if (e.key === 'Escape') window.__reviewEscape++ }, true)`)
-  // Navigation can still be scrolling after the file and a clickable line are visible.
-  await wait('!window.__guideDiffScrolling')
   const closing = await place()
   await key('Escape', 'Escape')
   await wait(`!(${card})`)
@@ -10835,16 +10837,17 @@ if (process.argv[5] === 'walk-bubble') {
   for (const pause of [0, 250]) {
     let received, scroll
     for (let attempt = 0; attempt < 3; attempt++) {
-      if (await ev("__wheelEditor.getScrollTop() + __wheelEditor.getLayoutInfo().height >= __wheelEditor.getScrollHeight() - 1")) {
-        await ev("__wheelEditor.setScrollTop(__wheelEditor.getScrollTop() - 300)")
+      if (pause || await ev("__wheelEditor.getScrollTop() + __wheelEditor.getLayoutInfo().height >= __wheelEditor.getScrollHeight() - 1")) {
+        await ev("__wheelEditor.setScrollTop(__wheelEditor.getScrollHeight() - __wheelEditor.getLayoutInfo().height - 300)")
         await until(`new Promise(done => requestAnimationFrame(() => {
           const at = __wheelEditor.getScrollTop()
           requestAnimationFrame(() => done(at === __wheelEditor.getScrollTop() && !__wheelEditor.hasPendingScrollAnimation()))
         }))`, "the walkthrough settles after scrolling back")
       }
-      const { point, range, at } = await ev(`(() => {
+      const { point, range, at } = await ev(`(async () => {
         const bubble = document.querySelector('.ac-question')
-        bubble.scrollTop = 0
+        // Each scroll of the answer ends before the next begins, so the end that comes after the gesture is its own.
+        if (bubble.scrollTop) await new Promise(done => { bubble.addEventListener('scrollend', done, { once: true }); bubble.scrollTop = 0 })
         const r = bubble.getBoundingClientRect()
         const point = [0.5, 0.75, 0.25].flatMap(y => [0.5, 0.75, 0.25].map(x => [r.left + x * r.width, r.top + y * r.height]))
           .find(([x, y]) => bubble.contains(document.elementFromPoint(x, y)))
@@ -10856,42 +10859,54 @@ if (process.argv[5] === 'walk-bubble') {
       await ev(`(() => {
         const bubble = document.querySelector('.ac-question')
         const stop = new AbortController()
-        const counts = { first: false, continued: 0, forwarded: 0, continuedForwarded: 0, interrupted: false }
+        const counts = { first: false, continued: 0, forwarded: 0, continuedForwarded: 0, interrupted: false, settled: false }
         let last, end
+        window.__wheelCounts = counts
         window.__wheelResult = () => (stop.abort(), counts)
+        bubble.addEventListener('scrollend', () => (counts.settled = true), { signal: stop.signal })
         addEventListener('wheel', event => {
           if (!event.isTrusted) {
             counts.forwarded++
             if (!event.cancelable) counts.continuedForwarded++
             return
           }
+          const at = event.timeStamp, gap = at - last
+          last = at
           if (!bubble.contains(event.target)) return
-          const at = event.timeStamp
           const atEnd = bubble.scrollTop + bubble.clientHeight >= bubble.scrollHeight - 1
+          // After about 500 ms without a tick Chrome ends the scroll, and the rest is another: only an unbroken gesture has one end.
+          counts.interrupted ||= gap >= (atEnd && !${pause} ? 150 : 300)
           counts.first ||= !atEnd
           if (atEnd) {
             end ??= at
             // Let the browser keep its gesture latched to the text while making a pause in what the card receives.
             if (at - end < ${pause}) { event.stopImmediatePropagation(); return }
-            counts.interrupted ||= !${pause} && at - last >= 150
             if (!event.cancelable) counts.continued++
           }
-          last = at
         }, { capture: true, passive: true, signal: stop.signal })
       })()`)
       await cdp('Input.synthesizeScrollGesture', { x, y, yDistance: -(range + (pause ? 500 : 60)), speed: 800, gestureSourceType: 'mouse', preventFling: true })
-      received = await ev('__wheelResult()')
+      // `scrollTop` is rounded: it says the end while Chrome still draws the text a pixel off, until the gesture's own `scrollend`.
+      if (await ev("document.querySelector('.ac-question').scrollTop")) await until('__wheelCounts.settled', "Chrome ends the gesture's scroll of the text")
+      // Not written as a call: the recorder would take a picture of each try, and how many there are varies.
+      received = await ev("window['__wheelResult']()")
       if (received.first && received.continued && !received.interrupted) break
+      // Every end of a broken gesture comes before the next try: Chrome's in real time, the recorder's with a frame. The page's clock hardly moves.
+      await new Promise((r) => setTimeout(r, 1000))
+      await ev('new Promise(requestAnimationFrame)')
     }
     assert.ok(received.first && received.continued && !received.interrupted, `one gesture reached the text and continued past its end: ${JSON.stringify(received)}`)
     console.log('walk-bubble wheel gesture', pause, JSON.stringify(received))
     if (pause) {
       assert.ok(received.continuedForwarded > 0, 'a pause lets the rest of the same wheel gesture reach the code')
-      await until(`__wheelEditor.getScrollTop() > ${scroll}`, 'the continued gesture moves the code')
+      await until(`__wheelEditor.getScrollTop() > ${scroll}`, 'the continued gesture moves the code from well inside its pane')
+      // How far depends on how Chrome cuts the gesture into ticks: the pictures from here on have one place.
+      await ev('__wheelEditor.setScrollTop(__wheelEditor.getScrollHeight())')
     } else {
       assert.equal(received.forwarded, 0, 'the same gesture without a pause stays at the end of the text')
       assert.equal(await ev('__wheelEditor.getScrollTop()'), scroll, 'the uninterrupted gesture leaves the code still')
     }
+    await ev('__wheelResult()') // the recorder's picture of the gesture
   }
   await press('.ac-question-close')
   await until(`!(${open})`, 'its close button works')

@@ -168,12 +168,13 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
   }
   const letGo = async (at) => { await hand('mouseReleased', at); await sleep(400) }
   /** What a side shows, top to bottom: each line's number and text. */
-  const lines = (path, side = 'modified') => ev(`(() => {
+  const lineRows = (path, side) => `(() => {
     const on = ${section(path)}.querySelector('.editor.${side}')
     const top = (x) => Math.round(x.getBoundingClientRect().top)
     const nos = new Map([...on.querySelectorAll('.margin .line-numbers')].map((x) => [top(x), x.textContent]))
     return [...on.querySelectorAll('.lines-content > .view-lines > .view-line')].sort((a, b) => top(a) - top(b)).map((x) => [nos.get(top(x)) ?? '', x.textContent.replaceAll('\\u00a0', ' ')]).filter(([no, text]) => no || /^(@@|Fold|Lines not)/.test(text)) // without the rest of a wrapped line
-  })()`)
+  })()`
+  const lines = (path, side = 'modified') => ev(lineRows(path, side))
   const numbers = async (path, side) => (await lines(path, side)).map(([no]) => Number(no))
   const range = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => from + i)
   const at = (text) => ev(`(() => { const x = [...document.querySelectorAll('.editor.modified .view-line')].find((x) => x.textContent.replaceAll('\\u00a0', ' ').includes(${JSON.stringify(text)}) && !x.closest('.line-delete'))?.getBoundingClientRect(); return x && [x.left + 30, x.top + x.height / 2] })()`)
@@ -732,15 +733,40 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
     await key('Escape', 'Escape')
     await wait(`!document.querySelector('main.diff').hidden`)
     await ev(`${section(plain)}.querySelector('.file-head .name[aria-expanded=false]')?.click()`)
-    await wait(`${plainButton}?.checkVisibility()`)
+    await wait(plainButton)
     await bring(plain, 1, 'all')
-    await press(plain, 1)
+    // A file can have its final layout while its opening slide still clips the button.
+    const firstFrame = async (read) => {
+      const found = await ev(`new Promise((resolve) => {
+        const until = performance.now() + 2500
+        const frame = () => {
+          const ready = (${read})()
+          if (ready || performance.now() >= until) resolve(ready)
+          else requestAnimationFrame(frame)
+        }
+        requestAnimationFrame(frame)
+      })`)
+      assert.ok(found, `No frame matched ${read}`)
+      return found
+    }
+    const retryAt = await firstFrame(`() => {
+      const button = ${plainButton}
+      if (button?.ariaLabel !== "Show 11 skipped lines") return false
+      const { x, y, width, height } = button.getBoundingClientRect()
+      const at = [x + width / 2, y + height / 2]
+      return button.contains(document.elementFromPoint(...at)) && at
+    }`)
+    await move(...retryAt)
+    await click(...retryAt)
+    const retriedLines = await firstFrame(`() => {
+      if (${plainButton}?.ariaLabel !== "Fold 11 lines") return false
+      const notes = [${lineRows(plain, "original")}, ${lineRows(plain, "modified")}].map((rows) => rows.find(([no]) => no === "6"))
+      return notes.every(Boolean) && notes
+    }`)
     const retryReads = await reads() - beforeRetry
     console.log('Requests after mismatch, including the citation:', retryReads)
     if (retryReads !== 1) issues.push('a retry uses the correct cached answer')
-    for (const side of ['original', 'modified']) {
-      assert.deepEqual((await lines(plain, side)).find(([no]) => no === '6'), ['6', 'Note 6'])
-    }
+    assert.deepEqual(retriedLines, [['6', 'Note 6'], ['6', 'Note 6']])
     assert.deepEqual(issues, [])
     console.log('PASS skipped lines have their text')
     process.exit(0)

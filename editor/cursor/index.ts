@@ -566,6 +566,7 @@ export function mountCursor(host: CursorHost): CursorApi {
         return true
       }
       next = undefined // in another window: keep the dots and land when the person is back
+      unsettle() // a card drawn again later has its wait anew
     }
     if (next && q.finding && !response && settle !== -1) {
       settle ||= window.setTimeout(() => ((settle = -1), draw()), 200)
