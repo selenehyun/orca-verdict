@@ -194,11 +194,11 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
         await wait(`!(${hover})`)
       }
       // A screen reader hears the same order.
-      await ev(`__handlers['symbols.find'] = async () => ({ state: 'type', signature: 'const email: any', docs: '이메일 입력 형식이에요.', unsure: true, cause: 'packages' }); true`)
+      await ev(`__handlers['symbols.find'] = async () => ({ state: 'type', signature: 'const email: any', docs: '이메일 입력 형식이에요.', unsure: true, cause: 'packages', packagesDiffer: true }); true`)
       await click(...await namePoint())
       await away()
       for (const [k, code] of [['k', 75], ['i', 73]]) for (const type of ['rawKeyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: k, code: `Key${k.toUpperCase()}`, windowsVirtualKeyCode: code, modifiers: MOD })
-      await wait(`document.querySelector('.symbols-said').textContent === ${JSON.stringify(['const email: any', may('packages'), '이메일 입력 형식이에요.'].join('. '))}`)
+      await wait(`document.querySelector('.symbols-said').textContent === ${JSON.stringify(['const email: any', may('packages'), catalog['symbols.packagesDiffer'], '이메일 입력 형식이에요.'].join('. '))}`)
       await key('Escape', 'Escape')
       await wait(`!(${hover})`)
       await ev("window.__on['editor.typography.changed'].forEach((f) => f({ cssFontFamily: 'monospace', fontSize: 16, lineHeight: 24, fontLigatures: false, wordWrap: 'off' })); true")

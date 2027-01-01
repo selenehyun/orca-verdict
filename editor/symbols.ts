@@ -634,7 +634,7 @@ async function hoverFor(model: monaco.editor.ITextModel, at: { lineNumber: numbe
   if (virtual && !type) releaseRemoved(virtual)
   if (virtual && type) virtual.ready = true
   if (!type) return void (keyed && say(t('symbols.noType', { name: spot.word })))
-  if (keyed) say(type.state === 'unknown' ? whyType(type) : [type.signature, type.cause && mayDiffer(type.cause), type.docs].filter(Boolean).join('. '))
+  if (keyed) say(type.state === 'unknown' ? whyType(type) : [type.signature, type.cause && mayDiffer(type.cause), packageNote(type), type.docs].filter(Boolean).join('. '))
   const box = widget?.getDomNode()
   if (type.state === 'type' && source && box && !editor.getDomNode()?.closest('.peekview-widget'))
     watchDefinitionGuide(spot, source, box, nameRect)
