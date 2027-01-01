@@ -23,6 +23,7 @@ export async function scene({ ev, cdp, key, sleep, mouse, OUT, upper }) {
   const shot = async (name) => writeFileSync(join(OUT, `settings-server-${name}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
   await open()
   await until(`!!window.__releaseServer && ${shown}?.checkVisibility()`)
+  assert.equal(await ev('document.activeElement.dataset.key'), 'cursor.drag', 'the list opens with its first switch focused')
   const [x, y] = await ev(`(() => {
     ${shown}.scrollIntoView({ block: 'center', behavior: 'instant' })
     const b = ${shown}.getBoundingClientRect()

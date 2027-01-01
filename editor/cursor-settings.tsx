@@ -168,7 +168,8 @@ function Features({ settings }: { settings: CursorSettings }) {
     return () => { clearTimeout(timer); request.current++ }
   }, [])
   useLayoutEffect(() => {
-    if (ready && !list.current?.closest('.keys-win')?.contains(document.activeElement))
+    const dialog = list.current?.closest('.keys-win')
+    if (ready && (document.activeElement === dialog || !dialog?.contains(document.activeElement)))
       list.current?.querySelector<HTMLButtonElement>('[role=switch]')?.focus()
   }, [ready])
   useEffect(() => {
