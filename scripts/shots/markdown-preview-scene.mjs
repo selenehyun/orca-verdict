@@ -91,6 +91,37 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
       await wait(ready)
       return console.log('PASS markdown-preview wait-motion-status')
     }
+    if (waiting === 'wait-motion-picture') {
+      const [title, heading, image] = ['h1', 'h2', 'img'].map((tag) => query(`${box(packing)} ${tag}`))
+      // `__late`: the preview's own wait for a picture is over at once; before that it never ends.
+      await ev(`(() => {
+        const { 'file.read': read, 'file.picture': picture } = __handlers, timeout = AbortSignal.timeout.bind(AbortSignal)
+        __handlers['file.read'] = async (at) => ({ text: '# Packing guide\\n\\n![Label](./label.png)\\n\\n## Before you seal the box\\n\\n' + (await read(at)).text })
+        __handlers['file.picture'] = async (at) => (await new Promise((done) => { window.__releasePicture = done }), picture(at))
+        AbortSignal.timeout = () => timeout(window.__late ? 0 : 60_000)
+      })()`)
+      await pick('preview')
+      await wait('window.__releasePicture')
+      assert.equal(await ev(`${track}.checkVisibility() && !${heading}?.checkVisibility()`), true, 'the code stays until the picture in view can be drawn')
+      await ev('window.__late = true; window.__releasePicture()')
+      await wait(image)
+      for (const [read, hover, where] of [[heading, true, 'below'], [title, true, 'above'], [heading, false, 'below, the title under the file head']]) {
+        await pick('code')
+        await ev(`window.__releasePicture = undefined; ${diff}.scrollTop = 0`)
+        await pick('preview')
+        await wait(`window.__releasePicture && ${heading}?.checkVisibility()`)
+        if (!hover) await ev(`${diff}.scrollTop += ${heading}.getBoundingClientRect().top - ${diff}.getBoundingClientRect().top - ${head}.offsetHeight - 10`)
+        const [x, y] = hover ? await ev(`(({ x, y, height }) => [x + 8, y + height / 2])(${read}.getBoundingClientRect())`) : [1, 1]
+        await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y })
+        const tops = await ev(`(async () => {
+          const tops = [], frame = () => new Promise(requestAnimationFrame)
+          for (let after = 0; after < 5; after += !!${image}) (await frame(), tops.push(${read}.getBoundingClientRect().top), tops.length === 2 && window.__releasePicture())
+          return tops
+        })()`)
+        assert.ok(tops.every((top) => Math.abs(top - tops[0]) <= 1), `text ${where} a late picture stays in place: ${tops}`)
+      }
+      return console.log('PASS markdown-preview wait-motion-picture')
+    }
     if (waiting === 'wait-motion-place') {
       await ev(`(() => {
         const r = JSON.parse(window.__text), file = r.files.find(f => f.path === 'docs/packing.md'), last = file.hunks.at(-1)
