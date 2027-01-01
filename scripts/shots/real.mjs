@@ -1616,6 +1616,10 @@ if (process.argv[5] === 'formatting') {
   if (process.argv[6] && process.argv[6] !== 'again') await (await import('./hide-formatting-scene.mjs')).scene({ ev, cdp, click, drag, key, sleep, OUT, logs, kind: process.argv[6], name: [process.env.THEME ?? 'dark', mode, process.env.W ?? 1400].join('-') })
   await (await import('./formatting-scene.mjs')).scene({ ev, cdp, click, drag, sleep, OUT, logs, name: [process.env.THEME ?? 'dark', mode, process.env.W ?? 1400].join('-') })
 }
+if (process.argv[5] === 'selection-place') {
+  await (await import('./selection-place-scene.mjs')).scene({ ev, cdp, mouse, click, drag, key, sleep, OUT, logs, cards: process.argv[6] === 'card', name: [process.env.THEME ?? 'dark', mode, process.env.W ?? 1400].join('-') })
+  process.exit(0)
+}
 if (process.argv[5] === 'far-targets') {
   await (await import('./far-targets-scene.mjs')).scene({ ev, cdp, key, sleep, OUT })
   process.exit(0)
@@ -16651,7 +16655,7 @@ if (process.argv[5] === 'gh') {
       await pick('export type Item', 'type', 'original')
       await until(answered)
       await shot('select-one-cut-off')
-      check('ask buttons when the newest line is cut off', await asks(), ['card'])
+      check('ask buttons when the newest line is cut off', await asks(), ['selection'])
       await key('Escape', 'Escape')
       const file = '.file[aria-label="src/checkout.ts"]'
       if (await ev(`!!document.querySelector('${file} .name[aria-expanded="false"]')`)) await press(`${file} .name`)

@@ -839,7 +839,9 @@ export function mountCursor(host: CursorHost): CursorApi {
     })).sort((a, b) => a.movedY - b.movedY || a.movedX - b.movedX)
     // Keep the selected rows clear before trying to avoid neighbouring code and cards.
     const best = candidates[0]!
-    const { x, y, right, above, tx, ty } = candidates.find((p) => p.movedY === best.movedY && p.movedX === best.movedX && !avoid.some((r) => overlaps(p, r))) ?? best
+    const clearOf = (rects: Rect[]) => candidates.find((p) => p.movedY === best.movedY && p.movedX === best.movedX && !rects.some((r) => overlaps(p, r)))
+    // With no room clear of everything it may lie on code, but not on the selection's buttons.
+    const { x, y, right, above, tx, ty } = clearOf(avoid) ?? clearOf(chips) ?? best
     const button = question.hidden && !host.walk()?.source && chips.at(-1)
     if (button && overlaps({ x, y, w, h }, { x: button.x + button.w / 2, y: button.y + button.h / 2, w: 1, h: 1 })) return placeSelection(true)
     const corner = { x: x + (right ? w : 0), y: y + (above ? h : 0) }

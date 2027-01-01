@@ -1181,6 +1181,49 @@ function commentWidget(s: Section, path: string, ed: monaco.editor.ICodeEditor, 
   const widget: monaco.editor.IContentWidget = { getId: () => `gh-sel-${view}-${path}`, getDomNode: () => node, getPosition: () => pos }
   let release: (() => void) | undefined
   let opened = 0
+  let place = 0
+  let put: ((stay?: boolean) => void) | undefined
+  /** Whether a press anywhere on the buttons reaches them where they are now: nothing cuts them off or lies over them. */
+  const inSight = () => {
+    const { pointerEvents } = node.style
+    node.style.pointerEvents = ''
+    const box = (node.firstElementChild ?? node).getBoundingClientRect() // not the room before the first button
+    const reached = [box.left + 1, box.left + box.width / 2, box.right - 1].every((x) => [0.25, 0.75].every((part) => node.contains(document.elementFromPoint(x, box.top + box.height * part))))
+    node.style.pointerEvents = pointerEvents
+    return reached
+  }
+  /** Puts the buttons in the first of their places where they are in sight. `stay`: only when they no longer are. */
+  const placeTools = (sel: monaco.editor.ISelection, end: number) => {
+    const { EXACT, BELOW, ABOVE } = monaco.editor.ContentWidgetPositionPreference
+    const last = { lineNumber: end, column: ed.getModel()?.getLineMaxColumn(end) ?? 1 }
+    const tail = sel.endLineNumber > end ? last : { lineNumber: end, column: sel.endColumn }
+    const start = { lineNumber: sel.startLineNumber, column: sel.startColumn }
+    // Right of the last line's text, under the selection, over it, and at the edge of the last row: only that one can cover selected code.
+    const places = [[last, EXACT], [tail, BELOW], [start, ABOVE], [last, EXACT]] as const
+    const edge = places.length - 1
+    const lay = (at: number) => {
+      place = at
+      const [position, preference] = places[at]!
+      pos = { position, preference: [preference] }
+      node.classList.toggle('over', at > 0)
+      // Monaco keeps an EXACT widget where the text ends, also out of sight: pull it back to the edge.
+      const text = at === edge ? ed.getScrolledVisiblePosition(last) : null
+      const { contentLeft, contentWidth } = ed.getLayoutInfo()
+      node.style.marginLeft = text ? `${Math.max(contentLeft, Math.min(text.left, contentLeft + contentWidth - node.offsetWidth)) - text.left}px` : ''
+      ed.layoutContentWidget(widget)
+      ed.render()
+      return inSight()
+    }
+    place = 0
+    return (stay?: boolean) => {
+      const was = place
+      // All of the selection can be off screen: then where they come into sight with it.
+      if (!(stay && lay(was)) && !places.some((_, at) => lay(at))) lay(was || edge)
+      updateBehaviorPositions()
+    }
+  }
+  const keepInSight = () => { if (shown) put?.(true) }
+  addEventListener('resize', keepInSight)
   const hide = () => {
     if (shown) {
       ed.removeContentWidget(widget)
@@ -1191,6 +1234,7 @@ function commentWidget(s: Section, path: string, ed: monaco.editor.ICodeEditor, 
     if (buttonsEd === ed) drawButtons = undefined
   }
   ;(s.selectionTools ??= []).push(() => {
+    removeEventListener('resize', keepInSight)
     release?.()
     clearTimeout(opened)
     hide()
@@ -1260,6 +1304,8 @@ function commentWidget(s: Section, path: string, ed: monaco.editor.ICodeEditor, 
   // Not when the window comes back to the editor it left: the person may have moved on with J since.
   ed.onDidFocusEditorText(() => void (ed !== tookEd && take(ed.getSelection())))
   ed.onDidBlurEditorText(() => void (document.hasFocus() && (tookEd = undefined))) // left for another place on the page, not with the window
+  ed.onDidScrollChange((e) => void (e.scrollLeftChanged && keepInSight()))
+  ed.onDidLayoutChange(keepInSight)
   ed.onDidChangeCursorSelection((e) => {
     const sel = e.selection
     const over = e.source !== 'api' && !sel.isEmpty() && standIns(s, view, sel.startLineNumber, lastLine(sel)).length > 0
@@ -1307,11 +1353,19 @@ function commentWidget(s: Section, path: string, ed: monaco.editor.ICodeEditor, 
       }))
       drawButtons()
     }
-    // On the last selected line, right of its text: below it a thread card (a view zone) would cover the button.
-    pos = { position: { lineNumber: end, column: ed.getModel()?.getLineMaxColumn(end) ?? 1 }, preference: [monaco.editor.ContentWidgetPositionPreference.EXACT] }
-    if (shown) ed.layoutContentWidget(widget)
-    else (ed.addContentWidget(widget), (shown = true))
-    updateBehaviorPositions()
+    if (!shown) ed.addContentWidget(widget), (shown = true)
+    // A drag goes through the buttons: Monaco would stop the selection at them.
+    if (e.source === 'mouse' && node.style.pointerEvents !== 'none') {
+      node.style.pointerEvents = 'none'
+      const dropped = () => {
+        node.style.pointerEvents = ''
+        for (const type of ['pointerup', 'pointercancel']) removeEventListener(type, dropped, true)
+        if (shown) put?.()
+      }
+      for (const type of ['pointerup', 'pointercancel']) addEventListener(type, dropped, true)
+    }
+    put = placeTools(sel, end)
+    put()
     if (before) previous!.setPosition(before)
   })
 }
