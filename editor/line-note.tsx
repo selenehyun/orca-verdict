@@ -170,7 +170,9 @@ const FIRST = '.ac:is(.lbl, .go, .ac-answer):not([hidden]), .ac-cap.in, .ac-det.
 const REACH = '.reach-note'
 export function yieldNote() {
   const own = note?.box?.isConnected && (note.box.firstElementChild as HTMLElement)
-  const [first, reach] = [FIRST, REACH].map((x) => [...document.querySelectorAll<HTMLElement>(x)]) // once: a package.json can have many
+  const reach = [...document.querySelectorAll<HTMLElement>(REACH)]
+  if (!own && !reach.length) return // Nothing has to make room for a label at the end of a line.
+  const first = [...document.querySelectorAll<HTMLElement>(FIRST)] // once: a package.json can have many
   for (const text of [...reach, ...(own ? [own] : [])]) {
     const at = text.getBoundingClientRect()
     if (!at.height) continue

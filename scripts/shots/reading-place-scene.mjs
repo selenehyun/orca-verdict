@@ -188,7 +188,22 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, what }) {
     for (const split of [true, false]) {
       const name = split ? 'Split' : 'Unified'
       const line = await ev('__read()'), y = await ev(`__at('${line}')`)
-      const [done, wrong] = await ev(`(async () => { __press('s'); await __frame(); const at = __layout(${split}); __watch(${split}); return at })()`)
+      const [done, wrong, lookedForOverlaps] = await ev(`(async () => {
+        const query = document.querySelectorAll
+        let lookedForOverlaps = false
+        document.querySelectorAll = function (selector) {
+          if (selector.includes('.changed-behavior-inline') && selector.includes('.ac-selection')) lookedForOverlaps = true
+          return query.call(this, selector)
+        }
+        try {
+          __press('s')
+          await __frame()
+          const at = __layout(${split})
+          __watch(${split})
+          return [...at, lookedForOverlaps]
+        } finally { delete document.querySelectorAll }
+      })()`)
+      assert.equal(lookedForOverlaps, false, `${name}: without a line-end label, there is no reason to look for overlaps in the whole document`)
       assert.equal(wrong, 0, `${name}: the files on screen change in the first frame`)
       assert.ok(done < 12, `${name}: the others come after it, not ${done} of 24 with it`)
       // A key that goes nowhere does not wait for them.

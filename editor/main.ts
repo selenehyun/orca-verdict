@@ -1677,6 +1677,12 @@ export const sevVar = (f: { severity: string }) => `--sev: var(--tone-${lvl(f).t
 // The page keeps one skeleton; render() refills its slots so the Monaco editors inside `.diff` are never
 // detached (a detached editor loses its layout and scroll position).
 export const slots = { top: h('div', { class: 'slot' }), hint: h('div', { class: 'slot' }), list: h('div', { class: 'slot list-slot' }), bar: h('div', { class: 'slot' }), overlay: h('div', { class: 'slot' }) }
+// A document-wide focus selector makes each update to Monaco restyle the page.
+for (const type of ['focus', 'blur'] as const) document.addEventListener(type, (event) => {
+  const target = type === 'focus' ? event.target : event.relatedTarget
+  slots.bar.classList.toggle('gh-field-focused', target instanceof Element && target.matches('.gh :is(textarea, input)'))
+}, true)
+
 export const diffEl = h('main', { class: 'diff' })
 // The walkthrough takes the diff's place while it is open (E).
 export const walkEl = h('main', { class: 'walk', hidden: true })
