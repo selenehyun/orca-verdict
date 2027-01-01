@@ -21,7 +21,10 @@ async function filesAt(dir: string): Promise<unknown[]> {
   }))
 }
 
-async function prove({ cloned = false, held = false, partial = false, present = false, limit = false, account = false } = {}) {
+/** GitHub gives this file before the commit is here, and not what it imports. */
+const RISE = "import { late } from './late'\nexport const rise = [late]\n"
+
+async function prove({ cloned = false, held = false, absent = false, partial = false, present = false, limit = false, account = false } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'pinned-symbols-'))
   const seed = join(root, 'seed')
   const clone = join(root, 'clone')
@@ -38,6 +41,8 @@ async function prove({ cloned = false, held = false, partial = false, present = 
     await mkdir(bin)
     await git(seed, 'init', '-q')
     await writeFile(join(seed, 'total.ts'), 'export const total = 7\n')
+    await writeFile(join(seed, 'late.ts'), 'export const late = 5\n')
+    if (!absent) await writeFile(join(seed, 'rise.ts'), RISE)
     await writeFile(join(seed, 'look.ts'), "import './card.css'\n")
     await symlink('total.ts', join(seed, 'card.css'))
     await git(seed, 'add', '.')
@@ -78,10 +83,10 @@ if (${account} && args[0] === 'auth') {
 }
 const responses = {
   ['repos/demo/shop/git/commits/' + ${JSON.stringify(ref)}]: { tree: { sha: 'tree' } },
-  'repos/demo/shop/git/trees/tree?recursive=1': { tree: [{ type: 'blob', path: 'sure.ts' }, { type: 'blob', path: 'total.ts' }] }
+  'repos/demo/shop/git/trees/tree?recursive=1': { tree: [{ type: 'blob', path: 'sure.ts' }, { type: 'blob', path: 'rise.ts' }, { type: 'blob', path: 'total.ts' }] }
 }
-const raw = path.startsWith('repos/demo/shop/contents/sure.ts?ref=')
-if (raw || responses[path]) process.stdout.write('HTTP/2.0 200 OK\\nX-Test: yes\\n\\n' + (raw ? 'export const sure = 1\\n' : JSON.stringify(responses[path])))
+const raw = { 'sure.ts': 'export const sure = 1\\n', 'rise.ts': ${JSON.stringify(RISE)} }[path.match(/^repos\\/demo\\/shop\\/contents\\/(.*)\\?ref=/)?.[1]]
+if (raw || responses[path]) process.stdout.write('HTTP/2.0 200 OK\\nX-Test: yes\\n\\n' + (raw ?? JSON.stringify(responses[path])))
 else process.exitCode = 1
 `, { mode: 0o755 })
     await writeFile(join(bin, 'git'), `#!${process.execPath}
@@ -197,7 +202,11 @@ if (url >= 0 && ${held}) {
       await first
       assert.deepEqual(await find({ ...input, want: 'type', spot: { path: 'sure.ts', line: 1, col: 14, word: 'sure' } }, context), { state: 'type', signature: 'const sure: 1', docs: '' })
       assert.deepEqual(await find({ ...input, want: 'type', spot: { path: 'absent.ts', line: 1, col: 1, word: 'absent' } }, context), { state: 'none' })
+      // A type that is not sure waits for the commit and is asked again there; without a better one it stays.
+      const rise = find({ ...input, want: 'type', spot: { path: 'rise.ts', line: 2, col: 14, word: 'rise' } }, context)
+      await find({ ...input, want: 'type', quiet: true, spot: { path: 'rise.ts', line: 2, col: 14, word: 'rise' } }, context)
       await writeFile(release, '')
+      assert.deepEqual(await rise, { state: 'type', signature: `const rise: ${absent ? 'any' : 'number'}[]`, docs: '', ...(absent ? { unsure: true } : {}) })
     }
     assert.deepEqual(await find({ ...input, want: 'type' }, context), { state: 'type', signature: 'const total: 42', docs: '' })
     if (present) {
@@ -243,6 +252,7 @@ if (url >= 0 && ${held}) {
 
 hostedTest('the pinned commit borrows from a clone without changing its files', () => prove({ cloned: true }))
 hostedTest('moving off a name leaves one fetch for the next lookup and worker shutdown removes it', () => prove({ held: true }))
+hostedTest('a type that was told before the commit came stays where the commit has none', () => prove({ held: true, absent: true }))
 
 hostedTest('a partial clone reads a pinned commit it already has', () => prove({ cloned: true, partial: true, present: true }))
 hostedTest('a partial clone fetches a missing pinned commit without borrowing objects', () => prove({ cloned: true, partial: true }))
