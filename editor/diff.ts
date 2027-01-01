@@ -1518,14 +1518,31 @@ function plusGutter(s: Section, path: string, ed: monaco.editor.ICodeEditor, vie
   for (const type of ['pointerdown', 'mousedown'] as const) ed.getDomNode()!.addEventListener(type, press, true)
 }
 
+/** In Split, a scrollbar under one side alone makes that side longer. The other side gets as much room at its end, else it stops short of the
+ *  end and holds both back: the scrollbar would cover the last line, and the first bit of a scroll up would not move the code. */
+function levelEnds(s: Section) {
+  const { EditorOption } = monaco.editor
+  const sides = [s.editor!.getOriginalEditor(), s.editor!.getModifiedEditor()]
+  const ends = sides.map((side) => side.getContentHeight() - side.getOption(EditorOption.padding).bottom)
+  const end = Math.max(...ends), bar = sides[0]!.getOption(EditorOption.scrollbar).horizontalScrollbarSize
+  for (const [i, side] of sides.entries()) {
+    const bottom = s.split && end - ends[i]! === bar ? bar : 0
+    if (side.getOption(EditorOption.padding).bottom !== bottom) side.updateOptions({ padding: { top: 0, bottom } })
+  }
+}
+
 export function fitHeight(s: Section, aligned = false) {
   const ed = s.editor
   const width = s.host.clientWidth
   if (!ed || !width) return // Preserve the last layout while the diff or tab is hidden.
-  const mod = ed.getModifiedEditor().getContentHeight()
-  const orig = s.split ? ed.getOriginalEditor().getContentHeight() : mod
-  // Wait for pending filler updates. Once aligned, a scrollbar on just one side can still make the heights differ.
+  const heights = () => {
+    const mod = ed.getModifiedEditor().getContentHeight()
+    return [mod, s.split ? ed.getOriginalEditor().getContentHeight() : mod]
+  }
+  let [mod, orig] = heights()
+  // Wait for pending filler updates. Once aligned, only a scrollbar on just one side makes the heights differ.
   if (s.diffed && orig !== mod && !aligned) return void setTimeout(() => s.editor === ed && fitHeight(s, true))
+  if (s.diffed) (levelEnds(s), [mod, orig] = heights())
   const content = s.diffed ? Math.max(mod, orig) : (s.tall ?? Math.max(mod, orig))
   const stick = Math.max(0, s.head.offsetHeight - DIFF_PAD)
   const was = holdZone && diffEl.scrollTop

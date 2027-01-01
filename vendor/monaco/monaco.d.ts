@@ -132,6 +132,8 @@ export declare namespace editor {
     setHiddenAreas(ranges: Range[]): void
     getContentHeight(): number
     getOption(id: typeof EditorOption.fontInfo): { fontWeight: string; fontSize: number; fontFamily: string }
+    getOption(id: typeof EditorOption.padding): { top: number; bottom: number }
+    getOption(id: typeof EditorOption.scrollbar): { horizontalScrollbarSize: number }
     getLayoutInfo(): { width: number; height: number; decorationsLeft: number; contentLeft: number; glyphMarginLeft: number; glyphMarginWidth: number; contentWidth: number; viewportColumn: number; verticalScrollbarWidth: number }
     getContribution<T>(id: string): T
     trigger(source: string, handlerId: string, payload: unknown): void
@@ -195,7 +197,7 @@ export declare namespace editor {
   function defineTheme(name: string, data: IStandaloneThemeData): void
   function setTheme(name: string): void
   function colorize(text: string, languageId: string, options?: { tabSize?: number }): Promise<string>
-  const EditorOption: { readonly fontInfo: unique symbol }
+  const EditorOption: { readonly fontInfo: unique symbol; readonly padding: unique symbol; readonly scrollbar: unique symbol }
   /** MouseTargetType values used here. */
   const MouseTargetType: { GUTTER_GLYPH_MARGIN: 2; GUTTER_LINE_NUMBERS: 3; CONTENT_TEXT: 6; CONTENT_EMPTY: 7 }
 }

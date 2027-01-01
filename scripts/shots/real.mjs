@@ -1161,11 +1161,14 @@ if (process.argv[5] === 'toast-decisions') {
       resolve(sliding ? ${cards}[1].getBoundingClientRect().top : null)
     }))`)
     const resume = () => ev(`${animations}.forEach(animation => animation.play()); true`)
+    // A line of code on screen, not `scrollTop`: the page can scroll while the editor's code does not go along.
+    const codeAt = `[...document.querySelectorAll('main.diff .editor.modified .view-line')]
+      .find((el) => el.textContent.replaceAll(String.fromCharCode(160), ' ').includes('async post<T>(path: string'))?.getBoundingClientRect().top`
     const still = (quietFor = 0) => ev(`new Promise(done => {
       const pane = document.querySelector('main.diff')
       let last, same = 0, changedAt = 0
       const frame = (now) => {
-        const position = [pane.scrollTop, pane.scrollHeight, pane.clientHeight].join(':')
+        const position = [pane.scrollTop, pane.scrollHeight, pane.clientHeight, ${codeAt}].join(':')
         if (position === last) same++
         else {
           last = position
@@ -1182,12 +1185,12 @@ if (process.argv[5] === 'toast-decisions') {
         await still()
         // Layout can still change between the CDP calls: the start is read as this wheel arrives, before its handlers run.
         await ev(`window.__wheelFrom = undefined; window.addEventListener('wheel', () => {
-          window.__wheelFrom = document.querySelector('main.diff').scrollTop
+          window.__wheelFrom = ${codeAt}
         }, { capture: true, once: true }); true`)
         await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y: wheelY, deltaX: 0, deltaY })
         // Native scrolling can start after the forwarded scroll. Require a quiet interval after the last change.
         await still(120)
-        assert.equal(await ev("document.querySelector('main.diff').scrollTop - window.__wheelFrom"), deltaY, `the wheel over the ${state} stack scrolls the code`)
+        assert.equal(await ev(`Math.round(window.__wheelFrom - ${codeAt})`), deltaY, `the wheel over the ${state} stack scrolls the code`)
       }
     }
     await wheels('folded', y)
@@ -15113,17 +15116,50 @@ if (process.argv[5] === 'gh') {
       })()`)
       assert.ok(again, 'the sidebar row can be clicked after opening the thread')
       const refreshGap = scenario === 'refresh-wheel-gap'
-      const scrollbarGap = scenario === 'interrupt-wheel-scrollbar'
+      const scrollbarEnd = scenario === 'scrollbar-end'
+      const scrollbarGap = scrollbarEnd || scenario === 'interrupt-wheel-scrollbar'
       const gap = refreshGap || scrollbarGap || scenario === 'interrupt-wheel-gap'
       if (scrollbarGap) {
-        const panes = await ev(`import('/vendor/monaco/monaco.js').then(({ editor }) => editor.getEditors()
-        .filter(ed => ed.getDomNode()?.closest('${section}'))
-        .map(ed => ({ original: ed.getDomNode().classList.contains('original-in-monaco-diff-editor'),
-          overflows: ed.getScrollWidth() > ed.getLayoutInfo().contentWidth, height: ed.getContentHeight() })))`)
+        const panes = await ev(`import('/vendor/monaco/monaco.js').then(({ editor }) => new Promise((done) => {
+          const deadline = performance.now() + 2000
+          const frame = (now) => {
+            const panes = editor.getEditors().filter(ed => ed.getDomNode()?.closest('${section}'))
+              .map(ed => ({ original: ed.getDomNode().classList.contains('original-in-monaco-diff-editor'),
+                overflows: ed.getScrollWidth() > ed.getLayoutInfo().contentWidth, height: ed.getContentHeight() }))
+            // Monaco measures a line late, and the sides are made level a few frames after that.
+            const level = panes.length === 2 && panes.some(p => p.original && p.overflows) && panes[0].height === panes[1].height
+            if (level || now >= deadline) done(panes)
+            else requestAnimationFrame(frame)
+          }
+          requestAnimationFrame(frame)
+        }))`)
         console.log('SCROLLBAR PANES', JSON.stringify(panes))
         assert.equal(panes.filter(p => p.overflows && p.original).length, 1)
         assert.equal(panes.filter(p => p.overflows && !p.original).length, 0)
-        assert.equal(panes.find(p => p.original).height - panes.find(p => !p.original).height, 12)
+        assert.equal(panes.find(p => p.original).height, panes.find(p => !p.original).height, 'both sides end at the same place, so neither stops the other short of the end')
+      }
+      if (scrollbarEnd) {
+        // The end of a file whose old side alone has a scrollbar: its last line is not under it, and a scroll of less than the scrollbar moves the code.
+        const look = (act = '') => ev(`new Promise((done) => {
+          const diff = document.querySelector('.diff'), file = document.querySelector('${section}')
+          ${act}
+          let last, same = 0
+          const frame = () => {
+            const line = [...file.querySelectorAll('.editor.original .view-line')].map((x) => x.getBoundingClientRect()).sort((a, b) => b.bottom - a.bottom)[0]
+            const at = { line: line.bottom, bar: file.querySelector('.editor.original .scrollbar.horizontal').getBoundingClientRect().top, top: diff.scrollTop }
+            if (JSON.stringify(at) === last) same++
+            else (last = JSON.stringify(at), same = 0)
+            if (same >= 5) done(at)
+            else requestAnimationFrame(frame)
+          }
+          requestAnimationFrame(frame)
+        })`)
+        const end = await look("diff.scrollTop += file.querySelector('.track').getBoundingClientRect().bottom - diff.getBoundingClientRect().top - diff.clientHeight")
+        assert.ok(end.line <= end.bar + 0.5, `the scrollbar is below the last line: ${JSON.stringify(end)}`)
+        const up = await look('diff.scrollTop -= 8')
+        assert.deepEqual([up.top - end.top, Math.round(up.line - end.line)], [-8, 8], 'the code goes along with the first bit of a scroll up')
+        console.log('PASS scrollbar-end')
+        process.exit(0)
       }
       const tracks = `[...document.querySelectorAll('.file:is([aria-label="src/widget-23.tsx"], [aria-label="src/widget-24.tsx"]) .track')].map(x => x.offsetHeight)`
       const tall = refreshGap && await ev(`(() => {

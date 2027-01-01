@@ -21,7 +21,7 @@ if (['left-zone', 'conversation', 'title-line', 'far-targets'].includes(mode)) {
   hunk.lines.splice(3, 0, ...Array.from({ length: 6 }, (_, i) => ({ type: 'del', oldNo: 157 + i, text: `// Removed ${i}` })))
   for (const line of hunk.lines.slice(-3)) line.oldNo += 6
 }
-if (mode === 'interrupt-wheel-scrollbar') {
+if (mode === 'interrupt-wheel-scrollbar' || mode === 'scrollbar-end') {
   files.splice(25)
   const hunk = files[24].hunks[1]
   hunk.header = '@@ -154,8 +154,32 @@'
