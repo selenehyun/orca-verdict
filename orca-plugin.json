@@ -9,14 +9,14 @@
   "repository": "https://github.com/selenehyun/orca-verdict",
   "license": "MIT",
   "icon": "assets/icon.png",
-  "cover": { "path": "assets/plugin-page/cover.png", "alt": "Verdict: Review the review. Own the decision. A blocking finding is open below its line of code, with Accept, Dismiss and Comment buttons." },
+  "cover": { "path": "assets/plugin-page/cover.png", "alt": "Verdict: Read. Comment. Submit. Beside each word: two changed lines of code, your pending comment, and the Submit review button." },
   "screenshots": [
-    { "path": "assets/plugin-page/pr-dark.png", "alt": "A sample pull request with changed files, a split diff, an open GitHub thread, and Submit review.", "theme": "dark", "caption": "Review the whole pull request in one tab." },
-    { "path": "assets/plugin-page/moved-dark.png", "alt": "The checkout diff highlights a shipping function moved to shipping.ts and marks one edited line.", "theme": "dark", "caption": "Jump between both places and see what changed on the way." },
-    { "path": "assets/plugin-page/formatting-dark.png", "alt": "Folded formatting rows appear above the change from 14 days to 7 in invoice.ts.", "theme": "dark", "caption": "Fold formatting changes to keep the real edits in view." },
-    { "path": "assets/plugin-page/line-history-dark.png", "alt": "Line history for the checkout total shows earlier commits and a review comment about rounding.", "theme": "dark", "caption": "Trace the commits and review comments behind a line." },
-    { "path": "assets/plugin-page/images-dark.png", "alt": "Two order summaries show the shipping charge before and after free shipping for VIP customers.", "theme": "dark", "caption": "Compare before and after images side by side." },
-    { "path": "assets/plugin-page/thread-dark.png", "alt": "An open GitHub thread about combining discounts shows a pending reply under the cart diff.", "theme": "dark", "caption": "Read and reply to a GitHub thread beside the code." }
+    { "path": "assets/plugin-page/pr-dark.png", "alt": "Changed files on the left, the diff on the right, and a comment thread open right under the code it is about.", "theme": "dark", "caption": "See the files, the code and the comments together." },
+    { "path": "assets/plugin-page/moved-dark.png", "alt": "Code that only moved is marked in blue, so the one line edited on the way stands out.", "theme": "dark", "caption": "See at once what only moved and what changed." },
+    { "path": "assets/plugin-page/type-dark.png", "alt": "Resting the pointer on a name in the diff shows its type and its description.", "theme": "dark", "caption": "Read a type without opening its file." },
+    { "path": "assets/plugin-page/line-history-dark.png", "alt": "Line history opens under a line of code, with the commits that changed it and what reviewers said about it.", "theme": "dark", "caption": "Find out why a line is the way it is." },
+    { "path": "assets/plugin-page/images-dark.png", "alt": "The same order summary before and after the change, side by side, with the changed parts highlighted.", "theme": "dark", "caption": "See what a change does to the screen." },
+    { "path": "assets/plugin-page/submit-dark.png", "alt": "Submit review sends your pending comments together, with an approval, a request for changes or only a comment.", "theme": "dark", "caption": "Approve, request changes or comment, in the same tab." }
   ],
   "engines": {
     "orca": ">=1.4.276"

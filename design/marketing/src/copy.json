@@ -1,15 +1,11 @@
 {
-  "headlines": {
-    "owner": {
-      "lines": [
-        "Review the review.",
-        "Own the decision."
-      ],
-      "support": [
-        "AI finds the issues.",
-        "You decide what gets fixed."
-      ]
-    }
+  "cover": {
+    "words": [
+      "Read.",
+      "Comment.",
+      "Submit."
+    ],
+    "support": "A whole pull request review, in one Orca tab."
   },
   "how": [
     {
