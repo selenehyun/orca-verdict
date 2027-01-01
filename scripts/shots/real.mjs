@@ -16841,7 +16841,7 @@ if (process.argv[5] === 'gh') {
     assert.deepEqual(await asks(), ['card'], 'lines outside the diff')
     await key('Escape', 'Escape')
     if (gh) {
-      // Side by side, the end of a long line is cut off: on the right past the page, on the left behind the other side.
+      // Side by side, the end of a long line is cut off: on the right past the page, on the left behind the other side. The buttons stay beside the selection.
       await key('s', 'KeyS')
       await until("!!document.querySelector('.monaco-diff-editor.side-by-side')")
       for (const side of ['original', 'modified']) {
@@ -16854,7 +16854,7 @@ if (process.argv[5] === 'gh') {
         await until(answered)
         await sleep(700)
         await shot('select-buttons-long-' + side)
-        assert.deepEqual(await asks(), ['card'], 'a long line on the ' + side + ' side')
+        assert.deepEqual(await asks(), ['selection'], 'a long line on the ' + side + ' side')
         await key('Escape', 'Escape')
         await sleep(400)
       }
