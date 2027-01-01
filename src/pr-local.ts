@@ -1168,21 +1168,40 @@ export function sidebarRequests(
       // At least one: the only row read may have been a merged PR.
       const target = previous.get(group.key)?.rows.length || 1
       let loaded = first
+      let restore = 100
       const cursors = new Set<string>()
       while (!loaded.error && loaded.next && loaded.rows.length < target && !cursors.has(loaded.next) && !isHidden(group.key)) {
         guard()
-        cursors.add(loaded.next)
-        const [answer] = await fetchBatch(ghFor(...group.projects.map(({ path }) => path)), account, search, sort, [{ group, after: loaded.next }])
-        if (!answer || answer.error) throw new Error(answer?.error ?? coded('prs.unreadable'))
+        const after = loaded.next
+        const size = Math.min(restore, Math.max(PAGE, target - loaded.rows.length))
+        const [answer] = await fetchBatch(ghFor(...group.projects.map(({ path }) => path)), account, search, sort, [{ group, after }], size)
+          .catch((error: Error) => {
+            if (size <= PAGE || ['gh.err.auth', 'gh.err.noGh', 'gh.err.rateLimited', 'prs.account'].includes(codeOf(error.message) ?? '')) throw error
+            return []
+          })
+        guard()
+        if (!answer || answer.error) {
+          if (size <= PAGE) throw new Error(answer?.error ?? coded('prs.unreadable'))
+          restore = Math.max(PAGE, size >> 1)
+          continue
+        }
         const next = unmerged(answer)
         // The merged PR may be on one page only, and GitHub counts it on each.
-        page.projects[i] = appendPrPage(loaded, { ...next, count: Math.min(loaded.count, next.count) })
-        if (!fitsPrAnswer(read)) {
+        const candidate = appendPrPage(loaded, { ...next, count: Math.min(loaded.count, next.count) })
+        page.projects[i] = candidate
+        const fits = fitsPrAnswer(read)
+        if (size > PAGE && !fits) {
+          page.projects[i] = loaded
+          restore = Math.max(PAGE, size >> 1)
+          continue
+        }
+        if (!fits) {
           page.projects[i] = loaded
           page.warning = coded('prs.truncated')
           break
         }
-        loaded = page.projects[i]!
+        cursors.add(after)
+        loaded = candidate
       }
     }
     if (batch.length && await accountNow(...batch.flatMap(group => group.projects.map(({ path }) => path))) !== account) throw new Error(coded('prs.account'))

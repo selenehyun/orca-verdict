@@ -593,14 +593,15 @@ async function searchFrames(view: Awaited<ReturnType<typeof mount>>, settled: Pr
   return frames
 }
 
-test('an inaccessible repository does not invalidate fresh sidebar lists on return or tab switch', async () => {
+test('an inaccessible repository does not invalidate a fresh list, and switching tabs still reads it', async () => {
   const started = [gate(), gate()]
   const release = [gate(), gate()]
   let remotes = 0
   let phase = 0
   let login = 'dev'
   let relayScope: ((part: { read: number; keys: string[] }) => void) | undefined
-  const { worker, host, switchTo } = await seed({ onRemote: async () => { remotes++ }, onScope: part => relayScope?.(part), search: async () => {
+  const { worker, host, switchTo } = await seed({ filtered: query => [node(login !== 'dev' ? 3 : query.includes('author:dev') ? 2 : 1)],
+    onRemote: async () => { remotes++ }, onScope: part => relayScope?.(part), search: async () => {
     const i = phase
     started[i]?.open()
     await release[i]?.wait
@@ -623,7 +624,7 @@ test('an inaccessible repository does not invalidate fresh sidebar lists on retu
     assert.equal(reads().length, 2)
     await storage.set('prs.filters', filtersOn('requested', 'wip'))
     await view.settled()
-    assert.equal(reads().length, 2)
+    assert.equal(reads().length, 3)
     // This kit records worker posts. Deliver the early event to the mounted panel as the host does.
     relayScope = part => { void view.post('prs.searchScope', part) }
     const projectReads = host.callsOf('project.list').length
@@ -651,7 +652,7 @@ test('an inaccessible repository does not invalidate fresh sidebar lists on retu
     release[1]!.open()
     view = await restoring
     const restoredFrames = await searchFrames(view, view.settled())
-    assert.equal(reads().length, 2)
+    assert.equal(reads().length, 3)
     assert.equal(view.valueOf({ type: 'Input' }), 'Seed PR 1')
     assert.ok(!restoredFrames.includes('empty'), restoredFrames.join(', '))
     assert.equal(restoredFrames.at(-1), 'match')
@@ -660,7 +661,7 @@ test('an inaccessible repository does not invalidate fresh sidebar lists on retu
     switchTo(login = 'another')
     await view.setVisible(true)
     assert.equal(view.find(row), null)
-    assert.equal(reads().length, 3)
+    assert.equal(reads().length, 4)
     assert.deepEqual(Object.entries(host.data().storage).filter(([key]) => key.startsWith('prs.list')).map(([, list]) => (list as { account: string }).account), ['another'])
   } finally {
     release.forEach(g => g.open())
@@ -699,6 +700,82 @@ test('stops at the cache budget, restores the last accepted PR page and can refr
     assert.deepEqual(refreshed.value.list[keys.all]?.projects[0]?.rows, cached.page.projects[0]?.rows)
   } finally {
     await worker.deactivate()
+  }
+})
+
+test('refresh restores 1,000 rows with wider cursor pages and falls back if rejected', async () => {
+  const requests: number[] = []
+  const filters = { show: [], narrow: [] }
+  let checks = 0
+  let mode: 'steady' | 'shifted' | 'rejected' | 'timed-out' | 'cut' | 'limited' = 'steady'
+  const worker = await mountWorker({ default: orca => {
+    sidebarRequests(orca, async () => {}, {
+      localAccount: async () => 'dev',
+      remotes: async () => 'origin https://github.com/example/app (fetch)',
+      gh: githubCom(async (_, stdin) => {
+        const { query, variables } = JSON.parse(stdin!)
+        const viewer = { login: 'dev' }
+        if (!variables.repo0) {
+          checks++
+          return answer({ data: { viewer } })
+        }
+        const first = Number(/pullRequests\(first: (\d+)/.exec(query)?.[1])
+        const after = Number(variables.after0)
+        requests.push(first)
+        if (mode === 'rejected' && first > 20) return answer({ errors: [{ message: 'Query too complex' }] })
+        if (mode === 'timed-out' && first > 20) return { code: 1, stdout: 'HTTP/2.0 502 Bad Gateway\n\n', stderr: '' }
+        if (mode === 'cut' && first > 20) return { code: 1, stdout: 'HTTP/2.0 200 OK\n\n', stderr: '' }
+        if (mode === 'limited' && first > 50) return answer({ data: { viewer, r0: { pullRequests: { totalCount: 1000, nodes: [null], pageInfo: { hasNextPage: true, endCursor: '40' } } } },
+          errors: [{ type: 'RESOURCE_LIMITS_EXCEEDED', path: ['r0', 'pullRequests', 'nodes', 0, 'number'], message: 'Resource limits for this query exceeded.' }] })
+        // Insertion at the head after the first response shifts the positional cursor by one.
+        const shifted = mode === 'shifted' && after > 0
+        const total = shifted ? 1001 : 1000
+        const end = Math.min(total, after + first)
+        const nodes = Array.from({ length: end - after }, (_, i) => {
+          const number = after + i + (shifted ? 0 : 1)
+          return { number, title: `PR ${number}` }
+        })
+        return answer({ data: { viewer, r0: { pullRequests: {
+          totalCount: total, nodes, pageInfo: {
+            hasNextPage: end < total, endCursor: String(end)
+          }
+        } } } })
+      })
+    })
+  } }, { host: mockHost({ capabilities: ['workspace:read', 'storage:own'], results: {
+    'project.list': { projects: [project('app', 'App')], truncated: false }
+  } }) })
+  try {
+    assert.ok((await worker.request('prs.account', {})).ok)
+    const read = () => worker.request('prs.read', { filters, account: 'dev' })
+    const initial = await read()
+    assert.ok(initial.ok)
+    const first = initial.value.list['']!.projects[0]!
+    let after = first.next
+    while (after) {
+      const next = await worker.request('prs.more', { filters, account: 'dev', key: 'example/app', after })
+      assert.ok(next.ok)
+      after = next.value.next
+    }
+
+    const expected = Array.from({ length: 1000 }, (_, i) => i + 1)
+    for (const [scenario, count] of [['steady', 11], ['shifted', 11], ['rejected', 53], ['timed-out', 53], ['cut', 53], ['limited', 22]] as const) {
+      mode = scenario
+      requests.length = 0
+      checks = 0
+      const refreshed = await read()
+      assert.ok(refreshed.ok)
+      const group = refreshed.value.list['']!.projects[0]!
+      assert.deepEqual(group.rows.map(pr => pr.number), expected, scenario)
+      assert.equal(group.next, null, scenario)
+      assert.equal(requests[0], 20)
+      assert.equal(checks, 1, scenario)
+      assert.equal(requests.length, count, JSON.stringify(requests))
+      assert.equal(requests[1], 100)
+      assert.ok(requests.slice(1).every(size => size <= 100))
+    }
+  } finally {
+    worker.deactivate()
   }
 })
 
@@ -1691,5 +1768,29 @@ test('HTTP rate limits pause both new and paged searches until the retry time', 
   } finally {
     worker.deactivate()
     clock.mock.restore()
+  }
+})
+
+test('a filter chosen right before the sidebar closes is read when it opens again', async () => {
+  const { worker, host } = await seed({ readableDenied: true })
+  const reads = () => host.callsOf('plugin.request').filter(call => (call as { name: string }).name === 'prs.read').length
+  let view = await mount(sidebar, { host, locale: 'en' })
+  try {
+    await storage.set('prs.filters', filtersOn('mine', 'wip'))
+    await view.settled()
+    assert.equal(reads(), 2)
+    void storage.set('prs.filters', filtersOn('requested', 'wip'))
+    await view.unmount()
+    view = await mount(sidebar, { host, locale: 'en' })
+    await view.settled()
+    assert.equal(reads(), 3)
+    await view.unmount()
+    // Nothing changed since: the fresh list is enough.
+    view = await mount(sidebar, { host, locale: 'en' })
+    await view.settled()
+    assert.equal(reads(), 3)
+  } finally {
+    await view.unmount()
+    worker.deactivate()
   }
 })
