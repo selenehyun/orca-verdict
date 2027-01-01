@@ -303,10 +303,10 @@ function after(id: string | undefined): Finding[] {
 /** Only the rows follow a skill chip's filter; counts and coverage stay the review's. */
 function paint(r: Review, handoff = r.handoff) {
   const tab = host!.tab()
-  // Nobody sees a closed list: it is drawn as it closes and as it opens, not between. What the keys and the counts go by is read from the review
+  // The closing motion still shows the list. What the keys and the counts go by is read from the review
   // (drawn). The conversation is left out, as its entries also show at full width, and so is a list whose place is still put back.
   const shut = document.body.classList.contains('list-collapsed')
-  if (shut && shutWith && shownTab === tab && tab !== 'conversation' && !host!.restoring?.() && (shutWith === r || sameReview(shutWith, r))) return void (missed = true)
+  if (shut && panel.current?.style.visibility !== "visible" && shutWith && shownTab === tab && tab !== 'conversation' && !host!.restoring?.() && (shutWith === r || sameReview(shutWith, r))) return void (missed = true)
   shutWith = shut ? r : undefined
   const late = missed // what changed meanwhile is there at once, without a motion
   missed = false

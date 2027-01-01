@@ -50,5 +50,22 @@ export async function scene({ ev, key, sleep }) {
     return [getComputedStyle(${panel}).visibility, ${list}.scrollTop, ${list}.querySelectorAll('.row').length,
       ${list}.querySelector('.row[aria-current="true"]')?.dataset.anchor, ${list}.getAnimations({ subtree: true }).length]
   })()`), ['visible', top, 299, 'row.n1', 0])
+  const replace = `(change) => { const r = JSON.parse(window.__ackBuffer()); change(r); window.__replace(JSON.stringify(r)) }`
+  await ev(`(${replace})(r => { r.findings[1].explain = { steps: [{ id: "step", kind: "code", ref: "head", path: "src/many.ts", line: 2, note: "Read this line." }] } })`)
+  await key("e", "KeyE")
+  await ready(`!!document.querySelector(".walk:not([hidden]) .walk-note")`)
+  const closing = await ev(`(() => {
+    ${toggle}
+    const state = () => {
+      const panel = ${panel}
+      const tab = panel.querySelector(".ph .tab[aria-selected=true]")
+      return [getComputedStyle(panel).visibility, panel.inert, document.querySelector("main.diff").hidden, Number(tab.textContent.match(/[0-9]+/)?.[0])]
+    }
+    const before = state()
+    const update = ${replace}
+    update(r => { r.findings.push({ id: "late", file: "src/many.ts", line: 10, severity: "major", title: "Late finding", message: "Seeded.", thread: [] }) })
+    return [before, state()]
+  })()`)
+  assert.deepEqual(closing, [["visible", true, true, 300], ["visible", true, true, 301]])
   console.log('PASS closed-list')
 }
