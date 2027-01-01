@@ -148,11 +148,6 @@ try {
     await p.until(`document.readyState === 'complete' && [...document.querySelectorAll('#film-sidebar img')].every(i => i.naturalWidth)`, 'PR sidebar')
     await p.ev(`document.fonts.ready.then(() => true)`)
     await snap(0, 'PR list beside the empty editor')
-    if (process.env.FILM_SIDEBAR_CHECK) {
-      const clip = { x: W - 310, y: 0, width: 310, height: 476, scale: 1 }
-      const { data } = await p.cdp('Page.captureScreenshot', { clip })
-      writeFileSync(process.env.FILM_SIDEBAR_CHECK, Buffer.from(data, 'base64'))
-    }
     const row = `#film-sidebar [data-pr="${sidebar.row}"]`
     // The row press uses the selected tree checked by the real panel's mock host.
     await p.ev(`document.querySelector(${JSON.stringify(row)}).addEventListener('click', () => {
