@@ -1049,8 +1049,9 @@ export class Finder {
 
   /** `look` again, twice, with something in place of what no import here leads to: a type that can be called, extended and compared
    *  with, has every one of `names`, and narrows what it is given. What is found each time does not depend on what is missing.
-   *  `path`: in place of globals nothing declares, too, as that file sees them. `only`: in place of these imports alone. `old`: as in `asking`. */
-  otherwise(names, look, path, only, old) {
+   *  `path`: in place of globals nothing declares, too, as that file sees them. `only`: in place of these imports alone. `old`: as in `asking`.
+   *  `sums`: a third time, with a number that has all that as well. Of anything else TypeScript says `any` for a sum, as it does of what is missing. */
+  otherwise(names, look, path, only, old, sums) {
     const program = this.svc.getProgram()
     const [lost, all, inside, required] = [new Set(), new Set(), new Set(), new Set()]
     let passed = false
@@ -1083,13 +1084,14 @@ export class Finder {
     const some = '<A = any, B = any, C = any, D = any>'
     const type = (n) => `export interface ${n}${some} extends $Any {}\n`
     const has = (list) => [...list].filter(word).map((n) => `${n}: $Any; `).join('')
-    return [`${some}(...all: $Any[]): $Any`, '(v: boolean, ...all: string[]): asserts v; (v: any, ...all: any[]): v is $Any'].map((call, i) => {
+    return [`${some}(...all: $Any[]): $Any`, '(v: boolean, ...all: string[]): asserts v; (v: any, ...all: any[]): v is $Any', ...(sums ? [`${some}(...all: $Any[]): $Any`] : [])].map((call, i) => {
+      const number = (text) => (i < 2 ? text : text.replace('interface $Any {', 'type $Any = $All & number\ninterface $All {').replace('const $Default: $AnyDefault', 'const $Default: $AnyDefault & number').replace(/export interface (.*) extends \$Any \{\}/g, 'export type $1 = $Any').replaceAll('extends $Any ', 'extends $All '))
       const any = `interface $Any { ${has(names)}[key: string]: $Any; [Symbol.iterator](): Iterator<$Any, $Any, $Any>; ${call}; new ${some}(...all: $Any[]): $Any }\n`
         + `interface $Default${some} extends $Any {}\ninterface $AnyDefault extends $Any { ${has(inside)} }\ndeclare const $Default: $AnyDefault\ndeclare namespace $Default {\n${[...inside].filter(word).map(type).join('')}}\n`
       const [module, assigned] = [`${[...(passed ? all : lost)].filter(word).map((n) => `${type(n)}export declare const ${n}: $Any\n`).join('')}export default $Default\n`, 'export = $Default\n']
-        .map((rest, i) => Object.assign(ts.createSourceFile(`/apart${i}.d.ts`, any + rest, ts.ScriptTarget.ESNext, true), { imports: [], moduleAugmentations: [], ambientModuleNames: [] }))
+        .map((rest, i) => Object.assign(ts.createSourceFile(`/apart${i}.d.ts`, number(any + rest), ts.ScriptTarget.ESNext, true), { imports: [], moduleAugmentations: [], ambientModuleNames: [] }))
       const jsx = tagless ? `declare namespace JSX { interface IntrinsicElements { [tag: string]: $Any } interface IntrinsicAttributes { key: $Any } interface IntrinsicClassAttributes<T> { ref: $Any } ${only ? 'interface Element {} ' : ''}}\n` : ''
-      return this.asking(look, (name, from) => (only && !only(name, from.fileName) ? undefined : required.has(name) ? assigned : module), [module, assigned, ...(jsx || strays ? [Object.assign(ts.createSourceFile('/apart2.d.ts', any + jsx + strays, ts.ScriptTarget.ESNext, true), { imports: [], moduleAugmentations: [], ambientModuleNames: [] })] : [])],
+      return this.asking(look, (name, from) => (only && !only(name, from.fileName) ? undefined : required.has(name) ? assigned : module), [module, assigned, ...(jsx || strays ? [Object.assign(ts.createSourceFile('/apart2.d.ts', number(any + jsx + strays), ts.ScriptTarget.ESNext, true), { imports: [], moduleAugmentations: [], ambientModuleNames: [] })] : [])],
         // Strict without the one for indexes is a third way: `list[0] ?? 'x'` has another type there than in both others.
         only ? undefined : this.both && i === 1 ? LOOSE : this.unread ? { noUncheckedIndexedAccess: false } : undefined, !!only, old)
     })
@@ -1428,24 +1430,18 @@ export class Finder {
         // What a tag takes is not here: only the attribute itself says something, the type of what it is given.
         const given = () => ts.isJsxAttribute(node.parent) && met.defs.some((d) => d.fileName === ROOT + path && d.textSpan.start === node.getStart(file))
         const vague = () => (met.apart || this.absent.length > 0) && ((/\bany\b/.test(ts.displayPartsToString(met.info?.displayParts)) && !this.untold(node)) || given() || guessed())
-        /** What a type that says nothing of it is worked out from, by type: both sides of a sum, the list a loop takes from, the tag of an attribute. */
-        const from = () => {
+        /** The tag of an attribute nobody here describes: that is what its package would change. */
+        const tag = () => {
           const checker = this.svc.getProgram().getTypeChecker()
-          const parts = (n) => (ts.isParenthesizedExpression(n) ? parts(n.expression) : ts.isBinaryExpression(n) ? [n.left, n.right].flatMap(parts) : [checker.typeToString(checker.getTypeAtLocation(n))])
-          if (given()) return parts(node.parent.parent.parent.tagName)
-          return /: any$/.test(ts.displayPartsToString(met.info?.displayParts)) ? met.defs.flatMap((d) => {
-            const at = d.fileName.startsWith(ROOT) && this.source(d.fileName.slice(ROOT.length))
-            const by = at && ts.getTouchingPropertyName(at, d.textSpan.start).parent
-            const loop = by?.parent?.parent
-            return !by || !ts.isVariableDeclaration(by) || by.type ? [] : ts.isForOfStatement(loop) ? parts(loop.expression) : by.initializer && ts.isBinaryExpression(by.initializer) ? parts(by.initializer) : []
-          }) : []
+          return given() ? checker.typeToString(checker.getTypeAtLocation(node.parent.parent.parent.tagName)) : ''
         }
         /** Whether the answer is another one with something in place of these imports alone; `globals`: and of each global nothing declares. */
         const due = (only, globals, old) => {
           // What a library says of its own stays, whatever it is given.
           const own = this.types && !met.defs.some((d) => !this.tree.has(d.fileName.slice(ROOT.length)))
-          const now = this.types ? from().join() : ''
-          return this.otherwise([node.text ?? ''], () => ({ ...look(), forked: own && this.forked(on), from: this.types ? from().join() : '' }), globals ? path : undefined, only, old).some((x) => x.forked || x.from !== now || places(x) !== places(met))
+          const now = this.types && tag()
+          const sums = own && /\bany\b/.test(ts.displayPartsToString(met.info?.displayParts))
+          return this.otherwise([node.text ?? ''], () => ({ ...look(), forked: own && this.forked(on), tag: this.types && tag() }), globals ? path : undefined, only, old, sums).some((x) => x.forked || x.tag !== now || places(x) !== places(met))
         }
         const version = () => {
           const program = this.svc.getProgram()
