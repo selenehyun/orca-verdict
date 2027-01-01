@@ -31,6 +31,11 @@ export type AnchorHost = {
 /** The highlighter's sweep (style.ts `ac-sweep`). */
 const SWEEP_MS = 420
 export const toRect = (r: DOMRect): Rect => ({ x: r.left, y: r.top, w: r.width, h: r.height })
+/** The element's box. None where it cannot be seen: the closed list keeps its rows where they were, over the code. */
+function seenBox(el: HTMLElement): DOMRect | undefined {
+  const r = el.getBoundingClientRect()
+  return (r.width || r.height) && el.checkVisibility({ visibilityProperty: true }) ? r : undefined
+}
 
 export class Anchors {
   private watched = new WeakSet<object>()
@@ -42,8 +47,7 @@ export class Anchors {
 
   element(id: string): HTMLElement | null {
     for (const el of document.querySelectorAll<HTMLElement>(`[data-anchor="${CSS.escape(id)}"]`)) {
-      const r = el.getBoundingClientRect()
-      if (r.width || r.height) return el
+      if (seenBox(el)) return el
     }
     return null
   }
@@ -115,8 +119,8 @@ export class Anchors {
     const view = { x: 0, y: 0, w: innerWidth, h: innerHeight }
     const ids = new Set<string>()
     for (const el of document.querySelectorAll<HTMLElement>('[data-anchor]')) {
-      const r = el.getBoundingClientRect()
-      if ((r.width || r.height) && !edgeOf(toRect(r), view)) ids.add(el.dataset.anchor!)
+      const r = seenBox(el)
+      if (r && !edgeOf(toRect(r), view)) ids.add(el.dataset.anchor!)
     }
     return [...ids]
   }
