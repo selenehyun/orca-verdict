@@ -415,6 +415,26 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   await press(`${box} [data-anchor^="screens.side"]`)
   await wait(`!!document.querySelector('${box} .screens-paint')`)
   await shot('painted')
+  if (name === 'dark-1400') {
+    const beforeSwitch = `${box} [data-anchor^="screens.highlight.base:"]`
+    const place = () => ev(`({
+      scroll: document.querySelector('.diff').scrollTop,
+      box: document.querySelector('${box}')?.getBoundingClientRect().toJSON()
+    })`)
+    const before = await place()
+    await ev(`document.addEventListener('pointerdown', (event) => {
+      window.__beforePress = (event.target.closest('button') ?? event.target).outerHTML;
+    }, { capture: true, once: true }); true`)
+    try {
+      await press(beforeSwitch)
+      assert.equal(await ev(`document.querySelector('${beforeSwitch}')?.ariaChecked`), 'false', 'Before toggles its highlight')
+      assert.equal((await place()).scroll, before.scroll, 'Before moves no code')
+    } catch (error) {
+      console.log('Before press', JSON.stringify({ element: await ev('window.__beforePress ?? null'), before, after: await place() }))
+      throw error
+    }
+    await press(beforeSwitch)
+  }
 
   // At full width, and back to the button that opened it.
   await press(`${box} [data-anchor^="screens.wide"]`)

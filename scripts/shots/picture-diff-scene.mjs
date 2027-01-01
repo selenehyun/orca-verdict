@@ -301,6 +301,9 @@ export async function scene({ ev, cdp, sleep, logs, OUT }) {
   await wait(`document.querySelector(${JSON.stringify(box)})?.ariaLabel.includes('바뀐 곳') && document.querySelector('.screens-position')?.title === '변경 3개 · 변경 없음 11개'`)
   await press(control('previous'))
   await at('Toolbar')
+  await ev(`window.__saidPictures = [];
+    new MutationObserver((records) => window.__saidPictures.push(...records.flatMap((record) => [...record.addedNodes].map((node) => node.textContent))))
+      .observe(document.querySelector('.question-status'), { childList: true }); true`)
   await press(control('next'))
   await at('Dialog')
   await painted()
@@ -310,6 +313,7 @@ export async function scene({ ev, cdp, sleep, logs, OUT }) {
   await press(control('next'))
   await at('Task list')
   await painted()
+  assert.deepEqual(await ev(`window.__saidPictures.map((sentence) => sentence.split(',')[0])`), ['Workspace / Dialog', 'Workspace / Task list'], 'repainting repeats no status, and a different picture is announced')
   await wait(`document.querySelector('.screens-crop')?.scrollTop > 500`)
   assert.equal(await ev(`new Set([...document.querySelectorAll('.screens-crop')].map((x) => x.scrollTop)).size`), 1)
   await press(control('wide'))

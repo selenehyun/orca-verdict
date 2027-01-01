@@ -400,12 +400,17 @@ async function compare(keys: (string | undefined)[], layout: [number, number] | 
     releaseMask(pair)
     failedMasks.add(pair)
   }
+  const status = () => {
+    const shown = pressed && review ? now(review, full?.owner ?? pressed, !!full) : undefined
+    const has = (x?: Entry) => !!x && keysOf(review!, x.shot.path).join() === pair
+    if (shown && !shown.looking && (shown.at < 0 ? shown.list.some(has) : has(shown.list[shown.at]))) return said(shown)
+  }
+  const before = status()
   if (layout || !compared.has(pair)) compared.set(pair, result) // one for the counts can end after the one that shows, and knows no first change
   // More than a pull request has files: full width would compare a forgotten one again without end.
   if (compared.size > 4096) compared.delete(compared.keys().next().value!)
-  const shown = pressed && review ? now(review, full?.owner ?? pressed, !!full) : undefined
-  const has = (x?: Entry) => !!x && keysOf(review!, x.shot.path).join() === pair
-  if (shown && !shown.looking && (shown.at < 0 ? shown.list.some(has) : has(shown.list[shown.at]))) announce(said(shown))
+  const after = status()
+  if (after && after !== before) announce(after)
   drawSoon()
 }
 const areasText = (got: ReturnType<typeof compared.get>) =>
