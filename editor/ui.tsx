@@ -86,12 +86,14 @@ export function BusyBtn({ busy, disabled, children, ...attrs }: Button & { busy:
 
 /** How far the text in each box was scrolled, and that text. */
 const tops = new Map<string, [number, string]>()
+/** The boxes listened to: each redraw calls `ref` with the same one again. */
+const kept = new WeakSet<HTMLTextAreaElement>()
 /** A new text box is scrolled to where the one before it was, when it holds the same text: another one opens at its start. */
 export function keepScroll(ta: HTMLTextAreaElement) {
-  const { boxScope, key, box } = ta.dataset
-  const name = JSON.stringify([boxScope, key, box])
-  const [top, text] = tops.get(name) ?? [0]
-  for (const type of ['scroll', 'input']) ta.addEventListener(type, () => { if (ta.clientHeight) tops.set(name, [ta.scrollTop, ta.value]) }) // off the page it reads 0
+  const name = () => JSON.stringify([ta.dataset.boxScope, ta.dataset.key, ta.dataset.box])
+  const [top, text] = tops.get(name()) ?? [0]
+  if (!kept.has(ta)) for (const type of ['scroll', 'input']) ta.addEventListener(type, () => { if (ta.clientHeight) tops.set(name(), [ta.scrollTop, ta.value]) }) // off the page it reads 0
+  kept.add(ta)
   if (!top || text !== ta.value) return
   // Once it has a size: Monaco shows a card some frames later, or only when the page is scrolled to it.
   const shown = new ResizeObserver(() => { if (ta.clientHeight) shown.disconnect(), ta.scrollTop = top })
