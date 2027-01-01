@@ -1738,7 +1738,7 @@ function decorate(s: Section, path: string, r: Review, news: Set<string>, draws:
       const id = `selection-mark-${key}`
       const ids = marks.map((mark) => mark.id)
       const was = previous.get(id)
-      const same = was?.editor === editor && ids.some((x) => was.ids.includes(x)) ? was.widget : undefined
+      const same = was?.editor === editor && was.ids.some((x) => ids.includes(x)) ? was.widget : undefined // `was` in a closure here would keep every earlier widget
       if (same) kept.add(same)
       const node = same?.getDomNode() ?? h('div', { class: 'selection-mark-gutter' })
       node.classList.toggle('with-finding', !!beside)
