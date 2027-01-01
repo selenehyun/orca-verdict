@@ -24,6 +24,7 @@ export function mountReviewOrder(slot: HTMLElement, host: {
   showFiles(): void
   draw(): void
   seen(): readonly string[]
+  usesGitHubViewed(): boolean
   historicallySeen(): readonly string[]
   restored(key: string): unknown
   store(key: string, order: ReviewOrder): void
@@ -425,7 +426,7 @@ export function mountReviewOrder(slot: HTMLElement, host: {
         return <div key={step.id} className="review-order-column">{entries.map(({ name, paths }, index) => {
           const currentBox = !!reading && paths.includes(reading)
           const checked = count(paths, looked)
-          const state = currentBox ? t('order.current') : checked === paths.length ? t('order.viewed') : ''
+          const state = currentBox ? t('order.current') : checked === paths.length ? t(host.usesGitHubViewed() ? 'order.viewed' : 'clean.seen') : ''
           const detail = bundles.length ? `${checked}/${paths.length}${state ? ` · ${state}` : ''}` : state
           return (
             <button key={index} type="button" className={`review-order-box${checked === paths.length ? ' done' : ''}`} aria-current={currentBox} aria-label={detail ? `${name}, ${detail}` : name}

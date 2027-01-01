@@ -199,8 +199,8 @@ export async function scene({ ev, cdp, sleep, OUT, logs, mode }) {
     await ev(`${find('.frow:not(.mute) .fname')}.click()`) // there is no bar before the first one
     await end('true')
     const had = await ev(seen), next = await at(60, `${find('.frow:not(.mute) .fname')}.click()`, seen)
-    await goesOn(`${find('.frow:not(.mute) .fname')}.click()`, seen, 'the bar of the seen files, on the way')
-    between(next * 1000, had * 1000, 1000 * await end(seen), 'the bar of the seen files')
+    await goesOn(`${find('.frow:not(.mute) .fname')}.click()`, seen, 'the opened-files progress bar, on the way')
+    between(next * 1000, had * 1000, 1000 * await end(seen), 'the opened-files progress bar')
   }
   assert.deepEqual(logs.filter((x) => x.startsWith('EXC ')), [])
   console.log(`PASS list-motion ${mode ?? ''}`)

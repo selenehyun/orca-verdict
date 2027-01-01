@@ -36,8 +36,9 @@ Severity names are not here: each review declares its own scale (`scale[].label`
 | waiting for the agent (badge) | Waiting for the agent | 에이전트 답변 대기 | エージェントの回答待ち | 等待智能体回答 | Esperando al agente | En attente de l'agent | Aguardando o agente |
 | new answer (badge) | New answer | 새 답변 | 新しい回答 | 新回答 | Respuesta nueva | Nouvelle réponse | Nova resposta |
 | finish the review | Finish review | 리뷰 완료 | レビュー完了 | 完成评审 | Terminar revisión | Terminer la revue | Concluir revisão |
-| viewed file, as on GitHub | Viewed / Not viewed | 확인 / 미확인 | 表示済み / 未表示 | 已查看 / 未查看 | Visto / Sin ver | Vu / Non vu | Visualizado / Não visualizado (short, beside a count: a visualizar) |
-| the view of the changed lines, as in VS Code and on GitHub; the changes themselves stay changes / 변경 내용 | diff | diff | 差分 | 差异 | diff | diff | diff |
+| viewed file, as on GitHub | Viewed / Not viewed | 확인함 / 미확인 | 表示済み / 未表示 | 已查看 / 未查看 | Visto / Sin ver | Vu / Non vu | Visualizado / Não visualizado (the badge of a folded file, for its width: Visto no GitHub) |
+| a file opened in this review | Opened / Not opened | 열어 봄 / 열지 않음 | 開いた / 開いていない | 已打开 / 未打开 | Abierto / Sin abrir | Ouvert / Non ouvert | Aberto / Não aberto |
+| the editor view of changed lines; the changes themselves stay changes / 변경 내용 | diff | diff | 差分 | 差异 | diferencias | différences | comparação |
 | fix by the agent | Fix commit / Fix (uncommitted) | 수정 커밋 / 수정 (커밋 전) | 修正コミット / 修正（コミット前） | 修复提交 / 修复（未提交） | Commit de corrección / Corrección (sin commit) | Commit de correction / Correction (non commitée) | Commit de correção / Correção (sem commit) |
 | step | step | 단계 | ステップ | 步骤 | paso | étape | etapa |
 | walkthrough | Step-by-step | 단계별 설명 | ステップ説明 | 分步讲解 | Paso a paso | Pas à pas | Passo a passo |
@@ -107,9 +108,9 @@ Severity names are not here: each review declares its own scale (`scale[].label`
 | submit a GitHub review | Submit review | 리뷰 제출 | レビューを送信 | 提交评审 | Enviar revisión | Envoyer la revue | Enviar revisão |
 | resolve / unresolve a thread | Resolve / Reopen | 해결 / 해결 취소 | 解決 / 解決を取り消す | 解决 / 取消解决 | Resolver / Reabrir | Résoudre / Rouvrir | Resolver / Reabrir |
 | outdated thread (its line is gone) | Outdated | 이전 코드 | 古いコード | 已过时 | Desactualizados | Obsolètes | Desatualizadas |
-| GitHub Viewed (the "viewed file" check when a PR is linked) / changed since | Viewed / Changed since | 확인 / 확인 후 변경됨 | 表示済み / 表示後に変更あり | 已查看 / 查看后有改动 | Visto / Cambió tras verlo | Vu / Modifié depuis | Visualizado / Mudou desde então |
+| GitHub Viewed (the "viewed file" check when a PR is linked) / changed since | Viewed / Changed since | 확인함 / 확인 후 변경됨 | 表示済み / 表示後に変更あり | 已查看 / 查看后有改动 | Visto / Cambió tras verlo | Vu / Modifié depuis | Visualizado / Mudou desde então |
 | all changed file sections | Expand all files / Collapse all files | 모든 파일 펼치기 / 모든 파일 접기 | すべてのファイルを展開 / すべてのファイルを折りたたむ | 展开所有文件 / 折叠所有文件 | Expandir todos los archivos / Plegar todos los archivos | Déplier tous les fichiers / Replier tous les fichiers | Expandir todos os arquivos / Recolher todos os arquivos |
-| why a file section is folded | Automatically folded / Viewed on GitHub / Folded by you | 자동으로 접힘 / GitHub에서 확인함 / 직접 접음 | 自動で折りたたみ / GitHub で表示済み / 手動で折りたたみ | 自动折叠 / 已在 GitHub 查看 / 手动折叠 | Plegado automático / Visto en GitHub / Plegado manual | Replié automatiquement / Vu sur GitHub / Replié manuellement | Recolhido automaticamente / Visualizado no GitHub / Recolhido manualmente |
+| why a file section is folded | Automatically folded / Viewed on GitHub / Folded by you | 자동으로 접힘 / GitHub에서 확인함 / 직접 접음 | 自動で折りたたみ / GitHub で表示済み / 手動で折りたたみ | 自动折叠 / 已在 GitHub 查看 / 手动折叠 | Plegado automático / Visto en GitHub / Plegado manual | Replié automatiquement / Vu sur GitHub / Replié manuellement | Recolhido automaticamente / Visto no GitHub / Recolhido manualmente |
 | open the tab listing changed files | Open the Files tab | 파일 탭 열기 | ファイルタブを開く | 打开“文件”选项卡 | Abrir la pestaña Archivos | Ouvrir l’onglet Fichiers | Abrir a aba Arquivos |
 | agent session (the one questions go to) | Open agent | 에이전트 열기 | エージェントを開く | 打开智能体 | Abrir agente | Ouvrir l'agent | Abrir agente |
 | closed PR group | Closed PRs | 닫힌 PR | 閉じたPR | 已关闭的 PR | PR cerradas | PR fermées | PRs fechadas |
@@ -161,7 +162,7 @@ Register: ko 해요체; ja です/ます; zh neutral written Mandarin; es tú; f
 | ko | 사용 | `따라감` | | |
 | ko | 무시 | `지나침` | | |
 | ko | 병합됨, 병합 | `머지` | `prs.*` | elsewhere 나머지 has it too |
-| ko | diff | `변경 내용` | `gh.*`, `file.note.*`, `diff.loading`, `error.diff*`, `aria.changes`, `walk.back`, `gap.noComment`, `cursor.basisHead`, `statusbar.*` | elsewhere 변경 내용 is the changes themselves |
+| ko | diff | `변경 내용` | `error.diff`, `error.diffMoved`, `aria.changes`, `gap.noComment`, `diff.loading`, `walk.back`, `statusbar.noneFolder`, `cursor.basisHead`, `gh.err.localAhead`, `file.note.missing`, `file.note.rebuilt`, `file.note.rebuiltTitle`, `gh.headMoved`, `gh.headDiffers`, `gh.refreshed`, `gh.refreshedSame`, `gh.refreshRaced`, `gh.diffMoved`, `gh.refreshedApart`, `gh.refreshedBig`, `gh.notInDiff` | elsewhere 변경 내용 can mean the changes themselves |
 | en | image | `picture` | | |
 | en | Images | `Screens` | `screens.*`, `make.*` | |
 | en | explanation, Explanations | `explains`, `# explain`, `an explain`, `the explain` | | the button and the verb stay Explain; `explainModel description`: the verb, the model explains a finding |
@@ -172,8 +173,8 @@ Register: ko 해요체; ja です/ます; zh neutral written Mandarin; es tú; f
 | en | Cursor features | `Cursor details` | | |
 | en | Used | `Followed` | `cursorSet.*` | |
 | en | Ignored | `Passed by` | `cursorSet.*` | |
-| en | Viewed, Not viewed, unviewed | `Seen`, `All seen`, `seen files`, `unseen`, `unchecked`, `not checked` | `files.*`, `clean.*`, `panel.*`, `summary.*`, `storage.*` | |
-| en | diff | `changes` | `error.diff*`, `diff.loading`, `aria.changes`, `walk.back` | elsewhere the changes themselves |
+| en | Opened | `Seen`, `All seen`, `seen files`, `unseen`, `unchecked`, `not checked`, `viewed`, `unviewed` | `panel.seenFiles`, `clean.unseen`, `clean.allSeen`, `clean.seen`, `summary.unseen`, `summary.nextUnchecked`, `files.unseen`, `storage.full` | |
+| en | diff | `changes` | `error.diff`, `diff.loading`, `aria.changes`, `walk.back` | elsewhere the changes themselves |
 
 
 ### Opening a review in another workspace

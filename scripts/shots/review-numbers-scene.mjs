@@ -36,12 +36,12 @@ export async function scene({ ev, cdp, key, sleep, OUT }) {
     const row = '.frow:not(.mute) .fname'
     const name = await ev(`document.querySelector('${row}').closest('.frow').dataset.anchor`)
     const file = `[data-anchor="${name}"] .fname`
-    assert.equal(await ev(`document.querySelector('${file}').ariaDescription`), 'Not viewed')
+    assert.equal(await ev(`document.querySelector('${file}').ariaDescription`), 'Not opened')
     const seen = await ev("document.querySelectorAll('.frow.mute').length")
     const total = await ev("document.querySelectorAll('.frow').length")
     await click(file)
-    await wait(`document.querySelector('${file}').ariaDescription === 'Viewed'`)
-    assert.equal(await label(`${coverage} .tx`), `Viewed files ${seen + 1}/${total}`)
+    await wait(`document.querySelector('${file}').ariaDescription === 'Opened'`)
+    assert.equal(await label(`${coverage} .tx`), `Opened files ${seen + 1}/${total}`)
     await shot('local-seen')
     console.log('PASS local file coverage')
     return
@@ -94,7 +94,7 @@ export async function scene({ ev, cdp, key, sleep, OUT }) {
   await wait(`document.querySelector('${number}')?.innerText.includes('1/2')`)
   assert.ok(await noCost(), 'tokens alone do not create a cost')
   const coverageName = await ev(`document.querySelector('${coverage}').ariaLabel`)
-  const viewedText = isKo ? '확인' : 'Viewed'
+  const viewedText = isKo ? '확인함' : 'Viewed'
   assert.equal(coverageName, `${openFiles} ${viewedText} 3/5`)
   await shot('partial')
   await ev("document.querySelector('#tab-findings').focus()")
