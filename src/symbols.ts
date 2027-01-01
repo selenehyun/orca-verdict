@@ -574,7 +574,7 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
   // Not in the searches' process: F12 never waits for a hover, and what it loaded stays.
   const hovers = engine(orca, sources, life, larger, true)
   const npmCache = npmTypesCache()
-  const npmOffers = new Map<string, { source: Source; spot: SymbolSpot; owner: string; missing: string[]; commit: string; at: number }>()
+  const npmOffers = new Map<string, { source: Source; spot: SymbolSpot; owner?: string; missing: string[]; commit: string; at: number }>()
   let npmStop = new AbortController()
   const npmOff = () => {
     npmStop.abort()
@@ -596,7 +596,11 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
     if (!npmTypesEnabled(await orca.storage.get(NPM_TYPES_KEY).catch(() => null)) || stop.aborted) return null
     const { source, spot, owner, missing, commit } = offer
     try {
-      const declarations = await npmDeclarations(source, owner, spot.path, missing, npmCache, stop,
+      // Ask Git to return only credential-free origins, and keep only the owner.
+      const origin = owner ?? (source.gitRoot ? /github\.com[:/]([\w.-]+)\//i.exec(String(await git(source.gitRoot,
+        ['config', '--get', 'remote.origin.url', '^(https://github[.]com/|git@github[.]com:)[-A-Za-z0-9_.]+/[-A-Za-z0-9_.]+/?$'], stop, undefined, [0, 1])))?.[1] : undefined)
+      if (!origin) return null
+      const declarations = await npmDeclarations(source, origin, spot.path, missing, npmCache, stop,
         (name) => orca.panels.post('symbols.npmLoading', { id, name }, { panel: panel.id }))
       if (!declarations || stop.aborted) return null
       const answer = await hovers.find(commit, source, { want: 'type', spot, declarations }, stop, source.scope ? { left: HOVER_REMOTE_FILES } : undefined)
@@ -759,7 +763,7 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
       const most = Math.min(HOVER_REMOTE_FILES, left)
       const offer = async (answer: SymbolAnswer, source: Source): Promise<SymbolAnswer> => {
         const owner = where.github?.owner
-        if (!owner || !answer.npmMissing?.length || quiet || loaded || stop.aborted ||
+        if ((!owner && !source.gitRoot) || !answer.npmMissing?.length || quiet || loaded || stop.aborted ||
             !npmTypesEnabled(await orca.storage.get(NPM_TYPES_KEY).catch(() => null))) return answer
         if (npmOffers.size >= 64) npmOffers.delete(npmOffers.keys().next().value!)
         npmOffers.set(JSON.stringify([panel.id, id]), { source, spot, owner, missing: answer.npmMissing, commit, at: Date.now() })

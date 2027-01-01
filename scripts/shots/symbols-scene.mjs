@@ -79,9 +79,16 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
     const point = await wait(`(() => {
       for (const line of document.querySelectorAll('.view-line')) {
         if (!line.checkVisibility() || !line.innerText.replaceAll('\u00a0', ' ').includes('const email = z.string()')) continue
-        for (const part of line.querySelectorAll('span span')) if (part.textContent === 'email') {
-          const b = part.getBoundingClientRect();
-          return [b.x + b.width / 2, b.y + b.height / 2]
+        const nodes = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
+        for (let part = nodes.nextNode(); part; part = nodes.nextNode()) {
+          const offset = part.textContent.indexOf('email');
+          if (offset < 0) continue;
+          const range = document.createRange();
+          range.setStart(part, offset);
+          range.setEnd(part, offset + 5);
+          const b = range.getBoundingClientRect();
+          const x = b.x + b.width / 2, y = b.y + b.height / 2;
+          if (b.width && line.contains(document.elementFromPoint(x, y))) return [x, y];
         }
       }
     })()`)
