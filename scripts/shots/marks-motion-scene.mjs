@@ -5,12 +5,13 @@ import { join } from 'node:path'
 // What goes from one place to the next: the mark of the current row, the rows a skill leaves in the list, the chosen option in View settings, the card
 // of the first steps, a toast that is closed. Each is held at a moment of its own motion, never waited for.
 export async function scene({ ev, cdp, sleep, OUT, logs }) {
-  const until = async (expr) => {
+  /** `left`: what to name when it does not come. */
+  const until = async (expr, left) => {
     for (let i = 0; i < 120; i++) {
       if (await ev(expr)) return
       await sleep(50)
     }
-    assert.fail(`Timed out: ${expr}\n${logs.join('\n')}`)
+    assert.fail(`Timed out: ${expr}\n${left ? `${JSON.stringify(await ev(left))}\n` : ''}${logs.join('\n')}`)
   }
   const shot = async (name) => writeFileSync(join(OUT, `marks-motion-${name}-${process.env.THEME ?? 'dark'}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
   const reduce = (on) => cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: on ? 'reduce' : 'no-preference' }] })
@@ -215,7 +216,9 @@ export async function scene({ ev, cdp, sleep, OUT, logs }) {
     await until(`!!${find('.workspace-toast .icon-btn')} && !${find('.workspace-toast')}.getAnimations().length`) // it has come in
   }
   await accept()
-  await until('!document.getAnimations().length') // the page under it is at rest too, as is all that the decision moved
+  // The page under it is at rest too, as is all that the decision moved. A spinner never ends.
+  const onWay = "document.getAnimations().filter((a) => a.playState === 'running' && a.effect.getComputedTiming().endTime < Infinity)"
+  await until(`!${onWay}.length`, `${onWay}.map((a) => [a.effect.target.className?.baseVal ?? a.effect.target.className, a.effect.pseudoElement, a.transitionProperty ?? a.animationName ?? a.id].filter(Boolean).join(' '))`)
   const close = press('.workspace-toast .icon-btn'), left = `document.querySelectorAll(${JSON.stringify(picture)}).length`
   const place = `(({ x, y }) => [x, y])(${find('.workspace-toast')}.getBoundingClientRect())`, leaving = place.replace('.workspace-toast', picture)
   const was = await ev(place)
