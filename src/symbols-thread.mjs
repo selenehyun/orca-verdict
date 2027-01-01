@@ -1051,7 +1051,7 @@ export class Finder {
    *  with, has every one of `names`, and narrows what it is given. What is found each time does not depend on what is missing.
    *  `path`: in place of globals nothing declares, too, as that file sees them. `only`: in place of these imports alone. `old`: as in `asking`.
    *  `sums`: the first time it is a string as well. Of an object TypeScript says `any` for a sum, as it does of what is missing; a string and anything
-   *  (a number, a bigint) make a string. A third time it is a bigint: `-a * 2n` has a type of that alone, and nothing is both. */
+   *  (a number, a bigint) make a string. Then it is a bigint, which alone gives `-a * 2n` a type, and a number, for code that asks for one: nothing is two of them. */
   otherwise(names, look, path, only, old, sums) {
     const program = this.svc.getProgram()
     const [lost, all, inside, required] = [new Set(), new Set(), new Set(), new Set()]
@@ -1085,8 +1085,8 @@ export class Finder {
     const some = '<A = any, B = any, C = any, D = any>'
     const type = (n) => `export interface ${n}${some} extends $Any {}\n`
     const has = (list) => [...list].filter(word).map((n) => `${n}: $Any; `).join('')
-    return [`${some}(...all: $Any[]): $Any`, '(v: boolean, ...all: string[]): asserts v; (v: any, ...all: any[]): v is $Any', ...(sums ? [`${some}(...all: $Any[]): $Any`] : [])].map((call, i) => {
-      const worth = (text) => (!sums || i === 1 ? text : text.replace('interface $Any {', `type $Any = $All & ${i ? 'bigint' : 'string'}\ninterface $All {`).replace('const $Default: $AnyDefault', 'const $Default: $AnyDefault & $Any').replace(/export interface (.*) extends \$Any \{\}/g, 'export type $1 = $Any').replaceAll('extends $Any ', 'extends $All '))
+    return [`${some}(...all: $Any[]): $Any`, '(v: boolean, ...all: string[]): asserts v; (v: any, ...all: any[]): v is $Any', ...(sums ? Array(2).fill(`${some}(...all: $Any[]): $Any`) : [])].map((call, i) => {
+      const worth = (text) => (!sums || i === 1 ? text : text.replace('interface $Any {', `type $Any = $All & ${['string', '', 'bigint', 'number'][i]}\ninterface $All {`).replace('const $Default: $AnyDefault', 'const $Default: $AnyDefault & $Any').replace(/export interface (.*) extends \$Any \{\}/g, 'export type $1 = $Any').replaceAll('extends $Any ', 'extends $All '))
       const any = `interface $Any { ${has(names)}[key: string]: $Any; [Symbol.iterator](): Iterator<$Any, $Any, $Any>; ${call}; new ${some}(...all: $Any[]): $Any }\n`
         + `interface $Default${some} extends $Any {}\ninterface $AnyDefault extends $Any { ${has(inside)} }\ndeclare const $Default: $AnyDefault\ndeclare namespace $Default {\n${[...inside].filter(word).map(type).join('')}}\n`
       const [module, assigned] = [`${[...(passed ? all : lost)].filter(word).map((n) => `${type(n)}export declare const ${n}: $Any\n`).join('')}export default $Default\n`, 'export = $Default\n']
