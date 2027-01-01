@@ -188,7 +188,7 @@ const SCREENS = {
       await p.until(`document.querySelector('.ac-selection:not([hidden]) [aria-busy=false]')`, 'Explain 답')
       await p.until(`document.querySelector('.selection-mark-dot')`, '저장된 Explain 점')
     },
-    cut: { explain: { box: [`document.querySelector('.selection-mark-dot')`, line(1, `${thread}.closest('.file')`), `document.querySelector('.gh-sel')`, line(11, `${thread}.closest('.file')`)], pad: [14, 0, 24, 0], text: ['Adds up price', 'Quantities below zero count as zero.'] } }
+    cut: { explain: { box: [`document.querySelector('.selection-mark-dot')`, line(1, `${thread}.closest('.file')`), `document.querySelector('.gh-sel')`, line(11, `${thread}.closest('.file')`)], pad: [24, 0, 24, 0], text: ['Adds up price', 'Quantities below zero count as zero.'] } }
   },
   fixed: {
     seed: 'fixed', w: 760, h: 1700, act: focus('retry-on-4xx'),
