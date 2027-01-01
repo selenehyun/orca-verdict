@@ -223,10 +223,13 @@ export async function scene({ ev, cdp, sleep, OUT, logs }) {
   const place = `(({ x, y }) => [x, y])(${find('.workspace-toast')}.getBoundingClientRect())`, leaving = place.replace('.workspace-toast', picture)
   const was = await ev(place)
   const toast = await ev(`(({ x, y, width, height }) => ({ x: x + 1, y: y + 1, width: width - 2, height: height - 2 }))(${find('.workspace-toast')}.getBoundingClientRect())`), whole = await painted(toast, 'toast-before')
-  assert.deepEqual(await at(0, close, `[document.querySelectorAll('.workspace-toast, .workspace-toast-slot button:not([inert] *)').length, ${left}]`), [0, 1], 'closed at once, and a picture of it goes')
-  assert.deepEqual(await ev(leaving), was, 'from where it was')
+  // Chrome on Linux smooths some words in colour at rest and in grey in what moves, as those on the button. So the picture is compared at rest too: its
+  // motion is off it from before its first frame.
+  const rests = `(window.__going = ${motions}[0], __going.pause(), window.__way = __going.effect, __going.effect = null, 1)`
+  assert.deepEqual(await at(0, close, `[document.querySelectorAll('.workspace-toast, .workspace-toast-slot button:not([inert] *)').length, ${left}, ${leaving}, ${rests}]`), [0, 1, was, 1], 'closed at once, and a picture of it goes from where it was')
   // Save for the soft edge of a ring.
   assert.equal((await painted(toast, 'toast-picture')).filter((x, i) => Math.abs(x - whole[i]) > 32).length, 0, 'the picture looks as the toast did')
+  await ev('__going.effect = __way; __going.play(); true')
   /** Where it is at `ms`. */
   const later = (ms) => ev(`(() => { ${motions}[0].currentTime = ${ms}; return [...${leaving}, innerWidth, document.documentElement.scrollWidth] })()`)
   const [x, y] = await later(100)
