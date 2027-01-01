@@ -6,6 +6,13 @@ Severity names are not here: each review declares its own scale (`scale[].label`
 
 | Concept | en | ko | ja | zh | es | fr | pt |
 |---|---|---|---|---|---|---|---|
+| npmOwner | repository owner unknown | 저장소 소유자를 알 수 없음 | リポジトリの所有者が不明 | 无法确定仓库所有者 | se desconoce el propietario del repositorio | propriétaire du dépôt inconnu | proprietário do repositório desconhecido |
+| npmExcluded | package excluded from downloads | 다운로드에서 제외된 패키지 | ダウンロード対象外のパッケージ | 此包不在下载范围内 | paquete excluido de la descarga | paquet exclu du téléchargement | pacote excluído do download |
+| npmNetwork | npm unavailable | npm에 연결할 수 없음 | npm に接続できません | 无法连接 npm | no se puede conectar con npm | impossible de joindre npm | não foi possível acessar o npm |
+| npmNoTypes | no usable types on npm | npm에 쓸 수 있는 타입 없음 | npm に利用できる型がありません | npm 上没有可用类型 | npm no tiene tipos utilizables | aucun type utilisable sur npm | sem tipos utilizáveis no npm |
+| npmLimit | download limit reached | 다운로드 한도에 도달함 | ダウンロードの上限に達しました | 已达到下载上限 | se alcanzó el límite de descarga | limite de téléchargement atteinte | limite de download atingido |
+| npmProject | required packages unclear | 필요한 패키지를 확인할 수 없음 | 必要なパッケージが不明 | 无法确定所需的包 | no se identificaron los paquetes necesarios | paquets nécessaires non identifiés | pacotes necessários não identificados |
+| npmConsent | npm download consent needed | npm 다운로드 동의가 필요함 | npm ダウンロードへの同意が必要 | 需要同意从 npm 下载 | se requiere permiso para descargar de npm | accord requis pour télécharger depuis npm | é preciso autorizar downloads do npm |
 | order of pull requests | Sort | 정렬 | 並べ替え | 排序 | Orden | Tri | Ordenação |
 | remove a saved PR sort order | Delete order | 정렬 삭제 | 並べ替えを削除 | 删除排序 | Eliminar orden | Supprimer le tri | Excluir ordenação |
 | a saved PR sort has been removed | Deleted the order “{name}”. | ‘{name}’ 정렬을 삭제했어요. | 並べ替え「{name}」を削除しました。 | 已删除排序“{name}”。 | Se eliminó el orden «{name}». | Le tri « {name} » a été supprimé. | A ordenação “{name}” foi excluída. |

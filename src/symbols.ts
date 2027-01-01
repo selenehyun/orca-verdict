@@ -1,4 +1,4 @@
-import { npmDeclarations } from './npm-type-project'
+import { npmDeclarations, npmRemoteOwners } from './npm-type-project'
 import { npmTypesCache } from './npm-types'
 import { NPM_TYPES_KEY, npmTypesEnabled } from './npm-types-setting'
 // Go to definition, usages and the type in a hover: starts the TypeScript service (src/symbols-thread.mjs, in a process of its own) on the first search,
@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { showsThese } from './form-spans'
 import { fileStatus, isRepoSlug, isTreePath, parseReview, type Hunk, type Review } from './format'
-import { partsOf, remoteAt } from './gh-model'
+import { partsOf } from './gh-model'
 import { PACKAGE_JSON } from './changed-packages.mjs'
 import { execProgram, findPrograms, gitTop, isSafeRef, pathOr, run, usable } from './git'
 import { fileAt, githubAccount, githubCom, ghExec, GhError, GitHub, mergeBaseOf, viewerNow, type PrRef } from './github'
@@ -19,7 +19,7 @@ import { coded } from './i18n'
 import { objectStores, storeEnv, type FetchResult, type ObjectStore } from './symbol-objects'
 import { sharedServerRelease } from './shared-server-release'
 import { sharedTypeScript } from './shared-tsserver'
-import type { SymbolAnswer, SymbolChange, SymbolRows, SymbolSpot, SymbolWhere } from './protocol'
+import type { NpmTypeCause, SymbolAnswer, SymbolChange, SymbolRows, SymbolSpot, SymbolWhere } from './protocol'
 
 /** Typical 300 to 800 MB, and up to 2 GB in the one with the larger heap: given back once nobody has searched for this long. */
 const IDLE_MS = 5 * 60_000
@@ -592,34 +592,48 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
     const key = JSON.stringify([panel.id, id])
     const offer = npmOffers.get(key)
     npmOffers.delete(key)
-    if (!offer || Date.now() - offer.at > 10_000) return null
+    if (signal.aborted) return null
+    if (!offer) return null
+    if (Date.now() - offer.at > 10_000) return { reason: 'npmProject' as const }
     const stop = AbortSignal.any([signal, npmStop.signal, life])
-    if (!npmTypesEnabled(await orca.storage.get(NPM_TYPES_KEY).catch(() => null)) || stop.aborted) return null
+    if (!npmTypesEnabled(await orca.storage.get(NPM_TYPES_KEY).catch(() => null))) return { reason: 'npmConsent' as const }
     const { source, spot, owners, commit, budget } = offer
     const allowance = source.scope ? hoverRoom(budget, offer.left) : undefined
+    const failure: { reason: NpmTypeCause } = { reason: 'npmOwner' }
+    const setReason = (reason: NpmTypeCause) => { failure.reason = reason }
     try {
-      let remotes = ''
+      const excluded = [...owners]
       if (source.gitRoot) {
         const key = '^remote[.].*[.](url|pushurl)$'
-        const publicUrl = '^(https?://|ssh://([A-Za-z0-9_-]+@)?|[A-Za-z0-9_-]+@)([^/@]+)[/:][-A-Za-z0-9_.]+/[-A-Za-z0-9_.]+/?$'
-        const fromGit = async (args: string[]) => String(await git(source.gitRoot!, ['config', ...args], stop, undefined, [0, 1]))
+        const publicUrl = '^(https?://|ssh://)?([A-Za-z0-9_.-]+@)?[A-Za-z0-9_.:-]+[/:][A-Za-z0-9_./-]+$'
+        const fromGit = async (args: string[]) => String(await git(source.gitRoot!, ['config', ...args], stop, undefined, [0, 1])).split('\n').filter(Boolean)
         const all = await fromGit(['--name-only', '--get-regexp', key])
-        remotes = await fromGit(['--get-regexp', key, publicUrl])
-        // A value Git did not return may name another GitHub owner.
-        if (all.split('\n').filter(Boolean).length !== remotes.split('\n').filter(Boolean).length) return null
+        const remotes = await fromGit(['--get-regexp', key, publicUrl])
+        if (all.length !== remotes.length) return failure
+        for (const remote of remotes) {
+          const found = npmRemoteOwners(remote.split(/\s+/)[1] ?? '')
+          if (!found) return failure
+          excluded.push(...found)
+        }
       }
-      const remoteOwners = remotes.split('\n').filter(Boolean).map((line) => remoteAt(line.split(/\s+/)[1] ?? '')?.repo.split('/')[0])
-      if (remoteOwners.some((owner) => !owner)) return null
-      const excluded = owners.concat(remoteOwners.filter((owner): owner is string => !!owner))
-      if (!excluded.length) return null
+      if (!excluded.length) return failure
+      setReason('npmProject')
       const candidates = await hovers.find(commit, source, { want: 'type', spot, npmCandidates: true }, stop, allowance?.room)
-      if (!candidates.npmMissing?.length || stop.aborted) return null
+      if (stop.aborted) return null
+      if ('limit' in candidates && candidates.limit || (candidates.npmMissing?.length ?? 0) > 8) return { reason: 'npmLimit' as const }
+      if (!candidates.npmMissing?.length) return failure
       const declarations = await npmDeclarations(source, excluded, spot.path, candidates.npmMissing, npmCache, stop,
-        (name) => orca.panels.post('symbols.npmLoading', { id, name }, { panel: panel.id }), allowance?.room)
-      if (!declarations || stop.aborted) return null
+        (name) => orca.panels.post('symbols.npmLoading', { id, name }, { panel: panel.id }), allowance?.room,
+        (cause) => { if (failure.reason === 'npmProject' || cause === 'npmLimit' || cause === 'npmNetwork' && failure.reason !== 'npmLimit') setReason(cause) })
+      if (stop.aborted) return null
+      if (!declarations) return failure
       const answer = await hovers.find(commit, source, { want: 'type', spot, declarations }, stop, allowance?.room)
-      return stop.aborted ? null : answer.state === 'type' && answer.unsure && answer.cause !== 'version' ? { ...answer, cause: 'packages' as const } : answer
-    } catch { return null }
+      if (stop.aborted) return null
+      if ('limit' in answer && answer.limit) setReason('npmLimit')
+      if (answer.state !== 'type') return failure
+      return answer.cause !== 'version' && (answer.unsure || failure.reason === 'npmNetwork' || failure.reason === 'npmLimit')
+        ? { ...answer, unsure: true as const, cause: failure.reason } : answer
+    } catch { return stop.aborted ? null : failure }
     finally { allowance?.release() }
   })
 
@@ -781,11 +795,16 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
       const at = JSON.stringify([where?.ref, where?.github])
       const offer = async (answer: SymbolAnswer, source: Source, left?: number): Promise<SymbolAnswer> => {
         const owners = [where.github?.owner, ...(where.owners ?? [])].filter((x): x is string => typeof x === 'string')
-        if ((!owners.length && !source.gitRoot) || answer.state !== 'type' || !answer.unsure || answer.cause !== 'packages' || quiet || loaded || stop.aborted ||
-            !npmTypesEnabled(await orca.storage.get(NPM_TYPES_KEY).catch(() => null))) return answer
+        if (!(answer.state === 'unknown' || answer.state === 'type' && answer.unsure) || quiet || loaded || stop.aborted ||
+            answer.cause && !['packages', 'remote'].includes(answer.cause)) return answer
+        const setting = await orca.storage.get(NPM_TYPES_KEY).catch(() => null)
+        if (!npmTypesEnabled(setting)) {
+          if ((setting as { on?: boolean } | null)?.on === true) return { ...answer, cause: 'npmConsent' }
+          return answer
+        }
         if (npmOffers.size >= 64) npmOffers.delete(npmOffers.keys().next().value!)
         npmOffers.set(JSON.stringify([panel.id, id]), { source, spot, owners, commit, budget: at, left, at: Date.now() })
-        return { ...answer, npmOffer: true }
+        return { ...answer, ...(!answer.cause ? { cause: 'npmProject' as const } : {}), npmOffer: true }
       }
       const read = async (source: Source): Promise<SymbolAnswer> => {
         const sharedAnswer = await share(source)

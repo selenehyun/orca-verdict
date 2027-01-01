@@ -117,8 +117,8 @@ esac
   writeFileSync(join(repo, 'src/npm.ts'), "import { total } from 'sample'\nimport { total as ours } from '@upstream/sample'\nexport const one = total\nexport const two = ours\nexport const plain = 17\n")
   git('add', 'package.json', 'package-lock.json', 'src/npm.ts')
   git('commit', '-qm', 'type fixture')
-  git('remote', 'add', 'origin', 'https://github.com/me/fork.git')
-  git('remote', 'add', 'upstream', 'git@work-alias:upstream/app.git')
+  git('remote', 'add', 'origin', 'https://reader@github.com/me/fork.git')
+  git('remote', 'add', 'upstream', 'git@work-alias:outer/upstream/app.git')
   const fetchBefore = globalThis.fetch
   globalThis.fetch = (_, options) => fetchBefore(`http://127.0.0.1:${registry.address().port}/sample`, options)
   let consent = { on: true, consent: 1 }
@@ -129,14 +129,14 @@ esac
     assert.equal(await review.npm(), null)
     assert.equal((await hover(3, 'one')).npmOffer, true)
     consent = null
-    assert.equal(await review.npm(), null)
+    assert.deepEqual(await review.npm(), { reason: 'npmConsent' })
     consent = { on: true, consent: 1 }
     git('remote', 'add', 'local', '/tmp/npm-fixture')
     assert.equal((await hover(3, 'one')).npmOffer, true)
-    assert.equal(await review.npm(), null)
+    assert.deepEqual(await review.npm(), { reason: 'npmOwner' })
     git('remote', 'remove', 'local')
     assert.equal((await hover(4, 'two')).npmOffer, true)
-    assert.equal(await review.npm(), null)
+    assert.deepEqual(await review.npm(), { reason: 'npmExcluded' })
     assert.equal(requests, 0)
     assert.equal((await hover(3, 'one')).npmOffer, true)
     assert.equal((await review.npm())?.signature, 'const one: number')

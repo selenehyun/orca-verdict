@@ -370,7 +370,7 @@ function contentsOf(type: NameType) {
   return contents
 }
 /** Replace the Markdown part of the open hover so its Monaco anchor and lifecycle stay in place. */
-function improveType(widget: HoverWidget, initial: HoverContents, id: string, stop: AbortController, keyed: boolean, current: () => boolean, reasonAt: number, nameRect: () => DOMRect | undefined, remember: (answer: NameType) => void) {
+function improveType(widget: HoverWidget, initial: HoverContents, id: string, stop: AbortController, keyed: boolean, current: () => boolean, reasonAt: number, unknown: boolean, nameRect: () => DOMRect | undefined, remember: (answer: NameType) => void) {
   let contents = initial
   const node = widget.getDomNode()
   const partOf = () => widget._currentResult?.hoverParts.find((part) => part.contents === contents)
@@ -433,15 +433,21 @@ function improveType(widget: HoverWidget, initial: HoverContents, id: string, st
       if (started) draw()
       else timer = window.setTimeout(draw, TYPE_WAIT_MS)
     })
+    const explain = (cause: NonNullable<Unknown['cause']>) => {
+      if (stop.signal.aborted || !current() || !partOf()) return
+      const text = unknown ? whyType({ state: 'unknown', cause }) : mayDiffer(cause)
+      update(initial.map((part, index) => index === reasonAt ? { value: text } : part), () => { if (keyed) say(text) })
+    }
     void tab('symbols.npmTypes', { id }, { signal: stop.signal, timeoutMs: 55_000 }).then((answer) => {
-      if (answer?.state === 'type') {
+      if (answer && 'reason' in answer) explain(answer.reason)
+      else if (answer?.state === 'type') {
         if (stop.signal.aborted || !current() || !partOf()) return
         update(contentsOf(answer), () => {
           remember(answer)
           if (keyed) say(answer.signature)
         })
       } else if (started) update(initial)
-    }, () => { if (started) update(initial) }).finally(() => {
+    }, (error: { code?: string } | undefined) => explain(error?.code === 'timeout' ? 'npmLimit' : 'npmProject')).finally(() => {
       clearTimeout(timer)
       listener.dispose()
       observer.disconnect()
@@ -626,9 +632,9 @@ async function hoverFor(model: monaco.editor.ITextModel, at: { lineNumber: numbe
   widget?.getDomNode().style.removeProperty('translate')
   widget?.getDomNode().style.removeProperty('--verdict-npm-hover-height')
   const where = source && type.npmOffer && widget && whereFor(source, spot)
-  if (where && source && widget && type.state === 'type') improveType(widget, contents, id, stop, keyed,
+  if (where && source && widget) improveType(widget, contents, id, stop, keyed,
     () => source === review && editor.getModel() === model && !document.querySelector(SPEAKS),
-    type.docs ? 2 : 1, nameRect, (answer) => {
+    type.state === 'unknown' ? 0 : type.docs ? 2 : 1, type.state === 'unknown', nameRect, (answer) => {
       if (answer.state !== 'type' || answer.unsure) return
       const answers = npmAnswers.get(source.files) ?? new Map<string, NameType>()
       answers.set(typeKey(where.ref, spot), answer)

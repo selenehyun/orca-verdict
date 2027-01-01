@@ -1416,7 +1416,9 @@ export class Finder {
         alone()
       } else {
         const places = ({ defs, info }) => defs.map((d) => `${d.fileName}:${d.textSpan.start}`).sort().join() + ts.displayPartsToString(info?.displayParts)
-        const moves = () => this.otherwise([node.text ?? ''], () => ({ ...look(), forked: this.forked(on) }), this.types ? path : undefined).some((x) => x.forked || places(x) !== places(met))
+        const display = ts.displayPartsToString(met.info?.displayParts)
+        const numeric = this.types && met.apart && /:\s*number$/.test(display)
+        const moves = () => this.otherwise([node.text ?? ''], () => ({ ...look(), forked: this.forked(on) }), this.types ? path : undefined, undefined, undefined, numeric).some((x) => x.forked || places(x) !== places(met))
         // A type also comes out as `any` for a global nothing declares, and nothing is `apart` then. In place of a file there was no
         // room for (`lost`) nothing stands.
         // Some code is `any` for a missing type and for what stands in for it alike (`a + 1`, `for (const v of a)`).
@@ -1449,7 +1451,7 @@ export class Finder {
             // What a library says of its own stays, whatever it is given.
             const own = this.types && !met.defs.some((d) => !this.tree.has(d.fileName.slice(ROOT.length)))
             const now = this.types && tag()
-            const sums = own && /\bany\b/.test(ts.displayPartsToString(met.info?.displayParts))
+            const sums = own && (numeric || /\bany\b/.test(display))
             return this.otherwise([node.text ?? ''], () => ({ ...look(), forked: own && this.forked(on), tag: this.types && tag() }), globals ? path : undefined, only, old, sums, globalNames).some((x) => x.forked || x.tag !== now || places(x) !== places(met))
           } finally { program.getTypeChecker = ordinaryChecker }
         }
@@ -1488,7 +1490,7 @@ export class Finder {
             await new Promise((next) => setImmediate(next)) // The cancel of a hover that ended is heard only here.
             this.check()
             if (due((spec, from) => packageName(spec) === name && missing(spec, from))) this.npmMissing.add(name)
-            if (this.npmMissing.size >= 8) break
+            if (this.npmMissing.size > 8) break
           }
         }
         const global = (!packages || this.npmMissing) && this.types && !this.libFull && this.outdated() && due(() => false, true)
@@ -1597,7 +1599,7 @@ export class Finder {
     const sure = pos === undefined || (await this.project(spot.path)).sure
     const { state, limit = !sure && this.spent, cause, name, info, unsure = !sure } = pos === undefined ? this.nowhere(spot) : await this.settle(spot.path, pos)
     const why = cause ?? (state === 'library' && this.uninstalled(name, ROOT + spot.path) ? 'packages' : undefined)
-    const npm = this.npmMissing?.size ? { npmMissing: [...this.npmMissing].slice(0, 8) } : {}
+    const npm = this.npmMissing?.size ? { npmMissing: [...this.npmMissing].slice(0, 9) } : {}
     if (!info) return { state: state === 'none' ? 'none' : 'unknown', ...(limit ? { limit } : {}), ...(why ? { cause: why } : {}), ...npm }
     // A link as its text: what it names is somewhere else in the code.
     const text = (parts) => ts.displayPartsToString(parts).replace(/\{@link(?:code|plain)?\s+([^\s|}]+)[\s|]*([^}]*)\}/g, (_, to, said) => (/^https?:/.test(to) ? `[${said || to}](${to})` : said || `\`${to}\``))

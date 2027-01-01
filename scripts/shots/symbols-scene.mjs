@@ -32,7 +32,7 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
     await cdp('Page.navigate', { url: `${await ev('location.href')}&named=1` })
     await wait("location.search.includes('named=1') && !!window.__handlers")
   }
-  if (process.argv[6] === 'npm-types') {
+  if (['npm-types', 'npm-reasons'].includes(process.argv[6])) {
     await wait('!!window.__replace && !!document.querySelector(".view-line")')
     const sample = JSON.stringify({ ...review, title: '지역별 세율 적용', files: review.files.map((file) => ({
       ...file, hunks: file.hunks.map((hunk) => ({
@@ -95,6 +95,34 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
     const at = async () => mouse('mouseMoved', ...await namePoint(), 0, 0)
     const away = () => mouse('mouseMoved', 5, 5, 0, 0)
     const hover = `[...document.querySelectorAll('.monaco-hover:not(.hidden)')].find((e) => e.checkVisibility() && e.innerText.replaceAll('\u00a0',' ').includes('const email'))`
+    if (process.argv[6] === 'npm-reasons') {
+      const korean = process.env.LOC === 'ko'
+      const reasons = {
+        npmOwner: ['저장소 소유자를 알 수 없음', 'repository owner unknown'],
+        npmExcluded: ['다운로드에서 제외된 패키지', 'package excluded from downloads'],
+        npmNetwork: ['npm에 연결할 수 없음', 'npm unavailable'],
+        npmNoTypes: ['npm에 쓸 수 있는 타입 없음', 'no usable types on npm'],
+        npmLimit: ['다운로드 한도에 도달함', 'download limit reached'],
+        npmProject: ['필요한 패키지를 확인할 수 없음', 'required packages unclear'],
+        npmConsent: ['npm 다운로드 동의가 필요함', 'npm download consent needed'],
+      }
+      for (const [cause, names] of Object.entries(reasons)) {
+        await ev(`__handlers['symbols.npmTypes'] = async () => ({ reason: '${cause}' }); true`)
+        await at()
+        const text = names[korean ? 0 : 1]
+        await wait(`${hover}?.innerText.includes(${JSON.stringify(text)})`)
+        assert.deepEqual(await ev(`(() => {
+          const box = ${hover}, bounds = box.getBoundingClientRect();
+          const notes = [...box.querySelectorAll('p')].filter((p) => p.textContent.includes(${JSON.stringify(korean ? '실제 타입과 다를 수 있어요' : 'The real type may be different')}));
+          return [notes.length, bounds.left >= -1 && bounds.right <= innerWidth + 1, !box.querySelector('.codicon-loading')];
+        })()`), [1, true, true])
+        await capture(cause)
+        await away()
+        await wait(`!(${hover})`)
+      }
+      console.log('PASS npm type reasons')
+      return
+    }
     const loading = async () => {
       await at()
       await wait(`${hover}?.querySelector('.codicon-loading') && (window.__npmBox = ${hover}, window.__npmTop = ${hover}.getBoundingClientRect().top, true)`)

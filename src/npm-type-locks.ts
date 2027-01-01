@@ -1,3 +1,4 @@
+import type { NpmTypeCause } from './protocol'
 export const TYPE_LOCKS = ['npm-shrinkwrap.json', 'package-lock.json', 'pnpm-lock.yaml', 'yarn.lock', 'bun.lock'] as const
 export type TypeLock = typeof TYPE_LOCKS[number]
 export type LockedType = { name: string; version: string; integrity?: string; metadata?: true }
@@ -144,13 +145,17 @@ export function npmTypeLock(lock: TypeLock, text: string, owners: string | strin
     if (found) found.push(row)
     else byName.set(row.name, [row])
   }
-  return (name: string, specifier: string | undefined, importer: string): LockedType | undefined => {
-    if (excluded(name)) return
+  return (name: string, specifier: string | undefined, importer: string, report?: (reason: NpmTypeCause) => void): LockedType | undefined => {
+    if (excluded(name)) return void report?.('npmExcluded')
     let candidates = byName.get(name) ?? []
     if (lock === 'package-lock.json' || lock === 'npm-shrinkwrap.json') {
       for (let at = importer; ; at = at.includes('/') ? at.slice(0, at.lastIndexOf('/')) : '') {
         const found = candidates.find((row) => row.path === (at ? at + '/' : '') + 'node_modules/' + name)
-        if (found) { candidates = [found]; break }
+        if (found) {
+          if (specifier && VERSION.test(specifier) && specifier !== found.version) return
+          candidates = [found]
+          break
+        }
         if (!at) return
       }
     } else if (lock === 'yarn.lock' && specifier) {

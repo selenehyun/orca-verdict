@@ -1,3 +1,4 @@
+import type { NpmTypeCause } from './protocol'
 import { createHash, randomUUID } from 'node:crypto'
 import { lstat, mkdir, readFile, readdir, rename, rm, utimes, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
@@ -46,7 +47,7 @@ export async function unpackTypes(bytes: Uint8Array, { name, version }: LockedTy
     if (!Number.isSafeInteger(size) || start + size > tar.length) throw new Error('Invalid tar size')
     const relative = normalized.slice(root.length + 1)
     if (kind !== 53 && (relative === 'package.json' || declaration.test(relative))) {
-      if (Object.keys(files).length >= 400 || size > 512 * 1024 || (kept += size) > 6 * MiB) throw new Error('Too many declaration bytes')
+      if (Object.keys(files).length >= 400 || size > 512 * 1024 || (kept += size) > 6 * MiB) throw new TypesLimit('Too many declaration bytes')
       files[relative] = decode.decode(tar.subarray(start, start + size))
     }
     at = start + Math.ceil(size / 512) * 512
@@ -55,6 +56,7 @@ export async function unpackTypes(bytes: Uint8Array, { name, version }: LockedTy
 }
 
 class PackageRefusal extends Error {}
+class TypesLimit extends Error {}
 
 async function download(pkg: LockedType, stop: AbortSignal, get: typeof fetch) {
   const signal = AbortSignal.any([stop, AbortSignal.timeout(5000)])
@@ -69,13 +71,16 @@ async function download(pkg: LockedType, stop: AbortSignal, get: typeof fetch) {
   const archive = await downloadBytes(npmTypeUrl(pkg), 4 * MiB, signal, get)
   if (integrity !== 'sha512-' + createHash('sha512').update(archive).digest('base64')) throw new PackageRefusal('Package integrity differs')
   signal.throwIfAborted()
-  return unpackTypes(archive, pkg).catch((error: Error) => { throw new PackageRefusal(error.message) })
+  return unpackTypes(archive, pkg).catch((error: Error & { code?: string }) => {
+    if (error instanceof TypesLimit || error.code === 'ERR_BUFFER_TOO_LARGE') throw new TypesLimit(error.message)
+    throw new PackageRefusal(error.message)
+  })
 }
 
 export function npmTypesCache(directory = join(homedir(), DATA_DIR, 'npm-types-v1'), get: typeof fetch = fetch) {
   let active = new AbortController()
   let tail: Promise<unknown> = Promise.resolve()
-  const failures = new Map<string, number>()
+  const failures = new Map<string, NpmTypeCause>()
   const enqueue = <T>(work: () => Promise<T>) => {
     const run = tail.then(work)
     tail = run.catch(() => {})
@@ -97,13 +102,14 @@ export function npmTypesCache(directory = join(homedir(), DATA_DIR, 'npm-types-v
         await rm(directory, { recursive: true, force: true })
       }).catch(() => {})
     },
-    get(pkg: LockedType, signal: AbortSignal, started: () => void = () => {}) {
+    get(pkg: LockedType, signal: AbortSignal, started: () => void = () => {}, report: (reason: NpmTypeCause) => void = () => {}) {
       const stop = AbortSignal.any([active.signal, signal])
       const key = createHash('sha256').update(JSON.stringify(pkg)).digest('hex')
       const file = join(directory, key + '.json')
       return enqueue(async () => {
         stop.throwIfAborted()
-        if ((failures.get(key) ?? 0) > Date.now()) return
+        const last = failures.get(key)
+        if (last) return void report(last)
         await mkdir(dirname(directory), { recursive: true, mode: 0o700 })
         await owned(dirname(directory), true)
         await mkdir(directory, { mode: 0o700 }).catch((error) => { if (error.code !== 'EEXIST') throw error })
@@ -141,8 +147,12 @@ export function npmTypesCache(directory = join(homedir(), DATA_DIR, 'npm-types-v
           return files
         } catch (error) {
           if (!stop.aborted) {
+            const reason = error instanceof TypesLimit || error instanceof DownloadRefusal && error.reason === 'large' || (error as Error)?.name === 'TimeoutError' ? 'npmLimit'
+              : error instanceof DownloadRefusal || error instanceof PackageRefusal || error instanceof SyntaxError ? 'npmNoTypes' : 'npmNetwork'
+            report(reason)
+            if (reason === 'npmNetwork' || reason === 'npmLimit') return
             if (failures.size >= 256) failures.delete(failures.keys().next().value!)
-            failures.set(key, error instanceof DownloadRefusal || error instanceof PackageRefusal || error instanceof SyntaxError ? Infinity : Date.now() + 30_000)
+            failures.set(key, reason)
           }
           return undefined
         }
