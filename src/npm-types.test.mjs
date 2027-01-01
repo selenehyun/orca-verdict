@@ -40,10 +40,11 @@ test('repository, workspace, and foreign registry names never become download ca
   const lock = JSON.stringify({ lockfileVersion: 3, packages: {
     'node_modules/@team/tool': row(), 'node_modules/@workspace/tool': row(), 'node_modules/local': row(),
     'node_modules/@foreign/private': row('https://private.invalid/tool.tgz'), 'node_modules/@foreign/other': row(),
-    'node_modules/foreign': row('https://private.invalid/tool.tgz'), 'node_modules/sample': row()
+    'node_modules/foreign': row('https://private.invalid/tool.tgz'), 'node_modules/sample': row(),
+    'node_modules/masked': { ...row('https://private.invalid/pkg.tgz'), name: '@masked/pkg' }, 'node_modules/@masked/other': row()
   } })
   const get = npmTypeLock('package-lock.json', lock, 'team', ['@workspace/one', 'local'])
-  assert.deepEqual(['@team/tool', '@workspace/tool', 'local', '@foreign/private', '@foreign/other', 'foreign'].flatMap((name) => get(name, '^1', '') ?? []), [])
+  assert.deepEqual(['@team/tool', '@workspace/tool', 'local', '@foreign/private', '@foreign/other', 'foreign', '@masked/other'].flatMap((name) => get(name, '^1', '') ?? []), [])
   assert.deepEqual(get('sample', '^1', ''), pkg)
 })
 

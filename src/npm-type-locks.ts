@@ -1,7 +1,7 @@
 export const TYPE_LOCKS = ['npm-shrinkwrap.json', 'package-lock.json', 'pnpm-lock.yaml', 'yarn.lock', 'bun.lock'] as const
 export type TypeLock = typeof TYPE_LOCKS[number]
 export type LockedType = { name: string; version: string; integrity?: string; metadata?: true }
-type Row = LockedType & { url?: string; path?: string; ranges?: string[]; skip?: boolean }
+type Row = LockedType & { url?: string; registryName?: string; path?: string; ranges?: string[]; skip?: boolean }
 const NAME = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/
 const VERSION = /^\d+\.\d+\.\d+(?:-[\w.-]+)?(?:\+[\w.-]+)?$/
 const SRI = /^sha512-[A-Za-z0-9+/]{86}==$/
@@ -33,7 +33,7 @@ function rowsOf(lock: TypeLock, text: string): Row[] {
     }
     return Object.entries<any>(book.packages ?? {}).flatMap(([path, entry]) => {
       const name = path.split('node_modules/').at(-1)
-      return path.includes('node_modules/') && name ? [{ name, path, version: entry.version, url: entry.resolved, integrity: entry.integrity, skip: entry.link === true || !!entry.name && entry.name !== name }] : []
+      return path.includes('node_modules/') && name ? [{ name, path, version: entry.version, url: entry.resolved, registryName: entry.name, integrity: entry.integrity, skip: entry.link === true || !!entry.name && entry.name !== name }] : []
     })
   }
   if (lock === 'bun.lock') {
@@ -86,7 +86,10 @@ export function npmTypeLock(lock: TypeLock, text: string, owner: string | undefi
   try { rows = rowsOf(lock, text) } catch { return }
   const privateNames = new Set(['@' + owner.toLowerCase(), ...workspaceNames.map((n) => scope(n.toLowerCase()))])
   // A custom registry for any entry makes every package in that scope private.
-  for (const row of rows) if (row.url && !publicUrl(row)) privateNames.add(scope(row.name.toLowerCase()))
+  for (const row of rows) if (row.url && !publicUrl(row)) {
+    privateNames.add(scope(row.name.toLowerCase()))
+    if (typeof row.registryName === 'string' && NAME.test(row.registryName)) privateNames.add(scope(row.registryName))
+  }
   const pnpmImporters = lock === 'pnpm-lock.yaml' ? Array.from(text.matchAll(/^importers:[^\S\n]*\n((?:[ \t]+[^\n]*\n?|\n)*)/gm)).at(-1)?.[1] : undefined
   const pnpmResolution = (name: string, importer: string) => {
     const body = pnpmImporters && splitRows(pnpmImporters, /^ {2}(\S.*):[^\S\n]*\n((?: {4,}[^\n]*\n?|\n)*)/gm).find(([, key]) => unquote(key!) === (importer || '.'))?.[2]
