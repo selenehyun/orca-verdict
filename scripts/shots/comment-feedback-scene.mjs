@@ -35,11 +35,12 @@ export async function commentFeedback({ ev, cdp, key, click, sleep, out }) {
       await key('c', 'KeyC')
     } else if (kind === 'line') {
       await ev("document.querySelector('main.diff').scrollTop = 0")
-      const words = await ev(`[...document.querySelectorAll('.editor.modified .view-line span span')].filter(e => /[a-z]{4}/.test(e.textContent)).map(e => [e,e.getBoundingClientRect()]).filter(([e,r]) => r.width > 20 && r.top > 0 && document.elementFromPoint(r.x+r.width/2,r.y+r.height/2) === e).map(([,r]) => [r.x+r.width/2,r.y+r.height/2])`)
-      for (const point of words) {
-        await click(...point, 2)
-        if (await ev("!!document.querySelector('.gh-sel button:not([aria-keyshortcuts])')")) break
-        await cdp('Runtime.evaluate', { expression: 'new Promise(requestAnimationFrame)', awaitPromise: true })
+      const button = "!!document.querySelector('.gh-sel button:not([aria-keyshortcuts])')"
+      // Look the words up again for each try: the page can still be scrolling when it opens.
+      for (let i = 0; i < 20 && !(await ev(button)); i++) {
+        const words = await ev(`[...document.querySelectorAll('.editor.modified .view-line span span')].filter(e => /[a-z]{4}/.test(e.textContent)).map(e => [e,e.getBoundingClientRect()]).filter(([e,r]) => r.width > 20 && r.top > 0 && document.elementFromPoint(r.x+r.width/2,r.y+r.height/2) === e).map(([,r]) => [r.x+r.width/2,r.y+r.height/2])`)
+        if (words.length) await click(...words[i % words.length], 2)
+        for (let n = 0; n < 15 && !(await ev(button)); n++) await sleep(40)
       }
       await wait("!!document.querySelector('.gh-sel button:not([aria-keyshortcuts])')")
       await press('.gh-sel button:not([aria-keyshortcuts])')
@@ -95,8 +96,9 @@ export async function commentFeedback({ ev, cdp, key, click, sleep, out }) {
         }
         window.__refuseComment = window.__refuseAccount
       })()`)
-    } else if (kind !== 'closed') await ev(`document.querySelector('${box}').closest('.gh-compose, .gh-edit, .gh-foot').scrollIntoView({ block: 'center' })`)
-    await ev('window.__refuseComment()')
+    }
+    // In one step: the page's own late scroll can take the box out of view between two.
+    await ev(`${['closed', 'away', 'account'].includes(kind) ? '' : `document.querySelector('${box}').closest('.gh-compose, .gh-edit, .gh-foot').scrollIntoView({ block: 'center' });`} window.__refuseComment()`)
     if (kind === 'account') {
       await wait(`!document.querySelector('${box}') && document.querySelector('.gh-banner.err[role=alert]')?.textContent.includes('other')`)
       continue
