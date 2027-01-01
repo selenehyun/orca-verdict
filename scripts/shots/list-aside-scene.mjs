@@ -162,7 +162,9 @@ export async function scene({ ev, cdp, sleep, key, click, MOD, OUT, logs, mode }
   await at(20, B, '1')
   const on = await middle(fold)
   await mouse('mousePressed', on, { buttons: 1 })
-  assert.deepEqual([await middle(fold), await ev(`${motions}.length > 0 && ${motions}.every((a) => a.playState === 'paused')`)], [on, true], 'held under the pointer')
+  // Until the press comes it goes on by a hair, however slow it is made.
+  for (const [i, x] of (await middle(fold)).entries()) near(x, on[i], 'held under the pointer')
+  assert.equal(await ev(`${motions}.length > 0 && ${motions}.every((a) => a.playState === 'paused')`), true, 'held')
   await mouse('mouseReleased', on)
   assert.notEqual(await ev(`document.querySelector(${JSON.stringify(fold)}).ariaExpanded`), told, 'the click gets there')
   await end()
