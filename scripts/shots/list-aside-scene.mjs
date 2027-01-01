@@ -154,12 +154,29 @@ export async function scene({ ev, cdp, sleep, key, click, MOD, OUT, logs, mode }
   await frames(3)
   await end()
   assert.deepEqual(await ev(over), [0, await ev(folded) ? 0 : wide, false, ''], 'a redraw on the way')
-  // A real press on a button that is on its way: it stays under the pointer, and the click gets there.
+  // The page scrolls to keep the line that is read, and is told of it a frame later. A press or Space in between still holds the motion.
   const fold = '.diff .file:has(.view-line) .file-head button[aria-expanded]'
+  for (const [what, selector, event, release] of [
+    ['a press', fold, "new PointerEvent('pointerdown', { pointerId: 1, buttons: 1, bubbles: true })", "new PointerEvent('pointerup', { pointerId: 1, bubbles: true })"],
+    ['Space', '[data-anchor="header.list"]', "new KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true })"]
+  ]) {
+    const [scrolled, goesOn] = await at(20, `const diff = document.querySelector('.diff'); ${B}; diff.scrollTop += 40; const away = diff.scrollTop`, `await (async () => {
+      await new Promise(requestAnimationFrame)
+      const scrolled = diff.scrollTop !== away, el = document.querySelector(${JSON.stringify(selector)})
+      el.dispatchEvent(${event})
+      for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame)
+      return [scrolled, ${motions}.length > 0]
+    })()`)
+    assert.deepEqual([scrolled, goesOn], [true, true], `${what}: the page's own scroll does not end it`)
+    if (release) await ev(`document.querySelector(${JSON.stringify(selector)}).dispatchEvent(${release}); true`)
+    await end()
+  }
+  // A real press on a button that is on its way: it stays under the pointer, and the click gets there.
   await ev("document.querySelector('.diff').scrollTop = 0; true")
   await settled()
   const told = await ev(`document.querySelector(${JSON.stringify(fold)}).ariaExpanded`)
   await at(20, B, '1')
+  await settled() // the page may still scroll to keep the line: the button would leave the place that is pressed
   const on = await middle(fold)
   await mouse('mousePressed', on, { buttons: 1 })
   // Until the press comes it goes on by a hair, however slow it is made.
@@ -242,6 +259,44 @@ export async function scene({ ev, cdp, sleep, key, click, MOD, OUT, logs, mode }
   await reduce(true)
   assert.deepEqual(await ev(`[${opacity}, document.querySelector('${says}').getAnimations().length, ${motions}.length]`), [1, 0, 0], 'reduced motion on the way: all at its end at once')
   await reduce(false)
+  await settled()
+  // So does a scroll of the person, also where a press holds it still: just before the press, in a card or sideways. Only the page's own is not one.
+  await ev(`(() => {
+    const wide = document.createElement('div'), style = document.createElement('style')
+    wide.id = 'wide'; wide.style.cssText = 'width: 3000px; height: 1px'
+    style.textContent = '.card .card-body { max-height: 10px }'; wide.append(style)
+    document.querySelector('.diff').append(wide); return true
+  })()`)
+  await settled()
+  const wheel = "diff.dispatchEvent(new WheelEvent('wheel', { bubbles: true }))", press = `document.querySelector(${JSON.stringify(fold)}).dispatchEvent(new PointerEvent('pointerdown', { pointerId: 1, buttons: 1, bubbles: true }))`
+  const own = 'diff.scrollTop += step; await frame()', later = 'await frame(); await frame()'
+  for (const [what, act] of [
+    ['the wheel, then a press', `${wheel}; move(diff, 'scrollTop', step); ${press}`],
+    ["the wheel sideways after the page's own scroll, then a press", `${own}; ${wheel}; move(diff, 'scrollLeft', 20); ${press}`],
+    ["the wheel sideways in the editor before the page's own event, then a press", `${own}; ${wheel}; moved = true; ${press}`], // Monaco's: no scroll of its own here
+    ['a press, then a scroll in a card', `${own}; ${later}; ${press}; held = ${motions}.length > 0; const card = document.querySelector('.card .card-body'); move(card, 'scrollTop', card.scrollTop ? -card.scrollTop : 20)`],
+    ['a press, then a scroll sideways', `${own}; ${later}; ${press}; held = ${motions}.length > 0; move(diff, 'scrollLeft', 20)`],
+    ["a press, then a scroll sideways in the same event as the page's own", `${own}; ${press}; held = ${motions}.length > 0; move(diff, 'scrollLeft', 20)`]
+  ]) {
+    const [out, held, moved, ...now] = await at(20, B, `await (async () => {
+      const diff = document.querySelector('.diff'), step = diff.scrollTop > 40 ? -40 : 40, frame = () => new Promise(requestAnimationFrame), out = ${opacity}
+      let held = true, moved = false
+      const move = (el, axis, by) => {
+        const was = el[axis]
+        el[axis] += by
+        const changed = el[axis] !== was
+        el.addEventListener('scroll', () => { moved = changed }, { once: true })
+      }
+      ${act}
+      ${later}
+      return [out, held, moved, ${opacity}, ...${over}]
+    })()`)
+    assert.deepEqual([out, held, moved], [0, true, true], `${what}: on its way until then`)
+    assert.deepEqual(now, [1, 0, await ev(folded) ? 0 : wide, false, ''], `${what}: the list and the note are back at once`)
+    await ev(`document.querySelector(${JSON.stringify(fold)}).dispatchEvent(new PointerEvent('pointerup', { pointerId: 1, bubbles: true })); document.querySelector('.diff').scrollLeft = document.querySelector('.card .card-body').scrollTop = 0; true`)
+    await settled()
+  }
+  await ev("document.querySelector('#wide').remove(); true")
   await settled()
   // An answer opens beside its line while its card is out of sight.
   const height = await ev('innerHeight'), tall = async (px) => {

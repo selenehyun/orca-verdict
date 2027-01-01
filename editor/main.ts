@@ -1481,7 +1481,7 @@ export function toggleList() {
   // At 320px it takes nearly all of the window: there at once.
   // shortcut: at once above 900 lines (15 long files, more short ones), where the first frame would come more than 15 ms later: all of them are painted again.
   // Revisit when the diff has a layer of its own.
-  startAside = tiny() || linesDrawn() > 900 ? undefined : slideAside(slots.list.querySelector<HTMLElement>('.panel')!, [diffEl, walkEl, hub.wideEl], open, () => !!restore, () => (updateBehaviorPositions(), cursor?.moved(true)))
+  startAside = tiny() || linesDrawn() > 900 ? undefined : slideAside(slots.list.querySelector<HTMLElement>('.panel')!, [diffEl, walkEl, hub.wideEl], open, (e) => !!restore || ownScroll(e), () => (updateBehaviorPositions(), cursor?.moved(true)))
   render()
   placeAside?.()
   startAside = placeAside = undefined
@@ -1956,22 +1956,34 @@ function putHeld(was?: number) {
   }
   return !!read
 }
+/** What putBack scrolled, and where to, until that element's `scroll` event comes a frame later: that one is not the person's. */
+const putAt = new WeakMap<EventTarget, { top: number; left: number }>()
+function put(el: HTMLElement, top: number) {
+  const was = el.scrollTop
+  el.scrollTop = top
+  if (el.scrollTop === was) return false
+  putAt.set(el, { top: el.scrollTop, left: el.scrollLeft })
+  return true
+}
+const ownScroll = (e: Event) => {
+  const el = e.target as Element
+  const at = putAt.get(el)
+  return !!at && el.scrollTop === at.top && el.scrollLeft === at.left
+}
+// After what listens on the window (endsEarly) has seen it.
+document.addEventListener('scroll', (e) => void putAt.delete(e.target!), { capture: true, passive: true })
 export function putBack(at: ScrollRestore | undefined = restore) {
   if (!at) return
   const anchor = at.anchor?.()
-  if (anchor) keepReadingScroll(() => {
-    const was = anchor.scroller.scrollTop
-    anchor.scroller.scrollTop = anchor.top
-    if (anchor.scroller.scrollTop !== was) anchor.draw?.()
-  })
+  if (anchor) keepReadingScroll(() => { if (put(anchor.scroller, anchor.top)) anchor.draw?.() })
   else if (!at.placed) {
     const now = at.read && yOf(at.read)
     const top = now === undefined ? at.diff : Math.max(0, diffEl.scrollTop + now - at.read!.y)
     if (now !== undefined) roomBelow(top)
-    keepReadingScroll(() => { diffEl.scrollTop = top })
+    keepReadingScroll(() => { put(diffEl, top) })
   }
   const l = plist()
-  if (l) l.scrollTop = at.list && at.list + inviteRoom()
+  if (l) put(l, at.list && at.list + inviteRoom())
 }
 export function endRestore() {
   if (restore) {
@@ -2056,6 +2068,7 @@ for (const type of ['wheel', 'pointerdown', 'keydown'] as const) addEventListene
   if (e.isTrusted && scroll) pendingMoved = undefined
   cancelAnswerJump() // here, before the key handler below can stop the event
   mapArrival = undefined
+  if (type === 'wheel' && scroll) putAt.delete(diffEl) // Monaco can scroll sideways without moving the diff.
   // An opening's settling goes on without a restore too, and any other input leaves it alone: B while the lines are read still opens at the finding.
   if ((restore && !restore.waiting) || scroll) endRestore()
 }, { capture: true, passive: true })
