@@ -459,6 +459,10 @@ export class Finder {
       const dir = m && this.packages.get(m[1])
       return dir ? `${ROOT}${dir}${m[2] ?? ''}` : f
     }
+    const npmDirs = new Set()
+    for (const key of this.declarations?.keys() ?? []) {
+      for (let at = posix.dirname(key); at !== '/r' && !npmDirs.has(at); at = posix.dirname(at)) npmDirs.add(at)
+    }
     this.fs = {
       useCaseSensitiveFileNames: true,
       getCurrentDirectory: () => '/r',
@@ -471,11 +475,11 @@ export class Finder {
         if (f.startsWith(LIB)) return this.compiler.lib.has(f.slice(LIB.length))
         const at = real(f)
         const p = inTree(at)
-        return p !== undefined && (this.tree.has(p) || (at === f && !!(this.onDisk(f) ?? this.setting(f))))
+        return p !== undefined && (this.tree.has(p) || (at === f && !!(this.onDisk(f) ?? this.setting(f) ?? this.declarations?.get(f))))
       },
       directoryExists: (d) => {
         const at = real(d.replace(/\/$/, ''))
-        if (this.dirs.has(at)) return true
+        if (this.dirs.has(at) || npmDirs.has(at)) return true
         if (/\/node_modules(\/@[^/]+)?$/.test(at) && this.packages.size) return true
         return (this.typing(at) || (!!this.libs && at.includes('/node_modules'))) && at.startsWith(ROOT) && !!statSync(join(this.folder, at.slice(ROOT.length)), { throwIfNoEntry: false })?.isDirectory()
       },
@@ -488,7 +492,7 @@ export class Finder {
           return this.texts.get(p)
         }
         const on = this.onDisk(f) ?? this.setting(f)
-        return on && readFileSync(on, 'utf8')
+        return on ? readFileSync(on, 'utf8') : this.declarations?.get(f)
       },
       readDirectory: () => [],
       getDirectories: (d) => {
@@ -877,7 +881,7 @@ export class Finder {
     const text = (f) => {
       if (!f.startsWith(ROOT) || !(this.typing(f) || f.includes('/node_modules/'))) return f.startsWith(ROOT) ? this.texts.get(f.slice(ROOT.length)) : this.fs.readFile(f)
       const at = this.onDisk(f)
-      if (!at) return
+      if (!at) return this.declarations?.get(f)
       const had = this.libTexts.get(f)
       if (had !== undefined) return had
       if (this.still) return void (this.short = true)
@@ -897,7 +901,7 @@ export class Finder {
       ...this.fs,
       useCaseSensitiveFileNames: () => true,
       jsDocParsingMode: this.jsDoc(),
-      getCompilationSettings: () => (this.libs || this.typings.size ? this.options : { ...this.options, types: [] }),
+      getCompilationSettings: () => (this.libs || this.typings.size || this.declarations ? this.options : { ...this.options, types: [] }),
       getProjectVersion: () => String(this.version),
       getScriptFileNames: () => [...this.roots].map((p) => ROOT + p),
       getScriptVersion: () => '1',
@@ -1505,7 +1509,12 @@ export class Finder {
         // Why, only where it is certain: a declaration there was no room for, and no import on the way that leads to nothing as well;
         // or a package whose own types would change the answer.
         if (this.types && met.lost && this.libFull && !met.nowhere) return best({ cause: 'limit' })
-        const packages = due((spec, from) => this.uninstalled(spec, from)) || (met.m.library && this.uninstalled(met.m.library, ROOT + path)) || (doubt && this.wants(path) && !moves())
+        const missing = (spec, from) => {
+          if (!this.uninstalled(spec, from)) return false
+          this.npmMissing?.add(spec.startsWith('node:') || builtinModules.includes(packageOf(spec)) ? '@types/node' : packageOf(spec))
+          return true
+        }
+        const packages = due(missing) || (met.m.library && missing(met.m.library, ROOT + path)) || (doubt && this.wants(path) && !moves())
         return best(packages ? { cause: 'packages' } : {})
       }
     }
@@ -1597,11 +1606,15 @@ export class Finder {
 
   /** What VSCode's hover says of a name: its signature and its JSDoc as Markdown. `unsure`: something that is not here, or settings that could not be read, may make it another. */
   async type(spot) {
+    this.npmMissing = new Set()
     const pos = await this.at(spot)
     const sure = pos === undefined || (await this.project(spot.path)).sure
     const { state, limit = !sure && this.spent, cause, name, info, unsure = !sure } = pos === undefined ? this.nowhere(spot) : await this.settle(spot.path, pos)
     const why = cause ?? (state === 'library' && this.uninstalled(name, ROOT + spot.path) ? 'packages' : undefined)
-    if (!info) return { state: state === 'none' ? 'none' : 'unknown', ...(limit ? { limit } : {}), ...(why ? { cause: why } : {}) }
+    const npmMissing = new Set(this.npmMissing)
+    for (const global of ['node', 'react']) if (this.options?.types?.includes(global) && this.uninstalled('@types/' + global, ROOT + spot.path)) npmMissing.add('@types/' + global)
+    const npm = npmMissing.size ? { npmMissing: [...npmMissing].slice(0, 8) } : {}
+    if (!info) return { state: state === 'none' ? 'none' : 'unknown', ...(limit ? { limit } : {}), ...(why ? { cause: why } : {}), ...npm }
     // A link as its text: what it names is somewhere else in the code.
     const text = (parts) => ts.displayPartsToString(parts).replace(/\{@link(?:code|plain)?\s+([^\s|}]+)[\s|]*([^}]*)\}/g, (_, to, said) => (/^https?:/.test(to) ? `[${said || to}](${to})` : said || `\`${to}\``))
     // As VSCode writes them (its typescript-language-features, textRendering.ts).
@@ -1613,7 +1626,7 @@ export class Finder {
       return `*@${name}*${said ? ` — ${said}` : ''}`
     }
     // TypeScript 5 names a module by its path, which starts with a folder only this search has.
-    return { state: 'type', signature: ts.displayPartsToString(info.displayParts).replace(`module "${ROOT}`, 'module "'), docs: [text(info.documentation), ...(info.tags ?? []).map(tag)].filter(Boolean).join('\n\n').slice(0, MAX_DOCS), ...(unsure ? { unsure } : {}), ...(limit ? { limit } : {}), ...(why ? { cause: why } : {}) }
+    return { state: 'type', signature: ts.displayPartsToString(info.displayParts).replace(`module "${ROOT}`, 'module "'), docs: [text(info.documentation), ...(info.tags ?? []).map(tag)].filter(Boolean).join('\n\n').slice(0, MAX_DOCS), ...(unsure ? { unsure } : {}), ...(limit ? { limit } : {}), ...(why ? { cause: why } : {}), ...npm }
   }
 
   /** The definitions of a name: by its scope where that is certain, else by what TypeScript makes of it. `loaded`: what the name
@@ -2168,11 +2181,12 @@ if (!isMainThread && workerData?.verdictSymbols) {
     finders.delete(source)
     if (paused?.finder === was) paused = undefined
   }
-  const finderOf = (source, disk, remote, types, larger) => {
+  const finderOf = (source, disk, remote, types, larger, declarations) => {
     let f = finders.get(source)
     // What it read of node_modules is what was there before an install.
     if (f?.ready && f.stamp !== f.installed()) f = letGo(source)
-    if (!f) f = new Finder({ tree: () => ask(source, 'tree', []), read: async (paths) => (await ask(source, 'read', [paths])).map((x) => (x === 0 ? null : x ?? undefined)), grep: (names, within) => ask(source, 'grep', [names, within]), more: (free) => ask(source, 'more', [free]), log: (text) => parentPort.postMessage({ type: 'log', text }) }, { disk, remote, types, larger })
+    if (!f || declarations) f = new Finder({ tree: () => ask(source, 'tree', []), read: async (paths) => (await ask(source, 'read', [paths])).map((x) => (x === 0 ? null : x ?? undefined)), grep: (names, within) => ask(source, 'grep', [names, within]), more: (free) => ask(source, 'more', [free]), log: (text) => parentPort.postMessage({ type: 'log', text }) }, { disk, remote, types, larger })
+    if (declarations) { f.declarations = new Map(Object.entries(declarations)); return f }
     f.others = () => [...finders].forEach(([key, other]) => other !== f && letGo(key))
     finders.delete(source)
     finders.set(source, f)
@@ -2185,16 +2199,17 @@ if (!isMainThread && workerData?.verdictSymbols) {
     if (cancelled.has(id)) throw new Cancelled()
     return type === 'changed' ? { state: 'changed', changes: (PACKAGE_JSON.test(now[0]) ? changedPackages : changedExports)(OWN.ts, was, now) } : { state: 'forms', same: sameForm(() => OWN.ts, path, was, now, spans) }
   }
-  const find = async ({ id, source, disk, remote, larger, want, spot, first, resume, loaded }) => {
+  const find = async ({ id, source, disk, remote, larger, want, spot, first, resume, loaded, declarations }) => {
     running = id
     parentPort.postMessage({ type: 'turn', id })
     const stopped = () => cancelled.has(id)
     if (stopped()) throw new Cancelled()
     if (want !== 'usages') {
-      const f = finderOf(source, disk, remote, want === 'type', larger)
+      const f = finderOf(source, disk, remote, want === 'type', larger, declarations)
       f.stopped = stopped
       f.spent = false
-      return want === 'type' ? f.type(spot) : f.definition(spot, loaded)
+      try { return await (want === 'type' ? f.type(spot) : f.definition(spot, loaded)) }
+      finally { if (declarations) f.dispose() }
     }
     if (resume !== undefined && paused?.id !== resume) return { state: 'gone' }
     const search = resume !== undefined ? paused.search : finderOf(source, disk, remote, false, larger).usages(spot, first)

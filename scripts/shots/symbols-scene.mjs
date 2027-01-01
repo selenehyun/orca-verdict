@@ -32,6 +32,90 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
     await cdp('Page.navigate', { url: `${await ev('location.href')}&named=1` })
     await wait("location.search.includes('named=1') && !!window.__handlers")
   }
+  if (process.argv[6] === 'npm-types') {
+    await wait('!!window.__replace && !!document.querySelector(".view-line")')
+    const sample = JSON.stringify({ ...review, title: '지역별 세율 적용', files: review.files.map((file) => ({
+      ...file, hunks: file.hunks.map((hunk) => ({
+        ...hunk, lines: hunk.lines.map((line) => ({ ...line, text: line.text
+          .replace("import { Mode } from './mode'", "import { z } from 'zod'")
+          .replace('const mode = Mode.live', 'const email = z.string()')
+          .replace('return { mode, total:', 'return { email, total:') }))
+      }))
+    })) })
+    await ev(`window.__replace(${JSON.stringify(sample)}); true`)
+    await cdp('Emulation.setFocusEmulationEnabled', { enabled: true })
+    await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
+    await ev(`window.__asked = []; window.__npmRequests = 0; __handlers['symbols.server'] = async () => ({state: 'ready', installed: true, version: '1.2.3'}); true`)
+    const clickSel = (selector) => ev(`document.querySelector(${JSON.stringify(selector)}).click(); true`)
+    const settings = async () => {
+      await clickSel('[data-anchor="header.settings"]')
+      await wait(`!!document.querySelector('[data-anchor="cursorSet.open"]')`)
+      await clickSel('[data-anchor="cursorSet.open"]')
+      await wait(`document.querySelector('[data-key="npmTypes"]')?.getAttribute('aria-disabled') === 'false'`)
+    }
+    const row = '[data-key="npmTypes"]'
+    await settings()
+    await ev(`document.querySelector('${row}').focus(); true`)
+    await sleep(200)
+    await capture('npm-settings')
+    assert.equal(await ev(`document.querySelector('${row}').getAttribute('aria-checked')`), 'false')
+    await clickSel(row)
+    await wait("document.activeElement?.dataset.key === 'npmTypes.cancel'")
+    await capture('npm-consent')
+    await clickSel('[role="alertdialog"] .btn.primary')
+    await wait(`document.querySelector('${row}')?.getAttribute('aria-checked') === 'true'`)
+    await key('Escape', 'Escape')
+    await wait("!document.querySelector('.cur-set')")
+    await ev(`
+      __handlers['symbols.find'] = async () => ({
+        state: 'type', signature: 'const email: any', docs: '', unsure: true,
+        npmOffer: (await orca.storage.get('npmTypes'))?.on === true
+      });
+      __handlers['symbols.npmTypes'] = ({ id }) => {
+        window.__npmRequests++;
+        for (const listener of __pon['symbols.npmLoading'] ?? []) listener({ id, name: 'zod' });
+        return new Promise((done) => { window.__npmFinish = () => done({ state: 'type', signature: 'const email: ZodString', docs: '' }) });
+      }; true`)
+    const point = await wait(`(() => {
+      for (const line of document.querySelectorAll('.view-line')) {
+        if (!line.checkVisibility() || !line.innerText.replaceAll('\u00a0', ' ').includes('const email = z.string()')) continue
+        for (const part of line.querySelectorAll('span span')) if (part.textContent === 'email') {
+          const b = part.getBoundingClientRect();
+          return [b.x + b.width / 2, b.y + b.height / 2]
+        }
+      }
+    })()`)
+    const at = () => mouse('mouseMoved', ...point, 0, 0)
+    const away = () => mouse('mouseMoved', 5, 5, 0, 0)
+    const hover = `[...document.querySelectorAll('.monaco-hover:not(.hidden)')].find((e) => e.checkVisibility() && e.innerText.replaceAll('\u00a0',' ').includes('const email'))`
+    await at()
+    await wait(`${hover}?.innerText.includes('const')`)
+    await wait(`${hover}?.querySelector('.codicon-loading') && (window.__npmBox = ${hover}, true)`)
+    assert.equal(await ev(`getComputedStyle(${hover}.querySelector('.codicon-loading')).animationName`), 'none')
+    await capture('npm-loading')
+    await ev('__npmFinish(); true')
+    await wait(`${hover}?.innerText.includes('ZodString')`)
+    assert.equal(await ev(`${hover} === __npmBox && !${hover}.querySelector('.codicon-loading')`), true)
+    await capture('npm-ready')
+    await away()
+    await wait(`!(${hover})`)
+    await at()
+    await wait('__npmRequests === 2')
+    await away()
+    await wait(`!(${hover})`)
+    await ev('__npmFinish(); true')
+    await sleep(250)
+    assert.equal(await ev(`!!(${hover})`), false)
+    await settings()
+    await clickSel(row)
+    await wait(`document.querySelector('${row}')?.getAttribute('aria-checked') === 'false'`)
+    await key('Escape', 'Escape')
+    await at()
+    await wait(`${hover}?.innerText.includes('any')`)
+    await sleep(550)
+    assert.equal(await ev('__npmRequests'), 2)
+    return console.log('PASS npm types beta')
+  }
   if (['server-beta', 'server-copy'].includes(process.argv[6])) {
     await ev(`window.__asked = []; window.__serverState = { state: 'off' }; window.__actions = []; window.__handlers['symbols.server'] = async ({action, agreement}) => {
       if (action !== 'status' && action !== 'open') __actions.push(action)

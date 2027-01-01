@@ -1,3 +1,6 @@
+import { npmDeclarations } from './npm-type-project'
+import { npmTypesCache } from './npm-types'
+import { NPM_TYPES_KEY, npmTypesEnabled } from './npm-types-setting'
 // Go to definition, usages and the type in a hover: starts the TypeScript service (src/symbols-thread.mjs, in a process of its own) on the first search,
 // answers its reads from the reviewed commit through git or GitHub, and lets it go when nobody searches. Results come from what the code
 // means; `git grep` only says which files to look at.
@@ -570,6 +573,36 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
   const searches = engine(orca, sources, life, larger)
   // Not in the searches' process: F12 never waits for a hover, and what it loaded stays.
   const hovers = engine(orca, sources, life, larger, true)
+  const npmCache = npmTypesCache()
+  const npmOffers = new Map<string, { source: Source; spot: SymbolSpot; owner: string; missing: string[]; commit: string; at: number }>()
+  let npmStop = new AbortController()
+  const npmOff = () => {
+    npmStop.abort()
+    npmStop = new AbortController()
+    npmOffers.clear()
+    void npmCache.off()
+  }
+  const npmSetting = orca.storage.onDidChange(({ key }) => {
+    if (key === NPM_TYPES_KEY) void orca.storage.get(NPM_TYPES_KEY).then((value) => { if (!npmTypesEnabled(value)) npmOff() }, () => npmOff())
+  })
+  life.addEventListener('abort', () => { npmSetting.dispose(); npmStop.abort() }, { once: true })
+  orca.panels.handle('symbols.npmTypes', async ({ id }, { panel, signal }) => {
+    const key = JSON.stringify([panel.id, id])
+    const offer = npmOffers.get(key)
+    npmOffers.delete(key)
+    if (!offer || Date.now() - offer.at > 10_000) return null
+    const stop = AbortSignal.any([signal, npmStop.signal, life])
+    if (!npmTypesEnabled(await orca.storage.get(NPM_TYPES_KEY).catch(() => null)) || stop.aborted) return null
+    const { source, spot, owner, missing, commit } = offer
+    try {
+      const declarations = await npmDeclarations(source, owner, spot.path, missing, npmCache, stop,
+        (name) => orca.panels.post('symbols.npmLoading', { id, name }, { panel: panel.id }))
+      if (!declarations || stop.aborted) return null
+      const answer = await hovers.find(commit, source, { want: 'type', spot, declarations }, stop, source.scope ? { left: HOVER_REMOTE_FILES } : undefined)
+      return stop.aborted ? null : answer
+    } catch { return null }
+  })
+
   /** How many files hovers read from GitHub for each commit. */
   const hovered = new Map<string, number>()
   const mergeBases = new Map<string, string>()
@@ -719,6 +752,14 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
       const at = JSON.stringify([where?.ref, where?.github])
       const left = HOVER_REMOTE_TOTAL - (hovered.get(at) ?? 0)
       const most = Math.min(HOVER_REMOTE_FILES, left)
+      const offer = async (answer: SymbolAnswer, source: Source): Promise<SymbolAnswer> => {
+        const owner = where.github?.owner
+        if (!owner || !answer.npmMissing?.length || quiet || loaded || stop.aborted ||
+            !npmTypesEnabled(await orca.storage.get(NPM_TYPES_KEY).catch(() => null))) return answer
+        if (npmOffers.size >= 64) npmOffers.delete(npmOffers.keys().next().value!)
+        npmOffers.set(JSON.stringify([panel.id, id]), { source, spot, owner, missing: answer.npmMissing, commit, at: Date.now() })
+        return { ...answer, npmOffer: true }
+      }
       const read = async (source: Source): Promise<SymbolAnswer> => {
         const sharedAnswer = await share(source)
         // The shared server does not say whether an `any` is all there is to know.
@@ -726,9 +767,10 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
         await hovers.ready(source)
         const room = source.scope ? { left: most } : undefined
         const own = hovers.find(commit, source, { want, spot }, stop, room).finally(() => { if (room) hovered.set(at, (hovered.get(at) ?? 0) + most - room.left) })
-        if (!sharedAnswer) return answered('existing', await own)
+        if (!sharedAnswer) return offer(answered('existing', await own), source)
         const told = await own.catch(() => undefined)
-        return told?.state === 'type' && told.unsure ? { ...sharedAnswer, unsure: true, ...(told.cause ? { cause: told.cause } : {}) } : sharedAnswer
+        const best = told?.state === 'type' && told.unsure ? { ...sharedAnswer, unsure: true as const, ...(told.cause ? { cause: told.cause } : {}), npmMissing: told.npmMissing } : sharedAnswer
+        return offer(best, source)
       }
       const source = await kept(panel.id, where, { follow: explicit ? follow : undefined, noLazy: !!quiet })
       return afterFetch(read(source), pending, waiting, read)

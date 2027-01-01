@@ -285,13 +285,17 @@ async function definitionFor(model: monaco.editor.ITextModel, at: { lineNumber: 
 // What this uses of Monaco 0.55.1's hover (contrib/hover/browser), which its public API doesn't cover.
 type HoverAnchor = { range: ReturnType<typeof rangeAt> }
 type LoadingMessage = (anchor: HoverAnchor) => (HoverAnchor & { contents: { value: string; supportThemeIcons?: boolean }[] }) | undefined
+type HoverContents = { value: string; supportThemeIcons?: boolean; supportHtml?: boolean }[]
+type HoverPart = { contents?: HoverContents }
+type HoverResult = { hoverParts: HoverPart[]; isComplete: boolean; options: unknown; original?: HoverResult }
+type HoverWidget = { getDomNode(): HTMLElement; _currentResult?: HoverResult; _setCurrentResult?(result: HoverResult): void; _participants?: { createLoadingMessage?: LoadingMessage }[]; _hoverOperation?: { options?: { source: number }; _loadingMessageScheduler?: { schedule?(options: unknown, delay: number): void } } }
 type HoverController = {
   isHoverVisible?: boolean
   shouldKeepOpenOnEditorMouseMoveOrLeave: boolean
   hideContentHover(): void
   showContentHover(range: monaco.Range, mode: 1, source: 0, focus: boolean): void
   scrollUp(): void; scrollDown(): void; pageUp(): void; pageDown(): void; goToTop(): void; goToBottom(): void
-  _getOrCreateContentWidget?(): { getDomNode(): HTMLElement; _participants?: { createLoadingMessage?: LoadingMessage }[]; _hoverOperation?: { options?: { source: number }; _loadingMessageScheduler?: { schedule?(options: unknown, delay: number): void } } }
+  _getOrCreateContentWidget?(): HoverWidget
 }
 type Unknown = Extract<SymbolAnswer, { state: 'unknown' }>
 type NameType = Extract<SymbolAnswer, { state: 'type' }> | (Unknown & { cause: string })
@@ -315,7 +319,7 @@ function hoverOf(editor: monaco.editor.ICodeEditor) {
   return (hovered = own)
 }
 /** Its type, or why none can be told; nothing where that is not certain either, and while the agent cursor speaks or a button is held. */
-async function typeOf(spot: Spot, signal: AbortSignal): Promise<NameType | undefined> {
+async function typeOf(spot: Spot, signal: AbortSignal, id: string): Promise<NameType | undefined> {
   const source = review
   const quiet = () => pointer.down || !!document.querySelector(SPEAKS)
   const where = source && LANGUAGE.test(spot.path) && !quiet() ? whereFor(source, spot) : undefined
@@ -324,7 +328,7 @@ async function typeOf(spot: Spot, signal: AbortSignal): Promise<NameType | undef
   types.set(source.files, known)
   const key = JSON.stringify([where.ref, spot.path, spot.line, spot.col])
   // Without a clone the files are part of what the worker keeps its reads under.
-  const answer = known.get(key) ?? await tab('symbols.find', { id: newId(), want: 'type', where: where.github ? where : { ...where, files: [] }, spot: { ...spot, path: gitPath(source, spot) } }, { signal, timeoutMs: 75_000 }).catch((e: unknown) => {
+  const answer = known.get(key) ?? await tab('symbols.find', { id, want: 'type', where: where.github ? where : { ...where, files: [] }, spot: { ...spot, path: gitPath(source, spot) } }, { signal, timeoutMs: 75_000 }).catch((e: unknown) => {
     if ((e as { code?: unknown } | null)?.code === 'timeout') return { state: 'unknown', limit: true, cause: 'limit' } as const
     // A refused tab says why itself.
     const error = textOf(why(e))
@@ -332,7 +336,7 @@ async function typeOf(spot: Spot, signal: AbortSignal): Promise<NameType | undef
     return undefined
   })
   // What is not known, or not surely, may be the next time: a limit leaves more room, a package is installed, the commit fetched.
-  if (!signal.aborted && ((answer?.state === 'type' && !answer.unsure) || answer?.state === 'none')) known.set(key, answer)
+  if (!signal.aborted && ((answer?.state === 'type' && !answer.unsure && !answer.npmOffer) || answer?.state === 'none')) known.set(key, answer)
   return (answer?.state === 'type' || (answer?.state === 'unknown' && answer.cause)) && !signal.aborted && !quiet() ? (answer as NameType) : undefined
 }
 /** Both are text of the reviewed code: Monaco shows no HTML of it, and a picture would be a request to anywhere. A space parts `!`
@@ -350,6 +354,58 @@ function contentsOf(type: NameType) {
     contents.push({ value: `<span style="color:var(--vscode-verdict-symbol-note);">${escaped}</span>`, supportHtml: true }) /* style-ok: Monaco markdown permits these color variables on a span. */
   }
   return contents
+}
+/** Replace the Markdown part of the open hover so its Monaco anchor and lifecycle stay in place. */
+function improveType(widget: HoverWidget, initial: HoverContents, id: string, stop: AbortController, keyed: boolean, current: () => boolean) {
+  let contents = initial
+  const partOf = () => widget._currentResult?.hoverParts.find((part) => part.contents === contents)
+  const update = (next: HoverContents) => {
+    const part = partOf()
+    const result = widget._currentResult
+    if (!part || !result || stop.signal.aborted || !current()) return
+    contents = next
+    const parts = result.hoverParts.map((old) => old === part
+      ? Object.assign(Object.create(Object.getPrototypeOf(old)), old, { contents })
+      : old)
+    const Result = (result.original ?? result).constructor as new (parts: HoverPart[], complete: boolean, options: unknown) => HoverResult
+    widget._setCurrentResult?.(new Result(parts, result.isComplete, result.options))
+  }
+  const until = performance.now() + 750
+  const begin = () => {
+    if (stop.signal.aborted || !current()) return
+    if (!partOf()) {
+      if (performance.now() < until) requestAnimationFrame(begin)
+      return
+    }
+    const observer = new MutationObserver(() => { if (!partOf() || !current()) stop.abort() })
+    observer.observe(widget.getDomNode(), { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style'] })
+    let timer = 0
+    let started = false
+    const listener = orca.plugin.on('symbols.npmLoading', (event) => {
+      if (event.id !== id || !/^(?:@[a-z0-9._-]+\/)?[a-z0-9._-]+$/.test(event.name)) return
+      const draw = () => {
+        const label = t('symbols.npm.loading', { name: event.name })
+        update([...initial.slice(0, 1), { value: '$(loading) ' + label, supportThemeIcons: true }])
+        if (keyed) say(label)
+        started = true
+      }
+      clearTimeout(timer)
+      if (started) draw()
+      else timer = window.setTimeout(draw, TYPE_WAIT_MS)
+    })
+    void tab('symbols.npmTypes', { id }, { signal: stop.signal, timeoutMs: 55_000 }).then((answer) => {
+      if (answer?.state === 'type') {
+        update(contentsOf(answer))
+        if (keyed && !stop.signal.aborted && current()) say(answer.signature)
+      } else if (started) update(initial)
+    }, () => { if (started) update(initial) }).finally(() => {
+      clearTimeout(timer)
+      listener.dispose()
+      observer.disconnect()
+    })
+  }
+  // Monaco consumes the provider's result after this task. Wait until its Markdown is on screen.
+  requestAnimationFrame(begin)
 }
 function packageNote(answer?: { packagesDiffer?: SymbolAnswer['packagesDiffer'] }) {
   const warning = answer?.packagesDiffer
@@ -506,11 +562,12 @@ async function hoverFor(model: monaco.editor.ITextModel, at: { lineNumber: numbe
     }
   }
   if (operation?.options) scheduler?.schedule?.(operation.options, TYPE_WAIT_MS)
-  const [type] = await Promise.all([typeOf(spot, stop.signal), virtual && new Promise((go) => setTimeout(go, HOVER_MS / 2))])
+  const id = newId()
+  const [type] = await Promise.all([typeOf(spot, stop.signal, id), virtual && new Promise((go) => setTimeout(go, HOVER_MS / 2))])
   pending = false
   const hold = shownAt === undefined ? 0 : TYPE_HINT_MS - (performance.now() - shownAt)
   if (hold > 0 && !stop.signal.aborted) await new Promise((go) => setTimeout(go, hold))
-  if (activeType === stop) activeType = undefined
+  if (activeType === stop && !type?.npmOffer) activeType = undefined
   if (stop.signal.aborted || pointer.down || document.querySelector(SPEAKS)) {
     if (virtual) releaseRemoved(virtual)
     return
@@ -522,7 +579,11 @@ async function hoverFor(model: monaco.editor.ITextModel, at: { lineNumber: numbe
   const box = widget?.getDomNode()
   if (type.state === 'type' && source && box && !editor.getDomNode()?.closest('.peekview-widget'))
     watchDefinitionGuide(spot, source, box, nameRect)
-  return { range, contents: contentsOf(type) }
+  const contents = contentsOf(type)
+  if (type.npmOffer && widget) improveType(widget, contents, id, stop, keyed,
+    () => source === review && editor.getModel() === model && !pointer.down && !document.querySelector(SPEAKS))
+  return { range, contents }
+
 }
 /** Monaco does not hear the pointer on a removed line in unified view. Anchor its box at the next model line and move it to the name. */
 type RemovedHover = { spot: Spot; range: Range; editor: monaco.editor.ICodeEditor; line: number; stop: AbortController; timer: number; leaving?: number; ready?: boolean; cleanup: () => void; releaseBox?: () => void }

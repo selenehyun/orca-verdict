@@ -90,6 +90,7 @@ declare module 'node:path' {
   export function basename(p: string): string
   export function isAbsolute(p: string): boolean
   export const sep: string
+  export const posix: { join: typeof join; dirname: typeof dirname; relative: typeof relative }
 }
 declare module 'node:http' {
   type Gone = (request: { url: string; headers: Record<string, string | undefined> }, socket: import('node:net').Socket, head: Uint8Array) => void
