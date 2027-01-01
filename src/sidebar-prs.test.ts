@@ -706,7 +706,7 @@ test('refresh restores 1,000 rows with wider cursor pages and falls back if reje
   const requests: number[] = []
   const filters = { show: [], narrow: [] }
   let checks = 0
-  let mode: 'steady' | 'shifted' | 'rejected' | 'timed-out' | 'repeated' = 'steady'
+  let mode: 'steady' | 'shifted' | 'rejected' | 'timed-out' | 'cut' | 'limited' | 'repeated' = 'steady'
   const worker = await mountWorker({ default: orca => {
     sidebarRequests(orca, async () => {}, {
       localAccount: async () => 'dev',
@@ -723,6 +723,9 @@ test('refresh restores 1,000 rows with wider cursor pages and falls back if reje
         requests.push(first)
         if (mode === 'rejected' && first > 20) return answer({ errors: [{ message: 'Query too complex' }] })
         if (mode === 'timed-out' && first > 20) return { code: 1, stdout: 'HTTP/2.0 502 Bad Gateway\n\n', stderr: '' }
+        if (mode === 'cut' && first > 20) return { code: 1, stdout: 'HTTP/2.0 200 OK\n\n', stderr: '' }
+        if (mode === 'limited' && first > 50) return answer({ data: { viewer, r0: { pullRequests: { totalCount: 1000, nodes: [null], pageInfo: { hasNextPage: true, endCursor: '40' } } } },
+          errors: [{ type: 'RESOURCE_LIMITS_EXCEEDED', path: ['r0', 'pullRequests', 'nodes', 0, 'number'], message: 'Resource limits for this query exceeded.' }] })
         // Insertion at the head after the first response shifts the positional cursor by one.
         const shifted = mode === 'shifted' && after > 0
         const total = shifted ? 1001 : 1000
@@ -755,7 +758,7 @@ test('refresh restores 1,000 rows with wider cursor pages and falls back if reje
     }
 
     const expected = Array.from({ length: 1000 }, (_, i) => i + 1)
-    for (const [scenario, count] of [['steady', 11], ['shifted', 11], ['rejected', 51], ['timed-out', 51], ['repeated', 51]] as const) {
+    for (const [scenario, count] of [['steady', 11], ['shifted', 11], ['rejected', 53], ['timed-out', 53], ['cut', 53], ['limited', 22], ['repeated', 53]] as const) {
       mode = scenario
       requests.length = 0
       checks = 0

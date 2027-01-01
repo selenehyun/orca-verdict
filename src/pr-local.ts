@@ -1176,13 +1176,13 @@ export function sidebarRequests(
         const size = Math.min(restore, Math.max(PAGE, target - loaded.rows.length))
         const [answer] = await fetchBatch(ghFor(...group.projects.map(({ path }) => path)), account, search, sort, [{ group, after }], size)
           .catch((error: Error) => {
-            if (size > PAGE && ['gh.err.graphql', 'gh.err.invalid', 'gh.err.network'].includes(codeOf(error.message) ?? '')) return []
-            throw error
+            if (size <= PAGE || ['gh.err.auth', 'gh.err.noGh', 'gh.err.rateLimited', 'prs.account'].includes(codeOf(error.message) ?? '')) throw error
+            return []
           })
         guard()
         if (!answer || answer.error) {
           if (size <= PAGE) throw new Error(answer?.error ?? coded('prs.unreadable'))
-          restore = PAGE
+          restore = Math.max(PAGE, size >> 1)
           continue
         }
         const next = unmerged(answer)
@@ -1193,7 +1193,7 @@ export function sidebarRequests(
         if (size > PAGE && (!fits || (candidate.next && (candidate.next === after || cursors.has(candidate.next))))) {
           // The smaller page may fit the bridge or let GitHub advance this cursor.
           page.projects[i] = loaded
-          restore = PAGE
+          restore = Math.max(PAGE, size >> 1)
           continue
         }
         if (!fits) {
