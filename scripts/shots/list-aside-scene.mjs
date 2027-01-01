@@ -264,15 +264,15 @@ export async function scene({ ev, cdp, sleep, key, click, MOD, OUT, logs, mode }
   await ev(`(() => { const wide = document.createElement('div'); wide.id = 'wide'; wide.style.cssText = 'width: 3000px; height: 1px'; document.querySelector('.diff').append(wide); document.querySelector('.card .card-body').style.maxHeight = '40px'; return true })()`)
   await settled()
   const wheel = "diff.dispatchEvent(new WheelEvent('wheel', { bubbles: true }))", press = `document.querySelector(${JSON.stringify(fold)}).dispatchEvent(new PointerEvent('pointerdown', { pointerId: 1, buttons: 1, bubbles: true }))`
-  const own = 'diff.scrollTop += 40; await frame()', later = 'await frame(); await frame()'
+  const own = 'diff.scrollTop += step; await frame()', later = 'await frame(); await frame()'
   for (const [what, act] of [
-    ['the wheel, then a press', `${wheel}; diff.scrollTop += 40; ${press}`],
+    ['the wheel, then a press', `${wheel}; diff.scrollTop += step; ${press}`],
     ["the wheel sideways after the page's own scroll, then a press", `${own}; ${wheel}; diff.scrollLeft += 20; ${press}`],
     ['a press, then a scroll in a card', `${own}; ${later}; ${press}; held = ${motions}.length > 0; document.querySelector('.card .card-body').scrollTop += 20`],
     ['a press, then a scroll sideways', `${own}; ${later}; ${press}; held = ${motions}.length > 0; diff.scrollLeft += 20`]
   ]) {
     const [out, held, moved, ...now] = await at(20, B, `await (async () => {
-      const diff = document.querySelector('.diff'), frame = () => new Promise(requestAnimationFrame), out = ${opacity}
+      const diff = document.querySelector('.diff'), step = diff.scrollTop > 40 ? -40 : 40, frame = () => new Promise(requestAnimationFrame), out = ${opacity}
       let held = true, moved = false
       addEventListener('scroll', () => { moved = true }, { capture: true, once: true })
       ${act}
