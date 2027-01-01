@@ -335,6 +335,12 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
           assert.ok(Math.max(...chips) + 16 <= 89, JSON.stringify({ language, chips }))
           console.log('Swipe label widths:', language, ...chips)
         }
+        // Between two stops of the slider: 88.25 px is under what Modificado needs, so a limit of 88 px fails here.
+        if (named && language === 'es' && value === 86) assert.equal(await ev(`(() => {
+          const frame = ${found};
+          frame.style.setProperty('--split', 1 - 88.25 / frame.getBoundingClientRect().width);
+          return getComputedStyle(frame.querySelectorAll('.swipe-label')[1]).opacity;
+        })()`), '0', 'no room for the name at 88.25 px')
         await shot(`grip-${name}-${process.env.LOC ?? 'ko'}-${value}`)
       }
     }
