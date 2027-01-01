@@ -11861,6 +11861,65 @@ if (process.argv[5] === 'gh') {
     await ev(`document.querySelector('[data-anchor="ghrow.seed-thread"]').click()`)
     await wait(`document.querySelector('${reply}')?.getBoundingClientRect().height > 0`)
     await sleep(1500)
+    // Right after Unified changes to Split (28 files): the other files wait for it, and a text in one of them is reached and counted all the same.
+    if (process.argv[7] === 'layout') {
+      const away = 'src/widget-24.tsx', far = `.file[aria-label="${away}"]`, compose = '.gh-compose textarea'
+      await cdp('Emulation.setFocusEmulationEnabled', { enabled: true })
+      await ev(`document.querySelector('[data-anchor="file-fold-all"][aria-expanded="false"]')?.click()`)
+      const stroke = async (key, windowsVirtualKeyCode) => { for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode, ...(key.length === 1 && type === 'keyDown' ? { text: key } : {}) }); await sleep(100) }
+      const comment = async (path, lines) => {
+        await ev(`document.querySelector('[data-anchor="tab.files"]').click()`)
+        await wait(`!!document.querySelector('.frow[data-anchor="file.${path}"]')`)
+        await ev(`document.querySelector('.frow[data-anchor="file.${path}"] .fname').click()`)
+        await sleep(1800)
+        await ev(`document.querySelector('.file[aria-label="${path}"] .editor.modified :is(textarea.inputarea, .native-edit-context)').focus({ preventScroll: true })`)
+        for (let i = 0; i < lines; i++) await stroke('ArrowDown', 40)
+        await stroke('c', 67)
+        await wait(`document.activeElement.matches('${compose}') && document.activeElement.closest('.file').ariaLabel === '${path}'`)
+      }
+      const split = "document.activeElement.blur(); document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 's', code: 'KeyS', bubbles: true })); await new Promise((done) => requestAnimationFrame(() => setTimeout(done)))"
+      const waiting = "[...document.querySelectorAll('.diff .monaco-diff-editor:not(.side-by-side)')].length"
+      const all = (side) => wait(`document.querySelectorAll('.diff .monaco-diff-editor').length === 28 && ${side ? waiting : "document.querySelectorAll('.diff .side-by-side').length"} === 0`)
+      await all(false)
+
+      // A new comment whose box is not there: another one took its place.
+      await comment(away, 3)
+      await type('Not sent')
+      await comment('src/widget-00.tsx', 3)
+      assert.equal(await line(), '보내지 않은 글 1개')
+      await press('[data-anchor="btn.ghSubmit"]')
+      await wait(`!!document.querySelector('[data-anchor="submit.unsent"]')`)
+      const [there, still] = await ev(`(async () => {
+        document.querySelector('.gh-submit').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+        ${split}
+        document.querySelector('[data-anchor="btn.ghSubmit"]').click()
+        document.querySelector('[data-anchor="submit.unsent"]').click()
+        return [document.querySelector('${far} ${compose}')?.value, ${waiting}]
+      })()`)
+      console.log('UNSENT LAYOUT new comment', there, still)
+      assert.ok(still > 5, `others wait: ${still}`)
+      assert.equal(there, 'Not sent', 'its box is there at once, not at the end of the others')
+      assert.equal(await line(), '', 'and no line says it has none')
+      await wait(`(() => { const e = document.activeElement, b = e.getBoundingClientRect(); return e.matches('${compose}') && e.value === 'Not sent' && b.top >= 0 && b.bottom <= innerHeight })()`)
+      await all(true)
+
+      // Its file is folded while the others wait: the line comes with that press.
+      await ev(`document.activeElement.blur(); document.querySelector('.frow[data-anchor="file.src/widget-00.tsx"] .fname').click()`)
+      await sleep(1800)
+      // That box is out of sight: keys work again after a press on the page.
+      await click(...await ev("(() => { const r = document.querySelector('header.top').getBoundingClientRect(); return [r.left + r.width / 2, r.top + 3] })()"))
+      const [said, rest, changed] = await ev(`(async () => {
+        ${split}
+        document.querySelector('${far} .file-head .name').click()
+        await new Promise((done) => requestAnimationFrame(() => setTimeout(done)))
+        return [document.querySelector('#gh-away .fold-toggle')?.textContent ?? '', document.querySelectorAll('.diff .side-by-side').length, ${waiting}]
+      })()`)
+      console.log('UNSENT LAYOUT folded', said, rest, changed)
+      assert.ok(changed > 0 && rest > 5, `others wait: ${rest}`)
+      assert.equal(said, '보내지 않은 글 1개')
+      console.log('PASS unsent-line layout')
+      process.exit(logs.some((l) => l.startsWith('EXC')) ? 1 : 0)
+    }
     await press(reply)
     await type('Half a thought')
     // Coming back to the tab (PERSIST=1): the files off screen get their boxes after the first draw, and count as drawn until then.

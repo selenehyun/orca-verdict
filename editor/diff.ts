@@ -149,7 +149,7 @@ export type Section = {
   preview?: ReturnType<typeof mountPreview>
 }
 export const sections = new Map<string, Section>()
-/** Open files without their editor yet: a return draws the ones on screen first (drawSeen), the others once those show (drawRest). */
+/** Open files without their editor yet, or still Unified where Split is chosen or the other way: the ones on screen are drawn first (drawSeen), the others once those show (drawRest). */
 export const undrawn = new Set<string>()
 
 /** As Monaco works it out: below 8 it is a factor of the font size, and without one the factor of the platform. */
@@ -450,9 +450,13 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string, fi
           undrawn.add(file.path)
           s.tall = first[r.files.indexOf(file)]
           s.track.style.height = `${s.tall ?? s.sides.newNos.length * lineHeight()}px`
+        } else if (s.editor) {
+          const inUse = currentLine?.file === file.path || [document.activeElement, getSelection()?.anchorNode].some((x) => x && s.section.contains(x))
+          if (!returning && !inUse && (s.split || !!s.narrow) !== (room && prefersSplit(file.path))) undrawn.add(file.path)
+          else undrawn.delete(file.path)
         }
         if (!undrawn.has(file.path)) drawFile(s, file, r, fixed, news, returning, room, markDraws)
-      }
+      } else undrawn.delete(file.path) // folded, or shown as a preview
     }
   })
   drawTogether(() => {
@@ -589,17 +593,20 @@ function redrawOne(path: string) {
   refreshBehaviorWidgets()
 }
 /** Draws the undrawn file that starts nearest to the top of the screen, of those `among` takes. */
-function drawNext(among: (box: DOMRect, screen: DOMRect) => boolean): boolean {
-  if (!review || diffEl.hidden) return false
+function drawNext(among: (box: DOMRect, screen: DOMRect, s: Section) => boolean): boolean {
+  if (!review || !diffEl.offsetWidth) return false // nor while Orca hides the tab: no layout fits no width, and showing it goes on (main.ts diffResize)
   const screen = diffEl.getBoundingClientRect()
-  const next = [...undrawn].map((path) => ({ path, box: sections.get(path)!.track.getBoundingClientRect() })).filter(({ box }) => among(box, screen))
+  const next = [...undrawn].map((path) => ({ path, s: sections.get(path)! })).map((x) => ({ ...x, box: x.s.track.getBoundingClientRect() })).filter(({ box, s }) => among(box, screen, s))
     .sort((a, b) => Math.abs(a.box.top - screen.top) - Math.abs(b.box.top - screen.top))[0]
   if (!next) return false
   undrawn.delete(next.path)
-  const s = sections.get(next.path)!
+  const { s } = next
   const file = filesShown(review).find((f) => f.path === next.path)
   const changes = delta()
-  if (file && !s.host.hidden) drawFile(s, file, review, new Set(changes.fixed), new Set(changes.answered))
+  keepCards = true
+  try {
+    if (file && !s.host.hidden) drawFile(s, file, review, new Set(changes.fixed), new Set(changes.answered))
+  } finally { keepCards = false }
   if (!undrawn.size) window.setTimeout(allDrawn) // after the press or the redraw this may be part of
   return true
 }
@@ -610,15 +617,30 @@ export function drawSeen(place = () => {}) {
   while (drawNext((box, screen) => box.bottom > screen.top && box.top < screen.bottom))
   if (undrawn.size !== from) refreshBehaviorWidgets()
 }
+/** Before the page goes to a file: it and a screen around it are drawn, so that they do not move on arrival. */
+export function drawAround(path: string) {
+  const s = sections.get(path), room = diffEl.clientHeight
+  if (!s || !undrawn.size) return
+  while (drawNext((box) => {
+    const at = s.section.getBoundingClientRect()
+    return box.bottom > at.top - room && box.top < at.bottom + room
+  }));
+  refreshBehaviorWidgets()
+}
+/** The files without an editor yet. One that only waits for its other layout has its boxes. */
+export const unmade = () => new Set([...undrawn].filter((path) => !sections.get(path)?.editor))
 let restTimer = 0
-/** The files not on screen, one a task from the next one on, so that the screen shows first and stays free; `now`: all of
- *  them, for a press that may go to any. Under a walkthrough none is drawn: leaving it draws them all. */
+/** The files not on screen, one a task from the next one on, so that the screen shows first and stays free; `now`: all without an
+ *  editor, for a press that may go to any. The others wait on, for drawAround too. Under a walkthrough none is drawn: leaving it draws them all. */
 export function drawRest(now = false) {
   clearTimeout(restTimer)
   if (!undrawn.size) return
-  if (!now) return void (restTimer = window.setTimeout(() => drawNext(() => true) && (refreshBehaviorWidgets(), drawRest())))
-  while (drawNext(() => true));
-  refreshBehaviorWidgets()
+  if (now && [...undrawn].some((path) => !sections.get(path)!.editor)) {
+    while (drawNext((_box, _screen, s) => !s.editor));
+    refreshBehaviorWidgets()
+  }
+  // Not during a jump: a file that gets taller would move its end.
+  restTimer = window.setTimeout(() => jumping() ? drawRest() : drawNext(() => true) && (refreshBehaviorWidgets(), drawRest()), jumping() ? 100 : 0)
 }
 
 /** A failed read of the files' lines, in each such file head with 다시 시도. Quiet: the bar announces it once
@@ -1867,7 +1889,7 @@ const zoneHeights = new Map<string, number>()
 function placeColumns(s: Section) {
   const old = s.editor!.getOriginalEditor().getLayoutInfo()
   const now = s.editor!.getModifiedEditor().getLayoutInfo()
-  const left = s.editor!.getModifiedEditor().getDomNode()!.getBoundingClientRect().left - s.host.getBoundingClientRect().left
+  const left = s.split || s.narrow ? 0 : old.width // not measured: that lays out all files, for each one drawn
   const px = s.split
     ? { edge: 0, 'code-left': old.contentLeft, 'old-w': old.contentWidth, 'new-x': old.contentWidth + now.contentLeft, 'new-w': now.contentWidth }
     : { edge: left, 'code-left': left + now.contentLeft, 'old-w': now.contentWidth, 'new-x': 0, 'new-w': now.contentWidth }
