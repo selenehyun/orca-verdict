@@ -88,7 +88,7 @@ On your first review, a short guide points out the list, code selection, and whe
 <table width="100%">
   <tr>
     <td width="50%" valign="top">
-      <a href="docs/features/types.md"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.14.0/types.gif" alt="Hovering over taxFor opens its function signature and documentation." width="480"></a><br>
+      <a href="docs/features/types.md"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.20.0/type-hover.gif" alt="Resting on localStorage, JSON.stringify and labels shows their types. Under the last one, a note says that the real type may be different because a package isn’t installed." width="480"></a><br>
       <a href="docs/features/types.md">Read a type on hover</a> · <a href="docs/features/types.md#npm-type-downloads-beta">Download missing types (beta)</a>
     </td>
     <td width="50%" valign="top">
@@ -113,7 +113,7 @@ On your first review, a short guide points out the list, code selection, and whe
 <table width="100%">
   <tr>
     <td width="50%" valign="top">
-      <a href="docs/features/conversation.md"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.18.1/conversation-wide.gif" alt="Open wide in the Conversation tab shows a thread about refunds in place of the code, with every reply and the reply box." width="480"></a><br>
+      <a href="docs/features/conversation.md"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.20.0/open-wide.gif" alt="Open wide grows a thread about refunds from its entry in the Conversation tab over the code, with every reply and the reply box, and Back to the code sends it back, slower than in Verdict." width="480"></a><br>
       <a href="docs/features/conversation.md">Read a thread in full</a>
     </td>
     <td width="50%" valign="top">
