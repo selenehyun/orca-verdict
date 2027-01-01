@@ -5,7 +5,7 @@ import { needsDecision, orderFindings } from '../src/decisions'
 import { buildSides, findingLines, foldAround, hunkChanges, hunkOf, hunkRanges, isLower, modelLine, sameShared, type SideLine, type Sides, placeLine, splitAnchor, splitTwins, zoneAnchors } from '../src/diff-model'
 import { agentQuestionError, latestAgentAnswer, turnOf, waitingForAgent } from '../src/panel-model'
 import * as monaco from '../vendor/monaco/monaco.js'
-import { behaviorId, markBehaviors, btn, composerReturns, failNote, focusAnchor, focusSoon, type BehaviorPlace, type Composer, type HubHost } from './github'
+import { behaviorId, markBehaviors, btn, composerReturns, failNote, focusAnchor, focusSoon, waitsForDraftFile, type BehaviorPlace, type Composer, type HubHost } from './github'
 import { anchorLine, type DiffSide, dragLines, type LineAnchor, oldAnchor, rangeAnchor, showsAnchor } from '../src/gh-model'
 import { type Action, ariaKey, keyOf, keyStamp, locale, mac, t, withKey } from '../src/i18n'
 import { quoteOf, selectionBase, selectionChanged, selectionHead } from '../src/cursor/interact'
@@ -590,7 +590,7 @@ export function redrawFile(path: string) {
 function redrawOne(path: string) {
   const [s, file] = [sections.get(path), review && filesShown(review).find((f) => f.path === path)]
   if (!s || !file) return
-  if (undrawn.delete(path) && !undrawn.size) window.setTimeout(allDrawn)
+  if (undrawn.delete(path) && (!undrawn.size || waitsForDraftFile(path))) window.setTimeout(allDrawn)
   const changes = delta()
   drawSlot(s.top, underHead(screensShown(review!, path) ? path : undefined, hub.fileThreads(path))) // a box goes there while its line is hidden
   drawFile(s, file, review!, new Set(changes.fixed), new Set(changes.answered))
@@ -611,7 +611,7 @@ function drawNext(among: (box: DOMRect, screen: DOMRect) => boolean): boolean {
   try {
     if (file && !s.host.hidden) drawFile(s, file, review, new Set(changes.fixed), new Set(changes.answered))
   } finally { keepCards = false }
-  if (!undrawn.size) window.setTimeout(allDrawn) // after the press or the redraw this may be part of
+  if (!undrawn.size || waitsForDraftFile(next.path)) window.setTimeout(allDrawn) // after the press or redraw this may be part of
   return true
 }
 /** The undrawn files on screen; `place` puts the screen back where it was, as each one drawn can move the others. */

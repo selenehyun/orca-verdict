@@ -2013,11 +2013,12 @@ function readFrom() {
   if (diffEl.hidden || diffEl.scrollTop <= 0 || jumping()) return
   const read = placeRead({ adjust: true }), at = diffEl.scrollTop
   const s = read && sections.get(read.file)
-  const look = () => `${s!.split} ${s!.key}`
-  const looked = s && look()
-  const down = () => placeTop(s!, read!.line) - diffEl.getBoundingClientRect().top + diffEl.scrollTop
-  const was = s ? down() : 0
-  return { top: edgeNow(), at, grown: () => (s?.section.isConnected && look() === looked && !holdZone ? Math.round(down() - was) : 0) }
+  const split = s?.split, key = s?.key
+  const down = (top: number) => top - diffEl.getBoundingClientRect().top + diffEl.scrollTop
+  const line = () => down(placeTop(s!, read!.line)), head = () => down(s!.section.getBoundingClientRect().top)
+  const was = s && { line: line(), head: head() }
+  // With other code in its editor (a new head) the line says nothing, but the files above still do.
+  return { top: edgeNow(), at, grown: () => (was && s.section.isConnected && s.split === split && !holdZone ? Math.round(s.key === key ? line() - was.line : head() - was.head) : 0) }
 }
 /** The line of unsent texts above the diff. Returns what keeps the code being read where it is on screen: over that line, and with `from`
  *  over all that changed above it since. */
@@ -2049,13 +2050,13 @@ export function keepRead(change: () => void) {
     drawLine(from)()
   })
 }
-/** The last file drawn after a return is in (diff.ts), or a file gone to has its box. */
+/** A file with unsent text was drawn, or the last waiting file is in. */
 export function allDrawn() {
-  if (diffEl.hidden || unmade().size || !awayDue() || waitsForText(allDrawn)) return
+  if (diffEl.hidden || !awayDue(unmade()) || waitsForText(allDrawn)) return
   keepReadingScroll(() => drawLine()())
 }
 let mapArrival: (() => void) | undefined
-/** The diff is on its way to its end (End) while files wait in the other layout: those on the way move the end. Any other input ends it. */
+/** End went to the last file, whose final height may change by the next scrollend. Any other input ends the hold. */
 let toEnd = false
 diffEl.addEventListener('scrollend', () => {
   if (diffEl.scrollTop !== jumpedFrom) jumpedAt = -Infinity // where the jump began, it is the end of the scroll before it
@@ -2094,7 +2095,9 @@ addEventListener('keydown', (e) => {
     || (e.target === document.body && !pressedDiff) || (e.target as Element).closest('.monaco-editor') || actionOf(e)) return
   if (e.key === 'End' || mac() && modKey(e) && e.key === 'ArrowDown') {
     drawAround(filesShown(review!).at(-1)!.path)
+    e.preventDefault()
     toEnd = diffEl.scrollTop + diffEl.clientHeight < diffEl.scrollHeight - 1 // there already, no scroll ends
+    diffEl.scrollTo({ top: diffEl.scrollHeight, behavior: 'instant' })
     return
   }
   if (!(e.key === 'Home' && !e.ctrlKey && !e.metaKey || mac() && modKey(e) && e.key === 'ArrowUp')) return

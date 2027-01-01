@@ -11928,8 +11928,13 @@ if (process.argv[5] === 'gh') {
     // Coming back to the tab (PERSIST=1): the files off screen get their boxes after the first draw, and count as drawn until then.
     if (process.argv[7] === 'return') {
       await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `window.__seen = []
+        const line = () => document.querySelector('#gh-away .fold-toggle')?.textContent ?? ''
+        new MutationObserver(() => {
+          const d = document.querySelector('.diff')
+          if (d && d.style.opacity !== '0' && line()) window.__awayBeforeAll ??= __verdict.editors < d.querySelectorAll('.file:not(.collapsed)').length
+        }).observe(document, { childList: true, subtree: true })
         const look = () => { const d = document.querySelector('.diff'), f = d?.querySelector('.file')
-          if (f && d.style.opacity !== '0') window.__seen.push([document.querySelector('#gh-away .fold-toggle')?.textContent ?? '', Math.round(f.getBoundingClientRect().top)].join())
+          if (f && d.style.opacity !== '0') window.__seen.push([line(), Math.round(f.getBoundingClientRect().top)].join())
           requestAnimationFrame(look) }
         requestAnimationFrame(look)` })
       const back = async (box = reply, text = 'Half a thought') => {
@@ -11963,6 +11968,7 @@ if (process.argv[5] === 'gh') {
       await ev(ask)
       left = await leave()
       for (const time of [1, 2, 3]) same(`a closed box, return ${time}`, await back(), [`,${left}`, `보내지 않은 글 1개,${left}`])
+      assert.equal(await ev('__awayBeforeAll'), true, 'a closed box is listed when its file is drawn, before the last file')
       // Its answer, and a follow-up left in its open box: no line for that one either.
       await toThread()
       await ev(ask)

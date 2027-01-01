@@ -8,7 +8,7 @@
 //   layout  24 files, Unified to Split and back: the files on screen change before the first frame and the others after it, the code stays where
 //           it is, and where a scroll or a key goes meanwhile is drawn in the new layout and stays there
 //   first   24 files that were never drawn, as a review opens, as the Files tab opens them and with all of them opened at once: those on screen get
-//           their editor first and the others one by one, the line that is read stays, and every way to a file without one arrives
+//           their editor first and the others one by one, the line that is read stays, also as new code comes, and every way to a file without one arrives
 //   walk    the file of a walkthrough's step is read again while the code glides to it: it still arrives
 import assert from 'node:assert/strict'
 import { writeFileSync } from 'node:fs'
@@ -214,7 +214,12 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, what }) {
       ['J', 19, () => ev("__press('j'); true"), "Math.round(document.getElementById('card-part-19')?.getBoundingClientRect().top)"],
       ['the next file', 3, () => ev("__press('j', true); true"), head(3)],
       ['the file list', 15, () => ev(`document.querySelector('.frow[data-anchor="file.${file(15)}"] .fname').click(); true`), head(15)],
-      ['the end', 23, async () => { await ev(`${diff}.tabIndex = -1; ${diff}.focus({ preventScroll: true }); true`); await real('End', 'End', 35) }, `Math.round(${diff}.scrollHeight - ${diff}.clientHeight - ${diff}.scrollTop)`],
+      ['the end', 23, async () => {
+        const distance = `${diff}.scrollHeight - ${diff}.clientHeight - ${diff}.scrollTop`
+        await ev(`${diff}.tabIndex = -1; ${diff}.focus({ preventScroll: true }); addEventListener('keydown', () => { window.__endAtPress = ${distance} }, { once: true }); true`)
+        await real('End', 'End', 35)
+        assert.ok(Math.abs(await ev('__endAtPress')) <= 1, 'End lands without scrolling through the waiting files')
+      }, `Math.round(${diff}.scrollHeight - ${diff}.clientHeight - ${diff}.scrollTop)`],
       ['the scrollbar', 12, () => ev(`${diff}.scrollTop += document.querySelector('.file[aria-label="${file(12)}"]').getBoundingClientRect().top - 200; true`), head(12)],
       ['a question box', 3, () => ev(`import(performance.getEntriesByType('resource').find((e) => new URL(e.name).pathname === '/.shots/main.js').name).then(({ hub }) => void hub.compose('${file(3)}', { side: 'RIGHT', line: 5 }, undefined, undefined, 'ask'))`), "Math.round(document.querySelector('.diff .gh-compose')?.getBoundingClientRect().top)"],
       ['Unified to Split', undefined, () => ev("__press('s'); true"), head(2)]
@@ -227,8 +232,8 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, what }) {
       if (i !== undefined) assert.equal(await ev(has(i)), false, `${name}: the file has no editor yet`)
       await ev('__watch(); true')
       await go()
-      await sleep(1800)
-      if (i !== undefined) assert.equal(await ev(has(i)), true, `${name}: the file it goes to has its editor`)
+      await wait(`(() => { const y = ${place}; return ${i === undefined ? 'true' : has(i)} && y >= 0 && y < ${diff}.clientHeight })()`)
+      await quiet()
       assert.ok(await ev('__made()') < 24, `${name}: the press does not wait for the other files`)
       assert.equal(await ev('__seen.bare'), 0, `${name}: no file is seen without its code`)
       const at = await ev(place)
@@ -240,6 +245,28 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, what }) {
       assert.ok(Math.abs(await ev(place) - at) <= 1, `${name}: it stays at ${at} as the others follow, not at ${await ev(place)}`)
       if (i === undefined) assert.equal(await ev("document.querySelectorAll('.diff .monaco-diff-editor.side-by-side').length"), 24, `${name}: all files come in the new layout`)
     }
+
+    // New code comes while files wait, with a line above the diff: a file above the line gets longer, and the file that is read changes below it.
+    await open([])
+    await quiet()
+    await ev(`${diff}.scrollTop += document.querySelector('.file[aria-label="${file(12)}"]').getBoundingClientRect().top - 200; true`)
+    await quiet()
+    const read = JSON.stringify(line(12, 12))
+    await ev(`${diff}.scrollTop += __at(${read}) - ${diff}.getBoundingClientRect().top - 60`)
+    await quiet()
+    const stays = await ev(`__at(${read})`)
+    assert.ok(stays > 0, 'the line is on screen')
+    assert.deepEqual([await ev(has(5)), await ev(has(12))], [false, true], 'the file above still waits')
+    await ev(`(() => { const r = JSON.parse(__text)
+      for (const [i, n] of [[5, 6], [12, 1]]) for (let k = 1; k <= n; k++) r.files[i].hunks[0].lines.push({ type: 'add', newNo: 30 + k, text: 'export const pushed' + k + ' = ' + k })
+      r.whatItDoes = 'Adds more parts.'
+      __replace(JSON.stringify(r)) })()`)
+    await quiet()
+    assert.deepEqual([await ev(has(5)), await ev(`__at(${read})`)], [false, stays], 'the line that is read stays as new code comes above it')
+    await ev('__hold = false; true')
+    await wait('__made() === 24')
+    await quiet()
+    assert.equal(await ev(`__at(${read})`), stays, 'and as the others follow')
 
     await ev("sessionStorage.removeItem('hold')")
 
@@ -261,7 +288,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, what }) {
     const before = await top()
     await ev("document.activeElement.closest('.file').addEventListener('keydown', (e) => e.preventDefault(), { once: true }); document.activeElement.closest('.file').querySelector('.file-head .name').focus({ preventScroll: true }); true")
     await real('End', 'End', 35)
-    await sleep(300)
+    await ev('__frame()')
     assert.deepEqual([await ev(has(23)), await top()], [false, before], 'End that something in the diff takes leaves the page alone')
     await ev('__hold = false; true')
 
