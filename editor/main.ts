@@ -15,7 +15,7 @@ import { invite } from './invite'
 import { mountReviewOrder } from './order'
 import type { FeatureGuide } from '../src/guide'
 import { mountGuide, movedGuideRect, type GuideChoice, type GuideTarget } from './guide'
-import { inviteRoom, mountPanel } from './panel/panel'
+import { drawDecisionMotion, inviteRoom, mountPanel, moveDecision, moveRows } from './panel/panel'
 import { announce, announceDrawn, awayDue, behaviorId, type BehaviorPlace, closeCodeQuestion, closeOpenForm, focusAnchor, focusSoon, keepOn, mountGithub, tickCommentTimes, refreshWelcomeKeys } from './github'
 import { mountSkills } from './skills'
 import { openKeys } from './keys'
@@ -50,7 +50,7 @@ import { commitTab, drawTab, wireCommitTab } from './commit-tab'
 import { followHistory, type LeftHistory, reopenHistory, wireHistory } from './line-history'
 import { hideNote } from './line-note'
 import { definitionGuideRect, definitionGuideSpot, requestDefinitionGuide, hideTypeHover, jumpToMoved, seedSharedEnabled, wireSymbols } from './symbols'
-import { appearDialog, endCardMotion, endFold, pressFold, slideFold, takePress } from './appear'
+import { appearDialog, endAside, endCardMotion, endFold, pressFold, slideAside, slideFold, takePress } from './appear'
 import { wireTips } from './tip'
 import { orcaCss } from '../vendor/orca-ui/orca-ui.js'
 import { clearBar, clearWorkspaceToasts, dismissToast, showBar, showWorkspaceToast, toast, workspaceToastSlot } from './bar'
@@ -648,6 +648,7 @@ export function act(action: Action): boolean {
   if (on.length && !review.findings.some((f) => on.includes(f.id))) return false
   const { review: next, undo } = reduce(review, action)
   if (undo) undoStack.push(undo)
+  if (undo && (action.type === 'accept' || action.type === 'dismiss' || action.type === 'choose') && action.ids.length === 1) moveDecision(action.ids[0]!)
   // Any decision ends the X picks, also the ones that waited behind a walkthrough: the next key is for the card it moves to.
   if (['accept', 'dismiss', 'choose', 'fixVerdict'].includes(action.type)) selected = new Set()
   setReview(next, newMarks(review, next, action))
@@ -707,7 +708,7 @@ export const cancelAnswerJump = () => {
   holdZone = undefined
   if (!travelling) diffEl.style.overflowAnchor = ''
 }
-export function focusFinding(id: string | undefined, scroll = true, far = false) {
+export function focusFinding(id: string | undefined, scroll = true, far = false, afterDecision = false) {
   if (!id || !review) return
   cancelAnswerJump()
   hub.closeWide()
@@ -731,6 +732,7 @@ export function focusFinding(id: string | undefined, scroll = true, far = false)
   prefs.closed = false
   savePrefs()
   if (delta().fixed.includes(id) || delta().answered.includes(id)) lookAt({ kind: 'finding', id })
+  if (afterDecision) drawDecisionMotion()
   render()
   if (scroll) {
     if (restore) endRestore()
@@ -933,9 +935,9 @@ function decide(action: Extract<Action, { type: 'accept' | 'dismiss' | 'choose' 
   putAside()
   justDecided = currentId
   const next = rows.find((x) => !review?.findings.find((f) => f.id === x.id)?.decision)
-  if (next) focusFinding(next.id)
+  if (next) focusFinding(next.id, true, false, true)
   else if (before && !undecided()) closeLast()
-  else render()
+  else (drawDecisionMotion(), render())
   return true
 }
 export function accept() {
@@ -1015,11 +1017,12 @@ export function undo(decision?: Undo) {
   // Decided again in another tab, or answered by the agent since: that stays.
   if (next === review) return toast(t('toast.undoStale'))
   const undone = next.findings.filter((f) => !review!.findings.includes(f)).map((f) => f.id)
+  if (undone.length === 1) moveDecision(undone[0]!)
   setReview(next)
   if (decision) {
     leaveWalk()
-    focusFinding(ids.find((id) => undone.includes(id)))
-  } else if (walk ? !undone.includes(walk.id) : !current() || fileFolded(review!, current()!.file)) focusFinding(undone[0]) // what was undone is shown, not another finding's walkthrough
+    focusFinding(ids.find((id) => undone.includes(id)), true, false, true)
+  } else if (walk ? !undone.includes(walk.id) : !current() || fileFolded(review!, current()!.file)) focusFinding(undone[0], true, false, true) // what was undone is shown, not another finding's walkthrough
   toast(t('toast.undone'))
 }
 const undecided = () => {
@@ -1034,6 +1037,7 @@ function closeLast() {
   savePrefs()
   currentId = undefined
   chosenBoxes = []
+  drawDecisionMotion()
   render()
   byPointer = false // also after a click the focus is there to stay: redraws keep it (backOn)
   document.querySelector<HTMLElement>('[data-anchor="bar.send"]')?.focus({ preventScroll: true })
@@ -1456,6 +1460,11 @@ export function holdDiff(place?: { s: Section; view: 'old' | 'new'; line: number
     }) }
   } })
 }
+/** With the change of the list itself: what the draw reads before it would lay the page out once more. */
+let startAside: ReturnType<typeof slideAside>
+let placeAside: (() => void) | undefined
+/** A screen of each open file is drawn at once. In lines, as these are the same with the list there and gone: elements are not, as lines wrap. */
+const linesDrawn = () => Array.from(sections.values(), ({ host, sides }) => host.hidden ? 0 : Math.min(60, Math.max(sides.oldNos.length, sides.newNos.length))).reduce((n, x) => n + x, 0)
 /** The header's list button and B. */
 export function toggleList() {
   const was = document.activeElement
@@ -1469,7 +1478,13 @@ export function toggleList() {
   listForced = open && listState().auto // only where the narrow window would fold it again at once
   savePrefs()
   holdDiff()
+  // At 320px it takes nearly all of the window: there at once.
+  // shortcut: at once above 900 lines (15 long files, more short ones), where the first frame would come more than 15 ms later: all of them are painted again.
+  // Revisit when the diff has a layer of its own.
+  startAside = tiny() || linesDrawn() > 900 ? undefined : slideAside(slots.list.querySelector<HTMLElement>('.panel')!, [diffEl, walkEl, hub.wideEl], open, () => !!restore, () => (updateBehaviorPositions(), cursor?.moved(true)))
   render()
+  placeAside?.()
+  startAside = placeAside = undefined
   if (box === slots.list) buttons(slots.top)[0].focus({ preventScroll: true })
   // render() draws the headers' and bars' buttons anew: the same one gets the focus back.
   else if (box && document.activeElement === document.body) buttons(box)[at]?.focus({ preventScroll: true })
@@ -2398,7 +2413,7 @@ export const skills = mountSkills({
   where: () => ({ ...hub.sessionWhere(), ...(inWorkspace(review).workspacePath ? { home: inWorkspace(review).workspacePath } : {}), ...(bound && home ? { bound: home } : {}) }),
   render: () => render(),
   // What X picked may not be in the list any more: A never decides a finding the person cannot see.
-  filtered: () => ((selected = new Set()), render()),
+  filtered: () => ((selected = new Set()), moveRows('.skill-chip'), render()),
   flash: (text) => flash(text, 4000),
   toast
 })
@@ -2832,8 +2847,8 @@ function renderReview(pressedFile?: string) {
   shownPressContext = pressContext()
   diffEl.setAttribute('aria-label', t('aria.changes'))
   walkEl.setAttribute('aria-label', t('aria.walk'))
-  const list = listState()
-  document.body.classList.toggle('list-collapsed', list.collapsed)
+  const list = listState(), wasFolded = document.body.classList.contains('list-collapsed')
+  if (document.body.classList.toggle('list-collapsed', list.collapsed) !== wasFolded) placeAside = startAside ? startAside() : void endAside()
   const from = same ? readFrom() : undefined
   showHeader(r, list.collapsed)
   const hint = list.auto

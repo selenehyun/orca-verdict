@@ -2,6 +2,7 @@
 import { FEATURE_GUIDES, featureSeen, guideBlock, guideDay, type FeatureGuide, type Guides } from '../src/guide'
 import { keyLabel } from '../src/cursor/geometry'
 import { t } from '../src/i18n'
+import { goes } from './appear'
 import { announce } from './github'
 import { GuideCard } from './guide-card'
 import { frame, frameRequest, onFrame } from './pending'
@@ -45,6 +46,7 @@ export function mountGuide(slot: HTMLElement, host: {
   let shown = false
   let said = ''
   let step = 0
+  let shownStep = 0
   let manual = false
   let replayTarget: GuideTarget | undefined
   let returnFocus: (() => void) | undefined
@@ -103,8 +105,12 @@ export function mountGuide(slot: HTMLElement, host: {
   function show(rect?: DOMRect, content?: { title: string; text: string }, side?: 'above' | 'below') {
     const next = step && nextStep(step)
     if (rect || shown) {
+      const go = shownStep && step !== shownStep ? goes(() => slot.firstElementChild) : undefined
       drawSlot(slot, rect ? <GuideCard rect={rect} close={close} {...content} step={step || undefined} next={next ? advance : undefined} side={side} feature={active?.id} /> : null)
+      const from = go?.()
+      shownStep = rect ? step : 0
       host.overlaysChanged()
+      from?.()
     }
     shown = !!rect
     const id = active?.id ?? (step ? String(step) : 'map')

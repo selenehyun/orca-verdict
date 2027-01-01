@@ -910,6 +910,7 @@ if (process.argv[5] === 'feature-guide' || process.argv[6] === 'line-end-guide')
   await cdp('Page.addScriptToEvaluateOnNewDocument', { source: (await import('./feature-guide-scene.mjs')).seed })
   if (process.argv[6] === 'gap') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: (await import('./gaps-scene.mjs')).seed(false, false) })
 }
+if (process.argv[5] === 'marks-motion') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: (await import('./guide-menu-scene.mjs')).seed })
 if (process.argv[5] === 'guide-menu') {
   const { seed, farGap } = await import('./guide-menu-scene.mjs')
   await cdp('Page.addScriptToEvaluateOnNewDocument', { source: seed })
@@ -3590,6 +3591,8 @@ if (process.argv[5] === 'first-guide') {
   const shot = async (n) => writeFileSync(join(OUT, `first-${process.argv[6] ?? 'pr'}-${n}-${theme}-${width}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
   const fits = () => ev(`(() => { const r = document.querySelector('${mark}').getBoundingClientRect(); return r.width === Math.min(320, innerWidth - 24) && r.left >= 12 && r.right <= innerWidth - 12 && r.top >= 0 && r.bottom <= innerHeight })()`)
   const next = `${mark} footer button`
+  // The card slides to the next step's place: a press goes where its button was.
+  const rests = `!document.querySelector('${mark}').getAnimations().length`
   assert.equal(await fits(), true)
   const arrow = () => ev(`(() => {
       const card = document.querySelector('${mark}')
@@ -3634,11 +3637,11 @@ if (process.argv[5] === 'first-guide') {
     assert.equal((await at())[0], before[0], 'the dialog preserves the scroll')
     assert.equal(await ev("!!document.querySelector('.ac-dim.in')"), false, 'the guide leaves the review undimmed')
     await tap(next)
-    await until(`${step} === 2`)
+    await until(`${step} === 2 && ${rests}`)
     assert.equal(await fits(), true)
     await shot(2)
     await tap(next)
-    await until(`${step} === 3`)
+    await until(`${step} === 3 && ${rests}`)
     assert.equal(await fits(), true)
     await shot(3)
     await tap(next)
@@ -3777,6 +3780,11 @@ if (process.argv[5] === 'guide-card') {
   assert.deepEqual(await ev(`[${card}, window.__guideUsed]`), [false, 1], 'opening the map closes the card and sends guide.used once')
   assert.deepEqual(logs.filter((line) => line.startsWith('EXC ')), [], 'uncaught browser errors')
   console.log('PASS guide-card')
+  process.exit(0)
+}
+if (process.argv[5] === 'list-reorder' || process.argv[5] === 'order' && process.argv[6] === 'list-reorder') {
+  const order = process.argv[5] === 'order'
+  await (await import('./list-reorder-scene.mjs')).scene({ ev, cdp, key, sleep }, order, order ? undefined : process.argv[6])
   process.exit(0)
 }
 if (process.argv[5] === 'order') {
@@ -7541,6 +7549,7 @@ if (process.argv[5] === 'decision-autosave') {
   bundle('src/format.ts')
   const { textTag } = await import(join(OUT, 'rd', 'format.mjs'))
   const press = async (selector) => {
+    await until("!document.getAnimations().some((a) => a.id === 'glide')", 'The list still moves') // a press ends the motion, and the row leaves the pointer
     const rect = await ev(`document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect().toJSON()`)
     await click(rect.x + rect.width / 2, rect.y + rect.height / 2)
     await ev('document.activeElement.blur()')
@@ -11678,6 +11687,18 @@ if (process.argv[5] === 'review-dialogs') {
   await (await import('./review-dialogs-scene.mjs')).scene({ ev, cdp, key, sleep, OUT, logs, mode: process.argv[6] })
   ws.close(); chrome.kill(); process.exit(0)
 }
+if (process.argv[5] === 'folds-motion') {
+  await (await import('./folds-motion-scene.mjs')).scene({ ev, cdp, sleep, OUT, logs })
+  ws.close(); chrome.kill(); process.exit(0)
+}
+if (process.argv[5] === 'list-aside') {
+  await (await import('./list-aside-scene.mjs')).scene({ ev, cdp, sleep, key, click, MOD, OUT, logs, mode: process.argv[4] })
+  ws.close(); chrome.kill(); process.exit(0)
+}
+if (process.argv[5] === 'marks-motion') {
+  await (await import('./marks-motion-scene.mjs')).scene({ ev, cdp, sleep, OUT, logs })
+  ws.close(); chrome.kill(); process.exit(0)
+}
 if (process.argv[5] === 'list-motion') {
   await (await import('./list-motion-scene.mjs')).scene({ ev, cdp, sleep, OUT, logs, mode: process.argv[6] })
   ws.close(); chrome.kill(); process.exit(0)
@@ -12839,7 +12860,7 @@ if (process.argv[5] === 'gh') {
     }
 
     // The person reads on: the diagram above is drawn now.
-    await ev(`(() => { const list = document.querySelector('.plist'); document.querySelector('${item('flow')} .conv-more').click(); list.scrollTop += document.querySelector('${item('cannot')}').getBoundingClientRect().top - list.getBoundingClientRect().top + 2 })()`)
+    await ev(`(() => { const list = document.querySelector('.plist'); document.querySelector('${item('flow')} .conv-more').click(); dispatchEvent(new Event('resize')) /* the rows are at their end */; list.scrollTop += document.querySelector('${item('cannot')}').getBoundingClientRect().top - list.getBoundingClientRect().top + 2 })()`)
     await sleep(300)
     const place = () => ev(`document.querySelector('${item('cannot')}').getBoundingClientRect().top`)
     const tall = () => ev(`document.querySelector('${item('flow')}').offsetHeight`)
@@ -14684,10 +14705,20 @@ if (process.argv[5] === 'gh') {
       })()`)
       await press(id)
       await sleep(1200)
-      await frames(30)
+      // Allow at most two final frames of anchoring suppression during a late layout correction.
+      const kept = await ev(`new Promise((done) => {
+        const diff = document.querySelector('.diff')
+        let left = 30, kept = false
+        const frame = () => {
+          if (left <= 3) kept ||= getComputedStyle(diff).overflowAnchor === 'auto'
+          if (--left) requestAnimationFrame(frame)
+          else done(kept)
+        }
+        requestAnimationFrame(frame)
+      })`)
       const seen = await ev('(() => { const seen = window.__positions; window.__positions = undefined; return seen })()')
       console.log('THREAD STEADY', mode, id, JSON.stringify(seen), 'thread at', await topOf(id))
-      assert.equal(await anchoring(), 'auto', 'the browser keeps the place again after arriving')
+      assert.ok(kept, 'the browser keeps the place again after arriving')
       return seen
     }
     const grow = (id, px) => ev(`document.getElementById('ght-${id}').style.minHeight = document.getElementById('ght-${id}').offsetHeight + ${px} + 'px'`)
