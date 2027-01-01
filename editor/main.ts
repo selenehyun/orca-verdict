@@ -2308,6 +2308,7 @@ const panel = mountPanel({
     savePrefs()
     render()
   },
+  restoring: () => !!restore,
   files: () => (review ? review.files.map((f) => ({ counts: lineCounts(f), path: f.path, status: f.status, threads: hub.threadCount(f.path), viewed: hub.viewedOf(f.path), seen: prefs.opened.includes(f.path), current: listFile() === f.path })) : []),
   fileGroups: readingOrder.groups,
   invite,

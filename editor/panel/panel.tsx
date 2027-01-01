@@ -8,6 +8,7 @@ import { createRef, type CSSProperties, Fragment, type PointerEvent as Press, ty
 import { type countsOf, type Finding, type Review, levelOf } from '../../src/format'
 import { inPopup } from '../../src/cursor/geometry'
 import { t, text as textOf } from '../../src/i18n'
+import { sameReview } from '../../src/merge'
 import { endGlide, fills, glide, glideOn, slideMark } from '../appear'
 import { FoldArrow } from '../icons'
 import { store } from '../pending'
@@ -134,6 +135,8 @@ export type PanelHost = {
   behaviorReason?(): string | undefined
   focusBehavior?(place: { path: string; line: number; side: 'old' | 'new'; text: string }): void
   review(): Review | undefined
+  /** The places of an earlier visit are being put back. */
+  restoring?(): boolean
   currentId(): string | undefined
   /** The X selection; a level's "accept all / dismiss all" sets it to that level's findings. */
   selected(): Set<string>
@@ -187,6 +190,9 @@ document.head.append(style)
 let host: PanelHost | undefined
 const openGroups = new Set<string>()
 let shownTab: ListTab | undefined
+/** The review in the last draw that the closed list was part of, and whether it has missed a draw since. */
+let shutWith: Review | undefined
+let missed = false
 const scrolls: Partial<Record<ListTab, number>> = {}
 /** The invitation's height when the files tab was left, and whether a change of it waits for the pointer to leave the list. */
 let inviteLeft = 0
@@ -297,10 +303,17 @@ function after(id: string | undefined): Finding[] {
 /** Only the rows follow a skill chip's filter; counts and coverage stay the review's. */
 function paint(r: Review, handoff = r.handoff) {
   const tab = host!.tab()
+  // Nobody sees a closed list: it is drawn as it closes and as it opens, not between. What the keys and the counts go by is read from the review
+  // (drawn). The conversation is left out, as its entries also show at full width, and so is a list whose place is still put back.
+  const shut = document.body.classList.contains('list-collapsed')
+  if (shut && shutWith && sameReview(shutWith, r) && shownTab === tab && tab !== 'conversation' && !host!.restoring?.()) return void (missed = true)
+  shutWith = shut ? r : undefined
+  const late = missed // what changed meanwhile is there at once, without a motion
+  missed = false
   // Before anything is drawn: the conversation draws its own entries.
   let go = slide
   slide = undefined
-  if (shownTab !== tab || document.body.classList.contains('list-collapsed')) endGlide()
+  if (shownTab !== tab || shut) endGlide()
   else if (!decisionSlide) go ??= glideOn()
   const line = shownTab && (shownTab !== tab || lining?.playState === 'running') ? slideMark(() => head.current?.querySelector<HTMLElement>('.tab[aria-selected="true"]') ?? null, '::after') : undefined
   const files = host!.files()
@@ -309,10 +322,10 @@ function paint(r: Review, handoff = r.handoff) {
   const now = tab === 'files' ? files.find((f) => f.current)?.path : host!.currentId()
   const input = window.event, went = now !== marked
   const calm = !!input && (input.type === 'click' || (input.type === 'keydown' && !(input as KeyboardEvent).repeat)) && input.timeStamp - markedAt > 220
-  const mark = shownTab === tab && tab !== 'conversation' && !go && !decisionSlide && (went ? calm : marking?.playState === 'running') ? slideMark(() => list.current?.querySelector<HTMLElement>('.row[aria-current="true"], .frow.cur') ?? null, undefined, true, list.current) : undefined
+  const mark = !late && shownTab === tab && tab !== 'conversation' && !go && !decisionSlide && (went ? calm : marking?.playState === 'running') ? slideMark(() => list.current?.querySelector<HTMLElement>('.row[aria-current="true"], .frow.cur') ?? null, undefined, true, list.current) : undefined
   if (went) markedAt = input?.timeStamp ?? performance.now()
   marked = now
-  const fill = fills(() => at.querySelector<HTMLElement>('.covbar i'))
+  const fill = late ? undefined : fills(() => at.querySelector<HTMLElement>('.covbar i'))
   const rows = host!.filtered(r)
   const turn = panelTurns(r, handoff)
   const m = panelModel(r, turn)
@@ -381,7 +394,7 @@ function paint(r: Review, handoff = r.handoff) {
   settle()
   if (tab !== 'conversation' || shownTab !== tab) list.current!.scrollTop = scroll
   shownTab = tab
-  fill()
+  fill?.()
   place?.()
   lined?.from()
   moved?.from()
