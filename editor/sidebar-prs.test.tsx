@@ -1,5 +1,5 @@
 import { mock } from 'node:test'
-import { settings, storage, type PrFilterChange, type PrListKey, type PrOrder, type PrProject, type PrRead, type PrResult, type PrView } from 'orca'
+import { settings, storage, type PrFilter, type PrFilterChange, type PrListKey, type PrOrder, type PrProject, type PrRead, type PrResult, type PrView } from 'orca'
 import { assert, mockHost, mount, mountWorker, test, type MockHost, type TreeSnapshot } from 'orca/testing'
 import * as sidebar from './sidebar-prs'
 import scenarios, { answer, asked, filtersOn, keys, listRequests, samples, searchSample, seeded, type Seeded } from './sidebar-prs.check.ts'
@@ -544,17 +544,51 @@ test('updates the selected PR when leaving and returning to its workspace with a
   }
 })
 
-test('switches back to a fresh list without re-reading its list', async () => {
+test('switches back to a fresh list and reads its new rows', async () => {
   const reads: string[] = []
   const view = await mount(sidebar, { host: mockHost({ requests: {
     ...listRequests,
-    'prs.read': input => { reads.push(asked(input.filters)); return listRequests['prs.read'](input) }
+    'prs.read': input => {
+      reads.push(asked(input.filters))
+      if (reads.length === 3) return answer({ review: { ...samples.review, projects: [partProject('a/fresh', 1, 'changed')] } })
+      return listRequests['prs.read'](input)
+    }
   } }), locale: 'en' })
   try {
     await choose(view, 'mine')
     await choose(view, 'review')
+    assert.deepEqual(reads, ['review', 'mine', 'review'])
+    assert.ok(view.find({ type: 'ListItem', text: /changed 1/ }))
+  } finally {
+    await view.unmount()
+  }
+})
+
+test('a filter changed while hidden retries the fresh list after a network failure', async () => {
+  const reads: string[] = []
+  let offline = false
+  const view = await mount(sidebar, { host: mockHost({ requests: {
+    ...listRequests,
+    'prs.read': input => {
+      reads.push(asked(input.filters))
+      if (offline) return { ok: false, error: 'GitHub is unavailable' }
+      return listRequests['prs.read'](input)
+    }
+  } }), locale: 'en' })
+  try {
+    await choose(view, 'mine')
+    await view.setVisible(false)
+    await choose(view, 'review')
     assert.deepEqual(reads, ['review', 'mine'])
+    offline = true
+    await view.setVisible(true)
+    assert.ok(view.find({ type: 'Callout', text: /GitHub is unavailable/ }))
     assert.ok(view.find({ type: 'ListItem', text: /Retry only failed uploads/ }))
+    offline = false
+    await view.setVisible(false)
+    await view.setVisible(true)
+    assert.deepEqual(reads, ['review', 'mine', 'review', 'review'])
+    assert.equal(view.find({ type: 'Callout', text: /GitHub is unavailable/ }), null)
   } finally {
     await view.unmount()
   }
@@ -680,7 +714,7 @@ test('a workspace event cannot replace manual refresh with a fresh cache hit', a
   }
 })
 
-test('two filter changes during manual prs.read ignore the late result and leave the original rows visible', async () => {
+test('two filter changes during a manual read ignore its late result', async () => {
   let release!: () => void
   let start!: () => void
   let mineStarted!: () => void
@@ -692,6 +726,7 @@ test('two filter changes during manual prs.read ignore the late result and leave
     ...listRequests,
     'prs.read': async input => {
       if (asked(input.filters) === 'review' && delayed) {
+        delayed = false
         start()
         await wait
         return answer({ review: { ...samples.review, projects: [] } })
@@ -1027,13 +1062,13 @@ test('the open list has every filter with its count, turns them on and off, and 
     assert.equal(texts()[0], 'PRs to show · none is on, so all open PRs')
     assert.equal(view.find({ type: 'ListItem' }), null)
     assert.equal(view.findAll({ type: 'Collapsible' }).length, 3)
-    assert.deepEqual(reads, ['review', 'needsReview', 'all'])
+    assert.deepEqual(reads, ['review', 'needsReview', 'review', 'all'])
 
     await view.press({ type: 'IconButton', label: 'Pin Not approved yet above the list' })
     await view.press({ type: 'IconButton', label: 'Unpin Mine' })
     assert.deepEqual(buttonsIn(now()), [['Review requested 4', false], ['Not approved yet 1', false], ['Hide work in progress', true]])
     assert.deepEqual(names(), [['Review requested', false], ['Mine', false], ['Not approved yet', false], ['Hide work in progress', true]])
-    assert.equal(reads.length, 3)
+    assert.equal(reads.length, 4)
     assert.deepEqual((host.data().storage['prs.filters'] as { id: string; kept: boolean }[]).map(({ id, kept }) => [id, kept]),
       [['requested', true], ['mine', false], ['unapproved', true], ['wip', true]])
     await view.press(funnel)
@@ -1819,104 +1854,35 @@ test('a refusal, a failure and an answer for a filter that is gone change nothin
   }
 })
 
-test('the list stays while the one for changed filters is read, project by project, and a late answer changes nothing', async () => {
-  const old = [partProject('a/one', 1), partProject('b/two', 1)]
+test('a recent list keeps its page position during a filter read and when chosen again', async () => {
+  const old = [partProject('a/one', 45)]
   const { host, reads } = partsHost(old)
   const { mounting } = mountPending(host)
   await reading(reads, 1)
   reads[0]!.answer(old)
   const view = await mounting
-  const post = async (read: number, projects: PrProject[], start?: { more: boolean }) => {
-    void view.post('prs.part', { read, projects, ...(start && { start }) })
-    for (let i = 0; i < 5; i++) await turn()
-  }
   try {
-    const before = groupTree('(1) two')
-    pressNow(/^Hide work/)
-    assert.deepEqual(buttonsIn(now()).at(-1), ['Hide work in progress', false])
-    assert.deepEqual(shownRows(), ['a/one row 1', 'b/two row 1'])
-    await reading(reads, 2)
-    assert.equal(nodes(now(), 'Skeleton').length, 0)
-    assert.equal(nodes(now(), 'Spinner').length, 1)
-    await post(reads[1]!.read, waiting('a/one', 'b/two'), { more: false })
-    assert.deepEqual(shownRows(), ['a/one row 1', 'b/two row 1'])
-    await post(reads[1]!.read, [partProject('a/one', 2, 'new')])
-    assert.deepEqual(shownRows(), ['a/one new 1', 'a/one new 2', 'b/two row 1'])
-    assert.equal(groupTree('(1) two').replaceAll(keys.reviewAll, keys.review), before)
-
-    pressNow(/^Hide work/)
-    assert.deepEqual(shownRows(), ['a/one row 1', 'b/two row 1'])
-    reads[1]!.answer([partProject('x/late', 1)])
-    for (let i = 0; i < 10; i++) await turn()
-    assert.deepEqual(shownRows(), ['a/one row 1', 'b/two row 1'])
-    assert.equal(nodes(now(), 'Spinner').length, 0)
-    assert.equal(reads.length, 2)
-
-    // An empty old list has nothing to keep on screen.
-    pressNow(/^Mine/)
-    pressNow(/^Review requested/)
-    await reading(reads, 3)
-    reads[2]!.answer([])
-    for (let i = 0; i < 10; i++) await turn()
-    assert.equal(nodes(now(), 'EmptyState').length, 1)
-    pressNow(/^Hide work/)
-    await reading(reads, 4)
-    assert.equal(nodes(now(), 'EmptyState').length, 0)
-    assert.equal(nodes(now(), 'Skeleton').length, 1)
-  } finally {
-    for (let i = 0; i < 20; i++) { for (const read of reads) read.answer([]); await turn() }
-    await view.unmount()
-  }
-})
-
-test('the list on screen is not the one that makes room for a seventh', async () => {
-  const { host, reads } = partsHost()
-  const { mounting } = mountPending(host)
-  await reading(reads, 1)
-  reads[0]!.answer([partProject('a/one', 1)])
-  const view = await mounting
-  try {
-    for (const [i, name] of (['reviewAll', 'needsReview', 'needsReviewAll', 'unapproved', 'unapprovedAll'] as const).entries()) {
-      void choose(view, name)
-      await reading(reads, i + 2)
-      reads[i + 1]!.answer([partProject('a/one', 1)])
-      for (let j = 0; j < 10; j++) await turn()
-    }
-    void choose(view, 'review')
-    for (let i = 0; i < 10; i++) await turn()
-    void choose(view, 'mine')
-    await reading(reads, 7)
-    void view.post('prs.part', { read: reads[6]!.read, start: { more: false }, projects: waiting('a/one') })
-    for (let i = 0; i < 5; i++) await turn()
-    assert.deepEqual(shownRows(), ['a/one row 1'])
-  } finally {
-    for (let i = 0; i < 20; i++) { for (const read of reads) read.answer([]); await turn() }
-    await view.unmount()
-  }
-})
-
-test('while the list for changed filters is read, the old rows stay on their page and its paging does not reach the new list', async () => {
-  const { host, reads } = partsHost()
-  const { mounting } = mountPending(host)
-  await reading(reads, 1)
-  reads[0]!.answer([partProject('a/one', 45)])
-  const view = await mounting
-  const next = () => pressed(nodes(now(), 'Button').find(({ props }) => props.children === 'Next'))
-  try {
-    await next()
+    await pressed(nodes(now(), 'Button').find(({ props }) => props.children === 'Next'))
     assert.equal(shownRows()[0], 'a/one row 21')
     pressNow(/^Hide work/)
     assert.equal(shownRows()[0], 'a/one row 21')
     await reading(reads, 2)
     void view.post('prs.part', { read: reads[1]!.read, start: { more: false }, projects: waiting('a/one') })
     for (let i = 0; i < 5; i++) await turn()
-    await next()
-    assert.equal(shownRows()[0], 'a/one row 41')
-    reads[1]!.answer([partProject('a/one', 45, 'new')])
-    for (let i = 0; i < 10; i++) await turn()
-    assert.equal(shownRows()[0], 'a/one new 1')
+    assert.equal(shownRows()[0], 'a/one row 21')
+
+    pressNow(/^Hide work/)
+    assert.equal(shownRows()[0], 'a/one row 21')
+    await reading(reads, 3)
+    reads[1]!.answer([partProject('x/late', 1)])
+    void view.post('prs.part', { read: reads[2]!.read, start: { more: false }, projects: waiting('a/one') })
+    for (let i = 0; i < 5; i++) await turn()
+    assert.equal(shownRows()[0], 'a/one row 21')
+    reads[2]!.answer([partProject('a/one', 45, 'new')])
+    await view.settled()
+    assert.equal(shownRows()[0], 'a/one new 21')
   } finally {
-    for (let i = 0; i < 20; i++) { for (const read of reads) read.answer([]); await turn() }
+    for (const read of reads) read.answer([])
     await view.unmount()
   }
 })
@@ -1927,12 +1893,22 @@ test('each set of filters keeps its own page and load-more error', async () => {
     return { ...samples.review, projects: [{ key: 'example/app', name: 'App', count: 40, next, error: null, rows }] }
   }
   const more: string[] = []
+  let loaded = false
   const view = await mount(sidebar, { host: mockHost({ requests: {
     ...listRequests,
-    'prs.read': ({ filters }) => answer({ [asked(filters)]: page(asked(filters) === 'review' ? 100 : 200, 'next') }),
+    'prs.read': ({ filters }) => {
+      const tab = asked(filters)
+      if (tab !== 'review' && loaded) {
+        const first = page(200, null).projects[0]!
+        return answer({ [tab]: { ...samples.review, projects: [{ ...first, rows: [...first.rows, ...page(220, null).projects[0]!.rows] }] } })
+      }
+      return answer({ [tab]: page(tab === 'review' ? 100 : 200, 'next') })
+    },
     'prs.more': ({ filters }) => {
       more.push(asked(filters))
-      return asked(filters) === 'review' ? { ok: false, error: 'No more today' } : { ok: true, value: page(220, null).projects[0]! }
+      if (asked(filters) === 'review') return { ok: false, error: 'No more today' }
+      loaded = true
+      return { ok: true, value: page(220, null).projects[0]! }
     }
   } }), locale: 'en' })
   const first = () => view.findAll({ type: 'ListItem' })[0]?.text
@@ -1967,7 +1943,7 @@ test('an empty list tells whether filters are on', async () => {
   }
 })
 
-test('filters changed in another window load their list once here, reuse a fresh one and write nothing back', async () => {
+test('filters changed in another window read even a fresh list and write nothing back', async () => {
   const { host, reads } = countedHost()
   const view = await mount(sidebar, { host, locale: 'en' })
   const written = host.callsOf('storage.set').length
@@ -1976,7 +1952,7 @@ test('filters changed in another window load their list once here, reuse a fresh
       await choose(view, name)
       assert.equal(!!view.find(unrequested), name === 'needsReview')
     }
-    assert.deepEqual(reads, ['review', 'needsReview'])
+    assert.deepEqual(reads, ['review', 'needsReview', 'review', 'needsReview'])
     // Only the three writes above: an answer to them would make two windows chase each other.
     assert.equal(host.callsOf('storage.set').length, written + 3)
   } finally {
@@ -2502,7 +2478,7 @@ const partProject = (key: string, count: number, title = 'row'): PrProject => ({
 const waiting = (...keys: string[]) => keys.map(key => ({ ...partProject(key, 0), loading: true as const }))
 /** A host whose reads answer only when told, one at a time. The kit's own finders wait for them, so look at what the panel draws now. */
 function partsHost(cached?: PrProject[], searching?: Promise<void>) {
-  const reads: { read: number; hidden: string[]; missing: boolean; answer(projects: PrProject[]): void; fail(error: string): void }[] = []
+  const reads: { read: number; hidden: string[]; missing: boolean; answer(projects: PrProject[], at?: number, more?: boolean): void; fail(error: string): void }[] = []
   const now = { account: 'dev', hold: Promise.resolve(), checks: 0, live: 0, most: 0 }
   const told: string[][] = []
   const opened: string[] = []
@@ -2523,7 +2499,7 @@ function partsHost(cached?: PrProject[], searching?: Promise<void>) {
       return slot === 0 && cached ? { account: 'dev', key: keys.review, offset: 0, page: { at: 1_000, warning: null, more: false, stale: true, projects: cached } } : {}
     },
     'prs.read': ({ filters, read, hidden, missing }) => new Promise<PrResult<PrRead>>(resolve => reads.push({ read: read!, hidden: hidden!.map(repo => repo.key), missing: missing!,
-      answer: projects => resolve({ ok: true, value: { account: now.account, current: null, list: { [searchOf(filters)]: { at: Date.now(), warning: null, more: false, projects } } } }), fail: error => resolve({ ok: false, error }) })),
+      answer: (projects, at = Date.now(), more = false) => resolve({ ok: true, value: { account: now.account, current: null, list: { [searchOf(filters)]: { at, warning: null, more, projects } } } }), fail: error => resolve({ ok: false, error }) })),
     'prs.open': ({ key, number }) => { opened.push(`${key}#${number}`); return { ok: true, value: `${key}#${number}` } }
   } })
   return { host, reads, now, told, opened }
@@ -2556,7 +2532,8 @@ test('projects show in their place while loading, arrived rows open meanwhile, a
   // `mount` resolves once every answer is in, so the first read is let go and a second one is watched.
   reads[0]!.fail('GitHub is unavailable')
   const view = await mounting
-  const again = view.press({ type: 'IconButton', label: 'Refresh' })
+  await view.setVisible(false)
+  const again = view.setVisible(true)
   await reading(reads, 2)
   reads.shift()
   try {
@@ -2595,7 +2572,7 @@ test('projects show in their place while loading, arrived rows open meanwhile, a
   }
 })
 
-test('a refresh replaces each project when it arrives and touches nothing else', async () => {
+test('a background refresh replaces each project when it arrives and touches nothing else', async () => {
   const old = [partProject('a/one', 1), partProject('b/two', 2), partProject('c/three', 1), partProject('d/none', 0)]
   const { host, reads } = partsHost(old)
   const { frames, mounting } = mountPending(host)
@@ -2607,7 +2584,7 @@ test('a refresh replaces each project when it arrives and touches nothing else',
   const view = await mounting
   try {
     await view.toggle({ type: 'Collapsible', label: /three/ })
-    const refresh = view.press({ type: 'IconButton', label: 'Refresh' })
+    const refresh = view.post('prs.reviewed', { account: 'dev', key: 'a/one' })
     await reading(reads, 2)
     const send = async (projects: PrProject[], start?: { more: boolean }) => {
       void view.post('prs.part', { read: reads[1]!.read, projects, ...(start && { start }) })
@@ -2644,7 +2621,7 @@ test('late parts are dropped after a filter or account change and after a newer 
     reads[0]!.answer(old)
     const view = await mounting
     try {
-      void view.press({ type: 'IconButton', label: 'Refresh' })
+      void view.post('prs.reviewed', { account: 'dev', key: 'a/one' })
       await reading(reads, 2)
       void view.post('prs.part', { read: reads[1]!.read, start: { more: false }, projects: waiting('a/one', 'n/new') })
       for (let i = 0; i < 5; i++) await turn()
@@ -2673,7 +2650,9 @@ test('late parts are dropped after a filter or account change and after a newer 
       if (change === 'filter') {
         for (const read of reads) read.answer(old)
         void choose(view, 'review')
-        for (let i = 0; i < 5; i++) await turn()
+        await reading(reads, 4)
+        reads[3]!.answer(old)
+        await view.settled()
         assert.deepEqual(shownRows(), ['a/one row 1'], change)
       }
     } finally {
@@ -2865,7 +2844,7 @@ test('many workspace events check the account one at a time and still notice ano
   }
 })
 
-test('a read that fails halfway keeps what arrived, claims no total and is read again', async () => {
+test('a background read that fails halfway keeps what arrived, claims no total and is read again', async () => {
   const { host, reads } = partsHost()
   const { mounting } = mountPending(host)
   await reading(reads, 1)
@@ -2873,13 +2852,14 @@ test('a read that fails halfway keeps what arrived, claims no total and is read 
   const view = await mounting
   try {
     assert.equal(view.find({ type: 'EmptyState' }), null)
-    const press = view.press({ type: 'IconButton', label: 'Refresh' })
+    await view.setVisible(false)
+    const retry = view.setVisible(true)
     await reading(reads, 2)
     void view.post('prs.part', { read: reads[1]!.read, start: { more: false }, projects: waiting('a/one', 'b/two') })
     void view.post('prs.part', { read: reads[1]!.read, projects: [partProject('b/two', 1)] })
     for (let i = 0; i < 5; i++) await turn()
     reads[1]!.fail('GitHub is unavailable')
-    await press
+    await retry
     assert.deepEqual(shownGroups(), ['(1) two'])
     assert.equal(requestedLabel(), 'Review requested')
     assert.ok(view.find({ type: 'Callout', text: /GitHub is unavailable/ }))
@@ -2895,7 +2875,7 @@ test('a read that fails halfway keeps what arrived, claims no total and is read 
     assert.equal(requestedLabel(), 'Review requested 2')
 
     // A new project that never arrived: the list is not complete, however fresh the rest is.
-    const once = view.press({ type: 'IconButton', label: 'Refresh' })
+    const once = view.post('prs.reviewed', { account: 'dev', key: 'a/one' })
     await reading(reads, 4)
     void view.post('prs.part', { read: reads[3]!.read, start: { more: false }, projects: waiting('a/one', 'b/two', 'c/new') })
     for (let i = 0; i < 5; i++) await turn()
@@ -3050,7 +3030,7 @@ test('a repository can be hidden while it is loading and after its list failed',
   try {
     await pressed(hideButton('a/ant'))
     assert.deepEqual(shownGroups(), ['(1) bee', '(1) cat'])
-    void view.press({ type: 'IconButton', label: 'Refresh' })
+    void view.post('prs.reviewed', { account: 'dev', key: 'b/bee' })
     await reading(reads, 2)
     void view.post('prs.part', { read: reads[1]!.read, start: { more: false }, projects: waiting('b/bee', 'd/dog') })
     for (let i = 0; i < 5; i++) await turn()
@@ -3099,14 +3079,17 @@ test('hiding a repository takes it out of every list, count and search at once w
     openHidden()
     assert.ok(showButton('b/bee'))
     await view.type({ type: 'Input' }, '', { replace: true })
-    await choose(view, 'review')
-    assert.deepEqual(shownRows(), ['a/ant row 1', 'c/cat row 1'])
     assert.equal(reads.length, 2)
+    const review = choose(view, 'review')
+    await reading(reads, 3)
+    reads[2]!.answer(abc)
+    await review
+    assert.deepEqual(shownRows(), ['a/ant row 1', 'c/cat row 1'])
     assert.deepEqual(host.data().storage['prs.hidden'], [{ key: 'b/bee', name: 'bee' }])
 
     void view.press({ type: 'IconButton', label: 'Refresh' })
-    await reading(reads, 3)
-    assert.deepEqual(reads[2]!.hidden, ['b/bee'])
+    await reading(reads, 4)
+    assert.deepEqual(reads[3]!.hidden, ['b/bee'])
   } finally {
     for (const read of reads) read.answer([])
     await view.unmount()
@@ -3273,6 +3256,7 @@ test('showing a repository during a refresh the person started keeps that refres
     await reading(reads, 3)
     assert.equal(reads[2]!.missing, false)
     assert.equal(nodes(now(), 'Spinner').length, 1)
+    assert.deepEqual(shownRows(), [])
   } finally {
     for (const read of reads) read.answer(abc)
     await view.unmount()
@@ -3614,6 +3598,49 @@ test('a capped oldest-first list explains the cap in the displayed order', async
   } finally { await view.unmount() }
 })
 
+test('each effective filter or sort reads on first choice and revisit, regardless of the saved age', async () => {
+  let at = Date.now()
+  const cases = [
+    filtersOn('requested'), filtersOn('requested', 'unapproved'), filtersOn('mine'), filtersOn(),
+    ...([
+      ['state', 'open'], ['state', 'closed'], ['state', 'merged'],
+      ['draft', 'true'], ['draft', 'false'], ['label', 'ready'], ['title', 'upload']
+    ] satisfies [PrFilter['terms'][number]['field'], string][]).map(([field, value]): PrFilter[] =>
+      [{ id: 'own-probe', name: 'Probe', group: 'show', terms: [{ field, values: [value] }], on: true, kept: true }])
+  ] satisfies PrFilter[][]
+  const received: string[] = []
+  const view = await mount(sidebar, { host: mockHost({ requests: {
+    ...listRequests,
+    'prs.read': input => {
+      received.push(`${input.sort ?? 'updated-desc'} ${searchOf(input.filters)}`)
+      const reply = sortedAnswer(input, [partProject('a/one', 1, `answer${received.length}`)])
+      for (const page of Object.values(reply.value.list)) page.at = at
+      return reply
+    }
+  } }), locale: 'en' })
+  const saveAndRead = async (key: string, value: Parameters<typeof storage.set>[1]) => {
+    const before = received.length
+    await storage.set(key, value)
+    await view.settled()
+    assert.equal(received.length, before + 1, JSON.stringify(value))
+  }
+  try {
+    for (const filter of cases) {
+      await saveAndRead('prs.filters', filter)
+      // Move away and back while this response can still be used immediately.
+      await saveAndRead('prs.filters', filtersOn('wip'))
+      await saveAndRead('prs.filters', filter)
+    }
+    at -= 301_000
+    for (const selected of ['updated-asc', 'created-asc', 'order-newest', 'updated-desc', 'updated-asc']) {
+      await saveAndRead('prs.sort', { selected, made: [{ id: 'order-newest', name: 'Latest opened', sort: 'created-desc' }] })
+    }
+    assert.deepEqual(received.slice(-5).map(item => item.split(' ')[0]), ['updated-asc', 'created-asc', 'created-desc', 'updated-desc', 'updated-asc'])
+  } finally {
+    await view.unmount()
+  }
+})
+
 test('sort selection reaches the worker and only the newest answer replaces the list', async () => {
   const reads: { sort?: string; answer: (projects: PrProject[]) => void }[] = []
   const { host } = countedHost({ requests: {
@@ -3625,18 +3652,17 @@ test('sort selection reaches the worker and only the newest answer replaces the 
   await reading(reads, 1)
   reads[0]!.answer([partProject('a/one', 1)])
   const view = await mounting
-  const before = shownRows()
   try {
     chooseSortNow(/^Least recently updated$/)
     await reading(reads, 2)
     assert.equal(reads[1]!.sort, 'updated-asc')
-    assert.deepEqual(shownRows(), before)
+    assert.deepEqual(shownRows(), ['a/one row 1'])
     chooseSortNow(/^Oldest opened$/)
     await reading(reads, 3)
     assert.equal(reads[2]!.sort, 'created-asc')
     reads[1]!.answer([partProject('x/late', 1)])
     await turn()
-    assert.deepEqual(shownRows(), before)
+    assert.deepEqual(shownRows(), ['a/one row 1'])
     reads[2]!.answer([partProject('a/one', 2, 'new')])
     await view.settled()
     assert.deepEqual(shownRows(), ['a/one new 1', 'a/one new 2'])
@@ -3710,6 +3736,421 @@ test('deleting an active order says what was removed in Korean and Undo restores
     assert.ok(view.find(says(/Alpha.*정렬을 삭제했어요/)))
     await view.press(button(/^실행 취소|되돌리기$/))
     assert.deepEqual(await storage.get('prs.sort'), { selected: 'order-a', made: savedPair })
-    assert.deepEqual(reads, ['updated-asc', undefined])
+    assert.deepEqual(reads, ['updated-asc', undefined, 'updated-asc'])
   } finally { await view.unmount() }
+})
+
+test('a choice read again says so at once, and projects that were empty are not named while it loads', async () => {
+  const { host, reads } = partsHost()
+  const { mounting } = mountPending(host)
+  await reading(reads, 1)
+  const projects = [partProject('a/one', 2), partProject('b/two', 0), partProject('c/three', 0)]
+  reads[0]!.answer(projects, Date.now() - 300_001)
+  const view = await mounting
+  const headings = () => nodes(now(), 'Collapsible').map(({ props }) => props.title)
+  try {
+    assert.deepEqual(headings(), ['one'])
+    pressNow(/^Hide work/)
+    await reading(reads, 2)
+    void view.post('prs.part', { read: reads[1]!.read, start: { more: false }, projects: waiting('a/one', 'b/two', 'c/three') })
+    for (let i = 0; i < 5; i++) await turn()
+    assert.deepEqual(headings(), ['one'])
+    void view.post('prs.part', { read: reads[1]!.read, projects: [partProject('c/three', 1)] })
+    for (let i = 0; i < 5; i++) await turn()
+    assert.deepEqual(headings(), ['one', 'three'])
+    reads[1]!.answer(projects)
+    for (let i = 0; i < 10; i++) await turn()
+
+    pressNow(/^Hide work/)
+    await reading(reads, 3)
+    assert.deepEqual(shownRows(), ['a/one row 1', 'a/one row 2'])
+    assert.equal(nodes(now(), 'Spinner').length, 1)
+    reads[2]!.answer(projects)
+    await view.settled()
+    assert.equal(nodes(now(), 'Spinner').length, 0)
+
+    // After an empty list every project is named: a blank panel would look finished.
+    pressNow(/^Hide work/)
+    await reading(reads, 4)
+    reads[3]!.answer(waiting('a/one', 'b/two').map(({ loading: _, ...project }) => project), Date.now() - 300_001)
+    for (let i = 0; i < 10; i++) await turn()
+    pressNow(/^Mine/)
+    await reading(reads, 5)
+    void view.post('prs.part', { read: reads[4]!.read, start: { more: false }, projects: waiting('a/one', 'b/two') })
+    for (let i = 0; i < 5; i++) await turn()
+    assert.deepEqual(headings(), ['one', 'two'])
+  } finally {
+    for (const read of reads) read.answer([])
+    await view.unmount()
+  }
+})
+
+test('a recent list for the chosen filter wins over the list on screen and is replaced only at completion', async () => {
+  const { host, reads } = partsHost()
+  const { mounting } = mountPending(host)
+  await reading(reads, 1)
+  reads[0]!.answer([partProject('a/one', 1)])
+  const view = await mounting
+  try {
+    pressNow(/^Hide work/)
+    await reading(reads, 2)
+    reads[1]!.answer([partProject('b/two', 1)])
+    await view.settled()
+
+    pressNow(/^Hide work/)
+    assert.deepEqual(shownRows(), ['a/one row 1'])
+    await reading(reads, 3)
+    assert.equal(nodes(now(), 'Spinner').length, 1)
+    assert.equal(reads[2]!.missing, false)
+    void view.post('prs.part', { read: reads[2]!.read, start: { more: false }, projects: waiting('a/one') })
+    void view.post('prs.part', { read: reads[2]!.read, projects: [partProject('a/one', 2, 'partial')] })
+    for (let i = 0; i < 5; i++) await turn()
+    assert.deepEqual(shownRows(), ['a/one row 1'])
+    reads[2]!.answer([partProject('a/one', 2, 'new')])
+    await view.settled()
+    assert.deepEqual(shownRows(), ['a/one new 1', 'a/one new 2'])
+  } finally {
+    for (const read of reads) read.answer([])
+    await view.unmount()
+  }
+})
+
+test('a recent list for another filter stays during the new read and leaves on failure', async () => {
+  const { host, reads } = partsHost()
+  const { mounting } = mountPending(host)
+  await reading(reads, 1)
+  reads[0]!.answer([partProject('a/one', 1)])
+  const view = await mounting
+  try {
+    pressNow(/^Hide work/)
+    await reading(reads, 2)
+    assert.deepEqual(shownRows(), ['a/one row 1'])
+    assert.equal(nodes(now(), 'Spinner').length, 1)
+    reads[1]!.fail('offline')
+    await view.settled()
+    assert.deepEqual(shownRows(), [])
+    assert.equal(nodes(now(), 'Spinner').length, 0)
+    assert.ok(view.find({ type: 'Callout', text: /offline/ }))
+  } finally {
+    for (const read of reads) read.answer([])
+    await view.unmount()
+  }
+})
+
+test('when both filter lists are old, loading rows cover the chosen one until the answer, and it comes back after a failure', async () => {
+  const { host, reads } = partsHost()
+  const { mounting } = mountPending(host)
+  const old = Date.now() - 300_001
+  await reading(reads, 1)
+  reads[0]!.answer([partProject('a/one', 1)], old)
+  const view = await mounting
+  try {
+    pressNow(/^Hide work/)
+    await reading(reads, 2)
+    reads[1]!.answer([partProject('b/two', 1)], old)
+    await view.settled()
+
+    pressNow(/^Hide work/)
+    await reading(reads, 3)
+    assert.deepEqual(shownRows(), [])
+    assert.equal(nodes(now(), 'ListItem').length, 1)
+    assert.equal(reads[2]!.missing, false)
+    reads[2]!.fail('offline')
+    await view.settled()
+    assert.deepEqual(shownRows(), ['a/one row 1'])
+    assert.ok(view.find({ type: 'Callout', text: /offline/ }))
+    pressNow(/^Hide work/)
+    await reading(reads, 4)
+    assert.deepEqual(shownRows(), [])
+    reads[3]!.answer([partProject('b/two', 1, 'new')])
+    await view.settled()
+    assert.deepEqual(shownRows(), ['b/two new 1'])
+  } finally {
+    for (const read of reads) read.answer([])
+    await view.unmount()
+  }
+})
+
+test('the complete filter reply keeps the surviving row key, filter controls and typed search', async () => {
+  const { host, reads, opened } = partsHost()
+  const { mounting, change } = mountPending(host)
+  await reading(reads, 1)
+  reads[0]!.answer([partProject('b/two', 1)])
+  const view = await mounting
+  try {
+    await view.press(funnel)
+    const row = nodes(now(), 'ListItem').find(node => node.key === 'b/two#1')
+    assert.ok(row)
+    pressNow(/^Hide work/)
+    await reading(reads, 2)
+    void view.post('prs.part', { read: reads[1]!.read, start: { more: false }, projects: waiting('a/one', 'b/two') })
+    void view.post('prs.part', { read: reads[1]!.read, projects: [partProject('a/one', 1)] })
+    for (let i = 0; i < 5; i++) await turn()
+    assert.deepEqual(shownRows(), ['b/two row 1'])
+    reads[1]!.answer([partProject('a/one', 1), partProject('b/two', 1)])
+    await view.settled()
+    assert.deepEqual(shownRows(), ['a/one row 1', 'b/two row 1'])
+    assert.equal(nodes(now(), 'ListItem').find(node => node.key === row.key)?.key, 'b/two#1')
+    await pressed(row)
+    assert.deepEqual(opened, ['b/two#1'])
+    assert.ok(view.find(box))
+
+    pressNow(/^Hide work/)
+    await reading(reads, 3)
+    change('Input', 'checkout', 'Title, number')
+    reads[2]!.answer([partProject('b/two', 1)])
+    await view.settled()
+    assert.equal(view.valueOf({ type: 'Input', label: /Title, number/ }), 'checkout')
+    assert.ok(view.find(box))
+  } finally {
+    for (const read of reads) read.answer([])
+    await view.unmount()
+  }
+})
+
+test('the kept list uses its own count, folding and hiding, and group paging waits', async () => {
+  const { host, reads, told } = partsHost()
+  const { mounting, change } = mountPending(host)
+  await reading(reads, 1)
+  reads[0]!.answer([{ ...partProject('a/one', 2), next: 'after' }], Date.now(), true)
+  const view = await mounting
+  try {
+    pressNow(/^Review requested/)
+    await reading(reads, 2)
+    assert.equal(nodes(now(), 'Badge')[0]?.props.children, '2')
+    await pressed(nodes(now(), 'Button').find(node => node.props.children === 'Load more'))
+    await pressed(nodes(now(), 'Button').find(node => node.props.children === 'Reading pull requests…'))
+    assert.equal(reads.length, 2)
+    change('Collapsible', false, 'one')
+    assert.deepEqual(shownRows(), [])
+    change('Collapsible', true, 'one')
+    assert.deepEqual(shownRows(), ['a/one row 1', 'a/one row 2'])
+    await pressed(nodes(now(), 'IconButton').find(node => String(node.props.label).includes('a/one')))
+    assert.deepEqual(told.at(-1), ['a/one'])
+    reads[1]!.answer([partProject('a/one', 2), partProject('b/two', 1)])
+    await view.settled()
+    change('Collapsible', true, 'two')
+    assert.deepEqual(shownRows(), ['b/two row 1'])
+  } finally {
+    for (const read of reads) read.answer([])
+    await view.unmount()
+  }
+})
+
+test('pressing Refresh immediately masks recent rows, then commits the full reply or restores the list', async () => {
+  const { host, reads, now: state } = partsHost()
+  const { mounting } = mountPending(host)
+  const old = [partProject('a/one', 22)]
+  await reading(reads, 1)
+  reads[0]!.answer(old)
+  const view = await mounting
+  const refresh = () => view.press({ type: 'IconButton', label: 'Refresh' })
+  const rowKeys = () => nodes(now(), 'ListItem').map(row => row.key)
+  const account = gate()
+  try {
+    await pressed(nodes(now(), 'Button').find(({ props }) => props.children === 'Next'))
+    assert.deepEqual(shownRows(), ['a/one row 21', 'a/one row 22'])
+
+    state.hold = account.wait
+    const fail = refresh()
+    await turn()
+    assert.deepEqual(shownRows(), [])
+    assert.deepEqual(rowKeys(), ['a/one#21', 'a/one#22'])
+    assert.equal(reads.length, 1)
+    account.open()
+    await reading(reads, 2)
+    void view.post('prs.part', { read: reads[1]!.read, start: { more: false }, projects: waiting('a/one') })
+    void view.post('prs.part', { read: reads[1]!.read, projects: [partProject('a/one', 22, 'partial')] })
+    for (let i = 0; i < 5; i++) await turn()
+    assert.deepEqual(shownRows(), [])
+    reads[1]!.fail('GitHub is unavailable')
+    await fail
+    assert.deepEqual(shownRows(), ['a/one row 21', 'a/one row 22'])
+    assert.ok(view.find({ type: 'Callout', text: /GitHub is unavailable/ }))
+
+    const cancelled = refresh()
+    await reading(reads, 3)
+    const hidden = view.setVisible(false)
+    await turn()
+    reads[2]!.answer([partProject('a/one', 22, 'cancelled')])
+    await hidden
+    await cancelled
+    await view.setVisible(true)
+    assert.deepEqual(shownRows(), ['a/one row 21', 'a/one row 22'])
+
+    const success = refresh()
+    await reading(reads, 4)
+    reads[3]!.answer([partProject('a/one', 22, 'new')])
+    await success
+    assert.deepEqual(shownRows(), ['a/one new 21', 'a/one new 22'])
+    assert.deepEqual(rowKeys(), ['a/one#21', 'a/one#22'])
+  } finally {
+    account.open()
+    for (const read of reads) read.answer([])
+    await view.unmount()
+  }
+})
+
+test('an empty list is not kept for another filter, nor one that grew old while the sidebar was hidden', async () => {
+  const { host, reads } = partsHost()
+  const { mounting } = mountPending(host)
+  await reading(reads, 1)
+  reads[0]!.answer([])
+  const view = await mounting
+  const time = Date.now
+  let later = 0
+  const clock = mock.method(Date, 'now', () => time() + later)
+  try {
+    pressNow(/^Hide work/)
+    await reading(reads, 2)
+    assert.equal(nodes(now(), 'EmptyState').length, 0)
+    assert.equal(nodes(now(), 'ListItem').length, 4)
+    reads[1]!.answer([partProject('a/one', 1)])
+    await view.settled()
+
+    pressNow(/^Mine/)
+    await reading(reads, 3)
+    assert.deepEqual(shownRows(), ['a/one row 1'])
+    const hidden = view.setVisible(false)
+    await turn()
+    reads[2]!.answer([])
+    await hidden
+    later = 300_001
+    void view.setVisible(true)
+    await reading(reads, 4)
+    assert.deepEqual(shownRows(), [])
+    reads[3]!.answer([partProject('b/two', 1)])
+    await view.settled()
+    assert.deepEqual(shownRows(), ['b/two row 1'])
+  } finally {
+    clock.mock.restore()
+    for (const read of reads) read.answer([])
+    await view.unmount()
+  }
+})
+
+test('reopening during a filter change covers the chosen cached list when both lists have grown old', async () => {
+  const { host, reads } = partsHost()
+  const { mounting } = mountPending(host)
+  await reading(reads, 1)
+  reads[0]!.answer([partProject('a/one', 1)], Date.now() - 300_001)
+  const view = await mounting
+  const time = Date.now
+  let later = 0
+  const clock = mock.method(Date, 'now', () => time() + later)
+  try {
+    pressNow(/^Hide work/)
+    await reading(reads, 2)
+    reads[1]!.answer([partProject('b/two', 1)])
+    await view.settled()
+    pressNow(/^Hide work/)
+    await reading(reads, 3)
+    assert.deepEqual(shownRows(), ['b/two row 1'])
+
+    const hidden = view.setVisible(false)
+    await turn()
+    reads[2]!.answer([])
+    await hidden
+    later = 300_001
+    void view.setVisible(true)
+    await reading(reads, 4)
+    assert.deepEqual(shownRows(), [])
+    assert.equal(nodes(now(), 'ListItem').length, 1)
+    reads[3]!.fail('offline')
+    await view.settled()
+    assert.deepEqual(shownRows(), ['a/one row 1'])
+  } finally {
+    clock.mock.restore()
+    for (const read of reads) read.answer([])
+    await view.unmount()
+  }
+})
+
+test('hiding the last repository of the kept list shows loading until the selected filter finishes', async () => {
+  const { host, reads } = partsHost()
+  const { mounting } = mountPending(host)
+  await reading(reads, 1)
+  reads[0]!.answer([partProject('a/one', 1)])
+  const view = await mounting
+  try {
+    pressNow(/^Hide work/)
+    await reading(reads, 2)
+    assert.deepEqual(shownRows(), ['a/one row 1'])
+    await pressed(nodes(now(), 'IconButton').find(node => String(node.props.label).includes('a/one')))
+    assert.equal(nodes(now(), 'EmptyState').length, 0)
+    assert.equal(nodes(now(), 'ListItem').length, 4)
+    reads[1]!.answer([partProject('b/two', 1)])
+    await view.settled()
+    assert.deepEqual(shownRows(), ['b/two row 1'])
+  } finally {
+    for (const read of reads) read.answer([])
+    await view.unmount()
+  }
+})
+
+test('pressing Refresh on folded projects draws their headings as loading, not rows that never come', async () => {
+  const { host, reads } = partsHost()
+  const { mounting } = mountPending(host)
+  await reading(reads, 1)
+  reads[0]!.answer([partProject('a/one', 1)])
+  const view = await mounting
+  try {
+    void choose(view, 'everything')
+    await reading(reads, 2)
+    reads[1]!.answer([partProject('a/one', 1)])
+    await view.settled()
+    assert.equal(nodes(now(), 'ListItem').length, 0)
+    void view.press({ type: 'IconButton', label: 'Refresh' })
+    await reading(reads, 3)
+    assert.equal(nodes(now(), 'Skeleton').length, 1)
+    assert.equal(nodes(now(), 'ListItem').length, 0)
+  } finally {
+    for (const read of reads) read.answer([])
+    await view.unmount()
+  }
+})
+
+test('rows on screen stay until the answer when they turn five minutes old or a review is posted during the read', async () => {
+  const { host, reads } = partsHost()
+  const { mounting } = mountPending(host)
+  await reading(reads, 1)
+  reads[0]!.answer([partProject('a/one', 1)])
+  const view = await mounting
+  const time = Date.now
+  let later = 0
+  const clock = mock.method(Date, 'now', () => time() + later)
+  try {
+    // Another choice's list, kept.
+    pressNow(/^Hide work/)
+    await reading(reads, 2)
+    later = 300_001
+    assert.deepEqual(shownRows(), ['a/one row 1'])
+    reads[1]!.answer([partProject('b/two', 1)], Date.now())
+    await view.settled()
+    assert.deepEqual(shownRows(), ['b/two row 1'])
+
+    // The chosen list itself.
+    pressNow(/^Mine/)
+    await reading(reads, 3)
+    reads[2]!.answer([partProject('c/three', 1)], Date.now())
+    await view.settled()
+    pressNow(/^Mine/)
+    await reading(reads, 4)
+    later = 600_002
+    assert.deepEqual(shownRows(), ['b/two row 1'])
+    reads[3]!.answer([partProject('b/two', 1)], Date.now())
+    await view.settled()
+
+    pressNow(/^Hide work/)
+    await reading(reads, 5)
+    void view.post('prs.reviewed', { account: 'dev', key: 'b/two' })
+    for (let i = 0; i < 5; i++) await turn()
+    assert.deepEqual(shownRows(), ['b/two row 1'])
+  } finally {
+    clock.mock.restore()
+    for (const read of reads) read.answer([])
+    await turn()
+    for (const read of reads) read.answer([])
+    await view.unmount()
+  }
 })

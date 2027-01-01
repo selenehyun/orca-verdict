@@ -1570,6 +1570,10 @@ if (process.argv[5] === 'preview-default') {
   await (await import('./preview-default-scene.mjs')).scene({ ev, cdp, key, sleep, OUT, logs })
   process.exit(0)
 }
+if (process.argv[5] === 'answer-stream') {
+  await (await import('./answer-stream-scene.mjs')).scene({ ev, cdp, key, sleep })
+  process.exit(0)
+}
 if (process.argv[5] === 'markdown-preview') {
   await (await import('./markdown-preview-scene.mjs')).scene({ ev, cdp, click, key, sleep, OUT, logs, name: [process.env.THEME ?? 'dark', process.env.W ?? 1400].join('-') })
   process.exit(0)
@@ -11732,6 +11736,10 @@ if (process.argv[5] === 'finding-ask') {
 if (process.argv[5] === 'piling-listeners') {
   await (await import('./piling-listeners-scene.mjs')).scene({ ev, cdp, key, sleep })
   ws.close(); chrome.kill(); process.exit(0)
+}
+if (process.argv[5] === 'merge-escape') {
+  await (await import('./merge-escape-scene.mjs')).scene({ ev, cdp, key, sleep, click })
+  process.exit(0)
 }
 if (process.argv[5] === 'review-dialogs') {
   await (await import('./review-dialogs-scene.mjs')).scene({ ev, cdp, key, sleep, OUT, logs, mode: process.argv[6] })
@@ -22423,6 +22431,10 @@ if (process.argv[5] === 'keys-window') {
   await press('z', 'KeyZ')
   assert.deepEqual([await open(), await ev(`!!document.querySelector('body > [inert]')`), await saved('keyAccept')], [false, false, ''], 'the finding is in reach, and Z is no new key')
   console.log('PASS keys-window')
+  process.exit(0)
+}
+if (process.argv[5] === 'settings-server-rows') {
+  await (await import('./settings-server-rows-scene.mjs')).scene({ ev, cdp, key, sleep, mouse, OUT })
   process.exit(0)
 }
 if (process.argv[5] === 'settings-hover') {

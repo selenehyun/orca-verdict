@@ -14,6 +14,8 @@ Open **Verdict** in Orca’s right sidebar to browse open PRs by project and ope
 
 Choose **Review requested**, **Mine** or **Hide work in progress** under the search box. **Hide work in progress** leaves out PRs labeled `WIP` or `DMG`, unless you change its labels. The list starts with open PRs unless you filter for other states, such as closed or merged.
 
+Changing a filter or the sort asks GitHub for an update. If that choice has results from the last five minutes, those show at once. Otherwise the current list stays on screen until the complete update arrives if it has PRs and is that recent. Loading rows appear when neither list can stay. Press **Refresh** to show loading rows at once. If a refresh fails, the previous list comes back with the error.
+
 Choose the current order on the right of the filter row to expand the sort choices in place. Choose **Recently updated**, **Least recently updated**, **Oldest opened**, or a saved order to close the choices and reorder the results within each project, including the next page. With the keyboard, press Enter to open the choices and Tab to reach the one you want. Enter applies it and keeps focus on the chosen order.
 
 Enter a PR number or GitHub URL to find it even when it is closed. Search the projects the sidebar shows now by title, author or project name. Search ignores the selected filters, with open results first and closed results after them.

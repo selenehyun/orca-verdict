@@ -58,8 +58,6 @@ let hintTyping: { id: number; heard: { dispose(): void } } | undefined
 const asking = atom<{ text: string; problem?: string } | null>(null)
 /** The last delete or change in words, with the filters before and after it: Undo takes all of it back. */
 const undoable = atom<{ before: PrFilter[]; after: PrFilter[]; text?: string; order?: { id: string; before: Orders; after: Orders; line: string } } | null>(null)
-/** The list shown before the filters changed. It stays on screen, project by project, until the new one has arrived. */
-const behind = atom<{ key: PrListKey; all: boolean } | null>(null)
 /** What a filter asks for by itself. */
 const termsOf = ({ terms }: PrFilter) => searchOf({ show: [terms], narrow: [] })
 /** PRs of each filter of the first group alone, by its `termsOf`, as GitHub counted them last. `at` is 0 once they may be wrong. */
@@ -75,11 +73,15 @@ const lastAssigned = atom<boolean | null>('prs.lastAssigned', null, { persist: '
 const lastHideInProgress = atom<boolean | null>('prs.lastHideInProgress', null, { persist: 'plugin' })
 const lastLabels = atom<string[] | null>('prs.lastLabels', null, { persist: 'plugin' })
 const state = atom<PrRead>({ account: '', list: {}, current: null })
+/** The list chosen to show during a filter or sort change. `all`: no filter chose what it shows. */
+const keptList = atom<{ key: PrListKey; all: boolean } | null>(null)
 // Taken while the panel is hidden or when the workspace changes, never on a press or a refresh: rows must not move under the pointer.
 const order = atom<PrOrder>({ focused: null, recent: [] })
 const busy = atom(true)
 /** The running refresh was asked for by the person. */
 const manual = atom(false)
+/** Loading rows cover the chosen list: the Refresh button was pressed, or it was old when its choice was made. */
+const refreshRows = atom(false)
 const error = atom('')
 /** The row that opens last: the one being opened, or the one pressed meanwhile. */
 const opening = atom('')
@@ -189,6 +191,10 @@ let countTurn = 0
 /** What the counts were asked for. */
 let counted = ''
 let request: AbortController | undefined
+/** A choice changed and its list has yet to be read, even after hiding or a failed request. */
+let choicePending = false
+/** The last complete list with PRs shown before the choice changed. */
+let leftKey: PrListKey | undefined
 let checking: Promise<PrResult<string>> | undefined
 let lastRead = Date.now()
 let hidAt = 0
@@ -208,14 +214,22 @@ let foldEdits = 0
 const refreshing = () => read(manual) && read(busy)
 /** Not every project is in: still being read, or left so by a read that failed or was stopped. */
 const loading = (page: PrSnapshot) => page.projects.some(p => p.loading)
+const recentList = (page?: PrSnapshot) => !!page?.at && !page.stale && Date.now() - page.at < FRESH_MS && !loading(page)
+// An empty list cannot answer for another choice.
+const keepable = (page?: PrSnapshot) => recentList(page) && page?.projects.some(p => p.rows.length)
+// Age counts only when a read starts: rows on screen must not leave while it runs.
+function keptFor(key: PrListKey, list: PrList) {
+  const kept = read(keptList)
+  return kept && kept.key !== key && list[kept.key]?.projects.some(p => p.rows.length) ? kept : null
+}
 const setNow = () => setOf(filters.value() ?? [])
 const keyNow = () => sortedListKey(searchOf(setNow()), sortNow())
 const showsAll = (all: PrFilter[] | null) => !setOf(all ?? []).show.length
-/** Adds a list. The ones longest unread make room, but never the one still on screen. */
+/** Adds a list. The ones longest unread make room. */
 function withList(list: PrList, key: PrListKey, page: PrSnapshot): PrList {
   const { [key]: _, ...others } = list
   const names = Object.keys(others)
-  for (const name of names.filter(name => name !== read(behind)?.key).slice(0, Math.max(0, names.length + 1 - LISTS))) delete others[name]
+  for (const name of names.slice(0, Math.max(0, names.length + 1 - LISTS))) delete others[name]
   return { ...others, [key]: page }
 }
 const changedLists = (list: PrList, change: (page: PrSnapshot) => PrSnapshot): PrList =>
@@ -279,6 +293,7 @@ function clear() {
   pressed = undefined
   set(opening, running)
   set(state, { account: '', list: {}, current: null })
+  set(keptList, null)
   countTurn++
   counted = ''
   set(counts, { at: 0, of: {} })
@@ -296,14 +311,20 @@ function fail(message: string) {
   clear()
   void plugin.request('prs.cache', { clear: true }, { signal: panelSignal }).catch(() => {})
   set(error, message)
+  set(refreshRows, false)
   set(busy, false)
 }
 
-async function refresh(force = false, groupPage?: number) {
+async function refresh(force = false, groupPage?: number, button = false) {
   if (!read(visibility)) return
   request?.abort()
   const signal = (request = new AbortController()).signal
-  set(manual, force)
+  const choice = read(keptList)
+  const { list } = read(state)
+  const own = list[keyNow()]
+  if (choice && !keepable(list[choice.key])) set(keptList, { ...choice, key: keyNow() })
+  set(manual, force || !!choice)
+  set(refreshRows, button || (!!choice && !!own?.at && !recentList(own)))
   set(held, [])
   set(busy, true)
   set(error, '')
@@ -335,7 +356,7 @@ async function refresh(force = false, groupPage?: number) {
       void loadFirstOrder()
     }
     const page = read(state).list[selected]
-    const fresh = !force && !!page && !page.stale && Date.now() - page.at < FRESH_MS
+    const fresh = !force && !choicePending && !!page && !page.stale && Date.now() - page.at < FRESH_MS
     if (fresh && !loading(page)) {
       const current = await plugin.request('prs.current', {}, { signal }).catch(() => null)
       if (!signal.aborted && currentRevision === revision) set(state, { ...read(state), current })
@@ -350,17 +371,19 @@ async function refresh(force = false, groupPage?: number) {
       return false
     }
     const id = ++lastRead
+    const kept = read(keptList)
+    const whole = button || (kept && (kept.key !== selected || !!page?.at))
     const parts = plugin.on('prs.part', part => {
-      if (part.read !== id || signal.aborted) return
+      if (part.read !== id || signal.aborted || whole) return
       const value = read(state)
       let page = value.list[selected]
       if (part.start) {
         if (!samePage()) page = undefined
-        const known = new Map(page?.projects.map(p => [p.key, p]))
+        // A project without PRs in the list before is only named once it has some.
+        const none = leftKey === undefined ? [] : value.list[leftKey]?.projects.filter(p => !p.loading && !p.count) ?? []
+        const known = new Map([...none, ...page?.projects ?? []].map(p => [p.key, p]))
         const projects = withoutHidden(part.projects).map(p => known.get(p.key) ?? p)
-        // A project that had no PRs in the list before is only named once it has some.
-        const none = new Set(listBehind(selected)?.projects.filter(p => !p.count).map(p => p.key))
-        set(held, projects.filter(p => p.loading ? !none.has(p.key) : p.count).map(p => p.key))
+        set(held, projects.filter(p => p.loading || p.count).map(p => p.key))
         page = { at: 0, warning: null, ...page, ...part.start, projects }
       } else if (page) {
         const arrived = new Map(part.projects.map(p => [p.key, p]))
@@ -384,13 +407,15 @@ async function refresh(force = false, groupPage?: number) {
     set(state, { account, list: withList(previous.list, selected, revisionAtStart !== reviewRevision ? { ...next, stale: true } : next),
       current: currentRevision === revision ? result.value.current : previous.current })
     samePage()
+    if (!answer.stale && !loading(answer)) choicePending = false
   } catch (e) {
     if (!signal.aborted) set(error, String(e))
   } finally {
     if (!signal.aborted) {
+      set(keptList, null)
+      set(refreshRows, false)
       set(held, [])
       set(busy, false)
-      set(behind, null)
       void loadCounts(force)
       if (revisionAtStart !== reviewRevision) void refresh()
     }
@@ -431,7 +456,10 @@ export function setup(ctx: PanelContext) {
   orderTaken = 0
   hidAt = 0
   counted = ''
-  set(behind, null)
+  choicePending = false
+  leftKey = undefined
+  set(keptList, null)
+  set(refreshRows, false)
   set(editing, null)
   set(wish, '')
   hintRequest = undefined
@@ -479,6 +507,9 @@ export function setup(ctx: PanelContext) {
       list[cached.key] = { ...cached.page, projects: rehide(cached.page.projects, hiddenBefore, hidden.value() ?? []) }
       if (cached.offset !== undefined) groups[cached.key] = cached.offset
     }
+    // Closing the sidebar unloads it: a choice made right before, or in another window since, was not read yet.
+    const [last] = Object.entries(list).sort(([, a], [, b]) => (b?.at ?? 0) - (a?.at ?? 0))
+    if (last && last[0] !== keyNow()) choicePending = true
     set(view, { ...read(view), groups })
     set(state, { account, list, current: read(state).current })
   })
@@ -564,20 +595,14 @@ function filtersChanged(now: PrFilter[], before: PrFilter[]) {
 
 function changeList(key: PrListKey, old: PrListKey, before: PrFilter[]) {
   if (key === old) return
+  choicePending = true
   const { list } = read(state)
-  const page = list[old]
-  // Of filters changed in a row, the last list that was complete.
-  if (page && !loading(page)) set(behind, page.projects.some(p => p.count) ? { key: old, all: showsAll(before) } : null)
-  if (!visible) return
-  void refresh()
-  // The person waits for this one: say that it is on its way.
-  if (!list[key]) set(manual, true)
-}
-
-/** What stays on screen while the list `key` is being read. */
-function listBehind(key: PrListKey) {
-  const last = read(behind)
-  return last && last.key !== key && read(busy) ? read(state).list[last.key] : undefined
+  const previous = keptFor(old, list) ?? { key: old, all: showsAll(before) }
+  const page = list[previous.key]
+  if (page && !loading(page)) leftKey = page.projects.some(p => p.count) ? previous.key : undefined
+  set(keptList, !recentList(list[key]) && keepable(page)
+    ? previous : { key, all: showsAll(filters.value()) })
+  if (visible) void refresh()
 }
 
 function changeFilter(id: string, change: Partial<PrFilter>) {
@@ -949,7 +974,7 @@ function hiddenChanged(now: HiddenRepo[], before: HiddenRepo[]) {
   // A read under way must stop asking for them.
   void plugin.request('prs.cache', { hidden: now }, { signal: panelSignal }).catch(() => {})
     .then(() => { if (visible && !read(busy) && !panelSignal.aborted) void loadCounts() })
-  if (visible && before.some(repo => !now.some(({ key }) => key === repo.key))) void refresh(refreshing())
+  if (visible && before.some(repo => !now.some(({ key }) => key === repo.key))) void refresh(refreshing(), undefined, read(refreshRows))
 }
 
 async function open(project: Pick<PrProject, 'key'>, pr: SidebarPr, address?: true) {
@@ -1072,8 +1097,8 @@ const someLabels = (names: string[]) => names.slice(0, 3).map(name => {
   return letters.length > 16 ? `${letters.slice(0, 15).join('')}…` : name
 }).join(', ') + (names.length > 3 ? ` +${names.length - 3}` : '')
 
-function placeholderRow(j: number, tall: boolean) {
-  return <ListItem key={j}>
+function placeholderRow(j: number, tall: boolean, key: string | number = j) {
+  return <ListItem key={key}>
     {rowLayout(bar(16, 16, 'full'), <Box gap="xs">{bar(j ? '68%' : '86%', 16)}{tall && bar('55%', 16)}</Box>,
       <>{labelChip(bar(8, 8, 'full'), bar(j ? 40 : 28))}{labelChip(bar(8, 8, 'full'), bar(48))}</>,
       bar(j ? 126 : 148), <Box gap="xs">{bar(j ? 86 : 104)}{tall && bar(74)}</Box>,
@@ -1138,7 +1163,7 @@ function rowDetails(pr: SidebarPr, message: string, failed: boolean, labelCount:
 
 type GroupPage = { project: PrProject; rows: SidebarPr[]; visibleRows: SidebarPr[] | null; offset: number }
 
-function group({ project, rows, visibleRows, offset }: GroupPage, key: PrListKey, current: string | null, limit: number, labelCounts: number[]) {
+function group({ project, rows, visibleRows, offset }: GroupPage, key: PrListKey, current: string | null, limit: number, labelCounts: number[], reloading: boolean) {
   const id = `${key}:${project.key}`
   const move = (to: number) => saveView({ ...read(view), offsets: { ...read(view).offsets, [id]: to } })
   const moreRows = offset + limit < rows.length
@@ -1159,8 +1184,10 @@ function group({ project, rows, visibleRows, offset }: GroupPage, key: PrListKey
     </Row>
     {visibleRows && (project.loading ? <List label={t('prs.loading')}>{placeholderRow(0, true)}</List> : <Stack gap="xs">
       {failedPr && <Callout tone="warning" title={`${t('prs.openFailed')} #${failedPr.number}`}>{text(failure?.message)}</Callout>}
-      <List label={project.name}>{visibleRows.map((pr, i) => {
+      <List label={reloading ? t('prs.loading') : project.name}>{visibleRows.map((pr, i) => {
         const id = `${project.key}#${pr.number}`
+        // The same list item can keep the browser's scroll anchor through the refresh.
+        if (reloading) return placeholderRow(i % 2, i === 0, id)
         const isOpening = read(opening) === id
         const reason = failure?.id === id ? text(failure.message) : ''
         // Not disabled while one opens: that would drop the keyboard focus. open() keeps the last press for later.
@@ -1552,21 +1579,14 @@ function searchContent(value: PrRead, query: string) {
   </Stack>
 }
 
-function content(key: PrListKey, value: PrRead) {
-  const all = showsAll(filters.value())
-  const own = value.list[key]
-  const old = listBehind(key)
-  if (!own && !old) return read(error) ? null : placeholder(all)
-  // Each project keeps its old rows until its new ones are in.
-  const stays = new Map(old?.projects.map(p => [p.key, p]))
-  const page = own ? { ...own, projects: own.projects.map(p => p.loading ? stays.get(p.key) ?? p : p) } : old!
-  const isOld = (project: PrProject) => !!old && stays.get(project.key) === project
-  /** The list a project's rows are from: they stay at the page they were on there. */
-  const listOf = (project: PrProject) => isOld(project) ? read(behind)!.key : key
+function content(key: PrListKey, value: PrRead, all: boolean, reloading: boolean) {
+  const page = value.list[key]
+  if (!page) return read(error) ? null : placeholder(all)
   const limit = Math.max(1, Math.min(PAGE, Math.floor(80 / page.projects.length)))
   const fold = read(folded)
   const { groups: pages, offsets: offsetsByGroup } = read(view)
   const groupOffset = pages[key] ?? 0
+  const moveGroups = (offset: number) => { if (key === keyNow()) void refresh(true, offset) }
   const { focused, recent } = read(order)
   const top = [focused, ...recent]
   const rank = ({ key }: PrProject) => top.indexOf(key) + 1 || top.length + 1
@@ -1578,12 +1598,13 @@ function content(key: PrListKey, value: PrRead) {
   const groups = projects.flatMap((project): GroupPage[] => {
     const rows = project.rows
     if (!rows.length && !(project.count || (project.loading && read(busy)) || read(held).includes(project.key))) return []
-    const expanded = !(fold[project.key] ?? (isOld(project) ? read(behind)!.all : all))
-    const offset = Math.min(offsetsByGroup[`${listOf(project)}:${project.key}`] ?? 0, Math.max(0, Math.ceil(rows.length / limit) - 1) * limit)
+    const expanded = !(fold[project.key] ?? all)
+    const offset = Math.min(offsetsByGroup[`${key}:${project.key}`] ?? 0, Math.max(0, Math.ceil(rows.length / limit) - 1) * limit)
     const visibleRows = expanded ? rows.slice(offset, offset + limit) : null
     for (const row of visibleRows ?? []) remainingLabels -= Math.min(reserve, row.labels?.length ?? 0)
     return [{ project, rows, visibleRows, offset }]
   })
+  if (reloading && !groups.some(group => group.visibleRows?.length)) return placeholder(all)
   const rendered = groups.map(page => {
     const labelCounts = (page.visibleRows ?? []).map(row => {
       const count = row.labels?.length ?? 0
@@ -1592,15 +1613,15 @@ function content(key: PrListKey, value: PrRead) {
       remainingLabels -= extra
       return reserved + extra
     })
-    return group(page, listOf(page.project), value.current, limit, labelCounts)
+    return group(page, key, value.current, limit, labelCounts, reloading)
   })
   const failed = page.projects.filter(project => project.error)
-  const unread = !own || loading(own)
+  const unread = loading(page)
   const allHidden = !page.projects.length && !groupOffset && !!hidden.value()?.length
   return <Stack gap="xs">
     {(groupOffset > 0 || page.more) && <Row gap="xs">
-      {groupOffset > 0 && <Button size="sm" variant="ghost" onPress={() => refresh(true, groupOffset - 50)}>{t('prs.previous')}</Button>}
-      {page.more && <Button size="sm" variant="ghost" onPress={() => refresh(true, groupOffset + 50)}>{t('prs.more')}</Button>}
+      {groupOffset > 0 && <Button size="sm" variant="ghost" onPress={() => moveGroups(groupOffset - 50)}>{t('prs.previous')}</Button>}
+      {page.more && <Button size="sm" variant="ghost" onPress={() => moveGroups(groupOffset + 50)}>{t('prs.more')}</Button>}
     </Row>}
     {groups.length ? rendered : !!page.at && !unread && <EmptyState description={allHidden ? t('prs.allHiddenHint') : undefined}
       title={t(allHidden ? 'prs.allHidden' : searchOf(setNow()) ? 'prs.noneLeft' : 'prs.noAll')} />}
@@ -1621,7 +1642,7 @@ export default function Sidebar() {
       request?.abort()
       requestSearch()
       wantedSearch = ''
-      queueMicrotask(() => { set(manual, false); set(hiddenOpen, false); set(choosingSort, false); loadHiddenOrder() })
+      queueMicrotask(() => { set(manual, false); set(refreshRows, false); set(hiddenOpen, false); set(choosingSort, false); loadHiddenOrder() })
     }
     else queueMicrotask(() => { if (visible) void refresh() })
   }
@@ -1639,7 +1660,9 @@ export default function Sidebar() {
   const target = JSON.stringify([query, value.account, hidden.value()])
   if (shown && target !== wantedSearch) queueMicrotask(() => { if (visible) syncSearch(read(view).search.trim(), read(state).account) })
   const list = keyNow()
-  const when = value.list[list]?.at || listBehind(list)?.at || undefined
+  const kept = keptFor(list, value.list)
+  const shownList = kept?.key ?? list
+  const when = value.list[shownList]?.at || undefined
   const spinning = refreshing()
   const failure = read(error)
   return <Box gap="sm">
@@ -1652,7 +1675,7 @@ export default function Sidebar() {
           <Box width={spinning ? 0 : 32} height={spinning ? 0 : 32} shrink={false} scroll={spinning ? 'both' : undefined}>
             <IconButton icon="refresh" variant="outline" label={t('prs.refresh')} onPress={() => { if (refreshing()) return
               if (query) syncSearch(query, value.account, true)
-              return refresh(true, groups[list]) }} />
+              return refresh(true, groups[list], true) }} />
           </Box>
           {spinning && <Spinner label={t('prs.loading')} labelHidden />}
         </Box>
@@ -1668,7 +1691,7 @@ export default function Sidebar() {
     }} />
     {filterButtons(value, !query)}
     {read(choosing) && filterList(value)}
-    {shown && (query && displayed ? searchContent(value, displayed) : content(list, value))}
+    {shown && (query && displayed ? searchContent(value, displayed) : content(shownList, value, kept?.all ?? showsAll(filters.value()), !kept && read(refreshRows)))}
     {failure && <Callout tone="warning" title={when ? t('prs.refreshFailed') : undefined}>{text(failure)}</Callout>}
     {hiddenList()}
   </Box>
