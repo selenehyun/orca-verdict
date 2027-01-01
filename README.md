@@ -102,8 +102,8 @@ On your first review, a short guide points out the list, code selection, and whe
       <a href="docs/features/line-history.md">Trace line history</a>
     </td>
     <td width="50%" valign="top">
-      <a href="docs/features/conversation.md#pictures-and-diagrams"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.12.0/diagrams.gif" alt="A comment flowchart about returns switches to its Mermaid source and back." width="480"></a><br>
-      <a href="docs/features/conversation.md#pictures-and-diagrams">Read diagrams in comments</a>
+      <a href="docs/features/conversation.md#images-and-diagrams"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.12.0/diagrams.gif" alt="A comment flowchart about returns switches to its Mermaid source and back." width="480"></a><br>
+      <a href="docs/features/conversation.md#images-and-diagrams">Read diagrams in comments</a>
     </td>
   </tr>
 </table>
@@ -113,7 +113,7 @@ On your first review, a short guide points out the list, code selection, and whe
 <table width="100%">
   <tr>
     <td width="50%" valign="top">
-      <a href="docs/features/conversation.md"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.20.0/open-wide.gif" alt="Open wide grows a thread about refunds from its entry in the Conversation tab over the code, with every reply and the reply box, and Back to the code sends it back, slower than in Verdict." width="480"></a><br>
+      <a href="docs/features/conversation.md"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.20.0/open-wide.gif" alt="In the Conversation tab, Open wide expands a refund thread over the code and shows its replies and reply box. Back to the code returns the thread to its entry. Both transitions are slowed down in this GIF." width="480"></a><br>
       <a href="docs/features/conversation.md">Read a thread in full</a>
     </td>
     <td width="50%" valign="top">

@@ -1,10 +1,10 @@
 # Conversation
 
-<img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.20.0/open-wide.gif" alt="Open wide grows a thread about refunds from its entry in the Conversation tab over the code, with every reply and the reply box, and Back to the code sends it back, slower than in Verdict." width="720">
+<img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.20.0/open-wide.gif" alt="In the Conversation tab, Open wide expands a refund thread over the code and shows its replies and reply box. Back to the code returns the thread to its entry. Both transitions are slowed down in this GIF." width="720">
 
-The **Conversation** tab lists the PR's comments, review summaries and threads, each in its own box. A thread ends with its reply box, **Ask** and **Resolve**, here and on the diff. Press a thread's file and line to see it in the code while the list keeps your place. Press **Open wide** on an entry to read it at full width over the diff; in a thread you can also ask and reply there. `Esc` goes back to the code where you left it.
+The **Conversation** tab lists the PR's comments, review summaries and threads, each in its own box. Press a thread's file and line to see it in the code while the list keeps your place. Press **Open wide** on an entry to read it at full width over the diff. There and on the diff, a thread ends with a reply box if you may reply, **Ask**, and **Resolve** if it is open and you may resolve it. `Esc` goes back to the code where you left it.
 
-## Pictures and diagrams
+## Images and diagrams
 
 <img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.12.0/diagrams.gif" alt="A comment flowchart about returns switches to its Mermaid source and back." width="720">
 
