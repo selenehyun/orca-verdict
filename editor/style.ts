@@ -1696,6 +1696,10 @@ html :is(.gh-compose, .gh-asked:not(.about-behavior), .ask-more):has(textarea:fo
   :is(.gh-compose, .gh-thread:not(.gh-lost), .gh-asked:not(.about-behavior), .ask-more) { --composer-button-inset: 6px; }
   .ask-more .choices > .btn { height: auto; padding-block: 2px; }
 }
+.gh-row > .comment-feedback { flex: 1 1 100px; min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.gh-row > .comment-feedback.fail-note { color: var(--orca-destructive); }
+.composer-thread-actions > .comment-feedback { order: -1; }
+body:has(.comment-feedback:not([hidden] *, [inert] *, .list-collapsed .list-slot *)) .gh-comment-sending { display: none; }
 .composer-thread-actions > .composer-reply-spacer { min-width: 0; }
 .gh-compose { container-type: inline-size; }
 .gh-compose > .gh-row { column-gap: 4px; }

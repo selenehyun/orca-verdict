@@ -90,7 +90,7 @@ function Unread({ unread, choosing, unasked, take, choose, pending }: Gh) {
   )
 }
 /** The 3,000-file cap, a moved head, the last refused write, a write on its way, and texts and questions whose place is gone. */
-function Banners({ capped, moved, active, fresh, freshen, notice, busy, lost, asks, pending }: Gh) {
+function Banners({ capped, moved, active, fresh, freshen, notice, busy, commentSending, lost, asks, pending }: Gh) {
   return (
     <>
       {capped && <div className="gh-banner warn">{t('gh.capped', capped)}</div>}
@@ -102,7 +102,7 @@ function Banners({ capped, moved, active, fresh, freshen, notice, busy, lost, as
         </div>
       ) : active && pending.error(fresh) && <div className="gh-banner err"><FailNote p={pending} of={fresh} retry={freshen} /></div>}
       {notice && <div className="gh-banner err" role="alert"><span>{textOf(notice.text)}</span>{notice.stale && <Btn className="btn sm" onClick={freshen}>{t('gh.refresh')}</Btn>}<Close onClick={notice.close} /></div>}
-      {busy && <div className="gh-banner" data-say="">{t('gh.sending')}</div>}
+      {busy && <div className={commentSending ? 'gh-banner gh-comment-sending' : 'gh-banner'} data-say={commentSending ? undefined : ''}>{t('gh.sending')}</div>}
       {lost.length + asks.length > 0 && <div className="gh-apart"><div className="gh-apart-list">{lost.map((x, i) => <Lost key={i} {...x} />)}{asks}</div></div>}
     </>
   )

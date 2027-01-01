@@ -9,11 +9,11 @@ import { nameOf } from '../src/merge'
 import { t, text as textOf } from '../src/i18n'
 import { prepareCardOpen } from './appear'
 import { Cut, markEntry, wideId } from './conversation'
-import { active, askBoxes, avatarEl, busy, cards, checkCheckout, checkoutFailure, choose, desk, detailsState, draftOf, editComment, focusAnchor, focusKey, fullTime, ghMark, hasCheckout, host, hover, keepFolded, lineLabel, load, loadSource, markdown, markdownSummary, nowAt, openResolved, picked, placementOf, r, remote, replyTurn, reveal, showBox, stateLabel, takesMore, threadContext, threads, write } from './github'
+import { active, askBoxes, avatarEl, busy, cards, checkCheckout, checkoutFailure, choose, type CommentArea, commentFeedback, desk, detailsState, draftOf, editComment, focusAnchor, focusKey, fullTime, ghMark, hasCheckout, host, hover, keepFolded, lineLabel, load, loadSource, markdown, markdownSummary, nowAt, openResolved, picked, placementOf, r, remote, replyTurn, reveal, showBox, stateLabel, takesMore, threadContext, threads, write } from './github'
 import { FoldArrow, Icon } from './icons'
 import { apart } from './review-root'
 import { Btn, BusyBtn, Own, type ReactElement, type ReactNode, TextBox } from './ui'
-import { AskBox, askedCard } from './questions'
+import { AskBox, askedCard, CommentFeedback } from './questions'
 
 /** How the conversation tab shows a comment, in its list or at full width. */
 type InTab = {
@@ -23,6 +23,7 @@ type InTab = {
   names?: string
   /** It is on the page twice, and the other one has its id. */
   twice?: boolean
+  threadWide?: boolean
   /** The buttons at the end of its head, which stays in view at full width (`wide`). */
   end?: ReactNode
   wide?: boolean
@@ -32,11 +33,12 @@ export const commentCard = (c: GhComment, readOnly: boolean, tab?: InTab) => (
     <Comment c={c} readOnly={readOnly} {...tab} />
   </div>
 )
-function Comment({ c, readOnly, short, names, end, wide }: { c: GhComment; readOnly: boolean } & InTab) {
+function Comment({ c, readOnly, short, names, end, wide, threadWide }: { c: GhComment; readOnly: boolean } & InTab) {
   const on = desk
   const own = !readOnly && (c.viewerCanUpdate || c.viewerCanDelete)
   const key = `edit:${c.id}`
   const isEditing = !readOnly && on.editing === c.id
+  const feedback = isEditing ? commentFeedback(key, wide || threadWide ? 'wide' : short ? 'conv' : 'diff') : undefined
   const disclosure = `hidden-comment:${on.scope}:${short ? 'list:' : ''}${c.id}`
   const hidden = detailsState(disclosure, c.hidden)
   const words = () => markdown(c.body, { cardId: `comment:${c.id}`, compact: short })
@@ -109,6 +111,7 @@ function Comment({ c, readOnly, short, names, end, wide }: { c: GhComment; readO
         <div className="gh-edit">
           <TextBox box={key} placeholder={t('gh.editPlaceholder')} onSubmit={save} initial={c.body} />
           <div className="gh-row">
+            {feedback && <CommentFeedback {...feedback} />}
             {/* By the comment too: saving replaces it, so a press is not made again (beforePress) on a text the person has not seen. */}
             <Btn needs="pr" className="btn primary sm" disabled={!!busy} data-write="" data-send={`${key}:${textTag(JSON.stringify(was))}`} onClick={save}>{t('gh.save')}</Btn>
             <Btn className="btn sm" onClick={() => { desk.editing = undefined; desk.drafts.delete(key); host.render() }}>{t('action.cancel')}</Btn>
@@ -183,9 +186,9 @@ function Thread({ x, tab }: { x: GhThread; tab?: Tab }) {
           ? <div className="gh-row"><span className="gh-hint">{textOf(checkoutError)}</span><Btn className="btn sm" onClick={() => void checkCheckout()}>{t('action.retry')}</Btn></div>
           : readOnly && <p className="gh-hint">{t('gh.resolvedReadOnly')}</p>}
         {tab?.code}
-        {x.comments.map((c, i) => commentCard(c, readOnly, tab?.open ? { short: true, names: i ? undefined : x.id } : undefined))}
+        {x.comments.map((c, i) => commentCard(c, readOnly, tab?.open ? { short: true, names: i ? undefined : x.id } : tab?.close ? { threadWide: true } : undefined))}
         {asks}
-        <Foot x={x} tab={!!tab} mine={mine} canReply={!readOnly && x.viewerCanReply}>{unresolve}</Foot>
+        <Foot x={x} area={tab?.close ? 'wide' : tab ? 'conv' : 'diff'} mine={mine} canReply={!readOnly && x.viewerCanReply}>{unresolve}</Foot>
       </>}
     </section>
   )
@@ -206,11 +209,13 @@ function follow(el: HTMLElement, id: string, onDiff: boolean) {
 }
 
 /** A thread's end: its question box, its reply box, and what it can do. */
-function Foot({ x, tab, mine, canReply, children }: { x: GhThread; tab: boolean; mine: ReturnType<typeof cards>; canReply: boolean; children: ReactNode }) {
+function Foot({ x, area, mine, canReply, children }: { x: GhThread; area: CommentArea; mine: ReturnType<typeof cards>; canReply: boolean; children: ReactNode }) {
   const on = desk
   const replyKey = `reply:${x.id}`
+  const tab = area !== 'diff'
+  const feedback = commentFeedback(replyKey, area)
   // Never under the words being typed or sent.
-  const oneLine = askBoxes(x.id).length > 0 && focusKey !== replyKey && on.inflight?.key !== replyKey
+  const oneLine = askBoxes(x.id).length > 0 && focusKey !== replyKey && on.inflight?.key !== replyKey && !feedback
   // A card with no follow-up of its own (its last answer is late, or its change waits for the person) leaves asking to the foot.
   // Length first: a card whose only question just failed to send has none for one draw.
   const answered = mine.some((a) => takesMore(a) || (a.turns.length > 1 && a.turns.at(-1)!.answer === undefined && !a.turns.at(-1)!.late))
@@ -252,8 +257,10 @@ function Foot({ x, tab, mine, canReply, children }: { x: GhThread; tab: boolean;
       <div className="gh-row composer-thread-actions" onMouseDown={(e) => { if (document.activeElement?.matches('textarea') && e.currentTarget.parentElement!.contains(document.activeElement)) e.preventDefault() }}>
         {controls}
         {canReply && !oneLine && <>
-          {!pending && <span className="gh-hint composer-reply-risk">{t('gh.replyNowHint')}</span>}
-          <span className="spacer composer-reply-spacer" />
+          {feedback ? <CommentFeedback {...feedback} /> : <>
+            {!pending && <span className="gh-hint composer-reply-risk">{t('gh.replyNowHint')}</span>}
+            <span className="spacer composer-reply-spacer" />
+          </>}
           <BusyBtn needs="pr" className="btn sm primary composer-reply-send" busy={on.inflight?.key === replyKey} disabled={!!busy} data-write="" data-send={replyKey}
             title={t(pending ? 'gh.replyPendingHint' : 'gh.replyNowHint')} aria-description={t(pending ? 'gh.replyPendingHint' : 'gh.replyNowHint')}
             onClick={(e) => reply(e.currentTarget)}>{t('gh.reply')}</BusyBtn>

@@ -9641,6 +9641,10 @@ const composerBounds = (frame, footer = ':scope > .gh-row') => ev(`(() => {
     })
   };
 })()`)
+if (process.argv[5] === 'comment-feedback') {
+  await (await import('./comment-feedback-scene.mjs')).commentFeedback({ ev, cdp, key, click, sleep, out: OUT, mod: MOD })
+  process.exit(0)
+}
 if (process.argv[5] === 'sent-composing') {
   const assert = (await import('node:assert/strict')).default
   const until = async (expr) => {
@@ -19384,7 +19388,7 @@ if (process.argv[5] === 'gh') {
     await reply('Refused text')
     await ev("window.__fail = 'graphql'")
     await saved(5)
-    await wait("document.querySelector('.gh-banner.err')?.textContent.includes('Seeded refusal')")
+    await wait("document.querySelector('.comment-feedback[role=alert]')?.textContent.includes('Seeded refusal')")
     assert.equal(await ev(`document.querySelector('${box}').value`), 'Refused text')
     assert.ok((await has('Kept'))[0] > 0 && (await has('Refused text'))[0] < 0)
     await reads(5)
@@ -19449,7 +19453,7 @@ if (process.argv[5] === 'gh') {
     await saved(11)
     await reads(11)
     await ev('window.__reads[10]()')
-    await wait("document.querySelector('.gh-banner.err')?.textContent.includes('다시 보내기 전에 새로고침해서 확인하세요')")
+    await wait("document.querySelector('.comment-feedback[role=alert]')?.textContent.includes('다시 보내기 전에 새로고침해서 확인하세요')")
     assert.equal(await ev(`document.querySelector('${made} .gh-reply textarea').value`), 'Unsure')
     assert.ok(!logs.some((l) => l.startsWith('EXC')), logs.join('\n'))
   }

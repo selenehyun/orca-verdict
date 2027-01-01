@@ -7,7 +7,7 @@ import type { Mutation } from '../src/github'
 import { keyLabel } from '../src/cursor/geometry'
 import { codeOf, t, text as textOf } from '../src/i18n'
 import { nameOf } from '../src/merge'
-import { agentWho, answerAgentName, answerMarkdown, answerPlaces, askBoxes, askContext, askMark, askTitle, askTurn, asksHere, behaviorContext, behaviorDescriptions, behaviorId, type BehaviorPlace, behaviorTitle, busy, canComment, changeCards, changeState, type Composer, composerKey, desk, displayAgent, draftOf, drop, dropSent, earlier, EARLIER_ROOM, elapsed, fileDiff, focusAnchor, focusOn, focusSoon, ghMark, host, isAsking, keepView, load, loadHere, LONG, moreId, nextOrder, noteId, placeOf, prepareChange, putBack, r, replyAsk, saidIn, session, sessionReady, showBox, showDelivery, startAsk, takesMore, threads, turnSources, unplace, write } from './github'
+import { agentWho, answerAgentName, answerMarkdown, answerPlaces, askBoxes, askContext, askMark, askTitle, askTurn, asksHere, behaviorContext, behaviorDescriptions, behaviorId, type BehaviorPlace, behaviorTitle, busy, canComment, changeCards, changeState, commentFeedback, type Composer, composerKey, desk, displayAgent, draftOf, drop, dropSent, earlier, EARLIER_ROOM, elapsed, fileDiff, focusAnchor, focusOn, focusSoon, ghMark, host, isAsking, keepView, load, loadHere, LONG, moreId, nextOrder, noteId, placeOf, prepareChange, putBack, r, replyAsk, saidIn, session, sessionReady, showBox, showDelivery, startAsk, takesMore, threads, turnSources, unplace, write } from './github'
 import { layOut } from './diff'
 import { Icon } from './icons'
 import { BehaviorChange, BehaviorSides, type Bars } from './behavior-change'
@@ -23,6 +23,12 @@ function NotSent({ box }: { box: string }) {
 }
 
 /** "질문" on a thread or a changed behavior: the person's question with that as context (`about`), to the agent session. */
+export function CommentFeedback({ sending, text, refresh }: NonNullable<ReturnType<typeof commentFeedback>>) {
+  return <span className={`gh-hint comment-feedback${sending ? '' : ' fail-note'}`} data-sending={sending || undefined} role={sending ? undefined : 'alert'}>
+    {text}{refresh && <Btn className="link inline" onClick={refresh}>{t('gh.refresh')}</Btn>}
+  </span>
+}
+
 export function AskBox({ id, placeholder, about, onEscape, cancel }: { id: string; placeholder: string; about(): Asked | undefined; onEscape?(): void; cancel?(): void }) {
   const key = `ask:${id}`
   const on = desk
@@ -154,6 +160,7 @@ function Compose({ c }: { c: Composer }) {
     if (!sent) putBack(card, text, c, on)
     host.render()
   }
+  const feedback = gh ? commentFeedback(key, 'diff') : undefined
   const off = !!busy || !!blocked
   const alternate = gh && !pending && c.anchor && <Btn className="btn sm" disabled={off} data-send={`${key}:single`} title={t('gh.singleHint')} aria-description={t('gh.singleHint')} onClick={() => post(true)}>{t('gh.addSingle')}</Btn>
   const hint = gh ? t(pending ? 'gh.pendingHint' : 'gh.singleHint') : t(whole ? 'gh.askFileHint' : 'gh.askHint')
@@ -169,7 +176,7 @@ function Compose({ c }: { c: Composer }) {
       <NotSent box={key} />
       <TextBox box={key} placeholder={t(gh ? 'gh.composePlaceholder' : whole ? 'gh.askFilePlaceholder' : 'gh.askPlaceholder')} operation={JSON.stringify([gh ? 'post' : 'ask', c.finding, c.quote])} composer={c} onSubmit={gh ? () => post(false) : ask} onEscape={close} />
       <div className="gh-row">
-        <span className="gh-hint composer-hint">{hint}</span>
+        {feedback ? <CommentFeedback {...feedback} /> : <span className="gh-hint composer-hint">{hint}</span>}
         <span className="spacer" />
         {canAsk && <BusyBtn className={gh ? 'btn sm' : 'btn primary sm'} data-send={`${key}:ask`} title={hint} aria-description={hint} busy={isAsking(key, on.drafts)} onClick={ask}>{t('agent.ask')}{!gh && send}</BusyBtn>}
         {alternate}
