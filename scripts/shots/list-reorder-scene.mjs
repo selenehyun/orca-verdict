@@ -126,7 +126,9 @@ export async function scene({ ev, cdp, key, sleep }, order, decisionCase) {
       await mouse('mousePressed')
       await sleep(60)
       assert.deepEqual(await ev(`[...new Set(${moves}.map(a => a.playState))]`), ['paused'], 'a press holds every row')
-      assert.equal(await ev(top), before, 'a press holds the row still')
+      // Until the press comes it goes on by a hair, however slow it is made.
+      const held = await ev(top)
+      assert.ok(Math.abs(held - before) < 0.01, `a press holds the row still: ${held}, ${before}`)
       await mouse('mouseReleased')
       await wait(`document.querySelector('.card')?.id === 'card-${id}' && !${moves}.length`)
       console.log('PASS list-motion decision long')

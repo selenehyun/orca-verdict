@@ -25,7 +25,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT }) {
   const shot = async (name) => writeFileSync(join(OUT, `fold-slide-${name}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
   const clean = async (why) => assert.deepEqual(await ev(`[document.querySelectorAll('.fold-picture').length, document.querySelectorAll('.file[style*="position"]').length, document.getAnimations().filter((x) => __slides.includes(x)).length]`), [0, 0, 0], `${why}: nothing of the motion is left`)
   const between = (now, a, b, why) => assert.ok(now > Math.min(a, b) + 2 && now < Math.max(a, b) - 2, `${why}: ${now} is not between ${a} and ${b}`)
-  const near = (a, b, why) => assert.ok(Math.abs(a - b) <= 1, `${why}: ${a}, not ${b}`)
+  const near = (a, b, why, by = 1) => assert.ok(Math.abs(a - b) <= by, `${why}: ${a}, not ${b}`)
 
   const pane = `document.querySelector('.diff')`
   const range = () => ev(`[${pane}.scrollHeight, ${pane}.scrollTop]`)
@@ -273,7 +273,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT }) {
     const held = await middle()
     await mouse('mouseReleased', on)
     assert.equal(await open(next), false, 'the click folds it')
-    assert.deepEqual(held, on, 'it is held under the pointer')
+    held.forEach((x, i) => near(x, on[i], 'it is held under the pointer', 0.01))
     await finish()
     await clean('pressed')
     // Whatever another pointer does meanwhile, it is not the one that pressed. Once a pen has clicked, Chrome itself sends no click of the mouse.
@@ -294,7 +294,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT }) {
       for (const act of acts) {
         await act(under)
         await frame()
-        assert.deepEqual(await middle(), under, `${what} lets nothing go`)
+        for (const [i, x] of (await middle()).entries()) near(x, under[i], `${what} lets nothing go`, 0.01)
       }
       await holds('mouseReleased', under)
       if (clicks) await wait(`${title(next)}.ariaExpanded === '${!was}'`)

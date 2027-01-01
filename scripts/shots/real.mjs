@@ -3591,6 +3591,8 @@ if (process.argv[5] === 'first-guide') {
   const shot = async (n) => writeFileSync(join(OUT, `first-${process.argv[6] ?? 'pr'}-${n}-${theme}-${width}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
   const fits = () => ev(`(() => { const r = document.querySelector('${mark}').getBoundingClientRect(); return r.width === Math.min(320, innerWidth - 24) && r.left >= 12 && r.right <= innerWidth - 12 && r.top >= 0 && r.bottom <= innerHeight })()`)
   const next = `${mark} footer button`
+  // The card slides to the next step's place: a press goes where its button was.
+  const rests = `!document.querySelector('${mark}').getAnimations().length`
   assert.equal(await fits(), true)
   const arrow = () => ev(`(() => {
       const card = document.querySelector('${mark}')
@@ -3635,11 +3637,11 @@ if (process.argv[5] === 'first-guide') {
     assert.equal((await at())[0], before[0], 'the dialog preserves the scroll')
     assert.equal(await ev("!!document.querySelector('.ac-dim.in')"), false, 'the guide leaves the review undimmed')
     await tap(next)
-    await until(`${step} === 2`)
+    await until(`${step} === 2 && ${rests}`)
     assert.equal(await fits(), true)
     await shot(2)
     await tap(next)
-    await until(`${step} === 3`)
+    await until(`${step} === 3 && ${rests}`)
     assert.equal(await fits(), true)
     await shot(3)
     await tap(next)
@@ -11687,6 +11689,10 @@ if (process.argv[5] === 'review-dialogs') {
 }
 if (process.argv[5] === 'folds-motion') {
   await (await import('./folds-motion-scene.mjs')).scene({ ev, cdp, sleep, OUT, logs })
+  ws.close(); chrome.kill(); process.exit(0)
+}
+if (process.argv[5] === 'list-aside') {
+  await (await import('./list-aside-scene.mjs')).scene({ ev, cdp, sleep, key, click, MOD, OUT, logs, mode: process.argv[4] })
   ws.close(); chrome.kill(); process.exit(0)
 }
 if (process.argv[5] === 'marks-motion') {

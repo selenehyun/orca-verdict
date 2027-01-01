@@ -444,12 +444,22 @@ function small(el: HTMLElement, row: DOMRect): Look {
   const { x, y, width } = el.getBoundingClientRect(), { a, e, f } = new DOMMatrix(getComputedStyle(el).transform)
   return { transform: `translate(${row.x - x + e}px, ${row.y - y + f}px) scale(${(row.width * a) / width})`, opacity: '0' }
 }
+const cuts = new Set<object>()
+/** Cut, so that the page gets no larger. Only on the way: a page that is cut looks for no picture that is still below the screen. What this returns ends it,
+ *  unless another motion still needs it. */
+function cut(page: HTMLElement) {
+  const me = {}
+  cuts.add(me)
+  page.style.overflow = 'clip'
+  return () => {
+    cuts.delete(me)
+    if (!cuts.size) page.style.overflow = ''
+  }
+}
 /** `list`: of its row, found before the draw, which makes the row anew. */
 function grow(id: string, el: HTMLElement, list: HTMLElement, goes: boolean, frames: Keyframe[], options: KeyframeAnimationOptions, scroll: number) {
   el.style.transformOrigin = '0 0'
-  // Cut, so that the page gets no longer. Only on the way: a page that is cut looks for no picture that is still below the screen.
-  const page = el.parentElement!
-  page.style.overflow = 'clip'
+  const uncut = cut(el.parentElement!)
   const move = el.animate(frames, options)
   // Its buttons turn it back from where it is, and so does Escape.
   const off = endsEarly(() => me.end(), (e) => e.type === 'scroll' ? !(e.target as Node).contains(list) && (e.target !== el || el.scrollTop === scroll)
@@ -458,7 +468,7 @@ function grow(id: string, el: HTMLElement, list: HTMLElement, goes: boolean, fra
     off()
     if (growing === me) growing = undefined
     move.cancel()
-    page.style.overflow = ''
+    uncut()
     if (goes) el.remove()
   } }
   move.finished.then(() => growing === me && me.end(), () => {})
@@ -504,6 +514,50 @@ export function grewOn() {
   if (growing?.drawn) growing.end()
   else if (growing) growing.drawn = true
 }
+
+const ON_CODE = '.ac, .ac-tag, .ac-cap, .ac-det, .ac-ask'
+let aside: { placed: boolean; end(): void } | undefined
+/** Where the code was painted when a press ended the motion: the same press may turn it back from there. */
+let stopped: { x: number; by: Event | undefined } | undefined
+/** The list goes out at the left or comes in, and what is `beside` it goes along. That is laid out once, at its new width. `holds`: the page keeps the
+ *  reading place by scrolling. Call it before the draw, what it returns with the change of the list, and what that returns at the end. `settled`: for what stands on the code by its place on screen, and may have looked for it on the way. */
+export function slideAside(panel: HTMLElement, beside: HTMLElement[], opens: boolean, holds: () => boolean, settled: () => void) {
+  const code = beside.find((el) => !el.hidden)
+  // Where the focus is, in an answer, stays in sight.
+  if (still() || !code || document.activeElement?.closest(ON_CODE)) return
+  const at = () => code.getBoundingClientRect().x
+  const was = stopped?.by && stopped.by === window.event ? stopped.x : at(), width = panel.offsetWidth
+  aside?.end()
+  return () => {
+    // Its place is gone at once: until it is out of sight it only looks as if it were there.
+    if (!opens) ((panel.style.visibility = 'visible'), (panel.inert = true))
+    const uncut = cut(code.parentElement!)
+    const moves = [panel, ...beside].map((el) => el.animate([{ transform: 'none' }, {}], SLIDE))
+    // The agent's cursor and what it says stand beside a line by its place on screen: out of sight until the code has its place.
+    const unseen = { opacity: 0, pointerEvents: 'none' }, away = Array.from(document.querySelectorAll(ON_CODE), (el) => el.animate([unseen, unseen], { duration: 1e6 }))
+    const me: NonNullable<typeof aside> = aside = { placed: false, end() {
+      off()
+      if (aside === me) aside = undefined
+      stopped = { x: at(), by: window.event }
+      for (const a of moves) a.cancel()
+      uncut()
+      if (!opens) ((panel.style.visibility = ''), (panel.inert = false))
+      settled()
+      for (const a of away) a.cancel()
+    } }
+    // Its button is on its way to a click with these keys, as with a press: that turns it back from where it is.
+    const off = endsEarly(me.end, (e) => (e.type === 'scroll' && holds()) || (e.type === 'keydown' && isEnter(e) && !!(e.target as Element).closest?.('[data-anchor="header.list"]')), () => moves)
+    moves[0]!.finished.then(() => aside === me && me.end(), () => {})
+    return () => {
+      const dx = was - at(), away = opens ? 0 : -width
+      me.placed = true
+      if (!dx) return me.end()
+      moves.forEach((a, i) => (a.effect as KeyframeEffect).setKeyframes([{ transform: `translateX(${dx + (i ? 0 : away)}px)` }, { transform: `translateX(${i ? 0 : away}px)` }]))
+    }
+  }
+}
+/** The list is there or gone for another reason than its button. */
+export const endAside = () => aside?.placed && aside.end()
 
 // ---- A file folds under its title, or comes out from under it, and the files below slide along: only what is on screen. ----
 

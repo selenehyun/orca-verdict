@@ -397,6 +397,11 @@ export class CursorRenderer {
     this.kick(snap)
   }
 
+  /** Where it is going, at once. */
+  land() {
+    if (this.shown) this.set(Object.fromEntries(SHAPE_KEYS.map((k) => [k, this.s[k].t])), true)
+  }
+
   /** Redraws when the fade changes: a loop at rest would keep the old opacity. */
   private pointerAt(x: number | null, y = 0) {
     const was = this.near()

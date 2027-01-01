@@ -50,7 +50,7 @@ import { commitTab, drawTab, wireCommitTab } from './commit-tab'
 import { followHistory, type LeftHistory, reopenHistory, wireHistory } from './line-history'
 import { hideNote } from './line-note'
 import { definitionGuideRect, definitionGuideSpot, requestDefinitionGuide, hideTypeHover, jumpToMoved, seedSharedEnabled, wireSymbols } from './symbols'
-import { appearDialog, endCardMotion, endFold, pressFold, slideFold, takePress } from './appear'
+import { appearDialog, endAside, endCardMotion, endFold, pressFold, slideAside, slideFold, takePress } from './appear'
 import { wireTips } from './tip'
 import { orcaCss } from '../vendor/orca-ui/orca-ui.js'
 import { clearBar, clearWorkspaceToasts, dismissToast, showBar, showWorkspaceToast, toast, workspaceToastSlot } from './bar'
@@ -1460,6 +1460,11 @@ export function holdDiff(place?: { s: Section; view: 'old' | 'new'; line: number
     }) }
   } })
 }
+/** With the change of the list itself: what the draw reads before it would lay the page out once more. */
+let startAside: ReturnType<typeof slideAside>
+let placeAside: (() => void) | undefined
+/** A screen of each open file is drawn at once. In lines, as these are the same with the list there and gone: elements are not, as lines wrap. */
+const linesDrawn = () => Array.from(sections.values(), ({ host, sides }) => host.hidden ? 0 : Math.min(60, Math.max(sides.oldNos.length, sides.newNos.length))).reduce((n, x) => n + x, 0)
 /** The header's list button and B. */
 export function toggleList() {
   const was = document.activeElement
@@ -1473,7 +1478,13 @@ export function toggleList() {
   listForced = open && listState().auto // only where the narrow window would fold it again at once
   savePrefs()
   holdDiff()
+  // At 320px it takes nearly all of the window: there at once.
+  // shortcut: at once above 900 lines (15 long files, more short ones), where the first frame would come more than 15 ms later: all of them are painted again.
+  // Revisit when the diff has a layer of its own.
+  startAside = tiny() || linesDrawn() > 900 ? undefined : slideAside(slots.list.querySelector<HTMLElement>('.panel')!, [diffEl, walkEl, hub.wideEl], open, () => !!restore, () => (updateBehaviorPositions(), cursor?.moved(true)))
   render()
+  placeAside?.()
+  startAside = placeAside = undefined
   if (box === slots.list) buttons(slots.top)[0].focus({ preventScroll: true })
   // render() draws the headers' and bars' buttons anew: the same one gets the focus back.
   else if (box && document.activeElement === document.body) buttons(box)[at]?.focus({ preventScroll: true })
@@ -2836,8 +2847,8 @@ function renderReview(pressedFile?: string) {
   shownPressContext = pressContext()
   diffEl.setAttribute('aria-label', t('aria.changes'))
   walkEl.setAttribute('aria-label', t('aria.walk'))
-  const list = listState()
-  document.body.classList.toggle('list-collapsed', list.collapsed)
+  const list = listState(), wasFolded = document.body.classList.contains('list-collapsed')
+  if (document.body.classList.toggle('list-collapsed', list.collapsed) !== wasFolded) placeAside = startAside ? startAside() : void endAside()
   const from = same ? readFrom() : undefined
   showHeader(r, list.collapsed)
   const hint = list.auto
