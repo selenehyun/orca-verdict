@@ -22,7 +22,7 @@ const TIME = {
   back: [6.5, 7.0], // 처음으로
   end: 7
 }
-const W = 1200, H = 800, PANEL = { x: 72, y: 190, w: 1056, h: 557 }, GUTTER = 44, CARD = 540, SCALE = PANEL.w / (GUTTER + CARD)
+const W = 1200, H = 800, PANEL = { x: 72, y: 190, w: 1056, h: 557 }, GUTTER = 44, CARD = 600, SCALE = PANEL.w / (GUTTER + CARD)
 /** 카드 위에 보이는 코드 줄 수와 한 줄의 높이. 카드 글자를 크게 두려고 두 줄만 둡니다. */
 const ABOVE = 2, LINE = 20
 
@@ -155,7 +155,7 @@ export function webp(frames, file) {
   } catch (e) { throw new Error(`${file}: img2webp가 실패했습니다(brew install webp): ${e.stderr || e.message}`) } finally { rmSync(dir, { recursive: true, force: true }) }
 }
 
-/** 다 만든 파일을 다시 풀어, 모든 프레임에서 카드와 답변 상자의 바탕이 한 색인지 봅니다. */
+/** 다 만든 파일을 다시 풀어, 모든 프레임에서 카드와 답변 상자의 바탕이 한 색인지 봅니다. 카드가 그림 틀 밖으로 나가도 여기서 걸립니다. */
 export async function checkFills(browser, file, frames) {
   const path = `/motion/check/${basename(file)}`
   virtual.set(path, readFileSync(file)); virtual.set('/motion/check.html', '<!doctype html>')
@@ -177,7 +177,9 @@ export async function checkFills(browser, file, frames) {
             if (w < 1 || h < 1) continue
             for (const v of new Uint32Array(g.getImageData(x, y, w, h).data.buffer)) found.add(v)
           }
-          if (found.size > 1) return want[i].t + '초: ' + part + ' 바탕에 색이 ' + found.size + '가지입니다'
+          // 답변 상자가 반투명한 동안에는 Chrome이 타일마다 반올림을 달리해 채널이 1씩 다를 수 있습니다.
+          const near = part === 'answer' && !want[i].plain.full && [0, 8, 16].every((bits) => { const c = [...found].map((v) => v >>> bits & 255); return Math.max(...c) - Math.min(...c) < 2 })
+          if (found.size > 1 && !near) return want[i].t + '초: ' + part + ' 바탕에 색이 ' + found.size + '가지입니다'
           if (!found.size || (part === 'answer' && !want[i].plain.full)) continue
           const [c] = found
           if ((seen[part] ??= c) !== c) return want[i].t + '초: ' + part + ' 바탕색이 앞 프레임과 다릅니다'

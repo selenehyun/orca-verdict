@@ -125,17 +125,36 @@ const asking = {
   }
 }
 
+const COVER_QUESTION = 'Does anyone pass two codes today?'
+const asked = (text) => `[...document.querySelectorAll('.gh-asked *')].filter((e) => e.textContent.trim() === ${JSON.stringify(text)}).at(-1)`
+/** 표지의 코드 두 줄을 끌어 선택하고 질문을 보냅니다. */
+async function askOnLines(p) {
+  await p.ev(`Object.assign(window.__handlers, {
+    'agent.attach': async () => ({ workspace: { id: 'ws1', name: 'shop' }, agent: { terminalId: 't1', agent: 'claude', state: 'done' } }),
+    'agent.ask': async () => ({ path: 'live', agent: 'claude', terminalId: 't1', workspace: { id: 'ws1', name: 'shop' } }) }), 1`)
+  const row = (n) => p.ev(`(() => { const r = ${line(n, `${thread}.closest('.file')`)}.getBoundingClientRect(); return [r.right + 30, r.top + r.height / 2] })()`)
+  await p.drag(await row(10), await row(11))
+  const ask = `document.querySelector('.gh-sel [aria-label="Ask the agent"]')`, send = `[...document.querySelectorAll('.gh-compose button')].find((b) => b.textContent.startsWith('Ask'))`
+  await p.until(ask, '질문 버튼'); await p.ev(`${ask}.click()`)
+  await p.until(`document.activeElement.matches('.gh-compose textarea')`, '질문 칸')
+  await p.cdp('Input.insertText', { text: COVER_QUESTION })
+  await p.until(`${send} && !${send}.disabled`, '보내기 버튼'); await p.ev(`${send}.click()`)
+  await p.until(asked(COVER_QUESTION), '보낸 질문')
+}
+
 /** 화면 하나에서 여러 조각을 자릅니다.
  *  box: 네모의 [왼쪽, 위, 오른쪽, 아래]를 정하는 요소. pad: 변마다 바깥으로 넓힐 px. text: 네모 안에 꼭 보여야 할 글자.
  *  center: 찍기 전에 화면 가운데로 옮김. */
 const SCREENS = {
-  /** 표지: 읽은 줄, 그 줄에 쓴 댓글, 리뷰를 보내는 버튼 */
+  /** 표지: 읽은 줄, 그 줄에 쓴 댓글, 리뷰를 보내는 버튼, 그 줄에 남긴 질문 */
   cover: {
     file: `readme-pr${REVIEW_EXT}`, gh: true, w: 1060, h: 980, act: (p) => p.until(mine, '보류 중인 댓글'),
     cut: {
       coverLines: { box: [`${thread}.closest('.file')`, thread, thread, thread], pad: [-62, 48, 0, 0], text: ["'TEN'", "'VIP'"] },
       coverComment: { box: [thread, mine, thread, mine], pad: [-8, 4, 0, 4], text: ['you', 'Pending', 'One code at a time'] },
-      coverSubmit: { box: all(anchor('btn.ghSubmit')), text: ['Submit review'] }
+      coverSubmit: { box: all(anchor('btn.ghSubmit')), text: ['Submit review'] },
+      // 답이 오기 전, 제품이 줄 아래에 둔 질문. 마지막에 찍습니다: 질문을 보내면 화면의 다른 곳도 바뀝니다.
+      coverAsk: { act: askOnLines, box: [thread, asked('Me'), thread, asked(COVER_QUESTION)], pad: [-8, 4, 0, 4], text: ['Me', COVER_QUESTION] }
     }
   },
   /** 이야기를 끌고 가는 지적: 5xx는 다시 시도하지 않음 */

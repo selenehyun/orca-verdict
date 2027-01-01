@@ -9,7 +9,7 @@
   "repository": "https://github.com/selenehyun/orca-verdict",
   "license": "MIT",
   "icon": "assets/icon.png",
-  "cover": { "path": "assets/plugin-page/cover.png", "alt": "Verdict: Read. Comment. Submit. Beside each word: two changed lines of code, your pending comment, and the Submit review button." },
+  "cover": { "path": "assets/plugin-page/cover.png", "alt": "Verdict: Read. Ask. Comment. Submit. Beside each word: two changed lines of code, your question about them, your pending comment, and the Submit review button." },
   "screenshots": [
     { "path": "assets/plugin-page/pr-dark.png", "alt": "Changed files on the left, the diff on the right, and a comment thread open right under the code it is about.", "theme": "dark", "caption": "See the files, the code and the comments together." },
     { "path": "assets/plugin-page/moved-dark.png", "alt": "Code that only moved is marked in blue, so the one line edited on the way stands out.", "theme": "dark", "caption": "See at once what only moved and what changed." },

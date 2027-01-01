@@ -27,16 +27,24 @@ const brand = (x, y, size = 30) => `<div class="brand at" style="${px({ left: x,
 const text = (tag, x, y, size, lines, extra = '') => `<${tag} class="at ${extra}" style="${px({ left: x, top: y, 'font-size': size })}">${lines.map(esc).join('<br>')}</${tag}>`
 
 export function covers(sizes) {
-  const { frag } = pieces(sizes)
+  const { frag, need } = pieces(sizes)
   /** 표지: 낱말마다 그 일을 하는 화면 조각을 옆에 둡니다. 1600×720은 README, 1600×1000은 플러그인 페이지. */
-  const cover = (h, mark, top, gap) => ({ w: 1600, h, html: `
+  const cover = ({ h, mark, top, gap, size, zoom, support }) => {
+    const row = (i, name, dy, scale, more) => frag(name, { x: 600, y: top + gap * i + dy, scale, panel: false, ...more })
+    const words = (i, name) => row(i, name, -4, 2.36 * zoom, { crop: [0, 0, 1000 / 2.36 / zoom, need(name).height] })
+    return { w: 1600, h, html: `
     ${brand(72, mark, 34)}
-    ${copy.cover.words.map((word, i) => text('h1', 72, top + gap * i, 104, [word])).join('')}
-    ${frag('coverLines', { x: 600, y: top, scale: 2.74, crop: [0, 0, 365, 39], panel: false })}
-    ${frag('coverComment', { x: 600, y: top + gap - 4, scale: 2.36, crop: [0, 0, 424, 52], panel: false })}
-    ${frag('coverSubmit', { x: 600, y: top + gap * 2 + 8, scale: 3.4, radius: 24, panel: false })}
-    ${text('div', 72, top + gap * 2 + 144, 34, [copy.cover.support], 'support')}` })
-  return [{ id: 'cover', ...cover(720, 52, 170, 158) }, { id: 'cover-plugin', ...cover(1000, 84, 250, 222) }]
+    ${copy.cover.words.map((word, i) => text('h1', 72, top + gap * i, size, [word])).join('')}
+    ${row(0, 'coverLines', zoom < 1 ? -4 : 0, 2.74, { crop: [0, 0, 365, 39] })}
+    ${words(1, 'coverAsk')}
+    ${words(2, 'coverComment')}
+    ${row(3, 'coverSubmit', 8, 3.4 * zoom, { radius: 24 })}
+    ${text('div', 72, support, 34, [copy.cover.support], 'support')}` }
+  }
+  return [
+    { id: 'cover', ...cover({ h: 720, mark: 40, top: 126, gap: 131, size: 94, zoom: .92, support: 650 }) },
+    { id: 'cover-plugin', ...cover({ h: 1000, mark: 84, top: 226, gap: 168, size: 104, zoom: 1, support: 878 }) }
+  ]
 }
 
 export function boards(sizes) {

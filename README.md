@@ -1,6 +1,6 @@
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="assets/readme/hero-light.png">
-  <img src="assets/readme/hero-dark.png" alt="Verdict: Read. Comment. Submit. Beside each word: two changed lines of code, your pending comment, and the Submit review button">
+  <img src="assets/readme/hero-dark.png" alt="Verdict: Read. Ask. Comment. Submit. Beside each word: two changed lines of code, your question about them, your pending comment, and the Submit review button">
 </picture>
 
 # Verdict
