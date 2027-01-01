@@ -1,10 +1,9 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")/../.."
-name=${1:-demo}
+name=${1:-all}
 case "$name" in
   all) names='moved formatting history hover pictures ask review-md usages' ;;
-  demo|--shoot) names= ;;
   moved|formatting|history|hover|pictures|ask|review-md|usages) names=$name ;;
   *) echo "Unknown film: $name" >&2; exit 2 ;;
 esac
@@ -46,22 +45,13 @@ settle() {
 }
 trap 'settle; rmdir "$lock"' EXIT
 if [ -e "$work/old" ]; then echo "Recover $work/old before filming again." >&2; exit 1; fi
-(cd "$work"; rm -rf main.js pics composition stage commit.txt chrome.txt stream.json frames.log; mkdir pics stage)
+(cd "$work"; rm -rf main.js pics stage commit.txt; mkdir pics stage)
 git rev-parse HEAD > "$work/commit.txt"
 # Let the foreground npm or render tools finish before releasing the lock.
 SHOTS_DIR="$work" run sh -c 'trap "exit 143" TERM; sh scripts/shots/build.sh'
-if [ -n "$names" ]; then
-  mkdir -p "$work/readme"
-  for film in $names; do
-    mkdir -p "$work/stage"
-    run node scripts/shots/film/readme/shoot.mjs "$film"
-    publish "$work/stage" "$work/readme/$film"
-  done
-  exit 0
-fi
-mkdir "$work/stage/holds"
-run node scripts/shots/film/shoot.mjs
-if [ "$name" = --shoot ]; then publish "$work/stage/holds" "$work/holds"; exit 0; fi
-run sh scripts/shots/film/render.sh
-publish "$work/stage/holds" "$work/holds"
-publish "$work/stage" "$work/out"
+mkdir -p "$work/readme"
+for film in $names; do
+  mkdir -p "$work/stage"
+  run node scripts/shots/film/readme/shoot.mjs "$film"
+  publish "$work/stage" "$work/readme/$film"
+done

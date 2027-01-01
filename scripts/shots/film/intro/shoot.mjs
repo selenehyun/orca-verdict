@@ -5,7 +5,7 @@ import { fonts, tools } from '../capture.mjs'
 import { REVIEW_EXT } from '../../../../src/build.mjs'
 import { sidebarCss, sidebarHtml } from './sidebar-view.mjs'
 import { orderImages } from '../order-images.mjs'
-import { change, movedFiles, pictureFiles, review, history } from '../data.mjs'
+import { change, movedFiles, pictureFiles, history } from '../data.mjs'
 import { Finder } from '../../../../src/symbols-thread.mjs'
 
 const work = process.argv[2]
@@ -22,7 +22,10 @@ const files = [total, shipping, ...pictureFiles(), change('src/price.ts', old, n
 const rec = JSON.parse(readFileSync(join(root, 'scripts/shots/readme-pr.rec.json')))
 const { headSha, baseSha, owner, repo, number, url } = rec.pr
 const github = { owner, repo, number, url, headSha, baseSha, baseRef: 'main' }
-const data = review({ title, summary: undefined, files, github, repo: { base: baseSha, head: headSha, headSha, mergeBase: baseSha } })
+const data = {
+  title, files, github, version: 4, status: 'open', findings: [], notes: [],
+  repo: { base: baseSha, head: headSha, headSha, mergeBase: baseSha }
+}
 rec.pr = { ...rec.pr, title, pending: undefined, body: 'Waive shipping for VIP orders and update checkout totals.' }
 rec.threads = []
 rec.posts = []
