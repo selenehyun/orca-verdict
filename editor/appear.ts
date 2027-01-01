@@ -75,13 +75,20 @@ function alone(a: Animation, goesOn = (e: Event) => e.type !== 'change') {
   return a
 }
 /** A picture of what goes away: nobody can press it, and nothing that looks for the living one finds it. */
-export function hiddenCopy(el: HTMLElement, deep = true) {
-  const copy = el.cloneNode(deep) as HTMLElement
+export function hiddenCopy(el: HTMLElement, copy = el.cloneNode(true) as HTMLElement) {
   for (const x of [copy, ...copy.querySelectorAll('*')]) for (const { name } of [...x.attributes]) if (/^(id|role|name|for|aria-current|data-(?!md-|(alert|align|side|slot|suggestion)$).*)$/.test(name)) x.removeAttribute(name)
   copy.inert = true
   copy.ariaHidden = 'true'
   return copy
 }
+
+/** A drawing's arrows and colors go by its ids, which a picture has not: what holds one goes at once. */
+export const hasDrawing = (el: HTMLElement) => !!el.querySelector('svg [id]')
+
+const isPress = (e: Event) => ['pointerdown', 'click', 'keydown'].includes(e.type)
+const isEnter = (e: Event) => e instanceof KeyboardEvent && (e.key === 'Enter' || e.key === ' ')
+/** The pointer or the keyboard has pressed what `by` names. Not from `pointerdown` on: it may be on its way itself, and is held still until the click. */
+const presses = (e: Event, by: string) => (e.type === 'click' || isEnter(e)) && !!(e.target as Element).closest?.(by)
 
 /** Orca's time and curve for a list that folds. */
 const SLIDE = { duration: 180, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' }
@@ -111,13 +118,16 @@ function picture(box: HTMLElement, row: HTMLElement) {
   const el = hiddenCopy(row)
   let whole = el
   for (let up = row.parentElement ?? box; ; up = up.parentElement ?? box) {
-    const around = hiddenCopy(up, false)
+    const around = hiddenCopy(up, up.cloneNode() as HTMLElement)
     around.append(whole)
     whole = around
     if (up === box) return { el, whole }
     around.style.display = 'contents'
   }
 }
+
+/** Pictures are cut off at the list's edges as the list is, and not in it: there they would make the list longer. */
+const edgesOf = (box: HTMLElement) => ({ position: 'absolute', left: `${box.offsetLeft}px`, top: `${box.offsetTop}px`, width: `${box.clientWidth}px`, height: `${box.clientHeight}px`, padding: '0', overflow: 'hidden', pointerEvents: 'none', background: 'none' })
 
 type Glide = {
   box: HTMLElement; rows: string; nameOf: (row: HTMLElement) => string | undefined
@@ -129,6 +139,8 @@ type Glide = {
   /** It has where it comes from. Before that nothing can go on from it. */
   placed: boolean
   leaves(row: HTMLElement): void
+  /** What else ends with it. */
+  with?: { moves: Animation[]; end(): void }
   end(): void
   off(): void
 }
@@ -156,8 +168,7 @@ export function glide(box: HTMLElement, rows: string, nameOf: Glide['nameOf'], b
   const was = placed(named()), out: Glide['out'] = before?.out ?? new Map()
   const old = new Map(Array.from(out, ([name, { el }]) => [name, { y: el.getBoundingClientRect().y, ...look(el) }]))
   for (const [name, row] of was) if (row && seen(row.at.y, row.at.height)) old.set(name, { y: row.at.y, ...look(row.el) })
-  // Pictures are cut off at the list's edges as the list is, and not in it: there they would make the list longer.
-  const edges = { position: 'absolute', left: `${box.offsetLeft}px`, top: `${box.offsetTop}px`, width: `${box.clientWidth}px`, height: `${box.clientHeight}px`, padding: '0', overflow: 'hidden', pointerEvents: 'none', background: 'none' }
+  const edges = edgesOf(box)
   const pictures = new Map<string, ReturnType<typeof picture>>()
   let left = 0, top = 0
   const size = !by ? new ResizeObserver(() => {
@@ -167,13 +178,11 @@ export function glide(box: HTMLElement, rows: string, nameOf: Glide['nameOf'], b
   before?.off()
   const off = endsEarly(() => me.end(), (e) => {
     if (e.type === 'scroll') return e.target !== box || !me.placed || (Math.abs(box.scrollTop - top) < 1 && Math.abs(box.scrollLeft - left) < 1)
-    if (!by || !(e.target instanceof Element)) return false
-    const at = e.target
     // Enter from nowhere opens and folds the current row (panel.tsx).
-    return e.type === 'pointerdown' || e.type === 'click' ? !!at.closest(by) : e instanceof KeyboardEvent && (e.key === 'Enter' || e.key === ' ') && (at === document.body || !!at.closest(by))
-  }, () => [...me.moves, ...Array.from(out.values(), ({ move }) => move)])
+    return !!by && (presses(e, by) || (isEnter(e) && e.target === document.body))
+  }, () => [...me.moves, ...Array.from(out.values(), ({ move }) => move), ...(me.with?.moves ?? [])])
   const me: Glide = gliding = {
-    box, rows, nameOf, by, out, moves: before?.moves ?? [], placed: false,
+    box, rows, nameOf, by, out, moves: before?.moves ?? [], placed: false, with: before?.with,
     leaves(row) {
       const name = nameOf(row)
       if (name && old.has(name) && !row.querySelector('textarea')) pictures.set(name, picture(box, row))
@@ -184,6 +193,7 @@ export function glide(box: HTMLElement, rows: string, nameOf: Glide['nameOf'], b
       for (const a of me.moves) a.cancel()
       for (const { whole } of out.values()) whole.remove()
       out.clear()
+      me.with?.end()
     },
     off() { off(); size?.disconnect() }
   }
@@ -268,6 +278,69 @@ export const leaves = (row: HTMLElement) => gliding?.leaves(row)
 /** All rows are in their places, and no picture is left. */
 export const endGlide = () => gliding?.end()
 
+type Unfold = { button: Element; /** How much of it is in sight now, 0 to 1. */ share(): number; end(): void }
+let unfolding: Unfold | undefined
+/** `part` of `box` opens or folds: `by`, its button, says which, and pressed again it turns back from where it is. What stands under the part slides, and
+ *  uncovers it or covers it. Folding plays on a picture of the open box, as the box itself is small already. `list`: `box` is a row of it, and it glides
+ *  (`glide`, called first). One that scrolls, or would, opens and folds at once: its scrollbar moves what is in it, and its edge stays. */
+export function unfolds(box: HTMLElement, part: string, by: string, list?: HTMLElement): (() => () => void) | undefined {
+  const button = box.querySelector<HTMLElement>(by)!, from = unfolding?.button === button ? unfolding.share() : undefined
+  const scrolls = () => !list && box.scrollHeight > box.clientHeight
+  if (still() || scrolls()) return void unfolding?.end()
+  const folds = button.ariaExpanded === 'true'
+  const sizes = () => ({ y: box.getBoundingClientRect().y, whole: box.offsetHeight, part: box.querySelector<HTMLElement>(part)!.offsetHeight })
+  const was = sizes(), { x, width } = box.getBoundingClientRect()
+  const copy = !folds ? undefined : list ? picture(list, box) : (({ el }) => ({ el, whole: el }))({ el: hiddenCopy(box) })
+  const pressed = copy?.el.querySelector<HTMLElement>(by)
+  if (copy && pressed) {
+    // Its button is still under the pointer or has the focus.
+    const { outline, outlineOffset, background, color, borderColor } = getComputedStyle(button)
+    Object.assign(pressed.style, { outline, outlineOffset, background, color, borderColor })
+    const view = list?.getBoundingClientRect()
+    if (list) Object.assign(copy.whole.style, edgesOf(list))
+    Object.assign(copy.el.style, { ...(view ? { position: 'absolute', left: `${x - view.x}px`, top: `${was.y - view.y}px` } : { zIndex: '41', maxHeight: 'none' }), width: `${width}px`, height: `${was.whole}px`, margin: '0', boxSizing: 'border-box', pointerEvents: 'none' })
+  }
+  unfolding?.end()
+  return () => {
+    const el = copy?.el ?? box, inner = el.querySelector<HTMLElement>(part)!, below: Element[] = []
+    for (let up: Element = inner; up !== el; up = up.parentElement!) for (let next = up.nextElementSibling; next; next = next.nextElementSibling) below.push(next)
+    pressed?.replaceChildren(...button.cloneNode(true).childNodes)
+    const moves = [el, inner, ...below].map((x) => x.animate([{ clipPath: 'none' }, {}], { ...SLIDE, fill: copy ? 'forwards' : 'none' }))
+    if (copy) list ? list.after(copy.whole) : document.body.append(copy.whole)
+    let top = NaN
+    const me: Unfold = unfolding = {
+      button,
+      share() {
+        const done = moves[0]!.effect!.getComputedTiming().progress ?? 1
+        return folds ? (from ?? 1) * (1 - done) : (from ?? 0) + (1 - (from ?? 0)) * done
+      },
+      end() {
+        off()
+        if (unfolding === me) unfolding = undefined
+        for (const a of moves) a.cancel()
+        copy?.whole.remove()
+      }
+    }
+    // The list says when for its rows.
+    const off = list ? () => {} : endsEarly(me.end, (e) => e.type === 'scroll' ? !(e.target as Node).contains(box) || (e.target === box && Math.abs(box.scrollTop - top) < 1) : presses(e, by), () => moves)
+    if (list && gliding) gliding.with = { moves, end: me.end }
+    moves[0]!.finished.then(() => unfolding === me && me.end(), () => {})
+    return () => {
+      if (scrolls()) return me.end()
+      const now = sizes(), whole = Math.abs(now.whole - was.whole), tall = Math.abs(now.part - was.part)
+      top = box.scrollTop
+      /** `hidden`: the share that is out of sight. The box's shadow and side borders stay outside its cut. */
+      const at = (hidden: number): Keyframe[] => [
+        { clipPath: `inset(-40px -40px ${hidden * whole || -40}px)`, ...((copy || !list) && { transform: `translateY(${hidden * (copy ? now.y - was.y : was.y - now.y)}px)` }) },
+        { clipPath: `inset(0 0 ${hidden * tall}px)` },
+        { transform: `translateY(${-hidden * tall}px)` }
+      ]
+      const first = at(1 - (from ?? (folds ? 1 : 0))), last = at(folds ? 1 : 0)
+      moves.forEach((a, i) => (a.effect as KeyframeEffect).setKeyframes([first[Math.min(i, 2)]!, last[Math.min(i, 2)]!]))
+    }
+  }
+}
+
 const filling = new WeakMap<Element, Animation>()
 /** A progress bar goes on from the length it has. Call it before the draw, and what it returns after. By its own style, as every draw asks: nothing is
  *  laid out for it. */
@@ -280,7 +353,6 @@ export function fills(bar: () => HTMLElement | null) {
   }
 }
 
-const isPress = (e: Event) => ['pointerdown', 'click', 'keydown'].includes(e.type)
 /** The mark of the chosen one slides over from the one chosen before: its pseudo-element, or its own background, as large as it is. For that a box stands in
  *  for the time it moves: `.mark` in the chosen one, which is `.marking` then and has no mark of its own (style there). `fits`: the mark is stretched
  *  along. `list`: what it scrolls in. Both places have to be whole in there, or its edge would cut the mark. */
@@ -361,6 +433,76 @@ export function leavesRight(el: HTMLElement, into: HTMLElement) {
     const gone = () => (over(), move.cancel(), whole.remove()), over = endsEarly(gone, isPress)
     move.finished.then(gone, gone)
   }
+}
+
+type Look = { transform: string; opacity: string }
+/** One entry at a time goes between its row and the page. `goes`: a picture of it on its way back. */
+let growing: { id: string; el: HTMLElement; goes: boolean; /** By its own press. */ drawn?: boolean; end(): void } | undefined
+const looks = (el: HTMLElement): Look => (({ transform, opacity }) => ({ transform, opacity }))(getComputedStyle(el))
+/** `el`, by its top left corner, as small as `row` and over it. `el` may be on its way. */
+function small(el: HTMLElement, row: DOMRect): Look {
+  const { x, y, width } = el.getBoundingClientRect(), { a, e, f } = new DOMMatrix(getComputedStyle(el).transform)
+  return { transform: `translate(${row.x - x + e}px, ${row.y - y + f}px) scale(${(row.width * a) / width})`, opacity: '0' }
+}
+/** `list`: of its row, found before the draw, which makes the row anew. */
+function grow(id: string, el: HTMLElement, list: HTMLElement, goes: boolean, frames: Keyframe[], options: KeyframeAnimationOptions, scroll: number) {
+  el.style.transformOrigin = '0 0'
+  // Cut, so that the page gets no longer. Only on the way: a page that is cut looks for no picture that is still below the screen.
+  const page = el.parentElement!
+  page.style.overflow = 'clip'
+  const move = el.animate(frames, options)
+  // Its buttons turn it back from where it is, and so does Escape.
+  const off = endsEarly(() => me.end(), (e) => e.type === 'scroll' ? !(e.target as Node).contains(list) && (e.target !== el || el.scrollTop === scroll)
+    : presses(e, '[data-anchor="wide.close"], .conv-wide') || (e instanceof KeyboardEvent && e.key === 'Escape'), () => [move])
+  const me: NonNullable<typeof growing> = growing = { id, el, goes, drawn: !goes, end() {
+    off()
+    if (growing === me) growing = undefined
+    move.cancel()
+    page.style.overflow = ''
+    if (goes) el.remove()
+  } }
+  move.finished.then(() => growing === me && me.end(), () => {})
+  return move.effect as KeyframeEffect
+}
+/** `row` of a list grows over the page as `el`, or from where it is on its way back. In a window so narrow that the row is the wider one, it is there at once. */
+export function grows(id: string, el: HTMLElement, row: HTMLElement) {
+  const from = growing?.id === id && growing.goes ? looks(growing.el) : undefined, at = row.getBoundingClientRect(), list = row.closest<HTMLElement>('.plist')!
+  growing?.end()
+  return () => {
+    if (still()) return
+    const effect = grow(id, el, list, false, [{ transform: 'none', opacity: 0 }, {}], { ...SLIDE, duration: 240 }, 0)
+    return () => at.width < el.offsetWidth ? effect.setKeyframes([from ?? small(el, at), { opacity: 1, offset: 0.3 }, {}]) : growing?.end()
+  }
+}
+/** A copy down to `bottom` only: the rest of a long one takes time and is not seen. */
+function inSight(el: Element, bottom: number) {
+  const copy = el.cloneNode() as HTMLElement
+  if (el instanceof HTMLTextAreaElement) (copy as HTMLTextAreaElement).value = el.value
+  else for (const x of el.childNodes) {
+    if (x instanceof Element && x.getBoundingClientRect().top > bottom) break
+    copy.append(x instanceof Element ? inSight(x, bottom) : x.cloneNode())
+  }
+  return copy
+}
+/** `el` goes back into `row`, as a picture: what this returns puts it there. A row out of sight takes nothing back. */
+export function shrinks(id: string, el: HTMLElement, row: HTMLElement | undefined, list: HTMLElement | null | undefined) {
+  const at = row?.getBoundingClientRect(), view = list?.getBoundingClientRect()
+  const to = at?.width && at.width < el.offsetWidth && !hasDrawing(el) && view && at.bottom > view.top && at.top < view.bottom && !still() ? small(el, at) : undefined
+  const from = growing?.el === el ? looks(el) : {}, scroll = el.scrollTop
+  const copy = to && hiddenCopy(el, inSight(el, el.getBoundingClientRect().bottom))
+  growing?.end()
+  return copy && (() => {
+    copy.style.zIndex = '30' // the heads of the files are in front of the code again
+    el.after(copy)
+    grow(id, copy, list!, true, [from, { opacity: 1, offset: 0.6 }, to], { duration: 200, easing: 'ease-in-out', fill: 'forwards' }, scroll)
+    if (scroll) copy.scrollTop = scroll
+  })
+}
+export const endGrow = () => growing?.end()
+/** The page is drawn: the motion goes on through the draw of its own press only, as the next one may move its row or change what it shows. */
+export function grewOn() {
+  if (growing?.drawn) growing.end()
+  else if (growing) growing.drawn = true
 }
 
 // ---- A file folds under its title, or comes out from under it, and the files below slide along: only what is on screen. ----

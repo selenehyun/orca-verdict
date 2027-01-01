@@ -224,6 +224,8 @@ export function moveDecision(id: string) {
 export function drawDecisionMotion() {
   if (decisionSlide) (slide = decisionSlide, decisionSlide = undefined)
 }
+/** The same without a draw. */
+export const rowsMove = (by: string) => list.current ? glide(list.current, ROWS, rowName, by) : undefined
 /** Runs now: a draw in the middle of it goes on from there. */
 let lining: Animation | undefined
 let marking: Animation | undefined

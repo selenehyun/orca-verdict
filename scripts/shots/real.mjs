@@ -11685,6 +11685,10 @@ if (process.argv[5] === 'review-dialogs') {
   await (await import('./review-dialogs-scene.mjs')).scene({ ev, cdp, key, sleep, OUT, logs, mode: process.argv[6] })
   ws.close(); chrome.kill(); process.exit(0)
 }
+if (process.argv[5] === 'folds-motion') {
+  await (await import('./folds-motion-scene.mjs')).scene({ ev, cdp, sleep, OUT, logs })
+  ws.close(); chrome.kill(); process.exit(0)
+}
 if (process.argv[5] === 'marks-motion') {
   await (await import('./marks-motion-scene.mjs')).scene({ ev, cdp, sleep, OUT, logs })
   ws.close(); chrome.kill(); process.exit(0)
@@ -12850,7 +12854,7 @@ if (process.argv[5] === 'gh') {
     }
 
     // The person reads on: the diagram above is drawn now.
-    await ev(`(() => { const list = document.querySelector('.plist'); document.querySelector('${item('flow')} .conv-more').click(); list.scrollTop += document.querySelector('${item('cannot')}').getBoundingClientRect().top - list.getBoundingClientRect().top + 2 })()`)
+    await ev(`(() => { const list = document.querySelector('.plist'); document.querySelector('${item('flow')} .conv-more').click(); dispatchEvent(new Event('resize')) /* the rows are at their end */; list.scrollTop += document.querySelector('${item('cannot')}').getBoundingClientRect().top - list.getBoundingClientRect().top + 2 })()`)
     await sleep(300)
     const place = () => ev(`document.querySelector('${item('cannot')}').getBoundingClientRect().top`)
     const tall = () => ev(`document.querySelector('${item('flow')}').offsetHeight`)

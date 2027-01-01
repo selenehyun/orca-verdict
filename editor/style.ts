@@ -1255,8 +1255,8 @@ body:has(.gh :is(textarea, input):focus) .bar .msg-line.next { visibility: hidde
 .wide button.gh-where { padding-inline: 0; color: var(--focus); text-align: left; }
 .wide .link { color: var(--focus); }
 /* The agent's cursor and its cards are about the code behind. */
-body:has(> .body > .wide:not([hidden])) > :is(.ac, .ac-dim, .ac-tag, .ac-cap, .ac-det),
-body:has(> .body > .wide:not([hidden])) .ac-ask { visibility: hidden !important; }
+body:has(> .body > .wide:not([hidden], [inert])) > :is(.ac, .ac-dim, .ac-tag, .ac-cap, .ac-det),
+body:has(> .body > .wide:not([hidden], [inert])) .ac-ask { visibility: hidden !important; }
 /* Keep the controls and the final layout in place while their marks move. */
 @media (prefers-reduced-motion: no-preference) {
   .screens-paint { transition: opacity 150ms ease; }

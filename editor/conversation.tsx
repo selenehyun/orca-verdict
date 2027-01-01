@@ -9,8 +9,8 @@ import { cardLeft, checkCheckout, focusAnchor, focusKey, h, lineLabel, openResol
 import type { MergeMethod, PrStack, StackEntry } from '../src/gh-model'
 import { StackList } from './stack'
 import { FoldArrow, Icon } from './icons'
-import { leaves } from './appear'
-import { moveRows } from './panel/panel'
+import { endGlide, endGrow, grewOn, grows, hasDrawing, leaves, shrinks, unfolds } from './appear'
+import { moveRows, rowsMove } from './panel/panel'
 import { screensEl } from './screens'
 import { commentCard, threadCard, threadStart } from './thread'
 import { drawAnew, drawTogether, dropSlot } from './review-root'
@@ -57,8 +57,20 @@ export function Cut({ c, words }: { c: GhComment; words: ReactNode }) {
     const button = box.nextElementSibling!
     on ? shownWhole.add(c.id) : shownWhole.delete(c.id)
     box.classList.toggle('open', on)
+    if (!on) box.classList.add('over') // at once, for the button's room: `cuts` says it a moment later
     button.textContent = t(on ? 'gh.fold' : 'card.more')
     button.setAttribute('aria-expanded', String(on))
+  }
+  /** The comment is uncovered, or covered, by what stands under it. */
+  const press = (button: HTMLElement) => {
+    const row = button.closest<HTMLElement>('.conv-item'), list = row?.closest<HTMLElement>('.plist'), on = !shownWhole.has(c.id)
+    const moves = !!row && !!list && (on || !hasDrawing(row))
+    if (!moves) endGlide()
+    const rows = moves ? rowsMove(`.conv-item[data-id=${JSON.stringify(row.dataset.id)}] .conv-more`) : undefined
+    const part = moves ? unfolds(row, '.conv-cut', '.conv-more', list) : undefined
+    show(button.previousElementSibling as HTMLElement, on)
+    const placed = [rows?.(), part?.()]
+    for (const place of placed) place?.()
   }
   const watch = (box: HTMLElement | null) => {
     if (!box) return
@@ -76,7 +88,7 @@ export function Cut({ c, words }: { c: GhComment; words: ReactNode }) {
   }
   return <>
     <div className={`conv-cut${c.bot ? ' bot' : ''}${isOpen ? ' open' : ''}`} ref={watch}>{words}</div>
-    <Btn className="link conv-more" aria-expanded={isOpen} onClick={(e) => show(e.currentTarget.previousElementSibling as HTMLElement, !shownWhole.has(c.id))}>{t(isOpen ? 'gh.fold' : 'card.more')}</Btn>
+    <Btn className="link conv-more" aria-expanded={isOpen} onClick={(e) => press(e.currentTarget)}>{t(isOpen ? 'gh.fold' : 'card.more')}</Btn>
   </>
 }
 
@@ -93,7 +105,8 @@ const nameOf = (x: GhThread | GhComment) => 'comments' in x
 /** At the right of an entry's first line: the button that opens it at full width. While it is open there, a line at the end says so (`Item`). */
 const WideButton = ({ x }: { x: GhThread | GhComment }) => (
   <Btn className="link conv-wide" aria-label={`${t('gh.wide')}, ${nameOf(x)}`} aria-expanded={wideAt?.id === x.id} data-anchor={`convwide.${x.id}`} onClick={() => {
-    wideAt = { id: x.id, go: true }
+    const row = entries.get(x.id)?.el
+    wideAt = { id: x.id, go: true, grows: row && grows(x.id, wideEl, row) }
     cardLeft(x.id)
     draw()
   }}>{t('gh.wide')}</Btn>
@@ -256,7 +269,7 @@ export function markEntry(id: string | undefined, show = false) {
 // ---- One entry at full width, over the diff: that stays as it is below, only out of reach (main.ts render) ----
 export const wideEl = h('main', { class: 'wide', hidden: true, tabindex: '-1' })
 /** The entry shown there; `go`: pressed just now, so the next draw goes there. */
-let wideAt: { id: string; go?: boolean; /** The id is a file's path, and this draws it. */ screens?: (path: string, wide: true) => HTMLElement | undefined; /** Takes that element out again; `back`: the person closed it. */ back?: (back: boolean) => void } | undefined
+let wideAt: { id: string; go?: boolean; /** From its entry in the list. */ grows?: ReturnType<typeof grows>; /** The id is a file's path, and this draws it. */ screens?: (path: string, wide: true) => HTMLElement | undefined; /** Takes that element out again; `back`: the person closed it. */ back?: (back: boolean) => void } | undefined
 export const wideId = () => wideAt?.screens ? undefined : wideAt?.id
 /** The entries shown there since it opened, by id, and what the button under a thread's old code (`more`) goes by. Each is drawn again only when
  *  it changed: the places in long lines and what is unfolded stay, also when another entry was shown meanwhile. */
@@ -297,8 +310,10 @@ export function closeWide(back = false) {
   const button = document.querySelector<HTMLElement>(`[data-anchor="${CSS.escape(`convwide.${wideAt.id}`)}"]`)
   const inside = back || wideEl.contains(document.activeElement)
   const { id, screens, back: takeOut } = wideAt
+  const leave = back && !screens ? shrinks(id, wideEl, entries.get(id)?.el, root?.closest<HTMLElement>('.plist')) : endGrow()
   wideAt = undefined
   takeOut?.(back)
+  leave?.() // first, as to hide what has the focus lays the page out: once for both
   wideEl.hidden = true
   delete wideEl.dataset.now
   drawTogether(() => wides.forEach(dropEntry))
@@ -313,11 +328,14 @@ export function closeWide(back = false) {
 }
 
 export function drawWide(rows: ReturnType<typeof conversationOf>, busy: boolean, by?: string) {
+  grewOn()
   if (!wideAt) return
   const { id, go } = wideAt
   const x = [...rows.open, ...rows.resolved].find((y) => y.id === id)
   if (!x) return closeWide()
   wideAt.go = false
+  const start = wideAt.grows
+  wideAt.grows = undefined
   const isThread = 'comments' in x
   const placed = isThread && placementOf(x)
   const key = codeKey(id)
@@ -362,9 +380,11 @@ export function drawWide(rows: ReturnType<typeof conversationOf>, busy: boolean,
   wideEl.hidden = false
   wideEl.dataset.now = 'wide'
   if (go) {
+    const place = start?.()
     markEntry(picked)
     wideEl.focus({ preventScroll: true })
     wideEl.scrollTop = 0
+    place?.()
   } else if (within && !was!.isConnected && !was!.matches('textarea') && !inProposal(was!) && !wideEl.querySelector(`[data-key="${CSS.escape(focusKey)}"]`)) {
     (sameIn(wideEl, was!) ?? wideEl).focus({ preventScroll: true })
   }
