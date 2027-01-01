@@ -1534,6 +1534,10 @@ if (process.argv[5] === 'large-open') {
   console.log(`PASS large-open ${mode}`)
   ws.close(); chrome.kill(); process.exit(0)
 }
+if (process.argv[5] === 'explanation-saves') {
+  await (await import('./explanation-saves-scene.mjs')).scene({ ev, sleep, logs })
+  ws.close(); chrome.kill(); process.exit(0)
+}
 if (process.argv[5] === 'reading-place') {
   await (await import('./reading-place-scene.mjs')).scene({ ev, cdp, click, key, sleep, OUT, logs, what: process.argv[6] })
   process.exit(0)
