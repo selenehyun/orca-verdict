@@ -18,15 +18,20 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   const press = async (selector) => {
     const el = query(selector)
     await wait(el)
-    await ev('window.__previewPoint = undefined')
-    const at = `(() => {
+    const at = `(async () => {
       const target = ${el};
       if (!target) return false;
-      const r = target.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;
-      if (!target.contains(document.elementFromPoint(x, y))) { target.scrollIntoView({ block: 'center' }); return false }
-      const previous = String(window.__previewPoint);
-      window.__previewPoint = [x, y];
-      return previous === String(window.__previewPoint) && window.__previewPoint;
+      const point = () => {
+        const { x, y, width, height } = target.getBoundingClientRect();
+        const at = [x + width / 2, y + height / 2];
+        return target.contains(document.elementFromPoint(...at)) && at;
+      };
+      await new Promise(requestAnimationFrame);
+      const before = point();
+      if (!before) { target.scrollIntoView({ block: 'center' }); return false }
+      await new Promise(requestAnimationFrame);
+      const after = point();
+      return after && before.every((n, i) => n === after[i]) && after;
     })()`
     await click(...await wait(at))
   }

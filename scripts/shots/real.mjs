@@ -14679,7 +14679,17 @@ if (process.argv[5] === 'gh') {
     const go = async (id) => {
       await ev(`(() => {
         const diff = document.querySelector('.diff'), seen = window.__positions = [diff.scrollTop]
-        const each = () => { if (window.__positions !== seen) return; if (seen.at(-1) !== diff.scrollTop) seen.push(diff.scrollTop); requestAnimationFrame(each) }
+        let pressed = false, correcting = false
+        document.querySelector('${row(id)}').addEventListener('click', () => { pressed = true }, { once: true, capture: true })
+        window.__threadArrived = false
+        const each = () => {
+          if (window.__positions !== seen) return
+          if (seen.at(-1) !== diff.scrollTop) seen.push(diff.scrollTop)
+          const anchor = getComputedStyle(diff).overflowAnchor
+          if (pressed && anchor === 'none') correcting = true
+          if (correcting && anchor === 'auto') window.__threadArrived = true
+          requestAnimationFrame(each)
+        }
         each()
       })()`)
       await press(id)
@@ -14687,7 +14697,7 @@ if (process.argv[5] === 'gh') {
       await frames(30)
       const seen = await ev('(() => { const seen = window.__positions; window.__positions = undefined; return seen })()')
       console.log('THREAD STEADY', mode, id, JSON.stringify(seen), 'thread at', await topOf(id))
-      assert.equal(await anchoring(), 'auto', 'the browser keeps the place again after arriving')
+      assert.equal(await ev('window.__threadArrived'), true, 'the browser keeps the place again after arriving')
       return seen
     }
     const grow = (id, px) => ev(`document.getElementById('ght-${id}').style.minHeight = document.getElementById('ght-${id}').offsetHeight + ${px} + 'px'`)
