@@ -69,6 +69,8 @@
 6 W=900 node scripts/shots/real.mjs off sample unified finish-dialog
 6 W=900 node scripts/shots/real.mjs off sample unified finish-dialog ready
 6 THEME=light W=1440 node scripts/shots/real.mjs off sample unified finish-dialog files
+6! HOME_WS=1 LOC=en node scripts/shots/real.mjs off sample unified finish-footer
+6! HOME_WS=1 LOC=en node scripts/shots/real.mjs off sample unified finish-footer failed
 32 PERSIST=marks node scripts/shots/real.mjs normal sample unified last-decision
 22 PERSIST=marks node scripts/shots/real.mjs normal sample unified last-decision after
 32 PERSIST=marks node scripts/shots/real.mjs off sample unified last-decision
