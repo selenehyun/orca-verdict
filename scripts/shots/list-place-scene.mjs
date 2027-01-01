@@ -74,31 +74,25 @@ export async function scene({ ev, cdp, sleep, key, click, logs, mode }) {
       return look()
     }
     const card = (at) => at.all['card-first']
-    // A one-pixel movement without a wheel or key event also changes the reading place.
     let before, after
-    {
-      before = await behind(-12)
+    // A small scroll between the presses is kept, by a script or the wheel. From 66 px the card's own line gets whole above it in the other width.
+    for (const [listOpen, gap, by, wheel] of [[false, 12, 1, false], [false, 12, 1, true], [true, 66, 1, false], [true, 66, 10, true]]) {
+      if (await ev(open) !== listOpen) await toggle(false)
+      before = await behind(-gap)
       await toggle(false)
       const top = await ev(`${pane}.scrollTop`)
-      await ev(`${pane}.scrollTop += 1; true`)
-      await until(`${pane}.scrollTop === ${top + 1}`)
+      if (wheel) {
+        const [x, y] = await ev(`(() => { const r = ${pane}.getBoundingClientRect(); return [r.right - 30, r.top + r.height / 2] })()`)
+        await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY: by })
+      } else await ev(`${pane}.scrollTop += ${by}; true`)
+      await until(`${pane}.scrollTop === ${top + by}`)
       await settled()
       await toggle(false)
       after = await look()
-      assert.ok(Math.abs(card(after) - card(before) + 1) <= 0.5, `a programmatic scroll of one pixel is kept: the card was at ${card(before)}, now ${card(after)}`)
+      assert.ok(Math.abs(card(after) - card(before) + by) <= 0.5, `a ${wheel ? 'wheel' : 'scroll by a script'} of ${by} px is kept, the list ${listOpen ? 'open' : 'closed'} at first: the card was at ${card(before)}, now ${card(after)}`)
     }
-    // A wheel of one pixel between the presses is kept.
-    before = await behind(-12)
-    await toggle(false)
-    const top = await ev(`${pane}.scrollTop`)
-    const [x, y] = await ev(`(() => { const r = ${pane}.getBoundingClientRect(); return [r.left + 8, r.top + r.height / 2] })()`)
-    await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY: 1 })
-    await until(`${pane}.scrollTop === ${top + 1}`)
-    await settled()
-    await toggle(false)
-    after = await look()
-    assert.ok(Math.abs(card(after) - card(before) + 1) <= 0.5, `a wheel of one pixel is kept: the card was at ${card(before)}, now ${card(after)}`)
-    // A card that mostly shows stays, and with only its end on screen the code after it does.
+    if (await ev(open)) await toggle(false)
+    // A card that mostly shows stays, and with only its end on screen the code after it does, also right after a card was held.
     for (const most of [true, false]) {
       before = await behind(most ? 12 : await ev(`document.getElementById('card-first').offsetHeight - 24`))
       const read = most ? 'card-first' : before.read

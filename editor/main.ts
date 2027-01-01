@@ -1440,10 +1440,11 @@ function topSpot(cards = false) {
   }
   return spot
 }
-/** What the last press of the list's button held, and where it was before that one. `here`: the hold still goes on, or the page is where it left it. */
-let listHeld: Spot & { no?: number; was: number; headWas: number; here: () => boolean } | undefined
+/** What the last press of the list's button held, and where it was before that one; `from`: where the first press found it. `moved`: how far it was scrolled since. */
+let listHeld: Spot & { no?: number; was: number; headWas: number; from: number; moved: () => number } | undefined
 /** Keeps the top of the diff (or `place`, a line of a file) where it is on screen while a new width wraps the lines and cards again.
- *  `list`: for the list's button. In the other width another line can be the first one, so the next press holds the same one again, where it was at first. */
+ *  `list`: for the list's button. In the other width another line can be the first one, so the next press holds the same one again, where it was at first.
+ *  A scroll of less than a row in all since then moves that place along; a longer one chooses anew. */
 export function holdDiff(place?: { s: Section; view: 'old' | 'new'; line: number; column?: number; no?: number; lineAfter?: () => number | undefined }, list = false) {
   if (!place && restore?.chosen) return // the redraw it was held for
   const old = place?.view === 'old'
@@ -1454,10 +1455,11 @@ export function holdDiff(place?: { s: Section; view: 'old' | 'new'; line: number
   // A jump goes on to its place (a far one takes 1.5 s), an opening to its finding, and a saved line stays until its file's lines are in.
   const spot = diffEl.hidden || lineLate || jumping() || (performance.now() < settleUntil && current()) ? undefined : place ? { ...place, y: () => topOf(place.s, place.line) } : topSpot(list)
   if (!spot) return
-  const again = list && listHeld?.here() ? listHeld : undefined
+  const moved = list && listHeld ? listHeld.moved() : 0
+  const again = list && listHeld && Math.abs(listHeld.was + moved - listHeld.from) < lineHeight() ? listHeld : undefined
   const { s, line, under, y }: Spot = again ?? spot
   const head = () => s.head.getBoundingClientRect().top
-  const [was, headWas] = again ? [again.was, again.headWas] : [y(), head()]
+  const [was, headWas] = again ? [again.was + moved, again.headWas + moved] : [y(), head()]
   // Rows of formatting changes can open or close above it meanwhile: the line is told by its own number.
   const nos = () => (old ? s.sides.oldNos : s.sides.newNos)
   const no = again ? again.no : place?.no ?? (line && nos()[line - 1] || undefined)
@@ -1482,7 +1484,11 @@ export function holdDiff(place?: { s: Section; view: 'old' | 'new'; line: number
     }) }
   } })
   const mine = restore
-  if (list) listHeld = { s, line, under, y, no, was, headWas, here: () => s.section.isConnected && !(line && s.host.hidden) && (restore === mine || Math.abs(at() - left) < 1) }
+  if (list) listHeld = { s, line, under, y, no, was, headWas, from: again?.from ?? was, moved: () => {
+    if (!s.section.isConnected || (line && s.host.hidden)) return Infinity
+    const by = restore === mine ? 0 : at() - left
+    return Math.abs(by) < 1 ? 0 : by // the scroll is rounded
+  } }
 }
 /** With the change of the list itself: what the draw reads before it would lay the page out once more. */
 let startAside: ReturnType<typeof slideAside>
@@ -2098,7 +2104,6 @@ function scrollsDiff(e: WheelEvent | PointerEvent | KeyboardEvent) {
 export let endedHold = false
 for (const type of ['wheel', 'pointerdown', 'keydown'] as const) addEventListener(type, (e) => {
   const scroll = scrollsDiff(e)
-  if (scroll) listHeld = undefined // also when it goes only one pixel
   toEnd = false
   endedHold = !!restore?.anchor && (!restore.waiting || scroll)
   if (endedHold && e.type === 'keydown') putBack() // lines may have come in since the last frame
