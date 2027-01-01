@@ -1415,57 +1415,71 @@ function listState() {
   const auto = !listForced && (tiny() || (narrow && !prefs.listCollapsed))
   return { collapsed: auto || (prefs.listCollapsed && !tiny()), auto, cramped: narrow && listForced && !prefs.listCollapsed }
 }
+type Spot = { s: Section; line: number; under?: boolean; y: () => number }
 /** The first file head or line whole on screen under the sticky head, else the last one above (a tall card fills the screen).
- *  By position, not by what is at a point: Monaco's shadow, a card or the gap between files can be there. */
-function topSpot() {
+ *  By position, not by what is at a point: Monaco's shadow, a card or the gap between files can be there.
+ *  `cards`: also a card, as what comes `under` its line: with other widths it moves against the lines after it. */
+function topSpot(cards = false) {
   const top = (x: Element) => x.getBoundingClientRect().top
   const { top: edge, bottom } = diffEl.getBoundingClientRect()
-  let spot: { s: Section; line: number; y: () => number } | undefined
+  let spot: Spot | undefined
   for (const s of [...sections.values()].sort((a, b) => top(a.section) - top(b.section))) {
     const ed = s.host.hidden ? undefined : s.editor?.getModifiedEditor()
     const lines = ed?.getModel()?.getLineCount() ?? 0
     for (let line = 0; line <= lines; line++) {
-      const y = () => (ed && line ? top(s.track) + ed.getTopForLineNumber(line) : top(s.section))
-      if (y() >= bottom) return spot
-      spot = { s, line, y }
-      if (y() >= edge + (line ? s.head.offsetHeight : 0) - 1) return spot
+      for (const under of cards && ed && line && ed.getBottomForLineNumber(line, true) > ed.getBottomForLineNumber(line) ? [false, true] : [false]) {
+        const y = () => (ed && line ? top(s.track) + (under ? ed.getBottomForLineNumber(line) : ed.getTopForLineNumber(line)) : top(s.section))
+        if (y() >= bottom) return spot
+        spot = { s, line, under, y }
+        if (y() >= edge + (line ? s.head.offsetHeight : 0) - 1) return spot
+      }
     }
   }
   return spot
 }
-/** Keeps the top of the diff (or `place`, a line of a file) where it is on screen while a new width wraps the lines and cards again. */
-export function holdDiff(place?: { s: Section; view: 'old' | 'new'; line: number; column?: number; no?: number; lineAfter?: () => number | undefined }) {
+/** What the last press of the list's button held, and where it was before that one. `here`: the hold still goes on, or the page is where it left it. */
+let listHeld: Spot & { no?: number; was: number; headWas: number; here: () => boolean } | undefined
+/** Keeps the top of the diff (or `place`, a line of a file) where it is on screen while a new width wraps the lines and cards again.
+ *  `list`: for the list's button. In the other width another line can be the first one, so the next press holds the same one again, where it was at first. */
+export function holdDiff(place?: { s: Section; view: 'old' | 'new'; line: number; column?: number; no?: number; lineAfter?: () => number | undefined }, list = false) {
   if (!place && restore?.chosen) return // the redraw it was held for
   const old = place?.view === 'old'
-  const topOf = (s: Section, line: number) => {
+  const topOf = (s: Section, line: number): number => {
     const ed = s.editor![old ? 'getOriginalEditor' : 'getModifiedEditor']()
-    return s.track.getBoundingClientRect().top + (place?.column === undefined ? ed.getTopForLineNumber(line) : ed.getTopForPosition(line, place.column))
+    return s.track.getBoundingClientRect().top + (under ? ed.getBottomForLineNumber(line) : place?.column === undefined ? ed.getTopForLineNumber(line) : ed.getTopForPosition(line, place.column))
   }
   // A jump goes on to its place (a far one takes 1.5 s), an opening to its finding, and a saved line stays until its file's lines are in.
-  const spot = diffEl.hidden || lineLate || jumping() || (performance.now() < settleUntil && current()) ? undefined : place ? { ...place, y: () => topOf(place.s, place.line) } : topSpot()
+  const spot = diffEl.hidden || lineLate || jumping() || (performance.now() < settleUntil && current()) ? undefined : place ? { ...place, y: () => topOf(place.s, place.line) } : topSpot(list)
   if (!spot) return
-  const { s, line, y } = spot
+  const again = list && listHeld?.here() ? listHeld : undefined
+  const { s, line, under, y }: Spot = again ?? spot
   const head = () => s.head.getBoundingClientRect().top
-  const [was, headWas] = [y(), head()]
+  const [was, headWas] = again ? [again.was, again.headWas] : [y(), head()]
   // Rows of formatting changes can open or close above it meanwhile: the line is told by its own number.
   const nos = () => (old ? s.sides.oldNos : s.sides.newNos)
-  const no = place?.no ?? (line && nos()[line - 1] || undefined)
+  const no = again ? again.no : place?.no ?? (line && nos()[line - 1] || undefined)
   const at = () => {
     const next = place?.lineAfter?.()
     return next && s.editor ? topOf(s, next) : no === undefined || !s.editor ? y() : topOf(s, nos().indexOf(no) + 1 || line)
   }
+  let left = NaN
   restoreScroll({ diff: diffEl.scrollTop, list: listPlace(), at: Date.now(), chosen: !!place, anchor: () => {
     if (!s.section.isConnected || diffEl.hidden) return
     const folded = line && s.host.hidden // the file folded meanwhile: its head stays instead, as in keepTopFile
     const top = diffEl.scrollTop + (folded ? head() - headWas : at() - was)
     // Only where there is too little: asked on every frame, a page that fits would get and lose a scrollbar in turn.
-    if (folded || top > diffEl.scrollHeight - diffEl.clientHeight) roomBelow(top)
+    const end = diffEl.scrollHeight - diffEl.clientHeight
+    // The room made before the files had their new heights goes again with the list.
+    if (folded || top > end || (list && top < end - 1 && Number.parseFloat(roomNow()) > 0)) roomBelow(top)
+    left = at() + diffEl.scrollTop - Math.max(0, top) // the top of the page can be too near
     return { scroller: diffEl, top, draw: place?.lineAfter && (() => {
       syncScroll(s)
       s.editor?.getModifiedEditor().render(true)
       if (s.split) s.editor?.getOriginalEditor().render(true)
     }) }
   } })
+  const mine = restore
+  if (list) listHeld = { s, line, under, y, no, was, headWas, here: () => s.section.isConnected && !(line && s.host.hidden) && (restore === mine || Math.abs(at() - left) <= 1) }
 }
 /** With the change of the list itself: what the draw reads before it would lay the page out once more. */
 let startAside: ReturnType<typeof slideAside>
@@ -1484,7 +1498,7 @@ export function toggleList() {
   listForced = false
   listForced = open && listState().auto // only where the narrow window would fold it again at once
   savePrefs()
-  holdDiff()
+  holdDiff(undefined, true)
   // At 320px it takes nearly all of the window: there at once.
   // shortcut: at once above 900 lines (15 long files, more short ones), where the first frame would come more than 15 ms later: all of them are painted again.
   // Revisit when the diff has a layer of its own.

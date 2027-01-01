@@ -1,0 +1,105 @@
+import assert from 'node:assert/strict'
+
+// The list is opened and closed with a slow press of its button or B: what is read stays where it is on screen, both times, and no empty room is
+// left below the files. A row pressed in the list is where the page stays once the list is closed.
+export async function scene({ ev, sleep, key, click, logs, mode }) {
+  const until = async (expr) => {
+    for (let i = 0; i < 120; i++) {
+      if (await ev(expr)) return
+      await sleep(50)
+    }
+    assert.fail(`Timed out: ${expr}\n${logs.join('\n')}`)
+  }
+  const width = await ev('innerWidth')
+  const pane = `document.querySelector('main.diff')`
+  const open = `!document.body.classList.contains('list-collapsed')`
+  /** The page stood still for 30 frames: longer than the product holds a line after the last change. */
+  const settled = () => ev(`(async () => {
+    const d = ${pane}
+    for (let same = 0, was = ''; same < 30;) {
+      await new Promise(requestAnimationFrame)
+      const now = [d.scrollTop, d.scrollHeight, d.clientWidth].join()
+      same = now === was ? same + 1 : 0
+      was = now
+    }
+    return true
+  })()`)
+  await until(`!!document.querySelector('.view-line') && !!document.querySelector('.panel .row')`)
+  // Lines of several lengths, so each width wraps them in another way, and a card with much to read.
+  await ev(`(() => {
+    const r = JSON.parse(window.__text), [file] = r.files, f = r.findings.find((x) => x.id === 'post-not-idempotent')
+    const lines = Array.from({ length: 70 }, (_, i) => ({ type: 'add', newNo: i + 1, text: 'const value' + i + " = '" + 'some words that wrap '.repeat(12).slice(0, 30 + i * 37 % 150) + "'" }))
+    const files = [1, 2, 3].map((n) => ({ ...file, path: 'src/place' + n + '.ts', status: 'added', hunks: [{ header: '@@ -0,0 +1,70 @@', lines }] }))
+    const at = (id, path, line) => ({ ...f, id, title: 'The ' + id + ' finding', file: path, line, endLine: undefined, message: 'A sentence that wraps in a narrow card. '.repeat(6) })
+    window.__replace(JSON.stringify({ ...r, files, findings: [at('first', files[1].path, 30), at('second', files[2].path, 50)], notes: [] }))
+  })()`)
+  await until(`document.querySelectorAll('.file').length === 3 && !!document.getElementById('card-first')`)
+  await settled()
+  /** Each line number and card that is drawn, and each file, by where it is on screen; and what is read: the first of them that is whole. */
+  const look = () => ev(`(() => {
+    const d = ${pane}, box = d.getBoundingClientRect(), all = {}, whole = []
+    const add = (id, el, edge) => {
+      const { top, height } = el.getBoundingClientRect()
+      if (!height) return
+      all[id] = top
+      if (top >= edge - 1 && top < box.bottom - 20) whole.push([top, id])
+    }
+    for (const file of d.querySelectorAll('.file')) {
+      const edge = Math.max(box.top, file.querySelector('.file-head').getBoundingClientRect().bottom)
+      if (file.getBoundingClientRect().bottom < box.top) continue
+      add(file.ariaLabel, file, box.top)
+      for (const n of file.querySelectorAll('.editor.modified .line-numbers')) if (n.textContent.trim()) add(file.ariaLabel + ':' + n.textContent.trim(), n, edge)
+      for (const card of file.querySelectorAll('.card')) add(card.id, card, edge)
+    }
+    return { all, read: whole.sort((a, b) => a[0] - b[0])[0]?.[1], below: d.scrollHeight - d.scrollTop - ([...d.querySelectorAll('.file')].at(-1).getBoundingClientRect().bottom - box.top) }
+  })()`)
+  const toggle = async (byKey) => {
+    const was = await ev(open)
+    if (byKey) await key('b', 'KeyB')
+    else await click(...await ev(`(() => { const r = document.querySelector('[data-anchor="header.list"]').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2] })()`))
+    await until(`${open} === ${!was}`)
+    await settled()
+  }
+  const same = (now, before, what) => {
+    const { read } = before
+    assert.ok(Math.abs(now.all[read] - before.all[read]) <= 1, `${what}: ${read} was at ${before.all[read]}, now ${now.all[read]}`)
+  }
+  // At the card, then along the page to its end.
+  const places = [`d.scrollTop += document.getElementById('card-first').getBoundingClientRect().top - document.querySelectorAll('.file-head')[1].getBoundingClientRect().bottom - 12`,
+    ...[0.15, 0.4, 0.75, 1].map((part) => `d.scrollTop = (d.scrollHeight - d.clientHeight) * ${part}`)]
+  for (const [i, place] of places.entries()) {
+    if (!i) {
+      await ev(`document.getElementById('card-first').scrollIntoView(); true`)
+      await settled()
+    }
+    await ev(`{ const d = ${pane}; ${place} }; true`)
+    await settled()
+    const before = await look()
+    assert.ok(before.read, `place ${i} has something to read`)
+    if (!i) assert.equal(before.read, 'card-first')
+    for (const turn of ['first', 'second']) {
+      await toggle(i % 2)
+      const there = await look()
+      // The open list leaves no code to read in the narrowest window.
+      if (width > 520) same(there, before, `place ${i}, ${turn} time, in the other width`)
+      await toggle(i % 2)
+      const after = await look()
+      same(after, before, `place ${i}, ${turn} time, and back`)
+      assert.ok(Math.abs(after.below - before.below) <= 1, `place ${i}: no empty room below the files: ${before.below}, now ${after.below}`)
+    }
+  }
+  // To the top, the list open, a row pressed: the page goes there, and stays there when the list closes.
+  await ev(`${pane}.scrollTop = 0; true`)
+  await settled()
+  if (!await ev(open)) await toggle(false)
+  await ev(`document.querySelector('[data-anchor="tab.findings"]').click(); true`)
+  await until(`!!document.querySelector('[data-anchor="row.second"]')`)
+  await click(...await ev(`(() => { const r = document.querySelector('[data-anchor="row.second"]').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2] })()`))
+  const shown = `(() => { const d = ${pane}.getBoundingClientRect(), y = document.getElementById('card-second')?.getBoundingClientRect().top; return y >= d.top && y < d.bottom - 60 })()`
+  await until(`!!document.getElementById('card-second')`) // in the narrowest window the open list leaves its card no place to be seen in
+  await settled()
+  await toggle(false)
+  assert.ok(await ev(shown), 'the finding pressed in the list is on screen once the list is closed')
+  assert.deepEqual(logs.filter((line) => line.startsWith('EXC ')), [])
+  console.log(`PASS list-place ${mode} ${width}`)
+}
