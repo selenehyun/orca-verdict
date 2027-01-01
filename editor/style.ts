@@ -352,13 +352,8 @@ html .monaco-editor .monaco-resizable-hover { box-shadow: var(--shadow); }
   display: block; width: max-content; margin-inline: auto; color: inherit; font-size: 14px; line-height: 14px; /* style-ok: The text size applies only to the 14px icon glyph. */
   content: var(--verdict-icon, '') / '' !important;
 }
-.monaco-hover[style*="--verdict-npm-hover-height"],
-[style*="--verdict-npm-hover-height"] :is(.monaco-hover, .monaco-scrollable-element, .monaco-hover-content) {
-  max-height: var(--verdict-npm-hover-height) !important;
-}
-.monaco-hover[style*="--verdict-npm-hover-width"],
-[style*="--verdict-npm-hover-width"] :is(.monaco-hover, .monaco-scrollable-element, .monaco-hover-content) {
-  max-width: var(--verdict-npm-hover-width) !important;
+[style*="--verdict-type-room"] :is(.monaco-hover, .monaco-scrollable-element, .monaco-hover-content) {
+  max-height: var(--verdict-type-room) !important;
 }
 .monaco-hover .codicon-copy { --verdict-icon: '⧉'; }
 body:has(${SPEAKS}, .line-card:popover-open) .monaco-resizable-hover { display: none !important; } /* Monaco sets it on the element */

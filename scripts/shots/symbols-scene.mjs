@@ -32,7 +32,7 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
     await cdp('Page.navigate', { url: `${await ev('location.href')}&named=1` })
     await wait("location.search.includes('named=1') && !!window.__handlers")
   }
-  if (['npm-types', 'npm-reasons'].includes(process.argv[6])) {
+  if (['npm-types', 'npm-reasons', 'npm-tall'].includes(process.argv[6])) {
     await wait('!!window.__replace && !!document.querySelector(".view-line")')
     const sample = JSON.stringify({ ...review, title: '지역별 세율 적용', files: review.files.map((file) => ({
       ...file, hunks: file.hunks.map((hunk) => ({
@@ -103,6 +103,55 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
     const at = async () => mouse('mouseMoved', ...await namePoint(), 0, 0)
     const away = () => mouse('mouseMoved', 5, 5, 0, 0)
     const hover = `[...document.querySelectorAll('.monaco-hover:not(.hidden)')].find((e) => e.checkVisibility() && e.innerText.replaceAll('\u00a0',' ').includes('const email'))`
+    if (process.argv[6] === 'npm-tall') {
+      const signature = 'const email: {\n  id: string; total: number;\n}'
+      await ev(`
+        __handlers["symbols.find"] = async () => ({
+          state: "type", signature: "const email: any", cause: "packages", npmOffer: true
+        });
+        __handlers["symbols.npmTypes"] = () => new Promise((done) => {
+          window.__npmTall = () => done({ state: "type", signature: ${JSON.stringify(signature)}, cause: "npmProject", unsure: true });
+        }); true`)
+      await at()
+      await wait(`!!window.__npmTall && ${hover}?.innerText.includes("const email: any")`)
+      await ev('__npmTall(); true')
+      await wait(`${hover}?.innerText.includes('total: number;')`)
+      // Let Monaco finish fading in before capturing the closing brace and note.
+      await sleep(200)
+      await capture('npm-tall')
+      await wait(`${hover}?.querySelector('[data-code]') && ${hover}?.querySelector('p:has(> .codicon-info)')`)
+      const visible = await ev(`(() => {
+        const box = ${hover}, view = box.querySelector(".monaco-hover-content");
+        const code = view.querySelector("[data-code]"), note = view.querySelector("p:has(> .codicon-info)");
+        const bottom = Math.min(view.getBoundingClientRect().bottom, box.getBoundingClientRect().bottom, innerHeight);
+        return code.getBoundingClientRect().bottom <= bottom + 1 && note.getBoundingClientRect().bottom <= bottom + 1;
+      })()`)
+      assert.equal(visible, true, 'The closing brace and the note must both fit inside the hover')
+      await away()
+      await wait(`!(${hover})`)
+      await ev(`
+        __handlers["symbols.find"] = async () => ({
+          state: "type", signature: "const email: any", docs: "Email address.\\n\\n".repeat(60), npmOffer: true
+        });
+        __handlers["symbols.npmTypes"] = () => new Promise((done) => {
+          window.__npmScroll = () => done({ state: "type", signature: "const email: string" });
+        }); true`)
+      await at()
+      await wait(`!!window.__npmScroll && ${hover}?.innerText.includes("const email: any")`)
+      await sleep(200)
+      const [x, y] = await ev(`(() => {
+        const box = ${hover}.getBoundingClientRect();
+        return [box.left + 24, box.top + 56];
+      })()`)
+      await mouse('mouseMoved', x, y, 0, 0)
+      await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY: 100 })
+      await ev('__npmScroll(); true')
+      assert.equal(await ev(`${hover}?.innerText.includes("const email: any")`), true)
+      await wait(`${hover}?.innerText.includes("const email: string")`)
+      await away()
+      await wait(`!(${hover})`)
+      return
+    }
     if (process.argv[6] === 'npm-reasons') {
       const locale = process.env.LOC ?? 'ko'
       const catalog = (await import(`../../src/i18n/${locale}.ts`))[locale]
@@ -308,7 +357,7 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
       await ev('__npmFinish(false, true); true')
       await wait(`${hover}?.innerText.includes('ZodString')`)
       const bounds = await ev(`(() => { const b = ${hover}.getBoundingClientRect(); return {top:b.top,bottom:b.bottom,first:__npmTop,scroll: ${hover}.querySelector('.monaco-hover-content').scrollHeight > ${hover}.querySelector('.monaco-hover-content').clientHeight} })()`)
-      assert.ok(bounds.top >= 0 && bounds.bottom <= y && Math.abs(bounds.top - bounds.first) <= 1 && bounds.scroll, JSON.stringify(bounds))
+      assert.ok(bounds.top >= 0 && bounds.bottom <= y && bounds.top < bounds.first && bounds.scroll, JSON.stringify(bounds))
       await capture('npm-long-low')
       const [sx, sy] = await ev(`(() => { const b = ${hover}.getBoundingClientRect(); return [b.left + 20, b.top + 25] })()`)
       await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: sx, y: sy, deltaX: 0, deltaY: 70 })
