@@ -4690,12 +4690,12 @@ if (process.argv[5] === 'order') {
       await ev(`document.querySelector('${row}').scrollIntoView({ block: 'center' })`)
       await press(row)
     }
-    // Next unopened file goes to a file to read first that came in above the one being read, then on from there.
+    // Next unchecked file goes to a file to read first that came in above the one being read, then on from there.
     await late(900, domain, readSecond)
     for (const step of [/먼저 볼 것.*order\.ts/, /사용처.*OrderList\.tsx/]) {
       await press('[data-anchor="bar.nextUnchecked"]')
       await sleep(900)
-      assert.match(await ev("document.querySelector('.review-order-step[aria-current=step]').textContent"), step, 'next unopened file')
+      assert.match(await ev("document.querySelector('.review-order-step[aria-current=step]').textContent"), step, 'next unchecked file')
     }
     for (const height of [900, 360]) {
       // Nothing touched: the first file stays where it is, and the next-file key goes to what came in above it.
@@ -4708,11 +4708,11 @@ if (process.argv[5] === 'order') {
       await key('J', 'KeyJ', 8)
       await sleep(300)
       assert.match(await ev("document.querySelector('.review-order-step[aria-current=step]').textContent"), /핵심 로직.*order\.ts/, `the file after it at ${height}`)
-      // The second file clicked, the end of the unopened first one still above it.
+      // The second file clicked, the end of the unseen first one still above it.
       was = await late(height, domain, readSecond)
       near(was.after[1], was.before[1], `clicked at ${height}`)
       assert.deepEqual([await steps(), (await diffOrder()).slice(0, 2)], [all, [domain, service]], `clicked at ${height}`)
-      assert.equal(await ev(`${group}.getAttribute('aria-expanded')`), 'true', 'Look first is open while the file is unopened')
+      assert.equal(await ev(`${group}.getAttribute('aria-expanded')`), 'true', 'Look first is open while unseen')
       if (height === 900) await shot('late')
       await ev(`${group}.click()`)
       await cdp('Page.reload')

@@ -36,12 +36,12 @@ export async function scene({ ev, cdp, key, sleep, OUT }) {
     const row = '.frow:not(.mute) .fname'
     const name = await ev(`document.querySelector('${row}').closest('.frow').dataset.anchor`)
     const file = `[data-anchor="${name}"] .fname`
-    assert.equal(await ev(`document.querySelector('${file}').ariaDescription`), 'Not opened')
+    assert.equal(await ev(`document.querySelector('${file}').ariaDescription`), 'Unseen')
     const seen = await ev("document.querySelectorAll('.frow.mute').length")
     const total = await ev("document.querySelectorAll('.frow').length")
     await click(file)
-    await wait(`document.querySelector('${file}').ariaDescription === 'Opened'`)
-    assert.equal(await label(`${coverage} .tx`), `Opened files ${seen + 1}/${total}`)
+    await wait(`document.querySelector('${file}').ariaDescription === 'Seen'`)
+    assert.equal(await label(`${coverage} .tx`), `Seen files ${seen + 1}/${total}`)
     await shot('local-seen')
     console.log('PASS local file coverage')
     return

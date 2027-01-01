@@ -1703,7 +1703,6 @@ export const readingOrder = mountReviewOrder(orderSlot, {
   },
   draw: render,
   seen: () => hub.active() ? hub.viewedPaths() : prefs.opened,
-  usesGitHubViewed: () => hub.active(),
   historicallySeen: () => prefs.orderSeen ?? [],
   restored: (head) => prefs.readingOrder?.head === head ? prefs.readingOrder.order : undefined,
   store: (head, order) => {

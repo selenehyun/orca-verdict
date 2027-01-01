@@ -38,8 +38,8 @@ Severity names are not here: each review declares its own scale (`scale[].label`
 | waiting for the agent (badge) | Waiting for the agent | 에이전트 답변 대기 | エージェントの回答待ち | 等待智能体回答 | Esperando al agente | En attente de l'agent | Aguardando o agente |
 | new answer (badge) | New answer | 새 답변 | 新しい回答 | 新回答 | Respuesta nueva | Nouvelle réponse | Nova resposta |
 | finish the review | Finish review | 리뷰 완료 | レビュー完了 | 完成评审 | Terminar revisión | Terminer la revue | Concluir revisão |
-| viewed file, as on GitHub | Viewed / Not viewed | 확인함 / 미확인 | 表示済み / 未表示 | 已查看 / 未查看 | Visto / Sin ver | Vu / Non vu | Visualizado / Não visualizado (the badge of a folded file, for its width: Visto no GitHub) |
-| a file opened in this review | Opened / Not opened | 열어 봄 / 열지 않음 | 開いた / 開いていない | 已打开 / 未打开 | Abierto / Sin abrir | Ouvert / Non ouvert | Aberto / Não aberto |
+| seen file | Seen | 확인 | 確認済み | 已查看 | Visto | Vu | Visto |
+| viewed file: marked by hand, as on GitHub. Another thing than a seen file, which a local review marks by itself when it is opened, so the two keep their own words | Viewed / Not viewed | 확인함 / 미확인 | 表示済み / 未表示 | 已查看 / 未查看 | Visto / Sin ver | Vu / Non vu | Visualizado / Não visualizado (the badge of a folded file, for its width: Visto no GitHub) |
 | the editor view of changed lines; the changes themselves stay changes / 변경 내용 | diff | diff | 差分 | 差异 | diferencias | différences | comparação |
 | fix by the agent | Fix commit / Fix (uncommitted) | 수정 커밋 / 수정 (커밋 전) | 修正コミット / 修正（コミット前） | 修复提交 / 修复（未提交） | Commit de corrección / Corrección (sin commit) | Commit de correction / Correction (non commitée) | Commit de correção / Correção (sem commit) |
 | step | step | 단계 | ステップ | 步骤 | paso | étape | etapa |
@@ -180,7 +180,6 @@ Register: ko 해요체; ja です/ます; zh neutral written Mandarin; es tú; f
 | en | Cursor features | `Cursor details` | | |
 | en | Used | `Followed` | `cursorSet.*` | |
 | en | Ignored | `Passed by` | `cursorSet.*` | |
-| en | Opened | `Seen`, `All seen`, `seen files`, `unseen`, `unchecked`, `not checked`, `viewed`, `unviewed` | `panel.seenFiles`, `clean.unseen`, `clean.allSeen`, `clean.seen`, `summary.unseen`, `summary.nextUnchecked`, `files.unseen`, `storage.full` | |
 | en | diff | `changes` | `error.diff`, `diff.loading`, `aria.changes`, `walk.back` | elsewhere the changes themselves |
 
 
