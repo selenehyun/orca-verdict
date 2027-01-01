@@ -91,7 +91,8 @@ export async function scene({ ev, cdp, sleep, OUT, logs }) {
   const look = `(({ backgroundColor, boxShadow, borderRadius }) => [backgroundColor, boxShadow, borderRadius])`
   const [box, own, size, room] = await ev(`(() => { const el = ${find(row)}, box = el.querySelector(':scope > .mark'); return [${look}(getComputedStyle(box)), ${look}(getComputedStyle(el)), [box.offsetWidth, box.offsetHeight], [el.offsetWidth, el.offsetHeight]] })()`)
   assert.deepEqual([own, size], [['rgba(0, 0, 0, 0)', 'none', '0px'], room], 'on the way the mark is a box as large as its row')
-  assert.deepEqual(await ev(`(() => { ${key('j')}; const el = ${find(row)}; return [${now}[1] - el.getBoundingClientRect().y, ${motions}.length, ...${look}(getComputedStyle(el))] })()`), [0, 0, ...box], 'a key pressed again soon moves nothing, and the mark has all its corners')
+  // Back and down twice, in one go: however slow the machine, the last key comes soon after the one before.
+  assert.deepEqual(await ev(`(() => { ${key('k')}; ${key('j')}; ${key('j')}; const el = ${find(row)}; return [${now}[1] - el.getBoundingClientRect().y, ${motions}.length, ...${look}(getComputedStyle(el))] })()`), [0, 0, ...box], 'a key pressed again soon moves nothing, and the mark has all its corners')
   await bare('a key pressed again')
   await ev(key('k'))
   between(way, from, (await ev(now))[1], 'the mark of the row')
