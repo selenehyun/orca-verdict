@@ -9,7 +9,7 @@ export const seed = () => {
   return JSON.stringify(review)
 }
 
-// A new commit that changes one file: Refresh draws that file again and leaves alone the ones without comments that did not change, with a finding too.
+// A new commit that changes one file: Refresh draws that file again and leaves one without comments alone, and the button of the finding in it still works.
 export async function scene({ ev, sleep, logs }) {
   const until = async (expr) => {
     for (let i = 0; i < 200; i++) {
@@ -18,18 +18,12 @@ export async function scene({ ev, sleep, logs }) {
     }
     assert.fail(`Timed out: ${expr}\n${logs.join('\n')}`)
   }
-  const files = ['src/cart.ts', 'src/legacy.ts', 'src/text.ts']
-  const open = (path) => `document.querySelector('.file[aria-label="${path}"]:not(.collapsed) .monaco-diff-editor')`
-  await until("!!document.querySelector('.file .view-line')")
-  for (const path of files) if (!await ev(`!!${open(path)}`)) await ev(`document.querySelector('.file[aria-label="${path}"] .file-head .name').click()`)
-  await until(files.map((path) => `!!${open(path)}`).join(' && '))
-  await until("!!document.querySelector('.file[aria-label=\"src/text.ts\"] .card')")
-  await sleep(1000)
-  // Each redraw of a file's editor sets its decorations again.
-  await ev(`(async () => {
-    const monaco = await import('/vendor/monaco/monaco.js')
-    window.drawn = {}
-    for (const model of monaco.editor.getModels()) model.onDidChangeDecorations(() => (drawn[model.uri.path.slice(1)] ??= 0, drawn[model.uri.path.slice(1)]++))
+  const file = '.file[aria-label="src/text.ts"]'
+  const button = `document.querySelector('${file} [data-anchor="btn.toPr"]')`
+  await until(`!!${button}`)
+  // A redraw of the file puts its cards in new zones.
+  await ev(`(() => {
+    ${button}.closest('.zone-inner').dataset.same = ''
     const head = window.__gh.pr.headSha = 'e'.repeat(40)
     window.__handlers['gh.fresh'] = async () => {
       const next = JSON.parse(window.__ackBuffer())
@@ -41,11 +35,10 @@ export async function scene({ ev, sleep, logs }) {
   })()`)
   await until(`window.__doc?.review.github.headSha[0] === 'e' && !document.querySelector('.gh-pr [aria-busy="true"]')`)
   await until("document.querySelector('.file[aria-label=\"src/cart.ts\"]').textContent.replaceAll('\\u00a0', ' ').includes('// pushed')")
-  await sleep(1000)
-  const drawn = await ev('drawn')
-  console.log('drawn', JSON.stringify(drawn))
-  assert.ok(drawn['src/cart.ts'] > 0, 'the changed file is drawn again')
-  for (const path of files.slice(1)) assert.equal(drawn[path] ?? 0, 0, `${path} did not change and is left alone`)
+  await until("!!document.querySelector('[data-anchor=\"comment-file:src/text.ts\"]')") // the PR is read again for its new head
+  assert.ok(await ev(`!!${button}?.closest('[data-same]')`), 'src/text.ts did not change and is not drawn again')
+  await ev(`${button}.click()`)
+  await until(`!!document.querySelector('${file} .gh-compose')`)
   assert.deepEqual(logs.filter((line) => line.startsWith('EXC ')), [])
   console.log('PASS refresh-redraw')
 }

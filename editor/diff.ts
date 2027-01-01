@@ -665,7 +665,7 @@ function sectionSig(file: ReviewFile, r: Review, fixed: Set<string>, news: Set<s
     r.findings.filter((f) => f.file === file.path).map((f) => [f.explain?.requests.filter((q) => q.agent).map(agentQuestionError), news.has(f.id), pendingAgentRequests(f)]),
     hub.sig(file.path), historySig(file.path),
     file.previousPath, r.repo?.base, r.repo?.mergeBase, r.github?.baseSha, r.github?.mergeBase,
-    explanationMarks, explained?.length && selectionHead(r), explained, // whether the code is still the explained one goes by the commit
+    explanationMarks, (explained?.length || hub.box()?.path === file.path) && selectionHead(r), explained, // whether the code is still the explained one goes by the commit, and so does what an open box may send
     pickedBehavior?.path === file.path ? pickedBehavior : null,
     changedPlaces().flatMap((p) => p.path === file.path && (p.old || p.now) ? [[behaviorId(p), p.old, p.now]] : []),
     [...(sections.get(file.path)?.behaviorRows ?? [])],
