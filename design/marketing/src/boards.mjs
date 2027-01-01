@@ -35,7 +35,7 @@ export function covers(sizes) {
     return { w: 1600, h, html: `
     ${brand(72, mark, 34)}
     ${copy.cover.words.map((word, i) => text('h1', 72, top + gap * i, size, [word])).join('')}
-    ${row(0, 'coverLines', zoom < 1 ? -4 : 0, 2.74, { crop: [0, 0, 365, 39] })}
+    ${row(0, 'coverLines', zoom < 1 ? -4 : 0, 1000 / 452, { crop: [0, 0, 452, 40] })}
     ${words(1, 'coverAsk')}
     ${words(2, 'coverComment')}
     ${row(3, 'coverSubmit', 8, 3.4 * zoom, { radius: 24 })}

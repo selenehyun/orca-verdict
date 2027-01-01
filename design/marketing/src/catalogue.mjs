@@ -24,14 +24,14 @@ async function wheelTo(p, y) {
   await p.until(`Math.abs(${left}) < 4`)
 }
 
-function screen(title, text, { act, before = openAll, w = 760, h = 410, stay, ...options }) {
+function screen(title, { act, stay, ...options }) {
   return {
-    title, text, w, h, mode: 'unified', whole: true, css: keys, ready: el('.file'),
+    title, mode: 'unified', whole: true, css: keys, ready: el('.file'),
     async act(p) {
       const t = tools(p)
       const showList = (show) => p.ev(`document.querySelector('[data-anchor="header.list"][aria-expanded=${!show}]')?.click()`)
       await showList(true)
-      await before(p, t)
+      await openAll(p, t)
       if (!options.list) await showList(false)
       await act?.(p, t)
       if (!stay) await t.mouse('mouseMoved', [2, 2]) // stay: what opens under the pointer stays open
@@ -41,15 +41,16 @@ function screen(title, text, { act, before = openAll, w = 760, h = 410, stay, ..
 }
 
 export const catalogue = {
-  pr: screen('Files, code and comments together', ['Submit review', 'Files 4', 'Conversation', 'Viewed', 'Should VIP and TEN be combinable?'], {
-    ...pr, w: 1060, h: 571, list: true, act: (p) => wheelTo(p, 518)
+  pr: screen('Files, code and comments together', {
+    text: ['Submit review', 'Files 4', 'Conversation', 'Viewed', 'Should VIP and TEN be combinable?'],
+    ...pr, w: 1200, h: 571, list: true, act: (p) => wheelTo(p, 518)
   }),
-  moved: screen('See what only moved', [], {
+  moved: screen('See what only moved', {
     w: 720, h: 560, review: seeds.moved.review,
     cut: fromHead('moved', 'src/checkout.ts', 312, ['shippingCost', 'shipping.ts', '1 edited', 'grams / 500']),
     act: (p) => p.until(`${file('src/checkout.ts')}.querySelector('.moved-count')`)
   }),
-  type: screen('Read a type where it is used', [], {
+  type: screen('Read a type where it is used', {
     w: 700, h: 560, stay: true, review: seeds.hover.review, init: seeds.hover.init,
     cut: fromHead('type', 'src/checkout.ts', 266, ['taxFor(region: string): number', 'Unknown regions pay none']),
     act: async (p, t) => {
@@ -62,7 +63,7 @@ export const catalogue = {
       await typed(p, t)
     }
   }),
-  'line-history': screen('See how a line came to be', [], {
+  'line-history': screen('See how a line came to be', {
     w: 790, h: 640, review: seeds.history.review, init: seeds.history.init(),
     cut: fromHead('line-history', 'src/checkout.ts', 312, ['Round once, on the invoice', 'small carts']),
     act: async (p, t) => {
@@ -74,7 +75,7 @@ export const catalogue = {
       await p.until(el('.line-history .gh-c'))
     }
   }),
-  images: screen('Compare the screen before and after', [], {
+  images: screen('Compare the screen before and after', {
     w: 700, h: 640, review: seeds.pictures.review, prepare: seeds.pictures.prepare,
     cut: { images: { box: [images, images, images, images], pad: [0, 0, 0, 0], text: ['Before', 'After', 'changed area'] } },
     act: async (p, t) => {
@@ -86,7 +87,7 @@ export const catalogue = {
       })()`)
     }
   }),
-  submit: screen('Submit your review', [], {
+  submit: screen('Submit your review', {
     ...pr, w: 900, h: 520,
     cut: { submit: { box: Array(4).fill(el('.gh-submit')), pad: [70, 24, 70, 24], text: ['1 pending comment', 'Approve', 'Request changes'] } },
     act: async (p, t) => {
