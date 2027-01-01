@@ -2735,8 +2735,9 @@ export function awayLine(later?: Set<string>) {
     }))
   }
 }
-/** The files drawn later are in, and one of their texts has no box after all. */
-export const awayDue = () => awayTexts().length !== listed
+/** A drawn file can leave a text without a box, even while other files wait. */
+export const awayDue = (later: Set<string>) => awayTexts(later).length !== listed
+export const waitsForDraftFile = (path: string) => [...desk.drafts.keys()].some((key) => pathOf(key) === path)
 /** Open threads on a file (the files tab's count). */
 const threadCount = (path: string) => (active() ? threads.filter((x) => x.path === path && !x.isResolved).length : 0)
 const viewedOf = (path: string): ViewedState | undefined => (active() ? viewed[path] : undefined)

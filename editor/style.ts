@@ -146,6 +146,7 @@ input[type="checkbox"]:disabled { opacity: .5; cursor: not-allowed; }
 /* The box's top line and corners, over the code and the title row's last pixel, with the page's colour outside the corners. */
 .track::before { content: ''; position: sticky; z-index: 3; height: calc(var(--orca-radius) + 2px); margin-bottom: calc(var(--box-end) - var(--orca-radius) - 2px); border-radius: var(--orca-radius) var(--orca-radius) 0 0; outline: 1px solid var(--orca-border); box-shadow: 0 0 0 var(--orca-radius) var(--orca-background); clip-path: inset(-2px -2px 2px); /* 2px, or its bottom line shows in a zoomed window */ pointer-events: none; }
 .host { position: sticky; isolation: isolate; border-radius: var(--orca-radius); overflow: hidden; outline: 1px solid var(--orca-border); }
+.host.waits { content-visibility: hidden; }
 .host.stale-form-marks .monaco-editor :is(.line-delete-selectable, .inline-deleted-margin-view-zone, .view-overlays .line-delete, .view-overlays .line-insert, .gutter-delete, .gutter-insert, .delete-sign, .insert-sign) { visibility: hidden; }
 .host.stale-form-marks .monaco-editor :is(.char-insert, .char-delete) { background: none; border: 0; }
 /* The halves meet in the box's own line, not in Monaco's shadows. */
@@ -1564,6 +1565,8 @@ html.dark :is(.welcome .gh-url, .gh-open :is(.gh-url, .gh-pick)) { background: c
 .invite .skills-head { align-items: flex-start; margin: 0; } .invite .icon-btn { width: var(--ctl-h-sm); height: var(--ctl-h-sm); margin: -4px -8px 0 0; } .invite .skills-foot { flex-wrap: wrap; }
 /* A slow press that failed (editor/pending.ts): why, beside the control, with 다시 시도. */
 .fail-note { color: var(--tone-critical, var(--del)); } .fail-note .link { margin-left: 2px; }
+.skills-rows { display: contents; }
+.skills-rows[style] { display: flex; flex-direction: column; }
 .skills-list { list-style: none; margin: 0; padding: 0; max-height: 320px; overflow: auto; }
 .skills-list label { display: grid; grid-template-columns: auto 1fr; column-gap: 8px; padding: 5px 4px; border-radius: 4px; cursor: pointer; }
 .skills-list label:hover { background: var(--orca-accent); }
