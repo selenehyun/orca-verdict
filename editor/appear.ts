@@ -437,12 +437,22 @@ function small(el: HTMLElement, row: DOMRect): Look {
   const { x, y, width } = el.getBoundingClientRect(), { a, e, f } = new DOMMatrix(getComputedStyle(el).transform)
   return { transform: `translate(${row.x - x + e}px, ${row.y - y + f}px) scale(${(row.width * a) / width})`, opacity: '0' }
 }
+const cuts = new Set<object>()
+/** Cut, so that the page gets no larger. Only on the way: a page that is cut looks for no picture that is still below the screen. What this returns ends it,
+ *  unless another motion still needs it. */
+function cut(page: HTMLElement) {
+  const me = {}
+  cuts.add(me)
+  page.style.overflow = 'clip'
+  return () => {
+    cuts.delete(me)
+    if (!cuts.size) page.style.overflow = ''
+  }
+}
 /** `list`: of its row, found before the draw, which makes the row anew. */
 function grow(id: string, el: HTMLElement, list: HTMLElement, goes: boolean, frames: Keyframe[], options: KeyframeAnimationOptions, scroll: number) {
   el.style.transformOrigin = '0 0'
-  // Cut, so that the page gets no longer. Only on the way: a page that is cut looks for no picture that is still below the screen.
-  const page = el.parentElement!
-  page.style.overflow = 'clip'
+  const uncut = cut(el.parentElement!)
   const move = el.animate(frames, options)
   // Its buttons turn it back from where it is, and so does Escape.
   const off = endsEarly(() => me.end(), (e) => e.type === 'scroll' ? !(e.target as Node).contains(list) && (e.target !== el || el.scrollTop === scroll)
@@ -451,7 +461,7 @@ function grow(id: string, el: HTMLElement, list: HTMLElement, goes: boolean, fra
     off()
     if (growing === me) growing = undefined
     move.cancel()
-    page.style.overflow = ''
+    uncut()
     if (goes) el.remove()
   } }
   move.finished.then(() => growing === me && me.end(), () => {})
@@ -514,6 +524,7 @@ export function slideAside(panel: HTMLElement, beside: HTMLElement[], opens: boo
   return () => {
     // Its place is gone at once: until it is out of sight it only looks as if it were there.
     if (!opens) ((panel.style.visibility = 'visible'), (panel.inert = true))
+    const uncut = cut(code.parentElement!)
     const moves = [panel, ...beside].map((el) => el.animate([{ transform: 'none' }, {}], SLIDE))
     // The agent's cursor and what it says stand beside a line by its place on screen: out of sight until the code has its place.
     const unseen = { opacity: 0, pointerEvents: 'none' }, away = Array.from(document.querySelectorAll(ON_CODE), (el) => el.animate([unseen, unseen], { duration: 1e6 }))
@@ -522,6 +533,7 @@ export function slideAside(panel: HTMLElement, beside: HTMLElement[], opens: boo
       if (aside === me) aside = undefined
       stopped = { x: at(), by: window.event }
       for (const a of moves) a.cancel()
+      uncut()
       if (!opens) ((panel.style.visibility = ''), (panel.inert = false))
       settled()
       for (const a of away) a.cancel()

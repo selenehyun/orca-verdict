@@ -203,6 +203,26 @@ export async function scene({ ev, cdp, sleep, OUT, logs }) {
   await reduce(true)
   assert.deepEqual(await ev(`(() => { ${go}; const there = [${place}, ${motions}.length]; ${back}; return [...there, ${motions}.length, ${pictures}.length] })()`), [full, 0, 0, 0], 'wide with reduced motion')
   await reduce(false)
+  // The entry and the list on their way at once. Any press ends what moves, so both start without one. The page stays cut until both are over.
+  const calls = (el) => `((el) => el[Object.keys(el).find((x) => x.startsWith('__reactProps'))].onClick({ currentTarget: el, target: el, preventDefault() {}, stopPropagation() {} }))(${el})`
+  const cut = "document.querySelector('.body').style.overflow"
+  // The list moves beside a few open files only.
+  await ev("[...document.querySelectorAll('.diff .file:not(.collapsed) .file-head button[aria-expanded]')].slice(3).forEach((b) => b.click()); true")
+  await until("document.querySelectorAll('.diff .file:not(.collapsed)').length <= 3")
+  for (const [first, then] of [[180, 240], [240, 180]]) {
+    const took = (ms) => `document.getAnimations().filter((a) => a.constructor === Animation && a.effect.getTiming().duration === ${ms})`
+    await ev(`(() => { ${calls(find('[data-anchor="header.list"]'))}; ${calls(find(`${comment} .conv-wide`))}; for (const a of document.getAnimations()) a.playbackRate = 1e-6; return true })()`)
+    assert.deepEqual(await ev(`[${took(180)}.length > 0, ${took(240)}.length > 0, ${cut}]`), [true, true, 'clip'], 'both are on their way')
+    await ev(`${took(first)}.forEach((a) => a.finish()); true`)
+    await until(`!${took(first)}.length`)
+    assert.deepEqual(await ev(`[${took(then)}.length > 0, ${cut}]`), [true, 'clip'], 'one is over')
+    await ev(`${took(then)}.forEach((a) => a.finish()); true`)
+    await until(`!${took(then)}.length`)
+    assert.equal(await ev(cut), '', 'both are over')
+    await ev(`${back}; true`)
+    await end('true')
+    assert.equal(await ev(cut), '', 'the way back is over')
+  }
   await pressed('the way back in an entry that grows', go, '.wide:not([inert]) [data-anchor="wide.close"]', "document.querySelector('.wide').hidden")
   await ends('the entry that grows', go, async () => { await ev(`if (!document.querySelector('.wide').hidden) ${back}; true`); await end('true') })
   await ev(go)

@@ -24,7 +24,7 @@ export async function scene({ ev, cdp, sleep, key, click, MOD, OUT, logs, mode }
   const at = (ms, act, read) => ev(`(async () => { ${act}; await 0; for (const a of ${motions}) { a.playbackRate = 1e-6; a.currentTime = ${ms} } return ${read} })()`)
   /** The place of the code and of the list, the code's width, and the size of the page. */
   const places = "[document.querySelector('.diff').getBoundingClientRect().x, document.querySelector('.panel').getBoundingClientRect().x, document.querySelector('.diff').clientWidth, document.documentElement.scrollWidth, document.documentElement.scrollHeight]"
-  const list = "[document.querySelector('.panel').checkVisibility({ visibilityProperty: true }), document.querySelector('.panel').inert, document.querySelector('.panel').getAttribute('style') || '']"
+  const list = "[document.querySelector('.panel').checkVisibility({ visibilityProperty: true }), document.querySelector('.panel').inert, document.querySelector('.panel').getAttribute('style') || '', document.querySelector('.body').style.overflow]"
   const settled = async () => {
     let was = ''
     for (let same = 0; same < 4;) {
@@ -88,7 +88,7 @@ export async function scene({ ev, cdp, sleep, key, click, MOD, OUT, logs, mode }
   for (const [name, from, to] of [['goes', open, shut], ['comes', shut, open]]) {
     const y = await ev('__line()'), out = name === 'goes'
     const first = await at(0, B, `[${places}, ${folded}, ${list}]`)
-    assert.deepEqual(first.slice(1), [out, [true, out, out ? 'visibility: visible;' : '']], `${name}: the state is there at once, and what goes cannot be pressed`)
+    assert.deepEqual(first.slice(1), [out, [true, out, out ? 'visibility: visible;' : '', 'clip']], `${name}: the state is there at once, and what goes cannot be pressed`)
     near(first[0][0], from[0], `${name}: the code starts where it was`)
     assert.deepEqual(first[0].slice(3), open.slice(3), `${name}: the page is no larger`)
     const mid = await at(20, '', places)
@@ -108,7 +108,7 @@ export async function scene({ ev, cdp, sleep, key, click, MOD, OUT, logs, mode }
     await shot(name)
     await end()
     assert.deepEqual(await ev(places), to, `${name}: it ends in its place`)
-    assert.deepEqual(await ev(list), [!out, false, ''], `${name}: nothing of the motion is left`)
+    assert.deepEqual(await ev(list), [!out, false, '', ''], `${name}: nothing of the motion is left`)
     near(await ev('__line()'), y, `${name}: the line that is read stays`)
   }
 
@@ -123,17 +123,17 @@ export async function scene({ ev, cdp, sleep, key, click, MOD, OUT, logs, mode }
   await at(20, '', '1')
   await back('and goes again')
   await end()
-  assert.deepEqual([await ev(folded), await ev(places), await ev(list)], [true, shut, [false, false, '']], 'three presses')
+  assert.deepEqual([await ev(folded), await ev(places), await ev(list)], [true, shut, [false, false, '', '']], 'three presses')
   await ev(`${B}; ${B}; ${B}; true`)
   await end()
-  assert.deepEqual([await ev(folded), await ev(places), await ev(list)], [false, open, [true, false, '']], 'three at once')
+  assert.deepEqual([await ev(folded), await ev(places), await ev(list)], [false, open, [true, false, '', '']], 'three at once')
   // Where the list folds Split into Unified, each change rounds by half a pixel, with a motion or without.
   assert.ok(Math.abs(await ev('__line()') - y) <= 4, 'the line that is read after all of them')
 
   // Whatever comes before it is over ends it.
   const mouse = (type, [x, y], more = {}) => cdp('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1, ...more })
   const middle = async (selector) => ev(`(({ x, y, width, height }) => [x + width / 2, y + height / 2])(document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect())`)
-  const over = `[${motions}.length, ${places}[0], document.querySelector('.panel').inert]`
+  const over = `[${motions}.length, ${places}[0], document.querySelector('.panel').inert, document.querySelector('.body').style.overflow]`
   for (const [what, act] of [
     ['a press in the code', async () => { const [x] = await middle('.diff'); await mouse('mousePressed', [x, await ev('__line()') + 4], { buttons: 1 }) }],
     ['another key', () => ev("document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Shift', bubbles: true })); true")],
@@ -144,10 +144,16 @@ export async function scene({ ev, cdp, sleep, key, click, MOD, OUT, logs, mode }
   ]) {
     assert.equal(await at(20, B, `${motions}.length > 0`), true, `${what}: on its way`)
     await act()
-    assert.deepEqual(await ev(over), [0, await ev(folded) ? 0 : wide, false], `${what} ends it`)
+    assert.deepEqual(await ev(over), [0, await ev(folded) ? 0 : wide, false, ''], `${what} ends it`)
     if (what.startsWith('a press')) await mouse('mouseReleased', [5, 5])
     await settled()
   }
+  // Drawn again on the way: it goes on, and leaves nothing either.
+  await at(20, B, '1')
+  await ev("(() => { const r = JSON.parse(window.__text); r.title += '.'; window.__replace(JSON.stringify(r)); return true })()")
+  await frames(3)
+  await end()
+  assert.deepEqual(await ev(over), [0, await ev(folded) ? 0 : wide, false, ''], 'a redraw on the way')
   // A real press on a button that is on its way: it stays under the pointer, and the click gets there.
   const fold = '.diff .file:has(.view-line) .file-head button[aria-expanded]'
   await ev("document.querySelector('.diff').scrollTop = 0; true")
@@ -282,5 +288,7 @@ export async function scene({ ev, cdp, sleep, key, click, MOD, OUT, logs, mode }
   await sameBothWays(true, '900 lines')
   await lines(2)
   await sameBothWays(false, '901 lines')
+  // No cut is left at rest, whatever came before: it would keep pictures below the screen from loading ahead.
+  assert.equal(await ev("getComputedStyle(document.querySelector('.body')).overflow"), 'visible')
   done()
 }
