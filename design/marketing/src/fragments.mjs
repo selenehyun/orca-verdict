@@ -199,7 +199,10 @@ const SCREENS = {
   },
   /** GitHub PR 화면 전체: 파일 목록과 Viewed, split diff, 줄에 달린 대화 */
   pr: {
-    file: `readme-pr${REVIEW_EXT}`, gh: true, whole: true, mode: 'split', w: 1280, h: 760, act: (p) => p.until(thread, 'PR 대화'),
+    file: `readme-pr${REVIEW_EXT}`, gh: true, whole: true, mode: 'split', w: 1280, h: 760, act: async (p) => {
+      await p.until(thread, 'PR 대화')
+      await p.ev(`window.__on['editor.typography.changed'].forEach((f) => f({ cssFontFamily: 'Verdict Mono, monospace', fontSize: 13, lineHeight: 20, fontLigatures: false, wordWrap: 'on' }))`)
+    },
     cut: {
       pr: { box: all('document.body'), text: ['1 pending', 'Submit review', 'cart.ts', 'Viewed', 'Files 4', 'Conversation'] }
     }
