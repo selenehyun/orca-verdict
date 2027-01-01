@@ -611,6 +611,7 @@
 14 GH=remote node scripts/shots/real.mjs quiet sandbox-pr1 unified gh draft-send
 6 GH=remote AVATARS=fail node scripts/shots/real.mjs quiet sandbox-pr1 unified gh avatar-retry
 7 node scripts/shots/real.mjs quiet sample unified gh skill-import
+8! HOME_WS=1 LOC=en W=320 node scripts/shots/real.mjs off sample unified skills-refresh-size
 19 GH=remote node scripts/shots/real.mjs quiet sandbox-pr1 unified gh selection-corners
 12 GH=remote node scripts/shots/real.mjs quiet sandbox-pr1 unified gh selection
 10 GH=remote SELECTION_BUSY=1 node scripts/shots/real.mjs quiet sandbox-pr1 unified gh selection

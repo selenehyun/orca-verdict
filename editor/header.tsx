@@ -26,11 +26,19 @@ export function showHeader(r: Review, folded: boolean) {
   const parts = { gh: hub.header(), session: hub.sessionChip(), menu: skills.button(), chips: skills.chips(), checks: checksPill(r), gear: cursor?.controls() }
   const popover = () => slots.top.querySelector<HTMLElement>('.skills-pop, .checks-pop')
   const old = popover(), was = old?.className, at = old?.scrollTop ?? 0
+  const skillsBefore = old?.matches('.skills-pop') ? old : undefined
+  const listScroll = skillsBefore?.querySelector('.skills-list')?.scrollTop ?? 0
   const fill = fills(() => slots.top.querySelector<HTMLElement>('.meter span'))
   drawSlot(slots.top, <Header key={++made} r={r} folded={folded} {...parts} />)
   fill()
   const now = popover()
   placeChecks()
+  if (now?.matches('.skills-pop') && (skillsBefore?.style.width || now.querySelector('.skills-list li'))) {
+    const { width, height } = skillsBefore?.style.width ? skillsBefore.style : getComputedStyle(now)
+    Object.assign(now.style, { width, height })
+    const list = now.querySelector('.skills-list')
+    if (list) list.scrollTop = listScroll
+  }
   if (now && now.className !== was) appear(now)
   else if (now) now.scrollTop = at
 }

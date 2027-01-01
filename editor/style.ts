@@ -1525,6 +1525,8 @@ html.dark :is(.welcome .gh-url, .gh-open :is(.gh-url, .gh-pick)) { background: c
 .skills-unread { width: 6px; height: 6px; border-radius: 50%; background: var(--focus); }
 .skills-pop { position: absolute; top: 100%; right: 12px; z-index: 40; width: max-content; min-width: 280px; max-width: min(440px, calc(100vw - 24px)); max-height: calc(100vh - 100% - 8px); overflow: auto; padding: 9px 11px; border: 1px solid var(--floating-border); background: var(--orca-popover); color: var(--orca-popover-foreground); border-radius: var(--btn-radius); box-shadow: var(--pop-shadow); font-size: 12px; }
 .skills-pop:has(.skills-mode) { box-sizing: border-box; width: min(440px, calc(100vw - 24px)); min-width: 0; }
+.skills-pop[style] { display: flex; flex-direction: column; }
+.skills-pop[style] > :not(.skills-list) { flex: none; }
 .skills-pop .hint, .invite .hint { margin: 4px 0; color: var(--orca-muted-foreground); }
 .skills-head, .skills-foot { display: flex; align-items: center; gap: 8px; }
 .skills-head { justify-content: space-between; margin-bottom: 6px; } .skills-foot { margin-top: 8px; } .skills-foot .spacer { flex: 1; }
@@ -1543,7 +1545,7 @@ html.dark :is(.welcome .gh-url, .gh-open :is(.gh-url, .gh-pick)) { background: c
 .invite .skills-head { align-items: flex-start; margin: 0; } .invite .icon-btn { width: var(--ctl-h-sm); height: var(--ctl-h-sm); margin: -4px -8px 0 0; } .invite .skills-foot { flex-wrap: wrap; }
 /* A slow press that failed (editor/pending.ts): why, beside the control, with 다시 시도. */
 .fail-note { color: var(--tone-critical, var(--del)); } .fail-note .link { margin-left: 2px; }
-.skills-list { list-style: none; margin: 0; padding: 0; max-height: 320px; overflow: auto; }
+.skills-list { list-style: none; margin: 0; padding: 0; min-height: 0; max-height: 320px; overflow: auto; }
 .skills-list label { display: grid; grid-template-columns: auto 1fr; column-gap: 8px; padding: 5px 4px; border-radius: 4px; cursor: pointer; }
 .skills-list label:hover { background: var(--orca-accent); }
 .skills-list input { grid-row: span 2; margin: 2px 0 0; }
