@@ -440,6 +440,9 @@ function small(el: HTMLElement, row: DOMRect): Look {
 /** `list`: of its row, found before the draw, which makes the row anew. */
 function grow(id: string, el: HTMLElement, list: HTMLElement, goes: boolean, frames: Keyframe[], options: KeyframeAnimationOptions, scroll: number) {
   el.style.transformOrigin = '0 0'
+  // Cut, so that the page gets no longer. Only on the way: a page that is cut looks for no picture that is still below the screen.
+  const page = el.parentElement!
+  page.style.overflow = 'clip'
   const move = el.animate(frames, options)
   // Its buttons turn it back from where it is, and so does Escape.
   const off = endsEarly(() => me.end(), (e) => e.type === 'scroll' ? !(e.target as Node).contains(list) && (e.target !== el || el.scrollTop === scroll)
@@ -448,6 +451,7 @@ function grow(id: string, el: HTMLElement, list: HTMLElement, goes: boolean, fra
     off()
     if (growing === me) growing = undefined
     move.cancel()
+    page.style.overflow = ''
     if (goes) el.remove()
   } }
   move.finished.then(() => growing === me && me.end(), () => {})

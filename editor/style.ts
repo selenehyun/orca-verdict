@@ -485,8 +485,7 @@ summary > .fold-arrow { position: absolute; left: 0; top: calc((1lh - 14px) / 2)
 .cta { white-space: nowrap; }
 
 /* Layout */
-/* Cut: what moves in it never makes the page longer. */
-.body { display: grid; grid-template-columns: 272px 1fr; min-height: 0; overflow: clip; }
+.body { display: grid; grid-template-columns: 272px 1fr; min-height: 0; }
 body.list-collapsed .body { grid-template-columns: 0 1fr; }
 
 /* Diff */
