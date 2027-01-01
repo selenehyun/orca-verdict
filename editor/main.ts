@@ -2879,6 +2879,7 @@ function renderReview(pressedFile?: string) {
   syncScreens()
   drawTab()
   if (!review || !drawn || waitsForText(render)) return
+  clearTimeout(pieceTimer) // this draw includes the pieces already in the document
   // Keys act on the current finding, so a walkthrough is always that one's: whatever moved on (a decision, J/K, N, a row) leaves it. So does one whose
   // steps are gone: before the boxes settle, as its question goes to the card.
   if ((!walk?.answer && walk?.id !== currentId) || !stopNow()) leaveWalk()

@@ -50,17 +50,43 @@ export async function scene({ ev, sleep, logs }) {
   await select('price')
   await piece('Begun')
   await until(`!!${dot('Begun')}`)
-  assert.deepEqual(await piece('Left here', 'Begun'), { shown: 'Left here', saved: '["The whole answer","Left here"]', oldDot: true })
   assert.deepEqual(await ev(`(() => {
+    window.__piece('Left here')
+    const streamed = { shown: ${shown}, saved: ${saved}, oldDot: !!${dot('Begun')} }
     document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
     const closed = !document.querySelector('${card}');
     ${dot('Begun')}.click()
-    return { closed, shown: ${shown} }
-  })()`), { closed: true, shown: 'Left here' })
-  // Also in a tab that Orca hides meanwhile.
-  await ev("document.querySelector('main.diff').style.display = 'none'")
+    document.querySelector('main.diff').style.display = 'none'
+    return { streamed, closed, shown: ${shown} }
+  })()`), { streamed: { shown: 'Left here', saved: '["The whole answer","Left here"]', oldDot: true }, closed: true, shown: 'Left here' })
   await until(`!!${dot('Left here')}`)
   await ev("document.querySelector('main.diff').style.display = ''")
+  // Folding already draws the latest words. The waiting redraw must not end its slide.
+  await ev("document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))")
+  await select('discount')
+  await piece('Folding first')
+  await until(`!!${dot('Folding first')}`)
+  await ev(`(() => {
+    const timeout = window.setTimeout, clear = window.clearTimeout
+    let scheduled, run
+    window.setTimeout = (callback, delay, ...args) => {
+      if (delay !== 500) return timeout(callback, delay, ...args)
+      run = callback
+      return scheduled = timeout(() => {}, 60000)
+    }
+    try { window.__piece('Folding latest') } finally { window.setTimeout = timeout }
+    window.clearTimeout = (id) => { if (id === scheduled) run = undefined; clear(id) }
+    window.__pieceDue = () => { window.clearTimeout = clear; clear(scheduled); run?.() }
+    const animate = Element.prototype.animate
+    Element.prototype.animate = function (frames, options) {
+      const slide = animate.call(this, frames, options)
+      if (this.matches('.fold-picture')) { slide.pause(); slide.currentTime = 1 }
+      return slide
+    }
+    document.querySelector('.file[aria-label="src/cart.ts"] .file-head .name').click()
+  })()`)
+  await until("!!document.querySelector('.fold-picture')")
+  assert.equal(await ev("window.__pieceDue(); !!document.querySelector('.fold-picture')"), true, 'the fold keeps sliding after its own redraw')
   assert.deepEqual(logs.filter((line) => line.startsWith('EXC ')), [])
   console.log('PASS explanation-saves')
 }
