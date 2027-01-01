@@ -331,8 +331,8 @@ async function typeOf(spot: Spot, signal: AbortSignal): Promise<NameType | undef
     if (!signal.aborted && !refusal && error !== saidWhy) (saidWhy = error), flash(t('symbols.failed', { error }), 8000)
     return undefined
   })
-  // What is not known may be the next time: a limit leaves more room, a package is installed, the commit fetched.
-  if (!signal.aborted && (answer?.state === 'type' || answer?.state === 'none')) known.set(key, answer)
+  // What is not known, or not surely, may be the next time: a limit leaves more room, a package is installed, the commit fetched.
+  if (!signal.aborted && ((answer?.state === 'type' && !answer.unsure) || answer?.state === 'none')) known.set(key, answer)
   return (answer?.state === 'type' || (answer?.state === 'unknown' && answer.cause)) && !signal.aborted && !quiet() ? (answer as NameType) : undefined
 }
 /** Both are text of the reviewed code: Monaco shows no HTML of it, and a picture would be a request to anywhere. A space parts `!`
@@ -344,6 +344,7 @@ function contentsOf(type: NameType) {
   const contents: { value: string; supportHtml?: true }[] = [{ value: `${fence}typescript\n${signature}\n${fence}` }]
   if (docs) contents.push({ value: docs.replaceAll('![', '! [') })
   const note = packageNote(type)
+  if (type.unsure) contents.push({ value: mayDiffer(type) })
   if (note) {
     const escaped = note.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
     contents.push({ value: `<span style="color:var(--vscode-verdict-symbol-note);">${escaped}</span>`, supportHtml: true }) /* style-ok: Monaco markdown permits these color variables on a span. */
@@ -367,6 +368,7 @@ orca.settings.onDidChange(({ key }) => {
 })
 const reason = (cause: NonNullable<Unknown['cause']>) => t(`symbols.why.${cause}`)
 const whyType = ({ cause }: Unknown) => t('symbols.typeWhy', { why: reason(cause!) })
+const mayDiffer = ({ cause }: Pick<Unknown, 'cause'>) => (cause ? t('symbols.typeMayWhy', { why: reason(cause) }) : t('symbols.typeMay'))
 /** Where the box of a name at `y` leaves the buttons of a selection in sight; between two of them, nowhere. */
 function sideAt(y: number): 'above' | 'below' | undefined {
   const near = [...document.querySelectorAll('.gh-sel, .ac-ask')].map((x) => x.getBoundingClientRect()).filter((b) => b.height && Math.abs(b.top - y) < 260)
@@ -516,7 +518,7 @@ async function hoverFor(model: monaco.editor.ITextModel, at: { lineNumber: numbe
   if (virtual && !type) releaseRemoved(virtual)
   if (virtual && type) virtual.ready = true
   if (!type) return void (keyed && say(t('symbols.noType', { name: spot.word })))
-  if (keyed) say(type.state === 'unknown' ? whyType(type) : [type.signature, type.docs].filter(Boolean).join('. '))
+  if (keyed) say(type.state === 'unknown' ? whyType(type) : [type.signature, type.docs, type.unsure && mayDiffer(type)].filter(Boolean).join('. '))
   const box = widget?.getDomNode()
   if (type.state === 'type' && source && box && !editor.getDomNode()?.closest('.peekview-widget'))
     watchDefinitionGuide(spot, source, box, nameRect)

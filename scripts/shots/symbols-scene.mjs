@@ -1,15 +1,16 @@
 // Go to definition and usages on the real screen, answered by the real engine (src/symbols-thread.mjs) over invented files.
 import assert from 'node:assert/strict'
-import { writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as pause } from 'node:timers/promises'
 import { Finder, take } from '../../src/symbols-thread.mjs'
 import * as seed from './symbols.js'
 
-const finder = (files, types) => new Finder({
+const finder = (files, types, disk) => new Finder({
   tree: async () => Object.keys(files), read: async (paths) => paths.map((p) => files[p]),
   grep: async (names, within) => Object.keys(files).filter((p) => /\.[cm]?[jt]sx?$/.test(p) === (within !== false) && names.some((n) => files[p].includes(n)) && (!within || (Array.isArray(within) ? within.includes(p) : p.startsWith(within + '/'))))
-}, { types })
+}, { types, disk })
 const others = process.argv[6] === 'types-names' // names that are no plain declaration: a review of their own
 const { base, head, review } = others ? seed.named : seed
 export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode, name, logs }) {
@@ -620,24 +621,43 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
       return console.log(`PASS type progress ${name}`)
     }
     if (others) {
-      // What TypeScript knows shows, on the new side, on the old one and in unchanged lines.
-      for (const [text, word, said, stage] of [
-        ['console.log(', 'log', 'Console.log(...data: any[]): void', 'log'], ['console.log(', 'console', 'var console: Console'], ['console.log(', 'this', 'this: this'],
-        ['read.getTotal()', 'getTotal', '(property) getTotal: () => number', 'property'], ['getTotal(), number', 'number', '(parameter) number: number'], ['more.note', 'note', 'any'],
-        ['console.warn(', 'warn', 'Console.warn(...data: any[]): void', 'removed'], ['console.warn(', 'this', 'this: this'],
-        ['constructor(', 'constructor', 'constructor Report(title: string): Report'], ['Partial<Cart>', 'Partial', 'type Partial<T>'], ['JSON.parse(', 'parse', 'JSON.parse(text: string', 'parse']
-      ]) {
+      // What TypeScript knows shows, on the new side, on the old one and in unchanged lines. Where the package that is not installed could change it, the box says so.
+      const line = '실제 타입과 다를 수 있어요: 필요한 패키지가 설치되어 있지 않음'
+      const says = async (text, word, said, doubt, stage) => {
         const name = await rest(text, word)
         await wait(`${shown}.includes(${JSON.stringify(said)})`)
+        assert.equal((await ev(shown)).includes(line), doubt, `${word}: ${await ev(shown)}`)
         await beside(name, word)
         if (stage) (await sleep(300), await capture(`types-names-${stage}`))
         await away()
       }
-      // A word of the language says nothing, and nothing is asked for it.
+      for (const x of [
+        ['console.log(', 'log', 'Console.log(...data: any[]): void', true, 'log'], ['console.log(', 'console', 'var console: Console', false], ['console.log(', 'this', 'this: this', false],
+        ['read.getTotal()', 'getTotal', '(property) getTotal: () => number', false, 'property'], ['getTotal(), number', 'number', '(parameter) number: number', false], ['more.note', 'note', 'any', false],
+        ['receipt = post(', 'receipt', 'const receipt: any', true, 'missing'],
+        ['console.warn(', 'warn', 'Console.warn(...data: any[]): void', true, 'removed'], ['console.warn(', 'this', 'this: this', false],
+        ['constructor(', 'constructor', 'constructor Report(title: string): Report', false], ['Partial<Cart>', 'Partial', 'type Partial<T>', false], ['JSON.parse(', 'parse', 'JSON.parse(text: string', true]
+      ]) await says(...x)
+      // A word of the language says nothing, and nothing is asked for it: also a type where a variable has its name.
       const n = (await asked()).length
-      await rest('private readonly title', 'readonly')
-      await sleep(700)
-      assert.deepEqual([(await asked()).length, await ev(shown)], [n, ''])
+      const [[cart, y], [type], [number]] = [await at('print(cart: Cart', 'cart'), await at('print(cart: Cart', 'Cart'), await at('print(cart: Cart', 'number')]
+      for (const point of [await at('private readonly title', 'readonly'), [number + (type - cart) * 8 / 6, y]]) {
+        await press('mouseMoved', point)
+        await sleep(700)
+        assert.deepEqual([(await asked()).length, await ev(shown)], [n, ''])
+      }
+      // The package is installed: the next rest has the exact type, and no doubt.
+      const disk = mkdtempSync(join(tmpdir(), 'verdict-names-'))
+      const kit = join(disk, 'node_modules/ledger-kit')
+      mkdirSync(kit, { recursive: true })
+      writeFileSync(join(kit, 'package.json'), '{ "version": "1.0.0", "types": "i.d.ts" }')
+      writeFileSync(join(kit, 'i.d.ts'), 'export interface Receipt { id: string; total: number }\nexport declare function post(total: number): Receipt\n')
+      hovers.a = finder(head, true, disk)
+      try {
+        await says('receipt = post(', 'receipt', 'const receipt: Receipt', false, 'installed')
+      } finally {
+        rmSync(disk, { recursive: true, force: true })
+      }
       return console.log(`PASS type names ${name}`)
     }
     // A pointer that only passes asks nothing.

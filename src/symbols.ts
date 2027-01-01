@@ -414,7 +414,7 @@ function engine(orca: OrcaWorkerApi, sources: Map<string, Source>, life: AbortSi
       heard()
       const { answer } = m
       if (answer?.state === 'found') job.done({ ...answer, ...(job.rows ? { sent: job.rows } : {}), ...(job.source.scope ? { scope: job.source.scope } : {}), ...(job.room?.out && !answer.places ? { limit: true } : {}) })
-      else if (answer?.state === 'unknown') {
+      else if (answer?.state === 'unknown' || (answer?.state === 'type' && answer.unsure)) {
         // Without a clone no package can be read either, and `out` is GitHub's limit, not ours.
         const cause = answer.limit ? (job.room?.out ? 'remote' : 'limit') : answer.cause === 'packages' && job.source.scope ? 'remote' : answer.cause
         job.done({ ...answer, ...(cause ? { cause } : {}) })
@@ -662,7 +662,9 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
     if (!pending) return initial
     const original = await initial.then((answer) => ({ answer }), (error: unknown) => ({ error }))
     const answer = 'answer' in original ? original.answer : undefined
-    if (answer && ['type', 'found', 'library', 'none'].includes(answer.state)) return answer
+    // With all of the commit a type that is not sure may be a better one.
+    const remote = (answer?.state === 'unknown' || answer?.state === 'type') && answer.cause === 'remote' ? answer : undefined
+    if (answer && !remote && ['type', 'found', 'library', 'none'].includes(answer.state)) return answer
     const result = await new Promise<Source | 'limit' | 'fetch' | undefined>((done, fail) => {
       const cancel = () => done(undefined)
       if (signal.aborted) return cancel()
@@ -671,7 +673,7 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
     })
     if (!signal.aborted && typeof result === 'object') return read(keep(result))
     if ('error' in original) throw original.error
-    if (result && original.answer.state === 'unknown' && original.answer.cause === 'remote') return { ...original.answer, cause: result === 'limit' ? 'fetchLimit' : 'fetch' }
+    if (result && remote) return { ...remote, cause: result === 'limit' ? 'fetchLimit' : 'fetch' }
     return original.answer
   }
   /** A name of the code, or of a package in a package.json. */
@@ -719,11 +721,14 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
       const most = Math.min(HOVER_REMOTE_FILES, left)
       const read = async (source: Source): Promise<SymbolAnswer> => {
         const sharedAnswer = await share(source)
-        if (sharedAnswer) return sharedAnswer
-        if (left <= 0 && source.scope) return { state: 'unknown', limit: true, cause: 'remote' }
+        // The shared server does not say whether an `any` is all there is to know.
+        if (sharedAnswer && !(sharedAnswer.state === 'type' && /\bany\b/.test(sharedAnswer.signature))) return sharedAnswer
         await hovers.ready(source)
         const room = source.scope ? { left: most } : undefined
-        return hovers.find(commit, source, { want, spot }, stop, room).then((answer) => answered('existing', answer)).finally(() => { if (room) hovered.set(at, (hovered.get(at) ?? 0) + most - room.left) })
+        const own = hovers.find(commit, source, { want, spot }, stop, room).finally(() => { if (room) hovered.set(at, (hovered.get(at) ?? 0) + most - room.left) })
+        if (!sharedAnswer) return answered('existing', await own)
+        const told = await own.catch(() => undefined)
+        return told?.state === 'type' && told.unsure ? { ...sharedAnswer, unsure: true, ...(told.cause ? { cause: told.cause } : {}) } : sharedAnswer
       }
       const source = await kept(panel.id, where, { follow: explicit ? follow : undefined, noLazy: !!quiet })
       return afterFetch(read(source), pending, waiting, read)
