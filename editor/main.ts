@@ -1957,15 +1957,19 @@ function putHeld(was?: number) {
   return !!read
 }
 /** What putBack scrolled, and where to, until that element's `scroll` event comes a frame later: that one is not the person's. */
-const putAt = new Map<EventTarget, number>()
+const putAt = new WeakMap<EventTarget, { top: number; left: number }>()
 function put(el: HTMLElement, top: number) {
   const was = el.scrollTop
   el.scrollTop = top
   if (el.scrollTop === was) return false
-  putAt.set(el, el.scrollTop)
+  putAt.set(el, { top: el.scrollTop, left: el.scrollLeft })
   return true
 }
-const ownScroll = (e: Event) => putAt.has(e.target!) && putAt.get(e.target!) === (e.target as Element).scrollTop
+const ownScroll = (e: Event) => {
+  const el = e.target as Element
+  const at = putAt.get(el)
+  return !!at && el.scrollTop === at.top && el.scrollLeft === at.left
+}
 // After what listens on the window (endsEarly) has seen it.
 document.addEventListener('scroll', (e) => void putAt.delete(e.target!), { capture: true, passive: true })
 export function putBack(at: ScrollRestore | undefined = restore) {
@@ -2064,7 +2068,7 @@ for (const type of ['wheel', 'pointerdown', 'keydown'] as const) addEventListene
   if (e.isTrusted && scroll) pendingMoved = undefined
   cancelAnswerJump() // here, before the key handler below can stop the event
   mapArrival = undefined
-  if (e.type === 'wheel') putAt.clear() // its scroll can come in the same event
+  if (type === 'wheel' && scroll) putAt.delete(diffEl) // Monaco can scroll sideways without moving the diff.
   // An opening's settling goes on without a restore too, and any other input leaves it alone: B while the lines are read still opens at the finding.
   if ((restore && !restore.waiting) || scroll) endRestore()
 }, { capture: true, passive: true })

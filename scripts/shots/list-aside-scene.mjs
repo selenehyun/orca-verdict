@@ -261,20 +261,31 @@ export async function scene({ ev, cdp, sleep, key, click, MOD, OUT, logs, mode }
   await reduce(false)
   await settled()
   // So does a scroll of the person, also where a press holds it still: just before the press, in a card or sideways. Only the page's own is not one.
-  await ev(`(() => { const wide = document.createElement('div'); wide.id = 'wide'; wide.style.cssText = 'width: 3000px; height: 1px'; document.querySelector('.diff').append(wide); document.querySelector('.card .card-body').style.maxHeight = '40px'; return true })()`)
+  await ev(`(() => {
+    const wide = document.createElement('div'), style = document.createElement('style')
+    wide.id = 'wide'; wide.style.cssText = 'width: 3000px; height: 1px'
+    style.textContent = '.card .card-body { max-height: 10px }'; wide.append(style)
+    document.querySelector('.diff').append(wide); return true
+  })()`)
   await settled()
   const wheel = "diff.dispatchEvent(new WheelEvent('wheel', { bubbles: true }))", press = `document.querySelector(${JSON.stringify(fold)}).dispatchEvent(new PointerEvent('pointerdown', { pointerId: 1, buttons: 1, bubbles: true }))`
   const own = 'diff.scrollTop += step; await frame()', later = 'await frame(); await frame()'
   for (const [what, act] of [
-    ['the wheel, then a press', `${wheel}; diff.scrollTop += step; ${press}`],
-    ["the wheel sideways after the page's own scroll, then a press", `${own}; ${wheel}; diff.scrollLeft += 20; ${press}`],
-    ['a press, then a scroll in a card', `${own}; ${later}; ${press}; held = ${motions}.length > 0; document.querySelector('.card .card-body').scrollTop += 20`],
-    ['a press, then a scroll sideways', `${own}; ${later}; ${press}; held = ${motions}.length > 0; diff.scrollLeft += 20`]
+    ['the wheel, then a press', `${wheel}; move(diff, 'scrollTop', step); ${press}`],
+    ["the wheel sideways after the page's own scroll, then a press", `${own}; ${wheel}; move(diff, 'scrollLeft', 20); ${press}`],
+    ['a press, then a scroll in a card', `${own}; ${later}; ${press}; held = ${motions}.length > 0; const card = document.querySelector('.card .card-body'); move(card, 'scrollTop', card.scrollTop ? -card.scrollTop : 20)`],
+    ['a press, then a scroll sideways', `${own}; ${later}; ${press}; held = ${motions}.length > 0; move(diff, 'scrollLeft', 20)`],
+    ["a press, then a scroll sideways in the same event as the page's own", `${own}; ${press}; held = ${motions}.length > 0; move(diff, 'scrollLeft', 20)`]
   ]) {
     const [out, held, moved, ...now] = await at(20, B, `await (async () => {
       const diff = document.querySelector('.diff'), step = diff.scrollTop > 40 ? -40 : 40, frame = () => new Promise(requestAnimationFrame), out = ${opacity}
       let held = true, moved = false
-      addEventListener('scroll', () => { moved = true }, { capture: true, once: true })
+      const move = (el, axis, by) => {
+        const was = el[axis]
+        el[axis] += by
+        const changed = el[axis] !== was
+        el.addEventListener('scroll', () => { moved = changed }, { once: true })
+      }
       ${act}
       ${later}
       return [out, held, moved, ${opacity}, ...${over}]
@@ -284,7 +295,7 @@ export async function scene({ ev, cdp, sleep, key, click, MOD, OUT, logs, mode }
     await ev(`document.querySelector(${JSON.stringify(fold)}).dispatchEvent(new PointerEvent('pointerup', { pointerId: 1, bubbles: true })); document.querySelector('.diff').scrollLeft = document.querySelector('.card .card-body').scrollTop = 0; true`)
     await settled()
   }
-  await ev("document.querySelector('#wide').remove(); document.querySelector('.card .card-body').style.maxHeight = ''; true")
+  await ev("document.querySelector('#wide').remove(); true")
   await settled()
   // An answer opens beside its line while its card is out of sight.
   const height = await ev('innerHeight'), tall = async (px) => {
