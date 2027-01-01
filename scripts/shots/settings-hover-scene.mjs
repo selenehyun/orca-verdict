@@ -16,20 +16,13 @@ export async function scene({ ev, cdp, key, sleep, mouse }) {
   await until(`!!${anchor('header.settings')}`)
   await key('Escape', 'Escape')
   await ev(`window.__handlers['symbols.server'] = async () => ({ state: 'ready', installed: true, version: '1.2.3' }); true`)
-  for (const [width, height, name, selector] of [
-    [1200, 900, 'cursorSet', '.cur-list button[role="switch"]'],
-    [1200, 420, 'cursorSet', '.cur-list button[role="switch"]'],
-    [320, 900, 'cursorSet', '.cur-list button[role="switch"]'],
-    [320, 900, 'editorSet', '.ed-part']
-  ]) {
+  const rows = `[...document.querySelectorAll('.cur-list button[role="switch"]')]`
+  for (const [width, height] of [[1200, 900], [1200, 420], [320, 900]]) {
     await cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 2, mobile: false })
     await move(2, 2)
     await press('header.settings')
-    await press(name + '.open')
-    await until(name === 'cursorSet'
-      ? `!!document.querySelector('[data-key="symbolPackageBeta"]:enabled') && !document.querySelector('[data-key="cursor.use"]')?.disabled`
-      : `!!document.querySelector('.ed-part')`)
-    const rows = `[...document.querySelectorAll(${JSON.stringify(selector)})]`
+    await press('cursorSet.open')
+    await until(`!!document.querySelector('[data-key="symbolPackageBeta"]:enabled') && !document.querySelector('[data-key="cursor.use"]')?.disabled`)
     const snapshot = (count) => ev(`new Promise((done) => {
       const frames = [], rows = ${rows}
       const rect = (el) => { const { x, y, width, height } = el.getBoundingClientRect(); return [x, y, width, height] }
@@ -49,7 +42,7 @@ export async function scene({ ev, cdp, key, sleep, mouse }) {
       const [left, top, rowWidth, rowHeight] = places[i]
       const below = places[i + 1][1]
       const x = Math.floor(left + rowWidth / 2)
-      const label = `${width}×${height} ${name}, rows ${i + 1} and ${i + 2}`
+      const label = `${width}×${height} cursor features, rows ${i + 1} and ${i + 2}`
       for (const [y, hovered] of [[Math.ceil(top + rowHeight) - 2, i], [Math.ceil(below) + 2, i + 1]]) {
         await move(x, y)
         const frames = await snapshot(5)

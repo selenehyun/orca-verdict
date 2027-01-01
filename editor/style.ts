@@ -1397,10 +1397,7 @@ body:has(> .body > .wide:not([hidden], [inert])) .ac-ask { visibility: hidden !i
   .cur-set { grid-template: none / minmax(0, 1fr); overflow: auto; overscroll-behavior: contain; }
   .cur-show { order: -1; overflow: visible; padding-bottom: 8px; }
   .cur-stage { max-height: 34dvh; }
-  /* Keep the preview's space below the description when this choice has no picture. */
-  .ed-set .cur-show { display: grid; grid-template-rows: 34dvh auto; }
-  .ed-set .cur-show:not(:has(.ed-stage)) { grid-template-rows: auto 34dvh; }
-  .ed-stage { overflow: auto; }
+  .ed-stage { height: 34dvh; overflow: auto; }
   .cur-list { grid-row: auto; overflow: visible; border-right: 0; border-top: 1px solid var(--line); }
 }
 .gh-merge p { margin: 0; overflow-wrap: anywhere; } #gh-merge-facts { display: flex; flex-direction: column; gap: 8px; }
