@@ -23,6 +23,7 @@ const endNow = (x: Early) => { if (ends.delete(x)) x.end() }
 /** Still where it was last painted: a pause alone waits for the next frame, and goes on to there. */
 function hold(a: Animation) {
   const at = a.currentTime
+  if (at === null) return // cancelled, as a row that keeps its place
   a.pause()
   a.currentTime = at
 }
@@ -121,7 +122,7 @@ function picture(box: HTMLElement, row: HTMLElement) {
 type Glide = {
   box: HTMLElement; rows: string; nameOf: (row: HTMLElement) => string | undefined
   /** What was pressed, as a selector: pressed again, the rows turn back from where they are. */
-  by: string
+  by: string | undefined
   /** The pictures of rows on their way out, by name. */
   out: Map<string, { el: HTMLElement; whole: HTMLElement; move: Animation }>
   moves: Animation[]
@@ -136,8 +137,8 @@ let gliding: Glide | undefined
 
 /** The rows of a list go to their new places. A row with the same name in both slides over, one that is new comes out from under the row above it, and one
  *  that is gone goes back there. One that would start below the end of the list is there at once: it would make the list longer. */
-export function glide(box: HTMLElement, rows: string, nameOf: Glide['nameOf'], by: string, redraw = false): (() => (() => void) | void) | undefined {
-  if (still() || gliding?.by !== by || gliding.box !== box || !gliding.placed) endGlide()
+export function glide(box: HTMLElement, rows: string, nameOf: Glide['nameOf'], by?: string, redraw = false, foldOf?: (name: string) => string | undefined): (() => (() => void) | void) | undefined {
+  if (still() || !by || gliding?.by !== by || gliding.box !== box || !gliding.placed) endGlide()
   if (still()) return
   const before = gliding
   const named = () => {
@@ -150,6 +151,7 @@ export function glide(box: HTMLElement, rows: string, nameOf: Glide['nameOf'], b
   }
   const placed = (all: Iterable<[string, HTMLElement | null]>): Rows => new Map(Array.from(all, ([name, el]) => [name, el && { el, at: el.getBoundingClientRect() }]))
   let view = box.getBoundingClientRect()
+  const atTop = !by && !box.scrollTop // a group can come in above all that were there
   const seen = (y: number, height: number) => height > 0 && y + height > view.top && y < view.bottom
   const was = placed(named()), out: Glide['out'] = before?.out ?? new Map()
   const old = new Map(Array.from(out, ([name, { el }]) => [name, { y: el.getBoundingClientRect().y, ...look(el) }]))
@@ -158,7 +160,18 @@ export function glide(box: HTMLElement, rows: string, nameOf: Glide['nameOf'], b
   const edges = { position: 'absolute', left: `${box.offsetLeft}px`, top: `${box.offsetTop}px`, width: `${box.clientWidth}px`, height: `${box.clientHeight}px`, padding: '0', overflow: 'hidden', pointerEvents: 'none', background: 'none' }
   const pictures = new Map<string, ReturnType<typeof picture>>()
   let left = 0, top = 0
+  const size = !by ? new ResizeObserver(() => {
+    const { width, height } = box.getBoundingClientRect()
+    if (width !== view.width || height !== view.height) me.end()
+  }) : undefined
   before?.off()
+  const off = endsEarly(() => me.end(), (e) => {
+    if (e.type === 'scroll') return e.target !== box || !me.placed || (Math.abs(box.scrollTop - top) < 1 && Math.abs(box.scrollLeft - left) < 1)
+    if (!by || !(e.target instanceof Element)) return false
+    const at = e.target
+    // Enter from nowhere opens and folds the current row (panel.tsx).
+    return e.type === 'pointerdown' || e.type === 'click' ? !!at.closest(by) : e instanceof KeyboardEvent && (e.key === 'Enter' || e.key === ' ') && (at === document.body || !!at.closest(by))
+  }, () => [...me.moves, ...Array.from(out.values(), ({ move }) => move)])
   const me: Glide = gliding = {
     box, rows, nameOf, by, out, moves: before?.moves ?? [], placed: false,
     leaves(row) {
@@ -172,12 +185,7 @@ export function glide(box: HTMLElement, rows: string, nameOf: Glide['nameOf'], b
       for (const { whole } of out.values()) whole.remove()
       out.clear()
     },
-    off: endsEarly(() => me.end(), (e) => {
-      if (e.type === 'scroll') return e.target !== box || !me.placed || (Math.abs(box.scrollTop - top) < 1 && Math.abs(box.scrollLeft - left) < 1)
-      const at = e.target as Element
-      // Enter from nowhere opens and folds the current row (panel.tsx).
-      return e.type === 'pointerdown' || e.type === 'click' ? !!at.closest(by) : e instanceof KeyboardEvent && (e.key === 'Enter' || e.key === ' ') && (at === document.body || !!at.closest(by))
-    }, () => [...me.moves, ...Array.from(out.values(), ({ move }) => move)])
+    off() { off(); size?.disconnect() }
   }
   return () => {
     if (gliding !== me) return // ended before the draw
@@ -186,12 +194,13 @@ export function glide(box: HTMLElement, rows: string, nameOf: Glide['nameOf'], b
     const now = named()
     if (redraw && [...now.keys()].join('\n') !== [...was.keys()].join('\n')) return void me.end()
     // All that were in sight, and the new ones that can be, from the first of those on: none is lower than 16 px.
-    const first = [...now.keys()].findIndex((name) => old.has(name))
-    const near = first < 0 ? [] : [...now].filter(([name, el], i) => el && was.get(name) !== null && (old.has(name) || (i > first && i < first + view.height / 16))) as [string, HTMLElement][]
-    const play = (el: Element, from: Keyframe, to: Keyframe = {}) => el.animate([from, to], { ...SLIDE, fill: to.transform ? 'forwards' : 'none' })
+    const first = atTop ? 0 : [...now.keys()].findIndex((name) => old.has(name))
+    const near = first < 0 ? [] : [...now].filter(([name, el], i) => el && was.get(name) !== null && (old.has(name) || (i >= first && i < first + view.height / 16))) as [string, HTMLElement][]
+    const play = (el: Element, from: Keyframe, to: Keyframe = {}) => el.animate([from, to], { ...SLIDE, ...(!by && { id: 'glide' }), fill: to.transform ? 'forwards' : 'none' })
+    const routed: { el: HTMLElement; target: HTMLElement; from: Keyframe; move: Animation }[] = []
     for (const [name, { whole }] of out) if (now.has(name)) (whole.remove(), out.delete(name))
     me.moves = near.map(([, el]) => play(el, { transform: 'translateY(0)' }))
-    for (const [name, el] of near) {
+    for (const [name, el] of by ? near : []) {
       const rotate = old.get(name)?.arrow, arrow = el.querySelector('.fold-arrow')
       if (rotate && arrow) me.moves.push(play(arrow, { rotate }))
     }
@@ -199,6 +208,8 @@ export function glide(box: HTMLElement, rows: string, nameOf: Glide['nameOf'], b
     for (const [name, row] of was) {
       const then = old.get(name)
       if (!row || !then || now.has(name)) continue
+      const fold = foldOf?.(name)
+      if (foldOf && !fold) continue
       // What the draw took away whole is still as it was.
       const made = pictures.get(name) ?? (row.el.firstChild && !row.el.querySelector('textarea') ? picture(box, row.el) : undefined)
       if (!made) continue
@@ -206,7 +217,14 @@ export function glide(box: HTMLElement, rows: string, nameOf: Glide['nameOf'], b
       Object.assign(whole.style, edges)
       Object.assign(el.style, { position: 'absolute', left: `${row.at.x - view.x}px`, top: `${then.y - view.y}px`, width: `${row.at.width}px`, height: `${row.at.height}px`, margin: '0', boxSizing: 'border-box' })
       box.after(whole)
-      out.set(name, { el, whole, move: play(el, { opacity: then.opacity }, { opacity: 0, transform: `translateY(${-to.get(name)!}px)` }) })
+      const from = { opacity: then.opacity }
+      const move = play(el, from, { opacity: 0, transform: `translateY(${-to.get(name)!}px)` })
+      const target = fold ? now.get(fold) : undefined
+      if (target) {
+        el.classList.add('settling-decision')
+        routed.push({ el, target, from, move })
+      }
+      out.set(name, { el, whole, move })
     }
     void Promise.allSettled([...me.moves, ...Array.from(out.values(), ({ move }) => move)].map((a) => a.finished)).then(() => gliding === me && me.end())
     return () => {
@@ -215,20 +233,36 @@ export function glide(box: HTMLElement, rows: string, nameOf: Glide['nameOf'], b
       left = box.scrollLeft
       top = box.scrollTop
       me.placed = true
+      size?.observe(box)
       const floor = view.top - top + box.scrollHeight, rows = placed(near), from = runs(rows, was)
+      for (const { el, target, from, move } of routed) {
+        const { y, height } = target.getBoundingClientRect()
+        if (seen(y, height)) {
+          const dy = y - view.y - parseFloat(el.style.top)
+          const effect = move.effect as KeyframeEffect
+          effect.updateTiming({ duration: 240, easing: 'ease-in-out' })
+          effect.setKeyframes([from, { opacity: 0, transform: `translateY(${dy}px) scale(0.9)`, transformOrigin: 'top left' }])
+        }
+      }
       near.forEach(([name], i) => {
         const { y, height, bottom } = rows.get(name)!.at, past = was.get(name), then = old.get(name)
-        let dy = past || then ? (then?.y ?? past!.at.y) - y : -from.get(name)!
+        const fold = foldOf?.(name), origin = fold ? was.get(fold)?.at : undefined
+        let dy = past || then ? (then?.y ?? past!.at.y) - y : origin && seen(origin.y, origin.height) ? origin.y - y : -from.get(name)!
         if (Math.abs(dy) > view.height) dy = Math.sign(dy) * FAR
         if (bottom + dy > floor + 0.5) dy = 0
         // One that stays out of sight, or in its place, keeps still.
-        if (seen(y, height) || seen(y + dy, height)) (me.moves[i]!.effect as KeyframeEffect).setKeyframes([{ transform: `translateY(${dy}px)`, ...(then ? { opacity: then.opacity } : !past && { opacity: 0 }) }, {}])
+        const visible = seen(y, height) || seen(y + dy, height)
+        if (!by && (!visible || (!dy && (then?.opacity ?? (past ? '1' : '0')) === '1'))) {
+          me.moves[i]!.cancel()
+        } else if (visible) {
+          ;(me.moves[i]!.effect as KeyframeEffect).setKeyframes([{ transform: `translateY(${dy}px)`, ...(then ? { opacity: then.opacity } : !past && { opacity: 0 }) }, {}])
+        }
       })
     }
   }
 }
 /** The same list is drawn again in the middle: it glides on, if it still has the same rows. */
-export const glideOn = () => gliding && glide(gliding.box, gliding.rows, gliding.nameOf, gliding.by, true)
+export const glideOn = () => gliding?.by ? glide(gliding.box, gliding.rows, gliding.nameOf, gliding.by, true) : void endGlide()
 /** `row` is about to be emptied: its picture is taken now. */
 export const leaves = (row: HTMLElement) => gliding?.leaves(row)
 /** All rows are in their places, and no picture is left. */

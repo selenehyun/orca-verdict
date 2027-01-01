@@ -668,3 +668,7 @@
 
 6 LOC=ko THEME=dark W=1200 node scripts/shots/real.mjs off sample split list-motion
 6 GH=remote LOC=ko THEME=light W=1200 node scripts/shots/real.mjs off sandbox-pr1 split list-motion conversation
+6 PERSIST=marks node scripts/shots/real.mjs off sample unified list-reorder
+6 PERSIST=marks node scripts/shots/real.mjs off sample unified list-reorder steps
+6 PERSIST=marks node scripts/shots/real.mjs off sample unified list-reorder long
+6 PERSIST=1 node scripts/shots/real.mjs off sample unified order list-reorder

@@ -15,7 +15,7 @@ import { invite } from './invite'
 import { mountReviewOrder } from './order'
 import type { FeatureGuide } from '../src/guide'
 import { mountGuide, movedGuideRect, type GuideChoice, type GuideTarget } from './guide'
-import { inviteRoom, mountPanel } from './panel/panel'
+import { drawDecisionMotion, inviteRoom, mountPanel, moveDecision } from './panel/panel'
 import { announce, announceDrawn, awayDue, behaviorId, type BehaviorPlace, closeCodeQuestion, closeOpenForm, focusAnchor, focusSoon, keepOn, mountGithub, tickCommentTimes, refreshWelcomeKeys } from './github'
 import { mountSkills } from './skills'
 import { openKeys } from './keys'
@@ -648,6 +648,7 @@ export function act(action: Action): boolean {
   if (on.length && !review.findings.some((f) => on.includes(f.id))) return false
   const { review: next, undo } = reduce(review, action)
   if (undo) undoStack.push(undo)
+  if (undo && (action.type === 'accept' || action.type === 'dismiss' || action.type === 'choose') && action.ids.length === 1) moveDecision(action.ids[0]!)
   // Any decision ends the X picks, also the ones that waited behind a walkthrough: the next key is for the card it moves to.
   if (['accept', 'dismiss', 'choose', 'fixVerdict'].includes(action.type)) selected = new Set()
   setReview(next, newMarks(review, next, action))
@@ -707,7 +708,7 @@ export const cancelAnswerJump = () => {
   holdZone = undefined
   if (!travelling) diffEl.style.overflowAnchor = ''
 }
-export function focusFinding(id: string | undefined, scroll = true, far = false) {
+export function focusFinding(id: string | undefined, scroll = true, far = false, afterDecision = false) {
   if (!id || !review) return
   cancelAnswerJump()
   hub.closeWide()
@@ -731,6 +732,7 @@ export function focusFinding(id: string | undefined, scroll = true, far = false)
   prefs.closed = false
   savePrefs()
   if (delta().fixed.includes(id) || delta().answered.includes(id)) lookAt({ kind: 'finding', id })
+  if (afterDecision) drawDecisionMotion()
   render()
   if (scroll) {
     if (restore) endRestore()
@@ -933,9 +935,9 @@ function decide(action: Extract<Action, { type: 'accept' | 'dismiss' | 'choose' 
   putAside()
   justDecided = currentId
   const next = rows.find((x) => !review?.findings.find((f) => f.id === x.id)?.decision)
-  if (next) focusFinding(next.id)
+  if (next) focusFinding(next.id, true, false, true)
   else if (before && !undecided()) closeLast()
-  else render()
+  else (drawDecisionMotion(), render())
   return true
 }
 export function accept() {
@@ -1015,11 +1017,12 @@ export function undo(decision?: Undo) {
   // Decided again in another tab, or answered by the agent since: that stays.
   if (next === review) return toast(t('toast.undoStale'))
   const undone = next.findings.filter((f) => !review!.findings.includes(f)).map((f) => f.id)
+  if (undone.length === 1) moveDecision(undone[0]!)
   setReview(next)
   if (decision) {
     leaveWalk()
-    focusFinding(ids.find((id) => undone.includes(id)))
-  } else if (walk ? !undone.includes(walk.id) : !current() || fileFolded(review!, current()!.file)) focusFinding(undone[0]) // what was undone is shown, not another finding's walkthrough
+    focusFinding(ids.find((id) => undone.includes(id)), true, false, true)
+  } else if (walk ? !undone.includes(walk.id) : !current() || fileFolded(review!, current()!.file)) focusFinding(undone[0], true, false, true) // what was undone is shown, not another finding's walkthrough
   toast(t('toast.undone'))
 }
 const undecided = () => {
@@ -1034,6 +1037,7 @@ function closeLast() {
   savePrefs()
   currentId = undefined
   chosenBoxes = []
+  drawDecisionMotion()
   render()
   byPointer = false // also after a click the focus is there to stay: redraws keep it (backOn)
   document.querySelector<HTMLElement>('[data-anchor="bar.send"]')?.focus({ preventScroll: true })
