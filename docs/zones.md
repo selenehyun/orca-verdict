@@ -178,7 +178,7 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 
 ## Cursor
 
-- **Drawn by:** `editor/cursor/`: layers over the page, placed from `data-anchor` names and Monaco coordinates. `answer-bubble.tsx` draws the answer in one slot. `selection-card.tsx` draws the selection explanation in one slot inside the section that moves between cursors. The start card, question offer and remark detail draw through slots too.
+- **Drawn by:** React in the review root. In `editor/cursor/renderer.ts`, the box and its words stay in place in the DOM while the controller writes each spring frame to the box. Anchors come from `data-anchor` names and Monaco coordinates. `answer-bubble.tsx` draws the answer in one slot. `selection-card.tsx` draws the selection explanation in one slot inside the section that moves between cursors. The start card, question offer and remark detail draw through slots too.
 - **Keys:** `M`, `L`, `Esc`; `Enter` jumps to what the guide points at; on a remark `Tab` opens it, then goes to its quote.
 - **Focus:** it takes none, except the quote of an opened remark and View settings.
 - **Kept:** cursor level in settings.
@@ -200,4 +200,4 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 1. **In parallel, each in a PR of its own:** bottom bar (moved), hint line (moved), header (moved), left list (moved), finish dialog (moved). Each has one place in the page and is drawn from `render()` by one call, so none waits for another.
 2. **In parallel too, from one base branch (all moved):** cards, GitHub threads, conversation, walkthrough, submit and merge dialogs. They share the text boxes (`mode`, `draft`, `desk`), the focus rules and `placeZones`, and a thread is drawn in two of them at once. Their common ground is in React ([who owns what](#who-owns-what-in-a-zone-in-react)): focus, text and height have one owner, whichever way a part draws itself.
 3. **The code** stays as it is: Monaco draws it and places the widgets and zones that hold React.
-4. **Last:** the cursor. It draws no controls but View settings, and depends on the others only by anchor names.
+4. **Last:** the cursor (moved). It draws no controls but View settings, and depends on the others only by anchor names.
