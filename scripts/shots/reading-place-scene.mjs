@@ -286,6 +286,15 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, what }) {
       assert.equal(await ev(`${diff}.scrollTop`), 0, 'Home goes to the top')
       await ev(`${diff}.removeEventListener('scroll', __home.on); ${diff}.querySelector('.file').style.marginTop = ''; true`)
     }
+    // After a press outside the diff, with the focus nowhere, Home is not for the diff: it can be for the list.
+    await ev(`${diff}.scrollTop = 9000; true`)
+    await click(...await ev("(() => { const r = document.querySelector('header.top').getBoundingClientRect(); return [r.left + r.width / 2, r.top + 3] })()"))
+    assert.ok(await ev(`(() => { __press('s'); return document.activeElement === document.body && __layout(true)[0] < 24 })()`), 'files wait, and nothing has the focus')
+    for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: 'Home', code: 'Home', windowsVirtualKeyCode: 36 })
+    await all(true)
+    assert.ok(await ev(`${diff}.scrollTop`) > 1000, 'the diff stays after a press outside it')
+    await ev("__press('s'); true")
+    await all(false)
     // In the code End moves the caret: the next scroll is not sent to the end.
     await ev(`(async () => { ${diff}.scrollTop = 0; await new Promise((done) => setTimeout(done, 300)); __press('s'); ${diff}.querySelector('.editor.modified :is(textarea.inputarea, .native-edit-context)').dispatchEvent(new KeyboardEvent('keydown', { key: 'End', code: 'End', bubbles: true })); ${diff}.scrollTop = 200 })()`)
     await sleep(300)
