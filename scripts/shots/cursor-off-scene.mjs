@@ -187,7 +187,10 @@ async function settingsWindow({ ev, cdp, mouse, click, key, sleep, wait, shot, s
   const row = (f) => `[data-key="cursor.${f}"]`
   const showing = () => ev("[...document.querySelectorAll('.cur-stage')].map((e) => e.dataset.of).join()")
   const at = () => ev('document.activeElement.dataset.key')
-  const checked = () => ev("[...document.querySelectorAll('.cur-set [role=switch]')].map((e) => e.ariaChecked).join()")
+  const checked = () => ev("[...document.querySelectorAll('.cur-set [role=switch]')].map((e) => [e.dataset.key, e.ariaChecked === 'true'])")
+  const switches = (...off) => ['cursor.drag', 'cursor.names', 'npmTypes', 'cursor.answers', 'cursor.evidence', 'cursor.summary', 'cursor.next']
+    .map((key) => [key, key !== 'npmTypes' && !off.includes(key)])
+  const chosen = switches('cursor.drag', 'cursor.names', 'cursor.next')
   const picture = () => ev("document.querySelector('.cur-stage').innerHTML")
   const place = () => ev(`JSON.stringify([document.querySelector('.keys-win').offsetHeight, document.querySelector('${row('next')}').getBoundingClientRect().top])`)
   const open = async () => {
@@ -203,7 +206,7 @@ async function settingsWindow({ ev, cdp, mouse, click, key, sleep, wait, shot, s
   assert.equal(await at(), 'cursor.drag', 'the keyboard is on the first switch')
   assert.equal(await showing(), 'drag', 'and one picture shows it')
   await checkMark(ev, row('drag'))
-  assert.equal(await checked(), 'true,true,true,true,true,true', 'all are on at first')
+  assert.deepEqual(await checked(), switches(), 'the six cursor features are on and npm type downloads is off')
   const first = await picture()
   await sleep(500)
   assert.notEqual(await picture(), first, 'the picture moves')
@@ -218,7 +221,7 @@ async function settingsWindow({ ev, cdp, mouse, click, key, sleep, wait, shot, s
   assert.equal(await place(), before, 'nothing moves for a longer text')
   await key(' ', 'Space')
   await wait("orca.settings.get('cursorNames').then((v) => v === false)", 'Space turns it off, and that is saved')
-  assert.equal(await checked(), 'true,false,true,true,true,true')
+  assert.deepEqual(await checked(), switches('cursor.names'))
 
   // Pointer.
   await mouse('mouseMoved', ...await middle(row('next')), 0, 0)
@@ -240,7 +243,7 @@ async function settingsWindow({ ev, cdp, mouse, click, key, sleep, wait, shot, s
   await click(...await middle(row('next')))
   await click(...await middle(row('drag')))
   await sleep(300)
-  assert.equal(await checked(), 'false,false,true,true,true,false', 'two in a row are both kept')
+  assert.deepEqual(await checked(), chosen, 'two in a row are both kept')
 
   // The keyboard is on "drag" still, the pointer shows another: a key brings the picture back.
   await mouse('mouseMoved', ...await middle(row('next')), 0, 0)
@@ -256,14 +259,14 @@ async function settingsWindow({ ev, cdp, mouse, click, key, sleep, wait, shot, s
   await ev("window.__set = orca.settings.set; orca.settings.set = async () => { throw new Error('refused') }; true")
   await click(...await middle(row('summary')))
   await sleep(300)
-  assert.equal(await checked(), 'false,false,true,true,true,false', 'not saved, it is on again')
+  assert.deepEqual(await checked(), chosen, 'not saved, it is on again')
   assert.notEqual(await status(), said, 'the window says that it was not saved')
   await shot('window-not-saved')
   await ev('orca.settings.set = window.__set; true')
   await click(...await middle(row('summary')))
   await click(...await middle(row('summary')))
   await sleep(300)
-  assert.deepEqual([await status(), await checked()], [said, 'false,false,true,true,true,false'], 'saved, there is nothing to say')
+  assert.deepEqual([await status(), await checked()], [said, chosen], 'saved, there is nothing to say')
 
   // With the guide off the window says so, and the switches keep their state.
   const note = () => ev("document.querySelector('.cur-list [role=status]').textContent")
@@ -271,7 +274,7 @@ async function settingsWindow({ ev, cdp, mouse, click, key, sleep, wait, shot, s
   await set('cursorLevel', 'off')
   await sleep(200)
   assert.notEqual(await note(), often, 'the window says that the guide is off')
-  assert.equal(await checked(), 'false,false,true,true,true,false')
+  assert.deepEqual(await checked(), chosen)
   await shot('window-guide-off')
   await set('cursorLevel', 'normal')
   await sleep(200)
@@ -301,7 +304,7 @@ async function settingsWindow({ ev, cdp, mouse, click, key, sleep, wait, shot, s
     await cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })
     await sleep(500)
     await open()
-    assert.equal(await checked(), 'false,false,true,true,true,false', 'opened again, it shows what was chosen')
+    assert.deepEqual(await checked(), chosen, 'opened again, it shows what was chosen')
     const still = await picture()
     await sleep(500)
     assert.equal(await picture(), still, 'the picture is still')
@@ -316,6 +319,14 @@ async function settingsWindow({ ev, cdp, mouse, click, key, sleep, wait, shot, s
     await key('Escape', 'Escape')
     await sleep(200)
   }
+  await open()
+  for (const feature of ['answers', 'evidence', 'summary']) await click(...await middle(row(feature)))
+  await sleep(300)
+  assert.deepEqual(await checked(), switches('cursor.drag', 'cursor.names', 'cursor.answers', 'cursor.evidence', 'cursor.summary', 'cursor.next'), 'all cursor features can be turned off at 320 px')
+  for (const feature of ['drag', 'names', 'answers', 'evidence', 'summary', 'next']) await click(...await middle(row(feature)))
+  await sleep(300)
+  assert.deepEqual(await checked(), switches(), 'turning all cursor features on leaves npm type downloads off')
+  await key('Escape', 'Escape')
   console.log('PASS cursor-off window')
 }
 
