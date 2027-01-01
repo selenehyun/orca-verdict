@@ -191,13 +191,20 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
       await away()
       await wait(`!(${hover})`)
       if (await ev('innerWidth') === 320) {
-        const [, y] = await namePoint()
-        const tall = ['const email: {', ...Array.from({ length: 6 }, (_, i) => `  field${i}: string;`), '}'].join('\n')
+        const tall = JSON.stringify({ state: 'type', signature: ['const email: {', ...Array.from({ length: 6 }, (_, i) => `  field${i}: string;`), '}'].join('\n'), cause: 'npmProject', unsure: true })
+        await ev(`__handlers['symbols.find'] = async () => (${tall}); true`)
+        await at()
+        await wait(`${hover}?.innerText.includes('field5')`)
+        // Rows differ in height by system. Monaco puts a box above with 22 px to spare but chooses that side only from 30 px: between them it used to move twice.
+        const y = await ev(`${hover}.closest('.monaco-resizable-hover').getBoundingClientRect().height`) + 36
+        await away()
+        await wait(`!(${hover})`)
+        const [, from] = await namePoint()
         await ev(`
-          document.querySelector('.diff').scrollTop += ${y - 250};
+          document.querySelector('.diff').scrollTop += ${from - y};
           __handlers['symbols.find'] = async () => ({ state: 'type', signature: 'const email: any', cause: 'packages', npmOffer: true });
           __handlers['symbols.npmTypes'] = () => new Promise((done) => {
-            window.__npmFlip = () => done({ state: 'type', signature: ${JSON.stringify(tall)}, cause: 'npmProject', unsure: true });
+            window.__npmFlip = () => done(${tall});
           }); true`)
         await sleep(250)
         await at()
@@ -211,7 +218,7 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
           });
         })`)
         assert.ok(tops.every((top) => top !== null), `the box closed: ${tops}`)
-        assert.ok(tops[0] < 250 && tops.at(-1) > 250, `the box must move below the name: ${tops}`)
+        assert.ok(tops[0] < y && tops.at(-1) > y, `the box must move below the name: ${tops}`)
         const moved = tops.findIndex((top) => Math.abs(top - tops[0]) > 1)
         assert.ok(tops.slice(moved).every((top) => Math.abs(top - tops.at(-1)) <= 1), `the box moved twice: ${tops}`)
         await wait(`${hover}?.innerText.includes('field5')`)
