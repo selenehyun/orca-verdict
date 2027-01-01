@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.20.0
+
+- **Read types wherever TypeScript knows them.** Rest the pointer on names and on `this`, `super` or `new` in TypeScript or JavaScript. Verdict shows the best type it can tell and says so when it comes from a package that is missing or installed in another version. An info icon marks Verdict’s note just under the type, above the code’s documentation.
+- **Download missing npm types (beta).** Turn on **npm type downloads (beta)** in **View settings → Cursor features** and confirm the first time. It is off by default. Verdict shows what it knows first and updates the same box if it finds a better type. If it cannot finish, the box says why. Only `registry.npmjs.org` receives package names and versions and sees your IP address. Verdict skips packages in the repository owner’s npm scope and workspace packages. Names of other private packages can be sent, including in private reviews. Verdict keeps declarations and package manifests in its local data folder. Turning the beta off clears that cache. [Read what is sent and stored](docs/reference.md#npm-type-downloads-beta).
+- **Follow the review list as it moves.** The list and code slide together when the list opens or closes. Accepting or dismissing a finding moves it into **Decided**, and **Undo** brings it back. File groups and rows move into the review order as it arrives. When sections fold or a skill filters the list, nearby rows make room or close the gap. The current row mark, tab underline and progress bars move to their new positions.
+- **See files and cards open in place.** Opening or folding one file slides its code and the files below it. An open finding or resolved comment grows from its heading and moves the code below it. A conversation entry grows over the code with **Open wide** and shrinks back when you return. Long comments and the **Cursor guide** and **Guides** sections slide open and closed. With reduced motion, these changes are immediate.
+- **Keep reading while a preview loads.** Markdown and HTML leave the code in view until the preview is ready, then fade to it. A reply box or code search in use keeps focus until you leave it.
+- The first guide card moves from one step to the next. The marks for the chosen layout and guidance level slide to the new choice, and a dismissed or expired toast slides away.
+- A line or file’s arrival highlight fades away. Changed pixels fade in and out in image comparisons, the picker for saved explanations fades in, and the fold-all arrow turns.
+- The sidebar’s filter box types examples at the pace of a fast typist and pauses between them. Your agent chooses them from counts of the list, such as how many PRs are drafts or have failing checks. Only one window types at a time, and with reduced motion the examples appear whole.
+- Fixed screen readers sometimes repeating the status of an image comparison when its highlight is drawn.
+- Fixed a new image run losing the previous before and after images if it stopped before the replacements were in place.
+- Fixed old code snippets in the wide conversation losing their horizontal scroll position when a new commit arrives.
+- Fixed the first finding in Unified jumping briefly as deleted lines appear when a review opens.
+- Fixed other changes losing their red and green marks or deleted lines briefly when you open or fold formatting changes.
+- Fixed clicks on saved explanations in the gutter sometimes missing while GitHub comments refresh.
+- Fixed a scrollbar on just one side of a Split diff covering the last line of a file and making the code stay still when you first scroll back up.
+- **Orca keeps your approval from 0.19.0.** This release asks for no new access. If you come from 0.18.x, Orca 1.4.285 or newer also keeps your approval. Earlier supported Orca versions ask again because the **Automatic PR review opening** setting was reworded in 0.19.0. If you come from 0.17.0 or older, Orca asks for approval for the two settings added in 0.18.0.
+
 ## 0.19.0
 
 - **Read changed behavior in the diff.** Press **Changed behavior** at the end of a line or in the row below it. **Before** opens under the old code and **After** under the new code, or one under the other in Unified. A bar marks the code when the agent named its lines. The count in a file’s header opens the first note and goes on through the others, even when the file is folded. Press **Ask** beside a description to ask about the change.
