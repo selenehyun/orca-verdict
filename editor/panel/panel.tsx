@@ -734,5 +734,5 @@ document.addEventListener(
   true
 )
 
-/** Seen files: GitHub's Viewed when the review is linked to a PR (only an explicit check sets it), else the opened ones. */
+/** Viewed files: GitHub's Viewed when the review is linked to a PR (only an explicit check sets it), else the opened ones. */
 const seenPaths = () => host?.viewed?.() ?? host?.opened() ?? []

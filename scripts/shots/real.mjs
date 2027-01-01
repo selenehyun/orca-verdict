@@ -4690,12 +4690,12 @@ if (process.argv[5] === 'order') {
       await ev(`document.querySelector('${row}').scrollIntoView({ block: 'center' })`)
       await press(row)
     }
-    // Next unchecked file goes to a file to read first that came in above the one being read, then on from there.
+    // Next unviewed file goes to a file to read first that came in above the one being read, then on from there.
     await late(900, domain, readSecond)
     for (const step of [/먼저 볼 것.*order\.ts/, /사용처.*OrderList\.tsx/]) {
       await press('[data-anchor="bar.nextUnchecked"]')
       await sleep(900)
-      assert.match(await ev("document.querySelector('.review-order-step[aria-current=step]').textContent"), step, 'next unchecked file')
+      assert.match(await ev("document.querySelector('.review-order-step[aria-current=step]').textContent"), step, 'next unviewed file')
     }
     for (const height of [900, 360]) {
       // Nothing touched: the first file stays where it is, and the next-file key goes to what came in above it.
@@ -4708,11 +4708,11 @@ if (process.argv[5] === 'order') {
       await key('J', 'KeyJ', 8)
       await sleep(300)
       assert.match(await ev("document.querySelector('.review-order-step[aria-current=step]').textContent"), /핵심 로직.*order\.ts/, `the file after it at ${height}`)
-      // The second file clicked, the end of the unseen first one still above it.
+      // The second file clicked, the end of the unviewed first one still above it.
       was = await late(height, domain, readSecond)
       near(was.after[1], was.before[1], `clicked at ${height}`)
       assert.deepEqual([await steps(), (await diffOrder()).slice(0, 2)], [all, [domain, service]], `clicked at ${height}`)
-      assert.equal(await ev(`${group}.getAttribute('aria-expanded')`), 'true', 'Look first is open while unseen')
+      assert.equal(await ev(`${group}.getAttribute('aria-expanded')`), 'true', 'Look first is open while not viewed')
       if (height === 900) await shot('late')
       await ev(`${group}.click()`)
       await cdp('Page.reload')
@@ -22554,14 +22554,14 @@ if (process.argv[5] === 'view-settings') {
   await press(gear)
   assert.ok(await isOpen(), 'the gear opens the menu')
   await shot('open')
-  await press('[aria-label="변경 내용"] > :nth-child(2)')
+  await press('[aria-label="diff"] > :nth-child(2)')
   await press('[aria-controls="ac-levels"]')
   assert.equal(await ev(`[...document.querySelectorAll('.ac-levels small')].filter((x) => x.getClientRects().length && x.textContent).length`), 4, 'each level says what it does')
   await shot('levels')
   await press('.ac-levels > :nth-child(2)')
   await press('[aria-label="커서 색"] > :nth-child(4)')
   assert.deepEqual(await saved(), ['split', false, null, 'quiet', 'green'], 'each choice is saved')
-  assert.deepEqual([await chosen('변경 내용'), await chosen('커서 안내'), await chosen('커서 색')], ['분할', '최소', '초록'])
+  assert.deepEqual([await chosen('diff'), await chosen('커서 안내'), await chosen('커서 색')], ['분할', '최소', '초록'])
   assert.ok(await isOpen(), 'choosing keeps the menu open')
 
   // The keys, with the menu open.
@@ -22597,7 +22597,7 @@ if (process.argv[5] === 'view-settings') {
   await type('Enter', 'Enter', 13, '\r')
   assert.ok(await isOpen(), 'Enter on the gear opens it')
   await type('ArrowRight', 'ArrowRight', 39)
-  assert.equal(await chosen('변경 내용'), '분할', 'an arrow moves the choice')
+  assert.equal(await chosen('diff'), '분할', 'an arrow moves the choice')
   const stops = []
   for (let i = 0; i < 6; i++) {
     stops.push(await ev(`(() => { const e = document.activeElement.closest('[role="radiogroup"]') ?? document.activeElement; return e.getAttribute('aria-keyshortcuts') ?? e.className })()`))
@@ -22610,7 +22610,7 @@ if (process.argv[5] === 'view-settings') {
   assert.ok(!(await isOpen()) && (await onGear()), 'a press outside closes it and the focus goes back to the gear')
 
   // The keys, with the menu closed: the bottom message says it.
-  for (const [k, code, says] of [['s', 'KeyS', '변경 내용: 통합'], ['m', 'KeyM', '설명: 끔'], ['l', 'KeyL', '커서 안내: 자세히'], ['f', 'KeyF', '집중 보기: 끔']]) {
+  for (const [k, code, says] of [['s', 'KeyS', 'diff: 통합'], ['m', 'KeyM', '설명: 끔'], ['l', 'KeyL', '커서 안내: 자세히'], ['f', 'KeyF', '집중 보기: 끔']]) {
     await key(k, code)
     await sleep(300)
     assert.equal(await message(), says)
@@ -22749,10 +22749,10 @@ if (process.argv[5] === 'view-settings') {
     window.__replace(JSON.stringify({ ...review, files: [{ ...file, status: 'added' }], findings: review.findings.filter((f) => f.file === file.path), notes: [] }))
   })()`)
   await sleep(700)
-  const before = await chosen('변경 내용')
+  const before = await chosen('diff')
   await key('s', 'KeyS')
   await sleep(300)
-  assert.equal(await message(), `변경 내용: ${before === '통합' ? '분할' : '통합'}`, 'S says its state in a review of added files')
+  assert.equal(await message(), `diff: ${before === '통합' ? '분할' : '통합'}`, 'S says its state in a review of added files')
 
   // The full hand-off message fits beside Finish review in each language, and the button still works.
   for (const locale of ['ko', 'en', 'es', 'fr', 'ja', 'pt', 'zh']) {

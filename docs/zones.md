@@ -92,7 +92,7 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 
 - **Drawn by:** React, `Bar` in `bar.tsx`; `drawBar` draws it alone. Its controls are [Orca's components](reference.md#orcas-components). It holds the dismiss note, the picked count when present, and the cost popover (`Cost`) when the estimate displays a nonzero amount. Its elements stay from draw to draw, but for the note's field: new ones would open the popover again. A button pressed there with the mouse gives the focus up at the next draw (`leftFocus`), as in the zones that are drawn anew.
 - **Keys:** `Enter` in the note dismisses; `1`, `2`, `3` choose the reason; `Esc` closes.
-- **Focus:** **Next unchecked file** keeps the focus over its own press; when it is gone, the finish button gets it.
+- **Focus:** **Next unviewed file** keeps the focus over its own press; when it is gone, the finish button gets it.
 - **Kept:** the note's text, caret and draft record.
 - **Said:** its status through `flash` and `announce`. Brief results use `toast`. When all is decided, the line shows the next step and says it (`data-say`), but not while a comment, question or dismiss box is open. What a start still waits for is said once after 400 ms, and again when an agent starts to make the review order from `REVIEW.md` (`startSign` in `github.ts`).
 - **State:** reads `review`, `mode`, `draft`, `message`, `briefMessage`, `selected`, `currentId`, `currentLine`, `prefs`, `ledger`, `handoff`, and `loaded`, `prAsked`, `prRead`, `lookedFor` and the review order's `ordering` through `startSign`. Writes `draft` (`setDraft`) and `costOpen`.
@@ -101,7 +101,7 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 ## Dialogs
 
 - **Drawn by:** React, `finishDialog` in `finish.tsx` (finish; each draw makes its elements anew, as before the move), `overlay` in `pr-dialogs.tsx` (submit and merge, a new dialog in a new overlay each draw; the stack preview, one element while it is open; one that throws takes its overlay with it), and the Open PR form (`openForm`), which runs without a review. The load failure alert also runs without a review and draws its errors and optional Retry button in React.
-- **Keys:** finish: `Enter` only on the main button (hand over, also with files unchecked; the next finding while one is undecided), `↑` and `↓` in the file list, `Esc`, `⌘↵`. Submit: `⌘↵`, `Esc`. Merge: `⌘↵`, `Esc`.
+- **Keys:** finish: `Enter` only on the main button (hand over, also with files not viewed; the next finding while one is undecided), `↑` and `↓` in the file list, `Esc`, `⌘↵`. Submit: `⌘↵`, `Esc`. Merge: `⌘↵`, `Esc`.
 - **Focus:** merge opens on **Cancel**, so the `Enter` that opened it, still held down, does not merge; it does not close while the merge is on its way. Finish opens on its next step (`data-autofocus`) and gives the focus back on close. `Tab` stays inside.
 - **Unsent:** the submit dialog counts the comments, replies and edits that were written but not sent; **View comment** closes it, keeps its text and verdict, and goes to the first one.
 - **Windows** (React, `window.tsx`, the frame of the three below): one that throws while it is drawn leaves the page drawn and in use, and is tried again on the next draw. One that throws in a change of its own state leaves its empty overlay over the page until the next draw or `Esc`. `Esc` closes a window alone, also under the stack preview.

@@ -36,7 +36,8 @@ Severity names are not here: each review declares its own scale (`scale[].label`
 | waiting for the agent (badge) | Waiting for the agent | 에이전트 답변 대기 | エージェントの回答待ち | 等待智能体回答 | Esperando al agente | En attente de l'agent | Aguardando o agente |
 | new answer (badge) | New answer | 새 답변 | 新しい回答 | 新回答 | Respuesta nueva | Nouvelle réponse | Nova resposta |
 | finish the review | Finish review | 리뷰 완료 | レビュー完了 | 完成评审 | Terminar revisión | Terminer la revue | Concluir revisão |
-| seen file | Seen | 확인 | 確認済み | 已查看 | Visto | Vu | Visto |
+| viewed file, as on GitHub | Viewed / Not viewed | 확인 / 미확인 | 表示済み / 未表示 | 已查看 / 未查看 | Visto / Sin ver | Vu / Non vu | Visualizado / Não visualizado (short, beside a count: a visualizar) |
+| the view of the changed lines, as in VS Code and on GitHub; the changes themselves stay changes / 변경 내용 | diff | diff | 差分 | 差异 | diff | diff | diff |
 | fix by the agent | Fix commit / Fix (uncommitted) | 수정 커밋 / 수정 (커밋 전) | 修正コミット / 修正（コミット前） | 修复提交 / 修复（未提交） | Commit de corrección / Corrección (sin commit) | Commit de correction / Correction (non commitée) | Commit de correção / Correção (sem commit) |
 | step | step | 단계 | ステップ | 步骤 | paso | étape | etapa |
 | walkthrough | Step-by-step | 단계별 설명 | ステップ説明 | 分步讲解 | Paso a paso | Pas à pas | Passo a passo |
@@ -106,15 +107,15 @@ Severity names are not here: each review declares its own scale (`scale[].label`
 | submit a GitHub review | Submit review | 리뷰 제출 | レビューを送信 | 提交评审 | Enviar revisión | Envoyer la revue | Enviar revisão |
 | resolve / unresolve a thread | Resolve / Reopen | 해결 / 해결 취소 | 解決 / 解決を取り消す | 解决 / 取消解决 | Resolver / Reabrir | Résoudre / Rouvrir | Resolver / Reabrir |
 | outdated thread (its line is gone) | Outdated | 이전 코드 | 古いコード | 已过时 | Desactualizados | Obsolètes | Desatualizadas |
-| GitHub Viewed (the "seen file" check when a PR is linked) / changed since | Viewed / Changed since | 확인 / 확인 후 변경됨 | 確認済み / 確認後に変更あり | 已查看 / 查看后有改动 | Visto / Cambió tras verlo | Vu / Modifié depuis | Visto / Mudou desde então |
+| GitHub Viewed (the "viewed file" check when a PR is linked) / changed since | Viewed / Changed since | 확인 / 확인 후 변경됨 | 表示済み / 表示後に変更あり | 已查看 / 查看后有改动 | Visto / Cambió tras verlo | Vu / Modifié depuis | Visualizado / Mudou desde então |
 | all changed file sections | Expand all files / Collapse all files | 모든 파일 펼치기 / 모든 파일 접기 | すべてのファイルを展開 / すべてのファイルを折りたたむ | 展开所有文件 / 折叠所有文件 | Expandir todos los archivos / Plegar todos los archivos | Déplier tous les fichiers / Replier tous les fichiers | Expandir todos os arquivos / Recolher todos os arquivos |
-| why a file section is folded | Automatically folded / Viewed on GitHub / Folded by you | 자동으로 접힘 / GitHub에서 확인함 / 직접 접음 | 自動で折りたたみ / GitHub で確認済み / 手動で折りたたみ | 自动折叠 / 已在 GitHub 查看 / 手动折叠 | Plegado automático / Visto en GitHub / Plegado manual | Replié automatiquement / Vu sur GitHub / Replié manuellement | Recolhido automaticamente / Visto no GitHub / Recolhido manualmente |
+| why a file section is folded | Automatically folded / Viewed on GitHub / Folded by you | 자동으로 접힘 / GitHub에서 확인함 / 직접 접음 | 自動で折りたたみ / GitHub で表示済み / 手動で折りたたみ | 自动折叠 / 已在 GitHub 查看 / 手动折叠 | Plegado automático / Visto en GitHub / Plegado manual | Replié automatiquement / Vu sur GitHub / Replié manuellement | Recolhido automaticamente / Visualizado no GitHub / Recolhido manualmente |
 | open the tab listing changed files | Open the Files tab | 파일 탭 열기 | ファイルタブを開く | 打开“文件”选项卡 | Abrir la pestaña Archivos | Ouvrir l’onglet Fichiers | Abrir a aba Arquivos |
 | agent session (the one questions go to) | Open agent | 에이전트 열기 | エージェントを開く | 打开智能体 | Abrir agente | Ouvrir l'agent | Abrir agente |
 | closed PR group | Closed PRs | 닫힌 PR | 閉じたPR | 已关闭的 PR | PR cerradas | PR fermées | PRs fechadas |
-| merged PR state | Merged | 머지 | マージ済み | 已合并 | Fusionada | Fusionnée | Mesclada |
+| merged PR state | Merged | 병합됨 | マージ済み | 已合并 | Fusionada | Fusionnée | Mesclada |
 | closed PR state | Closed | 닫힘 | クローズ済み | 已关闭 | Cerrada | Fermée | Fechada |
-| closed without merging filter | Closed without merging | 머지 없이 닫힌 PR | マージせずに閉じたPR | 已关闭但未合并 | Cerrada sin fusionar | Fermée sans fusion | Fechada sem mesclar |
+| closed without merging filter | Closed without merging | 병합 없이 닫힌 PR | マージせずに閉じたPR | 已关闭但未合并 | Cerrada sin fusionar | Fermée sans fusion | Fechada sem mesclar |
 | more search results by PR state | Load more open PRs / Load more closed PRs | 열린 PR 더 보기 / 닫힌 PR 더 보기 | 開いているPRをさらに表示 / 閉じたPRをさらに表示 | 加载更多开放的 PR / 加载更多已关闭的 PR | Cargar más PR abiertas / Cargar más PR cerradas | Charger plus de PR ouvertes / Charger plus de PR fermées | Carregar mais PRs abertas / Carregar mais PRs fechadas |
 | search page navigation by PR state | Previous open PRs / Next open PRs / Previous closed PRs / Next closed PRs | 이전 열린 PR / 다음 열린 PR / 이전 닫힌 PR / 다음 닫힌 PR | 前の開いているPR / 次の開いているPR / 前の閉じたPR / 次の閉じたPR | 上页开放的 PR / 下页开放的 PR / 上页已关闭的 PR / 下页已关闭的 PR | PR abiertas anteriores / PR abiertas siguientes / PR cerradas anteriores / PR cerradas siguientes | PR ouvertes précédentes / PR ouvertes suivantes / PR fermées précédentes / PR fermées suivantes | PRs abertas anteriores / Próximas PRs abertas / PRs fechadas anteriores / Próximas PRs fechadas |
 | pull request above the current one in a stack merge | Not included in this merge | 이번 병합에 포함되지 않아요. | 今回のマージには含まれません。 | 不包含在本次合并中 | No se incluye en esta fusión | Cette fusion ne l’inclut pas | Não faz parte desta mesclagem |
@@ -159,6 +160,8 @@ Register: ko 해요체; ja です/ます; zh neutral written Mandarin; es tú; f
 | ko | 설치된 버전, 또는 설정 숨김 | `프로토콜`, `플랫폼` | `symbols.server.*` | |
 | ko | 사용 | `따라감` | | |
 | ko | 무시 | `지나침` | | |
+| ko | 병합됨, 병합 | `머지` | `prs.*` | elsewhere 나머지 has it too |
+| ko | diff | `변경 내용` | `gh.*`, `file.note.*`, `diff.loading`, `error.diff*`, `aria.changes`, `walk.back`, `gap.noComment`, `cursor.basisHead`, `statusbar.*` | elsewhere 변경 내용 is the changes themselves |
 | en | image | `picture` | | |
 | en | Images | `Screens` | `screens.*`, `make.*` | |
 | en | explanation, Explanations | `explains`, `# explain`, `an explain`, `the explain` | | the button and the verb stay Explain; `explainModel description`: the verb, the model explains a finding |
@@ -169,6 +172,8 @@ Register: ko 해요체; ja です/ます; zh neutral written Mandarin; es tú; f
 | en | Cursor features | `Cursor details` | | |
 | en | Used | `Followed` | `cursorSet.*` | |
 | en | Ignored | `Passed by` | `cursorSet.*` | |
+| en | Viewed, Not viewed, unviewed | `Seen`, `All seen`, `seen files`, `unseen`, `unchecked`, `not checked` | `files.*`, `clean.*`, `panel.*`, `summary.*`, `storage.*` | |
+| en | diff | `changes` | `error.diff*`, `diff.loading`, `aria.changes`, `walk.back` | elsewhere the changes themselves |
 
 
 ### Opening a review in another workspace
