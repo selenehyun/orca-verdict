@@ -322,6 +322,7 @@ export async function scene({ ev, cdp, sleep, logs, OUT }) {
   await wait(`document.querySelector('.wide .screens-crop')?.scrollTop > 500`)
   const longPaint = [[60, 255, 110, 255], [0, 0, 0, 166]]
   assert.deepEqual(await settled(() => maskPixels([[600, 3578], [600, 3560]], '.wide [data-picture-side="head"] .screens-paint', 1200, 5000), (got) => JSON.stringify(got) === JSON.stringify(longPaint)), longPaint)
+  assert.equal(await ev(`window.__saidPictures.filter((sentence) => sentence.startsWith('Workspace / Task list, src/ui/Workspace.tsx,') && sentence.includes('이미지 3개 중 3번째') && sentence.includes('변경 3개')).length`), 1, 'full width announces the new status once')
   await header(wide)
   if (!exportPictures) await shot('product-long')
   const scroll = () => ev(`document.querySelector('.wide .screens-crop').scrollTop`)

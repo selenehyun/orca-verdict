@@ -94,6 +94,9 @@ const LATE_MS = 200
 const late = (all: (Got | undefined)[]) => all.some((x) => x?.state === 'reading' && !!x.since && Date.now() - x.since >= LATE_MS)
 /** The file whose button was pressed last: what arrives for it is said. */
 let pressed = ''
+/** What was last said of them. */
+let told = ''
+const tell = (text: string) => announce(told = text)
 
 const place = (r: Review, side: Side, path: string, file?: ReviewFile) => {
   const status = file && fileStatus(file)
@@ -410,7 +413,7 @@ async function compare(keys: (string | undefined)[], layout: [number, number] | 
   // More than a pull request has files: full width would compare a forgotten one again without end.
   if (compared.size > 4096) compared.delete(compared.keys().next().value!)
   const after = status()
-  if (after && after !== before) announce(after)
+  if (after && (after !== before || after !== told)) tell(after)
   drawSoon()
 }
 const areasText = (got: ReturnType<typeof compared.get>) =>
@@ -625,7 +628,7 @@ function Screens({ r, shown, path, shot, keys, isLate }: { r: Review; shown: Sho
     goTo(x.list[to]!, wide)
     render()
     const next = review && now(review, x.list[to]!.owner, wide)
-    if (next) announce(said(next))
+    if (next) tell(said(next))
   }
   const choose = (to: ScreenChoice) => {
     keepScreenChoice(to)
@@ -635,7 +638,7 @@ function Screens({ r, shown, path, shot, keys, isLate }: { r: Review; shown: Sho
     pressed = path
     render()
     const next = review && now(review, full?.owner ?? path, wide)
-    if (next && !next.looking) announce(said(next))
+    if (next && !next.looking) tell(said(next))
   }
   const base = r.github?.baseRef ?? r.repo?.base
   const change = shot === path ? changes.get(path)?.change : undefined
