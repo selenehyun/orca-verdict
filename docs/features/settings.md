@@ -4,7 +4,7 @@ Find these under Settings → Plugins → Verdict. The [reference](../reference.
 
 The gear at the right end of the review header opens **View settings**. Choose Unified or Split, set the cursor's guidance level and color, or open **Guides** to replay the first look or a feature card. Guides whose targets are unavailable in the review are disabled. **Editor settings…** has formatting changes, moved code, the view Markdown and HTML files open in, Focus view, who last changed a line, and Explanations. To [change a review shortcut](../reference.md#changing-keys), choose **Change shortcuts…**, press an action's key, then press the new one.
 
-In **Cursor features**, **npm type downloads (beta)** is off by default and asks before the first download. See [Type on hover](types.md#npm-type-downloads-beta).
+In **Cursor features**, **npm type downloads (beta)** is off by default and asks before the first download. Verdict sends package names and versions to registry.npmjs.org. npm also sees your IP address. Other private package names may be sent, including when you review a private repository. See [Type on hover](types.md#npm-type-downloads-beta).
 
 <img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.19.0/guide.gif" alt="Guide cards point at the code and at Submit review, then Moved code is picked under Guides and its card opens beside the moved lines." width="720">
 

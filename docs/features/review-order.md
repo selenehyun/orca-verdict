@@ -13,3 +13,9 @@ Generated files, lockfiles, mocks and stories can go under **Safe to skim**. Fil
 Above the diff, **Expand all files** opens every file section. Once all are open, **Collapse all files** closes them. Both actions keep the GitHub Viewed marks. Each folded file’s title says why it is folded.
 
 See [review order and the change map](../reference.md#review-order).
+
+## Focus view
+
+Press `F` or turn on **Focus view** in **View settings → Editor settings…** to fold unchanged lines and dim the code around the finding or change you’re reading.
+
+Verdict saves your reading place when you switch tabs. Return within an hour to pick up where you left off. Orca 1.4.324 or later keeps a separate place for each split pane.

@@ -17,7 +17,7 @@ Review GitHub pull requests in [Orca](https://www.onorca.dev). Read the diff, fo
 orca plugin install selenehyun/orca-verdict
 ```
 
-Approve the install, sign in to `gh`, and pick a pull request from **Verdict** in Orca’s right sidebar.
+Approve the install. Install the GitHub CLI (`gh`), run `gh auth login`, and pick a pull request from **Verdict** in Orca’s right sidebar.
 
 On your first review, a short guide points out the list, code selection, and where to submit. Press **H** to see it again. Short tips can appear on later days when you encounter features such as moved code or skipped lines. Reopen a tip from **Guides** in [View settings](docs/features/settings.md).
 
@@ -31,7 +31,7 @@ On your first review, a short guide points out the list, code selection, and whe
     </td>
     <td width="50%" valign="top">
       <a href="docs/features/review-order.md"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.18.1/skim.gif" alt="The Files tab opens Safe to skim to show a mock, a Storybook story and a lockfile." width="100%"></a><br>
-      <a href="docs/features/review-order.md">Find where to start</a>
+      <a href="docs/features/review-order.md">Find where to start</a> · <a href="docs/features/review-order.md#focus-view">Use Focus view</a>
     </td>
   </tr>
 </table>
@@ -68,7 +68,7 @@ On your first review, a short guide points out the list, code selection, and whe
     </td>
     <td width="50%" valign="top">
       <a href="docs/features/images.md"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.18.0/image-changes.gif" alt="A thin new line in a product card is marked green in the after image, and the Highlight switch shows the original colors." width="100%"></a><br>
-      <a href="docs/features/images.md">Compare before and after images</a>
+      <a href="docs/features/images.md">Compare before and after images</a> · <a href="docs/features/images.md#make-images-with-storybook">Make images with Storybook</a>
     </td>
   </tr>
   <tr>
@@ -93,7 +93,7 @@ On your first review, a short guide points out the list, code selection, and whe
     </td>
     <td width="50%" valign="top">
       <a href="docs/features/definitions.md"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.10.0/definitions.gif" alt="The diff jumps from taxFor to its definition and lists its confirmed usages." width="100%"></a><br>
-      <a href="docs/features/definitions.md">Follow definitions and usages</a>
+      <a href="docs/features/definitions.md">Follow definitions and usages</a> · <a href="docs/features/definitions.md#usages-outside-a-pull-request">Find usages outside the PR</a>
     </td>
   </tr>
   <tr>
@@ -146,8 +146,8 @@ On your first review, a short guide points out the list, code selection, and whe
 
 <!-- /generated:requirements -->
 
-- Node.js on `PATH` for the Verdict MCP server; types, definitions and usages of names, and folding changes that are only formatting, need Node.js 22 or later.
+- Node.js on `PATH` for the Verdict MCP server. Node.js 22 or later for the built-in search for types, definitions and usages, and for folding edits such as changed quotes in TypeScript or JavaScript.
 - The shared type server beta appears in the review’s cursor settings on supported Macs and Linux computers. Turn it on to share one server across reviews. Verdict can download the exact version it names for you, without automatic updates, or you can install it yourself with `npm install -g shared-tsserver`.
 - Optional [agent CLIs](docs/reference.md#agent-clis) for live explanations and checks, and to change the sidebar's filters and orders in words.
 
-[Settings](docs/features/settings.md) · [Commands](docs/features/commands.md) · [MCP tools](docs/features/mcp-tools.md) · [Judge an agent’s review](docs/features/judge-agent-review.md) · [Draft a REVIEW.md](docs/features/review-md.md) · [Help](docs/features/help.md) · [Development](docs/reference.md#develop) · [License](docs/features/license.md)
+[Settings](docs/features/settings.md) · [Commands](docs/features/commands.md) · [MCP tools](docs/features/mcp-tools.md) · [Judge an agent’s review](docs/features/judge-agent-review.md) · [Run review skills](docs/features/judge-agent-review.md#run-review-skills) · [Draft a REVIEW.md](docs/features/review-md.md) · [Help](docs/features/help.md) · [Development](docs/reference.md#develop) · [License](docs/features/license.md)
