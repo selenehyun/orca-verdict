@@ -851,6 +851,10 @@ if (process.argv[6] === 'thread-reopen') {
 }
 // The keys scene: Orca refuses the first read of the settings, until the scene lets it answer.
 // Changes outside every finding, from the first look on; the worker lists one too long to show without its lines.
+if (process.argv[5] === 'skills-refresh-size') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `Object.defineProperty(window, '__handlers', { configurable: true, set(handlers) {
+  handlers['skills.scan'] = async () => ({ list: [] })
+  Object.defineProperty(window, '__handlers', { value: handlers, writable: true, configurable: true })
+} })` })
 if (process.argv[5] === 'hint-line') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `Object.defineProperty(window, '__handlers', { configurable: true, set(handlers) {
   const news = ${process.argv[6] === 'news'}
   const baseline = 'f'.repeat(40), worktree = 'e'.repeat(40)
