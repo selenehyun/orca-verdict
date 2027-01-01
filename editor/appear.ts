@@ -17,7 +17,7 @@ export function appearDialog(overlay: HTMLElement, content = overlay.firstElemen
 // a place, and gets where it comes from (`setKeyframes`: no layout) once the places are there: each helper is called before the draw, what it returns right
 // after, and what that returns at the end.
 
-type Early = { end(): void; goesOn(e: Event): boolean; moves(): Animation[]; /** The pointer that pressed. */ held?: number }
+type Early = { end(): void; goesOn(e: Event): boolean; moves(): Animation[]; /** The press that holds it, then its release. */ held?: PointerEvent }
 const ends = new Set<Early>()
 const endNow = (x: Early) => { if (ends.delete(x)) x.end() }
 /** Still where it was last painted: a pause alone waits for the next frame, and goes on to there. */
@@ -29,20 +29,27 @@ function hold(a: Animation) {
 }
 /** What a click must reach. Anywhere else, as in code, a press may begin a selection or a drag, which needs all in its place at once. */
 const CONTROL = 'a, button, input, label, select, summary, textarea, [role="button"]'
-/** What is held ends only by the pointer that pressed, or by what has no pointer: a key, a scroll, `click()` (its `pointerId` is below 1). */
-const counts = (x: Early, e: Event) => x.held === undefined || !(e instanceof PointerEvent) || e.pointerId < 1 || e.pointerId === x.held
+/** What is held ends only by the pointer that pressed, or by what has no pointer: a key, a scroll, `click()` (its `pointerId` is below 1). Once that
+ *  pointer is let go, the next press counts too: another tap has another `pointerId`. */
+const counts = (x: Early, e: Event) => !x.held || !(e instanceof PointerEvent) || e.pointerId < 1 || e.pointerId === x.held.pointerId
+  || e.type === 'pointerdown' && x.held.type !== 'pointerdown'
 const early = (e: Event) => {
   const presses = e.type === 'pointerdown' && (e as PointerEvent).button === 0 && e.target instanceof Element && e.target.closest(CONTROL)
   for (const x of [...ends]) {
     if (!counts(x, e) || x.goesOn(e)) continue
     if (!presses) endNow(x)
     // Still under the pointer until it is let go, else the click would find something else there. The click ends it.
-    else for (const a of (x.held = (e as PointerEvent).pointerId, x.moves())) hold(a)
+    else for (const a of (x.held = e as PointerEvent, x.moves())) hold(a)
   }
 }
-const letGo = (e: Event) => { for (const x of [...ends]) if (x.held !== undefined && counts(x, e)) endNow(x) }
-/** The click comes first, if one does. */
-const released = (e: Event) => setTimeout(letGo, 0, e)
+const letGo = (e: Event) => { for (const x of [...ends]) if (x.held && counts(x, e)) endNow(x) }
+/** The click comes first, if one does: that of a finger is sent on its own, some milliseconds after `pointerup`. A press meanwhile holds on. */
+const released = (e: PointerEvent) => {
+  for (const x of ends) if (x.held && counts(x, e)) {
+    x.held = e
+    setTimeout(() => { if (x.held === e) endNow(x) }, e.type === 'pointerup' && e.pointerType === 'touch' ? 300 : 0)
+  }
+}
 let listens = false
 /** `end` is called when a press, a key, a scroll, another window size, a hidden page or a change of reduced motion comes before the motion is over, save for
  *  what `goesOn` says. A press on a control holds `moves` still, and `end` comes with its click. The contract: `end` is called once at most, and what this
@@ -51,7 +58,7 @@ export function endsEarly(end: () => void, goesOn: (e: Event) => boolean = () =>
   if (!listens) {
     listens = true
     for (const type of ['pointerdown', 'click', 'keydown', 'scroll', 'resize', 'visibilitychange']) addEventListener(type, early, { capture: true, passive: true })
-    for (const type of ['pointerup', 'pointercancel', 'contextmenu']) addEventListener(type, released, true)
+    for (const type of ['pointerup', 'pointercancel', 'contextmenu'] as const) addEventListener(type, released, true)
     // Another window took the release: no click comes. `blur` only of the window, as a press takes the focus from what had it.
     addEventListener('blur', letGo)
     addEventListener('pointermove', (e) => { if (!e.buttons && e.pointerType !== 'touch') letGo(e) }, { capture: true, passive: true })
