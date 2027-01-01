@@ -47,7 +47,7 @@ export async function scene({ ev, cdp, key, sleep }, order, decisionCase) {
           { id: 'claim', kind: 'claim', text: next.message },
           { id: 'late-check', kind: 'code', path: 'fixture/decision-step.ts', ref: 'head', line: 2, note: 'Missing line' }
         ] }
-      }
+      } else current.explain = next.explain = undefined // checked steps draw the page again 250 ms later, which ends what is held here
       const extra = ${decisionCase === 'long'}
         ? Array.from({ length: 50 }, (_, i) => ({ ...current, id: 'list-extra-' + i, title: 'Finding ' + (i + 1), explain: undefined, thread: undefined, decision: undefined }))
         : []
