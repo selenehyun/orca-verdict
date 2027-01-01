@@ -637,7 +637,7 @@ function Findings({ m, cur, turn }: { m: PanelModel; cur: string | undefined; tu
   )
 }
 
-/** Files without findings, last: one plain row each, folded by default; opening one marks it seen. */
+/** Files without findings, last: one plain row each, folded by default. */
 function CleanFiles({ r }: { r: Review }) {
   const viewed = host?.viewed?.()
   const cov = cleanFiles(r, viewed ?? host?.opened() ?? [])
