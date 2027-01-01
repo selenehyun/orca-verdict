@@ -94,9 +94,9 @@ esac
   pr.end()
 
   // Exercise the hover request and the tarball together in the compiled host.
-  const archive = gzipSync(Buffer.concat([
-    ...[['package/package.json', '{"name":"sample","version":"1.2.3"}'],
-      ['package/index.d.ts', 'export declare const total: number']].flatMap(([path, text]) => {
+  const pack = (name, declaration, dependencies = {}) => gzipSync(Buffer.concat([
+    ...[['package/package.json', JSON.stringify({ name, version: '1.2.3', dependencies })],
+      ['package/index.d.ts', declaration]].flatMap(([path, text]) => {
       const header = Buffer.alloc(512)
       header.write(path)
       header.write(Buffer.byteLength(text).toString(8).padStart(11, '0'), 124)
@@ -105,22 +105,37 @@ esac
     }),
     Buffer.alloc(1024)
   ]))
-  const integrity = 'sha512-' + createHash('sha512').update(archive).digest('base64')
-  let requests = 0
-  const registry = createServer((_, res) => { requests++; res.end(archive) })
+  const names = Array.from({ length: 9 }, (_, i) => 'field' + i)
+  const archives = Object.fromEntries([
+    ['sample', pack('sample', "import type { Detail } from 'detail'\nexport declare const detail: Detail\nexport declare const total: number", { detail: '1.2.3' })],
+    ['detail', pack('detail', 'export type Detail = 42')],
+    ['@upstream/sample', pack('@upstream/sample', 'export declare const total: number')],
+    ...names.map((name) => [name, pack(name, 'export declare const value: 17')])
+  ])
+  const requests = []
+  const registry = createServer((req, res) => {
+    const name = decodeURIComponent(req.url.slice(1))
+    requests.push(name)
+    if (name === 'detail') return void res.writeHead(503).end()
+    res.end(archives[name])
+  })
   await new Promise((done) => registry.listen(0, '127.0.0.1', done))
   const git = (...args) => execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args])
-  writeFileSync(join(repo, 'package.json'), '{"dependencies":{"sample":"^1","@upstream/sample":"^1"}}')
+  writeFileSync(join(repo, 'package.json'), JSON.stringify({ dependencies: Object.fromEntries(['sample', '@upstream/sample', ...names].map((name) => [name, '^1'])) }))
   writeFileSync(join(repo, 'package-lock.json'), JSON.stringify({ lockfileVersion: 3, packages: Object.fromEntries(
-    ['sample', '@upstream/sample'].map((name) => ['node_modules/' + name, { version: '1.2.3', integrity }])
+    Object.entries(archives).map(([name, archive]) => ['node_modules/' + name, { version: '1.2.3', integrity: 'sha512-' + createHash('sha512').update(archive).digest('base64') }])
   ) }))
-  writeFileSync(join(repo, 'src/npm.ts'), "import { total } from 'sample'\nimport { total as ours } from '@upstream/sample'\nexport const one = total\nexport const two = ours\nexport const plain = 17\n")
+  writeFileSync(join(repo, 'src/npm.ts'), "import { total } from 'sample'\nimport { total as ours } from '@upstream/sample'\nexport const one = total\nexport const two = ours\nexport const plain = 17\n" +
+    names.map((name) => `import { value as ${name} } from '${name}'`).join('\n') + `\nexport const object = { ${names.join(', ')} }\n`)
   git('add', 'package.json', 'package-lock.json', 'src/npm.ts')
   git('commit', '-qm', 'type fixture')
-  git('remote', 'add', 'origin', 'https://github.com/me/fork.git')
-  git('remote', 'add', 'upstream', 'git@work-alias:upstream/app.git')
+  git('remote', 'add', 'origin', 'https://reader@github.com/me/fork.git')
+  git('remote', 'add', 'upstream', 'https://forge.upstream.example/group/app.git')
   const fetchBefore = globalThis.fetch
-  globalThis.fetch = (_, options) => fetchBefore(`http://127.0.0.1:${registry.address().port}/sample`, options)
+  globalThis.fetch = (url, options) => {
+    const name = new URL(String(url)).pathname.split('/-/')[0].slice(1)
+    return fetchBefore(`http://127.0.0.1:${registry.address().port}/${encodeURIComponent(name)}`, options)
+  }
   let consent = { on: true, consent: 1 }
   const review = mount(undefined, async () => consent)
   const hover = (line, word) => review.find('type', 'src/npm.ts', line, 14, word)
@@ -129,18 +144,26 @@ esac
     assert.equal(await review.npm(), null)
     assert.equal((await hover(3, 'one')).npmOffer, true)
     consent = null
-    assert.equal(await review.npm(), null)
+    assert.deepEqual(await review.npm(), { reason: 'npmConsent' })
     consent = { on: true, consent: 1 }
     git('remote', 'add', 'local', '/tmp/npm-fixture')
     assert.equal((await hover(3, 'one')).npmOffer, true)
-    assert.equal(await review.npm(), null)
+    assert.deepEqual(await review.npm(), { reason: 'npmOwner' })
     git('remote', 'remove', 'local')
     assert.equal((await hover(4, 'two')).npmOffer, true)
-    assert.equal(await review.npm(), null)
-    assert.equal(requests, 0)
+    assert.deepEqual(await review.npm(), { reason: 'npmExcluded' })
+    assert.deepEqual(requests, [])
     assert.equal((await hover(3, 'one')).npmOffer, true)
-    assert.equal((await review.npm())?.signature, 'const one: number')
-    assert.equal(requests, 1)
+    const exact = await review.npm()
+    assert.equal(exact?.signature, 'const one: number')
+    assert.equal(exact?.cause, undefined)
+    assert.deepEqual(requests, ['sample', 'detail'])
+    assert.equal((await hover(15, 'object')).npmOffer, true)
+    const partial = await review.npm()
+    assert.equal(partial?.cause, 'npmLimit')
+    assert.match(partial?.signature, /field7: 17/)
+    assert.match(partial?.signature, /field8: any/)
+    assert.deepEqual(requests.slice(2), names.slice(0, 8))
   } finally {
     review.end()
     globalThis.fetch = fetchBefore

@@ -171,7 +171,9 @@ test('the project resolves locked declaration dependencies and never overlays wo
   before.dispose()
   assert.equal(old.signature, 'const amount: any')
   assert.deepEqual(old.npmMissing, ['sample'])
-  const declarations = await npmDeclarations(source, 'owner', spot.path, [...old.npmMissing, '@space/internal'], cache, new AbortController().signal, () => {})
+  const reasons = []
+  const declarations = await npmDeclarations(source, 'owner', spot.path, [...old.npmMissing, '@space/internal'], cache, new AbortController().signal, () => {}, undefined, (reason) => reasons.push(reason))
+  assert.deepEqual(reasons, ['npmExcluded'])
   assert.deepEqual(calls, ['sample', 'inner'])
   const after = new Finder(source, { types: true })
   after.declarations = new Map(Object.entries(declarations))
@@ -207,14 +209,15 @@ test('declaration downloads stop at two levels and eight packages', async () => 
   }) }
   const source = { tree: async () => Object.keys(files), read: async (paths) => paths.map((name) => files[name]) }
   const check = async (dependencies, expected) => {
-    const calls = []
+    const calls = [], reasons = []
     await npmDeclarations(source, 'team', 'app.ts', ['sample'], { get: async ({ name }) => {
       calls.push(name)
       const next = dependencies[name] ?? []
       const deps = Object.fromEntries(next.map((name) => [name, '1.2.3']))
       return { 'package.json': JSON.stringify({ dependencies: deps }), 'index.d.ts': next.map((name) => `import '${name}'`).join('\n') || 'export {}' }
-    } }, new AbortController().signal, () => {})
+    } }, new AbortController().signal, () => {}, undefined, (reason) => reasons.push(reason))
     assert.deepEqual(calls, expected)
+    assert.ok(reasons.includes('npmLimit'))
   }
   await check({ sample: names.slice(1) }, names.slice(0, 8))
   await check({ sample: ['child0'], child0: ['child1'], child1: ['child2'] }, ['sample', 'child0', 'child1'])
@@ -227,18 +230,118 @@ test('a current consent is required to enable npm requests', async () => {
   assert.equal(npmTypesEnabled({ on: true, consent: 1 }), true)
 })
 
-test('a timed-out response is retried after the backoff', async (t) => {
-  t.mock.timers.enable({ apis: ['Date'], now: 1000 })
+test('the next request retries a temporary registry failure', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'verdict-npm-retry-'))
   let requests = 0
-  const cache = npmTypesCache(join(directory, 'cache'), async () => ++requests === 1
-    ? new Response(new ReadableStream({ start: (controller) => controller.error(new DOMException('Timed out', 'TimeoutError')) }))
-    : new Response(packed))
+  const cache = npmTypesCache(join(directory, 'cache'), async () => ++requests === 1 ? new Response(null, { status: 503 }) : new Response(packed))
   try {
     const signal = new AbortController().signal
-    assert.equal(await cache.get(pkg, signal), undefined)
-    assert.equal(await cache.get(pkg, signal), undefined)
-    t.mock.timers.setTime(31_001)
+    const reasons = []
+    assert.equal(await cache.get(pkg, signal, undefined, (reason) => reasons.push(reason)), undefined)
+    assert.deepEqual(reasons, ['npmNetwork'])
     assert.equal((await cache.get(pkg, signal))?.['index.d.ts'], 'export declare const n: number')
   } finally { await rm(directory, { recursive: true, force: true }) }
+})
+
+test('remote paths exclude all possible organizations', async () => {
+  const { npmRemoteOwners } = await import('./npm-type-project.ts')
+  assert.deepEqual(npmRemoteOwners('https://reader@github.com/Group/project.git'), ['Group'])
+  assert.deepEqual(npmRemoteOwners('git@work-alias:outer/inner/project.git'), ['outer', 'inner', 'work-alias'])
+  assert.deepEqual(npmRemoteOwners('https://forge.team.example/group/project'), ['group', 'forge', 'team', 'example'])
+  assert.equal(npmRemoteOwners('https://127.0.0.1/group/project'), undefined)
+  assert.equal(npmRemoteOwners('ssh://work/group/project'), undefined)
+  assert.equal(npmRemoteOwners('https://git.example.amazonaws.com/v1/repos/project'), undefined)
+  assert.equal(npmRemoteOwners('https://git.example.amazonaws.com.cn/v1/repos/project'), undefined)
+  assert.equal(npmRemoteOwners('/work/group/project'), undefined)
+  assert.equal(npmRemoteOwners('https://host/outer/../project'), undefined)
+})
+
+test('an exact workspace requirement cannot use a different root version', () => {
+  const found = npmTypeLock('package-lock.json', fixtures[0][1], 'team', [])
+  assert.equal(found('sample', '2.0.0', 'packages/child'), undefined)
+  assert.equal(found('sample', '1.2.3', 'packages/child')?.version, '1.2.3')
+})
+
+
+for (const [kind, expected, project] of [
+  ['a missing lockfile', 'npmVersion', {}],
+  ['an unreadable lockfile', 'npmVersion', { 'package-lock.json': '{broken' }],
+  ['an absent locked version', 'npmVersion', { 'package-lock.json': '{"lockfileVersion":3,"packages":{}}' }],
+  ['an undeclared PnP import', 'npmProject', { 'package.json': '{}', 'yarn.lock': '__metadata:\n  version: 8\n', '.pnp.cjs': 'fixture' }],
+  ...[['workspace:*', 'npmExcluded'], ['github:group/project', 'npmExcluded'], ['npm:real@1', 'npmProject'], ['patch:sample@1', 'npmProject']].map(([range, reason]) =>
+    [range, reason, { 'package.json': JSON.stringify({ dependencies: { sample: range } }), 'package-lock.json': '{"lockfileVersion":3,"packages":{}}' }]),
+
+]) test(`reports unclear packages for ${kind}`, async () => {
+  const { npmDeclarations } = await import('./npm-type-project.ts')
+  const files = { 'package.json': '{"dependencies":{"sample":"1.2.3"}}', ...project }
+  const source = { tree: async () => Object.keys(files), read: async (paths) => paths.map((name) => files[name]) }
+  const reasons = []
+  const result = await npmDeclarations(source, 'team', 'app.ts', ['sample'], { get: async () => assert.fail('no version to request') },
+    new AbortController().signal, () => {}, undefined, (reason) => reasons.push(reason))
+  assert.equal(result, undefined)
+  assert.ok(reasons.includes(expected))
+  if (expected === 'npmProject') assert.deepEqual(reasons, ['npmProject'])
+})
+
+test('reports when npm has no package at the locked version', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'verdict-no-npm-types-'))
+  const cache = npmTypesCache(join(directory, 'cache'), async () => new Response(null, { status: 404 }))
+  try {
+    const reasons = []
+    assert.equal(await cache.get(pkg, new AbortController().signal, undefined, (reason) => reasons.push(reason)), undefined)
+    assert.deepEqual(reasons, ['npmNoTypes'])
+  } finally { await rm(directory, { recursive: true, force: true }) }
+})
+
+test('a type that needs two missing packages stays uncertain without an individual download candidate', async () => {
+  const { Finder } = await import('./symbols-thread.mjs')
+  const files = {
+    'package.json': '{"dependencies":{"first":"1.0.0","second":"1.0.0"}}',
+    'tsconfig.json': '{"compilerOptions":{"strict":true}}',
+    'app.ts': "import { left } from 'first'\nimport { right } from 'second'\ndeclare function combine<A, B>(a: A, b: B): 0 extends (1 & A) | (1 & B) ? any : [A, B]\nexport const joint = combine(left, right)"
+  }
+  const source = { tree: async () => Object.keys(files), read: async (paths) => paths.map((name) => files[name]), grep: async () => [] }
+  const spot = { path: 'app.ts', line: 4, col: 14, word: 'joint' }
+  const read = async (names) => {
+    const finder = new Finder(source, { types: true })
+    if (names.length) finder.declarations = new Map(names.flatMap((name) => [
+      [`/r/node_modules/${name}/package.json`, '{"types":"index.d.ts"}'],
+      [`/r/node_modules/${name}/index.d.ts`, name === 'first' ? 'export declare const left: 2' : 'export declare const right: 3']
+    ]))
+    try { return await finder.type(spot, true) }
+    finally { finder.dispose() }
+  }
+  const missing = await read([])
+  assert.deepEqual([missing.signature, missing.cause, missing.npmMissing], ['const joint: any', 'packages', undefined])
+  assert.equal((await read(['first'])).signature, 'const joint: any')
+  assert.equal((await read(['second'])).signature, 'const joint: any')
+  assert.equal((await read(['first', 'second'])).signature, 'const joint: [2, 3]')
+})
+
+
+test('large downloads are refused once per cache', async () => {
+  let requests = 0
+  const root = await mkdtemp(join(tmpdir(), 'verdict-large-'))
+  const cache = npmTypesCache(join(root, 'cache'), async () => { requests++; return new Response(new Uint8Array(4 * 1024 ** 2 + 1)) })
+  try {
+    const reasons = []
+    for (let n = 0; n < 2; n++) await cache.get(pkg, new AbortController().signal, undefined, (reason) => reasons.push(reason))
+    assert.equal(requests, 1)
+    assert.deepEqual(reasons, ['npmLimit', 'npmLimit'])
+  } finally { await rm(root, { recursive: true, force: true }) }
+})
+
+test('registry refusals and login pages can recover even without a cache folder', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'verdict-registry-'))
+  const path = join(root, 'cache')
+  await writeFile(path, '')
+  try {
+    const responses = [new Response(null, { status: 403 }), new Response(null, { status: 408 }), new Response('<html>Sign in</html>'), new Response(packed)]
+    const cache = npmTypesCache(path, async () => responses.shift())
+    const reasons = []
+    const get = () => cache.get(pkg, new AbortController().signal, undefined, (reason) => reasons.push(reason))
+    for (let n = 0; n < 3; n++) assert.equal(await get(), undefined)
+    assert.deepEqual(reasons, ['npmNetwork', 'npmNetwork', 'npmNetwork'])
+    assert.equal((await get())?.['index.d.ts'], 'export declare const n: number')
+  } finally { await rm(root, { recursive: true, force: true }) }
 })

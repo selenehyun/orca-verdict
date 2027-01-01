@@ -432,4 +432,47 @@ test('a review uses committed TS and JS over the shared socket and recovers with
   assert.equal(references, 0)
   assert.ok(fallback.includes('symbols engine: existing type (type)'))
   assert.deepEqual(fallback.filter((line) => line.startsWith('symbols shared fallback:')), ['PACKAGES_DIFFER', 'NOT_READY', 'MEMORY_LIMIT', 'STOPPED', 'PROJECT_SCOPE', 'PROJECT_SCOPE'].map((value) => 'symbols shared fallback: ' + value))
+  await t.test('npm types check the shared hover after the first answer', async (t) => {
+    const files = {
+      'package.json': '{"dependencies":{"sample":"1.2.3"}}',
+      'tsconfig.json': '{"include":["main.ts"]}',
+      'main.ts': "import { n } from 'sample'\nexport const value = -n\nexport const plain = { a: 1, b: 'x' }"
+    }
+    let consent = 1, changed
+    const checking = symbolWorker(files, files, undefined, false, undefined, {
+      get: async () => ({ on: true, consent }),
+      onDidChange: (fn) => { changed = fn; return { dispose() {} } }
+    })
+    t.after(() => checking.dispose())
+    await enable(checking)
+    hover = 'const value: number'
+    try {
+      const { answer } = await checking.find({ id: 'npm-shared', want: 'type', where: { ref: checking.before, owners: ['team'] },
+        spot: { path: 'main.ts', line: 2, col: 14, word: 'value' } })
+      assert.equal(answer.signature, 'const value: number')
+      assert.equal(answer.cause, undefined)
+      assert.equal(answer.npmOffer, true)
+      assert.deepEqual(await checking.npmTypes('npm-shared'), { reason: 'npmVersion' })
+      consent = 0
+      changed({ key: 'npmTypes' })
+      await setImmediate()
+      const old = await checking.find({ id: 'npm-consent', want: 'type', where: { ref: checking.before, owners: ['team'] },
+        spot: { path: 'main.ts', line: 2, col: 14, word: 'value' } })
+      assert.equal(old.answer.signature, 'const value: number')
+      assert.deepEqual(await checking.npmTypes('npm-consent'), { reason: 'npmConsent' })
+      hover = 'const plain: { a: number; b: string }'
+      const plain = { id: 'npm-certain', want: 'type', where: { ref: checking.before, owners: ['team'] }, spot: { path: 'main.ts', line: 3, col: 14, word: 'plain' } }
+      assert.equal((await checking.find(plain)).answer.npmOffer, true)
+      assert.deepEqual(await checking.npmTypes('npm-certain'), { confirmed: true })
+      consent = 1
+      changed({ key: 'npmTypes' })
+      await setImmediate()
+      hover = 'const plain: any'
+      const own = (await checking.find({ ...plain, id: 'npm-escalated' })).answer
+      assert.equal(own.signature.replace(/\s+/g, ' '), 'const plain: { a: number; b: string; }')
+      assert.equal(own.npmOffer, undefined)
+
+    } finally { hover = undefined }
+  })
+
 })

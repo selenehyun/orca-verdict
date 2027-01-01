@@ -484,6 +484,19 @@
 12 THEME=dark W=1200 node scripts/shots/real.mjs off symbols split symbols package-beta
 8 LOC=ko THEME=dark W=1200 node scripts/shots/real.mjs off symbols split symbols npm-types
 10 LOC=ko THEME=light W=320 node scripts/shots/real.mjs off symbols split symbols npm-types
+12 LOC=ko THEME=dark W=320 node scripts/shots/real.mjs off symbols split symbols npm-reasons
+12 LOC=ko THEME=dark W=1200 node scripts/shots/real.mjs off symbols split symbols npm-reasons
+12 LOC=ko THEME=light W=320 node scripts/shots/real.mjs off symbols split symbols npm-reasons
+12 LOC=ko THEME=light W=1200 node scripts/shots/real.mjs off symbols split symbols npm-reasons
+12 LOC=en THEME=dark W=320 node scripts/shots/real.mjs off symbols split symbols npm-reasons
+12 LOC=en THEME=dark W=1200 node scripts/shots/real.mjs off symbols split symbols npm-reasons
+12 LOC=en THEME=light W=320 node scripts/shots/real.mjs off symbols split symbols npm-reasons
+12 LOC=en THEME=light W=1200 node scripts/shots/real.mjs off symbols split symbols npm-reasons
+12 LOC=es THEME=dark W=320 node scripts/shots/real.mjs off symbols split symbols npm-reasons
+12 LOC=fr THEME=dark W=320 node scripts/shots/real.mjs off symbols split symbols npm-reasons
+12 LOC=ja THEME=dark W=320 node scripts/shots/real.mjs off symbols split symbols npm-reasons
+12 LOC=pt THEME=dark W=320 node scripts/shots/real.mjs off symbols split symbols npm-reasons
+12 LOC=zh THEME=dark W=320 node scripts/shots/real.mjs off symbols split symbols npm-reasons
 74 THEME=dark node scripts/shots/real.mjs off reach unified reach
 73 THEME=light W=1800 node scripts/shots/real.mjs off reach split reach
 72 THEME=dark W=1800 node scripts/shots/real.mjs off reach split reach

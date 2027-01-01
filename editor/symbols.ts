@@ -315,7 +315,8 @@ export function clearNpmTypeAnswers() {
 }
 orca.storage.onDidChange(({ key }) => {
   if (key === NPM_TYPES_KEY) void orca.storage.get(key).then((value) => {
-    if (!npmTypesEnabled(value)) clearNpmTypeAnswers()
+    if (npmTypesEnabled(value)) types = new WeakMap()
+    else clearNpmTypeAnswers()
   }, clearNpmTypeAnswers)
 })
 const typeKey = (ref: string, spot: Spot) => JSON.stringify([ref, spot.path, spot.line, spot.col])
@@ -370,8 +371,9 @@ function contentsOf(type: NameType) {
   return contents
 }
 /** Replace the Markdown part of the open hover so its Monaco anchor and lifecycle stay in place. */
-function improveType(widget: HoverWidget, initial: HoverContents, id: string, stop: AbortController, keyed: boolean, current: () => boolean, reasonAt: number, nameRect: () => DOMRect | undefined, remember: (answer: NameType) => void) {
+function improveType(widget: HoverWidget, initial: HoverContents, id: string, stop: AbortController, keyed: boolean, current: () => boolean, reasonAt: number, hasReason: boolean, unknown: boolean, nameRect: () => DOMRect | undefined, remember: (answer?: NameType) => void) {
   let contents = initial
+  const withReason = (line: HoverContents[number]) => [...initial.slice(0, reasonAt), line, ...initial.slice(reasonAt + (hasReason ? 1 : 0))]
   const node = widget.getDomNode()
   const partOf = () => widget._currentResult?.hoverParts.find((part) => part.contents === contents)
   let afterRelease: (() => void) | undefined
@@ -395,7 +397,7 @@ function improveType(widget: HoverWidget, initial: HoverContents, id: string, st
     const top = node.getBoundingClientRect().top
     const name = nameRect()
     const bottom = name && top < name.top ? Math.min(name.top, innerHeight) : innerHeight
-    node.style.setProperty('--verdict-npm-hover-height', `${Math.max(0, bottom - top - 2)}px`)
+    if (hasReason) node.style.setProperty('--verdict-npm-hover-height', `${Math.max(0, bottom - top - 2)}px`)
     node.style.removeProperty('translate')
     contents = next
     const parts = result.hoverParts.map((old) => old === part
@@ -404,7 +406,7 @@ function improveType(widget: HoverWidget, initial: HoverContents, id: string, st
     const Result = (result.original ?? result).constructor as new (parts: HoverPart[], complete: boolean, options: unknown) => HoverResult
     widget._setCurrentResult?.(new Result(parts, result.isComplete, result.options))
     const offset = top - node.getBoundingClientRect().top
-    if (Math.abs(offset) >= 1) node.style.translate = `0 ${offset}px`
+    if (hasReason && Math.abs(offset) >= 1) node.style.translate = `0 ${offset}px`
     applied?.()
   }
   const until = performance.now() + 750
@@ -425,7 +427,7 @@ function improveType(widget: HoverWidget, initial: HoverContents, id: string, st
       if (event.id !== id || !/^(?:@[a-z0-9._-]+\/)?[a-z0-9._-]+$/.test(event.name)) return
       const draw = () => {
         const label = t('symbols.npm.loading', { name: event.name })
-        update(initial.map((line, index) => index === reasonAt ? { value: '$(loading) ' + label, supportThemeIcons: true } : line))
+        update(withReason({ value: '$(loading) ' + label, supportThemeIcons: true }))
         if (keyed) say(label)
         started = true
       }
@@ -433,15 +435,23 @@ function improveType(widget: HoverWidget, initial: HoverContents, id: string, st
       if (started) draw()
       else timer = window.setTimeout(draw, TYPE_WAIT_MS)
     })
+    const explain = (cause: NonNullable<Unknown['cause']>) => {
+      if (stop.signal.aborted || !current() || !partOf()) return
+      const text = unknown ? whyType({ state: 'unknown', cause }) : mayDiffer(cause)
+      update(withReason({ value: text }), () => { if (keyed) say(text) })
+    }
     void tab('symbols.npmTypes', { id }, { signal: stop.signal, timeoutMs: 55_000 }).then((answer) => {
-      if (answer?.state === 'type') {
+      if (answer && 'reason' in answer) explain(answer.reason)
+      else if (answer && 'confirmed' in answer) {
+        if (!stop.signal.aborted && current() && partOf()) remember()
+      } else if (answer?.state === 'type') {
         if (stop.signal.aborted || !current() || !partOf()) return
         update(contentsOf(answer), () => {
           remember(answer)
           if (keyed) say(answer.signature)
         })
       } else if (started) update(initial)
-    }, () => { if (started) update(initial) }).finally(() => {
+    }, (error: { code?: string } | undefined) => explain(error?.code === 'timeout' ? 'npmLimit' : 'npmProject')).finally(() => {
       clearTimeout(timer)
       listener.dispose()
       observer.disconnect()
@@ -461,6 +471,7 @@ orca.settings.onDidChange(({ key }) => {
   if (key === 'symbolServerBeta') readSharedEnabled()
   if (key === 'symbolServerBeta' || key === 'symbolPackageBeta') {
     types = new WeakMap()
+    npmAnswers = new WeakMap()
     hideTypeHover()
     if (key === 'symbolServerBeta') shown?.close()
   }
@@ -626,12 +637,12 @@ async function hoverFor(model: monaco.editor.ITextModel, at: { lineNumber: numbe
   widget?.getDomNode().style.removeProperty('translate')
   widget?.getDomNode().style.removeProperty('--verdict-npm-hover-height')
   const where = source && type.npmOffer && widget && whereFor(source, spot)
-  if (where && source && widget && type.state === 'type') improveType(widget, contents, id, stop, keyed,
+  if (where && source && widget) improveType(widget, contents, id, stop, keyed,
     () => source === review && editor.getModel() === model && !document.querySelector(SPEAKS),
-    type.docs ? 2 : 1, nameRect, (answer) => {
+    type.state === 'unknown' ? 0 : type.docs && type.cause ? 2 : 1, !!type.cause, type.state === 'unknown', nameRect, (answer = type) => {
       if (answer.state !== 'type' || answer.unsure) return
       const answers = npmAnswers.get(source.files) ?? new Map<string, NameType>()
-      answers.set(typeKey(where.ref, spot), answer)
+      answers.set(typeKey(where.ref, spot), { ...answer, npmOffer: undefined })
       npmAnswers.set(source.files, answers)
     })
   return { range, contents }

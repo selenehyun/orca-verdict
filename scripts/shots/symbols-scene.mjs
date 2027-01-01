@@ -32,7 +32,7 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
     await cdp('Page.navigate', { url: `${await ev('location.href')}&named=1` })
     await wait("location.search.includes('named=1') && !!window.__handlers")
   }
-  if (process.argv[6] === 'npm-types') {
+  if (['npm-types', 'npm-reasons'].includes(process.argv[6])) {
     await wait('!!window.__replace && !!document.querySelector(".view-line")')
     const sample = JSON.stringify({ ...review, title: '지역별 세율 적용', files: review.files.map((file) => ({
       ...file, hunks: file.hunks.map((hunk) => ({
@@ -62,6 +62,14 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
     await clickSel(row)
     await wait("document.activeElement?.dataset.key === 'npmTypes.cancel'")
     await capture('npm-consent')
+    if (process.argv[6] === 'npm-types') {
+      await ev(`window.__saveNpm = orca.storage.set; orca.storage.set = (key, value) => key === 'npmTypes' ? Promise.reject(new Error('fixture save failed')) : __saveNpm(key, value); true`)
+      await clickSel('[role="alertdialog"] .btn.primary')
+      await wait(`document.querySelector('.cur-set [role="alert"]')?.textContent.includes('설정을 저장하지 못해')`)
+      assert.equal(await ev(`document.querySelector('${row}').getAttribute('aria-checked')`), 'false')
+      assert.equal(await ev("orca.storage.get('npmTypes').then((value) => value?.on === true)"), false)
+      await ev('orca.storage.set = __saveNpm; true')
+    }
     await clickSel('[role="alertdialog"] .btn.primary')
     await wait(`document.querySelector('${row}')?.getAttribute('aria-checked') === 'true'`)
     await key('Escape', 'Escape')
@@ -95,6 +103,45 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
     const at = async () => mouse('mouseMoved', ...await namePoint(), 0, 0)
     const away = () => mouse('mouseMoved', 5, 5, 0, 0)
     const hover = `[...document.querySelectorAll('.monaco-hover:not(.hidden)')].find((e) => e.checkVisibility() && e.innerText.replaceAll('\u00a0',' ').includes('const email'))`
+    if (process.argv[6] === 'npm-reasons') {
+      const locale = process.env.LOC ?? 'ko'
+      const catalog = (await import(`../../src/i18n/${locale}.ts`))[locale]
+      const reasons = ['npmOwner', 'npmExcluded', 'npmNetwork', 'npmNoTypes', 'npmLimit', 'npmProject', 'npmVersion', 'npmConsent']
+      for (const cause of reasons) {
+        await ev(`__handlers['symbols.find'] = async () => ({ state: 'type', signature: 'const email: any', docs: '이메일 입력 형식이에요.',
+          ...('${cause}' === 'npmOwner' ? {} : { unsure: true, cause: 'packages' }), npmOffer: true }); true`)
+        await ev(`__handlers['symbols.npmTypes'] = async () => ({ reason: '${cause}' }); true`)
+        await at()
+        const text = catalog[`symbols.why.${cause}`]
+        const note = catalog['symbols.typeMay'].replace('{why}', text)
+        await wait(`${hover}?.innerText.includes(${JSON.stringify(text)})`)
+        await capture(cause)
+        const geometry = await ev(`(() => {
+          const box = ${hover}, bounds = box.getBoundingClientRect();
+          const notes = [...box.querySelectorAll('p')].filter((p) => p.textContent === ${JSON.stringify(note)});
+          const range = document.createRange();
+          if (notes[0]) range.selectNodeContents(notes[0]);
+          const lines = [...range.getClientRects()].map(({left, right, top, bottom}) => ({left, right, top, bottom}));
+          return {count: notes.length, lines, bounds: bounds.toJSON(), width: innerWidth,
+            loading: !!box.querySelector('.codicon-loading')};
+        })()`)
+        const {count, lines, bounds, width, loading} = geometry
+        assert.ok(count === 1 && lines.length > 0 && !loading && lines.every((line) => line.left >= -1 && line.right <= width + 1 && line.top >= bounds.top - 1), `${locale} ${cause}: ${JSON.stringify(geometry)}`)
+        if (lines.at(-1).bottom > bounds.bottom + 1) {
+          const x = (bounds.left + bounds.right) / 2, y = (bounds.top + bounds.bottom) / 2
+          await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY: 200 })
+          await wait(`(() => {
+            const box = ${hover};
+            const p = box && [...box.querySelectorAll('p')].find((part) => part.textContent === ${JSON.stringify(note)});
+            return p && p.getBoundingClientRect().bottom <= box.getBoundingClientRect().bottom + 1;
+          })()`)
+        }
+        await away()
+        await wait(`!(${hover})`)
+      }
+      console.log('PASS npm type reasons')
+      return
+    }
     const loading = async () => {
       await at()
       await wait(`${hover}?.querySelector('.codicon-loading') && (window.__npmBox = ${hover}, window.__npmTop = ${hover}.getBoundingClientRect().top, true)`)
@@ -176,6 +223,32 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
       await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: sx, y: sy, deltaX: 0, deltaY: 70 })
       await wait(`${hover}.querySelector('.monaco-hover-content').scrollTop > 0`)
     }
+    await away()
+    await settings()
+    if (await ev(`document.querySelector('${row}').getAttribute('aria-checked') === 'true'`)) {
+      await clickSel(row)
+      await wait(`document.querySelector('${row}').getAttribute('aria-checked') === 'false'`)
+    }
+    await clickSel(row)
+    await wait(`document.querySelector('${row}').getAttribute('aria-checked') === 'true'`)
+    await key('Escape', 'Escape')
+    await ev(`
+      window.__sharedFind = 0; window.__sharedCheck = 0;
+      __handlers['symbols.find'] = async () => { __sharedFind++; return { state: 'type', signature: 'const email: string', docs: '', npmOffer: true }; };
+      __handlers['symbols.npmTypes'] = async () => { __sharedCheck++; return { confirmed: true }; }; true`)
+    await at()
+    await wait(`${hover}?.innerText.includes('const email: string') && __sharedCheck === 1`)
+    await away()
+    await wait(`!(${hover})`)
+    await at()
+    await wait(`${hover}?.innerText.includes('const email: string')`)
+    assert.deepEqual(await ev('[__sharedFind, __sharedCheck]'), [1, 1])
+    await ev("orca.settings.set('symbolServerBeta', false)")
+    await wait(`!(${hover})`)
+    await away()
+    await at()
+    await wait(`${hover}?.innerText.includes('const email: string')`)
+    assert.equal(await ev('__sharedFind'), 2)
     return console.log('PASS npm types beta')
   }
   if (['server-beta', 'server-copy'].includes(process.argv[6])) {

@@ -1,4 +1,4 @@
-import { npmDeclarations } from './npm-type-project'
+import { npmDeclarations, npmRemoteOwners } from './npm-type-project'
 import { npmTypesCache } from './npm-types'
 import { NPM_TYPES_KEY, npmTypesEnabled } from './npm-types-setting'
 // Go to definition, usages and the type in a hover: starts the TypeScript service (src/symbols-thread.mjs, in a process of its own) on the first search,
@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { showsThese } from './form-spans'
 import { fileStatus, isRepoSlug, isTreePath, parseReview, type Hunk, type Review } from './format'
-import { partsOf, remoteAt } from './gh-model'
+import { partsOf } from './gh-model'
 import { PACKAGE_JSON } from './changed-packages.mjs'
 import { execProgram, findPrograms, gitTop, isSafeRef, pathOr, run, usable } from './git'
 import { fileAt, githubAccount, githubCom, ghExec, GhError, GitHub, mergeBaseOf, viewerNow, type PrRef } from './github'
@@ -19,7 +19,7 @@ import { coded } from './i18n'
 import { objectStores, storeEnv, type FetchResult, type ObjectStore } from './symbol-objects'
 import { sharedServerRelease } from './shared-server-release'
 import { sharedTypeScript } from './shared-tsserver'
-import type { SymbolAnswer, SymbolChange, SymbolRows, SymbolSpot, SymbolWhere } from './protocol'
+import type { NpmTypeCause, SymbolAnswer, SymbolChange, SymbolRows, SymbolSpot, SymbolWhere } from './protocol'
 
 /** Typical 300 to 800 MB, and up to 2 GB in the one with the larger heap: given back once nobody has searched for this long. */
 const IDLE_MS = 5 * 60_000
@@ -71,7 +71,7 @@ const git = (cwd: string, args: string[], signal?: AbortSignal, stdin?: string, 
   new Promise<Bytes>((resolve, reject) =>
     execProgram('git', ['-C', cwd, ...args], { maxBuffer: 128 * 1024 * 1024, encoding: 'buffer', signal, ...(store ? { env: storeEnv(store.alternate, store.avoid), avoid: store.avoid ? [store.avoid] : [] } : noLazy ? { env: { ...process.env, GIT_NO_LAZY_FETCH: '1' } } : {}) }, (error, out, stderr) => {
       if ((store || noLazy) && args[0] === 'grep' && stderr.length) reject(new Error(`git grep failed: ${stderr.toString()}`))
-      else if (error && !ok.includes((error as { code?: unknown }).code as number)) reject(new Error(`git ${args[0]} failed: ${error.message}`))
+      else if (error && !ok.includes((error as { code?: unknown }).code as number)) reject(new Error(args[0] === 'config' ? 'git config failed' : `git ${args[0]} failed: ${error.message}`))
       else resolve(out as unknown as Bytes)
     }, stdin)
   )
@@ -575,51 +575,88 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
   // Not in the searches' process: F12 never waits for a hover, and what it loaded stays.
   const hovers = engine(orca, sources, life, larger, true)
   const npmCache = npmTypesCache()
-  const npmOffers = new Map<string, { source: Source; spot: SymbolSpot; owners: string[]; commit: string; budget: string; left?: number; at: number }>()
+  const npmOffers = new Map<string, { source: Source; spot: SymbolSpot; owners: string[]; commit: string; budget: string; left?: number; shared?: true; at: number }>()
   let npmStop = new AbortController()
+  let checkSharedTypes = false
   const npmOff = () => {
     npmStop.abort()
     npmStop = new AbortController()
     npmOffers.clear()
     void npmCache.off()
   }
+  const readNpmSetting = async () => {
+    const value = await orca.storage.get(NPM_TYPES_KEY).catch(() => null)
+    checkSharedTypes = (value as { on?: boolean } | null)?.on === true
+    if (!npmTypesEnabled(value)) npmOff()
+  }
   const npmSetting = orca.storage.onDidChange(({ key }) => {
-    if (key === NPM_TYPES_KEY) void orca.storage.get(NPM_TYPES_KEY).then((value) => { if (!npmTypesEnabled(value)) npmOff() }, () => npmOff())
+    if (key === NPM_TYPES_KEY) void readNpmSetting()
   })
-  void orca.storage.get(NPM_TYPES_KEY).then((value) => { if (!npmTypesEnabled(value)) void npmCache.off() }, () => {})
+  void readNpmSetting()
   life.addEventListener('abort', () => { npmSetting.dispose(); npmStop.abort() }, { once: true })
   orca.panels.handle('symbols.npmTypes', async ({ id }, { panel, signal }) => {
     const key = JSON.stringify([panel.id, id])
     const offer = npmOffers.get(key)
     npmOffers.delete(key)
-    if (!offer || Date.now() - offer.at > 10_000) return null
+    if (signal.aborted) return null
+    if (!offer) return null
+    if (Date.now() - offer.at > 10_000) return { reason: 'npmProject' as const }
     const stop = AbortSignal.any([signal, npmStop.signal, life])
-    if (!npmTypesEnabled(await orca.storage.get(NPM_TYPES_KEY).catch(() => null)) || stop.aborted) return null
+    const setting = await orca.storage.get(NPM_TYPES_KEY).catch(() => null)
+    const consent = npmTypesEnabled(setting)
+    if (stop.aborted) return null
+    if (offer.shared && (setting as { on?: boolean } | null)?.on !== true) return null
+    if (!offer.shared && !consent) return { reason: 'npmConsent' as const }
     const { source, spot, owners, commit, budget } = offer
     const allowance = source.scope ? hoverRoom(budget, offer.left) : undefined
+    const failure: { reason: NpmTypeCause } = { reason: 'npmOwner' }
+    const setReason = (reason: NpmTypeCause) => { failure.reason = reason }
     try {
-      let remotes = ''
+      if (offer.shared) {
+        setReason('npmProject')
+        await hovers.ready(source)
+        if (stop.aborted) return null
+        const own = await hovers.find(commit, source, { want: 'type', spot }, stop, allowance?.room)
+        if (stop.aborted) return null
+        if (own.state === 'type' && !own.unsure) return { confirmed: true as const }
+        if (own.state !== 'unknown' && own.state !== 'type') return null
+        if (!consent) return { reason: 'npmConsent' as const }
+        if (own.cause === 'version' || own.cause && !['remote', 'packages'].includes(own.cause)) return own
+        setReason('npmOwner')
+      }
+      const excluded = [...owners]
       if (source.gitRoot) {
         const key = '^remote[.].*[.](url|pushurl)$'
-        const publicUrl = '^(https?://|ssh://([A-Za-z0-9_-]+@)?|[A-Za-z0-9_-]+@)([^/@]+)[/:][-A-Za-z0-9_.]+/[-A-Za-z0-9_.]+/?$'
-        const fromGit = async (args: string[]) => String(await git(source.gitRoot!, ['config', ...args], stop, undefined, [0, 1]))
+        const publicUrl = '^(https?://|ssh://)?([A-Za-z0-9_.-]+@)?[A-Za-z0-9_.:-]+[/:][A-Za-z0-9_./-]+$'
+        const fromGit = async (args: string[]) => String(await git(source.gitRoot!, ['config', ...args], stop, undefined, [0, 1])).split('\n').filter(Boolean)
         const all = await fromGit(['--name-only', '--get-regexp', key])
-        remotes = await fromGit(['--get-regexp', key, publicUrl])
-        // A value Git did not return may name another GitHub owner.
-        if (all.split('\n').filter(Boolean).length !== remotes.split('\n').filter(Boolean).length) return null
+        const remotes = await fromGit(['--get-regexp', key, publicUrl])
+        if (all.length !== remotes.length) return failure
+        for (const remote of remotes) {
+          const found = npmRemoteOwners(remote.split(/\s+/)[1] ?? '')
+          if (!found) return failure
+          excluded.push(...found)
+        }
       }
-      const remoteOwners = remotes.split('\n').filter(Boolean).map((line) => remoteAt(line.split(/\s+/)[1] ?? '')?.repo.split('/')[0])
-      if (remoteOwners.some((owner) => !owner)) return null
-      const excluded = owners.concat(remoteOwners.filter((owner): owner is string => !!owner))
-      if (!excluded.length) return null
+      if (!excluded.length) return failure
+      setReason('npmProject')
       const candidates = await hovers.find(commit, source, { want: 'type', spot, npmCandidates: true }, stop, allowance?.room)
-      if (!candidates.npmMissing?.length || stop.aborted) return null
-      const declarations = await npmDeclarations(source, excluded, spot.path, candidates.npmMissing, npmCache, stop,
-        (name) => orca.panels.post('symbols.npmLoading', { id, name }, { panel: panel.id }), allowance?.room)
-      if (!declarations || stop.aborted) return null
+      if (stop.aborted) return null
+      if ('limit' in candidates && candidates.limit) setReason('npmLimit')
+      if (!candidates.npmMissing?.length) return failure
+      if (candidates.npmMissing.length > 8) setReason('npmLimit')
+      const declarations = await npmDeclarations(source, excluded, spot.path, candidates.npmMissing.slice(0, 8), npmCache, stop,
+        (name) => orca.panels.post('symbols.npmLoading', { id, name }, { panel: panel.id }), allowance?.room,
+        (cause) => { if (failure.reason === 'npmProject' || cause === 'npmLimit' || cause === 'npmNetwork' && failure.reason !== 'npmLimit') setReason(cause) })
+      if (stop.aborted) return null
+      if (!declarations) return failure
       const answer = await hovers.find(commit, source, { want: 'type', spot, declarations }, stop, allowance?.room)
-      return stop.aborted ? null : answer.state === 'type' && answer.unsure && answer.cause !== 'version' ? { ...answer, cause: 'packages' as const } : answer
-    } catch { return null }
+      if (stop.aborted) return null
+      if ('limit' in answer && answer.limit) setReason('npmLimit')
+      if (answer.state !== 'type') return failure
+      return answer.cause !== 'version' && answer.unsure
+        ? { ...answer, unsure: true as const, cause: failure.reason } : answer
+    } catch { return stop.aborted ? null : failure }
     finally { allowance?.release() }
   })
 
@@ -779,18 +816,31 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
     }
     if (want === 'type') {
       const at = JSON.stringify([where?.ref, where?.github])
-      const offer = async (answer: SymbolAnswer, source: Source, left?: number): Promise<SymbolAnswer> => {
-        const owners = [where.github?.owner, ...(where.owners ?? [])].filter((x): x is string => typeof x === 'string')
-        if ((!owners.length && !source.gitRoot) || answer.state !== 'type' || !answer.unsure || answer.cause !== 'packages' || quiet || loaded || stop.aborted ||
-            !npmTypesEnabled(await orca.storage.get(NPM_TYPES_KEY).catch(() => null))) return answer
+      const owners = [where.github?.owner, ...(where.owners ?? [])].filter((x): x is string => typeof x === 'string')
+      const rememberOffer = (source: Source, left?: number, shared?: true) => {
         if (npmOffers.size >= 64) npmOffers.delete(npmOffers.keys().next().value!)
-        npmOffers.set(JSON.stringify([panel.id, id]), { source, spot, owners, commit, budget: at, left, at: Date.now() })
-        return { ...answer, npmOffer: true }
+        npmOffers.set(JSON.stringify([panel.id, id]), { source, spot, owners, commit, budget: at, left, shared, at: Date.now() })
+      }
+      const offer = async (answer: SymbolAnswer, source: Source, left?: number): Promise<SymbolAnswer> => {
+        if (!(answer.state === 'unknown' || answer.state === 'type' && answer.unsure) || quiet || loaded || stop.aborted ||
+            answer.cause && !['packages', 'remote'].includes(answer.cause)) return answer
+        const setting = await orca.storage.get(NPM_TYPES_KEY).catch(() => null)
+        if (!npmTypesEnabled(setting)) {
+          if ((setting as { on?: boolean } | null)?.on === true) return { ...answer, cause: 'npmConsent' }
+          return answer
+        }
+        rememberOffer(source, left)
+        return { ...answer, ...(!answer.cause ? { cause: 'npmProject' as const } : {}), npmOffer: true }
       }
       const read = async (source: Source): Promise<SymbolAnswer> => {
         const sharedAnswer = await share(source)
+        const sharedAny = sharedAnswer?.state === 'type' && /\bany\b/.test(sharedAnswer.signature)
+        if (sharedAnswer?.state === 'type' && !sharedAny && checkSharedTypes && !quiet && !loaded && !stop.aborted) {
+          rememberOffer(source, undefined, true)
+          return { ...sharedAnswer, npmOffer: true }
+        }
         // The shared server does not say whether an `any` is all there is to know: the other engine does, of its own answer.
-        if (sharedAnswer && !(sharedAnswer.state === 'type' && /\bany\b/.test(sharedAnswer.signature))) return sharedAnswer
+        if (sharedAnswer && !sharedAny) return sharedAnswer
         await hovers.ready(source)
         const allowance = source.scope ? hoverRoom(at) : undefined
         const own = hovers.find(commit, source, { want, spot }, stop, allowance?.room).finally(() => allowance?.release())

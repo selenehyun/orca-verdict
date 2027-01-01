@@ -8,7 +8,7 @@ import type { SymbolAnswer } from './protocol'
 import { Finder } from './symbols-thread.mjs'
 
 /** The type; after it `?` and the reason where the box gives one below it, and `...` where the next rest asks again. */
-async function type(files: Record<string, string>, text: string, word: string, path = 'm.ts', disk?: string) {
+async function type(files: Record<string, string>, text: string, word: string, path = 'm.ts', disk?: string, certainty = false) {
   const finder = new Finder({
     tree: async () => Object.keys(files), read: async (paths: string[]) => paths.map((p) => files[p]),
     grep: async (names: string[]) => Object.keys(files).filter((p) => names.some((n) => files[p].includes(n)))
@@ -17,7 +17,7 @@ async function type(files: Record<string, string>, text: string, word: string, p
   const line = lines.findIndex((l) => l.includes(text))
   const a = (await finder.type({ path, line: line + 1, col: lines[line].indexOf(text) + text.indexOf(word) + 1, word })) as SymbolAnswer
   finder.dispose()
-  return a.state === 'type' ? a.signature.replace(/\s+/g, ' ') + (a.cause ? ` ?${a.cause}` : '') + (a.passing ? ' ...' : '') : a.state
+  return a.state === 'type' ? a.signature.replace(/\s+/g, ' ') + (a.cause ? ` ?${a.cause}` : '') + (a.passing ? ' ...' : '') + (certainty && a.unsure ? ' uncertain' : '') : a.state
 }
 const config = { 'tsconfig.json': '{ "compilerOptions": { "strict": true, "target": "es2022", "types": [] } }', 't.ts': 'export interface Foo { id: number }\n' }
 /** Settings that take every package of global types. */
@@ -74,16 +74,25 @@ test('only a type that comes from a missing package has the reason below it, and
 
 test('what code works out from a package has the reason in whatever form it is written, and what the code itself calls `any` has none', async () => {
   const head = "import { k } from 'k'\ndeclare const free: any\nfunction own(x: any): any { return x }\nfunction inner() { return k.a + 1 }\nconst step = k.a + 1\ntype If<T, K> = T extends K ? K : any\ndeclare function numeric<T>(x: T): If<T, number>\ndeclare function textual<T>(x: T): If<T, string>\ndeclare function big<T>(x: T): If<T, bigint>\ndeclare function object<T>(x: T): T extends string | number | bigint ? any : 1\n"
-  const told = (sum: string, disk?: string, word = 'v') => type({ ...config, 'package.json': '{ "dependencies": { "k": "2" } }', 'm.ts': `${head}const v = ${sum}\nfor (const one of (${sum})) {}\n` }, word === 'v' ? 'v =' : 'one of', word, 'm.ts', disk)
+  const told = (sum: string, disk?: string, word = 'v', certainty = false) => type({ ...config, 'package.json': '{ "dependencies": { "k": "2" } }', 'm.ts': `${head}const v = ${sum}\nfor (const one of (${sum})) {}\n` }, word === 'v' ? 'v =' : 'one of', word, 'm.ts', disk, certainty)
   assert.equal(await told('k.a + 1n', undefined, 'one'), 'const one: any ?packages ...')
   const forms = ['(k.a + 1)', '(k.a + 1)!', '(k.a + 1) satisfies any', 'await (k.a + 1)', 'free ? k.a + 1 : k.a', '(k.a + 1) ?? k.b', '(0, k.a + 1)', '[...[k.a + 1]][0]', 'k`x` + 1', "k['a'] + 1", '(k.a + 1n)', '-k.a * 2n', 'k.a + k.b', '({ ...k }).a', 'k.f?.() + 1', 'numeric(k.a)', 'textual(k.a)', 'big(k.a)', 'object(k.a)', '(() => k.a + 1)()', 'inner()', 'step']
   for (const form of forms) assert.equal(await told(form), 'const v: any ?packages ...', form)
+  for (const form of ['-k.a', 'k.a * k.b', 'k.a * k.b * k.c', '-k.a * k.b', '(k.a - k.b) * k.c']) assert.equal(await told(form), 'const v: number ?packages ...', form)
+  for (const form of ['k.a * 2', 'k.a - 1', 'k.a / 2', 'k.a % 60', 'k.a | 0', 'k.a * Date.now()', 'k.a * 2 + 1']) assert.equal(await told(form, undefined, 'v', true), 'const v: number ...', form)
   for (const form of ['(free + 1)', '(k.a + 1) as any', 'own(k.a + 1)', 'free[k.a]', 'numeric(free)']) assert.equal(await told(form), 'const v: any ...', form)
   for (const [version, types, sum, said] of [
     ['1.0.0', 'any', '(k.a + 1)', 'any ?version ...'], ['2.0.0', 'any', '(k.a + 1)', 'any'], ['2.0.0', '{ a: number }', '(k.a + 1)', 'number'],
     ['1.0.0', 'any', 'k.a + 1n', 'any ?version ...'], ['2.0.0', '{ a: bigint }', 'k.a + 1n', 'bigint'],
     ['1.0.0', '{ a: any }', 'numeric(k.a)', 'any ?version ...'], ['2.0.0', '{ a: number }', 'numeric(k.a)', 'number']
   ]) await installed({ k: [version, `export declare const k: ${types}\n`] }, async (disk) => assert.equal(await told(sum, disk), `const v: ${said}`, `${version} ${sum}`))
+})
+
+test('unknown through an unresolved import has a reason', async () => {
+  const files = { ...config, 'package.json': '{"dependencies":{"sample":"1.0.0"}}',
+    'm.ts': "import { thing } from 'sample'\nexport const value = [thing as unknown]\nexport const local = [] as unknown[]" }
+  assert.equal(await type(files, 'value =', 'value'), 'const value: unknown[] ?packages ...')
+  assert.equal(await type(files, 'local =', 'local'), 'const local: unknown[] ...')
 })
 
 test('a package that is installed without types is not missing', () => installed({ runtime: ['1.0.0'] }, async (disk) => {
