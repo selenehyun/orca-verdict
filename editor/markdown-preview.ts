@@ -5,7 +5,8 @@ import { diffMarkdownBlocks } from '../src/markdown-diff'
 import { button, h } from './diff'
 import { createElement as jsx, Fragment, memo, type ReactNode } from '../vendor/react/react.js'
 import { t } from '../src/i18n'
-import { decoded, drawLate, lessMotion, markdownLink, markdownView, pictureNear } from './github'
+import { decoded, lessMotion, markdownLink, markdownView, pictureNear } from './github'
+import { keepRead } from './main'
 import { whole } from './pending'
 import { broke, drawSlot, dropSlot } from './review-root'
 import { whereOf } from './walk'
@@ -13,6 +14,20 @@ import { whereOf } from './walk'
 const encodePath = (path: string) => path.split('/').map(encodeURIComponent).join('/')
 const PreviewSlice = memo(({ children }: { children?: ReactNode }) => children)
 const pause = () => new Promise<void>(resolve => setTimeout(resolve))
+
+/** Draws a picture that came late: the text under the pointer, or else the first below the file's head, stays where it is. */
+function drawLate(el: HTMLElement, draw: () => void) {
+  const preview = el.closest('.md-preview'), view = preview?.closest('.diff')?.getBoundingClientRect()
+  if (!preview || !view || !el.getClientRects().length || el.getBoundingClientRect().bottom >= view.bottom) return draw()
+  const top = Math.max(view.top, preview.closest('.file')!.querySelector('.file-head')!.getBoundingClientRect().bottom)
+  const visible = [...preview.querySelectorAll('h1,h2,h3,h4,h5,h6,p,li,pre,table,blockquote')].filter(node => {
+    const box = node.getBoundingClientRect()
+    return box.height && box.bottom > top && box.top < view.bottom
+  })
+  const anchor = visible.filter(node => node.matches(':hover')).at(-1) ?? visible[0]
+  if (anchor) keepRead(draw, anchor)
+  else draw()
+}
 
 export async function drawMarkdownPreview(el: HTMLElement, signal: AbortSignal, review: Review, file: ReviewFile, before?: string, after?: string, beside?: HTMLElement) {
   // Let the selected control and its header paint before working on the document.
@@ -134,7 +149,7 @@ async function preparePictures(stage: HTMLElement, beside: HTMLElement, signal: 
       return box.bottom > viewport.top && box.top < viewport.bottom
     })
     if (!visible.length) return
-    const end = AbortSignal.any([signal, AbortSignal.timeout(800)])
+    const end = AbortSignal.any([signal, AbortSignal.timeout(150)])
     await Promise.race([
       Promise.all(visible.map(([, read]) => read())),
       new Promise<void>(done => end.addEventListener('abort', () => done(), { once: true })),
