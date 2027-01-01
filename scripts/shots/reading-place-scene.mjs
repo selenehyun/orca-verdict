@@ -259,6 +259,33 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, what }) {
     for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: 'End', code: 'End', windowsVirtualKeyCode: 35 }) // with its number, or nothing scrolls
     await all(false)
     assert.ok(await ev(`${diff}.scrollHeight - ${diff}.clientHeight - ${diff}.scrollTop`) <= 1, 'End goes to the end')
+    // And Home to the top, also when a file above changes its height on the way: Chrome can then stop its scroll that much below the top.
+    // Only when the change reaches it before the scroll is over, so more than once.
+    for (const [i, split] of [true, false, true, false, true, false, true, false].entries()) {
+      await ev(`${diff}.scrollTop = ${i < 6 ? 1e7 : i === 6 ? 40 : 0}; true`)
+      await sleep(200)
+      await ev(`(() => {
+        const diff = ${diff}, from = diff.scrollTop
+        __press('s')
+        diff.focus({ preventScroll: true })
+        window.__home = { waits: 24 - __layout(${split})[0] }
+        diff.addEventListener('scroll', window.__home.on = function on() {
+          if (diff.scrollTop > from - 300 || diff.scrollTop < 50) return
+          diff.removeEventListener('scroll', on)
+          setTimeout(() => {
+            __home.met = true
+            diff.querySelector('.file').style.marginTop = '108px'
+            for (const end = performance.now() + 150; performance.now() < end;);
+          })
+        })
+      })()`)
+      for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: 'Home', code: 'Home', windowsVirtualKeyCode: 36 })
+      await wait(`__home.met || ${diff}.scrollTop === 0`)
+      assert.ok(await ev('__home.waits > 0'), 'files wait as Home is pressed')
+      await all(split) // the scroll stands still too
+      assert.equal(await ev(`${diff}.scrollTop`), 0, 'Home goes to the top')
+      await ev(`${diff}.removeEventListener('scroll', __home.on); ${diff}.querySelector('.file').style.marginTop = ''; true`)
+    }
     // In the code End moves the caret: the next scroll is not sent to the end.
     await ev(`(async () => { ${diff}.scrollTop = 0; await new Promise((done) => setTimeout(done, 300)); __press('s'); ${diff}.querySelector('.editor.modified :is(textarea.inputarea, .native-edit-context)').dispatchEvent(new KeyboardEvent('keydown', { key: 'End', code: 'End', bubbles: true })); ${diff}.scrollTop = 200 })()`)
     await sleep(300)

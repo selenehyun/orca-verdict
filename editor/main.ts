@@ -2090,6 +2090,14 @@ for (const type of ['wheel', 'pointerdown', 'keydown'] as const) addEventListene
   // An opening's settling goes on without a restore too, and any other input leaves it alone: B while the lines are read still opens at the finding.
   if ((restore && !restore.waiting) || scroll) endRestore()
 }, { capture: true, passive: true })
+// A waiting file can move Chrome's smooth-scroll destination away from the top.
+addEventListener('keydown', (e) => {
+  if (e.defaultPrevented || e.isComposing || e.shiftKey || e.altKey || diffEl.hidden || !undrawn.size || !scrollsDiff(e)
+    || (e.target as Element).closest('.monaco-editor') || actionOf(e)) return
+  if (!(e.key === 'Home' && !e.ctrlKey && !e.metaKey || mac() && modKey(e) && e.key === 'ArrowUp')) return
+  e.preventDefault()
+  diffEl.scrollTo({ top: 0, behavior: 'instant' })
+})
 // A key or a click (a screen reader sends only the click) can go to any file, so all of them have an editor first.
 for (const type of ['keydown', 'click'] as const) addEventListener(type, (event) => {
   if (holdZone === putHeld) cancelAnswerJump()
