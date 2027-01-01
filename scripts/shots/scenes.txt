@@ -393,6 +393,7 @@
 6 GH=remote LOCAL=interrupt-wheel node scripts/shots/real.mjs off thread-scroll split gh thread-scroll
 7 GH=remote LOCAL=interrupt-wheel-gap node scripts/shots/real.mjs off thread-scroll split gh thread-scroll
 7 GH=remote WRAP=off LOCAL=interrupt-wheel-scrollbar node scripts/shots/real.mjs off thread-scroll split gh thread-scroll
+7 GH=remote WRAP=off LOCAL=scrollbar-end node scripts/shots/real.mjs off thread-scroll split gh thread-scroll
 8 GH=remote LOCAL=refresh-wheel-gap node scripts/shots/real.mjs off thread-scroll split gh thread-scroll
 6 GH=remote LOCAL=interrupt-thread node scripts/shots/real.mjs off thread-scroll split gh thread-scroll
 6 GH=checkout HOME_WS=1 LOCAL=line node scripts/shots/real.mjs off thread-scroll split gh thread-scroll

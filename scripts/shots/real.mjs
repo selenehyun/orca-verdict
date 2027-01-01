@@ -1161,7 +1161,7 @@ if (process.argv[5] === 'toast-decisions') {
       resolve(sliding ? ${cards}[1].getBoundingClientRect().top : null)
     }))`)
     const resume = () => ev(`${animations}.forEach(animation => animation.play()); true`)
-    // A line of code on screen, not `scrollTop`: when something above grows, the browser scrolls by as much to keep the code in place.
+    // A line of code on screen, not `scrollTop`: the page can scroll while the editor's code does not go along.
     const codeAt = `[...document.querySelectorAll('main.diff .editor.modified .view-line')]
       .find((el) => el.textContent.replaceAll(String.fromCharCode(160), ' ').includes('async post<T>(path: string'))?.getBoundingClientRect().top`
     const still = (quietFor = 0) => ev(`new Promise(done => {
@@ -15057,7 +15057,8 @@ if (process.argv[5] === 'gh') {
       })()`)
       assert.ok(again, 'the sidebar row can be clicked after opening the thread')
       const refreshGap = scenario === 'refresh-wheel-gap'
-      const scrollbarGap = scenario === 'interrupt-wheel-scrollbar'
+      const scrollbarEnd = scenario === 'scrollbar-end'
+      const scrollbarGap = scrollbarEnd || scenario === 'interrupt-wheel-scrollbar'
       const gap = refreshGap || scrollbarGap || scenario === 'interrupt-wheel-gap'
       if (scrollbarGap) {
         const panes = await ev(`import('/vendor/monaco/monaco.js').then(({ editor }) => editor.getEditors()
@@ -15067,7 +15068,30 @@ if (process.argv[5] === 'gh') {
         console.log('SCROLLBAR PANES', JSON.stringify(panes))
         assert.equal(panes.filter(p => p.overflows && p.original).length, 1)
         assert.equal(panes.filter(p => p.overflows && !p.original).length, 0)
-        assert.equal(panes.find(p => p.original).height - panes.find(p => !p.original).height, 12)
+        assert.equal(panes.find(p => p.original).height, panes.find(p => !p.original).height, 'both sides end at the same place, so neither stops the other short of the end')
+      }
+      if (scrollbarEnd) {
+        // The end of a file whose old side alone has a scrollbar: its last line is not under it, and a scroll of less than the scrollbar moves the code.
+        const look = (act = '') => ev(`new Promise((done) => {
+          const diff = document.querySelector('.diff'), file = document.querySelector('${section}')
+          ${act}
+          let last, same = 0
+          const frame = () => {
+            const line = [...file.querySelectorAll('.editor.original .view-line')].map((x) => x.getBoundingClientRect()).sort((a, b) => b.bottom - a.bottom)[0]
+            const at = { line: line.bottom, bar: file.querySelector('.editor.original .scrollbar.horizontal').getBoundingClientRect().top, top: diff.scrollTop }
+            if (JSON.stringify(at) === last) same++
+            else (last = JSON.stringify(at), same = 0)
+            if (same >= 5) done(at)
+            else requestAnimationFrame(frame)
+          }
+          requestAnimationFrame(frame)
+        })`)
+        const end = await look("diff.scrollTop += file.querySelector('.track').getBoundingClientRect().bottom - diff.getBoundingClientRect().top - diff.clientHeight")
+        assert.ok(end.line <= end.bar + 0.5, `the scrollbar is below the last line: ${JSON.stringify(end)}`)
+        const up = await look('diff.scrollTop -= 8')
+        assert.deepEqual([up.top - end.top, Math.round(up.line - end.line)], [-8, 8], 'the code goes along with the first bit of a scroll up')
+        console.log('PASS scrollbar-end')
+        process.exit(0)
       }
       const tracks = `[...document.querySelectorAll('.file:is([aria-label="src/widget-23.tsx"], [aria-label="src/widget-24.tsx"]) .track')].map(x => x.offsetHeight)`
       const tall = refreshGap && await ev(`(() => {
