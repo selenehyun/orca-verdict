@@ -195,32 +195,43 @@ class Not extends Error {
   constructor(not: NotLoaded, ask?: true) { super(not); this.not = not; this.ask = ask }
 }
 
+export class DownloadRefusal extends Error {
+  constructor(readonly reason: 'large' | 'status', readonly status?: number) { super(reason === 'large' ? 'Download exceeds size limit' : `HTTP ${status}`) }
+}
+
+export async function downloadBytes(url: string, limit: number, signal: AbortSignal, get: (url: string, init: RequestInit) => Promise<Response>) {
+  const response = await get(url, { redirect: 'error', credentials: 'omit', signal })
+  if (!response.ok || !response.body) {
+    await response.body?.cancel()
+    if (response.status >= 500 || response.status === 429) throw new Error(`HTTP ${response.status}`)
+    throw new DownloadRefusal('status', response.status)
+  }
+  const parts: Uint8Array[] = []
+  let size = 0
+  for await (const bytes of response.body) {
+    if ((size += bytes.length) > limit) throw new DownloadRefusal('large')
+    parts.push(bytes)
+  }
+  const bytes = new Uint8Array(size)
+  let at = 0
+  for (const part of parts) { bytes.set(part, at); at += part.length }
+  return bytes
+}
+
 /** `dir`: where checked packages are kept, by their integrity value. */
 export function libraries(dir: string, log: (text: string) => void, get: (url: string, init: RequestInit) => Promise<Response> = fetch, from: typeof outside = outside) {
   /** Asked after each wait, before something is written: a closed page (`stop`) writes nothing more. */
   const still = (stop?: AbortSignal) => { if (stop?.aborted) throw new Not('offline') }
   /** The answer's bytes; undefined: there is none by that name. Throws `offline` when the server could not be asked, or the page that asked is closed (`stop`). */
   async function ask(url: string, most: number, stop?: AbortSignal): Promise<Uint8Array | undefined> {
-    let r: Response
-    const parts: Uint8Array[] = []
-    let size = 0
     try {
-      r = await get(url, { redirect: 'error', credentials: 'omit', signal: AbortSignal.any([AbortSignal.timeout(WAIT_MS), ...(stop ? [stop] : [])]) })
-      if (r.status === 404) return void (await r.body?.cancel())
-      if (!r.ok || !r.body) throw new Error(`HTTP ${r.status}`)
-      for await (const part of r.body) {
-        if ((size += part.length) > most) throw new Not('large') // leaving the loop ends the download
-        parts.push(part)
-      }
+      return await downloadBytes(url, most, AbortSignal.any([AbortSignal.timeout(WAIT_MS), ...(stop ? [stop] : [])]), get)
     } catch (e) {
-      if (e instanceof Not) throw e
+      if (e instanceof DownloadRefusal && e.status === 404) return
+      if (e instanceof DownloadRefusal && e.reason === 'large') throw new Not('large')
       if (!stop?.aborted) log(`library ${url}: ${(e as Error).message}`)
       throw new Not('offline')
     }
-    const all = new Uint8Array(size)
-    let at = 0
-    for (const part of parts) (all.set(part, at), (at += part.length))
-    return all
   }
   const answers = new Map<string, { at: number; stop?: AbortSignal; said: Promise<any> }>()
   function json<T, U>(url: string, part: (x: T) => U, stop?: AbortSignal): Promise<U | undefined> {

@@ -11,8 +11,37 @@ const scope = (name: string) => name.startsWith('@') ? name.split('/')[0]! : nam
 const unquote = (text: string) => text.trim().replace(/^(["'])(.*)\1$/, '$2')
 const locator = (text: string) => /^((?:@[^/]+\/)?[^@/]+)@(?:npm:)?(.+)$/.exec(text)?.slice(1) ?? []
 const parse = (text: string) => JSON.parse(text, (key, value) => key === '__proto__' ? undefined : value)
-const stripBun = (text: string) => text.replace(/"(?:\\.|[^"\\])*"|\/\/[^\n]*|\/\*[\s\S]*?\*\//g, (value) => value.startsWith('"') ? value : '')
-  .replace(/"(?:\\.|[^"\\])*"|,(?=\s*[}\]])/g, (value) => value === ',' ? '' : value)
+function stripBun(text: string) {
+  const chunks: string[] = []
+  let start = 0
+  let comma = -1
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i]
+    if (char === '/' && (text[i + 1] === '/' || text[i + 1] === '*')) {
+      chunks.push(text.slice(start, i), ' ')
+      const block = text[i + 1] === '*'
+      const end = text.indexOf(block ? '*/' : '\n', i + 2)
+      if (block && end < 0) throw new Error('Unclosed lockfile comment')
+      start = end < 0 ? text.length : end + (block ? 2 : 0)
+      i = start - 1
+      continue
+    }
+    if (!char || /\s/.test(char)) continue
+    if (comma >= 0) {
+      if (char === '}' || char === ']') chunks[comma] = ''
+      comma = -1
+    }
+    if (char === ',') {
+      chunks.push(text.slice(start, i), ',')
+      comma = chunks.length - 1
+      start = i + 1
+    } else if (char === '"') {
+      while (++i < text.length && text[i] !== '"') if (text[i] === '\\') i++
+      if (i >= text.length) throw new Error('Unclosed lockfile string')
+    }
+  }
+  return chunks.join('') + text.slice(start)
+}
 const splitRows = (text: string, pattern: RegExp) => Array.from(text.matchAll(pattern))
 
 function rowsOf(lock: TypeLock, text: string): Row[] {
@@ -46,7 +75,11 @@ function rowsOf(lock: TypeLock, text: string): Row[] {
   }
   if (lock === 'pnpm-lock.yaml') {
     const section = /^packages:\s*\n((?:[ \t]+[^\n]*\n?|\n)*)/gm
-    const patched = /^patchedDependencies:\s*\n((?:[ \t]+[^\n]*\n?|\n)*)/m.exec(text)?.[1] ?? ''
+    const patches = /^patchedDependencies:[^\S\n]*\n((?:[ \t]+[^\n]*\n?|\n)*)/m.exec(text)?.[1] ?? ''
+    const patched = new Set(splitRows(patches, /^ {2}(\S[^\n]*?):(?:[^\S\n]|$)/gm).map(([, key]) => {
+      const id = unquote(key!)
+      return locator(id)[0] ?? id
+    }))
     return Array.from(text.matchAll(section)).flatMap(([, body]) => splitRows(body!, /^ {2}(\S.*):[^\S\n]*\n((?: {4,}[^\n]*\n?|\n)*)/gm).map(([, key, fields]) => {
       const id = unquote(key!).replace(/^\//, '')
       const [name = '', version = ''] = locator(id.replace(/^(@?[^@/]+(?:\/[^@/]+)?)\/(\d)/, '$1@$2').split('(')[0]!)
@@ -54,7 +87,7 @@ function rowsOf(lock: TypeLock, text: string): Row[] {
         name, version,
         integrity: /\bintegrity:\s*["']?(sha512-[\w+/=]+)/.exec(fields!)?.[1],
         url: /\btarball:\s*([^\s,}]+)/.exec(fields!)?.[1]?.replace(/^["']|["']$/g, ''),
-        skip: patched.includes(name + '@') || patched.split('\n').some((row) => unquote(row.split(':')[0]!) === name)
+        skip: patched.has(name)
       }
     }))
   }
@@ -76,19 +109,26 @@ function rowsOf(lock: TypeLock, text: string): Row[] {
 
 function publicUrl(row: Row) {
   if (!row.url) return true
-  return row.url === npmTypeUrl(row)
+  const canonical = npmTypeUrl(row)
+  return row.url === canonical || row.url === canonical.replace('registry.npmjs.org', 'registry.yarnpkg.com')
 }
 
 /** Only filter names locally. A registry request must never be used to discover whether a name is private. */
-export function npmTypeLock(lock: TypeLock, text: string, owner: string | undefined, workspaceNames: string[]) {
-  if (!owner || text.length > 4_000_000) return
+export function npmTypeLock(lock: TypeLock, text: string, owners: string | string[], workspaceNames: string[]) {
+  if (!owners.length || text.length > 4_000_000) return
   let rows: Row[]
   try { rows = rowsOf(lock, text) } catch { return }
-  const privateNames = new Set(['@' + owner.toLowerCase(), ...workspaceNames.map((n) => scope(n.toLowerCase()))])
+  const privateNames = new Set([...[owners].flat().map((owner) => '@' + owner.toLowerCase()), ...workspaceNames.map((n) => scope(n.toLowerCase()))])
   // A custom registry for any entry makes every package in that scope private.
   for (const row of rows) if (row.url && !publicUrl(row)) {
     privateNames.add(scope(row.name.toLowerCase()))
     if (typeof row.registryName === 'string' && NAME.test(row.registryName)) privateNames.add(scope(row.registryName))
+  }
+  const patched = new Set(rows.filter((row) => row.ranges?.some((range) => range.includes('@patch:'))).map((row) => row.name))
+  const excluded = (name: string) => {
+    const original = /^@types\/([^/]+)__([^/]+)$/.exec(name)
+    const scoped = original ? '@' + original[1] : undefined
+    return privateNames.has(scope(name)) || !!scoped && privateNames.has(scoped)
   }
   const pnpmImporters = lock === 'pnpm-lock.yaml' ? Array.from(text.matchAll(/^importers:[^\S\n]*\n((?:[ \t]+[^\n]*\n?|\n)*)/gm)).at(-1)?.[1] : undefined
   const pnpmResolution = (name: string, importer: string) => {
@@ -97,10 +137,16 @@ export function npmTypeLock(lock: TypeLock, text: string, owner: string | undefi
     return fields && unquote(/^ {8}version: +(.+)$/m.exec(fields)?.[1] ?? '').split('(')[0]
   }
   const eligible = (row: Row) => !row.skip && NAME.test(row.name) && row.name.length <= 214 && VERSION.test(row.version) &&
-    !privateNames.has(scope(row.name)) && publicUrl(row) && (SRI.test(row.integrity ?? '') || row.metadata && !!(row.url || lock === 'yarn.lock' && /^__metadata:/m.test(text)))
+    !excluded(row.name) && !patched.has(row.name) && publicUrl(row) && (SRI.test(row.integrity ?? '') || row.metadata && !!(row.url || lock === 'yarn.lock' && /^__metadata:/m.test(text)))
+  const byName = new Map<string, Row[]>()
+  for (const row of rows) {
+    const found = byName.get(row.name)
+    if (found) found.push(row)
+    else byName.set(row.name, [row])
+  }
   return (name: string, specifier: string | undefined, importer: string): LockedType | undefined => {
-    if (privateNames.has(scope(name))) return
-    let candidates = rows.filter((row) => row.name === name)
+    if (excluded(name)) return
+    let candidates = byName.get(name) ?? []
     if (lock === 'package-lock.json' || lock === 'npm-shrinkwrap.json') {
       for (let at = importer; ; at = at.includes('/') ? at.slice(0, at.lastIndexOf('/')) : '') {
         const found = candidates.find((row) => row.path === (at ? at + '/' : '') + 'node_modules/' + name)

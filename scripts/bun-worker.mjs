@@ -6,6 +6,9 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
+import { createServer } from 'node:http'
+import { createHash } from 'node:crypto'
+import { gzipSync } from 'node:zlib'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -60,7 +63,7 @@ esac
   const mount = (tabWs = async () => ({ path: repo })) => {
     const [log, rows, life] = [[], [], new AbortController()]
     let ask
-    symbolRequests({ log: (x) => log.push(x), settings: offSettings, panels: { post: (_, x) => rows.push(...x.rows), handle: (name, answer) => name === 'symbols.find' && (ask = answer) } }, { tabWs, tabText: async () => '' }, life.signal)
+    symbolRequests({ log: (x) => log.push(x), settings: offSettings, storage: { get: async () => null, onDidChange: () => ({ dispose() {} }) }, panels: { post: (_, x) => rows.push(...x.rows), handle: (name, answer) => name === 'symbols.find' && (ask = answer) } }, { tabWs, tabText: async () => '' }, life.signal)
     const find = (want, path, line, col, word, where = { ref: 'HEAD' }, tab = 'p') => within(20_000, `${want} of ${word}`, ask({ id: want, want, where, spot: { path, line, col, word } }, { panel: { id: tab }, signal: life.signal }))
     return { find, log, rows, end: () => life.abort() }
   }
@@ -88,6 +91,31 @@ esac
   assert.equal((await vat('type', 'p')).signature, 'const vat: 1')
   assert.equal((await vat('definition', 'bare')).state, 'found')
   pr.end()
+
+  // Exercise HTTP, SHA-512 and gunzip in the compiled host with one local response.
+  const { npmTypesCache } = await import('../src/npm-types.ts')
+  const archive = gzipSync(Buffer.concat([
+    ...[['package/package.json', '{"name":"sample","version":"1.2.3"}'],
+      ['package/index.d.ts', 'export declare const total: number']].flatMap(([path, text]) => {
+      const header = Buffer.alloc(512)
+      header.write(path)
+      header.write(Buffer.byteLength(text).toString(8).padStart(11, '0'), 124)
+      header.write('0', 156)
+      return [header, Buffer.from(text.padEnd(512, '\0'))]
+    }),
+    Buffer.alloc(1024)
+  ]))
+  const integrity = 'sha512-' + createHash('sha512').update(archive).digest('base64')
+  let requests = 0
+  const registry = createServer((_, res) => { requests++; res.end(archive) })
+  await new Promise((done) => registry.listen(0, '127.0.0.1', done))
+  try {
+    const cache = npmTypesCache(join(process.env.HOME, 'npm-test'), (_, options) => fetch(`http://127.0.0.1:${registry.address().port}/sample`, options))
+    const files = await cache.get({ name: 'sample', version: '1.2.3', integrity }, AbortSignal.timeout(5000))
+    assert.equal(files?.['index.d.ts'], 'export declare const total: number')
+    assert.equal(requests, 1)
+    await cache.off()
+  } finally { registry.closeAllConnections(); registry.close() }
 
   // A process that ends at once: the search ends with it, and says so.
   process.env.PATH = `${broken}:${path}`

@@ -68,13 +68,13 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
     await wait("!document.querySelector('.cur-set')")
     await ev(`
       __handlers['symbols.find'] = async () => ({
-        state: 'type', signature: 'const email: any', docs: '', unsure: true,
+        state: 'type', signature: 'const email: any', docs: '이메일 입력 형식이에요.', unsure: true,
         npmOffer: (await orca.storage.get('npmTypes'))?.on === true
       });
       __handlers['symbols.npmTypes'] = ({ id }) => {
         window.__npmRequests++;
         for (const listener of __pon['symbols.npmLoading'] ?? []) listener({ id, name: 'zod' });
-        return new Promise((done) => { window.__npmFinish = () => done({ state: 'type', signature: 'const email: ZodString', docs: '' }) });
+        return new Promise((done) => { window.__npmFinish = (failed = false) => done(failed ? null : { state: 'type', signature: 'const email: ZodString', docs: '이메일 입력 형식이에요.' }) });
       }; true`)
     const point = await wait(`(() => {
       for (const line of document.querySelectorAll('.view-line')) {
@@ -95,15 +95,17 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
     const at = () => mouse('mouseMoved', ...point, 0, 0)
     const away = () => mouse('mouseMoved', 5, 5, 0, 0)
     const hover = `[...document.querySelectorAll('.monaco-hover:not(.hidden)')].find((e) => e.checkVisibility() && e.innerText.replaceAll('\u00a0',' ').includes('const email'))`
-    await at()
-    await wait(`${hover}?.innerText.includes('const')`)
-    await wait(`${hover}?.querySelector('.codicon-loading') && (window.__npmBox = ${hover}, window.__npmTop = ${hover}.getBoundingClientRect().top, true)`)
-    assert.equal(await ev(`getComputedStyle(${hover}.querySelector('.codicon-loading')).animationName`), 'none')
-    await capture('npm-loading')
-    await ev('__npmFinish(); true')
-    await wait(`${hover}?.innerText.includes('ZodString')`)
-    assert.equal(await ev(`${hover} === __npmBox && !${hover}.querySelector('.codicon-loading') && Math.abs(${hover}.getBoundingClientRect().top - __npmTop) <= 1`), true)
-    await capture('npm-ready')
+    const loading = async () => {
+      await at()
+      await wait(`${hover}?.querySelector('.codicon-loading') && (window.__npmBox = ${hover}, window.__npmTop = ${hover}.getBoundingClientRect().top, true)`)
+      assert.equal(await ev(`getComputedStyle(${hover}.querySelector('.codicon-loading')).animationName`), 'none')
+      assert.equal(await ev(`${hover}.innerText.includes('이메일 입력 형식이에요.')`), true)
+    }
+    await loading()
+    await ev('__npmFinish(true); true')
+    await wait(`${hover} && !${hover}.querySelector('.codicon-loading') && ${hover}.innerText.includes('실제 타입과 다를 수 있어요.')`)
+    assert.equal(await ev(`Math.abs(${hover}.getBoundingClientRect().top - __npmTop) <= 1`), true)
+    await capture('npm-failed')
     await away()
     await wait(`!(${hover})`)
     await at()
@@ -113,6 +115,18 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
     await ev('__npmFinish(); true')
     await sleep(250)
     assert.equal(await ev(`!!(${hover})`), false)
+    await loading()
+    await capture('npm-loading')
+    await ev('__npmFinish(); true')
+    await wait(`${hover}?.innerText.includes('ZodString')`)
+    assert.equal(await ev(`${hover} === __npmBox && !${hover}.querySelector('.codicon-loading') && Math.abs(${hover}.getBoundingClientRect().top - __npmTop) <= 1`), true)
+    await capture('npm-ready')
+    await away()
+    await wait(`!(${hover})`)
+    await at()
+    await wait(`${hover}?.innerText.includes('ZodString')`)
+    assert.equal(await ev('__npmRequests'), 3)
+    await away()
     await settings()
     await clickSel(row)
     await wait(`document.querySelector('${row}')?.getAttribute('aria-checked') === 'false'`)
@@ -120,7 +134,7 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
     await at()
     await wait(`${hover}?.innerText.includes('any')`)
     await sleep(550)
-    assert.equal(await ev('__npmRequests'), 2)
+    assert.equal(await ev('__npmRequests'), 3)
     await capture('npm-off')
     return console.log('PASS npm types beta')
   }

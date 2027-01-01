@@ -1,5 +1,6 @@
 /** @jsxImportSource ../vendor/react */
 // The window with a switch for each thing the agent cursor does, and a moving picture of the one the pointer or the keyboard is on.
+import { clearNpmTypeAnswers } from './symbols'
 import { AI_FEATURES, type Feature } from '../src/cursor/cue'
 import type { Level } from '../src/cursor/screen'
 import { asUse, OUTCOMES, USE_KEY, USE_SETTING, useOf, type Use } from '../src/cursor/use'
@@ -106,6 +107,7 @@ function Features({ settings }: { settings: CursorSettings }) {
     try {
       await orca.storage.set(NPM_TYPES_KEY, value)
       setNpm(value)
+      if (!on) clearNpmTypeAnswers()
       askNpm(false)
       document.querySelector<HTMLButtonElement>('[data-key="npmTypes"]')?.focus()
     } catch { setNpmFailed(true) }

@@ -1,6 +1,6 @@
 import { posix } from 'node:path'
 import { npmTypeLock, TYPE_LOCKS, type TypeLock } from './npm-type-locks'
-import type { Source } from './symbols'
+import type { Room, Source } from './symbols'
 import type { npmTypesCache, TypeFiles } from './npm-types'
 
 type Manifest = { name?: string; packageManager?: string; dependencies?: Record<string, string>; devDependencies?: Record<string, string>; peerDependencies?: Record<string, string>; optionalDependencies?: Record<string, string> }
@@ -11,11 +11,11 @@ function dependencies(pkg: Manifest) {
   return { ...pkg.peerDependencies, ...pkg.optionalDependencies, ...pkg.devDependencies, ...pkg.dependencies }
 }
 
-export async function npmDeclarations(source: Source, owner: string, path: string, missing: string[], cache: ReturnType<typeof npmTypesCache>, stop: AbortSignal, progress: (name: string) => void) {
-  const tree = new Set(await source.tree(stop))
+export async function npmDeclarations(source: Source, owner: string | string[], path: string, missing: string[], cache: ReturnType<typeof npmTypesCache>, stop: AbortSignal, progress: (name: string) => void, room?: Room) {
+  const tree = new Set(await source.tree(stop, true))
   const manifests = [...tree].filter((file) => /(?:^|\/)package\.json$/.test(file) && !file.split('/').includes('node_modules'))
   if (manifests.length > (source.scope ? 16 : 300) || [...tree].some((file) => /(?:^|\/)package\.json\/$/.test(file))) return
-  const text = await source.read(manifests, stop)
+  const text = await source.read(manifests, stop, room)
   if (text.some((value) => !value || value.length > 256 * 1024)) return
   const packages = new Map<string, Manifest>()
   for (let i = 0; i < manifests.length; i++) {
@@ -39,7 +39,7 @@ export async function npmDeclarations(source: Source, owner: string, path: strin
     root = posix.dirname(root)
   }
   if (!lock) return
-  const [lockText] = await source.read([posix.join(root, lock)], stop)
+  const [lockText] = await source.read([posix.join(root, lock)], stop, room)
   if (!lockText) return
   const locked = npmTypeLock(lock, lockText, owner, [...packages.values()].flatMap((json) => typeof json.name === 'string' ? json.name : []))
   if (!locked) return

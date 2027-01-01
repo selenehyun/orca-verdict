@@ -3,6 +3,7 @@ import { lstat, mkdir, readFile, readdir, rename, rm, utimes, writeFile } from '
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { gunzip } from 'node:zlib'
+import { DownloadRefusal, downloadBytes } from './libraries'
 import { DATA_DIR } from './build.mjs'
 import { npmTypeUrl, type LockedType } from './npm-type-locks'
 
@@ -53,44 +54,22 @@ export async function unpackTypes(bytes: Uint8Array, { name, version }: LockedTy
   throw new Error('Incomplete tar archive')
 }
 
-async function bytesAt(url: string, limit: number, signal: AbortSignal, get: typeof fetch) {
-  let response: Response
-  try {
-    response = await get(url, { redirect: 'error', credentials: 'omit', signal })
-  } catch {
-    throw new TypeError('Registry unavailable')
-  }
-  if (!response.ok || !response.body) {
-    await response.body?.cancel()
-    if (response.status >= 500 || response.status === 429) throw new TypeError('Registry unavailable')
-    throw new Error('Registry refused package')
-  }
-  const parts: Uint8Array[] = []
-  let size = 0
-  for await (const bytes of response.body) {
-    if ((size += bytes.length) > limit) throw new Error('Package exceeds size limit')
-    parts.push(bytes)
-  }
-  const bytes = new Uint8Array(size)
-  let at = 0
-  for (const part of parts) { bytes.set(part, at); at += part.length }
-  return bytes
-}
+class PackageRefusal extends Error {}
 
 async function download(pkg: LockedType, stop: AbortSignal, get: typeof fetch) {
   const signal = AbortSignal.any([stop, AbortSignal.timeout(5000)])
   let integrity = pkg.integrity
   if (pkg.metadata) {
     const endpoint = `https://registry.npmjs.org/${encodeURIComponent(pkg.name)}/${encodeURIComponent(pkg.version)}`
-    const meta = JSON.parse(decode.decode(await bytesAt(endpoint, MiB, signal, get)))
-    if (meta?.name !== pkg.name || meta?.version !== pkg.version) throw new Error('Registry identity differs')
+    const meta = JSON.parse(decode.decode(await downloadBytes(endpoint, MiB, signal, get)))
+    if (meta?.name !== pkg.name || meta?.version !== pkg.version) throw new PackageRefusal('Registry identity differs')
     integrity = meta.dist?.integrity
   }
-  if (!/^sha512-[A-Za-z0-9+/]{86}==$/.test(integrity ?? '')) throw new Error('No SHA-512 integrity')
-  const archive = await bytesAt(npmTypeUrl(pkg), 4 * MiB, signal, get)
-  if (integrity !== 'sha512-' + createHash('sha512').update(archive).digest('base64')) throw new Error('Package integrity differs')
+  if (!/^sha512-[A-Za-z0-9+/]{86}==$/.test(integrity ?? '')) throw new PackageRefusal('No SHA-512 integrity')
+  const archive = await downloadBytes(npmTypeUrl(pkg), 4 * MiB, signal, get)
+  if (integrity !== 'sha512-' + createHash('sha512').update(archive).digest('base64')) throw new PackageRefusal('Package integrity differs')
   signal.throwIfAborted()
-  return unpackTypes(archive, pkg)
+  return unpackTypes(archive, pkg).catch((error: Error) => { throw new PackageRefusal(error.message) })
 }
 
 export function npmTypesCache(directory = join(homedir(), DATA_DIR, 'npm-types-v1'), get: typeof fetch = fetch) {
@@ -129,18 +108,18 @@ export function npmTypesCache(directory = join(homedir(), DATA_DIR, 'npm-types-v
         await owned(dirname(directory), true)
         await mkdir(directory, { mode: 0o700 }).catch((error) => { if (error.code !== 'EEXIST') throw error })
         await owned(directory, true)
-        const had = await owned(file, false).then((info) => info.size <= 12 * MiB && Date.now() - info.mtimeMs < 30 * DAY ? readFile(file, 'utf8') : undefined, () => undefined)
-        if (had) {
-          const files = JSON.parse(had) as TypeFiles
-          const entries = Object.entries(files)
-          const manifest = JSON.parse(files['package.json'] ?? 'null')
-          if (manifest?.name === pkg.name && manifest.version === pkg.version && entries.length <= 400 &&
-              entries.every(([path, value]) => safePath(path) && (path === 'package.json' || declaration.test(path)) && typeof value === 'string')) {
-            stop.throwIfAborted()
-            await utimes(file, new Date(), new Date()).catch(() => {})
-            return files
+        try {
+          const info = await owned(file, false)
+          if (info.size <= 12 * MiB && Date.now() - info.mtimeMs < 30 * DAY) {
+            const files = JSON.parse(await readFile(file, 'utf8')) as TypeFiles
+            const manifest = JSON.parse(files['package.json'] ?? 'null')
+            if (manifest?.name === pkg.name && manifest.version === pkg.version) {
+              await utimes(file, new Date(), new Date()).catch(() => {})
+              stop.throwIfAborted()
+              return files
+            }
           }
-        }
+        } catch { stop.throwIfAborted() }
         started()
         try {
           const files = await download(pkg, stop, get)
@@ -163,7 +142,7 @@ export function npmTypesCache(directory = join(homedir(), DATA_DIR, 'npm-types-v
         } catch (error) {
           if (!stop.aborted) {
             if (failures.size >= 256) failures.delete(failures.keys().next().value!)
-            failures.set(key, error instanceof TypeError ? Date.now() + 30_000 : Infinity)
+            failures.set(key, error instanceof DownloadRefusal || error instanceof PackageRefusal || error instanceof SyntaxError ? Infinity : Date.now() + 30_000)
           }
           return undefined
         }

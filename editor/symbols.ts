@@ -10,6 +10,7 @@ import type { CodeView } from './cursor/anchors'
 import { SPEAKS } from './cursor/renderer'
 import { isKeyword, isUntold, WORD } from '../src/code-names'
 import { historyKey, inPopup, modKey } from '../src/cursor/geometry'
+import { NPM_TYPES_KEY, npmTypesEnabled } from '../src/npm-types-setting'
 import { t, text as textOf } from '../src/i18n'
 import type { SymbolAnswer, SymbolPlace, SymbolWhere } from '../src/protocol'
 import * as monaco from '../vendor/monaco/monaco.js'
@@ -307,6 +308,17 @@ const TYPE_HINT_MS = 200
 const loadingParts = new WeakMap<object, LoadingMessage>()
 /** What was said of each name of a diff: resting on one again asks nothing. */
 let types = new WeakMap<Review['files'], Map<string, SymbolAnswer>>()
+let npmAnswers = new WeakMap<Review['files'], Map<string, NameType>>()
+export function clearNpmTypeAnswers() {
+  npmAnswers = new WeakMap()
+  hideTypeHover()
+}
+orca.storage.onDidChange(({ key }) => {
+  if (key === NPM_TYPES_KEY) void orca.storage.get(key).then((value) => {
+    if (!npmTypesEnabled(value)) clearNpmTypeAnswers()
+  }, clearNpmTypeAnswers)
+})
+const typeKey = (ref: string, spot: Spot) => JSON.stringify([ref, spot.path, spot.line, spot.col])
 /** Why types cannot be looked up here, as it was last said: once, as every name would say it again. */
 let saidWhy = ''
 /** The one whose hover may be on screen. */
@@ -326,7 +338,9 @@ async function typeOf(spot: Spot, signal: AbortSignal, id: string): Promise<Name
   if (!source || !where) return
   const known = types.get(source.files) ?? new Map<string, SymbolAnswer>()
   types.set(source.files, known)
-  const key = JSON.stringify([where.ref, spot.path, spot.line, spot.col])
+  const key = typeKey(where.ref, spot)
+  const improved = npmAnswers.get(source.files)?.get(key)
+  if (improved && !signal.aborted) return improved
   // Without a clone the files are part of what the worker keeps its reads under.
   const answer = known.get(key) ?? await tab('symbols.find', { id, want: 'type', where: where.github ? where : { ...where, files: [] }, spot: { ...spot, path: gitPath(source, spot) } }, { signal, timeoutMs: 75_000 }).catch((e: unknown) => {
     if ((e as { code?: unknown } | null)?.code === 'timeout') return { state: 'unknown', limit: true, cause: 'limit' } as const
@@ -348,7 +362,7 @@ function contentsOf(type: NameType) {
   const contents: { value: string; supportHtml?: true }[] = [{ value: `${fence}typescript\n${signature}\n${fence}` }]
   if (docs) contents.push({ value: docs.replaceAll('![', '! [') })
   const note = packageNote(type)
-  if (type.cause) contents.push({ value: mayDiffer(type.cause) })
+  if (type.cause || type.unsure) contents.push({ value: mayDiffer(type.cause) })
   if (note) {
     const escaped = note.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
     contents.push({ value: `<span style="color:var(--vscode-verdict-symbol-note);">${escaped}</span>`, supportHtml: true }) /* style-ok: Monaco markdown permits these color variables on a span. */
@@ -356,19 +370,24 @@ function contentsOf(type: NameType) {
   return contents
 }
 /** Replace the Markdown part of the open hover so its Monaco anchor and lifecycle stay in place. */
-function improveType(widget: HoverWidget, initial: HoverContents, id: string, stop: AbortController, keyed: boolean, current: () => boolean) {
+function improveType(widget: HoverWidget, initial: HoverContents, id: string, stop: AbortController, keyed: boolean, current: () => boolean, reasonAt: number, remember: (answer: NameType) => void) {
   let contents = initial
+  const node = widget.getDomNode()
   const partOf = () => widget._currentResult?.hoverParts.find((part) => part.contents === contents)
   const update = (next: HoverContents) => {
     const part = partOf()
     const result = widget._currentResult
     if (!part || !result || stop.signal.aborted || !current()) return
+    const top = node.getBoundingClientRect().top
+    node.style.removeProperty('translate')
     contents = next
     const parts = result.hoverParts.map((old) => old === part
       ? Object.assign(Object.create(Object.getPrototypeOf(old)), old, { contents })
       : old)
     const Result = (result.original ?? result).constructor as new (parts: HoverPart[], complete: boolean, options: unknown) => HoverResult
     widget._setCurrentResult?.(new Result(parts, result.isComplete, result.options))
+    const offset = top - node.getBoundingClientRect().top
+    if (Math.abs(offset) >= 1) node.style.translate = `0 ${offset}px`
   }
   const until = performance.now() + 750
   const begin = () => {
@@ -385,7 +404,7 @@ function improveType(widget: HoverWidget, initial: HoverContents, id: string, st
       if (event.id !== id || !/^(?:@[a-z0-9._-]+\/)?[a-z0-9._-]+$/.test(event.name)) return
       const draw = () => {
         const label = t('symbols.npm.loading', { name: event.name })
-        update([...initial.slice(0, 1), { value: '$(loading) ' + label, supportThemeIcons: true }])
+        update(initial.map((line, index) => index === reasonAt ? { value: '$(loading) ' + label, supportThemeIcons: true } : line))
         if (keyed) say(label)
         started = true
       }
@@ -395,9 +414,11 @@ function improveType(widget: HoverWidget, initial: HoverContents, id: string, st
     })
     void tab('symbols.npmTypes', { id }, { signal: stop.signal, timeoutMs: 55_000 }).then((answer) => {
       if (answer?.state === 'type') {
+        if (stop.signal.aborted || !current() || !partOf()) return
+        remember(answer)
         const ready = contentsOf(answer)
         // Keep the status row's height until this hover closes.
-        update(started && ready.length === 1 ? [...ready, { value: '\u00a0' }] : ready)
+        update(started && !(answer.unsure || answer.cause) ? [...ready, { value: '\u00a0' }] : ready)
         if (keyed && !stop.signal.aborted && current()) say(answer.signature)
       } else if (started) update(initial)
     }, () => { if (started) update(initial) }).finally(() => {
@@ -426,7 +447,7 @@ orca.settings.onDidChange(({ key }) => {
 })
 const reason = (cause: NonNullable<Unknown['cause']>) => t(`symbols.why.${cause}`)
 const whyType = ({ cause }: Unknown) => t('symbols.typeWhy', { why: reason(cause!) })
-const mayDiffer = (cause: NonNullable<Unknown['cause']> | 'version') => (cause === 'version' ? t('symbols.packagesDiffer') : t('symbols.typeMay', { why: reason(cause) }))
+const mayDiffer = (cause?: Unknown['cause'] | 'version') => !cause ? t('symbols.typeUncertain') : cause === 'version' ? t('symbols.packagesDiffer') : t('symbols.typeMay', { why: reason(cause) })
 /** Where the box of a name at `y` leaves the buttons of a selection in sight; between two of them, nowhere. */
 function sideAt(y: number): 'above' | 'below' | undefined {
   const near = [...document.querySelectorAll('.gh-sel, .ac-ask')].map((x) => x.getBoundingClientRect()).filter((b) => b.height && Math.abs(b.top - y) < 260)
@@ -577,15 +598,22 @@ async function hoverFor(model: monaco.editor.ITextModel, at: { lineNumber: numbe
   if (virtual && !type) releaseRemoved(virtual)
   if (virtual && type) virtual.ready = true
   if (!type) return void (keyed && say(t('symbols.noType', { name: spot.word })))
-  if (keyed) say(type.state === 'unknown' ? whyType(type) : [type.signature, type.docs, type.cause && mayDiffer(type.cause)].filter(Boolean).join('. '))
+  if (keyed) say(type.state === 'unknown' ? whyType(type) : [type.signature, type.docs, (type.cause || type.unsure) && mayDiffer(type.cause)].filter(Boolean).join('. '))
   const box = widget?.getDomNode()
   if (type.state === 'type' && source && box && !editor.getDomNode()?.closest('.peekview-widget'))
     watchDefinitionGuide(spot, source, box, nameRect)
   const contents = contentsOf(type)
-  if (type.npmOffer && widget) improveType(widget, contents, id, stop, keyed,
-    () => source === review && editor.getModel() === model && !pointer.down && !document.querySelector(SPEAKS))
+  widget?.getDomNode().style.removeProperty('translate')
+  const where = source && type.npmOffer && widget && whereFor(source, spot)
+  if (where && source && widget && type.state === 'type') improveType(widget, contents, id, stop, keyed,
+    () => source === review && editor.getModel() === model && !pointer.down && !document.querySelector(SPEAKS),
+    type.docs ? 2 : 1, (answer) => {
+      if (answer.state !== 'type' || answer.signature === type.signature && answer.unsure) return
+      const answers = npmAnswers.get(source.files) ?? new Map<string, NameType>()
+      answers.set(typeKey(where.ref, spot), answer)
+      npmAnswers.set(source.files, answers)
+    })
   return { range, contents }
-
 }
 /** Monaco does not hear the pointer on a removed line in unified view. Anchor its box at the next model line and move it to the name. */
 type RemovedHover = { spot: Spot; range: Range; editor: monaco.editor.ICodeEditor; line: number; stop: AbortController; timer: number; leaving?: number; ready?: boolean; cleanup: () => void; releaseBox?: () => void }
@@ -656,7 +684,7 @@ function filesOf(r: Review, ref: CodeRef): string[] {
 }
 function whereFor(r: Review, spot: Pick<Spot, 'path' | 'ref'>): SymbolWhere | undefined {
   const { where } = whereOf(spot.ref, spot.path, r)
-  return where && { ref: where.ref, ...(where.github ? { github: where.github } : {}), files: filesOf(r, spot.ref) }
+  return where && { ref: where.ref, ...(where.github ? { github: where.github } : {}), ...(r.github ? { owners: [r.github.owner, r.github.headOwner].filter((x): x is string => !!x) } : {}), files: filesOf(r, spot.ref) }
 }
 function endSearch() {
   if (!search) return

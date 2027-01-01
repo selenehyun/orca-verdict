@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { showsThese } from './form-spans'
 import { fileStatus, isRepoSlug, isTreePath, parseReview, type Hunk, type Review } from './format'
-import { partsOf } from './gh-model'
+import { partsOf, repoOfRemote } from './gh-model'
 import { PACKAGE_JSON } from './changed-packages.mjs'
 import { execProgram, findPrograms, gitTop, isSafeRef, pathOr, run, usable } from './git'
 import { fileAt, githubAccount, githubCom, ghExec, GhError, GitHub, mergeBaseOf, viewerNow, type PrRef } from './github'
@@ -40,7 +40,7 @@ const HOVER_REMOTE_TOTAL = 200
 /** The most text of both sides together that is compared for its form. */
 const MAX_FORM_TEXT = 1_500_000
 /** How many files a search may still ask GitHub for; `out`: it wanted more. */
-type Room = { left: number; out?: true }
+export type Room = { left: number; out?: true }
 
 /** What the thread reads for one side of one review. */
 export type Source = {
@@ -57,7 +57,7 @@ export type Source = {
   scope?: 'pr'
   storePath?: string
   /** Every path of it; one that is no file of its own (a link, a submodule) ends in `/`. */
-  tree(signal?: AbortSignal): Promise<string[]>
+  tree(signal?: AbortSignal, complete?: true): Promise<string[]>
   /** Null: there is no room to read it. */
   read(paths: string[], signal?: AbortSignal, room?: Room): Promise<(string | null | undefined)[]>
   /** `within`: false for the files of other kinds than are read. */
@@ -154,12 +154,13 @@ function fromGithub(gh: GitHub, ref: PrRef, sha: string, own: string[], same: ()
     commit: sha,
     sha,
     scope: 'pr',
-    tree: async () => {
+    tree: async (_, complete) => {
       const repo = `repos/${ref.owner}/${ref.repo}/git`
       const commit = await gh.rest<{ tree: { sha: string } }>(`${repo}/commits/${sha}`)
       // shortcut: a tree GitHub cuts (over 100,000 files) leaves some imports unresolved; read it folder by folder then.
-      const { tree } = await gh.rest<{ tree: { path: string; type: string; mode?: string }[] }>(`${repo}/trees/${encodeURIComponent(commit.tree.sha)}?recursive=1`)
+      const { tree, truncated } = await gh.rest<{ truncated?: boolean; tree: { path: string; type: string; mode?: string }[] }>(`${repo}/trees/${encodeURIComponent(commit.tree.sha)}?recursive=1`)
       await same()
+      if (complete && truncated) throw new Error('Incomplete review tree')
       return tree.filter((x) => x.type === 'blob').map((x) => (x.mode === '120000' ? `${x.path}/` : x.path))
     },
     read,
@@ -231,7 +232,7 @@ function over(source: Source, texts: Map<string, string | null>): Source {
     ...source,
     sha: undefined,
     key: `${source.key} ${id}`,
-    tree: async (signal) => [...new Set([...(await source.tree(signal)), ...texts.keys()])].filter((p) => texts.get(p.replace(/\/$/, '')) !== null),
+    tree: async (signal, complete) => [...new Set([...(await source.tree(signal, complete)), ...texts.keys()])].filter((p) => texts.get(p.replace(/\/$/, '')) !== null),
     read: async (paths, signal) => {
       const rest = paths.filter((p) => !texts.has(p))
       const got = new Map((await source.read(rest, signal)).map((t, i) => [rest[i], t]))
@@ -574,7 +575,7 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
   // Not in the searches' process: F12 never waits for a hover, and what it loaded stays.
   const hovers = engine(orca, sources, life, larger, true)
   const npmCache = npmTypesCache()
-  const npmOffers = new Map<string, { source: Source; spot: SymbolSpot; owner?: string; missing: string[]; commit: string; at: number }>()
+  const npmOffers = new Map<string, { source: Source; spot: SymbolSpot; owners: string[]; missing: string[]; commit: string; budget: string; left?: number; at: number }>()
   let npmStop = new AbortController()
   const npmOff = () => {
     npmStop.abort()
@@ -594,22 +595,37 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
     if (!offer || Date.now() - offer.at > 10_000) return null
     const stop = AbortSignal.any([signal, npmStop.signal, life])
     if (!npmTypesEnabled(await orca.storage.get(NPM_TYPES_KEY).catch(() => null)) || stop.aborted) return null
-    const { source, spot, owner, missing, commit } = offer
+    const { source, spot, owners, missing, commit, budget } = offer
+    const allowance = source.scope ? hoverRoom(budget, offer.left) : undefined
     try {
-      // Ask Git to return only credential-free origins, and keep only the owner.
-      const origin = owner ?? (source.gitRoot ? /github\.com[:/]([\w.-]+)\//i.exec(String(await git(source.gitRoot,
-        ['config', '--get', 'remote.origin.url', '^(https://github[.]com/|git@github[.]com:)[-A-Za-z0-9_.]+/[-A-Za-z0-9_.]+/?$'], stop, undefined, [0, 1])))?.[1] : undefined)
-      if (!origin) return null
-      const declarations = await npmDeclarations(source, origin, spot.path, missing, npmCache, stop,
-        (name) => orca.panels.post('symbols.npmLoading', { id, name }, { panel: panel.id }))
+      let remotes = ''
+      if (source.gitRoot) {
+        const key = '^remote[.].*[.](url|pushurl)$'
+        const publicUrl = '^(https?://|ssh://git@|git@)([^/@]+)[/:][-A-Za-z0-9_.]+/[-A-Za-z0-9_.]+/?$'
+        const fromGit = async (args: string[]) => String(await git(source.gitRoot!, ['config', ...args], stop, undefined, [0, 1]))
+        const all = await fromGit(['--name-only', '--get-regexp', key])
+        remotes = await fromGit(['--get-regexp', key, publicUrl])
+        // A value Git did not return may name another GitHub owner.
+        if (all.split('\n').filter(Boolean).length !== remotes.split('\n').filter(Boolean).length) return null
+      }
+      const excluded = owners.concat(remotes.split('\n').flatMap((line) => repoOfRemote(line.split(/\s+/)[1] ?? '')?.split('/')[0] ?? []))
+      if (!excluded.length) return null
+      const declarations = await npmDeclarations(source, excluded, spot.path, missing, npmCache, stop,
+        (name) => orca.panels.post('symbols.npmLoading', { id, name }, { panel: panel.id }), allowance?.room)
       if (!declarations || stop.aborted) return null
-      const answer = await hovers.find(commit, source, { want: 'type', spot, declarations }, stop, source.scope ? { left: HOVER_REMOTE_FILES } : undefined)
+      const answer = await hovers.find(commit, source, { want: 'type', spot, declarations }, stop, allowance?.room)
       return stop.aborted ? null : answer
     } catch { return null }
+    finally { allowance?.release() }
   })
 
-  /** How many files hovers read from GitHub for each commit. */
   const hovered = new Map<string, number>()
+  function hoverRoom(key: string, left = HOVER_REMOTE_FILES) {
+    const used = hovered.get(key) ?? 0
+    const room: Room = { left: Math.min(left, HOVER_REMOTE_TOTAL - used) }
+    hovered.set(key, used + room.left)
+    return { room, release: () => { hovered.set(key, (hovered.get(key) ?? 0) - room.left) } }
+  }
   const mergeBases = new Map<string, string>()
   let retry: AbortController | undefined
   const fetchCommit = objectStores(life, (path) => [...sources.values()].some((s) => s.storePath === path && (searches.reads(s.key) || hovers.reads(s.key))))
@@ -759,14 +775,12 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
     }
     if (want === 'type') {
       const at = JSON.stringify([where?.ref, where?.github])
-      const left = HOVER_REMOTE_TOTAL - (hovered.get(at) ?? 0)
-      const most = Math.min(HOVER_REMOTE_FILES, left)
-      const offer = async (answer: SymbolAnswer, source: Source): Promise<SymbolAnswer> => {
-        const owner = where.github?.owner
-        if ((!owner && !source.gitRoot) || !answer.npmMissing?.length || quiet || loaded || stop.aborted ||
+      const offer = async (answer: SymbolAnswer, source: Source, left?: number): Promise<SymbolAnswer> => {
+        const owners = [where.github?.owner, ...(where.owners ?? [])].filter((x): x is string => typeof x === 'string')
+        if ((!owners.length && !source.gitRoot) || answer.state !== 'type' || !answer.unsure || !answer.npmMissing?.length || quiet || loaded || stop.aborted ||
             !npmTypesEnabled(await orca.storage.get(NPM_TYPES_KEY).catch(() => null))) return answer
         if (npmOffers.size >= 64) npmOffers.delete(npmOffers.keys().next().value!)
-        npmOffers.set(JSON.stringify([panel.id, id]), { source, spot, owner, missing: answer.npmMissing, commit, at: Date.now() })
+        npmOffers.set(JSON.stringify([panel.id, id]), { source, spot, owners, missing: answer.npmMissing, commit, budget: at, left, at: Date.now() })
         return { ...answer, npmOffer: true }
       }
       const read = async (source: Source): Promise<SymbolAnswer> => {
@@ -774,12 +788,12 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
         // The shared server does not say whether an `any` is all there is to know: the other engine does, of its own answer.
         if (sharedAnswer && !(sharedAnswer.state === 'type' && /\bany\b/.test(sharedAnswer.signature))) return sharedAnswer
         await hovers.ready(source)
-        const room = source.scope ? { left: most } : undefined
-        const own = hovers.find(commit, source, { want, spot }, stop, room).finally(() => { if (room) hovered.set(at, (hovered.get(at) ?? 0) + most - room.left) })
-        if (!sharedAnswer) return offer(answered('existing', await own), source)
+        const allowance = source.scope ? hoverRoom(at) : undefined
+        const own = hovers.find(commit, source, { want, spot }, stop, allowance?.room).finally(() => allowance?.release())
+        if (!sharedAnswer) return offer(answered('existing', await own), source, allowance?.room.left)
         const told = await own.catch(() => undefined)
         const bare = (a: SymbolAnswer) => a.state === 'type' && /(^|: )any$/.test(a.signature)
-        return offer(told?.state === 'type' && (bare(sharedAnswer) || !bare(told)) ? answered('existing', told) : sharedAnswer, source)
+        return offer(told?.state === 'type' && (bare(sharedAnswer) || !bare(told)) ? answered('existing', told) : sharedAnswer, source, allowance?.room.left)
       }
       const source = await kept(panel.id, where, { follow: explicit ? follow : undefined, noLazy: !!quiet })
       return afterFetch(read(source), pending, waiting, read)

@@ -318,6 +318,7 @@ export const fr: Catalog = {
   'symbols.noType': "Impossible de déterminer le type de {name}.",
   'symbols.unknownWhy': "Impossible de déterminer où {name} est défini : {why}.",
   'symbols.typeWhy': "Type inconnu : {why}.",
+  'symbols.typeUncertain': "Le type réel peut être différent.",
   'symbols.typeMay': "Le type réel peut être différent : {why}.",
   'symbols.why.packages': "un package nécessaire n’est pas installé",
   'symbols.why.fetchLimit': 'le téléchargement a atteint sa limite. Ouvrez un clone local de ce dépôt dans Orca pour lire le commit',

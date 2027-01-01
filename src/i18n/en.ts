@@ -322,6 +322,7 @@ export const en = {
   'symbols.noType': "Couldn't determine the type of {name}.",
   'symbols.unknownWhy': "Couldn't determine where {name} is defined: {why}.",
   'symbols.typeWhy': "Type unknown: {why}.",
+  'symbols.typeUncertain': "The real type may be different.",
   'symbols.typeMay': "The real type may be different: {why}.",
   'symbols.why.packages': "a package it needs isn't installed",
   'symbols.why.fetchLimit': 'the download reached its limit. Open a local clone of this repository in Orca to read the commit',
