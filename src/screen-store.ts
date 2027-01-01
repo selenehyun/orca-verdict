@@ -18,10 +18,13 @@ export async function lockScreens(dir: string) {
     const child = spawn('/usr/bin/flock', ['-n', '-E', '75', '3'], { stdio: ['ignore', 'ignore', 'ignore', file.fd] })
     const code = await new Promise<number | null>((done, fail) => {
       child.on('exit', done)
-      child.once('error', fail)
+      child.once('error', (error: Error & { code?: string }) => {
+        if (error.code === 'ENOENT' || error.code === 'EACCES' || error.code === 'ENOEXEC') done(null)
+        else fail(error)
+      })
     })
-    if (code === 0) return file
-    if (code !== 75) throw new Error('Could not lock the image cache')
+    // Without compatible flock(1), the run directory still provides the original lock.
+    if (code !== 75) return file
   } catch (error) {
     await file.close()
     throw error

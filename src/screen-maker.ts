@@ -519,15 +519,22 @@ async function busy(dir: string, avoid?: string[]) {
   await removeRun(dir)
   return false
 }
+const cleaning = new Map<string, Promise<void>>()
 /** Removes what a crash left, pictures not looked at for 14 days, and the oldest over 200 MB. */
-export async function tidy(dir = screensDir(), avoid?: string[]) {
-  const lock = await lockScreens(dir)
-  if (!lock) return
-  try {
-    await tidyLocked(dir, avoid)
-  } finally {
-    await lock.close()
-  }
+export function tidy(dir = screensDir(), avoid?: string[]) {
+  const active = cleaning.get(dir)
+  if (active) return active
+  const pending = (async () => {
+    const lock = await lockScreens(dir)
+    if (!lock) return
+    try {
+      await tidyLocked(dir, avoid)
+    } finally {
+      await lock.close()
+    }
+  })().finally(() => { cleaning.delete(dir) })
+  cleaning.set(dir, pending)
+  return pending
 }
 async function tidyLocked(dir: string, avoid?: string[], replacing?: string) {
   if (await busy(dir, avoid)) return false
@@ -572,6 +579,8 @@ export type Order = {
 }
 /** Throws a MakeError, or what `signal` was aborted with. */
 export async function make(o: Order, dir = screensDir()): Promise<MadeScreen[]> {
+  await cleaning.get(dir)?.catch(() => undefined)
+  o.signal.throwIfAborted()
   const avoid = o.avoid ?? o.checkouts
   if (!browser(avoid)) throw new MakeError('browser')
   await mkdir(join(dir, 'made'), { recursive: true, mode: 0o700 })
