@@ -655,6 +655,7 @@ function sectionSig(file: ReviewFile, r: Review, fixed: Set<string>, news: Set<s
   const cur = current()
   const mine = cur?.file === file.path
   const look = formLook(file)
+  const explained = r.selectionExplanations?.filter((x) => x.path === file.path)
   return JSON.stringify([
     r.findings.filter((f) => f.file === file.path),
     r.notes.filter((n) => n.file === file.path),
@@ -663,7 +664,7 @@ function sectionSig(file: ReviewFile, r: Review, fixed: Set<string>, news: Set<s
     r.findings.filter((f) => f.file === file.path).map((f) => [f.explain?.requests.filter((q) => q.agent).map(agentQuestionError), news.has(f.id), pendingAgentRequests(f)]),
     hub.sig(file.path), historySig(file.path),
     file.previousPath, r.repo?.base, r.repo?.mergeBase, r.github?.baseSha, r.github?.mergeBase,
-    explanationMarks, selectionHead(r), r.selectionExplanations?.filter((x) => x.path === file.path),
+    explanationMarks, (explained?.length || hub.box()?.path === file.path) && selectionHead(r), explained, // whether the code is still the explained one goes by the commit, and so does what an open box may send
     pickedBehavior?.path === file.path ? pickedBehavior : null,
     changedPlaces().flatMap((p) => p.path === file.path && (p.old || p.now) ? [[behaviorId(p), p.old, p.now]] : []),
     [...(sections.get(file.path)?.behaviorRows ?? [])],
@@ -2103,10 +2104,14 @@ function placeZones(s: Section, path: string, r: Review) {
   for (const slot of slots) slot.remove()
   layTwins(s)
   requestAnimationFrame(historyScroll)
+  // Monaco reparents the card during the redraw. Restore its scroll after that draw, before the next frame.
+  if (cardId && cardScroll) queueMicrotask(() => {
+    const body = document.getElementById(cardId)?.querySelector('.card-body')
+    if (body) body.scrollTop = cardScroll
+  })
   if (cardId && (cardScroll || waitingAtEnd)) requestAnimationFrame(() => {
     const body = document.getElementById(cardId)?.querySelector('.card-body')
     if (!body) return
-    body.scrollTop = cardScroll
     // A box opened by this draw is shown whole. One that had the focus before stays where the person scrolled it.
     const opened = !asking && body.contains(document.activeElement) && document.activeElement!.closest('.ask-more')
     if (opened) {

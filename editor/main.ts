@@ -601,7 +601,7 @@ export const docApi = await start(markDiskChanged)
 await firstKeys
 
 /** `own`: what the person just made theirs in it (newMarks); none for an undo, which can put back what came with the branch. */
-export function setReview(next: Review, own: string[] = []) {
+export function setReview(next: Review, own: string[] = [], redraw = render) {
   const was = review
   if (own.length) void sent('review.own', { marks: own }).then(() => came && askCame()).catch((e: unknown) => console.warn('not remembered as decided here', e))
   review = next
@@ -609,7 +609,7 @@ export function setReview(next: Review, own: string[] = []) {
   reviewMoved?.()
   if (was) followReview(was, next)
   docApi.change({ ok: true, review: next })
-  render()
+  redraw()
 }
 
 export function openSelectionAnswer(entry: SelectionExplanation) {
@@ -625,7 +625,8 @@ export function openSelectionAnswer(entry: SelectionExplanation) {
   }
 }
 
-function saveExplanation(entry: SelectionExplanation, source: Review) {
+let pieceTimer = 0
+function saveExplanation(entry: SelectionExplanation, source: Review, streamed = false) {
   if (!review || !sameReview(source, review) || docApi.readOnly) return false
   const entries = review.selectionExplanations ?? []
   const previous = entries.find((x) => selectionMarkKey(x) === selectionMarkKey(entry))
@@ -635,7 +636,10 @@ function saveExplanation(entry: SelectionExplanation, source: Review) {
     flash(t('error.tooBig'), 4000)
     return false
   }
-  setReview(next)
+  // Each piece goes to the document at once. Only the first draws the review, for its dot, whose words follow once no more pieces come,
+  // however the answer ended. All of it is drawn then: another file's dot, or one in a hidden tab, can wait for its words too.
+  clearTimeout(pieceTimer)
+  setReview(next, [], streamed && previous ? () => void (pieceTimer = window.setTimeout(render, 500)) : render)
   return true
 }
 /** Whether the document is read-only, and says so: Orca would drop a change to it without a word. */
@@ -2041,13 +2045,15 @@ function drawLine(from?: ReturnType<typeof readFrom>) {
   }
 }
 /** For what changes the height of something in the diff outside a redraw: the code being read stays where it is on screen. */
-export function keepRead(change: () => void) {
+export function keepRead(change: () => void, anchor?: Element) {
   endFold()
   keepReadingScroll(() => {
     const from = readFrom(), was = diffEl.scrollTop
+    const y = anchor?.getBoundingClientRect().top
     change()
     if (!restore) holdZone?.(was) // a file just folded, or a thread gone to, is held instead of the code being read
     drawLine(from)()
+    if (anchor && y !== undefined && !restore && !jumping()) put(diffEl, diffEl.scrollTop + anchor.getBoundingClientRect().top - y)
   })
 }
 /** A file with unsent text was drawn, or the last waiting file is in. */
@@ -2878,6 +2884,7 @@ function renderReview(pressedFile?: string) {
   syncScreens()
   drawTab()
   if (!review || !drawn || waitsForText(render)) return
+  clearTimeout(pieceTimer) // this draw includes the pieces already in the document
   // Keys act on the current finding, so a walkthrough is always that one's: whatever moved on (a decision, J/K, N, a row) leaves it. So does one whose
   // steps are gone: before the boxes settle, as its question goes to the card.
   if ((!walk?.answer && walk?.id !== currentId) || !stopNow()) leaveWalk()

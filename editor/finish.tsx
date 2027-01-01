@@ -14,9 +14,13 @@ import { BusyBtn } from './ui'
 
 let made = 0
 /** New elements each time, as the zones around it: what gives the focus back (backOn) counts on that. */
-export const finishDialog = (r: Review) => <div key={++made} className="overlay" role="dialog" aria-modal="true" aria-labelledby="sum-title"><Finish r={r} /></div>
+export function finishDialog(r: Review) {
+  const opened = document.querySelector<HTMLElement>('.summary')?.style.getPropertyValue('--opened')
+  return <div key={++made} className="overlay" role="dialog" aria-modal="true" aria-labelledby="sum-title"><Finish r={r} opened={opened} /></div>
+}
 
-function Finish({ r }: { r: Review }) {
+/** `opened`: its height when it opened, which keeps its foot in place over later draws. */
+function Finish({ r, opened }: { r: Review; opened?: string }) {
   const s = finishSummary(r, new Set(prefs.opened))
   const first = s.undecided ? orderFindings(r).find((f) => !f.decision && needsDecision(f)) : undefined
   const nextFile = nextUncheckedFile(r, s.unopenedFiles, currentLine?.file ?? current()?.file)
@@ -25,7 +29,7 @@ function Finish({ r }: { r: Review }) {
   const send = sendLabel(t('summary.handOff'))
   const counts = [['accepted', s.accepted], ['dismissed', s.dismissed], ['comments', s.comments]] as const
   return (
-    <div className="summary" tabIndex={-1}>
+    <div className="summary" tabIndex={-1} ref={(el) => el?.style.setProperty('--opened', opened || getComputedStyle(el).height)}>
       <h2 id="sum-title">{t('finish')}</h2>
       <div className="summary-counts">
         <span className="summary-dot" aria-hidden="true" />

@@ -59,7 +59,7 @@ export type CursorHost = AnchorHost & {
   guideStep(): number
   review(): Review | undefined
   cachedFileText(ref: CodeRef, path: string, source: Review): string | undefined
-  saveExplanation(entry: SelectionExplanation, source: Review): void
+  saveExplanation(entry: SelectionExplanation, source: Review, streamed: boolean): void
   /** What the header's menu and the key of the marks go by. */
   view(): { layout: DiffMode; marks: (typeof MARKS)[number] }
   toggleLayout(): void
@@ -728,7 +728,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     selectionCard.reading = false
     drawSelection()
     placeSelection()
-    saveSelection(answer, text)
+    saveSelection(answer, text, true)
   })
   let pressing = false
   for (const type of ['pointerdown', 'pointerup', 'pointercancel']) addEventListener(type, () => { pressing = type === 'pointerdown' }, true)
@@ -1008,14 +1008,14 @@ export function mountCursor(host: CursorHost): CursorApi {
       drawSelection()
     }
   }
-  function saveSelection(a: SelectionAnswer, text: string) {
+  function saveSelection(a: SelectionAnswer, text: string, streamed = false) {
     const { source, event: { sel } } = a
     const mark = source && selectionMark(sel, source)
     const explained = text.trim()
     if (!source || !mark || !explained) return
     const short = explained.replace(/\s+/g, ' ')
     const summary = short.length > 140 ? short.slice(0, 139) + '…' : short
-    host.saveExplanation({ ...mark, id: a.saved?.id ?? a.id, summary, text: explained, ...(a.agentId ? { agentId: a.agentId } : {}), ...(a.limitNotice ? { limitNotice: a.limitNotice } : {}) }, source)
+    host.saveExplanation({ ...mark, id: a.saved?.id ?? a.id, summary, text: explained, ...(a.agentId ? { agentId: a.agentId } : {}), ...(a.limitNotice ? { limitNotice: a.limitNotice } : {}) }, source, streamed)
   }
   function clearSelection(byPerson = true) {
     closeSelectionAnswer(byPerson)
@@ -2056,6 +2056,7 @@ export function mountCursor(host: CursorHost): CursorApi {
       if (handsFull()) return
       signals.dismissSelection()
       clearSelection()
+      entry = host.review()?.selectionExplanations?.find((x) => x.id === entry.id) ?? entry // a dot is drawn later than its text comes
       dropCode()
       const { path, side, line, endLine, col, endCol, code } = entry
       selected = { where: 'code', how: 'click', text: code.slice(0, 4000), path, side, line, endLine, col, endCol }

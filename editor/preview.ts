@@ -127,7 +127,7 @@ export function mountPreview(on: Mounted | undefined, beside: HTMLElement, revie
       const sameText = was && next.before === was.before && next.after === was.after && next.path === was.path
       if (sameText && !/!\[|<img\b/i.test((next.before ?? '') + (next.after ?? ''))) return
       const stage = h('div')
-      await drawMarkdownPreview(stage, signal, review, file, next.before, next.after)
+      await drawMarkdownPreview(stage, signal, review, file, next.before, next.after, mounted.holding ? beside : undefined)
       if (signal.aborted) return
       const controls = 'a, button, [tabindex]'
       const focused = sameText ? [...el.querySelectorAll(controls)].indexOf(document.activeElement!) : -1

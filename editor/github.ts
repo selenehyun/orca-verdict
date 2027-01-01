@@ -2541,14 +2541,19 @@ function composeFinding(f: Finding): boolean {
   return true
 }
 
+/** Whether a finding's card has the button for a comment on the PR: it stays while the same PR is read again for its new commit. */
+const commentsHere = () => active() || (!!desk.named && (status === 'ready' || status === 'loading'))
 /** What the card's comment button does: a comment on the PR. Nothing where GitHub takes none. */
 function findingComment(f: Finding): (() => void) | undefined {
   const drawnFor = r()
   const on = desk
   // A finding outside the PR's files (a pre-existing one, or one at large): GitHub has no place there for a comment.
-  if (!active() || !drawnFor?.files.some((x) => x.path === f.file)) return
+  const file = drawnFor?.files.find((x) => x.path === f.file)
+  if (!commentsHere() || !drawnFor || !file) return
   return () => {
-    if (on !== desk || !host.shows(drawnFor) || fileDiff(r()!, f.file) !== fileDiff(drawnFor, f.file)) return
+    if (on !== desk || !host.shows(drawnFor)) return
+    if (!active()) return host.flash(canComment()!)
+    if (r()!.files.find((x) => x.path === f.file)?.hunks !== file.hunks) return // other lines: its file is about to be drawn again
     const now = r()!.findings.find((x) => x.id === f.id)
     if (!now || now.file !== f.file || now.line !== f.line || now.endLine !== f.endLine || now.unconfirmed !== f.unconfirmed) return
     composeFinding(now)
@@ -3192,9 +3197,14 @@ function sig(path: string): string {
   const mine = cards().filter((x) => x.path === path)
   const cut = cuts.get(path)
   const asking = host.behaviors().some((p) => p.open && p.path === path && desk.askOpen.has(behaviorId(p))) && [sessionReady() && session.agent?.agent]
-  if (!active()) return desk.composer?.path === path || mine.length || asking ? JSON.stringify([desk.scope, desk.composer?.path === path && desk.composer, mine, proposalsOf(mine), cut, asking, [...desk.failed]]) : ''
+  // A finding's card has only its comment button from GitHub.
+  const alone = commentsHere() && r()?.findings.some((f) => f.file === path) ? desk.scope : ''
+  if (!active()) return desk.composer?.path === path || mine.length || asking ? JSON.stringify([desk.scope, desk.composer?.path === path && desk.composer, mine, proposalsOf(mine), cut, asking, [...desk.failed], alone]) : alone
   const composer = desk.composer?.path === path ? desk.composer : undefined
-  return JSON.stringify([desk.scope, mine, proposalsOf(mine), cut, [...desk.failed], threads.filter((x) => x.path === path), composer, composer && suggestionOf(composer), desk.editing, !!busy, [...openResolved], [...desk.askOpen], sessionReady() && session.agent?.agent, canComment(), signDue && startWaits().pr, load?.pr.pending?.id, hasCheckout(), checkoutFailure, threads.some((x) => x.path === path && x.id === wideId()) && wideId()])
+  const here = threads.filter((x) => x.path === path)
+  // Nothing of GitHub's in the file: what follows is only what its cards say of the PR.
+  if (!here.length && !mine.length && !composer && !asking && !host.behaviors().some((p) => p.path === path)) return alone
+  return JSON.stringify([desk.scope, mine, proposalsOf(mine), cut, [...desk.failed], here, here.length && load?.pr.author, composer, composer && suggestionOf(composer), desk.editing, !!busy, [...openResolved], [...desk.askOpen], sessionReady() && session.agent?.agent, canComment(), signDue && startWaits().pr, load?.pr.pending?.id, hasCheckout(), checkoutFailure, threads.some((x) => x.path === path && x.id === wideId()) && wideId()])
 }
 
 // ---- questions about selected lines, answered in place ----

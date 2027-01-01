@@ -69,6 +69,8 @@
 6 W=900 node scripts/shots/real.mjs off sample unified finish-dialog
 6 W=900 node scripts/shots/real.mjs off sample unified finish-dialog ready
 6 THEME=light W=1440 node scripts/shots/real.mjs off sample unified finish-dialog files
+6! HOME_WS=1 LOC=en node scripts/shots/real.mjs off sample unified finish-footer
+6! HOME_WS=1 LOC=en node scripts/shots/real.mjs off sample unified finish-footer failed
 32 PERSIST=marks node scripts/shots/real.mjs normal sample unified last-decision
 22 PERSIST=marks node scripts/shots/real.mjs normal sample unified last-decision after
 32 PERSIST=marks node scripts/shots/real.mjs off sample unified last-decision
@@ -117,6 +119,7 @@
 6 node scripts/shots/real.mjs off sample unified review-frames
 7@ node scripts/shots/real.mjs off sample unified finish-command
 16 node scripts/shots/real.mjs off sample unified finding-answers
+5 GH=remote LOCAL=merge LOC=en W=700 node scripts/shots/real.mjs off sandbox-pr1-finding unified answer-stream
 8 node scripts/shots/real.mjs off sample unified plus-under-card
 8 node scripts/shots/real.mjs off sample split plus-under-card
 28 node scripts/shots/real.mjs off sample unified answer-place
@@ -150,6 +153,7 @@
 25 PERSIST=1 node scripts/shots/real.mjs off sample unified reading-place removed
 15 PERSIST=1 WRAP=on node scripts/shots/real.mjs off sample unified reading-place wrapped
 15 PERSIST=1 WRAP=on node scripts/shots/real.mjs off sample split reading-place wrapped
+8 node scripts/shots/real.mjs off sample split ime-bounds
 84 GH=remote LOCAL=intent-late PERSIST=marks node scripts/shots/real.mjs off sandbox-pr1-finding unified reading-place comments
 84 GH=remote LOCAL=intent-late PERSIST=marks node scripts/shots/real.mjs off sandbox-pr1-finding split reading-place comments
 32 GH=remote THEME=light node scripts/shots/real.mjs normal sandbox-pr1 unified focus-view
@@ -178,6 +182,7 @@
 7 GH=remote node scripts/shots/real.mjs off markdown-preview unified markdown-preview wait-motion-focus
 7 GH=remote node scripts/shots/real.mjs off markdown-preview unified markdown-preview wait-motion-place
 7 GH=remote node scripts/shots/real.mjs off markdown-preview unified markdown-preview wait-motion-status
+4 GH=remote W=1200 node scripts/shots/real.mjs off markdown-preview unified markdown-preview wait-motion-picture
 4 GH=remote PERSIST=1 FORMS='{"hideForms":true}' node scripts/shots/real.mjs off markdown-preview unified markdown-preview counts
 15 GH=remote REC=html-preview.rec.json node scripts/shots/real.mjs off html-preview unified html-preview
 12 GH=remote REC=html-preview.rec.json THEME=light W=320 node scripts/shots/real.mjs off html-preview unified html-preview
@@ -278,6 +283,7 @@
 9 GH=remote MOVED=1 LOCAL=intent node scripts/shots/real.mjs quiet sandbox-pr1 unified pr-intent
 29 GH=remote PERSIST=marks node scripts/shots/real.mjs quiet sandbox-pr1 unified gh selection-marks
 9 GH=remote PERSIST=marks node scripts/shots/real.mjs quiet sandbox-pr1 unified gh selection-mark-group
+12 GH=remote PERSIST=1 node scripts/shots/real.mjs quiet sandbox-pr1 unified explanation-saves
 7 GH=remote PERSIST=marks node scripts/shots/real.mjs quiet sandbox-pr1 unified gh line-tools
 7 GH=remote PERSIST=marks W=1400 THEME=light node scripts/shots/real.mjs quiet sandbox-pr1 split gh line-tools
 15! node scripts/shots/real.mjs active sample unified focus j
@@ -428,6 +434,8 @@
 6 GH=remote LOCAL=conversation THEME=light W=320 OPEN_ONLY=1 node scripts/shots/real.mjs off thread-scroll unified gh conversation
 15 GH=remote LOCAL=conversation THEME=dark W=1400 node scripts/shots/real.mjs off thread-scroll unified gh wide-code
 15 GH=remote LOCAL=conversation THEME=light W=760 node scripts/shots/real.mjs off thread-scroll unified gh wide-code
+8 GH=remote LOCAL=conversation node scripts/shots/real.mjs off thread-scroll unified wide-cursor
+8 GH=remote LOCAL=screens node scripts/shots/real.mjs off thread-scroll unified wide-cursor gallery
 12 GH=remote AGENT=working LOCAL=conversation node scripts/shots/real.mjs off thread-scroll unified gh conversation
 12 PERSIST=1 GH=remote LOCAL=pictures THEME=dark node scripts/shots/real.mjs off thread-scroll unified gh pictures
 12 PERSIST=1 GH=remote LOCAL=pictures THEME=light SELECTION_REDUCED=1 node scripts/shots/real.mjs off thread-scroll split gh pictures
@@ -571,6 +579,8 @@
 4 LOC=en THEME=dark node scripts/shots/real.mjs off formatting split formatting again
 8 LOC=en THEME=light W=320 node scripts/shots/real.mjs off formatting unified formatting wrapped
 8 PERSIST=1 FORMS='{"foldForms":"code"}' LOC=en THEME=light W=320 node scripts/shots/real.mjs off formatting unified formatting wrapped
+6 GH=remote PERSIST=1 node scripts/shots/real.mjs off sandbox-pr1-finding split refresh-redraw
+6 GH=remote PERSIST=1 node scripts/shots/real.mjs off sandbox-pr1-finding unified refresh-redraw
 5 LOC=en PERSIST=1 node scripts/shots/real.mjs off sample unified comment-return right
 5 LOC=en PERSIST=1 node scripts/shots/real.mjs off sample split comment-return right
 5 LOC=en PERSIST=1 node scripts/shots/real.mjs off sample unified comment-return left
@@ -651,6 +661,7 @@
 25 GH=remote LOCAL=merge W=1200 node scripts/shots/real.mjs quiet sandbox-pr1 split stack-create
 25 GH=remote LOCAL=merge W=320 node scripts/shots/real.mjs quiet sandbox-pr1 split stack-create
 20 GH=remote LOCAL=merge LOC=en W=1200 node scripts/shots/real.mjs off sandbox-pr1-finding unified review-dialogs
+5 GH=remote LOCAL=merge LOC=en W=1200 node scripts/shots/real.mjs off sandbox-pr1-finding unified merge-escape
 20 GH=remote LOCAL=merge LOC=en W=1200 node scripts/shots/real.mjs off sandbox-pr1-finding unified review-popovers
 19 GH=remote node scripts/shots/real.mjs off sandbox-pr1 unified review-cards
 12 GH=remote node scripts/shots/real.mjs off sandbox-pr1 unified broken-cards
@@ -707,3 +718,5 @@
 8 THEME=light W=320 node scripts/shots/real.mjs off sample unified first-card-place
 16 LOC=ko THEME=dark W=1200 node scripts/shots/real.mjs off sample unified settings-hover
 5 LOC=ko THEME=dark W=1200 node scripts/shots/real.mjs off sample unified settings-double-press
+5! LOC=en THEME=dark W=320 node scripts/shots/real.mjs off sample unified settings-server-rows
+5! LOC=en THEME=dark W=1200 node scripts/shots/real.mjs off sample unified settings-server-rows
