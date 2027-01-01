@@ -90,7 +90,7 @@
       },
       {
         "key": "screenPictures",
-        "title": "Original/modified images",
+        "title": "Before/after images",
         "description": "Verdict can make images of a changed screen with the project's Storybook. Automatically runs the pull request's code on this computer without asking, in a sandbox; on macOS, a process that leaves the run on purpose can stay after it, in the sandbox and without a network. Only a pull request opened from GitHub runs automatically; one from a fork, and any other review, always asks first. Images already in the pull request show either way.",
         "type": "string",
         "default": "press",

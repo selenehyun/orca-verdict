@@ -166,11 +166,11 @@ Register: ko 해요체; ja です/ます; zh neutral written Mandarin; es tú; f
 | ko | 병합됨, 병합 | `머지` | `prs.*` | elsewhere 나머지 has it too |
 | ko | diff | `변경 내용` | `error.diff`, `error.diffMoved`, `aria.changes`, `gap.noComment`, `diff.loading`, `walk.back`, `statusbar.noneFolder`, `cursor.basisHead`, `gh.err.localAhead`, `file.note.missing`, `file.note.rebuilt`, `file.note.rebuiltTitle`, `gh.headMoved`, `gh.headDiffers`, `gh.refreshed`, `gh.refreshedSame`, `gh.refreshRaced`, `gh.diffMoved`, `gh.refreshedApart`, `gh.refreshedBig`, `gh.notInDiff` | elsewhere 변경 내용 can mean the changes themselves |
 | ko | 임시 글 | `작성한 글`, `쓰던 글`, `보내지 않은 글` | | |
-| ko | 임시 글 | `초안` | `draft.*`, `box.*`, `gh.away`, `gh.lostText`, `gh.replyKept`, `gh.err.*` | elsewhere 초안 is a draft PR or a draft of REVIEW.md |
+| ko | 임시 글 | `초안` | `draft.*`, `box.*`, `gh.away`, `gh.lostText`, `gh.replyKept`, `gh.err.*`, `skills.*` | elsewhere 초안 is a draft PR |
 | ko | 원본, 수정본 | `이전`, `이후`, `전후`, `변경 전`, `변경 후` | `screens.before`, `screens.after`, `screens.highlight.*`, `screens.added`, `screens.deleted`, `screens.split`, `screens.title`, `make.button`, `make.title` | the button to the image before keeps 이전 이미지 |
 | en | image | `picture` | | |
 | en | Unsent draft | `unsent text`, `your text`, `what you wrote` | | |
-| en | Original, Modified | `before`, `after` | `screens.*`, `make.button`, `make.title`, `screenPictures title` | the sides of code stay Before and After |
+| en | Original, Modified | `before`, `after` | `screens.*`, `make.button`, `make.title`, `screenPictures title` | `screenPictures title`: keep Orca’s existing settings label until a release that already requires reapproval |
 | en | Images | `Screens` | `screens.*`, `make.*` | |
 | en | explanation, Explanations | `explains`, `# explain`, `an explain`, `the explain` | | the button and the verb stay Explain; `explainModel description`: the verb, the model explains a finding |
 | en | Line history | `Code history` | | |

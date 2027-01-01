@@ -4212,7 +4212,7 @@ if (process.argv[5] === 'order') {
         await sleep(300)
       }
       const rules = (answer) => ev(`sessionStorage.setItem('rules-answer', ${JSON.stringify(JSON.stringify(answer))})`)
-      const none = ['REVIEW.md가 없어요', ['REVIEW.md 초안 만들기']]
+      const none = ['REVIEW.md가 없어요', ['REVIEW.md 제안 작성']]
       const kept = { project: 'p', terminalId: 't-draft' }
       await rules({ hash: 'x', text: 'x', rules: [] })
       await load()
@@ -20140,7 +20140,7 @@ if (process.argv[5] === 'gh') {
     assert.equal(await openMenu(null), null, 'a failed read')
     assert.equal(await openMenu({ hash: 'x', text: 'x', rules: [] }), null, 'a REVIEW.md that says nothing of the order')
     assert.equal(await openMenu({ hash: '', rules: [] }), null, 'nowhere to draft one')
-    assert.equal(await openMenu({ hash: '', rules: [], draftable: true }), 'REVIEW.md 초안 만들기')
+    assert.equal(await openMenu({ hash: '', rules: [], draftable: true }), 'REVIEW.md 제안 작성')
     await sleep(3000) // the skill list
     assert.equal(await ev("document.querySelector('.skills-pop').lastElementChild.className"), 'skills-md')
     await shot('review-md-row')
@@ -20237,7 +20237,7 @@ if (process.argv[5] === 'gh') {
     await sleep(1500); await press('header .skills-btn'); await sleep(300)
     assert.deepEqual([await ev("!!document.querySelector('.skills-pop')"), await menu()], [true, null])
     await said({})
-    assert.deepEqual(await menu(), ['REVIEW.md가 없어요', ['REVIEW.md 초안 만들기']])
+    assert.deepEqual(await menu(), ['REVIEW.md가 없어요', ['REVIEW.md 제안 작성']])
     await press('header .skills-btn')
     // The change under review adds one itself: no row.
     await ev("(() => { const r = JSON.parse(window.__text); window.__replace(JSON.stringify({ ...r, files: [...r.files, { ...r.files[0], path: 'REVIEW.md' }] })) })()")
