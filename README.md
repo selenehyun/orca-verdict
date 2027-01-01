@@ -26,11 +26,11 @@ On your first review, a short guide points out the list, code selection, and whe
 <table width="100%">
   <tr>
     <td width="50%" valign="top">
-      <a href="docs/features/pull-requests.md"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.19.0/sort-prs.gif" alt="The list changes to Least recently updated, then “Put the newest PRs first” is typed under the filters and saved as the order Newest first." width="480"></a><br>
+      <a href="docs/features/pull-requests.md"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.19.0/sort-prs.gif" alt="The list changes to Least recently updated, then “Put the newest PRs first” is typed under the filters and saved as the order Newest first." width="100%"></a><br>
       <a href="docs/features/pull-requests.md">Filter and sort pull requests</a>
     </td>
     <td width="50%" valign="top">
-      <a href="docs/features/review-order.md"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.18.1/skim.gif" alt="The Files tab opens Safe to skim to show a mock, a Storybook story and a lockfile." width="480"></a><br>
+      <a href="docs/features/review-order.md"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.18.1/skim.gif" alt="The Files tab opens Safe to skim to show a mock, a Storybook story and a lockfile." width="100%"></a><br>
       <a href="docs/features/review-order.md">Find where to start</a>
     </td>
   </tr>
@@ -43,41 +43,41 @@ On your first review, a short guide points out the list, code selection, and whe
 <table width="100%">
   <tr>
     <td width="50%" valign="top">
-      <a href="docs/features/moved-code.md"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.19.0/moved-hide.gif" alt="Moved code is set to Hide in Editor settings: both places get shorter, the edited line stays, and the count in the file’s title shows the lines again." width="480"></a><br>
+      <a href="docs/features/moved-code.md"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.19.0/moved-hide.gif" alt="Moved code is set to Hide in Editor settings: both places get shorter, the edited line stays, and the count in the file’s title shows the lines again." width="100%"></a><br>
       <a href="docs/features/moved-code.md">Fold or hide moved code</a>
     </td>
     <td width="50%" valign="top">
-      <a href="docs/features/formatting.md"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.15.1/formatting.gif" alt="A folded row opens to show an invoice call reformatted across several lines." width="480"></a><br>
+      <a href="docs/features/formatting.md"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.15.1/formatting.gif" alt="A folded row opens to show an invoice call reformatted across several lines." width="100%"></a><br>
       <a href="docs/features/formatting.md">Fold formatting changes</a>
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <a href="docs/features/skipped-lines.md"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.18.1/skipped-lines.gif" alt="Dragging a gap’s edge shows three of the lines a diff skips, a button shows all seven, and the same button folds them again." width="480"></a><br>
+      <a href="docs/features/skipped-lines.md"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.18.1/skipped-lines.gif" alt="Dragging a gap’s edge shows three of the lines a diff skips, a button shows all seven, and the same button folds them again." width="100%"></a><br>
       <a href="docs/features/skipped-lines.md">Open skipped lines</a>
     </td>
     <td width="50%" valign="top">
-      <a href="docs/features/markdown-preview.md"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.19.0/all-files.gif" alt="Expand all files opens two folded guides, then pressing Preview with Shift held shows both as formatted pages." width="480"></a><br>
+      <a href="docs/features/markdown-preview.md"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.19.0/all-files.gif" alt="Expand all files opens two folded guides, then pressing Preview with Shift held shows both as formatted pages." width="100%"></a><br>
       <a href="docs/features/markdown-preview.md">Read rendered Markdown</a>
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <a href="docs/features/html-preview.md"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.16.0/preview-html.gif" alt="Two checkout previews appear side by side, and Apply discount lowers the total on the right." width="480"></a><br>
+      <a href="docs/features/html-preview.md"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.16.0/preview-html.gif" alt="Two checkout previews appear side by side, and Apply discount lowers the total on the right." width="100%"></a><br>
       <a href="docs/features/html-preview.md">Try an HTML preview</a>
     </td>
     <td width="50%" valign="top">
-      <a href="docs/features/images.md"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.18.0/image-changes.gif" alt="A thin new line in a product card is marked green in the after image, and the Highlight switch shows the original colors." width="480"></a><br>
+      <a href="docs/features/images.md"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.18.0/image-changes.gif" alt="A thin new line in a product card is marked green in the after image, and the Highlight switch shows the original colors." width="100%"></a><br>
       <a href="docs/features/images.md">Compare before and after images</a>
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <a href="docs/features/images.md#go-through-the-images-that-changed"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.19.0/changed-images.gif" alt="The next arrow shows the second changed image in a file. Open wide keeps that image in view, and the next arrow goes to the next file’s changed image." width="480"></a><br>
+      <a href="docs/features/images.md#go-through-the-images-that-changed"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.19.0/changed-images.gif" alt="The next arrow shows the second changed image in a file. Open wide keeps that image in view, and the next arrow goes to the next file’s changed image." width="100%"></a><br>
       <a href="docs/features/images.md#go-through-the-images-that-changed">Go through the images that changed</a>
     </td>
     <td width="50%" valign="top">
-      <a href="docs/features/agent-questions.md#read-changed-behavior"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.19.0/changed-behavior.gif" alt="Pressing Changed behavior at the end of a line opens a Before and an After line under it, with a bar beside the code they are about." width="480"></a><br>
+      <a href="docs/features/agent-questions.md#read-changed-behavior"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.19.0/changed-behavior.gif" alt="Pressing Changed behavior at the end of a line opens a Before and an After line under it, with a bar beside the code they are about." width="100%"></a><br>
       <a href="docs/features/agent-questions.md#read-changed-behavior">Read changed behavior</a>
     </td>
   </tr>
@@ -88,21 +88,21 @@ On your first review, a short guide points out the list, code selection, and whe
 <table width="100%">
   <tr>
     <td width="50%" valign="top">
-      <a href="docs/features/types.md"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.20.0/type-hover.gif" alt="Resting on localStorage, JSON.stringify and labels shows their types. Under the last one, a note says that the real type may be different because a package isn’t installed." width="480"></a><br>
+      <a href="docs/features/types.md"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.20.0/type-hover.gif" alt="Resting on localStorage, JSON.stringify and labels shows their types. Under the last one, a note says that the real type may be different because a package isn’t installed." width="100%"></a><br>
       <a href="docs/features/types.md">Read a type on hover</a> · <a href="docs/features/types.md#npm-type-downloads-beta">Download missing types (beta)</a>
     </td>
     <td width="50%" valign="top">
-      <a href="docs/features/definitions.md"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.10.0/definitions.gif" alt="The diff jumps from taxFor to its definition and lists its confirmed usages." width="480"></a><br>
+      <a href="docs/features/definitions.md"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.10.0/definitions.gif" alt="The diff jumps from taxFor to its definition and lists its confirmed usages." width="100%"></a><br>
       <a href="docs/features/definitions.md">Follow definitions and usages</a>
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <a href="docs/features/line-history.md"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.15.1/history-timeline.gif" alt="The clock button opens a line history timeline with a button showing the review comment count." width="480"></a><br>
+      <a href="docs/features/line-history.md"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.15.1/history-timeline.gif" alt="The clock button opens a line history timeline with a button showing the review comment count." width="100%"></a><br>
       <a href="docs/features/line-history.md">Trace line history</a>
     </td>
     <td width="50%" valign="top">
-      <a href="docs/features/conversation.md#images-and-diagrams"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.12.0/diagrams.gif" alt="A comment flowchart about returns switches to its Mermaid source and back." width="480"></a><br>
+      <a href="docs/features/conversation.md#images-and-diagrams"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.12.0/diagrams.gif" alt="A comment flowchart about returns switches to its Mermaid source and back." width="100%"></a><br>
       <a href="docs/features/conversation.md#images-and-diagrams">Read diagrams in comments</a>
     </td>
   </tr>
@@ -113,11 +113,11 @@ On your first review, a short guide points out the list, code selection, and whe
 <table width="100%">
   <tr>
     <td width="50%" valign="top">
-      <a href="docs/features/conversation.md"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.20.0/open-wide.gif" alt="In the Conversation tab, Open wide expands a refund thread over the code and shows its replies and reply box. Back to the code returns the thread to its entry. Both transitions are slowed down in this GIF." width="480"></a><br>
+      <a href="docs/features/conversation.md"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.20.0/open-wide.gif" alt="In the Conversation tab, Open wide expands a refund thread over the code and shows its replies and reply box. Back to the code returns the thread to its entry. Both transitions are slowed down in this GIF." width="100%"></a><br>
       <a href="docs/features/conversation.md">Read a thread in full</a>
     </td>
     <td width="50%" valign="top">
-      <a href="docs/features/submit-review.md"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.18.1/unsent-comments.gif" alt="Submit review says one unsent comment is not part of the review, and View comment goes back to its draft." width="480"></a><br>
+      <a href="docs/features/submit-review.md"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.18.1/unsent-comments.gif" alt="Submit review says one unsent comment is not part of the review, and View comment goes back to its draft." width="100%"></a><br>
       <a href="docs/features/submit-review.md">Submit a review</a>
     </td>
   </tr>
@@ -128,11 +128,11 @@ On your first review, a short guide points out the list, code selection, and whe
 <table width="100%">
   <tr>
     <td width="50%" valign="top">
-      <a href="docs/features/agent-questions.md"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.18.1/ask-selection.gif" alt="Two lines of a cart total are selected, a question is typed in the box below them, and Claude’s answer appears there." width="480"></a><br>
+      <a href="docs/features/agent-questions.md"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.18.1/ask-selection.gif" alt="Two lines of a cart total are selected, a question is typed in the box below them, and Claude’s answer appears there." width="100%"></a><br>
       <a href="docs/features/agent-questions.md">Ask about selected code</a>
     </td>
     <td width="50%" valign="top">
-      <a href="docs/features/agent-questions.md#ask-about-a-whole-file"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.18.1/ask-file.gif" alt="The question button in a file’s header opens a box, and Claude’s answer about the whole file appears above the code." width="480"></a><br>
+      <a href="docs/features/agent-questions.md#ask-about-a-whole-file"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.18.1/ask-file.gif" alt="The question button in a file’s header opens a box, and Claude’s answer about the whole file appears above the code." width="100%"></a><br>
       <a href="docs/features/agent-questions.md#ask-about-a-whole-file">Ask about a whole file</a>
     </td>
   </tr>

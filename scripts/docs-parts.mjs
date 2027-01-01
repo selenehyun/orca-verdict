@@ -33,13 +33,13 @@ function toolsTable(tools) {
   return ['| Tool | Arguments | What it does |', '| --- | --- | --- |', ...rows].join('\n')
 }
 
-/** What Settings shows, with descriptions in the reference. */
+/** What Settings shows, with descriptions in the reference. Two columns: a third is cut on GitHub on a phone. */
 function settingsBrief(settings) {
   const rows = settings.map((s) => {
     const values = s.enum ? s.enum.map(code).join(', ') : s.type === 'boolean' ? 'on, off' : s.type === 'string' ? 'text' : s.type
-    return `| ${cell(s.title)} | ${typeof s.default === 'boolean' ? (s.default ? 'on' : 'off') : code(s.default ?? '')} | ${values} |`
+    return `| ${cell(s.title)} | ${values} (default: ${typeof s.default === 'boolean' ? (s.default ? 'on' : 'off') : code(s.default ?? '')}) |`
   })
-  return ['| Setting | Default | Values |', '| --- | --- | --- |', ...rows].join('\n')
+  return ['| Setting | Values |', '| --- | --- |', ...rows].join('\n')
 }
 
 const MAC = { Mod: '⌘', Alt: '⌥', Shift: '⇧', Ctrl: '⌃' }

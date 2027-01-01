@@ -10,56 +10,56 @@ In **Cursor features**, **npm type downloads (beta)** is off by default and asks
 
 <!-- generated:settings (scripts/docs.mjs; do not edit) -->
 
-| Setting | Default | Values |
-| --- | --- | --- |
-| Default diff layout | `unified` | `unified`, `split` |
-| Before/after images | `press` | `press`, `automatic` |
-| Agent cursor: guidance level | `active` | `off`, `quiet`, `normal`, `active` |
-| Agent cursor: selection explanations | on | on, off |
-| Agent cursor: usages and definition | on | on, off |
-| Shared type server (beta) | off | on, off |
-| Symbol lookup with mismatched packages (beta) | off | on, off |
-| Agent cursor: answer bubbles | on | on, off |
-| Agent cursor: evidence location | on | on, off |
-| Agent cursor: change summaries | on | on, off |
-| Agent cursor: next location | on | on, off |
-| Changed behavior | on | on, off |
-| Agent cursor: usage record | on | on, off |
-| Agent cursor: color | `purple` | `purple`, `blue`, `teal`, `green`, `amber`, `orange`, `pink`, `accent` |
-| Agent for the plugin's own calls | `auto` | `auto`, `claude`, `codex` |
-| Agent cursor: director model | `recommended` | text |
-| Agent cursor: director effort | `low` | `low`, `medium`, `high` |
-| Explain on the spot: model | `recommended` | text |
-| Explain on the spot: effort | `low` | `low`, `medium`, `high` |
-| Check on the spot: model | `recommended` | text |
-| Check on the spot: effort | `medium` | `low`, `medium`, `high` |
-| claude CLI path | empty | text |
-| codex CLI path | empty | text |
-| Agent to open | empty | text |
-| Automatic PR review opening | on | on, off |
-| Agent cursor: record director traces | off | on, off |
-| Key: Next finding | `J` | text |
-| Key: Previous finding | `K` | text |
-| Key: Next file | `Shift+J` | text |
-| Key: Previous file | `Shift+K` | text |
-| Key: Accept | `A` | text |
-| Key: Dismiss | `D` | text |
-| Key: Comment | `C` | text |
-| Key: Undo | `U` | text |
-| Key: Next new | `N` | text |
-| Key: Fix again | `R` | text |
-| Key: Select | `X` | text |
-| Key: Unified / split | `S` | text |
-| Key: Unified / split, this file | `Shift+S` | text |
-| Key: Fold or open the list | `B` | text |
-| Key: Focus view | `F` | text |
-| Key: Open file | `O` | text |
-| Key: Step-by-step | `E` | text |
-| Key: Ask | `?` | text |
-| Key: Line history | `T` | text |
-| Key: Explanations | `M` | text |
-| Key: Show the guide again | `H` | text |
-| Key: Cursor guide | `L` | text |
-| Key: Viewed | `V` | text |
+| Setting | Values |
+| --- | --- |
+| Default diff layout | `unified`, `split` (default: `unified`) |
+| Before/after images | `press`, `automatic` (default: `press`) |
+| Agent cursor: guidance level | `off`, `quiet`, `normal`, `active` (default: `active`) |
+| Agent cursor: selection explanations | on, off (default: on) |
+| Agent cursor: usages and definition | on, off (default: on) |
+| Shared type server (beta) | on, off (default: off) |
+| Symbol lookup with mismatched packages (beta) | on, off (default: off) |
+| Agent cursor: answer bubbles | on, off (default: on) |
+| Agent cursor: evidence location | on, off (default: on) |
+| Agent cursor: change summaries | on, off (default: on) |
+| Agent cursor: next location | on, off (default: on) |
+| Changed behavior | on, off (default: on) |
+| Agent cursor: usage record | on, off (default: on) |
+| Agent cursor: color | `purple`, `blue`, `teal`, `green`, `amber`, `orange`, `pink`, `accent` (default: `purple`) |
+| Agent for the plugin's own calls | `auto`, `claude`, `codex` (default: `auto`) |
+| Agent cursor: director model | text (default: `recommended`) |
+| Agent cursor: director effort | `low`, `medium`, `high` (default: `low`) |
+| Explain on the spot: model | text (default: `recommended`) |
+| Explain on the spot: effort | `low`, `medium`, `high` (default: `low`) |
+| Check on the spot: model | text (default: `recommended`) |
+| Check on the spot: effort | `low`, `medium`, `high` (default: `medium`) |
+| claude CLI path | text (default: empty) |
+| codex CLI path | text (default: empty) |
+| Agent to open | text (default: empty) |
+| Automatic PR review opening | on, off (default: on) |
+| Agent cursor: record director traces | on, off (default: off) |
+| Key: Next finding | text (default: `J`) |
+| Key: Previous finding | text (default: `K`) |
+| Key: Next file | text (default: `Shift+J`) |
+| Key: Previous file | text (default: `Shift+K`) |
+| Key: Accept | text (default: `A`) |
+| Key: Dismiss | text (default: `D`) |
+| Key: Comment | text (default: `C`) |
+| Key: Undo | text (default: `U`) |
+| Key: Next new | text (default: `N`) |
+| Key: Fix again | text (default: `R`) |
+| Key: Select | text (default: `X`) |
+| Key: Unified / split | text (default: `S`) |
+| Key: Unified / split, this file | text (default: `Shift+S`) |
+| Key: Fold or open the list | text (default: `B`) |
+| Key: Focus view | text (default: `F`) |
+| Key: Open file | text (default: `O`) |
+| Key: Step-by-step | text (default: `E`) |
+| Key: Ask | text (default: `?`) |
+| Key: Line history | text (default: `T`) |
+| Key: Explanations | text (default: `M`) |
+| Key: Show the guide again | text (default: `H`) |
+| Key: Cursor guide | text (default: `L`) |
+| Key: Viewed | text (default: `V`) |
 
 <!-- /generated:settings -->
