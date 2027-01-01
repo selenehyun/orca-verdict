@@ -129,12 +129,52 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
       assert.equal(visible, true, 'The closing brace and the note must both fit inside the hover')
       await away()
       await wait(`!(${hover})`)
+      if (mode === 'unified') {
+        // On a removed line, a type taller than the box moves it once, to right above the name.
+        const tall = `const tax: {\\n${Array.from({ length: 28 }, (_, i) => `  field${i}: string;`).join('\\n')}\\n}`
+        await ev(`
+          window.__npmTall = undefined;
+          __handlers["symbols.find"] = async () => ({ state: "type", signature: "const tax: any", npmOffer: true });
+          __handlers["symbols.npmTypes"] = () => new Promise((done) => {
+            window.__npmTall = () => done({ state: "type", signature: ${JSON.stringify(tall)}, unsure: true });
+          }); true`)
+        const [x, y, top] = await wait(`(() => {
+          const line = [...document.querySelectorAll('.view-zones .view-line')].find((e) => e.checkVisibility() && e.innerText.replaceAll('\u00a0', ' ').includes('const tax = flatTax'));
+          const nodes = line && document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
+          for (let part = nodes?.nextNode(); part; part = nodes.nextNode()) {
+            const offset = part.textContent.indexOf('tax');
+            if (offset < 0) continue;
+            const range = document.createRange();
+            range.setStart(part, offset);
+            range.setEnd(part, offset + 3);
+            const b = range.getBoundingClientRect();
+            return [b.x + b.width / 2, b.y + b.height / 2, b.top];
+          }
+        })()`)
+        const box = `[...document.querySelectorAll('.monaco-hover:not(.hidden)')].find((e) => e.checkVisibility() && e.innerText.replaceAll('\u00a0', ' ').includes('const tax'))`
+        await mouse('mouseMoved', x, y, 0, 0)
+        await wait(`!!window.__npmTall && !!(${box})`)
+        await sleep(200)
+        const bottoms = await ev(`new Promise((done) => {
+          const seen = [];
+          let remaining = 20;
+          __npmTall();
+          requestAnimationFrame(function frame() {
+            const shown = ${box};
+            if (shown?.innerText.includes('field0')) seen.push(shown.closest('.monaco-resizable-hover').getBoundingClientRect().bottom);
+            --remaining ? requestAnimationFrame(frame) : done(seen);
+          });
+        })`)
+        assert.ok(bottoms.length > 0 && bottoms.every((bottom) => Math.abs(bottom - top) <= 1), `the box left the removed name at ${top}: ${bottoms}`)
+        await away()
+        await wait(`!(${box})`)
+      }
       await ev(`
         __handlers["symbols.find"] = async () => ({
           state: "type", signature: "const email: any", docs: "Email address.\\n\\n".repeat(60), npmOffer: true
         });
         __handlers["symbols.npmTypes"] = () => new Promise((done) => {
-          window.__npmScroll = () => done({ state: "type", signature: "const email: string" });
+          window.__npmScroll = () => done({ state: "type", signature: "const email: string", unsure: true });
         }); true`)
       await at()
       await wait(`!!window.__npmScroll && ${hover}?.innerText.includes("const email: any")`)
@@ -150,6 +190,32 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
       await wait(`${hover}?.innerText.includes("const email: string")`)
       await away()
       await wait(`!(${hover})`)
+      if (await ev('innerWidth') === 320) {
+        const [, y] = await namePoint()
+        const tall = ['const email: {', ...Array.from({ length: 6 }, (_, i) => `  field${i}: string;`), '}'].join('\n')
+        await ev(`
+          document.querySelector('.diff').scrollTop += ${y - 250};
+          __handlers['symbols.find'] = async () => ({ state: 'type', signature: 'const email: any', cause: 'packages', npmOffer: true });
+          __handlers['symbols.npmTypes'] = () => new Promise((done) => {
+            window.__npmFlip = () => done({ state: 'type', signature: ${JSON.stringify(tall)}, cause: 'npmProject', unsure: true });
+          }); true`)
+        await sleep(250)
+        await at()
+        await wait(`!!window.__npmFlip && !!(${hover})`)
+        const tops = await ev(`new Promise((done) => {
+          const tops = [];
+          requestAnimationFrame(function frame() {
+            tops.push((${hover})?.closest('.monaco-resizable-hover').getBoundingClientRect().top ?? null);
+            if (tops.length === 4) __npmFlip();
+            tops.length < 20 ? requestAnimationFrame(frame) : done(tops);
+          });
+        })`)
+        assert.ok(tops.every((top) => top !== null), `the box closed: ${tops}`)
+        assert.ok(tops[0] < 250 && tops.at(-1) > 250, `the box must move below the name: ${tops}`)
+        const moved = tops.findIndex((top) => Math.abs(top - tops[0]) > 1)
+        assert.ok(tops.slice(moved).every((top) => Math.abs(top - tops.at(-1)) <= 1), `the box moved twice: ${tops}`)
+        await wait(`${hover}?.innerText.includes('field5')`)
+      }
       return
     }
     if (process.argv[6] === 'npm-reasons') {

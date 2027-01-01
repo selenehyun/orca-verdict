@@ -387,6 +387,7 @@ function improveType(editor: monaco.editor.ICodeEditor, hover: HoverController, 
   let contents = initial
   const withReason = (line: HoverContents[number]) => [...initial.slice(0, reasonAt), line, ...initial.slice(reasonAt + (hasReason ? 1 : 0))]
   const node = widget.getDomNode()
+  const room = node.style.getPropertyValue('--verdict-type-room')
   const partOf = () => widget._currentResult?.hoverParts.find((part) => part.contents === contents)
   let afterRelease: (() => void) | undefined
   let selecting = false
@@ -402,9 +403,9 @@ function improveType(editor: monaco.editor.ICodeEditor, hover: HoverController, 
     selecting = false
     resume()
   })
-  const update = (next: HoverContents, applied?: () => void) => {
+  const update = (next: HoverContents, applied?: () => void, still = false) => {
     if (selecting || pointer.down || scrollTimer) {
-      afterRelease = () => update(next, applied)
+      afterRelease = () => update(next, applied, still)
       return
     }
     const part = partOf()
@@ -412,6 +413,7 @@ function improveType(editor: monaco.editor.ICodeEditor, hover: HoverController, 
     if (!part || !result || stop.signal.aborted || !current()) return
     const { top, left, right, bottom } = node.getBoundingClientRect()
     const name = nameRect()
+    const own = removed?.stop === stop // overRemoved places the box of a removed line.
     const onBox = pointer.x >= left && pointer.x <= right && pointer.y >= top && pointer.y <= bottom
     // A layout-induced mouseleave can arrive before the person moves the pointer.
     if (onBox && !hover.shouldKeepOpenOnEditorMouseMoveOrLeave) {
@@ -431,29 +433,38 @@ function improveType(editor: monaco.editor.ICodeEditor, hover: HoverController, 
       stop.signal.addEventListener('abort', releaseHover, { once: true })
     }
     placing?.disconnect()
-    node.style.removeProperty('translate')
-    contents = next
-    const parts = result.hoverParts.map((old) => old === part
-      ? Object.assign(Object.create(Object.getPrototypeOf(old)), old, { contents })
-      : old)
-    const Result = (result.original ?? result).constructor as new (parts: HoverPart[], complete: boolean, options: unknown) => HoverResult
-    widget._setCurrentResult?.(new Result(parts, result.isComplete, result.options))
-    editor.render()
-    const after = node.getBoundingClientRect()
-    // Let Monaco place and size the full result before deciding whether its first line can stay.
     const limit = name && top < name.top ? name.top : innerHeight
-    if (name && top >= 0 && top + after.height <= limit && (top < name.top || top >= name.bottom)) {
+    const render = (height: string) => {
+      node.style.setProperty('--verdict-type-room', height)
+      node.style.removeProperty('translate')
+      contents = next
+      const parts = result.hoverParts.map((old) => old === part
+        ? Object.assign(Object.create(Object.getPrototypeOf(old)), old, { contents })
+        : old)
+      const Result = (result.original ?? result).constructor as new (parts: HoverPart[], complete: boolean, options: unknown) => HoverResult
+      widget._setCurrentResult?.(new Result(parts, result.isComplete, result.options))
+      editor.render()
+      return node.getBoundingClientRect()
+    }
+    const pinnedRoom = still && name ? Math.min(room ? parseFloat(room) : Infinity, Math.max(0, limit - top - 2)) + 'px' : room
+    let after = render(pinnedRoom)
+    // Only documentation may be out of sight for a type that stays where it was, never a note.
+    if (pinnedRoom !== room && [...node.querySelectorAll('p:has(> .codicon)')].some((note) => note.getBoundingClientRect().bottom > after.bottom))
+      after = render(room)
+    // Let Monaco place and size the full result before deciding whether its first line can stay.
+    if (!own && name && top >= 0 && top + after.height <= limit && (top < name.top || top >= name.bottom)) {
       const x = left >= 0 && left + after.width <= innerWidth ? left - after.left : 0
       node.style.translate = `${x}px ${top - after.top}px`
-    } else if (name) {
+    } else if (!own && name) {
       // Monaco can choose the new side a frame before it moves the box there.
       let shift = 0
       const avoidName = () => {
         const bounds = node.getBoundingClientRect()
         const naturalTop = bounds.top - shift
         const preference = widget._contentHoverWidget?.getPosition()?.preference[0]
-        const y = preference === monaco.editor.ContentWidgetPositionPreference.ABOVE ? name.top - bounds.height : name.bottom
-        const next = naturalTop < name.bottom && naturalTop + bounds.height > name.top ? y - naturalTop : 0
+        const above = preference === monaco.editor.ContentWidgetPositionPreference.ABOVE
+        const there = above ? naturalTop + bounds.height <= name.top : naturalTop >= name.bottom
+        const next = there ? 0 : (above ? name.top - bounds.height : name.bottom) - naturalTop
         if (next === shift) return
         shift = next
         node.style.translate = shift ? `0 ${shift}px` : ''
@@ -492,7 +503,7 @@ function improveType(editor: monaco.editor.ICodeEditor, hover: HoverController, 
       if (event.id !== id || !/^(?:@[a-z0-9._-]+\/)?[a-z0-9._-]+$/.test(event.name)) return
       const draw = () => {
         const label = t('symbols.npm.loading', { name: event.name })
-        update(withReason(typeNotice(label, true)))
+        update(withReason(typeNotice(label, true)), undefined, hasReason || started)
         if (keyed) say(label)
         started = true
       }
@@ -503,7 +514,7 @@ function improveType(editor: monaco.editor.ICodeEditor, hover: HoverController, 
     const explain = (cause: NonNullable<Unknown['cause']>) => {
       if (stop.signal.aborted || !current() || !partOf()) return
       const text = unknown ? whyType({ state: 'unknown', cause }) : mayDiffer(cause)
-      update(withReason(typeNotice(text)), () => { if (keyed) say(text) })
+      update(withReason(typeNotice(text)), () => { if (keyed) say(text) }, hasReason || started)
     }
     void tab('symbols.npmTypes', { id }, { signal: stop.signal, timeoutMs: 55_000 }).then((answer) => {
       if (answer && 'reason' in answer) explain(answer.reason)
@@ -768,18 +779,27 @@ function overRemoved(target: Element | null) {
     if (!hover?.showContentHover) return releaseRemoved(me)
     const box = hover._getOrCreateContentWidget?.()?.getDomNode()
     hover.shouldKeepOpenOnEditorMouseMoveOrLeave = true
-    const resize = box && new ResizeObserver(() => {
+    const place = () => {
+      if (!box) return
       if (removed !== me || !hover.isHoverVisible) return
       box.style.translate = ''
       const [name, now] = [at.range.getBoundingClientRect(), box.getBoundingClientRect()]
       box.style.translate = `${Math.max(8, Math.min(name.left, innerWidth - now.width - 8)) - now.left}px ${(name.top >= now.height && (side === 'above' || name.bottom + now.height > innerHeight) ? name.top - now.height : name.bottom) - now.top}px`
-    })
+      moves.takeRecords()
+    }
+    const resize = new ResizeObserver(place)
+    // Monaco can move the box a frame after its size changed.
+    const moves = new MutationObserver(place)
     me.releaseBox = () => {
-      resize?.disconnect()
+      resize.disconnect()
+      moves.disconnect()
       hover.shouldKeepOpenOnEditorMouseMoveOrLeave = false
       if (box) box.style.translate = ''
     }
-    if (box) resize?.observe(box)
+    if (box) {
+      resize.observe(box)
+      moves.observe(box, { attributes: true, attributeFilter: ['style'] })
+    }
     hover.showContentHover(new monaco.Range(line, 1, line, 1), 1, 0, false)
   }, HOVER_MS / 2) }
 }
