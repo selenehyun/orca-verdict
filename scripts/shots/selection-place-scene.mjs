@@ -152,11 +152,26 @@ export async function scene({ ev, cdp, mouse, click, drag, key, sleep, OUT, logs
   const size = (w, h) => cdp('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false })
   const row = await ev(`__code().getScrolledVisiblePosition({ lineNumber: 1, column: 1 }).height`)
   const bar = () => ev(`document.querySelector('.bar-wrap').getBoundingClientRect().top`)
+  await select(...word)
+  const bottom = await ev(`document.querySelector('.gh-sel .btn-group').getBoundingClientRect().bottom`)
+  await size(width, Math.round(bottom + 900 - await bar() - 4))
+  await still()
+  await seen('a resize that clips only the bottom of the buttons', 'over')
+  await size(width, 900)
+  await still()
+
   await ready(...word)
   await size(width, Math.round((await spot(...word[0]))[1] + row / 2 + 1 + 900 - await bar()))
   await sleep(400)
-  await select(...word, await bar() - row / 2 - 1)
-  await seen('the last row above the bottom bar', 'over')
+  await ev(`document.querySelector('.diff').scrollTop = ${row * 2}`)
+  await still()
+  const p = await spot(...word[0])
+  await drag(p, await spot(...word[1]))
+  await still()
+  await seen('buttons fit below before scrolling', 'under')
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: p[0], y: p[1], deltaX: 0, deltaY: -200 })
+  await still()
+  await seen('a vertical scroll leaves the selection just above the bottom bar', 'over')
   await shot('bar')
   await size(width, 900)
   await sleep(400)
@@ -205,6 +220,18 @@ export async function scene({ ev, cdp, mouse, click, drag, key, sleep, OUT, logs
     await seen('a box under the line', 'over', 'same')
     await shot('box')
   }
+
+  // A double tap selects via Monaco's mouse path after pointerup.
+  await ready(...word)
+  await cdp('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 })
+  const [x, y] = await spot('const first', 10)
+  for (let i = 0; i < 2; i++) {
+    await cdp('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
+    await cdp('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  }
+  await still()
+  const tapped = await seen('double tap leaves the buttons pressable')
+  check('the double tap selects the word', tapped?.selected === 'first', tapped?.selected)
   assert.deepEqual(wrong, [])
   console.log('PASS selection-place', name)
 }
