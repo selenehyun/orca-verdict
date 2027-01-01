@@ -2,7 +2,7 @@
 
 <img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.14.0/types.gif" alt="Hovering over taxFor opens its function signature and documentation." width="720">
 
-Rest the pointer on a name in TypeScript or JavaScript code, or on `this`, `super` or `new`, and a box shows the type, signature and doc comment that TypeScript can find, as in VSCode. When a lookup takes a while, the box beside the name says it is looking up the type. If the reviewed commit is missing, Verdict tries to get it from GitHub when you look up a type or definition. For the name at the caret press `⌘K ⌘I` (`Ctrl+K Ctrl+I`); `Esc` closes the box. When a missing declaration or a different package version could affect the type, the box [says why](../reference.md#type-on-hover).
+Rest the pointer on a name in TypeScript or JavaScript code, or on `this`, `super` or `new`, and a box shows its type, signature and doc comment, as in VSCode. When a lookup takes a while, the box beside the name says it is looking up the type. If the reviewed commit is missing, Verdict tries to get it from GitHub when you look up a type or definition. For the name at the caret press `⌘K ⌘I` (`Ctrl+K Ctrl+I`); `Esc` closes the box. A name on a deleted line is read in the code before the change. When a type comes from a package that isn't installed, or is installed in another version than the reviewed commit asks for, a line under it [says so](../reference.md#type-on-hover). Once the package is there, the next rest shows the exact type.
 
 ## npm type downloads (beta)
 
