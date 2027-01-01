@@ -15,11 +15,9 @@ export async function scene({ ev, cdp, mouse, click, drag, key, sleep, OUT, logs
   const wrong = []
   const check = (what, ok, got) => { if (!ok) wrong.push(`${what}: ${JSON.stringify(got)}`) }
   const shot = async (stage) => writeFileSync(join(OUT, `selection-place-${name}-${stage}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
-  const codeVisible = `document.querySelectorAll('.editor.modified .view-line').length > 8`
-  const findCode = () => ev(`import('/vendor/monaco/monaco.js').then(({ editor }) => { window.__code = () => editor.getEditors().find((e) => e.getDomNode()?.closest('.editor.modified')); return true })`)
-  await wait(codeVisible)
+  await wait(`document.querySelectorAll('.editor.modified .view-line').length > 8`)
   await sleep(1500)
-  await findCode()
+  await ev(`import('/vendor/monaco/monaco.js').then(({ editor }) => { window.__code = () => editor.getEditors().find((e) => e.getDomNode()?.closest('.editor.modified')); return true })`)
   /** Until the code, the page and the buttons stand still. */
   const still = () => ev(`new Promise((done) => {
     let was, since = performance.now()
@@ -223,17 +221,11 @@ export async function scene({ ev, cdp, mouse, click, drag, key, sleep, OUT, logs
     await shot('box')
   }
 
-  // Monaco chooses its touch handler at startup. On Android a tap selects via its mouse path after pointerup.
-  const url = await ev('location.href')
-  const userAgent = await ev('navigator.userAgent')
-  await cdp('Network.setUserAgentOverride', { userAgent: userAgent + ' Android Mobile' })
-  await cdp('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 })
-  await cdp('Page.navigate', { url: 'about:blank' })
-  await cdp('Page.navigate', { url })
-  await wait(codeVisible)
-  await findCode()
+  // A double tap selects via Monaco's mouse path after pointerup.
   await ready(...word)
-  const [x, y] = await spot('const first', 10)
+  await cdp('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 })
+  const [x, middle] = await spot('const first', 10)
+  const y = middle - 4 // Chrome on Linux moves a touch within 10 px of the box left open below onto it.
   for (let i = 0; i < 2; i++) {
     await cdp('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
     await cdp('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
