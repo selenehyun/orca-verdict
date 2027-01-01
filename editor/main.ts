@@ -2931,8 +2931,10 @@ function renderReview(pressedFile?: string) {
   // Monaco needs the visible diff width before swapping models or laying out its zones.
   if (!diffEl.hidden) {
     const settle = keepTopFile(r, pressedFile)
-    renderDiff(r, returningFromWalk, resizeCard, comingBack && (comingBack.tall ?? {}))
-    if (comingBack) drawSeen(() => putBack(comingBack))
+    const back: ScrollRestore | undefined = comingBack ?? restore
+    const pixels = back && back.diff > 0 && !back.read && !back.anchor
+    renderDiff(r, returningFromWalk, resizeCard, pixels ? null : comingBack && (comingBack.tall ?? {}))
+    if (comingBack && !pixels) drawSeen(() => putBack(comingBack))
     else if (undrawn.size) {
       drawSeen(putBack)
       if (!diffEl.style.opacity) drawRest() // else once a return shows (restoreScroll)
@@ -3280,7 +3282,7 @@ function drawOpen(another: boolean) {
   }
   const back = (first || another) && kept ? prefs.scroll : undefined
   if (first && prefs.history && !(kept && reopenHistory(prefs.history))) keepHistory()
-  if (back?.read || back?.diff === 0) comingBack = back // else only pixels: every file is drawn (restoreScroll)
+  comingBack = back
   draw()
   comingBack = undefined
   if (back) restoreScroll(back)

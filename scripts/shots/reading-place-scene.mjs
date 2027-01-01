@@ -184,6 +184,35 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, what }) {
     await wait('__made() === 24')
     assert.equal(await ev('__seen.bare'), 0, 'nor while the others follow')
 
+    // A place saved by an earlier version counts pixels through every file above it.
+    const readingFile = `[...${diff}.querySelectorAll(':scope > .file')].find(f => f.getBoundingClientRect().bottom > ${diff}.getBoundingClientRect().top + 50)?.ariaLabel`
+    await ev(`${diff}.scrollTop += document.querySelector('.file[aria-label="${file(18)}"]').getBoundingClientRect().top - ${diff}.getBoundingClientRect().top + 80`)
+    await quiet()
+    const saved = await ev(`${diff}.scrollTop`)
+    assert.equal(await ev(readingFile), file(18))
+    await wait(`Object.entries(JSON.parse(sessionStorage.mem)).some(([key, value]) => key.startsWith('view:') && value.scroll?.diff === ${saved})`)
+    await ev("window.__left = true; sessionStorage.setItem('old-pixels', '1'); sessionStorage.setItem('hold', '1')")
+    const { identifier } = await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `
+      if (sessionStorage.getItem('old-pixels')) {
+        sessionStorage.removeItem('old-pixels')
+        const mem = JSON.parse(sessionStorage.mem)
+        for (const [key, value] of Object.entries(mem)) if (key.startsWith('view:') && value.scroll) {
+          delete value.scroll.read
+          delete value.scroll.tall
+        }
+        sessionStorage.mem = JSON.stringify(mem)
+        const first = () => {
+          if (window.__start && ${diff}.style.opacity !== '0') window.__legacyFirst = [${readingFile}, ${diff}.scrollTop]
+          else requestAnimationFrame(first)
+        }
+        requestAnimationFrame(first)
+      }` })
+    await cdp('Page.reload')
+    await wait('!window.__left && window.__legacyFirst')
+    await cdp('Page.removeScriptToEvaluateOnNewDocument', { identifier })
+    assert.deepEqual(await ev('__legacyFirst'), [file(18), saved], 'a return saved in pixels shows the same file on its first visible frame')
+    await ev("__hold = false; sessionStorage.removeItem('hold')")
+
     // The Files tab opens the files that have no finding, also above the code that is read.
     const fold = `document.querySelector('[data-anchor="file-fold-all"]').click()`, tab = "document.getElementById('tab-files').click()"
     for (const [name, press] of [['the Files tab', tab], ['all files opened', fold]]) {

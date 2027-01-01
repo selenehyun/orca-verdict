@@ -352,8 +352,8 @@ const fileFoldReason = (r: Review, path: string) =>
   foldKept(r, path) ?? (!(opensItself(r, path) || expanded.has(path)) && 'automatic')
 export const fileFolded = (r: Review, path: string) => !!fileFoldReason(r, path)
 
-/** A file without its editor only gets its height here: drawSeen and drawRest make the editor, on screen first. `first`: a return's first draw, given the heights the files had. */
-export function renderDiff(r: Review, returning = false, resizeCard?: string, first?: Record<string, number>) {
+/** A file without its editor only gets its height here: drawSeen and drawRest make the editor, on screen first. `first`: a return's first draw, given the heights the files had, or null when its place counts by pixels alone. */
+export function renderDiff(r: Review, returning = false, resizeCard?: string, first?: Record<string, number> | null) {
   previewReview(r)
   diffEl.classList.toggle('focus', focusMode)
   const cur = current()
@@ -450,7 +450,7 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string, fi
       }
       if (showCode) {
         const inUse = [cur?.file, currentLine?.file].includes(file.path) || held.some((x) => x && s.section.contains(x))
-        if (s.editor ? !returning && !inUse && (s.host.classList.contains('waits') || (s.split || !!s.narrow) !== (room && prefersSplit(file.path))) : first || (restore && !restore.anchor) || !inUse) undrawn.add(file.path)
+        if (first !== null && (s.editor ? !returning && !inUse && (s.host.classList.contains('waits') || (s.split || !!s.narrow) !== (room && prefersSplit(file.path))) : first || (restore && !restore.anchor) || !inUse)) undrawn.add(file.path)
         else undrawn.delete(file.path)
         if (!s.editor && undrawn.has(file.path)) {
           if (s.drawn !== file.hunks) (s.sides = buildSides(file), s.drawn = file.hunks) // its lines can come after the file
