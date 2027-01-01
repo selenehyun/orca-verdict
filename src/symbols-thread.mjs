@@ -1490,7 +1490,7 @@ export class Finder {
             if (this.npmMissing.size >= 8) break
           }
         }
-        const global = this.types && !this.libFull && this.outdated() && due(() => false, true)
+        const global = (!packages || this.npmMissing) && this.types && !this.libFull && this.outdated() && due(() => false, true)
         if (global && this.npmMissing) {
           const nodeGlobals = new Set(['process', 'Buffer', 'global', 'require', 'module', 'exports', '__dirname', '__filename', 'NodeJS'])
           for (const name of this.options?.types ?? []) {
@@ -1590,14 +1590,13 @@ export class Finder {
 
   /** What VSCode's hover says of a name: its signature and its JSDoc as Markdown. `unsure`: something that is not here, or settings that could not be read, may make it
    *  another; `cause`: it comes from that. `passing`: an install may change it. */
-  async type(spot) {
-    this.npmMissing = new Set()
+  async type(spot, npmCandidates = false) {
+    this.npmMissing = npmCandidates ? new Set() : undefined
     const pos = await this.at(spot)
     const sure = pos === undefined || (await this.project(spot.path)).sure
     const { state, limit = !sure && this.spent, cause, name, info, unsure = !sure } = pos === undefined ? this.nowhere(spot) : await this.settle(spot.path, pos)
     const why = cause ?? (state === 'library' && this.uninstalled(name, ROOT + spot.path) ? 'packages' : undefined)
-    const npmMissing = new Set(this.npmMissing)
-    const npm = npmMissing.size ? { npmMissing: [...npmMissing].slice(0, 8) } : {}
+    const npm = this.npmMissing?.size ? { npmMissing: [...this.npmMissing].slice(0, 8) } : {}
     if (!info) return { state: state === 'none' ? 'none' : 'unknown', ...(limit ? { limit } : {}), ...(why ? { cause: why } : {}), ...npm }
     // A link as its text: what it names is somewhere else in the code.
     const text = (parts) => ts.displayPartsToString(parts).replace(/\{@link(?:code|plain)?\s+([^\s|}]+)[\s|]*([^}]*)\}/g, (_, to, said) => (/^https?:/.test(to) ? `[${said || to}](${to})` : said || `\`${to}\``))
@@ -2183,7 +2182,7 @@ if (!isMainThread && workerData?.verdictSymbols) {
     if (cancelled.has(id)) throw new Cancelled()
     return type === 'changed' ? { state: 'changed', changes: (PACKAGE_JSON.test(now[0]) ? changedPackages : changedExports)(OWN.ts, was, now) } : { state: 'forms', same: sameForm(() => OWN.ts, path, was, now, spans) }
   }
-  const find = async ({ id, source, disk, remote, larger, want, spot, first, resume, loaded, declarations }) => {
+  const find = async ({ id, source, disk, remote, larger, want, spot, first, resume, loaded, declarations, npmCandidates }) => {
     running = id
     parentPort.postMessage({ type: 'turn', id })
     const stopped = () => cancelled.has(id)
@@ -2192,7 +2191,7 @@ if (!isMainThread && workerData?.verdictSymbols) {
       const f = finderOf(source, disk, remote, want === 'type', larger, declarations)
       f.stopped = stopped
       f.spent = false
-      try { return await (want === 'type' ? f.type(spot) : f.definition(spot, loaded)) }
+      try { return await (want === 'type' ? f.type(spot, npmCandidates) : f.definition(spot, loaded)) }
       finally { if (declarations) f.dispose() }
     }
     if (resume !== undefined && paused?.id !== resume) return { state: 'gone' }

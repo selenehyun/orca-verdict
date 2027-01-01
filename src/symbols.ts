@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { showsThese } from './form-spans'
 import { fileStatus, isRepoSlug, isTreePath, parseReview, type Hunk, type Review } from './format'
-import { partsOf, repoOfRemote } from './gh-model'
+import { partsOf, remoteAt } from './gh-model'
 import { PACKAGE_JSON } from './changed-packages.mjs'
 import { execProgram, findPrograms, gitTop, isSafeRef, pathOr, run, usable } from './git'
 import { fileAt, githubAccount, githubCom, ghExec, GhError, GitHub, mergeBaseOf, viewerNow, type PrRef } from './github'
@@ -575,7 +575,7 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
   // Not in the searches' process: F12 never waits for a hover, and what it loaded stays.
   const hovers = engine(orca, sources, life, larger, true)
   const npmCache = npmTypesCache()
-  const npmOffers = new Map<string, { source: Source; spot: SymbolSpot; owners: string[]; missing: string[]; commit: string; budget: string; left?: number; at: number }>()
+  const npmOffers = new Map<string, { source: Source; spot: SymbolSpot; owners: string[]; commit: string; budget: string; left?: number; at: number }>()
   let npmStop = new AbortController()
   const npmOff = () => {
     npmStop.abort()
@@ -595,26 +595,30 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
     if (!offer || Date.now() - offer.at > 10_000) return null
     const stop = AbortSignal.any([signal, npmStop.signal, life])
     if (!npmTypesEnabled(await orca.storage.get(NPM_TYPES_KEY).catch(() => null)) || stop.aborted) return null
-    const { source, spot, owners, missing, commit, budget } = offer
+    const { source, spot, owners, commit, budget } = offer
     const allowance = source.scope ? hoverRoom(budget, offer.left) : undefined
     try {
       let remotes = ''
       if (source.gitRoot) {
         const key = '^remote[.].*[.](url|pushurl)$'
-        const publicUrl = '^(https?://|ssh://git@|git@)([^/@]+)[/:][-A-Za-z0-9_.]+/[-A-Za-z0-9_.]+/?$'
+        const publicUrl = '^(https?://|ssh://([A-Za-z0-9_-]+@)?|[A-Za-z0-9_-]+@)([^/@]+)[/:][-A-Za-z0-9_.]+/[-A-Za-z0-9_.]+/?$'
         const fromGit = async (args: string[]) => String(await git(source.gitRoot!, ['config', ...args], stop, undefined, [0, 1]))
         const all = await fromGit(['--name-only', '--get-regexp', key])
         remotes = await fromGit(['--get-regexp', key, publicUrl])
         // A value Git did not return may name another GitHub owner.
         if (all.split('\n').filter(Boolean).length !== remotes.split('\n').filter(Boolean).length) return null
       }
-      const excluded = owners.concat(remotes.split('\n').flatMap((line) => repoOfRemote(line.split(/\s+/)[1] ?? '')?.split('/')[0] ?? []))
+      const remoteOwners = remotes.split('\n').filter(Boolean).map((line) => remoteAt(line.split(/\s+/)[1] ?? '')?.repo.split('/')[0])
+      if (remoteOwners.some((owner) => !owner)) return null
+      const excluded = owners.concat(remoteOwners.filter((owner): owner is string => !!owner))
       if (!excluded.length) return null
-      const declarations = await npmDeclarations(source, excluded, spot.path, missing, npmCache, stop,
+      const candidates = await hovers.find(commit, source, { want: 'type', spot, npmCandidates: true }, stop, allowance?.room)
+      if (!candidates.npmMissing?.length || stop.aborted) return null
+      const declarations = await npmDeclarations(source, excluded, spot.path, candidates.npmMissing, npmCache, stop,
         (name) => orca.panels.post('symbols.npmLoading', { id, name }, { panel: panel.id }), allowance?.room)
       if (!declarations || stop.aborted) return null
       const answer = await hovers.find(commit, source, { want: 'type', spot, declarations }, stop, allowance?.room)
-      return stop.aborted ? null : answer
+      return stop.aborted ? null : answer.state === 'type' && answer.unsure && answer.cause !== 'version' ? { ...answer, cause: 'packages' as const } : answer
     } catch { return null }
     finally { allowance?.release() }
   })
@@ -777,10 +781,10 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
       const at = JSON.stringify([where?.ref, where?.github])
       const offer = async (answer: SymbolAnswer, source: Source, left?: number): Promise<SymbolAnswer> => {
         const owners = [where.github?.owner, ...(where.owners ?? [])].filter((x): x is string => typeof x === 'string')
-        if ((!owners.length && !source.gitRoot) || answer.state !== 'type' || !answer.unsure || !answer.npmMissing?.length || quiet || loaded || stop.aborted ||
+        if ((!owners.length && !source.gitRoot) || answer.state !== 'type' || !answer.unsure || answer.cause !== 'packages' || quiet || loaded || stop.aborted ||
             !npmTypesEnabled(await orca.storage.get(NPM_TYPES_KEY).catch(() => null))) return answer
         if (npmOffers.size >= 64) npmOffers.delete(npmOffers.keys().next().value!)
-        npmOffers.set(JSON.stringify([panel.id, id]), { source, spot, owners, missing: answer.npmMissing, commit, budget: at, left, at: Date.now() })
+        npmOffers.set(JSON.stringify([panel.id, id]), { source, spot, owners, commit, budget: at, left, at: Date.now() })
         return { ...answer, npmOffer: true }
       }
       const read = async (source: Source): Promise<SymbolAnswer> => {

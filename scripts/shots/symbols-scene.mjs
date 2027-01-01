@@ -68,15 +68,15 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
     await wait("!document.querySelector('.cur-set')")
     await ev(`
       __handlers['symbols.find'] = async () => ({
-        state: 'type', signature: 'const email: any', docs: '이메일 입력 형식이에요.', unsure: true,
+        state: 'type', signature: 'const email: any', docs: '이메일 입력 형식이에요.', unsure: true, cause: 'packages',
         npmOffer: (await orca.storage.get('npmTypes'))?.on === true
       });
       __handlers['symbols.npmTypes'] = ({ id }) => {
         window.__npmRequests++;
         for (const listener of __pon['symbols.npmLoading'] ?? []) listener({ id, name: 'zod' });
-        return new Promise((done) => { window.__npmFinish = (failed = false) => done(failed ? null : { state: 'type', signature: 'const email: ZodString', docs: '이메일 입력 형식이에요.' }) });
+        return new Promise((done) => { window.__npmFinish = (failed = false, long = false) => done(failed ? null : { state: 'type', signature: 'const email: ZodString', docs: '이메일 입력 형식이에요.' + (long ? '\\n\\n유효한 이메일 주소를 확인해요.'.repeat(18) : '') }) });
       }; true`)
-    const point = await wait(`(() => {
+    const namePoint = () => wait(`(() => {
       for (const line of document.querySelectorAll('.view-line')) {
         if (!line.checkVisibility() || !line.innerText.replaceAll('\u00a0', ' ').includes('const email = z.string()')) continue
         const nodes = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
@@ -92,7 +92,7 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
         }
       }
     })()`)
-    const at = () => mouse('mouseMoved', ...point, 0, 0)
+    const at = async () => mouse('mouseMoved', ...await namePoint(), 0, 0)
     const away = () => mouse('mouseMoved', 5, 5, 0, 0)
     const hover = `[...document.querySelectorAll('.monaco-hover:not(.hidden)')].find((e) => e.checkVisibility() && e.innerText.replaceAll('\u00a0',' ').includes('const email'))`
     const loading = async () => {
@@ -101,9 +101,28 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
       assert.equal(await ev(`getComputedStyle(${hover}.querySelector('.codicon-loading')).animationName`), 'none')
       assert.equal(await ev(`${hover}.innerText.includes('이메일 입력 형식이에요.')`), true)
     }
+    const finishWhileSelecting = async (failed) => {
+      const [x, y, end] = await ev(`(() => {
+        const text = [...${hover}.querySelectorAll('p')].find((p) => p.textContent.includes('이메일 입력')).firstChild;
+        const range = document.createRange();
+        range.setStart(text, 0); range.setEnd(text, 4);
+        const b = range.getBoundingClientRect();
+        return [b.left + 1, b.top + b.height / 2, b.right];
+      })()`)
+      await mouse('mouseMoved', x, y, 0, 0)
+      await mouse('mousePressed', x, y, 1, 1)
+      await mouse('mouseMoved', end, y, 0, 1)
+      const selected = await ev('getSelection()?.toString()')
+      assert.ok(selected.includes('이메'), selected)
+      await ev(`__npmFinish(${failed}); true`)
+      await sleep(120)
+      assert.equal(await ev('getSelection()?.toString()'), selected)
+      assert.equal(await ev(`!!${hover}?.querySelector('.codicon-loading')`), true)
+      await mouse('mouseReleased', end, y, 1, 0)
+    }
     await loading()
-    await ev('__npmFinish(true); true')
-    await wait(`${hover} && !${hover}.querySelector('.codicon-loading') && ${hover}.innerText.includes('실제 타입과 다를 수 있어요.')`)
+    await finishWhileSelecting(true)
+    await wait(`${hover} && !${hover}.querySelector('.codicon-loading') && ${hover}.innerText.includes('설치되어 있지 않음')`)
     assert.equal(await ev(`Math.abs(${hover}.getBoundingClientRect().top - __npmTop) <= 1`), true)
     await capture('npm-failed')
     await away()
@@ -117,9 +136,11 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
     assert.equal(await ev(`!!(${hover})`), false)
     await loading()
     await capture('npm-loading')
-    await ev('__npmFinish(); true')
+    const loadingHeight = await ev(`${hover}.getBoundingClientRect().height`)
+    await finishWhileSelecting(false)
     await wait(`${hover}?.innerText.includes('ZodString')`)
     assert.equal(await ev(`${hover} === __npmBox && !${hover}.querySelector('.codicon-loading') && Math.abs(${hover}.getBoundingClientRect().top - __npmTop) <= 1`), true)
+    assert.ok(await ev(`${hover}.getBoundingClientRect().height`) < loadingHeight)
     await capture('npm-ready')
     await away()
     await wait(`!(${hover})`)
@@ -136,6 +157,25 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
     await sleep(550)
     assert.equal(await ev('__npmRequests'), 3)
     await capture('npm-off')
+    if (await ev('innerWidth') >= 1000) {
+      await away()
+      await settings()
+      await clickSel(row)
+      await wait(`document.querySelector('${row}')?.getAttribute('aria-checked') === 'true'`)
+      await key('Escape', 'Escape')
+      const width = await ev('innerWidth')
+      await cdp('Emulation.setDeviceMetricsOverride', { width, height: 470, deviceScaleFactor: 1, mobile: false })
+      await loading()
+      const [, y] = await namePoint()
+      await ev('__npmFinish(false, true); true')
+      await wait(`${hover}?.innerText.includes('ZodString')`)
+      const bounds = await ev(`(() => { const b = ${hover}.getBoundingClientRect(); return {top:b.top,bottom:b.bottom,first:__npmTop,scroll: ${hover}.querySelector('.monaco-hover-content').scrollHeight > ${hover}.querySelector('.monaco-hover-content').clientHeight} })()`)
+      assert.ok(bounds.top >= 0 && bounds.bottom <= y && Math.abs(bounds.top - bounds.first) <= 1 && bounds.scroll, JSON.stringify(bounds))
+      await capture('npm-long-low')
+      const [sx, sy] = await ev(`(() => { const b = ${hover}.getBoundingClientRect(); return [b.left + 20, b.top + 25] })()`)
+      await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: sx, y: sy, deltaX: 0, deltaY: 70 })
+      await wait(`${hover}.querySelector('.monaco-hover-content').scrollTop > 0`)
+    }
     return console.log('PASS npm types beta')
   }
   if (['server-beta', 'server-copy'].includes(process.argv[6])) {

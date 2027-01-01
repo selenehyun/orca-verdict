@@ -318,7 +318,6 @@ export const ja: Catalog = {
   'symbols.noType': "{name} の型を特定できませんでした。",
   'symbols.unknownWhy': "{name} の定義を特定できませんでした: {why}",
   'symbols.typeWhy': "型が不明です: {why}",
-  'symbols.typeUncertain': "実際の型と異なる場合があります。",
   'symbols.typeMay': "実際の型と異なる場合があります: {why}",
   'symbols.why.packages': "必要なパッケージがインストールされていません",
   'symbols.why.fetchLimit': '取得の上限に達しました。コミットを読むには、このリポジトリのローカルクローンを Orca で開いてください',

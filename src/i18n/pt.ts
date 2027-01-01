@@ -318,7 +318,6 @@ export const pt: Catalog = {
   'symbols.noType': "Não foi possível determinar o tipo de {name}.",
   'symbols.unknownWhy': "Não foi possível determinar onde {name} é definido: {why}.",
   'symbols.typeWhy': "Tipo desconhecido: {why}.",
-  'symbols.typeUncertain': "O tipo real pode ser outro.",
   'symbols.typeMay': "O tipo real pode ser outro: {why}.",
   'symbols.why.packages': "um pacote necessário não está instalado",
   'symbols.why.fetchLimit': 'o download atingiu seu limite. Abra um clone local deste repositório no Orca para ler o commit',

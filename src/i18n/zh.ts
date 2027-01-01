@@ -318,7 +318,6 @@ export const zh: Catalog = {
   'symbols.noType': "无法确定 {name} 的类型。",
   'symbols.unknownWhy': "无法确定 {name} 的定义位置：{why}",
   'symbols.typeWhy': "类型未知：{why}",
-  'symbols.typeUncertain': "可能与实际类型不同。",
   'symbols.typeMay': "可能与实际类型不同：{why}",
   'symbols.why.packages': "所需的包未安装",
   'symbols.why.fetchLimit': '已达到下载上限。如需读取提交，请在 Orca 中打开此仓库的本地克隆',

@@ -350,7 +350,7 @@ async function typeOf(spot: Spot, signal: AbortSignal, id: string): Promise<Name
     return undefined
   })
   // What is not known, or not surely, may be the next time: a limit leaves more room, a package is installed, the commit fetched.
-  if (!signal.aborted && ((answer?.state === 'type' && !answer.unsure && !answer.passing && !answer.npmMissing?.length && !answer.npmOffer) || answer?.state === 'none')) known.set(key, answer)
+  if (!signal.aborted && ((answer?.state === 'type' && !answer.unsure && !answer.passing && !answer.npmOffer) || answer?.state === 'none')) known.set(key, answer)
   return (answer?.state === 'type' || (answer?.state === 'unknown' && answer.cause)) && !signal.aborted && !quiet() ? (answer as NameType) : undefined
 }
 /** Both are text of the reviewed code: Monaco shows no HTML of it, and a picture would be a request to anywhere. A space parts `!`
@@ -362,7 +362,7 @@ function contentsOf(type: NameType) {
   const contents: { value: string; supportHtml?: true }[] = [{ value: `${fence}typescript\n${signature}\n${fence}` }]
   if (docs) contents.push({ value: docs.replaceAll('![', '! [') })
   const note = packageNote(type)
-  if (type.cause || type.unsure) contents.push({ value: mayDiffer(type.cause) })
+  if (type.cause) contents.push({ value: mayDiffer(type.cause) })
   if (note) {
     const escaped = note.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
     contents.push({ value: `<span style="color:var(--vscode-verdict-symbol-note);">${escaped}</span>`, supportHtml: true }) /* style-ok: Monaco markdown permits these color variables on a span. */
@@ -370,15 +370,32 @@ function contentsOf(type: NameType) {
   return contents
 }
 /** Replace the Markdown part of the open hover so its Monaco anchor and lifecycle stay in place. */
-function improveType(widget: HoverWidget, initial: HoverContents, id: string, stop: AbortController, keyed: boolean, current: () => boolean, reasonAt: number, remember: (answer: NameType) => void) {
+function improveType(widget: HoverWidget, initial: HoverContents, id: string, stop: AbortController, keyed: boolean, current: () => boolean, reasonAt: number, nameRect: () => DOMRect | undefined, remember: (answer: NameType) => void) {
   let contents = initial
   const node = widget.getDomNode()
   const partOf = () => widget._currentResult?.hoverParts.find((part) => part.contents === contents)
-  const update = (next: HoverContents) => {
+  let afterRelease: (() => void) | undefined
+  let selecting = false
+  const release = () => requestAnimationFrame(() => {
+    selecting = false
+    if (!pointer.down && afterRelease) {
+      const apply = afterRelease
+      afterRelease = undefined
+      apply()
+    }
+  })
+  const update = (next: HoverContents, applied?: () => void) => {
+    if (selecting || pointer.down) {
+      afterRelease = () => update(next, applied)
+      return
+    }
     const part = partOf()
     const result = widget._currentResult
     if (!part || !result || stop.signal.aborted || !current()) return
     const top = node.getBoundingClientRect().top
+    const name = nameRect()
+    const bottom = name && top < name.top ? Math.min(name.top, innerHeight) : innerHeight
+    node.style.setProperty('--verdict-npm-hover-height', `${Math.max(0, bottom - top - 2)}px`)
     node.style.removeProperty('translate')
     contents = next
     const parts = result.hoverParts.map((old) => old === part
@@ -388,6 +405,7 @@ function improveType(widget: HoverWidget, initial: HoverContents, id: string, st
     widget._setCurrentResult?.(new Result(parts, result.isComplete, result.options))
     const offset = top - node.getBoundingClientRect().top
     if (Math.abs(offset) >= 1) node.style.translate = `0 ${offset}px`
+    applied?.()
   }
   const until = performance.now() + 750
   const begin = () => {
@@ -396,6 +414,9 @@ function improveType(widget: HoverWidget, initial: HoverContents, id: string, st
       if (performance.now() < until) requestAnimationFrame(begin)
       return
     }
+    node.addEventListener('pointerdown', () => { selecting = true }, { signal: stop.signal, capture: true })
+    window.addEventListener('pointerup', release, { signal: stop.signal, capture: true })
+    window.addEventListener('pointercancel', release, { signal: stop.signal, capture: true })
     const observer = new MutationObserver(() => { if (!partOf() || !current()) stop.abort() })
     observer.observe(widget.getDomNode(), { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style'] })
     let timer = 0
@@ -415,11 +436,10 @@ function improveType(widget: HoverWidget, initial: HoverContents, id: string, st
     void tab('symbols.npmTypes', { id }, { signal: stop.signal, timeoutMs: 55_000 }).then((answer) => {
       if (answer?.state === 'type') {
         if (stop.signal.aborted || !current() || !partOf()) return
-        remember(answer)
-        const ready = contentsOf(answer)
-        // Keep the status row's height until this hover closes.
-        update(started && !(answer.unsure || answer.cause) ? [...ready, { value: '\u00a0' }] : ready)
-        if (keyed && !stop.signal.aborted && current()) say(answer.signature)
+        update(contentsOf(answer), () => {
+          remember(answer)
+          if (keyed) say(answer.signature)
+        })
       } else if (started) update(initial)
     }, () => { if (started) update(initial) }).finally(() => {
       clearTimeout(timer)
@@ -447,7 +467,7 @@ orca.settings.onDidChange(({ key }) => {
 })
 const reason = (cause: NonNullable<Unknown['cause']>) => t(`symbols.why.${cause}`)
 const whyType = ({ cause }: Unknown) => t('symbols.typeWhy', { why: reason(cause!) })
-const mayDiffer = (cause?: Unknown['cause'] | 'version') => !cause ? t('symbols.typeUncertain') : cause === 'version' ? t('symbols.packagesDiffer') : t('symbols.typeMay', { why: reason(cause) })
+const mayDiffer = (cause: NonNullable<Unknown['cause']> | 'version') => cause === 'version' ? t('symbols.packagesDiffer') : t('symbols.typeMay', { why: reason(cause) })
 /** Where the box of a name at `y` leaves the buttons of a selection in sight; between two of them, nowhere. */
 function sideAt(y: number): 'above' | 'below' | undefined {
   const near = [...document.querySelectorAll('.gh-sel, .ac-ask')].map((x) => x.getBoundingClientRect()).filter((b) => b.height && Math.abs(b.top - y) < 260)
@@ -598,17 +618,18 @@ async function hoverFor(model: monaco.editor.ITextModel, at: { lineNumber: numbe
   if (virtual && !type) releaseRemoved(virtual)
   if (virtual && type) virtual.ready = true
   if (!type) return void (keyed && say(t('symbols.noType', { name: spot.word })))
-  if (keyed) say(type.state === 'unknown' ? whyType(type) : [type.signature, type.docs, (type.cause || type.unsure) && mayDiffer(type.cause)].filter(Boolean).join('. '))
+  if (keyed) say(type.state === 'unknown' ? whyType(type) : [type.signature, type.docs, type.cause && mayDiffer(type.cause)].filter(Boolean).join('. '))
   const box = widget?.getDomNode()
   if (type.state === 'type' && source && box && !editor.getDomNode()?.closest('.peekview-widget'))
     watchDefinitionGuide(spot, source, box, nameRect)
   const contents = contentsOf(type)
   widget?.getDomNode().style.removeProperty('translate')
+  widget?.getDomNode().style.removeProperty('--verdict-npm-hover-height')
   const where = source && type.npmOffer && widget && whereFor(source, spot)
   if (where && source && widget && type.state === 'type') improveType(widget, contents, id, stop, keyed,
-    () => source === review && editor.getModel() === model && !pointer.down && !document.querySelector(SPEAKS),
-    type.docs ? 2 : 1, (answer) => {
-      if (answer.state !== 'type' || answer.signature === type.signature && answer.unsure) return
+    () => source === review && editor.getModel() === model && !document.querySelector(SPEAKS),
+    type.docs ? 2 : 1, nameRect, (answer) => {
+      if (answer.state !== 'type' || answer.unsure) return
       const answers = npmAnswers.get(source.files) ?? new Map<string, NameType>()
       answers.set(typeKey(where.ref, spot), answer)
       npmAnswers.set(source.files, answers)

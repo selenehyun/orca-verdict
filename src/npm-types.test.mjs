@@ -166,7 +166,8 @@ test('the project resolves locked declaration dependencies and never overlays wo
   } }
   const spot = { path: 'src/app.ts', line: 2, col: 14, word: 'amount' }
   const before = new Finder(source, { types: true })
-  const old = await before.type(spot)
+  assert.equal((await before.type(spot)).npmMissing, undefined)
+  const old = await before.type(spot, true)
   before.dispose()
   assert.equal(old.signature, 'const amount: any')
   assert.deepEqual(old.npmMissing, ['sample'])
@@ -188,9 +189,9 @@ test('only the package that changes the hovered type is offered even after unrel
     'app.ts': Object.keys(dependencies).map((name, i) => `import { n${i} } from '${name}'`).join('\n') + '\nexport const amount = n11\nexport const plain = 17\nexport const cwd = process.cwd()\n'
   }
   const finder = new Finder({ tree: async () => Object.keys(files), read: async (paths) => paths.map((name) => files[name]), grep: async () => [] }, { types: true })
-  assert.deepEqual((await finder.type({ path: 'app.ts', line: 13, col: 14, word: 'amount' })).npmMissing, ['pkg11'])
+  assert.deepEqual((await finder.type({ path: 'app.ts', line: 13, col: 14, word: 'amount' }, true)).npmMissing, ['pkg11'])
   assert.equal((await finder.type({ path: 'app.ts', line: 14, col: 14, word: 'plain' })).npmMissing, undefined)
-  assert.deepEqual((await finder.type({ path: 'app.ts', line: 15, col: 14, word: 'cwd' })).npmMissing, ['@types/node'])
+  assert.deepEqual((await finder.type({ path: 'app.ts', line: 15, col: 14, word: 'cwd' }, true)).npmMissing, ['@types/node'])
   finder.dispose()
 })
 

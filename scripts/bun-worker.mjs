@@ -60,12 +60,12 @@ esac
 } else {
   const [repo, broken] = process.argv.slice(3)
   const { symbolRequests } = await import('../src/symbols.ts')
-  const mount = (tabWs = async () => ({ path: repo })) => {
+  const mount = (tabWs = async () => ({ path: repo }), get = async () => null) => {
     const [log, rows, life] = [[], [], new AbortController()]
-    let ask
-    symbolRequests({ log: (x) => log.push(x), settings: offSettings, storage: { get: async () => null, onDidChange: () => ({ dispose() {} }) }, panels: { post: (_, x) => rows.push(...x.rows), handle: (name, answer) => name === 'symbols.find' && (ask = answer) } }, { tabWs, tabText: async () => '' }, life.signal)
-    const find = (want, path, line, col, word, where = { ref: 'HEAD' }, tab = 'p') => within(20_000, `${want} of ${word}`, ask({ id: want, want, where, spot: { path, line, col, word } }, { panel: { id: tab }, signal: life.signal }))
-    return { find, log, rows, end: () => life.abort() }
+    const handlers = new Map()
+    symbolRequests({ log: (x) => log.push(x), settings: offSettings, storage: { get, onDidChange: () => ({ dispose() {} }) }, panels: { post: (_, x) => { if (x.rows) rows.push(...x.rows) }, handle: (name, answer) => handlers.set(name, answer) } }, { tabWs, tabText: async () => '' }, life.signal)
+    const find = (want, path, line, col, word, where = { ref: 'HEAD' }, tab = 'p') => within(20_000, `${want} of ${word}`, handlers.get('symbols.find')({ id: want, want, where, spot: { path, line, col, word } }, { panel: { id: tab }, signal: life.signal }))
+    return { find, npm: () => handlers.get('symbols.npmTypes')({ id: 'type' }, { panel: { id: 'p' }, signal: life.signal }), log, rows, end: () => life.abort() }
   }
   const { find, log, rows, end } = mount()
   assert.deepEqual(await find('type', 'src/cart.ts', 3, 22, 'taxFor'), { state: 'type', signature: '(alias) taxFor(region: string): number\nimport taxFor', docs: 'Tax of a region.' })
@@ -93,8 +93,7 @@ esac
   assert.equal((await vat('definition', 'bare')).state, 'found')
   pr.end()
 
-  // Exercise HTTP, SHA-512 and gunzip in the compiled host with one local response.
-  const { npmTypesCache } = await import('../src/npm-types.ts')
+  // Exercise the hover request and the tarball together in the compiled host.
   const archive = gzipSync(Buffer.concat([
     ...[['package/package.json', '{"name":"sample","version":"1.2.3"}'],
       ['package/index.d.ts', 'export declare const total: number']].flatMap(([path, text]) => {
@@ -110,13 +109,44 @@ esac
   let requests = 0
   const registry = createServer((_, res) => { requests++; res.end(archive) })
   await new Promise((done) => registry.listen(0, '127.0.0.1', done))
+  const git = (...args) => execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args])
+  writeFileSync(join(repo, 'package.json'), '{"dependencies":{"sample":"^1","@upstream/sample":"^1"}}')
+  writeFileSync(join(repo, 'package-lock.json'), JSON.stringify({ lockfileVersion: 3, packages: Object.fromEntries(
+    ['sample', '@upstream/sample'].map((name) => ['node_modules/' + name, { version: '1.2.3', integrity }])
+  ) }))
+  writeFileSync(join(repo, 'src/npm.ts'), "import { total } from 'sample'\nimport { total as ours } from '@upstream/sample'\nexport const one = total\nexport const two = ours\nexport const plain = 17\n")
+  git('add', 'package.json', 'package-lock.json', 'src/npm.ts')
+  git('commit', '-qm', 'type fixture')
+  git('remote', 'add', 'origin', 'https://github.com/me/fork.git')
+  git('remote', 'add', 'upstream', 'git@work-alias:upstream/app.git')
+  const fetchBefore = globalThis.fetch
+  globalThis.fetch = (_, options) => fetchBefore(`http://127.0.0.1:${registry.address().port}/sample`, options)
+  let consent = { on: true, consent: 1 }
+  const review = mount(undefined, async () => consent)
+  const hover = (line, word) => review.find('type', 'src/npm.ts', line, 14, word)
   try {
-    const cache = npmTypesCache(join(process.env.HOME, 'npm-test'), (_, options) => fetch(`http://127.0.0.1:${registry.address().port}/sample`, options))
-    const files = await cache.get({ name: 'sample', version: '1.2.3', integrity }, AbortSignal.timeout(5000))
-    assert.equal(files?.['index.d.ts'], 'export declare const total: number')
+    assert.equal((await hover(5, 'plain')).npmOffer, undefined)
+    assert.equal(await review.npm(), null)
+    assert.equal((await hover(3, 'one')).npmOffer, true)
+    consent = null
+    assert.equal(await review.npm(), null)
+    consent = { on: true, consent: 1 }
+    git('remote', 'add', 'local', '/tmp/npm-fixture')
+    assert.equal((await hover(3, 'one')).npmOffer, true)
+    assert.equal(await review.npm(), null)
+    git('remote', 'remove', 'local')
+    assert.equal((await hover(4, 'two')).npmOffer, true)
+    assert.equal(await review.npm(), null)
+    assert.equal(requests, 0)
+    assert.equal((await hover(3, 'one')).npmOffer, true)
+    assert.equal((await review.npm())?.signature, 'const one: number')
     assert.equal(requests, 1)
-    await cache.off()
-  } finally { registry.closeAllConnections(); registry.close() }
+  } finally {
+    review.end()
+    globalThis.fetch = fetchBefore
+    registry.closeAllConnections()
+    registry.close()
+  }
 
   // A process that ends at once: the search ends with it, and says so.
   process.env.PATH = `${broken}:${path}`
