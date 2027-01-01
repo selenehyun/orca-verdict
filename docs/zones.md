@@ -143,10 +143,10 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 - **Drawn by:** React for a finding (`finding-card.tsx`) and a note (`note.tsx`), placed by `placeZones` in `diff.ts` as Monaco view zones. In split view each card has an empty twin on the other side.
 - **Keys:** `A`, `D`, `R`, `1` to `9`, `E`, `C`, `?`, `U`, `X`; `↑`, `↓` and `Enter` on the resize handle; `⌘↵` and `⇧⌘↵` in the box. From another box, or with the card off screen after a return, the first press only goes back to the finding.
 - **Focus:** a decision moves on to the next undecided card without a scroll jump. After the last one the card closes, none opens by itself, and the focus goes to the finish button, or to the finding's row while that button is off (`closeLast`). `focusCurrent` gives the card the keyboard.
-- **Kept:** the card body's scroll, or its end while an answer comes; the height the person chose (`card-height:`, `resizeFindingCard` in `cards.ts`); the text, caret and scroll of the open box (`mode`, `draft`, `keepScroll`).
-- **Said:** the finding on every move, an answer, a waiting answer.
+- **Kept:** the card body's scroll, or its end while an answer comes; the text being read, as the steps of an answer come under it and as it ends: they open no walkthrough; the height the person chose (`card-height:`, `resizeFindingCard` in `cards.ts`); the text, caret and scroll of the open box (`mode`, `draft`, `keepScroll`).
+- **Said:** the finding on every move, an answer, a waiting answer, and once that an answer being written has steps.
 - **State:** reads and writes `review`, `mode`, `draft`, `currentId`, `selected`, `openTexts`, `handoff`; reads `live`, `walk`, `cursor`.
-- **Scenes:** `finding-answers`, `finding-height`, `finding-range`, `finding-thread-width`, `answer-agents`, `answer-recovery`, `decision-autosave`, `last-decision`, `drag-explain`, `explanation-dot-stack`, `remark-keys`, `answer-place`, `hidden-box`, `new-card`, `picked-findings`.
+- **Scenes:** `answer-stream`, `finding-answers`, `finding-height`, `finding-range`, `finding-thread-width`, `answer-agents`, `answer-recovery`, `decision-autosave`, `last-decision`, `drag-explain`, `explanation-dot-stack`, `remark-keys`, `answer-place`, `hidden-box`, `new-card`, `picked-findings`.
 - **No scene:** none found.
 
 ## GitHub threads
