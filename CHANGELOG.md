@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.20.1
+
+- **Switch between Unified and Split without waiting for the whole diff.** The files on screen change right away and the other open files follow. In a 300-file sample review on one Mac, switching all the files took about half as long.
+- Fixed double-clicks in **Cursor features** and **Keyboard shortcuts** sometimes pressing a second button that moved under the pointer.
+- Fixed **Home** stopping short of the top while files switch layouts. **End** reaches the bottom as the remaining files change height.
+- **Orca keeps your approval from 0.20.0 and 0.19.0.** This release asks for no new access. If you come from 0.18.x, Orca 1.4.285 or newer also keeps your approval. Earlier supported Orca versions ask again because the **Automatic PR review opening** setting was reworded in 0.19.0. If you come from 0.17.0 or older, Orca asks for approval for the two settings added in 0.18.0.
+
 ## 0.20.0
 
 - **Read types wherever TypeScript knows them.** Rest the pointer on names and on `this`, `super` or `new` in TypeScript or JavaScript. Verdict shows the best type it can tell and says so when it comes from a package that is missing or installed in another version. An info icon marks Verdict’s note just under the type, above the code’s documentation.
