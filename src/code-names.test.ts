@@ -73,15 +73,16 @@ test('only a type that comes from a missing package has the reason below it, and
 })
 
 test('what code works out from a package has the reason in whatever form it is written, and what the code itself calls `any` has none', async () => {
-  const head = "import { k } from 'k'\ndeclare const free: any\nfunction own(x: any): any { return x }\nfunction inner() { return k.a + 1 }\nconst step = k.a + 1\n"
+  const head = "import { k } from 'k'\ndeclare const free: any\nfunction own(x: any): any { return x }\nfunction inner() { return k.a + 1 }\nconst step = k.a + 1\ntype If<T, K> = T extends K ? K : any\ndeclare function numeric<T>(x: T): If<T, number>\ndeclare function textual<T>(x: T): If<T, string>\ndeclare function big<T>(x: T): If<T, bigint>\ndeclare function object<T>(x: T): T extends string | number | bigint ? any : 1\n"
   const told = (sum: string, disk?: string, word = 'v') => type({ ...config, 'package.json': '{ "dependencies": { "k": "2" } }', 'm.ts': `${head}const v = ${sum}\nfor (const one of (${sum})) {}\n` }, word === 'v' ? 'v =' : 'one of', word, 'm.ts', disk)
   assert.equal(await told('k.a + 1n', undefined, 'one'), 'const one: any ?packages ...')
-  const forms = ['(k.a + 1)', '(k.a + 1)!', '(k.a + 1) satisfies any', 'await (k.a + 1)', 'free ? k.a + 1 : k.a', '(k.a + 1) ?? k.b', '(0, k.a + 1)', '[...[k.a + 1]][0]', 'k`x` + 1', "k['a'] + 1", '(k.a + 1n)', '-k.a * 2n', 'k.a + k.b', '({ ...k }).a', 'k.f?.() + 1', '(() => k.a + 1)()', 'inner()', 'step']
+  const forms = ['(k.a + 1)', '(k.a + 1)!', '(k.a + 1) satisfies any', 'await (k.a + 1)', 'free ? k.a + 1 : k.a', '(k.a + 1) ?? k.b', '(0, k.a + 1)', '[...[k.a + 1]][0]', 'k`x` + 1', "k['a'] + 1", '(k.a + 1n)', '-k.a * 2n', 'k.a + k.b', '({ ...k }).a', 'k.f?.() + 1', 'numeric(k.a)', 'textual(k.a)', 'big(k.a)', 'object(k.a)', '(() => k.a + 1)()', 'inner()', 'step']
   for (const form of forms) assert.equal(await told(form), 'const v: any ?packages ...', form)
-  for (const form of ['(free + 1)', '(k.a + 1) as any', 'own(k.a + 1)', 'free[k.a]']) assert.equal(await told(form), 'const v: any ...', form)
+  for (const form of ['(free + 1)', '(k.a + 1) as any', 'own(k.a + 1)', 'free[k.a]', 'numeric(free)']) assert.equal(await told(form), 'const v: any ...', form)
   for (const [version, types, sum, said] of [
     ['1.0.0', 'any', '(k.a + 1)', 'any ?version ...'], ['2.0.0', 'any', '(k.a + 1)', 'any'], ['2.0.0', '{ a: number }', '(k.a + 1)', 'number'],
-    ['1.0.0', 'any', 'k.a + 1n', 'any ?version ...'], ['2.0.0', '{ a: bigint }', 'k.a + 1n', 'bigint']
+    ['1.0.0', 'any', 'k.a + 1n', 'any ?version ...'], ['2.0.0', '{ a: bigint }', 'k.a + 1n', 'bigint'],
+    ['1.0.0', '{ a: any }', 'numeric(k.a)', 'any ?version ...'], ['2.0.0', '{ a: number }', 'numeric(k.a)', 'number']
   ]) await installed({ k: [version, `export declare const k: ${types}\n`] }, async (disk) => assert.equal(await told(sum, disk), `const v: ${said}`, `${version} ${sum}`))
 })
 
