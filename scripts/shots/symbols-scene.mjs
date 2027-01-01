@@ -193,6 +193,20 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
         await away()
         await wait(`!(${hover})`)
       }
+      // An answer before any spinner that takes a note away: the smaller box leaves the type where it was too.
+      await ev(`
+        __handlers['symbols.find'] = async () => ({ state: 'type', signature: 'const email: string', docs: '이메일 입력 형식이에요.', packagesDiffer: true, npmOffer: true });
+        __handlers['symbols.npmTypes'] = () => new Promise((done) => { window.__npmQuick = () => done({ state: 'type', signature: 'const email: ZodString', unsure: true, docs: '이메일 입력 형식이에요.' }) }); true`)
+      await at()
+      await wait(`!!window.__npmQuick && !!${hover}?.querySelector('.codicon-info')`)
+      const { type } = await layout()
+      await ev('__npmQuick(); true')
+      await wait(`${hover}?.innerText.includes('ZodString')`)
+      const quick = await layout()
+      assert.deepEqual(quick.order, ['type', 'docs'])
+      assert.ok(Math.abs(quick.type - type) <= 1, `the type moved by ${quick.type - type}px as the box got smaller`)
+      await away()
+      await wait(`!(${hover})`)
       // A screen reader hears the same order.
       await ev(`__handlers['symbols.find'] = async () => ({ state: 'type', signature: 'const email: any', docs: '이메일 입력 형식이에요.', unsure: true, cause: 'packages', packagesDiffer: true }); true`)
       await click(...await namePoint())

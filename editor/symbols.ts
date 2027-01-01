@@ -396,7 +396,7 @@ function improveType(widget: HoverWidget, initial: HoverContents, id: string, st
     const part = partOf()
     const result = widget._currentResult
     if (!part || !result || stop.signal.aborted || !current()) return
-    const { top, left } = node.getBoundingClientRect()
+    const { top, left, height } = node.getBoundingClientRect()
     const name = nameRect()
     const bottom = name && top < name.top ? Math.min(name.top, innerHeight) : innerHeight
     const keep = hasReason || started
@@ -413,6 +413,8 @@ function improveType(widget: HoverWidget, initial: HoverContents, id: string, st
     widget._setCurrentResult?.(new Result(parts, result.isComplete, result.options))
     const after = node.getBoundingClientRect()
     if (keep) node.style.translate = `${left - after.left}px ${top - after.top}px`
+    // A smaller box hides nothing when the type stays where it was.
+    else if (after.height < height) node.style.translate = `0 ${top - after.top}px`
     applied?.()
   }
   const until = performance.now() + 750
