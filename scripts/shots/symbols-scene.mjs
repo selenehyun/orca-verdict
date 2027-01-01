@@ -120,13 +120,17 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
           const box = ${hover}, bounds = box.getBoundingClientRect();
           const notes = [...box.querySelectorAll('p')].filter((p) => p.textContent === ${JSON.stringify(note)});
           const range = document.createRange();
-          if (notes[0]) range.selectNodeContents(notes[0]);
+          if (notes[0]?.lastElementChild) range.selectNodeContents(notes[0].lastElementChild);
           const lines = [...range.getClientRects()].map(({left, right, top, bottom}) => ({left, right, top, bottom}));
+          const docs = [...box.querySelectorAll('p')].find((p) => p.textContent === '이메일 입력 형식이에요.');
+          const icon = notes[0]?.querySelector('.codicon-info, .codicon-warning');
           return {count: notes.length, lines, bounds: bounds.toJSON(), width: innerWidth,
+            decorative: !!icon && getComputedStyle(icon, '::before').content.endsWith('/ ""'),
+            separate: !!docs && !docs.querySelector('.codicon') && docs.compareDocumentPosition(notes[0]) & Node.DOCUMENT_POSITION_FOLLOWING,
             loading: !!box.querySelector('.codicon-loading')};
         })()`)
-        const {count, lines, bounds, width, loading} = geometry
-        assert.ok(count === 1 && lines.length > 0 && !loading && lines.every((line) => line.left >= -1 && line.right <= width + 1 && line.top >= bounds.top - 1), `${locale} ${cause}: ${JSON.stringify(geometry)}`)
+        const {count, lines, bounds, width, loading, decorative, separate} = geometry
+        assert.ok(count === 1 && decorative && separate && lines.length > 0 && lines.every((line) => Math.abs(line.left - lines[0].left) <= 1) && !loading && lines.every((line) => line.left >= -1 && line.right <= width + 1 && line.top >= bounds.top - 1), `${locale} ${cause}: ${JSON.stringify(geometry)}`)
         if (lines.at(-1).bottom > bounds.bottom + 1) {
           const x = (bounds.left + bounds.right) / 2, y = (bounds.top + bounds.bottom) / 2
           await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY: 200 })
@@ -144,7 +148,7 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
     }
     const loading = async () => {
       await at()
-      await wait(`${hover}?.querySelector('.codicon-loading') && (window.__npmBox = ${hover}, window.__npmTop = ${hover}.getBoundingClientRect().top, true)`)
+      await wait(`${hover}?.querySelector('.codicon-loading') && (window.__npmBox = ${hover}, window.__npmTop = ${hover}.getBoundingClientRect().top, window.__npmTextX = ${hover}.querySelector('.codicon-loading').nextElementSibling.getBoundingClientRect().left, true)`)
       assert.equal(await ev(`getComputedStyle(${hover}.querySelector('.codicon-loading')).animationName`), 'none')
       assert.equal(await ev(`${hover}.innerText.includes('이메일 입력 형식이에요.')`), true)
     }
@@ -171,6 +175,7 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
     await finishWhileSelecting(true)
     await wait(`${hover} && !${hover}.querySelector('.codicon-loading') && ${hover}.innerText.includes('설치되어 있지 않음')`)
     assert.equal(await ev(`Math.abs(${hover}.getBoundingClientRect().top - __npmTop) <= 1`), true)
+    assert.equal(await ev(`Math.abs(${hover}.querySelector('.codicon-info').nextElementSibling.getBoundingClientRect().left - __npmTextX) <= 1`), true)
     await capture('npm-failed')
     await away()
     await wait(`!(${hover})`)

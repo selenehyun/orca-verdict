@@ -354,20 +354,23 @@ async function typeOf(spot: Spot, signal: AbortSignal, id: string): Promise<Name
   if (!signal.aborted && ((answer?.state === 'type' && !answer.unsure && !answer.passing && !answer.npmOffer) || answer?.state === 'none')) known.set(key, answer)
   return (answer?.state === 'type' || (answer?.state === 'unknown' && answer.cause)) && !signal.aborted && !quiet() ? (answer as NameType) : undefined
 }
+const typeNoticeLook = 'info codicon-modifier-muted'
+function typeNotice(text: string, loading = false) {
+  const icon = loading ? 'loading' : typeNoticeLook
+  const escaped = text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+  return { value: `<span class="codicon codicon-${icon}"></span><span>${escaped}</span>`, supportHtml: true as const }
+}
 /** Both are text of the reviewed code: Monaco shows no HTML of it, and a picture would be a request to anywhere. A space parts `!`
  *  from `[`, as a backslash may be escaped itself, and nothing in the signature is long enough to end its block. */
 function contentsOf(type: NameType) {
-  if (type.state === 'unknown') return [{ value: whyType(type) }]
+  if (type.state === 'unknown') return [typeNotice(whyType(type))]
   const { signature, docs } = type
   const fence = '~'.repeat(Math.max(3, ...[...signature.matchAll(/~+/g)].map((m) => m[0].length + 1)))
   const contents: { value: string; supportHtml?: true }[] = [{ value: `${fence}typescript\n${signature}\n${fence}` }]
   if (docs) contents.push({ value: docs.replaceAll('![', '! [') })
   const note = packageNote(type)
-  if (type.cause) contents.push({ value: mayDiffer(type.cause) })
-  if (note) {
-    const escaped = note.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
-    contents.push({ value: `<span style="color:var(--vscode-verdict-symbol-note);">${escaped}</span>`, supportHtml: true }) /* style-ok: Monaco markdown permits these color variables on a span. */
-  }
+  if (type.cause) contents.push(typeNotice(mayDiffer(type.cause)))
+  if (note) contents.push(typeNotice(note))
   return contents
 }
 /** Replace the Markdown part of the open hover so its Monaco anchor and lifecycle stay in place. */
@@ -378,6 +381,7 @@ function improveType(widget: HoverWidget, initial: HoverContents, id: string, st
   const partOf = () => widget._currentResult?.hoverParts.find((part) => part.contents === contents)
   let afterRelease: (() => void) | undefined
   let selecting = false
+  let started = false
   const release = () => requestAnimationFrame(() => {
     selecting = false
     if (!pointer.down && afterRelease) {
@@ -394,10 +398,12 @@ function improveType(widget: HoverWidget, initial: HoverContents, id: string, st
     const part = partOf()
     const result = widget._currentResult
     if (!part || !result || stop.signal.aborted || !current()) return
-    const top = node.getBoundingClientRect().top
+    const { top, left } = node.getBoundingClientRect()
     const name = nameRect()
     const bottom = name && top < name.top ? Math.min(name.top, innerHeight) : innerHeight
+    const keepLeft = hasReason || started
     if (hasReason) node.style.setProperty('--verdict-npm-hover-height', `${Math.max(0, bottom - top - 2)}px`)
+    if (keepLeft) node.style.setProperty('--verdict-npm-hover-width', `${Math.max(0, innerWidth - left - 2)}px`)
     node.style.removeProperty('translate')
     contents = next
     const parts = result.hoverParts.map((old) => old === part
@@ -405,8 +411,8 @@ function improveType(widget: HoverWidget, initial: HoverContents, id: string, st
       : old)
     const Result = (result.original ?? result).constructor as new (parts: HoverPart[], complete: boolean, options: unknown) => HoverResult
     widget._setCurrentResult?.(new Result(parts, result.isComplete, result.options))
-    const offset = top - node.getBoundingClientRect().top
-    if (hasReason && Math.abs(offset) >= 1) node.style.translate = `0 ${offset}px`
+    const after = node.getBoundingClientRect()
+    if (keepLeft) node.style.translate = `${left - after.left}px ${hasReason ? top - after.top : 0}px`
     applied?.()
   }
   const until = performance.now() + 750
@@ -422,12 +428,11 @@ function improveType(widget: HoverWidget, initial: HoverContents, id: string, st
     const observer = new MutationObserver(() => { if (!partOf() || !current()) stop.abort() })
     observer.observe(widget.getDomNode(), { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style'] })
     let timer = 0
-    let started = false
     const listener = orca.plugin.on('symbols.npmLoading', (event) => {
       if (event.id !== id || !/^(?:@[a-z0-9._-]+\/)?[a-z0-9._-]+$/.test(event.name)) return
       const draw = () => {
         const label = t('symbols.npm.loading', { name: event.name })
-        update(withReason({ value: '$(loading) ' + label, supportThemeIcons: true }))
+        update(withReason(typeNotice(label, true)))
         if (keyed) say(label)
         started = true
       }
@@ -438,7 +443,7 @@ function improveType(widget: HoverWidget, initial: HoverContents, id: string, st
     const explain = (cause: NonNullable<Unknown['cause']>) => {
       if (stop.signal.aborted || !current() || !partOf()) return
       const text = unknown ? whyType({ state: 'unknown', cause }) : mayDiffer(cause)
-      update(withReason({ value: text }), () => { if (keyed) say(text) })
+      update(withReason(typeNotice(text)), () => { if (keyed) say(text) })
     }
     void tab('symbols.npmTypes', { id }, { signal: stop.signal, timeoutMs: 55_000 }).then((answer) => {
       if (answer && 'reason' in answer) explain(answer.reason)
@@ -609,7 +614,7 @@ async function hoverFor(model: monaco.editor.ITextModel, at: { lineNumber: numbe
       const part = create({ range })
       if (!part) return
       const text = t('symbols.loadingType')
-      part.contents = [{ value: `$(loading) ${text}`, supportThemeIcons: true }]
+      part.contents = [typeNotice(text, true)]
       if (shownAt === undefined) say(text)
       shownAt ??= performance.now()
       return part
@@ -636,10 +641,11 @@ async function hoverFor(model: monaco.editor.ITextModel, at: { lineNumber: numbe
   const contents = contentsOf(type)
   widget?.getDomNode().style.removeProperty('translate')
   widget?.getDomNode().style.removeProperty('--verdict-npm-hover-height')
+  widget?.getDomNode().style.removeProperty('--verdict-npm-hover-width')
   const where = source && type.npmOffer && widget && whereFor(source, spot)
   if (where && source && widget) improveType(widget, contents, id, stop, keyed,
     () => source === review && editor.getModel() === model && !document.querySelector(SPEAKS),
-    type.state === 'unknown' ? 0 : type.docs && type.cause ? 2 : 1, !!type.cause, type.state === 'unknown', nameRect, (answer = type) => {
+    type.state === 'unknown' ? 0 : type.docs ? 2 : 1, !!type.cause, type.state === 'unknown', nameRect, (answer = type) => {
       if (answer.state !== 'type' || answer.unsure) return
       const answers = npmAnswers.get(source.files) ?? new Map<string, NameType>()
       answers.set(typeKey(where.ref, spot), { ...answer, npmOffer: undefined })

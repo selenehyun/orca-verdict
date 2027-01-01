@@ -332,17 +332,32 @@ html.symbols-caret .monaco-editor .cursors-layer { display: block; }
 .peekview-widget .peekview-actions .action-label { border-radius: var(--ctl-radius); color: var(--orca-muted-foreground); }
 .peekview-widget .peekview-actions .action-label:hover { background: var(--orca-accent); color: var(--orca-accent-foreground); }
 html .monaco-editor .monaco-editor-overlaymessage .message { border-radius: var(--ctl-radius); box-shadow: var(--shadow); }
-.symbol-package-note, .monaco-hover span[style*="--vscode-verdict-symbol-note"] {
-  --vscode-verdict-symbol-note: var(--orca-muted-foreground);
+.symbol-package-note {
   color: var(--orca-muted-foreground); font-size: 12px; font-style: normal;
 }
 .symbol-package-note { flex-basis: 100%; }
 /* Monaco's hover: the type of a name, and the definition behind the link. It goes while the agent cursor speaks. */
 html .monaco-editor .monaco-resizable-hover, html .monaco-editor .monaco-hover { border-radius: var(--ctl-radius); }
 html .monaco-editor .monaco-resizable-hover { box-shadow: var(--shadow); }
+.monaco-hover p:has(> :is(.codicon-info, .codicon-warning, .codicon-loading):first-child) {
+  display: grid; grid-template-columns: 8px minmax(0, 1fr); align-items: start; gap: 4px;
+}
+.monaco-hover p:has(> .codicon-modifier-muted:first-child) { color: var(--orca-muted-foreground); }
+.monaco-hover p > :is(.codicon-info, .codicon-warning, .codicon-loading):first-child {
+  box-sizing: border-box; width: 8px; height: 8px; margin-block-start: 6px;
+  font-size: 8px; line-height: 8px; color: var(--orca-muted-foreground); /* style-ok: The icon matches the 8px spinner. */
+}
+/* Monaco strips aria-hidden from Markdown; omit the glyph from the accessible text. */
+.monaco-hover p > :is(.codicon-info, .codicon-warning):first-child::before { content: var(--verdict-icon, '') / '' !important; }
+.monaco-hover p > .codicon-warning:first-child { color: var(--tone-caution); }
+
 .monaco-hover[style*="--verdict-npm-hover-height"],
 [style*="--verdict-npm-hover-height"] :is(.monaco-hover, .monaco-scrollable-element, .monaco-hover-content) {
   max-height: var(--verdict-npm-hover-height) !important;
+}
+.monaco-hover[style*="--verdict-npm-hover-width"],
+[style*="--verdict-npm-hover-width"] :is(.monaco-hover, .monaco-scrollable-element, .monaco-hover-content) {
+  max-width: var(--verdict-npm-hover-width) !important;
 }
 .monaco-hover .codicon-copy { --verdict-icon: '⧉'; }
 body:has(${SPEAKS}, .line-card:popover-open) .monaco-resizable-hover { display: none !important; } /* Monaco sets it on the element */
