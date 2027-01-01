@@ -411,7 +411,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     const o = offerRect()
     return t ? { ...t, avoid: [...keepClear(), ...(o ? [o] : [])] } : undefined
   }
-  type SelectionAnswer = { event: Extract<CursorEvent, { kind: 'select' }>; id: string; head: string; phase: 'queued' | 'running' | 'done'; fallback?: HTMLElement; saved?: SelectionExplanation; source?: Review; streamed?: string; origin?: CitationOrigin; reopened?: boolean; passed?: boolean; /** A question about it has a place of its own. */ asks: boolean; agentId?: AnswerAgentId; limitNotice?: string }
+  type SelectionAnswer = { event: Extract<CursorEvent, { kind: 'select' }>; id: string; head: string; phase: 'queued' | 'running' | 'done'; fallback?: HTMLElement; saved?: SelectionExplanation; source?: Review; streamed?: string; /** Its first text was saved, which made its dot. */ kept?: boolean; origin?: CitationOrigin; reopened?: boolean; passed?: boolean; /** A question about it has a place of its own. */ asks: boolean; agentId?: AnswerAgentId; limitNotice?: string }
   let answer: SelectionAnswer | undefined
   let fork: CursorRenderer | undefined
   let answerRenderer: CursorRenderer | undefined
@@ -721,6 +721,20 @@ export function mountCursor(host: CursorHost): CursorApi {
     closeSelectionAnswer()
     host.ask(q, mark)
   }
+  // Each save draws the whole review again. The first text is saved at once, for its dot; what follows when the answer ends or closes,
+  // and every 2 s, as Orca can take the frame away without a word.
+  let textTimer: ReturnType<typeof setTimeout> | undefined
+  const noneUnsaved = () => {
+    clearTimeout(textTimer)
+    textTimer = undefined
+  }
+  const saveStreamed = () => {
+    if (!textTimer) return
+    noneUnsaved()
+    if (answer?.streamed) saveSelection(answer, answer.streamed)
+  }
+  addEventListener('pagehide', saveStreamed)
+  document.addEventListener('visibilitychange', () => document.hidden && saveStreamed())
   onFrame('cursor.selectionAnswer', ({ id, text }) => {
     if (answer?.id !== id || card.hidden || handsFull()) return
     answer.streamed = text
@@ -728,6 +742,8 @@ export function mountCursor(host: CursorHost): CursorApi {
     selectionCard.reading = false
     drawSelection()
     placeSelection()
+    if (answer.kept) return void (textTimer ??= setTimeout(saveStreamed, 2000))
+    answer.kept = !!text.trim()
     saveSelection(answer, text)
   })
   let pressing = false
@@ -776,6 +792,8 @@ export function mountCursor(host: CursorHost): CursorApi {
   /** `byPerson`: not for new code, a switch or the end of the review. */
   function closeSelectionAnswer(byPerson = true) {
     if (byPerson && answer && answer.phase !== 'done' && !answer.streamed) did(answer, 'passed')
+    const left = textTimer ? answer : undefined
+    noneUnsaved()
     answer = undefined
     card.hidden = true
     host.overlaysChanged()
@@ -793,6 +811,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     answerRenderer = undefined
     answerDot = undefined
     placeOffer()
+    if (left?.streamed) saveSelection(left, left.streamed)
   }
   /** `ask`: with the card's own Ask, as the card covers the selection's button. */
   function placeSelection(ask = false) {
@@ -857,6 +876,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     if (code) return { ...range, head: selectionHead(r), ...(baseRevision ? { baseRevision } : {}), code }
   }
   function showSelection(e: Extract<CursorEvent, { kind: 'select' }>, saved?: SelectionExplanation, fallback?: HTMLElement) {
+    saveStreamed()
     const { sel } = e
     const asked = !saved
     const stop = host.walk()?.stop
@@ -958,6 +978,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     if (answer !== a || a.phase !== 'queued') return
     const waiting = t('select.reading')
     a.streamed = undefined
+    a.kept = false
     a.agentId = undefined
     saidNo++
     Object.assign(selectionCard, { agent: undefined, notice: undefined, partial: false, content: waiting,
@@ -1002,6 +1023,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     selectionCard.reading = false
     drawSelection()
     placeSelection()
+    noneUnsaved()
     saveSelection(a, finalText)
     if (a.saved) {
       selectionCard.canRetry = true
@@ -2056,6 +2078,7 @@ export function mountCursor(host: CursorHost): CursorApi {
       if (handsFull()) return
       signals.dismissSelection()
       clearSelection()
+      entry = selectionReview()?.selectionExplanations?.find((x) => x.id === entry.id) ?? entry // what clearing just saved
       dropCode()
       const { path, side, line, endLine, col, endCol, code } = entry
       selected = { where: 'code', how: 'click', text: code.slice(0, 4000), path, side, line, endLine, col, endCol }

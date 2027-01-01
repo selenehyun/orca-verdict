@@ -277,6 +277,7 @@
 9 GH=remote MOVED=1 LOCAL=intent node scripts/shots/real.mjs quiet sandbox-pr1 unified pr-intent
 29 GH=remote PERSIST=marks node scripts/shots/real.mjs quiet sandbox-pr1 unified gh selection-marks
 9 GH=remote PERSIST=marks node scripts/shots/real.mjs quiet sandbox-pr1 unified gh selection-mark-group
+12 GH=remote PERSIST=1 node scripts/shots/real.mjs quiet sandbox-pr1 unified explanation-saves
 7 GH=remote PERSIST=marks node scripts/shots/real.mjs quiet sandbox-pr1 unified gh line-tools
 7 GH=remote PERSIST=marks W=1400 THEME=light node scripts/shots/real.mjs quiet sandbox-pr1 split gh line-tools
 15! node scripts/shots/real.mjs active sample unified focus j
