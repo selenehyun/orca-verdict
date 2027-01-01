@@ -1050,7 +1050,8 @@ export class Finder {
   /** `look` again, twice, with something in place of what no import here leads to: a type that can be called, extended and compared
    *  with, has every one of `names`, and narrows what it is given. What is found each time does not depend on what is missing.
    *  `path`: in place of globals nothing declares, too, as that file sees them. `only`: in place of these imports alone. `old`: as in `asking`.
-   *  `sums`: a third time, with a number that has all that as well. Of anything else TypeScript says `any` for a sum, as it does of what is missing. */
+   *  `sums`: the first time it is a string as well. Of an object TypeScript says `any` for a sum, as it does of what is missing; a string and anything
+   *  (a number, a bigint) make a string. A third time it is a bigint: `-a * 2n` has a type of that alone, and nothing is both. */
   otherwise(names, look, path, only, old, sums) {
     const program = this.svc.getProgram()
     const [lost, all, inside, required] = [new Set(), new Set(), new Set(), new Set()]
@@ -1085,13 +1086,13 @@ export class Finder {
     const type = (n) => `export interface ${n}${some} extends $Any {}\n`
     const has = (list) => [...list].filter(word).map((n) => `${n}: $Any; `).join('')
     return [`${some}(...all: $Any[]): $Any`, '(v: boolean, ...all: string[]): asserts v; (v: any, ...all: any[]): v is $Any', ...(sums ? [`${some}(...all: $Any[]): $Any`] : [])].map((call, i) => {
-      const number = (text) => (i < 2 ? text : text.replace('interface $Any {', 'type $Any = $All & number\ninterface $All {').replace('const $Default: $AnyDefault', 'const $Default: $AnyDefault & number').replace(/export interface (.*) extends \$Any \{\}/g, 'export type $1 = $Any').replaceAll('extends $Any ', 'extends $All '))
+      const worth = (text) => (!sums || i === 1 ? text : text.replace('interface $Any {', `type $Any = $All & ${i ? 'bigint' : 'string'}\ninterface $All {`).replace('const $Default: $AnyDefault', 'const $Default: $AnyDefault & $Any').replace(/export interface (.*) extends \$Any \{\}/g, 'export type $1 = $Any').replaceAll('extends $Any ', 'extends $All '))
       const any = `interface $Any { ${has(names)}[key: string]: $Any; [Symbol.iterator](): Iterator<$Any, $Any, $Any>; ${call}; new ${some}(...all: $Any[]): $Any }\n`
         + `interface $Default${some} extends $Any {}\ninterface $AnyDefault extends $Any { ${has(inside)} }\ndeclare const $Default: $AnyDefault\ndeclare namespace $Default {\n${[...inside].filter(word).map(type).join('')}}\n`
       const [module, assigned] = [`${[...(passed ? all : lost)].filter(word).map((n) => `${type(n)}export declare const ${n}: $Any\n`).join('')}export default $Default\n`, 'export = $Default\n']
-        .map((rest, i) => Object.assign(ts.createSourceFile(`/apart${i}.d.ts`, number(any + rest), ts.ScriptTarget.ESNext, true), { imports: [], moduleAugmentations: [], ambientModuleNames: [] }))
+        .map((rest, i) => Object.assign(ts.createSourceFile(`/apart${i}.d.ts`, worth(any + rest), ts.ScriptTarget.ESNext, true), { imports: [], moduleAugmentations: [], ambientModuleNames: [] }))
       const jsx = tagless ? `declare namespace JSX { interface IntrinsicElements { [tag: string]: $Any } interface IntrinsicAttributes { key: $Any } interface IntrinsicClassAttributes<T> { ref: $Any } ${only ? 'interface Element {} ' : ''}}\n` : ''
-      return this.asking(look, (name, from) => (only && !only(name, from.fileName) ? undefined : required.has(name) ? assigned : module), [module, assigned, ...(jsx || strays ? [Object.assign(ts.createSourceFile('/apart2.d.ts', number(any + jsx + strays), ts.ScriptTarget.ESNext, true), { imports: [], moduleAugmentations: [], ambientModuleNames: [] })] : [])],
+      return this.asking(look, (name, from) => (only && !only(name, from.fileName) ? undefined : required.has(name) ? assigned : module), [module, assigned, ...(jsx || strays ? [Object.assign(ts.createSourceFile('/apart2.d.ts', worth(any + jsx + strays), ts.ScriptTarget.ESNext, true), { imports: [], moduleAugmentations: [], ambientModuleNames: [] })] : [])],
         // Strict without the one for indexes is a third way: `list[0] ?? 'x'` has another type there than in both others.
         only ? undefined : this.both && i === 1 ? LOOSE : this.unread ? { noUncheckedIndexedAccess: false } : undefined, !!only, old)
     })

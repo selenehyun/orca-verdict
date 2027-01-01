@@ -74,12 +74,15 @@ test('only a type that comes from a missing package has the reason below it, and
 
 test('what code works out from a package has the reason in whatever form it is written, and what the code itself calls `any` has none', async () => {
   const head = "import { k } from 'k'\ndeclare const free: any\nfunction own(x: any): any { return x }\nfunction inner() { return k.a + 1 }\nconst step = k.a + 1\n"
-  const told = (sum: string, disk?: string) => type({ ...config, 'package.json': '{ "dependencies": { "k": "2" } }', 'm.ts': `${head}const v = ${sum}\n` }, 'v =', 'v', 'm.ts', disk)
-  const forms = ['(k.a + 1)', '(k.a + 1)!', '(k.a + 1) satisfies any', 'await (k.a + 1)', 'free ? k.a + 1 : k.a', '(k.a + 1) ?? k.b', '(0, k.a + 1)', '[...[k.a + 1]][0]', 'k`x` + 1', "k['a'] + 1", 'k.f?.() + 1', '(() => k.a + 1)()', 'inner()', 'step']
+  const told = (sum: string, disk?: string, word = 'v') => type({ ...config, 'package.json': '{ "dependencies": { "k": "2" } }', 'm.ts': `${head}const v = ${sum}\nfor (const one of (${sum})) {}\n` }, word === 'v' ? 'v =' : 'one of', word, 'm.ts', disk)
+  assert.equal(await told('k.a + 1n', undefined, 'one'), 'const one: any ?packages ...')
+  const forms = ['(k.a + 1)', '(k.a + 1)!', '(k.a + 1) satisfies any', 'await (k.a + 1)', 'free ? k.a + 1 : k.a', '(k.a + 1) ?? k.b', '(0, k.a + 1)', '[...[k.a + 1]][0]', 'k`x` + 1', "k['a'] + 1", '(k.a + 1n)', '-k.a * 2n', 'k.a + k.b', '({ ...k }).a', 'k.f?.() + 1', '(() => k.a + 1)()', 'inner()', 'step']
   for (const form of forms) assert.equal(await told(form), 'const v: any ?packages ...', form)
   for (const form of ['(free + 1)', '(k.a + 1) as any', 'own(k.a + 1)', 'free[k.a]']) assert.equal(await told(form), 'const v: any ...', form)
-  for (const [version, types, said] of [['1.0.0', 'any', 'any ?version ...'], ['2.0.0', 'any', 'any'], ['2.0.0', '{ a: number }', 'number']])
-    await installed({ k: [version, `export declare const k: ${types}\n`] }, async (disk) => assert.equal(await told('(k.a + 1)', disk), `const v: ${said}`, version))
+  for (const [version, types, sum, said] of [
+    ['1.0.0', 'any', '(k.a + 1)', 'any ?version ...'], ['2.0.0', 'any', '(k.a + 1)', 'any'], ['2.0.0', '{ a: number }', '(k.a + 1)', 'number'],
+    ['1.0.0', 'any', 'k.a + 1n', 'any ?version ...'], ['2.0.0', '{ a: bigint }', 'k.a + 1n', 'bigint']
+  ]) await installed({ k: [version, `export declare const k: ${types}\n`] }, async (disk) => assert.equal(await told(sum, disk), `const v: ${said}`, `${version} ${sum}`))
 })
 
 test('a package that is installed without types is not missing', () => installed({ runtime: ['1.0.0'] }, async (disk) => {
