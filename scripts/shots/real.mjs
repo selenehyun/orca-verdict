@@ -1595,7 +1595,7 @@ if (process.argv[5] === 'preview-default') {
   process.exit(0)
 }
 if (process.argv[5] === 'answer-stream') {
-  await (await import('./answer-stream-scene.mjs')).scene({ ev, cdp, key, sleep })
+  await (await import('./answer-stream-scene.mjs'))[process.argv[6] ?? 'scene']({ ev, cdp, key, sleep })
   process.exit(0)
 }
 if (process.argv[5] === 'markdown-preview') {

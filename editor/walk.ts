@@ -398,6 +398,8 @@ export function setLive(next: Live | undefined) {
 }
 /** Explanations another question replaced on the card, by request id: what still arrives lands on their own finding. */
 const replaced = new Map<string, Live>()
+/** Answers written since the page opened, by id: someone may be reading them, so their head keeps its width. */
+export const writtenHere = new Set<string>()
 let liveChain = Promise.resolve()
 
 /** Opens the one ask box: in the walkthrough it asks about the step on screen, else about the finding.
@@ -768,6 +770,7 @@ export function addLive(requestId: string, piece: { answer?: string; step?: Step
     const first = !l.got
     const prose = piece.answer ? { answer: piece.answer, ...staleCitations(l) } : {}
     l.got++
+    writtenHere.add(l.answerId)
     const update = (x: Finding): Finding => {
       const answers = answersOf(x)
       const cur = answers.find((a) => a.id === l.answerId) ?? newAnswer(l)
