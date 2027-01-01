@@ -1,7 +1,7 @@
 /** @jsxImportSource ../vendor/react */
 // A window over the review, such as the shortcuts one (keys.tsx): its overlay, title and close button, and the keys while it is open.
 // One is open at a time, from the View settings menu. It is one element across renders, so its focus, scroll and text stay.
-import type { ReactNode } from '../vendor/react/react.js'
+import { type MouseEvent, type ReactNode, useRef } from '../vendor/react/react.js'
 import { t } from '../src/i18n'
 import { h } from './diff'
 import { Icon } from './icons'
@@ -49,8 +49,16 @@ export function windowDialog(): ReactNode {
 
 /** `head` stays in place above `children`, which scroll. */
 export function Window({ id, title, help, head, children }: { id: string; title: string; help: string; head?: ReactNode; children: ReactNode }) {
+  const first = useRef<Element | null>(null)
+  // The first press of a double-click can open this window or move its rows: the rest of it never reaches another button.
+  const keepButton = (e: MouseEvent) => {
+    if (!e.detail || e.button) return
+    const button = (e.target as Element).closest('button')
+    if (e.detail === 1) first.current = button
+    else if (button && button !== first.current) e.preventDefault(), e.stopPropagation()
+  }
   return (
-    <div className="gh gh-submit keys-win" role="dialog" aria-modal="true" aria-labelledby={`${id}-title`} aria-describedby={`${id}-help`}>
+    <div className="gh gh-submit keys-win" onMouseDownCapture={keepButton} onClickCapture={keepButton} role="dialog" aria-modal="true" aria-labelledby={`${id}-title`} aria-describedby={`${id}-help`}>
       <div className="keys-head">
         <h2 id={`${id}-title`}>{title}</h2>
         <div className="gh-hint" id={`${id}-help`}>{help}</div>

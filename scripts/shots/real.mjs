@@ -22417,6 +22417,10 @@ if (process.argv[5] === 'settings-hover') {
   await (await import('./settings-hover-scene.mjs')).scene({ ev, cdp, key, sleep, mouse })
   process.exit(0)
 }
+if (process.argv[5] === 'settings-double-press') {
+  await (await import('./settings-double-press-scene.mjs')).scene({ ev, cdp, key, sleep, mouse })
+  process.exit(0)
+}
 // View settings (node real.mjs normal sample unified view-settings): the header's one gear and its menu. Every choice in it applies
 // and is saved with the menu open, a redraw keeps the menu, its focus and its scroll, the keys work with it open and closed, Esc and a
 // press outside give the focus back to the gear, and it fits 320 px and a short (zoomed) screen. Shots: W and THEME, closed and open.
