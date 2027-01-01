@@ -96,7 +96,30 @@ export const review = {
   ]
 }
 
+/** Names that are no plain declaration of the file: members of the language's library, of a mapped type and of an `any`, and words that are keywords elsewhere. `ledger-kit` is not installed. */
+const names = (print) => `import type { Cart } from './cart'
+import { post } from 'ledger-kit'
+type Read<T> = { [K in keyof T as \`get\${Capitalize<string & K>}\`]: () => T[K] }
+export class Report {
+  constructor(private readonly title: string) {}
+  print(cart: Cart, read: Read<Cart>, number: number, more: any) {
+${print}
+  }
+}
+export const load = (s: string): Partial<Cart> => JSON.parse(s)
+`
+const [namesBefore, namesAfter] = [names('    console.warn(this.title, cart.total)'), names('    console.log(this.title, read.getTotal(), number)\n    const receipt = post(cart.total)\n    return more.note')]
+const config = { 'package.json': '{ "dependencies": { "ledger-kit": "1" } }', 'tsconfig.json': '{ "compilerOptions": { "strict": true } }', 'src/cart.ts': base['src/cart.ts'] }
+export const named = {
+  base: { ...config, 'src/report.ts': namesBefore }, head: { ...config, 'src/report.ts': namesAfter },
+  review: { ...review, files: [{ path: 'src/report.ts', hunks: [{ header: '@@ -1,10 +1,12 @@', lines: [
+    ...lines(namesBefore).slice(0, 6).map((t, i) => row('ctx', t, i + 1, i + 1)), row('del', lines(namesBefore)[6], 7), ...lines(namesAfter).slice(6, 9).map((t, i) => row('add', t, 0, i + 7)),
+    ...lines(namesBefore).slice(7).map((t, i) => row('ctx', t, i + 8, i + 10))
+  ] }] }] }
+}
+
 export function symbolReview(beta) {
+  if (new URLSearchParams(location.search).has('named')) return named.review
   if (!beta) return review
   const copy = structuredClone(review)
   const checkout = copy.files.find((file) => file.path === 'src/checkout.ts')
