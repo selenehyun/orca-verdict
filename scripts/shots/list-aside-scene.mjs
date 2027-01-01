@@ -273,11 +273,11 @@ export async function scene({ ev, cdp, sleep, key, click, MOD, OUT, logs, mode }
   // The page has put its place back, and the event of that is still to come: it is not where its last event found it. Put back before the frame, both scrolls
   // give one event, and none is left: once more.
   const putBack = `let seen = diff.scrollTop; diff.addEventListener('scroll', () => { seen = diff.scrollTop })
-      do { ${own} } while (${motions}.length && diff.scrollTop === seen)`
+      for (let tries = 0; tries < 20 && ${motions}.length && diff.scrollTop === seen; tries++) { ${own} }`
   for (const [what, act] of [
     ['the wheel, then a press', `${wheel}; move(diff, 'scrollTop', step); ${press}`],
     ["the wheel sideways after the page's own scroll, then a press", `${own}; ${wheel}; move(diff, 'scrollLeft', 20); ${press}`],
-    ["the wheel sideways in the editor before the page's own event, then a press", `${putBack}; ${wheel}; ${press}; held = ${motions}.length > 0; diff.addEventListener('scroll', () => { moved = true }, { once: true })`], // Monaco's: no scroll of its own here
+    ["the wheel sideways in the editor before the page's own event, then a press", `${putBack}; const pending = diff.scrollTop !== seen, from = seen; diff.querySelector('.editor.modified .view-line').dispatchEvent(new WheelEvent('wheel', { bubbles: true, deltaX: 20 })); ${press}; held = pending && ${motions}.length > 0; diff.addEventListener('scroll', () => { moved = diff.scrollTop !== from }, { once: true })`], // Monaco's: no scroll of its own here
     ['a press, then a scroll in a card', `${own}; ${later}; ${press}; held = ${motions}.length > 0; const card = document.querySelector('.card .card-body'); move(card, 'scrollTop', card.scrollTop ? -card.scrollTop : 20)`],
     ['a press, then a scroll sideways', `${own}; ${later}; ${press}; held = ${motions}.length > 0; move(diff, 'scrollLeft', 20)`],
     ["a press, then a scroll sideways in the same event as the page's own", `${own}; ${press}; held = ${motions}.length > 0; move(diff, 'scrollLeft', 20)`]
