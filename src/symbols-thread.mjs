@@ -436,6 +436,7 @@ export class Finder {
       }
     }
     this.stamp = this.installed()
+    this.installs = undefined
     this.partial = all.length > dirs.length
     // Only a workspace's own packages stand for their name, and only below it: a fixture or a copy may have the name of a real one.
     this.packages.clear()
@@ -552,7 +553,7 @@ export class Finder {
     if (!(own || (this.libs && f.includes('/node_modules/'))) || !f.startsWith(ROOT) || !(AMBIENT.test(f) || f.endsWith('/package.json'))) return
     if (!this.libFiles.has(f)) {
       let found
-      if (!this.stale(f)) try {
+      try {
         const at = realpathSync(join(this.folder, f.slice(ROOT.length)))
         const name = at.replaceAll('\\', '/')
         if (at.startsWith(join(this.folder, '/')) && (own || name.includes('/node_modules/')) && (AMBIENT.test(name) || name.endsWith('/package.json')) && statSync(at).isFile()) found = at
@@ -562,13 +563,18 @@ export class Finder {
     return this.libFiles.get(f)
   }
 
-  /** Whether the package a file is in is installed in another version than the commit asks for: its types are not the project's. */
+  /** Whether the package a file is in is installed in another version than the commit asks for: its types may not be the project's. */
   stale(f) {
     const [, dir, name] = /^(.*?)\/node_modules\/((?:@[^/]+\/)?[^/]+)\//.exec(f) ?? []
     if (!this.types || !name) return false
     const key = `${dir}/node_modules/${name}`
     if (!this.versions.has(key)) this.versions.set(key, this.otherVersion(dir, name))
     return this.versions.get(key)
+  }
+
+  /** Whether a package the repository asks for is not here, or in another version: an install may change any answer. */
+  outdated() {
+    return (this.installs ??= [...this.ranges].some(([dir, asked]) => Object.keys(asked).some((name) => this.stale(`${dir}/node_modules/${name}/`) || this.uninstalled(name, `${dir}/`))))
   }
 
   otherVersion(dir, name) {
@@ -1005,8 +1011,8 @@ export class Finder {
   /** What `look` finds, and what TypeScript asked for on the way and did not get: `unread` files of the repository (an answer is
    *  only trusted without any), `apart` when an import leads to nothing that can be read here: to no file (`nowhere`) or to one there was no room for (`lost`). A checker keeps what it once
    *  found missing without asking again, so each look has its own. `stand`: a file in place of an import that leads to nothing;
-   *  `other`: settings to look with instead of the program's. `some`: what `stand` leaves out stays missing. */
-  asking(look, stand, files = [], other, some = false) {
+   *  `other`: settings to look with instead of the program's. `some`: what `stand` leaves out stays missing. `old`: what is installed in another version counts as missing. */
+  asking(look, stand, files = [], other, some = false, old = false) {
     const program = this.svc.getProgram()
     const unread = new Set()
     const met = { unread, apart: false, lost: false, nowhere: false }
@@ -1014,7 +1020,7 @@ export class Finder {
       ...program,
       ...(other ? { getCompilerOptions: () => ({ ...program.getCompilerOptions(), ...other }) } : {}),
       // Ahead of the others: of two values with one name the first counts.
-      ...(stand ? { getSourceFiles: () => [...files, ...program.getSourceFiles().filter((f) => !this.gone?.dom || !DOM.test(f.fileName))] } : {}),
+      ...(stand ? { getSourceFiles: () => [...files, ...program.getSourceFiles().filter((f) => (!this.gone?.dom || !DOM.test(f.fileName)) && !(old && this.stale(f.fileName)))] } : {}),
       getSourceFile: (f) => {
         const file = files.find((x) => x.fileName === f) ?? program.getSourceFile(f)
         const path = f.slice(ROOT.length)
@@ -1024,10 +1030,14 @@ export class Finder {
       },
       getResolvedModule: (...at) => {
         const found = program.getResolvedModule(...at)
-        if (found?.resolvedModule) return found
+        if (found?.resolvedModule && !(old && this.stale(found.resolvedModule.resolvedFileName))) return found
+        // For the path a name would print with, TypeScript asks again in the way of the file, not of the import: that says nothing of what is here.
+        const [file, name, mode] = at
+        const same = [...file.imports, ...file.moduleAugmentations].filter((x) => x.text === name)
+        if (same.length && !same.some((x) => program.getModeForUsageLocation(file, x) === mode)) return found
         met.apart = met.nowhere = true
-        const file = stand?.(at[1], at[0])
-        return file ? { resolvedModule: { resolvedFileName: file.fileName, extension: '.d.ts', isExternalLibraryImport: false } } : found
+        const other = stand?.(name, file)
+        return other ? { resolvedModule: { resolvedFileName: other.fileName, extension: '.d.ts', isExternalLibraryImport: false } } : found
       }
     })
     program.getTypeChecker = () => checker
@@ -1039,14 +1049,16 @@ export class Finder {
 
   /** `look` again, twice, with something in place of what no import here leads to: a type that can be called, extended and compared
    *  with, has every one of `names`, and narrows what it is given. What is found each time does not depend on what is missing.
-   *  `path`: in place of globals nothing declares, too, as that file sees them. `only`: in place of these imports alone. */
-  otherwise(names, look, path, only) {
+   *  `path`: in place of globals nothing declares, too, as that file sees them. `only`: in place of these imports alone. `old`: as in `asking`.
+   *  `sums`: the first time it is a string as well. Of an object TypeScript says `any` for a sum, as it does of what is missing; a string and anything
+   *  (a number, a bigint) make a string. Then it is a bigint, which alone gives `-a * 2n` a type, and a number, for code that asks for one: nothing is two of them. */
+  otherwise(names, look, path, only, old, sums) {
     const program = this.svc.getProgram()
     const [lost, all, inside, required] = [new Set(), new Set(), new Set(), new Set()]
     let passed = false
-    const tagless = !only && this.tagless()
+    const tagless = (!only || path) && this.tagless()
     if (only) this.gone = undefined
-    const strays = path ? this.strays(path) : ''
+    const strays = path ? this.strays(path, !!only, old) : ''
     for (const file of program.getSourceFiles()) {
       if (!file.fileName.startsWith(ROOT)) continue
       for (const spec of file.imports) {
@@ -1055,7 +1067,8 @@ export class Finder {
         const many = clause?.namedBindings ?? by.exportClause
         const picked = (many?.elements ?? []).map((x) => (x.propertyName ?? x.name).text)
         for (const n of picked) all.add(n)
-        if (program.getResolvedModule(file, spec.text, program.getModeForUsageLocation(file, spec))?.resolvedModule) continue
+        const at = program.getResolvedModule(file, spec.text, program.getModeForUsageLocation(file, spec))?.resolvedModule
+        if (at && !(old && this.stale(at.resolvedFileName))) continue
         for (const n of picked) lost.add(n)
         passed ||= ts.isExportDeclaration(by) && !many
         const assigned = ts.isExternalModuleReference(by) || ts.isCallExpression(by) ? by.parent.name : undefined
@@ -1072,22 +1085,24 @@ export class Finder {
     const some = '<A = any, B = any, C = any, D = any>'
     const type = (n) => `export interface ${n}${some} extends $Any {}\n`
     const has = (list) => [...list].filter(word).map((n) => `${n}: $Any; `).join('')
-    return [`${some}(...all: $Any[]): $Any`, '(v: boolean, ...all: string[]): asserts v; (v: any, ...all: any[]): v is $Any'].map((call, i) => {
+    return [`${some}(...all: $Any[]): $Any`, '(v: boolean, ...all: string[]): asserts v; (v: any, ...all: any[]): v is $Any', ...(sums ? Array(2).fill(`${some}(...all: $Any[]): $Any`) : [])].map((call, i) => {
+      const worth = (text) => (!sums || i === 1 ? text : text.replace('interface $Any {', `type $Any = $All & ${['string', '', 'bigint', 'number'][i]}\ninterface $All {`).replace('const $Default: $AnyDefault', 'const $Default: $AnyDefault & $Any').replace(/export interface (.*) extends \$Any \{\}/g, 'export type $1 = $Any').replaceAll('extends $Any ', 'extends $All '))
       const any = `interface $Any { ${has(names)}[key: string]: $Any; [Symbol.iterator](): Iterator<$Any, $Any, $Any>; ${call}; new ${some}(...all: $Any[]): $Any }\n`
         + `interface $Default${some} extends $Any {}\ninterface $AnyDefault extends $Any { ${has(inside)} }\ndeclare const $Default: $AnyDefault\ndeclare namespace $Default {\n${[...inside].filter(word).map(type).join('')}}\n`
       const [module, assigned] = [`${[...(passed ? all : lost)].filter(word).map((n) => `${type(n)}export declare const ${n}: $Any\n`).join('')}export default $Default\n`, 'export = $Default\n']
-        .map((rest, i) => Object.assign(ts.createSourceFile(`/apart${i}.d.ts`, any + rest, ts.ScriptTarget.ESNext, true), { imports: [], moduleAugmentations: [], ambientModuleNames: [] }))
-      const jsx = tagless ? 'declare namespace JSX { interface IntrinsicElements { [tag: string]: $Any } interface IntrinsicAttributes { key: $Any } interface IntrinsicClassAttributes<T> { ref: $Any } }\n' : ''
-      return this.asking(look, (name, from) => (only && !only(name, from.fileName) ? undefined : required.has(name) ? assigned : module), [module, assigned, ...(jsx || strays ? [Object.assign(ts.createSourceFile('/apart2.d.ts', any + jsx + strays, ts.ScriptTarget.ESNext, true), { imports: [], moduleAugmentations: [], ambientModuleNames: [] })] : [])],
+        .map((rest, i) => Object.assign(ts.createSourceFile(`/apart${i}.d.ts`, worth(any + rest), ts.ScriptTarget.ESNext, true), { imports: [], moduleAugmentations: [], ambientModuleNames: [] }))
+      const jsx = tagless ? `declare namespace JSX { interface IntrinsicElements { [tag: string]: $Any } interface IntrinsicAttributes { key: $Any } interface IntrinsicClassAttributes<T> { ref: $Any } ${only ? 'interface Element {} ' : ''}}\n` : ''
+      return this.asking(look, (name, from) => (only && !only(name, from.fileName) ? undefined : required.has(name) ? assigned : module), [module, assigned, ...(jsx || strays ? [Object.assign(ts.createSourceFile('/apart2.d.ts', worth(any + jsx + strays), ts.ScriptTarget.ESNext, true), { imports: [], moduleAugmentations: [], ambientModuleNames: [] })] : [])],
         // Strict without the one for indexes is a third way: `list[0] ?? 'x'` has another type there than in both others.
-        only ? undefined : this.both && i === 1 ? LOOSE : this.unread ? { noUncheckedIndexedAccess: false } : undefined, !!only)
+        only ? undefined : this.both && i === 1 ? LOOSE : this.unread ? { noUncheckedIndexedAccess: false } : undefined, !!only, old)
     })
   }
 
   /** Declarations for each name in the loaded files that no global has: where one is used without being declared there, its package
    *  (Node's types, a test runner's) is not here. Nearly all are members or locals, which a global of their name does not touch.
-   *  A global of the DOM counts as missing when a package that is not here may declare it otherwise. */
-  strays(path) {
+   *  A global of the DOM counts as missing when a package that is not here may declare it otherwise, but not with `sole`: only what
+   *  nothing declares. What a library declares is known, also where it is no type (`console`) or no value (`Record`). */
+  strays(path, sole, old) {
     const checker = this.svc.getProgram().getTypeChecker()
     const [names, chains, absent] = [new Set(), new Set(), new Set(this.absent)]
     const js = /\.[cm]?jsx?$/
@@ -1103,12 +1118,13 @@ export class Finder {
     // There was no room for all that is installed.
     if (this.libFull) absent.add('node')
     // Of the packages of global types only Node's, Bun's and those that are no `@types/` one say anything about what the DOM has.
-    this.gone = { dom: this.unread || [...absent].some((n) => n === 'bun' || (n !== 'node' && !this.dependencies.has(`@types/${n}`))) }
+    this.gone = { dom: !sole && (this.unread || [...absent].some((n) => n === 'bun' || (n !== 'node' && !this.dependencies.has(`@types/${n}`)))) }
     const { Value, Type, Namespace } = ts.SymbolFlags
     const free = (n, meaning) => {
       if (ts.stringToToken(n)) return false
-      const found = checker.resolveName(n, undefined, meaning, false)
-      return !found || (this.gone.dom && !!found.declarations?.every((d) => DOM.test(d.getSourceFile().fileName))) || (meaning === Value && absent.has('node') && TIMERS.test(n))
+      const from = (is, kind = meaning) => !!checker.resolveName(n, undefined, kind, false)?.declarations?.every((d) => is(d.getSourceFile().fileName))
+      const library = (f) => !this.tree.has(f.slice(ROOT.length)) && !(old && this.stale(f))
+      return (!checker.resolveName(n, undefined, meaning, false) && !from(library, Value | Type | Namespace)) || (old && from((f) => this.stale(f))) || (this.gone.dom && from((f) => DOM.test(f))) || (!sole && meaning === Value && absent.has('node') && TIMERS.test(n))
     }
     let out = ''
     // A component library or a file that is not read here may add to these.
@@ -1282,8 +1298,10 @@ export class Finder {
       if (checker.isUnknownSymbol(target)) return { open: true, library: this.origin(symbol) }
       symbol = target
     }
-    if (symbol && !checker.isUnknownSymbol(symbol) && symbol.declarations?.length) return { symbol }
+    // A type can be told of what has no place: `this`, or a member a mapped type makes.
+    if (symbol && !checker.isUnknownSymbol(symbol) && (this.types || symbol.declarations?.length)) return { symbol }
     const { parent } = node
+    if (this.types && (ts.isKeyword(node.kind) || ts.isNamedTupleMember(parent))) return {}
     return { open: true, library: ts.isPropertyAccessExpression(parent) && parent.name === node && ts.isIdentifier(parent.expression) ? this.meaning(parent.expression).library : undefined }
   }
 
@@ -1343,7 +1361,7 @@ export class Finder {
       this.check()
       const file = this.source(path)
       const node = file && ts.getTouchingPropertyName(file, pos)
-      if (!node || node.getStart(file) > pos || !(ts.isIdentifier(node) || ts.isPrivateIdentifier(node) || ts.isStringLiteralLike(node))) return { state: 'none' }
+      if (!node || node.getStart(file) > pos || !(ts.isIdentifier(node) || ts.isPrivateIdentifier(node) || ts.isStringLiteralLike(node) || (this.types && ts.isKeyword(node.kind)))) return { state: 'none' }
       if (ts.isStringLiteralLike(node) && !ts.isPropertyName(node) && !ts.isElementAccessExpression(node.parent)) {
         const to = this.resolve(node.text, ROOT + path)?.resolvedFileName.slice(ROOT.length)
         if (!/^(Import|Export|External|Call)/.test(ts.SyntaxKind[node.parent.kind]) || !to || !this.tree.has(to)) return { state: 'none' }
@@ -1352,7 +1370,9 @@ export class Finder {
       }
       const look = () => ({ m: this.meaning(node), defs: this.svc.getDefinitionAtPosition(ROOT + path, pos) ?? [], ...(this.types ? { info: this.svc.getQuickInfoAtPosition(ROOT + path, pos) } : {}) })
       const met = this.asking(look)
-      if (met.m.library) return { state: 'library', name: met.m.library }
+      /** No certain answer. A type is told all the same, the best there is. */
+      const best = (more) => (this.types && met.info ? { state: 'found', info: met.info, unsure: true, ...more } : { state: 'unknown', ...more })
+      if (met.m.library && !(this.types && met.info)) return { state: 'library', name: met.m.library }
       if (met.unread.size) {
         if (this.still) throw new Unread()
         if (this.full() && !fresh) {
@@ -1363,7 +1383,7 @@ export class Finder {
           continue
         }
         const next = this.spent || round >= MAX_ROUNDS || this.full() ? [] : [...met.unread].filter((p) => !this.big.has(p)).slice(0, Math.max(0, MAX_FILES - (this.texts.size - before)))
-        if (!next.length) return { state: 'unknown', limit: true }
+        if (!next.length) return best({ limit: true })
         await this.join(next)
         continue
       }
@@ -1372,11 +1392,14 @@ export class Finder {
         const bare = this.svc.getProgram().getSourceFiles().filter((f) => f.fileName.startsWith(ROOT)).flatMap((f) => f.imports.filter((x) => ts.isImportDeclaration(x.parent) && !x.parent.importClause).map((x) => this.resolve(x.text, f.fileName)?.resolvedFileName))
         const next = this.remote ? [...new Set(bare.map((x) => x?.slice(ROOT.length)))].filter((p) => p && this.tree.has(p) && !this.texts.has(p)) : []
         if (next.length) {
-          if (this.spent || round >= MAX_ROUNDS) return { state: 'unknown', limit: true }
+          if (this.spent || round >= MAX_ROUNDS) return best({ limit: true })
           await this.join(next)
           continue
         }
       }
+      if (ts.isKeyword(node.kind) && !met.info) return { state: 'none' }
+      // `new` says what the name after it does.
+      const on = node.kind === ts.SyntaxKind.NewKeyword && ts.isNewExpression(node.parent) ? (memberOf(node.parent.expression) ?? node.parent.expression) : node
       const open = met.m.open
       met.apart ||= this.tagless(file)
       if (this.still && (this.short || ((met.apart || open) && this.disk && !this.libs))) throw new Unread()
@@ -1388,13 +1411,13 @@ export class Finder {
         alone()
       } else {
         const places = ({ defs, info }) => defs.map((d) => `${d.fileName}:${d.textSpan.start}`).sort().join() + ts.displayPartsToString(info?.displayParts)
-        const moves = () => this.otherwise([node.text], () => ({ ...look(), forked: this.forked(node) }), this.types ? path : undefined).some((x) => x.forked || places(x) !== places(met))
+        const moves = () => this.otherwise([node.text ?? ''], () => ({ ...look(), forked: this.forked(on) }), this.types ? path : undefined).some((x) => x.forked || places(x) !== places(met))
         // A type also comes out as `any` for a global nothing declares, and nothing is `apart` then. In place of a file there was no
         // room for (`lost`) nothing stands.
         // Some code is `any` for a missing type and for what stands in for it alike (`a + 1`, `for (const v of a)`).
         // Nor does it say so where TypeScript took a call's own type from what is expected of it, as the argument that decides it is of a missing type.
         const guessed = () => {
-          const to = ts.isPropertyAccessExpression(node.parent) && node.parent.name === node ? node.parent : node
+          const to = ts.isPropertyAccessExpression(on.parent) && on.parent.name === on ? on.parent : on
           const call = to.parent
           if (!ts.isCallOrNewExpression(call) || call.expression !== to) return false
           const checker = this.svc.getProgram().getTypeChecker()
@@ -1408,8 +1431,26 @@ export class Finder {
         // What a tag takes is not here: only the attribute itself says something, the type of what it is given.
         const given = () => ts.isJsxAttribute(node.parent) && met.defs.some((d) => d.fileName === ROOT + path && d.textSpan.start === node.getStart(file))
         const vague = () => (met.apart || this.absent.length > 0) && ((/\bany\b/.test(ts.displayPartsToString(met.info?.displayParts)) && !this.untold(node)) || given() || guessed())
-        if (!open && !(this.types ? met.lost || vague() || moves() : met.apart && moves())) return { state: 'found', defs: met.defs, info: met.info }
-        const due = (only) => this.otherwise([node.text], look, undefined, only).some((x) => places(x) !== places(met))
+        /** The tag of an attribute nobody here describes: that is what its package would change. */
+        const tag = () => {
+          const checker = this.svc.getProgram().getTypeChecker()
+          return given() ? checker.typeToString(checker.getTypeAtLocation(node.parent.parent.parent.tagName)) : ''
+        }
+        /** Whether the answer is another one with something in place of these imports alone; `globals`: and of each global nothing declares. */
+        const due = (only, globals, old) => {
+          // What a library says of its own stays, whatever it is given.
+          const own = this.types && !met.defs.some((d) => !this.tree.has(d.fileName.slice(ROOT.length)))
+          const now = this.types && tag()
+          const sums = own && /\bany\b/.test(ts.displayPartsToString(met.info?.displayParts))
+          return this.otherwise([node.text ?? ''], () => ({ ...look(), forked: own && this.forked(on), tag: this.types && tag() }), globals ? path : undefined, only, old, sums).some((x) => x.forked || x.tag !== now || places(x) !== places(met))
+        }
+        const version = () => {
+          const program = this.svc.getProgram()
+          if (!this.types || !program.getSourceFiles().some((f) => this.stale(f.fileName))) return false
+          const ambient = new Set(program.getTypeChecker().getAmbientModules().filter((x) => x.declarations.every((d) => this.stale(d.getSourceFile().fileName))).map((x) => x.name.slice(1, -1)))
+          return due((name, from) => ambient.has(name) || this.stale(this.resolve(name, from)?.resolvedFileName ?? ''), true, true)
+        }
+        if (!open && !(this.types ? met.lost || vague() || moves() : met.apart && moves())) return version() ? best({ cause: 'version' }) : { state: 'found', defs: met.defs, info: met.info }
         // What had no room can also be a global, which no import asks for. An import that leads to nothing is another reason. Given
         // more, this process is gone and another looks again.
         if (this.libFull && !this.still && !(fresh && this.larger) && !due(() => true)) {
@@ -1421,8 +1462,10 @@ export class Finder {
         }
         // Why, only where it is certain: a declaration there was no room for, and no import on the way that leads to nothing as well;
         // or a package whose own types would change the answer.
-        if (this.types && met.lost && this.libFull && !met.nowhere) return { state: 'unknown', cause: 'limit' }
-        return { state: 'unknown', ...(due((spec, from) => this.uninstalled(spec, from)) ? { cause: 'packages' } : {}) }
+        if (this.types && met.lost && this.libFull && !met.nowhere) return best({ cause: 'limit' })
+        // Code that compiles has no global without a declaration: where a package is missing, it is that one's.
+        if (due((spec, from) => this.uninstalled(spec, from)) || (this.types && !this.libFull && this.outdated() && due(() => false, true))) return best({ cause: 'packages' })
+        return best(met.info && version() ? { cause: 'version' } : {})
       }
     }
   }
@@ -1511,11 +1554,12 @@ export class Finder {
     }
   }
 
-  /** What VSCode's hover says of a name: its signature and its JSDoc as Markdown. Only one that nothing missing here could change, but for what `untold` does not see. */
+  /** What VSCode's hover says of a name: its signature and its JSDoc as Markdown. `unsure`: something that is not here, or settings that could not be read, may make it
+   *  another; `cause`: it comes from that. `passing`: an install may change it. */
   async type(spot) {
     const pos = await this.at(spot)
-    if (pos !== undefined && !(await this.project(spot.path)).sure) return { state: 'unknown', ...(this.spent ? { limit: true } : {}) }
-    const { state, limit, cause, name, info } = pos === undefined ? this.nowhere(spot) : await this.settle(spot.path, pos)
+    const sure = pos === undefined || (await this.project(spot.path)).sure
+    const { state, limit = !sure && this.spent, cause, name, info, unsure = !sure } = pos === undefined ? this.nowhere(spot) : await this.settle(spot.path, pos)
     const why = cause ?? (state === 'library' && this.uninstalled(name, ROOT + spot.path) ? 'packages' : undefined)
     if (!info) return { state: state === 'none' ? 'none' : 'unknown', ...(limit ? { limit } : {}), ...(why ? { cause: why } : {}) }
     // A link as its text: what it names is somewhere else in the code.
@@ -1529,7 +1573,7 @@ export class Finder {
       return `*@${name}*${said ? ` — ${said}` : ''}`
     }
     // TypeScript 5 names a module by its path, which starts with a folder only this search has.
-    return { state: 'type', signature: ts.displayPartsToString(info.displayParts).replace(`module "${ROOT}`, 'module "'), docs: [text(info.documentation), ...(info.tags ?? []).map(tag)].filter(Boolean).join('\n\n').slice(0, MAX_DOCS) }
+    return { state: 'type', signature: ts.displayPartsToString(info.displayParts).replace(`module "${ROOT}`, 'module "'), docs: [text(info.documentation), ...(info.tags ?? []).map(tag)].filter(Boolean).join('\n\n').slice(0, MAX_DOCS), ...(unsure ? { unsure } : {}), ...(limit ? { limit } : {}), ...(why ? { cause: why } : {}), ...(this.outdated() ? { passing: true } : {}) }
   }
 
   /** The definitions of a name: by its scope where that is certain, else by what TypeScript makes of it. `loaded`: what the name

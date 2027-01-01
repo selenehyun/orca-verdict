@@ -312,6 +312,7 @@ export const ko: Catalog = {
   'symbols.noType': "{name}의 타입을 확인할 수 없어요.",
   'symbols.unknownWhy': "{name}의 정의를 알 수 없어요: {why}",
   'symbols.typeWhy': "타입을 알 수 없어요: {why}",
+  'symbols.typeMay': "실제 타입과 다를 수 있어요: {why}",
   'symbols.why.packages': "필요한 패키지가 설치되어 있지 않음",
   'symbols.why.fetchLimit': '가져오기 한도에 도달했어요. 커밋을 읽으려면 Orca에서 이 저장소의 로컬 클론을 여세요',
   'symbols.why.fetch': '리뷰할 커밋을 GitHub에서 가져오지 못함',

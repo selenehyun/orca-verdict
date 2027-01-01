@@ -158,7 +158,7 @@ hostedTest('names in a PR without a clone resolve through its imports, and usage
       // A link, whose text is only a path.
       assert.deepEqual(await worker.request('symbols.find', { id: 'l', want: 'definition', where, spot: { path: 'src/look.ts', line: 1, col: 11, word: 'card' } }), { state: 'unknown' })
       // The pack could not be fetched. The API fallback cannot see the package.
-      assert.deepEqual(await worker.request('symbols.find', { id: 't', want: 'type', where, spot: { path: 'src/kit.ts', line: 2, col: 14, word: 'made' } }), { state: 'unknown', cause: 'fetch' })
+      assert.deepEqual(await worker.request('symbols.find', { id: 't', want: 'type', where, spot: { path: 'src/kit.ts', line: 2, col: 14, word: 'made' } }), { state: 'type', signature: 'const made: any', docs: '', unsure: true, cause: 'fetch', passing: true })
       // Another PR from the same commit has files of its own.
       const before = worker.posts.length
       await worker.request('symbols.find', { id: 'v', want: 'usages', where: { ...where, github: { ...where.github, number: 4 }, files: ['src/elsewhere.ts'] }, spot })
@@ -207,7 +207,7 @@ hostedTest('a hover in a PR without a clone reads 20 files at most, says so unti
     try {
       const where = { ref: head, github: { owner: 'o', repo: 'app', number: 3 }, files: ['src/all.ts'] }
       const rest = () => worker.request('symbols.find', { id: 't', want: 'type', where, spot: { path: 'src/all.ts', line: 31, col: 14, word: 'all' } })
-      assert.deepEqual(await rest(), { state: 'unknown', limit: true, cause: 'fetch' })
+      assert.deepEqual(await rest(), { state: 'type', signature: 'const all: any[]', docs: '', unsure: true, limit: true, cause: 'fetch' })
       assert.deepEqual(await rest(), { state: 'type', signature: 'const all: number[]', docs: '' })
     } finally {
       await worker.deactivate()
@@ -231,10 +231,10 @@ hostedTest('hovers in a PR without a clone ask GitHub nothing more once they rea
       const where = { ref: `${'b'.repeat(40)}...${'c'.repeat(40)}`, github: { owner: 'o', repo: 'app', number: 3 }, files: ['src/all.ts'] }
       const rest = () => worker.request('symbols.find', { id: 't', want: 'type', where, spot: { path: 'src/all.ts', line: 231, col: 14, word: 'all' } })
       const files = async () => (await readFile(asked, 'utf8')).split('\n').filter(Boolean)
-      for (let i = 0; i < 10; i++) assert.deepEqual(await rest(), { state: 'unknown', limit: true, cause: 'fetch' })
+      for (let i = 0; i < 10; i++) assert.deepEqual(await rest(), { state: 'type', signature: 'const all: any[]', docs: '', unsure: true, limit: true, cause: 'fetch' })
       const before = await files()
       assert.equal(before.filter((p) => p.includes('/contents/')).length, 200)
-      assert.deepEqual(await rest(), { state: 'unknown', limit: true, cause: 'fetch' })
+      assert.deepEqual(await rest(), { state: 'type', signature: 'const all: any[]', docs: '', unsure: true, limit: true, cause: 'fetch' })
       assert.deepEqual((await files()).slice(before.length), [])
     } finally {
       await worker.deactivate()
