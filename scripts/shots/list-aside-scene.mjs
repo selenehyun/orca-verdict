@@ -154,12 +154,29 @@ export async function scene({ ev, cdp, sleep, key, click, MOD, OUT, logs, mode }
   await frames(3)
   await end()
   assert.deepEqual(await ev(over), [0, await ev(folded) ? 0 : wide, false, ''], 'a redraw on the way')
-  // A real press on a button that is on its way: it stays under the pointer, and the click gets there.
+  // The page scrolls to keep the line that is read, and is told of it a frame later. A press or Space in between still holds the motion.
   const fold = '.diff .file:has(.view-line) .file-head button[aria-expanded]'
+  for (const [what, selector, event, release] of [
+    ['a press', fold, "new PointerEvent('pointerdown', { pointerId: 1, buttons: 1, bubbles: true })", "new PointerEvent('pointerup', { pointerId: 1, bubbles: true })"],
+    ['Space', '[data-anchor="header.list"]', "new KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true })"]
+  ]) {
+    const [scrolled, goesOn] = await at(20, `const diff = document.querySelector('.diff'); ${B}; diff.scrollTop += 40; const away = diff.scrollTop`, `await (async () => {
+      await new Promise(requestAnimationFrame)
+      const scrolled = diff.scrollTop !== away, el = document.querySelector(${JSON.stringify(selector)})
+      el.dispatchEvent(${event})
+      for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame)
+      return [scrolled, ${motions}.length > 0]
+    })()`)
+    assert.deepEqual([scrolled, goesOn], [true, true], `${what}: the page's own scroll does not end it`)
+    if (release) await ev(`document.querySelector(${JSON.stringify(selector)}).dispatchEvent(${release}); true`)
+    await end()
+  }
+  // A real press on a button that is on its way: it stays under the pointer, and the click gets there.
   await ev("document.querySelector('.diff').scrollTop = 0; true")
   await settled()
   const told = await ev(`document.querySelector(${JSON.stringify(fold)}).ariaExpanded`)
   await at(20, B, '1')
+  await settled() // the page may still scroll to keep the line: the button would leave the place that is pressed
   const on = await middle(fold)
   await mouse('mousePressed', on, { buttons: 1 })
   // Until the press comes it goes on by a hair, however slow it is made.

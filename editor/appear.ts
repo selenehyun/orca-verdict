@@ -545,8 +545,11 @@ export function slideAside(panel: HTMLElement, beside: HTMLElement[], opens: boo
       settled()
       for (const a of away) a.cancel()
     } }
+    // A press or a key ends that hold, but what the page scrolled just before is told a frame later, with all still in its place.
+    const places = () => [code, panel.querySelector('.plist')].map((el) => el?.scrollTop).join()
+    let pressedAt: string | undefined
     // Its button is on its way to a click with these keys, as with a press: that turns it back from where it is.
-    const off = endsEarly(me.end, (e) => (e.type === 'scroll' && holds()) || (e.type === 'keydown' && isEnter(e) && !!(e.target as Element).closest?.('[data-anchor="header.list"]')), () => moves)
+    const off = endsEarly(me.end, (e) => e.type === 'scroll' ? holds() || places() === pressedAt : (pressedAt = places(), e.type === 'keydown' && isEnter(e) && !!(e.target as Element).closest?.('[data-anchor="header.list"]')), () => moves)
     moves[0]!.finished.then(() => aside === me && me.end(), () => {})
     return () => {
       const dx = was - at(), away = opens ? 0 : -width
