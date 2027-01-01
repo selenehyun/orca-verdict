@@ -1020,9 +1020,11 @@ html.dark .workspace-toast { background: color-mix(in srgb, var(--orca-foregroun
 
 /* Finish summary */
 .overlay { position: fixed; inset: 0; background: var(--dialog-behind); display: grid; place-items: center; z-index: 10; }
-.summary { display: flex; flex-direction: column; width: min(480px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); border: 1px solid var(--floating-border); background: var(--orca-popover); color: var(--orca-foreground); border-radius: var(--orca-radius); padding: 24px; box-shadow: var(--dialog-shadow); }
-.summary[style] { --summary-edge: min(var(--summary-bottom), max(16px, calc(50dvh - 16px))); position: absolute; bottom: var(--summary-edge); max-height: calc(100dvh - var(--summary-edge) - 16px); }
-.summary-body { min-height: 0; overflow: auto; }
+.summary { width: min(480px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow: hidden auto; border: 1px solid var(--floating-border); background: var(--orca-popover); color: var(--orca-foreground); border-radius: var(--orca-radius); padding: 24px 24px 0; scroll-padding-bottom: 76px; box-shadow: var(--dialog-shadow); }
+/* Centred as it opened; then it grows and shrinks at its top. */
+.summary[style] { --foot: max(16px, calc(50dvh - var(--opened) / 2)); position: absolute; bottom: var(--foot); max-height: calc(100dvh - 16px - var(--foot)); }
+/* Its own width, so a scrollbar that appears moves no button. */
+.summary .actions { position: sticky; bottom: 0; z-index: 1; width: calc(min(480px, 100vw - 32px) - 50px); padding-bottom: 24px; background: var(--orca-popover); }
 .summary h2 { margin: 0 0 8px; font-size: 15px; }
 .summary-counts { display: flex; align-items: baseline; gap: 8px; color: var(--orca-muted-foreground); font-variant-numeric: tabular-nums; }
 .summary-dot { flex: 0 0 8px; height: 8px; border-radius: 50%; background: var(--orca-primary); }
@@ -1041,7 +1043,8 @@ html.dark .workspace-toast { background: color-mix(in srgb, var(--orca-foregroun
 .summary-files .fname:is(:hover, :focus-visible) .file-open { visibility: visible; }
 .summary .warn { background: var(--orca-card); margin: 8px 0 0; }
 @media (max-width: 520px) {
-  .summary { padding: 16px; }
+  .summary { padding: 16px 16px 0; }
+  .summary .actions { width: calc(min(480px, 100vw - 32px) - 34px); padding-bottom: 16px; }
   .bar { flex-wrap: wrap; justify-content: flex-end; height: auto; min-height: 48px; }
   .bar .keys { display: none; }
 }
@@ -1067,7 +1070,7 @@ html.dark .workspace-toast { background: color-mix(in srgb, var(--orca-foregroun
 .cost-pop td.model { color: var(--orca-muted-foreground); } .cost-pop td.usd { font-weight: 600; }
 .cost-pop .warm { font-size: 11px; color: var(--orca-muted-foreground); }
 .cost-pop .hint { margin: 8px 0 0; font-size: 11px; color: var(--orca-muted-foreground); max-width: 46ch; }
-.summary .actions { display: flex; flex: none; flex-wrap: wrap; gap: 16px; justify-content: flex-end; margin-top: 16px; }
+.summary .actions { display: flex; flex-wrap: wrap; gap: 16px; justify-content: flex-end; margin-top: 16px; }
 .summary .primary { min-height: 32px; }
 .error { padding: 24px; overflow: auto; } .error li { font-family: var(--code-font); }
 /* GitHub PR sync (editor/github.ts). Threads are people's comments, not agent findings: a neutral rail, no
