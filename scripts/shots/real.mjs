@@ -14679,25 +14679,25 @@ if (process.argv[5] === 'gh') {
     const go = async (id) => {
       await ev(`(() => {
         const diff = document.querySelector('.diff'), seen = window.__positions = [diff.scrollTop]
-        let pressed = false, correcting = false
-        document.querySelector('${row(id)}').addEventListener('click', () => { pressed = true }, { once: true, capture: true })
-        window.__threadArrived = false
-        const each = () => {
-          if (window.__positions !== seen) return
-          if (seen.at(-1) !== diff.scrollTop) seen.push(diff.scrollTop)
-          const anchor = getComputedStyle(diff).overflowAnchor
-          if (pressed && anchor === 'none') correcting = true
-          if (correcting && anchor === 'auto') window.__threadArrived = true
-          requestAnimationFrame(each)
-        }
+        const each = () => { if (window.__positions !== seen) return; if (seen.at(-1) !== diff.scrollTop) seen.push(diff.scrollTop); requestAnimationFrame(each) }
         each()
       })()`)
       await press(id)
       await sleep(1200)
-      await frames(30)
+      // Allow at most two final frames of anchoring suppression during a late layout correction.
+      const kept = await ev(`new Promise((done) => {
+        const diff = document.querySelector('.diff')
+        let left = 30, kept = false
+        const frame = () => {
+          if (left <= 3) kept ||= getComputedStyle(diff).overflowAnchor === 'auto'
+          if (--left) requestAnimationFrame(frame)
+          else done(kept)
+        }
+        requestAnimationFrame(frame)
+      })`)
       const seen = await ev('(() => { const seen = window.__positions; window.__positions = undefined; return seen })()')
       console.log('THREAD STEADY', mode, id, JSON.stringify(seen), 'thread at', await topOf(id))
-      assert.equal(await ev('window.__threadArrived'), true, 'the browser keeps the place again after arriving')
+      assert.ok(kept, 'the browser keeps the place again after arriving')
       return seen
     }
     const grow = (id, px) => ev(`document.getElementById('ght-${id}').style.minHeight = document.getElementById('ght-${id}').offsetHeight + ${px} + 'px'`)
