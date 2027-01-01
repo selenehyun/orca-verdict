@@ -713,7 +713,23 @@ export function detailsState(key: string | undefined, content: string | undefine
     }
   } }
 }
-type Inflight = { key: string; sent: string }
+export type CommentArea = 'diff' | 'conv' | 'wide'
+type Inflight = { key: string; sent: string; area?: CommentArea }
+const commentAreas = ['diff', 'conv', 'wide'] as const
+const boxOnScreen = ':not([hidden] *, [inert] *, .list-collapsed .list-slot *)'
+
+function sendingArea(on: Desk, key: string): CommentArea | undefined {
+  const selector = `textarea[data-key="${CSS.escape(key)}"][data-box-scope="${on.scope}"]${boxOnScreen}`
+  const pressed = document.activeElement?.closest('.gh-compose, .gh-edit, .gh-foot')?.querySelector(selector)
+  const box = pressed ?? document.querySelector(selector)
+  return box ? commentAreas.find((area) => box.closest(`.${area}`)) : undefined
+}
+
+export function commentFeedback(key: string, area: CommentArea) {
+  const { inflight, commentError } = desk
+  if (commentError?.key === key && commentError.area === area) return { sending: false, text: textOf(commentError.reason), refresh: codeOf(commentError.reason) === 'gh.err.stale' ? freshen : undefined }
+  if (inflight?.key === key && inflight.area === area) return { sending: true, text: t('gh.sending') }
+}
 const unsentPart = (text: string, sent: string) => text.split('').filter((_, i) => sent[i] !== '1').join('')
 /** Open and unsent text for one review, PR and account. The desk of the loaded PR is the only one that can write. */
 type Desk = {
@@ -754,6 +770,7 @@ type Desk = {
   failed: Map<string, string>
   askOpen: Set<string>
   notice: string
+  commentError?: { key: string; area: CommentArea; reason: string }
   /** One marker per UTF-16 code unit: the text already on its way follows edits and moves. */
   inflight?: Inflight
   /** The last one that went through, and `text`, what a box from before then still shows: its sent part is no draft. */
@@ -1736,7 +1753,7 @@ function carryFrom(was: Review, next: Review, changed: string[]) {
     const at = keep(desk, x.into, x.text)
     if (!at && x.recorded) desk.findingLocations.set(x.into, x.recorded)
     if (desk.inflight && x.key === on && x.text.trim())
-      desk.inflight = { key: x.into, sent: '0'.repeat(at) + desk.inflight.sent }
+      desk.inflight = { ...desk.inflight, key: x.into, sent: '0'.repeat(at) + desk.inflight.sent }
   }
   const pending = asksByDraft.get(desk.drafts)
   for (const [send, key] of pending ?? []) {
@@ -1786,7 +1803,11 @@ async function write(from: Desk, label: string, m: Mutation, draftKey?: string, 
     if ((m.op === 'thread' || m.op === 'single') && m.anchor && unreadHere(m.path)) return (desk.notice = coded('gh.linesUnread')), host.render()
     ++started // An earlier page can still be on its way when this write begins.
     busy = label
-    desk.inflight = draftKey ? { key: draftKey, sent: '1'.repeat(textareaText(desk.drafts.get(draftKey) ?? '').length) } : undefined
+    const area = draftKey && (m.op === 'thread' || m.op === 'single' || m.op === 'reply' || m.op === 'edit') ? sendingArea(desk, draftKey) : undefined
+    if (desk.commentError) redrawDraft(desk, desk.commentError.key)
+    desk.commentError = undefined
+    desk.inflight = draftKey ? { key: draftKey, area, sent: '1'.repeat(textareaText(desk.drafts.get(draftKey) ?? '').length) } : undefined
+    if (area) announce(t('gh.sending'), 'comment-send')
     // This write dropped the read behind the one before it, or a quiet try: read again, also when it failed.
     sending = send(desk, m, draftKey, done).then((result) => { failed = result !== true })
       .finally(() => { if (settling() || (error && !warned())) void refresh(false) })
@@ -1946,13 +1967,22 @@ async function send(from: Desk, m: Mutation, draftKey?: string, done?: () => voi
       }
     }
     failed = true
-    tell(why(e))
+    const reason = why(e)
+    const code = codeOf(reason)
+    const box = from.inflight
+    const field = box?.area && document.querySelector(`.${box.area} textarea[data-key="${CSS.escape(box.key)}"][data-box-scope="${from.scope}"]${boxOnScreen}`)
+    const at = field?.getBoundingClientRect()
+    const view = field?.closest(box?.area === 'conv' ? '.plist' : `.${box?.area}`)?.getBoundingClientRect()
+    // In the box only while it is in view and stays: another account or PR takes the box off the page.
+    if (from === desk && box?.area && at && view && at.bottom > view.top && at.bottom < view.bottom && !['gh.err.account', 'gh.err.whichPr', 'gh.err.noPr'].includes(code ?? '')) {
+      from.commentError = { key: box.key, area: box.area, reason }
+      redrawDraft(from, box.key)
+    } else tell(reason)
     // Refused for what GitHub holds now: show that, so the next press is about it.
-    const code = codeOf(from.notice)
     if (from === desk && ['gh.err.whichPr', 'gh.err.noPr'].includes(code ?? '')) {
       ++started
       status = 'error'
-      error = from.notice
+      error = reason
       from.notice = ''
     } else if (m.op !== 'merge' && ['gh.err.changed', 'gh.err.account', 'gh.err.unknownOutcome'].includes(code ?? '')) await refresh(false)
     if (code === 'gh.err.account' && from !== desk && from.of.split('@')[0] === desk.of.split('@')[0]) (desk.notice = from.notice), (from.notice = '') // the other account's desk is here now
@@ -2015,12 +2045,13 @@ export function keepOn(el: HTMLElement) {
 }
 /** The box `key` takes the focus when it is drawn. */
 export const focusOn = (key: string) => { focusKey = key }
-function renderAndFocus(key: string) {
+function renderAndFocus(key: string, within: ParentNode = document) {
   focusKey = key
   host.render()
-  const fields = document.querySelectorAll<HTMLTextAreaElement>(`textarea[data-key="${CSS.escape(key)}"][data-box-scope="${desk.scope}"]`)
+  const fields = within.querySelectorAll<HTMLTextAreaElement>(`textarea[data-key="${CSS.escape(key)}"][data-box-scope="${desk.scope}"]`)
   const box = [...fields].find((field) => !field.closest('[hidden], [inert]'))
   if (box && document.hasFocus() && document.activeElement !== box) host.focusUnseen(box)
+  return box
 }
 let focusEpoch = 0
 addEventListener('blur', () => focusEpoch++)
@@ -2631,10 +2662,12 @@ function lostTexts(): LostText[] {
 }
 
 /** Opens a comment's edit box, with the focus. */
-export function editComment({ id, body }: GhComment) {
+export function editComment({ id, body }: GhComment, button: HTMLElement) {
   if (untouched(desk, `edit:${desk.editing}`)) desk.drafts.delete(`edit:${desk.editing}`)
   Object.assign(desk, { editing: id, editFrom: body })
-  renderAndFocus(`edit:${id}`)
+  const wide = button.closest('.wide')
+  const box = renderAndFocus(`edit:${id}`, wide ?? document)
+  if (wide) box?.closest('.gh-edit')?.scrollIntoView({ block: 'nearest', behavior: 'instant' })
 }
 /** An edit box opened and left as it was holds nothing of the person's. */
 const untouched = (d: Desk, key: string) => key === `edit:${d.editing}` && d.drafts.get(key) === d.editFrom
@@ -3150,7 +3183,7 @@ function banners() {
     moved: active() && !headMatches() ? (headMoved() ? t('gh.headMoved', { head: shortSha(load!.pr.headSha), mine: shortSha(review!.github!.headSha) }) : load!.unpushed ? t('gh.unpushed', { n: load!.unpushed }) : t('gh.headDiffers')) : undefined,
     // The open question says it itself.
     notice: desk.notice && !desk.merging ? { text: desk.notice, stale: ['gh.err.stale', 'gh.err.mergeChanged'].includes(codeOf(desk.notice) ?? ''), close: () => ((desk.notice = ''), host.render()) } : undefined,
-    busy: !!busy,
+    busy: !!busy, commentSending: !!desk.inflight?.area,
     lost: lostTexts(), asks: [...new Set(cards().map((a) => a.path))].filter((path) => gone(path)).flatMap(looseAsks).map(askedCard)
   }
 }

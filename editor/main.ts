@@ -7,7 +7,7 @@ import { type Action, needsDecision, newMarks, orderFindings, progress, reasonLa
 import { asMode, asScroll, type DiffMode, isSplit as splitIn, modelLine, type Place, placeLine, type Scroll, stillness, toggleAll, toggleFile, type ViewState } from '../src/diff-model'
 import type { Candidate } from '../src/protocol'
 import * as monaco from '../vendor/monaco/monaco.js'
-import { behaviorAnchor, FORMS, MARKS, type PrCheck, type CursorApi, mountCursor } from './cursor/index'
+import { behaviorAnchor, BEHAVIOR_SETTING, FORMS, isCheckSource, MARKS, type PrCheck, type CursorApi, mountCursor } from './cursor/index'
 import { type Quote, selectionHead, withQuote } from '../src/cursor/interact'
 import type { CodeView } from './cursor/anchors'
 import type { AnchorRef } from '../src/cursor/cue'
@@ -539,6 +539,8 @@ document.documentElement.lang = locale()
 let keysTimer = 0
 let keysAsked = 0
 let keysRead: Record<string, unknown> | undefined
+const behaviorCountEnabled = () => keysRead?.[BEHAVIOR_SETTING] === true
+export const reserveBehaviorCount = (path: string) => behaviorCountEnabled() && isCheckSource(path)
 /** On their way to Orca: over what was read until it answers, so two quick changes never undo each other. */
 const keysSaving: Record<string, string> = {}
 // A refused first settings read can render before the module finishes loading.
@@ -555,11 +557,13 @@ async function readKeys() {
     keysTimer = window.setTimeout(readKeys, e.retryAfterMs ?? 1000)
   })
   if (asked !== keysAsked) return // a later read knows more
+  const behaviorWasEnabled = behaviorCountEnabled()
   if (settings) {
     keysRead = settings
     seedSharedEnabled(settings.symbolServerBeta)
   }
   applyKeys()
+  if (behaviorCountEnabled() !== behaviorWasEnabled) render()
 }
 /** Saves key settings, in force at once; one Orca refuses goes back. Returns those that were not saved. */
 export async function saveKeys(values: Record<string, string>): Promise<string[]> {
@@ -590,7 +594,7 @@ let firstTypography: Typography | undefined
 orca.on('editor.typography.changed', (t) => (firstTypography = t))
 const typographyRead = orca.host.has('editor.readTypography') ? orca.host.call('editor.readTypography').then((t) => (firstTypography ??= t)).catch((e: unknown) => console.warn('editor typography unavailable', e)) : undefined
 orca.settings.onDidChange(({ key }) => {
-  if (isKeySetting(key)) void readKeys()
+  if (isKeySetting(key) || key === BEHAVIOR_SETTING) void readKeys()
 })
 export let diskChanged = false
 const markDiskChanged = () => {

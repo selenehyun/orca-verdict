@@ -532,6 +532,20 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 .file-head .counts.sized { min-width: calc(12ch + 12px); } .file-head .counts.both { min-width: calc(20ch + 12px); }
 @container (width < 704px) { .file-head .counts.picture { min-width: 3ch; } .file-head .counts .size { display: none; } }
 @container (width >= 718px) { .screens-size { display: none; } }
+.file-head-meta, .file-head-actions, .file-head-count, .file-head-end { display: contents; }
+@container (width >= 480px) {
+  .file-head:has(.file-head-count) .file-head-meta > * { order: 1; }
+  .file-head:has(.file-head-count) :is(.file-head-actions > :not(.file-head-count), .file-head-end > *) { order: 2; }
+}
+@container (width < 720px) { /* the label holds the count's place before it comes, so nothing beside it moves */
+  .file-head-count { display: grid; align-items: center; justify-items: start; font: 500 var(--ctl-font)/16px var(--orca-font-sans); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .file-head-count > *, .file-head-count::before { grid-area: 1 / 1; }
+  .file-head-count::before { content: attr(data-label); visibility: hidden; }
+}
+@container (width < 480px) {
+  .file-head-actions:has(.file-head-count) { display: flex; flex: 1 0 100%; flex-wrap: wrap; justify-content: end; min-width: 0; align-items: center; gap: 8px; }
+  .file-head-count { flex: 1 0 auto; min-height: var(--ctl-h-sm); margin-inline-end: -4px; }
+}
 .file-head .btn, .file-head .gh-viewed, .file-head .gh-badge, .file-view { font-family: var(--orca-font-sans); }
 .forms-turn { max-width: 100%; height: auto; min-height: var(--ctl-h); white-space: normal; }
 .file-view .seg { min-height: 24px; font-weight: 500; }
@@ -1701,10 +1715,22 @@ html :is(.gh-compose, .gh-asked:not(.about-behavior), .ask-more):has(textarea:fo
   :is(.gh-compose, .gh-thread:not(.gh-lost), .gh-asked:not(.about-behavior), .ask-more) { --composer-button-inset: 6px; }
   .ask-more .choices > .btn { height: auto; padding-block: 2px; }
 }
+.gh-row > .comment-feedback { flex: 1 1 100px; min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.gh-row > .comment-feedback.fail-note { color: var(--orca-destructive); }
+.composer-thread-actions > .comment-feedback.fail-note { flex-basis: 100%; order: -1; }
+/* Only the room left beside the buttons: the box keeps its height while it sends. */
+.gh-row > .comment-feedback[data-sending] { flex: 1 1 0; margin-inline-end: -4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+body:has(.comment-feedback:not([hidden] *, [inert] *, .list-collapsed .list-slot *)) .gh-comment-sending { display: none; }
 .composer-thread-actions > .composer-reply-spacer { min-width: 0; }
 .gh-compose { container-type: inline-size; }
 .gh-compose > .gh-row { column-gap: 4px; }
-.composer-hint { display: none; }
+.composer-hint, .gh-compose[data-destination="github"] .btn.primary > .spin { display: none; }
+@container (max-width: 300px) { /* too narrow for the words beside the buttons: the pressed button shows it */
+  .gh-compose[data-destination="github"] .btn.primary[aria-busy] { position: relative; color: transparent; }
+  .gh-compose[data-destination="github"] .btn.primary[aria-busy] > kbd { visibility: hidden; }
+  .gh-compose[data-destination="github"] .btn.primary[aria-busy] > .spin { display: block; position: absolute; inset: 0; margin: auto; color: var(--orca-primary-foreground); }
+}
+@container (max-width: 200px) { .gh-compose > .gh-row > .comment-feedback[data-sending] { visibility: hidden; } }
 @container (min-width: 720px) {
   .gh-compose[data-destination="github"] .composer-hint { display: block; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 }

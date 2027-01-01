@@ -15,7 +15,7 @@ export async function scene({ ev, cdp, mouse, key, sleep, logs }) {
   await sleep(500)
 
   // New elements for every file would make the browser lay out the whole page: with 1,000 files that took most of a redraw.
-  await ev(`window.__heads = ${heads}; document.querySelector('.file[aria-label="src/cart.ts"] .file-head > .btn').focus(); window.__focus = document.activeElement; window.__draws = ${draws}`)
+  await ev(`window.__heads = ${heads}; document.querySelector('.file[aria-label="src/cart.ts"] .file-head-actions > .btn').focus(); window.__focus = document.activeElement; window.__draws = ${draws}`)
   await ev(`window.__on.theme.forEach((fn) => fn())`)
   await key('j', 'KeyJ')
   await until('J draws', `${draws} > window.__draws`)

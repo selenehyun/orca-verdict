@@ -2590,6 +2590,11 @@ if (process.argv[5] === 'changed-behavior') {
     assert.equal(await ev("!!document.querySelector('.changed-behavior-row')"), false)
     finish()
   }
+  if (scenario === 'header-count') {
+    const { headerCount } = await import('./header-count-scene.mjs')
+    await headerCount({ ev, wait, click, key, cdp, out: OUT })
+    finish()
+  }
   if (scenario === 'title' || scenario === 'title-scroll') {
     const cart = '.file[aria-label="src/cart.ts"]'
     const money = '.file[aria-label="src/text.ts"]'
@@ -2609,7 +2614,7 @@ if (process.argv[5] === 'changed-behavior') {
       const diff = document.querySelector('main.diff')
       const style = document.createElement('style')
       style.id = '${forcedWrap}'
-      style.textContent = '${cart} > .file-head > ${count} { flex: 0 0 100%; margin-inline: 0; }'
+      style.textContent = '${cart} .file-head :is(.file-head-actions, .file-head-count) { display: contents; } ${cart} .file-head ${count} { flex: 0 0 100%; margin-inline: 0; }'
       document.head.append(style)
       diff.style.overflowAnchor = 'none'
     })()`)
@@ -9646,6 +9651,10 @@ const composerBounds = (frame, footer = ':scope > .gh-row') => ev(`(() => {
     })
   };
 })()`)
+if (process.argv[5] === 'comment-feedback') {
+  await (await import('./comment-feedback-scene.mjs')).commentFeedback({ ev, cdp, key, click, sleep, out: OUT, mod: MOD })
+  process.exit(0)
+}
 if (process.argv[5] === 'sent-composing') {
   const assert = (await import('node:assert/strict')).default
   const until = async (expr) => {
@@ -14768,6 +14777,7 @@ if (process.argv[5] === 'gh') {
   }
   // The foot of a long thread: its end also at full width, and pressed on the diff it leaves the keys and the place to the reader.
   if (scene === 'thread-foot') {
+    await ev("orca.settings.set('changedBehavior', true)")
     const assert = (await import('node:assert/strict')).default
     const wait = async (expr) => { for (let i = 0; i < 100; i++) { if (await ev(expr)) return; await sleep(50) } throw new Error('Timed out: ' + expr) }
     const tag = process.env.THEME ?? 'dark'
@@ -19407,7 +19417,7 @@ if (process.argv[5] === 'gh') {
     await reply('Refused text')
     await ev("window.__fail = 'graphql'")
     await saved(5)
-    await wait("document.querySelector('.gh-banner.err')?.textContent.includes('Seeded refusal')")
+    await wait("document.querySelector('.comment-feedback[role=alert]')?.textContent.includes('Seeded refusal')")
     assert.equal(await ev(`document.querySelector('${box}').value`), 'Refused text')
     assert.ok((await has('Kept'))[0] > 0 && (await has('Refused text'))[0] < 0)
     await reads(5)
@@ -19472,7 +19482,7 @@ if (process.argv[5] === 'gh') {
     await saved(11)
     await reads(11)
     await ev('window.__reads[10]()')
-    await wait("document.querySelector('.gh-banner.err')?.textContent.includes('다시 보내기 전에 새로고침해서 확인하세요')")
+    await wait("document.querySelector('.comment-feedback[role=alert]')?.textContent.includes('다시 보내기 전에 새로고침해서 확인하세요')")
     assert.equal(await ev(`document.querySelector('${made} .gh-reply textarea').value`), 'Unsure')
     assert.ok(!logs.some((l) => l.startsWith('EXC')), logs.join('\n'))
   }
