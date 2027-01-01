@@ -37,11 +37,12 @@ export async function scene({ ev, cdp, sleep, key, click, logs, mode }) {
   await settled()
   /** Each line number and card that is drawn, and each file, by where it is on screen; and what is read: the first of them that is whole. */
   const look = () => ev(`(() => {
-    const d = ${pane}, box = d.getBoundingClientRect(), all = {}, whole = []
+    const d = ${pane}, box = d.getBoundingClientRect(), all = {}, edges = {}, whole = []
     const add = (id, el, edge) => {
       const { top, height } = el.getBoundingClientRect()
       if (!height) return
       all[id] = top
+      edges[id] = edge
       if (top >= edge - 1 && top < box.bottom - 20) whole.push([top, id])
     }
     for (const file of d.querySelectorAll('.file')) {
@@ -51,7 +52,7 @@ export async function scene({ ev, cdp, sleep, key, click, logs, mode }) {
       for (const n of file.querySelectorAll('.editor.modified .line-numbers')) if (n.textContent.trim()) add(file.ariaLabel + ':' + n.textContent.trim(), n, edge)
       for (const card of file.querySelectorAll('.card')) add(card.id, card, edge)
     }
-    return { all, read: whole.sort((a, b) => a[0] - b[0])[0]?.[1], below: d.scrollHeight - d.scrollTop - ([...d.querySelectorAll('.file')].at(-1).getBoundingClientRect().bottom - box.top) }
+    return { all, edges, read: whole.sort((a, b) => a[0] - b[0])[0]?.[1], below: d.scrollHeight - d.scrollTop - ([...d.querySelectorAll('.file')].at(-1).getBoundingClientRect().bottom - box.top) }
   })()`)
   const toggle = async (byKey) => {
     const was = await ev(open)
@@ -60,9 +61,11 @@ export async function scene({ ev, cdp, sleep, key, click, logs, mode }) {
     await until(`${open} === ${!was}`)
     await settled()
   }
-  const same = (now, before, what) => {
-    const { read } = before
-    assert.ok(Math.abs(now.all[read] - before.all[read]) <= 1, `${what}: ${read} was at ${before.all[read]}, now ${now.all[read]}`)
+  const same = (now, before, what, read = before.read) => {
+    // The head of its file can wrap in the narrower diff: then it goes down by what that would cover. A card has 8 px of room above.
+    const room = read.startsWith('card-') ? 8 : 0
+    const place = before.all[read] + Math.max(0, now.edges[read] - Math.max(before.all[read] - room, before.edges[read]))
+    assert.ok(Math.abs(now.all[read] - place) <= 1, `${what}: ${read} was at ${before.all[read]}, belongs at ${place}, now ${now.all[read]}`)
   }
   if (width > 520) {
     /** The card's top goes `by` pixels behind the head of its file. */
@@ -100,19 +103,18 @@ export async function scene({ ev, cdp, sleep, key, click, logs, mode }) {
       await settled()
     }
     before = await look()
-    assert.equal(before.read, 'src/place2.ts:30', 'the line above the card is what is read before reopening')
+    assert.notEqual(before.read, 'card-first', 'a line above the card is what is read before reopening')
     await toggle(false)
     same(await look(), before, 'after scrolling a row away and partway back')
     if (await ev(open)) await toggle(false)
     // A card that mostly shows stays, and with only its end on screen the code after it does, also right after a card was held.
     for (const most of [true, false]) {
       before = await behind(most ? 12 : await ev(`document.getElementById('card-first').offsetHeight - 24`))
-      const read = most ? 'card-first' : before.read
-      assert.ok(most || read !== 'card-first')
+      assert.ok(most || before.read !== 'card-first')
       for (const turn of ['other', 'first']) {
         await toggle(false)
         after = await look()
-        assert.ok(Math.abs(after.all[read] - before.all[read]) <= 1, `the card ${most ? 'mostly' : 'hardly'} on screen, in the ${turn} width: ${read} was at ${before.all[read]}, now ${after.all[read]}`)
+        same(after, before, `the card ${most ? 'mostly' : 'hardly'} on screen, in the ${turn} width`, most ? 'card-first' : before.read)
       }
     }
   }

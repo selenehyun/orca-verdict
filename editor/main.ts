@@ -1440,8 +1440,9 @@ function topSpot(cards = false) {
   }
   return spot
 }
-/** What the last press of the list's button held, and where it was before that one; `from`: where the first press found it. `moved`: the shift if the hold still fits. */
-let listHeld: Spot & { no?: number; was: number; headWas: number; from: number; moved: () => number | undefined } | undefined
+/** What the last press of the list's button held, and where it was before that one; `from`: where the first press found it. `moved`: the shift if the hold still fits.
+ *  `end`: where the head of its file ended then. */
+let listHeld: Spot & { no?: number; was: number; headWas: number; end: number; from: number; moved: () => number | undefined } | undefined
 /** Keeps the top of the diff (or `place`, a line of a file) where it is on screen while a new width wraps the lines and cards again.
  *  `list`: for the list's button. In the other width another line can be the first one, so the next press holds the same one again, where it was at first.
  *  A scroll of less than a row from where it began moves that place along. Reaching a row ends the hold. */
@@ -1467,15 +1468,19 @@ export function holdDiff(place?: { s: Section; view: 'old' | 'new'; line: number
     const next = place?.lineAfter?.()
     return next && s.editor ? topOf(s, next) : no === undefined || !s.editor ? y() : topOf(s, nos().indexOf(no) + 1 || line)
   }
+  // A narrower file head can wrap and get taller: what is read goes down by what that would cover of it.
+  const headEnd = () => diffEl.getBoundingClientRect().top + s.head.offsetHeight
+  const end = again?.end ?? headEnd()
+  const covered = () => (list && line ? Math.max(0, headEnd() - Math.max(was, end)) : 0)
   let left = NaN
   restoreScroll({ diff: diffEl.scrollTop, list: listPlace(), at: Date.now(), chosen: !!place, anchor: () => {
     if (!s.section.isConnected || diffEl.hidden) return
     const folded = line && s.host.hidden // the file folded meanwhile: its head stays instead, as in keepTopFile
-    const top = diffEl.scrollTop + (folded ? head() - headWas : at() - was)
+    const top = diffEl.scrollTop + (folded ? head() - headWas : at() - was - covered())
     // Only where there is too little: asked on every frame, a page that fits would get and lose a scrollbar in turn.
-    const end = diffEl.scrollHeight - diffEl.clientHeight
+    const last = diffEl.scrollHeight - diffEl.clientHeight
     // The room made before the files had their new heights goes again with the list.
-    if (folded || top > end || (list && top < end - 1 && Number.parseFloat(roomNow()) > 0)) roomBelow(top)
+    if (folded || top > last || (list && top < last - 1 && Number.parseFloat(roomNow()) > 0)) roomBelow(top)
     left = at() + diffEl.scrollTop - Math.max(0, top) // the top of the page can be too near
     return { scroller: diffEl, top, draw: place?.lineAfter && (() => {
       syncScroll(s)
@@ -1486,7 +1491,7 @@ export function holdDiff(place?: { s: Section; view: 'old' | 'new'; line: number
   const mine = restore
   if (list) {
     const from = again?.from ?? was
-    listHeld = { s, line, under, y, no, was, headWas, from, moved: () => {
+    listHeld = { s, line, under, y, no, was, headWas, end, from, moved: () => {
       if (!s.section.isConnected || (line && s.host.hidden)) return
       const by = restore === mine ? 0 : at() - left
       const shift = Math.abs(by) < 1 ? 0 : by // the scroll is rounded
