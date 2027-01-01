@@ -898,6 +898,7 @@ function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>
     ed.getOriginalEditor().onDidLayoutChange(positionBehavior)
     ed.getOriginalEditor().onDidScrollChange(positionBehavior)
     ed.onDidUpdateDiff(() => {
+      const opening = !s.diffed && !s.split && current()?.file === file.path && performance.now() < settleUntil
       s.diffed = true
       s.stale = false
       if (s.refold) {
@@ -913,6 +914,14 @@ function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>
       s.folds = undefined
       layTwins(s)
       positionBehavior()
+      if (opening) queueMicrotask(() => {
+        if (s.editor !== ed || s.stale || restore || holdZone || farTravelActive() || performance.now() >= settleUntil) return
+        // Monaco inserts deleted rows after its diff notification. Settle the card in that paint.
+        fitHeight(s, true)
+        scrollToCurrent('auto')
+        syncScroll(s)
+        mod.render(true)
+      })
       if (s.host.classList.contains('rediffing-forms')) queueMicrotask(() => {
         if (s.editor !== ed || s.stale) return
         ed.getOriginalEditor().render(true)
