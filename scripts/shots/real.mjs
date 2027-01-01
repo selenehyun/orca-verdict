@@ -14773,6 +14773,7 @@ if (process.argv[5] === 'gh') {
   }
   // The foot of a long thread: its end also at full width, and pressed on the diff it leaves the keys and the place to the reader.
   if (scene === 'thread-foot') {
+    await ev("orca.settings.set('changedBehavior', true)")
     const assert = (await import('node:assert/strict')).default
     const wait = async (expr) => { for (let i = 0; i < 100; i++) { if (await ev(expr)) return; await sleep(50) } throw new Error('Timed out: ' + expr) }
     const tag = process.env.THEME ?? 'dark'
