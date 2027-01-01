@@ -22,7 +22,7 @@ const TIME = {
   back: [6.5, 7.0], // 처음으로
   end: 7
 }
-const W = 1200, H = 800, PANEL = { x: 72, y: 190, w: 1056, h: 557 }, GUTTER = 44, CARD = 540, SCALE = PANEL.w / (GUTTER + CARD)
+const W = 1200, H = 800, PANEL = { x: 72, y: 190, w: 1056, h: 557 }, GUTTER = 44, CARD = 600, SCALE = PANEL.w / (GUTTER + CARD)
 /** 카드 위에 보이는 코드 줄 수와 한 줄의 높이. 카드 글자를 크게 두려고 두 줄만 둡니다. */
 const ABOVE = 2, LINE = 20
 
@@ -31,7 +31,7 @@ function scene({ T, QUESTION, waiting, landed }) {
   const $ = (s, el = document) => el.querySelector(s) ?? (() => { throw new Error('움직이는 그림: 카드에 ' + s + '가 없습니다') })()
   const part = (html, s) => { const d = document.createElement('div'); d.innerHTML = html; return $(s, d) }
   const el = (cls, ...kids) => { const d = document.createElement('div'); d.className = cls; d.append(...kids); return d }
-  const card = $('article.card'), ask = $('.ask-more', card), input = $('textarea', ask)
+  const panel = $('.m-panel'), card = $('article.card'), ask = $('.ask-more', card), input = $('textarea', ask)
   $('.parts', card).remove(); $('.explain-row', card).remove()
   const me = part(waiting, '.msg.human'), row = part(waiting, '.question-response'), wait = $('.question-progress', row), text = part(landed, '.question-response .answer-text')
   const turn = el('m-turn', ask, me), box = el('m-agent', row)
@@ -64,7 +64,10 @@ function scene({ T, QUESTION, waiting, landed }) {
     wait.style.opacity = 1 - at(t, T.swap)
     const shown = at(t, T.text) * 140
     // 카드 아래의 코드는 한 줄이 온전히 들어올 때만 보입니다.
-    const floor = $('.m-panel').getBoundingClientRect().bottom
+    const bounds = panel.getBoundingClientRect(), rect = card.getBoundingClientRect()
+    if (rect.left < bounds.left || rect.top < bounds.top || rect.right > bounds.right + .01 || rect.bottom > bounds.bottom)
+      throw new Error(t + '초: 카드가 그림 틀 밖으로 나갔습니다')
+    const floor = bounds.bottom
     for (const line of document.querySelectorAll('.m-line')) line.style.opacity = clamp((floor - line.getBoundingClientRect().bottom) / 8)
     text.style.maskImage = `linear-gradient(#000 ${shown - 40}%, transparent ${shown}%)`
   }
@@ -73,12 +76,13 @@ function scene({ T, QUESTION, waiting, landed }) {
 /** 글자가 없어야 하는 자리(그림 px). card는 언제나 한 색, answer는 다 나타난 뒤(full)로 언제나 한 색이어야 합니다. */
 function plain() {
   const box = (s) => document.querySelector(s).getBoundingClientRect()
-  const c = box('article.card'), head = box('.card-head'), foot = box('.card-foot'), clip = box('.m-agent'), a = box('.question-response')
+  const agent = document.querySelector('.m-agent'), opacity = Number(getComputedStyle(agent).opacity)
+  const c = box('article.card'), head = box('.card-head'), foot = box('.card-foot'), clip = agent.getBoundingClientRect(), a = box('.question-response')
   const bottom = Math.min(a.bottom, clip.bottom), sides = (r, top, end, inner) => [[r.left + inner[0], top, r.left + inner[1], end], [r.right - inner[1], top, r.right - inner[0], end]]
   return {
     card: [...sides(c, head.top + 8, foot.top - 5, [9, 26]), ...sides(c, foot.top + 6, foot.bottom - 6, [9, 26])],
-    answer: bottom - a.top > 40 ? [...sides(a, a.top + 16, bottom - 16, [4, 15]), ...(bottom === a.bottom ? [[a.left + 16, bottom - 12, a.right - 16, bottom - 5]] : [])] : [],
-    full: Number(getComputedStyle(document.querySelector('.m-agent')).opacity) === 1
+    answer: opacity > 0 && bottom - a.top > 40 ? [...sides(a, a.top + 16, bottom - 16, [4, 15]), ...(bottom === a.bottom ? [[a.left + 16, bottom - 12, a.right - 16, bottom - 5]] : [])] : [],
+    opacity
   }
 }
 
@@ -177,8 +181,14 @@ export async function checkFills(browser, file, frames) {
             if (w < 1 || h < 1) continue
             for (const v of new Uint32Array(g.getImageData(x, y, w, h).data.buffer)) found.add(v)
           }
-          if (found.size > 1) return want[i].t + '초: ' + part + ' 바탕에 색이 ' + found.size + '가지입니다'
-          if (!found.size || (part === 'answer' && !want[i].plain.full)) continue
+          // 답변 상자가 반투명한 동안에는 Chrome이 타일마다 반올림을 달리해 채널이 1씩 다를 수 있습니다.
+          const { opacity } = want[i].plain
+          const fading = part === 'answer' && opacity > 0 && opacity < 1
+          if (found.size > 1 && !(fading && [0, 8, 16, 24].every((bits) => {
+            const channel = [...found].map((v) => v >>> bits & 255)
+            return Math.max(...channel) - Math.min(...channel) <= (bits === 24 ? 0 : 1)
+          }))) return want[i].t + '초: ' + part + ' 바탕에 색이 ' + found.size + '가지입니다'
+          if (!found.size || fading) continue
           const [c] = found
           if ((seen[part] ??= c) !== c) return want[i].t + '초: ' + part + ' 바탕색이 앞 프레임과 다릅니다'
         }

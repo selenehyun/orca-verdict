@@ -25,7 +25,7 @@ if (q.get('avatars')) for (const t of threads) for (const c of t.comments) c.aut
 const viewed = { ...rec.viewed }
 let pendingId, n = 0
 const now = () => new Date().toISOString()
-// ?many=N: N more outdated threads (unresolved, so they show open), the first with a very long snippet line.
+// ?many=N: N more outdated threads (unresolved, so they show open), the first with an overflowing line in its snippet.
 for (let i = 0; i < Number(q.get('many') ?? 0); i++) { const k = structuredClone(rec.threads[0]); threads.push({ ...k, id: 'PRRT_many' + i, isResolved: false, comments: k.comments.map((c) => ({ ...c, id: c.id + 'M' + i, body: `outdated #${i + 1}`, diffHunk: i ? c.diffHunk : c.diffHunk + '\n+  const veryLongLine = ' + JSON.stringify('x'.repeat(40) + ' '.repeat(1) + 'y'.repeat(260)) })) }) }
 const pending = () => threads.flatMap((t) => t.comments).filter((c) => c.state === 'PENDING').length
 const meta = () => ({ ...pr, ...(pendingId && pending() ? { pending: { id: pendingId, count: pending() } } : {}) })

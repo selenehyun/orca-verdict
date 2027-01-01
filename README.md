@@ -1,15 +1,15 @@
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="assets/readme/hero-light.png">
-  <img src="assets/readme/hero-dark.png" alt="Verdict: Review the review. Own the decision. A blocking finding is open under its line of code, with Accept, Dismiss and Comment buttons">
+  <img src="assets/readme/hero-dark.png" alt="Verdict: Read. Ask. Comment. Submit. Beside each word: two changed lines of code, your question about them, your pending comment, and the Submit review button">
 </picture>
 
 # Verdict
 
 **The whole review, on one screen.**
 
-https://github.com/user-attachments/assets/dd71fbab-9156-46bc-bc7e-e339d1da1c2c
+https://github.com/user-attachments/assets/31687868-e29e-463d-9f51-f3a07896436d
 
-Review GitHub pull requests in [Orca](https://www.onorca.dev). Read the diff, follow the code, and leave your review in the same tab.
+Review GitHub pull requests in [Orca](https://www.onorca.dev). Read the diff, follow moved code, and leave your review in the same tab.
 
 ## Install
 

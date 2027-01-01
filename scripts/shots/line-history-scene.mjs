@@ -302,7 +302,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name, narro
     window.__restoreColour = () => { editor.colorize = colour }
   })`)
   const [x, y] = await ev(`(() => { const b = ${button}.getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2] })()`)
-  // The end of a long line, and its buttons, can be past the edge of a narrow window.
+  // In a narrow window this can be an overflowing line, with its buttons past the edge.
   if (narrow) await key('t', 'KeyT')
   else await click(x, y)
   await wait(`${chosen} === ${JSON.stringify(rows[0].subject)}`) // its PR is not known yet
