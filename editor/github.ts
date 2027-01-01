@@ -261,10 +261,11 @@ export function drawLate(el: HTMLElement, draw: () => void) {
     if (!preview || !viewport || !el.getClientRects().length) return draw()
     const bottom = el.getBoundingClientRect().bottom
     if (bottom >= viewport.bottom) return draw()
-    const anchor = Array.from(preview.querySelectorAll('h1,h2,h3,h4,h5,h6,p,li,pre,table,blockquote')).find(node => {
+    const visible = Array.from(preview.querySelectorAll('h1,h2,h3,h4,h5,h6,p,li,pre,table,blockquote')).filter(node => {
       const box = node.getBoundingClientRect()
-      return box.height && box.top >= bottom && box.bottom > viewport.top && box.top < viewport.bottom
+      return box.height && box.bottom > viewport.top && box.top < viewport.bottom
     })
+    const anchor = visible.filter(node => node.matches(':hover')).at(-1) ?? visible[0]
     return anchor ? keepRead(draw, anchor) : draw()
   }
   // Monaco has put the card away since: drawn once it is back, or the card would grow under the person's eyes.
