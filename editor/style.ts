@@ -719,6 +719,8 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 .screens .screens-caption { height: var(--ctl-h-sm); align-items: center; }
 .screens-caption > span:first-child { overflow: hidden; text-overflow: ellipsis; }
 .screens-caption-tools { display: flex; flex: none; align-items: center; gap: 6px; }
+/* In a narrow box the name of the side goes before the size of the picture. */
+@container (max-width: 280px) { .screens-caption .gh-hint { display: none; } }
 .screens-paint { position: absolute; inset: 0; background-image: var(--paint); background-size: 100% 100%; pointer-events: none; }
 .screens-frame[data-emphasis="false"] > .screens-paint { opacity: 0; }
 .screens-shot.screens-crop { display: block; overflow: auto; }

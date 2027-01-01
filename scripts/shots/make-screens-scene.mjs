@@ -98,7 +98,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   assert.equal(await ev(`!!document.querySelector('${file('src/cart.ts')} [data-anchor^="screens:"]')`), false, 'no story, no button')
   await ev(`document.querySelector('${ui}').scrollIntoView(); true`)
   await sleep(300)
-  assert.equal(await text(button), '전후 이미지 만들기')
+  assert.equal(await text(button), '원본/수정본 이미지 만들기')
   await shot('button')
 
   // The first press only says what a run does.
@@ -124,12 +124,12 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
 
   // How far it is, in the same room, with the focus on Stop.
   await say({ state: 'running', step: 'build', side: 'before' })
-  await has(box, '이전: Storybook 빌드 중')
+  await has(box, '원본: Storybook 빌드 중')
   await ev(`window.__said = []; new MutationObserver((all) => window.__said.push(...all.flatMap((x) => [...x.addedNodes].map((n) => n.textContent)))).observe(document.querySelector('.question-status[role="status"]'), { childList: true }); true`)
   for (const done of [0, 1, 2]) await say({ state: 'running', step: 'pictures', side: 'after', done, of: 8 })
   await say({ state: 'running', step: 'pictures', side: 'after', done: 3, of: 8 })
-  await has(box, '이후: 이미지 캡처 중 3 / 8')
-  assert.deepEqual(await ev('window.__said'), ['이후: 이미지 캡처 중'], 'said once, not for every picture')
+  await has(box, '수정본: 이미지 캡처 중 3 / 8')
+  assert.deepEqual(await ev('window.__said'), ['수정본: 이미지 캡처 중'], 'said once, not for every picture')
   assert.deepEqual([await text(`${box} [data-anchor^="screens.make"]`), await focused()], ['중지', 'screens.make:src/ui/OrderSummary.tsx'])
   assert.equal(await text(`${other} [data-anchor^="screens:"]`), '이미지 만드는 중…', 'one run for all files of the Storybook')
   assert.equal(await top(`${ui} .track`), code, 'progress moves no code')
@@ -139,7 +139,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   assert.deepEqual([await runs(), await focused()], [['make 40 false', 'stop'], 'screens.make:src/ui/OrderSummary.tsx'])
   await enter()
   await say({ state: 'failed', why: 'build', side: 'before', out: `${'line\n'.repeat(60)}src/ui/OrderSummary.tsx: Unexpected token (12:4)` })
-  await has(`${box} [role="alert"]`, '이전: Storybook을 빌드하지 못했어요')
+  await has(`${box} [role="alert"]`, '원본: Storybook을 빌드하지 못했어요')
   assert.ok(await ev(`(() => { const e = document.querySelector('${box} pre'), r = document.createRange(); r.selectNodeContents(e); return e.scrollHeight > e.clientHeight && r.getBoundingClientRect().bottom <= e.getBoundingClientRect().bottom + 1 })()`), 'the end of the output shows')
   await has(`${box} pre`, 'Unexpected token')
   assert.equal(await top(`${ui} .track`), code, 'a failure moves no code')

@@ -15,7 +15,7 @@
     { "path": "assets/plugin-page/moved-dark.png", "alt": "The checkout diff highlights a shipping function moved to shipping.ts and marks one edited line.", "theme": "dark", "caption": "Jump between both places and see what changed on the way." },
     { "path": "assets/plugin-page/formatting-dark.png", "alt": "Folded formatting rows appear above the change from 14 days to 7 in invoice.ts.", "theme": "dark", "caption": "Fold formatting changes to keep the real edits in view." },
     { "path": "assets/plugin-page/line-history-dark.png", "alt": "Line history for the checkout total shows earlier commits and a review comment about rounding.", "theme": "dark", "caption": "Trace the commits and review comments behind a line." },
-    { "path": "assets/plugin-page/images-dark.png", "alt": "Two order summaries show the shipping charge before and after free shipping for VIP customers.", "theme": "dark", "caption": "Compare before and after images side by side." },
+    { "path": "assets/plugin-page/images-dark.png", "alt": "Two order summaries show the shipping charge before and after free shipping for VIP customers.", "theme": "dark", "caption": "Compare original and modified images side by side." },
     { "path": "assets/plugin-page/thread-dark.png", "alt": "An open GitHub thread about combining discounts shows a pending reply under the cart diff.", "theme": "dark", "caption": "Read and reply to a GitHub thread beside the code." }
   ],
   "engines": {
@@ -90,7 +90,7 @@
       },
       {
         "key": "screenPictures",
-        "title": "Before/after images",
+        "title": "Original/modified images",
         "description": "Verdict can make images of a changed screen with the project's Storybook. Automatically runs the pull request's code on this computer without asking, in a sandbox; on macOS, a process that leaves the run on purpose can stay after it, in the sandbox and without a network. Only a pull request opened from GitHub runs automatically; one from a fork, and any other review, always asks first. Images already in the pull request show either way.",
         "type": "string",
         "default": "press",

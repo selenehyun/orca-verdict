@@ -46,9 +46,9 @@ export const catalogue = {
       await p.until(el('.line-history .gh-c'))
     }
   }),
-  images: screen('Compare before and after images', ['Before', 'After', 'changed area'], {
+  images: screen('Compare original and modified images', ['Original', 'Modified', 'changed area'], {
     h: 620, review: seeds.pictures.review, prepare: seeds.pictures.prepare,
-    cut: { images: { box: [diff, images, diff, images], pad: [0, 40, 0, 12], text: ['Before', 'After', 'changed area'] } },
+    cut: { images: { box: [diff, images, diff, images], pad: [0, 40, 0, 12], text: ['Original', 'Modified', 'changed area'] } },
     act: async (p, t) => {
       await t.press(el('[data-anchor^="screens:"]'))
       await p.until(`(() => {

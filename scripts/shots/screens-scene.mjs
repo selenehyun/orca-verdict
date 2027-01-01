@@ -196,6 +196,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
     await ev(`document.querySelector('${ui}').scrollIntoView({block:'start'}); true`)
     await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 1 })
     const normal = await header(box)
+    if (!reference) for (const [name, width, room] of await ev(`[...document.querySelectorAll('${box} .screens-caption > span:first-child')].map((x) => [x.innerText, x.scrollWidth, x.clientWidth])`)) assert.ok(width <= room, `${name} is whole: ${width} in ${room}`)
     await shot(`header-${process.env.LOC ?? 'ko'}-normal`)
     await ev(`document.querySelector('${box} [data-anchor^="screens.wide"]').click(); true`)
     await wait(reference ? `document.querySelectorAll('.wide .swipe img').length === 2`
@@ -327,7 +328,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
         if (actual.visible[0]) assert.ok(beforeLeft >= 7.95 && beforeRight <= actual.line - 7.95)
         if (actual.visible[1]) assert.ok(afterLeft >= actual.line + 7.95 && afterRight <= width - 7.95)
         assert.deepEqual(actual.words, actual.captions)
-        if (language === 'en' || language === 'ko') assert.deepEqual(actual.words, language === 'en' ? ['Before', 'After'] : ['이전', '이후'])
+        if (language === 'en' || language === 'ko') assert.deepEqual(actual.words, language === 'en' ? ['Original', 'Modified'] : ['원본', '수정본'])
         if (named && language === 'es') assert.deepEqual(actual.words, ['Antes', 'Después'])
         if (named && value === 50) {
           const chips = [beforeRight - beforeLeft, afterRight - afterLeft]
@@ -495,12 +496,12 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   await wait(`document.querySelectorAll('${file(added)} img').length === 1`)
   assert.equal(await top(`${file(added)} .track`), addedCode, 'one image arriving moves no code')
   assert.equal(await comparisonHeight(added), addedHeight, 'one image arriving keeps the header height')
-  assert.match(await text(`${file(added)} .screens`), /새 이미지라 이전 이미지가 없어요/)
+  assert.match(await text(`${file(added)} .screens`), /새 이미지라 원본이 없어요/)
   await isSized(added, '+245 KB')
   await shot('added')
   assert.equal(await ev(`document.querySelector('${file(added)} [role="radio"]')`), null)
   await go('assets/old-logo.png')
-  assert.match(await text(`${file('assets/old-logo.png')} .screens`), /삭제된 이미지라 이후 이미지가 없어요/)
+  assert.match(await text(`${file('assets/old-logo.png')} .screens`), /삭제된 이미지라 수정본이 없어요/)
   await wait(`document.querySelectorAll('${file('assets/old-logo.png')} img').length === 1`)
   await isSized('assets/old-logo.png', '−18.5 KB')
   await shot('deleted')

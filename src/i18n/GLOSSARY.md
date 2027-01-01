@@ -22,6 +22,8 @@ Severity names are not here: each review declares its own scale (`scale[].label`
 | saved answer attached to dragged code | Explanation | 설명 | 説明 | 解释 | explicación | explication | explicação |
 | finding | finding | 지적 | 指摘 | 意见 | observación | remarque | apontamento |
 | sides of a code change and its changed-behavior note | Before / After | 변경 전 / 변경 후 | 変更前 / 変更後 | 变更前 / 变更后 | Antes / Después | Avant / Après | Antes / Depois |
+| sides of an image comparison, also of an HTML preview (the owner's choice; the words of VS Code's language packs) | Original / Modified | 원본 / 수정본 | オリジナル / 変更済み | 原始 / 已修改 | Original / Modificado | D’origine / Modifié | Original / Modificado |
+| text written in a box and not sent yet (the owner's choice; a draft PR stays Draft / 초안) | Unsent draft | 임시 글 | 未送信の下書き | 未发送的草稿 | Borrador sin enviar | Brouillon non envoyé | Rascunho não enviado |
 | changed behavior count in a file header | Changed behavior {n} | 달라진 동작 {n} | 変わった動作 {n}件 | 行为变化 {n} 项 | Cambios de comportamiento {n} | Comportement modifié {n} | Comportamento alterado {n} |
 | decide (the act) | decide / decision | 판정 | 判断 | 判断 | decidir / decisión | décider / décision | decidir / decisão |
 | undecided | Undecided | 판정 전 | 判断前 | 待判断 | Sin decidir | Non décidée | Não decidido |
@@ -163,7 +165,12 @@ Register: ko 해요체; ja です/ます; zh neutral written Mandarin; es tú; f
 | ko | 무시 | `지나침` | | |
 | ko | 병합됨, 병합 | `머지` | `prs.*` | elsewhere 나머지 has it too |
 | ko | diff | `변경 내용` | `error.diff`, `error.diffMoved`, `aria.changes`, `gap.noComment`, `diff.loading`, `walk.back`, `statusbar.noneFolder`, `cursor.basisHead`, `gh.err.localAhead`, `file.note.missing`, `file.note.rebuilt`, `file.note.rebuiltTitle`, `gh.headMoved`, `gh.headDiffers`, `gh.refreshed`, `gh.refreshedSame`, `gh.refreshRaced`, `gh.diffMoved`, `gh.refreshedApart`, `gh.refreshedBig`, `gh.notInDiff` | elsewhere 변경 내용 can mean the changes themselves |
+| ko | 임시 글 | `작성한 글`, `쓰던 글`, `보내지 않은 글` | | |
+| ko | 임시 글 | `초안` | `draft.*`, `box.*`, `gh.away`, `gh.lostText`, `gh.replyKept`, `gh.err.*` | elsewhere 초안 is a draft PR or a draft of REVIEW.md |
+| ko | 원본, 수정본 | `이전`, `이후`, `전후`, `변경 전`, `변경 후` | `screens.before`, `screens.after`, `screens.highlight.*`, `screens.added`, `screens.deleted`, `screens.split`, `screens.title`, `make.button`, `make.title` | the button to the image before keeps 이전 이미지 |
 | en | image | `picture` | | |
+| en | Unsent draft | `unsent text`, `your text`, `what you wrote` | | |
+| en | Original, Modified | `before`, `after` | `screens.*`, `make.button`, `make.title`, `screenPictures title` | the sides of code stay Before and After |
 | en | Images | `Screens` | `screens.*`, `make.*` | |
 | en | explanation, Explanations | `explains`, `# explain`, `an explain`, `the explain` | | the button and the verb stay Explain; `explainModel description`: the verb, the model explains a finding |
 | en | Line history | `Code history` | | |
