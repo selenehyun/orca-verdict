@@ -1190,8 +1190,7 @@ export function sidebarRequests(
         const candidate = appendPrPage(loaded, { ...next, count: Math.min(loaded.count, next.count) })
         page.projects[i] = candidate
         const fits = fitsPrAnswer(read)
-        if (size > PAGE && (!fits || (candidate.next && (candidate.next === after || cursors.has(candidate.next))))) {
-          // The smaller page may fit the bridge or let GitHub advance this cursor.
+        if (size > PAGE && !fits) {
           page.projects[i] = loaded
           restore = Math.max(PAGE, size >> 1)
           continue

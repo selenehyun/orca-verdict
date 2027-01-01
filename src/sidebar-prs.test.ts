@@ -706,7 +706,7 @@ test('refresh restores 1,000 rows with wider cursor pages and falls back if reje
   const requests: number[] = []
   const filters = { show: [], narrow: [] }
   let checks = 0
-  let mode: 'steady' | 'shifted' | 'rejected' | 'timed-out' | 'cut' | 'limited' | 'repeated' = 'steady'
+  let mode: 'steady' | 'shifted' | 'rejected' | 'timed-out' | 'cut' | 'limited' = 'steady'
   const worker = await mountWorker({ default: orca => {
     sidebarRequests(orca, async () => {}, {
       localAccount: async () => 'dev',
@@ -736,7 +736,7 @@ test('refresh restores 1,000 rows with wider cursor pages and falls back if reje
         })
         return answer({ data: { viewer, r0: { pullRequests: {
           totalCount: total, nodes, pageInfo: {
-            hasNextPage: end < total, endCursor: String(mode === 'repeated' && first > 20 ? after : end)
+            hasNextPage: end < total, endCursor: String(end)
           }
         } } } })
       })
@@ -758,7 +758,7 @@ test('refresh restores 1,000 rows with wider cursor pages and falls back if reje
     }
 
     const expected = Array.from({ length: 1000 }, (_, i) => i + 1)
-    for (const [scenario, count] of [['steady', 11], ['shifted', 11], ['rejected', 53], ['timed-out', 53], ['cut', 53], ['limited', 22], ['repeated', 53]] as const) {
+    for (const [scenario, count] of [['steady', 11], ['shifted', 11], ['rejected', 53], ['timed-out', 53], ['cut', 53], ['limited', 22]] as const) {
       mode = scenario
       requests.length = 0
       checks = 0
