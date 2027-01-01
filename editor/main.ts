@@ -7,8 +7,7 @@ import { type Action, needsDecision, newMarks, orderFindings, progress, reasonLa
 import { asMode, asScroll, type DiffMode, isSplit as splitIn, modelLine, type Place, placeLine, type Scroll, stillness, toggleAll, toggleFile, type ViewState } from '../src/diff-model'
 import type { Candidate } from '../src/protocol'
 import * as monaco from '../vendor/monaco/monaco.js'
-import { BEHAVIOR_SETTING } from '../src/pr-digest'
-import { behaviorAnchor, FORMS, MARKS, type PrCheck, type CursorApi, mountCursor } from './cursor/index'
+import { behaviorAnchor, BEHAVIOR_SETTING, FORMS, isCheckSource, MARKS, type PrCheck, type CursorApi, mountCursor } from './cursor/index'
 import { type Quote, selectionHead, withQuote } from '../src/cursor/interact'
 import type { CodeView } from './cursor/anchors'
 import type { AnchorRef } from '../src/cursor/cue'
@@ -540,7 +539,8 @@ document.documentElement.lang = locale()
 let keysTimer = 0
 let keysAsked = 0
 let keysRead: Record<string, unknown> | undefined
-export const behaviorCountEnabled = () => keysRead?.[BEHAVIOR_SETTING] === true
+const behaviorCountEnabled = () => keysRead?.[BEHAVIOR_SETTING] === true
+export const reserveBehaviorCount = (path: string) => behaviorCountEnabled() && isCheckSource(path)
 /** On their way to Orca: over what was read until it answers, so two quick changes never undo each other. */
 const keysSaving: Record<string, string> = {}
 // A refused first settings read can render before the module finishes loading.
