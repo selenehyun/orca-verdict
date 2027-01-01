@@ -15061,10 +15061,19 @@ if (process.argv[5] === 'gh') {
       const scrollbarGap = scrollbarEnd || scenario === 'interrupt-wheel-scrollbar'
       const gap = refreshGap || scrollbarGap || scenario === 'interrupt-wheel-gap'
       if (scrollbarGap) {
-        const panes = await ev(`import('/vendor/monaco/monaco.js').then(({ editor }) => editor.getEditors()
-        .filter(ed => ed.getDomNode()?.closest('${section}'))
-        .map(ed => ({ original: ed.getDomNode().classList.contains('original-in-monaco-diff-editor'),
-          overflows: ed.getScrollWidth() > ed.getLayoutInfo().contentWidth, height: ed.getContentHeight() })))`)
+        const panes = await ev(`import('/vendor/monaco/monaco.js').then(({ editor }) => new Promise((done) => {
+          const deadline = performance.now() + 2000
+          const frame = (now) => {
+            const panes = editor.getEditors().filter(ed => ed.getDomNode()?.closest('${section}'))
+              .map(ed => ({ original: ed.getDomNode().classList.contains('original-in-monaco-diff-editor'),
+                overflows: ed.getScrollWidth() > ed.getLayoutInfo().contentWidth, height: ed.getContentHeight() }))
+            // Monaco measures a line late, and the sides are made level a few frames after that.
+            const level = panes.length === 2 && panes.some(p => p.original && p.overflows) && panes[0].height === panes[1].height
+            if (level || now >= deadline) done(panes)
+            else requestAnimationFrame(frame)
+          }
+          requestAnimationFrame(frame)
+        }))`)
         console.log('SCROLLBAR PANES', JSON.stringify(panes))
         assert.equal(panes.filter(p => p.overflows && p.original).length, 1)
         assert.equal(panes.filter(p => p.overflows && !p.original).length, 0)
