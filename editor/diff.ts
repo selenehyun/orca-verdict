@@ -1702,7 +1702,7 @@ function decorate(s: Section, path: string, r: Review, news: Set<string>, draws:
   }
   const marksHere: NonNullable<Section['marks']> = []
   const paint: (() => void)[] = []
-  let keptPicker: monaco.editor.IGlyphMarginWidget | undefined
+  const kept = new Set<monaco.editor.IGlyphMarginWidget>()
   if (ghFile && explanationMarks !== 'off') {
     const groups = new Map<string, { old: boolean; line: number; marks: SelectionExplanation[] }>()
     for (const [i, x] of (r.selectionExplanations ?? []).filter((x) => x.path === path).entries()) {
@@ -1729,20 +1729,21 @@ function decorate(s: Section, path: string, r: Review, news: Set<string>, draws:
         }
       }
     }
-    // Detaching an open picker closes the browser's popover and drops its keyboard focus.
-    const open = s.marks?.find(({ widget }) => widget.getDomNode().querySelector(':popover-open'))
+    // Reattaching hides a widget until Monaco paints. Keep its button and any open picker in place.
+    const previous = new Map(s.marks?.map((mark) => [mark.widget.getId(), mark]))
     for (const [key, { old, line, marks }] of groups) {
       const editor = old ? s.editor!.getOriginalEditor() : s.editor!.getModifiedEditor()
       const beside = old ? undefined : dots.get(line)
       if (beside) dots.delete(line)
       const id = `selection-mark-${key}`
       const ids = marks.map((mark) => mark.id)
-      const kept = marks.length > 1 && open?.editor === editor && open.widget.getId() === id && ids.some((x) => open.ids.includes(x)) ? open : undefined
-      if (kept) keptPicker = kept.widget
-      const node = kept?.widget.getDomNode() ?? h('div', { class: 'selection-mark-gutter' })
+      const was = previous.get(id)
+      const same = was?.editor === editor && was.ids.some((x) => ids.includes(x)) ? was.widget : undefined // `was` in a closure here would keep every earlier widget
+      if (same) kept.add(same)
+      const node = same?.getDomNode() ?? h('div', { class: 'selection-mark-gutter' })
       node.classList.toggle('with-finding', !!beside)
       paint.push(() => drawSlot(node, jsx(SelectionMarks, { r, marks, findings: beside })))
-      const widget = kept?.widget ?? {
+      const widget = same ?? {
         getId: () => id,
         getDomNode: () => node,
         // The lane of the findings' dots: Monaco widens the margin of the whole file for a line with two lanes, and shows only this one of a lane.
@@ -1758,10 +1759,10 @@ function decorate(s: Section, path: string, r: Review, news: Set<string>, draws:
   if (marksHere.length || s.marks?.length) draws.push(() => {
     paint.forEach((draw) => draw())
     return () => {
-      clearMarks(s.marks, keptPicker)
+      clearMarks(s.marks, kept)
       s.marks = marksHere
       for (const { editor, widget } of marksHere) {
-        if (widget !== keptPicker) editor.addGlyphMarginWidget(widget)
+        if (!kept.has(widget)) editor.addGlyphMarginWidget(widget)
         if (!widget.getDomNode().firstElementChild) s.broken = true
       }
     }
@@ -1777,9 +1778,9 @@ function commitMarks(draws: DrawMarks[]) {
   drawTogether(() => attach.forEach((swap) => swap()))
 }
 
-function clearMarks(marks: Section['marks'], keep?: monaco.editor.IGlyphMarginWidget) {
+function clearMarks(marks: Section['marks'], keep?: Set<monaco.editor.IGlyphMarginWidget>) {
   for (const { editor, widget } of marks ?? []) {
-    if (widget === keep) continue
+    if (keep?.has(widget)) continue
     editor.removeGlyphMarginWidget(widget)
     dropSlot(widget.getDomNode())
   }
