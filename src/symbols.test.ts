@@ -53,6 +53,9 @@ const FILES = {
   'src/deep/far.ts': "import { levy } from '../index'\nexport const far = levy('south')\n"
 }
 
+/** The type a box tells without a doubt; `unknown` where it says that the real one may be another. */
+const sure = (a: SymbolAnswer) => (a.state === 'type' && !a.unsure ? a.signature : a.state === 'type' ? 'unknown' : a.state)
+
 /** The repository with FILES on `feature`, and a tab bound to a review of it. */
 async function open(review: object = {}, files: Record<string, string> = FILES) {
   const repo = await makeRepo()
@@ -181,13 +184,13 @@ test('a hover gets a type and its comment, from a process of its own that a sear
   await open({}, { ...FILES, 'src/tax.ts': '/**\n * Tax of a {@link Region}.\n * @param region where it is sold\n */\nexport function taxFor(region: string) {\n  return region.length\n}\n' })
   subscribe('child_process', started)
   try {
-    assert.deepEqual((await find('type', 'src/cart.ts', 5, 'taxFor')).answer, { state: 'type', signature: '(alias) taxFor(region: string): number\nimport taxFor', docs: 'Tax of a `Region`.\n\n*@param* `region` — where it is sold' })
+    assert.deepEqual((await find('type', 'src/cart.ts', 5, 'taxFor')).answer, { state: 'type', signature: '(alias) taxFor(region: string): number\nimport taxFor', docs: 'Tax of a `Region`.\n\n*@param* `region` — where it is sold', passing: true })
     const hovers = starts
     // The hover loaded nothing for the link, and the search starts its own.
     assert.deepEqual((await find('definition', 'src/cart.ts', 5, 'taxFor', { loaded: true })).answer, { state: 'gone' })
     await find('definition', 'src/cart.ts', 5, 'taxFor')
     assert.ok(starts > hovers)
-    assert.deepEqual((await find('type', 'src/cart.ts', 11, 'post')).answer, { state: 'unknown', cause: 'packages' })
+    assert.deepEqual((await find('type', 'src/cart.ts', 11, 'post')).answer, { state: 'type', signature: 'import post', docs: '', unsure: true, cause: 'packages', passing: true })
   } finally {
     unsubscribe('child_process', started)
   }
@@ -755,7 +758,7 @@ test('JavaScript that nobody wrote a type for has a hover, but not where somethi
   }, { types: true })
   const type = async (path: string, text: string, word: string) => {
     const a = (await finder.type(spot(path, text, word))) as SymbolAnswer
-    return a.state === 'type' ? a.signature : a.state
+    return sure(a)
   }
   assert.equal(await type('a.js', 'plain(a) {', 'plain'), 'function plain(a: any): any[]')
   assert.equal(await type('a.js', 'next =', 'next'), 'const next: (a: any) => any[]')
@@ -765,7 +768,7 @@ test('JavaScript that nobody wrote a type for has a hover, but not where somethi
   assert.equal(await type('card.jsx', 'Card =', 'Card'), 'unknown') // React's types say what a tag is
 })
 
-test('JavaScript has no hover where an installed package leads to one that is missing', async () => {
+test('JavaScript has no sure type where an installed package leads to one that is missing', async () => {
   const disk = await mkdtemp(join(tmpdir(), 'verdict-half-'))
   try {
     await mkdir(join(disk, 'node_modules/half'), { recursive: true })
@@ -775,18 +778,18 @@ test('JavaScript has no hover where an installed package leads to one that is mi
       'package.json': '{ "dependencies": { "half": "1" } }',
       'a.js': "const { lost, kept } = require('half')\nconst one = (a) => a + lost\nconst two = (a) => a + kept\n"
     }, { types: true, disk })
-    assert.equal(((await finder.type(spot('a.js', 'one =', 'one'))) as SymbolAnswer).state, 'unknown') // a string, if `lost` is one
+    assert.equal(sure((await finder.type(spot('a.js', 'one =', 'one'))) as SymbolAnswer), 'unknown') // a string, if `lost` is one
     assert.equal(((await finder.type(spot('a.js', 'two =', 'two'))) as { signature?: string }).signature, 'const two: (a: any) => any')
   } finally {
     await rm(disk, { recursive: true, force: true })
   }
 })
 
-test('JavaScript has no hover where a missing import has the name of a global, or missing global types may add to the library', async () => {
+test('JavaScript has no sure type where a missing import has the name of a global, or missing global types may add to the library', async () => {
   const told = async (files: Record<string, string>, text: string, word: string) => {
     const { finder, spot } = engine(files, { types: true })
     const a = (await finder.type(spot('a.js', text, word))) as SymbolAnswer
-    return a.state === 'type' ? a.signature : a.state
+    return sure(a)
   }
   for (const name of ['module', 'require', 'exports'])
     assert.equal(await told({ 'package.json': '{ "dependencies": { "gone": "1" } }', 'a.js': `import { value as ${name} } from 'gone'\nconst add = (a) => a + ${name}\n` }, 'add =', 'add'), 'unknown', name) // a string, if `value` is one
@@ -795,7 +798,7 @@ test('JavaScript has no hover where a missing import has the name of a global, o
   assert.equal(await told(files, 'own =', 'own'), 'const own: (x: any) => any[]')
 })
 
-test('JavaScript has no hover where missing global types may add a form or a member to what the repository itself declares', async () => {
+test('JavaScript has no sure type where missing global types may add a form or a member to what the repository itself declares', async () => {
   const config = { 'tsconfig.json': '{ "compilerOptions": { "allowJs": true, "strict": true, "types": ["extra"] }, "include": ["*"] }', 'package.json': '{ "devDependencies": { "@types/extra": "1" } }' }
   const lib = 'export function choose(x: any): number\nexport function choose(x: any): any { return x }\nexport class Till { take(x: any): number { return 1 } }\nexport const one = (x: any) => 1\n'
   for (const [files, text, word, said] of [
@@ -818,7 +821,7 @@ test('JavaScript has no hover where missing global types may add a form or a mem
   ] as [Record<string, string>, string, string, string][]) {
     const { finder, spot } = engine({ ...config, ...files }, { types: true })
     const a = (await finder.type(spot('a.js', text, word))) as SymbolAnswer
-    assert.equal(a.state === 'type' ? a.signature : a.state, said, files['a.js'])
+    assert.equal(sure(a), said, files['a.js'])
   }
 })
 
@@ -1588,13 +1591,13 @@ hostedTest('a search that takes all the memory ends alone', async () => {
   }
 })
 
-test('a type something missing decides is not told, and one the code states is', async () => {
+test('a type something missing decides is not told as sure, and one the code states is', async () => {
   const files = { 'package.json': '{ "dependencies": { "k": "1" } }', 't.ts': 'export interface Foo { id: number }\n' }
   const type = async (code: string, at: string, word: string) => {
     const path = code.includes('</') ? 'm.tsx' : 'm.ts'
     const { finder, spot } = engine({ ...files, [path]: `${code}\nexport {}\n` }, { types: true })
     const a = (await finder.type(spot(path, at, word))) as SymbolAnswer
-    return a.state === 'type' ? a.signature : a.state
+    return sure(a)
   }
   for (const [code, at, word, want] of [
     // A package that is not installed: named by an import, or only by the globals it would declare.
@@ -1651,7 +1654,7 @@ test('why a type or a definition is not known is said only where that is certain
   const why = async (at: string, word: string, path = 'save.ts') => {
     const { finder, spot } = engine({ ...files, 'web/save.ts': files['save.ts'] }, { types: true, disk })
     const a = (await finder.type(spot(path, at, word))) as SymbolAnswer
-    return a.state === 'unknown' ? a.cause : a.state
+    return a.state === 'unknown' || (a.state === 'type' && a.unsure) ? a.cause : a.state
   }
   try {
     await put('node_modules/plain-js/package.json', '{ "version": "1.0.0" }') // there, and has no types
@@ -1688,7 +1691,7 @@ test('what is installed as resolutions, overrides or a dependency next to a peer
       await writeFile(join(disk, 'node_modules/kit/package.json'), JSON.stringify({ version, types: 'i.d.ts' }))
       const { finder, spot } = engine({ 'package.json': JSON.stringify(manifest), 'a.ts': "import { kit } from 'kit'\nconst v = kit\n", ...more }, { types: true, disk })
       const a = (await finder.type(spot('a.ts', 'v = ', 'v'))) as SymbolAnswer
-      return a.state === 'type' ? a.signature : a.state
+      return sure(a)
     }
     const dependencies = { kit: '^2' }
     for (const more of [{ resolutions: { kit: '1.0.0' } }, { resolutions: { 'x/kit': '1.0.0' } }, { overrides: { kit: '1.0.0' } }, { overrides: { x: { kit: '1.0.0' } } }, { pnpm: { overrides: { 'x>kit@^2': '1.0.0' } } }])
@@ -1719,7 +1722,7 @@ test('what is installed as resolutions, overrides or a dependency next to a peer
 test('a package installed while the search process runs is read by the next hover', async () => {
   await open()
   const type = async () => (await find('type', 'src/cart.ts', 11, 'post')).answer
-  assert.deepEqual(await type(), { state: 'unknown', cause: 'packages' })
+  assert.deepEqual(await type(), { state: 'type', signature: 'import post', docs: '', unsure: true, cause: 'packages', passing: true })
   await mkdir(join(root, 'node_modules/ledger-kit'), { recursive: true })
   await writeFile(join(root, 'node_modules/ledger-kit/package.json'), '{ "version": "1.0.0", "types": "i.d.ts" }')
   await writeFile(join(root, 'node_modules/ledger-kit/i.d.ts'), 'export declare function post(sum: number): void\n')
@@ -1750,7 +1753,7 @@ async function crowded(use: (type: (name: string, options?: { larger?: boolean; 
       Object.assign(finder.io, { more: async (free: number) => (more?.(free), false) })
       made?.(finder)
       const a = (await finder.type(spot('a.ts', `${name} = `, name))) as SymbolAnswer
-      return a.state === 'type' ? a.signature : a.state === 'unknown' ? a.cause : a.state
+      return a.state === 'type' && !a.unsure ? a.signature : a.state === 'type' || a.state === 'unknown' ? a.cause : a.state
     })
   } finally {
     await rm(disk, { recursive: true, force: true })
@@ -1841,7 +1844,7 @@ test('a type is not told where the project may have another one', async () => {
       }
       const { finder, spot } = engine({ [path]: `${code}\nexport {}\n`, 'tsconfig.json': config(), 'package.json': manifest(), ...files }, { types: true, remote, ...(installed ? { disk } : {}) })
       const a = (await finder.type(spot(path, code.includes('(v)') ? '(v)' : 'v =', 'v'))) as SymbolAnswer
-      return a.state === 'type' ? a.signature.replace(/^.*?\bv: /, '') : a.state
+      return sure(a).replace(/^.*?\bv: /, '')
     } finally {
       await rm(disk, { recursive: true, force: true })
     }
@@ -1916,12 +1919,12 @@ test('a TypeScript of the checkout whose bytes are not published ones never runs
   }
 })
 
-test('a type is told under the settings of its project, or not at all', async () => {
+test('a type is told under the settings of its project, or not as sure', async () => {
   const [find, item, caught, timer, body, step] = ['const v = [1].find(Boolean)', 'const a = [1]\nconst v = a[0]', 'try {} catch (v) { v }', 'const v = setTimeout(() => {}, 1)', 'const v = document.body', 'const v = [1].values().map(String).toArray()']
   const type = async (settings: object | undefined, code: string, more: Record<string, string> = {}, options = {}) => {
     const { finder, spot } = engine({ 'm.ts': `${code}\nexport {}\n`, ...(settings ? { 'tsconfig.json': JSON.stringify({ compilerOptions: { target: 'es2022', ...settings } }) } : {}), ...more }, { types: true, ...options })
     const a = (await finder.type(spot('m.ts', code === caught ? '(v)' : 'v =', 'v'))) as SymbolAnswer
-    return a.state === 'type' ? a.signature.replace(/^\w+ v: /, '') : a.state
+    return sure(a).replace(/^\w+ v: /, '')
   }
   const typescript = (version: string) => ({ 'package.json': JSON.stringify({ devDependencies: { typescript: version } }) })
   const node = { 'package.json': '{ "devDependencies": { "@types/node": "20" } }' }
@@ -1971,7 +1974,7 @@ test('a type is told under the settings of its project, or not at all', async ()
 
   // Without React's types nothing says what a tag takes, also where the project adds one of its own, and what the attribute is given says nothing of it.
   const { finder, spot } = engine({ 'm.tsx': "import { useState } from 'react'\ndeclare const on: boolean\nexport const v = () => <input checked={on} />\n", 'tags.d.ts': 'declare namespace JSX { interface IntrinsicElements { "my-tag": {} } }\n', 'package.json': '{ "dependencies": { "react": "19" } }', 'tsconfig.json': '{ "compilerOptions": { "strict": true, "jsx": "react-jsx" } }' }, { types: true })
-  assert.equal(((await finder.type(spot('m.tsx', 'checked=', 'checked'))) as SymbolAnswer).state, 'unknown')
+  assert.equal(sure((await finder.type(spot('m.tsx', 'checked=', 'checked'))) as SymbolAnswer), 'unknown')
 
   // A global that code of the project declares, not imported here.
   const global = { 'types.d.ts': 'interface Registry { a: 1 }\n', 'reg.ts': "export {}\ndeclare global { interface Registry { b: 2 } }\n" }
