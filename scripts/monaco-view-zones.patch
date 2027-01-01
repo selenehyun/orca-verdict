@@ -72,3 +72,47 @@
          const viewZoneManager = derivedDisposable(this, reader => /** @description ViewZoneManager */ this._instantiationService.createInstance(readHotReloadableExport(DiffEditorViewZones), getWindow(this._domElement), this._editors, this._diffModel, this._options, this, () => isUpdatingViewZones || unchangedRangesFeature.read(undefined).isUpdatingHiddenAreas, origViewZoneIdsToIgnore, modViewZoneIdsToIgnore)).recomputeInitiallyAndOnChange(this._store);
 +        this.flushViewZoneAlignment = () => viewZoneManager.get().flush();
          const originalViewZones = derived(this, (reader) => {
+--- a/esm/vs/editor/browser/controller/editContext/native/nativeEditContext.js
++++ b/esm/vs/editor/browser/controller/editContext/native/nativeEditContext.js
+@@ -74,6 +74,9 @@
+             logService.trace('NativeEditContext#handleFocusChange : ', newFocusValue);
+             this._screenReaderSupport.handleFocusChange(newFocusValue);
+             this._context.viewModel.setHasFocus(newFocusValue);
++            if (newFocusValue) {
++                this._refreshBoundsOnFocus();
++            }
+         }));
+         const window = getWindow(this.domNode.domNode);
+         this._editContext = EditContext.create(window);
+@@ -206,7 +209,9 @@
+         this._updateSelectionAndControlBoundsData(ctx);
+     }
+     onDidRender() {
+-        this._updateSelectionAndControlBoundsAfterRender();
++        if (this.isFocused() && !this._refreshingBoundsOnFocus) {
++            this._updateSelectionAndControlBoundsAfterRender();
++        }
+     }
+     render(ctx) {
+         this._screenReaderSupport.render(ctx);
+@@ -425,6 +430,20 @@
+             this._linesVisibleRanges = null;
+         }
+     }
++    _refreshBoundsOnFocus() {
++        // The range lookup can render synchronously. Publish bounds just once on focus.
++        this._refreshingBoundsOnFocus = true;
++        try {
++            const viewSelection = this._context.viewModel.coordinatesConverter.convertModelRangeToViewRange(this._primarySelection);
++            this._linesVisibleRanges = this._primarySelection.isEmpty()
++                ? this._visibleRangeProvider.visibleRangeForPosition(viewSelection.getStartPosition())
++                : null;
++            this._updateSelectionAndControlBoundsAfterRender();
++        }
++        finally {
++            this._refreshingBoundsOnFocus = false;
++        }
++    }
+     _updateSelectionAndControlBoundsAfterRender() {
+         const options = this._context.configuration.options;
+         const contentLeft = options.get(165 /* EditorOption.layoutInfo */).contentLeft;
