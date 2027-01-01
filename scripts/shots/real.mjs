@@ -24677,8 +24677,8 @@ if (process.argv[5] === 'tabswitch-cache') {
   ws.close(); chrome.kill(); process.exit(0)
 }
 // A return draws the files on screen first (PERSIST=1 node real.mjs quiet sample unified tabswitch-first): when the diff
-// shows, only they have an editor, computed and in place. The others follow without moving anything, or at once on a key,
-// and a scroll in the meantime is not taken back.
+// shows, only they have an editor, computed and in place. The others follow without moving anything, a key does not wait for
+// them, and a scroll in the meantime is not taken back.
 if (process.argv[5] === 'tabswitch-first') {
   const assert = (await import('node:assert/strict')).default
   const wait = async (expr) => {
@@ -24719,7 +24719,7 @@ if (process.argv[5] === 'tabswitch-first') {
   assert.equal(shown.at(-1).editors, was.open, 'then each other open file got one, once')
   for (const { lines } of shown) assert.deepEqual(lines, was.lines, 'the lines on screen are there from the first shown frame on, and stay')
   await ev("sessionStorage.setItem('press', '1')")
-  assert.equal((await back()).pressed.editors, was.open, 'a key finds every file drawn')
+  assert.equal((await back()).pressed.editors, was.seen, 'a key does not wait for the files off screen')
   await ev("sessionStorage.removeItem('press'); sessionStorage.setItem('scroll', '1')")
   await back()
   assert.deepEqual(await ev("[window.__to > 0, document.querySelector('main.diff').scrollTop - window.__to]"), [true, 0], 'a scroll once the diff shows is not taken back')

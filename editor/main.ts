@@ -2074,12 +2074,7 @@ function scrollsDiff(e: WheelEvent | PointerEvent | KeyboardEvent) {
 export let endedHold = false
 for (const type of ['wheel', 'pointerdown', 'keydown'] as const) addEventListener(type, (e) => {
   const scroll = scrollsDiff(e)
-  // In the code these keys move Monaco's caret.
-  toEnd = scroll && undrawn.size > 0 && e instanceof KeyboardEvent && (e.key === 'End' || (mac() && modKey(e) && e.key === 'ArrowDown')) && !(e.target as Element).closest('.monaco-editor')
-  if (toEnd) {
-    drawAround(filesShown(review!).at(-1)!.path)
-    toEnd = diffEl.scrollTop + diffEl.clientHeight < diffEl.scrollHeight - 1 // there already, no scroll ends
-  }
+  toEnd = false
   endedHold = !!restore?.anchor && (!restore.waiting || scroll)
   if (endedHold && e.type === 'keydown') putBack() // lines may have come in since the last frame
   if (e.isTrusted && e.type === 'pointerdown' && diffEl.contains(e.target as Node)) leaveReadingPlace()
@@ -2093,21 +2088,26 @@ for (const type of ['wheel', 'pointerdown', 'keydown'] as const) addEventListene
 /** The last press was on the diff. With the focus nowhere, Chrome scrolls what was pressed: it can be the list. */
 let pressedDiff = false
 addEventListener('pointerdown', (e) => void (pressedDiff = diffEl.contains(e.target as Node)), { capture: true, passive: true })
-// A waiting file can move Chrome's smooth-scroll destination away from the top.
+// A waiting file can move Chrome's smooth-scroll destination away from the top or the end. Once the event is through: a list in the diff has these keys too.
 addEventListener('keydown', (e) => {
   if (e.defaultPrevented || e.isComposing || e.shiftKey || e.altKey || diffEl.hidden || !undrawn.size || !scrollsDiff(e)
     || (e.target === document.body && !pressedDiff) || (e.target as Element).closest('.monaco-editor') || actionOf(e)) return
+  if (e.key === 'End' || mac() && modKey(e) && e.key === 'ArrowDown') {
+    drawAround(filesShown(review!).at(-1)!.path)
+    toEnd = diffEl.scrollTop + diffEl.clientHeight < diffEl.scrollHeight - 1 // there already, no scroll ends
+    return
+  }
   if (!(e.key === 'Home' && !e.ctrlKey && !e.metaKey || mac() && modKey(e) && e.key === 'ArrowUp')) return
   e.preventDefault()
   diffEl.scrollTo({ top: 0, behavior: 'instant' })
 })
-// A key or a click (a screen reader sends only the click) can go to any file, so all of them have an editor first.
-for (const type of ['keydown', 'click'] as const) addEventListener(type, (event) => {
+addEventListener('click', () => { if (holdZone === putHeld) cancelAnswerJump() }, { capture: true, passive: true })
+addEventListener('keydown', (e) => {
   if (holdZone === putHeld) cancelAnswerJump()
-  // A moved-title button draws its own destination. Materializing the whole review delays it.
-  if (event.target instanceof Element && event.target.closest('.moved-place, .moved-go')
-    && (type === 'click' || ['Enter', ' '].includes((event as KeyboardEvent).key))) return
-  drawRest(true)
+  // Tab goes on to what is next in the page, which can be in a file without an editor. Whatever else a key or a click goes to, its jump draws (drawAround).
+  if (e.key !== 'Tab' || !undrawn.size || !review) return
+  const at = (e.target as Element).closest?.('.diff > .file')?.getAttribute('aria-label'), all = filesShown(review).map((f) => f.path)
+  for (const path of at ? [at] : [all[0], all.at(-1)!]) drawAround(path)
 }, { capture: true, passive: true })
 
 /** The room to scroll below the files, as the style has it. */
@@ -2382,8 +2382,8 @@ export const hub = mountGithub({
       expanded.add(p)
     }
     render()
-    // Gone to: its box is there now, also while the file waits for its other layout.
-    if (go === true && undrawn.size) (paths.forEach(drawAround), allDrawn())
+    // Gone to, or a box opens in it: its box is there now, also while the file waits.
+    if (go && undrawn.size) (paths.forEach(drawAround), allDrawn())
   },
   hasSection,
   keepReadingScroll,

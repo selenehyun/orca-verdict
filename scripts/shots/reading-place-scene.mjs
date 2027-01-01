@@ -7,6 +7,8 @@
 //   wrapped (WRAP=on) no comments: the part of a long line that was read is on screen in a narrower window too, and a folded file is not held
 //   layout  24 files, Unified to Split and back: the files on screen change before the first frame and the others after it, the code stays where
 //           it is, and where a scroll or a key goes meanwhile is drawn in the new layout and stays there
+//   first   24 files that were never drawn, as a review opens, as the Files tab opens them and with all of them opened at once: those on screen get
+//           their editor first and the others one by one, the line that is read stays, and every way to a file without one arrives
 //   walk    the file of a walkthrough's step is read again while the code glides to it: it still arrives
 import assert from 'node:assert/strict'
 import { writeFileSync } from 'node:fs'
@@ -40,7 +42,7 @@ function changed() {
 
 /** The review the page opens with. */
 export function seed(what) {
-  if (what === 'layout') return JSON.stringify({ version: 3, title: 'Reading place', summary: '', status: 'open', repo: { base: 'main', head: 'reading' }, notes: [], ...changed() })
+  if (what === 'layout' || what === 'first') return JSON.stringify({ version: 3, title: 'Reading place', summary: '', status: 'open', repo: { base: 'main', head: 'reading' }, notes: [], ...changed() })
   if (what === 'wrapped') return JSON.stringify({ version: 3, title: 'Reading place', summary: '', status: 'open', repo: { base: 'main', head: 'reading' }, files: wrapped(), notes: [], findings: [] })
   const many = what === 'many'
   const lines = code(160)
@@ -135,6 +137,151 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, what }) {
     await again()
     await sleep(300)
     assert.equal(await top(), 0, 'the top of the page stays the top')
+  }
+
+  if (what === 'first') {
+    await cdp('Emulation.setFocusEmulationEnabled', { enabled: true })
+    const diff = "document.querySelector('.diff')", file = (i) => `src/part${String(i).padStart(2, '0')}.ts`, line = (i, n) => `export const part${i}step${n} = ${n}`
+    // In every page from its start: the editors as the first code is there (before another task runs), then each frame: how many there are and the open files on screen without one.
+    await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `
+      const files = () => [...document.querySelectorAll('.diff .file:not(.collapsed)')].map((x) => ({ x, made: !!x.querySelector('.monaco-diff-editor'), box: x.querySelector('.track').getBoundingClientRect() }))
+      const screen = () => document.querySelector('.diff').getBoundingClientRect()
+      window.__made = () => files().filter((f) => f.made).length
+      window.__open = () => files().length
+      window.__bare = () => files().filter((f) => !f.made && f.box.height && f.box.bottom > screen().top && f.box.top < screen().bottom).length
+      window.__at = (text) => { const x = [...document.querySelectorAll('.diff .editor.modified .view-line')].find((x) => x.textContent.replaceAll('\\u00a0', ' ') === text); return x && Math.round(x.getBoundingClientRect().top) }
+      window.__press = (key, shiftKey = false) => document.body.dispatchEvent(new KeyboardEvent('keydown', { key: shiftKey ? key.toUpperCase() : key, code: 'Key' + key.toUpperCase(), shiftKey, bubbles: true }))
+      window.__frame = () => new Promise((done) => requestAnimationFrame(() => { const c = new MessageChannel(); c.port1.onmessage = () => done(); c.port2.postMessage(0) }))
+      // While held, no file off screen gets its editor by itself: what a press goes to is surely without one.
+      const later = window.setTimeout
+      window.__hold = !!sessionStorage.getItem('hold')
+      window.setTimeout = (fn, ...rest) => later(function go(...args) { if (window.__hold && String(fn).includes('drawNext(')) return void later(go, 50, ...args); fn(...args) }, ...rest)
+      /** From now on, each frame: files on screen without an editor, and where a line is. */
+      window.__watch = (text) => { const me = window.__seen = { bare: 0, at: [] }; const next = () => { if (window.__seen === me) { me.bare += __bare(); if (text) me.at.push(__at(text)); requestAnimationFrame(next) } }; requestAnimationFrame(next) }
+      new MutationObserver((_, watch) => { if (document.querySelector('.diff .monaco-diff-editor')) (watch.disconnect(), window.__start = { made: __made(), open: __open(), bare: __bare() }, __watch()) }).observe(document, { subtree: true, childList: true })` })
+    const quiet = async () => {
+      for (let last, same = 0; same < 10; await sleep(50)) {
+        const now = await ev(`${diff}.scrollTop + ':' + ${diff}.scrollHeight + ':' + __made()`)
+        same = now === last ? same + 1 : 0
+        last = now
+      }
+    }
+    /** The page anew, with these findings. */
+    const open = async (findings) => {
+      await ev(`sessionStorage.setItem('anew', '1'); window.__left = true`)
+      await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `if (sessionStorage.getItem('anew')) (sessionStorage.removeItem('anew'), sessionStorage.removeItem('mem')); { const r = JSON.parse(sessionStorage.getItem('review-document')); r.findings = ${JSON.stringify(findings)}; r.title = 'Reading place ${findings.length}'; sessionStorage.setItem('review-document', JSON.stringify(r)) }` })
+      await cdp('Page.reload')
+      await wait('!window.__left && !!window.__start')
+    }
+    const finding = (i) => ({ id: `part-${i}`, file: file(i), line: 20, severity: 'major', title: `Finding ${i}`, message: 'Seeded.', thread: [] })
+
+    // Nothing was found: every file is open from the start.
+    await open([])
+    const start = await ev('__start')
+    assert.equal(start.open, 24, 'every file counts as open')
+    assert.ok(start.made < 12, `a review opens with the editors of the files on screen, not with ${start.made} of 24`)
+    assert.equal(start.bare, 0, 'and with no file on screen without one')
+    await wait('__made() === 24')
+    assert.equal(await ev('__seen.bare'), 0, 'nor while the others follow')
+
+    // The Files tab opens the files that have no finding, also above the code that is read.
+    const fold = `document.querySelector('[data-anchor="file-fold-all"]').click()`, tab = "document.getElementById('tab-files').click()"
+    for (const [name, press] of [['the Files tab', tab], ['all files opened', fold]]) {
+      await open([finding(2), finding(19)])
+      await quiet()
+      assert.equal(await ev('__made()'), 2, `${name}: two files are open before`)
+      await ev(`${diff}.scrollTop += __at(${JSON.stringify(line(2, 12))}) - ${diff}.getBoundingClientRect().top - 60`)
+      await quiet()
+      const at = await ev(`__at(${JSON.stringify(line(2, 12))})`)
+      const [made, opened, bare] = await ev(`(() => { ${press}; const now = [__made(), __open(), __bare()]; __watch(${JSON.stringify(line(2, 12))}); return now })()`)
+      assert.equal(opened, 24, `${name}: every file counts as open at once`)
+      assert.ok(made < 12, `${name}: the others get their editor later, not ${made} of 24 with the press`)
+      assert.equal(bare, 0, `${name}: the files on screen have theirs`)
+      await wait('__made() === 24')
+      await quiet()
+      const seen = await ev('__seen')
+      assert.equal(seen.bare, 0, `${name}: no file is seen without its code`)
+      assert.deepEqual([...new Set(seen.at)], [at], `${name}: the line that is read stays where it is while the others follow`)
+      await shot(name.replaceAll(' ', '-'))
+    }
+
+    // Each way to a file that has no editor yet: it arrives with the code there, without waiting for the other files, and stays as those follow.
+    const has = (i) => `!!document.querySelector('.file[aria-label="${file(i)}"] .monaco-diff-editor')`
+    const head = (i) => `Math.round(document.querySelector('.file[aria-label="${file(i)}"] .file-head').getBoundingClientRect().top)`
+    const real = async (name, code, number, modifiers = 0) => { for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: name, code, windowsVirtualKeyCode: number, modifiers }) }
+    const inFile = "document.activeElement.closest('.file')?.getAttribute('aria-label')"
+    const ways = [
+      ['J', 19, () => ev("__press('j'); true"), "Math.round(document.getElementById('card-part-19')?.getBoundingClientRect().top)"],
+      ['the next file', 3, () => ev("__press('j', true); true"), head(3)],
+      ['the file list', 15, () => ev(`document.querySelector('.frow[data-anchor="file.${file(15)}"] .fname').click(); true`), head(15)],
+      ['the end', 23, async () => { await ev(`${diff}.tabIndex = -1; ${diff}.focus({ preventScroll: true }); true`); await real('End', 'End', 35) }, `Math.round(${diff}.scrollHeight - ${diff}.clientHeight - ${diff}.scrollTop)`],
+      ['the scrollbar', 12, () => ev(`${diff}.scrollTop += document.querySelector('.file[aria-label="${file(12)}"]').getBoundingClientRect().top - 200; true`), head(12)],
+      ['a question box', 3, () => ev(`import(performance.getEntriesByType('resource').find((e) => new URL(e.name).pathname === '/.shots/main.js').name).then(({ hub }) => void hub.compose('${file(3)}', { side: 'RIGHT', line: 5 }, undefined, undefined, 'ask'))`), "Math.round(document.querySelector('.diff .gh-compose')?.getBoundingClientRect().top)"],
+      ['Unified to Split', undefined, () => ev("__press('s'); true"), head(2)]
+    ]
+    for (const [name, i, go, place] of ways) {
+      await ev("sessionStorage.setItem('hold', '1')") // from the start: the file J goes to opens with the review
+      await open([finding(2), finding(19)])
+      await quiet()
+      await ev(`__hold = true; ${i === 15 ? tab : fold}; true`)
+      if (i !== undefined) assert.equal(await ev(has(i)), false, `${name}: the file has no editor yet`)
+      await ev('__watch(); true')
+      await go()
+      await sleep(1800)
+      if (i !== undefined) assert.equal(await ev(has(i)), true, `${name}: the file it goes to has its editor`)
+      assert.ok(await ev('__made()') < 24, `${name}: the press does not wait for the other files`)
+      assert.equal(await ev('__seen.bare'), 0, `${name}: no file is seen without its code`)
+      const at = await ev(place)
+      const high = await ev(`${diff}.getBoundingClientRect().height`)
+      assert.ok(at >= 0 && at < high, `${name}: it is on screen, at ${at}`)
+      await ev('__hold = false; true')
+      await wait('__made() === 24')
+      await quiet()
+      assert.ok(Math.abs(await ev(place) - at) <= 1, `${name}: it stays at ${at} as the others follow, not at ${await ev(place)}`)
+      if (i === undefined) assert.equal(await ev("document.querySelectorAll('.diff .monaco-diff-editor.side-by-side').length"), 24, `${name}: all files come in the new layout`)
+    }
+
+    await ev("sessionStorage.removeItem('hold')")
+
+    // Tab goes on in the order of the page: from a file's head into its code, and back from the next head into the code before it.
+    await open([finding(2), finding(19)])
+    await quiet()
+    await ev(`__hold = true; ${fold}; true`)
+    const last = (i) => ev(`(() => { const all = [...document.querySelectorAll('.file[aria-label="${file(i)}"] .file-head :is(button, a, [tabindex="0"])')].filter((x) => x.checkVisibility() && !x.disabled && x.tabIndex >= 0); all.at(-1).focus({ preventScroll: true }); return true })()`)
+    assert.equal(await ev(has(11)), false)
+    await last(11)
+    await real('Tab', 'Tab', 9)
+    assert.deepEqual(await ev(`[${inFile}, !!document.activeElement.closest('.host')]`), [file(11), true], 'Tab goes from the head of a file into its code')
+    assert.equal(await ev(has(16)), false)
+    await ev(`document.querySelector('.file[aria-label="${file(17)}"] .file-head :is(button, a, [tabindex="0"])').focus({ preventScroll: true }); true`)
+    await real('Tab', 'Tab', 9, 8)
+    assert.deepEqual(await ev(`[${inFile}, !!document.activeElement.closest('.host')]`), [file(16), true], 'Shift+Tab goes back into the code of the file before')
+    // End in a list of its own in the diff, as the history of a line, is not for the page.
+    assert.equal(await ev(has(23)), false)
+    const before = await top()
+    await ev("document.activeElement.closest('.file').addEventListener('keydown', (e) => e.preventDefault(), { once: true }); document.activeElement.closest('.file').querySelector('.file-head .name').focus({ preventScroll: true }); true")
+    await real('End', 'End', 35)
+    await sleep(300)
+    assert.deepEqual([await ev(has(23)), await top()], [false, before], 'End that something in the diff takes leaves the page alone')
+    await ev('__hold = false; true')
+
+    // A comment that is not sent and a selection stay while files open around them, and while they open again.
+    await open([finding(2), finding(19)])
+    await quiet()
+    await ev("__press('c'); true")
+    await wait("document.activeElement.matches('textarea') || undefined")
+    await cdp('Input.insertText', { text: 'Not sent' })
+    await ev(`document.activeElement.blur(); ${fold}; true`)
+    await wait('__made() === 24')
+    await quiet()
+    assert.equal(await ev(`[...document.querySelectorAll('.diff textarea')].some((x) => x.value === 'Not sent')`), true, 'the text is there')
+    // Folded and opened once more: the editors are kept, and those off screen are laid out after the ones on it.
+    await ev(`${fold}; true`)
+    await quiet()
+    const waiting = await ev(`(() => { ${fold}; return [__made(), document.querySelectorAll('.diff .host.waits').length, files().filter((f) => f.x.querySelector('.host.waits') && f.box.bottom > screen().top && f.box.top < screen().bottom).length] })()`)
+    assert.ok(waiting[0] === 24 && waiting[1] > 12 && waiting[2] === 0, `opened again, the files on screen are laid out first: ${waiting}`)
+    await wait(`!document.querySelector('.diff .host.waits')`)
+    assert.equal(await ev(`[...document.querySelectorAll('.diff textarea')].some((x) => x.value === 'Not sent')`), true, 'the text is there once more')
   }
 
   if (what === 'layout') {

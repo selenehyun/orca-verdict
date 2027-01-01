@@ -352,7 +352,7 @@ const fileFoldReason = (r: Review, path: string) =>
   foldKept(r, path) ?? (!(opensItself(r, path) || expanded.has(path)) && 'automatic')
 export const fileFolded = (r: Review, path: string) => !!fileFoldReason(r, path)
 
-/** `first`: a return's first draw, given the heights the files had. Only what is on screen gets its editor. */
+/** A file without its editor only gets its height here: drawSeen and drawRest make the editor, on screen first. `first`: a return's first draw, given the heights the files had. */
 export function renderDiff(r: Review, returning = false, resizeCard?: string, first?: Record<string, number>) {
   previewReview(r)
   diffEl.classList.toggle('focus', focusMode)
@@ -373,6 +373,7 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string, fi
   if (!toolbar.isConnected) diffEl.prepend(toolbar)
   const around: (() => void)[] = [] // the heads, and what stands above the code or in its place
   const markDraws: DrawMarks[] = []
+  let held: (Node | null | undefined)[] = [] // what has the focus and the selection, asked once: it lays the page out
   const code = files.map((file, i) => {
     let s = sections.get(file.path)
     if (!s) {
@@ -430,6 +431,8 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string, fi
       s.preview = undefined
     }
     const showCode = !collapsed && (!showPreview || s.preview?.holding) && file.hunks && !note
+    // Opened again: what is off screen stays out of the layout until its turn (drawFile), as all files at once take most of a second.
+    if (showCode && s.host.hidden && s.editor && !returning) s.host.classList.add('waits')
     if (showCode) s.track.hidden = s.host.hidden = false
     else hideCode()
     const pictures = !collapsed && !away && screensShown(r, file.path)
@@ -446,14 +449,13 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string, fi
         s.sig = undefined
       }
       if (showCode) {
-        if (first && !s.editor) {
-          undrawn.add(file.path)
-          s.tall = first[r.files.indexOf(file)]
+        const inUse = [cur?.file, currentLine?.file].includes(file.path) || held.some((x) => x && s.section.contains(x))
+        if (s.editor ? !returning && !inUse && (s.host.classList.contains('waits') || (s.split || !!s.narrow) !== (room && prefersSplit(file.path))) : first || (restore && !restore.anchor) || !inUse) undrawn.add(file.path)
+        else undrawn.delete(file.path)
+        if (!s.editor && undrawn.has(file.path)) {
+          if (s.drawn !== file.hunks) (s.sides = buildSides(file), s.drawn = file.hunks) // its lines can come after the file
+          s.tall = first?.[r.files.indexOf(file)] ?? s.tall
           s.track.style.height = `${s.tall ?? s.sides.newNos.length * lineHeight()}px`
-        } else if (s.editor) {
-          const inUse = currentLine?.file === file.path || [document.activeElement, getSelection()?.anchorNode].some((x) => x && s.section.contains(x))
-          if (!returning && !inUse && (s.split || !!s.narrow) !== (room && prefersSplit(file.path))) undrawn.add(file.path)
-          else undrawn.delete(file.path)
         }
         if (!undrawn.has(file.path)) drawFile(s, file, r, fixed, news, returning, room, markDraws)
       } else undrawn.delete(file.path) // folded, or shown as a preview
@@ -469,6 +471,7 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string, fi
       try { draw() } catch (e) { reportError(e) } // as in drawFile: what is called outside React here has no slot to catch it
     })
   })
+  held = [document.activeElement, getSelection()?.anchorNode]
   for (const draw of code) draw()
   commitMarks(markDraws)
   drawTogether(() => {
@@ -545,6 +548,7 @@ const switchFileView = (path: string, view: FileView, all?: boolean) => keepRead
 
 /** Draws an open file: its editor is only redone when something it shows changed (each redo relays its zones). */
 function drawFile(s: Section, file: ReviewFile, r: Review, fixed: Set<string>, news: Set<string>, returning = false, room = splitRoom(), batch?: DrawMarks[]) {
+  s.host.classList.remove('waits')
   const split = room && isSplit(file.path)
   const narrow = room && prefersSplit(file.path) && !split
   const sig = sectionSig(file, r, fixed, news, split, narrow)
@@ -593,10 +597,10 @@ function redrawOne(path: string) {
   refreshBehaviorWidgets()
 }
 /** Draws the undrawn file that starts nearest to the top of the screen, of those `among` takes. */
-function drawNext(among: (box: DOMRect, screen: DOMRect, s: Section) => boolean): boolean {
+function drawNext(among: (box: DOMRect, screen: DOMRect) => boolean): boolean {
   if (!review || !diffEl.offsetWidth) return false // nor while Orca hides the tab: no layout fits no width, and showing it goes on (main.ts diffResize)
   const screen = diffEl.getBoundingClientRect()
-  const next = [...undrawn].map((path) => ({ path, s: sections.get(path)! })).map((x) => ({ ...x, box: x.s.track.getBoundingClientRect() })).filter(({ box, s }) => among(box, screen, s))
+  const next = [...undrawn].map((path) => ({ path, s: sections.get(path)! })).map((x) => ({ ...x, box: x.s.track.getBoundingClientRect() })).filter(({ box }) => among(box, screen))
     .sort((a, b) => Math.abs(a.box.top - screen.top) - Math.abs(b.box.top - screen.top))[0]
   if (!next) return false
   undrawn.delete(next.path)
@@ -627,18 +631,13 @@ export function drawAround(path: string) {
   }));
   refreshBehaviorWidgets()
 }
-/** The files without an editor yet. One that only waits for its other layout has its boxes. */
+/** The files without an editor yet. One that only waits for its other layout, or to be laid out again, has its boxes. */
 export const unmade = () => new Set([...undrawn].filter((path) => !sections.get(path)?.editor))
 let restTimer = 0
-/** The files not on screen, one a task from the next one on, so that the screen shows first and stays free; `now`: all without an
- *  editor, for a press that may go to any. The others wait on, for drawAround too. Under a walkthrough none is drawn: leaving it draws them all. */
-export function drawRest(now = false) {
+/** The files not on screen, one a task from the next one on, so that the screen shows first and stays free. Under a walkthrough none is drawn: leaving it goes on. */
+export function drawRest() {
   clearTimeout(restTimer)
   if (!undrawn.size) return
-  if (now && [...undrawn].some((path) => !sections.get(path)!.editor)) {
-    while (drawNext((_box, _screen, s) => !s.editor));
-    refreshBehaviorWidgets()
-  }
   // Not during a jump: a file that gets taller would move its end.
   restTimer = window.setTimeout(() => jumping() ? drawRest() : drawNext(() => true) && (refreshBehaviorWidgets(), drawRest()), jumping() ? 100 : 0)
 }
