@@ -340,16 +340,20 @@ html .monaco-editor .monaco-editor-overlaymessage .message { border-radius: var(
 html .monaco-editor .monaco-resizable-hover, html .monaco-editor .monaco-hover { border-radius: var(--ctl-radius); }
 html .monaco-editor .monaco-resizable-hover { box-shadow: var(--shadow); }
 .monaco-hover p:has(> :is(.codicon-info, .codicon-warning, .codicon-loading):first-child) {
-  display: grid; grid-template-columns: 8px minmax(0, 1fr); align-items: start; gap: 4px;
+  display: grid; grid-template-columns: 14px minmax(0, 1fr); align-items: start; gap: 6px;
 }
 .monaco-hover p:has(> .codicon-modifier-muted:first-child) { color: var(--orca-muted-foreground); }
-.monaco-hover p > :is(.codicon-info, .codicon-warning, .codicon-loading):first-child {
-  box-sizing: border-box; width: 8px; height: 8px; margin-block-start: 6px;
-  font-size: 8px; line-height: 8px; color: var(--orca-muted-foreground); /* style-ok: The icon matches the 8px spinner. */
+/* Match Monaco's hover selector so its inherited foreground and size do not win. */
+.monaco-hover .markdown-hover .hover-contents p > :is(.codicon-info, .codicon-warning, .codicon-loading):first-child {
+  box-sizing: border-box; width: 14px; height: 14px; margin: 3px 0 0;
+  font-size: 14px; line-height: 14px; color: var(--orca-muted-foreground); /* style-ok: The text size applies only to the 14px icon glyph. */
 }
 /* Monaco strips aria-hidden from Markdown; omit the glyph from the accessible text. */
-.monaco-hover p > :is(.codicon-info, .codicon-warning):first-child::before { content: var(--verdict-icon, '') / '' !important; }
-.monaco-hover p > .codicon-warning:first-child { color: var(--tone-caution); }
+.monaco-hover p > :is(.codicon-info, .codicon-warning):first-child::before {
+  display: block; width: max-content; margin-inline: auto; color: inherit;
+  content: var(--verdict-icon, '') / '' !important;
+}
+.monaco-hover .markdown-hover .hover-contents p > .codicon-warning:first-child { color: var(--tone-caution); }
 
 .monaco-hover[style*="--verdict-npm-hover-height"],
 [style*="--verdict-npm-hover-height"] :is(.monaco-hover, .monaco-scrollable-element, .monaco-hover-content) {
