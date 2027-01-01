@@ -332,6 +332,13 @@ export async function scene({ ev, cdp, click, key, sleep, OUT }) {
     await mouse('mouseReleased', [5, 5])
   })
 
+  /** The motion goes on, but so slowly that it is not over before the press comes, however late that is. */
+  const running = `(async () => {
+    for (const x of __slides) { x.currentTime = 40; x.playbackRate = 0.001; x.play() }
+    await Promise.all(__slides.map((x) => x.ready))
+    await new Promise((done) => setTimeout(done)) // between two frames, as a real press comes
+  })()`
+
   await test('a press holds what was painted last', async () => {
     await press(title(here))
     const [painted, held, touched, released] = await ev(`(async () => {
@@ -342,10 +349,8 @@ export async function scene({ ev, cdp, click, key, sleep, OUT }) {
         await frame()
         return place()
       }
-      __slides.forEach((x) => x.play())
-      while (!(__slides[0].currentTime > 20)) await frame()
-      const painted = place()
-      await new Promise((done) => setTimeout(done)) // between two frames, as a real press comes
+      await ${running}
+      const painted = place() // in the task of the press: no frame comes between them
       const held = await send('pointerdown', 1), touched = await send('pointermove', 0) // a finger has no hover
       send('pointerup', 0)
       await new Promise((done) => setTimeout(done, 10)) // the click of a finger comes this much later, on its own
@@ -361,10 +366,8 @@ export async function scene({ ev, cdp, click, key, sleep, OUT }) {
     await press(title(here))
     return ev(`(async () => {
       const el = ${title(next)}, place = () => el.getBoundingClientRect().top, wait = (ms) => new Promise((done) => setTimeout(done, ms))
-      __slides.forEach((x) => x.play())
-      while (!(__slides[0].currentTime > 20)) await new Promise(requestAnimationFrame)
-      const painted = place()
-      await wait(0)
+      await ${running}
+      const painted = place() // in the task of the first step: no frame comes between them
       for (const [type, pointerId, ms] of ${JSON.stringify(steps)}) {
         el.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, buttons: type === 'pointerdown' ? 1 : 0, pointerId, pointerType: 'touch' }))
         await wait(ms)

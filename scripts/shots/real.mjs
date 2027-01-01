@@ -1177,17 +1177,19 @@ if (process.argv[5] === 'toast-decisions') {
       }
       requestAnimationFrame(frame)
     })`)
+    // Where the code is on screen, not `scrollTop`: when Monaco measures its lines late, a file above gets a scrollbar, and the browser scrolls by as much to keep the code in place.
+    const codeAt = `document.getElementById('card-' + ${current}).getBoundingClientRect().top`
     const wheels = async (state, ...ys) => {
       for (const wheelY of ys) for (const deltaY of [-40, 40]) {
         await still()
         // Layout can still change between the CDP calls: the start is read as this wheel arrives, before its handlers run.
         await ev(`window.__wheelFrom = undefined; window.addEventListener('wheel', () => {
-          window.__wheelFrom = document.querySelector('main.diff').scrollTop
+          window.__wheelFrom = ${codeAt}
         }, { capture: true, once: true }); true`)
         await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y: wheelY, deltaX: 0, deltaY })
         // Native scrolling can start after the forwarded scroll. Require a quiet interval after the last change.
         await still(120)
-        assert.equal(await ev("document.querySelector('main.diff').scrollTop - window.__wheelFrom"), deltaY, `the wheel over the ${state} stack scrolls the code`)
+        assert.equal(await ev(`Math.round(window.__wheelFrom - ${codeAt})`), deltaY, `the wheel over the ${state} stack scrolls the code`)
       }
     }
     await wheels('folded', y)
