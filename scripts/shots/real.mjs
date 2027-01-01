@@ -1529,12 +1529,12 @@ if (process.argv[5] === 'reading-place') {
   await (await import('./reading-place-scene.mjs')).scene({ ev, cdp, click, key, sleep, OUT, logs, what: process.argv[6] })
   process.exit(0)
 }
-if (process.argv[5] === 'ime-bounds') {
-  await (await import('./ime-bounds-scene.mjs')).scene({ ev, cdp, logs })
-  process.exit(0)
-}
 if (process.argv[5] === 'comment-return') {
   await (await import('./comment-return-scene.mjs')).scene({ ev, cdp, click, key, sleep, logs, mode, side: process.argv[6] })
+  process.exit(0)
+}
+if (process.argv[5] === 'ime-bounds') {
+  await (await import('./ime-bounds-scene.mjs')).scene({ ev, cdp, logs })
   process.exit(0)
 }
 if (process.argv[5] === 'failed-read') {

@@ -74,45 +74,15 @@
          const originalViewZones = derived(this, (reader) => {
 --- a/esm/vs/editor/browser/controller/editContext/native/nativeEditContext.js
 +++ b/esm/vs/editor/browser/controller/editContext/native/nativeEditContext.js
-@@ -74,6 +74,9 @@
-             logService.trace('NativeEditContext#handleFocusChange : ', newFocusValue);
-             this._screenReaderSupport.handleFocusChange(newFocusValue);
-             this._context.viewModel.setHasFocus(newFocusValue);
-+            if (newFocusValue) {
-+                this._refreshBoundsOnFocus();
-+            }
-         }));
-         const window = getWindow(this.domNode.domNode);
-         this._editContext = EditContext.create(window);
-@@ -206,7 +209,9 @@
+@@ -206,7 +206,10 @@
          this._updateSelectionAndControlBoundsData(ctx);
      }
      onDidRender() {
 -        this._updateSelectionAndControlBoundsAfterRender();
-+        if (this.isFocused() && !this._refreshingBoundsOnFocus) {
++        // Only the focused editor takes input. A focus change draws in the next frame, which gives its bounds.
++        if (this.isFocused()) {
 +            this._updateSelectionAndControlBoundsAfterRender();
 +        }
      }
      render(ctx) {
          this._screenReaderSupport.render(ctx);
-@@ -425,6 +430,20 @@
-             this._linesVisibleRanges = null;
-         }
-     }
-+    _refreshBoundsOnFocus() {
-+        // The range lookup can render synchronously. Publish bounds just once on focus.
-+        this._refreshingBoundsOnFocus = true;
-+        try {
-+            const viewSelection = this._context.viewModel.coordinatesConverter.convertModelRangeToViewRange(this._primarySelection);
-+            this._linesVisibleRanges = this._primarySelection.isEmpty()
-+                ? this._visibleRangeProvider.visibleRangeForPosition(viewSelection.getStartPosition())
-+                : null;
-+            this._updateSelectionAndControlBoundsAfterRender();
-+        }
-+        finally {
-+            this._refreshingBoundsOnFocus = false;
-+        }
-+    }
-     _updateSelectionAndControlBoundsAfterRender() {
-         const options = this._context.configuration.options;
-         const contentLeft = options.get(165 /* EditorOption.layoutInfo */).contentLeft;
