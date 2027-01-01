@@ -148,6 +148,7 @@
 9 GH=checkout LOCAL=intent-late PERSIST=1 node scripts/shots/real.mjs off sample unified reading-place github
 12 PERSIST=1 node scripts/shots/real.mjs off sample unified reading-place many
 30 PERSIST=1 W=1200 node scripts/shots/real.mjs off sample unified reading-place layout
+45 PERSIST=1 W=1200 node scripts/shots/real.mjs off sample unified reading-place first
 9 PERSIST=1 node scripts/shots/real.mjs off sample unified reading-place walk
 25 PERSIST=1 node scripts/shots/real.mjs off sample unified reading-place removed
 15 PERSIST=1 WRAP=on node scripts/shots/real.mjs off sample unified reading-place wrapped

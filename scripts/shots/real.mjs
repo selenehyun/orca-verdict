@@ -11969,8 +11969,13 @@ if (process.argv[5] === 'gh') {
     // Coming back to the tab (PERSIST=1): the files off screen get their boxes after the first draw, and count as drawn until then.
     if (process.argv[7] === 'return') {
       await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `window.__seen = []
+        const line = () => document.querySelector('#gh-away .fold-toggle')?.textContent ?? ''
+        new MutationObserver(() => {
+          const d = document.querySelector('.diff')
+          if (d && d.style.opacity !== '0' && line()) window.__awayBeforeAll ??= __verdict.editors < d.querySelectorAll('.file:not(.collapsed)').length
+        }).observe(document, { childList: true, subtree: true })
         const look = () => { const d = document.querySelector('.diff'), f = d?.querySelector('.file')
-          if (f && d.style.opacity !== '0') window.__seen.push([document.querySelector('#gh-away .fold-toggle')?.textContent ?? '', Math.round(f.getBoundingClientRect().top)].join())
+          if (f && d.style.opacity !== '0') window.__seen.push([line(), Math.round(f.getBoundingClientRect().top)].join())
           requestAnimationFrame(look) }
         requestAnimationFrame(look)` })
       const back = async (box = reply, text = 'Half a thought') => {
@@ -12004,6 +12009,7 @@ if (process.argv[5] === 'gh') {
       await ev(ask)
       left = await leave()
       for (const time of [1, 2, 3]) same(`a closed box, return ${time}`, await back(), [`,${left}`, `보내지 않은 글 1개,${left}`])
+      assert.equal(await ev('__awayBeforeAll'), true, 'a closed box is listed when its file is drawn, before the last file')
       // Its answer, and a follow-up left in its open box: no line for that one either.
       await toThread()
       await ev(ask)
@@ -24726,8 +24732,8 @@ if (process.argv[5] === 'tabswitch-cache') {
   ws.close(); chrome.kill(); process.exit(0)
 }
 // A return draws the files on screen first (PERSIST=1 node real.mjs quiet sample unified tabswitch-first): when the diff
-// shows, only they have an editor, computed and in place. The others follow without moving anything, or at once on a key,
-// and a scroll in the meantime is not taken back.
+// shows, only they have an editor, computed and in place. The others follow without moving anything, a key does not wait for
+// them, and a scroll in the meantime is not taken back.
 if (process.argv[5] === 'tabswitch-first') {
   const assert = (await import('node:assert/strict')).default
   const wait = async (expr) => {
@@ -24768,7 +24774,7 @@ if (process.argv[5] === 'tabswitch-first') {
   assert.equal(shown.at(-1).editors, was.open, 'then each other open file got one, once')
   for (const { lines } of shown) assert.deepEqual(lines, was.lines, 'the lines on screen are there from the first shown frame on, and stay')
   await ev("sessionStorage.setItem('press', '1')")
-  assert.equal((await back()).pressed.editors, was.open, 'a key finds every file drawn')
+  assert.equal((await back()).pressed.editors, was.seen, 'a key does not wait for the files off screen')
   await ev("sessionStorage.removeItem('press'); sessionStorage.setItem('scroll', '1')")
   await back()
   assert.deepEqual(await ev("[window.__to > 0, document.querySelector('main.diff').scrollTop - window.__to]"), [true, 0], 'a scroll once the diff shows is not taken back')
