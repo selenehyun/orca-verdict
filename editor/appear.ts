@@ -68,9 +68,9 @@ export function endsEarly(end: () => void, goesOn: (e: Event) => boolean = () =>
   ends.add(x)
   return () => void ends.delete(x)
 }
-/** A motion in which nothing can be out of place: only reduced motion ends it. */
-function alone(a: Animation) {
-  const over = endsEarly(() => a.finish(), (e) => e.type !== 'change')
+/** A motion that ends as said, at its end. Without `goesOn` nothing can be out of place in it: only reduced motion ends it. */
+function alone(a: Animation, goesOn = (e: Event) => e.type !== 'change') {
+  const over = endsEarly(() => a.finish(), goesOn, () => [a])
   a.finished.then(over, over)
   return a
 }
@@ -280,23 +280,86 @@ export function fills(bar: () => HTMLElement | null) {
   }
 }
 
-/** The line under the chosen tab, its `::after`, slides over from the one chosen before. */
-export function slideLine(tab: () => HTMLElement | null) {
-  const place = (el = tab()) => {
-    if (!el) return
-    const { x, y, width } = el.getBoundingClientRect(), { a, e, f } = new DOMMatrix(getComputedStyle(el, '::after').transform)
-    return { x: x + e, y: y + f, width: width * a }
+const isPress = (e: Event) => ['pointerdown', 'click', 'keydown'].includes(e.type)
+/** The mark of the chosen one slides over from the one chosen before: its pseudo-element, or its own background, as large as it is. For that a box stands in
+ *  for the time it moves: `.mark` in the chosen one, which is `.marking` then and has no mark of its own (style there). `fits`: the mark is stretched
+ *  along. `list`: what it scrolls in. Both places have to be whole in there, or its edge would cut the mark. */
+export function slideMark(chosen: () => HTMLElement | null, pseudoElement?: '::after', fits = true, list?: HTMLElement | null) {
+  const boxOf = (el: HTMLElement) => el.querySelector<HTMLElement>(':scope > .mark')
+  const place = (el: HTMLElement) => {
+    const { x, y, width, height } = el.getBoundingClientRect(), box = pseudoElement ? el : boxOf(el)
+    if (!box) return { x, y, width, height }
+    const { a, d, e, f } = new DOMMatrix(getComputedStyle(box, pseudoElement).transform)
+    return { x: x + e, y: y + f, width: width * a, height: height * d }
   }
-  const was = place()
+  /** The whole of it is in sight. */
+  const whole = ({ x, y, width, height }: NonNullable<typeof was>) => {
+    if (!list) return true
+    const view = list.getBoundingClientRect(), left = view.x + list.clientLeft - 0.5, top = view.y + list.clientTop - 0.5
+    return x >= left && y >= top && x + width <= left + list.clientWidth + 1 && y + height <= top + list.clientHeight + 1
+  }
+  const old = chosen(), was = old && place(old), starts = !!was?.width && whole(was)
+  const clean = (el: HTMLElement) => (boxOf(el)?.remove(), el.classList.remove('marking'))
   return () => {
-    const line = was?.width && !still() ? tab()?.animate([{ transform: 'none' }, {}], { ...SLIDE, pseudoElement: '::after' }) : undefined
-    return line && {
-      line: alone(line),
+    const el = starts && !still() ? chosen() : null, going = el === old && el && boxOf(el)?.getAnimations()[0]
+    if (going) return { motion: going, from() {} } // the same one is drawn again
+    if (old && !pseudoElement) clean(old)
+    if (!el) return
+    const box = pseudoElement ? el : Object.assign(document.createElement('i'), { className: 'mark', ariaHidden: 'true' })
+    if (box !== el) (el.append(box), el.classList.add('marking'))
+    const motion = box.animate([{ transform: 'none' }, {}], { ...SLIDE, pseudoElement })
+    const over = () => void (box !== el && box.isConnected && clean(el))
+    motion.finished.then(over, over)
+    // Another choice of the same group: on from there. The code, which a key scrolls too, does not carry the mark.
+    const group = el.closest('[role="radiogroup"], [role="tablist"]')
+    let top = NaN, left = NaN
+    return {
+      motion: alone(motion, (e) => isPress(e) ? !!group?.contains(e.target as Node) : e.type === 'scroll' && (!(e.target as Node).contains(el) || (e.target === list && Math.abs(list!.scrollTop - top) < 1 && Math.abs(list!.scrollLeft - left) < 1))),
       from() {
-        const now = place()
-        if (now?.width) (line.effect as KeyframeEffect).setKeyframes([{ transform: `translate(${was!.x - now.x}px, ${was!.y - now.y}px) scaleX(${was!.width / now.width})` }, {}])
+        const now = el.getBoundingClientRect()
+        if (list) ({ scrollTop: top, scrollLeft: left } = list)
+        if (!now.width || !whole(now)) motion.cancel()
+        else (motion.effect as KeyframeEffect).setKeyframes([{ transform: `translate(${was!.x - now.x}px, ${was!.y - now.y}px)${fits ? ` scale(${was!.width / now.width}, ${was!.height / now.height})` : ''}` }, {}])
       }
     }
+  }
+}
+
+/** The same card at another place goes there. A click or a key in it goes on from where it is, where the press held it. */
+export function goes(card: () => Element | null) {
+  const was = card()?.getBoundingClientRect()
+  return () => {
+    const el = card()
+    if (!el || !was || still()) return
+    for (const a of el.getAnimations()) if (a.id === 'goes') a.cancel()
+    const motion = alone(el.animate([{ transform: 'none' }, {}], { ...SLIDE, duration: 240, id: 'goes' }), (e) => e.type !== 'pointerdown' && isPress(e) && el.contains(e.target as Node))
+    return () => {
+      const { x, y } = el.getBoundingClientRect()
+      ;(motion.effect as KeyframeEffect).setKeyframes([{ transform: `translate(${was.x - x}px, ${was.y - y}px)` }, {}])
+    }
+  }
+}
+
+/** What a toast looks like. To copy every property there is takes 15 ms. */
+const LOOK = 'display flex place-items align-self flex-wrap place-content gap box-sizing width height min-width min-height margin padding border-width border-style border-color border-radius background-color box-shadow color font letter-spacing text-align text-overflow white-space word-break overflow-wrap overflow opacity visibility outline outline-offset'.split(' ')
+/** What is about to be taken away leaves the window at its right, as a picture in `into`. Call it before the draw, and what it returns after. It has no
+ *  class, as those that are there are counted by theirs. A press leaves it alone; what moves the page or cancels it takes it away. */
+export function leavesRight(el: HTMLElement, into: HTMLElement) {
+  if (still()) return () => {}
+  const { x, y, width, height } = el.getBoundingClientRect(), whole = hiddenCopy(el)
+  const copies = [whole, ...whole.querySelectorAll<HTMLElement>('*')]
+  for (const [i, from] of [el, ...el.querySelectorAll('*')].entries()) {
+    const copy = copies[i]!, style = getComputedStyle(from)
+    copy.removeAttribute('class')
+    for (const name of LOOK) copy.style.setProperty(name, style.getPropertyValue(name))
+  }
+  Object.assign(whole.style, { position: 'fixed', inset: 'auto', left: `${x}px`, top: `${y}px`, width: `${width}px`, height: `${height}px`, zIndex: '8', pointerEvents: 'none' })
+  return () => {
+    into.append(whole)
+    const move = whole.animate([{}, { transform: `translateX(${innerWidth - x}px)` }], { duration: 200, easing: 'ease-in', fill: 'forwards' })
+    // Over, cancelled or ended early: a cancel calls it once more.
+    const gone = () => (over(), move.cancel(), whole.remove()), over = endsEarly(gone, isPress)
+    move.finished.then(gone, gone)
   }
 }
 

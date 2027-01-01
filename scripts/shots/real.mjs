@@ -910,6 +910,7 @@ if (process.argv[5] === 'feature-guide' || process.argv[6] === 'line-end-guide')
   await cdp('Page.addScriptToEvaluateOnNewDocument', { source: (await import('./feature-guide-scene.mjs')).seed })
   if (process.argv[6] === 'gap') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: (await import('./gaps-scene.mjs')).seed(false, false) })
 }
+if (process.argv[5] === 'marks-motion') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: (await import('./guide-menu-scene.mjs')).seed })
 if (process.argv[5] === 'guide-menu') {
   const { seed, farGap } = await import('./guide-menu-scene.mjs')
   await cdp('Page.addScriptToEvaluateOnNewDocument', { source: seed })
@@ -11682,6 +11683,10 @@ if (process.argv[5] === 'finding-ask') {
 // verdict-sandbox PR replayed by gh-stub.js, driven with trusted input; each scene saves .shots/gh-<scene>-*.png.
 if (process.argv[5] === 'review-dialogs') {
   await (await import('./review-dialogs-scene.mjs')).scene({ ev, cdp, key, sleep, OUT, logs, mode: process.argv[6] })
+  ws.close(); chrome.kill(); process.exit(0)
+}
+if (process.argv[5] === 'marks-motion') {
+  await (await import('./marks-motion-scene.mjs')).scene({ ev, cdp, sleep, OUT, logs })
   ws.close(); chrome.kill(); process.exit(0)
 }
 if (process.argv[5] === 'list-motion') {

@@ -7,7 +7,7 @@ import { type Level, levelLabel, LEVELS } from '../../src/cursor/screen'
 import { type Action, ACTIONS, ariaKey, clause, keyOf, lostKeys, t, unreadKeys } from '../../src/i18n'
 import { FEATURE_GUIDES } from '../../src/guide'
 import type { GuideChoice } from '../guide'
-import { appear } from '../appear'
+import { appear, slideMark } from '../appear'
 import { h } from '../diff'
 import { Icon } from '../icons'
 import { drawSlot } from '../review-root'
@@ -39,9 +39,19 @@ export function viewSettings({ host, level, setLevel, color, setColor, reopenGui
     menu.style.left = `${Math.max(8, Math.min(right, innerWidth - 8) - menu.offsetWidth)}px`
     menu.style.top = `${Math.max(8, Math.min(bottom + 6, innerHeight - 8 - menu.offsetHeight))}px`
   }
+  let marked: unknown[] = []
+  let sliding: (Animation | undefined)[] = []
   const draw = () => {
+    const now = [host.view().layout, level()]
+    // The mark goes to what was chosen, and on from there when it is drawn again on the way.
+    const slides = ['.segmented', '.ac-levels'].map((group, i) => shown && (now[i] !== marked[i] || sliding[i]?.playState === 'running')
+      ? slideMark(() => el.querySelector<HTMLElement>(`.ac-menu ${group} [aria-checked="true"]`), undefined, !i) : undefined)
+    marked = now
     drawSlot(el, <Controls />)
+    const started = slides.map((slide) => slide?.())
+    sliding = started.map((x) => x?.motion)
     place()
+    for (const x of started) x?.from()
   }
   const open = (on: boolean) => {
     shown = on

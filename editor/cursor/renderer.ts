@@ -587,7 +587,12 @@ html:not(.dark) .ac-det .ac-basis { color: rgb(var(--agent-deep)); }
 .ac-menu [hidden], .ac-menu[hidden] { display: none; }
 .ac-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; box-sizing: border-box; width: 100%; min-height: 32px; padding: 4px 8px; border-radius: 6px; text-align: left; }
 .ac-row > span { flex: 1 1 auto; min-width: 0; }
-.ac-row > .segmented { margin-left: auto; }
+.ac-row > .segmented { margin-left: auto; isolation: isolate; }
+/* While the mark slides it is a box of its own, under the words of both (slideMark). No pseudo-element: the header takes the menu out and in again, and
+   that ends what moves in one. */
+.ac-menu .seg { transition: color .15s; }
+.ac-menu .seg.marking { position: relative; background: none; }
+.ac-menu .seg > .mark { position: absolute; inset: 0; z-index: -1; transform-origin: 0 0; border-radius: inherit; background: var(--orca-accent); }
 .ac-row span kbd { margin-left: 6px; }
 .ac-row small { display: block; }
 button.ac-row { flex-wrap: nowrap; }
@@ -612,8 +617,10 @@ button.ac-row { flex-wrap: nowrap; }
 .ac-levels { display: grid; grid-template-columns: max-content max-content minmax(0, 1fr); column-gap: 8px; }
 .ac-levels button { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: baseline; padding: 6px 8px; border-radius: 6px; text-align: left; }
 .ac-levels span { white-space: nowrap; }
-.ac-levels button::before { content: '●'; color: rgb(var(--agent-line)); font-size: 9px; }
+.ac-levels :is(button, .mark)::before { content: '●'; color: rgb(var(--agent-line)); font-size: 9px; font-style: normal; }
 .ac-levels button[aria-checked="false"]::before { visibility: hidden; }
+.ac-levels .marking::before { display: none; }
+.ac-levels .mark { grid-area: 1 / 1; }
 .ac-swatches { display: flex; flex-wrap: wrap; gap: 8px; }
 .ac-swatches button { position: relative; flex: none; width: 16px; height: 16px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(0,0,0,.25); }
 .ac-swatches button::before { content: ''; position: absolute; inset: -4px; }
