@@ -1270,9 +1270,16 @@ export function carryReview(now: Review, fresh: Review, maps: Maps = {}, held?: 
   // now exactly that head's, so `headSha` again where `readAt` stood (format.ts Repo).
   const pin = fresh.github
   const repo = old.repo && pin && (({ mergeBase: _was, readAt: _own, ...r }) => ({ ...r, headSha: pin.headSha, ...(pin.mergeBase ? { mergeBase: pin.mergeBase } : {}) }))(old.repo)
+  const changed = changedFiles(old.files, fresh.files)
+  // A file the push left alone keeps its very hunks: the editor draws a file again when it gets others.
+  const same = new Map(old.files.flatMap((f) => (changed.includes(f.path) ? [] : [[f.path, f.hunks] as const])))
+  const files = fresh.files.map((f) => {
+    const was = same.get(f.path)
+    return was && f.hunks && f.hunks.every((h, i) => h.header === was[i]?.header) ? { ...f, hunks: was } : f
+  })
   return {
-    review: { ...old, ...(old.github ? { title: fresh.title, summary: fresh.summary } : {}), ...(repo ? { repo } : {}), ...(old.checks && diffAt(old).head !== diffAt(fresh).head ? { checks: checksAfter(old.checks, headOf(fresh)) } : {}), files: fresh.files, github: fresh.github, findings: findings.map((f, i) => f ?? { ...details[i]!, unconfirmed: true }), notes: notes.map((n, i) => n ?? { ...old.notes[i]!, unconfirmed: true }) },
-    changed: changedFiles(old.files, fresh.files),
+    review: { ...old, ...(old.github ? { title: fresh.title, summary: fresh.summary } : {}), ...(repo ? { repo } : {}), ...(old.checks && diffAt(old).head !== diffAt(fresh).head ? { checks: checksAfter(old.checks, headOf(fresh)) } : {}), files, github: fresh.github, findings: findings.map((f, i) => f ?? { ...details[i]!, unconfirmed: true }), notes: notes.map((n, i) => n ?? { ...old.notes[i]!, unconfirmed: true }) },
+    changed,
     lost: findings.includes(undefined) || notes.includes(undefined),
     asks
   }
