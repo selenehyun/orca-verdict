@@ -1161,11 +1161,14 @@ if (process.argv[5] === 'toast-decisions') {
       resolve(sliding ? ${cards}[1].getBoundingClientRect().top : null)
     }))`)
     const resume = () => ev(`${animations}.forEach(animation => animation.play()); true`)
+    // A line of code on screen, not `scrollTop`: when something above grows, the browser scrolls by as much to keep the code in place.
+    const codeAt = `[...document.querySelectorAll('main.diff .editor.modified .view-line')]
+      .find((el) => el.textContent.replaceAll(String.fromCharCode(160), ' ').includes('async post<T>(path: string'))?.getBoundingClientRect().top`
     const still = (quietFor = 0) => ev(`new Promise(done => {
       const pane = document.querySelector('main.diff')
       let last, same = 0, changedAt = 0
       const frame = (now) => {
-        const position = [pane.scrollTop, pane.scrollHeight, pane.clientHeight].join(':')
+        const position = [pane.scrollTop, pane.scrollHeight, pane.clientHeight, ${codeAt}].join(':')
         if (position === last) same++
         else {
           last = position
@@ -1177,8 +1180,6 @@ if (process.argv[5] === 'toast-decisions') {
       }
       requestAnimationFrame(frame)
     })`)
-    // Where the code is on screen, not `scrollTop`: when Monaco measures its lines late, a file above gets a scrollbar, and the browser scrolls by as much to keep the code in place.
-    const codeAt = `document.getElementById('card-' + ${current}).getBoundingClientRect().top`
     const wheels = async (state, ...ys) => {
       for (const wheelY of ys) for (const deltaY of [-40, 40]) {
         await still()
