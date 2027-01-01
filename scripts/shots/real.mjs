@@ -1641,6 +1641,10 @@ if (process.argv[5] === 'formatting') {
   if (process.argv[6] && process.argv[6] !== 'again') await (await import('./hide-formatting-scene.mjs')).scene({ ev, cdp, click, drag, key, sleep, OUT, logs, kind: process.argv[6], name: [process.env.THEME ?? 'dark', mode, process.env.W ?? 1400].join('-') })
   await (await import('./formatting-scene.mjs')).scene({ ev, cdp, click, drag, sleep, OUT, logs, name: [process.env.THEME ?? 'dark', mode, process.env.W ?? 1400].join('-') })
 }
+if (process.argv[5] === 'selection-place') {
+  await (await import('./selection-place-scene.mjs')).scene({ ev, cdp, mouse, click, drag, key, sleep, OUT, logs, cards: process.argv[6] === 'card', name: [process.env.THEME ?? 'dark', mode, process.env.W ?? 1400].join('-') })
+  process.exit(0)
+}
 if (process.argv[5] === 'far-targets') {
   await (await import('./far-targets-scene.mjs')).scene({ ev, cdp, key, sleep, OUT })
   process.exit(0)
@@ -16693,7 +16697,7 @@ if (process.argv[5] === 'gh') {
       await pick('export type Item', 'type', 'original')
       await until(answered)
       await shot('select-one-cut-off')
-      check('ask buttons when the newest line is cut off', await asks(), ['card'])
+      check('ask buttons when the newest line is cut off', await asks(), ['selection'])
       await key('Escape', 'Escape')
       const file = '.file[aria-label="src/checkout.ts"]'
       if (await ev(`!!document.querySelector('${file} .name[aria-expanded="false"]')`)) await press(`${file} .name`)
@@ -16879,7 +16883,7 @@ if (process.argv[5] === 'gh') {
     assert.deepEqual(await asks(), ['card'], 'lines outside the diff')
     await key('Escape', 'Escape')
     if (gh) {
-      // Side by side, the end of a long line is cut off: on the right past the page, on the left behind the other side.
+      // Side by side, the end of a long line is cut off: on the right past the page, on the left behind the other side. The buttons stay beside the selection.
       await key('s', 'KeyS')
       await until("!!document.querySelector('.monaco-diff-editor.side-by-side')")
       for (const side of ['original', 'modified']) {
@@ -16892,7 +16896,7 @@ if (process.argv[5] === 'gh') {
         await until(answered)
         await sleep(700)
         await shot('select-buttons-long-' + side)
-        assert.deepEqual(await asks(), ['card'], 'a long line on the ' + side + ' side')
+        assert.deepEqual(await asks(), ['selection'], 'a long line on the ' + side + ' side')
         await key('Escape', 'Escape')
         await sleep(400)
       }
