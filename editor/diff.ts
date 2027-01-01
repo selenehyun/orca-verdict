@@ -1062,7 +1062,8 @@ function disposeSnip(id: string, sn: Snip) {
 }
 /** After a render: editors of threads it no longer shows (panel folded, thread resolved or gone) go. */
 export function sweepSnips() {
-  for (const [id, sn] of snips) if (!snipsShown.has(id)) disposeSnip(id, sn)
+  // The wide thread stays on screen while the new head's conversation loads.
+  for (const [id, sn] of snips) if (!snipsShown.has(id) && !sn.el.closest('.wide:not([hidden])')) disposeSnip(id, sn)
 }
 
 /** The code the person went to by keyboard (Tab or arrows, no click since), until they leave it or move to another finding.
