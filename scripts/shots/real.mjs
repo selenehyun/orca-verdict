@@ -921,6 +921,7 @@ if (process.argv[5] === 'guide-menu') {
 if (process.argv[5] === 'closed-list') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `sessionStorage.setItem('review-document', ${JSON.stringify((await import('./closed-list-scene.mjs')).seed())})` })
 if (process.argv[5] === 'gaps') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: (await import('./gaps-scene.mjs')).seed(!!process.env.GH, process.argv[6] === 'late') })
 if (process.argv[5] === 'reading-place' && process.argv[6] !== 'comments') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `sessionStorage.setItem('review-document', ${JSON.stringify((await import('./reading-place-scene.mjs')).seed(process.argv[6]))})` })
+if (process.argv[5] === 'refresh-redraw') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `sessionStorage.setItem('review-document', ${JSON.stringify((await import('./refresh-redraw-scene.mjs')).seed())})` })
 if (process.argv[5] === 'comment-return') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `sessionStorage.setItem('review-document', ${JSON.stringify((await import('./comment-return-scene.mjs')).seed(mode, process.argv[6]))})` })
 // The start-together scene: what the page asks for while Orca holds the answer to its first read of the settings.
 if (process.argv[5] === 'start-together') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `window.__asked = []
@@ -968,7 +969,15 @@ if (process.argv[5] === 'toast-decisions' && process.argv[6] === 'long') {
   for (const finding of seed.findings) finding.title += ' — 이 제목은 좁은 화면에서도 한 줄에 보이고 마우스를 올리면 끝까지 읽을 수 있어요'
   await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `sessionStorage.setItem('review-document', ${JSON.stringify(JSON.stringify(seed))})` })
 }
+if (process.argv[5] === 'wide-cursor' && process.argv[6] === 'gallery') {
+  const { pictures } = await import('./screens-scene.mjs')
+  await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `(${pictures})(${JSON.stringify('b'.repeat(40))})` })
+}
 await cdp('Page.navigate', { url: `${site}/index.html?symbolPackageBeta=${process.argv[6] === 'package-beta' ? '1' : ''}&pickerPr=${process.argv[5] === 'agent-picker-pr' ? process.env.PICKER_PR ?? 'ok' : ''}&part=${process.argv[5] === 'parts' ? process.argv[6] ?? '' : ''}&file=${file}&level=${level}&mode=${mode}&color=${process.env.COLOR ?? 'purple'}&theme=${process.env.THEME ?? 'dark'}&wrap=${process.env.WRAP ?? 'off'}&explainLineHeight=${process.env.EXPLAIN_LINE_HEIGHT ?? ''}&gh=${process.env.GH ?? ''}&rec=${process.env.REC ?? 'sandbox-pr1.rec.json'}&moved=${process.env.MOVED ?? ''}&agent=${process.env.AGENT ?? ''}&locale=${process.argv[5] === 'pr-read-state' ? 'en' : process.env.LOC ?? 'ko'}&director=${process.env.DIRECTOR ?? ""}&avatars=${process.env.AVATARS ?? ''}&many=${process.env.MANY ?? ''}&local=${process.env.LOCAL ?? ''}&real=${process.env.REAL_DIRECTOR ? 1 : ''}&stale=${process.env.STALE ?? ''}&home=${process.env.HOME_WS ?? (['popup', 'finish-dialog'].includes(process.argv[5]) ? '1' : '')}&live=${process.env.LIVE ?? ''}&persist=${process.env.PERSIST ?? (process.argv[5] === 'finding-height' ? 'marks' : process.argv[5] === 'order' ? '1' : '')}&nohunks=${process.env.NOHUNKS ?? ''}&answerBox=${process.env.ANSWER_BOX ?? ""}&answerSelf=${process.env.ANSWER_SELF ?? ""}&selectionSlow=${process.env.SELECTION_SLOW ?? ''}&selection=${limitFixture ? 'limit' : sandbox ? process.env.SELECTION_LIVE ? 'live' : '1' : ''}${limitFixture?.mode === 'behavior' ? '&behavior=on' : process.argv[5] === 'order' ? `&order=${process.argv[6] ?? 'mixed'}` : process.argv[5] === 'changed-behavior' ? `&behavior=${process.argv[6] ?? 'on'}&behaviorDefault=${JSON.parse(readFileSync(join(root, 'orca-plugin.json'), 'utf8')).contributes.settings.find((s) => s.key === 'changedBehavior').default}` : ''}` })
+if (process.argv[5] === 'wide-cursor') {
+  await (await import('./wide-cursor-scene.mjs')).scene({ ev, key, sleep, logs, gallery: process.argv[6] === 'gallery' })
+  process.exit(0)
+}
 if (process.argv[5] === 'first-card-place') {
   const assert = (await import('node:assert/strict')).default
   await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `
@@ -1529,6 +1538,10 @@ if (process.argv[5] === 'large-open') {
 if (process.argv[5] === 'reading-place') {
   await (await import('./reading-place-scene.mjs')).scene({ ev, cdp, click, key, sleep, OUT, logs, what: process.argv[6] })
   process.exit(0)
+}
+if (process.argv[5] === 'refresh-redraw') {
+  await (await import('./refresh-redraw-scene.mjs')).scene({ ev, sleep, logs })
+  ws.close(); chrome.kill(); process.exit(0)
 }
 if (process.argv[5] === 'comment-return') {
   await (await import('./comment-return-scene.mjs')).scene({ ev, cdp, click, key, sleep, logs, mode, side: process.argv[6] })

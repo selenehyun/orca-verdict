@@ -430,6 +430,8 @@
 6 GH=remote LOCAL=conversation THEME=light W=320 OPEN_ONLY=1 node scripts/shots/real.mjs off thread-scroll unified gh conversation
 15 GH=remote LOCAL=conversation THEME=dark W=1400 node scripts/shots/real.mjs off thread-scroll unified gh wide-code
 15 GH=remote LOCAL=conversation THEME=light W=760 node scripts/shots/real.mjs off thread-scroll unified gh wide-code
+8 GH=remote LOCAL=conversation node scripts/shots/real.mjs off thread-scroll unified wide-cursor
+8 GH=remote LOCAL=screens node scripts/shots/real.mjs off thread-scroll unified wide-cursor gallery
 12 GH=remote AGENT=working LOCAL=conversation node scripts/shots/real.mjs off thread-scroll unified gh conversation
 12 PERSIST=1 GH=remote LOCAL=pictures THEME=dark node scripts/shots/real.mjs off thread-scroll unified gh pictures
 12 PERSIST=1 GH=remote LOCAL=pictures THEME=light SELECTION_REDUCED=1 node scripts/shots/real.mjs off thread-scroll split gh pictures
@@ -573,6 +575,8 @@
 4 LOC=en THEME=dark node scripts/shots/real.mjs off formatting split formatting again
 8 LOC=en THEME=light W=320 node scripts/shots/real.mjs off formatting unified formatting wrapped
 8 PERSIST=1 FORMS='{"foldForms":"code"}' LOC=en THEME=light W=320 node scripts/shots/real.mjs off formatting unified formatting wrapped
+6 GH=remote PERSIST=1 node scripts/shots/real.mjs off sandbox-pr1-finding split refresh-redraw
+6 GH=remote PERSIST=1 node scripts/shots/real.mjs off sandbox-pr1-finding unified refresh-redraw
 5 LOC=en PERSIST=1 node scripts/shots/real.mjs off sample unified comment-return right
 5 LOC=en PERSIST=1 node scripts/shots/real.mjs off sample split comment-return right
 5 LOC=en PERSIST=1 node scripts/shots/real.mjs off sample unified comment-return left
