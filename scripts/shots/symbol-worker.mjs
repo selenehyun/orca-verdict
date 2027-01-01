@@ -1,4 +1,5 @@
 // Use the review worker's panel handlers with committed, invented files.
+import { offSettings } from '../test-settings.mjs'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -51,7 +52,7 @@ export function symbolWorker(base, head = base, log = () => {}, beta = false, be
     set: async (key, value) => { enabled = value; for (const tell of subscribers) tell({ key }) },
     onDidChange: (tell) => { subscribers.add(tell); return { dispose: () => subscribers.delete(tell) } }
   }
-  symbolRequests({ log, settings, panels: {
+  symbolRequests({ log, settings, storage: offSettings, panels: {
     handle: (method, fn) => handlers.set(method, fn),
     post: (method, { id, ...batch }) => { if (method === 'symbols.live') calls.get(id)?.push(batch) }
   } }, { tabWs: async () => ({ path: dir }), tabText: async () => JSON.stringify(review) }, life.signal)
