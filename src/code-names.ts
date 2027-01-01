@@ -8,18 +8,16 @@ const CALL_LIKE = new Set('await catch for function if import new return super s
 const TYPES = new Set('boolean never number string unknown'.split(' '))
 /** Keywords TypeScript says something of. */
 const TOLD = new Set('class default function new super undefined'.split(' '))
-/** Whether a type stands there, as far as the line tells: `x: number`, but not `a ? b : number` or `f({ a: number })`. */
-const isType = (before: string, after: string) =>
-  /^\s*(export\s+)?(declare\s+)?type\s.*=/.test(before) || /^\s*\[\s*\]/.test(after) || (/\w<([^()]*[,\s|&])?$/.test(before) && /^[^()=;]*>/.test(after)) ||
-  (/(:|[^|]\||[^&]&|\b(as|is|keyof|extends|satisfies)|:\s*\([^()]*\)\s*=>)\s*$/.test(before) && !/(\?\s*[^:.?\s][^:]*|([=(,[]|\|\||\?\?|\breturn)\s*\{[^{}]*):\s*$/.test(before))
+/** Where only a type can stand, as far as one line tells: `let x: number`, `(x: number`. */
+const TYPED = /(\b(let|const|var)\s+[\w$]+|\(([^(){}?]|\?(?=\s*:))*)\s*:\s*$/
 /** Whether the word is the language's at that place, and not the name of a member or a variable. `file`: the text the line is in. */
 export function isKeyword(text: string, at: number, word: string, file = () => text): boolean {
   if (!KEYWORDS.has(word)) return false
   const [before, after] = [text.slice(0, at), text.slice(at + word.length)]
-  const type = isType(before, after)
+  const type = TYPED.test(before)
   if (/(^|[^.])\.\s*$/.test(before) || (!type && /^\s*=\s*["'{]/.test(after))) return false
   if (CONTEXTUAL.has(word)) return /^\s+(?!(?:as|in|instanceof|satisfies)\b)[\p{ID_Start}$_'"{*[(]/u.test(after)
-  // A name the file gives a variable or a parameter.
+  // A name the file gives a variable or a parameter. Where the line leaves it open TypeScript is asked: of a type it says nothing.
   if (TYPES.has(word) && !type && new RegExp(`\\b(const|let|var)\\s+${word}\\b|[({,]\\s*${word}\\??\\s*[,:)=}]|\\b${word}\\s*=>`).test(file())) return false
   if (!/(^|[{,;(])\s*$/.test(before)) return true
   if (/^\s*\??:/.test(after)) return word === 'default' && !before.trim()

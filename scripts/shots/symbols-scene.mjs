@@ -705,22 +705,23 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
       return console.log(`PASS type progress ${name}`)
     }
     if (others) {
-      // What TypeScript knows shows, on the new side, on the old one and in unchanged lines. Where the package that is not installed could change it, the box says so.
-      const line = '실제 타입과 다를 수 있어요: 필요한 패키지가 설치되어 있지 않음'
-      const says = async (text, word, said, doubt, stage) => {
+      // What TypeScript knows shows, on the new side, on the old one and in unchanged lines. Only below a type that comes from the package that is not installed the box says so.
+      const [line, other] = ['실제 타입과 다를 수 있어요: 필요한 패키지가 설치되어 있지 않음', '설치된 패키지가 이 PR과 달라 정확하지 않을 수 있어요.']
+      const says = async (text, word, said, why, stage) => {
         const name = await rest(text, word)
         await wait(`${shown}.includes(${JSON.stringify(said)})`)
-        assert.equal((await ev(shown)).includes(line), doubt, `${word}: ${await ev(shown)}`)
+        const told = await ev(shown)
+        assert.deepEqual([line, other].filter((x) => told.includes(x)), why ? [why] : [], `${word}: ${told}`)
         await beside(name, word)
         if (stage) (await sleep(300), await capture(`types-names-${stage}`))
         await away()
       }
       for (const x of [
-        ['console.log(', 'log', 'Console.log(...data: any[]): void', true, 'log'], ['console.log(', 'console', 'var console: Console', false], ['console.log(', 'this', 'this: this', false],
-        ['read.getTotal()', 'getTotal', '(property) getTotal: () => number', false, 'property'], ['getTotal(), number', 'number', '(parameter) number: number', false], ['more.note', 'note', 'any', false],
-        ['receipt = post(', 'receipt', 'const receipt: any', true, 'missing'],
-        ['console.warn(', 'warn', 'Console.warn(...data: any[]): void', true, 'removed'], ['console.warn(', 'this', 'this: this', false],
-        ['constructor(', 'constructor', 'constructor Report(title: string): Report', false], ['Partial<Cart>', 'Partial', 'type Partial<T>', false], ['JSON.parse(', 'parse', 'JSON.parse(text: string', true]
+        ['console.log(', 'log', 'Console.log(...data: any[]): void', '', 'log'], ['console.log(', 'console', 'var console: Console', ''], ['console.log(', 'this', 'this: this', ''],
+        ['read.getTotal()', 'getTotal', '(property) getTotal: () => number', '', 'property'], ['getTotal(), number', 'number', '(parameter) number: number', ''], ['more.note', 'note', 'any', ''],
+        ['receipt = post(', 'receipt', 'const receipt: any', line, 'missing'],
+        ['console.warn(', 'warn', 'Console.warn(...data: any[]): void', '', 'removed'], ['console.warn(', 'this', 'this: this', ''],
+        ['constructor(', 'constructor', 'constructor Report(title: string): Report', ''], ['Partial<Cart>', 'Partial', 'type Partial<T>', ''], ['JSON.parse(', 'parse', 'JSON.parse(text: string', '']
       ]) await says(...x)
       // A word of the language says nothing, and nothing is asked for it: also a type where a variable has its name.
       const n = (await asked()).length
@@ -730,15 +731,17 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
         await sleep(700)
         assert.deepEqual([(await asked()).length, await ev(shown)], [n, ''])
       }
-      // The package is installed: the next rest has the exact type, and no doubt.
+      // The package is installed, first in another version than the commit asks for: the next rest has its type, then without a line.
       const disk = mkdtempSync(join(tmpdir(), 'verdict-names-'))
       const kit = join(disk, 'node_modules/ledger-kit')
       mkdirSync(kit, { recursive: true })
-      writeFileSync(join(kit, 'package.json'), '{ "version": "1.0.0", "types": "i.d.ts" }')
       writeFileSync(join(kit, 'i.d.ts'), 'export interface Receipt { id: string; total: number }\nexport declare function post(total: number): Receipt\n')
-      hovers.a = finder(head, true, disk)
       try {
-        await says('receipt = post(', 'receipt', 'const receipt: Receipt', false, 'installed')
+        for (const [version, why, stage] of [['2.0.0', other, 'version'], ['1.0.0', '', 'installed']]) {
+          writeFileSync(join(kit, 'package.json'), JSON.stringify({ version, types: 'i.d.ts' }))
+          hovers.a = finder(head, true, disk)
+          await says('receipt = post(', 'receipt', 'const receipt: Receipt', why, stage)
+        }
       } finally {
         rmSync(disk, { recursive: true, force: true })
       }

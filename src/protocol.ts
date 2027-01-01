@@ -114,8 +114,8 @@ export type SymbolAnswer = { packagesDiffer?: SymbolPackageNotice; npmMissing?: 
   | { state: 'unknown'; limit?: true; stopped?: true; cause?: SymbolCause }
   | { state: 'none' | 'gone' | 'cancelled' }
   /** What a hover shows: the signature as TypeScript writes it, and its JSDoc as Markdown. It is text of the reviewed code. `unsure`: the best
-   *  type there is, which may be another once what is missing is there; `cause` as above. */
-  | { state: 'type'; signature: string; docs: string; unsure?: true; limit?: true; cause?: SymbolCause }
+   *  type there is, which may be another; `cause`: it comes from what that names. `passing`: an install may change it, so it is not kept. */
+  | { state: 'type'; signature: string; docs: string; unsure?: true; limit?: true; cause?: SymbolCause | 'version'; passing?: true }
 )
 
 /** Lines whose history is asked for, as `path` has them at `ref`. `since`: only the commits after that one. `skip`: those shown already. */

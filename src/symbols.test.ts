@@ -190,7 +190,7 @@ test('a hover gets a type and its comment, from a process of its own that a sear
     assert.deepEqual((await find('definition', 'src/cart.ts', 5, 'taxFor', { loaded: true })).answer, { state: 'gone' })
     await find('definition', 'src/cart.ts', 5, 'taxFor')
     assert.ok(starts > hovers)
-    assert.deepEqual((await find('type', 'src/cart.ts', 11, 'post')).answer, { state: 'type', signature: 'import post', docs: '', unsure: true, cause: 'packages' })
+    assert.deepEqual((await find('type', 'src/cart.ts', 11, 'post')).answer, { state: 'type', signature: 'import post', docs: '', unsure: true, cause: 'packages', passing: true })
   } finally {
     unsubscribe('child_process', started)
   }
@@ -1722,7 +1722,7 @@ test('what is installed as resolutions, overrides or a dependency next to a peer
 test('a package installed while the search process runs is read by the next hover', async () => {
   await open()
   const type = async () => (await find('type', 'src/cart.ts', 11, 'post')).answer
-  assert.deepEqual(await type(), { state: 'type', signature: 'import post', docs: '', unsure: true, cause: 'packages' })
+  assert.deepEqual(await type(), { state: 'type', signature: 'import post', docs: '', unsure: true, cause: 'packages', passing: true })
   await mkdir(join(root, 'node_modules/ledger-kit'), { recursive: true })
   await writeFile(join(root, 'node_modules/ledger-kit/package.json'), '{ "version": "1.0.0", "types": "i.d.ts" }')
   await writeFile(join(root, 'node_modules/ledger-kit/i.d.ts'), 'export declare function post(sum: number): void\n')
@@ -1863,7 +1863,7 @@ test('a type is not told where the project may have another one', async () => {
   // A package that changes the language's own types.
   const reset = { 'package.json': manifest({ '@total-typescript/ts-reset': '1' }) }
   const kit = { 'node_modules/@total-typescript/ts-reset/package.json': '{ "version": "1.0.0", "types": "i.d.ts" }', 'node_modules/@total-typescript/ts-reset/i.d.ts': 'export {}\ndeclare global { interface JSON { parse(text: string): "reset" } }\n' }
-  const whole = { 'tsconfig.json': config({ types: [] }), 'package.json': '{}' } // no package is missing: a written `any` is told
+  const whole = { 'tsconfig.json': config({ types: [] }) } // no package of global types is missing: a written `any` is told
   assert.equal(await type(json, { ...whole, 'main.ts': "import 'dotenv/config'\n" }), 'any')
   assert.equal(await type('function f(v: any) { const w = (v) }', whole), 'any')
   assert.equal(await type(json, { ...reset, 'src/reset.ts': "import '@total-typescript/ts-reset'\n" }, { remote: true }), 'unknown')

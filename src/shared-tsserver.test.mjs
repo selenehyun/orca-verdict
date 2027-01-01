@@ -32,6 +32,7 @@ test('a review uses committed TS and JS over the shared socket and recovers with
   let disconnectOnHover = false
   let references = 0
   let alias = false
+  let hover
   let changeInstall
   let watchSettings
   const server = createServer((socket) => {
@@ -55,7 +56,7 @@ test('a review uses committed TS and JS over the shared socket and recovers with
         if (params?.path === 'pkg/nested.ts') assert.equal(params.config, 'pkg/tsconfig.json')
         const at = { uri: 'file:///__tsd__/root/use.js', range: { start: { line: 0, character: 0 }, end: { line: 0, character: 5 } } }
         const declaration = { uri: 'file:///__tsd__/root/main.ts', range: { start: { line: 0, character: 9 }, end: { line: 0, character: 14 } } }
-        const result = method === 'hello' ? { version: 1 } : method === 'openView' ? { viewId: 'sample', packagesDiffer: false } : method === 'references' ? { items: params.cursor ? [{ ...at, uri: 'file:///__tsd__/root/second.js' }] : [at], nextCursor: null, truncated: false, incomplete: false, projects: [params.config, ...params.projects] } : method === 'definition' ? [params.path === 'main.ts' ? declaration : at] : { contents: { kind: 'markdown', value: '```typescript\n' + (alias ? '(alias) ' : '') + 'function label(): "committed"\n```\n\nA label.' } }
+        const result = method === 'hello' ? { version: 1 } : method === 'openView' ? { viewId: 'sample', packagesDiffer: false } : method === 'references' ? { items: params.cursor ? [{ ...at, uri: 'file:///__tsd__/root/second.js' }] : [at], nextCursor: null, truncated: false, incomplete: false, projects: [params.config, ...params.projects] } : method === 'definition' ? [params.path === 'main.ts' ? declaration : at] : { contents: { kind: 'markdown', value: '```typescript\n' + (hover ?? (alias ? '(alias) ' : '') + 'function label(): "committed"') + '\n```\n\nA label.' } }
         if (method === 'hover' && changeInstall) {
           changeInstall()
           changeInstall = undefined
@@ -94,7 +95,7 @@ test('a review uses committed TS and JS over the shared socket and recovers with
     }
     assert.fail('shared server was not enabled')
   }
-  const worker = symbolWorker({ 'tsconfig.json': '{"include":["*.ts","*.js"],"compilerOptions":{"allowJs":true}}', 'main.ts': 'function label() { return 1 }\nexport { label }\n', 'use.js': "label()\n", 'second.js': "label()\n" }, { 'main.ts': 'export function label() { return 2 }\n' }, (why) => fallback.push(why))
+  const worker = symbolWorker({ 'tsconfig.json': '{"include":["*.ts","*.js"],"compilerOptions":{"allowJs":true}}', 'main.ts': 'function label() { return 1 }\nexport { label }\n', 'use.js': "label()\n", 'second.js': "label()\n", 'gone.ts': 'let      label = gone()\nexport {}\n' }, { 'main.ts': 'export function label() { return 2 }\n' }, (why) => fallback.push(why))
   t.after(() => worker.dispose())
   await enable(worker)
   let id = 0
@@ -132,6 +133,16 @@ test('a review uses committed TS and JS over the shared socket and recovers with
   disconnectOnHover = true
   assert.deepEqual((await ask('type', 'main.ts', 'two')).answer, sharedType)
   const secondPanelSocket = viewSockets.at(-1)
+  // An `any` of the server is asked of the own engine, too: one of the two answers is taken, whole, and a type goes before a bare `any`.
+  for (const [path, said, want] of [
+    ['main.ts', 'const label: any', { state: 'type', signature: 'function label(): number', docs: '' }],
+    ['gone.ts', 'const label: any[]', { state: 'type', signature: 'const label: any[]', docs: 'A label.' }],
+    ['gone.ts', 'const label: any', { state: 'type', signature: 'let label: any', docs: '', unsure: true }]
+  ]) {
+    hover = said
+    assert.deepEqual((await ask('type', path, 'two')).answer, want)
+  }
+  hover = undefined
 
   await t.test('idle panels release their connection after the last answer', async (t) => {
     t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() })
