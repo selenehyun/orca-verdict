@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.21.0
+
+- **Large reviews and many files open faster.** The code on screen appears first when you open a review, open **Files** for the first time or expand all files. The other files follow. In a large review, comment and question boxes open faster while the list is closed, and a refresh from GitHub with a new commit holds up the page for less time.
+- **Keep reading an answer while its steps arrive.** When you ask about a finding, the answer stays in its card instead of giving way to the step-by-step explanation at the first step. Press **Follow walkthrough** to go through the steps, even while more are coming.
+- Scrolling through a large Split diff is smoother.
+- Changing a filter or the sort in the pull request sidebar now always asks GitHub for an update. Recent rows stay on screen until the whole new list is in. **Refresh** shows loading rows until its list arrives.
+- GitHub comment boxes show when they are sending and, if that fails, the reason. Your unsent draft stays in the box. Editing a comment in a thread opened with **Open wide** brings the whole box into view.
+- In narrow file headers, the **Changed behavior** count appears under the file name, with room set aside so the buttons and code stay in place when it arrives.
+- Fixed the comment, question and line history buttons sometimes falling out of sight when you select code on an overflowing line.
+- Fixed the code you were reading sometimes moving when a refresh from GitHub brings new code.
+- Fixed a finding’s **Ask** and **Comment** buttons turning into one button for a moment during a refresh from GitHub.
+- Fixed the skills popover and **Cursor features** controls moving under the pointer when their contents arrive.
+- Fixed the **Finish review** buttons moving when its summary changes.
+- Fixed `Tab` leaving the merge confirmation or the **Submit review** dialog, and `Esc` failing to close it after a click on the title.
+- Fixed the text you were reading in a finding jumping when the answer starts, and text in a Markdown preview moving as a picture loads.
+- Fixed the agent cursor putting labels over the code for rows of the closed list.
+- **Orca keeps your approval from 0.20.x and 0.19.0.** This release asks for no new access. If you come from 0.18.x, Orca 1.4.285 or newer also keeps your approval. Earlier supported Orca versions ask again because the **Automatic PR review opening** setting was reworded in 0.19.0. If you come from 0.17.0 or older, Orca asks for approval for the settings added since your version.
+
 ## 0.20.1
 
 - **Switch between Unified and Split without waiting for the whole diff.** The files on screen change right away and the other open files follow. With 120 open files in a sample review on one Mac, the files on screen changed in about 0.1 seconds instead of 3.3.
