@@ -97,12 +97,12 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
     const hover = `[...document.querySelectorAll('.monaco-hover:not(.hidden)')].find((e) => e.checkVisibility() && e.innerText.replaceAll('\u00a0',' ').includes('const email'))`
     await at()
     await wait(`${hover}?.innerText.includes('const')`)
-    await wait(`${hover}?.querySelector('.codicon-loading') && (window.__npmBox = ${hover}, true)`)
+    await wait(`${hover}?.querySelector('.codicon-loading') && (window.__npmBox = ${hover}, window.__npmTop = ${hover}.getBoundingClientRect().top, true)`)
     assert.equal(await ev(`getComputedStyle(${hover}.querySelector('.codicon-loading')).animationName`), 'none')
     await capture('npm-loading')
     await ev('__npmFinish(); true')
     await wait(`${hover}?.innerText.includes('ZodString')`)
-    assert.equal(await ev(`${hover} === __npmBox && !${hover}.querySelector('.codicon-loading')`), true)
+    assert.equal(await ev(`${hover} === __npmBox && !${hover}.querySelector('.codicon-loading') && Math.abs(${hover}.getBoundingClientRect().top - __npmTop) <= 1`), true)
     await capture('npm-ready')
     await away()
     await wait(`!(${hover})`)
@@ -121,6 +121,7 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
     await wait(`${hover}?.innerText.includes('any')`)
     await sleep(550)
     assert.equal(await ev('__npmRequests'), 2)
+    await capture('npm-off')
     return console.log('PASS npm types beta')
   }
   if (['server-beta', 'server-copy'].includes(process.argv[6])) {

@@ -395,7 +395,9 @@ function improveType(widget: HoverWidget, initial: HoverContents, id: string, st
     })
     void tab('symbols.npmTypes', { id }, { signal: stop.signal, timeoutMs: 55_000 }).then((answer) => {
       if (answer?.state === 'type') {
-        update(contentsOf(answer))
+        const ready = contentsOf(answer)
+        // Keep the status row's height until this hover closes.
+        update(started && ready.length === 1 ? [...ready, { value: '\u00a0' }] : ready)
         if (keyed && !stop.signal.aborted && current()) say(answer.signature)
       } else if (started) update(initial)
     }, () => { if (started) update(initial) }).finally(() => {
