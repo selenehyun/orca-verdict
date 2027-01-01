@@ -246,7 +246,11 @@ test('the next request retries a temporary registry failure', async () => {
 test('remote paths exclude all possible organizations', async () => {
   const { npmRemoteOwners } = await import('./npm-type-project.ts')
   assert.deepEqual(npmRemoteOwners('https://reader@github.com/Group/project.git'), ['Group'])
-  assert.deepEqual(npmRemoteOwners('git@work-alias:outer/inner/project.git'), ['outer', 'inner'])
+  assert.deepEqual(npmRemoteOwners('git@work-alias:outer/inner/project.git'), ['outer', 'inner', 'work-alias'])
+  assert.deepEqual(npmRemoteOwners('https://forge.team.example/group/project'), ['group', 'forge', 'team', 'example'])
+  assert.equal(npmRemoteOwners('https://127.0.0.1/group/project'), undefined)
+  assert.equal(npmRemoteOwners('ssh://work/group/project'), undefined)
+  assert.equal(npmRemoteOwners('https://git.example.amazonaws.com/v1/repos/project'), undefined)
   assert.equal(npmRemoteOwners('/work/group/project'), undefined)
   assert.equal(npmRemoteOwners('https://host/outer/../project'), undefined)
 })
@@ -263,6 +267,9 @@ for (const [kind, expected, project] of [
   ['an unreadable lockfile', 'npmVersion', { 'package-lock.json': '{broken' }],
   ['an absent locked version', 'npmVersion', { 'package-lock.json': '{"lockfileVersion":3,"packages":{}}' }],
   ['an undeclared PnP import', 'npmProject', { 'package.json': '{}', 'yarn.lock': '__metadata:\n  version: 8\n', '.pnp.cjs': 'fixture' }],
+  ...[['workspace:*', 'npmExcluded'], ['github:group/project', 'npmExcluded'], ['npm:real@1', 'npmProject'], ['patch:sample@1', 'npmProject']].map(([range, reason]) =>
+    [range, reason, { 'package.json': JSON.stringify({ dependencies: { sample: range } }), 'package-lock.json': '{"lockfileVersion":3,"packages":{}}' }]),
+
 ]) test(`reports unclear packages for ${kind}`, async () => {
   const { npmDeclarations } = await import('./npm-type-project.ts')
   const files = { 'package.json': '{"dependencies":{"sample":"1.2.3"}}', ...project }
@@ -272,7 +279,7 @@ for (const [kind, expected, project] of [
     new AbortController().signal, () => {}, undefined, (reason) => reasons.push(reason))
   assert.equal(result, undefined)
   assert.ok(reasons.includes(expected))
-  assert.ok(!reasons.includes(expected === 'npmProject' ? 'npmVersion' : 'npmExcluded'))
+  if (expected === 'npmProject') assert.deepEqual(reasons, ['npmProject'])
 })
 
 test('reports when npm has no package at the locked version', async () => {
@@ -308,4 +315,32 @@ test('a type that needs two missing packages stays uncertain without an individu
   assert.equal((await read(['first'])).signature, 'const joint: any')
   assert.equal((await read(['second'])).signature, 'const joint: any')
   assert.equal((await read(['first', 'second'])).signature, 'const joint: [2, 3]')
+})
+
+
+test('large downloads are refused once per cache', async () => {
+  let requests = 0
+  const root = await mkdtemp(join(tmpdir(), 'verdict-large-'))
+  const cache = npmTypesCache(join(root, 'cache'), async () => { requests++; return new Response(new Uint8Array(4 * 1024 ** 2 + 1)) })
+  try {
+    const reasons = []
+    for (let n = 0; n < 2; n++) await cache.get(pkg, new AbortController().signal, undefined, (reason) => reasons.push(reason))
+    assert.equal(requests, 1)
+    assert.deepEqual(reasons, ['npmLimit', 'npmLimit'])
+  } finally { await rm(root, { recursive: true, force: true }) }
+})
+
+test('registry refusals and login pages can recover even without a cache folder', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'verdict-registry-'))
+  const path = join(root, 'cache')
+  await writeFile(path, '')
+  try {
+    const responses = [new Response(null, { status: 403 }), new Response(null, { status: 408 }), new Response('<html>Sign in</html>'), new Response(packed)]
+    const cache = npmTypesCache(path, async () => responses.shift())
+    const reasons = []
+    const get = () => cache.get(pkg, new AbortController().signal, undefined, (reason) => reasons.push(reason))
+    for (let n = 0; n < 3; n++) assert.equal(await get(), undefined)
+    assert.deepEqual(reasons, ['npmNetwork', 'npmNetwork', 'npmNetwork'])
+    assert.equal((await get())?.['index.d.ts'], 'export declare const n: number')
+  } finally { await rm(root, { recursive: true, force: true }) }
 })

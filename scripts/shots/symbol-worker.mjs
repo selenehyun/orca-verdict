@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { symbolRequests } from '../../src/symbols.ts'
 
-export function symbolWorker(base, head = base, log = () => {}, beta = false, betaEnabled = async () => beta) {
+export function symbolWorker(base, head = base, log = () => {}, beta = false, betaEnabled = async () => beta, storage = offSettings) {
   const dir = mkdtempSync(join(tmpdir(), 'verdict-symbols-'))
   const life = new AbortController()
   const git = (...args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' }).trim()
@@ -52,7 +52,7 @@ export function symbolWorker(base, head = base, log = () => {}, beta = false, be
     set: async (key, value) => { enabled = value; for (const tell of subscribers) tell({ key }) },
     onDidChange: (tell) => { subscribers.add(tell); return { dispose: () => subscribers.delete(tell) } }
   }
-  symbolRequests({ log, settings, storage: offSettings, panels: {
+  symbolRequests({ log, settings, storage, panels: {
     handle: (method, fn) => handlers.set(method, fn),
     post: (method, { id, ...batch }) => { if (method === 'symbols.live') calls.get(id)?.push(batch) }
   } }, { tabWs: async () => ({ path: dir }), tabText: async () => JSON.stringify(review) }, life.signal)
@@ -68,6 +68,7 @@ export function symbolWorker(base, head = base, log = () => {}, beta = false, be
         return { answer, rows }
       } finally { calls.delete(input.id) }
     },
+    npmTypes: (id, panel = 'review') => handlers.get('symbols.npmTypes')({ id }, { panel: { id: panel }, signal: life.signal }),
     close: (panel = 'review') => handlers.get('symbols.close')({}, { panel: { id: panel } }),
     dispose: () => { life.abort(); rmSync(dir, { recursive: true, force: true }) }
   }

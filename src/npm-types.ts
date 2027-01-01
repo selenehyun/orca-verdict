@@ -69,6 +69,7 @@ async function download(pkg: LockedType, stop: AbortSignal, get: typeof fetch) {
   }
   if (!/^sha512-[A-Za-z0-9+/]{86}==$/.test(integrity ?? '')) throw new PackageRefusal('No SHA-512 integrity')
   const archive = await downloadBytes(npmTypeUrl(pkg), 4 * MiB, signal, get)
+  if (decode.decode(archive.subarray(0, 128)).trimStart().startsWith('<')) throw new Error('Registry returned HTML')
   if (integrity !== 'sha512-' + createHash('sha512').update(archive).digest('base64')) throw new PackageRefusal('Package integrity differs')
   signal.throwIfAborted()
   return unpackTypes(archive, pkg).catch((error: Error & { code?: string }) => {
@@ -110,11 +111,15 @@ export function npmTypesCache(directory = join(homedir(), DATA_DIR, 'npm-types-v
         stop.throwIfAborted()
         const last = failures.get(key)
         if (last) return void report(last)
-        await mkdir(dirname(directory), { recursive: true, mode: 0o700 })
-        await owned(dirname(directory), true)
-        await mkdir(directory, { mode: 0o700 }).catch((error) => { if (error.code !== 'EEXIST') throw error })
-        await owned(directory, true)
-        try {
+        const writable = await (async () => {
+          await mkdir(dirname(directory), { recursive: true, mode: 0o700 })
+          await owned(dirname(directory), true)
+          await mkdir(directory, { mode: 0o700 }).catch((error) => { if (error.code !== 'EEXIST') throw error })
+          await owned(directory, true)
+          return true
+        })().catch(() => false)
+        stop.throwIfAborted()
+        if (writable) try {
           const info = await owned(file, false)
           if (info.size <= 12 * MiB && Date.now() - info.mtimeMs < 30 * DAY) {
             const files = JSON.parse(await readFile(file, 'utf8')) as TypeFiles
@@ -130,27 +135,30 @@ export function npmTypesCache(directory = join(homedir(), DATA_DIR, 'npm-types-v
         try {
           const files = await download(pkg, stop, get)
           stop.throwIfAborted()
-          const tmp = join(directory, randomUUID() + '.tmp')
-          try {
-            await writeFile(tmp, JSON.stringify(files), { flag: 'wx', mode: 0o600 })
-            stop.throwIfAborted()
-            await rename(tmp, file)
-          } finally { await rm(tmp, { force: true }) }
-          const all = await Promise.all((await readdir(directory)).filter((name) => /^[a-f0-9]{64}\.json$/.test(name)).map(async (name) => {
-            const path = join(directory, name)
-            const info = await owned(path, false).catch(() => undefined)
-            return { path, size: info?.size ?? 0, used: info?.mtimeMs ?? 0 }
-          }))
-          let size = 0
-          for (const item of all.sort((a, b) => b.used - a.used)) if ((size += item.size) > 128 * MiB || Date.now() - item.used > 30 * DAY) await rm(item.path, { force: true })
+          if (writable) try {
+            const tmp = join(directory, randomUUID() + '.tmp')
+            try {
+              await writeFile(tmp, JSON.stringify(files), { flag: 'wx', mode: 0o600 })
+              stop.throwIfAborted()
+              await rename(tmp, file)
+            } finally { await rm(tmp, { force: true }) }
+            const all = await Promise.all((await readdir(directory)).filter((name) => /^[a-f0-9]{64}\.json$/.test(name)).map(async (name) => {
+              const path = join(directory, name)
+              const info = await owned(path, false).catch(() => undefined)
+              return { path, size: info?.size ?? 0, used: info?.mtimeMs ?? 0 }
+            }))
+            let size = 0
+            for (const item of all.sort((a, b) => b.used - a.used)) if ((size += item.size) > 128 * MiB || Date.now() - item.used > 30 * DAY) await rm(item.path, { force: true })
+          } catch { stop.throwIfAborted() }
           stop.throwIfAborted()
           return files
         } catch (error) {
           if (!stop.aborted) {
-            const reason = error instanceof TypesLimit || error instanceof DownloadRefusal && error.reason === 'large' || (error as Error)?.name === 'TimeoutError' ? 'npmLimit'
-              : error instanceof DownloadRefusal || error instanceof PackageRefusal || error instanceof SyntaxError ? 'npmNoTypes' : 'npmNetwork'
+            const large = error instanceof TypesLimit || error instanceof DownloadRefusal && error.reason === 'large'
+            const reason = large || (error as Error)?.name === 'TimeoutError' ? 'npmLimit'
+              : error instanceof PackageRefusal || error instanceof DownloadRefusal && error.status === 404 ? 'npmNoTypes' : 'npmNetwork'
             report(reason)
-            if (reason === 'npmNetwork' || reason === 'npmLimit') return
+            if (!large && reason !== 'npmNoTypes') return
             if (failures.size >= 256) failures.delete(failures.keys().next().value!)
             failures.set(key, reason)
           }

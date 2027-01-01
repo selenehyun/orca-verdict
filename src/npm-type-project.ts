@@ -6,10 +6,14 @@ import type { npmTypesCache, TypeFiles } from './npm-types'
 
 // Only a remote with a host and a repository path can establish owners.
 export function npmRemoteOwners(remote: string) {
-  const path = /^(?:(?:https?|ssh):\/\/(?:[\w.-]+@)?[\w.-]+(?::\d+)?\/|[\w.-]+@[\w.-]+:)([\w.-]+(?:\/[\w.-]+)+)\/?$/.exec(remote)?.[1]
-  const parts = path?.split('/')
-  if (parts?.some((part) => part === '.' || part === '..')) return
-  return parts?.slice(0, -1)
+  const url = /^(?:https?|ssh):\/\/(?:[\w.-]+@)?([\w.-]+)(?::\d+)?\/([\w.-]+(?:\/[\w.-]+)+)\/?$/.exec(remote)
+  const alias = url ? undefined : /^[\w.-]+@([\w.-]+):([\w.-]+(?:\/[\w.-]+)+)\/?$/.exec(remote)
+  const host = (url ?? alias)?.[1]?.toLowerCase().replace(/\.$/, '')
+  const parts = (url ?? alias)?.[2]?.split('/')
+  if (!host || !parts || parts.some((part) => part === '.' || part === '..')) return
+  if (/^\d+(?:\.\d+){0,3}$/.test(host) || url && (!host.includes('.') || /^v1\/repos\//.test(parts.join('/')) && host.endsWith('.amazonaws.com'))) return
+  const groups = parts.slice(0, -1)
+  return ['github.com', 'gitlab.com', 'bitbucket.org'].includes(host) ? groups : [...groups, ...host.split('.')]
 }
 
 type Manifest = { name?: string; packageManager?: string; dependencies?: Record<string, string>; devDependencies?: Record<string, string>; peerDependencies?: Record<string, string>; optionalDependencies?: Record<string, string> }
@@ -67,7 +71,9 @@ export async function npmDeclarations(source: Source, owner: string | string[], 
   async function add(name: string, range: string, parent: string, depth: number): Promise<boolean> {
     if (stop.aborted) return false
     if (depth > 2 || attempts >= 8) { report('npmLimit'); return false }
-    if (typeof range !== 'string' || /^(?:file:|link:|workspace:|patch:|npm:|https?:|git[+:]|github:)/.test(range)) return false
+    if (typeof range !== 'string') return false
+    if (/^(?:workspace:|git[+:]|github:|gitlab:|bitbucket:|https?:.*\.git(?:#|$))/.test(range)) { report('npmExcluded'); return false }
+    if (/^(?:file:|link:|patch:|npm:|https?:)/.test(range)) return false
     if (!locked) return false
     let reason: NpmTypeCause = 'npmVersion'
     const pkg = locked(name, depth ? undefined : range, parent, (why) => { reason = why })

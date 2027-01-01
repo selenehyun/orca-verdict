@@ -108,6 +108,8 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
       const catalog = (await import(`../../src/i18n/${locale}.ts`))[locale]
       const reasons = ['npmOwner', 'npmExcluded', 'npmNetwork', 'npmNoTypes', 'npmLimit', 'npmProject', 'npmVersion', 'npmConsent']
       for (const cause of reasons) {
+        await ev(`__handlers['symbols.find'] = async () => ({ state: 'type', signature: 'const email: any', docs: '이메일 입력 형식이에요.',
+          ...('${cause}' === 'npmOwner' ? {} : { unsure: true, cause: 'packages' }), npmOffer: true }); true`)
         await ev(`__handlers['symbols.npmTypes'] = async () => ({ reason: '${cause}' }); true`)
         await at()
         const text = catalog[`symbols.why.${cause}`]

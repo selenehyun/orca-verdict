@@ -171,6 +171,7 @@ export function npmTypeLock(lock: TypeLock, text: string, owners: string | strin
       candidates = candidates.filter((row) => row.version === specifier)
     }
     const row = candidates[0]
+    if (row && (row.skip || patched.has(row.name))) return void report?.('npmProject')
     if (!row || !eligible(row) || candidates.some((entry) => !eligible(entry) || entry.version !== row.version || entry.integrity !== row.integrity)) return
     return { name, version: row.version, ...(SRI.test(row.integrity ?? '') ? { integrity: row.integrity } : { metadata: true as const }) }
   }

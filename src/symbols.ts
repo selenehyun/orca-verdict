@@ -71,7 +71,7 @@ const git = (cwd: string, args: string[], signal?: AbortSignal, stdin?: string, 
   new Promise<Bytes>((resolve, reject) =>
     execProgram('git', ['-C', cwd, ...args], { maxBuffer: 128 * 1024 * 1024, encoding: 'buffer', signal, ...(store ? { env: storeEnv(store.alternate, store.avoid), avoid: store.avoid ? [store.avoid] : [] } : noLazy ? { env: { ...process.env, GIT_NO_LAZY_FETCH: '1' } } : {}) }, (error, out, stderr) => {
       if ((store || noLazy) && args[0] === 'grep' && stderr.length) reject(new Error(`git grep failed: ${stderr.toString()}`))
-      else if (error && !ok.includes((error as { code?: unknown }).code as number)) reject(new Error(`git ${args[0]} failed: ${error.message}`))
+      else if (error && !ok.includes((error as { code?: unknown }).code as number)) reject(new Error(args[0] === 'config' ? 'git config failed' : `git ${args[0]} failed: ${error.message}`))
       else resolve(out as unknown as Bytes)
     }, stdin)
   )
@@ -575,18 +575,20 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
   // Not in the searches' process: F12 never waits for a hover, and what it loaded stays.
   const hovers = engine(orca, sources, life, larger, true)
   const npmCache = npmTypesCache()
-  const npmOffers = new Map<string, { source: Source; spot: SymbolSpot; owners: string[]; commit: string; budget: string; left?: number; at: number }>()
+  const npmOffers = new Map<string, { source: Source; spot: SymbolSpot; owners: string[]; commit: string; budget: string; left?: number; shared?: true; at: number }>()
   let npmStop = new AbortController()
+  let checkSharedTypes = false
   const npmOff = () => {
+    checkSharedTypes = false
     npmStop.abort()
     npmStop = new AbortController()
     npmOffers.clear()
     void npmCache.off()
   }
   const npmSetting = orca.storage.onDidChange(({ key }) => {
-    if (key === NPM_TYPES_KEY) void orca.storage.get(NPM_TYPES_KEY).then((value) => { if (!npmTypesEnabled(value)) npmOff() }, () => npmOff())
+    if (key === NPM_TYPES_KEY) void orca.storage.get(NPM_TYPES_KEY).then((value) => { checkSharedTypes = npmTypesEnabled(value); if (!checkSharedTypes) npmOff() }, () => npmOff())
   })
-  void orca.storage.get(NPM_TYPES_KEY).then((value) => { if (!npmTypesEnabled(value)) void npmCache.off() }, () => {})
+  void orca.storage.get(NPM_TYPES_KEY).then((value) => { checkSharedTypes = npmTypesEnabled(value); if (!checkSharedTypes) void npmCache.off() }, () => {})
   life.addEventListener('abort', () => { npmSetting.dispose(); npmStop.abort() }, { once: true })
   orca.panels.handle('symbols.npmTypes', async ({ id }, { panel, signal }) => {
     const key = JSON.stringify([panel.id, id])
@@ -602,6 +604,15 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
     const failure: { reason: NpmTypeCause } = { reason: 'npmOwner' }
     const setReason = (reason: NpmTypeCause) => { failure.reason = reason }
     try {
+      if (offer.shared) {
+        setReason('npmProject')
+        await hovers.ready(source)
+        if (stop.aborted) return null
+        const own = await hovers.find(commit, source, { want: 'type', spot }, stop, allowance?.room)
+        if (stop.aborted || !(own.state === 'unknown' || own.state === 'type' && own.unsure)) return null
+        if (own.cause === 'version' || own.cause && !['remote', 'packages'].includes(own.cause)) return own
+        setReason('npmOwner')
+      }
       const excluded = [...owners]
       if (source.gitRoot) {
         const key = '^remote[.].*[.](url|pushurl)$'
@@ -620,9 +631,10 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
       setReason('npmProject')
       const candidates = await hovers.find(commit, source, { want: 'type', spot, npmCandidates: true }, stop, allowance?.room)
       if (stop.aborted) return null
-      if ('limit' in candidates && candidates.limit || (candidates.npmMissing?.length ?? 0) > 8) return { reason: 'npmLimit' as const }
+      if ('limit' in candidates && candidates.limit) setReason('npmLimit')
       if (!candidates.npmMissing?.length) return failure
-      const declarations = await npmDeclarations(source, excluded, spot.path, candidates.npmMissing, npmCache, stop,
+      if (candidates.npmMissing.length > 8) setReason('npmLimit')
+      const declarations = await npmDeclarations(source, excluded, spot.path, candidates.npmMissing.slice(0, 8), npmCache, stop,
         (name) => orca.panels.post('symbols.npmLoading', { id, name }, { panel: panel.id }), allowance?.room,
         (cause) => { if (failure.reason === 'npmProject' || cause === 'npmLimit' || cause === 'npmNetwork' && failure.reason !== 'npmLimit') setReason(cause) })
       if (stop.aborted) return null
@@ -631,7 +643,7 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
       if (stop.aborted) return null
       if ('limit' in answer && answer.limit) setReason('npmLimit')
       if (answer.state !== 'type') return failure
-      return answer.cause !== 'version' && (answer.unsure || failure.reason === 'npmNetwork' || failure.reason === 'npmLimit')
+      return answer.cause !== 'version' && answer.unsure
         ? { ...answer, unsure: true as const, cause: failure.reason } : answer
     } catch { return stop.aborted ? null : failure }
     finally { allowance?.release() }
@@ -793,8 +805,12 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
     }
     if (want === 'type') {
       const at = JSON.stringify([where?.ref, where?.github])
+      const owners = [where.github?.owner, ...(where.owners ?? [])].filter((x): x is string => typeof x === 'string')
+      const rememberOffer = (source: Source, left?: number, shared?: true) => {
+        if (npmOffers.size >= 64) npmOffers.delete(npmOffers.keys().next().value!)
+        npmOffers.set(JSON.stringify([panel.id, id]), { source, spot, owners, commit, budget: at, left, shared, at: Date.now() })
+      }
       const offer = async (answer: SymbolAnswer, source: Source, left?: number): Promise<SymbolAnswer> => {
-        const owners = [where.github?.owner, ...(where.owners ?? [])].filter((x): x is string => typeof x === 'string')
         if (!(answer.state === 'unknown' || answer.state === 'type' && answer.unsure) || quiet || loaded || stop.aborted ||
             answer.cause && !['packages', 'remote'].includes(answer.cause)) return answer
         const setting = await orca.storage.get(NPM_TYPES_KEY).catch(() => null)
@@ -802,12 +818,15 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
           if ((setting as { on?: boolean } | null)?.on === true) return { ...answer, cause: 'npmConsent' }
           return answer
         }
-        if (npmOffers.size >= 64) npmOffers.delete(npmOffers.keys().next().value!)
-        npmOffers.set(JSON.stringify([panel.id, id]), { source, spot, owners, commit, budget: at, left, at: Date.now() })
+        rememberOffer(source, left)
         return { ...answer, ...(!answer.cause ? { cause: 'npmProject' as const } : {}), npmOffer: true }
       }
       const read = async (source: Source): Promise<SymbolAnswer> => {
         const sharedAnswer = await share(source)
+        if (sharedAnswer?.state === 'type' && checkSharedTypes && !quiet && !loaded && !stop.aborted) {
+          rememberOffer(source, undefined, true)
+          return { ...sharedAnswer, npmOffer: true }
+        }
         // The shared server does not say whether an `any` is all there is to know: the other engine does, of its own answer.
         if (sharedAnswer && !(sharedAnswer.state === 'type' && /\bany\b/.test(sharedAnswer.signature))) return sharedAnswer
         await hovers.ready(source)

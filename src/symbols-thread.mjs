@@ -1417,7 +1417,37 @@ export class Finder {
       } else {
         const places = ({ defs, info }) => defs.map((d) => `${d.fileName}:${d.textSpan.start}`).sort().join() + ts.displayPartsToString(info?.displayParts)
         const display = ts.displayPartsToString(met.info?.displayParts)
-        const numeric = this.types && met.apart && /:\s*number$/.test(display)
+        const number = this.types && met.apart && /:\s*number$/.test(display)
+        const fixedNumber = number && (() => {
+          const checker = this.svc.getProgram().getTypeChecker()
+          const declaration = checker.getSymbolAtLocation(on)?.valueDeclaration
+          const expression = declaration && ts.isVariableDeclaration(declaration) && declaration.initializer
+          const calculation = expression && ts.skipParentheses(expression)
+          return calculation && ts.isBinaryExpression(calculation) &&
+            calculation.operatorToken.kind !== ts.SyntaxKind.PlusToken &&
+            [calculation.left, calculation.right].some((operand) => checker.getTypeAtLocation(operand).flags & ts.TypeFlags.NumberLike)
+        })()
+        const numeric = number && !fixedNumber
+        const unknownImport = this.types && met.nowhere && /\bunknown\b/.test(display) && (() => {
+          const checker = this.svc.getProgram().getTypeChecker()
+          const seen = new Set()
+          const reaches = (at) => {
+            if (ts.isIdentifier(at)) {
+              const symbol = checker.getSymbolAtLocation(at)
+              for (const declaration of symbol?.declarations ?? []) {
+                const imported = ts.findAncestor(declaration, ts.isImportDeclaration)
+                if (imported && ts.isStringLiteralLike(imported.moduleSpecifier) &&
+                    !this.resolve(imported.moduleSpecifier.text, imported.getSourceFile().fileName)) return true
+                if (seen.size < 64 && !seen.has(declaration) && (ts.isVariableDeclaration(declaration) || ts.isTypeAliasDeclaration(declaration))) {
+                  seen.add(declaration)
+                  if (ts.forEachChild(declaration, reaches)) return true
+                }
+              }
+            }
+            return ts.forEachChild(at, reaches)
+          }
+          return reaches(on)
+        })()
         const moves = () => this.otherwise([node.text ?? ''], () => ({ ...look(), forked: this.forked(on) }), this.types ? path : undefined, undefined, undefined, numeric).some((x) => x.forked || places(x) !== places(met))
         // A type also comes out as `any` for a global nothing declares, and nothing is `apart` then. In place of a file there was no
         // room for (`lost`) nothing stands.
@@ -1461,7 +1491,7 @@ export class Finder {
           const ambient = new Set(program.getTypeChecker().getAmbientModules().filter((x) => x.declarations.every((d) => this.stale(d.getSourceFile().fileName))).map((x) => x.name.slice(1, -1)))
           return due((name, from) => ambient.has(name) || this.stale(this.resolve(name, from)?.resolvedFileName ?? ''), true, true)
         }
-        if (!open && !(this.types ? met.lost || vague() || moves() : met.apart && moves())) return version() ? best({ cause: 'version' }) : { state: 'found', defs: met.defs, info: met.info }
+        if (!open && !(this.types ? met.lost || !fixedNumber && (unknownImport || vague() || moves()) : met.apart && moves())) return version() ? best({ cause: 'version' }) : { state: 'found', defs: met.defs, info: met.info }
         // What had no room can also be a global, which no import asks for. An import that leads to nothing is another reason. Given
         // more, this process is gone and another looks again.
         if (this.libFull && !this.still && !(fresh && this.larger) && !due(() => true)) {
@@ -1501,7 +1531,7 @@ export class Finder {
             if (globals && this.uninstalled('@types/' + name, ROOT + path) && due(() => false, true, undefined, globals)) this.npmMissing.add('@types/' + name)
           }
         }
-        if (packages || global) return best({ cause: 'packages' })
+        if (packages || global || unknownImport) return best({ cause: 'packages' })
         return best(met.info && version() ? { cause: 'version' } : {})
       }
     }

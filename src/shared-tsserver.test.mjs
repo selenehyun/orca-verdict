@@ -432,4 +432,24 @@ test('a review uses committed TS and JS over the shared socket and recovers with
   assert.equal(references, 0)
   assert.ok(fallback.includes('symbols engine: existing type (type)'))
   assert.deepEqual(fallback.filter((line) => line.startsWith('symbols shared fallback:')), ['PACKAGES_DIFFER', 'NOT_READY', 'MEMORY_LIMIT', 'STOPPED', 'PROJECT_SCOPE', 'PROJECT_SCOPE'].map((value) => 'symbols shared fallback: ' + value))
+  await t.test('npm types check the shared hover after the first answer', async (t) => {
+    const files = {
+      'package.json': '{"dependencies":{"sample":"1.2.3"}}',
+      'tsconfig.json': '{"include":["main.ts"]}',
+      'main.ts': "import { n } from 'sample'\nexport const value = -n"
+    }
+    const checking = symbolWorker(files, files, undefined, false, undefined, { ...offSettings, get: async () => ({ on: true, consent: 1 }) })
+    t.after(() => checking.dispose())
+    await enable(checking)
+    hover = 'const value: number'
+    try {
+      const { answer } = await checking.find({ id: 'npm-shared', want: 'type', where: { ref: checking.before, owners: ['team'] },
+        spot: { path: 'main.ts', line: 2, col: 14, word: 'value' } })
+      assert.equal(answer.signature, 'const value: number')
+      assert.equal(answer.cause, undefined)
+      assert.equal(answer.npmOffer, true)
+      assert.deepEqual(await checking.npmTypes('npm-shared'), { reason: 'npmVersion' })
+    } finally { hover = undefined }
+  })
+
 })
