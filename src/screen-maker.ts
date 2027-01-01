@@ -15,6 +15,7 @@ import { PICTURE_BYTES } from './github'
 import { began, type Ended, type Jail, jailed } from './jail'
 import { ownTemp } from './own-folder'
 import type { MadeScreen, Making, ScreenBuild } from './protocol'
+import { lockScreens, publishScreens } from './screen-store'
 
 const LIMIT_MS = 20 * 60_000
 const KEEP_BYTES = 200 * 1024 * 1024
@@ -497,7 +498,7 @@ async function photograph(avoid: string[], out: string, stories: Story[], run: s
   }
 }
 
-/** `run/` is the one run of this computer: its folder is the lock. `run.json` names who runs it. */
+/** The work of the one run of this computer. Touch this folder only with the cache directory locked. */
 const lockOf = (dir: string) => join(dir, 'run')
 async function removeRun(dir: string) {
   await rename(lockOf(dir), `${lockOf(dir)}-old-${process.pid}-${Date.now()}`).catch(() => undefined)
@@ -510,7 +511,7 @@ async function removeOld(dir: string) {
 /** Also with folders in it that the code took its own rights from. */
 const clear = (path: string) => rm(path, { recursive: true, force: true }).catch(async () => (await run('/bin/chmod', ['-R', 'u+rwx', path]).catch(() => ''), rm(path, { recursive: true, force: true }).catch(() => undefined)))
 type Owner = { pid: number; began?: string }
-/** Whether a run goes on, here or in another Verdict of this computer. The folder of one left by a crash is removed; no process is ended for it. */
+/** Honor a run from a Verdict that used only the work folder as its lock. */
 async function busy(dir: string, avoid?: string[]) {
   if (!existsSync(lockOf(dir))) return false
   const owner = await readFile(join(lockOf(dir), 'run.json'), 'utf8').then((x) => JSON.parse(x) as Owner, () => undefined)
@@ -518,10 +519,25 @@ async function busy(dir: string, avoid?: string[]) {
   await removeRun(dir)
   return false
 }
+const cleaning = new Map<string, Promise<void>>()
 /** Removes what a crash left, pictures not looked at for 14 days, and the oldest over 200 MB. */
-export async function tidy(dir = screensDir(), avoid?: string[]) {
-  if (!existsSync(dir)) return
-  await busy(dir, avoid)
+export function tidy(dir = screensDir(), avoid?: string[]) {
+  const active = cleaning.get(dir)
+  if (active) return active
+  const pending = (async () => {
+    const lock = await lockScreens(dir)
+    if (!lock) return
+    try {
+      await tidyLocked(dir, avoid)
+    } finally {
+      await lock.close()
+    }
+  })().finally(() => { cleaning.delete(dir) })
+  cleaning.set(dir, pending)
+  return pending
+}
+async function tidyLocked(dir: string, avoid?: string[], replacing?: string) {
+  if (await busy(dir, avoid)) return false
   await removeOld(dir)
   const kept = await Promise.all((await readdir(join(dir, 'made')).catch(() => [])).map(async (name) => {
     const path = join(dir, 'made', name)
@@ -531,8 +547,9 @@ export async function tidy(dir = screensDir(), avoid?: string[]) {
   let room = KEEP_BYTES
   for (const { path, used, size } of kept.sort((a, b) => b.used - a.used)) {
     room -= size
-    if (room < 0 || Date.now() - used > KEEP_MS) await rm(path, { recursive: true, force: true })
+    if (path !== replacing && (room < 0 || Date.now() - used > KEEP_MS)) await rm(path, { recursive: true, force: true })
   }
+  return true
 }
 /** The pictures of these two commits, when they were made before. */
 export async function made(key: string, dir = screensDir()): Promise<MadeScreen[] | undefined> {
@@ -562,20 +579,23 @@ export type Order = {
 }
 /** Throws a MakeError, or what `signal` was aborted with. */
 export async function make(o: Order, dir = screensDir()): Promise<MadeScreen[]> {
+  await cleaning.get(dir)?.catch(() => undefined)
+  o.signal.throwIfAborted()
   const avoid = o.avoid ?? o.checkouts
   if (!browser(avoid)) throw new MakeError('browser')
   await mkdir(join(dir, 'made'), { recursive: true, mode: 0o700 })
-  await tidy(dir, avoid)
-  try {
-    await mkdir(lockOf(dir))
-  } catch (e) {
-    throw (e as { code?: string }).code === 'EEXIST' ? new MakeError('busy') : e
-  }
+  const lock = await lockScreens(dir)
+  if (!lock) throw new MakeError('busy')
   const late = new AbortController()
   const timer = setTimeout(() => late.abort(new MakeError('time')), LIMIT_MS)
   const signal = AbortSignal.any([o.signal, late.signal])
   let temp: string | undefined
+  let ownsRun = false
   try {
+    const destination = join(dir, 'made', o.key)
+    if (!await tidyLocked(dir, avoid, destination)) throw new MakeError('busy')
+    await mkdir(lockOf(dir)).catch((e: { code?: string }) => { throw e.code === 'EEXIST' ? new MakeError('busy') : e })
+    ownsRun = true
     const run = realpathSync.native(lockOf(dir))
     // On macOS the tools work outside the home folder: one that looks for its settings in every folder up would see there that the
     // person's .yarnrc.yml or package.json exists, may not read it and fail. The jail of Linux does not show that it exists.
@@ -691,15 +711,16 @@ export async function make(o: Order, dir = screensDir()): Promise<MadeScreen[]> 
       shots.push(shot)
     }
     // The review orders these by its pixel comparison; matching encodings only prove exact equality.
-    await writeFile(join(fresh, 'made.json'), JSON.stringify(shots))
-    signal.throwIfAborted()
-    await rm(join(dir, 'made', o.key), { recursive: true, force: true })
-    await rename(fresh, join(dir, 'made', o.key))
+    await publishScreens(fresh, destination, shots, signal)
     return shots
   } finally {
     clearTimeout(timer)
-    if (temp) await clear(temp) // what a crash leaves there, macOS may clear later
-    await removeRun(dir)
+    try {
+      if (temp) await clear(temp) // what a crash leaves there, macOS may clear later
+      if (ownsRun) await removeRun(dir)
+    } finally {
+      await lock.close()
+    }
   }
 }
 export const pictureBytes = (key: string, name: string, dir = screensDir()) => readFile(join(dir, 'made', key, name)).catch(() => undefined)
