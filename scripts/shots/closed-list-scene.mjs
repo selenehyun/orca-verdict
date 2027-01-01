@@ -5,6 +5,16 @@ export const seed = () => JSON.stringify({ version: 3, title: 'Many findings', s
   files: [{ path: 'src/many.ts', hunks: [{ header: '@@ -0,0 +1,300 @@', lines: Array.from({ length: 300 }, (_, i) => ({ type: 'add', newNo: i + 1, text: `export const n${i} = ${i}` })) }] }],
   findings: Array.from({ length: 300 }, (_, i) => ({ id: `n${i}`, file: 'src/many.ts', line: i + 1, severity: 'major', title: `Check n${i}`, message: `Seeded ${i}.`, thread: [] })) })
 
+/** Reads `expr` in the page with the list open, as a closed one is not redrawn, and leaves the list as it was, all in one frame. */
+export const inOpenList = (expr) => `(() => {
+  const press = () => document.querySelector('[data-anchor="header.list"]').click() // drawn anew by each press
+  const closed = document.body.classList.contains('list-collapsed')
+  if (closed) press()
+  const read = ${expr}
+  if (closed) press()
+  return read
+})()`
+
 export async function scene({ ev, key, sleep }) {
   const ready = async (condition) => {
     for (let i = 0; i < 200; i++) {
