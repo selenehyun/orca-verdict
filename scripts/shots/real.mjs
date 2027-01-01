@@ -7602,6 +7602,8 @@ if (process.argv[5] === 'decision-autosave') {
     })`)} ${logs.join(' ')}`)
   }
   const note = `!!document.querySelector('.walk:not([hidden]) .walk-note')`
+  // No list of skills: the stub writes one 6 s later, over every decision that only the tab has.
+  await ev(`window.__handlers['skills.ask'] = async () => ({ skipped: true })`)
   await ev(`window.__handlers['agent.attach'] = async () => ({ workspace: { id: 'ws1', name: 'sample' }, agent: { terminalId: 't-1', agent: 'claude', state: 'done' } })`)
   await press('[data-anchor="header.agent"]')
   await sleep(200)
