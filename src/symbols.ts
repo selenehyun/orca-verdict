@@ -792,7 +792,8 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
         const own = hovers.find(commit, source, { want, spot }, stop, allowance?.room).finally(() => allowance?.release())
         if (!sharedAnswer) return offer(answered('existing', await own), source, allowance?.room.left)
         const told = await own.catch(() => undefined)
-        const bare = (a: SymbolAnswer) => a.state === 'type' && /(^|: )any$/.test(a.signature)
+        // `import x` alone names no type either; below another signature it only says where that is from.
+        const bare = (a: SymbolAnswer) => a.state === 'type' && /^import |(^|: )any$/.test(a.signature.replace(/\nimport .*$/, ''))
         return offer(told?.state === 'type' && (bare(sharedAnswer) || !bare(told)) ? answered('existing', told) : sharedAnswer, source, allowance?.room.left)
       }
       const source = await kept(panel.id, where, { follow: explicit ? follow : undefined, noLazy: !!quiet })

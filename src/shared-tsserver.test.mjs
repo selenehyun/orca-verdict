@@ -95,7 +95,7 @@ test('a review uses committed TS and JS over the shared socket and recovers with
     }
     assert.fail('shared server was not enabled')
   }
-  const worker = symbolWorker({ 'tsconfig.json': '{"include":["*.ts","*.js"],"compilerOptions":{"allowJs":true}}', 'main.ts': 'function label() { return 1 }\nexport { label }\n', 'use.js': "label()\n", 'second.js': "label()\n", 'gone.ts': 'let      label = gone()\nexport {}\n' }, { 'main.ts': 'export function label() { return 2 }\n' }, (why) => fallback.push(why))
+  const worker = symbolWorker({ 'tsconfig.json': '{"include":["*.ts","*.js"],"compilerOptions":{"allowJs":true}}', 'main.ts': 'function label() { return 1 }\nexport { label }\n', 'use.js': "label()\n", 'second.js': "label()\n", 'gone.ts': 'let      label = gone()\nexport {}\n', 'from.ts': "import { label } from 'gone'\nlabel(1)\n" }, { 'main.ts': 'export function label() { return 2 }\n' }, (why) => fallback.push(why))
   t.after(() => worker.dispose())
   await enable(worker)
   let id = 0
@@ -137,6 +137,8 @@ test('a review uses committed TS and JS over the shared socket and recovers with
   for (const [path, said, want] of [
     ['main.ts', 'const label: any', { state: 'type', signature: 'function label(): number', docs: '' }],
     ['gone.ts', 'const label: any[]', { state: 'type', signature: 'const label: any[]', docs: 'A label.' }],
+    ['from.ts', '(method) label(x: any): number', { state: 'type', signature: '(method) label(x: any): number', docs: 'A label.' }],
+    ['from.ts', 'const label: any', { state: 'type', signature: 'import label', docs: '', unsure: true }],
     ['gone.ts', 'const label: any', { state: 'type', signature: 'let label: any', docs: '', unsure: true }]
   ]) {
     hover = said

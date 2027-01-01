@@ -73,7 +73,8 @@ esac
   assert.deepEqual((await find('definition', 'src/save.tsx', 4, 37, 'showToast')).places?.map((p) => `${p.path}:${p.line}`), ['src/save.tsx:3'])
   assert.equal((await find('usages', 'src/tax.ts', 2, 17, 'taxFor')).state, 'found')
   assert.deepEqual(rows.map((p) => `${p.path}:${p.line}`), ['src/cart.ts:1', 'src/cart.ts:3'])
-  assert.equal((await find('type', 'src/cart.ts', 4, 21, 'gone')).state, 'unknown')
+  // A file that is not there: what TypeScript says all the same. No package is missing, so no reason.
+  assert.deepEqual(await find('type', 'src/cart.ts', 4, 21, 'gone'), { state: 'type', signature: 'import gone', docs: '', unsure: true })
   assert.deepEqual(log, [])
   end()
 
