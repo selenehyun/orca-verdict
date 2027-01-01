@@ -534,8 +534,8 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 @container (width >= 718px) { .screens-size { display: none; } }
 .file-head-meta, .file-head-actions, .file-head-count, .file-head-end { display: contents; }
 @container (width >= 480px) {
-  .file-head-meta > * { order: 1; }
-  .file-head-actions > :not(.file-head-count), .file-head-end > * { order: 2; }
+  .file-head:has(.file-head-count) .file-head-meta > * { order: 1; }
+  .file-head:has(.file-head-count) :is(.file-head-actions > :not(.file-head-count), .file-head-end > *) { order: 2; }
 }
 @container (width < 720px) { /* the label holds the count's place before it comes, so nothing beside it moves */
   .file-head-count { display: grid; align-items: center; justify-items: start; font: 500 var(--ctl-font)/16px var(--orca-font-sans); font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -543,7 +543,7 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
   .file-head-count::before { content: attr(data-label); visibility: hidden; }
 }
 @container (width < 480px) {
-  .file-head-actions:not(.away) { display: flex; flex: 1 0 100%; flex-wrap: wrap; justify-content: end; min-width: 0; align-items: center; gap: 8px; }
+  .file-head-actions:has(.file-head-count) { display: flex; flex: 1 0 100%; flex-wrap: wrap; justify-content: end; min-width: 0; align-items: center; gap: 8px; }
   .file-head-count { flex: 1 0 auto; min-height: var(--ctl-h-sm); margin-inline-end: -4px; }
 }
 .file-head .btn, .file-head .gh-viewed, .file-head .gh-badge, .file-view { font-family: var(--orca-font-sans); }

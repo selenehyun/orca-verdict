@@ -3,13 +3,14 @@
 import { Fragment } from '../vendor/react/react.js'
 import { countsOf, fileStatus, type Review, type ReviewFile, type SelectionExplanation } from '../src/format'
 import { ariaKey, keyOf, t } from '../src/i18n'
+import { isCheckSource } from '../src/pr-digest'
 import { sizeChange } from '../src/screens'
 import { selectionChanged } from '../src/cursor/interact'
 import { fileAt, hiddenLines, hiddenMoves, onlyForm, turnHidden, turnMoves, whyOnly } from './forms'
 import { linesNote, markTitle, pressMark, sections, selIcon } from './diff'
 import { pressFold } from './appear'
 import { canComment, headMatches, refused, snapshotHead, startReason, viewed, viewedToggle, waitsFor } from './github'
-import { focusFileBehavior, foldFile, hub, lineCounts, openFileSection, openInOrca, pickedBehavior, render, review } from './main'
+import { behaviorCountEnabled, focusFileBehavior, foldFile, hub, lineCounts, openFileSection, openInOrca, pickedBehavior, render, review } from './main'
 import { FileBehaviorCount } from './file-behavior-count'
 import { Counts } from './panel/panel'
 import { drawSlot } from './review-root'
@@ -73,7 +74,7 @@ function fileHead(r: Review, file: ReviewFile, reason: false | 'automatic' | 'vi
       {preview && <FileViewSwitch path={path} {...preview} />}
     </span>
     <span className={away ? 'file-head-actions away' : 'file-head-actions'}>
-      {!away && <span className="file-head-count" data-label={t('behavior.count', { n: 1 })}><FileBehaviorCount count={behaviorCount} anchor={`behavior-count:${path}`} open={!collapsed && pickedBehavior?.path === path} activate={() => focusFileBehavior(path)} fileHead /></span>}
+      {!away && (behaviorCount > 0 || (r.github?.headSha && behaviorCountEnabled() && isCheckSource(path))) && <span className="file-head-count" data-label={t('behavior.count', { n: 1 })}><FileBehaviorCount count={behaviorCount} anchor={`behavior-count:${path}`} open={!collapsed && pickedBehavior?.path === path} activate={() => focusFileBehavior(path)} fileHead /></span>}
       <span className="gh-pair btn-group">
         {(hub.active() && !away ? ['comment', 'ask'] as const : ['ask'] as const).map((x) => {
           const name = t(x === 'ask' ? 'gh.askFile' : 'gh.commentFile')
