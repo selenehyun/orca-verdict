@@ -161,6 +161,17 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
         await away()
         await wait(`!(${hover})`)
       }
+      await ev("window.__on['editor.typography.changed'].forEach((f) => f({ cssFontFamily: 'monospace', fontSize: 16, lineHeight: 24, fontLigatures: false, wordWrap: 'off' })); true")
+      await sleep(300)
+      await at()
+      await wait(`${hover}?.querySelector('.codicon-info')`)
+      const off = await ev(`(() => {
+        const icon = ${hover}.querySelector('.codicon-info'), box = icon.getBoundingClientRect();
+        const text = document.createRange(); text.selectNodeContents(icon.nextElementSibling);
+        const row = text.getClientRects()[0];
+        return (box.top + box.bottom - row.top - row.bottom) / 2;
+      })()`)
+      assert.ok(Math.abs(off) <= 1, `large text: the icon is ${off}px off its row`)
       console.log('PASS npm type reasons')
       return
     }
@@ -170,6 +181,7 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
       assert.equal(await ev(`getComputedStyle(${hover}.querySelector('.codicon-loading')).animationName`), 'none')
       assert.ok(await ev(`__npmTextX - ${hover}.querySelector('.codicon-loading').getBoundingClientRect().right >= 4`))
       assert.equal(await ev(`${hover}.innerText.includes('이메일 입력 형식이에요.')`), true)
+      await ev(`window.__npmColor = getComputedStyle(${hover}.querySelector('.codicon-loading').nextElementSibling).color`)
     }
     const finishWhileSelecting = async (failed) => {
       const [x, y, end] = await ev(`(() => {
@@ -195,6 +207,7 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
     await wait(`${hover} && !${hover}.querySelector('.codicon-loading') && ${hover}.innerText.includes('설치되어 있지 않음')`)
     assert.equal(await ev(`Math.abs(${hover}.getBoundingClientRect().top - __npmTop) <= 1`), true)
     assert.equal(await ev(`Math.abs(${hover}.querySelector('.codicon-info').nextElementSibling.getBoundingClientRect().left - __npmTextX) <= 1`), true)
+    assert.equal(await ev(`getComputedStyle(${hover}.querySelector('.codicon-info').nextElementSibling).color === __npmColor`), true)
     await capture('npm-failed')
     await away()
     await wait(`!(${hover})`)

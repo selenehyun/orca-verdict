@@ -345,12 +345,12 @@ html .monaco-editor .monaco-resizable-hover { box-shadow: var(--shadow); }
 .monaco-hover p:has(> .codicon-modifier-muted:first-child) { color: var(--orca-muted-foreground); }
 /* Match Monaco's hover selector so its inherited foreground and size do not win. */
 .monaco-hover .markdown-hover .hover-contents p > :is(.codicon-info, .codicon-warning, .codicon-loading):first-child {
-  box-sizing: border-box; width: 14px; height: 14px; margin: 3px 0 0;
-  font-size: 14px; line-height: 14px; color: var(--orca-muted-foreground); /* style-ok: The text size applies only to the 14px icon glyph. */
+  box-sizing: border-box; width: 14px; height: 14px; margin: calc((1lh - 14px) / 2) 0 0;
+  font-size: inherit; line-height: inherit; color: var(--orca-muted-foreground);
 }
 /* Monaco strips aria-hidden from Markdown; omit the glyph from the accessible text. */
 .monaco-hover p > :is(.codicon-info, .codicon-warning):first-child::before {
-  display: block; width: max-content; margin-inline: auto; color: inherit;
+  display: block; width: max-content; margin-inline: auto; color: inherit; font-size: 14px; line-height: 14px; /* style-ok: The text size applies only to the 14px icon glyph. */
   content: var(--verdict-icon, '') / '' !important;
 }
 .monaco-hover .markdown-hover .hover-contents p > .codicon-warning:first-child { color: var(--tone-caution); }
