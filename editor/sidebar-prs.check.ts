@@ -1,7 +1,7 @@
 import { defineCheck } from 'orca/testing'
 import { searchOf } from '../src/pr-filters'
 import { sortedListKey, type PrSort } from '../src/pr-sort'
-import type { PrFilter, PrFilterSet, PrRead, PrResult, PrSearchPage, PrSnapshot } from 'orca'
+import type { PrFilter, PrFilterSet, PrProject, PrRead, PrResult, PrSearchPage, PrSnapshot } from 'orca'
 
 const noWip = '-label:"WIP","DMG"'
 const unapproved = '-author:@me draft:false -review:approved'
@@ -136,6 +136,29 @@ const sortStudy = (name: string) => ({
     }
   }
 })
+
+export const introPr = { key: 'acme/shop', title: 'Free shipping for VIP orders', number: 128 } // i18n-exempt: seeded GitHub PR title
+const introRows = [
+  { ...introPr, author: 'maya', review: 'required', checks: 'passed' },
+  { title: 'Keep the cart after sign-in', number: 127, author: 'leo', checks: 'passed' }, // i18n-exempt: seeded GitHub PR title
+  { title: 'Send a receipt after checkout', number: 124, author: 'jo', checks: 'running' } // i18n-exempt: seeded GitHub PR title
+] satisfies PrProject['rows']
+const introPage: PrSnapshot = {
+  at: now, warning: null, projects: [{ key: introPr.key, name: 'shop', count: introRows.length, next: null, error: null, rows: introRows }]
+}
+export const introSidebar = {
+  storage: { 'prs.filters': filtersOn('requested', 'wip') },
+  requests: {
+    'prs.cache': {},
+    'prs.order': { focused: introPr.key, recent: [] },
+    'prs.current': null,
+    'prs.account': { ok: true as const, value: 'you' },
+    'prs.read': ({ filters, sort = 'updated-desc' }: { filters: PrFilterSet; sort?: PrSort }) => ({
+      ok: true as const, value: { account: 'you', current: null, list: { [sortedListKey(searchOf(filters), sort)]: introPage } }
+    }),
+    'prs.counts': ({ lists }: { lists: PrFilterSet[] }) => ({ ok: true as const, value: lists.map(filters => asked(filters) === 'mine' ? 0 : introRows.length) })
+  }
+}
 
 export default defineCheck({
   sortToday: sortStudy('최근에 바뀐 PR'), // i18n-exempt: seeded sort order

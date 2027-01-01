@@ -1,4 +1,4 @@
-// One invented review that holds every feature of the film, so the film scrolls through one page.
+// Shared sample diffs and line history for the README films.
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -16,25 +16,6 @@ export function hunks(was, now, context = 3) {
   } finally { rmSync(dir, { recursive: true, force: true }) }
 }
 export const change = (path, was, now, context) => ({ path, ...(was ? now ? {} : { status: 'deleted' } : { status: 'added' }), hunks: hunks(was, now, context) })
-const retry = `export async function withRetry<T>(task: () => Promise<T>, retries = 3) {
-  for (let attempt = 0; ; attempt++) {
-    try {
-      return await task()
-    } catch (error) {
-      if (attempt === retries) throw error
-      await sleep(200 * 2 ** attempt)
-    }
-  }
-}
-`
-const checkout = (now) => `import type { Cart } from './cart'
-${now ? "import { withRetry } from './retry'\n" : ''}
-export async function checkout(cart: Cart) {
-${now ? "  track('checkout', cart.items[0].sku)\n" : ''}
-  const order = await ${now ? "withRetry(() => api.post('/orders', cart))" : "api.post('/orders', cart)"}
-  return order.id
-}
-`
 const parcel = (steps) => `/** What a parcel costs to send, by its weight. */
 export function shippingCost(grams: number, zone: Zone): number {
   const rate = RATES[zone]
@@ -45,11 +26,6 @@ export function shippingCost(grams: number, zone: Zone): number {
 const total = `
 export function total(cart: Cart, zone: Zone): number {
   return discount(cart) + shippingCost(cart.grams, zone)
-}
-`
-const price = (r) => `export function price(cart: Cart) {
-  const net = subtotal(cart.items)
-${r}
 }
 `
 const card = (ship) => `export function OrderSummary({ order }: Props) {
@@ -69,44 +45,6 @@ export const pictureFiles = () => [
   change('src/ui/OrderSummary.tsx', card('order.shipping'), card("order.vip ? 'Free' : order.shipping"), 40),
   { path: 'src/ui/__image_snapshots__/order-summary-test-tsx-vip-1-snap.png', hunks: [], note: 'binary' }
 ]
-let files
-const demoFiles = () => [
-  change('src/checkout.ts', checkout(false), checkout(true), 40),
-  change('src/retry.ts', '', retry),
-  ...movedFiles('src/total.ts'),
-  change('src/price.ts', price('  return net * (1 + TAX_RATE)'), price('  return net * (1 + TAX_RATE) + shipping(cart)')),
-  ...pictureFiles()
-]
-export const review = (more) => ({ title: 'Retry failed orders', files: structuredClone(files ??= demoFiles()), version: 4, status: 'open', findings: [], notes: [], repo: { base: 'main', head: 'a'.repeat(40), headSha: 'a'.repeat(40), mergeBase: 'b'.repeat(40) }, summary: 'Checkout now retries orders that fail.', ...more })
-const f = (id, file, line, severity, title, message, skill) => ({ id, file, line, severity, title, message, thread: [], confidence: 'confirmed', skill })
-export const findings = () => [
-  f('empty', 'src/checkout.ts', 5, 'blocking', 'An empty cart crashes the checkout', 'items[0] is undefined when the cart is empty.', 'code-review'),
-  f('twice', 'src/checkout.ts', 7, 'blocking', 'A slow reply can order twice', 'The order goes through, but the reply is late. withRetry sends it again.', 'code-review')
-]
-/** What review_attach_fix writes without a commit: the uncommitted diff of the file. */
-export const fix = (at, read) => ({ base: '7d2f4e9'.padEnd(40, '0'), at, read, notes: [{ findingId: 'twice' }], hunks: [{ header: '@@ -7,2 +7,3 @@', lines: [
-  { type: 'del', oldNo: 7, text: "  const order = await withRetry(() => api.post('/orders', cart))" }, { type: 'add', newNo: 7, text: "  const run = () => api.post('/orders', cart, { id: cart.id })" },
-  { type: 'add', newNo: 8, text: '  const order = await withRetry(run)' }, { type: 'ctx', oldNo: 8, newNo: 9, text: '  return order.id' }] }] })
-export const SKILLS = [
-  { name: 'code-review', description: 'Finds bugs in the changed code.' }, { name: 'checkout-rules', description: "Our team's rules for payments." },
-  { name: 'security-review', description: 'Looks for security holes.' }, { name: 'simplify', description: 'Finds code that can go.' }]
-/** The code around the wrong finding: the type and the only caller say a cart here is never empty. */
-export const code = {
-  'src/checkout.ts': checkout(true), 'src/retry.ts': retry, 'src/api.ts': 'export const api = { post: async (path: string, body: unknown) => ({ id: path }) }\n',
-  'src/cart.ts': `export type Item = { sku: string; price: number; qty: number }
-export type Cart = {
-  id: string
-  /** At least one: the cart page stops an empty cart. */
-  items: Item[]
-}
-`,
-  'src/CartPage.tsx': `import { checkout } from './checkout'
-
-export function CartPage({ cart }: Props) {
-  if (cart.items.length === 0) return <EmptyCart />
-  return <Button onClick={() => checkout(cart)}>Pay</Button>
-}
-` }
 const at = (o, n, ...lines) => { let a = o, b = n; return [{ header: `@@ -${o} +${n} @@`, lines: lines.map((l) => ({ type: l[0] === '+' ? 'add' : 'del', text: l.slice(1), ...(l[0] === '+' ? {} : { oldNo: a++ }), ...(l[0] === '-' ? {} : { newNo: b++ }) })) }] }
 const pull = (number, title) => ({ number, title, url: `https://github.com/acme/shop/pull/${number}` }), path = 'src/price.ts'
 const commit = (sha, author, date, subject, n, hunks) => ({ sha: sha.padEnd(40, '0'), author, date, subject, path, hunks, pull: pull(n, subject) })
