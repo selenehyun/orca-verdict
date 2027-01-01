@@ -11,7 +11,7 @@ export function npmRemoteOwners(remote: string) {
   const host = (url ?? alias)?.[1]?.toLowerCase().replace(/\.$/, '')
   const parts = (url ?? alias)?.[2]?.split('/')
   if (!host || !parts || parts.some((part) => part === '.' || part === '..')) return
-  if (/^\d+(?:\.\d+){0,3}$/.test(host) || url && (!host.includes('.') || /^v1\/repos\//.test(parts.join('/')) && host.endsWith('.amazonaws.com'))) return
+  if (/^\d+(?:\.\d+){0,3}$/.test(host) || url && (!host.includes('.') || /^v1\/repos\//.test(parts.join('/')) && /\.amazonaws\.com(?:\.cn)?$/.test(host))) return
   const groups = parts.slice(0, -1)
   return ['github.com', 'gitlab.com', 'bitbucket.org'].includes(host) ? groups : [...groups, ...host.split('.')]
 }

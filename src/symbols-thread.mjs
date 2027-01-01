@@ -1423,9 +1423,14 @@ export class Finder {
           const declaration = checker.getSymbolAtLocation(on)?.valueDeclaration
           const expression = declaration && ts.isVariableDeclaration(declaration) && declaration.initializer
           const calculation = expression && ts.skipParentheses(expression)
-          return calculation && ts.isBinaryExpression(calculation) &&
-            calculation.operatorToken.kind !== ts.SyntaxKind.PlusToken &&
-            [calculation.left, calculation.right].some((operand) => checker.getTypeAtLocation(operand).flags & ts.TypeFlags.NumberLike)
+          const sums = (at) => ts.isPrefixUnaryExpression(at) || ts.isPostfixUnaryExpression(at) || ts.isBinaryExpression(at)
+          const fixed = (at) => {
+            at = ts.skipParentheses(at)
+            if (ts.isBinaryExpression(at) && at.operatorToken.kind === ts.SyntaxKind.PlusToken) return fixed(at.left) && fixed(at.right)
+            if (ts.isBinaryExpression(at)) return at.operatorToken.kind >= ts.SyntaxKind.MinusToken && at.operatorToken.kind <= ts.SyntaxKind.CaretToken && (fixed(at.left) || fixed(at.right))
+            return sums(at) ? fixed(at.operand) : !!(checker.getTypeAtLocation(at).flags & ts.TypeFlags.NumberLike)
+          }
+          return calculation && ts.isBinaryExpression(calculation) && fixed(calculation)
         })()
         const numeric = number && !fixedNumber
         const unknownImport = this.types && met.nowhere && /\bunknown\b/.test(display) && (() => {

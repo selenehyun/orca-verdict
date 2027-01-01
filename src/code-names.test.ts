@@ -78,8 +78,8 @@ test('what code works out from a package has the reason in whatever form it is w
   assert.equal(await told('k.a + 1n', undefined, 'one'), 'const one: any ?packages ...')
   const forms = ['(k.a + 1)', '(k.a + 1)!', '(k.a + 1) satisfies any', 'await (k.a + 1)', 'free ? k.a + 1 : k.a', '(k.a + 1) ?? k.b', '(0, k.a + 1)', '[...[k.a + 1]][0]', 'k`x` + 1', "k['a'] + 1", '(k.a + 1n)', '-k.a * 2n', 'k.a + k.b', '({ ...k }).a', 'k.f?.() + 1', 'numeric(k.a)', 'textual(k.a)', 'big(k.a)', 'object(k.a)', '(() => k.a + 1)()', 'inner()', 'step']
   for (const form of forms) assert.equal(await told(form), 'const v: any ?packages ...', form)
-  for (const form of ['-k.a', 'k.a * k.b']) assert.equal(await told(form), 'const v: number ?packages ...', form)
-  for (const form of ['k.a * 2', 'k.a - 1', 'k.a / 2', 'k.a % 60', 'k.a | 0', 'k.a * Date.now()']) assert.equal(await told(form, undefined, 'v', true), 'const v: number ...', form)
+  for (const form of ['-k.a', 'k.a * k.b', 'k.a * k.b * k.c', '-k.a * k.b', '(k.a - k.b) * k.c']) assert.equal(await told(form), 'const v: number ?packages ...', form)
+  for (const form of ['k.a * 2', 'k.a - 1', 'k.a / 2', 'k.a % 60', 'k.a | 0', 'k.a * Date.now()', 'k.a * 2 + 1']) assert.equal(await told(form, undefined, 'v', true), 'const v: number ...', form)
   for (const form of ['(free + 1)', '(k.a + 1) as any', 'own(k.a + 1)', 'free[k.a]', 'numeric(free)']) assert.equal(await told(form), 'const v: any ...', form)
   for (const [version, types, sum, said] of [
     ['1.0.0', 'any', '(k.a + 1)', 'any ?version ...'], ['2.0.0', 'any', '(k.a + 1)', 'any'], ['2.0.0', '{ a: number }', '(k.a + 1)', 'number'],

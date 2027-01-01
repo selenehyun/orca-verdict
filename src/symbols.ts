@@ -579,16 +579,20 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
   let npmStop = new AbortController()
   let checkSharedTypes = false
   const npmOff = () => {
-    checkSharedTypes = false
     npmStop.abort()
     npmStop = new AbortController()
     npmOffers.clear()
     void npmCache.off()
   }
+  const readNpmSetting = async () => {
+    const value = await orca.storage.get(NPM_TYPES_KEY).catch(() => null)
+    checkSharedTypes = (value as { on?: boolean } | null)?.on === true
+    if (!npmTypesEnabled(value)) npmOff()
+  }
   const npmSetting = orca.storage.onDidChange(({ key }) => {
-    if (key === NPM_TYPES_KEY) void orca.storage.get(NPM_TYPES_KEY).then((value) => { checkSharedTypes = npmTypesEnabled(value); if (!checkSharedTypes) npmOff() }, () => npmOff())
+    if (key === NPM_TYPES_KEY) void readNpmSetting()
   })
-  void orca.storage.get(NPM_TYPES_KEY).then((value) => { checkSharedTypes = npmTypesEnabled(value); if (!checkSharedTypes) void npmCache.off() }, () => {})
+  void readNpmSetting()
   life.addEventListener('abort', () => { npmSetting.dispose(); npmStop.abort() }, { once: true })
   orca.panels.handle('symbols.npmTypes', async ({ id }, { panel, signal }) => {
     const key = JSON.stringify([panel.id, id])
@@ -598,7 +602,11 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
     if (!offer) return null
     if (Date.now() - offer.at > 10_000) return { reason: 'npmProject' as const }
     const stop = AbortSignal.any([signal, npmStop.signal, life])
-    if (!npmTypesEnabled(await orca.storage.get(NPM_TYPES_KEY).catch(() => null))) return { reason: 'npmConsent' as const }
+    const setting = await orca.storage.get(NPM_TYPES_KEY).catch(() => null)
+    const consent = npmTypesEnabled(setting)
+    if (stop.aborted) return null
+    if (offer.shared && (setting as { on?: boolean } | null)?.on !== true) return null
+    if (!offer.shared && !consent) return { reason: 'npmConsent' as const }
     const { source, spot, owners, commit, budget } = offer
     const allowance = source.scope ? hoverRoom(budget, offer.left) : undefined
     const failure: { reason: NpmTypeCause } = { reason: 'npmOwner' }
@@ -609,7 +617,10 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
         await hovers.ready(source)
         if (stop.aborted) return null
         const own = await hovers.find(commit, source, { want: 'type', spot }, stop, allowance?.room)
-        if (stop.aborted || !(own.state === 'unknown' || own.state === 'type' && own.unsure)) return null
+        if (stop.aborted) return null
+        if (own.state === 'type' && !own.unsure) return { confirmed: true as const }
+        if (own.state !== 'unknown' && own.state !== 'type') return null
+        if (!consent) return { reason: 'npmConsent' as const }
         if (own.cause === 'version' || own.cause && !['remote', 'packages'].includes(own.cause)) return own
         setReason('npmOwner')
       }
@@ -823,12 +834,13 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
       }
       const read = async (source: Source): Promise<SymbolAnswer> => {
         const sharedAnswer = await share(source)
-        if (sharedAnswer?.state === 'type' && checkSharedTypes && !quiet && !loaded && !stop.aborted) {
+        const sharedAny = sharedAnswer?.state === 'type' && /\bany\b/.test(sharedAnswer.signature)
+        if (sharedAnswer?.state === 'type' && !sharedAny && checkSharedTypes && !quiet && !loaded && !stop.aborted) {
           rememberOffer(source, undefined, true)
           return { ...sharedAnswer, npmOffer: true }
         }
         // The shared server does not say whether an `any` is all there is to know: the other engine does, of its own answer.
-        if (sharedAnswer && !(sharedAnswer.state === 'type' && /\bany\b/.test(sharedAnswer.signature))) return sharedAnswer
+        if (sharedAnswer && !sharedAny) return sharedAnswer
         await hovers.ready(source)
         const allowance = source.scope ? hoverRoom(at) : undefined
         const own = hovers.find(commit, source, { want, spot }, stop, allowance?.room).finally(() => allowance?.release())

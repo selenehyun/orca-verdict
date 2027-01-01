@@ -223,6 +223,26 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
       await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: sx, y: sy, deltaX: 0, deltaY: 70 })
       await wait(`${hover}.querySelector('.monaco-hover-content').scrollTop > 0`)
     }
+    await away()
+    await settings()
+    if (await ev(`document.querySelector('${row}').getAttribute('aria-checked') === 'true'`)) {
+      await clickSel(row)
+      await wait(`document.querySelector('${row}').getAttribute('aria-checked') === 'false'`)
+    }
+    await clickSel(row)
+    await wait(`document.querySelector('${row}').getAttribute('aria-checked') === 'true'`)
+    await key('Escape', 'Escape')
+    await ev(`
+      window.__sharedFind = 0; window.__sharedCheck = 0;
+      __handlers['symbols.find'] = async () => { __sharedFind++; return { state: 'type', signature: 'const email: string', docs: '', npmOffer: true }; };
+      __handlers['symbols.npmTypes'] = async () => { __sharedCheck++; return { confirmed: true }; }; true`)
+    await at()
+    await wait(`${hover}?.innerText.includes('const email: string') && __sharedCheck === 1`)
+    await away()
+    await wait(`!(${hover})`)
+    await at()
+    await wait(`${hover}?.innerText.includes('const email: string')`)
+    assert.deepEqual(await ev('[__sharedFind, __sharedCheck]'), [1, 1])
     return console.log('PASS npm types beta')
   }
   if (['server-beta', 'server-copy'].includes(process.argv[6])) {

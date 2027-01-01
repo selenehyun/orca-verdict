@@ -251,6 +251,7 @@ test('remote paths exclude all possible organizations', async () => {
   assert.equal(npmRemoteOwners('https://127.0.0.1/group/project'), undefined)
   assert.equal(npmRemoteOwners('ssh://work/group/project'), undefined)
   assert.equal(npmRemoteOwners('https://git.example.amazonaws.com/v1/repos/project'), undefined)
+  assert.equal(npmRemoteOwners('https://git.example.amazonaws.com.cn/v1/repos/project'), undefined)
   assert.equal(npmRemoteOwners('/work/group/project'), undefined)
   assert.equal(npmRemoteOwners('https://host/outer/../project'), undefined)
 })
