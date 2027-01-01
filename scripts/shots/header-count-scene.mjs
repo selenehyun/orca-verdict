@@ -6,7 +6,7 @@ export async function headerCount({ ev, wait, click, key, cdp, out }) {
   const head = '.file[aria-label="src/cart.ts"] .file-head'
   const count = `${head} .behavior-count`
   const viewed = `${head} .gh-viewed`
-  const narrow = Number(process.env.W) < 1000
+  const narrow = Number(process.env.W) < 800
   const rect = (selector) => ev(`(() => {
     const { x, y, width, height } = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect()
     return { x, y, width, height }
@@ -29,11 +29,12 @@ export async function headerCount({ ev, wait, click, key, cdp, out }) {
   if (process.env.SHOT_ONLY) return
   const label = await rect(count)
   const name = await rect(`${head} .name`)
+  assert.deepEqual(after, before, 'the header, Viewed and file buttons stay in place')
+  assert.equal(after[3].height, after[2].height, 'the Open file button stays on one line')
   if (narrow) {
-    assert.deepEqual(after, before, 'the header, Viewed and file buttons stay in place')
     assert.equal(label.x, name.x - 4)
-    assert.ok(label.y >= name.y + name.height && Math.abs(label.y + label.height / 2 - after[2].y - after[2].height / 2) <= 1, 'the count is under the name on the button row')
-    assert.ok(label.x + label.width <= after[2].x, 'the count cannot overlap the buttons')
+    assert.ok(label.y >= name.y + name.height && label.y + label.height <= after[2].y + after[2].height, 'the count is under the name, on the button row or the one above it')
+    assert.ok(label.x + label.width <= after[2].x || label.y + label.height <= after[2].y, 'the count cannot overlap the buttons')
     assert.ok(await ev(`(() => {
       const button = document.querySelector('${count}')
       const text = button.firstChild

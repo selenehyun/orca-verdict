@@ -73,7 +73,7 @@ function fileHead(r: Review, file: ReviewFile, reason: false | 'automatic' | 'vi
       {preview && <FileViewSwitch path={path} {...preview} />}
     </span>
     <span className={away ? 'file-head-actions away' : 'file-head-actions'}>
-      {!away && <span className="file-head-count"><FileBehaviorCount count={behaviorCount} anchor={`behavior-count:${path}`} open={!collapsed && pickedBehavior?.path === path} activate={() => focusFileBehavior(path)} fileHead /></span>}
+      {!away && <span className="file-head-count" data-label={t('behavior.count', { n: 1 })}><FileBehaviorCount count={behaviorCount} anchor={`behavior-count:${path}`} open={!collapsed && pickedBehavior?.path === path} activate={() => focusFileBehavior(path)} fileHead /></span>}
       <span className="gh-pair btn-group">
         {(hub.active() && !away ? ['comment', 'ask'] as const : ['ask'] as const).map((x) => {
           const name = t(x === 'ask' ? 'gh.askFile' : 'gh.commentFile')
