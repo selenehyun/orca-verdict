@@ -23,17 +23,6 @@ const SEEDS = {
     brief(post, 'background', 'consequence', 'basis', 'edits', 'suggestion', 'explain', 'agreedBy', 'endLine') // 근거를 인용한 20번 줄 하나로
     return r
   },
-  cover() {
-    const r = sample(), post = finding(r, 'post-not-idempotent')
-    const client = r.files.find((file) => file.path === 'src/api/client.ts')
-    const hunk = client.hunks[1]
-    const source = client.content.head.split('\n')
-    hunk.header = '@@ -15,15 +16,18 @@ export class ApiClient {'
-    hunk.lines.unshift(...[16, 17, 18].map((newNo) => ({ type: 'ctx', oldNo: newNo - 1, newNo, text: source[newNo - 1] })))
-    brief(finding(r, 'retry-on-4xx'), 'fix', 'decision', 'background', 'consequence', 'suggestion', 'explain', 'basis')
-    brief(post, 'background', 'consequence', 'basis', 'edits', 'suggestion', 'explain', 'agreedBy', 'endLine') // 근거를 인용한 20번 줄 하나로
-    return only(r, 'post-not-idempotent')
-  },
   /** 수락해서 넘긴 뒤 에이전트가 수정을 붙인 리뷰 */
   fixed() {
     const r = sample(), f = finding(r, 'retry-on-4xx')
@@ -84,6 +73,7 @@ const focus = (id) => async (p) => { await pick(id)(p); await collapse(p) }
 const all = (e) => Array(4).fill(e)
 const anchor = (n) => `document.querySelector('[data-anchor="${n}"]')`
 const thread = `document.querySelector('.gh-thread:not(.folded)')`
+const mine = `${anchor('edit.PRRC_pending')}?.closest('.gh-c')`
 // 새 줄 번호부터 카드 오른쪽 끝까지. 옛 줄 번호 칸은 자릅니다.
 const GUTTER = 44
 
@@ -135,18 +125,37 @@ const asking = {
   }
 }
 
+const COVER_QUESTION = 'Does anyone pass two codes today?'
+const asked = (text) => `[...document.querySelectorAll('.gh-asked *')].filter((e) => e.textContent.trim() === ${JSON.stringify(text)}).at(-1)`
+/** 표지의 코드 두 줄을 끌어 선택하고 질문을 보냅니다. */
+async function askOnLines(p) {
+  await p.ev(`Object.assign(window.__handlers, {
+    'agent.attach': async () => ({ workspace: { id: 'ws1', name: 'shop' }, agent: { terminalId: 't1', agent: 'claude', state: 'done' } }),
+    'agent.ask': async () => ({ path: 'live', agent: 'claude', terminalId: 't1', workspace: { id: 'ws1', name: 'shop' } }) }), 1`)
+  const row = (n) => p.ev(`(() => { const r = ${line(n, `${thread}.closest('.file')`)}.getBoundingClientRect(); return [r.right + 30, r.top + r.height / 2] })()`)
+  await p.drag(await row(10), await row(11))
+  const ask = `document.querySelector('.gh-sel [aria-label="Ask the agent"]')`, send = `[...document.querySelectorAll('.gh-compose button')].find((b) => b.textContent.startsWith('Ask'))`
+  await p.until(ask, '질문 버튼'); await p.ev(`${ask}.click()`)
+  await p.until(`document.activeElement.matches('.gh-compose textarea')`, '질문 칸')
+  await p.cdp('Input.insertText', { text: COVER_QUESTION })
+  await p.until(`${send} && !${send}.disabled`, '보내기 버튼'); await p.ev(`${send}.click()`)
+  await p.until(asked(COVER_QUESTION), '보낸 질문')
+}
+
 /** 화면 하나에서 여러 조각을 자릅니다.
  *  box: 네모의 [왼쪽, 위, 오른쪽, 아래]를 정하는 요소. pad: 변마다 바깥으로 넓힐 px. text: 네모 안에 꼭 보여야 할 글자.
  *  center: 찍기 전에 화면 가운데로 옮김. */
 const SCREENS = {
-  /** 막아야 하는 지적을 연 화면 */
-  blocking: {
-    seed: 'open', w: 760, h: 1700, css: '.card-head, .card-body { max-width: 470px }', act: focus('post-not-idempotent'), // 카드는 그림 밖으로 이어져도 글은 그 안에서 줄을 바꿉니다
-    cut: { hero: { box: [card, line(19), card, line(24)], pad: [GUTTER, 0, 0, 0], text: ['A retry after a timeout can create the same order up to 6 times', 'Accept', 'Dismiss', 'Comment', 'withRetry'] } }
-  },
+  /** 표지: 읽은 줄, 그 줄에 쓴 댓글, 리뷰를 보내는 버튼, 그 줄에 남긴 질문 */
   cover: {
-    seed: 'cover', w: 820, h: 1700, css: '.card-head, .card-body { max-width: 470px }', act: focus('post-not-idempotent'), // 카드는 그림 밖으로 이어져도 글은 그 안에서 줄을 바꿉니다
-    cut: { coverTall: { box: [card, line(16), card, line(28)], pad: [GUTTER, 0, 0, 15], text: ['A retry after a timeout can create the same order up to 6 times', 'Accept', 'Dismiss', 'Comment', 'withRetry', 'Creates a resource', 'retries: 5'] } }
+    file: `readme-pr${REVIEW_EXT}`, gh: true, w: 1060, h: 980, act: (p) => p.until(mine, '보류 중인 댓글'),
+    cut: {
+      coverLines: { box: [`${thread}.closest('.file')`, thread, thread, thread], pad: [-62, 48, 0, 0], text: ["'TEN'", "'VIP'"] },
+      coverComment: { box: [thread, mine, thread, mine], pad: [-8, 4, 0, 4], text: ['you', 'Pending', 'One code at a time'] },
+      coverSubmit: { box: all(anchor('btn.ghSubmit')), text: ['Submit review'] },
+      // 답이 오기 전, 제품이 줄 아래에 둔 질문. 마지막에 찍습니다: 질문을 보내면 화면의 다른 곳도 바뀝니다.
+      coverAsk: { act: askOnLines, box: [thread, asked('Me'), thread, asked(COVER_QUESTION)], pad: [-8, 4, 0, 4], text: ['Me', COVER_QUESTION] }
+    }
   },
   /** 이야기를 끌고 가는 지적: 5xx는 다시 시도하지 않음 */
   warning: {
@@ -197,7 +206,7 @@ const SCREENS = {
   },
   prThread: {
     file: `readme-pr${REVIEW_EXT}`, gh: true, w: 840, h: 1300, act: async (p) => { await p.until(thread, 'PR 대화'); await collapse(p) },
-    cut: { prThread: { box: all(thread), text: ['Should VIP and TEN be combinable?', 'Pending', 'Resolve', 'Edit'] } }
+    cut: { prThread: { box: all(thread), text: ['Should VIP and TEN be combinable?', 'Pending', 'Resolve'] } }
   }
 }
 

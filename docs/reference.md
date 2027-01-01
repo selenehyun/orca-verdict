@@ -437,7 +437,7 @@ When an exported function, type, class or constant changed for the code that use
 - **When it looks:** once the diff has been still for a second, for the file at the top of the screen and then the others on it, one search at a time. It stops when you scroll the file away or ask for a definition or usages, and goes on after the next rest. What you asked for can wait for that up to 3 seconds; a search that hasn't stopped by then is ended with its process, and yours starts in a new one. Verdict then doesn't look by itself in those commits again. The numbers are kept for the same commits until the tab closes, and after a failure it looks again a minute later.
 - In a partial clone, if a file's content is missing, its usage marks can appear after a definition or usage search finishes, or after you reopen the review once the content is available.
 - **What it costs:** the search process starts by itself in a review with a changed TypeScript or JavaScript file or `package.json`, with the memory told above, and ends after 5 minutes without a search. It never gets the larger heap for this. No model is called.
-- **What goes first at the end of a line:** the agent cursor's label, a **Changed behavior** note, the title of moved code and the buttons of a selection, then this text, then who last changed the line. Where it doesn't fit, what changed is cut before the number is, and the pointer shows it all. With less than 72 px left there, as with a long line in the split view, there is no text.
+- **What goes first at the end of a line:** the agent cursor's label, a **Changed behavior** note, the title of moved code and the buttons of a selection, then this text, then who last changed the line. Where it doesn't fit, what changed is cut before the number is, and the pointer shows it all. With less than 72 px left there, as with an overflowing line in the split view, there is no text.
 - **When there is none:** at an export whose code is nested too deep for TypeScript to read, in files the pull request adds, without the commit in a local clone, and with **Agent cursor: usages and definition** off.
 
 ### Where a changed package is imported
@@ -1171,23 +1171,23 @@ PERSIST=1 node scripts/shots/real.mjs quiet sample.orcareview unified tabswitch 
 
 `real.mjs` takes `THEME=light`, `W=<width>`, `DSF=2`, `LOC=<locale>` and more (see the query string it builds). Set `CHROME` when Chrome is not at its macOS default path.
 
-#### Shoot the demo film
+#### Shoot the introduction film
 
-Run `sh scripts/shots/film.sh --shoot` from the repository root with Node 24, Chrome and ImageMagick. It shoots the seeded review and saves representative frames in `.shots/film/holds/`.
+From the repository root on macOS with Node 24, Chrome, Swift, ImageMagick and Orca installed:
 
-Once **film** is on `main`, run it from Actions with a reviewed branch, tag or commit as the filmed `ref`.
-The demo artifact includes the 1920 × 1080 film at 60 fps, a 1280 px preview, a poster and a contact sheet.
-The seeded review and timeline repeat. Tool versions can change pixels or encoding. The output records the filmed commit and Chrome version. The pages that are filmed load nothing from the network.
+```sh
+mkdir -p .shots/intro
+sh scripts/shots/film/intro.sh .shots/intro
+cp .shots/intro/main.mp4 .shots/intro/verdict-in-40-seconds.mp4
+```
 
-Shoot it again before a release that changes a screen in the film. Compare the contact sheet and play the preview at speed to check pointer targets, crops and motion. The command stops on missing targets or required text, an out-of-frame target, or an invalid render.
+If Orca is installed elsewhere, set `ORCA_PLUGIN_TEST_REGISTER` to its `orca-test-register.mjs` and `ORCA_GEIST_FONT` to its `Geist-Variable-*.woff2`. The script films the seeded editor and sidebar, then writes a 40-second H.264 MP4 under 10 MB, eight stills and a contact sheet. It decodes every frame to check timing, blank frames and flashes. If filming stops on a missing target, `failed.png` in the output folder shows the screen. Watch the film and check the stills at README width before replacing it.
 
-To replace the film in the README, rename the new `preview.mp4` first, as GitHub shows the file's name above the player (now `verdict-in-40-seconds.mp4`). Drop it into the text field of a new issue of this repository, as visitors cannot see a file uploaded in a private one, and copy the address it gives, without creating the issue. Put that address in `README.md` in place of the old one, on a line by itself.
+Use GitHub CLI 2.108 or later to attach `verdict-in-40-seconds.mp4` to this repository’s README pull request. Use `gh pr create --attach .shots/intro/verdict-in-40-seconds.mp4` when opening it or `gh pr edit <number> --attach .shots/intro/verdict-in-40-seconds.mp4` when it already exists. GitHub renders the video as a player without alt text and displays the filename above it. Copy the uploaded asset URL from the PR body into `README.md` in place of the present URL, on a line by itself.
 
-The agent terminal and pointer are drawn. The GitHub thread, example image pair and worker replies use seeded data. The top tab strip is drawn until a real crop arrives. Put that crop at `scripts/shots/film/orca-tab.png`, 1776 × 68 px, aligned to the left edge of the stage at (72, 212) in the film. Replace it when the Orca chrome changes. The shoot logs the date of the crop's last commit and its age in days.
+#### Shoot the README feature films
 
-#### Shoot the README films
-
-Run `sh scripts/shots/film.sh moved` to shoot one film or `sh scripts/shots/film.sh all` to shoot all eight. The other names are `formatting`, `history`, `hover`, `pictures`, `ask`, `review-md` and `usages`. Run locally with the demo's shooting tools and `img2webp`. On GitHub, both the workflow's Branch selection and the filmed `ref` need the README filming command. Both themes go to `.shots/film/readme/<name>/` as WebP, GIF and still PNG. Check the title, action and result in both themes at README width before using a new set of files.
+Run `sh scripts/shots/film.sh moved` to shoot one film or `sh scripts/shots/film.sh all` to shoot all eight. The other names are `formatting`, `history`, `hover`, `pictures`, `ask`, `review-md` and `usages`. Run locally with Node 24, Chrome, ImageMagick and `img2webp`. On GitHub, both the workflow's Branch selection and the filmed `ref` need the README filming command. Both themes go to `.shots/film/readme/<name>/` as WebP, GIF and still PNG. Check the title, action and result in both themes at README width before using a new set of files.
 
 ### Same-screen check
 

@@ -276,7 +276,7 @@ function showWide(shown: boolean) {
 let wideAt: { id: string; go?: boolean; /** From its entry in the list. */ grows?: ReturnType<typeof grows>; /** The id is a file's path, and this draws it. */ screens?: (path: string, wide: true) => HTMLElement | undefined; /** Takes that element out again; `back`: the person closed it. */ back?: (back: boolean) => void } | undefined
 export const wideId = () => wideAt?.screens ? undefined : wideAt?.id
 /** The entries shown there since it opened, by id, and what the button under a thread's old code (`more`) goes by. Each is drawn again only when
- *  it changed: the places in long lines and what is unfolded stay, also when another entry was shown meanwhile. */
+ *  it changed: the places in overflowing lines and what is unfolded stay, also when another entry was shown meanwhile. */
 const wides = new Map<string, Entry & { more?: string }>()
 
 /** The pictures of a file (screens.tsx), or the page it is (page.tsx), at full width, in the same place. */

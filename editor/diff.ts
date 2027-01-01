@@ -1091,7 +1091,7 @@ function drawSnip(id: string, sn: Snip) {
     sn.editor.setModel(sn.models)
     repaintDeleted(sn.editor, sn.models.original, () => false)
     const ed = sn.editor
-    // The panel scrolls, not the editor; a sideways wheel scrolls its long lines (as the file diffs do).
+    // The panel scrolls, not the editor; a sideways wheel scrolls its overflowing lines (as the file diffs do).
     sn.el.addEventListener('wheel', (e) => {
       if (Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return
       e.preventDefault()
