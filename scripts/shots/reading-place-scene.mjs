@@ -5,6 +5,8 @@
 //   comments the comments of GitHub come after the code was put back (GH=remote LOCAL=intent-late, sandbox-pr1-finding): the code, or
 //           the comment, stays where it was read, and where the person went meanwhile
 //   wrapped (WRAP=on) no comments: the part of a long line that was read is on screen in a narrower window too, and a folded file is not held
+//   layout  24 files, Unified to Split and back: the files on screen change before the first frame and the others after it, the code stays where
+//           it is, and where a scroll or a key goes meanwhile is drawn in the new layout and stays there
 //   walk    the file of a walkthrough's step is read again while the code glides to it: it still arrives
 import assert from 'node:assert/strict'
 import { writeFileSync } from 'node:fs'
@@ -29,8 +31,16 @@ function wrapped() {
   ]
 }
 
+/** Files that are higher in Unified: in each, ten lines of thirty are changed. Two have a finding. */
+function changed() {
+  const files = Array.from({ length: 24 }, (_, f) => ({ path: `src/part${String(f).padStart(2, '0')}.ts`, status: 'modified', hunks: [{ header: '@@ -1,30 +1,30 @@', lines: code(30, `part${f}step`).flatMap((text, i) =>
+    i % 3 ? [{ type: 'ctx', oldNo: i + 1, newNo: i + 1, text }] : [{ type: 'del', oldNo: i + 1, text: `${text} - 1` }, { type: 'add', newNo: i + 1, text }]) }] }))
+  return { files, findings: [2, 19].map((f) => ({ id: `part-${f}`, file: files[f].path, line: 20, severity: 'major', title: 'A finding', message: 'Seeded.', thread: [] })) }
+}
+
 /** The review the page opens with. */
 export function seed(what) {
+  if (what === 'layout') return JSON.stringify({ version: 3, title: 'Reading place', summary: '', status: 'open', repo: { base: 'main', head: 'reading' }, notes: [], ...changed() })
   if (what === 'wrapped') return JSON.stringify({ version: 3, title: 'Reading place', summary: '', status: 'open', repo: { base: 'main', head: 'reading' }, files: wrapped(), notes: [], findings: [] })
   const many = what === 'many'
   const lines = code(160)
@@ -125,6 +135,102 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, what }) {
     await again()
     await sleep(300)
     assert.equal(await top(), 0, 'the top of the page stays the top')
+  }
+
+  if (what === 'layout') {
+    await cdp('Emulation.setFocusEmulationEnabled', { enabled: true })
+    await ev(`(() => {
+      const diff = document.querySelector('.diff')
+      const files = () => [...diff.querySelectorAll('.file')].map((x) => ({ x, box: x.querySelector('.track').getBoundingClientRect(), split: !!x.querySelector('.monaco-diff-editor.side-by-side') }))
+      const seen = ({ box }) => box.bottom > diff.getBoundingClientRect().top && box.top < diff.getBoundingClientRect().bottom
+      /** How many files are in the layout, and how many on screen are not. */
+      window.__layout = (split) => [files().filter((f) => f.split === split).length, files().filter((f) => seen(f) && f.split !== split).length]
+      window.__press = (key, shiftKey = false) => document.body.dispatchEvent(new KeyboardEvent('keydown', { key: shiftKey ? key.toUpperCase() : key, code: 'Key' + key.toUpperCase(), shiftKey, bubbles: true }))
+      window.__at = (text) => { const x = [...diff.querySelectorAll('.editor.modified .view-line')].find((x) => x.textContent.replaceAll('\\u00a0', ' ') === text); return x && Math.round(x.getBoundingClientRect().top) }
+      // Monaco draws in a frame of its own: what is there once that frame has been drawn.
+      window.__frame = () => new Promise((done) => requestAnimationFrame(() => { const c = new MessageChannel(); c.port1.onmessage = () => done(); c.port2.postMessage(0) }))
+      /** The first line that is whole under the head of its file: the one being read. */
+      window.__read = () => [...diff.querySelectorAll('.editor.modified .view-line')].map((x) => [x, x.getBoundingClientRect().top]).filter(([x, top]) => /step\\d+ = \\d+$/.test(x.textContent.replaceAll('\\u00a0', ' ')) && top > diff.getBoundingClientRect().top && top >= x.closest('.file').querySelector('.file-head').getBoundingClientRect().bottom - 1)
+        .sort((a, b) => a[1] - b[1])[0][0].textContent.replaceAll('\\u00a0', ' ')
+      /** From now on, each frame: the files on screen in the other layout. */
+      window.__watch = (split) => { window.__wrong = 0; const me = window.__watching = {}; const next = () => { if (window.__watching === me) (window.__wrong += window.__layout(split)[1], requestAnimationFrame(next)) }; requestAnimationFrame(next) }
+      return true
+    })()`)
+    const all = async (split) => {
+      await wait(`__layout(${split})[0] === 24 || undefined`)
+      for (let last, same = 0; same < 10; await sleep(50)) {
+        const now = await ev(`document.querySelector('.diff').scrollTop + ':' + document.querySelector('.diff').scrollHeight`)
+        same = now === last ? same + 1 : 0
+        last = now
+      }
+    }
+    await ev(`document.querySelector('[data-anchor="file-fold-all"]').click(); true`)
+    await wait("document.querySelectorAll('.diff .monaco-diff-editor').length === 24 || undefined")
+    await wait("document.querySelector('.card') ? true : undefined")
+    // A comment that is not sent, in the second file with a finding.
+    await ev("__press('j'); true")
+    await all(false)
+    if (await ev("document.querySelector('.card')?.id") !== 'card-part-19') await ev("__press('j'); true")
+    await all(false)
+    await ev("__press('c'); true")
+    await wait("document.activeElement.matches('textarea') || undefined")
+    await cdp('Input.insertText', { text: 'Not sent' })
+    await ev('document.activeElement.blur(); true')
+    const draft = `[...document.querySelectorAll('.diff textarea')].some((x) => x.value === 'Not sent')`
+    assert.equal(await ev(draft), true, 'the text is there')
+
+    await ev(`document.querySelector('.file[aria-label="src/part09.ts"]').scrollIntoView(); true`)
+    await all(false)
+    await scrollBy(390)
+    await all(false)
+    // The box is out of sight: keys work again after a press on the page.
+    await click(...await ev("(() => { const r = document.querySelector('header.top').getBoundingClientRect(); return [r.left + r.width / 2, r.top + 3] })()"))
+    for (const split of [true, false]) {
+      const name = split ? 'Split' : 'Unified'
+      const line = await ev('__read()'), y = await ev(`__at('${line}')`)
+      const [done, wrong] = await ev(`(async () => { __press('s'); await __frame(); const at = __layout(${split}); __watch(${split}); return at })()`)
+      assert.equal(wrong, 0, `${name}: the files on screen change in the first frame`)
+      assert.ok(done < 12, `${name}: the others come after it, not ${done} of 24 with it`)
+      // A key that goes nowhere does not wait for them.
+      assert.ok(await ev(`(async () => { __press('Shift'); await __frame(); return __layout(${split})[0] })()`) < 24, `${name}: nor does a key draw them all`)
+      await all(split)
+      const now = await ev(`__at('${line}')`)
+      assert.ok(Math.abs(now - y) <= 1, `${name}: ${line} stays where it is (${y}), not ${now}`)
+      assert.equal(await ev(draft), true, `${name}: a text that was not sent stays`)
+      assert.equal(await ev('__wrong'), 0, `${name}: no file on screen in the other layout`)
+      await shot(name.toLowerCase())
+    }
+
+    // Right after the press the person goes on: to the files below, to a finding, to the next file.
+    const diff = "document.querySelector('.diff')"
+    await ev(`(async () => { __press('s'); await __frame(); __watch(true) })()`)
+    for (const to of [3000, 9000, 1e6, 0]) {
+      await ev(`${diff}.scrollTop = ${to}; true`)
+      await ev('new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))')
+    }
+    await all(true)
+    assert.equal(await ev('__wrong'), 0, 'a scroll meets no file in the other layout')
+    for (const [what, go, place] of [
+      ['a finding', "__press('j')", "Math.round(document.querySelector('.card').getBoundingClientRect().top)"],
+      ['a file', "document.querySelector('.frow[data-anchor=\"file.src/part15.ts\"] .fname').click()", "Math.round(document.querySelector('.file[aria-label=\"src/part15.ts\"]').getBoundingClientRect().top)"]
+    ]) {
+      const from = async () => { await ev(`__press('k'); true`); await sleep(1700); await ev(`${diff}.scrollTop = 0; true`) }
+      if (what === 'a file') { await ev("document.getElementById('tab-files').click(); true"); await wait("document.querySelector('.frow') ? true : undefined") }
+      await from()
+      await all(true)
+      await ev(`${go}; true`)
+      await sleep(1700)
+      await all(true)
+      const want = await ev(place)
+      assert.ok(want > 0 && want < 900, `${what}: on screen, at ${want}`)
+      await from()
+      await ev(`__press('s'); true`)
+      await all(false)
+      await ev(`(() => { __press('s'); ${go}; return true })()`)
+      await sleep(1700)
+      await all(true)
+      assert.ok(Math.abs(await ev(place) - want) <= 2, `${what}: it is where it goes without a change of the layout (${want}), not ${await ev(place)}`)
+    }
   }
 
   if (what === 'many') {

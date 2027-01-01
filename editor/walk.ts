@@ -14,7 +14,7 @@ import { onFrame, frameRequest, ofTab, sent, tab, waits, whole, why, store } fro
 import { asLedger, emptyLedger, type Ledger, ledgerKey } from '../src/cost'
 import { toast } from './bar'
 import { act, bound, boundIn, cancelAnswerJump, cancelFarTravel, endBatch, endRestore, current, currentId, cursor, diffEl, discardBox, discarded, draft, drawBar, drawn, flash, focusBox, focusFinding, glideFar, heldQuestion, hub, intoReview, inWorkspace, listFile, markLine, mode, notKept, openMode, openSelectionAnswer, render, review, selectWalkFile, scrollBehavior, setDraft, setMode, setReview, sevVar, shows, syncDisk, typography, walkEl } from './main'
-import { addZone, exposeZones, fitHeight, h, measureAgain, measureZones, newId, now, overflow, scrollDiffTo, scrollFor, sections, syncScroll } from './diff'
+import { addZone, drawAround, exposeZones, fitHeight, h, measureAgain, measureZones, newId, now, overflow, scrollDiffTo, scrollFor, sections, syncScroll, undrawn } from './diff'
 import { drawAnew, drawSlot, dropSlot } from './review-root'
 import { previewStop, showMatches, showNarration, showNote, showUnreadable } from './walkthrough'
 import type { AnswerOrigin } from '../src/protocol'
@@ -1108,6 +1108,8 @@ export function scrollToCurrent(behavior?: ScrollBehavior, card = false, far = f
   const f = current()
   const s = f && sections.get(f.file)
   if (!f || !s) return
+  far ||= undrawn.size > 0 && behavior !== 'auto'
+  drawAround(f.file)
   const scrollFrom = (target: number, cardHeight = 0) => scrollDiffTo(s, target, behavior ?? scrollBehavior(), card || s.host.hidden ? cardHeight : undefined)
   if (!s.editor || s.host.hidden) {
     const boxAt = () => s.loose.querySelector(`#card-${CSS.escape(f.id)}`)?.getBoundingClientRect()

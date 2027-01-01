@@ -41,7 +41,7 @@ import { clearBehaviorRows, lineHeight, refreshBehaviorWidgets, updateBehaviorPo
 import { type FormKind, KINDS } from '../src/form-spans'
 import { foldAgain, hiddenLines, hiddenMoves, openForm, shownFile, standIns } from './forms'
 import { addLive, askLive, cachedFileText, fixPending, focusCurrent, costKey, keepRemovedAgentQuestions, hasStop, layoutWalk, leaveReview, leaveWalk, delta, pendingAgentRequests, questionOf, dropFailedChecks, gh, listenExplain, live, type Live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, stopKey, stopNow, trailFile, walk, openAnswerWalk, readCitation, walkAtShownStop, walkFinding, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
-import { drawRest, drawSeen, redrawFile, scrollForOpened, undrawn } from './diff'
+import { drawAround, drawRest, drawSeen, redrawFile, scrollForOpened, undrawn } from './diff'
 import { gapsOf } from '../src/gaps'
 import { ofEdge, showGaps } from './gaps'
 import { fileViews, previewReview, showFileCode } from './preview'
@@ -241,6 +241,7 @@ export function setView(next: ViewState) {
   diffMode = next.mode
   prefs.overrides = next.overrides
   savePrefs()
+  holdDiff()
   render()
 }
 /** `say`: by its key, with the menu that shows it closed. */
@@ -2072,7 +2073,7 @@ for (const type of ['wheel', 'pointerdown', 'keydown'] as const) addEventListene
   // An opening's settling goes on without a restore too, and any other input leaves it alone: B while the lines are read still opens at the finding.
   if ((restore && !restore.waiting) || scroll) endRestore()
 }, { capture: true, passive: true })
-// A key or a click (a screen reader sends only the click) can go to any file, so all of them are there first.
+// A key or a click (a screen reader sends only the click) can go to any file, so all of them have an editor first.
 for (const type of ['keydown', 'click'] as const) addEventListener(type, (event) => {
   if (holdZone === putHeld) cancelAnswerJump()
   // A moved-title button draws its own destination. Materializing the whole review delays it.
@@ -2147,6 +2148,8 @@ function scrollFile(path: string, far: boolean) {
   const s = sections.get(path)
   if (!s) return
   if (restore?.waiting) endRestore()
+  far ||= undrawn.size > 0 // past files that change their height on the way
+  drawAround(path)
   if (far && glideFar(() => fileScrollTop(s.section), () => markPlace(s.head))) return
   s.section.scrollIntoView({ block: 'start', behavior: scrollBehavior() })
 }
@@ -2154,6 +2157,7 @@ function scrollMapFile(path: string) {
   const section = sections.get(path)?.section
   if (!section) return
   endRestore()
+  drawAround(path)
   const anchor = () => {
     if (currentLine?.file !== path || sections.get(path)?.section !== section || !section.isConnected || diffEl.hidden) return
     const top = Math.max(0, diffEl.scrollTop + section.getBoundingClientRect().top - diffEl.getBoundingClientRect().top - DIFF_PAD)
@@ -2896,6 +2900,10 @@ function renderReview(pressedFile?: string) {
     const settle = keepTopFile(r, pressedFile)
     renderDiff(r, returningFromWalk, resizeCard, comingBack && (comingBack.tall ?? {}))
     if (comingBack) drawSeen(() => putBack(comingBack))
+    else if (undrawn.size) {
+      drawSeen(putBack)
+      if (!diffEl.style.opacity) drawRest() // else once a return shows (restoreScroll)
+    }
     const keepRead = drawLine(from)
     if (settle) settle()
     else if (same && !returningFromWalk) keepRead()
@@ -3545,7 +3553,7 @@ const diffResize = new ResizeObserver(() => {
     const roomy = splitRoom()
     if (review && (listState().collapsed !== document.body.classList.contains('list-collapsed') ||
       [...sections].some(([path, s]) => s.editor && !s.host.hidden && (s.split || !!s.narrow) !== (roomy && prefersSplit(path))))) render()
-    for (const s of sections.values()) fitHeight(s)
+    for (const [path, s] of sections) if (!undrawn.has(path)) fitHeight(s) // the others get it as they are drawn
     if (!walkEl.hidden) layoutWalk()
     if (wasHidden) {
       if (!restore) putBack(shownAt)
@@ -3951,6 +3959,8 @@ function revealTarget(ref: AnchorRef, mark = false, row = false, far = false, op
     return diffEl.scrollBy({ top: box.top + off + box.height / 2 - view.top - diffEl.clientHeight / 2, behavior })
   }
   if (ref.kind !== 'lines') return
+  far ||= undrawn.size > 0 && !opened
+  drawAround(ref.path)
   const behavior = scrollBehavior()
   if (walk && walkEditor) return walkEditor.revealLinesInCenter(ref.line, ref.endLine, behavior === 'smooth' ? 0 : 1)
   const hidden = openForm(ref.path, ref.side, ref.line, ref.endLine)
