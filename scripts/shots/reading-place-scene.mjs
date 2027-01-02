@@ -142,18 +142,16 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, what }) {
 
   if (what === 'return') {
     const diff = "document.querySelector('.diff')"
-    const frame = 'new Promise(requestAnimationFrame)'
     const file = `${diff}.querySelector('.file[aria-label="src/part02.ts"]')`
     const text = 'export const part2step17 = 17'
     const code = `Array.from(${file}.querySelectorAll('.modified .view-line')).find((line) => line.textContent.replaceAll('\\u00a0', ' ') === ${JSON.stringify(text)})`
     const mark = `Math.round(${code}?.getBoundingClientRect().top ?? -1)`
-    // A reader's scroll ends the opening jump to the finding.
-    await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 850, y: 300, deltaX: 0, deltaY: 30 })
-    await ev(frame)
+    // A reader's wheel ends the opening jump. Sent in the page, it scrolls nothing that could land after the line is placed.
+    await ev(`${diff}.dispatchEvent(new WheelEvent('wheel', { bubbles: true, deltaY: 30 }))`)
     await ev(`${diff}.scrollTop += ${file}.getBoundingClientRect().top - ${diff}.getBoundingClientRect().top + 359; true`)
     await wait(`${mark} > 120`)
     const y = await lineAt(text)
-    assert.ok(y > 120 && y < 500, 'the line starts in view')
+    assert.ok(y > 120 && y < 500, `the line starts in view: ${y}`)
     await shot('before-hide')
     await ev(`
       window.__returnWidth = Object.getOwnPropertyDescriptor(window, 'innerWidth');
@@ -694,8 +692,12 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, what }) {
     assert.equal(await lineAt(line(90)), right, 'the first review has its place again')
 
     // A place Orca refuses: the stored one counts, not the last one Orca took.
-    await ev(`sessionStorage.setItem('limit', '10')`)
+    const tabName = () => ev('orca.document.getViewState()?.tab')
+    const named = await tabName()
+    assert.ok(named)
+    await ev(`sessionStorage.setItem('limit', '60')`)
     await remove(-100, { later: 500 })
+    assert.equal(await tabName(), named, 'and the tab keeps its name')
     assert.equal(await lineAt(line(90)), right + 100, 'a refused view leaves the stored place')
 
     // An Orca from before it has the methods.

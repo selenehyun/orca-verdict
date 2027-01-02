@@ -1528,6 +1528,14 @@ return api({ data: { viewer, repository: { pullRequest: pr } } })`
       assert.equal(await peek('next-frame'), null)
       assert.equal(await handlers['gh.peek']!(early, unbound), null)
     })
+    // gh does not say whose its token is: the account that read the PR counts.
+    const bound = { panel: { id: 'token' } }, unnamed = fixture.replace("[0, 'LOCAL_ACCOUNT']", "[1, '']")
+    await withGh(unnamed.replace('SYNTHETIC_ACCOUNT', 'alice'), async () => {
+      const { key } = (await handlers['gh.load']!(early, bound))!
+      await handlers['gh.view']!({ key, review: early.review, at: 3, view: { resolved: [], picker: false, drafts: [['submit', 'For Alice']] } }, bound)
+      assert.deepEqual((await handlers['gh.load']!(early, bound))?.view, { resolved: [], picker: false, drafts: [['submit', 'For Alice']] })
+    })
+    await withGh(unnamed.replace('SYNTHETIC_ACCOUNT', 'bob'), async () => assert.equal((await handlers['gh.load']!(early, bound))?.view, undefined))
     const other = { ...github, number: 33 }
     await withGh(fixture.replace('LOCAL_ACCOUNT', 'alice').replace('SYNTHETIC_ACCOUNT', 'bob'), async () => {
       const at = { panel: { id: 'next-frame' } }
@@ -1548,6 +1556,134 @@ return api({ data: { viewer, repository: { pullRequest: pr } } })`
   } finally {
     await rm(dir, { recursive: true, force: true })
   }
+})
+
+test('what a tab has unsent is there again after 30 other PR tabs, and another window on the same review neither drops nor changes it', async () => {
+  const handlers: Record<string, (input: object, ctx: object) => Promise<{ key: string; pr: { number: number }; view?: { drafts: string[][]; submit?: string } }>> = {}
+  const dir = await mkdtemp(join(tmpdir(), 'unsent-'))
+  githubRequests({ storage: { get: async () => null }, log: () => {}, panels: { handle: (n: string, f: never) => void (handlers[n] = f) } } as unknown as OrcaWorkerApi, {
+    tabWs: async () => ({ id: 'w', path: dir, name: 'w' }), tabPath: async (panel: string) => `/${panel}`
+  } as never)
+  const github = (number: number) => ({ owner: 'o', repo: 'app', number, url: `https://github.com/o/app/pull/${number}`, headSha: 'a', baseSha: 'b' })
+  const load = (number: number, tab?: string) => handlers['gh.load']!({ github: github(number), review: 'round', tab }, { panel: { id: `pr-${number}` } })
+  const save = (number: number, key: string | undefined, tab: string | undefined, at: number, view: object) =>
+    handlers['gh.view']!({ key, review: 'round', tab, at, view: { resolved: [], picker: false, drafts: [], ...view } }, { panel: { id: `pr-${number}` } })
+  const [first, second, later] = ['tab-first', 'tab-second', 'tab-later']
+  const draft = [['submit', 'Twenty minutes of work']]
+  await withGh(`if (args[0] === 'config') return [0, 'me']
+const { variables } = JSON.parse(fs.readFileSync(0, 'utf8')), none = { nodes: [], pageInfo: { hasNextPage: false } }
+return api({ data: { viewer: { login: 'me' }, repository: { pullRequest: { id: 'P', number: variables?.number, state: 'OPEN', headRefOid: 'a', baseRefOid: 'b', reviews: none, reviewThreads: none, files: none, comments: none } } } })`, async () => {
+    const { key } = await load(1, first)
+    await load(1, second)
+    await save(1, key, second, 1, {})
+    await save(1, key, first, 2, { drafts: draft, submit: 'APPROVE' })
+    await save(1, key, second, 3, { focus: 'header.github' })
+    assert.deepEqual((await load(1, first)).view, { resolved: [], picker: false, drafts: draft, submit: 'APPROVE' })
+    assert.deepEqual((await load(1, second)).view?.drafts, [])
+
+    for (let n = 100; n < 130; n += 6) await Promise.all([0, 1, 2, 3, 4, 5].map(async (i) => {
+      const other = await load(n + i, `tab-other-${n + i}`)
+      assert.equal(other.pr.number, n + i)
+      await save(n + i, other.key, `tab-other-${n + i}`, 4, { resolved: ['T'] })
+    }))
+    assert.deepEqual((await load(1, first)).view?.drafts, draft)
+    assert.deepEqual((await load(1, second)).view?.drafts, [])
+
+    // Both write, and each has its own; what one sends is gone for it alone.
+    await save(1, key, second, 5, { drafts: [['submit', 'Mine']] })
+    assert.deepEqual((await load(1, first)).view?.drafts, draft)
+    await save(1, key, first, 6, {})
+    assert.deepEqual([(await load(1, first)).view?.drafts, (await load(1, second)).view?.drafts], [[], [['submit', 'Mine']]])
+    // A save from before that, on its way until now, does not bring it back.
+    await save(1, key, second, 6.5, { drafts: [['submit', 'Mine']] })
+    await save(1, key, first, 5.5, { drafts: draft })
+    assert.deepEqual((await load(1, first)).view?.drafts, [])
+
+    // Without a read of the PR (offline) a question's text is kept the same way.
+    await save(1, undefined, first, 7, { drafts: [['q:a.ts:RIGHT-1', 'Why?']] })
+    await save(1, undefined, second, 8, {})
+    const asks = (tab: string) => handlers['gh.asks']!({ review: 'round', tab }, { panel: { id: 'pr-1' } })
+    assert.deepEqual((await asks(first)).view?.drafts, [['q:a.ts:RIGHT-1', 'Why?']])
+
+    // A review closed and opened again is a new tab: it has the last view saved, also after many other PRs and when its page goes before it saved.
+    await save(1, key, second, 9, { drafts: [['submit', 'Left open']] })
+    for (let n = 200; n < 270; n += 7) await Promise.all([0, 1, 2, 3, 4, 5, 6].map((i) => load(n + i, 'tab-many')))
+    for (const _ of ['first page', 'next page']) assert.deepEqual((await load(1, later)).view?.drafts, [['submit', 'Left open']])
+    await save(1, key, undefined, 10, { drafts: [['submit', 'Older Orca']] })
+    assert.deepEqual((await load(1)).view?.drafts, [['submit', 'Older Orca']])
+
+    // Bounded: of 90 tabs with 390,000 characters each, the ones used longest ago go.
+    for (let n = 0; n < 90; n++) await save(1, key, `tab-long-${n}`, 11 + n, { drafts: [['submit', `${n}`.padEnd(390_000, '.')]] })
+    assert.notEqual((await load(1, 'tab-long-0')).view?.drafts[0]![1]!.slice(0, 2), '0.')
+    assert.equal((await load(1, 'tab-long-20')).view?.drafts[0]![1]!.slice(0, 3), '20.')
+  }).finally(() => rm(dir, { recursive: true, force: true }))
+})
+
+test('a sent text leaves the view that names its write and no other; refused, unknown, typed again or written in another tab or account, it stays', async () => {
+  const handlers: Record<string, (input: object, ctx: object) => Promise<{ key: string; view?: { drafts: string[][]; submit?: string } }>> = {}
+  const dir = await mkdtemp(join(tmpdir(), 'sent-'))
+  githubRequests({ storage: { get: async () => null }, log: () => {}, panels: { handle: (n: string, f: never) => void (handlers[n] = f) } } as unknown as OrcaWorkerApi, {
+    tabWs: async () => ({ id: 'w', path: dir, name: 'w' }), tabPath: async () => '/review'
+  } as never)
+  const at = { panel: { id: 'p' } }, github = { owner: 'o', repo: 'sent', number: 7, url: 'https://github.com/o/sent/pull/7', headSha: 'a', baseSha: 'b' }
+  const as = async <T>(viewer: string, run: () => Promise<T>) => {
+    process.env.TEST_VIEWER = viewer
+    return run().finally(() => delete process.env.TEST_VIEWER)
+  }
+  const load = (tab: string, review = 'round') => handlers['gh.load']!({ github, review, tab }, at)
+  const left = async (tab: string) => (await load(tab)).view?.drafts
+  const save = (key: string, tab: string, time: number, drafts: string[][], more = {}, review = 'round') => handlers['gh.view']!({ key, review, tab, at: time, view: { resolved: [], picker: false, drafts, ...more } }, at)
+  const text = 'Please rename this.', mine = [['submit', text], ['reply:T', 'Not yet']]
+  const send = (key: string, id: string, body = text) => handlers['gh.mutate']!({ key, id, viewer: 'me', expectedHead: 'a', diff: { head: 'a', baseSha: 'b' }, pending: null, mutation: { op: 'submit', event: 'COMMENT', body } }, at)
+  const named = (id: string) => ({ submit: 'COMMENT', write: { id, key: 'submit' } })
+  await withGh(`const me = process.env.TEST_VIEWER ?? 'me'
+if (args[0] === 'config') return [0, me]
+const { query, variables } = JSON.parse(fs.readFileSync(0, 'utf8')), none = { nodes: [], pageInfo: { hasNextPage: false } }
+if (query.startsWith('mutation')) return variables.body === 'REFUSED' ? api({ data: null, errors: [{ type: 'FORBIDDEN', message: 'no' }] }) : api({ data: variables.body === 'UNKNOWN' ? {} : { addPullRequestReview: { pullRequestReview: { id: 'R', state: 'COMMENTED' } } } })
+return api({ data: { viewer: { login: me }, repository: { pullRequest: { id: 'P', number: 7, state: 'OPEN', headRefOid: 'a', baseRefOid: 'b', reviews: none, reviewThreads: none, files: none, comments: none } } } })`, async () => {
+    const { key } = await load('tab-sender')
+    await save(key, 'tab-sender', 1, mine)
+    await load('tab-with-copy')
+    await save(key, 'tab-independent', 2, [['submit', text]])
+    await as('other', async () => save((await load('tab-of-other')).key, 'tab-of-other', 3, [['submit', text]]))
+
+    for (const [id, time] of [['REFUSED', 4], ['UNKNOWN', 5]] as const) {
+      await save(key, 'tab-sender', time, mine, named(id))
+      await assert.rejects(send(key, id, id), id === 'UNKNOWN' ? /unknownOutcome/ : /forbidden/)
+      assert.deepEqual(await left('tab-sender'), mine)
+    }
+
+    // The page goes before the answer: the next one waits for it.
+    await save(key, 'tab-sender', 6, mine, named('TAKEN'))
+    assert.deepEqual(await left('tab-copy-before-dispatch'), mine)
+    const sent = send(key, 'TAKEN')
+    await new Promise(setImmediate)
+    const { view } = await load('tab-sender')
+    assert.deepEqual([view?.drafts, view?.submit], [[['reply:T', 'Not yet']], undefined])
+    await sent
+    assert.deepEqual(await left('tab-copy-before-dispatch'), mine)
+    assert.deepEqual(await left('tab-copy-after-success'), [['reply:T', 'Not yet']])
+    assert.deepEqual([await left('tab-with-copy'), await left('tab-independent'), await as('other', () => left('tab-of-other'))], [mine, [['submit', text]], [['submit', text]]])
+    // What the old page saved while it waited comes only now.
+    await save(key, 'tab-sender', 7, mine, named('TAKEN'))
+    assert.deepEqual(await left('tab-sender'), [['reply:T', 'Not yet']])
+    await save(key, 'tab-sender', 8, [['submit', text]])
+    assert.deepEqual(await left('tab-sender'), [['submit', text]], 'the same words typed again')
+
+    // A new tab starts from the last view of its own PR and account, also when that is empty.
+    await as('other', async () => save((await load('tab-of-other')).key, 'tab-of-other', 9, [['submit', 'For the other account']]))
+    assert.deepEqual(await left('tab-opened-again'), [['submit', text]])
+    await save(key, 'tab-sender', 10, [])
+    assert.deepEqual(await left('tab-opened-later'), [])
+
+    // A write is no use of the other tabs: the one used longest ago still goes first.
+    await save(key, 'tab-oldest', 11, [['submit', 'oldest'.padEnd(390_000, '.')]])
+    await save(key, 'tab-sender', 12, [])
+    for (let n = 0; n < 84; n++) await save(key, `tab-long-${n}`, 13, [['submit', 'x'.repeat(390_000)]], {}, 'another round')
+    await send(key, 'TAKEN TOO')
+    for (let n = 84; n < 87; n++) await save(key, `tab-long-${n}`, 13, [['submit', 'x'.repeat(390_000)]], {}, 'another round')
+    assert.equal(await left('tab-oldest'), undefined)
+  }).finally(() => rm(dir, { recursive: true, force: true }))
 })
 
 test('a PR open in one editor still reloads after 200 other PRs have been opened', async () => {
