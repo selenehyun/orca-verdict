@@ -737,6 +737,7 @@
 4 THEME=dark W=320 node scripts/shots/real.mjs normal sample unified list-aside
 23 PERSIST=1 WRAP=on W=320 node scripts/shots/real.mjs off sample unified list-place
 14 GH=remote LOCAL=conversation LOC=ko THEME=dark W=400 node scripts/shots/real.mjs off thread-scroll unified narrow-list
+14 GH=remote LOCAL=conversation LOC=ko THEME=dark W=520 node scripts/shots/real.mjs off thread-scroll unified narrow-list
 62 PERSIST=1 WRAP=on W=700 node scripts/shots/real.mjs off sample unified list-place
 62 PERSIST=1 WRAP=on W=1200 node scripts/shots/real.mjs off sample split list-place
 6 PERSIST=marks node scripts/shots/real.mjs off sample unified list-reorder
