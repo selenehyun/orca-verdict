@@ -3794,6 +3794,7 @@ export function travelToLine(path: string, side: 'old' | 'new', line: number, ar
   let frozen = false
   let arriveOnly = false
   let animated = false
+  let coloured = 0
   let rendered: { top: number; layout: number; editor: LineAt['s']['editor'] } | undefined
   let frame = 0
   const landUntil = moved.pressed + 6000
@@ -3920,6 +3921,14 @@ export function travelToLine(path: string, side: 'old' | 'new', line: number, ar
       const place = target()
       if (!place || resizeFrame || laidOutWidth !== innerWidth || laidOutDiffWidth !== diffEl.clientWidth) return later(step)
       if (performance.now() > revealBy - 17) return finish(place)
+      // Monaco colours new lines on screen only after a moment, and the picture would stay plain. Some lines per frame, so a long file blocks nothing;
+      // the next frame also has the removed lines of a unified view drawn again (repaintDeleted).
+      const plain = Object.values(place.at.s.models!).filter((m) => !m.tokenization.hasAccurateTokensForLine(m.getLineCount()))
+      if (plain.length) {
+        coloured += 2000
+        for (const m of plain) m.tokenization.forceTokenization(Math.min(coloured, m.getLineCount()))
+        return later(step)
+      }
       cover()
       scroll(place)
       const paint = picture.prepare(place.at.s)

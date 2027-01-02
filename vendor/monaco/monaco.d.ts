@@ -11,7 +11,7 @@ export declare namespace editor {
   type IStandaloneThemeData = { base: BuiltinTheme; inherit: boolean; rules: { token: string; foreground?: string; fontStyle?: string }[]; colors: Record<string, string> }
   type ITextModel = IDisposable & {
     readonly uri: Uri
-    readonly tokenization: { forceTokenization(line: number): void }
+    readonly tokenization: { forceTokenization(line: number): void; hasAccurateTokensForLine(line: number): boolean }
     setValue(value: string): void
     getValue(): string
     getVersionId(): number
