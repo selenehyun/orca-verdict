@@ -342,7 +342,7 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
     await real('[data-key="form.commas"]')
     assert.deepEqual(await stage(), ['forms.fold', 3, 5, 2])
     assert.ok(await ev("document.querySelectorAll('.host .form-row').length") < rows)
-    assert.deepEqual(await stored(), ['lines', false, ['commas']])
+    assert.deepEqual(await stored(), [null, null, ['commas']], 'only what was changed is saved')
     await capture('commas')
     await real(anchor('settings.forms.code'))
     assert.match(await ev("document.querySelector('.ed-fold').textContent"), /log\(tax\)/)
