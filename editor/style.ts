@@ -559,7 +559,8 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 .md-preview h2 { font-size: 20px; } /* style-ok: section titles in a rendered document sit between its title and a UI title. */
 .md-preview h3 { font-size: 15px; }
 .md-preview :is(h1, h2) { padding-bottom: 6px; border-bottom: 1px solid var(--line); }
-.md-preview img { display: block; max-width: 100%; max-height: 360px; object-fit: contain; }
+.md-preview .pic { vertical-align: middle; } /* in a sentence it stays in the line, as on GitHub */
+.md-preview [data-md-word] > .pic { max-width: calc(100% - 4px); margin: 2px; box-shadow: 0 0 0 2px var(--md-change); } /* it covers the mark behind it */
 .md-preview [data-md-change] { --md-edge: linear-gradient(var(--del) 50%, var(--add) 50%); }
 .md-preview :is([data-md-change="added"], [data-md-word="added"]) { --md-change: var(--add); --md-edge: linear-gradient(var(--add), var(--add)); }
 .md-preview :is([data-md-change="removed"], [data-md-word="removed"]) { --md-change: var(--del); --md-edge: linear-gradient(var(--del), var(--del)); }
@@ -1209,10 +1210,10 @@ html.dark .workspace-toast { background: color-mix(in srgb, var(--orca-foregroun
 .md-code-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 3px 4px 0 14px; font: 12px var(--orca-font-sans); color: var(--orca-muted-foreground); user-select: none; }
 .md pre code { background: none; box-shadow: none; padding: 0; white-space: pre; line-height: 1.6; }
 .md a { color: var(--focus); }
-.md a.pic { display: inline-block; max-width: 100%; overflow: hidden; vertical-align: top; border-radius: 4px; }
-.md a.pic:not(:has(img)) { background: var(--orca-muted); }
-.md a.pic img { display: block; width: 100%; aspect-ratio: inherit; object-fit: contain; }
-.md a.pic:focus-visible { outline-offset: -2px; } /* a cut comment would clip it */
+.md .pic { display: inline-block; overflow: hidden; vertical-align: top; border-radius: 4px; }
+.md .pic:not(:has(img)) { background: var(--orca-muted); }
+.md .pic img { display: block; width: 100%; aspect-ratio: inherit; object-fit: contain; }
+.md .pic:focus-visible { outline-offset: -2px; } /* a cut comment would clip it */
 .md .md-literal { white-space: pre-wrap; overflow-wrap: anywhere; }
 .md li.md-task { list-style: none; }
 .md .md-task > input { margin: 0 6px 0 -20px; vertical-align: middle; accent-color: var(--focus); }
