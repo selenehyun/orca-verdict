@@ -90,7 +90,7 @@ export function mountReviewOrder(slot: HTMLElement, host: {
   let guidanceOf = ''
   /** The last read of this base branch found no REVIEW.md and one can be drafted (`new`), or found one (`add`). Undefined while unknown and after a failed read. */
   let draftable: 'new' | 'add' | undefined
-  let asked = ''
+  let asked: { key: string } | undefined
   let guidanceReady: Promise<void> = Promise.resolve()
   /** The key an agent was said to order by REVIEW.md, and what of ours can still wait for it: the read of the rules, the turn that refines. */
   let ordering = ''
@@ -494,6 +494,7 @@ export function mountReviewOrder(slot: HTMLElement, host: {
         // Another review, not a new diff of the one on screen.
         if (JSON.parse(key || '[]')[0] !== JSON.parse(head)[0]) (held.clear(), (lastCurrent = undefined))
         key = head
+        asked = undefined
         ordering = ''
         touched = false
         const base = JSON.stringify([r.github?.owner, r.github?.repo, r.github?.baseRef, r.repo?.base])
@@ -537,8 +538,8 @@ export function mountReviewOrder(slot: HTMLElement, host: {
         requested = ordering = ''
       }
       const asking = `${key}\n${cursorMode}`
-      if (asked !== asking && cursorMode !== 'loading' && hasSource && basis.steps.length) {
-        asked = asking
+      if (asked?.key !== asking && cursorMode !== 'loading' && hasSource && basis.steps.length) {
+        asked = { key: asking }
         const read = rulesRead = guidanceReady = readGuidance(r, cursorMode === 'enabled', cost)
         // A refinement that follows ends the wait itself, so the name does not blink between the two.
         const over = (failed: boolean) => {

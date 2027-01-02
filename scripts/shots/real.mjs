@@ -23679,10 +23679,11 @@ if (process.argv[5] === 'starting') {
       const orders = (input) => window.__pon['review.ordering']?.forEach((fn) => fn({ key: input.key, verdictFrame: input.verdictFrame }))
       if (seed.rules) H['review.rules'] = async (input) => {
         if (input.ask && ['new', 'fails', 'dies'].includes(seed.rules)) orders(input)
+        const { hash, pattern } = window.__reviewMd ?? { hash: 'seeded', pattern: '**/*.md' } // as it is when asked
         await held('rules')
         if (seed.rules === 'dies') throw Object.assign(new Error('host did not answer'), { code: 'timeout' })
         if (seed.rules === 'none') return { hash: '', rules: [] }
-        return { hash: 'seeded', text: 'seeded', ...(seed.rules === 'fails' || (seed.rules === 'new' && !input.ask) ? {} : { rules: [{ pattern: '**/*.md', target: 'skim', reason: 'seeded' }] }) }
+        return { hash, text: 'seeded', ...(seed.rules === 'fails' || (seed.rules === 'new' && !input.ask) ? {} : { rules: [{ pattern, target: 'skim', reason: 'seeded' }] }) }
       }
       if (seed.rules) H['review.order'] = async (input) => {
         if (input.guide && seed.rules === 'new') orders(input)
@@ -23978,6 +23979,23 @@ if (process.argv[5] === 'starting') {
     }
     console.log('PASS REVIEW.md, off while it waits for the', late)
   }
+  // Off and on again, and REVIEW.md changed meanwhile: the first read answers after the newer rules are in, and does not replace them.
+  await started({ rules: 'new', order: 'comes', hold: ['rules', 'order'] })
+  await wait('!!window.__open.rules')
+  await ev("(window.__late = window.__open.rules, window.__reviewMd = { hash: 'newer', pattern: '**/cart.ts' })")
+  for (const level of ['off', 'quiet']) {
+    await guide(level)
+    await wait('!!window.__open.rules')
+  }
+  await answer('rules')
+  await wait('!!window.__open.order')
+  await answer('order')
+  const newer = await files()
+  assert.match(newer, /"review":"newer"/)
+  await ev('window.__late()')
+  await none('on again, the first rules late')
+  assert.equal(await files(), newer, 'the first rules do not replace the newer ones')
+  console.log('PASS REVIEW.md, the first read after the newer one')
   await open({ rules: 'new', hold: ['gh', 'rules'] })
   await wait('!!window.__open.rules && !!window.__open.gh')
   await due()
