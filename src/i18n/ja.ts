@@ -684,7 +684,6 @@ export const ja: Catalog = {
   'cursor.noCli': 'claude CLI を使えません',
   'cursor.rulesOnly': 'カーソル: 基本の案内のみ',
   'cursor.rulesOnlyTitle': '{reason}。カーソルは基本の案内だけをします',
-  'cursor.explaining': '説明を生成中…{what, select, none {} other { · {what}}}{n, plural, =0 {} =1 {} other {（{n} 回目）}}',
   'start.finding': 'この指摘から確認しませんか？',
   'cursor.testGap': '{symbol}: 対応するテストの変更なし',
   'cursor.testGapReason': 'このコードを対象にしたテストの変更があるか確認してください。',

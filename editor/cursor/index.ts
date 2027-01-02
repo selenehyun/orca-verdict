@@ -124,8 +124,6 @@ export type CursorApi = {
   moved(now?: boolean): void
   /** Something the person did that a cue may wait for (asking or noting counts as a decision). */
   user(kind: UserKind): void
-  /** An on-the-spot explanation is being written: the cursor waits on the card's steps, busy. */
-  thinking(on: boolean, what?: string): void
   question(finding: string, id: string, target: LineTarget, reveal?: boolean): void
   selectionQuestion(id: string, range: SelectionRange): void
   forgetQuestion(id: string): void
@@ -142,8 +140,6 @@ export type CursorApi = {
   /** Another review takes the tab: the director of the one before ends now, not with the next draw (it waits for storage). */
   left(): void
 }
-const THINKING = 'explain:thinking'
-let asks = 0
 
 const LEVEL_KEY = 'cursorLevel'
 const COLOR_KEY = 'cursorColor'
@@ -1264,8 +1260,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     let words = override ?? (cue && own ? wordsOf(cue, own) : undefined)
     // A label that only repeats the card shows as the pointer alone.
     if (form === 'label' && !words) form = 'pointer'
-    const busy = cue?.id === THINKING // the waiting dot before the words
-    const label = words ? (form === 'label' ? renderer.labelSize(words.text, words.aside, busy) : { w: Math.ceil(textWidth(words.text, 600) + (words.aside ? textWidth(words.aside, 500) + 6 : 0) + 28), h: 0 }) : undefined
+    const label = words ? (form === 'label' ? renderer.labelSize(words.text, words.aside) : { w: Math.ceil(textWidth(words.text, 600) + (words.aside ? textWidth(words.aside, 500) + 6 : 0) + 28), h: 0 }) : undefined
     let shape = place(form, rect, label, edge, cue?.target)
     if (!shape) {
       // No spot clear of the ask box and the offer: the pointer, without words.
@@ -1295,7 +1290,6 @@ export function mountCursor(host: CursorHost): CursorApi {
       aside: words?.aside,
       arrow: edge === 'top' ? 'up' : 'down',
       tag,
-      busy,
       sweepTo: held ? undefined : rect.w + 4,
       handoff: form === 'highlight' && lines && !held ? () => anchors.paint(lines) : undefined
     })
@@ -2094,15 +2088,6 @@ export function mountCursor(host: CursorHost): CursorApi {
       const q = quote()
       if (q) hideOffer()
       return q
-    },
-    thinking(on, what) {
-      if (on) {
-        // A label is never said twice in a session (engine): each ask gets its own words.
-        const text = t('cursor.explaining', { what: what ?? 'none', n: ++asks })
-        engine.cancel('walk')
-        engine.offer([{ id: THINKING, form: 'label', target: { kind: 'element', id: host.walking() ? 'walk.note' : 'card.steps' }, text, durationMs: 12_000, until: 'time', priority: PRIORITY.walk, feature: 'answers' }], 'walk')
-      } else if (engine.current()?.id === THINKING) engine.cancel('walk')
-      draw()
     },
     question(finding, id, target, reveal) {
       queueQuestion({ finding, id, target }, reveal)

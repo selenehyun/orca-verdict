@@ -10,7 +10,7 @@ export const questionActivity = (signal: AbortSignal) => activity.get(signal)
 
 /** Each host call watches part of one job. A normal window ending leaves the job running. */
 export function questionWindows() {
-  type Job = { controller: AbortController; result: Promise<QuestionWindow>; heard: number }
+  type Job = { controller: AbortController; result: Promise<QuestionWindow>; heard: number; waiting: number; left?: ReturnType<typeof setTimeout> }
   const jobs = new Map<string, Job>()
   const keyOf = (panel: string, id: string) => `${panel}\n${id}`
   const stop = (panel: string, id: string) => jobs.get(keyOf(panel, id))?.controller.abort()
@@ -18,6 +18,8 @@ export function questionWindows() {
     const job = jobs.get(keyOf(panel, id))
     if (!job) return { pending: false, error: coded('worker.restarted') }
     const windowMs = 20_000
+    job.waiting++
+    clearTimeout(job.left)
     const until = Date.now() + windowMs
     let timer: ReturnType<typeof setTimeout> | undefined
     const abort = () => {
@@ -33,6 +35,11 @@ export function questionWindows() {
     } finally {
       clearTimeout(timer)
       signal.removeEventListener('abort', abort)
+      // Orca does not tell the worker that a tab closed or a frame cancelled: a question nobody asks about again ends here.
+      if (!--job.waiting) {
+        job.left = setTimeout(() => job.controller.abort(), 60_000)
+        ;(job.left as unknown as { unref?(): void }).unref?.()
+      }
     }
   }
   function start(id: string, context: PanelRequestContext, run: (context: PanelRequestContext) => unknown) {
@@ -43,6 +50,7 @@ export function questionWindows() {
       const job: Job = {
         controller,
         heard: Date.now(),
+        waiting: 0,
         result: Promise.resolve().then(() => run({ ...context, signal: controller.signal })).then(
           result => ({ pending: false as const, result }),
           (error: unknown) => ({ pending: false as const, error: error instanceof Error ? error.message : String(error) })

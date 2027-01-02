@@ -684,7 +684,6 @@ export const ko: Catalog = {
   'cursor.noCli': 'claude CLI를 사용할 수 없어요.',
   'cursor.rulesOnly': 'AI 없이 기본 안내만',
   'cursor.rulesOnlyTitle': '{reason}. 기본 커서 안내만 표시해요.',
-  'cursor.explaining': '설명 생성 중…{what, select, none {} other { · {what}}}{n, plural, =0 {} =1 {} other { ({n}번째)}}',
   'start.finding': '이 지적부터 시작하세요',
   'cursor.testGap': '{symbol}: 관련 테스트 변경 없음',
   'cursor.testGapReason': '이 코드를 다루는 테스트 변경이 있는지 확인해 보세요.',

@@ -10503,6 +10503,27 @@ if (['walk-question', 'walk-question-local'].includes(process.argv[5])) {
     await pressDuringCheck('[data-anchor="walk.next"]')
     await until(`document.querySelector('.walk-note').textContent.includes('처음 선택한 코드')`, 'replacement hop did not open')
     if (await ev(`!!document.querySelector('.walk .answer-row')`)) throw new Error('retry also appeared at the replacement hop')
+    // Back to the card, and another question: neither ends the one that waits.
+    await ev(`(() => {
+      window.__stopped = 0
+      window.__walkAsks = []
+      for (const name of ['question.stop', 'explain.cancel']) window.__handlers[name] = async () => (window.__stopped++, { ok: true })
+      window.__handlers['explain.ask'] = () => new Promise((done) => window.__walkAsks.push(done))
+    })()`)
+    const askAgain = async (box) => {
+      await key('?', 'Slash', 8)
+      await until(`document.activeElement.matches('${box} textarea')`, 'the question box did not open')
+      await cdp('Input.insertText', { text: '타이머는 언제 해제되나요?' })
+      await key('Enter', 'Enter', MOD)
+    }
+    await askAgain('.walk .ask-more')
+    await until('window.__walkAsks.length === 1', 'the question at the step did not go out')
+    await key('Escape', 'Escape')
+    await until(`!document.querySelector('.walk:not([hidden])') && !!document.querySelector('#card-sleep-already-aborted .answer-row.live')`, 'the card does not show the waiting question')
+    assert.equal(await ev('window.__stopped'), 0, 'closing the walkthrough stopped the question')
+    await askAgain('.ask-more')
+    await until('window.__walkAsks.length === 2', 'the second question did not go out')
+    assert.equal(await ev('window.__stopped'), 0, 'a new question stopped the one before')
     if (logs.some((l) => l.startsWith('EXC'))) throw new Error(logs.join('\n'))
     console.log('ok local walkthrough retry follows its saved hop')
     process.exit(0)

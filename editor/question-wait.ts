@@ -14,11 +14,24 @@ export async function waitForQuestion<T>(
     if ((error as { code?: unknown } | null)?.code === 'timeout') return { pending: true, quiet: true }
     throw error
   }
+  /** The call limit is shared by every tab, and the question goes on meanwhile. */
+  const paced = async <R>(call: () => Promise<R>): Promise<R> => {
+    for (;;) {
+      signal.throwIfAborted()
+      try {
+        return await call()
+      } catch (error) {
+        const { code, retryAfterMs = 1000 } = (error ?? {}) as { code?: unknown; retryAfterMs?: number }
+        if (code !== 'rate_limited') throw error
+        await new Promise(resolve => setTimeout(resolve, retryAfterMs))
+      }
+    }
+  }
   const cancel = () => void stop(id).catch(() => {})
   signal.throwIfAborted()
   signal.addEventListener('abort', cancel, { once: true })
   try {
-    let answer = await start({ verdictQuestion: id }).catch(reconnect)
+    let answer = await paced(() => start({ verdictQuestion: id })).catch(reconnect)
     while (answer && typeof answer === 'object' && 'pending' in answer && typeof answer.pending === 'boolean') {
       signal.throwIfAborted()
       const window = answer as QuestionWindow
@@ -27,7 +40,7 @@ export async function waitForQuestion<T>(
         return window.result as T
       }
       quiet(window.quiet)
-      answer = await wait(id).catch(reconnect)
+      answer = await paced(() => wait(id)).catch(reconnect)
     }
     return answer as T
   } finally {

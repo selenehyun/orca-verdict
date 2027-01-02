@@ -1,6 +1,7 @@
 import { mock } from 'node:test'
 import { afterEach, assert, test } from 'orca/testing'
 import type { PanelRequestContext } from 'orca/worker'
+import { waitForQuestion } from '../editor/question-wait'
 import { questionActivity, questionWindows } from './question-wait'
 
 afterEach(() => mock.timers.reset())
@@ -37,4 +38,52 @@ test('closing the host request before its window ends stops the job', async () =
   closing.abort()
   assert.deepEqual(await waiting, { pending: false, result: 'stopped' })
   windows.close()
+})
+
+test('a question nobody asks about again ends, though Orca never says that its tab closed', async () => {
+  mock.timers.enable({ apis: ['Date', 'setTimeout'] })
+  const windows = questionWindows()
+  let job!: AbortSignal
+  const waiting = windows.start('closed-tab', context(), ({ signal }) => (job = signal, new Promise(() => {})))
+  await Promise.resolve()
+  mock.timers.tick(20_000)
+  await waiting
+  mock.timers.tick(59_000)
+  const again = windows.wait(panel.id, 'closed-tab', context().signal)
+  mock.timers.tick(20_000)
+  await again
+  assert.equal(job.aborted, false, 'asked about again within the minute')
+  mock.timers.tick(60_000)
+  assert.equal(job.aborted, true)
+  windows.close()
+})
+
+test('the call limit all tabs share does not fail a waiting question', async () => {
+  let starts = 0
+  let asked = 0
+  const limited = Object.assign(new Error('Too many requests.'), { code: 'rate_limited', retryAfterMs: 1 })
+  const answer = await waitForQuestion<unknown>('limited', new AbortController().signal, async () => {
+    if (++starts === 1) throw limited
+    return { pending: true, quiet: false }
+  }, async () => {
+    if (++asked < 3) throw limited
+    return { pending: false, result: 'The answer' }
+  }, async () => {}, () => {})
+  assert.equal(answer, 'The answer')
+})
+
+test('cancelling during a rate limit does not send another wait', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] })
+  const run = new AbortController()
+  let polls = 0
+  const answer = waitForQuestion<unknown>('cancelled', run.signal, async () => ({ pending: true, quiet: false }), async () => {
+    polls++
+    throw Object.assign(new Error('Too many requests.'), { code: 'rate_limited', retryAfterMs: 1000 })
+  }, async () => {}, () => {})
+  while (!polls) await Promise.resolve()
+  await Promise.resolve()
+  run.abort()
+  mock.timers.tick(1000)
+  await assert.rejects(answer, error => error instanceof Error && error.name === 'AbortError')
+  assert.equal(polls, 1)
 })

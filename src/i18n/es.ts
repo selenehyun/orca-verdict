@@ -684,7 +684,6 @@ export const es: Catalog = {
   'cursor.noCli': 'claude CLI no está disponible',
   'cursor.rulesOnly': 'Cursor: solo guía básica',
   'cursor.rulesOnlyTitle': '{reason}. El cursor solo da la guía básica.',
-  'cursor.explaining': 'Escribiendo la explicación…{what, select, none {} other { · {what}}}{n, plural, =0 {} =1 {} other { (intento #)}}',
   'start.finding': 'Empieza por este hallazgo',
   'cursor.testGap': '{symbol}: sin cambios de pruebas asociados',
   'cursor.testGapReason': 'Busca un cambio de pruebas que cubra este código.',

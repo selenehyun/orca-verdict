@@ -352,7 +352,6 @@ export function leaveWalk() {
   cursor?.signal({ kind: 'walk-closed' })
 }
 export function closeWalk(understood = false) {
-  if (walk && live?.id === walk.id && live.request.walkStop) cancelLive()
   const from = walk?.answer
   if (from?.trail) return from.trail.leave()
   leaveWalk()
@@ -486,7 +485,6 @@ function stepBack(of = review) {
 export function leaveReview(was: Review) {
   endWalk()
   for (const l of replaced.values()) if (l.delivered && sameReview(l.asked, was)) replaced.delete(l.requestId)
-  if (live?.state === 'thinking') cursor?.thinking(false)
   stepBack(was)
   live = undefined
   gen++
@@ -513,7 +511,6 @@ function questionTarget(f: Finding, request: ExplainRequest) {
 }
 export async function askLive(f: Finding, choice: ExplainChoice, text: string, stepId?: string, quote?: Quote, origin?: Stop | Pick<ExplainRequest, 'walkStop' | 'walkOrigin' | 'origin'>, retry?: ExplainRequest) {
   if (notKept()) return // the answer would be lost with the tab
-  if (live?.state === 'thinking') cancelLive()
   stepBack() // one answer shows at a time
   const investigate = !retry && choice === 'more' && routeMode(text) === 'investigate'
   const requestId = newId()
@@ -558,7 +555,6 @@ export async function askLive(f: Finding, choice: ExplainChoice, text: string, s
   // Cancelled, or replaced (also by another review in the tab), while the code was read: nothing was sent yet, so nothing starts.
   if (live?.requestId !== requestId) return void replaced.delete(requestId)
   if (live.cancelled) {
-    cursor?.thinking(false)
     record(live)
     live = { ...live, state: 'error', error: coded('live.cancelled') }
     return render()
@@ -566,7 +562,6 @@ export async function askLive(f: Finding, choice: ExplainChoice, text: string, s
   if (discarded.has(requestId) || !review?.findings.some((x) => x.id === f.id)) {
     record(live)
     live = undefined
-    cursor?.thinking(false)
     return render()
   }
   // The finding's own code, on the first side that has the file, else GitHub's word that it sees the file on neither: a PR's file is
@@ -574,7 +569,6 @@ export async function askLive(f: Finding, choice: ExplainChoice, text: string, s
   const sides = session ? [] : found.filter(({ path }) => path === f.file)
   const own = sides.find(({ file }) => !missingFile(file)) ?? sides.find(({ file }) => unseen(file))
   if (own?.file.error !== undefined) {
-    cursor?.thinking(false)
     record(live)
     live = { ...live, state: 'error', error: own.file.error }
     return render()
@@ -601,7 +595,6 @@ export async function askLive(f: Finding, choice: ExplainChoice, text: string, s
   if (session) {
     const l: Live = { ...live, request: { ...request, agent: true, recipientId: answerAgentId(hub.sessionAgent()?.agent), at: now() } }
     live = undefined
-    cursor?.thinking(false)
     replaced.set(requestId, l)
     cursor?.question(f.id, requestId, questionTarget(f, request))
     const where = `${promptPath(f.file)}:${f.line}${f.endLine ? `-${f.endLine}` : ''}`
@@ -681,7 +674,6 @@ async function answerLive(asked: Live, ask: ExplainAsk, cost: string) {
     replaced.delete(requestId)
     return flush()
   }
-  cursor?.thinking(false)
   // An answer that came while its review was not on screen lands with it (addLive).
   if (!live.got && !r.answer && !r.steps.length) {
     record(live)
@@ -721,7 +713,6 @@ async function investigateLive(asked: Live, ask: ExplainAsk, cost: string) {
   intoReview(asked, () => {
     // Another question took its place on the card: its request is recorded already (askLive), a verdict still lands.
     const shown = live?.requestId === requestId
-    if (shown) cursor?.thinking(false)
     const l = shown ? live! : asked
     if (!r.verdict) {
       if (!shown) return
@@ -815,7 +806,6 @@ export function addLive(requestId: string, piece: { answer?: string; step?: Step
     if (!latest) return unsaved(l)
     if (already(latest)) return
     const shown = l === live
-    const first = !l.got
     const prose = piece.answer ? { answer: piece.answer, ...staleCitations(l) } : {}
     l.got++
     writtenHere.add(l.answerId)
@@ -834,8 +824,6 @@ export function addLive(requestId: string, piece: { answer?: string; step?: Step
     }
     const next = { ...review, findings: review.findings.map((x) => (x.id === f.id ? update(x) : x)) }
     setReview(next, newMarks(review, next))
-    // Content is arriving: it is the answer now, so the cursor's busy label goes.
-    if (shown && first) cursor?.thinking(false)
   }).catch(reportError) // the pieces after this one still land
 }
 

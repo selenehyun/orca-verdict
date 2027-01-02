@@ -684,7 +684,6 @@ export const zh: Catalog = {
   'cursor.noCli': '无法使用 claude CLI',
   'cursor.rulesOnly': '光标：仅基本引导',
   'cursor.rulesOnlyTitle': '{reason}。光标只提供基本引导',
-  'cursor.explaining': '正在生成讲解…{what, select, none {} other { · {what}}}{n, plural, =0 {} =1 {} other {（第 {n} 次）}}',
   'start.finding': '先看这条发现？',
   'cursor.testGap': '{symbol}：没有对应的测试变更',
   'cursor.testGapReason': '查看是否有覆盖这段代码的测试变更。',

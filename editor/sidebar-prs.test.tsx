@@ -1753,6 +1753,34 @@ test('words change several filters in one go while everything else works, and on
   }
 })
 
+test('Cancel ends the request in words, keeps the words, and its late answer changes nothing', async () => {
+  const held = gate()
+  const stopped: string[] = []
+  const { host } = countedHost({ requests: {
+    'prs.ask': async () => { await held.wait; return { ok: true, value: { changes: [{ id: 'mine', gone: true }] } } },
+    'question.stop': ({ id }: { id: string }) => { stopped.push(id); return { ok: true } }
+  } })
+  const view = await mount(sidebar, { host, locale: 'en' })
+  try {
+    await view.press(funnel)
+    await view.type(box, 'Drop mine')
+    const before = JSON.stringify(host.data().storage['prs.filters'])
+    pressNow(/^Send$/)
+    for (let i = 0; i < 5; i++) await turn()
+    pressNow(/^Cancel$/)
+    for (let i = 0; i < 5; i++) await turn()
+    assert.equal(stopped.length, 1)
+    assert.ok(nodes(now(), 'Button').some(({ props }) => props.children === 'Send' && !props.disabled))
+    held.open()
+    await view.settled()
+    assert.equal(view.valueOf(box), 'Drop mine')
+    assert.equal(JSON.stringify(host.data().storage['prs.filters']), before)
+  } finally {
+    held.open()
+    await view.unmount()
+  }
+})
+
 test('a request that needs no change says so, and the Undo of the change before stays', async () => {
   const { host } = countedHost({ requests: { 'prs.ask': { ok: true, value: { changes: [{ id: 'requested', change: { on: true } }] } } } })
   const view = await mount(sidebar, { host, locale: 'en' })

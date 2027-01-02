@@ -694,7 +694,6 @@ export const en = {
   'cursor.noCli': "claude CLI isn't available",
   'cursor.rulesOnly': 'Basic guidance without AI',
   'cursor.rulesOnlyTitle': '{reason}. The cursor gives only the basic guide.',
-  'cursor.explaining': 'Writing the explanation…{what, select, none {} other { · {what}}}{n, plural, =0 {} =1 {} other { (try #)}}',
   'start.finding': 'Start with this finding',
   'cursor.testGap': '{symbol}: no matching test change',
   'cursor.testGapReason': 'Look for a test change that covers this code.',
