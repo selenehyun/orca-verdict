@@ -2793,11 +2793,13 @@ export function colourTo({ editor, split }: Section, bottom: number) {
   let left = 5000 // characters of both sides, about 2 ms
   const sides = [editor!.getModifiedEditor(), ...(split ? [editor!.getOriginalEditor()] : [])].map((ed) => {
     const model = ed.getModel()!
+    // Many short lines can take longer than a few long ones.
+    if (model.getLineCount() > 128 && ed.getTopForLineNumber(129) < bottom) left = -1
     let n = 1
-    for (; left > 0 && n <= model.getLineCount() && ed.getTopForLineNumber(n) < bottom; n++) left -= model.getLineContent(n).length + 1
+    for (; left >= 0 && n <= model.getLineCount() && ed.getTopForLineNumber(n) < bottom; n++) left -= model.getLineMaxColumn(n)
     return () => model.tokenization.forceTokenization(n - 1)
   })
-  if (left > 0) for (const colour of sides) colour()
+  if (left >= 0) for (const colour of sides) colour()
 }
 
 function install(model: DiffModel): (nos: Nos, source?: Source) => void {
