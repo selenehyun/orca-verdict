@@ -11,7 +11,7 @@ export async function scene({ ev, cdp, key, sleep, click }) {
   await cdp('Emulation.setFocusEmulationEnabled', { enabled: true })
   await cdp('Emulation.setDeviceMetricsOverride', { width: 1200, height: 500, deviceScaleFactor: 1, mobile: false })
   const active = () => ev('document.activeElement.dataset.anchor ?? document.activeElement.className')
-  for (const [name, box, first, last] of [['btn.ghMerge', '.gh-merge', 'merge.cancel', 'merge.go'], ['btn.ghSubmit', '.gh-submit', 'submit.text', 'btn primary']]) {
+  for (const [name, box, first, last] of [['btn.ghMerge', '.gh-merge', 'merge.cancel', 'merge.go'], ['btn.ghSubmit', '.gh-submit', 'submit.text', 'submit.go']]) {
     const opener = `document.querySelector('[data-anchor="${name}"]')`
     const open = async () => {
       await until(`!!${opener}`)
