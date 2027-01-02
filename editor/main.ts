@@ -1570,6 +1570,8 @@ export function toggleList() {
   // render() draws the headers' and bars' buttons anew: the same one gets the focus back.
   else if (box && document.activeElement === document.body) buttons(box)[at]?.focus({ preventScroll: true })
 }
+/** The file that is gone to from the list, while the draws for it run. */
+let goingTo: string | undefined
 /** Lay out the destination at the reading width before the navigation scrolls to it. */
 function readFromList(path: string, go: (closing: boolean) => void) {
   if (!tiny() || !listForced) return go(false)
@@ -1582,10 +1584,8 @@ function readFromList(path: string, go: (closing: boolean) => void) {
   if (restore) endRestore()
   leaveReadingPlace()
   leaveWalk()
-  document.body.classList.add('list-collapsed') // as render() does
-  const s = sections.get(path)
-  if (s) refitCards(s)
-  go(true)
+  goingTo = path
+  try { go(true) } finally { goingTo = undefined }
   const target = sections.get(path)?.section ?? diffEl
   target.tabIndex = -1
   target.focus({ preventScroll: true })
@@ -3017,6 +3017,7 @@ function renderReview(pressedFile?: string) {
   walkEl.setAttribute('aria-label', t('aria.walk'))
   const list = listState(), wasFolded = document.body.classList.contains('list-collapsed')
   if (document.body.classList.toggle('list-collapsed', list.collapsed) !== wasFolded) placeAside = startAside ? startAside() : void endAside()
+  const roomier = same && !wasFolded && list.collapsed && tiny()
   const from = same ? readFrom() : undefined
   showHeader(r, list.collapsed)
   const hint = list.auto
@@ -3057,6 +3058,8 @@ function renderReview(pressedFile?: string) {
       drawSeen(putBack)
       if (!diffEl.style.opacity) drawRest() // else once a return shows (restoreScroll)
     }
+    // Only the files that the next frame shows: all of them would make it late. The others follow (diffResize).
+    if (roomier) for (const [path, s] of sections) if (goingTo ? path === goingTo : inView(path)) refitCards(s)
     const keepRead = drawLine(from)
     if (settle) settle()
     else if (same && !returningFromWalk) keepRead()

@@ -2363,15 +2363,15 @@ export function measureZones(acc: monaco.editor.IViewZoneChangeAccessor, added: 
   for (const [i, { id, zone, measured }] of added.entries()) {
     zone.domNode.style.display = shown[i]!
     if (!heights[i]) continue
-    zone.heightInPx = heights[i] + zone.pad
+    zone.heightInPx = heights[i] + zone.pad - zone.cut
     acc.layoutZone(id)
     measured?.(heights[i])
   }
 }
 /** Gives a file the width it has now, and its cards their height in it, before the page is drawn: on their own they follow some frames later. */
 export function refitCards(s: Section) {
-  if (!s.editor) return
   fitHeight(s, true)
+  if (!s.editor || !s.cardZones.length) return
   for (const ed of [s.editor.getOriginalEditor(), s.editor.getModifiedEditor()]) {
     const cards = s.cardZones.filter((x) => x.ed === ed).map((x) => ({ ...x, measured: undefined })) // the twins once, below
     if (cards.length) ed.changeViewZones((acc) => measureZones(acc, cards))
