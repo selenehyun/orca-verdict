@@ -56,9 +56,8 @@ export async function scene({ ev, cdp, key, mouse, sleep, logs }) {
 
   // By the clock, as a person does it: a jump, then a press of 100 ms on another box.
   const lost = []
-  const rounds = Number(process.env.ROUNDS ?? 1)
   const target = paths[4]
-  for (const rate of [1, 6]) for (const jump of ['key', 'box']) for (const wait of [0, 60, 120, 200, 300]) for (let n = 0; n < rounds; n++) {
+  for (const rate of [1, 6]) for (const jump of ['key', 'box']) for (const wait of [0, 60, 120, 200, 300]) {
     await go(paths[0])
     await cdp('Emulation.setCPUThrottlingRate', { rate })
     if (jump === 'key') await key('J', 'KeyJ', 8)
@@ -70,7 +69,7 @@ export async function scene({ ev, cdp, key, mouse, sleep, logs }) {
     if (await ev(reached) !== name(target)) lost.push(`${jump} ${wait} ms, ${rate}x: ${await ev(reached)}`)
     await cdp('Emulation.setCPUThrottlingRate', { rate: 1 })
   }
-  console.log(`lost ${lost.length} of ${20 * rounds}`, JSON.stringify(lost))
+  console.log(`lost ${lost.length} of 20`, JSON.stringify(lost))
 
   // The same without the clock: the code reaches another file while the button is down.
   const follow = async (file) => {
