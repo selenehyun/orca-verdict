@@ -3,6 +3,7 @@
 import { type Answer, type Finding, type Fix, type GithubSource, parseReview, type Review, type ReviewFile, SENDS, serializeReview, type Step, textTag, uniqueSelectionMarks } from './format'
 import { carryReview, type Held, samePr, sized } from './gh-model'
 import { judgedAs, outlasts, putBack, time, tookBack, unchanged } from './decisions'
+import { codeOf } from './i18n'
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 
@@ -203,8 +204,16 @@ function mergeWith(base: Review, outside: Review, mine: Review, carry: boolean, 
             steps: unionById(b?.explain?.steps ?? [], o.explain?.steps ?? [], m.explain?.steps ?? []),
             // The tab's answeredLive stays on the agent's copy too (as format.ts merges a request written twice).
             requests: unionById(b?.explain?.requests ?? [], o.explain?.requests ?? [], m.explain?.requests ?? []).map((q) => {
-              const request = { ...m.explain?.requests.find((x) => x.id === q.id), ...q }
+              const tab = m.explain?.requests.find((x) => x.id === q.id)
+              const request = { ...tab, ...q }
               if (q.walkStop && !q.walkOrigin) delete request.walkOrigin
+              // A finished answer clears the mark. A known error beats the provisional stopped reason.
+              const live = [q, tab].filter((x) => x?.answeredLive)
+              if (live.length) {
+                const error = live.find((x) => codeOf(x?.error) !== 'live.stopped')?.error
+                if (live.some((x) => !x?.error)) delete request.error
+                else request.error = error ?? live[0]!.error
+              }
               return request
             }),
             // On-the-spot answers are the editor's (the human side): mine wins, the agent only keeps them.

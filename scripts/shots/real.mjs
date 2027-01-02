@@ -1599,6 +1599,10 @@ if (process.argv[5] === 'answer-stream') {
   await (await import('./answer-stream-scene.mjs'))[process.argv[6] ?? 'scene']({ ev, cdp, key, sleep })
   process.exit(0)
 }
+if (process.argv[5] === 'partial-answer') {
+  await (await import('./partial-answer-scene.mjs')).scene({ ev, cdp, sleep, OUT, kind: process.argv[6] })
+  process.exit(0)
+}
 if (process.argv[5] === 'markdown-preview') {
   await (await import('./markdown-preview-scene.mjs')).scene({ ev, cdp, click, key, sleep, OUT, logs, name: [process.env.THEME ?? 'dark', process.env.W ?? 1400].join('-') })
   process.exit(0)

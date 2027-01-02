@@ -125,6 +125,8 @@ On your first review, a short guide points out the list, code selection, and whe
 
 ## Ask an agent for help
 
+A finding card still marks a partial answer when you reopen the review.
+
 <table width="100%">
   <tr>
     <td width="50%" valign="top">
