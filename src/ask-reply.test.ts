@@ -236,15 +236,17 @@ test('two that wait for a crashed holder at once: one saves, the other is told t
   }
 })
 
-test('a save waits while another program has the file open, as Windows refuses the rename then; it never goes over what came meanwhile', async () => {
+test('a save waits while another program has the file open, as Windows can refuse the rename and the next read; it never goes over what came meanwhile', async () => {
   const builtin = (process as unknown as { getBuiltinModule(name: string): Record<string, (...a: any[]) => any> }).getBuiltinModule
   const [fs, sync] = [builtin('fs/promises'), () => builtin('module').syncBuiltinESMExports()]
   const real = fs.rename!
+  const realRead = fs.readFile!
   const dir = await mkdtemp(join(tmpdir(), 'verdict-open-'))
   const file = join(dir, 'a.json')
   /** The next renames over the file fail with these, each after `meanwhile`. */
   let codes: string[] = []
   let meanwhile = async () => {}
+  let readBlocked = false
   try {
     fs.rename = async (from: string, to: string) => {
       const code = to === file && codes.shift()
@@ -252,12 +254,20 @@ test('a save waits while another program has the file open, as Windows refuses t
       await meanwhile()
       throw Object.assign(new Error(`${code}: operation not permitted, rename`), { code })
     }
+    fs.readFile = async (path: string, ...args: unknown[]) => {
+      if (path === file && readBlocked) {
+        readBlocked = false
+        throw Object.assign(new Error('EBUSY: file in use, read'), { code: 'EBUSY' })
+      }
+      return realRead(path, ...args)
+    }
     sync()
     await writeFile(file, 'old')
     codes = ['EPERM', 'EACCES', 'EBUSY']
     await writeAtomic(file, 'one')
     assert.equal(await readFile(file, 'utf8'), 'one')
     codes = ['EPERM', 'EACCES', 'EBUSY']
+    meanwhile = async () => { readBlocked = true }
     assert.equal(await writeOver(file, 'one', 'two'), 'saved')
     assert.equal(await readFile(file, 'utf8'), 'two')
 
@@ -274,6 +284,7 @@ test('a save waits while another program has the file open, as Windows refuses t
     assert.deepEqual(await readdir(dir), ['a.json'])
   } finally {
     fs.rename = real
+    fs.readFile = realRead
     sync()
     await rm(dir, { recursive: true, force: true })
   }
