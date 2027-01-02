@@ -726,8 +726,10 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
     const mod = (type) => cdp('Input.dispatchKeyEvent', { type, modifiers: type === 'keyUp' ? 0 : MOD, ...(MOD === 4 ? { key: 'Meta', code: 'MetaLeft', windowsVirtualKeyCode: 91 } : { key: 'Control', code: 'ControlLeft', windowsVirtualKeyCode: 17 }) })
     const hold = async (point) => { await press('mouseMoved', await point()); await mod('rawKeyDown'); await press('mouseMoved', await point(), MOD) }
     const link = `[...document.querySelectorAll('.goto-definition-link')].find((x) => x.checkVisibility())?.textContent`
+    const lateBox = `[...document.querySelectorAll('.monaco-hover')].find(e => e.checkVisibility() && !e.classList.contains('hidden'))`
+    const definition = `${lateBox}?.innerText.includes('return rateOf(region)')`
     const left = {}
-    const look = async (what) => { await sleep(400); left[what] = await ev(link) ?? null }
+    const look = async (what) => { await sleep(400); left[what] = await ev(`${link} ?? (${definition} ? 'taxFor preview' : null)`) }
     const clear = async (point) => { await press('mouseMoved', [5, 5]); await press('mouseMoved', await point()); await wait(`!${link}`) }
     const tax = () => place('taxFor(cart.region)', 'taxFor')
     const old = () => place('flatTax(cart.total)', 'flatTax')
@@ -773,6 +775,71 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
     await capture('link-left')
     await clear(tax)
 
+    // Let the hover finish before letting the definition add its decoration.
+    for (const kind of ['type', 'definition', 'inside']) {
+      const type = kind !== 'definition'
+      await press('mouseMoved', [5, 5])
+      await ev(`(async () => {
+        const { editor } = await import('/vendor/monaco/monaco.js')
+        const code = editor.getEditors().find(e => e.getDomNode()?.closest('.editor.modified') &&
+          e.getModel()?.getValue().includes('taxFor(cart.region)'))
+        window.__hoverSettled = () => {
+          const op = code.getContribution('editor.contrib.contentHover')._getOrCreateContentWidget()._hoverOperation
+          return op._state === 0 && !!op.options
+        }
+        const find = __handlers['symbols.find']
+        window.__lateDefinition = null
+        window.__typeAnswered = false
+        __handlers['symbols.find'] = async (input) => {
+          if (input.want === 'type') {
+            window.__typeAnswered = true
+            return ${type} ? {state: 'type', signature: 'const fixtureType: number', unsure: true} : {state: 'unknown'}
+          }
+          const reply = await find(input)
+          if (input.spot.word === 'taxFor' && input.loaded) await new Promise(done => {
+            window.__lateDefinition = () => { __handlers['symbols.find'] = find; done() }
+          })
+          return reply
+        }
+      })()`)
+      await hold(tax)
+      await wait(`!!__lateDefinition && __typeAnswered && __hoverSettled() && (${type} ? ${lateBox}?.innerText.includes('fixtureType') : !(${lateBox}))`)
+      const [, nameY] = await tax()
+      if (kind === 'inside') {
+        const inType = await ev(`(() => { const r = ${lateBox}.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()`)
+        await press('mouseMoved', inType, MOD)
+      }
+      await ev(`{
+        const box = ${lateBox}
+        window.__geometry = () => {
+          const box = ${lateBox}, r = box?.getBoundingClientRect()
+          return r && [r.x, r.y, r.width, r.height]
+        }
+        window.__before = __geometry()
+        window.__hid = false
+        window.__watch = box && new MutationObserver(() => {
+          if (box !== (${lateBox})) window.__hid = true
+        })
+        __watch?.observe(box, { attributes: true, attributeFilter: ['class', 'style'] })
+        __lateDefinition()
+      }`)
+      await wait(`${link} === 'taxFor'`)
+      if (kind === 'inside') assert.ok(!await ev(definition), 'the definition does not appear after moving into the type hover')
+      else await wait(definition)
+      if (kind === 'type') {
+        assert.equal(await ev('__hid'), false, 'the open type hover stays visible')
+        assert.match(await ev(`${lateBox}.innerText`), /fixtureType/)
+        const [before, after] = await ev('[__before, __geometry()]')
+        const edge = ([, y, , height]) => before[1] < nameY ? y + height : y
+        assert.ok(Math.abs(edge(before) - edge(after)) <= 1, 'the hover grows from the same edge beside the name')
+        console.log('LATE HOVER GEOMETRY', [before, after])
+      }
+      if (kind !== 'inside') await capture(`late-${kind}`)
+      await ev('__watch?.disconnect()')
+      await mod('keyUp')
+      await clear(tax)
+    }
+
     // The window left with the key held, as to Orca around this frame: its release is never heard here.
     await hold(tax)
     await wait(`${link} === 'taxFor'`)
@@ -794,17 +861,19 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
       assert.deepEqual(await ev(marks), ['flatTax'], 'only the destination editor keeps a link')
       // Where Split is narrow, its preview reaches over the other side, at least over its line numbers (the line of the definition makes it wider, if that came before the type): the link stays there, and goes once the pointer is on the code beside the preview.
       if (await ev('innerWidth <= 900')) {
-        const [over, beside] = await wait(`(() => {
+        const previewPoints = `(() => {
           const r = [...document.querySelectorAll('.monaco-hover')].find((x) => x.checkVisibility() && x.innerText.includes('flatTax'))?.getBoundingClientRect()
           const code = [...document.querySelectorAll('.editor.modified .view-lines')].find((x) => x.closest('.file')?.getAttribute('aria-label') === 'src/checkout.ts')?.getBoundingClientRect()
           if (!r || !code || r.right < document.querySelector('.file[aria-label="src/checkout.ts"] .editor.modified').getBoundingClientRect().left + 20) return
           const x = r.right - 10, onCode = Math.max(x, code.left + 20), on = (x, y, where) => document.elementFromPoint(x, y)?.closest(where)
           const y = [r.bottom + 8, r.top - 8].find((y) => on(onCode, y, '.editor.modified .view-lines'))
           return y && on(x, r.top + r.height / 2, '.monaco-hover') && [[x, r.top + r.height / 2], [onCode, y]]
-        })()`)
+        })()`
+        const [over] = await wait(previewPoints)
         await press('mouseMoved', over, MOD)
         await sleep(400)
         assert.deepEqual(await ev(marks), ['flatTax'], 'the link stays while the pointer is on its preview over the other side')
+        const [, beside] = await wait(previewPoints)
         await press('mouseMoved', beside, MOD)
         await sleep(400)
         assert.ok(!(await ev(marks)).includes('flatTax'), 'from the preview to the other side')
@@ -886,7 +955,12 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
     await clear(tax)
     // The preview is part of the link: the pointer may go there.
     await held()
-    const preview = await wait(`(() => { const r = [...document.querySelectorAll('.monaco-hover')].find((x) => x.checkVisibility() && x.innerText.includes('rateOf'))?.getBoundingClientRect(); return r && [r.x + r.width / 2, r.y + r.height / 2] })()`)
+    const preview = await wait(`(() => {
+      const box = ${lateBox}, r = box?.getBoundingClientRect()
+      if (!r || !box.innerText.includes('return rateOf(region)')) return
+      const x = r.x + r.width / 2, y = r.y + r.height / 2
+      if (box.contains(document.elementFromPoint(x, y))) return [x, y]
+    })()`)
     await press('mouseMoved', preview, MOD)
     await sleep(400)
     assert.equal(await ev(link), 'taxFor', 'the link stays while the pointer is on its preview')

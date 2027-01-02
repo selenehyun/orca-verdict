@@ -129,6 +129,7 @@ export declare namespace editor {
     onDidScrollChange(listener: (e: { scrollLeftChanged: boolean }) => void): IDisposable
     onDidLayoutChange(listener: () => void): IDisposable
     onDidChangeModel(listener: () => void): IDisposable
+    onDidChangeModelDecorations(listener: () => void): IDisposable
     onDidChangeViewZones(listener: () => void): IDisposable
     onDidChangeHiddenAreas(listener: () => void): IDisposable
     setHiddenAreas(ranges: Range[]): void
@@ -143,6 +144,7 @@ export declare namespace editor {
     getVisibleRanges(): { startLineNumber: number }[]
     getTopForPosition(line: number, column: number): number
     getPosition(): { lineNumber: number; column: number } | null
+    getLineDecorations(line: number): { range: IRange; options: IModelDecorationOptions }[] | null
     focus(): void
     getBottomForLineNumber(line: number, includeViewZones?: boolean): number
     render(forceRedraw?: boolean): void

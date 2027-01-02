@@ -12,6 +12,7 @@ import { isKeyword, isUntold, WORD } from '../src/code-names'
 import { historyKey, inPopup, modKey } from '../src/cursor/geometry'
 import { NPM_TYPES_KEY, npmTypesEnabled } from '../src/npm-types-setting'
 import { t, text as textOf } from '../src/i18n'
+import { addDefinitionHover, type DefinitionHoverOperation } from './definition-hover'
 import type { SymbolAnswer, SymbolPlace, SymbolWhere } from '../src/protocol'
 import * as monaco from '../vendor/monaco/monaco.js'
 import { h, newId, overflow, sections, syncScroll } from './diff'
@@ -236,6 +237,12 @@ function serveModels(editor: monaco.editor.ICodeEditor): Models {
 /** Unified view's removed lines are outside Monaco's lines, so its link cannot be there: the same look, without the preview. */
 const highlight = new Highlight()
 let pointer = { x: -1, y: -1, down: false }
+let linkKey = false
+let pendingPreview: { pointed(): boolean; watch?: monaco.IDisposable } | undefined
+function dropPreview() {
+  pendingPreview?.watch?.dispose()
+  pendingPreview = undefined
+}
 function link(range?: Range) {
   highlight.clear()
   if (range) highlight.add(range)
@@ -254,6 +261,7 @@ const linkOf = (editor: monaco.editor.ICodeEditor) => editor.getContribution<Lin
 const links = new Map<Link, monaco.IDisposable>()
 /** The key is up, or the window or the code left: no editor keeps its link, and none still being looked up comes later. Monaco hears the key only in the editor with the focus. */
 function unlink() {
+  dropPreview()
   link()
   for (const [own, disposal] of links) {
     disposal.dispose()
@@ -284,6 +292,24 @@ async function definitionFor(model: monaco.editor.ITextModel, at: { lineNumber: 
   const service = serveModels(views[0].editor)
   const stop = new AbortController()
   token.onCancellationRequested(() => stop.abort())
+  const editor = views[0].editor
+  const word = model.getWordAtPosition(at)
+  const name = word && rangeAt(at.lineNumber, word.startColumn, word.endColumn - word.startColumn)
+  const preview = { pointed: () => {
+    if (!linkKey || pointer.down || document.hidden || source !== review || editor.getModel() !== model ||
+      mode.kind !== 'none' || !hub.wideEl.hidden || document.querySelector(`${SPEAKS}, :popover-open, [aria-modal="true"]`)) return false
+    const row = document.elementFromPoint(pointer.x, pointer.y)?.closest('.view-line')
+    if (!row || !editor.getDomNode()?.contains(row)) return false
+    const target = editor.getTargetAtClientPoint(pointer.x, pointer.y)
+    const p = target?.position
+    return !!name && target?.type === 6 && !!p && p.lineNumber === at.lineNumber &&
+      p.column >= name.startColumn && p.column <= name.endColumn
+  }, watch: undefined as monaco.IDisposable | undefined }
+  if (name && preview.pointed()) {
+    dropPreview()
+    pendingPreview = preview
+    stop.signal.addEventListener('abort', () => { if (pendingPreview === preview) dropPreview() }, { once: true })
+  }
   const found = await tab('symbols.find', { id: newId(), want: 'definition', loaded: true, where: { ...where, files: [] }, spot: { ...spot, path: gitPath(source, spot) } }, { signal: stop.signal, timeoutMs: 5000 }).catch(() => undefined)
   if (!stop.signal.aborted && source === review && found?.state === 'found' && !found.self && found.places?.length) replayName = { source, spot }
   if (found?.packagesDiffer && !stop.signal.aborted) {
@@ -302,13 +328,30 @@ async function definitionFor(model: monaco.editor.ITextModel, at: { lineNumber: 
       stop.signal.addEventListener('abort', drop, { once: true })
     }
   }
-  if (!found || found.state === 'gone' || found.state === 'library') return { uri: UNREAD, range: rangeAt(1, 1, 0) }
+  if (!found || found.state === 'gone' || found.state === 'library') {
+    if (pendingPreview === preview) dropPreview()
+    return { uri: UNREAD, range: rangeAt(1, 1, 0) }
+  }
   // Nine lines: past eight, Monaco cuts the preview where the definition's indentation ends.
   const places = found.state === 'found' ? found.places?.map((p) => ({ uri: uriOf(spot.ref, p.path), range: { ...rangeAt(p.line, 1, 0), endLineNumber: p.line + 9 } })) : undefined
   // Monaco reads the one it previews after this answer, when nothing can cancel the link any more: read it before.
   if (places?.length === 1) {
     const read = await service.createModelReference(places[0].uri)
     setTimeout(() => read.dispose())
+  }
+  if (pendingPreview === preview) {
+    if (!places?.length || !name || !preview.pointed()) dropPreview()
+    // Monaco adds the markdown to its link decoration after the provider returns.
+    else preview.watch = editor.onDidChangeModelDecorations?.(() => {
+      const decoration = editor.getLineDecorations?.(at.lineNumber)?.find(({ range, options }) =>
+        options.inlineClassName === 'goto-definition-link' && range.startColumn === name.startColumn && range.endColumn === name.endColumn)
+      if (!decoration) return
+      dropPreview()
+      const markdown = decoration.options.hoverMessage
+      if (!markdown || !preview.pointed()) return
+      const widget = editor.getContribution<HoverController>('editor.contrib.contentHover')?._getOrCreateContentWidget?.()
+      addDefinitionHover(widget?._hoverOperation, name, markdown)
+    })
   }
   return places
 }
@@ -330,7 +373,7 @@ type HoverWidget = {
   _currentResult?: HoverResult
   _setCurrentResult?(result: HoverResult): void
   _participants?: { createLoadingMessage?: LoadingMessage }[]
-  _hoverOperation?: { options?: { source: number }; _loadingMessageScheduler?: { schedule?(options: unknown, delay: number): void } }
+  _hoverOperation?: DefinitionHoverOperation & { _loadingMessageScheduler?: { schedule?(options: unknown, delay: number): void } }
 }
 type HoverController = {
   isHoverVisible?: boolean
@@ -778,6 +821,7 @@ function releaseRemoved(was: RemovedHover) {
   was.releaseBox?.()
 }
 export function hideTypeHover() {
+  dropPreview()
   if (removed) releaseRemoved(removed)
   activeType?.abort()
   activeType = undefined
@@ -1407,6 +1451,8 @@ export function wireSymbols() {
   onFrame('symbols.live', receive)
   addEventListener('pointermove', (e) => {
     pointer = { x: e.clientX, y: e.clientY, down: e.buttons > 0 }
+    linkKey = modKey(e) && !e.altKey && !e.shiftKey
+    if (pendingPreview && !pendingPreview.pointed()) dropPreview()
     if (modKey(e)) hover(e)
     else if (links.size || highlight.size) unlink()
     overRemoved(e.target as Element)
@@ -1437,6 +1483,9 @@ export function wireSymbols() {
     if (sharedEnabled !== false) void frameRequest('symbols.close', {}).catch(() => {})
   })
   document.addEventListener('visibilitychange', () => { if (document.hidden) hideTypeHover() })
+  document.addEventListener('beforetoggle', (e) => {
+    if ((e as ToggleEvent).newState === 'open') dropPreview()
+  }, true)
   for (const type of ['pointerup', 'pointercancel'] as const) addEventListener(type, () => void (pointer.down = false), true)
   // Monaco opens a link by itself, which goes nowhere in Orca's frame.
   for (const type of ['click', 'auxclick'] as const) addEventListener(type, (e) => {
@@ -1449,6 +1498,8 @@ export function wireSymbols() {
   for (const type of ['blur', 'scroll', 'keyup'] as const) addEventListener(type, () => highlight.size && link(), true)
   // Monaco hears the key only in the editor with the focus: a pointer already resting on a name moves again for it.
   for (const type of ['keydown', 'keyup'] as const) addEventListener(type, (e) => {
+    linkKey = modKey(e) && !e.altKey && !e.shiftKey
+    if (pendingPreview && !pendingPreview.pointed()) dropPreview()
     if (e.repeat || !['Meta', 'Control'].includes(e.key)) return
     hover(e)
     movedOn(e)
@@ -1462,6 +1513,7 @@ export function wireSymbols() {
   const stop = (e: Event) => (e.preventDefault(), e.stopImmediatePropagation())
   addEventListener('pointerdown', (e) => {
     moves++
+    dropPreview()
     if (!(e.target as Element).closest?.('.monaco-hover')) {
       pointer.down = true
       forgetDefinitionGuide()
