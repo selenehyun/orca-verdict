@@ -13,10 +13,11 @@ import { coded, codeOf, locale, t, text as textOf } from '../src/i18n'
 import { onFrame, frameRequest, ofTab, sent, tab, waits, whole, why, store } from './pending'
 import { asLedger, emptyLedger, type Ledger, ledgerKey } from '../src/cost'
 import { toast } from './bar'
-import { act, bound, boundIn, cancelAnswerJump, cancelFarTravel, endBatch, endRestore, current, currentId, cursor, diffEl, discardBox, discarded, draft, drawBar, drawn, flash, focusBox, focusFinding, glideFar, heldQuestion, hub, intoReview, inWorkspace, listFile, markLine, mode, notKept, openMode, openSelectionAnswer, render, review, selectWalkFile, scrollBehavior, setDraft, setMode, setReview, sevVar, shows, syncDisk, typography, walkEl } from './main'
+import { act, bound, boundIn, cancelAnswerJump, cancelFarTravel, endBatch, endRestore, current, currentId, cursor, diffEl, discardBox, discarded, docApi, draft, drawBar, drawn, flash, focusBox, focusFinding, glideFar, heldQuestion, hub, intoReview, inWorkspace, listFile, markLine, mode, notKept, openMode, openSelectionAnswer, render, review, selectWalkFile, scrollBehavior, setDraft, setMode, setReview, sevVar, shows, syncDisk, typography, walkEl } from './main'
 import { addZone, drawAround, exposeZones, fitHeight, h, measureAgain, measureZones, newId, now, overflow, scrollDiffTo, scrollFor, sections, syncScroll, undrawn } from './diff'
 import { drawAnew, drawSlot, dropSlot } from './review-root'
 import { previewStop, showMatches, showNarration, showNote, showUnreadable } from './walkthrough'
+import { liveAnswerLock } from './partial-answer'
 import type { AnswerOrigin } from '../src/protocol'
 
 import { sameReview } from '../src/merge'
@@ -432,7 +433,7 @@ export function sendMore(choice: ExplainChoice = 'more') {
 export function retryLive(f: Finding, l: Live) {
   if (discarded.has(l.requestId) || !shows(l.asked)) return
   const source = f.explain?.requests.find((q) => q.id === l.requestId) ?? l.request
-  void askLive(f, l.choice, l.text, l.stepId, l.quote, { walkStop: source.walkStop, walkOrigin: source.walkOrigin, origin: source.origin })
+  void askLive(f, l.choice, l.text, l.stepId, l.quote, { walkStop: source.walkStop, walkOrigin: source.walkOrigin, origin: source.origin }, l.state === 'partial' ? source : undefined)
 }
 /** Investigations end as an event (they can outlast a request): their waiters, by request id. */
 const investigations = new Map<string, (r: InvestigateResult) => void>()
@@ -501,9 +502,8 @@ export async function askLive(f: Finding, choice: ExplainChoice, text: string, s
   const requestId = newId()
   const cost = costKey // of the review asked about, also once another is on screen
   const answerId = `answer-${requestId}` // its own id: answers and requests are different lists
-  // The review agent still gets the request, as before: with the answer (answeredLive, so the finding
-  // stays the person's), or alone when no answer came. shortcut: closing the editor mid-answer drops
-  // it; write it up front with a pending mark if that matters.
+  // The review agent still gets the request: with the answer (answeredLive, so the finding stays
+  // the person's), or alone when no answer came.
   const full = withQuote(text, quote)
   const said = [choice === 'more' ? undefined : choiceLabel(choice), full].filter(Boolean).join(': ')
   const stop = origin && 'kind' in origin ? origin : undefined
@@ -628,13 +628,39 @@ export async function askLive(f: Finding, choice: ExplainChoice, text: string, s
     return
   }
   const asked = live
+  const answer = () => answerLive(asked, ask, cost)
+  return navigator.locks ? navigator.locks.request(liveAnswerLock(requestId), answer) : answer()
+}
+
+async function answerLive(asked: Live, ask: ExplainAsk, cost: string) {
+  const { id, requestId } = asked
   const r: AnswerOrigin & { answer?: string; steps: Step[]; error?: string } = await sent('explain.ask', { ask, cost }, { timeoutMs: 60_000 }, undefined, () => checkQuestion(asked))
     .catch((e: Error) => ({ steps: [] as Step[], error: /timeout/i.test(e.message) ? coded('live.timeout', { s: 60 }) : e.message }))
   // What a lost event did not bring still lands, once.
   if (r.answer) addLive(requestId, { answer: r.answer, agentId: r.agentId, limitNotice: r.limitNotice })
   for (const step of r.steps) addLive(requestId, { step, agentId: r.agentId, limitNotice: r.limitNotice })
   await liveChain
-  if (live?.requestId !== requestId) return void replaced.delete(requestId)
+  const finish = (redraw: () => void) => {
+    if (!shows(asked.asked) || discarded.has(requestId)) return false
+    const f = review!.findings.find((x) => x.id === id)
+    const q = f?.explain?.requests.find((x) => x.id === requestId)
+    if (!f?.explain || !q?.answeredLive || q.error === r.error) return false
+    const { error: _, ...request } = q
+    const requests = f.explain.requests.map((x) => x === q ? { ...request, ...(r.error ? { error: r.error } : {}) } : x)
+    const next = { ...f, explain: { ...f.explain, requests } }
+    setReview({ ...review!, findings: review!.findings.map((x) => x === f ? next : x) }, [], redraw)
+    return true
+  }
+  // Pieces waiting for their review are queued first when it comes back.
+  const saved = shows(asked.asked) && finish(live?.requestId === requestId ? () => {} : render)
+  if (!shows(asked.asked)) intoReview(asked, () => {
+    liveChain = liveChain.then(() => { finish(render) }).catch(reportError)
+  })
+  const flush = () => saved ? docApi.flush().catch(reportError) : undefined
+  if (live?.requestId !== requestId) {
+    replaced.delete(requestId)
+    return flush()
+  }
   cursor?.thinking(false)
   // An answer that came while its review was not on screen lands with it (addLive).
   if (!live.got && !r.answer && !r.steps.length) {
@@ -646,6 +672,7 @@ export async function askLive(f: Finding, choice: ExplainChoice, text: string, s
   // Stopped after some steps: the row says how far it got and offers a retry; else it is simply done.
   live = r.error ? { ...live, state: 'partial', error: r.error } : undefined
   render()
+  return flush()
 }
 function checkQuestion(l: Live) {
   if (l.cancelled) throw new Error(coded('live.cancelled'))
@@ -776,9 +803,13 @@ export function addLive(requestId: string, piece: { answer?: string; step?: Step
       const cur = answers.find((a) => a.id === l.answerId) ?? newAnswer(l)
       const next = { ...cur, ...prose, ...(piece.agentId ? { agentId: piece.agentId } : {}), ...(piece.limitNotice ? { limitNotice: piece.limitNotice } : {}), steps: step ? [...cur.steps, step] : cur.steps }
       // The person got an answer: the finding stays theirs (the agent still sees the request).
-      const request = { ...l.request, answeredLive: now() }
-      const requests = x.explain?.requests.some((q) => q.id === requestId) ? x.explain.requests.map((q) => (q.id === requestId ? { ...q, answeredLive: request.answeredLive } : q)) : [...(x.explain?.requests ?? []), request]
-      return { ...x, explain: { steps: x.explain?.steps ?? [], requests, answers: answers.some((a) => a.id === l.answerId) ? answers.map((a) => (a.id === l.answerId ? next : a)) : [...answers, next] } }
+      const mark = { answeredLive: now(), error: coded('live.stopped') }
+      const requests = x.explain?.requests ?? []
+      const saved = requests.find((q) => q.id === requestId)
+      const nextRequests = saved?.answeredLive ? requests : saved
+        ? requests.map((q) => q === saved ? { ...q, ...mark } : q)
+        : [...requests, { ...l.request, ...mark }]
+      return { ...x, explain: { steps: x.explain?.steps ?? [], requests: nextRequests, answers: answers.some((a) => a.id === l.answerId) ? answers.map((a) => (a.id === l.answerId ? next : a)) : [...answers, next] } }
     }
     const next = { ...review, findings: review.findings.map((x) => (x.id === f.id ? update(x) : x)) }
     setReview(next, newMarks(review, next))

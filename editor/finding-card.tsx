@@ -5,7 +5,7 @@ import type { CSSProperties } from '../vendor/react/react.js'
 import { fixAnswers, isStructured, looseHunks, needsDecision, reasonLabel, statusLine } from '../src/decisions'
 import { answersOf, type Check, choiceLabel, CHOICES, claimOf, openRequests, questionLabel, questionOrigin, requestSteps, type Stop, verdictLabel, visibleRequests, walkStops } from '../src/explain'
 import { type Answer, DISMISS_REASONS, type ExplainRequest, type Finding, type Hunk, placeRef } from '../src/format'
-import { type Action, ariaKey, clause, type Key, keyOf, t, text as textOf } from '../src/i18n'
+import { type Action, ariaKey, clause, codeOf, type Key, keyOf, t, text as textOf } from '../src/i18n'
 import { agentQuestionError, listTitle, waitingForAgent } from '../src/panel-model'
 import { isUsageLimit } from '../src/usage-limit'
 import { keyLabel } from '../src/cursor/geometry'
@@ -16,6 +16,7 @@ import { FoldArrow, Icon } from './icons'
 import { accept, boxKey, cancel, choose, currentId, dismiss, draft, focusBox, focusFinding, hub, lvl, mode, openInOrca, openMode, openTexts, render, review, send, setDraft, setMode, targets } from './main'
 import { Btn, keepScroll, Own, type ReactNode } from './ui'
 import { AnswerAgent, limitNoticeText } from './agent-limit'
+import { PartialAnswer } from './partial-answer'
 import { askLive, cancelAgentQuestion, cancelLive, checkOf, checkStops, CIRCLED, delta, fixPending, fixVerdict, live, type Live, lookAt, openAnswerWalk, openWalk, pendingAgentRequests, questionOf, questionStop, requestMore, retryLive, sendMore, setLive, stopKey, stopNow, unreadReply, walk, writtenHere } from './walk'
 
 /** The current finding is the one open card; every other finding is a one-line row. */
@@ -378,6 +379,7 @@ function stepLabel(f: Finding, stepId?: string) {
   return at >= 0 ? t('answer.step', { n: CIRCLED[at] ?? at + 1 }) : ''
 }
 
+const closedPartial = new Set<string>()
 function AnswerRow({ f, a }: { f: Finding; a: Answer }) {
   const stops = walkStops(f, a.id)
   const request = a.requestId ? f.explain?.requests.find((q) => q.id === a.requestId) : undefined
@@ -386,6 +388,8 @@ function AnswerRow({ f, a }: { f: Finding; a: Answer }) {
   const cited = stops.length || !source ? [] : answerPlaces(a.answer ?? '', source.files, [], origin)
   const l = live?.answerId === a.id ? live : undefined
   const writing = l?.state === 'thinking'
+  const retried = request && f.explain?.requests.some((q) => q.retryOf === request.id && (q.answeredLive || q.answeredAt))
+  const error = !writing && !retried && !closedPartial.has(a.id) && (l?.state === 'partial' ? l.error : request?.answeredLive && request.error)
   const count = stops.length && !writing ? `· ${t('answer.steps', { n: stops.length })}` : ''
   const notice = limitNoticeText(a.limitNotice)
   const head = a.mode === 'investigate' ? t('answer.check', { q: a.question ?? '' }) : questionLabel(a)
@@ -419,7 +423,10 @@ function AnswerRow({ f, a }: { f: Finding; a: Answer }) {
         </ul>
       )}
       {notice && <small className="ac-selection-stale">{notice}</small>}
-      {l?.state === 'partial' && <div className="live-error" role="alert">{t('answer.partial', { n: stops.length, error: textOf(l.error) })}<Again f={f} l={l} /></div>}
+      {error && request && <PartialAnswer steps={stops.length} error={error}
+        pendingId={!l && codeOf(error) === 'live.stopped' ? request.id : undefined}
+        retry={() => l ? retryLive(f, l) : void askLive(f, a.choice, a.question ?? '', a.stepId, undefined, undefined, request)}
+        close={l ? () => { closedPartial.add(a.id); setLive(undefined); render() } : undefined} />}
       {(stops.length > 0 || cited.length >= 2) && <button type="button" className="btn sm" data-say={writing && stops.length > 0 ? `${t('steps.aria')} · ${t('answer.follow')}` : undefined} onClick={() => {
         if (stops.length) openWalk(f.id, 0, a.id)
         else openAnswerWalk(a.id, head, cited)

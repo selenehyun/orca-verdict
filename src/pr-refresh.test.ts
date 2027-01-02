@@ -2,7 +2,7 @@
 import { assert, test } from 'orca/testing'
 import { agentItems, type DiffLine, type Finding, parseReview, type Review, type ReviewFile, serializeReview } from './format'
 import { carryAnchor, carryReview, changedFiles, fitted, partsOf } from './gh-model'
-import { codeOf } from './i18n'
+import { coded, codeOf } from './i18n'
 import { mergeReview } from './merge'
 import { verifyPlace } from './explain'
 
@@ -22,6 +22,25 @@ const old: Review = {
   notes: [{ id: 'n1', file: 'b.ts', line: 1, text: 'my note', at: 't' }]
 } as unknown as Review
 const fresh = { ...old, title: 'PR renamed', id: 'other', findings: [], notes: [], github: gh('2'.repeat(40)), files: [file('a.ts', ['new', 'x', 'bad()']), file('b.ts', ['same']), file('c.ts', ['added'])] } as Review
+
+test('merging a streamed answer keeps its settled state on either side of the merge', () => {
+  const state = (error?: string, answeredLive = 'y'): Review => ({
+    ...old, findings: [finding({ explain: { steps: [], requests: [{ id: 'q', kind: 'more', at: 'x', ...(answeredLive ? { answeredLive } : {}), ...(error ? { error } : {}) }] } })]
+  })
+  const pending = state(coded('live.stopped'))
+  const finished = state()
+  const timedOut = state(coded('live.unfinished', { s: 45 }))
+  const unsent = state(undefined, '')
+  const error = (base: Review, disk: Review, tab: Review) => codeOf(mergeReview(base, disk, tab).findings[0]!.explain!.requests[0]!.error)
+  assert.deepEqual([
+    error(pending, pending, finished),
+    error(pending, finished, pending),
+    error(unsent, pending, finished),
+    error(pending, pending, timedOut),
+    error(pending, timedOut, pending),
+    error(unsent, unsent, pending),
+  ], [undefined, undefined, undefined, 'live.unfinished', 'live.unfinished', 'live.stopped'])
+})
 
 test('carryReview takes the new diff and head and keeps the id, decisions and notes', () => {
   const { review, changed } = carryReview(old, fresh)
