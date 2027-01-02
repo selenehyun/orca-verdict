@@ -1480,6 +1480,9 @@ body.wide-open .ac-ask { visibility: hidden !important; }
 .gh-radios { display: flex; flex-direction: column; gap: 4px; }
 .gh-radio { display: flex; gap: 8px; align-items: flex-start; padding: 4px 8px; margin: 0 -8px; border-radius: var(--ctl-radius); cursor: pointer; }
 .gh-radio:hover { background: var(--ctl-hover); }
+.gh-radio:has([aria-disabled="true"]) { background: none; }
+.gh-radio:has([aria-disabled="true"]), .gh-submit textarea[aria-disabled="true"] { opacity: .5; cursor: default; }
+.gh-radio input[aria-disabled="true"] { cursor: default; }
 .gh-radio input { appearance: none; display: grid; place-content: center; width: 16px; height: 16px; margin: 2px 0 0; flex: none; border: 1px solid var(--btn-line); border-radius: 50%; cursor: pointer; } /* Orca's RadioGroupItem */
 .gh-radio input:checked::before { content: ''; width: calc(8px * 22 / 24); height: calc(8px * 22 / 24); border-radius: 50%; background: var(--orca-primary); } /* its circle: 22 of 24 units */
 @media (forced-colors: active) { .gh-radio input { appearance: auto; } .gh-radio input:checked::before { content: none; } }

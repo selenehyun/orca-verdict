@@ -168,9 +168,13 @@ export async function scene({ ev, cdp, sleep, key, click, logs, mode }) {
   await until(`!!document.querySelector('[data-anchor="row.second"]')`)
   await click(...await ev(`(() => { const r = document.querySelector('[data-anchor="row.second"]').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2] })()`))
   const shown = `(() => { const d = ${pane}.getBoundingClientRect(), y = document.getElementById('card-second')?.getBoundingClientRect().top; return y >= d.top && y < d.bottom - 60 })()`
-  await until(`!!document.getElementById('card-second')`) // in the narrowest window the open list leaves its card no place to be seen in
+  await until(`!!document.getElementById('card-second')`)
   await settled()
-  await toggle(false)
+  if (width <= 520) {
+    assert.ok(!await ev(open), 'activating a finding closes the list in a tiny window')
+    assert.equal(await ev("document.activeElement.ariaLabel"), 'src/place3.ts', 'focus follows the finding')
+  }
+  else await toggle(false)
   assert.ok(await ev(shown), 'the finding pressed in the list is on screen once the list is closed')
   if (width > 520) {
     // A small scroll while the list is closed can make the taller header cover the line on reopening.

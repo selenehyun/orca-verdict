@@ -2675,6 +2675,15 @@ if (process.argv[5] === 'changed-behavior') {
     await opened(money, 2)
     await press(`${money} ${count}`)
     await wait(`!document.querySelector('${money} .behavior-lines')`)
+    if (await ev('innerWidth <= 520')) {
+      const list = '[data-anchor="header.list"]'
+      await press(list)
+      await press('[data-anchor="tab.findings"]')
+      await press('.changed-behavior-row')
+      await opened(cart, 6)
+      assert.equal(await ev("document.body.classList.contains('list-collapsed')"), true)
+      assert.equal(await ev('document.activeElement.ariaLabel'), 'src/cart.ts')
+    }
     await ev('window.__behaviorSetting(false)')
     await wait(`!document.querySelector('${count}')`)
     finish()
@@ -9846,7 +9855,7 @@ if (process.argv[5] === 'sent-composing') {
       if (how === 'next') await compose('글'), await cdp('Input.insertText', { text: '글' })
       await sleep(400)
       // An edit is the whole comment: its box keeps all of it.
-      const rest = !more && !late ? [] : [op === 'edit' ? 'ok한글' : '글']
+      const rest = op === 'submit' || (!more && !late) ? [] : [op === 'edit' ? 'ok한글' : '글']
       assert.deepEqual(await ev('window.__sends'), [[op, 'ok한']], 'sent once, whole')
       assert.equal(await ev(`!!document.querySelector('.summary')`), false, 'and the finish dialog stays closed')
       const kept = `(window.__view?.drafts ?? []).map((x) => x[1]).filter((x) => x.trim())`
@@ -9855,7 +9864,7 @@ if (process.argv[5] === 'sent-composing') {
       // Its box closed with the answer: open it again. The new comment's card moved the lines: that box is not found by a word.
       if (late && !await ev(`!!${typed}.length`) && name !== 'comment') await open(), await sleep(400)
       if (!late || name !== 'comment') assert.deepEqual(await ev(typed), rest, 'and is in the box')
-      if (more) {
+      if (more && rest.length) {
         assert.equal(await ev('document.activeElement.value'), rest[0], 'and its box has the focus: the next letters go in')
         // In view: right after an opening the page can go back to its finding, and a box out of view would only be shown.
         await ev(`(() => { const b = [...document.querySelectorAll('textarea:not(.inputarea)')].find((x) => x.value === '${rest[0]}'); b.scrollIntoView({ block: 'center' }); b.focus() })()`)
@@ -11836,6 +11845,10 @@ if (process.argv[5] === 'many-files') {
   await (await import('./many-files-scene.mjs')).scene({ ev, cdp, key, sleep })
   process.exit(0)
 }
+if (process.argv[5] === 'submit-locked') {
+  await (await import('./submit-locked-scene.mjs')).scene({ ev, cdp, click, key, sleep, OUT })
+  process.exit(0)
+}
 if (process.argv[5] === 'merge-escape') {
   await (await import('./merge-escape-scene.mjs')).scene({ ev, cdp, key, sleep, click })
   process.exit(0)
@@ -11858,6 +11871,10 @@ if (process.argv[5] === 'list-aside') {
 }
 if (process.argv[5] === 'list-place') {
   await (await import('./list-place-scene.mjs')).scene({ ev, cdp, sleep, key, click, logs, mode: process.argv[4] })
+  ws.close(); chrome.kill(); process.exit(0)
+}
+if (process.argv[5] === 'narrow-list') {
+  await (await import('./narrow-list-scene.mjs')).scene({ ev, cdp, sleep, click, key, OUT, logs })
   ws.close(); chrome.kill(); process.exit(0)
 }
 if (process.argv[5] === 'cursor-hidden') {
@@ -19431,10 +19448,10 @@ if (process.argv[5] === 'gh') {
     await sleep(300)
     assert.deepEqual(await ev('window.__pendingVerdict'), { op: 'submit', event: 'APPROVE', body: 'First verdict' })
     await press('.gh-submit label:has(input[value="REQUEST_CHANGES"])')
+    assert.equal(await ev("document.querySelector('.gh-submit input:checked')?.value"), 'APPROVE')
     await ev('window.__finishSend()')
     await sleep(900)
-    assert.equal(await ev("document.querySelector('.gh-submit textarea')?.value"), '')
-    assert.equal(await ev("document.querySelector('.gh-submit input:checked')?.value"), 'REQUEST_CHANGES')
+    assert.equal(await ev("!!document.querySelector('.gh-submit')"), false)
   }
   // GitHub is slow: a write is on screen as soon as GitHub saved it, while the read of every thread behind it is still on its way.
   if (scene === 'saved-at-once') {
@@ -21670,7 +21687,7 @@ if (process.argv[5] === 'gh') {
         if (how === 'keyboard') await cdp('Input.insertText', { text: 'not submitted' })
         if (how === 'keyboard') await byKeys(), await ev(`document.querySelector('.gh-submit .btn.primary').focus()`), await enter()
         else await press('.gh-submit .btn.primary')
-        await on(`e.matches('.gh-submit textarea') && e.value === 'not submitted'`, `a review that was not submitted (${how})`)
+        await on(`e.matches('[data-anchor="submit.go"]') && e.closest('.gh-submit').querySelector('textarea').value === 'not submitted'`, `a review that was not submitted (${how})`)
         await hit('Escape', 'Escape', 27)
         await sleep(400)
       }

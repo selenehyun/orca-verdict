@@ -83,6 +83,7 @@ export type HubHost = {
   revealZone(path: string, target: () => HTMLElement | null, height: (target: HTMLElement, top: number) => number, arrived?: () => void): void
   /** Opens the conversation tab, also from a folded list. */
   showConversation(): void
+  readFromList(path: string, go: (closing: boolean) => void): void
   keepReadingScroll(draw: () => void): void
   keepZonePosition(target: () => HTMLElement | null, top: number): void
   /** Monaco draws the card's zone where the page is now; one it has put away can still have a rectangle (split view). */
@@ -325,7 +326,8 @@ function inlineNodes(parts: Inline[], jump?: Jump, paths?: ReadonlySet<string>, 
 export function markdownLink(href: string, title: string | undefined, children: ReactNode[], ref?: (el: HTMLAnchorElement | null) => void) {
   return jsx('a', { href, title: title ?? href, rel: 'noreferrer', ref, onClick: (e: ReactMouseEvent<HTMLAnchorElement>) => {
     e.preventDefault()
-    void placeOfLink(href).then(async (to) => to ? host.showCode(to.path, to) : void (await orca.shell?.openExternal(href))).catch(() => null)
+    const show = e.currentTarget.closest('.plist') ? host.readFromList : (_: string, go: () => void) => go()
+    void placeOfLink(href).then(async (to) => to ? show(to.path, () => host.showCode(to.path, to)) : void (await orca.shell?.openExternal(href))).catch(() => null)
   } }, ...children)
 }
 /** The line of the diff on screen a GitHub link names: only at the very commit the diff shows, where its line numbers hold. */
@@ -1864,7 +1866,6 @@ async function send(from: Desk, m: Mutation, draftKey?: string, done?: () => voi
     delete turn.githubReply
     turn.replied = true
   }
-  const verdictRevision = from.submitRevision
   let failed = false
   const pressesThen = presses
   const resolved = review.github && !review.repo && threads.some((x) => x.isResolved && (
@@ -1920,12 +1921,11 @@ async function send(from: Desk, m: Mutation, draftKey?: string, done?: () => voi
     // Where the draft is now: another diff may have moved its box meanwhile, next to text already there (carryBoxes).
     const at = draftKey ? from.inflight : undefined
     const now = at ? from.drafts.get(at.key) : undefined
-    const keepVerdict = m.op === 'submit' && verdictRevision !== from.submitRevision
     // The same object: a box typed in since goes on with its marks. Not an edit: what is typed on there is still the whole comment.
     if (at && m.op !== 'edit') from.landed = Object.assign(at, { text: textareaText(now ?? '') })
     if (!at || (now === typed && !at.sent.includes('0'))) {
       if (at) dropSent(at.key, from)
-      if (!keepVerdict) done?.()
+      done?.()
     } else if (m.op === 'edit') from.editFrom = m.body // an edit replaces the whole comment: the box keeps all of it
     else if (now && at.sent.includes('1')) from.drafts.set(at.key, unsentPart(textareaText(now), at.sent))
     // On GitHub now: the box is drawn without it at once (sig), or what is typed while the PR is read would go on from the old text.
@@ -1933,7 +1933,7 @@ async function send(from: Desk, m: Mutation, draftKey?: string, done?: () => voi
       from.inflight = undefined
       if (at) redrawDraft(from, at.key)
     }
-    if (m.op === 'submit' && !keepVerdict) from.submitEvent = 'COMMENT'
+    if (m.op === 'submit') from.submitEvent = 'COMMENT'
     if (m.op === 'submit') host.submitted?.(theirs)
     if (out.reconciled) host.toast(t('gh.reconciled'))
     if (from === desk) host.afterText(keepBox)
@@ -1998,8 +1998,8 @@ async function send(from: Desk, m: Mutation, draftKey?: string, done?: () => voi
   }
   from.inflight = undefined
   busy = ''
-  // Not sent: back to its text, unless the person went on to something else.
-  if (failed && draftKey && from === desk && presses === pressesThen && document.hasFocus()) return renderAndFocus(draftKey)
+  // A review stays open on failure, with focus on the same control. Other drafts take focus back unless the person moved on.
+  if (failed && m.op !== 'submit' && draftKey && from === desk && presses === pressesThen && document.hasFocus()) return renderAndFocus(draftKey)
   host.render()
   return !failed
 }
@@ -3206,12 +3206,12 @@ function conversation(): { status: string; count?: never } | { el(): HTMLElement
 
 /** Shows one thread in the code: opens its file (or its fold) and scrolls to it. One written on earlier code: its file, at
  *  the same line when that is certain. The list it was pressed in stays where it is. */
-function reveal(id: string) {
+function reveal(id: string, closingList = false) {
   const x = threads.find((y) => y.id === id)
   if (!x) return
   closeWide()
   const card = () => document.getElementById(`ght-${id}`)
-  const again = fromList && picked === id
+  const again = fromList && picked === id && !closingList
   choose(id, true)
   markEntry(id)
   if (placementOf(x).kind === 'apart') return host.showCode(x.path, nowAt(x))

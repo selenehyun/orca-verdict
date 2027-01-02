@@ -103,9 +103,9 @@ export function keepScroll(ta: HTMLTextAreaElement) {
 
 /** The text box of a comment, a reply or a question. React makes the element and never touches it again: the text is the desk's, and the
  *  caret, the suggestion and the keys are github.ts `wireBox`'s. */
-export function TextBox({ box, placeholder, anchor, operation, ...wiring }: { box: string; placeholder: string; anchor?: string; /** What it sends, where one key can send two things. */ operation?: string } & Parameters<typeof wireBox>[3]) {
+export function TextBox({ box, placeholder, anchor, operation, readOnly, ...wiring }: { box: string; placeholder: string; anchor?: string; /** What it sends, where one key can send two things. */ operation?: string; readOnly?: boolean } & Parameters<typeof wireBox>[3]) {
   const focused = focusKey === box // now: React takes the box before off the page first, and its blur clears focusKey
-  return <textarea className="gh-input" rows={3} aria-label={placeholder} data-anchor={anchor} data-key={box} data-box={operation} data-box-scope={desk.scope} ref={(ta) => {
+  return <textarea className="gh-input" rows={3} aria-label={placeholder} aria-disabled={readOnly || undefined} readOnly={readOnly} data-anchor={anchor} data-key={box} data-box={operation} data-box-scope={desk.scope} ref={(ta) => {
     if (!ta) return
     wireBox(ta, box, placeholder, wiring, focused)
     return keepScroll(ta)

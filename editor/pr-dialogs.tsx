@@ -141,13 +141,18 @@ export function overlay(): ReactNode {
   if (desk.merging) return mergeDialog()
   if (!desk.submitOpen || !load || desk.of !== deskOf()) return null
   const on = desk
+  const sending = busy === 'submit'
   const pending = load.pr.pending?.count ?? 0
   const unsent = unsentHere()
   const seen = () => armKey() + snapshotHead
   const shown = seen()
-  const submit = () => shown !== seen() ? (on.notice = coded('gh.err.changed'), host.render()) // a read ended while the button was held
-    : void write(on, 'submit', { op: 'submit', event: desk.submitEvent, body: draftOf('submit') }, 'submit', () => (on.submitOpen = false))
-  const close = () => ((desk.submitOpen = false), host.render())
+  const submit = () => {
+    if (busy) return
+    if (shown !== seen()) return (on.notice = coded('gh.err.changed'), host.render()) // a read ended while the button was held
+    void write(on, 'submit', { op: 'submit', event: on.submitEvent, body: draftOf('submit') }, 'submit', () => (on.submitOpen = false))
+    if (busy === 'submit') host.render()
+  }
+  const close = () => { if (busy !== 'submit') (on.submitOpen = false), host.render() }
   const armed = desk.discardArmed === armKey()
   return inOverlay(
     (e) => {
@@ -157,12 +162,15 @@ export function overlay(): ReactNode {
     <div className="gh gh-submit" role="dialog" aria-modal="true" aria-label={t('gh.submitTitle')} aria-describedby={unsent.length ? 'gh-submit-unsent' : undefined}>
       <h2>{t('gh.submitTitle')}</h2>
       <p className="gh-hint">{pending ? t('gh.submitPending', { n: pending }) : t('gh.submitNoPending')}</p>
-      {unsent.length > 0 && <div className="gh-banner warn"><span id="gh-submit-unsent">{t('gh.submitUnsent', { n: unsent.length })}</span><Btn className="btn sm" data-anchor="submit.unsent" onClick={() => goToUnsent(unsent[0]!)}>{t('gh.submitUnsentShow')}</Btn></div>}
-      <TextBox box="submit" anchor="submit.text" placeholder={t('gh.submitPlaceholder')} onSubmit={submit} onEscape={close} />
-      <div className="gh-radios" role="radiogroup">
+      {unsent.length > 0 && <div className="gh-banner warn"><span id="gh-submit-unsent">{t('gh.submitUnsent', { n: unsent.length })}</span><Btn className="btn sm" data-anchor="submit.unsent" aria-disabled={sending || undefined} onClick={() => { if (busy !== 'submit') goToUnsent(unsent[0]!) }}>{t('gh.submitUnsentShow')}</Btn></div>}
+      <TextBox box="submit" anchor="submit.text" readOnly={sending} placeholder={t('gh.submitPlaceholder')} onSubmit={submit} onEscape={close} />
+      <div className="gh-radios" role="radiogroup" onKeyDown={(e) => { if (busy === 'submit' && e.key.startsWith('Arrow')) e.preventDefault() }}>
         {(['COMMENT', 'APPROVE', 'REQUEST_CHANGES'] as const).map((ev) => (
           <label key={ev} className="gh-radio">
-            <input type="radio" name="gh-event" value={ev} data-anchor={`submit.${ev}`} defaultChecked={desk.submitEvent === ev} onChange={() => {
+            <input type="radio" name="gh-event" value={ev} data-anchor={`submit.${ev}`} defaultChecked={on.submitEvent === ev} aria-disabled={sending || undefined} onClick={(e) => {
+              if (busy === 'submit') e.preventDefault()
+            }} onChange={() => {
+              if (busy === 'submit') return
               on.submitEvent = ev
               on.submitRevision++
             }} />
@@ -181,8 +189,8 @@ export function overlay(): ReactNode {
           }}>{armed ? t('gh.discardConfirm', { n: pending }) : t('gh.discard')}</Btn>
         )}
         <span className="spacer" />
-        <Btn className="btn" data-anchor="submit.cancel" onClick={close}>{t('action.cancel')}</Btn>
-        <BusyBtn needs="pr" className="btn primary" disabled={!!busy} busy={settling()} onClick={submit}>{busy === 'submit' ? t('gh.sending') : t('gh.submit')}<kbd>{keyLabel('⌘↵')}</kbd></BusyBtn>
+        <Btn className="btn" data-anchor="submit.cancel" aria-disabled={sending || undefined} onClick={close}>{t('action.cancel')}</Btn>
+        <BusyBtn needs="pr" className="btn primary" data-anchor="submit.go" disabled={!!busy && !sending} aria-disabled={sending || undefined} busy={settling() && !sending} onClick={submit}>{sending ? t('gh.sending') : t('gh.submit')}<kbd>{keyLabel('⌘↵')}</kbd></BusyBtn>
       </div>
     </div>
   )
