@@ -10,6 +10,7 @@ Use this when reviewing your shots for a UI PR. Condensed from Orca's [ux-review
 
 ## What to judge
 
+- **UX criteria:** the change meets all [five](../AGENTS.md#ux-criteria), or the PR body names the conflict.
 - **Disclosure and hierarchy:** frequent actions visible and reachable; rare ones in menus. One obvious primary action.
 - **Click count:** drop intermediate steps when the app already knows enough to proceed.
 - **Default focus:** land on the field or action the user most likely wants; Enter triggers it, Esc backs out.

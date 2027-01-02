@@ -16,6 +16,16 @@
 - Run the live Codex flow (`node scripts/flow.mjs` without arguments) only right before a release, as required by [Releasing](docs/reference.md#releasing). Its worker ends the agent CLIs it starts by their process group: the one exception to the rule above.
 - If a check fails, fix the cause before re-running. If it fails twice, stop and report.
 
+# UX criteria
+
+Check every change to a screen or feature against these five before its PR is ready; reviewers check the same. Name a conflict in the PR body, never pass over it. The [style guide](docs/styleguide.md) has the details.
+
+1. **The flow never breaks.** A review goes from start to end on this one screen: no leaving it, no needless wait, no step the person has to join by hand. What they are reading stays where it is; only what changed is redrawn.
+2. **Nothing fails silently.** Every press gets an answer at once ([how it looks](docs/styleguide.md#feedback-by-duration)). Waiting, done and failed look different, and a failure says in place what to do next. Work that still runs is never reported as failed.
+3. **Take away before adding.** Use a place or control that exists before a new button, box or bar. Fold or hide what needs no attention; make what does easy to see.
+4. **Nothing new to learn.** The look comes from Orca, review behaviour from GitHub, code navigation from VS Code, and the words from each. Only what none of them has gets a new name or look, and only after asking the owner.
+5. **The person reviews, AI assists.** AI never takes the lead on the screen and never stands in the way of reading.
+
 # Repo rules
 
 - **Never load the plugin.** No `orca plugin dev load|reload|unload|watch`, no `--approve`. Only the owner's main checkout is loaded in Orca; it is reloaded after merges ([why](docs/reference.md#parallel-development)).
