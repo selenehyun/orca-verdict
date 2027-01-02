@@ -1,3 +1,5 @@
+import { waitForQuestion } from './question-wait'
+import type { QuestionTicket } from '../src/question-wait'
 // A press whose host call is slow (agent.launch, terminal.sendText, a GitHub request): the control repaints
 // at once as pending and ignores a second press, the call runs in the background, and its failure stays
 // beside the control with a retry until the next run. Nothing else on the screen waits for it.
@@ -105,7 +107,7 @@ export async function paced<T>(call: () => Promise<T>, signal?: AbortSignal): Pr
 /** A request whose input grows with the review (a whole review, the code an answer reads): sent whole when it fits one
  *  message, else in pieces under a token the worker joins (src/handoff.ts unpack), as `whole` joins big answers.
  *  `asking` marks the start of the request, after any uploads. `beforeSend` checks every attempt, including after a rate-limit wait. */
-export async function sent<K extends Grows>(name: K, input: Exclude<PluginRequestInput<K>, Uploaded>, options?: PluginRequestOptions, asking?: () => void, beforeSend?: () => void): Promise<PluginRequestOutput<K>> {
+export async function sent<K extends Grows>(name: K, input: Exclude<PluginRequestInput<K>, Uploaded>, options?: PluginRequestOptions, asking?: () => void, beforeSend?: () => void, ticket?: QuestionTicket): Promise<PluginRequestOutput<K>> {
   await bound(name, input)
   const size = jsonSize(input)
   const { text } = size
@@ -126,8 +128,14 @@ export async function sent<K extends Grows>(name: K, input: Exclude<PluginReques
     beforeSend?.()
     if (first) asking?.()
     first = false
-    return frameRequest(name as Grows, (token ? { upload: token } : input) as never, options)
+    return frameRequest(name as Grows, { ...(token ? { upload: token } : input as object), ...ticket } as never, options)
   }, options?.signal) as Promise<PluginRequestOutput<K>>
+}
+
+export function question<K extends 'explain.ask' | 'explain.investigate' | 'director.plan'>(name: K, input: Exclude<PluginRequestInput<K>, Uploaded>, id: string, signal: AbortSignal, beforeSend: () => void, quiet: (slow: boolean) => void) {
+  return waitForQuestion(id, signal, ticket => sent(name, input, { signal, timeoutMs: 120_000 }, undefined, beforeSend, ticket),
+    id => paced(() => frameRequest('question.wait', { id }, { signal, timeoutMs: 120_000 }), signal),
+    id => frameRequest('question.stop', { id }), quiet)
 }
 
 /** A request about the tab's file, with the tab's tags (which file it is). Refused because the file holds a write the tab has

@@ -133,11 +133,15 @@ hostedTest('past the deadline: the cues already streamed play, the late answer f
   assert.deepEqual([again.source, again.cues.map((c) => c.form)], ['cache', ['highlight', 'label']])
 })
 
-hostedTest('a walkthrough explanation waits for a busy director before spending its deadline', async () => {
-  const { d, log } = await make('slow', 10)
+hostedTest('a walkthrough explanation survives the old deadline beside a busy director', async () => {
+  const { d, log, lines } = await make('slow', 10)
   mock.timers.enable({ apis: ['setTimeout'] })
   const previous = d.plan(screen({ kind: 'dwell', seconds: 8 }), 'previous', true)
   const explain = d.plan(screen({ kind: 'select', sel: { where: 'step', how: 'drag', text: 'Math.max' } }), 'selection', false, undefined, { onText() {} })
+  for (let i = 0; !(await lines()).some(line => line.user?.startsWith('Explicit code explanation')); i++) {
+    if (i > 5000) throw new Error('the explanation queued behind the cue')
+    await tick()
+  }
   mock.timers.tick(9000)
   assert.equal(await Promise.race([explain.then(() => 'answered'), tick().then(() => 'waiting')]), 'waiting')
   await writeFile(`${log}.go`, '')

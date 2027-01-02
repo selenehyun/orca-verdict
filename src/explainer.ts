@@ -12,10 +12,6 @@ import { codeOf, coded, LANGUAGE_NAME, resolveLocale } from './i18n'
 import { isUsageLimit, usageLimit } from './usage-limit'
 
 export const EXPLAIN_MODEL = 'claude-sonnet-5-5'
-/** No step by then: the person is told and can retry. */
-export const FIRST_STEP_MS = 15_000
-/** The whole answer; steps that streamed before it are kept. */
-export const TOTAL_MS = 45_000
 export const MAX_STEPS = 4
 /** The code of one question, in characters. Long lines are cut before lines at the end, and the finding's own file comes first. */
 const CODE_MAX = 120_000
@@ -200,7 +196,7 @@ export function cliProblem(error: string, cli: string): string {
 // ---------- the explainer of one review editor ----------
 
 /** `agent`: which CLI `command` is (src/agents.ts); an empty `model` lets codex use its own default. */
-export type ExplainerOptions = { command: string[]; agent?: Agent; model: string; effort: string; firstStepMs?: number; totalMs?: number; checkout?: string }
+export type ExplainerOptions = { command: string[]; agent?: Agent; model: string; effort: string; checkout?: string }
 
 /** The first turn of a fresh CLI costs ~3 s more than the next (measured 4.1-4.9 s to the first step
  *  cold): a tiny turn spent ahead of the question takes it. */
@@ -216,25 +212,33 @@ export class Explainer {
   private closed = false
   constructor(readonly opts: ExplainerOptions) {}
 
-  /** Starts the process and its warm-up turn now, while the person picks a question; `onUsage` hears that turn. */
+  private start() {
+    const o = this.opts
+    return o.agent === 'codex'
+      ? new CodexProcess(o.command, { system: EXPLAIN_SYSTEM, schema: STEPS_SCHEMA, model: o.model || undefined, effort: o.effort, checkout: o.checkout })
+      : new CliProcess(o.command, explainArgs(o.model || EXPLAIN_MODEL, o.effort), () => {}, { checkout: o.checkout })
+  }
+
+  /** A speculative warm-up cannot hold a real question behind it. */
   warm(onUsage?: UsageListener) {
     if (this.proc && !this.proc.exit) return
-    const o = this.opts
-    const proc =
-      o.agent === 'codex'
-        ? new CodexProcess(o.command, { system: EXPLAIN_SYSTEM, schema: STEPS_SCHEMA, model: o.model || undefined, effort: o.effort, checkout: o.checkout })
-        : new CliProcess(o.command, explainArgs(o.model || EXPLAIN_MODEL, o.effort), () => {}, { checkout: o.checkout })
-    this.proc = proc
-    this.ready = new Promise((done) => proc.send(WARM_UP, ({ error }) => done(error && isUsageLimit(error) ? error : undefined), undefined, undefined, true, onUsage))
+    const proc = this.proc = this.start()
+    this.ready = new Promise((done) => {
+      const timer = setTimeout(() => proc.kill(), 15_000)
+      proc.send(WARM_UP, ({ error }) => {
+        clearTimeout(timer)
+        done(error && isUsageLimit(error) ? error : undefined)
+      }, undefined, undefined, true, onUsage)
+    })
   }
 
   /** `onLive` gets the answer sentence once it is complete, then each step that passes the checks. `onUsage` hears the question's
    *  turn and the warm-up it leads to. */
-  ask(a: ExplainAsk, onLive: (e: { answer?: string; step?: Step }) => void, onUsage?: UsageListener): Promise<ExplainResult> {
+  ask(a: ExplainAsk, onLive: (e: { answer?: string; step?: Step }) => void, onUsage?: UsageListener, onActivity?: () => void): Promise<ExplainResult> {
     this.stop?.()
     this.asking = a.requestId
     this.warm(onUsage)
-    const proc = this.proc!
+    let proc = this.proc!
     const ready = this.ready
     this.proc = null
     const t0 = performance.now()
@@ -276,23 +280,19 @@ export class Explainer {
       const end = (error?: string) => {
         if (over) return
         over = true
-        clearTimeout(first)
-        clearTimeout(total)
         this.stop = null
         resolve({ ...(answer ? { answer } : {}), steps, dropped, ms: since(), ...(sentMs !== undefined ? { sentMs } : {}), ...(firstPieceMs !== undefined ? { firstPieceMs } : {}), ...(firstStepMs !== undefined ? { firstStepMs } : {}), ...(error ? { error } : {}) })
         // A fresh process for the next question, its start-up overlapping the person's reading.
         proc.kill()
         if (!this.closed && !usageLimit(this.opts.agent ?? 'claude') && (!error || !CLI_GONE.includes(codeOf(error)!))) this.warm(onUsage)
       }
-      const timeout = (key: 'live.timeout' | 'live.unfinished') => () => end(coded(key, { s: Math.round((performance.now() - t0) / 1000) }))
-      const first = setTimeout(() => !steps.length && answer === undefined && timeout('live.timeout')(), this.opts.firstStepMs ?? FIRST_STEP_MS)
-      const total = setTimeout(timeout('live.unfinished'), this.opts.totalMs ?? TOTAL_MS)
       this.stop = (why = coded('live.superseded')) => end(why)
       void ready.then((limit) => {
         if (over) return
         const blocked = limit ?? usageLimit(this.opts.agent ?? 'claude')
         if (blocked) return end(blocked)
-        if (proc.exit) return end(cliProblem(proc.exit.error ?? `claude exited ${proc.exit.code}: ${proc.stderr.trim().slice(-200)}`, this.opts.command[0]))
+        if (proc.exit?.error === 'killed') proc = this.start()
+        else if (proc.exit) return end(cliProblem(proc.exit.error ?? `claude exited ${proc.exit.code}: ${proc.stderr.trim().slice(-200)}`, this.opts.command[0]))
         sentMs = since()
         send()
       })
@@ -312,10 +312,13 @@ export class Explainer {
         },
         undefined,
         false,
-        onUsage
+        onUsage,
+        onActivity
       )
     })
   }
+
+  get busy() { return this.stop !== null }
 
   /** The person cancelled question `requestId`; another one being answered goes on. */
   cancel(requestId: string) {
@@ -325,7 +328,7 @@ export class Explainer {
   close() {
     this.closed = true
     this.stop?.()
-    this.proc?.close()
+    this.proc?.kill()
     this.proc = null
   }
 }

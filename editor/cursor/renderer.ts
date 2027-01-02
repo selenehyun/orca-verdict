@@ -20,7 +20,6 @@ export type ShowOptions = {
   /** The name tag above the cursor (pointer and idle, first few appearances). */
   tag?: boolean
   /** A label that waits on work in progress: a pulsing dot before the words. */
-  busy?: boolean
   /** Highlight: the full width the flat bar sweeps out to (DOM text), or a hand-off for code lines. */
   sweepTo?: number
   handoff?: () => void
@@ -357,9 +356,9 @@ export class CursorRenderer {
   }
 
   /** The box a label (or a caption) needs for its words. The browser breaks the lines: where they may break differs by language. */
-  labelSize(text: string, aside?: string, busy = false): { w: number; h: number } {
+  labelSize(text: string, aside?: string): { w: number; h: number } {
     this.sizeEl.style.maxWidth = `${Math.min(LABEL_MAX_W, innerWidth - EDGE * 2)}px`
-    drawSlot(this.sizeEl, createElement('span', { className: busy ? 'ac-txt busy' : 'ac-txt' }, words(text, aside)))
+    drawSlot(this.sizeEl, createElement('span', { className: 'ac-txt' }, words(text, aside)))
     const lines = Math.round((this.sizeEl.firstElementChild as HTMLElement).offsetHeight / LABEL_LINE_H)
     const w = Math.ceil(this.sizeEl.getBoundingClientRect().width)
     drawSlot(this.sizeEl, null)
@@ -371,7 +370,6 @@ export class CursorRenderer {
       // The same words box updating (a guide's distance while scrolling): no fade, or it would blink.
       const keep = prev === form && this.txt.classList.contains('ac-txt') && this.txt.classList.contains('in')
       this.txt.className = keep ? 'ac-txt in' : 'ac-txt'
-      this.txt.classList.toggle('busy', !!o.busy)
       drawSlot(this.txt, words(o.text, o.aside))
       if (!keep) this.fadeIn(this.txt)
     } else if (form === 'scroll-hint') {
@@ -530,7 +528,6 @@ html.dark .ac.hl { mix-blend-mode: screen; }
 .ac.lbl { white-space: normal; }
 :is(.ac.lbl, .ac-size) .ac-txt { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; line-height: 17px; word-break: keep-all; overflow-wrap: anywhere; }
 .ac.go .ac-txt, .ac:not(.lbl) .ac-txt { overflow: hidden; text-overflow: ellipsis; }
-:is(.ac, .ac-size) .ac-txt.busy::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: currentColor; vertical-align: 1px; animation: ac-wait 1s ease-in-out infinite; }
 /* A box's caption (labelSize, as many lines as a label): the label's look, beside the box. */
 .ac-cap { z-index: 30; box-sizing: border-box; max-width: 320px; padding: 5px 12px 5px 13px; border-radius: 12px; border: 1.5px solid rgba(255,255,255,.92); box-shadow: 0 2px 8px rgba(0,0,0,.35); background: rgb(var(--agent)); color: rgb(var(--agent-ink)); font: 600 13px/17px var(--orca-font-sans); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; word-break: keep-all; overflow-wrap: anywhere; opacity: 0; transition: opacity 120ms linear; }
 .ac-cap.in { opacity: 1; transition-delay: 120ms; }
@@ -645,7 +642,6 @@ button.ac-row { flex-wrap: nowrap; }
 .ac-start p { margin: 8px 0 0; color: var(--orca-muted-foreground); font-size: 11px; }
 .ac-notice { font-size: 11px; color: var(--orca-muted-foreground); white-space: nowrap; }
 @media (prefers-reduced-motion: reduce) {
-  .ac .ac-txt.busy::before { animation: none; }
   .ac.idle, .ac .ac-arrow.in { animation: none; }
   .ac-start { transform: none; transition: opacity 120ms; }
   .monaco-editor .ac-hl.in { animation: none; }

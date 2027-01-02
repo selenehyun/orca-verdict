@@ -128,6 +128,7 @@
 12 GH=remote LOCAL=merge LOC=ko node scripts/shots/real.mjs off sandbox-pr1-finding unified answer-stream stays
 12 GH=remote LOCAL=merge LOC=es node scripts/shots/real.mjs off sandbox-pr1-finding unified answer-stream stays
 10 GH=remote LOCAL=merge PERSIST=marks LOC=ko THEME=dark W=1200 node scripts/shots/real.mjs off sandbox-pr1-finding split partial-answer timeout
+10 GH=remote LOCAL=merge PERSIST=marks LOC=ko THEME=dark W=1200 node scripts/shots/real.mjs off sandbox-pr1-finding split partial-answer waiting
 10 GH=remote LOCAL=merge PERSIST=marks LOC=ko THEME=dark W=320 node scripts/shots/real.mjs off sandbox-pr1-finding split partial-answer reload
 8 node scripts/shots/real.mjs off sample unified plus-under-card
 8 node scripts/shots/real.mjs off sample split plus-under-card
@@ -668,6 +669,8 @@
 
 20 LOC=en THEME=dark node scripts/shots/real.mjs off moved unified moved-travel
 20 LOC=en THEME=light WRAP=on node scripts/shots/real.mjs off moved split moved-travel
+20 LOC=en THEME=light WRAP=on KIND=up node scripts/shots/real.mjs off moved unified moved-travel
+20 LOC=en THEME=dark KIND=up node scripts/shots/real.mjs off moved split moved-travel
 20 LOC=en THEME=dark KIND=wheel node scripts/shots/real.mjs off moved unified moved-travel
 20 LOC=en THEME=light WRAP=on KIND=plain node scripts/shots/real.mjs off moved split moved-travel
 

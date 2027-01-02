@@ -1,3 +1,4 @@
+import { waitForQuestion } from './question-wait'
 import { FACTS, safeSuggestionLabel, typingSteps, visibleSuggestions, type PrFacts, type PrSuggestion } from '../src/pr-suggestions'
 import { atom, Badge, Box, Button, Callout, Checkbox, Collapsible, EmptyState, env, Heading, IconButton, Image, Input, List, ListItem, on, plugin, read, RelativeTime, Row, Separator, set, settings, Skeleton, Spinner, Stack, storage, Text, update, type Atom, type JsonValue, type OrcaNode, type PanelContext } from 'orca'
 import { applied, atFirst, builtIns, MOST, MOST_ASKED, savedFilters, searchOf, setOf, undone, wordsOf } from '../src/pr-filters'
@@ -55,7 +56,8 @@ let hintId = Date.now()
 /** Kept when another window types: this one then stays at its whole sentence. */
 let hintTyping: { id: number; heard: { dispose(): void } } | undefined
 /** The words the agent works on, or why nothing came of them. */
-const asking = atom<{ text: string; problem?: string } | null>(null)
+const asking = atom<{ text: string; problem?: string; quiet?: boolean } | null>(null)
+let filterQuestion: AbortController | undefined
 /** The last delete or change in words, with the filters before and after it: Undo takes all of it back. */
 const undoable = atom<{ before: PrFilter[]; after: PrFilter[]; text?: string; order?: { id: string; before: Orders; after: Orders; line: string } } | null>(null)
 /** What a filter asks for by itself. */
@@ -858,14 +860,20 @@ async function ask() {
   const all = filters.value()
   const words = read(wish).trim()
   if (!all || !words || (read(asking) && !read(asking)!.problem)) return
-  const signal = panelSignal
+  const run = filterQuestion = new AbortController()
+  const signal = AbortSignal.any([panelSignal, run.signal])
+  const id = crypto.randomUUID()
   set(asking, { text: words })
   const sent = all.map(filter => ({ ...filter, name: nameOf(filter), description: hintOf(filter) }))
   const sentOrders = ordersNow()
   const editingOrder = sentOrders.made.find(order => order.id === read(editing)?.id)
-  const answer = await plugin.request('prs.ask', { text: words, filters: sent,
-    ...(sentOrders.made.length && { orders: sentOrders.made, selectedOrder: editingOrder?.id ?? sentOrders.selected }) }, { signal, timeoutMs: 120000 })
-    .catch((e: unknown) => ({ ok: false as const, error: String(e) }))
+  const answer = await waitForQuestion(id, signal, ticket => plugin.request('prs.ask', { ...ticket, text: words, filters: sent,
+    ...(sentOrders.made.length && { orders: sentOrders.made, selectedOrder: editingOrder?.id ?? sentOrders.selected }) }, { signal, timeoutMs: 120_000 }),
+    id => plugin.request('question.wait', { id }, { signal, timeoutMs: 120_000 }),
+    id => plugin.request('question.stop', { id }),
+    quiet => { if (!signal.aborted) set(asking, { text: words, quiet }) })
+    .catch((e: unknown) => ({ ok: false as const, error: e instanceof Error ? e.message : String(e) }))
+  if (filterQuestion === run) filterQuestion = undefined
   if (signal.aborted) return
   const before = filters.value() ?? []
   const changes = answer.ok && 'changes' in answer.value ? answer.value.changes.map(step => {
@@ -1467,11 +1475,11 @@ function askBox(value: PrRead) {
         set(wish, text)
         if (text) stopAskHints()
       }} onSubmit={ask} /></Box>
-      <Button size="sm" variant="outline" disabled={running || !read(wish).trim()} onPress={ask}>{t('agent.send')}</Button>
+      <Button size="sm" variant="outline" disabled={!running && !read(wish).trim()} onPress={running ? () => { filterQuestion?.abort(); set(asking, null) } : ask}>{t(running ? 'action.cancel' : 'agent.send')}</Button>
     </Row>
     {asked && <Stack gap="xs">
       <Text size="xs" muted>{asked.text}</Text>
-      {asked.problem ? <Text size="sm">{text(asked.problem)}</Text> : <Spinner label={t('prs.asking')} />}
+      {asked.problem ? <Text size="sm">{text(asked.problem)}</Text> : <Spinner label={t(asked.quiet ? 'live.takingLonger' : 'prs.asking')} />}
     </Stack>}
     {last && <Stack gap="xs">
       {last.text && <Text size="xs" muted>{last.text}</Text>}

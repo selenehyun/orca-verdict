@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict'
+import { writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 
 const file = (path, parts) => {
   let old = 1, now = 1
@@ -31,7 +33,7 @@ const fixture = (kind) => {
   return same ? [from] : [from, ...between, file(target, [['ctx', rows(12, 'zone')], ['add', arrived], ['ctx', rows(kind === 'bottom' ? 1 : 75, 'rate')]])]
 }
 
-export async function scene({ ev, cdp, click, key, sleep, mode, logs }) {
+export async function scene({ ev, cdp, click, key, sleep, mode, OUT, logs }) {
   const width = Number(process.env.W ?? 1400)
   const kind = process.env.KIND ?? 'far'
   const wait = async (expr) => {
@@ -46,14 +48,22 @@ export async function scene({ ev, cdp, click, key, sleep, mode, logs }) {
   if (kind === 'reduced') await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
   await wait('window.__text && document.querySelector("main.diff")')
   const existing = JSON.parse(await ev('window.__text'))
+  // A busy page: Monaco's idle time, in which it colours what was not on screen yet, is held until the code has moved. The code of a short file still has its colours then.
+  // The removed lines of Unified are copies that get theirs later: on the way to them `exact` waits for the colours before the press.
+  const late = kind === 'far' || (kind === 'up' && mode === 'split')
+  if (late) await ev(`(() => {
+    const native = requestIdleCallback, held = []
+    window.requestIdleCallback = callback => held.push(callback)
+    window.__idle = () => { window.requestIdleCallback = native; held.splice(0).forEach(callback => native(callback)) }
+  })()`)
   await ev(`window.__replace(${JSON.stringify(JSON.stringify({ ...existing, findings: [], files: fixture(kind) }))})`)
   const pane = 'document.querySelector("main.diff")'
   const old = `document.querySelector('[data-anchor="moved.old.src/checkout.ts:15"]')`
   const next = `document.querySelector('[data-anchor="moved.new.${kind === 'same' ? source + ':33' : target + ':13'}"]')`
   const [from, to] = kind === 'up' ? [next, old] : [old, next]
   if (kind === 'up') {
-    await wait(`${pane}.scrollHeight > 1000`)
-    await ev(`${pane}.scrollTop = ${pane}.scrollHeight - 1000`)
+    // Again until it stays: the opening keeps its own place until it has settled.
+    await wait(`(document.querySelector('.file[aria-label="${target}"]')?.scrollIntoView(), ${from}?.checkVisibility({ visibilityProperty: true }))`)
   }
   if (kind === 'many') {
     await wait(`document.querySelector('.file[aria-label="src/checkout.ts"] button[aria-expanded]')`)
@@ -147,6 +157,44 @@ export async function scene({ ev, cdp, click, key, sleep, mode, logs }) {
     const a = await pixels(${JSON.stringify(before)}), b = await pixels(${JSON.stringify(after)})
     return a.reduce((n, x, i) => n + (x !== b[i]), 0)
   })()`)
+  /** Holds the last frame of the moving code, and compares it with the real code once that has all its colours. */
+  const exact = async (from, to) => {
+    const coloured = `import('/vendor/monaco/monaco.js').then(({ editor }) => {
+      const models = editor.getModels().filter(m => ['/${source}', '/${target}'].includes(m.uri.path))
+      const words = nodes => new Set(Array.from(nodes, x => /mtk\\d+/.exec(x.className)?.[0])).size > 1
+      return models.length === 4 && models.every(m => m.tokenization.hasAccurateTokensForLine(m.getLineCount()) && (m.getLineCount() < 2 || m.tokenization.getLineTokens(m.getLineCount()).getCount() > 1))
+        && [...document.querySelectorAll('.file:is([aria-label="${source}"], [aria-label="${target}"]) .view-zones .view-lines')].every(x => words(x.querySelectorAll('span[class*=mtk]')))
+    })`
+    if (!late) await wait(coloured)
+    await ev(`(() => {
+      const next = requestAnimationFrame, held = []
+      window.requestAnimationFrame = callback => document.querySelector('.moved-settled[style*="opacity: 1"]')
+        ? (window.__landing = held.push(callback)) : next(callback)
+      window.__land = () => {
+        window.requestAnimationFrame = next
+        window.__landing = 0
+        held.forEach(callback => next(callback))
+      }
+    })()`)
+    await press(from)
+    await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 10 })
+    await wait('window.__landing')
+    const bounds = await ev(`(() => {
+      const title = ${to}.closest('.moved-title'), r = title.getBoundingClientRect()
+      // In Unified the line that changed on the way is such a copy too: up to there.
+      const copy = ${late && mode === 'unified'} && title.closest('.file').querySelector('.editor.modified .view-zones > .line-delete').getBoundingClientRect().top - r.top
+      return [r.left, r.top, r.width, copy || parseFloat(title.style.getPropertyValue('--block'))].map(Math.round)
+    })()`)
+    const moving = await shot()
+    await ev('window.__land(); window.__idle?.()')
+    await clean(to)
+    await wait(coloured)
+    await ev('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))')
+    const landed = await shot()
+    const different = await pixelDifference(moving, landed, bounds)
+    if (different) for (const [name, data] of Object.entries({ moving, landed })) writeFileSync(join(OUT, `moved-travel-${name}.png`), Buffer.from(data, 'base64'))
+    assert.equal(different, 0, 'exact hand-over to the real block')
+  }
   if (kind === 'plain') {
     await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 10 })
     const departed = await ev(`${pane}.scrollTop`)
@@ -271,6 +319,7 @@ export async function scene({ ev, cdp, click, key, sleep, mode, logs }) {
     }
     return
   }
+  if (kind === 'up') return exact(from, to)
   if (kind !== 'far') {
     await press(from)
     await clean(to)
@@ -280,7 +329,7 @@ export async function scene({ ev, cdp, click, key, sleep, mode, logs }) {
     const rect = Element.prototype.getBoundingClientRect
     const points = [document.querySelector('header'), ${pane}, document.body].filter(Boolean)
     const box = node => { const r = rect.call(node); return [r.x, r.y, r.width, r.height] }
-    const result = window.__movedCheck = { frames: [], counts: [], shifts: [], reads: 0, writes: [], frozen: [] }
+    const result = window.__movedCheck = { frames: [], counts: [], shifts: [], reads: 0, writes: [] }
     const shift = new PerformanceObserver(list => result.shifts.push(...list.getEntries().map(e => e.value)))
     const writes = new MutationObserver(records => result.writes.push(...records.filter(r => ${pane}.contains(r.target)).map(r => r.attributeName ?? r.type)))
     const schedule = requestAnimationFrame
@@ -297,10 +346,6 @@ export async function scene({ ev, cdp, click, key, sleep, mode, logs }) {
       } })
     }
     window.requestAnimationFrame = callback => {
-      if (document.querySelector('.moved-settled[style*="opacity: 1"]')) {
-        result.handover = true
-        return result.frozen.push(callback)
-      }
       const trace = time => {
         audit = callback.name === 'move'
         if (audit) writes.observe(${pane}, { subtree: true, attributes: true, childList: true, characterData: true })
@@ -328,24 +373,9 @@ export async function scene({ ev, cdp, click, key, sleep, mode, logs }) {
       }
       return schedule(Object.defineProperty(trace, 'name', { value: callback.name }))
     }
-    window.__releaseMoved = () => {
-      window.requestAnimationFrame = schedule
-      for (const callback of result.frozen) schedule(callback)
-      result.frozen = []
-    }
     addEventListener('click', () => shift.observe({ type: 'layout-shift' }), { capture: true, once: true })
   })()`)
-  await press(from)
-  await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 10 })
-  await wait('window.__movedCheck.handover')
-  const bounds = await ev(`(() => {
-    const r = ${to}.closest('.moved-title').getBoundingClientRect()
-    return [r.left, r.top, r.width, parseFloat(${to}.closest('.moved-title').style.getPropertyValue('--block'))].map(Math.round)
-  })()`)
-  const handover = await shot()
-  await ev('window.__releaseMoved()')
-  await clean(to)
-  const landed = await shot()
+  await exact(from, to)
   const result = await ev('window.__movedCheck')
   assert.deepEqual(result.shifts, [], 'no layout shift even after recent input')
   assert.deepEqual(result.writes, [], 'no mutation of the real diff inside a movement frame')
@@ -360,7 +390,6 @@ export async function scene({ ev, cdp, click, key, sleep, mode, logs }) {
   assert.ok(result.frames.every(f => f.bands.length > 2 && f.bands.slice(1).every((r, i) => Math.abs(r[0] - f.bands[i][1]) < 1)), 'visible bands have no gaps or overlaps')
   assert.equal(await ev('document.querySelectorAll(".symbols-said[role=status]").length'), 1, 'one live announcement')
   assert.match(await ev('document.querySelector(".symbols-said").textContent'), /shipping\.ts:13/)
-  assert.equal(await pixelDifference(handover, landed, bounds), 0, 'exact hand-over to the real block')
   if (mode === 'split') {
     await press(to, true)
     await wait('window.__nextMove.started')

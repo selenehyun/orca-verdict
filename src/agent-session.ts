@@ -1,3 +1,4 @@
+import { questionActivity } from './question-wait'
 // "에이전트 열기" and "질문" through a real agent session: the Orca workspace for this review (checkout:
 // the review's own; a PR opened by URL: a local workspace of that repo, on the PR's branch when there is
 // one), its live agent focused, else a new one launched. Questions go through deliver() (src/handoff.ts):
@@ -1394,7 +1395,7 @@ Put a narrower pattern before a wider one: the first rule that matches a file de
     s.pr ??= pr?.url
     s.used = Date.now()
     let streamed = ''
-    const r = await s.director.plan(screen, key, prefetch === true, costTo(orca, cost, s.source), selectionId ? { context: typeof context === 'string' ? context.slice(0, 4000) : undefined, onText(text) {
+    const r = await s.director.plan(screen, key, prefetch === true, costTo(orca, cost, s.source), selectionId ? { signal: active, onActivity: questionActivity(signal), context: typeof context === 'string' ? context.slice(0, 4000) : undefined, onText(text) {
       if (active.aborted || streamed === text || sessions.get(panel.id) !== s) return
       streamed = text
       orca.panels.post('cursor.selectionAnswer', { id: selectionId, text }, { panel: panel.id })
@@ -1426,16 +1427,14 @@ Put a narrower pattern before a wider one: the first rule that matches a file de
         const proc = new CodexProcess([cli], { system, schema, model: run.model || undefined, effort: run.effort, checkout })
         return new Promise<Selection>((done) => {
           const stop = () => proc.kill()
-          const timer = setTimeout(stop, 20_000)
           active.addEventListener('abort', stop, { once: true })
           proc.send(user, (reply) => {
-            clearTimeout(timer)
             active.removeEventListener('abort', stop)
-            if (reply.error) return done({ error: reply.error === 'killed' ? coded('live.timeout', { s: 20 }) : cliProblem(reply.error, cli) })
+            if (reply.error) return done({ error: reply.error === 'killed' ? coded('live.cancelled') : cliProblem(reply.error, cli) })
             const text = (reply.raw as { answer?: unknown } | undefined)?.answer
             const answer = typeof text === 'string' ? text.trim().slice(0, 1500) : ''
             done(answer ? { answer } : { error: coded('live.noAnswer') })
-          }, undefined, undefined, false, costTo(orca, cost, 'cursor'))
+          }, undefined, undefined, false, costTo(orca, cost, 'cursor'), questionActivity(signal))
         })
       }
       const result = await withReviewFallback<Selection>(panel.id, 'explain', checkout, 'claude', { error: limit }, answerWith, gone)
@@ -1667,33 +1666,39 @@ Put a narrower pattern before a wider one: the first rule that matches a file de
     return { ok: true }
   })
 
-  orca.panels.handle('explain.investigate', async (input, { panel }) => {
+  orca.panels.handle('explain.investigate', async (input, { panel, signal }) => {
     const { ask, cost } = unpack(input, panel.id, 'explain.investigate')
     // Not bound (or lost): the tab's refusal, which it shows; never another workspace.
     const ws = await deps.tabWs(panel.id).catch((e: Error) => e)
     if (ws instanceof Error) return { started: false, error: ws.message }
     const runner = await runnerFor(panel.id, 'investigate', ws.path, undefined, { respectLimit: true })
     if (!runner.cli && !isUsageLimit(runner.missing)) return { started: false, error: runner.missing }
-    if (cancelled.delete(ask.requestId)) return { started: false, error: coded('live.cancelled') }
+    if (signal.aborted || cancelled.delete(ask.requestId)) return { started: false, error: coded('live.cancelled') }
     const to = { panel: panel.id }
     let inv: Investigator | undefined
     let stopped = false
-    checks.set(ask.requestId, () => {
+    const stop = () => {
       stopped = true
       inv?.cancel()
-    })
+    }
+    checks.set(ask.requestId, stop)
+    const onActivity = questionActivity(signal)
+    if (onActivity) signal.addEventListener('abort', stop, { once: true })
     const check = async (run: Runner): Promise<InvestigateResult> => {
       if (!run.cli) return { evidence: [], ms: 0, error: run.missing }
       inv = new Investigator({ command: [run.cli], agent: run.agent, model: run.model, effort: run.effort, onUsage: costTo(orca, cost, 'investigate') })
-      return inv.run(ask, ws.path, (progress) => orca.panels.post('explain.live', { requestId: ask.requestId, progress }, to))
+      return inv.run(ask, ws.path, (progress) => orca.panels.post('explain.live', { requestId: ask.requestId, progress }, to), onActivity)
     }
-    void check(runner).then((result) => withReviewFallback(panel.id, 'investigate', ws.path, runner.agent, result, check, () => stopped))
+    const result = check(runner).then((result) => withReviewFallback(panel.id, 'investigate', ws.path, runner.agent, result, check, () => stopped))
       .catch((e: Error): InvestigateResult => ({ evidence: [], ms: 0, error: e.message })).then((result) => {
       checks.delete(ask.requestId)
       orca.log(`investigate ${ask.requestId} (${inv?.opts.model}, ${ws.name}): ${result.verdict ?? '-'} in ${result.ms} ms${result.error ? `, ${result.error}` : ''}`)
-      orca.panels.post('explain.done', { requestId: ask.requestId, result: stopped ? { evidence: [], ms: result.ms, error: coded('live.cancelled') } : result }, to)
+      signal.removeEventListener('abort', stop)
+      const done = stopped ? { evidence: [], ms: result.ms, error: coded('live.cancelled') } : result
+      orca.panels.post('explain.done', { requestId: ask.requestId, result: done }, to)
+      return done
     })
-    return { started: true, gen: WORKER_GEN }
+    return { started: true, gen: WORKER_GEN, ...(onActivity && { result: await result }) }
   })
 
   orca.panels.handle('explain.cancel', async ({ requestId, finding }, { panel }) => {
@@ -1770,12 +1775,13 @@ Put a narrower pattern before a wider one: the first rule that matches a file de
     if (gone()) return refused(coded('live.cancelled'))
     const explain = async (run: Runner, fallback = false) => {
       const e = explainerFor(panel.id, checkout, run)
+      if (gone()) return refused(coded('live.cancelled'))
       if (typeof e === 'string') return refused(e)
       const stop = () => e.cancel(ask.requestId)
       signal.addEventListener('abort', stop, { once: true })
       const r = await e.ask(ask, (live) => {
         if (!fallback) orca.panels.post('explain.live', { requestId: ask.requestId, ...live }, { panel: panel.id })
-      }, costTo(orca, cost, 'explain')).finally(() => signal.removeEventListener('abort', stop))
+      }, costTo(orca, cost, 'explain'), questionActivity(signal)).finally(() => signal.removeEventListener('abort', stop))
       orca.log(`explain ${ask.requestId} (${e.opts.model}, ${ask.choice}): ${r.steps.length} steps, sent ${r.sentMs ?? '-'} ms, first text ${r.firstPieceMs ?? '-'} ms, first step ${r.firstStepMs ?? '-'} ms, all ${r.ms} ms${r.error ? `, ${r.error}` : ''}${r.dropped.length ? `; dropped ${r.dropped.join('; ')}` : ''}`)
       return { ...r, model: e.opts.model || `${e.opts.agent ?? 'claude'} default` }
     }
@@ -1832,7 +1838,7 @@ function startReaper() {
   reaper ??= setInterval(() => {
     const idle = (used: number) => Date.now() - used > IDLE_CLOSE_MS
     for (const [id, x] of sessions) if (idle(x.used)) (x.director.close(), sessions.delete(id))
-    for (const [id, x] of explainers) if (idle(x.used)) (x.explainer.close(), explainers.delete(id))
+    for (const [id, x] of explainers) if (idle(x.used) && !x.explainer.busy) (x.explainer.close(), explainers.delete(id))
   }, 60_000)
 }
 
