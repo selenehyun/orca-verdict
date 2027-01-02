@@ -675,7 +675,7 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
   async function sourceOf(panel: string, { ref, github, files }: SymbolWhere, { follow, noLazy = false, signal }: {
     follow?: (result: Promise<Source | 'limit' | 'fetch' | undefined>) => void
     noLazy?: boolean
-    /** Keeps the fetch of a commit from being started. */
+    /** Ends per-request reads and prevents a new commit download from starting. */
     signal?: AbortSignal
   } = {}): Promise<Source> {
     const refs = typeof ref === 'string' ? ref.split('...') : []
@@ -689,7 +689,7 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
     if (top) {
       const args = refs.length === 2 ? ['merge-base', ...refs] : ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]
       const readRef = (args: string[]) => noLazy
-        ? git(top, args, undefined, undefined, [0], undefined, true).then((x) => x.toString('utf8').trim())
+        ? git(top, args, signal, undefined, [0], undefined, true).then((x) => x.toString('utf8').trim())
         : run(top, args).then((x) => x.trim())
       const sha = await readRef(args).catch((e: unknown) => {
         if (!github) throw e
@@ -709,12 +709,12 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
       }
     }
     const checkout = top ?? ws?.path
-    const exec = ghExec([checkout])
+    const exec = ghExec([checkout], undefined, undefined, signal)
     // A bound tab reads as the account it was opened with, as file.read does.
     const account = ws ? await githubAccount(exec) : undefined
     const gh = account ? githubCom(exec) : new GitHub(exec)
-    const verify = async (login?: string) => {
-      if (login && (await viewerNow(githubCom(exec))).toLowerCase() !== login) throw new GhError('account', '')
+    const verify = async (login?: string, reader = exec) => {
+      if (login && (await viewerNow(githubCom(reader))).toLowerCase() !== login) throw new GhError('account', '')
     }
     const same = () => verify(account)
     const pr = { owner: github!.owner, repo: github!.repo, number: github!.number }
@@ -726,7 +726,7 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
       if (mergeBases.size > 16) mergeBases.delete(mergeBases.keys().next().value!)
     }
     const slug = `${pr.owner.toLowerCase()}/${pr.repo.toLowerCase()}`
-    const identify = () => account ? Promise.resolve(account) : githubAccount(exec)
+    const identify = (reader = exec) => account ? Promise.resolve(account) : githubAccount(reader)
     const local = (store: ObjectStore) => ({ ...fromGit(store.path, sha, store), top: checkout, storePath: store.path })
     const use = async (result: FetchResult) => {
       if (!result || typeof result === 'string') return result
@@ -737,7 +737,8 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
       const source = await use(store)
       if (typeof source === 'object') return source
     } else if (follow) {
-      follow(fetchCommit.start(slug, sha, checkout, identify, verify, signal).then(use))
+      const fetchExec = signal ? ghExec([checkout]) : exec
+      follow(fetchCommit.start(slug, sha, checkout, () => identify(fetchExec), (login) => verify(login, fetchExec), signal).then(use))
     }
     await same()
     const source = fromGithub(gh, pr, sha, (files ?? []).filter(isTreePath), same)

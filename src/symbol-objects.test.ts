@@ -176,6 +176,8 @@ if (url >= 0 && ${held}) {
       assert.equal(typeof await other, 'object')
       assert.equal(await first, await other)
       assert.equal(await queued, undefined)
+      const preparing = new AbortController()
+      assert.equal(await stores.start('demo/shop', 'b'.repeat(40), undefined, async () => { preparing.abort(); return undefined }, async () => {}, preparing.signal), undefined)
       assert.equal((await readFile(activity, 'utf8')).trim().split('\n').length, 1)
       return
     }

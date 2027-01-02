@@ -148,6 +148,7 @@ export function objectStores(life: AbortSignal, inUse: (path: string) => boolean
       life.throwIfAborted()
       const alternate = clone?.alternate
       const account = await identify()
+      if (asked?.aborted) return
       const path = await mkdtemp(join(root, 'pack-'))
       try {
         await git(path, ['init', '--bare', '--template='], undefined, top)
@@ -159,6 +160,7 @@ export function objectStores(life: AbortSignal, inUse: (path: string) => boolean
           }
         }
         const store = { path, alternate, disk: clone ? top : undefined, account, avoid: top }
+        if (asked?.aborted) return
         const result = await fetchPack(store, slug, sha, top, life)
         if (result !== true) return result
         if (await bytes(join(path, 'objects')) > PACK_BYTES) return 'limit'
