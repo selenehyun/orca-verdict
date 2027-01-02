@@ -675,7 +675,7 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
   async function sourceOf(panel: string, { ref, github, files }: SymbolWhere, { follow, noLazy = false, signal }: {
     follow?: (result: Promise<Source | 'limit' | 'fetch' | undefined>) => void
     noLazy?: boolean
-    /** Ends the reading of GitHub and the fetch of a commit. */
+    /** Keeps the fetch of a commit from being started. */
     signal?: AbortSignal
   } = {}): Promise<Source> {
     const refs = typeof ref === 'string' ? ref.split('...') : []
@@ -709,7 +709,7 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
       }
     }
     const checkout = top ?? ws?.path
-    const exec = ghExec([checkout], undefined, undefined, signal)
+    const exec = ghExec([checkout])
     // A bound tab reads as the account it was opened with, as file.read does.
     const account = ws ? await githubAccount(exec) : undefined
     const gh = account ? githubCom(exec) : new GitHub(exec)

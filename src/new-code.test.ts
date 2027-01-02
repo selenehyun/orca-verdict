@@ -59,6 +59,10 @@ test('two questions: the second refutes, with the files to read, and only what s
   assert.ok(asked.every((q) => q.system.includes('Korean')))
   // The evidence can be in a file it read, at the place it names.
   assert.deepEqual((await answer([{ ...standing, source: 'src/pay.ts:2', evidence: '// No limit here.' }]))[0]?.from, { path: 'src/pay.ts', line: 2 })
+  const rule = { rules: [{ path: 'AGENTS.md', text: '// No limit here.' }] }, broken = { ...standing, kind: 'broken_rule', evidence: '// No limit here.' }
+  const from = (source: string) => ask({ ...rule, ask: async (q) => q.reads ? { remarks: [{ ...broken, source }] } : { looked: [], places: [place] } })
+  assert.equal((await from('AGENTS.md')).length, 1)
+  assert.deepEqual(await from('src/pay.ts'), [], 'the same words in the code are no rule')
   // The one added line with these words, when its number is another's; and a source named in words.
   assert.equal((await answer([{ ...standing, line: 2, source: 'hunk src/refund.ts#0' }]))[0]?.line, 3)
   for (const [why, wrong] of Object.entries({
@@ -91,6 +95,7 @@ function worker({ on = true as unknown, stored = {} as Record<string, unknown>, 
   const input = { url: 'https://github.com/a/b/pull/1', head: 'a'.repeat(40), base: 'b'.repeat(40), title: 'Refunds', locale: 'ko', ...(newCodeInput(files) as object) }
   return {
     asked, stored, life, reads: () => read,
+    on: () => { settings.newCodeMarks = true; changed({ key: 'newCodeMarks' }) },
     off: () => { settings.newCodeMarks = false; changed({ key: 'newCodeMarks' }) },
     request: (more = {}, signal = new AbortController().signal) => handler({ ...input, ...more }, { panel: { id: 'p' }, signal })
   }
@@ -106,14 +111,15 @@ test('off, or a setting that cannot be read as on: no question and no code is re
 })
 
 test('an answer is stored, and the same pull request asks nothing again', async () => {
-  let seen: { text: string; mode: number } | undefined
+  let seen: { text: string; mode: number } | undefined, empty: string[] | undefined
   const w = worker({ answer: async (q) => {
-    if (!q.reads) return { looked: [], places: [place] }
+    if (!q.reads) { empty = await readdir(q.cwd!); return { looked: [], places: [place] } }
     seen = { text: await readFile(join(q.cwd!, 'src/pay.ts'), 'utf8'), mode: (await stat(q.cwd!)).mode & 0o777 }
     return { remarks: [{ ...place, id: 'Q1', verdict: 'stands', weight: 1 }] }
   } })
   const first = await w.request()
   assert.equal((first.marks?.[0] as typeof mark).claim, mark.claim)
+  assert.deepEqual(empty, [], 'the first question is asked in an empty folder')
   assert.equal(seen?.text, head.get('src/pay.ts'))
   if (process.platform !== 'win32') assert.equal(seen?.mode, 0o700)
   assert.deepEqual(await copies(), [], 'the copy is gone')
@@ -157,7 +163,7 @@ test('no copy is made where the folder of the copies is a link, and that is said
   const clock = mock.method(Date, 'now', () => later)
   const w = worker()
   assert.match((await w.request().finally(() => clock.mock.restore())).reason!, /cli\.tempFile/)
-  assert.deepEqual([w.asked.length, await readdir(other)], [1, ['copy-abc123']])
+  assert.deepEqual([w.asked.length, await readdir(other)], [0, ['copy-abc123']])
 })
 
 hostedTest('the CLI runs in its restricted mode, and one that lacks it is a failure with its reason', async () => {
@@ -170,6 +176,8 @@ process.exit(1)`)
   assert.match((await worker({ cli }).request()).reason!, /newCode\.failed.*cli\.error.*unknown option '--restricted'/s)
   const args = JSON.parse(await readFile(log, 'utf8')) as string[]
   for (const flag of ['--restricted', '--safe-mode', '--strict-mcp-config']) assert.ok(args.includes(flag), flag)
+  assert.equal(args[args.indexOf('--disallowedTools') + 1], 'mcp__*')
+  assert.deepEqual(JSON.parse(args[args.indexOf('--settings') + 1]!), { claudeMdExcludes: ['**'], autoMemoryEnabled: false })
 })
 
 test('a failure is said and not stored, and leaves no copy', async () => {
@@ -213,19 +221,34 @@ test('a start removes the old copies of a worker that ended, and nothing else', 
 })
 
 // Last: the limit is kept for the whole process.
-test('after a usage limit at the second question only that one is asked again', async () => {
-  let limited = true
+test('after a usage limit at the second question only that one is asked again, once, and not after the setting changed', async () => {
+  let answer: 'limit' | 'fails' | 'stands' = 'limit'
   const w = worker({ answer: async (q) => {
     if (!q.reads) return { looked: [], places: [place] }
-    if (limited) throw new Error(noteUsageLimit('claude', "You've hit your usage limit"))
+    if (answer === 'limit') throw new Error(noteUsageLimit('claude', "You've hit your usage limit"))
+    if (answer === 'fails') throw new Error('boom')
     return { remarks: [{ ...place, id: 'Q1', verdict: 'stands', weight: 1 }] }
   } })
-  assert.match((await w.request()).reason!, /cli\.usageLimit/)
-  assert.match((await w.request()).reason!, /cli\.usageLimit/)
-  assert.deepEqual(w.asked.map((q) => q.reads), [false, true], 'nothing is asked while the limit lasts')
-  limited = false
-  const later = Date.now() + 24 * 3_600_000
-  const clock = mock.method(Date, 'now', () => later)
-  assert.equal((await w.request().finally(() => clock.mock.restore())).marks?.length, 1)
-  assert.deepEqual(w.asked.map((q) => q.reads), [false, true, true])
+  let now = Date.now()
+  const clock = mock.method(Date, 'now', () => now)
+  const asks = async (then: typeof answer) => {
+    now += 24 * 3_600_000 // the limit is over
+    answer = then
+    w.asked.length = 0
+    await w.request()
+    return w.asked.map((q) => q.reads)
+  }
+  try {
+    assert.deepEqual(await asks('limit'), [false, true])
+    await w.request()
+    assert.equal(w.asked.length, 2, 'nothing is asked while the limit lasts')
+    assert.deepEqual(await asks('limit'), [true], 'a limit again keeps it')
+    assert.deepEqual(await asks('fails'), [true])
+    assert.deepEqual(await asks('limit'), [false, true], 'it was taken by the try that failed')
+    w.off()
+    w.on()
+    assert.deepEqual(await asks('stands'), [false, true], 'off forgets it')
+  } finally {
+    clock.mock.restore()
+  }
 })

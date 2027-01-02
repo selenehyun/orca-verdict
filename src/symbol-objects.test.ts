@@ -24,7 +24,7 @@ async function filesAt(dir: string): Promise<unknown[]> {
 /** GitHub gives this file before the commit is here, and not what it imports. */
 const RISE = "import { late } from './late'\nexport const rise = [late]\n"
 
-async function prove({ cloned = false, held = false, absent = false, partial = false, present = false, limit = false, account = false } = {}) {
+async function prove({ cloned = false, held = false, absent = false, partial = false, present = false, limit = false, account = false, shared = false } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'pinned-symbols-'))
   const seed = join(root, 'seed')
   const clone = join(root, 'clone')
@@ -164,6 +164,21 @@ if (url >= 0 && ${held}) {
       assert.equal(store.account, 'reviewer')
       return
     }
+    if (shared) {
+      const stores = objectStores(stop.signal, () => false)
+      const tab = new AbortController()
+      const get = (sha: string, signal?: AbortSignal) => stores.start('demo/shop', sha, undefined, async () => undefined, async () => {}, signal)
+      const first = get(ref, tab.signal)
+      await until(async () => !!await readFile(activity, 'utf8').catch(() => ''), 'the pack is being fetched')
+      const other = get(ref), queued = get('f'.repeat(40), tab.signal)
+      tab.abort()
+      await writeFile(release, '')
+      assert.equal(typeof await other, 'object')
+      assert.equal(await first, await other)
+      assert.equal(await queued, undefined)
+      assert.equal((await readFile(activity, 'utf8')).trim().split('\n').length, 1)
+      return
+    }
     if (limit) {
       const stores = objectStores(stop.signal, () => false)
       const get = (top?: string) => stores.start('demo/shop', ref, top, async () => undefined, async () => {})
@@ -252,6 +267,7 @@ if (url >= 0 && ${held}) {
 
 hostedTest('the pinned commit borrows from a clone without changing its files', () => prove({ cloned: true }))
 hostedTest('moving off a name leaves one fetch for the next lookup and worker shutdown removes it', () => prove({ held: true }))
+hostedTest('a running fetch goes on for others when who asked for it leaves, and what that one had queued is not started', () => prove({ held: true, shared: true }))
 hostedTest('a type that was told before the commit came stays where the commit has none', () => prove({ held: true, absent: true }))
 
 hostedTest('a partial clone reads a pinned commit it already has', () => prove({ cloned: true, partial: true, present: true }))
@@ -259,15 +275,3 @@ hostedTest('a partial clone fetches a missing pinned commit without borrowing ob
 hostedTest('a remembered size limit allows a new lookup with a clone', () => prove({ cloned: true, limit: true }))
 
 hostedTest('the commit download uses the same program lookup for its credential helper', () => prove({ account: true }))
-
-hostedTest('a fetch nobody waits for any more ends before its download, and the next one starts anew', async () => {
-  const life = new AbortController()
-  const { start } = objectStores(life.signal, () => false)
-  let asked = 0
-  for (let i = 0; i < 2; i++) {
-    const request = new AbortController()
-    await start('demo/shop', 'a'.repeat(40), undefined, async () => { asked++; request.abort(); return undefined }, async () => {}, request.signal)
-  }
-  life.abort()
-  assert.equal(asked, 2)
-})

@@ -102,7 +102,7 @@ export function newCodeRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSign
   const firsts = new Map<string, unknown>()
   const stop = () => { for (const { controller } of runs.values()) controller.abort() }
   life.addEventListener('abort', stop, { once: true })
-  orca.settings.onDidChange(({ key }) => void (key === NEW_CODE_SETTING && stop()))
+  orca.settings.onDidChange(({ key }) => void (key === NEW_CODE_SETTING && (firsts.clear(), stop())))
   const sweep = () => void sweepCopies().catch((e: unknown) => orca.log(`new code: copies not removed: ${String(e)}`))
   sweep()
   const again = setTimeout(sweep, LEFT_MS) // those that were younger
@@ -127,7 +127,8 @@ export function newCodeRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSign
         const until = AbortSignal.any([active, AbortSignal.timeout(MOST_MS)])
         const late = new Promise<never>((_, reject) => until.addEventListener('abort', () => reject(new Error(coded('newCode.late'))), { once: true }))
         late.catch(() => {}) // also when nothing waits for it yet
-        let first: unknown
+        let first = firsts.get(key)
+        firsts.delete(key)
         try {
           const path = await orca.settings.get('directorCliPath').catch(() => undefined)
           const ask = await claude(typeof path === 'string' ? path.trim() : '', { title, checkout: tab.checkout, signal: until, onUsage: costTo(orca, cost, 'explain') })
@@ -142,12 +143,10 @@ export function newCodeRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSign
             return findMarks({ title, hunks, docs, rules, files, signal: until, language: LANGUAGE_NAME[resolveLocale(locale)], ask: async (question) => {
               if (until.aborted || !await enabled()) throw new Error('stopped')
               if (question.reads) return withCopy(files, (cwd) => ask(question, cwd), until)
-              first = firsts.get(key) ?? await ask(question)
-              return first
+              return first ??= await withCopy(new Map(), (cwd) => ask(question, cwd), until) // an empty folder, as it was measured
             } })
           }
           const marks = await Promise.race([search(), late])
-          firsts.delete(key)
           if (active.aborted) return {}
           await orca.storage.set(key, marks).then(() => deps.shares(cost, key), () => {})
           return { marks }
@@ -163,18 +162,19 @@ export function newCodeRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSign
   })
 }
 
-type Claude = (path: string, o: { title: string; checkout: string; signal: AbortSignal; onUsage: ReturnType<typeof costTo> }) => Promise<(question: Parameters<Ask>[0], cwd?: string) => Promise<unknown>>
-/** The `claude` CLI of this machine: without tools, or, for a question that reads, with its file tools in `cwd` alone. */
+type Claude = (path: string, o: { title: string; checkout: string; signal: AbortSignal; onUsage: ReturnType<typeof costTo> }) => Promise<(question: Parameters<Ask>[0], cwd: string) => Promise<unknown>>
+/** The `claude` CLI of this machine: in `cwd`, without tools, or, for a question that reads, with its file tools there alone. */
 const askClaude: Claude = async (path, { title, checkout, signal, onUsage }) => {
   const cli = await findCli(path, undefined, 'claude', checkout)
   if (!cli) throw new Error(coded('cli.notFound', { agent: 'claude', where: path || 'PATH, ~/.local/bin, /opt/homebrew/bin' }))
   return ({ system, schema, turn, reads }, cwd) => new Promise((done, fail) => {
     if (signal.aborted) return fail(new Error('stopped'))
     // Nothing the repository or this computer has set up joins in, and the file tools stay in the copy. A CLI without these flags says so and ends.
-    const args = [...cliArgs(MODEL, 'low', { title, findings: [] }, { system, schema }), '--restricted', '--safe-mode']
+    const args = [...cliArgs(MODEL, 'low', { title, findings: [] }, { system, schema }), '--restricted', '--safe-mode', '--settings', JSON.stringify({ claudeMdExcludes: ['**'], autoMemoryEnabled: false }),
+      '--disallowedTools', 'mcp__*', ...(reads ? [...DENIED_TOOLS, 'Bash', 'WebFetch', 'WebSearch'] : [])]
     if (reads) args.splice(args.indexOf('--tools'), 2, '--tools', 'Read,Grep,Glob', '--allowedTools', ...ALLOWED_TOOLS.filter((tool) => /^(Read|Grep|Glob)\(/.test(tool)),
-      '--disallowedTools', ...DENIED_TOOLS, 'Bash', 'WebFetch', 'WebSearch', '--permission-mode', 'dontAsk', '--permission-prompts', 'none', '--max-turns', String(STEPS + 8))
-    const process = new CliProcess([cli], args, () => {}, { checkout, ...(cwd ? { cwd } : {}) })
+      '--permission-mode', 'dontAsk', '--permission-prompts', 'none', '--max-turns', String(STEPS + 8))
+    const process = new CliProcess([cli], args, () => {}, { checkout, cwd })
     const stop = () => process.kill()
     signal.addEventListener('abort', stop, { once: true })
     process.send(turn, (r) => {

@@ -317,10 +317,9 @@ function proven(places: Record<string, unknown>[], hunks: Hunk[], texts: Quotabl
     const at = same.find((x) => x.line === p.line) ?? (new Set(same.map((x) => x.line)).size === 1 ? same[0] : undefined)
     if (!at || !claim || quoted.length < 4 || kept.some((k) => k.path === at.h.path && k.line === at.line)) continue
     const from = texts.filter((x) => flat(x.text).includes(quoted))
-    if (p.kind === 'broken_rule' && !from.some((x) => x.rule)) continue
     const file = pathOf(source.replace(/^\.\//, '').replace(/:\d+(-\d+)?$/, '')), whole = files?.get(file)
     const hit: Quotable | undefined = from.find((x) => x.source === source) ?? (whole !== undefined && flat(whole).includes(quoted) ? { source, path: file, from: 1, text: whole } : from.find((x) => x.path === file))
-    if (!hit) continue
+    if (!hit || (p.kind === 'broken_rule' && !hit.rule)) continue
     const line = hit.hunk ? hit.hunk.lines.find(([, t]) => flat(t).includes(quoted))?.[3] : hit.rule ? undefined : ((i) => i < 0 ? undefined : hit.from + i)(hit.text.split('\n').findIndex((t) => flat(t).includes(quoted)))
     kept.push({ hunk: at.h.hunk, path: at.h.path, line: at.line, code: at.text, claim, evidence, from: { path: hit.path, ...(line ? { line } : {}) } })
   }
