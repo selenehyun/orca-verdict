@@ -11,7 +11,7 @@ import { t, text as textOf } from '../../src/i18n'
 import { sameReview } from '../../src/merge'
 import { endGlide, fills, glide, glideOn, slideMark } from '../appear'
 import { FoldArrow } from '../icons'
-import { store } from '../pending'
+import { openWait, store, stored } from '../pending'
 import { bulkIds, cleanFiles, groupTargets, latestAgentAnswer, listTitle, panelModel, panelTurns, rowAt, stepRow, undecidedAfter, TURN_GLYPH, type Group, type PanelModel, type SevSection, type Turn } from '../../src/panel-model'
 import { drawSlot } from '../review-root'
 
@@ -256,10 +256,9 @@ const list = createRef<HTMLDivElement>()
 const handle = createRef<HTMLDivElement>()
 /** The height of the REVIEW.md box above the files. */
 export const inviteRoom = () => list.current?.querySelector<HTMLElement>('.invite')?.offsetHeight ?? 0
-void orca.storage.get(WIDTH_KEY).then(
-  (w) => setWidth(typeof w === 'number' ? w : WIDTH.initial),
-  () => setWidth(WIDTH.initial)
-)
+void stored(WIDTH_KEY, openWait()).catch(() => null).then((w) => {
+  if (!document.body.style.getPropertyValue('--panel-w')) setWidth(typeof w === 'number' ? w : WIDTH.initial) // else the person sized it meanwhile
+})
 function setWidth(px: number) {
   const w = Math.round(Math.min(WIDTH.max, Math.max(WIDTH.min, px)))
   document.body.style.setProperty('--panel-w', `${w}px`)

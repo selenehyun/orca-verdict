@@ -32,7 +32,7 @@ import { overlay } from './pr-dialogs'
 import { fileCards, threadCard } from './thread'
 import type { LostText } from './hint'
 import { closeWide, CodeRow, conversationEl, drawWide, drawWideScreens, markEntry, obsoleteEntries, redrawEntries, shownWhole, wideEl, wideId } from './conversation'
-import { onFrame, frameRequest, answered, ofTab, pendingActions, type Pending, sent, tab, tabIdentity, whole, why, store } from './pending'
+import { onFrame, frameRequest, answered, ofTab, pendingActions, type Pending, sent, tab, tabIdentity, whole, why, store, stored } from './pending'
 import { promptPath } from '../src/pr-digest'
 import { rangeCode, selectionBase, selectionHead, type Quote } from '../src/cursor/interact'
 import { hunkDiff } from '../src/cursor/pr-signals'
@@ -851,7 +851,8 @@ async function readKeptAsks(review: Review) {
   const key = asksKey(review)
   if (asksKept.key === key) return
   await readAsks().catch(() => {}) // first: only the worker has a question still on its way
-  const kept = (await orca.storage.get(key).catch(() => null)) as { questions: Asked[] } | null
+  const kept = (await stored(key).catch((e: unknown) => void console.warn('question cards not read', e))) as { questions: Asked[] } | null | undefined
+  if (kept === undefined) return // nothing is saved over it, and the next look reads again
   const now = r()
   if (asksKept.key === key || !now || asksKey(now) !== key || loadHere()) return
   asksKept = { key, text: JSON.stringify(kept?.questions ?? []) }

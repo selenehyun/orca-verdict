@@ -122,6 +122,13 @@ export async function paced<T>(call: () => Promise<T>, signal?: AbortSignal): Pr
     }
   }
 }
+/** What `orca.storage` holds under `key`. A refused call is no answer: taken for "nothing is kept", the next write would go over what is. */
+export const stored = (key: string, wait?: AbortSignal) => (wait ? within(wait, () => orca.storage.get(key)) : paced(() => orca.storage.get(key)))
+/** How long a review that opens waits for what is kept: then it opens without what was not read. */
+export const openWait = () => AbortSignal.timeout(5_000)
+/** As `paced`, but it fails when `wait` ends, also while a call is still on its way. */
+export const within = <T>(wait: AbortSignal, call: () => Promise<T>) =>
+  Promise.race([paced(call, wait), new Promise<never>((_, fail) => wait.addEventListener('abort', () => fail(wait.reason), { once: true }))])
 /** A request whose input grows with the review (a whole review, the code an answer reads): sent whole when it fits one
  *  message, else in pieces under a token the worker joins (src/handoff.ts unpack), as `whole` joins big answers.
  *  `asking` marks the start of the request, after any uploads. `beforeSend` checks every attempt, including after a rate-limit wait. */

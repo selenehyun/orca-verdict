@@ -11,7 +11,7 @@ import { type Quote, withQuote } from '../src/cursor/interact'
 import { promptPath } from '../src/pr-digest'
 import type { PluginRequestInput } from 'orca'
 import { coded, codeOf, locale, t, text as textOf } from '../src/i18n'
-import { onFrame, frameRequest, ofTab, question, tab, waits, whole, why, store } from './pending'
+import { onFrame, frameRequest, ofTab, question, tab, waits, whole, why, store, stored } from './pending'
 import { asLedger, emptyLedger, type Ledger, ledgerKey } from '../src/cost'
 import { toast } from './bar'
 import { act, bound, boundIn, cancelAnswerJump, cancelFarTravel, endBatch, endRestore, current, currentId, cursor, diffEl, discardBox, discarded, docApi, draft, drawBar, drawn, flash, focusBox, focusFinding, glideFar, heldQuestion, hub, intoReview, inWorkspace, listFile, markLine, mode, notKept, openMode, openSelectionAnswer, render, review, selectWalkFile, scrollBehavior, setDraft, setMode, setReview, sevVar, shows, syncDisk, typography, walkEl } from './main'
@@ -1209,16 +1209,16 @@ export let costOpen = false
 export let costTick = 0
 export const toggleCost = () => ((costOpen = !costOpen), drawBar())
 /** The worker adds each call to the ledger in storage; this editor shows what is there. */
-export async function loadCost(r: Review) {
+export async function loadCost(r: Review, wait?: AbortSignal) {
   const key = (costKey = ledgerKey(r))
-  const read = asLedger(await orca.storage.get(key).catch(() => null))
+  const read = asLedger(await stored(key, wait).catch(() => null))
   if (key === costKey) ledger = read // else another review took the tab
 }
 
 export function wireIndicators() {
   orca.storage.onDidChange(({ key }) => {
     if (key !== costKey) return
-    void orca.storage.get(key).then((v) => {
+    void stored(key).then((v) => {
       if (key !== costKey) return
       ledger = asLedger(v)
       costTick = Date.now()
@@ -1294,7 +1294,7 @@ let seenKey = ''
 let seenAt: string | undefined
 const wsNow = (r: Review) => boundIn(r) ?? (bound ? '' : undefined) // undefined: not bound yet
 /** Saved only for a bound tab: until then nobody knows whose working tree it is, and it stays in this frame. */
-const saveSeen = () => void (seen && seenAt !== undefined && store(seenKey, seen).catch((e: unknown) => console.warn('seen not saved', e)))
+const saveSeen = () => void (seen && seenKey && seenAt !== undefined && store(seenKey, seen).catch((e: unknown) => console.warn('seen not saved', e)))
 /** Whether the seen state is of the workspace the tab is bound to now. Not (bound to another since): nothing reads, marks or
  *  clears it, and the one of that workspace is loaded. */
 const seenHere = () => !!review && wsNow(review) === seenAt
@@ -1321,7 +1321,8 @@ export async function loadSeen(r: Review) {
   outsideOpen = undefined
   seenAt = ws
   seenKey = at(id)
-  const read = async (key: string) => ((v) => (isSeen(v) ? v : undefined))(await orca.storage.get(key).catch(() => null))
+  let failed = false
+  const read = async (key: string) => ((v) => (isSeen(v) ? v : undefined))(await stored(key).catch((e: unknown) => (console.warn('seen not read', e), failed = true, null)))
   // A new round starts from what the person last saw of the earlier one, so the bar shows what changed between rounds.
   const rounds = [id, ...(r.previous ? [r.previous] : [])]
   let got: Seen | undefined
@@ -1331,6 +1332,7 @@ export async function loadSeen(r: Review) {
   if (ws) for (const x of rounds) got ??= await read(`seen:${x}`).then((old) => old && { at: old.at, findings: old.findings, hunks: [] })
   if (g !== gen || !seenHere()) return
   seen = got
+  if (failed) return void (seenKey = '') // what was not read is never saved over
   if (!seen) await renewSeen(r)
 }
 /** Everything shown counts as looked at. The candidate snapshot is taken first, then what changed from the old one up to
