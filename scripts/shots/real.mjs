@@ -1601,7 +1601,7 @@ if (process.argv[5] === 'answer-stream') {
   process.exit(0)
 }
 if (process.argv[5] === 'partial-answer') {
-  await (await import('./partial-answer-scene.mjs')).scene({ ev, cdp, sleep, OUT, kind: process.argv[6] })
+  await (await import('./partial-answer-scene.mjs')).scene({ ev, cdp, key, MOD, sleep, OUT, kind: process.argv[6] })
   process.exit(0)
 }
 if (process.argv[5] === 'markdown-preview') {
@@ -11794,11 +11794,20 @@ if (process.argv[5] === 'finding-ask') {
     f.thread.pop()
     delete followup.answeredAt
     followup.at = await iso(61000)
+    followup.text = '재시도 후에는 어떻게 되나요?' // the same words again would hide it as an earlier try of the newer question
     await replace(file)
-    assert.ok(await ev(`!!document.querySelector('.question-response button') && !document.querySelector('.question-wait, [data-anchor="row.post-not-idempotent"] .badge.waiting')`), 'expired request offers retry and clears waiting marks')
+    const row = `document.querySelector('.question-response[data-question="sample-followup"]')`
+    assert.ok(await ev(`!!${row}.querySelector('.question-elapsed') && !!document.querySelector('.question-band')`), 'a session at work is waited for after a minute')
+    // What the worker writes once the session is gone.
+    followup.error = '\u2063i18n:agent.questionNoSession'
+    await replace(file)
+    assert.ok(await ev(`${row}.querySelector('button')?.textContent === '다시 시도' && ${row}.textContent.includes('답변할 에이전트 세션이 없어요') && !document.querySelector('.question-band, [data-anchor="row.post-not-idempotent"] .badge.waiting')`), 'a question whose session ended says so, offers retry and clears waiting marks')
+    delete followup.error
     delete followup.agent
+    followup.at = await iso(58_000)
     await replace(file)
-    assert.ok(await ev(`document.querySelector('.question-response[data-question="sample-followup"] button')?.textContent.trim()`), 'expired question saved by an older editor offers retry')
+    for (let i = 0; i < 50 && !(await ev(`!!${row}`)); i++) await sleep(100)
+    assert.equal(await ev(`${row}?.querySelector('button')?.textContent`), '다시 시도', 'a question that no session got offers retry once its minute is over')
     await shot('legacy-expired')
   }
   assert.ok(!logs.some((l) => l.startsWith('EXC')), logs.join('\n'))
@@ -18175,8 +18184,16 @@ if (process.argv[5] === 'gh') {
     const middle = async (sel) => { await ev(`document.querySelector('.diff').scrollBy(0, document.querySelector('${thread} ${sel}').getBoundingClientRect().top - 500)`); await sleep(700) }
     const openMore = async () => { await until(`!!document.querySelector('${thread} [data-anchor^="more:"]')`); await middle('[data-anchor^="more:"]'); await press(`${thread} [data-anchor^="more:"]`); await until(`!!document.querySelector('${thread} .gh-asked .gh-ask textarea')`); await middle('.gh-asked .gh-ask') }
     const follow = async (q) => { if (!(await ev(`!!document.querySelector('${thread} .gh-asked .gh-ask textarea')`))) await openMore(); await type(q); await press(`${thread} .gh-asked .gh-ask button.primary`); return sentId() }
-    /** A minute without an answer: the thread takes a new question beside the late one. */
-    const wearOut = async () => { await ev(`(() => { const n = Date.now; Date.now = () => n() + 61000 })()`); await until(`[...document.querySelectorAll('${thread} .gh-foot button')].some((x) => x.textContent === '질문')`) }
+    /** A minute without an answer is waited out while the session works. Once it ended, the thread takes a new question beside the late one. */
+    const wearOut = async () => {
+      const free = `[...document.querySelectorAll('${thread} .gh-foot button')].some((x) => x.textContent === '질문')`
+      await ev(`(() => { const n = Date.now; Date.now = () => n() + 61000; window.__looks = 0 })()`)
+      await until('window.__looks >= 2')
+      assert.equal(await ev(free), false, 'a session at work is waited for after a minute')
+      await ev('window.__sessionOver = true')
+      await until(free)
+      await ev('window.__sessionOver = false')
+    }
     const answer = async (id, text, githubReply, more = {}) => {
       await ev(`Object.assign(window.__suggest, ${JSON.stringify({ [id]: { text, at: '', agentId: 'claude', githubReply, ...more } })})`)
       await until(`document.querySelector('${thread}').innerText.includes(${JSON.stringify(text)})`)
@@ -18185,7 +18202,7 @@ if (process.argv[5] === 'gh') {
       window.__suggest = {}
       window.__said = []
       Object.assign(window.__handlers, {
-        'ask.replies': ({ ids }) => ({ replies: Object.fromEntries(ids.filter((id) => window.__suggest[id]).map((id) => [id, window.__suggest[id]])) }),
+        'ask.replies': ({ ids, sessions }) => (window.__looks++, { replies: Object.fromEntries(ids.filter((id) => window.__suggest[id]).map((id) => [id, window.__suggest[id]])), ended: window.__sessionOver ? sessions.map((x) => x.id) : [] }),
         'gh.view': ({ key, view }) => { if (key) sessionStorage.ghView = JSON.stringify({ key, view }); return { ok: true } },
         'gh.checkout': () => ({ ok: true }),
         'gh.changePrepare': ({ id }) => ({ token: id, projects: [], branch: 'sample/discount', existing: { id: 'sample', name: 'sample/discount' } }),
@@ -18934,7 +18951,13 @@ if (process.argv[5] === 'gh') {
     await key('Enter', 'Enter', MOD); await sleep(600) // the card is taller than the window
     const typed = await ev('window.__asked.at(-1).slice(0, 4096)')
     for (const part of ['마지막 댓글은 무슨 뜻이에요?', 'A teammate added this after the first answer', '네, 같아요.']) if (!typed.includes(part)) throw new Error(`A long talk leaves ${part}`)
-    await ev(`(() => { const n = Date.now; Date.now = () => n() + 61000 })()`); await sleep(2000); await show()
+    const hint = () => ev(`!!document.querySelector('.gh-thread .gh-late')`)
+    await ev(`(() => { const n = Date.now; Date.now = () => n() + 61000 })()`); await sleep(2000)
+    if (await hint()) throw new Error('A session at work is waited for after a minute')
+    await ev(`(() => { const look = window.__handlers['ask.replies']; window.__handlers['ask.replies'] = async (input) => ({ ...await look(input), ended: input.sessions.map((x) => x.id) }) })()`)
+    await sleep(2000); await show()
+    if (!(await hint())) throw new Error('A session that ended without an answer shows the hint')
+    await ev(`(() => { const look = window.__handlers['ask.replies']; window.__handlers['ask.replies'] = async (input) => ({ ...await look(input), ended: [] }) })()`)
     console.log('THREAD late', JSON.stringify(await card())); await shot('threadask-late')
     // Comments too long to leave room stay behind a talk of 2,001 characters.
     await ev(`(() => {

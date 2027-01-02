@@ -227,3 +227,10 @@ test('an old finding question keeps waiting until its saved answer or error', ()
   assert.equal(waitingForAgent({ ...question, answeredAt: '2020-01-01T01:00:00Z' }), false)
   assert.equal(agentQuestionError({ ...question, error: '\u2063i18n:live.unfinished{"s":45}' }), '\u2063i18n:live.unfinished{"s":45}')
 })
+
+test('a finding question that no session got ends after a minute', () => {
+  const question = { id: 'q', kind: 'question' as const, at: new Date(Date.now() - 61_000).toISOString() }
+  assert.equal(agentQuestionError(question), '\u2063i18n:live.timeout{"s":60}')
+  assert.equal(waitingForAgent(question), false)
+  assert.equal(waitingForAgent({ ...question, at: new Date(Date.now() - 30_000).toISOString() }), true)
+})

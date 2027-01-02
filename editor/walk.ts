@@ -452,6 +452,8 @@ export function retryLive(f: Finding, l: Live) {
 }
 /** Investigations end as an event (they can outlast a request): their waiters, by request id. */
 const investigations = new Map<string, (r: InvestigateResult) => void>()
+/** Still being answered here although another question took its place on the card. */
+export const answering = (requestId: string) => replaced.has(requestId) || investigations.has(requestId)
 /** The question without an answer, for the review agent: an open request on its finding, once. */
 const record = (l: Live, held = false) =>
   intoReview(l, () => {
@@ -672,6 +674,7 @@ async function answerLive(asked: Live, ask: ExplainAsk, cost: string) {
   }
   if (live?.requestId !== requestId) {
     replaced.delete(requestId)
+    render() // without an answer, its question now offers a retry
     return flush()
   }
   // An answer that came while its review was not on screen lands with it (addLive).
@@ -715,7 +718,7 @@ async function investigateLive(asked: Live, ask: ExplainAsk, cost: string) {
     const shown = live?.requestId === requestId
     const l = shown ? live! : asked
     if (!r.verdict) {
-      if (!shown) return
+      if (!shown) return render()
       record(l)
       live = { ...l, state: 'error', error: r.error ?? coded('live.noVerdict') }
       return render()

@@ -17,7 +17,7 @@ import { accept, boxKey, cancel, choose, currentId, dismiss, draft, focusBox, fo
 import { Btn, keepScroll, Own, type ReactNode } from './ui'
 import { AnswerAgent, limitNoticeText } from './agent-limit'
 import { PartialAnswer } from './partial-answer'
-import { askLive, cancelAgentQuestion, cancelLive, checkOf, checkStops, CIRCLED, delta, fixPending, fixVerdict, live, type Live, lookAt, openAnswerWalk, openWalk, pendingAgentRequests, questionOf, questionStop, requestMore, retryLive, sendMore, setLive, stopKey, stopNow, unreadReply, walk, writtenHere } from './walk'
+import { answering, askLive, cancelAgentQuestion, cancelLive, checkOf, checkStops, CIRCLED, delta, fixPending, fixVerdict, live, type Live, lookAt, openAnswerWalk, openWalk, pendingAgentRequests, questionOf, questionStop, requestMore, retryLive, sendMore, setLive, stopKey, stopNow, unreadReply, walk, writtenHere } from './walk'
 
 /** The current finding is the one open card; every other finding is a one-line row. */
 export const findingCard = (f: Finding) => <Card key={`card-${f.id}`} f={f} />
@@ -202,7 +202,7 @@ function FindingThread({ f, at, liveRequest, walkThread }: { f: Finding; at?: st
   const repliedHere = (q: ExplainRequest) => at !== undefined && (answers.has(q.id) || !!q.stepIds?.some((id) => f.explain?.steps.some((s) => s.id === id)))
   const questions = [
     ...visibleRequests(f, repliedHere).filter((q) => (repliedHere(q) || !pending.some(({ request }) => request.retryOf === q.id)) &&
-      (q.agent || (!q.answeredLive && (q.answeredAt || agentQuestionError(q))))),
+      (q.agent || (!q.answeredLive && (q.answeredAt || (agentQuestionError(q) && !answering(q.id)))))),
     ...pending.flatMap(({ request }) => f.explain?.requests.some((q) => q.id === request.id) ? [] : [request])
   ].filter((q) => q.id !== liveRequest?.id && (repliedHere(q) || q.id !== liveRequest?.retryOf) && (at === undefined || q.walkStop === at || q.walkOrigin === at))
   if (!questions.length && (at !== undefined || !f.thread.length)) return null

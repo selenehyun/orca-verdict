@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-export async function scene({ ev, cdp, sleep, OUT, kind }) {
+export async function scene({ ev, cdp, key, MOD, sleep, OUT, kind }) {
   const card = '#card-negative-total'
   const find = (selector) => `document.querySelector(${JSON.stringify(selector)})`
   const row = `${card} .answer-row`
@@ -27,6 +27,28 @@ export async function scene({ ev, cdp, sleep, OUT, kind }) {
   const tell = (piece) => ev(`__pon['explain.live'].forEach(fn => fn({ requestId: __asked.ask.requestId, ...${JSON.stringify(piece)} }))`)
   await open()
   await hold()
+  // A check goes on behind the next question: waited for past a minute, and once it ended without an answer it can be tried again.
+  if (kind === 'replaced') {
+    const ask = async (text, sent) => {
+      await key('?', 'Slash', 8)
+      await wait(`document.activeElement.matches('.ask-more textarea')`, 'the question box opens')
+      await cdp('Input.insertText', { text })
+      await key('Enter', 'Enter', MOD)
+      await wait(sent, `${text} is asked`)
+    }
+    await ev(`__handlers['explain.investigate'] = ({ ask }) => new Promise(done => { window.__check = { ask, done } })`)
+    await ask('이 테스트를 실제로 실행해서 확인해줘', '!!window.__check')
+    await ask('왜 음수가 되나요?', '!!window.__asked')
+    const retry = `[...document.querySelectorAll('${card} .question-response')].find(x => x.dataset.question === __check.ask.requestId)?.querySelector('button')?.textContent`
+    await ev(`(() => { const now = Date.now; Date.now = () => now() + 61_000 })()`)
+    await tell({ answer: text })
+    await wait(`${find(`${row} .answer-text`)}?.textContent.includes(${JSON.stringify(text)})`, 'the card is drawn again')
+    await sleep(1200) // the questions' clock ticks each second
+    assert.equal(await ev(retry), undefined, 'a check at work has not timed out')
+    await ev(`__check.done({ started: true, result: { evidence: [], ms: 0, error: '\\u2063i18n:live.noVerdict' } })`)
+    await wait(`${retry} === '다시 시도'`, 'a check that ended without an answer offers a retry')
+    return
+  }
   await ev(`${find(`${card} [data-anchor="btn.more"]`)}.click()`)
   const why = find('.ask-more .choices [data-send$=":why"]')
   await wait(`!!${why}`, 'the quick questions open')

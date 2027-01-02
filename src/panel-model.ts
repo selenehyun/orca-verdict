@@ -4,8 +4,11 @@ import { findingState, orderFindings, byAction, needsDecision, sectionOf, workOw
 import { fileStatus, label, type ExplainRequest, type Finding, type Review, type ReviewFile, type Severity, scaleOf, type Level } from './format'
 import { coded, type Locale, t } from './i18n'
 
+/** A question no session got (its answer here failed, or an older editor saved it) has nobody known to work on it: it ends after this. */
+const NO_SESSION_S = 60
 export const agentQuestionError = (q: ExplainRequest) =>
-  q.error?.includes('text: Too big: expected string to have <=4096 characters') ? coded('handoff.notTyped') : q.error
+  q.error?.includes('text: Too big: expected string to have <=4096 characters') ? coded('handoff.notTyped')
+    : q.error ?? (!q.agent && q.kind === 'question' && Date.now() >= Date.parse(q.at) + NO_SESSION_S * 1000 ? coded('live.timeout', { s: NO_SESSION_S }) : undefined)
 
 export const latestAgentAnswer = (f: Finding) => f.thread.at(-1)?.from === 'agent' && f.thread.at(-1)
 export const waitingForAgent = (q: ExplainRequest) => !q.answeredAt && !q.answeredLive && !agentQuestionError(q)
