@@ -5,7 +5,7 @@
 // asks the editor (PanelHost) to focus, decide and scroll; the document is never touched here. Its width
 // lives in orca.storage; "seen" is the editor's opened files.
 import { createRef, type CSSProperties, Fragment, type PointerEvent as Press, type ReactNode, useLayoutEffect } from '../../vendor/react/react.js'
-import { type countsOf, type Finding, type Review, levelOf } from '../../src/format'
+import { type countsOf, type ExplainRequest, type Finding, type Review, levelOf } from '../../src/format'
 import { inPopup } from '../../src/cursor/geometry'
 import { t, text as textOf } from '../../src/i18n'
 import { sameReview } from '../../src/merge'
@@ -135,6 +135,7 @@ export type PanelHost = {
   behaviorReason?(): string | undefined
   focusBehavior?(place: { path: string; line: number; side: 'old' | 'new'; text: string }): void
   review(): Review | undefined
+  waiting?(request: ExplainRequest): boolean
   /** The places of an earlier visit are being put back. */
   restoring?(): boolean
   currentId(): string | undefined
@@ -274,7 +275,9 @@ export function mountPanel(next: PanelHost, slot: HTMLElement) {
 /** The list as the person sees it (a skill chip's filter applied): what A/D, J/K and the next focus go by. */
 const drawn = () => {
   const r = host?.review()
-  return r && panelModel(host!.filtered(r))
+  if (!r) return
+  const filtered = host!.filtered(r)
+  return panelModel(filtered, panelTurns(filtered, filtered.handoff, host!.waiting))
 }
 /** A/D on a grouped row decide the whole group (the X selection wins when there is one). */
 function targets(id: string): string[] {
@@ -327,7 +330,7 @@ function paint(r: Review, handoff = r.handoff) {
   marked = now
   const fill = late ? undefined : fills(() => at.querySelector<HTMLElement>('.covbar i'))
   const rows = host!.filtered(r)
-  const turn = panelTurns(r, handoff)
+  const turn = panelTurns(r, handoff, host!.waiting)
   const m = panelModel(r, turn)
   const talk = host!.conversation?.()
   // Each list keeps its own place while another one shows.

@@ -20,6 +20,7 @@ import { drawAnew, drawSlot, dropSlot } from './review-root'
 import { previewStop, showMatches, showNarration, showNote, showUnreadable } from './walkthrough'
 import { liveAnswerLock } from './partial-answer'
 import type { AnswerOrigin } from '../src/protocol'
+import { waitingForAgent } from '../src/panel-model'
 
 import { sameReview } from '../src/merge'
 import { LONG } from './github'
@@ -448,14 +449,20 @@ export function sendMore(choice: ExplainChoice = 'more') {
 export function retryLive(f: Finding, l: Live) {
   if (discarded.has(l.requestId) || !shows(l.asked)) return
   const source = f.explain?.requests.find((q) => q.id === l.requestId) ?? l.request
-  void askLive(f, l.choice, l.text, l.stepId, l.quote, { walkStop: source.walkStop, walkOrigin: source.walkOrigin, origin: source.origin }, l.state === 'partial' ? source : f.explain?.requests.find((q) => q.id === source.retryOf))
+  const retry = l.state === 'partial' ? source : f.explain?.requests.find((q) => q.id === source.retryOf) ?? source
+  void askLive(f, l.choice, l.text, l.stepId, l.quote, source, retry)
 }
 /** Investigations end as an event (they can outlast a request): their waiters, by request id. */
 const investigations = new Map<string, (r: InvestigateResult) => void>()
+/** Still being answered here although another question took its place on the card. */
+export const answering = (requestId: string) => replaced.has(requestId) || investigations.has(requestId)
+export const waitingHere = (q: ExplainRequest) => waitingForAgent(q) || (!q.agent && !q.error && !q.answeredAt && !q.answeredLive && answering(q.id))
 /** The question without an answer, for the review agent: an open request on its finding, once. */
-const record = (l: Live, held = false) =>
+const record = (l: Live, held = false, error?: string) =>
   intoReview(l, () => {
-    if (!openOrAnswered(l)) act({ type: 'request', id: l.id, request: l.request })
+    const q = review?.findings.find((f) => f.id === l.id)?.explain?.requests.find((q) => q.id === l.requestId)
+    if (!q) act({ type: 'request', id: l.id, request: error ? { ...l.request, error } : l.request })
+    else if (error && !q.answeredLive && !q.error) act({ type: 'requestError', id: l.id, requestId: q.id, error })
   }, true, held)
 const openOrAnswered = (l: Live, of = review) => of && sameReview(of, l.asked) && of.findings.some((f) => f.id === l.id && f.explain?.requests.some((q) => q.id === l.request.id))
 export const pendingAgentRequests = (f: Finding) => [...replaced.values()]
@@ -512,7 +519,9 @@ function questionTarget(f: Finding, request: ExplainRequest) {
 export async function askLive(f: Finding, choice: ExplainChoice, text: string, stepId?: string, quote?: Quote, origin?: Stop | Pick<ExplainRequest, 'walkStop' | 'walkOrigin' | 'origin'>, retry?: ExplainRequest) {
   if (notKept()) return // the answer would be lost with the tab
   stepBack() // one answer shows at a time
-  const investigate = !retry && choice === 'more' && routeMode(text) === 'investigate'
+  // A saved question includes its quoted code, which must not choose how to answer it.
+  const words = retry && text === retry.text ? text.replace(/\n\n(?:[^\n]+\n)?```\n[\s\S]*\n```$/, '') : text
+  const investigate = !retry?.agent && choice === 'more' && routeMode(words) === 'investigate'
   const requestId = newId()
   const cost = costKey // of the review asked about, also once another is on screen
   const answerId = `answer-${requestId}` // its own id: answers and requests are different lists
@@ -555,8 +564,8 @@ export async function askLive(f: Finding, choice: ExplainChoice, text: string, s
   // Cancelled, or replaced (also by another review in the tab), while the code was read: nothing was sent yet, so nothing starts.
   if (live?.requestId !== requestId) return void replaced.delete(requestId)
   if (live.cancelled) {
-    record(live)
     live = { ...live, state: 'error', error: coded('live.cancelled') }
+    record(live, false, live.error)
     return render()
   }
   if (discarded.has(requestId) || !review?.findings.some((x) => x.id === f.id)) {
@@ -569,8 +578,8 @@ export async function askLive(f: Finding, choice: ExplainChoice, text: string, s
   const sides = session ? [] : found.filter(({ path }) => path === f.file)
   const own = sides.find(({ file }) => !missingFile(file)) ?? sides.find(({ file }) => unseen(file))
   if (own?.file.error !== undefined) {
-    record(live)
     live = { ...live, state: 'error', error: own.file.error }
+    record(live, false, live.error)
     return render()
   }
   const earlier = answersOf(f).flatMap((a) => a.steps)
@@ -672,12 +681,14 @@ async function answerLive(asked: Live, ask: ExplainAsk, cost: string) {
   }
   if (live?.requestId !== requestId) {
     replaced.delete(requestId)
+    if (!r.answer && !r.steps.length) record(asked, false, r.error ?? coded('live.noAnswer'))
+    render()
     return flush()
   }
   // An answer that came while its review was not on screen lands with it (addLive).
   if (!live.got && !r.answer && !r.steps.length) {
-    record(live)
     live = { ...live, state: 'error', error: r.error ?? coded('live.noAnswer') }
+    record(live, false, live.error)
     return render()
   }
   if (!openOrAnswered(live)) record(live)
@@ -715,9 +726,9 @@ async function investigateLive(asked: Live, ask: ExplainAsk, cost: string) {
     const shown = live?.requestId === requestId
     const l = shown ? live! : asked
     if (!r.verdict) {
-      if (!shown) return
-      record(l)
-      live = { ...l, state: 'error', error: r.error ?? coded('live.noVerdict') }
+      const error = r.error ?? coded('live.noVerdict')
+      if (shown) live = { ...l, state: 'error', error }
+      record(l, false, error)
       return render()
     }
     if (!review!.findings.some((f) => f.id === l.id)) {

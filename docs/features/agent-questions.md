@@ -12,6 +12,8 @@ Press the question icon in a file's header. The agent reads the file, and its an
 
 ## Follow up
 
+The question card keeps waiting while its agent session works. If the session finishes without a reply, use **View in session** to check its terminal.
+
 Where a comment box has the GitHub mark, a question box has the icon of the agent that gets the question. Ask an agent about a GitHub thread, and its answer can suggest a reply in grey in the reply box, written from your side as the author or a reviewer. Press `Tab` to use it, edit it, then press reply to post it. **Ask a follow-up** at the end of an answer opens a question box there.
 
 An answer about a finding can come with steps through the code. It stays in the card while you read; press **Follow walkthrough** to go through the steps, also while more are still coming.

@@ -1337,7 +1337,6 @@ export const pt: Catalog = {
   'agent.blockedAsk': "{agent} está esperando uma resposta no terminal, então nada foi enviado. O terminal dele já está aberto: responda e pergunte de novo.",
   'agent.stopped': "{agent} parou sem escrever a revisão",
   'agent.exited': "{agent} saiu sem escrever a revisão",
-  'agent.timeout': "Nenhuma revisão de {agent} após 30 minutos",
   'agent.stoppedHow': "{tail, select, none {Clique em Verdict na barra de status para abrir o terminal dele e ver o motivo; depois peça de novo.} other {Últimas linhas: “{tail}”. Clique em Verdict na barra de status para abrir o terminal dele; depois peça de novo.}}",
   'agent.gaveUp': "{what}. {how}",
   'agent.questionNoSession': 'A sessão do agente está indisponível. Abra ou inicie um agente no cabeçalho da revisão e pergunte novamente.',

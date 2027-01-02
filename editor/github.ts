@@ -688,10 +688,9 @@ function startAsk(key: string, owner = desk.drafts) {
   return () => pending.delete(send)
 }
 /** Questions about selected lines, each a card under those lines: asked, then answered there (review_reply)
- *  or, after REPLY_WAIT_MS, a hint to look in the session (its answer still lands if it comes later). */
+ *  or, once its session is idle or gone, a hint to look there (its answer still lands if it comes later). */
 const turnSources = new WeakMap<Turn, { review: Review | null; origin?: CitationOrigin; context: string; selectionReview?: Review }>()
 
-const REPLY_WAIT_MS = 60_000
 export const openResolved = new Set<string>()
 const openDetails = new Map<string, { content: string; open: boolean }>()
 /** The user's disclosure follows the same content while its card is drawn again. */
@@ -3323,7 +3322,6 @@ function unasked(card: Asked, turn: Turn) {
 function landed(card: Asked, turn: Turn, out: { terminalId: string; agent: string }) {
   if (card.terminalId !== out.terminalId) card.stale = undefined // another session: look again
   card.terminalId = out.terminalId
-  turn.since = Date.now()
   turn.recipientId = answerAgentId(out.agent)
   if (turn.choice?.id !== out.agent) turn.choice = { id: out.agent }
   turn.sent = true
@@ -3388,24 +3386,29 @@ function poll() {
     const open = waiting()
     if (!open.length) return void (clearInterval(polling), (polling = undefined))
     for (const el of document.querySelectorAll<HTMLElement>('.gh-asked [data-since]')) el.textContent = elapsed(Number(el.dataset.since))
-    let changed = false
-    for (const a of allAsked())
-      for (const x of a.turns)
-        if (x.sent && (x.workId ? x.workAnswer === undefined : x.answer === undefined) && !x.late && Date.now() - x.since > REPLY_WAIT_MS) {
-          x.late = changed = true
-          if (a.selection) host.selectionCancelled(x.id)
-          if (a.terminalId && a.stale === undefined) void lookStale(a)
-        }
-    if (changed) host.render()
-    // Once every wait is past the hint, look every 10 s instead of every second.
+    // Once every session ended, keep looking for an answer that was written after the hint.
     if (looking || (open.every((x) => x.late) && ticks++ % 10)) return
     looking = true
     const ids = new Set(open.map(replyKey))
     toLook = toLook.filter((id) => ids.has(id))
     if (!toLook.length) toLook = [...ids]
-    void whole('ask.replies', { ids: toLook.splice(0, 50), suggest: open.filter((x) => x.suggest).map(replyKey) })
-      .then(({ replies }) => {
+    const page = toLook.splice(0, 50)
+    const sessions = allAsked().flatMap(card => card.turns.flatMap(turn => {
+      const id = replyKey(turn)
+      const delivery = changeCards.get(turn)?.delivery
+      const terminalId = turn.workId ? delivery?.state === 'sent' && delivery.terminalId : card.terminalId
+      return terminalId && page.includes(id) && !turn.late ? [{ id, terminalId, ...(delivery?.state === 'sent' && { workspaceId: delivery.workspaceId }), since: turn.since }] : []
+    }))
+    void whole('ask.replies', { ids: page, suggest: open.filter((x) => x.suggest).map(replyKey), sessions })
+      .then(({ replies, ended }) => {
         let got = false
+        for (const card of allAsked())
+          for (const turn of card.turns) {
+            if (!ended?.includes(replyKey(turn)) || turn.late) continue
+            turn.late = got = true
+            if (card.selection) host.selectionCancelled(turn.id)
+            if (card.terminalId && card.stale === undefined) void lookStale(card)
+          }
         for (const x of open) {
           const reply = replies[replyKey(x)]
           if (!reply) continue

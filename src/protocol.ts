@@ -380,7 +380,7 @@ declare module 'orca' {
     /** How the question sent under `id` ended, once it has: for a tab that lost sight of it. Never sends anything. */
     'agent.asked': { input: { id: string }; output: { path: string; agent: string; terminalId: string; queued?: boolean; workspace: { id: string; name: string } } }
     /** Answers that arrived (review_reply) for these question ids; each is handed over once. */
-    'ask.replies': { input: { ids: string[]; /** Those whose question asked for a GitHub reply. */ suggest?: string[] }; output: { replies: Record<string, { text: string; at: string; agentId?: AnswerAgentId; steps?: unknown; proposal?: ChangeProposal; githubReply?: string }> } | Parts }
+    'ask.replies': { input: { ids: string[]; /** Those whose question asked for a GitHub reply. */ suggest?: string[]; sessions?: { terminalId: string; workspaceId?: string; since: number; id: string }[] }; output: { ended?: string[]; replies: Record<string, { text: string; at: string; agentId?: AnswerAgentId; steps?: unknown; proposal?: ChangeProposal; githubReply?: string }> } | Parts }
     /** 리뷰 스킬 (src/skills.ts): asks the session (`session`, its terminal) for its review skills; the answer
      *  comes back into the review file through review_skills_report. `home`: the review's own workspace. */
     'skills.ask': { input: SkillsWhere & { session: string; force?: boolean; /** The person just opened this session. Without it or `force`, Orca's focus stays put and a session in an unfocused workspace is not asked. */ pressed?: boolean }; output: { agent?: string; terminalId?: string; skipped?: true } }
@@ -404,7 +404,7 @@ declare module 'orca' {
      *  dropped, the running one finishes. */
     'skills.cancel': { input: SkillsWhere & { run: string }; output: { ok: true } }
     /** Whether that terminal's session started before its Verdict tools had review_reply (needs a restart). */
-    'ask.session': { input: { terminalId: string }; output: { stale?: boolean } }
+    'ask.session': { input: { terminalId: string; since?: number }; output: { stale?: boolean; ended?: boolean } }
     /** Ends this editor's director process. */
     'director.close': { input: { turn?: [string, number] }; output: { ok: true } }
   }
