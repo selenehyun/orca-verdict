@@ -200,6 +200,7 @@
 4 GH=remote PERSIST=1 FORMS='{"hideForms":true}' node scripts/shots/real.mjs off markdown-preview unified markdown-preview counts
 15 GH=remote REC=html-preview.rec.json node scripts/shots/real.mjs off html-preview unified html-preview
 12 GH=remote REC=html-preview.rec.json THEME=light W=320 node scripts/shots/real.mjs off html-preview unified html-preview
+8 GH=remote REC=html-preview.rec.json LOCAL=intent-late THEME=light W=320 node scripts/shots/real.mjs off html-preview unified file-header-early-preview
 6 GH=remote REC=html-modules.rec.json node scripts/shots/real.mjs off html-modules unified html-modules
 6 GH=remote REC=html-modules.rec.json THEME=light W=320 node scripts/shots/real.mjs off html-modules unified html-modules
 9 GH=remote REC=html-modules.rec.json node scripts/shots/real.mjs off html-modules unified html-sites

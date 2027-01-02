@@ -276,7 +276,6 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name, liste
 
   // Nothing is read, asked for or drawn before the press.
   await wait(query(`${at('checkout.html')} .view-lines`))
-  await wait(query('.file .gh-viewed')) // GitHub's answer draws it in the head, and moves the button beside it
   assert.deepEqual([await ev('window.__asked'), await ev(`document.querySelectorAll('iframe').length`)], [[], 0])
   // What the first reading of a page loads by itself, with no policy anywhere: nothing. The real code reads it, and goes no further, as no file it
   // asks for comes. Then the same page in a frame, where all of it loads: so the server would have seen it.

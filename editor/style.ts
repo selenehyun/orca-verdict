@@ -556,6 +556,9 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 @container (width < 704px) { .file-head .counts.picture { min-width: 3ch; } .file-head .counts .size { display: none; } }
 @container (width >= 718px) { .screens-size { display: none; } }
 .file-head-meta, .file-head-actions, .file-head-count, .file-head-end { display: contents; }
+/* A review that names its PR can lay out its GitHub controls while their state is read. */
+.file-head :is(.gh-viewed, .gh-pair > .btn)[inert] { visibility: hidden; }
+.file-head .gh-pair > [inert] + .btn { border-radius: var(--btn-radius); border-inline-start-width: 1px; }
 @container (width >= 480px) {
   .file-head:has(.file-head-count) .file-head-meta > * { order: 1; }
   .file-head:has(.file-head-count) :is(.file-head-actions > :not(.file-head-count), .file-head-end > *) { order: 2; }
