@@ -1415,14 +1415,16 @@ export function wireSymbols() {
     forgetDefinitionGuide()
     hideTypeHover()
   }, true)
-  addEventListener('pointerout', (e) => {
-    if (!e.relatedTarget) hideTypeHover()
+  // Monaco draws the name under the pointer anew for its link, and the browser may then send no pointerout: what the pointer comes onto tells too.
+  for (const type of ['pointerout', 'pointerover'] as const) addEventListener(type, (e) => {
+    const [from, to] = (type === 'pointerout' ? [e.target, e.relatedTarget] : [e.relatedTarget, e.target]) as (Element | null)[]
+    if (!to) hideTypeHover()
     if (!links.size && !highlight.size) return
     // Monaco draws previews in one shared element. Leaving it still has to lead back to the editor with the link.
-    const next = (e.relatedTarget as Element | null)?.closest('.monaco-editor')
+    const next = to?.closest('.monaco-editor')
     if (next === overflow.overflowWidgetsDomNode) return
     const stays = highlight.size
-      ? next === (e.target as Element).closest('.monaco-editor')
+      ? next === from?.closest('.monaco-editor')
       : [...links.keys()].some((own) => own.editor.getDomNode() === next)
     if (!next || !stays) unlink()
   })

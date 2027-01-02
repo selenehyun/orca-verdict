@@ -838,24 +838,26 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
     await press('mouseMoved', [5, 5], MOD)
     await look('moved off the code with the key')
     await clear(tax)
-    const leaveFrame = async () => {
+    // Monaco draws the name anew under the pointer, and Chrome may then send no pointerout for it: kept from the page here.
+    const leaveTo = async (point) => {
       await ev(`{
-        window.__leftFrame = false
+        window.__gone = false
         const stop = new AbortController()
-        const outside = (e) => e.isTrusted && e.clientX < 0 && e.clientY < 0
-        // Chrome can emit only the root leave when the pointer goes directly out of the viewport.
-        addEventListener('pointerout', (e) => { if (outside(e)) e.stopImmediatePropagation() }, { capture: true, signal: stop.signal })
-        document.documentElement.addEventListener('pointerleave', (e) => {
-          if (outside(e)) { window.__leftFrame = true; stop.abort() }
+        const there = (e) => e.isTrusted && e.clientX === ${point[0]} && e.clientY === ${point[1]}
+        addEventListener('pointerout', (e) => { if (there(e)) e.stopImmediatePropagation() }, { capture: true, signal: stop.signal })
+        for (const type of ['pointerleave', 'pointermove']) document.documentElement.addEventListener(type, (e) => {
+          if (there(e)) { window.__gone = true; stop.abort() }
         }, { signal: stop.signal })
       }`)
-      await press('mouseMoved', [-5, -5], MOD)
-      await wait('window.__leftFrame')
+      await press('mouseMoved', point, MOD)
+      await wait('window.__gone')
     }
-    await held()
-    await leaveFrame()
-    assert.equal(await ev(link), undefined, 'leaving the frame clears the link even without pointerout')
-    await clear(tax)
+    for (const point of [[5, 5], [-5, -5]]) {
+      await held()
+      await leaveTo(point)
+      await wait(`!${link}`)
+      await clear(tax)
+    }
     await ev(`{
       const request = orca.plugin.request
       orca.plugin.request = (name, input, options) => {
@@ -866,7 +868,7 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
     await ev('window.__go = null; window.__hold = true')
     await hold(tax)
     await wait('!!window.__go && !!window.__linkSignal')
-    await leaveFrame()
+    await leaveTo([-5, -5])
     assert.equal(await ev('__linkSignal.aborted'), true, 'leaving the frame cancels the pending lookup')
     await ev('window.__hold = false; __go()')
     await look('answered after the pointer left the frame')
