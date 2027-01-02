@@ -3638,7 +3638,10 @@ if (process.argv[5] === 'first-guide') {
         const day = new Date()
         const today = day.getFullYear() * 10000 + (day.getMonth() + 1) * 100 + day.getDate()
         let state = JSON.parse(sessionStorage.getItem('first-guide')) ?? { mapSeen: false, firstSeen: false, legacy: false }
-        if (name === 'guide.state') return Promise.resolve({ state })
+        if (name === 'guide.state') {
+          window.__guideStateRead = true
+          return Promise.resolve({ state })
+        }
         if (name === 'guide.claim') {
           const accepted = state.day !== today && (input.first ? !state.firstSeen : state.firstSeen && !state.mapSeen)
           if (accepted) {
@@ -3655,8 +3658,23 @@ if (process.argv[5] === 'first-guide') {
   await cdp('Page.reload')
   if (refused) {
     await until("window.__guideReadRefused && !!document.querySelector('.diff .view-line')")
-    await until("document.querySelectorAll('.workspace-toast').length === 1")
-    await sleep(300)
+    const toasts = `[...document.querySelectorAll('.workspace-toast-copy')].map((toast) => toast.textContent)`
+    await until(`window.__guideStateRead && ${toasts}.some((text) => text.includes('커서 안내 설정을 읽지 못해'))`)
+    await until("document.hasFocus() && !document.hidden && getComputedStyle(document.querySelector('.diff')).opacity === '1'")
+    // Run the scroll-settled guide check without giving the transient scroll guard a wall-clock window.
+    await ev(`(() => {
+      const later = window.setTimeout
+      const settled = []
+      window.setTimeout = (fn, ms, ...args) => {
+        if (ms !== 150) return later(fn, ms, ...args)
+        settled.push(() => fn(...args))
+        return -settled.length
+      }
+      try { document.dispatchEvent(new Event('scroll')) } finally { window.setTimeout = later }
+      for (const check of settled) check()
+      return new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
+    })()`)
+    assert.deepEqual([await ev(step), await ev("sessionStorage.getItem('first-guide')")], [0, null], 'the first guide does not show, and is not counted as seen')
     const level = async () => {
       await tap('.ac-gear')
       await until("!!document.querySelector('.ac-menu:not([hidden]) button[aria-controls=ac-levels]')")
@@ -3665,9 +3683,8 @@ if (process.argv[5] === 'first-guide') {
     assert.match(await level(), /끔/, 'a refused level read turns the guide off in this tab')
     await key('Escape', 'Escape')
     await until("!document.querySelector('.ac-menu:not([hidden])')")
-    await sleep(1000)
-    assert.deepEqual([await ev(step), await ev("sessionStorage.getItem('first-guide')")], [0, null], 'the first guide does not show, and is not counted as seen')
-    assert.equal(await ev("document.querySelectorAll('.workspace-toast').length"), 1)
+    assert.deepEqual((await ev(toasts)).map((text) => text.includes('커서 안내 설정을 읽지 못해')), [true])
+    assert.equal(await ev("orca.settings.get('cursorLevel')"), 'active', 'the saved level was not changed')
     // The setting is saved in another tab, and read this time.
     await ev("orca.settings.get('cursorLevel').then((saved) => orca.settings.set('cursorLevel', saved))")
     await until(`${step} === 1`)
@@ -23686,6 +23703,18 @@ if (process.argv[5] === 'starting') {
         const send = H[name]
         H[name] = (input) => (window.__sent.push(name), send(input))
       }
+      if (seed.trackRules) {
+        const request = v.plugin.request
+        window.__appliedRules = []
+        v.plugin.request = async (name, ...args) => {
+          const result = await request(name, ...args)
+          if (name !== 'review.rules' || !result) return result
+          return new Proxy(result, { get(target, key) {
+            if (key === 'draftable') window.__appliedRules.push(target.hash)
+            return target[key]
+          } })
+        }
+      }
       // The order from REVIEW.md. As in the worker, the event goes out only where an agent is really asked.
       const orders = (input) => window.__pon['review.ordering']?.forEach((fn) => fn({ key: input.key, verdictFrame: input.verdictFrame }))
       if (seed.rules) H['review.rules'] = async (input) => {
@@ -23951,6 +23980,9 @@ if (process.argv[5] === 'starting') {
     console.log('PASS REVIEW.md, the order', order)
   }
   // The guide goes off while the order is being made: the late answer changes nothing, and the same diff gets its order once it is on again.
+  const frame = 'new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))'
+  const releaseOrder = (name) => ev(`(window.__open.${name}(), ${frame})`)
+  const releaseLate = () => ev(`(window.__late(), ${frame})`)
   const guide = (level) => ev(`(window.__open = {}, orca.settings.set('cursorLevel', '${level}'))`)
   const files = () => ev(`(async () => {
     const kept = (await orca.storage.keys()).filter((key) => key.startsWith('view:'))
@@ -23960,9 +23992,8 @@ if (process.argv[5] === 'starting') {
   for (const late of ['rules', 'order']) {
     await started({ rules: 'new', order: 'comes', hold: ['rules', 'order'] })
     await wait(`!!window.__open.rules && !!document.querySelector('.gh-viewed input:not(:disabled)')`)
-    if (late === 'order') await answer('rules')
+    if (late === 'order') await releaseOrder('rules')
     await wait(`!!window.__open.${late}`)
-    await sleep(300)
     await due()
     assert.equal(await sign(), ORDER)
     const before = await files()
@@ -23970,41 +24001,43 @@ if (process.argv[5] === 'starting') {
     await guide('off')
     await wait('!!window.__open.rules')
     assert.equal(await sign(), null, 'no agent orders any more')
-    await answer('rules')
-    await ev('window.__late()')
-    await none(`off, the ${late} late`)
+    await releaseOrder('rules')
+    await releaseLate()
+    await due()
+    assert.equal(await sign(), null, `off, the ${late} late`)
     assert.equal(await files(), before, `the late ${late} moves and stores nothing`)
     await guide('quiet')
     await wait('!!window.__open.rules')
-    await answer('rules')
+    await releaseOrder('rules')
     await wait('!!window.__open.order')
-    await answer('order')
+    await releaseOrder('order')
     assert.ok(await made(), 'on again, the order is made')
     // A finished one stays, and is not asked for again.
     const asked = await ev('window.__asked.order')
+    const finished = await files()
     for (const level of ['off', 'quiet']) {
       await guide(level)
       await wait('!!window.__open.rules')
-      await answer('rules')
-      assert.deepEqual([await made(), await ev('window.__asked.order')], [true, asked], level)
+      await releaseOrder('rules')
+      assert.deepEqual([await files(), await ev('window.__asked.order')], [finished, asked], level)
     }
     console.log('PASS REVIEW.md, off while it waits for the', late)
   }
   // Off and on again, and REVIEW.md changed meanwhile: the first read answers after the newer rules are in, and does not replace them.
-  await started({ rules: 'new', order: 'comes', hold: ['rules', 'order'] })
+  await started({ rules: 'new', order: 'comes', trackRules: true, hold: ['rules', 'order'] })
   await wait('!!window.__open.rules')
   await ev("(window.__late = window.__open.rules, window.__reviewMd = { hash: 'newer', pattern: '**/cart.ts' })")
   for (const level of ['off', 'quiet']) {
     await guide(level)
     await wait('!!window.__open.rules')
   }
-  await answer('rules')
+  await releaseOrder('rules')
   await wait('!!window.__open.order')
-  await answer('order')
+  await releaseOrder('order')
   const newer = await files()
   assert.match(newer, /"review":"newer"/)
-  await ev('window.__late()')
-  await none('on again, the first rules late')
+  await releaseLate()
+  assert.deepEqual(await ev('window.__appliedRules'), ['newer'], 'the first rules are discarded before they are used')
   assert.equal(await files(), newer, 'the first rules do not replace the newer ones')
   console.log('PASS REVIEW.md, the first read after the newer one')
   await open({ rules: 'new', hold: ['gh', 'rules'] })
