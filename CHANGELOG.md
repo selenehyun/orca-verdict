@@ -3,7 +3,7 @@
 ## 0.22.0
 
 - **Potential issues** marks up to three added lines in yellow, each with a reason you can open to see the evidence. Turn on **Potential issues** in **Cursor features** to check TypeScript, JavaScript, Svelte and Vue in pull requests. The check is off by default. It reads the diff, repository rules and related code such as callers and tests, and can fetch the pull request’s code and read files beyond the diff. It uses your Claude login and tokens. It can miss problems, and a mark can be wrong.
-- **Questions wait while the agent works.** A question about code or a finding stays open while the agent works on it, and so does a request in the filter box of the PR sidebar. Verdict shows how long you have waited or says that the answer is taking longer. **Cancel** on a finding or in the filter box stops the wait. If the agent’s session finishes without an answer, a question about code offers **View in session** and one about a finding offers **Retry**. A new review round also waits as long as its agent works.
+- **Questions wait while the agent works.** A question about code or a finding stays open while the agent works on it, and so does a request in the filter box of the PR sidebar. Verdict shows how long you have waited or says that the answer is taking longer. **Cancel** on a finding or in the filter box stops the wait. If the agent’s session finishes without an answer, a question about code offers **View in session** and one about a finding offers **Try again**. A new review round also waits as long as its agent works.
 - **Expand all files faster in large reviews.**
 - In a narrow review, choosing a file or following a link to code closes the list to give the diff room. Reopen the list to return to its tab and scroll position.
 - Going through many other PRs no longer drops the unsent drafts of a PR tab. With Orca 1.4.324 or newer, each tab and split pane also keeps its own when the same review is open more than once. If a comment reaches GitHub after you leave the tab, its draft is gone when you come back.
@@ -15,7 +15,7 @@
 - Fixed a lost GitHub response sometimes making **Submit review** report success for a review with a different summary. The dialog also stays open and locks your verdict and summary until GitHub answers.
 - Fixed links to definitions sometimes staying underlined after you let go of the shortcut key or move the pointer out of the code. The underline that marks uses of a name now has straight ends.
 - Fixed moved code near the top of a diff sometimes getting its syntax colors only after it arrives at its other place.
-- Fixed partial answers in finding cards losing their notice and **Retry** after reopening the review.
+- Fixed partial answers in finding cards losing their notice and **Try again** after reopening the review.
 - Fixed the PR sidebar sometimes losing a loaded page when two repositories load more at once. Large reviews also keep the remaining pages of comments and **Viewed** marks when many tabs read GitHub together. If the PR changes while its file list is loading, Verdict reads the list again.
 - Fixed Verdict sometimes overwriting saved review state when Orca refused to read it, or starting the agent cursor although it was off.
 - Fixed missing types for nested pnpm projects that use dependencies declared at the lockfile root, and usage-limit messages showing an old reset date as a future one.

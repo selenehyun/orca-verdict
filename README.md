@@ -63,17 +63,17 @@ On your first review, a short guide points out the list, code selection, and whe
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <a href="docs/features/html-preview.md"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.16.0/preview-html.gif" alt="Two checkout previews appear side by side, and Apply discount lowers the total on the right." width="100%"></a><br>
+      <a href="docs/features/html-preview.md"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.22.0/preview-html.gif" alt="The original and modified checkout previews appear side by side. Apply discount lowers the modified preview’s total from $48.00 to $43.20." width="100%"></a><br>
       <a href="docs/features/html-preview.md">Try an HTML preview</a>
     </td>
     <td width="50%" valign="top">
-      <a href="docs/features/images.md"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.18.0/image-changes.gif" alt="A thin new line in a product card is marked green in the modified image, and the Highlight switch shows the original colors." width="100%"></a><br>
+      <a href="docs/features/images.md"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.22.0/image-changes.gif" alt="Pressing Images opens the original and modified images of a product card. Highlight marks the new divider in green on the modified image, and turning it off shows the divider in gray." width="100%"></a><br>
       <a href="docs/features/images.md">Compare original and modified images</a> · <a href="docs/features/images.md#make-images-with-storybook">Make images with Storybook</a>
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <a href="docs/features/images.md#go-through-the-images-that-changed"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.19.0/changed-images.gif" alt="The next arrow shows the second changed image in a file. Open wide keeps that image in view, and the next arrow goes to the next file’s changed image." width="100%"></a><br>
+      <a href="docs/features/images.md#go-through-the-images-that-changed"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.22.0/changed-images.gif" alt="The next arrow opens Refund, the second changed image in OrderSummary. Open wide keeps Refund in view, then the next arrow opens Sale in ProductCard." width="100%"></a><br>
       <a href="docs/features/images.md#go-through-the-images-that-changed">Go through the images that changed</a>
     </td>
     <td width="50%" valign="top">
@@ -117,7 +117,7 @@ On your first review, a short guide points out the list, code selection, and whe
       <a href="docs/features/conversation.md">Read a thread in full</a>
     </td>
     <td width="50%" valign="top">
-      <a href="docs/features/submit-review.md"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.18.1/unsent-comments.gif" alt="Submit review says one unsent comment is not part of the review, and View comment goes back to its draft." width="100%"></a><br>
+      <a href="docs/features/submit-review.md"><img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.22.0/unsent-comments.gif" alt="Submit review says one unsent comment is left out. View comment returns to the unsent draft." width="100%"></a><br>
       <a href="docs/features/submit-review.md">Submit a review</a>
     </td>
   </tr>
@@ -152,4 +152,4 @@ A finding card still marks a partial answer when you reopen the review.
 - The shared type server beta appears in the review’s cursor settings on supported Macs and Linux computers. Turn it on to share one server across reviews. Verdict can download the exact version it names for you, without automatic updates, or you can install it yourself with `npm install -g shared-tsserver`.
 - Optional [agent CLIs](docs/reference.md#agent-clis) for live explanations and checks, and to change the sidebar's filters and orders in words.
 
-[Settings](docs/features/settings.md) · [Commands](docs/features/commands.md) · [MCP tools](docs/features/mcp-tools.md) · [Judge an agent’s review](docs/features/judge-agent-review.md) · [Run review skills](docs/features/judge-agent-review.md#run-review-skills) · [Draft a REVIEW.md](docs/features/review-md.md) · [Help](docs/features/help.md) · [Development](docs/reference.md#develop) · [License](docs/features/license.md)
+[Settings](docs/features/settings.md) · [Commands](docs/features/commands.md) · [MCP tools](docs/features/mcp-tools.md) · [Judge an agent’s review](docs/features/judge-agent-review.md) · [Run review skills](docs/features/judge-agent-review.md#run-review-skills) · [Propose a REVIEW.md](docs/features/review-md.md) · [Help](docs/features/help.md) · [Development](docs/reference.md#develop) · [License](docs/features/license.md)

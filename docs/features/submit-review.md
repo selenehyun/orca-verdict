@@ -1,6 +1,6 @@
 # Comment and submit
 
-<img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.18.1/unsent-comments.gif" alt="Submit review says one unsent comment is not part of the review, and View comment goes back to its draft." width="720">
+<img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.22.0/unsent-comments.gif" alt="Submit review says one unsent comment is left out. View comment returns to the unsent draft." width="720">
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="../../assets/readme/pr-light.png">
