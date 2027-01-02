@@ -24,6 +24,8 @@ export function mountReviewOrder(slot: HTMLElement, host: {
   show(path: string, header?: boolean): void
   showFiles(): void
   draw(): void
+  /** Whether `draw` waits for a pointer press in the map to end: it would replace the button, and the browser would send no click. */
+  waits(draw: () => void): boolean
   seen(): readonly string[]
   historicallySeen(): readonly string[]
   restored(key: string): unknown
@@ -485,7 +487,7 @@ export function mountReviewOrder(slot: HTMLElement, host: {
       const path = file?.getAttribute('aria-label') ?? undefined
       if (path === visibleFile || !path) return
       visibleFile = path
-      draw()
+      if (!host.waits(draw)) draw()
     },
     guideTarget: (includeOpen = false) => order.steps.length > 1 && (includeOpen || !open) ? toggle.current : null,
     first: () => readFirst(order),

@@ -924,6 +924,7 @@ if (process.argv[5] === 'guide-menu') {
   }
 }
 if (process.argv[5] === 'file-tree') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: (await import('./file-tree-scene.mjs')).seed })
+if (process.argv[5] === 'map-press') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: (await import('./map-press-scene.mjs')).seed })
 if (process.argv[5] === 'many-files') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: (await import('./many-files-scene.mjs')).seed })
 if (process.argv[5] === 'closed-list') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `sessionStorage.setItem('review-document', ${JSON.stringify((await import('./closed-list-scene.mjs')).seed())})` })
 if (process.argv[5] === 'gaps') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: (await import('./gaps-scene.mjs')).seed(!!process.env.GH, process.argv[6] === 'late') })
@@ -11917,6 +11918,10 @@ if (process.argv[5] === 'piling-listeners') {
 }
 if (process.argv[5] === 'file-tree') {
   await (await import('./file-tree-scene.mjs')).scene({ ev, cdp, key, click, sleep, logs })
+  process.exit(0)
+}
+if (process.argv[5] === 'map-press') {
+  await (await import('./map-press-scene.mjs')).scene({ ev, cdp, mouse, sleep, logs })
   process.exit(0)
 }
 if (process.argv[5] === 'many-files') {

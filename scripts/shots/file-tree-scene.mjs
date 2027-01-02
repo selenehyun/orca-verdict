@@ -89,14 +89,7 @@ export async function scene({ ev, cdp, key, click, sleep, logs }) {
       const x = r.left + r.width / 2, y = r.top + r.height / 2
       return el.contains(document.elementFromPoint(x, y)) ? [x, y] : null
     })()`
-    // While the diff still scrolls, the map is drawn anew for the file in view: a press that is under way then makes no click.
-    for (let last, same = 0; same < 4;) {
-      await until(center)
-      const now = JSON.stringify([await ev(center), await ev(diffScroll)])
-      same = now === last ? same + 1 : 0
-      last = now
-      await sleep(50)
-    }
+    await until(center)
     const [x, y] = await ev(center)
     await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y })
     await click(x, y)

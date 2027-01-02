@@ -206,7 +206,7 @@ addEventListener('pagehide', saveOnHide)
 export let visibilityChanged = 0
 document.addEventListener('visibilitychange', () => {
   visibilityChanged = performance.now()
-  if (document.hidden) saveOnHide()
+  if (document.hidden) saveOnHide(), released() // the release may go to another tab
   else sayUnread()
 })
 let viewUnread = false
@@ -1800,6 +1800,7 @@ export const readingOrder = mountReviewOrder(orderSlot, {
     savePrefs()
   },
   draw: render,
+  waits: (draw) => orderSlot.matches(':active') && waitsForText(draw),
   seen: () => hub.active() ? hub.viewedPaths() : prefs.opened,
   historicallySeen: () => prefs.orderSeen ?? [],
   restored: (head) => prefs.readingOrder?.head === head ? prefs.readingOrder.order : undefined,
