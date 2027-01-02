@@ -56,7 +56,8 @@ async function sizes(tools, width) {
   const { ev, sleep } = tools
   const same = ['# 포장 안내', '',
     '<img src="./label.png" width="400" height="200" alt="라벨">', '',
-    '상자 윗면에 ![로고](./logo.png) 로고가 보이게 놓으세요.', '']
+    '상자 윗면에 ![로고](./logo.png) 로고가 보이게 놓으세요.', '',
+    '옆면에 <img src="./mark.png" width="83" height="83" alt="표시"> 스티커를 붙이세요.', '']
   const before = [...same, '<img src="./box.png" width="320" alt="상자">', ''].join('\n')
   const after = [...same, '<img src="./box.png" width="160" alt="상자">', '', '## 나머지', '',
     '<img src="./tall.png" height="100" alt="높이만">', '',
@@ -64,7 +65,7 @@ async function sizes(tools, width) {
     '<img src="./wide.png" width="9000" height="1500" alt="넓음">', '',
     '| 이전 | 이후 |', '| --- | --- |', '| ![왼쪽](./left.png) | <img src="./right.png" width="700" height="350" alt="오른쪽"> |', '',
     '<img src="./drawing.svg" width="300" height="150" alt="도면">', ''].join('\n')
-  const { wait, size, shot } = await open(tools, { before, after, width, pictures: { 'label.png': [800, 400], 'logo.png': [60, 16], 'box.png': [800, 400], 'tall.png': [800, 400], 'share.png': [300, 150], 'wide.png': [900, 150], 'left.png': [800, 400], 'right.png': [800, 400], 'drawing.svg': 'never' } })
+  const { wait, size, shot } = await open(tools, { before, after, width, pictures: { 'label.png': [800, 400], 'logo.png': [60, 16], 'mark.png': [83, 83], 'box.png': [800, 400], 'tall.png': [800, 400], 'share.png': [300, 150], 'wide.png': [900, 150], 'left.png': [800, 400], 'right.png': [800, 400], 'drawing.svg': 'never' } })
   const img = (alt) => `img[alt="${alt}"]`
   const top = () => ev(`document.querySelector('${box} p:nth-of-type(2)').getBoundingClientRect().top`)
   await wait('window.__asked.length')
@@ -91,6 +92,8 @@ async function sizes(tools, width) {
   assert.deepEqual(await ev(`(() => { const a = document.querySelector('${box} a[href$="/drawing.svg"]'); return [a.textContent, a.className, a.getAttribute('style') ?? ''] })()`), ['도면', '', ''], 'one that can never show is a link, without the room')
   const line = await ev(`(() => { const p = document.querySelector('${box} ${img('로고')}').closest('p'); return [p.getBoundingClientRect().height, parseFloat(getComputedStyle(p).lineHeight)] })()`)
   assert.ok(line[0] <= line[1] * (width < 500 ? 2 : 1) + 2, `a small picture stays in its sentence: ${line}`)
+  const beside = await ev(`(() => { const img = document.querySelector('${box} ${img('표시')}'), range = document.createRange(); range.selectNode(img.closest('p').lastChild); return [img, range].map((x) => x.getBoundingClientRect()).map((r) => r.top + r.height / 2) })()`)
+  assert.ok(Math.abs(beside[0] - beside[1]) <= 8, `the words stand beside the middle of a tall picture: ${beside}`)
   const table = await ev(`(() => { const t = document.querySelector('${box} .md-table'); return [t.scrollWidth, t.clientWidth, ...['왼쪽', '오른쪽'].map((alt) => t.querySelector('img[alt="' + alt + '"]').getBoundingClientRect()).flatMap((r) => [Math.round(r.width), Math.round(r.height)])] })()`)
   assert.ok(table[0] <= table[1] && table[2] > 60 && table[4] > 60 && Math.abs(table[2] - 2 * table[3]) <= 2 && Math.abs(table[4] - 2 * table[5]) <= 2, `pictures in a table shrink with their cells: ${table}`)
   assert.ok(await ev(`document.querySelector('${box}').scrollWidth <= document.querySelector('${box}').clientWidth`), 'nothing runs out sideways')

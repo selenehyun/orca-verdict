@@ -559,7 +559,7 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 .md-preview h2 { font-size: 20px; } /* style-ok: section titles in a rendered document sit between its title and a UI title. */
 .md-preview h3 { font-size: 15px; }
 .md-preview :is(h1, h2) { padding-bottom: 6px; border-bottom: 1px solid var(--line); }
-.md-preview .pic { vertical-align: middle; } /* in a sentence it stays in the line, as on GitHub */
+.md.md-preview .pic { vertical-align: middle; } /* in a sentence it stays in the line, as on GitHub */
 .md-preview [data-md-word] > .picture-at > .pic { max-width: calc(100% - 4px); margin: 2px; box-shadow: 0 0 0 2px var(--md-change); } /* it covers the mark behind it */
 .md-preview [data-md-change] { --md-edge: linear-gradient(var(--del) 50%, var(--add) 50%); }
 .md-preview :is([data-md-change="added"], [data-md-word="added"]) { --md-change: var(--add); --md-edge: linear-gradient(var(--add), var(--add)); }
