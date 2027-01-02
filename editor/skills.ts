@@ -307,11 +307,14 @@ export function draft(id: RowId) {
   const adds = host.draftable() === 'add'
   void presses.run(key, async () => {
     const { workspace, ready, none } = await tab('skills.draftReviewMd', { ...draftRepo(), ...(adds ? { adds: true } : {}) }, { timeoutMs: 120_000 })
+    // Before the look, which takes it away again when the work has ended by then.
+    if (!ready && !none && !(adds && open && still(at))) {
+      const clear = host.flash(t('skills.draftStarted', { workspace: workspace! }))
+      if (still(at)) draftMessage = { of: at.cost, clear }
+    }
     await lookDraft()
     if (ready || none) return none && !open ? host.flash(t('skills.lookResult.none')) : undefined // the row says so, and for one that is ready the notice
-    if (!still(at) || (adds && open)) return
-    if (workspace && draftWorking(draftKnown())) draftMessage = { of: at.cost, clear: host.flash(t('skills.draftStarted', { workspace })) }
-    if (adds || !open) return
+    if (adds || !open || !still(at)) return
     open = false
     focusSoon(() => document.querySelector<HTMLElement>('.skills-btn')?.focus())
   }).then((ok) => {
