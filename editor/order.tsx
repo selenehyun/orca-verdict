@@ -24,7 +24,7 @@ export function mountReviewOrder(slot: HTMLElement, host: {
   show(path: string, header?: boolean): void
   showFiles(): void
   draw(): void
-  /** Whether `draw` waits for a press in the map to end: it would replace the button, and the browser would send no click. */
+  /** Whether `draw` waits for a pointer press in the map to end: it would replace the button, and the browser would send no click. */
   waits(draw: () => void): boolean
   seen(): readonly string[]
   historicallySeen(): readonly string[]

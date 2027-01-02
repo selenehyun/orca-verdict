@@ -112,20 +112,12 @@ export async function scene({ ev, cdp, mouse, sleep, logs }) {
     same('the map during a press elsewhere', await ev(inView), `file:${third}`)
   })
 
-  const keyOf = { Enter: 13, Space: 32 }
-  const send = (type, code) => cdp('Input.dispatchKeyEvent', { type, key: code === 'Space' ? ' ' : code, code, windowsVirtualKeyCode: keyOf[code], ...(type === 'keyDown' ? { text: code === 'Space' ? ' ' : '\r' } : {}) })
   await start()
   await ev(`${box(last)}.focus()`)
   await scroll(third)
   same('the focus while the map follows', await ev(`document.activeElement.dataset.orderFocus`), `file:${last}`)
-  await send('keyDown', 'Enter'); await send('keyUp', 'Enter')
+  for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 })
   await opens('Enter', last)
-  await start()
-  await ev(`${box(last)}.focus()`)
-  await send('keyDown', 'Space')
-  await scroll(third)
-  await send('keyUp', 'Space')
-  await opens('Space', last)
 
   // The model's order comes during the press, with another file first. Before any file is viewed: those keep their place.
   await start()
@@ -141,10 +133,16 @@ export async function scene({ ev, cdp, mouse, sleep, logs }) {
 
   // GitHub says during the press that the first file of the bundle is viewed.
   await start()
-  await ev(`window.__reloadHeld = new Promise((done) => { window.__reload = done }); document.querySelector('.gh-pr .icon-btn:last-child').click()`)
+  await ev(`(() => {
+    const load = __handlers['gh.load'], stack = __handlers['gh.stack']
+    const held = new Promise((done) => { window.__answer = done })
+    __handlers['gh.load'] = async (input) => (await held, load(input))
+    __handlers['gh.stack'] = (input) => (window.__applied = true, stack(input)) // asked for right after the answer is taken in
+    document.querySelector('.gh-pr .icon-btn:last-child').click()
+  })()`)
   await press(boxOf('step:1:src/order/application/'), async () => {
-    await ev(`__gh.viewed['${core[2]}'] = 'VIEWED'; __reload(); delete window.__reloadHeld`)
-    await sleep(500)
+    await ev(`__gh.viewed['${core[2]}'] = 'VIEWED'; __answer()`)
+    await until('the viewed state is taken in', 'window.__applied')
     await scroll(third)
   })
   await opens('a bundle', core[2])

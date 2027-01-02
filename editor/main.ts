@@ -1800,7 +1800,7 @@ export const readingOrder = mountReviewOrder(orderSlot, {
     savePrefs()
   },
   draw: render,
-  waits: (draw) => (orderSlot.matches(':active') || spaceDown) && waitsForText(draw),
+  waits: (draw) => orderSlot.matches(':active') && waitsForText(draw),
   seen: () => hub.active() ? hub.viewedPaths() : prefs.opened,
   historicallySeen: () => prefs.orderSeen ?? [],
   restored: (head) => prefs.readingOrder?.head === head ? prefs.readingOrder.order : undefined,
