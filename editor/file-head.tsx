@@ -44,6 +44,8 @@ export function drawHead(head: HTMLElement, ...[r, file, reason, away, marks, be
  *  `away`: outside the change, with no line counts and nothing on GitHub to mark viewed. `marks`: the explanations that have no line on screen. */
 function fileHead(r: Review, file: ReviewFile, reason: false | 'automatic' | 'viewed' | 'manual', away: boolean, marks: SelectionExplanation[], behaviorCount: number, preview?: FileViewChoice, diffNote?: HTMLElement) {
   const collapsed = !!reason
+  const prReady = hub.active()
+  const prControls = !away && (prReady || !!r.github)
   const { path, previousPath, note } = file
   const status = fileStatus(file)
   // A preview shows no lines, so none are hidden there, nor left out of the counts.
@@ -71,15 +73,15 @@ function fileHead(r: Review, file: ReviewFile, reason: false | 'automatic' | 'vi
     {!!moves?.all && <button type="button" className="btn forms-turn" data-anchor={`moved.turn.${path}`} title={t(moves.hides ? 'forms.show' : 'forms.hide')} onClick={() => turnMoves(fileAt(path)!)}>{t(!moves.hides ? 'moved.shown' : counts === 'moved' ? 'moved.fileHidden' : 'moved.hidden', { n: moves.all })}</button>}
     {!away && <span className={`counts${picture ? ' picture' : ''}${size || picture === 'reading' ? ` sized${status === 'modified' ? ' both' : ''}` : ''}`}><Counts of={counts === 'form' || counts === 'moved' ? { plus: 0, minus: 0 } : counts} />{size && <span className={`size ${size[0] === '+' ? 'plus' : 'minus'}`}>{size}</span>}</span>}
     <span className="file-head-meta">
-      {!away && <><ScreensButton r={r} path={path} collapsed={collapsed} />{hub.active() && <Viewed path={path} />}</>}
+      {!away && <><ScreensButton r={r} path={path} collapsed={collapsed} />{prControls && <Viewed path={path} ready={prReady} />}</>}
       {preview && <FileViewSwitch path={path} {...preview} />}
     </span>
     <span className={away ? 'file-head-actions away' : 'file-head-actions'}>
       {!away && (behaviorCount > 0 || (r.github?.headSha && reserveBehaviorCount(path))) && <span className="file-head-count" data-label={t('behavior.count', { n: 1 })}><FileBehaviorCount count={behaviorCount} anchor={`behavior-count:${path}`} open={!collapsed && pickedBehavior?.path === path} activate={() => focusFileBehavior(path)} fileHead /></span>}
       <span className="gh-pair btn-group">
-        {(hub.active() && !away ? ['comment', 'ask'] as const : ['ask'] as const).map((x) => {
+        {(prControls ? ['comment', 'ask'] as const : ['ask'] as const).map((x) => {
           const name = t(x === 'ask' ? 'gh.askFile' : 'gh.commentFile')
-          return <button key={x} type="button" className="btn icon" aria-label={name} title={name} data-anchor={`${x}-file:${path}`} onClick={() => hub.compose(path, undefined, undefined, undefined, x === 'ask' ? x : undefined)} dangerouslySetInnerHTML={{ __html: selIcon(x) }} />
+          return <button key={x} type="button" className="btn icon" inert={x === 'comment' && !prReady} aria-label={name} title={name} data-anchor={`${x}-file:${path}`} onClick={() => hub.compose(path, undefined, undefined, undefined, x === 'ask' ? x : undefined)} dangerouslySetInnerHTML={{ __html: selIcon(x) }} />
         })}
       </span>
       <button type="button" className="btn" aria-label={t('file.openAria', { path })} aria-keyshortcuts={ariaKey('openFile')} onClick={() => openInOrca(path)}>{t('file.open')}{keyOf('openFile') && <kbd>{keyOf('openFile')}</kbd>}</button>
@@ -96,16 +98,16 @@ function fileHead(r: Review, file: ReviewFile, reason: false | 'automatic' | 'vi
 }
 
 /** The Viewed checkbox (set only by this explicit check). */
-function Viewed({ path }: { path: string }) {
+function Viewed({ path, ready }: { path: string; ready: boolean }) {
   const state = viewed[path]
   const stuck = state !== 'VIEWED' && !headMatches()
   const held = waitsFor('pr') ? startReason('pr') : undefined
   const toggle = viewedToggle(path)
   return <>
-    {state === 'DISMISSED' && <span className="gh-badge warn" title={t('gh.dismissedTitle')}>{t('gh.dismissed')}</span>}
-    <label className="gh-viewed" title={stuck ? canComment() : t('gh.viewedTitle')}>
+    {ready && state === 'DISMISSED' && <span className="gh-badge warn" title={t('gh.dismissedTitle')}>{t('gh.dismissed')}</span>}
+    <label className="gh-viewed" inert={!ready} title={stuck ? canComment() : t('gh.viewedTitle')}>
       {/* On the click: React's onChange comes with it too, also when the click is refused, and then misses the next one. */}
-      <input type="checkbox" data-anchor={`header.viewed.${path}`} disabled={!state || stuck} defaultChecked={state === 'VIEWED'} {...held} onClick={(e) => {
+      <input type="checkbox" data-anchor={`header.viewed.${path}`} disabled={!ready || !state || stuck} defaultChecked={state === 'VIEWED'} {...held} onClick={(e) => {
         e.stopPropagation()
         if (refused('pr')) return e.preventDefault()
         const box = e.currentTarget

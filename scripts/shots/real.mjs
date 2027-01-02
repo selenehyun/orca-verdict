@@ -1610,6 +1610,40 @@ if (process.argv[5] === 'partial-answer') {
   await (await import('./partial-answer-scene.mjs')).scene({ ev, cdp, key, MOD, sleep, OUT, kind: process.argv[6] })
   process.exit(0)
 }
+if (process.argv[5] === 'file-header-early-preview') {
+  const assert = (await import('node:assert/strict')).default
+  const preview = "document.querySelector('[data-anchor=\"file-view:preview:design/checkout.html\"]')"
+  const viewed = "document.querySelector('[data-anchor=\"header.viewed.design/checkout.html\"]')"
+  const wait = async (expr) => {
+    for (let i = 0; i < 120; i++) {
+      const ready = await ev(expr)
+      if (ready) return ready
+      await sleep(50)
+    }
+    assert.fail(expr)
+  }
+
+  await wait(`!!${preview} && !!window.__loadPr`)
+  const point = (button = preview) => ev(`(() => {
+    const r = ${button}.getBoundingClientRect()
+    return [r.x + r.width / 2, r.y + r.height / 2]
+  })()`)
+  const [x, y] = await point()
+  const opened = () => ev(`${preview}.getAttribute('aria-checked')`)
+  await click(x, y)
+  assert.equal(await opened(), 'true', 'Preview opens before GitHub answers')
+  await click(...await point(preview.replace('file-view:preview', 'file-view:code')))
+  await wait(`${preview}.getAttribute('aria-checked') === 'false'`)
+  await mouse('mouseMoved', x, y, 0, 0)
+  await ev('window.__loadPr()')
+  await wait(`!!${viewed} && !${viewed}.disabled`)
+  await click(x, y)
+
+  assert.equal(await opened(), 'true',
+    `Preview must open from the first position (${[x, y]}); after GitHub loads it is at ${await point()}`)
+  console.log('PASS file-header-early-preview')
+  process.exit(0)
+}
 if (process.argv[5] === 'markdown-preview') {
   await (await import('./markdown-preview-scene.mjs')).scene({ ev, cdp, click, key, sleep, OUT, logs, name: [process.env.THEME ?? 'dark', process.env.W ?? 1400].join('-') })
   process.exit(0)
