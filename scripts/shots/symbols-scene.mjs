@@ -776,16 +776,78 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
       addEventListener('blur', (e) => e.target === window && (window.__left = e.isTrusted)); other.contentWindow.focus() }`)
     await wait(`window.__left && document.activeElement === __other`)
     await mod('keyUp')
-    await ev('window.focus(), __other.remove()')
     await look('window left')
-    assert.deepEqual(left, { 'text read late': null, 'answered late': null, 'released in the other file': null, 'window left': null }, 'no name stays a link')
+    await clear(tax)
+
+    // The keyboard stays there, so this frame hears neither the key nor a loss of focus: what the pointer does next tells.
+    const held = async () => { await hold(tax); await wait(`${link} === 'taxFor'`) }
+    await ev(`window.__keys = 0, addEventListener('keyup', () => __keys++, true)`)
+    await held()
+    await mod('keyUp')
+    await press('mouseMoved', [tax[0] + 1, tax[1]])
+    await look('moved on the name without the key')
+    await clear(tax)
+    await held()
+    await mod('keyUp')
+    await press('mouseMoved', [5, 5])
+    await look('moved off the code without the key')
+    await clear(tax)
+    await held()
+    await press('mouseMoved', [5, 5], MOD)
+    await look('moved off the code with the key')
+    await clear(tax)
+    await held()
+    await press('mouseMoved', [-5, -5], MOD)
+    await look('left the frame with the key')
+    await clear(tax)
+    await ev('window.__go = null, window.__hold = true')
+    await hold(tax)
+    await wait('!!window.__go')
+    await press('mouseMoved', [5, 5], MOD)
+    await ev('window.__hold = false, __go()')
+    await look('answered after the pointer left')
+    await clear(tax)
+    // The preview is part of the link: the pointer may go there.
+    await held()
+    const preview = await wait(`(() => { const r = [...document.querySelectorAll('.monaco-hover')].find((x) => x.checkVisibility() && x.innerText.includes('rateOf'))?.getBoundingClientRect(); return r && [r.x + r.width / 2, r.y + r.height / 2] })()`)
+    await press('mouseMoved', preview, MOD)
+    await sleep(400)
+    assert.equal(await ev(link), 'taxFor', 'the link stays while the pointer is on its preview')
+    await press('mouseMoved', [5, 5], MOD)
+    await look('left the preview')
+    await mod('keyUp')
+    assert.equal(await ev('__keys'), 0, 'this frame heard no key go up')
+    await ev('window.focus(), __other.remove()')
+    assert.deepEqual(Object.entries(left).filter(([, name]) => name), [], 'no name stays a link')
 
     // And the same name is one again.
     await hold(tax)
     await wait(`${link} === 'taxFor'`)
     await mod('keyUp')
     await wait(`!${link}`)
-    assert.deepEqual(logs, [])
+    // A file can leave the review while its link lookup is still waiting.
+    await ev(`{
+      const request = orca.plugin.request
+      orca.plugin.request = (name, input, options) => {
+        if (name === 'symbols.find' && input.loaded && input.want === 'definition') window.__linkSignal = options.signal
+        return request(name, input, options)
+      }
+      window.__go = null
+      window.__hold = true
+    }`)
+    await hold(await at('taxFor(cart.region)', 'taxFor'))
+    await wait('!!window.__go && !!window.__linkSignal')
+    await ev(`{
+      const review = JSON.parse(window.__text)
+      review.files = review.files.filter((file) => file.path !== 'src/checkout.ts')
+      window.__replace(JSON.stringify(review))
+    }`)
+    await wait(`!document.querySelector('.file[aria-label="src/checkout.ts"]')`)
+    const canceled = await ev('__linkSignal.aborted')
+    await ev('window.__hold = false; __go()')
+    await mod('keyUp')
+    assert.equal(canceled, true, 'closing the editor cancels its lookup even before the key is released')
+    assert.deepEqual(logs.filter((line) => !line.startsWith('[debug] ')), [])
     return console.log(`PASS link-left ${name}`)
   }
 

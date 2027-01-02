@@ -248,11 +248,12 @@ function hover(e: Keys) {
 /** Monaco's own link, which each editor keeps for itself. */
 type Link = { textModelResolverService: Models; currentWordAtPosition: unknown; previousPromise: { cancel(): void } | null; removeLinkDecorations(): void }
 const linkOf = (editor: monaco.editor.ICodeEditor) => editor.getContribution<Link>('editor.contrib.gotodefinitionatposition')
-const links = new Set<Link>()
-/** The key is up, or the window left: no editor keeps its link, and none still being looked up comes later. Monaco hears the key only in the editor with the focus. */
+const links = new Map<Link, monaco.IDisposable>()
+/** The key is up, or the window or the code left: no editor keeps its link, and none still being looked up comes later. Monaco hears the key only in the editor with the focus. */
 function unlink() {
   link()
-  for (const own of links) {
+  for (const [own, disposal] of links) {
+    disposal.dispose()
     own.currentWordAtPosition = null
     own.previousPromise?.cancel()
     own.removeLinkDecorations()
@@ -270,7 +271,13 @@ async function definitionFor(model: monaco.editor.ITextModel, at: { lineNumber: 
   if (!spot || !source || isKeyword(model.getLineContent(at.lineNumber), spot.col - 1, spot.word, () => model.getValue()) || !LANGUAGE.test(spot.path)) return
   const where = whereFor(source, spot)
   if (!where) return
-  for (const view of views) links.add(linkOf(view.editor))
+  for (const { editor } of views) {
+    const own = linkOf(editor)
+    if (!links.has(own)) links.set(own, (editor as typeof editor & { onDidDispose(listener: () => void): monaco.IDisposable }).onDidDispose(() => {
+      links.delete(own)
+      own.previousPromise?.cancel()
+    }))
+  }
   const service = serveModels(views[0].editor)
   const stop = new AbortController()
   token.onCancellationRequested(() => stop.abort())
@@ -1397,7 +1404,8 @@ export function wireSymbols() {
   onFrame('symbols.live', receive)
   addEventListener('pointermove', (e) => {
     pointer = { x: e.clientX, y: e.clientY, down: e.buttons > 0 }
-    if (modKey(e) || highlight.size) hover(e)
+    if (modKey(e)) hover(e)
+    else unlink()
     overRemoved(e.target as Element)
   }, { passive: true })
   addEventListener('scroll', (e) => {
@@ -1405,7 +1413,11 @@ export function wireSymbols() {
     forgetDefinitionGuide()
     hideTypeHover()
   }, true)
-  addEventListener('pointerout', (e) => { if (!e.relatedTarget) hideTypeHover() })
+  addEventListener('pointerout', (e) => {
+    if (!e.relatedTarget) hideTypeHover()
+    // Another frame may have the keyboard, and then the key goes up unheard. The link's preview is in an editor's element too.
+    if (!(e.relatedTarget as Element | null)?.closest('.monaco-editor')) unlink()
+  })
   addEventListener('pagehide', () => {
     forgetDefinitionGuide()
     hideTypeHover()
