@@ -372,6 +372,7 @@ export async function branchPrOf(cwd: string): Promise<PrRef | undefined> {
 }
 
 // One answer with the PR (its body up to ~200 kB of UTF-8) under Orca's 1 MiB and 10,000 values: an item too big for its share waits for gh.page.
+const PAGES_MS = 5 * 60_000
 const firstPages = (e: Lists) => ({ threads: pageOf(e.threads, 0, 450_000, false, 6_000), viewed: pageOf(e.viewed, 0, 150_000, false, 2_500), posts: pageOf(e.posts, 0, 150_000, false, 1_000) })
 const listsOf = ({ threads, viewed, said }: Pick<Awaited<ReturnType<typeof readPr>>, 'threads' | 'viewed' | 'said'>): Lists => ({ threads: splitThreads(threads), viewed: Object.entries(viewed), posts: said.posts, ...(said.failed ? { postsFailed: said.failed } : {}) })
 /** The PR, then its threads and Viewed states: what a draft's `mark` says is never newer than the comments shown with it
@@ -400,18 +401,21 @@ const movedBase = async (gh: GitHub, ref: PrRef, pr: PrMeta, since?: { baseSha: 
 export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref: PrRef, viewer: string, merged: boolean) => void) {
   // Every PR loaded, for the worker's life: a name and a folder each. A tab still in view may write to any of them.
   const cache = new Map<string, Entry>()
-  // Each load's lists, for its own pages; a tab pages right after its load, so the 20 newest are plenty.
-  const snaps = new Map<string, Lists>()
+  // The lists of each read whose first answer could not hold them all, for its next pages, until the last of them is read.
+  // One left alone for PAGES_MS (its tab is gone) goes at the next read; the one asked for last is at the end.
+  const snaps = new Map<string, { lists: Lists; /** The lists with pages to come. */ left: Set<keyof ReturnType<typeof firstPages>>; at: number }>()
   let snapNo = 0
   // Per worker: a token an earlier worker gave out (the editor pages on after a restart) is never another load's.
   const life = crypto.randomUUID().slice(0, 8)
-  const snapOf = (lists: Lists) => {
+  const pagesOf = (lists: Lists) => {
     const snap = `s${life}-${++snapNo}`
-    snaps.set(snap, lists)
-    if (snaps.size > 20) snaps.delete(snaps.keys().next().value!)
-    return snap
+    const first = firstPages(lists)
+    const now = Date.now()
+    for (const [old, { at }] of snaps) if (now - at > PAGES_MS) snaps.delete(old)
+    const left = new Set((['threads', 'viewed', 'posts'] as const).filter((kind) => first[kind].next !== undefined))
+    if (left.size) snaps.set(snap, { lists, left, at: now })
+    return { snap, first, ...(lists.postsFailed ? { postsFailed: lists.postsFailed } : {}) }
   }
-  const pagesOf = (lists: Lists) => ({ snap: snapOf(lists), first: firstPages(lists), ...(lists.postsFailed ? { postsFailed: lists.postsFailed } : {}) })
   const writing = new Map<string, Promise<void>>()
   const entry = (key: string) => {
     const e = cache.get(key)
@@ -814,7 +818,11 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
   orca.panels.handle('gh.page', ({ snap, kind, offset }) => {
     const e = snaps.get(snap)
     if (!e) throw new Error(coded('gh.err.notFound', { detail: 'refresh the PR first' }))
-    return pageOf<unknown>(e[kind], offset)
+    const page = pageOf<unknown>(e.lists[kind], offset)
+    if (page.next === undefined) e.left.delete(kind)
+    snaps.delete(snap)
+    if (e.left.size) snaps.set(snap, { ...e, at: Date.now() })
+    return page
   })
 
   /** Each merge whose outcome nobody knows, by PR: no other one of that head is sent until GitHub shows it merged, or still open

@@ -1412,6 +1412,32 @@ return pr({ id: 'P', number: 3, url: '', title: 'T', state: 'OPEN', isDraft: fal
   })
 })
 
+test("a big PR's next page is there after 30 other PRs were read, until its tab has left it alone for 5 minutes", async () => {
+  const handlers: Record<string, (input: object, ctx: object) => Promise<any>> = {}
+  githubRequests({ storage: { get: async () => null }, log: () => {}, panels: { handle: (n: string, f: never) => void (handlers[n] = f) } } as unknown as OrcaWorkerApi, { tabWs: async () => { throw new Error('no file') } } as never)
+  const load = (number: number) => handlers['gh.load']!({ github: { owner: 'o', repo: 'app', number, url: `https://github.com/o/app/pull/${number}`, headSha: 'a', baseSha: 'b' } }, { panel: { id: `tab-${number}` } })
+  // Every PR has 300 files: with paths this long the first answer cannot hold them.
+  await withGh(`if (args[0] === 'config') return [0, 'me']
+const { variables } = JSON.parse(fs.readFileSync(0, 'utf8')), none = { nodes: [], pageInfo: { hasNextPage: false } }, from = Number(variables?.after ?? 0)
+const files = { nodes: Array.from({ length: 100 }, (_, i) => ({ path: 'folder/'.repeat(100) + (from + i), viewerViewedState: 'UNVIEWED' })), pageInfo: { hasNextPage: from < 200, endCursor: String(from + 100) } }
+return api({ data: { viewer: { login: 'me' }, repository: { pullRequest: { id: 'P', number: variables?.number, state: 'OPEN', headRefOid: 'a', baseRefOid: 'b', reviews: none, reviewThreads: none, files, comments: none } } } })`, async () => {
+    const [big, left] = [await load(1), await load(2)]
+    const offset = big.first.viewed.next
+    assert.ok(offset > 0 && offset < 300)
+    for (let n = 100; n < 130; n += 6) await Promise.all([0, 1, 2, 3, 4, 5].map((i) => load(n + i)))
+    const rest = await handlers['gh.page']!({ snap: big.snap, kind: 'viewed', offset }, {})
+    assert.deepEqual([rest.items.length, rest.items.at(-1)[0].endsWith('/299'), rest.next], [300 - offset, true, undefined])
+    const now = Date.now
+    Date.now = () => now() + 5 * 60_000 + 1
+    try {
+      await load(3)
+    } finally {
+      Date.now = now
+    }
+    await assert.rejects(async () => handlers['gh.page']!({ snap: left.snap, kind: 'viewed', offset }, {}), /gh.err.notFound/)
+  })
+})
+
 test('a remounted PR reads the worker snapshot, scoped to its head, review and active account', async () => {
   const handlers: Record<string, (input: object, ctx: object) => Promise<{ key: string; pr: { title: string }; view?: unknown } | null>> = {}
   const reads: string[] = []
