@@ -11892,6 +11892,10 @@ if (process.argv[5] === 'pr-browser-refused') {
   await (await import('./pr-browser-refused-scene.mjs')).scene({ ev, cdp, sleep, OUT })
   process.exit(0)
 }
+if (process.argv[5] === 'needs-you') {
+  await (await import('./needs-you-scene.mjs')).scene({ ev, cdp, sleep, OUT, logs })
+  process.exit(0)
+}
 if (process.argv[5] === 'merge-escape') {
   await (await import('./merge-escape-scene.mjs')).scene({ ev, cdp, key, sleep, click })
   process.exit(0)

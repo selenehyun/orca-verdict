@@ -117,6 +117,8 @@ Severity names are not here: each review declares its own scale (`scale[].label`
 | why a file section is folded | Automatically folded / Viewed on GitHub / Folded by you | 자동으로 접힘 / GitHub에서 확인함 / 직접 접음 | 自動で折りたたみ / GitHub で表示済み / 手動で折りたたみ | 自动折叠 / 已在 GitHub 查看 / 手动折叠 | Plegado automático / Visto en GitHub / Plegado manual | Replié automatiquement / Vu sur GitHub / Replié manuellement | Recolhido automaticamente / Visto no GitHub / Recolhido manualmente |
 | open the tab listing changed files | Open the Files tab | 파일 탭 열기 | ファイルタブを開く | 打开“文件”选项卡 | Abrir la pestaña Archivos | Ouvrir l’onglet Fichiers | Abrir a aba Arquivos |
 | agent session (the one questions go to) | Open agent | 에이전트 열기 | エージェントを開く | 打开智能体 | Abrir agente | Ouvrir l'agent | Abrir agente |
+| an agent that asks for the person in its terminal | needs you | 확인 필요 | 要対応 | 需要你 | te necesita | a besoin de vous | precisa de você |
+| open the terminal of the agent that has a question | View in session | 세션에서 보기 | セッションで見る | 在会话中查看 | Ver en la sesión | Voir dans la session | Ver na sessão |
 | closed PR group | Closed PRs | 닫힌 PR | 閉じたPR | 已关闭的 PR | PR cerradas | PR fermées | PRs fechadas |
 | merged PR state | Merged | 병합됨 | マージ済み | 已合并 | Fusionada | Fusionnée | Mesclada |
 | closed PR state | Closed | 닫힘 | クローズ済み | 已关闭 | Cerrada | Fermée | Fechada |

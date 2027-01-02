@@ -33,6 +33,7 @@ import { overlay } from './pr-dialogs'
 import { fileCards, threadCard } from './thread'
 import type { LostText } from './hint'
 import { closeWide, CodeRow, conversationEl, drawWide, drawWideScreens, markEntry, measureCut, obsoleteEntries, redrawEntries, shownWhole, wideEl, wideId } from './conversation'
+import { askingIn, setAsking } from './needs-you'
 import { onFrame, frameRequest, answered, ofTab, pendingActions, type Pending, sent, tab, tabIdentity, whole, why, store, stored } from './pending'
 import { promptPath } from '../src/pr-digest'
 import { rangeCode, selectionBase, selectionHead, type Quote } from '../src/cursor/interact'
@@ -3286,6 +3287,7 @@ function reveal(id: string, closingList = false) {
 
 /** The state of the changes proposed in these cards. */
 const proposalsOf = (cards: Asked[]) => cards.flatMap((card) => card.turns.filter((turn) => turn.proposal).map((turn) => changeCards.get(turn)))
+const askingOf = (cards: Asked[]) => cards.flatMap((card) => card.turns.map((turn) => askingIn(turn.id)))
 /** Everything a file's cards depend on, so its editor redraws when they change (never on typing). */
 function sig(path: string): string {
   // Without GitHub the box (질문 about selected lines) is still a card.
@@ -3294,12 +3296,12 @@ function sig(path: string): string {
   const asking = host.behaviors().some((p) => p.open && p.path === path && desk.askOpen.has(behaviorId(p))) && [sessionReady() && session.agent?.agent]
   // A finding's card has only its comment button from GitHub.
   const alone = commentsHere() && r()?.findings.some((f) => f.file === path) ? desk.scope : ''
-  if (!active()) return desk.composer?.path === path || mine.length || asking ? JSON.stringify([desk.scope, desk.composer?.path === path && desk.composer, mine, proposalsOf(mine), cut, asking, [...desk.failed], alone]) : alone
+  if (!active()) return desk.composer?.path === path || mine.length || asking ? JSON.stringify([desk.scope, desk.composer?.path === path && desk.composer, mine, proposalsOf(mine), askingOf(mine), cut, asking, [...desk.failed], alone]) : alone
   const composer = desk.composer?.path === path ? desk.composer : undefined
   const here = threads.filter((x) => x.path === path)
   // Nothing of GitHub's in the file: what follows is only what its cards say of the PR.
   if (!here.length && !mine.length && !composer && !asking && !host.behaviors().some((p) => p.path === path)) return alone
-  return JSON.stringify([desk.scope, mine, proposalsOf(mine), cut, [...desk.failed], here, here.length && load?.pr.author, composer, composer && suggestionOf(composer), desk.editing, !!busy, [...openResolved], [...desk.askOpen], sessionReady() && session.agent?.agent, canComment(), signDue && startWaits().pr, load?.pr.pending?.id, hasCheckout(), checkoutFailure, threads.some((x) => x.path === path && x.id === wideId()) && wideId()])
+  return JSON.stringify([desk.scope, mine, proposalsOf(mine), askingOf(mine), cut, [...desk.failed], here, here.length && load?.pr.author, composer, composer && suggestionOf(composer), desk.editing, !!busy, [...openResolved], [...desk.askOpen], sessionReady() && session.agent?.agent, canComment(), signDue && startWaits().pr, load?.pr.pending?.id, hasCheckout(), checkoutFailure, threads.some((x) => x.path === path && x.id === wideId()) && wideId()])
 }
 
 // ---- questions about selected lines, answered in place ----
@@ -3454,8 +3456,9 @@ function poll() {
       return terminalId && page.includes(id) && !turn.late ? [{ id, terminalId, ...(delivery?.state === 'sent' && { workspaceId: delivery.workspaceId }), since: turn.since }] : []
     }))
     void whole('ask.replies', { ids: page, suggest: open.filter((x) => x.suggest).map(replyKey), sessions })
-      .then(({ replies, ended }) => {
+      .then(({ replies, ended, asking }) => {
         let got = false
+        for (const { id, terminalId } of sessions) if (setAsking(id, asking?.includes(id) ? terminalId : undefined)) got = true
         for (const card of allAsked())
           for (const turn of card.turns) {
             if (!ended?.includes(replyKey(turn)) || turn.late) continue

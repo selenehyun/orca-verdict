@@ -1596,6 +1596,9 @@ html.dark :is(.welcome .gh-url, .gh-open :is(.gh-url, .gh-pick)) { background: c
 .agent-picker-content [role=alert] { color: var(--orca-destructive); }
 .agent-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--orca-muted-foreground); }
 .agent-dot.working { background: var(--focus); } .agent-dot.blocked, .agent-dot.waiting { background: var(--tone-caution); } .agent-dot.done { background: var(--add); }
+/* In a narrow pane the sign takes a line more: a full card grows by it, as scrolling to it would move Cancel. */
+@media (max-width: 700px) { .card:not(.finding-height-set):has(.needs-you) { max-height: calc(60vh + 20px); } }
+.needs-you { color: var(--orca-foreground); white-space: nowrap; } .needs-you > .agent-dot { display: inline-block; margin-inline-end: 4px; }
 /* The menu opens from the header's right edge, not its button's: it fits wherever the button is. 100% in its height is the header's own, which wraps in a narrow pane. */
 .skills-wrap { display: inline-flex; }
 .btn.skills-btn { gap: 4px; }

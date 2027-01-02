@@ -1231,6 +1231,55 @@ for (const [name, seat, restart, error] of [
     else assert.equal(ended, undefined)
   })
 
+/** PR 7 with two agents at work, and its finding's question sent to `t-a`. */
+async function questionToA() {
+  const a: Seat = { ...live('t-a', 's-a'), state: 'working' }, b: Seat = { ...live('t-b', 's-b'), state: 'working' }
+  const { file } = await prReview({ noCheckout: true, live: { main: [b, a] }, review: by('s-a') })
+  await worker!.request('agent.ask', { github: { owner: 'o', repo: 'r', number: 7, headRef: 'fix/cart' }, prompt: 'why?', review: { tags: await tagsOf(file) }, findingId: 'f1', request: { ...why, agent: true }, terminalId: 't-a' })
+  const turns = async (seat: Seat, state: string) => {
+    seat.state = state
+    await worker!.emit('agent.status.changed', { workspaceId: 'main', paneKey: 'p', terminalId: seat.terminalId, state: state as 'working', receivedAt: Date.now() })
+  }
+  const told = () => worker!.posts.filter((p) => p.event === 'ask.asking').map((p) => p.payload)
+  return { a, b, file, turns, told }
+}
+const ASKING = { id: why.id, terminalId: 't-a' }
+test('a finding’s question says that its own agent asks the person, not another one, and when that is over', async () => {
+  const { a, b, turns, told } = await questionToA()
+  await turns(b, 'waiting')
+  await new Promise((ok) => setTimeout(ok, 300))
+  assert.deepEqual(told(), [])
+  for (const state of ['waiting', 'blocked']) {
+    const before = told().length
+    await turns(a, state)
+    await until(() => told().length > before, `told of ${state}`)
+    assert.deepEqual(told().at(-1), ASKING)
+    await turns(a, 'working')
+    await until(() => !('terminalId' in (told().at(-1) as object)), 'told that it is over')
+    assert.deepEqual(told().at(-1), { id: why.id })
+  }
+})
+test('an agent that asks without an event is found at the next look, and the sign goes with the answer', async () => {
+  const { a, file, told } = await questionToA()
+  a.state = 'waiting'
+  await until(() => told().length > 0, 'told without an event', 9000)
+  assert.deepEqual(told()[0], ASKING)
+  const review = JSON.parse(await readFile(file, 'utf8'))
+  review.findings[0].explain.requests[0].answeredAt = new Date().toISOString()
+  await writeFile(file, JSON.stringify(review))
+  await until(() => !('terminalId' in (told().at(-1) as object)), 'told that it is over', 9000)
+})
+test('a question about lines learns at its next look whether its own agent asks the person', async () => {
+  const { a, b, turns } = await questionToA()
+  const look = async () => (await worker!.request('ask.replies', { ids: ['q-a', 'q-b'], sessions: [{ id: 'q-a', terminalId: 't-a', since: Date.now() }, { id: 'q-b', terminalId: 't-b', since: Date.now() }] }) as { asking?: string[] }).asking
+  assert.deepEqual(await look(), [])
+  await turns(a, 'waiting')
+  assert.deepEqual(await look(), ['q-a'])
+  await turns(b, 'blocked')
+  await turns(a, 'working')
+  assert.deepEqual(await look(), ['q-b'])
+})
+
 test('a question about lines ends once nobody works on it, also when its worker is gone or no agent ever reported', async () => {
   const seats: Seat[] = []
   let unavailable = false
