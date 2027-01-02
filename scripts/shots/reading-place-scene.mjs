@@ -163,9 +163,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, what }) {
     `)
     assert.deepEqual(await ev(`[innerWidth, ${diff}.clientWidth]`), [0, 0], 'the retained frame has no layout while away')
     await cdp('Emulation.setDeviceMetricsOverride', { width: 1200, height: 760, deviceScaleFactor: 1, mobile: false })
-    const positions = await ev(`new Promise((done) => {
-      Object.defineProperty(window, 'innerWidth', window.__returnWidth);
-      document.documentElement.style.display = '';
+    const watch = `new Promise((done) => {
       const channel = new MessageChannel(), seen = [];
       const next = () => requestAnimationFrame(() => channel.port2.postMessage(0));
       channel.port1.onmessage = () => {
@@ -174,9 +172,19 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, what }) {
         else { channel.port1.close(); channel.port2.close(); done(seen) }
       };
       next()
-    })`)
+    })`
+    const positions = await ev(`(() => {
+      Object.defineProperty(window, 'innerWidth', window.__returnWidth);
+      document.documentElement.style.display = '';
+      return ${watch}
+    })()`)
     await shot('after-return')
     assert.deepEqual([...new Set(positions)], [y], 'the same line stays in every frame after the shorter tab is shown')
+    // A hidden webview keeps its width and only draws no frames: its new height is all the page sees as it returns.
+    await ev(`window.__seen = ${watch}; true`)
+    await cdp('Emulation.setDeviceMetricsOverride', { width: 1200, height: 900, deviceScaleFactor: 1, mobile: false })
+    const kept = await ev(`window.__seen.then((seen) => [innerHeight, [...new Set(seen)]])`)
+    assert.deepEqual(kept, [900, [y]], 'nor does it move in a tab that kept its width')
   }
 
   if (what === 'first') {
