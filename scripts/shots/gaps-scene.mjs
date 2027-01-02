@@ -232,7 +232,7 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
       window.__watched = () => { cancelAnimationFrame(frame); sizes.disconnect(); probe.remove(); return { frames, uneven } }
     })()`)
     /** Drags an edge by `by` px at a time over the cards at `id`. Each step: no room without code or a card, the edge under the pointer, both sides level, also in every frame between. */
-    const over = async (which, id, by, steps, { scrolls } = {}) => {
+    const over = async (which, id, by, steps) => {
       const [x, y] = await edge(file, 2, which)
       const seen = []
       await ev(`window.__card = ${card(id)}; 0`)

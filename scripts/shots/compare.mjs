@@ -5,7 +5,7 @@
 // <old> and <new> are commits, or folders with a checkout (. for this one with its unsaved work).
 import { execFile, execFileSync } from 'node:child_process'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { join, relative, resolve } from 'node:path'
 import { inflateSync } from 'node:zlib'
 import { parse } from './scenes.mjs'
@@ -151,14 +151,15 @@ function checkout(of, name, temp) {
   return dir
 }
 
-async function play(dir, command, to) {
+async function play(dir, command, to, ownHome) {
   const temp = mkdtempSync(join(tmpdir(), 'verdict-play-'))
-  mkdirSync(join(temp, 'home'))
+  const home = join(temp, 'home')
+  mkdirSync(home)
   mkdirSync(to, { recursive: true })
   const { status, signal, stdout } = await new Promise((done) => {
     const child = execFile('sh', ['-c', `exec env ${command} 2>&1`], {
       cwd: dir, encoding: 'utf8', timeout: 1_800_000, maxBuffer: Infinity,
-      env: { ...process.env, TRACE: to, SHOTS_DIR: '.shots', TMPDIR: temp, SCENE_HOME: join(temp, 'home') }
+      env: { ...process.env, TRACE: to, SHOTS_DIR: '.shots', TMPDIR: temp, SCENE_HOME: home, npm_config_cache: process.env.npm_config_cache ?? join(homedir(), '.npm'), ...(ownHome && { HOME: home }) }
     }, (_, stdout) => done({ status: child.exitCode, signal: child.signalCode, stdout }))
   })
   try { rmSync(temp, { recursive: true, force: true }) } catch {}
@@ -176,8 +177,8 @@ export const later = (olds, news) => {
 }
 
 /** The scenes with these words, or all; `refresh-pinned worker` ends before there is a page. */
-export const choose = (text, words) => parse(text).map(({ command }) => command)
-  .filter((command) => command.includes('real.mjs') && !command.endsWith('refresh-pinned worker') && (words[0] === 'all' || words.every((word) => command.split(/\s+/).includes(word))))
+export const choose = (scenes, words) => scenes.filter(({ command }) => command.includes('real.mjs') &&
+  !command.endsWith('refresh-pinned worker') && (words[0] === 'all' || words.every((word) => command.split(/\s+/).includes(word))))
 
 const at = (command, theme, width) => command.replace(/\b(?:THEME|W)=\S+ /g, '').replace(/\bnode /, `THEME=${theme} W=${width} node `)
 /** `own` is the theme and width scenes.txt gives, real.mjs's defaults without. Many scenes hold only at that width. */
@@ -197,7 +198,8 @@ if (import.meta.main) {
   const args = process.argv.slice(2).filter((a) => !a.startsWith('--')), [old, next, ...words] = args
   const option = (name) => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3), list = option('plan')
   if (!next || !(words.length || list)) throw new Error('Usage: node scripts/shots/compare.mjs <old> <new> <words of a scene | all> [--size=own,dark-1400,light-1400,dark-320,light-320]')
-  const scenes = choose(readFileSync(join(import.meta.dirname, 'scenes.txt'), 'utf8'), list ? ['all'] : words)
+  const entries = parse(readFileSync(join(import.meta.dirname, 'scenes.txt'), 'utf8'))
+  const scenes = choose(entries, list ? ['all'] : words).map(({ command }) => command)
   const own = scenes.map(atOwn), plan = list ? JSON.parse(readFileSync(list, 'utf8')) : atSizes(scenes, option('size')?.split(','))
   if (!plan.length) throw new Error('No scene has all of: ' + words.join(' '))
   const temp = mkdtempSync(join(tmpdir(), 'verdict-compare-')), out = resolve(root, option('out') ?? '.shots/compare')
@@ -206,11 +208,12 @@ if (import.meta.main) {
   mkdirSync(out, { recursive: true })
   const dirs = [old, next].map((of, i) => checkout(existsSync(of) && statSync(of).isDirectory() ? resolve(of) : of, ['old', 'new'][i], temp))
   const drawn = [[], []], ownSteps = new Map(), scene = (command) => command.replace(/\b(?:THEME|W)=\S+ /g, '')
+  const ownHomes = new Set(entries.filter(({ ownHome }) => ownHome).map(({ command }) => scene(command)))
   const results = []
   let bad = 0, short = 0, skipped = 0
   for (const [i, command] of plan.entries()) {
     const plays = [[], []], start = Date.now()
-    const again = async (side) => plays[side].push(await play(dirs[side], command, join(temp, `${i}-${side}-${plays[side].length}`)))
+    const again = async (side) => plays[side].push(await play(dirs[side], command, join(temp, `${i}-${side}-${plays[side].length}`), ownHomes.has(scene(command))))
     let result, late
     const compare = () => {
       result = differences(...plays)

@@ -730,8 +730,6 @@ export function mountCursor(host: CursorHost): CursorApi {
     placeSelection()
     saveSelection(answer, text, true)
   })
-  let pressing = false
-  for (const type of ['pointerdown', 'pointerup', 'pointercancel']) addEventListener(type, () => { pressing = type === 'pointerdown' }, true)
   // Keep the editor selection while using the card, and take Esc before the Monaco/review keys.
   addEventListener('pointerdown', (e) => {
     const target = e.target as Element
