@@ -838,9 +838,38 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
     await press('mouseMoved', [5, 5], MOD)
     await look('moved off the code with the key')
     await clear(tax)
+    const leaveFrame = async () => {
+      await ev(`{
+        window.__leftFrame = false
+        const stop = new AbortController()
+        const outside = (e) => e.isTrusted && e.clientX < 0 && e.clientY < 0
+        // Chrome can emit only the root leave when the pointer goes directly out of the viewport.
+        addEventListener('pointerout', (e) => { if (outside(e)) e.stopImmediatePropagation() }, { capture: true, signal: stop.signal })
+        document.documentElement.addEventListener('pointerleave', (e) => {
+          if (outside(e)) { window.__leftFrame = true; stop.abort() }
+        }, { signal: stop.signal })
+      }`)
+      await press('mouseMoved', [-5, -5], MOD)
+      await wait('window.__leftFrame')
+    }
     await held()
-    await press('mouseMoved', [-5, -5], MOD)
-    await look('left the frame with the key')
+    await leaveFrame()
+    assert.equal(await ev(link), undefined, 'leaving the frame clears the link even without pointerout')
+    await clear(tax)
+    await ev(`{
+      const request = orca.plugin.request
+      orca.plugin.request = (name, input, options) => {
+        if (name === 'symbols.find' && input.loaded && input.want === 'definition') window.__linkSignal = options.signal
+        return request(name, input, options)
+      }
+    }`)
+    await ev('window.__go = null; window.__hold = true')
+    await hold(tax)
+    await wait('!!window.__go && !!window.__linkSignal')
+    await leaveFrame()
+    assert.equal(await ev('__linkSignal.aborted'), true, 'leaving the frame cancels the pending lookup')
+    await ev('window.__hold = false; __go()')
+    await look('answered after the pointer left the frame')
     await clear(tax)
     await ev('window.__go = null, window.__hold = true')
     await hold(tax)
@@ -868,15 +897,7 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
     await mod('keyUp')
     await wait(`!${link}`)
     // A file can leave the review while its link lookup is still waiting.
-    await ev(`{
-      const request = orca.plugin.request
-      orca.plugin.request = (name, input, options) => {
-        if (name === 'symbols.find' && input.loaded && input.want === 'definition') window.__linkSignal = options.signal
-        return request(name, input, options)
-      }
-      window.__go = null
-      window.__hold = true
-    }`)
+    await ev('window.__go = null; window.__hold = true; window.__linkSignal = null')
     await hold(await at('taxFor(cart.region)', 'taxFor'))
     await wait('!!window.__go && !!window.__linkSignal')
     await ev(`{

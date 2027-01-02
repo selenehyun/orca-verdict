@@ -1426,6 +1426,8 @@ export function wireSymbols() {
       : [...links.keys()].some((own) => own.editor.getDomNode() === next)
     if (!next || !stays) unlink()
   })
+  // A frame exit can reach the document root without a pointerout from the code.
+  document.documentElement.addEventListener('pointerleave', unlink)
   addEventListener('pagehide', () => {
     forgetDefinitionGuide()
     hideTypeHover()
