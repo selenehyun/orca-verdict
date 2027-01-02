@@ -3,11 +3,10 @@
 import { findingState, orderFindings, byAction, needsDecision, sectionOf, workOwed, type ActionSection } from './decisions'
 import { fileStatus, label, type ExplainRequest, type Finding, type Review, type ReviewFile, type Severity, scaleOf, type Level } from './format'
 import { coded, type Locale, t } from './i18n'
-import { AGENT_WAIT_S } from './explain'
 
 export const agentQuestionError = (q: ExplainRequest) =>
-  q.error?.includes('text: Too big: expected string to have <=4096 characters') ? coded('handoff.notTyped')
-    : q.error ?? ((q.agent || q.kind === 'question') && Date.now() >= Date.parse(q.at) + AGENT_WAIT_S * 1000 ? coded('live.timeout', { s: AGENT_WAIT_S }) : undefined)
+  q.error?.includes('text: Too big: expected string to have <=4096 characters') ? coded('handoff.notTyped') : q.error
+
 export const latestAgentAnswer = (f: Finding) => f.thread.at(-1)?.from === 'agent' && f.thread.at(-1)
 export const waitingForAgent = (q: ExplainRequest) => !q.answeredAt && !q.answeredLive && !agentQuestionError(q)
 

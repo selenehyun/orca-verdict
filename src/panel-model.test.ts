@@ -7,6 +7,8 @@ import { assert, test } from 'orca/testing'
 import { reduce, roundState, submissionKey } from './decisions'
 import { parseReview, serializeReview, type Review } from './format'
 import {
+  agentQuestionError,
+  waitingForAgent,
   bulkIds,
   cleanFiles,
   groupTargets,
@@ -217,4 +219,11 @@ test('the panel waits on a question after delivery and ignores inline answers to
   const done = delivered(dismissed)
   assert.equal(panelTurns(done)(done.findings[0]), 'agent')
   assert.equal(panelModel(done).counts.agent, 1, 'a decided finding still waits on its unanswered question')
+})
+
+test('an old finding question keeps waiting until its saved answer or error', () => {
+  const question = { id: 'q', kind: 'question' as const, at: '2020-01-01T00:00:00Z', agent: true as const }
+  assert.equal(waitingForAgent(question), true)
+  assert.equal(waitingForAgent({ ...question, answeredAt: '2020-01-01T01:00:00Z' }), false)
+  assert.equal(agentQuestionError({ ...question, error: '\u2063i18n:live.unfinished{"s":45}' }), '\u2063i18n:live.unfinished{"s":45}')
 })

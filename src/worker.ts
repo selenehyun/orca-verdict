@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url'
 import { gitChangedSince, gitDiff, gitFileAt, gitHead, gitSnapshot, run as git, workspacePath as pathInWorkspace } from './git'
 import { type Came, cameText, type CitedFile, ghChecks, isRepoPath, isRepoSlug, isTreePath, label, parseReview, REVIEW_ID_RE, serializeReview, type Review, type ReviewFile, textTag } from './format'
 import { AGAIN_NOTE, AGAIN_PROMPT, agentWaiter, CONVERT_PROMPT, deliver, type DeliverOptions, findReviewFile, handOff, holdsReview, inWorkspace, isInside, launch, newestReviewFile, cachedSnapshot, readSnapshot, stillHolds, tailOf, unpack, uploadPart, WORKER_GEN, writeSubmitted } from './handoff'
-import { ASKS } from './skills'
+import { ASKS, IDLE } from './skills'
 import { FRAME_KEY } from './protocol'
 import { codeOf, coded, locale, setLocale, t, text as textOf } from './i18n'
 import { cameWith, cameWithBranch, entriesOf, excludeReviews, forAgent, importId, realReviewsDir, recordDecisions, reportId } from './ledger-io'
@@ -855,28 +855,28 @@ export default function activate(host: OrcaWorkerApi): void {
         const agent = sent.agent
         orca.log(`${what} → ${agent} ${term} (${sent.path}), waiting for ${rel}`)
         /** Says why there is no review yet: the agent's last lines, and its terminal on the item's next click. */
-        const tell = async (key: 'agent.stopped' | 'agent.exited' | 'agent.timeout') => {
+        const tell = async (key: 'agent.stopped' | 'agent.exited') => {
           const tail = (await tailOf(orca, term!)) || 'none'
           await callFor(ws, term!, t(key, { agent }), t('agent.stoppedHow', { tail }), false)
           return coded('agent.gaveUp', { what: coded(key, { agent }), how: coded('agent.stoppedHow', { tail }) })
         }
-        const giveUp = async (key: 'agent.exited' | 'agent.timeout') => {
+        const giveUp = async (key: 'agent.exited' | 'agent.stopped') => {
           const why = await tell(key)
           told = true
           throw new Error(why)
         }
         // Its state as Orca sees it: seen once (so a missing row means it exited), working since the prompt, idle
         // since when (a queued prompt starts within seconds of the turn before it ending), and what the item says.
-        let seen = false
+        let seen = sent.path === 'live'
         let worked = false
         let idleAt = 0
-        let said: 'blocked' | 'stopped' | undefined
+        let said: 'blocked' | undefined
         // Back to the job's progress, unless another agent still needs the person (paint shows that first).
         const unsay = () => {
           said = undefined
           release(term)
         }
-        for (const end = Date.now() + 30 * 60_000; Date.now() < end && !signal.aborted; await waiter.next(idleAt && !said ? 5_000 : 15_000)) {
+        for (; !signal.aborted; await waiter.next(idleAt && !said ? 5_000 : 15_000)) {
           if (await exists(join(ws.path, rel))) {
             release(term)
             // Asked before the open, which shows the workspace and so would always count as looking.
@@ -904,13 +904,12 @@ export default function activate(host: OrcaWorkerApi): void {
             continue
           }
           if (said === 'blocked') unsay()
-          // Its turn ended without the file: said once, and the wait goes on (the file may still come).
-          if (a && worked && !said) {
+          // Its turn ended without the file. Give the file write time to land before reporting that end.
+          if (a && worked && IDLE.has(a.state) && !said) {
             idleAt ||= Date.now()
-            if (Date.now() - idleAt >= 10_000) (said = 'stopped'), await tell('agent.stopped')
+            if (Date.now() - idleAt >= 10_000) await giveUp('agent.stopped')
           }
         }
-        if (!signal.aborted) await giveUp('agent.timeout')
       } finally {
         // A delivery that failed while the session was blocked leaves no call behind.
         release(waitedOn)

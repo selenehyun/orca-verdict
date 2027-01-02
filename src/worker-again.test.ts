@@ -2,6 +2,7 @@
 // round (linked to the earlier one, decisions carried by the ledger) opens by itself.
 import { REVIEW_EXT } from './build.mjs'
 import { writeFileSync } from 'node:fs'
+import { mock } from 'node:test'
 import { mkdir, readFile, rm, utimes, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterEach, assert, mountWorker, test, type TestWorker } from 'orca/testing'
@@ -16,6 +17,7 @@ setLocale('ko')
 let worker: TestWorker | undefined
 let cleanup: string | undefined
 afterEach(async () => {
+  mock.timers.reset()
   await worker?.deactivate()
   worker = undefined
   if (cleanup) await rm(cleanup, { recursive: true, force: true, maxRetries: 5 })
@@ -75,6 +77,9 @@ test('a finished round: the status item asks the same session for the next round
   const head = (await git('rev-parse', 'HEAD')).trim().slice(0, 12)
   const id = `self-review-pr-1-${head}`
   assert.ok(sent[0].text.includes(`id "${id}" and previous "self-review-pr-1-0118077b9695" (the earlier round), previousPath "${first.path}"`) && sent[0].text.includes('review_get_ledger'), sent[0].text)
+  const later = Date.now() + 30 * 60_000 + 1
+  mock.timers.enable({ apis: ['Date'] })
+  mock.timers.tick(later)
   // The agent follows the prompt: the dismissed finding stays decided (dropped), the new round links back, and it opens.
   const next = await call(root, 'review_create', { id, previous: 'self-review-pr-1-0118077b9695', title: 'X', repo: { base: 'main', head: 'feature' }, findings: [caps({ id: 'upper' }), caps({ id: 'four', line: 4, quote: 'four', title: '네 번째 줄이 새로 생겼습니다', shortTitle: 'four' })] })
   assert.deepEqual(next.dropped?.map((d) => d.id), ['upper'])

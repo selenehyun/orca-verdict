@@ -11693,6 +11693,7 @@ if (process.argv[5] === 'finding-answers') {
 if (process.argv[5] === 'finding-ask') {
   const { writeFileSync } = await import('node:fs')
   const baseline = process.env.BEFORE === '1'
+  const longWait = process.argv[6] === 'waiting'
   const assert = (await import('node:assert/strict')).default
   const shot = async (name) => {
     const { data } = await cdp('Page.captureScreenshot')
@@ -11721,12 +11722,12 @@ if (process.argv[5] === 'finding-ask') {
   delete other.decision
   const iso = (ago = 0) => ev(`new Date(Date.now() - ${ago}).toISOString()`)
   await show(id)
-  const q = { id: 'sample-question', kind: 'question', agent: true, at: await iso(12000),
+  const q = { id: 'sample-question', kind: 'question', agent: true, at: await iso(longWait ? 120_000 : 12_000),
     text: process.env.LOC === 'en' ? 'When can the POST be sent twice?' : 'POST가 두 번 전송되는 경우는 언제인가요?' }
   f.explain = { steps: [], requests: [q] }
   await replace(file)
   if (!baseline) {
-    assert.ok(await ev("document.querySelector('.question-elapsed').textContent.startsWith('0:1')"), 'elapsed comes from sent time')
+    assert.ok(await ev(`document.querySelector('.question-elapsed')?.textContent.startsWith('${longWait ? '2:0' : '0:1'}')`), 'elapsed comes from sent time')
     assert.ok(await ev("!!document.querySelector('.question-band') && !!document.querySelector('.question-progress')"), 'saved waiting state')
     await ev("document.querySelector('.question-response button').focus()")
     await key('Tab', 'Tab')
@@ -11734,7 +11735,8 @@ if (process.argv[5] === 'finding-ask') {
     assert.ok(await ev("document.activeElement.matches('.question-response button')"), 'Cancel is tabbable')
     await ev('document.activeElement.blur()')
   }
-  await shot('waiting')
+  await shot(longWait ? (baseline ? 'session-wait-before' : 'session-wait-after') : 'waiting')
+  if (longWait && baseline) process.exit(0)
   const position = () => ev("document.querySelector('.diff').scrollTop")
   const top = await position()
   const cardPosition = () => ev("document.querySelector('#card-post-not-idempotent .card-body').scrollTop")
@@ -11748,6 +11750,10 @@ if (process.argv[5] === 'finding-ask') {
     assert.equal(await cardPosition(), cardTop, 'answer keeps the card scroll position')
     assert.equal(await ev("document.querySelector('.question-response').dataset.question"), q.id)
     assert.ok(await ev("!document.querySelector('.question-wait, .question-new')"), 'read answer clears gutter')
+  }
+  if (longWait) {
+    assert.ok(await ev(`document.querySelector('.question-response')?.textContent.includes('첫 POST는 성공했지만')`), 'the late reply replaces waiting')
+    process.exit(0)
   }
   await shot('answer-in-place')
   const followup = { ...q, id: 'sample-followup', answeredAt: undefined }

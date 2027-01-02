@@ -1349,7 +1349,6 @@ export const en = {
   'agent.blockedAsk': "{agent} is waiting for an answer in its terminal, so this wasn't sent. Its terminal is open now: answer it, then ask again.",
   'agent.stopped': "{agent} stopped without writing the review",
   'agent.exited': "{agent} exited without writing the review",
-  'agent.timeout': "No review from {agent} after 30 minutes",
   'agent.stoppedHow': "{tail, select, none {Click Verdict in the status bar to open its terminal and see why, then ask again.} other {Its last lines: “{tail}”. Click Verdict in the status bar to open its terminal, then ask again.}}",
   'agent.gaveUp': "{what}. {how}",
   'agent.questionNoSession': 'The agent session is unavailable. Open or start an agent from the review header, then ask again.',

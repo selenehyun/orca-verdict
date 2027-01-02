@@ -1337,7 +1337,6 @@ export const ja: Catalog = {
   'agent.blockedAsk': "{agent} がターミナルで回答を待っているため送信しませんでした。そのターミナルを開きました。回答してから、もう一度質問してください。",
   'agent.stopped': "{agent} はレビューを書かずに停止しました",
   'agent.exited': "{agent} はレビューを書かずに終了しました",
-  'agent.timeout': "30 分経っても {agent} のレビューがありません",
   'agent.stoppedHow': "{tail, select, none {ステータスバーの Verdict をクリックしてターミナルで理由を確認し、もう一度依頼してください。} other {最後の出力:「{tail}」。ステータスバーの Verdict をクリックしてターミナルを開き、もう一度依頼してください。}}",
   'agent.gaveUp': "{what}。{how}",
   'agent.questionNoSession': '回答できるエージェントがいません。レビュー上部でエージェントを開くか起動して、もう一度聞いてください。',

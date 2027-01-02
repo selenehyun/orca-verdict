@@ -23,7 +23,7 @@ import { type InvestigateResult, Investigator } from './investigator'
 import { addCall, asLedger, ledgerKey, type CallUsage, type Source, usageOf } from './cost'
 import type { AgentChoice, DirectorStatus, PrWhere, SelectionTrace, SkillsWhere, Uploaded } from './protocol'
 import { answerAgentId, isLineNo, isRepoSlug, isTreePath, parseReview, type Review, textTag } from './format'
-import { AGENT_WAIT_S, type ExplainResult } from './explain'
+import { type ExplainResult } from './explain'
 import { promptReview, sameReview } from './merge'
 import { updateReview } from '../mcp/tools'
 import { CodexProcess, migrateModel, resolveAgent, resolveModel, type Agent, type Role } from './agents'
@@ -119,6 +119,10 @@ async function remoteFor(orca: OrcaWorkerApi, name: string): Promise<string | un
   const { workspaces } = await orca.host.call('workspace.list')
   return workspaces.find((w) => w.hostId !== 'local' && w.hostId !== null && (w.project?.toLowerCase() === n || w.path.toLowerCase().split(/[\\/]/).at(-1) === n))?.name
 }
+
+/** A real idle transition after delivery, allowing the answer write or next queued turn to become visible. */
+export const questionIdle = (session: { state: string; stateStartedAt: number }, since: number, now = Date.now()) =>
+  IDLE.has(session.state) && session.stateStartedAt >= since && now - session.stateStartedAt >= 5_000
 
 const workTerminals = async (orca: OrcaWorkerApi) => new Set((await changeWork(orca)).map((w) => w.terminalId))
 export async function liveAgent(orca: OrcaWorkerApi, ws: Ws): Promise<SessionAgent | undefined> {
@@ -471,15 +475,15 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
     return { workspace: { id: ws.id, name: ws.name }, agent: { terminalId, agent, state: 'working' }, launched: true }
   }
 
-  async function watchQuestion({ ws, file, read }: Awaited<ReturnType<typeof locate>>, terminalId: string, findingId: string, requestId: string, panel: string) {
+  async function watchQuestion({ ws, file, read }: Awaited<ReturnType<typeof locate>>, terminalId: string, findingId: string, requestId: string, panel: string, sentAt: number) {
     const tag = `agent.ask ${requestId}`
     const waiter = agentWaiter(orca, inWorkspace(ws.id, terminalId))
-    const deadline = Date.now() + AGENT_WAIT_S * 1000
+    let worked = false
     signal.addEventListener('abort', waiter.dispose, { once: true })
     const questionIn = (r: Review) => r.findings.find((f) => f.id === findingId)?.explain?.requests.find((q) => q.id === requestId)
     try {
       while (!signal.aborted) {
-        await waiter.next(Math.max(0, Math.min(5000, deadline - Date.now())))
+        await waiter.next(5000)
         if (signal.aborted) return
         const disk = await readFile(file, 'utf8')
         const parsed = parseReview(disk)
@@ -491,10 +495,10 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
           orca.panels.post('review.diskChanged', { tag: textTag(disk) }, { panel })
           return
         }
-        const list = await orca.host.call('agents.list', { workspaceId: ws.id }).catch(() => undefined)
-        const error = list && !list.agents.some((a) => a.terminalId === terminalId)
-          ? coded('agent.questionNoSession')
-          : Date.now() >= deadline ? coded('live.timeout', { s: AGENT_WAIT_S }) : undefined
+        const session = await sessionIn(orca, ws.id, terminalId).catch(() => undefined)
+        if (session && typeof session !== 'string' && session.state === 'working') worked = true
+        const error = session === 'gone' || (session === 'starting' && worked) ? coded('agent.questionNoSession')
+          : session && typeof session !== 'string' && questionIdle(session, sentAt) ? coded('live.noAnswer') : undefined
         if (!error || signal.aborted) continue
         const result = await deps.sessionWrite(file, (r) => {
           const now = questionIn(r)
@@ -510,6 +514,13 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
       signal.removeEventListener('abort', waiter.dispose)
       waiter.dispose()
     }
+  }
+
+  const questionWorkspaces = new Map<string, { workspaceId: string; seen: boolean }>()
+  function rememberQuestionSession(terminalId: string, workspaceId: string, seen: boolean) {
+    questionWorkspaces.delete(terminalId)
+    questionWorkspaces.set(terminalId, { workspaceId, seen })
+    if (questionWorkspaces.size > 500) questionWorkspaces.delete(questionWorkspaces.keys().next().value!)
   }
 
   /** Questions about lines by their id, in flight or ended: they are in no file, so a tab that lost sight of one asks here. */
@@ -598,11 +609,13 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
       }
       if (soon) await before?.() // deliver waits for its agent: the question is in the file meanwhile, and says why if none comes
       typing = true
+      const sentAt = Date.now()
       const sent = await deliver(orca, ws, text, { ...(to ?? { anyLive: true, skip }), ...(target ? { terminalId: target } : {}), ...(before ? { before } : {}), focused: async () => true, show, idleWaitMs: 0, launching: launching(github, home) })
+      rememberQuestionSession(sent.terminalId, ws.id, sent.path === 'live')
       orca.log(`${tag}: accepted by ${sent.agent} ${sent.terminalId} (${sent.path}${sent.queued ? ', queued' : ''})`)
       if (github && sent.path === 'launch') await prAgent(orca, github, { terminalId: sent.terminalId })
       if (at && findingId && request)
-        void watchQuestion(at, sent.terminalId, findingId, request.id, panel.id).catch((e: unknown) => orca.log(`${tag}: watch failed: ${String(e)}`))
+        void watchQuestion(at, sent.terminalId, findingId, request.id, panel.id, sentAt).catch((e: unknown) => orca.log(`${tag}: watch failed: ${String(e)}`))
       return { ...sent, workspace: { id: ws.id, name: ws.name } }
     } catch (e) {
       orca.log(`${tag}: failed${target ? ` in ${target}` : ''}: ${String(e)}`)
@@ -630,12 +643,34 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
   void sweep(homedir()).catch(() => null)
   // Only Claude Code gives its MCP servers its session id, so only a Claude session can be told apart; a
   // session with no record is called stale (the hint says "may"), one that recorded review_reply is not.
-  orca.panels.handle('ask.session', async ({ terminalId }) => {
-    const a = (await orca.host.call('agents.list', {})).agents.find((x) => x.terminalId === terminalId)
-    if (!a?.sessionId || a.agent !== 'claude') return {}
+  async function lookForQuestion(terminalId: string, workspaceId?: string) {
+    const known = questionWorkspaces.get(terminalId)
+    const workspace = workspaceId ?? known?.workspaceId
+    if (!workspace) return
+    const a = await sessionIn(orca, workspace, terminalId).catch(() => undefined)
+    if (a && typeof a !== 'string' && !known?.seen) rememberQuestionSession(terminalId, workspace, true)
+    return a === 'starting' && known?.seen ? 'gone' as const : a
+  }
+  const endedQuestion = (session: Awaited<ReturnType<typeof lookForQuestion>>, since: number) =>
+    session === 'gone' || !!session && typeof session !== 'string' && questionIdle(session, since)
+  orca.panels.handle('ask.session', async ({ terminalId, since }) => {
+    const a = await lookForQuestion(terminalId)
+    if (since !== undefined) return { ended: endedQuestion(a, since) }
+    if (!a || typeof a === 'string' || !a.sessionId || a.agent !== 'claude') return {}
     return { stale: (await sessionHasReply(homedir(), a.sessionId)) !== true }
   })
-  orca.panels.handle('ask.replies', async ({ ids, suggest }) => partsOf({ replies: await takeReplies(homedir(), Array.isArray(ids) ? ids.slice(0, 50) : [], Array.isArray(suggest) ? suggest : []) }))
+  orca.panels.handle('ask.replies', async ({ ids, suggest, sessions }) => {
+    const keys = Array.isArray(ids) ? ids.slice(0, 50) : []
+    const replies = await takeReplies(homedir(), keys, Array.isArray(suggest) ? suggest : [])
+    const pending = Array.isArray(sessions) ? sessions.slice(0, 50).filter(x => keys.includes(x?.id) && !replies[x.id]) : []
+    const looks = new Map<string, ReturnType<typeof lookForQuestion>>()
+    const ended = await Promise.all(pending.map(async ({ id, terminalId, since, workspaceId }) => {
+      const key = JSON.stringify([terminalId, workspaceId])
+      if (!looks.has(key)) looks.set(key, lookForQuestion(terminalId, workspaceId))
+      return endedQuestion(await looks.get(key), since) ? [id] : []
+    }))
+    return partsOf({ replies, ...(pending.length ? { ended: ended.flat() } : {}) })
+  })
   // 리뷰 스킬: the review file the session reports into.
   const reviewOf = ({ github, review, session }: SkillsWhere & { session: string }, panel: string) => locate(panel, review, github, session)
   // Each tab of a review asks on open: one ask per session and review a minute (a refresh forces one). Nobody pressed
@@ -661,6 +696,7 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
       // `focused` is asked right before the text goes, so a press shows the workspace only once the session is known to be there.
       // fixAgent is never launched: a terminal is named.
       const sent = await deliver(orca, ws, askSkillsPrompt(file, where.session, promptReview(read), workspace), { terminalId: where.session, fixAgent: '', focused: show, idleWaitMs: 0, before: stillHolds(file, read) })
+      rememberQuestionSession(sent.terminalId, ws.id, sent.path === 'live')
       return { agent: sent.agent, terminalId: sent.terminalId }
     } catch (e) {
       askedAt.set(key, (e as { untyped?: true }).untyped ? was : Infinity)

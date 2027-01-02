@@ -1337,7 +1337,6 @@ export const zh: Catalog = {
   'agent.blockedAsk': "{agent} 正在终端中等待回答，因此未发送。已打开它的终端：回答后再问一次。",
   'agent.stopped': "{agent} 停止了，未写出评审",
   'agent.exited': "{agent} 已退出，未写出评审",
-  'agent.timeout': "30 分钟后仍没有 {agent} 的评审",
   'agent.stoppedHow': "{tail, select, none {点击状态栏中的 Verdict 打开其终端查看原因，然后再请求一次。} other {最后几行：“{tail}”。点击状态栏中的 Verdict 打开其终端，然后再请求一次。}}",
   'agent.gaveUp': "{what}。{how}",
   'agent.questionNoSession': '没有可回答的代理会话。请在审查页顶部打开或启动代理，然后重新提问。',
