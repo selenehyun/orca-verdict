@@ -331,7 +331,7 @@ async function comments({ ev, cdp, sleep, logs, OUT }, width) {
   await ev(`document.querySelector('.conv-item[data-id="moved"] .conv-wide').click()`)
   await wait(q(at('.wide', '옮긴 뒤의 라벨')))
   await sleep(300)
-  assert.equal((await ev(placesIn('.wide')))['옮긴 뒤의 라벨'][0], width < 800 ? 'line' : 'box', 'beside the list a narrow window leaves no room for a frame')
+  assert.equal((await ev(placesIn('.wide')))['옮긴 뒤의 라벨'][0], 'box', 'a narrow window closes the list, so the frame has room')
   await shot('wide')
   await retries('.wide', '옮긴 뒤의 라벨', 1, [1200, 600])
   assert.deepEqual(logs.filter((line) => line.startsWith('EXC')), [], 'no exceptions')
