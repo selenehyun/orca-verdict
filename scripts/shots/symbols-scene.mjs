@@ -593,6 +593,7 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
     }
     return
   }
+  const linkLeft = process.argv[6] === 'link-left'
   await ev(`(() => {
     const files = ${JSON.stringify({ a: process.argv[6] === 'package-beta' ? { ...head,
       'src/checkout.ts': head['src/checkout.ts'].replace("from './coupon'", "from 'fixture-coupon'") } : head, b: base })}
@@ -600,6 +601,8 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
     window.__answers = []
     window.__handlers['file.read'] = async ({ ref, path }) => ({ text: files[ref[0]][path] })
     window.__handlers['symbols.find'] = (input) => new Promise((done) => {
+      // The separate type hover can cover the next name while this scene holds a definition reply.
+      if (${linkLeft} && input.want === 'type') return done({ state: 'unknown' })
       __asked.push(input)
       const engine = Promise.withResolvers()
       window.__trace?.outside?.(engine.promise)
@@ -719,19 +722,20 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
   const linked = `document.querySelector('.goto-definition-link')?.textContent`
 
   // The link goes with its key, wherever the keyboard, the pointer and the answer are by then; the pointer moves in none of these.
-  if (process.argv[6] === 'link-left') {
+  if (linkLeft) {
     const mod = (type) => cdp('Input.dispatchKeyEvent', { type, modifiers: type === 'keyUp' ? 0 : MOD, ...(MOD === 4 ? { key: 'Meta', code: 'MetaLeft', windowsVirtualKeyCode: 91 } : { key: 'Control', code: 'ControlLeft', windowsVirtualKeyCode: 17 }) })
-    const hold = async (point) => { await press('mouseMoved', point); await mod('rawKeyDown'); await press('mouseMoved', point, MOD) }
+    const hold = async (point) => { await press('mouseMoved', await point()); await mod('rawKeyDown'); await press('mouseMoved', await point(), MOD) }
     const link = `[...document.querySelectorAll('.goto-definition-link')].find((x) => x.checkVisibility())?.textContent`
     const left = {}
     const look = async (what) => { await sleep(400); left[what] = await ev(link) ?? null }
-    const clear = async (point) => { await press('mouseMoved', [5, 5]); await press('mouseMoved', point); await wait(`!${link}`) }
-    const tax = await at('taxFor(cart.region)', 'taxFor')
-    await follow(tax)
+    const clear = async (point) => { await press('mouseMoved', [5, 5]); await press('mouseMoved', await point()); await wait(`!${link}`) }
+    const tax = () => place('taxFor(cart.region)', 'taxFor')
+    const old = () => place('flatTax(cart.total)', 'flatTax')
+    await follow(await tax())
     await reader('src/billing/tax.ts:65')
 
     // Released while the text of the definition's file is still being read for the preview.
-    const rate = await at('return rateOf(region)', 'rateOf')
+    const rate = () => place('return rateOf(region)', 'rateOf')
     await ev(`{ const read = __handlers['file.read']; __handlers['file.read'] = async (x) => { await new Promise((go) => { window.__read = go }); __handlers['file.read'] = read; return read(x) } }`)
     await hold(rate)
     await wait('!!window.__read')
@@ -755,9 +759,10 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
     // Released in the other file, which the keyboard leaves again. The pointer moved once more before that file was there.
     await hold(tax)
     await wait(`${link} === 'taxFor'`)
-    await press('mousePressed', tax, MOD)
-    await press('mouseReleased', tax, MOD)
-    await press('mouseMoved', [tax[0] + 1, tax[1]], MOD)
+    const [x, y] = await tax()
+    await press('mousePressed', [x, y], MOD)
+    await press('mouseReleased', [x, y], MOD)
+    await press('mouseMoved', [x + 1, y], MOD)
     await reader('src/billing/tax.ts:65')
     await onName('taxFor')
     await mod('keyUp')
@@ -782,9 +787,8 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
     // The keyboard stays there, so this frame hears neither the key nor a loss of focus: what the pointer does next tells.
     const held = async () => { await hold(tax); await wait(`${link} === 'taxFor'`) }
     if (mode === 'split' && await ev('innerWidth >= 600')) {
-      const old = await at('flatTax(cart.total)', 'flatTax')
       await held()
-      await press('mouseMoved', old, MOD)
+      await press('mouseMoved', await old(), MOD)
       const marks = `[...document.querySelectorAll('.goto-definition-link')].filter(x => x.checkVisibility()).map(x => x.textContent)`
       await wait(`${marks}.includes('flatTax')`)
       assert.deepEqual(await ev(marks), ['flatTax'], 'only the destination editor keeps a link')
@@ -809,11 +813,10 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
       await clear(tax)
     }
     if (mode === 'unified') {
-      const old = await at('flatTax(cart.total)', 'flatTax')
       await ev(`window.__go = null; window.__hold = true`)
       await hold(tax)
       await wait('!!window.__go')
-      await press('mouseMoved', old, MOD)
+      await press('mouseMoved', await old(), MOD)
       const visible = `[...document.querySelectorAll('.goto-definition-link')].filter(e => e.checkVisibility()).map(e => e.textContent)`
       const removed = `[...CSS.highlights.get('symbol-link')].map(r => r.toString())`
       await wait(`${removed}.includes('flatTax')`)
@@ -826,7 +829,8 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
     await ev(`window.__keys = 0, addEventListener('keyup', () => __keys++, true)`)
     await held()
     await mod('keyUp')
-    await press('mouseMoved', [tax[0] + 1, tax[1]])
+    const [keyUpX, keyUpY] = await tax()
+    await press('mouseMoved', [keyUpX + 1, keyUpY])
     await look('moved on the name without the key')
     await clear(tax)
     await held()
@@ -900,7 +904,7 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
     await wait(`!${link}`)
     // A file can leave the review while its link lookup is still waiting.
     await ev('window.__go = null; window.__hold = true; window.__linkSignal = null')
-    await hold(await at('taxFor(cart.region)', 'taxFor'))
+    await hold(tax)
     await wait('!!window.__go && !!window.__linkSignal')
     await ev(`{
       const review = JSON.parse(window.__text)
@@ -951,7 +955,7 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
     await ev("orca.settings.set('symbolServerBeta', false)")
     await wait(`!document.querySelector('.monaco-hover:not(.hidden)')?.innerText.includes('fixture-coupon')`)
     await press('mouseMoved', [5, 5])
-    await press('mouseMoved', method)
+    await press('mouseMoved', await place('coupon.apply(cart.total)', 'apply'))
     await wait(`!!document.querySelector('.monaco-hover:not(.hidden)')`)
     assert.ok(!(await ev(`document.querySelector('.monaco-hover:not(.hidden)')?.innerText`)).includes(packageText))
     // The box of definitions and that of usages say it under their list.
@@ -1005,7 +1009,7 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
       await sleep(350)
       await capture('worker-hover')
       await press('mouseMoved', [5, 5])
-      await click(...tax)
+      await click(...await place('taxFor(cart.region)', 'taxFor'))
       await key('F12', 'F12')
       await reader('src/billing/tax.ts:65')
       await onName('taxFor')
@@ -1578,8 +1582,8 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
   }
 
   // Loaded now: the link shows the definition's code.
-  await press('mouseMoved', [tax[0], tax[1] - 40], 0)
-  await press('mouseMoved', tax, MOD)
+  await press('mouseMoved', [5, 5], 0)
+  await press('mouseMoved', await place('taxFor(cart.region)', 'taxFor'), MOD)
   await wait(`document.querySelector('.monaco-hover')?.innerText.replaceAll('\\u00a0', ' ').includes('return rateOf(region)')`)
   await sleep(400) // it fades in
   await capture('link')
