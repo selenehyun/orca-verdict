@@ -44,10 +44,9 @@ let open = false
 const picks = new Map<string, Set<string>>()
 const picked = () => picks.get(host.cost()) ?? picks.set(host.cost(), new Set()).get(host.cost())!
 const runKey = () => `run ${host.cost()}`
-const ASK_WAIT_MS = 120_000
 /** A session that was just opened is waited for (STARTING_MS in src/handoff.ts). */
 const SEND = { timeoutMs: 90_000 }
-const askTimers = new Map<string, ReturnType<typeof setTimeout>>()
+const askedSince = new Map<string, number>()
 /** Asked for their list by this editor, per session, file and review: each review file gets its own answer (a refresh asks again). */
 const asked = new Set<string>()
 let filter: string | undefined
@@ -66,6 +65,17 @@ export function mountSkills(next: SkillsHost) {
   onFrame('skills.draftChanged', () => void lookDraft())
   // Orca may miss an agent's last status (its terminal was closed): asked again while the draft is being written.
   const refreshDraft = () => {
+    const session = host.session()
+    const id = session && askOf(session)
+    const since = id && askedSince.get(id)
+    if (session && id && since && host.review() && !listOf(host.review()!)) {
+      void tab('ask.session', { terminalId: session.terminalId, since }).then(({ ended }) => {
+        if (!ended || askedSince.get(id) !== since) return
+        askedSince.delete(id)
+        asked.delete(id)
+        host.render()
+      }).catch(() => {})
+    } else if (id && since) askedSince.delete(id)
     const known = draftKnown()
     if ((known?.draft?.kind === 'writing' || known?.look?.result === 'running') && draftVisible()) void lookDraft()
   }
@@ -102,21 +112,16 @@ async function ask(force = false, pressed = false) {
   const at = shownNow()
   askFailed.delete(id)
   asked.add(id)
-  // A session that never reports (busy, or it ignored the ask) stops counting as on its way: refresh shows again.
-  clearTimeout(askTimers.get(id))
-  askTimers.set(id, setTimeout(() => {
-    if (asked.delete(id)) host.render()
-  }, ASK_WAIT_MS))
+  askedSince.delete(id)
+  const since = Date.now()
   await ofTab((tags) => {
     if (!still(at)) throw new Error(coded('skills.otherReview'))
     return tab('skills.ask', { ...whereOf(tags), session: s.terminalId, ...(force ? { force } : {}), ...(pressed ? { pressed } : {}) }, SEND)
   }).then((out) => {
     // Not sent (asked a moment ago): no answer of its own to wait for, so refresh shows.
     if (out.skipped) {
-      clearTimeout(askTimers.get(id))
-      askTimers.delete(id)
       if (asked.delete(id)) host.render()
-    }
+    } else if (out.terminalId) askedSince.set(id, since)
   }).catch((e: Error) => {
     asked.delete(id) // the next open asks again
     if (!still(at)) return // about a review no longer on screen: the one there now asks for itself

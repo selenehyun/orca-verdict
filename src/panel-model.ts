@@ -3,26 +3,28 @@
 import { findingState, orderFindings, byAction, needsDecision, sectionOf, workOwed, type ActionSection } from './decisions'
 import { fileStatus, label, type ExplainRequest, type Finding, type Review, type ReviewFile, type Severity, scaleOf, type Level } from './format'
 import { coded, type Locale, t } from './i18n'
-import { AGENT_WAIT_S } from './explain'
 
+/** A question no session got (its answer here failed, or an older editor saved it) has nobody known to work on it: it ends after this. */
+const NO_SESSION_S = 60
 export const agentQuestionError = (q: ExplainRequest) =>
   q.error?.includes('text: Too big: expected string to have <=4096 characters') ? coded('handoff.notTyped')
-    : q.error ?? ((q.agent || q.kind === 'question') && Date.now() >= Date.parse(q.at) + AGENT_WAIT_S * 1000 ? coded('live.timeout', { s: AGENT_WAIT_S }) : undefined)
+    : q.error ?? (!q.agent && q.kind === 'question' && Date.now() >= Date.parse(q.at) + NO_SESSION_S * 1000 ? coded('live.timeout', { s: NO_SESSION_S }) : undefined)
+
 export const latestAgentAnswer = (f: Finding) => f.thread.at(-1)?.from === 'agent' && f.thread.at(-1)
 export const waitingForAgent = (q: ExplainRequest) => !q.answeredAt && !q.answeredLive && !agentQuestionError(q)
 
 /** Whose turn a finding is: `todo`/`verify` are mine, `agent` waits on the agent, `draft`/`closed` are decided. */
 export type Turn = 'todo' | 'verify' | 'agent' | 'draft' | 'closed'
-export function turnOf(f: Finding, handedQuestion = false): Turn {
+export function turnOf(f: Finding, handedQuestion = false, waiting = waitingForAgent): Turn {
   if (handedQuestion || f.explain?.requests.some((q) => q.agent && waitingForAgent(q))) return 'agent'
   if (f.decision) return f.decision.submitted ? 'closed' : 'draft'
-  if (f.explain?.requests.some(waitingForAgent)) return 'agent'
+  if (f.explain?.requests.some(waiting)) return 'agent'
   return f.fix ? 'verify' : 'todo'
 }
 export const TURN_GLYPH: Record<Turn, string> = { todo: '○', verify: '◐', agent: '⋯', draft: '●', closed: '✓' }
-export function panelTurns(r: Review, last = r.handoff): (f: Finding) => Turn {
+export function panelTurns(r: Review, last = r.handoff, waiting = waitingForAgent): (f: Finding) => Turn {
   const questions = new Set(last && workOwed(r, last).questions)
-  return (f) => turnOf(f, f.thread.some((e) => questions.has(e)))
+  return (f) => turnOf(f, f.thread.some((e) => questions.has(e)), waiting)
 }
 /** The list's title: the agent's short title in the person's language, else the full one. */
 export const listTitle = (f: Finding) => f.shortTitle?.trim() || f.title

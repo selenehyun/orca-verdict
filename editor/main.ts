@@ -40,7 +40,7 @@ import { type ReviewOrder, latestAgentAnswer } from '../src/panel-model'
 import { clearBehaviorRows, colourTo, lineHeight, refreshBehaviorWidgets, updateBehaviorPositions, applyTheme, backToBox, colour, DIFF_PAD, DIFF_ZONE_WAIT, fileFolded, filesShown, fitHeight, focusUnseen, h, inView, layOut, newId, now, offPlace, outOfView, renderDiff, scrollDiffTo, scrollFor, scrollIntoDiffView, scrollToZone, showFirst, showOpened, type Section, sections, selHere, snippet, snipsShown, sweepSnips, syncScroll, wireDiff, zoneIsDrawn } from './diff'
 import { type FormKind, KINDS } from '../src/form-spans'
 import { foldAgain, hiddenLines, hiddenMoves, openForm, shownFile, standIns } from './forms'
-import { addLive, askLive, cachedFileText, fixPending, focusCurrent, costKey, keepRemovedAgentQuestions, hasStop, layoutWalk, leaveReview, leaveWalk, delta, pendingAgentRequests, questionOf, dropFailedChecks, gh, listenExplain, live, type Live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, stopKey, stopNow, trailFile, walk, openAnswerWalk, readCitation, walkAtShownStop, walkFinding, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
+import { addLive, askLive, cachedFileText, fixPending, focusCurrent, costKey, keepRemovedAgentQuestions, hasStop, layoutWalk, leaveReview, leaveWalk, delta, pendingAgentRequests, questionOf, dropFailedChecks, gh, listenExplain, live, type Live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, stopKey, stopNow, trailFile, waitingHere, walk, openAnswerWalk, readCitation, walkAtShownStop, walkFinding, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
 import { drawAround, drawRest, drawSeen, redrawFile, scrollForOpened, undrawn, undrawnBefore, unmade } from './diff'
 import { gapsOf } from '../src/gaps'
 import { ofEdge, showGaps } from './gaps'
@@ -2333,6 +2333,7 @@ export function keepDiffPosition(target: () => Element | undefined | null, y: nu
 // The left panel (editor/panel/): it reads the review and calls back here; it never writes the document.
 const panel = mountPanel({
   review: () => review,
+  waiting: waitingHere,
   currentId: () => currentId,
   selected: () => selected,
   setSelected: (ids) => (leaveWalk(), (selected = ids), render()), // a batch button: on all it names

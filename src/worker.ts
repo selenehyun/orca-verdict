@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url'
 import { gitChangedSince, gitDiff, gitFileAt, gitHead, gitSnapshot, run as git, workspacePath as pathInWorkspace } from './git'
 import { type Came, cameText, type CitedFile, ghChecks, isRepoPath, isRepoSlug, isTreePath, label, parseReview, REVIEW_ID_RE, serializeReview, type Review, type ReviewFile, textTag } from './format'
 import { AGAIN_NOTE, AGAIN_PROMPT, agentWaiter, CONVERT_PROMPT, deliver, type DeliverOptions, findReviewFile, handOff, holdsReview, inWorkspace, isInside, launch, newestReviewFile, cachedSnapshot, readSnapshot, stillHolds, tailOf, unpack, uploadPart, WORKER_GEN, writeSubmitted } from './handoff'
-import { ASKS } from './skills'
+import { ASKS, IDLE } from './skills'
 import { FRAME_KEY } from './protocol'
 import { QUESTION_KEY, questionWindows } from './question-wait'
 import { codeOf, coded, locale, setLocale, t, text as textOf } from './i18n'
@@ -284,7 +284,7 @@ export default function activate(host: OrcaWorkerApi): void {
   const { drafts } = githubRequests(orca, ghDeps, noteSidebarReview.reviewed)
   void drafts.resume()
   void sweepChanges(orca).catch((e: unknown) => orca.log(`change records: ${String(e)}`)).then(() => records.free())
-  const { adopt, target, launching } = sessionRequests(orca, sessionDeps, life.signal)
+  const { adopt, watchAgain, target, launching } = sessionRequests(orca, sessionDeps, life.signal)
 
   orca.panels.handle('review.openFile', async ({ path, shown }, { panel }) => {
     if (!isRepoPath(path)) throw new Error('path must be relative to the workspace')
@@ -672,6 +672,7 @@ export default function activate(host: OrcaWorkerApi): void {
       if (bindTurns.late(panel.id, turn)) throw new Error(coded('handoff.rebind'))
       setBound(panel.id, file, real, { review: id ?? title, tag, workspace: ws.path })
       void adopt(file) // a skill run nobody drives any more ends here
+      void watchAgain(file, panel.id).catch((e: unknown) => orca.log(`questions not watched on: ${String(e)}`))
       // Not awaited, nor is what came with the branch (review.came): the tab's other requests wait for this answer.
       if (relative(ws.path, file).startsWith(REVIEWS)) void excludeReviews(ws.path, (m) => orca.log(m))
       orca.log(`review.bind bound ${Math.round(performance.now() - began)} ms`)
@@ -877,28 +878,31 @@ export default function activate(host: OrcaWorkerApi): void {
         const agent = sent.agent
         orca.log(`${what} → ${agent} ${term} (${sent.path}), waiting for ${rel}`)
         /** Says why there is no review yet: the agent's last lines, and its terminal on the item's next click. */
-        const tell = async (key: 'agent.stopped' | 'agent.exited' | 'agent.timeout') => {
+        const tell = async (key: 'agent.stopped' | 'agent.exited') => {
           const tail = (await tailOf(orca, term!)) || 'none'
           await callFor(ws, term!, t(key, { agent }), t('agent.stoppedHow', { tail }), false)
           return coded('agent.gaveUp', { what: coded(key, { agent }), how: coded('agent.stoppedHow', { tail }) })
         }
-        const giveUp = async (key: 'agent.exited' | 'agent.timeout') => {
+        const giveUp = async (key: 'agent.exited' | 'agent.stopped') => {
           const why = await tell(key)
           told = true
           throw new Error(why)
         }
         // Its state as Orca sees it: seen once (so a missing row means it exited), working since the prompt, idle
         // since when (a queued prompt starts within seconds of the turn before it ending), and what the item says.
-        let seen = false
+        let seen = sent.path === 'live'
         let worked = false
         let idleAt = 0
         let said: 'blocked' | 'stopped' | undefined
+        // Not at work for this long, it has ended: a clock never ends the wait for one that works or asks the person.
+        let workedAt = Date.now()
+        const over = () => Date.now() - workedAt >= 30 * 60_000
         // Back to the job's progress, unless another agent still needs the person (paint shows that first).
         const unsay = () => {
           said = undefined
           release(term)
         }
-        for (const end = Date.now() + 30 * 60_000; Date.now() < end && !signal.aborted; await waiter.next(idleAt && !said ? 5_000 : 15_000)) {
+        for (; !signal.aborted; await waiter.next(idleAt && !said ? 5_000 : 15_000)) {
           if (await exists(join(ws.path, rel))) {
             release(term)
             // Asked before the open, which shows the workspace and so would always count as looking.
@@ -910,10 +914,15 @@ export default function activate(host: OrcaWorkerApi): void {
           }
           // A failed look says nothing about the agent.
           const list = await orca.host.call('agents.list', { workspaceId: ws.id }).catch(() => undefined)
-          if (!list) continue
+          if (!list) {
+            // Its workspace was deleted: Orca refuses every look from now on.
+            if (!(await exists(ws.path))) await giveUp('agent.exited')
+            continue
+          }
           const a = list.agents.find((x) => x.terminalId === term)
           seen ||= !!a
           if (seen && !a) await giveUp('agent.exited')
+          if (a && (a.state === 'working' || ASKS.has(a.state))) workedAt = Date.now()
           if (a && ASKS.has(a.state)) {
             if (said !== 'blocked') await callFor(ws, term, t('agent.blocked', { agent }), t('agent.blockedHow'), true)
             said = 'blocked'
@@ -927,12 +936,12 @@ export default function activate(host: OrcaWorkerApi): void {
           }
           if (said === 'blocked') unsay()
           // Its turn ended without the file: said once, and the wait goes on (the file may still come).
-          if (a && worked && !said) {
+          if (a && worked && IDLE.has(a.state) && !said) {
             idleAt ||= Date.now()
             if (Date.now() - idleAt >= 10_000) (said = 'stopped'), await tell('agent.stopped')
           }
+          if (over()) await giveUp('agent.stopped')
         }
-        if (!signal.aborted) await giveUp('agent.timeout')
       } finally {
         // A delivery that failed while the session was blocked leaves no call behind.
         release(waitedOn)

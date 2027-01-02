@@ -1337,7 +1337,6 @@ export const ko: Catalog = {
   'agent.blockedAsk': "{agent}가 터미널에서 답을 기다리고 있어 보내지 않았어요. 그 터미널을 열었어요. 답한 뒤 다시 질문하세요.",
   'agent.stopped': "{agent}가 리뷰를 쓰지 않고 멈췄어요",
   'agent.exited': "{agent}가 리뷰를 쓰지 않고 종료했어요",
-  'agent.timeout': "30분이 지나도 {agent}의 리뷰를 받지 못했어요",
   'agent.stoppedHow': "{tail, select, none {상태 표시줄의 Verdict를 눌러 터미널에서 이유를 확인한 뒤 다시 요청하세요.} other {마지막 출력: “{tail}”. 상태 표시줄의 Verdict를 눌러 터미널을 연 뒤 다시 요청하세요.}}",
   'agent.gaveUp': "{what}. {how}",
   'agent.questionNoSession': '답변할 에이전트 세션이 없어요. 리뷰 상단에서 에이전트를 열거나 시작한 뒤 다시 질문하세요.',
