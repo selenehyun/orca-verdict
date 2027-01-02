@@ -1998,8 +1998,8 @@ async function send(from: Desk, m: Mutation, draftKey?: string, done?: () => voi
   }
   from.inflight = undefined
   busy = ''
-  // Not sent: back to its text, unless the person went on to something else.
-  if (failed && draftKey && from === desk && presses === pressesThen && document.hasFocus()) return renderAndFocus(draftKey)
+  // A review stays open on failure, with focus on the same control. Other drafts take focus back unless the person moved on.
+  if (failed && m.op !== 'submit' && draftKey && from === desk && presses === pressesThen && document.hasFocus()) return renderAndFocus(draftKey)
   host.render()
   return !failed
 }
