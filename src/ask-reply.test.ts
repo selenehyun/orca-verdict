@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
 import { callTool } from '../mcp/tools'
 import * as main from './worker'
-import { ownDir, recordSession, rememberOwn, repliesDir, sessionHasReply, sessionsDir, sweep, takeReplies, tracesDir, writeOver } from './ask-reply'
+import { ownDir, recordSession, rememberOwn, repliesDir, sessionHasReply, sessionsDir, sweep, takeReplies, tracesDir, writeAtomic, writeOver } from './ask-reply'
 
 test('review_reply routes each answer to its question id; taking one leaves the others', async () => {
   const home = await mkdtemp(join(tmpdir(), 'verdict-reply-'))
@@ -232,6 +232,60 @@ test('two that wait for a crashed holder at once: one saves, the other is told t
     assert.equal(await readFile(file, 'utf8'), ends.find((x) => x.end === 'saved')!.text)
     assert.deepEqual(await readdir(dir), ['a.json'])
   } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('a save waits while another program has the file open, as Windows can refuse the rename and the next read; it never goes over what came meanwhile', async () => {
+  const builtin = (process as unknown as { getBuiltinModule(name: string): Record<string, (...a: any[]) => any> }).getBuiltinModule
+  const [fs, sync] = [builtin('fs/promises'), () => builtin('module').syncBuiltinESMExports()]
+  const real = fs.rename!
+  const realRead = fs.readFile!
+  const dir = await mkdtemp(join(tmpdir(), 'verdict-open-'))
+  const file = join(dir, 'a.json')
+  /** The next renames over the file fail with these, each after `meanwhile`. */
+  let codes: string[] = []
+  let meanwhile = async () => {}
+  let readBlocked = false
+  try {
+    fs.rename = async (from: string, to: string) => {
+      const code = to === file && codes.shift()
+      if (!code) return real(from, to)
+      await meanwhile()
+      throw Object.assign(new Error(`${code}: operation not permitted, rename`), { code })
+    }
+    fs.readFile = async (path: string, ...args: unknown[]) => {
+      if (path === file && readBlocked) {
+        readBlocked = false
+        throw Object.assign(new Error('EBUSY: file in use, read'), { code: 'EBUSY' })
+      }
+      return realRead(path, ...args)
+    }
+    sync()
+    await writeFile(file, 'old')
+    codes = ['EPERM', 'EACCES', 'EBUSY']
+    await writeAtomic(file, 'one')
+    assert.equal(await readFile(file, 'utf8'), 'one')
+    codes = ['EPERM', 'EACCES', 'EBUSY']
+    meanwhile = async () => { readBlocked = true }
+    assert.equal(await writeOver(file, 'one', 'two'), 'saved')
+    assert.equal(await readFile(file, 'utf8'), 'two')
+
+    codes = ['EPERM']
+    meanwhile = () => writeFile(file, 'theirs')
+    assert.equal(await writeOver(file, 'two', 'three'), 'moved')
+    meanwhile = async () => {}
+
+    codes = Array(1000).fill('EACCES')
+    await assert.rejects(writeOver(file, 'theirs', 'four'), /EACCES/)
+    codes = ['ENOSPC']
+    await assert.rejects(writeAtomic(file, 'five'), /ENOSPC/)
+    assert.equal(await readFile(file, 'utf8'), 'theirs')
+    assert.deepEqual(await readdir(dir), ['a.json'])
+  } finally {
+    fs.rename = real
+    fs.readFile = realRead
+    sync()
     await rm(dir, { recursive: true, force: true })
   }
 })
