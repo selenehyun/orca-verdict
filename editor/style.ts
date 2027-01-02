@@ -904,7 +904,7 @@ button.moved-count:focus-visible { outline-offset: -2px; }
 
 /* Cards: the current finding is the one open card, an inline zone of the editor (like a peek view): square, flush to the code column, hairlines top and bottom, the severity as a rail. */
 .card { display: flex; flex-direction: column; height: var(--finding-card-height, auto); min-height: max(var(--finding-card-controls, 0px), var(--finding-card-sending-height, 0px)); max-height: 60vh; background: var(--surface); color: var(--orca-foreground); font: 13px/1.5 var(--orca-font-sans); white-space: normal; overflow-wrap: anywhere; border-top: 2px solid transparent; border-bottom: 1px solid var(--orca-border); box-shadow: inset 5px 0 0 var(--sev); overflow: hidden; }
-.card:is(.finding-height-set, :has(.question-session)) { min-height: max(var(--finding-card-controls, 0px) + var(--finding-card-body-min, 0px), var(--finding-card-sending-height, 0px)); }
+.card:is(.finding-height-set, :has(.question-session)) { min-height: max(min(var(--finding-card-controls, 0px) + var(--finding-card-body-min, 0px), max(85vh, var(--finding-card-controls, 0px) + 48px)), var(--finding-card-sending-height, 0px)); }
 .card.finding-height-set { max-height: 85vh; }
 .card-head { flex: none; padding: 14px 18px 0 20px; }
 .card-body { flex: 1 1 auto; padding: 0 18px 0 20px; overflow: auto; min-height: 0; }

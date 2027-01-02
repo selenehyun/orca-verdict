@@ -3458,10 +3458,10 @@ function poll() {
       return terminalId && page.includes(id) && !turn.late ? [{ id, terminalId, ...(delivery?.state === 'sent' && { workspaceId: delivery.workspaceId }), since: turn.since }] : []
     }))
     void whole('ask.replies', { ids: page, suggest: open.filter((x) => x.suggest).map(replyKey), sessions })
-      .then(({ replies, ended, asking }) => {
+      .then(({ replies, ended, asking = {} }) => {
         let got = false
         // Of the questions only, not of an approved edit at work. What the worker could not tell stays as it is.
-        for (const { id, terminalId } of sessions) if (asking && id in asking && waiting().some((x) => x.id === id)) setAsking(id, asking[id] ? terminalId : undefined)
+        for (const { id } of waiting()) if (id in asking) setAsking(id, asking[id] ? sessions.find((x) => x.id === id)?.terminalId : undefined)
         for (const card of allAsked())
           for (const turn of card.turns) {
             if (!ended?.includes(replyKey(turn)) || turn.late) continue

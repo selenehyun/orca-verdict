@@ -168,7 +168,8 @@ export async function scene({ ev, cdp, key, MOD, sleep, OUT, logs }) {
     for (const [how, change] of [
       ['failure', `q.error = '\\u2063i18n:agent.questionNoSession'`],
       ['answer', `q.answeredAt = q.at; f.thread.push({ id: 'answer-' + q.id, from: 'agent', requestId: q.id, at: q.at, text: 'Yes.' })`],
-      ['cancel', undefined]
+      ['cancel', undefined],
+      ['failure-low', `q.error = '\\u2063i18n:agent.questionNoSession'`] // in a window made lower meanwhile
     ]) {
       if (how !== 'failure') {
         id = `low-${how}`
@@ -178,6 +179,14 @@ export async function scene({ ev, cdp, key, MOD, sleep, OUT, logs }) {
         await reopen()
         await until(shows(id), `its sign is on before the ${how}`)
       }
+      if (how === 'failure-low') {
+        await cdp('Emulation.setDeviceMetricsOverride', { width: +process.env.W, height: 660, deviceScaleFactor: 1, mobile: false })
+        await sleep(600)
+        await settle()
+        assert.ok((await places()).card[3] <= 660 * 0.85 + 1, 'the upper limit counts while it waits')
+        await ev(`${card}.querySelector('.card-body').scrollTop = 1e6`)
+        assert.equal(await inSight(way(id)), true, 'the card’s own scroll gets to the way to the session')
+      }
       const before = await feet()
       if (change) await edit(`(f) => { const q = f.explain.requests.at(-1); ${change} }`)
       else await press(stop(id))
@@ -186,6 +195,7 @@ export async function scene({ ev, cdp, key, MOD, sleep, OUT, logs }) {
       assert.deepEqual(await feet(), before, `the buttons stay: ${how}`)
       assert.ok(await pressOld(before.buttons) >= 6, how)
       await shot(`ended-${how}`)
+      if (how === 'failure-low') break // its own height is above this window's limit
       if (how === 'answer') {
         await ev(`${card}.querySelector('.card-resize').focus({ preventScroll: true })`)
         await key('ArrowUp', 'ArrowUp')

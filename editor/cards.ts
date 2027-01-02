@@ -368,7 +368,7 @@ export function resizeFindingCard(f: Finding, card: HTMLElement, body: HTMLEleme
   const keep = before && raised.get(before)
   if (keep) {
     raised.set(card, keep)
-    card.style.setProperty('--finding-card-sending-height', `min(${keep}px, 85vh)`)
+    card.style.setProperty('--finding-card-sending-height', `min(${keep}px, max(85vh, var(--finding-card-controls, 0px) + 48px))`)
   }
   // Measure to the handle even if the card is already clipping its controls.
   const chromeHeight = () => Math.round(handle.getBoundingClientRect().bottom - card.getBoundingClientRect().top - body.getBoundingClientRect().height)
@@ -376,7 +376,7 @@ export function resizeFindingCard(f: Finding, card: HTMLElement, body: HTMLEleme
   // A line that waits for an answer fits whole, with the place for the sign of an agent that needs the person (needs-you.tsx).
   const lines = [...body.querySelectorAll('.question-session')].map((x) => x.closest<HTMLElement>('.question-response')!)
   const bodyMin = () => Math.min(Math.max(48, ...lines.map((x) => x.offsetHeight + 12 + body.offsetHeight - body.clientHeight)), body.scrollHeight + body.offsetHeight - body.clientHeight)
-  const min = () => chromeHeight() + bodyMin()
+  const min = () => Math.min(chromeHeight() + bodyMin(), Math.max(Math.round(innerHeight * .85), chromeHeight() + 48)) // as in style.ts
   const max = (minimum: number) => Math.max(minimum, Math.round(innerHeight * .85))
   const sync = () => {
     const chrome = chromeHeight()
@@ -384,8 +384,8 @@ export function resizeFindingCard(f: Finding, card: HTMLElement, body: HTMLEleme
     card.style.setProperty('--finding-card-controls', `${chrome}px`)
     card.style.setProperty('--finding-card-body-min', `${bodyHeight}px`)
     if (lines.length && (chosen || innerHeight * .6) < chrome + bodyHeight - 1) raised.set(card, chrome + bodyHeight)
-    handle.setAttribute('aria-valuemin', String(chrome + bodyHeight))
-    handle.setAttribute('aria-valuemax', String(max(chrome + bodyHeight)))
+    handle.setAttribute('aria-valuemin', String(min()))
+    handle.setAttribute('aria-valuemax', String(max(min())))
     handle.setAttribute('aria-valuenow', String(card.offsetHeight))
   }
   const observer = new ResizeObserver(() => card.isConnected ? sync() : observer.disconnect())
