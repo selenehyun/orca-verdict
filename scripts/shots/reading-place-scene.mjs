@@ -692,8 +692,12 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, what }) {
     assert.equal(await lineAt(line(90)), right, 'the first review has its place again')
 
     // A place Orca refuses: the stored one counts, not the last one Orca took.
-    await ev(`sessionStorage.setItem('limit', '10')`)
+    const tabName = () => ev('orca.document.getViewState()?.tab')
+    const named = await tabName()
+    assert.ok(named)
+    await ev(`sessionStorage.setItem('limit', '60')`)
     await remove(-100, { later: 500 })
+    assert.equal(await tabName(), named, 'and the tab keeps its name')
     assert.equal(await lineAt(line(90)), right + 100, 'a refused view leaves the stored place')
 
     // An Orca from before it has the methods.

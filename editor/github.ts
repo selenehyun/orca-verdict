@@ -8,7 +8,7 @@ import { openedFile } from './gaps'
 import { hasBehaviorRow, syntaxLanguage } from './diff'
 import type { AgentChoice, AgentModel, AgentPicker, ChangeDelivery, ChangeStep, ChangeTarget, GhQuestion as Asked, GhSending, GhTurn as Turn, GhView } from '../src/protocol'
 import { MCP_NAME } from '../src/build.mjs'
-import { anchorLine, ASKS_DESK, carryReview, changedFiles, codeLink, diffKey, diffSource, editSpan, replyRequest, samePr, showsAnchor, commentTime, conversationOf, fitted, hunkTail, lineNow, usedPaths, whichPrs, carryAnchor, carryReturnLine, diffAt, diffDiffers, findingDraft, isOwn, joinThreads, jsonSize, sideText, hunkView, oldAnchor, parsePrInput, placeThread, rangeEnds, shownEnds, threadLines, unsentComments, type GhComment, type GhLoad, type GhThread, type LineAnchor, type Placement, type DiffSide, type PostsFailed, type LostMerge, type MergeInfo, type MergeMethod, type PrChoice, type ThreadState, type ViewedState, withSaved, isAsk } from '../src/gh-model'
+import { anchorLine, ASKS_DESK, VIEW_MAX, carryReview, changedFiles, codeLink, diffKey, diffSource, editSpan, replyRequest, samePr, showsAnchor, commentTime, conversationOf, fitted, hunkTail, lineNow, usedPaths, whichPrs, carryAnchor, carryReturnLine, diffAt, diffDiffers, findingDraft, isOwn, joinThreads, jsonSize, sideText, hunkView, oldAnchor, parsePrInput, placeThread, rangeEnds, shownEnds, threadLines, unsentComments, type GhComment, type GhLoad, type GhThread, type LineAnchor, type Placement, type DiffSide, type PostsFailed, type LostMerge, type MergeInfo, type MergeMethod, type PrChoice, type ThreadState, type ViewedState, withSaved, isAsk } from '../src/gh-model'
 import { stackScope, type PrStack, type StackMergeResult, type StackOffer } from '../src/gh-model'
 import type { Applied, Mutation } from '../src/github'
 import { routeMode, answerPlaces as blockPlaces, answerRefs, citationPlace, type CitationOrigin, type CitationPlace, citationRevision, diagramRefs, mermaidSourceRefs } from '../src/explain'
@@ -32,7 +32,7 @@ import { overlay } from './pr-dialogs'
 import { fileCards, threadCard } from './thread'
 import type { LostText } from './hint'
 import { closeWide, CodeRow, conversationEl, drawWide, drawWideScreens, markEntry, obsoleteEntries, redrawEntries, shownWhole, wideEl, wideId } from './conversation'
-import { onFrame, frameRequest, answered, ofTab, pendingActions, type Pending, sent, tab, whole, why, store } from './pending'
+import { onFrame, frameRequest, answered, ofTab, pendingActions, type Pending, sent, tab, tabIdentity, whole, why, store } from './pending'
 import { promptPath } from '../src/pr-digest'
 import { rangeCode, selectionBase, selectionHead, type Quote } from '../src/cursor/interact'
 import { hunkDiff } from '../src/cursor/pr-signals'
@@ -714,7 +714,7 @@ export function detailsState(key: string | undefined, content: string | undefine
   } }
 }
 export type CommentArea = 'diff' | 'conv' | 'wide'
-type Inflight = { key: string; sent: string; area?: CommentArea }
+type Inflight = { key: string; sent: string; area?: CommentArea; /** The write's id, and the draft as it went. */ write?: { id: string; text?: string } }
 const commentAreas = ['diff', 'conv', 'wide'] as const
 const boxOnScreen = ':not([hidden] *, [inert] *, .list-collapsed .list-slot *)'
 
@@ -813,6 +813,8 @@ let openedOnce = false
 const viewName = (review: Review) => review.id ?? review.title
 let restoredView = ''
 let keptView = ''
+/** The view is over what the worker keeps, and the person was told. */
+let tooLong = false
 let viewTimer = 0
 let provisional = false
 /** The review whose question state (gh.asks) this page has read, so that a save without a load drops nothing of it. */
@@ -885,6 +887,7 @@ async function keepView(immediate = false): Promise<string> {
   if (!review || (!key && asksRead !== viewSource(review))) return coded('agent.notKept')
   const name = viewName(review)
   const focused = (document.activeElement as HTMLElement | null)?.dataset.anchor
+  const going = desk.inflight
   const view = {
     resolved: [...openResolved], ...(shownWhole.size ? { more: [...shownWhole] } : {}), picker: !!pickerPanel, drafts: [...desk.drafts],
     ...(desk.askOpen.size ? { askOpen: [...desk.askOpen] } : {}),
@@ -892,13 +895,14 @@ async function keepView(immediate = false): Promise<string> {
     ...(desk.composer ? { composer: composerKey(desk.composer), box: { ...desk.composer } } : {}),
     ...(desk.sending.length ? { sending: desk.sending } : {}),
     ...(desk.failed.size ? { failed: [...desk.failed] } : {}),
+    ...(going?.write && !going.sent.includes('0') && desk.drafts.get(going.key) === going.write.text && !desk.late.has(going.key) ? { write: { id: going.write.id, key: going.key } } : {}),
     ...(desk.editing ? { editing: desk.editing } : {}),
     ...(desk.submitOpen ? { submit: desk.submitEvent } : {}),
     ...(focused ? { focus: focused } : {}),
     ...(focusKey ? { draftFocus: focusKey } : {})
   }
   view.drafts.push(...desk.late)
-  // Too long a view is lost whole (the worker keeps 400,000 characters): the pictures' sizes only where there is room, never at the cost of a draft.
+  // Too long a view is lost whole (VIEW_MAX): the pictures' sizes only where there is room, never at the cost of a draft.
   const roomy = pictureSizes.size && jsonSize(view).bytes < 40_000
   // Question turns can change while this save is waiting, and the bridge rejects undefined fields.
   const encoded = JSON.stringify({ ...view, ...(roomy ? { sizes: [...pictureSizes].slice(-100).map(([asset, size]) => [asset, ...size]) } : {}) })
@@ -907,7 +911,8 @@ async function keepView(immediate = false): Promise<string> {
   const at = performance.timeOrigin + performance.now()
   const save = async () => {
     keptView = signature
-    const not = await sent('gh.view', { ...(key ? { key } : {}), review: name, view: JSON.parse(encoded), at })
+    if (encoded.length > VIEW_MAX !== tooLong && (tooLong = !tooLong)) host.flash(t('draft.failed', { detail: '' }).trim())
+    const not = await sent('gh.view', { ...tabIdentity(), ...(key ? { key } : {}), review: name, view: JSON.parse(encoded), at })
       .then(({ ok }) => (ok ? '' : coded('agent.notKept')), (e: unknown) => (codeOf(why(e)) ? why(e) : coded('agent.notKept')))
     if (not && keptView === signature) keptView = ''
     return not
@@ -923,7 +928,7 @@ async function readAsks() {
   if (!review) return
   const from = viewSource(review)
   if (asksRead === from) return
-  const { view } = await whole('gh.asks', { review: viewName(review) })
+  const { view } = await whole('gh.asks', { ...tabIdentity(), review: viewName(review) })
   if (!r() || viewSource(r()!) !== from || asksRead === from || (active() && !provisional)) return
   if (desk.restored) desk.asksRead = true // read again (signed out, a new commit): this page knows more than the save
   if (view) restoreAsks(view, r()!)
@@ -1290,7 +1295,7 @@ async function readPr(full: boolean, mode: 'restore' | 'force') {
     const previous = load
     const next: GhLoad & { view?: GhView } =
       all || !previous
-        ? await readGithub('gh.load', () => whole('gh.load', { mode, review: viewName(review), ...(tag ? { tag } : {}), ...(loadHere() && status === 'ready' && !provisional ? { previous: loadHere()!.key } : {}), ...(carry ? { carry } : {}), ...(github ? { github } : {}), ...(repo ? { repo } : {}), ...(pr ? { pick: pr } : {}) }, LONG))
+        ? await readGithub('gh.load', () => whole('gh.load', { ...tabIdentity(), mode, review: viewName(review), ...(tag ? { tag } : {}), ...(loadHere() && status === 'ready' && !provisional ? { previous: loadHere()!.key } : {}), ...(carry ? { carry } : {}), ...(github ? { github } : {}), ...(repo ? { repo } : {}), ...(pr ? { pick: pr } : {}) }, LONG))
         : { ...(await readGithub('gh.reload', () => frameRequest('gh.reload', { key: previous.key, since: diffAt(review) }))), ...(previous.unpushed ? { unpushed: previous.unpushed } : {}) }
     const got = await pages(next)
     if (!github && !late()) await readGithub('gh.checkChoice', () => frameRequest('gh.checkChoice', { key: next.key }))
@@ -1853,7 +1858,7 @@ async function send(from: Desk, m: Mutation, draftKey?: string, done?: () => voi
   const choice = choiceVersion
   const saw = { key: load!.key, id: crypto.randomUUID(), expectedHead: snapshotHead, pending: load!.pr.pending ?? null, viewer: load!.pr.viewer, mutation: m }
   const theirs = load!.pr.author !== load!.pr.viewer ? load!.pr.url : undefined
-  const typed = draftKey && from.drafts.get(draftKey)
+  const typed = draftKey ? from.drafts.get(draftKey) : undefined
   // Used up at the press: they come back neither with the saved reply, nor when its outcome is unknown and the text stays.
   if (m.op === 'reply') for (const turn of threadTurns(m.threadId, from.asked)) {
     delete turn.githubReply
@@ -1870,6 +1875,10 @@ async function send(from: Desk, m: Mutation, draftKey?: string, done?: () => voi
   const writable = !resolved || await checkCheckout(true)
   // The diff's head only once the files are known to be that commit's.
   await ownCheck()
+  if (from === desk && from.inflight) {
+    from.inflight.write = { id: saw.id, text: typed }
+    await keepView(true)
+  }
   const now = r()
   // The lines the person pressed on are not the ones a check of the diff on screen now would pass: their call again.
   if (!now || !sameReview(review, now) || diffSource(now) !== at || choice !== choiceVersion || desk !== from || load?.key !== saw.key) {
