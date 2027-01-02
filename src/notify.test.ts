@@ -70,3 +70,28 @@ test('an agent answer while the person is in another workspace: one notification
   assert.equal(host.callsOf('notifications.show').length, 1, 'looking: not told')
   assert.deepEqual(worker.refusals, [])
 })
+
+test('an answer in a review is told after 20 other reviews were shown', async () => {
+  const { root } = await makeRepo()
+  cleanup = root
+  const host = mockHost({
+    results: {
+      'workspace.list': { workspaces: [{ id: 'ws-1', kind: 'worktree', name: 'feature', path: root, branch: 'feature', hostId: 'local' }, { id: 'ws-other', kind: 'worktree', name: 'other', path: '/nowhere', branch: 'x', hostId: 'local' }], truncated: false },
+      'workspace.readContext': { workspaceId: 'ws-other', branch: 'x', displayName: 'other', terminals: [] },
+      'statusBar.update': { ok: true },
+      'notifications.show': { delivered: true }
+    }
+  })
+  worker = await mountWorker(main, { host })
+  for (let n = 0; n <= 20; n++) {
+    const made = (await callTool('review_create', { id: `r${n}`, title: `Review ${n}`, repo: { base: 'main', head: 'feature' }, findings: [finding('caps')] }, { cwd: root })) as { path: string }
+    const frame = { verdictFrame: `frame-tab-${n}` }
+    const review = async () => ({ id: `r${n}`, title: `Review ${n}`, findingIds: ['caps'], tags: await tagsOf(made.path) })
+    await worker.request('review.bind', { ...(await review()), workspacePath: root, ...frame } as never, { panel: 'window' })
+    await worker.request('review.status', { text: 'x', tone: 'neutral', review: await review(), ...frame } as never, { panel: 'window' })
+  }
+  await callTool('review_answer', { id: 'r0', findingId: 'caps', text: 'Because.' }, { cwd: root })
+  await worker.emit('agent.status.changed', { workspaceId: 'ws-1', workspaceListId: 'ws-1', paneKey: 'p', terminalId: 't-1', state: 'done', receivedAt: Date.now() })
+  await until(() => host.callsOf('notifications.show').length > 0, 'the answer is told', 10_000)
+  assert.deepEqual(host.callsOf('notifications.show'), [{ title: 'The agent answered', body: 'Review 0 · feature' }])
+})

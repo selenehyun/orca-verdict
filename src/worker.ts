@@ -371,8 +371,8 @@ export default function activate(host: OrcaWorkerApi): void {
     if (had) watched.delete(file)
     // Already watched under another key or tab: its marks stay, so news not yet told is not taken as seen.
     watched.set(file, { tabs: new Set([...(had?.tabs ?? []), tab]), ws, title: review.title, agent: r.review.handoff?.terminalId, marks: had?.marks ?? marksOf(r.review), busy: had?.busy ?? Promise.resolve() })
-    // shortcut: keeps the 20 most recently registered reviews; raise it if people juggle more.
-    if (watched.size > 20) {
+    // shortcut: keeps the 200 most recently registered reviews (Orca tells no tab closing); raise it if people juggle more.
+    if (watched.size > 200) {
       const [old, w] = watched.entries().next().value!
       watched.delete(old)
       for (const x of w.tabs) watching.delete(x)
