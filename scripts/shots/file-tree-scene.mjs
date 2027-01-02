@@ -90,10 +90,12 @@ export async function scene({ ev, cdp, key, click, sleep, logs }) {
       return el.contains(document.elementFromPoint(x, y)) ? [x, y] : null
     })()`
     await until(center)
-    await click(...await ev(center))
+    const [x, y] = await ev(center)
+    await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y })
+    await click(x, y)
   }
   await press(map)
-  await press(`document.querySelector('.review-order-box[title="src/api/types/coupon.ts"]')`)
+  await press(`document.querySelector('.review-order-box[data-order-focus="file:src/api/types/coupon.ts"]')`)
   await until(`${folder}?.ariaExpanded === "true" && ${current} === ${JSON.stringify(firstKey)}`)
   assert.equal(await ev(`(() => {
     const row = document.querySelector('.plist .frow.cur').getBoundingClientRect()
@@ -115,8 +117,8 @@ export async function scene({ ev, cdp, key, click, sleep, logs }) {
   // Before this check, a jump from the map took the person from the conversation to the files.
   await ev(`document.querySelector('[data-anchor="tab.conversation"]').click()`)
   await press(map)
-  await press(`document.querySelector('.review-order-box[title="src/api/types/order.ts"]')`)
-  await until(`document.querySelector('.review-order-file')?.title === 'src/api/types/order.ts'`)
+  await press(`document.querySelector('.review-order-box[data-order-focus="file:src/api/types/order.ts"]')`)
+  await until(`document.querySelector('.review-order-step[aria-current="step"] .review-order-file')?.textContent === 'order.ts'`)
   assert.equal(await ev(`document.querySelector('.tab[aria-selected="true"]').dataset.anchor`), 'tab.conversation', 'the map leaves the chosen tab, as in the list')
   await ev(`document.querySelector('[data-anchor="tab.files"]').click()`)
   const domainFolder = `document.querySelector('.tree-folder[title="${domain}"]')`
