@@ -404,6 +404,13 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, mode, name,
   await sleep(300)
   assert.deepEqual(await ev(`[...${win}.querySelectorAll('.wordHighlightText')].map((x) => getComputedStyle(x).backgroundColor).filter((x) => x !== 'rgba(0, 0, 0, 0)')`), [], 'no word is marked that nobody asked for')
   await capture('file-order')
+  // A link the browser did not open: said in a toast, as there is no bar here, and its Close works.
+  await ev(`orca.shell = { openExternal: async () => ({ opened: false, reason: 'consent-unavailable' }) }; ${win}.querySelector('.gh-badge').click()`)
+  await wait("/링크를 열지|open the link/.test(document.querySelector('.workspace-toast')?.textContent)")
+  await sleep(300)
+  await click(...await middle(`document.querySelector('.workspace-toast .icon-btn')`))
+  await sleep(600)
+  assert.equal(await ev("!!document.querySelector('.workspace-toast')"), false, 'Close puts the toast away')
   await older()
   await shows(1)
   assert.deepEqual([await ev(place), await ev(said), await ev(`${win}.querySelector('.gh-badge')?.textContent.trim()`)], ['3 / 4', '', '#187'])

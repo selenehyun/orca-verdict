@@ -5006,6 +5006,13 @@ if (process.argv[5] === 'welcome') {
   await ev(`orca.settings.set('keyAccept', 'G')`)
   await sleep(300)
   assert.deepEqual(await names(), ['G', 'D', 'C', '?'], 'an open welcome tab names the changed key')
+  // A link the browser did not open: said in a toast, as there is no bar here, and its Close works.
+  await ev(`orca.shell = { openExternal: async () => ({ opened: false, reason: 'consent-unavailable' }) }; document.querySelector('.welcome footer a').click()`)
+  await wait("/링크를 열지|open the link/.test(document.querySelector('.workspace-toast')?.textContent)")
+  await sleep(300)
+  await click(...await ev("(() => { const b = document.querySelector('.workspace-toast .icon-btn').getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2] })()"))
+  await sleep(600)
+  assert.equal(await ev("!!document.querySelector('.workspace-toast')"), false, 'Close puts the toast away')
   // A review in the same tab: what a screen reader hears is not left behind the form.
   await ev(`fetch('/examples/sample${REVIEW_EXT}').then((r) => r.text()).then((text) => window.__replace(text))`)
   await wait("!!document.querySelector('[role=tabpanel] .row')")
