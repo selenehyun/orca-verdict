@@ -941,13 +941,13 @@ export async function mutate(gh: GitHub, ref: PrRef, seen: Seen, m: Mutation): P
   const placed = (t: GhThread, path: string, a?: LineAnchor) => t.path === path && (a ? t.line === a.line && t.diffSide === a.side && (t.startLine ?? t.line) === (a.startLine ?? a.line) : t.subjectType === 'FILE')
   const lineOf = (a: LineAnchor) => ({ line: a.line, side: a.side, ...(a.startLine !== undefined ? { startLine: a.startLine, startSide: a.startSide } : {}) })
   const posted = (path: string, a?: LineAnchor) => async () => (await listThreads(as, ref)).some((t) => placed(t, path, a) && t.comments.some(sent))
-  /** A review's state, null once it is gone: told by one answer that also shows the account and the PR, as a review that
+  /** A review's state and body, null once it is gone: told by one answer that also shows the account and the PR, as a review that
    *  account cannot see is not found either. */
-  const stateOf = async (id: string) => {
-    type Told = { repository?: { pullRequest: { id: string } | null } | null; node?: { state: string } | null }
-    const d = await as.graphql<Told>(`query(${PR_ARGS}, $id: ID!) { ${PR_AT} id } } node(id: $id) { ... on PullRequestReview { state } } }`, { ...ref, id })
+  const reviewAt = async (id: string) => {
+    type Told = { repository?: { pullRequest: { id: string } | null } | null; node?: { state: string; body?: string | null } | null }
+    const d = await as.graphql<Told>(`query(${PR_ARGS}, $id: ID!) { ${PR_AT} id } } node(id: $id) { ... on PullRequestReview { state body } } }`, { ...ref, id })
     if (!d.repository?.pullRequest || (d.node !== null && !d.node?.state)) throw new GhError('notFound', 'the PR')
-    return d.node && d.node.state
+    return d.node
   }
   let check: () => Promise<boolean>
   let run: () => Promise<unknown>
@@ -1015,15 +1015,18 @@ export async function mutate(gh: GitHub, ref: PrRef, seen: Seen, m: Mutation): P
       check = async () => ((await listViewed(as, ref))[m.path] === 'VIEWED') === m.viewed
       break
     case 'submit': {
-      // Done means that review now holds this event (not merely gone: deleted on the web is not submitted).
       const state = SUBMITTED[m.event]
+      const normalize = (body: string) => body.replace(/\r\n?/g, '\n').trim()
+      const summary = normalize(m.body)
+      const matches = (r: { state: string; body?: string | null } | null | undefined) =>
+        r?.state === state && (r.body === null || typeof r.body === 'string') && normalize(r.body ?? '') === summary
       if (pr.pending) {
         const id = pr.pending.id
         run = () => made(M.submit, { review: id, event: m.event, body: m.body || null })
-        check = async () => (await stateOf(id)) === state
+        check = async () => matches(await reviewAt(id))
       } else {
         run = () => made(M.submitNew, { pr: pr.id, commit: seen.expectedHead, event: m.event, body: m.body || null })
-        check = async () => (await submittedReviews(as, ref)).some((r) => r.author?.login === pr.viewer && !before.ids.has(r.id) && r.body === m.body && r.state === state && r.commit?.oid === seen.expectedHead)
+        check = async () => (await submittedReviews(as, ref)).some((r) => r.author?.login === pr.viewer && !before.ids.has(r.id) && matches(r) && r.commit?.oid === seen.expectedHead)
       }
       break
     }
@@ -1068,9 +1071,9 @@ export async function mutate(gh: GitHub, ref: PrRef, seen: Seen, m: Mutation): P
       run = () => gh.graphql(M.discard, { review: id }, { write: true })
       // Done means it is gone: no longer a draft may also be published, from the web.
       check = async () => {
-        const state = await stateOf(id)
-        if (state !== null && state !== 'PENDING') throw new GhError('changed', 'the pending review')
-        return state === null
+        const found = await reviewAt(id)
+        if (found !== null && found?.state !== 'PENDING') throw new GhError('changed', 'the pending review')
+        return found === null
       }
       break
     }

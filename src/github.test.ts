@@ -596,14 +596,27 @@ test('prMeta asks for the PR body only when told to, and keeps it only when ther
   assert.ok(!/ title body /.test(light.calls[0].query!), 'a write check does not fetch the body')
 })
 
-test('unknown submit: done only when that review now holds the event, not when it is merely gone', async () => {
+test('a lost submit is confirmed by its event and summary, including an empty summary', async () => {
   const pending = { ...pr, pending: { id: 'PRR_5', count: 2, commit: pr.headSha } }
-  const submit = async (data: object) => {
-    return (await write({ op: 'submit', event: 'COMMENT', body: '' }, { pr: pending }, {}, (c) => (c.query!.startsWith('mutation') ? http(502, { message: 'Bad gateway' }) : http(200, { data })))).out
+  const here = { repository: { pullRequest: { id: 'PR_1' } } }
+  for (const before of [pending, pr]) {
+    const submit = async (body: string, published: string | null) => {
+      const review = { id: 'R2', author: { login: pr.viewer }, body: published, state: 'COMMENTED', commit: { oid: pr.headSha } }
+      return (await write({ op: 'submit', event: 'COMMENT', body }, { pr: before }, {}, (c) => c.query!.startsWith('mutation')
+        ? http(502, { message: 'Bad gateway' })
+        : before.pending ? http(200, { data: { ...here, node: review } }) : reviewList([review]))).out
+    }
+    assert.equal(await submit('my summary', 'another summary'), 'unknownOutcome')
+    assert.equal(await submit('', 'another summary'), 'unknownOutcome')
+    assert.deepEqual(await submit(' First\r\n\r\nSecond  ', 'First\n\nSecond'), { reconciled: true })
+    assert.deepEqual(await submit('', ''), { reconciled: true })
+    assert.deepEqual(await submit('', null), { reconciled: true })
   }
-  assert.deepEqual(await submit({ repository: { pullRequest: { id: 'PR_1' } }, node: { state: 'COMMENTED' } }), { reconciled: true })
-  assert.equal(await submit({ repository: { pullRequest: { id: 'PR_1' } }, node: null }), 'unknownOutcome', 'deleted on the web meanwhile')
-  assert.equal(await submit({ repository: { pullRequest: null }, node: null }), 'unknownOutcome', 'neither it nor the PR is seen')
+  for (const data of [{ ...here, node: null }, { repository: { pullRequest: null }, node: null }, { ...here, node: { state: 'COMMENTED' } }]) {
+    const { out } = await write({ op: 'submit', event: 'COMMENT', body: '' }, { pr: pending }, {}, (c) => c.query!.startsWith('mutation')
+      ? http(502, { message: 'Bad gateway' }) : http(200, { data }))
+    assert.equal(out, 'unknownOutcome')
+  }
 })
 
 test('a lost discard is done only when one answer shows the same account, the PR and no such review', async () => {
