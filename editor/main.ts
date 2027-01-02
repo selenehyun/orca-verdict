@@ -25,7 +25,7 @@ import type { DefaultFileView, FileView } from './file-views'
 import { createElement as jsx } from '../vendor/react/react.js'
 import { ReviewLoadError } from './launcher'
 import { drawWindow, dropWindow, windowDialog } from './window'
-import { onFrame, onFull, PIECE, bindSettles, frameRequest, ofTab, pendingActions, sent, tab, waits, whole, why, store } from './pending'
+import { onFrame, onFull, PIECE, bindSettles, frameRequest, ofTab, pendingActions, sent, tab, tabIdentity, tabView, waits, whole, why, store } from './pending'
 import { lookAgain } from './make-screens'
 import { endsIn, labelId as moveLabelId, showMoves } from './moved'
 import { css, featureGuideCss, reviewOrderCss } from './style'
@@ -156,21 +156,20 @@ const writePrefs = () => {
   if (!prefsKey) return // this review's own is still being read
   void store(prefsKey, storedPrefs()).catch((e: unknown) => console.warn('view state not saved', e))
 }
-/** Orca 1.4.324 and later keep a view for this tab and split pane while Orca runs. An older one, and its types, has no such methods. */
-const tabView: typeof orca.document & { getViewState?(): unknown; setViewState?(view: unknown): void } = orca.document!
 let handed = ''
 /** The place goes to Orca at once, as the frame can go before it is stored. Without the files' heights: those of 1,000 files can pass Orca's limit. */
 const handPlace = () => {
-  if (!prefsKey || !tabView.setViewState) return
-  const view = { review: prefsKey, scroll: prefs.scroll && { ...prefs.scroll, tall: undefined } }
+  const tab = tabView()
+  if (!prefsKey || !tab?.setViewState) return
+  const view = { tab: tabIdentity().tab, review: prefsKey, scroll: prefs.scroll && { ...prefs.scroll, tall: undefined } }
   const text = JSON.stringify(view)
   if (text === handed) return
   handed = text
   try {
-    tabView.setViewState(view)
+    tab.setViewState(view)
   } catch (e) {
     console.warn('place not kept for this tab', e)
-    tabView.setViewState(null) // the stored place counts, not the last one Orca took
+    tab.setViewState(null) // the stored place counts, not the last one Orca took
   }
 }
 /** The history box a commit's tab was opened from: it is open again when the review comes back. None: it closed. */
@@ -214,7 +213,7 @@ async function loadPrefs(r: Review, still: () => boolean, opening = true) {
   const { split: _v2, scroll: stored, orderMap, ...rest } = (saved && typeof saved === 'object' ? saved : {}) as Partial<Prefs> & { split?: unknown }
   const last = asScroll(stored)
   // This pane's own place, also when the stored one is newer: that is another pane's, as this one hands over each change before it stores it.
-  const own = tabView.getViewState?.() as { review?: unknown; scroll?: unknown } | null | undefined
+  const own = tabView()?.getViewState?.() as { review?: unknown; scroll?: unknown } | null | undefined
   const place = own?.review === key ? asScroll(own.scroll) : last
   const scroll = place && { ...place, ...(last?.tall ? { tall: last.tall } : {}) }
   // Whole paths in a value from before they were tags.

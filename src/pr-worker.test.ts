@@ -1496,6 +1496,62 @@ return api({ data: { viewer, repository: { pullRequest: pr } } })`
   }
 })
 
+test('what a tab has unsent is there again after 30 other PR tabs, and another window on the same review neither drops nor changes it', async () => {
+  const handlers: Record<string, (input: object, ctx: object) => Promise<{ key: string; pr: { number: number }; view?: { drafts: string[][]; submit?: string } }>> = {}
+  const dir = await mkdtemp(join(tmpdir(), 'unsent-'))
+  githubRequests({ storage: { get: async () => null }, log: () => {}, panels: { handle: (n: string, f: never) => void (handlers[n] = f) } } as unknown as OrcaWorkerApi, {
+    tabWs: async () => ({ id: 'w', path: dir, name: 'w' }), tabPath: async (panel: string) => `/${panel}`
+  } as never)
+  const github = (number: number) => ({ owner: 'o', repo: 'app', number, url: `https://github.com/o/app/pull/${number}`, headSha: 'a', baseSha: 'b' })
+  const load = (number: number, tab?: string, newTab?: true) => handlers['gh.load']!({ github: github(number), review: 'round', tab, newTab }, { panel: { id: `pr-${number}` } })
+  const save = (number: number, key: string | undefined, tab: string | undefined, at: number, view: object) =>
+    handlers['gh.view']!({ key, review: 'round', tab, at, view: { resolved: [], picker: false, drafts: [], ...view } }, { panel: { id: `pr-${number}` } })
+  const [first, second, later] = ['tab-first', 'tab-second', 'tab-later']
+  const draft = [['submit', 'Twenty minutes of work']]
+  await withGh(`if (args[0] === 'config') return [0, 'me']
+const { variables } = JSON.parse(fs.readFileSync(0, 'utf8')), none = { nodes: [], pageInfo: { hasNextPage: false } }
+return api({ data: { viewer: { login: 'me' }, repository: { pullRequest: { id: 'P', number: variables?.number, state: 'OPEN', headRefOid: 'a', baseRefOid: 'b', reviews: none, reviewThreads: none, files: none, comments: none } } } })`, async () => {
+    const { key } = await load(1, first, true)
+    await load(1, second, true)
+    await save(1, key, second, 1, {})
+    await save(1, key, first, 2, { drafts: draft, submit: 'APPROVE' })
+    await save(1, key, second, 3, { focus: 'header.github' })
+    assert.deepEqual((await load(1, first)).view, { resolved: [], picker: false, drafts: draft, submit: 'APPROVE' })
+    assert.deepEqual((await load(1, second)).view?.drafts, [])
+
+    for (let n = 100; n < 130; n += 6) await Promise.all([0, 1, 2, 3, 4, 5].map(async (i) => {
+      const other = await load(n + i, `tab-other-${n + i}`, true)
+      assert.equal(other.pr.number, n + i)
+      await save(n + i, other.key, `tab-other-${n + i}`, 4, { resolved: ['T'] })
+    }))
+    assert.deepEqual((await load(1, first)).view?.drafts, draft)
+    assert.equal((await load(1, second)).view, undefined)
+
+    // Both write, and each has its own; what one sends is gone for it alone.
+    await save(1, key, second, 5, { drafts: [['submit', 'Mine']] })
+    assert.deepEqual((await load(1, first)).view?.drafts, draft)
+    await save(1, key, first, 6, {})
+    assert.deepEqual([(await load(1, first)).view?.drafts, (await load(1, second)).view?.drafts], [[], [['submit', 'Mine']]])
+
+    // Without a read of the PR (offline) a question's text is kept the same way.
+    await save(1, undefined, first, 7, { drafts: [['q:a.ts:RIGHT-1', 'Why?']] })
+    await save(1, undefined, second, 8, {})
+    const asks = (tab: string) => handlers['gh.asks']!({ review: 'round', tab }, { panel: { id: 'pr-1' } })
+    assert.deepEqual((await asks(first)).view?.drafts, [['q:a.ts:RIGHT-1', 'Why?']])
+
+    // A review closed and opened again is a new tab: it has the last view saved, as before. So have all tabs of an Orca that gives none an identity.
+    await save(1, key, second, 9, { drafts: [['submit', 'Left open']] })
+    assert.deepEqual((await load(1, later, true)).view?.drafts, [['submit', 'Left open']])
+    await save(1, key, undefined, 10, { drafts: [['submit', 'Older Orca']] })
+    assert.deepEqual((await load(1)).view?.drafts, [['submit', 'Older Orca']])
+
+    // Bounded: of 90 tabs with 390,000 characters each, the ones used longest ago go.
+    for (let n = 0; n < 90; n++) await save(1, key, `tab-long-${n}`, 11 + n, { drafts: [['submit', `${n}`.padEnd(390_000, '.')]] })
+    assert.equal((await load(1, 'tab-long-0')).view, undefined)
+    assert.equal((await load(1, 'tab-long-20')).view?.drafts[0]![1]!.slice(0, 3), '20.')
+  }).finally(() => rm(dir, { recursive: true, force: true }))
+})
+
 test('a PR open in one editor still reloads after 200 other PRs have been opened', async () => {
   const handlers: Record<string, (i: object, at: object) => Promise<{ key: string; pr: { number: number } }>> = {}
   githubRequests({ log: () => {}, panels: { handle: (n: string, f: never) => void (handlers[n] = f) } } as unknown as OrcaWorkerApi, { tabWs: async () => assert.fail('a pinned PR needs no workspace') } as never)

@@ -51,6 +51,8 @@ export type ChangeTarget = ChangePlan & { token: string; busy?: string }
 export type ChangeDelivery = { state: 'cancelled'; since: number } | { state: 'sending' | 'sent'; workId: string; workspaceId: string; workspace: string; /** The approval made this worktree. */ created?: true; agent: string; since: number; terminalId?: string; /** Where the approved push goes; without one the work stays local. */ push?: string; branch: string }
 export type ChangeStep = 'fetch' | 'create' | 'checkout' | 'send'
 type GhLoaded = GhLoad & { view?: GhView }
+/** The tab and split pane a page is in, for what it had unsent (editor/pending.ts tabIdentity). None: an Orca before 1.4.324, where all tabs of a review share one. */
+export type TabIdentity = { tab?: string; /** No page was in this tab before. */ newTab?: true }
 
 export type AgentChoice = { id: string; model?: string; effort?: string }
 export type InstalledAgent = { id: string; name: string; default: boolean; tools?: 'settings' | 'terminal' }
@@ -294,11 +296,11 @@ declare module 'orca' {
     'gh.changePrepare': { input: { key: string; id: string; head: string; proposal: ChangeProposal; suggest?: boolean }; output: ChangeTarget | { delivery: ChangeDelivery } | { step: ChangeStep } | { replacement: { proposal?: ChangeProposal; text: string; githubReply?: string } } }
     'gh.changeCancel': { input: { token: string }; output: ChangeDelivery }
     'gh.changeApply': { input: { token: string; projectId?: string; choice: AgentChoice; context: string } | Uploaded; output: ChangeDelivery }
-    'gh.peek': { input: { github?: GithubSource; repo?: Repo; review: string; tag?: string }; output: GhLoaded | null }
+    'gh.peek': { input: TabIdentity & { github?: GithubSource; repo?: Repo; review: string; tag?: string }; output: GhLoaded | null }
     /** `ok` is false when it was not kept. Without `key` (no load of the PR) only its questions are. */
-    'gh.view': { input: { key?: string; review: string; view: GhView; at: number } | Uploaded; output: { ok: boolean } }
-    'gh.asks': { input: { review: string }; output: { view?: GhView } | Parts }
-    'gh.load': { input: { mode?: 'restore' | 'force'; review?: string; tag?: string; previous?: string; /** The load whose PR was just read, for the new diff 새로고침 put in: its threads are used unless a write came between. */ carry?: string; github?: GithubSource; repo?: Repo; /** The PR the person picked of those the branch fits. */ pick?: { owner: string; repo: string; number: number }; /** The person picks again: `whichPr` with all that fit, nothing is loaded. */ ask?: true }; output: GhLoaded | Parts }
+    'gh.view': { input: TabIdentity & { key?: string; review: string; view: GhView; at: number } | Uploaded; output: { ok: boolean } }
+    'gh.asks': { input: TabIdentity & { review: string }; output: { view?: GhView } | Parts }
+    'gh.load': { input: TabIdentity & { mode?: 'restore' | 'force'; review?: string; tag?: string; previous?: string; /** The load whose PR was just read, for the new diff 새로고침 put in: its threads are used unless a write came between. */ carry?: string; github?: GithubSource; repo?: Repo; /** The PR the person picked of those the branch fits. */ pick?: { owner: string; repo: string; number: number }; /** The person picks again: `whichPr` with all that fit, nothing is loaded. */ ask?: true }; output: GhLoaded | Parts }
     'gh.checkout': { input: { github: GithubSource }; output: { ok: boolean } }
     'gh.readFailed': { input: { request: 'gh.load' | 'gh.reload' | 'gh.page' | 'gh.checkChoice' | 'gh.peek' | 'agent.peek' | 'gh.fresh' | 'review.bind'; code: string; ms?: number }; output: { ok: true } }
     /** Re-reads the PR, its threads and Viewed states after a write (same key). */

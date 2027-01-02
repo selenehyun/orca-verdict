@@ -4,7 +4,7 @@
 import type { PluginRequestInput, PluginRequestOptions, PluginRequestOutput } from 'orca'
 import { jsonSize, type Parts } from '../src/gh-model'
 import { codeOf, coded, type Key, t, text as textOf } from '../src/i18n'
-import { FRAME_KEY, type Grows, type Uploaded } from '../src/protocol'
+import { FRAME_KEY, type Grows, type TabIdentity, type Uploaded } from '../src/protocol'
 import { setWithRoom } from '../src/storage'
 import { caughtUp, diskTags } from './sync'
 
@@ -18,6 +18,24 @@ export const onFrame = ((event: string, receive: (payload: unknown) => void) =>
     const target = (payload as { [FRAME_KEY]?: string } | undefined)?.[FRAME_KEY]
     if (target === undefined || target === frame) receive(payload)
   })) as typeof orca.plugin.on
+
+/** Orca 1.4.324 and later keep a view for this tab and split pane while Orca runs. An older one, and its types, has no such methods. */
+export const tabView = () => orca.document as (typeof orca.document & { getViewState?(): unknown; setViewState?(view: unknown): void }) | undefined
+let identity: TabIdentity | undefined
+/** Which tab and split pane this is, the same for every page Orca makes for it: Orca gives no name, so one is kept in the tab's view. Only once the document is in. */
+export function tabIdentity(): TabIdentity {
+  if (identity) return identity
+  const at = tabView()
+  if (!at?.getViewState || !at.setViewState) return {}
+  const view = at.getViewState() as { tab?: unknown } | null
+  if (typeof view?.tab === 'string') return (identity = { tab: view.tab })
+  try {
+    at.setViewState({ ...view, tab: frame })
+    return (identity = { tab: frame, newTab: true })
+  } catch {
+    return {} // Orca took none: as an older one
+  }
+}
 
 /** How the editor says that storage is full (editor/main.ts). */
 let sayFull = () => {}

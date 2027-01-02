@@ -32,7 +32,7 @@ import { overlay } from './pr-dialogs'
 import { fileCards, threadCard } from './thread'
 import type { LostText } from './hint'
 import { closeWide, CodeRow, conversationEl, drawWide, drawWideScreens, markEntry, obsoleteEntries, redrawEntries, shownWhole, wideEl, wideId } from './conversation'
-import { onFrame, frameRequest, answered, ofTab, pendingActions, type Pending, sent, tab, whole, why, store } from './pending'
+import { onFrame, frameRequest, answered, ofTab, pendingActions, type Pending, sent, tab, tabIdentity, whole, why, store } from './pending'
 import { promptPath } from '../src/pr-digest'
 import { rangeCode, selectionBase, selectionHead, type Quote } from '../src/cursor/interact'
 import { hunkDiff } from '../src/cursor/pr-signals'
@@ -907,7 +907,7 @@ async function keepView(immediate = false): Promise<string> {
   const at = performance.timeOrigin + performance.now()
   const save = async () => {
     keptView = signature
-    const not = await sent('gh.view', { ...(key ? { key } : {}), review: name, view: JSON.parse(encoded), at })
+    const not = await sent('gh.view', { ...tabIdentity(), ...(key ? { key } : {}), review: name, view: JSON.parse(encoded), at })
       .then(({ ok }) => (ok ? '' : coded('agent.notKept')), (e: unknown) => (codeOf(why(e)) ? why(e) : coded('agent.notKept')))
     if (not && keptView === signature) keptView = ''
     return not
@@ -923,7 +923,7 @@ async function readAsks() {
   if (!review) return
   const from = viewSource(review)
   if (asksRead === from) return
-  const { view } = await whole('gh.asks', { review: viewName(review) })
+  const { view } = await whole('gh.asks', { ...tabIdentity(), review: viewName(review) })
   if (!r() || viewSource(r()!) !== from || asksRead === from || (active() && !provisional)) return
   if (desk.restored) desk.asksRead = true // read again (signed out, a new commit): this page knows more than the save
   if (view) restoreAsks(view, r()!)
@@ -1290,7 +1290,7 @@ async function readPr(full: boolean, mode: 'restore' | 'force') {
     const previous = load
     const next: GhLoad & { view?: GhView } =
       all || !previous
-        ? await readGithub('gh.load', () => whole('gh.load', { mode, review: viewName(review), ...(tag ? { tag } : {}), ...(loadHere() && status === 'ready' && !provisional ? { previous: loadHere()!.key } : {}), ...(carry ? { carry } : {}), ...(github ? { github } : {}), ...(repo ? { repo } : {}), ...(pr ? { pick: pr } : {}) }, LONG))
+        ? await readGithub('gh.load', () => whole('gh.load', { ...tabIdentity(), mode, review: viewName(review), ...(tag ? { tag } : {}), ...(loadHere() && status === 'ready' && !provisional ? { previous: loadHere()!.key } : {}), ...(carry ? { carry } : {}), ...(github ? { github } : {}), ...(repo ? { repo } : {}), ...(pr ? { pick: pr } : {}) }, LONG))
         : { ...(await readGithub('gh.reload', () => frameRequest('gh.reload', { key: previous.key, since: diffAt(review) }))), ...(previous.unpushed ? { unpushed: previous.unpushed } : {}) }
     const got = await pages(next)
     if (!github && !late()) await readGithub('gh.checkChoice', () => frameRequest('gh.checkChoice', { key: next.key }))
@@ -1433,7 +1433,7 @@ async function warm(review: Review, current: () => boolean) {
   const at = diffSource(review)
   const began = performance.now()
   const tag = diskTags()[0]
-  const next = await frameRequest('gh.peek', { review: viewName(review), ...(tag ? { tag } : {}), ...(github ? { github } : {}), ...(repo ? { repo } : {}) }).catch((e: unknown) => {
+  const next = await frameRequest('gh.peek', { ...tabIdentity(), review: viewName(review), ...(tag ? { tag } : {}), ...(github ? { github } : {}), ...(repo ? { repo } : {}) }).catch((e: unknown) => {
     logRestore('gh.peek', e, began)
     return null
   })
