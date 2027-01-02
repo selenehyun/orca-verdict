@@ -718,6 +718,77 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
   const down = () => real('ArrowDown', 40)
   const linked = `document.querySelector('.goto-definition-link')?.textContent`
 
+  // The link goes with its key, wherever the keyboard, the pointer and the answer are by then; the pointer moves in none of these.
+  if (process.argv[6] === 'link-left') {
+    const mod = (type) => cdp('Input.dispatchKeyEvent', { type, modifiers: type === 'keyUp' ? 0 : MOD, ...(MOD === 4 ? { key: 'Meta', code: 'MetaLeft', windowsVirtualKeyCode: 91 } : { key: 'Control', code: 'ControlLeft', windowsVirtualKeyCode: 17 }) })
+    const hold = async (point) => { await press('mouseMoved', point); await mod('rawKeyDown'); await press('mouseMoved', point, MOD) }
+    const link = `[...document.querySelectorAll('.goto-definition-link')].find((x) => x.checkVisibility())?.textContent`
+    const left = {}
+    const look = async (what) => { await sleep(400); left[what] = await ev(link) ?? null }
+    const clear = async (point) => { await press('mouseMoved', [5, 5]); await press('mouseMoved', point); await wait(`!${link}`) }
+    const tax = await at('taxFor(cart.region)', 'taxFor')
+    await follow(tax)
+    await reader('src/billing/tax.ts:65')
+
+    // Released while the text of the definition's file is still being read for the preview.
+    const rate = await at('return rateOf(region)', 'rateOf')
+    await ev(`{ const read = __handlers['file.read']; __handlers['file.read'] = async (x) => { await new Promise((go) => { window.__read = go }); __handlers['file.read'] = read; return read(x) } }`)
+    await hold(rate)
+    await wait('!!window.__read')
+    await mod('keyUp')
+    await ev('__read()')
+    await look('text read late')
+    await clear(rate)
+    await back()
+    await inDiff()
+    await clear(tax)
+
+    // Released before the answer.
+    await ev('window.__hold = true')
+    await hold(tax)
+    await wait('!!window.__go')
+    await mod('keyUp')
+    await ev('window.__hold = false, __go()')
+    await look('answered late')
+    await clear(tax)
+
+    // Released in the other file, which the keyboard leaves again. The pointer moved once more before that file was there.
+    await hold(tax)
+    await wait(`${link} === 'taxFor'`)
+    await press('mousePressed', tax, MOD)
+    await press('mouseReleased', tax, MOD)
+    await press('mouseMoved', [tax[0] + 1, tax[1]], MOD)
+    await reader('src/billing/tax.ts:65')
+    await onName('taxFor')
+    await mod('keyUp')
+    await back()
+    await inDiff()
+    await onName('taxFor')
+    await look('released in the other file')
+    await capture('link-left')
+    await clear(tax)
+
+    // The window left with the key held, as to Orca around this frame: its release is never heard here.
+    await hold(tax)
+    await wait(`${link} === 'taxFor'`)
+    await capture('link-held')
+    await ev(`{ const other = document.body.appendChild(document.createElement('iframe')); window.__other = other
+      addEventListener('blur', (e) => e.target === window && (window.__left = e.isTrusted)); other.contentWindow.focus() }`)
+    await wait(`window.__left && document.activeElement === __other`)
+    await mod('keyUp')
+    await ev('window.focus(), __other.remove()')
+    await look('window left')
+    assert.deepEqual(left, { 'text read late': null, 'answered late': null, 'released in the other file': null, 'window left': null }, 'no name stays a link')
+
+    // And the same name is one again.
+    await hold(tax)
+    await wait(`${link} === 'taxFor'`)
+    await mod('keyUp')
+    await wait(`!${link}`)
+    assert.deepEqual(logs, [])
+    return console.log(`PASS link-left ${name}`)
+  }
+
   if (beta) {
     assert.equal(await ev("orca.settings.get('cursorLevel')"), 'off')
     await ev("orca.settings.set('symbolServerBeta', true)")

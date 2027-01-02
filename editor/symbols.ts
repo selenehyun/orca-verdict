@@ -206,12 +206,11 @@ function textIn(r: Review, ref: CodeRef, path: string): Promise<string | undefin
 const UNREAD = monaco.Uri.parse('symbol-unread:/')
 const models = new Map<string, { model: Promise<monaco.editor.ITextModel>; users: number }>()
 /** Monaco finds only files that are open already; these are read for as long as something shows them. */
-let served = false
-function serveModels(editor: monaco.editor.ICodeEditor) {
-  if (served) return
-  served = true
+let served: Models | undefined
+function serveModels(editor: monaco.editor.ICodeEditor): Models {
+  if (served) return served
   // One service for every editor; the link of any has it.
-  const { textModelResolverService: service } = editor.getContribution<{ textModelResolverService: Models }>('editor.contrib.gotodefinitionatposition')
+  const service = served = linkOf(editor).textModelResolverService
   const open = service.createModelReference.bind(service)
   service.createModelReference = async (uri) => {
     const at = placeAt(uri)
@@ -229,6 +228,7 @@ function serveModels(editor: monaco.editor.ICodeEditor) {
       model.dispose()
     } }
   }
+  return service
 }
 
 // ---- ⌘ held: the name under the pointer is a link ----
@@ -245,6 +245,20 @@ function hover(e: Keys) {
   const at = modKey(e) && !e.altKey && !e.shiftKey && mode.kind !== 'finish' ? spotAt(pointer.x, pointer.y) : undefined
   link(at?.removed && LANGUAGE.test(at.spot.path) ? at.range : undefined)
 }
+/** Monaco's own link, which each editor keeps for itself. */
+type Link = { textModelResolverService: Models; currentWordAtPosition: unknown; previousPromise: { cancel(): void } | null; removeLinkDecorations(): void }
+const linkOf = (editor: monaco.editor.ICodeEditor) => editor.getContribution<Link>('editor.contrib.gotodefinitionatposition')
+const links = new Set<Link>()
+/** The key is up, or the window left: no editor keeps its link, and none still being looked up comes later. Monaco hears the key only in the editor with the focus. */
+function unlink() {
+  link()
+  for (const own of links) {
+    own.currentWordAtPosition = null
+    own.previousPromise?.cancel()
+    own.removeLinkDecorations()
+  }
+  links.clear()
+}
 /** Tells Monaco's link which keys are down now, without the pointer moving. */
 const movedOn = ({ metaKey, ctrlKey, altKey, shiftKey }: Partial<Keys> = {}) =>
   document.elementFromPoint(pointer.x, pointer.y)?.closest('.monaco-editor .view-line')?.dispatchEvent(new MouseEvent('mousemove', { clientX: pointer.x, clientY: pointer.y, metaKey, ctrlKey, altKey, shiftKey, bubbles: true }))
@@ -256,7 +270,8 @@ async function definitionFor(model: monaco.editor.ITextModel, at: { lineNumber: 
   if (!spot || !source || isKeyword(model.getLineContent(at.lineNumber), spot.col - 1, spot.word, () => model.getValue()) || !LANGUAGE.test(spot.path)) return
   const where = whereFor(source, spot)
   if (!where) return
-  serveModels(views[0].editor)
+  for (const view of views) links.add(linkOf(view.editor))
+  const service = serveModels(views[0].editor)
   const stop = new AbortController()
   token.onCancellationRequested(() => stop.abort())
   const found = await tab('symbols.find', { id: newId(), want: 'definition', loaded: true, where: { ...where, files: [] }, spot: { ...spot, path: gitPath(source, spot) } }, { signal: stop.signal, timeoutMs: 5000 }).catch(() => undefined)
@@ -279,7 +294,13 @@ async function definitionFor(model: monaco.editor.ITextModel, at: { lineNumber: 
   }
   if (!found || found.state === 'gone' || found.state === 'library') return { uri: UNREAD, range: rangeAt(1, 1, 0) }
   // Nine lines: past eight, Monaco cuts the preview where the definition's indentation ends.
-  return found.state === 'found' ? found.places?.map((p) => ({ uri: uriOf(spot.ref, p.path), range: { ...rangeAt(p.line, 1, 0), endLineNumber: p.line + 9 } })) : undefined
+  const places = found.state === 'found' ? found.places?.map((p) => ({ uri: uriOf(spot.ref, p.path), range: { ...rangeAt(p.line, 1, 0), endLineNumber: p.line + 9 } })) : undefined
+  // Monaco reads the one it previews after this answer, when nothing can cancel the link any more: read it before.
+  if (places?.length === 1) {
+    const read = await service.createModelReference(places[0].uri)
+    setTimeout(() => read.dispose())
+  }
+  return places
 }
 
 // ---- resting on a name: its type ----
@@ -1406,7 +1427,9 @@ export function wireSymbols() {
     if (e.repeat || !['Meta', 'Control'].includes(e.key)) return
     hover(e)
     movedOn(e)
+    if (!modKey(e)) unlink()
   }, true)
+  addEventListener('blur', (e) => e.target === window && unlink())
   // Before every other listener of the page: a press that follows a name is no press on the code (no current line, no
   // painted uses, no selection, no model call).
   let press: { spot: Spot; x: number; y: number } | undefined
@@ -1441,7 +1464,7 @@ export function wireSymbols() {
     stop(e)
     const at = press
     press = undefined
-    link()
+    unlink()
     movedOn()
     if (at && Math.hypot(e.clientX - at.x, e.clientY - at.y) <= 3) void ask(at.spot, 'definition', { anchor: anchorFor(at.spot, e.target as Element) })
   }, true)
