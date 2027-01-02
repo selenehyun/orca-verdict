@@ -9,7 +9,7 @@
 - Going through many other PRs no longer drops the unsent drafts of a PR tab. With Orca 1.4.324 or newer, each tab and split pane also keeps its own when the same review is open more than once. If a comment reaches GitHub after you leave the tab, its draft is gone when you come back.
 - A toast tells you when Verdict cannot read how you left a review or cannot read the **Cursor guide** setting. Verdict keeps the saved view for the next opening and turns the guide off in that tab until it can read the setting.
 - The Markdown preview respects the pixel sizes the file gives its images. When only the size changes, it shows the original outlined in red and the modified size in green.
-- An image that could not be read in a comment or Markdown preview leaves a dashed frame, or a small icon in a sentence, with **Try again**.
+- An image that could not be read in a comment or Markdown preview leaves a dashed frame or a small icon. Use **Try again** to retry failed images.
 - Image and HTML comparisons use **Original** and **Modified** in place of **Before** and **After**. The setting is now called **Original and modified images**. Text you have yet to send is called an **Unsent draft**, and the button for a new review guide says **Propose REVIEW.md**. **Viewed** names the GitHub mark you set by hand, and **Seen** names a file opened in a local review.
 - Fixed the line or comment you were reading moving as the list opens or closes, or the code jumping when a hidden review tab returns after a change in height.
 - Fixed a lost GitHub response sometimes making **Submit review** report success for a review with a different summary. The dialog also stays open and locks your verdict and summary until GitHub answers.
