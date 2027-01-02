@@ -1974,8 +1974,9 @@ addEventListener('focusin', () => {
   if (document.activeElement !== document.body) pendingMoved = undefined
   showing?.()
 })
+// A return scrolls before it shows, and draws the files off screen itself after that (restoreScroll, endRestore).
 // A scroll that leaves the late line's file in its place is not the person's: the browser's own, as a file above changes its height.
-diffEl.addEventListener('scroll', () => (showing?.(), (lineLate &&= Math.abs(yOf(lineLate)! - lineLate.y) < 2 ? lineLate : undefined), undrawn.size && (drawSeen(), drawRest()), keepScroll()), { passive: true })
+diffEl.addEventListener('scroll', () => (showing?.(), (lineLate &&= Math.abs(yOf(lineLate)! - lineLate.y) < 2 ? lineLate : undefined), undrawn.size && (drawSeen(), restore || drawRest()), keepScroll()), { passive: true })
 // Once the reading place was left by a row, coming back cannot revive the hold.
 diffEl.addEventListener('scroll', () => {
   if (!diffEl.hidden && listHeld?.moved() === undefined) listHeld = undefined
