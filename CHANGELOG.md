@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **View as tree** in the **Files** tab groups files into folders within the reading order. Verdict remembers the view and each review’s folder folds.
+- Fixed a press on a step or a box of the review map doing nothing while the code still scrolled from the last jump.
 
 ## 0.22.0
 

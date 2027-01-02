@@ -342,6 +342,8 @@
 12 GH=remote LOCAL=conversation node scripts/shots/real.mjs quiet sandbox-pr1-finding unified gh redraw-press wide-offer
 12 GH=remote HOME_WS=1 PERSIST=1 W=1200 node scripts/shots/real.mjs off sandbox-pr1 split file-tree
 12 GH=remote HOME_WS=1 PERSIST=1 W=320 node scripts/shots/real.mjs off sandbox-pr1 split file-tree
+40 PERSIST=1 node scripts/shots/real.mjs off sample unified map-press
+40 PERSIST=1 W=320 node scripts/shots/real.mjs off sample unified map-press
 20 PERSIST=1 node scripts/shots/real.mjs off sample unified many-files
 20 PERSIST=1 node scripts/shots/real.mjs off sample split many-files
 6 GH=remote node scripts/shots/real.mjs off sandbox-pr1 unified piling-listeners
