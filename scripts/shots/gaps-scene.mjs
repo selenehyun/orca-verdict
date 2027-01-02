@@ -1029,6 +1029,10 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
     await tall(3000)
     await letGo(wide)
     if (split) {
+      // The resize can close Note 9 again before release. Open through that line for the measurements.
+      await ev(`document.querySelector('[data-anchor="gap.${plain}.1.top"]').focus()`)
+      await type('Home')
+      for (let i = 0; i < 4; i++) await type('ArrowDown')
       // One pixel more can go to the old side alone. Where the line wraps once less there, it is lower on both sides.
       const midpoint = await ev(`import('/vendor/monaco/monaco.js').then(async ({ editor }) => {
         const ed = editor.getDiffEditors().find((x) => ${section(plain)}.contains(x.getContainerDomNode())), host = ed.getContainerDomNode()
