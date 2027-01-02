@@ -923,6 +923,7 @@ if (process.argv[5] === 'guide-menu') {
     await cdp('Page.addScriptToEvaluateOnNewDocument', { source: (await import('./gaps-scene.mjs')).seed(false, false) + '\n' + farGap })
   }
 }
+if (process.argv[5] === 'many-files') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: (await import('./many-files-scene.mjs')).seed })
 if (process.argv[5] === 'closed-list') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `sessionStorage.setItem('review-document', ${JSON.stringify((await import('./closed-list-scene.mjs')).seed())})` })
 if (process.argv[5] === 'gaps') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: (await import('./gaps-scene.mjs')).seed(!!process.env.GH, process.argv[6] === 'late') })
 if (process.argv[5] === 'reading-place' && process.argv[6] !== 'comments') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `sessionStorage.setItem('review-document', ${JSON.stringify((await import('./reading-place-scene.mjs')).seed(process.argv[6]))})` })
@@ -11830,6 +11831,10 @@ if (process.argv[5] === 'refused-read') {
 if (process.argv[5] === 'piling-listeners') {
   await (await import('./piling-listeners-scene.mjs')).scene({ ev, cdp, key, sleep })
   ws.close(); chrome.kill(); process.exit(0)
+}
+if (process.argv[5] === 'many-files') {
+  await (await import('./many-files-scene.mjs')).scene({ ev, cdp, key, sleep })
+  process.exit(0)
 }
 if (process.argv[5] === 'merge-escape') {
   await (await import('./merge-escape-scene.mjs')).scene({ ev, cdp, key, sleep, click })

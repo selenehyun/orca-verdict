@@ -788,15 +788,15 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
       const marks = `[...document.querySelectorAll('.goto-definition-link')].filter(x => x.checkVisibility()).map(x => x.textContent)`
       await wait(`${marks}.includes('flatTax')`)
       assert.deepEqual(await ev(marks), ['flatTax'], 'only the destination editor keeps a link')
-      // Where Split is narrow, its preview reaches over the other side: the link stays there, and goes once the pointer is on the code beside the preview.
+      // Where Split is narrow, its preview reaches over the other side, at least over its line numbers (the line of the definition makes it wider, if that came before the type): the link stays there, and goes once the pointer is on the code beside the preview.
       if (await ev('innerWidth <= 900')) {
         const [over, beside] = await wait(`(() => {
           const r = [...document.querySelectorAll('.monaco-hover')].find((x) => x.checkVisibility() && x.innerText.includes('flatTax'))?.getBoundingClientRect()
           const code = [...document.querySelectorAll('.editor.modified .view-lines')].find((x) => x.closest('.file')?.getAttribute('aria-label') === 'src/checkout.ts')?.getBoundingClientRect()
-          if (!r || r.right < code.left + 20) return
-          const x = r.right - 10, on = (y, where) => document.elementFromPoint(x, y)?.closest(where)
-          const y = [r.bottom + 8, r.top - 8].find((y) => on(y, '.editor.modified'))
-          return y && on(r.top + r.height / 2, '.monaco-hover') && [[x, r.top + r.height / 2], [x, y]]
+          if (!r || !code || r.right < document.querySelector('.file[aria-label="src/checkout.ts"] .editor.modified').getBoundingClientRect().left + 20) return
+          const x = r.right - 10, onCode = Math.max(x, code.left + 20), on = (x, y, where) => document.elementFromPoint(x, y)?.closest(where)
+          const y = [r.bottom + 8, r.top - 8].find((y) => on(onCode, y, '.editor.modified .view-lines'))
+          return y && on(x, r.top + r.height / 2, '.monaco-hover') && [[x, r.top + r.height / 2], [onCode, y]]
         })()`)
         await press('mouseMoved', over, MOD)
         await sleep(400)

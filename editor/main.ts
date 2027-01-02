@@ -41,7 +41,7 @@ import { clearBehaviorRows, colourTo, lineHeight, refreshBehaviorWidgets, update
 import { type FormKind, KINDS } from '../src/form-spans'
 import { foldAgain, hiddenLines, hiddenMoves, openForm, shownFile, standIns } from './forms'
 import { addLive, askLive, cachedFileText, fixPending, focusCurrent, costKey, keepRemovedAgentQuestions, hasStop, layoutWalk, leaveReview, leaveWalk, delta, pendingAgentRequests, questionOf, dropFailedChecks, gh, listenExplain, live, type Live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, stopKey, stopNow, trailFile, waitingHere, walk, openAnswerWalk, readCitation, walkAtShownStop, walkFinding, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
-import { drawAround, drawRest, drawSeen, redrawFile, scrollForOpened, undrawn, unmade } from './diff'
+import { drawAround, drawRest, drawSeen, redrawFile, scrollForOpened, undrawn, undrawnBefore, unmade } from './diff'
 import { gapsOf } from '../src/gaps'
 import { ofEdge, showGaps } from './gaps'
 import { fileViews, previewReview, showFileCode } from './preview'
@@ -2004,8 +2004,9 @@ addEventListener('focusin', () => {
   if (document.activeElement !== document.body) pendingMoved = undefined
   showing?.()
 })
+// A return scrolls before it shows, and draws the files off screen itself after that (restoreScroll, endRestore).
 // A scroll that leaves the late line's file in its place is not the person's: the browser's own, as a file above changes its height.
-diffEl.addEventListener('scroll', () => (showing?.(), (lineLate &&= Math.abs(yOf(lineLate)! - lineLate.y) < 2 ? lineLate : undefined), undrawn.size && drawSeen(), keepScroll()), { passive: true })
+diffEl.addEventListener('scroll', () => (showing?.(), (lineLate &&= Math.abs(yOf(lineLate)! - lineLate.y) < 2 ? lineLate : undefined), undrawn.size && (drawSeen(), restore || drawRest()), keepScroll()), { passive: true })
 // Once the reading place was left by a row, coming back cannot revive the hold.
 diffEl.addEventListener('scroll', () => {
   if (!diffEl.hidden && listHeld?.moved() === undefined) listHeld = undefined
@@ -2256,7 +2257,7 @@ function scrollFile(path: string, far: boolean) {
   const s = sections.get(path)
   if (!s) return
   if (restore?.waiting) endRestore()
-  far ||= undrawn.size > 0 // past files that change their height on the way
+  far ||= undrawnBefore(path) // past files that change their height on the way
   drawAround(path)
   if (far && glideFar(() => fileScrollTop(s.section), () => markPlace(s.head))) return
   s.section.scrollIntoView({ block: 'start', behavior: scrollBehavior() })
@@ -2403,7 +2404,7 @@ export function listTab(): 'findings' | 'files' {
   return tabPicked ?? (changedPlaces().length ? 'findings' : defaultListTab())
 }
 /** The files tab opens every file, so the diffs scroll file by file; past this many they open on demand.
- *  shortcut: one Monaco editor per open file; a lazier list is needed before raising this much. */
+ *  shortcut: a file keeps its Monaco editor once it came near the screen; let those far away go before raising this much. */
 const FILES_OPEN_MAX = 60
 const defaultListTab = () => review && !review.findings.some((f) => !f.decision) ? 'files' : 'findings'
 export const autoOpen = (r: Review) => (tabPicked ?? defaultListTab()) === 'files' && r.files.length <= FILES_OPEN_MAX
@@ -3689,7 +3690,7 @@ const diffResize = new ResizeObserver(() => {
     if (!innerWidth) return void ((wasHidden = true), resumeMoved(), hideTypeHover(), composed(), released())
     const roomy = splitRoom()
     if (review && (listState().collapsed !== document.body.classList.contains('list-collapsed') ||
-      [...sections].some(([path, s]) => s.editor && !s.host.hidden && (s.split || !!s.narrow) !== (roomy && prefersSplit(path))))) render()
+      [...sections].some(([path, s]) => s.editor && !s.host.hidden && !undrawn.has(path) && (s.split || !!s.narrow) !== (roomy && prefersSplit(path))))) render()
     for (const [path, s] of sections) if (!undrawn.has(path)) fitHeight(s) // the others get it as they are drawn
     if (undrawn.size && !diffEl.style.opacity) (drawSeen(putBack), drawRest()) // they stop while there is no width
     if (!walkEl.hidden) layoutWalk()
@@ -4107,7 +4108,7 @@ function revealTarget(ref: AnchorRef, mark = false, row = false, far = false, op
     return diffEl.scrollBy({ top: box.top + off + box.height / 2 - view.top - diffEl.clientHeight / 2, behavior })
   }
   if (ref.kind !== 'lines') return
-  far ||= undrawn.size > 0 && !opened
+  far ||= !opened && undrawnBefore(ref.path)
   drawAround(ref.path)
   const behavior = scrollBehavior()
   if (walk && walkEditor) return walkEditor.revealLinesInCenter(ref.line, ref.endLine, behavior === 'smooth' ? 0 : 1)
