@@ -25,6 +25,7 @@ import { codeOf, type End, type EndLook } from '../src/moved'
 import { screensShown } from './screens'
 import { hasHistory, HISTORY, historySig, historyZone, keepHistoryScroll, openHistory } from './line-history'
 import { noteHistory, noteLine, noteRemoved, yieldNote } from './line-note'
+import { drawNewCode, placeTicks, wireNewCode } from './new-code'
 import { noteCard } from './note'
 import { drawReach, seekReach, wireReach } from './reach'
 import { apart, apartByKey, broke, drawAnew, drawSlot, drawTogether, dropSlot } from './review-root'
@@ -169,6 +170,7 @@ export function clearBehaviorRows() {
   for (const s of sections.values()) s.behaviorRows?.clear()
 }
 export function updateBehaviorPositions() {
+  placeTicks()
   if (!hasBehaviorWidgets) return
   behaviorFrame ||= requestAnimationFrame(() => {
     behaviorFrame = 0
@@ -333,6 +335,7 @@ export function refreshBehaviorWidgets() {
   updateBehaviorPositions()
   if (focused && document.activeElement === document.body) focusAnchor(focused)
   drawReach()
+  drawNewCode()
   seekReach()
   yieldNote()
 }
@@ -2504,6 +2507,7 @@ const probe = h('span', { style: 'display:none' })
 /** The diff's listeners and the theme probe, once the page skeleton is in place. */
 export function wireDiff() {
   wireReach()
+  wireNewCode()
   diffEl.addEventListener('scroll', () => {
     for (const s of sections.values()) syncScroll(s)
     readingOrder.followScroll()

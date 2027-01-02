@@ -1260,7 +1260,7 @@ export const fr: Catalog = {
   'newCode.noSource': "le code de cette pull request n'a pas pu être lu",
   'newCode.tooLarge': "Cette pull request est trop grande pour y chercher des lignes à vérifier : l'IA n'a pas été interrogée.",
   'newCode.caveat': "Trouvé par l'IA. D'autres problèmes ont pu lui échapper.",
-  'newCode.evidence': "Preuve",
+  'newCode.evidence': "Lignes concernées",
   'tabs.findings': "{n, plural, =0 {Remarques} other {Remarques #}}",
   'tabs.files': "{n, plural, =0 {Fichiers} other {Fichiers #}}",
   'tabs.conversation': "Conversation {n}",

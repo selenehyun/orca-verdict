@@ -24,6 +24,7 @@ In **Cursor features**, **npm type downloads (beta)** is off by default and asks
 | Agent cursor: change summaries | on, off (default: on) |
 | Agent cursor: next location | on, off (default: on) |
 | Changed behavior | on, off (default: on) |
+| Lines worth checking in new code | on, off (default: off) |
 | Agent cursor: usage record | on, off (default: on) |
 | Agent cursor: color | `purple`, `blue`, `teal`, `green`, `amber`, `orange`, `pink`, `accent` (default: `purple`) |
 | Agent for the plugin's own calls | `auto`, `claude`, `codex` (default: `auto`) |

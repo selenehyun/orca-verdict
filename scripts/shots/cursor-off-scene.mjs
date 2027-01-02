@@ -190,8 +190,8 @@ async function settingsWindow({ ev, cdp, mouse, click, key, sleep, wait, shot, s
   const showing = () => ev("[...document.querySelectorAll('.cur-stage')].map((e) => e.dataset.of).join()")
   const at = () => ev('document.activeElement.dataset.key')
   const checked = () => ev("[...document.querySelectorAll('.cur-set [role=switch]')].map((e) => [e.dataset.key, e.ariaChecked === 'true'])")
-  const switches = (...off) => ['cursor.drag', 'cursor.names', 'npmTypes', 'cursor.answers', 'cursor.evidence', 'cursor.summary', 'cursor.next']
-    .map((key) => [key, key !== 'npmTypes' && !off.includes(key)])
+  const switches = (...off) => ['cursor.drag', 'cursor.names', 'npmTypes', 'cursor.answers', 'cursor.evidence', 'cursor.summary', 'cursor.next', 'newCodeMarks']
+    .map((key) => [key, !['npmTypes', 'newCodeMarks'].includes(key) && !off.includes(key)])
   const chosen = switches('cursor.drag', 'cursor.names', 'cursor.next')
   const picture = () => ev("document.querySelector('.cur-stage').innerHTML")
   const place = () => ev(`JSON.stringify([document.querySelector('.keys-win').offsetHeight, document.querySelector('${row('next')}').getBoundingClientRect().top])`)
@@ -208,7 +208,7 @@ async function settingsWindow({ ev, cdp, mouse, click, key, sleep, wait, shot, s
   assert.equal(await at(), 'cursor.drag', 'the keyboard is on the first switch')
   assert.equal(await showing(), 'drag', 'and one picture shows it')
   await checkMark(ev, row('drag'))
-  assert.deepEqual(await checked(), switches(), 'the six cursor features are on and npm type downloads is off')
+  assert.deepEqual(await checked(), switches(), 'the six cursor features are on; npm type downloads and the lines worth checking are off')
   const first = await picture()
   await sleep(500)
   assert.notEqual(await picture(), first, 'the picture moves')

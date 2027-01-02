@@ -28,6 +28,12 @@ See [inline questions and answers](../reference.md#묻기-answered-on-the-spot) 
 
 To check how a PR changes behavior, read up to three agent suggestions in **Findings** or move through them with `J` and `K`. Press **Changed behavior** at the end of a line or in the thin row below it to open what changed as lines of the diff; the code above stays in place. If a row would move code you are reading, it waits until you scroll away. A file's **Changed behavior** count opens its first suggestion, even when the file is folded. In a narrow file header, the count appears under the file name beside the file buttons. Press it again to close a single note or cycle through several. An open suggestion shows **− Before** under the old code and **+ After** under the new code, or one under the other in Unified. A behavior that starts or stops has one line. A bar at the left marks the code the suggestion is about, and shows faintly when you point at **Changed behavior**. Without a bar, the agent gave no lines that fit the diff. Point at the line, or go to it with the keyboard, and press **Ask** at its right end to ask about the change. The descriptions stay in the question card under the same line, across both columns in split view. **Changed behavior** is on by default, uses your Claude login and tokens for each PR, and can miss important changes. Turn it off in Settings → Plugins → Verdict.
 
+## See which new lines are worth checking
+
+Turn on **Lines worth checking** in **Cursor features**, and AI marks up to three added lines of a PR that may cause a problem: the line turns yellow, with a warning sign beside its number and the reason at its end. Press either one, or **Worth checking** in the file's title, to see the code the reason rests on. The marks are also listed in **Findings**, but they are not findings: nothing about them is sent to GitHub.
+
+It can miss problems, so a PR without marks still needs your review, and a mark can be wrong. It is off by default. When it is on, each PR asks AI twice with your Claude login and tokens, Verdict fetches the code of the PR, and AI may read other files of the repository, not only the change. It works for TypeScript, JavaScript, Svelte and Vue. See [its limits](../reference.md#lines-worth-checking-in-new-code).
+
 ## Other help in a review
 
 <picture>

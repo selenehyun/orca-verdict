@@ -21,6 +21,7 @@ export declare namespace editor {
     getLineCount(): number
     getLanguageId(): string
     getLineMaxColumn(line: number): number
+    getLineDecorations(line: number): { options: { glyphMarginClassName?: string | null } }[]
     getLineContent(line: number): string
     getLineFirstNonWhitespaceColumn(line: number): number
     getOffsetAt(position: { lineNumber: number; column: number }): number

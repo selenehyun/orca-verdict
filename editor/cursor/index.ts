@@ -24,6 +24,7 @@ import { drawButtons, newId, scrollIntoDiffView, showInZone } from '../diff'
 import { answerPlaces, answerAgentName, answerMarkdown } from '../github'
 import { onFrame, paced, question as askQuestion, sent, tab, store } from '../pending'
 import { isUsageLimit } from '../../src/usage-limit'
+import { seekNewCode, stopNewCode } from '../new-code'
 import { limitNoticeText } from '../agent-limit'
 import { Btn } from '../ui'
 import { drawAnew, drawSlot, dropSlot } from '../review-root'
@@ -1735,6 +1736,8 @@ export function mountCursor(host: CursorHost): CursorApi {
     }))
   }
 
+  const newCode = () => { if (opened && host.behaviorDiffReady()) seekNewCode(host.review(), host.cost()) }
+
   function setDirector(next: DirectorStatus, r: Review) {
     director = next
     start?.ready(startLevel())
@@ -2030,6 +2033,7 @@ export function mountCursor(host: CursorHost): CursorApi {
   addEventListener('pagehide', () => {
     answer?.controller.abort()
     stopBehavior()
+    stopNewCode()
     start?.dispose()
   })
 
@@ -2045,6 +2049,7 @@ export function mountCursor(host: CursorHost): CursorApi {
         opened = true
         enterReview()
         changedBehavior()
+        newCode()
         told = codeNow()
         void openDirector()
       }
@@ -2104,6 +2109,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     bound: () => void (director && !director.available && codeOf(director.reason) !== 'cursor.preparing' && reopenDirector()),
     left: () => {
       stopBehavior()
+      stopNewCode()
       questionFlight?.cancel()
       questionFlight = undefined
       if (questions.length) resetQuestion()
@@ -2129,6 +2135,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     },
     refresh() {
       changedBehavior()
+      newCode()
       // Another head (or another diff of it): what was said and asked about the one before is not about this code.
       const source = answer && selectionReview()
       if (answer && answer.head !== (source ? headOf(source) : '')) closeSelectionAnswer(false)

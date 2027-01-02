@@ -14,6 +14,7 @@ import { FoldArrow } from '../icons'
 import { store } from '../pending'
 import { bulkIds, cleanFiles, groupTargets, latestAgentAnswer, listTitle, panelModel, panelTurns, rowAt, stepRow, undecidedAfter, TURN_GLYPH, type Group, type PanelModel, type SevSection, type Turn } from '../../src/panel-model'
 import { drawSlot } from '../review-root'
+import { newCodeSection } from '../new-code'
 
 // The left panel's CSS (v5). Colours from --orca-* and the editor's --sev-* / --focus; the 3px severity
 // stripe on each row is the same colour as the open card's left rail.
@@ -383,6 +384,7 @@ function paint(r: Review, handoff = r.handoff) {
         ))}
       </div>
     )}
+    {newCodeSection()}
     <CleanFiles r={r} />
   </Fragment>
   drawSlot(at, <Panel draw={draw} tab={tab} changed={places.length > 0} kept={kept} top={<Tabs r={r} cur={tab} talk={talk} />} foot={<Coverage files={files} pr={!!r.github} />}>{content}</Panel>)

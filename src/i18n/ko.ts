@@ -1254,7 +1254,7 @@ export const ko: Catalog = {
   'newCode.count': "확인 필요 {n}",
   'newCode.line': "확인 필요: {claim}",
   'newCode.running': "새 코드에서 확인이 필요한 줄을 찾는 중…",
-  'newCode.failed': "확인이 필요한 줄을 찾지 못했어요: {why}",
+  'newCode.failed': "확인이 필요한 줄을 찾는 데 실패했어요: {why}",
   'newCode.noAnswer': "사용할 수 있는 답변을 받지 못했어요",
   'newCode.late': "시간이 너무 오래 걸렸어요",
   'newCode.noSource': "이 PR의 코드를 읽지 못했어요",

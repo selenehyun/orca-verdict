@@ -754,3 +754,8 @@
 13 GH=remote THEME=light W=320 node scripts/shots/real.mjs quiet selection-place unified selection-place card
 30 GH=remote HOME_WS=1 THEME=dark LOC=ko W=320 H=900 node scripts/shots/real.mjs off sandbox-pr1-finding unified comment-feedback
 30 GH=remote HOME_WS=1 THEME=dark LOC=ko W=1200 H=900 node scripts/shots/real.mjs off sandbox-pr1-finding unified comment-feedback
+12 GH=remote HOME_WS=1 THEME=dark LOC=ko W=1200 H=900 node scripts/shots/real.mjs off sandbox-pr1-finding split new-code
+12 GH=remote HOME_WS=1 THEME=dark LOC=ko W=1200 H=900 node scripts/shots/real.mjs off sandbox-pr1-finding unified new-code
+12 GH=remote HOME_WS=1 THEME=light LOC=en W=1200 H=900 node scripts/shots/real.mjs off sandbox-pr1-finding split new-code
+12 GH=remote HOME_WS=1 THEME=light LOC=ko W=400 H=900 node scripts/shots/real.mjs off sandbox-pr1-finding unified new-code
+12 GH=remote HOME_WS=1 THEME=dark LOC=en W=400 H=900 node scripts/shots/real.mjs off sandbox-pr1-finding split new-code
