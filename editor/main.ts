@@ -841,6 +841,7 @@ export function changedPlaces(): Behavior[] {
   })
 }
 const sameBehavior = (a: Behavior | undefined, b: Behavior) => a?.path === b.path && a.line === b.line && a.side === b.side
+const behaviorIsOpen = (place: Behavior) => sameBehavior(pickedBehavior, place) && !sections.get(place.path)?.host.hidden
 const behaviors = () => changedPlaces().map((p) => ({ ...p, open: sameBehavior(pickedBehavior, p), id: behaviorId(p) }))
 export function closeBehavior() {
   if (!pickedBehavior) return false
@@ -882,7 +883,7 @@ let openedFrom: number | undefined
 /** `inPlace`: from its name on the line, so the code stays where it is read, unless what opens is out of view. */
 export function focusBehavior(place: Behavior, toggle = true, inPlace = false) {
   if (!review) return
-  if (sameBehavior(pickedBehavior, place) && !sections.get(place.path)?.host.hidden) {
+  if (behaviorIsOpen(place)) {
     if (toggle) closeBehavior()
     return
   }
@@ -1562,6 +1563,23 @@ export function toggleList() {
   if (box === slots.list) buttons(slots.top)[0].focus({ preventScroll: true })
   // render() draws the headers' and bars' buttons anew: the same one gets the focus back.
   else if (box && document.activeElement === document.body) buttons(box)[at]?.focus({ preventScroll: true })
+}
+/** Lay out the destination at the reading width before the navigation scrolls to it. */
+function readFromList(path: string, go: (closing: boolean) => void) {
+  if (!tiny() || !listForced) return go(false)
+  listForced = false
+  listHeld = undefined
+  cancelFarTravel()
+  // The second press of a double click meets the code here: it would stop the jump, or press what lies there.
+  const signal = AbortSignal.timeout(500)
+  for (const type of ['pointerdown', 'mousedown', 'click'] as const) addEventListener(type, (e) => void (diffEl.contains(e.target as Node) && (e.preventDefault(), e.stopImmediatePropagation())), { capture: true, signal })
+  if (restore) endRestore()
+  leaveReadingPlace()
+  leaveWalk()
+  go(true)
+  const target = sections.get(path)?.section ?? diffEl
+  target.tabIndex = -1
+  target.focus({ preventScroll: true })
 }
 const hasSection = (path: string) => !!review && filesShown(review).some((f) => f.path === path)
 export function openFileSection(path: string) {
@@ -2369,10 +2387,14 @@ const panel = mountPanel({
   selected: () => selected,
   setSelected: (ids) => (leaveWalk(), (selected = ids), render()), // a batch button: on all it names
   focus: (id) => focusFinding(id, true, true),
+  readFromList,
   focusCurrent,
   behavior: behaviors,
   behaviorReason: () => currentBehavior()?.reason,
-  focusBehavior,
+  focusBehavior: (place) => {
+    if (behaviorIsOpen(place)) focusBehavior(place)
+    else readFromList(place.path, () => focusBehavior(place))
+  },
   newAnswer: (id) => delta().answered.includes(id),
   showFile,
   filtered: (r) => skills.filtered(r),
@@ -2469,6 +2491,7 @@ export const hub = mountGithub({
     if (go && undrawn.size) (paths.forEach(drawAround), allDrawn())
   },
   hasSection,
+  readFromList,
   keepReadingScroll,
   chooseBox,
   revealZone: revealDiffZone,

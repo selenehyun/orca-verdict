@@ -2671,6 +2671,15 @@ if (process.argv[5] === 'changed-behavior') {
     await opened(money, 2)
     await press(`${money} ${count}`)
     await wait(`!document.querySelector('${money} .behavior-lines')`)
+    if (await ev('innerWidth <= 520')) {
+      const list = '[data-anchor="header.list"]'
+      await press(list)
+      await press('[data-anchor="tab.findings"]')
+      await press('.changed-behavior-row')
+      await opened(cart, 6)
+      assert.equal(await ev("document.body.classList.contains('list-collapsed')"), true)
+      assert.equal(await ev('document.activeElement.ariaLabel'), 'src/cart.ts')
+    }
     await ev('window.__behaviorSetting(false)')
     await wait(`!document.querySelector('${count}')`)
     finish()
@@ -11865,6 +11874,10 @@ if (process.argv[5] === 'list-aside') {
 }
 if (process.argv[5] === 'list-place') {
   await (await import('./list-place-scene.mjs')).scene({ ev, cdp, sleep, key, click, logs, mode: process.argv[4] })
+  ws.close(); chrome.kill(); process.exit(0)
+}
+if (process.argv[5] === 'narrow-list') {
+  await (await import('./narrow-list-scene.mjs')).scene({ ev, cdp, sleep, click, key, OUT, logs })
   ws.close(); chrome.kill(); process.exit(0)
 }
 if (process.argv[5] === 'cursor-hidden') {
