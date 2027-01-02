@@ -28,5 +28,5 @@
 - [ ] Before/after shots for UI changes, or `N/A` with reason
 - [ ] README checked against this change (`node scripts/docs.mjs`, then the `readme-check` skill)
 - [ ] Shots use seeded data only
-- [ ] Self-reviewed for correctness (code-review) and, for a change to a screen or feature, against the UX criteria in `AGENTS.md` (any conflict named under Risk)
+- [ ] Self-reviewed for correctness (code-review) and, for a change to a screen or feature, against the UX criteria in `AGENTS.md`
 - [ ] Passed ponytail-review on the final diff (no Must fix or Should fix left)
