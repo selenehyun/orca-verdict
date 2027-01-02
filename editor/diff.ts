@@ -2061,6 +2061,25 @@ const standing = (inner: HTMLElement) => cardsIn.get(inner)!.filter((x) => !brok
 
 /** Split: a changed behavior of an old line comes before the cards of its row, whose ordinal is 1 on the new side and 2 on the old. */
 const BEHAVIOR_FIRST = 0.5
+/** Scrolls a card to its end, where its last question waits, with the place for the sign of an agent that needs the person. A line higher than the card shows its start, with Cancel. */
+export function toWaitingEnd(body: Element) {
+  body.scrollTop = body.scrollHeight
+  const line = [...body.querySelectorAll('.question-response')].at(-1)
+  if (line) body.scrollTop += Math.min(0, line.getBoundingClientRect().top - body.getBoundingClientRect().top)
+}
+/** A card just opened: its last waiting line is shown whole, also when it lies below the card's edge, once it has a size (Monaco shows a card some frames later). */
+function wholeWaitingLine(body: Element) {
+  if (!body.querySelector('.question-session')) return
+  const shown = new ResizeObserver(() => {
+    if (!body.clientHeight) return
+    shown.disconnect()
+    const view = body.getBoundingClientRect()
+    const bottom = view.top + body.clientHeight // above a scrollbar
+    const line = [...body.querySelectorAll('.question-session')].at(-1)!.closest('.question-response')!.getBoundingClientRect()
+    if (line.bottom > bottom) body.scrollTop += Math.min(line.bottom - bottom, line.top - view.top)
+  })
+  shown.observe(body)
+}
 /** Cards and notes as view zones under their line, in the modified editor. */
 function placeZones(s: Section, path: string, r: Review) {
   const mod = s.editor!.getModifiedEditor()
@@ -2235,6 +2254,8 @@ function placeZones(s: Section, path: string, r: Review) {
     const body = document.getElementById(cardId)?.querySelector('.card-body')
     if (body) body.scrollTop = cardScroll
   })
+  const fresh = cardId && !oldBody && document.getElementById(cardId)?.querySelector('.card-body')
+  if (fresh) wholeWaitingLine(fresh)
   if (cardId && (cardScroll || waitingAtEnd)) requestAnimationFrame(() => {
     const body = document.getElementById(cardId)?.querySelector('.card-body')
     if (!body) return
@@ -2246,6 +2267,8 @@ function placeZones(s: Section, path: string, r: Review) {
       return
     }
     const answer = waitingAtEnd && body.querySelector(`.question-response[data-question="${CSS.escape(waitingAtEnd)}"] .answer-text`)
+    // It still waits: its words can have taken another line.
+    if (waitingAtEnd && body.querySelector(`.question-response:last-child[data-question="${CSS.escape(waitingAtEnd)}"] .question-session`)) return toWaitingEnd(body)
     if (!answer) return
     const box = body.getBoundingClientRect(), text = answer.getBoundingClientRect()
     body.scrollTop += text.height > box.height ? text.top - box.top : Math.max(0, text.bottom - box.bottom)

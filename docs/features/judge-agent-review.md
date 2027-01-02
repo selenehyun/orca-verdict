@@ -29,7 +29,7 @@ A toast names the finding you accepted or dismissed. Point at the stack to see e
 
 Choose **Hand to agent** in the summary. The agent fixes accepted findings and reports back in the same review.
 
-A question stays open while the agent works. Use **Cancel** in the card to stop waiting.
+A question stays open while the agent works. Use **Cancel** in the card to stop waiting. If the line also says **needs you**, the agent asks for you in its terminal: press **View in session** beside it.
 
 <picture>
   <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: light)" srcset="../../assets/readme/ask-still-light.png">

@@ -14,6 +14,8 @@ Press the question icon in a file's header. The agent reads the file, and its an
 
 The question card keeps waiting while its agent session works. If the session finishes without a reply, use **View in session** to check its terminal.
 
+When the agent asks for you in its own terminal, such as for a permission, the waiting line adds **needs you**. Press **View in session** to open that terminal. The sign goes once the agent goes on. With some agents it can stay a while after you answered there.
+
 Where a comment box has the GitHub mark, a question box has the icon of the agent that gets the question. Ask an agent about a GitHub thread, and its answer can suggest a reply in grey in the reply box, written from your side as the author or a reviewer. Press `Tab` to use it, edit it, then press reply to post it. **Ask a follow-up** at the end of an answer opens a question box there.
 
 <img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.22.0/answer-steps.gif" alt="An answer stays in place as two walkthrough steps arrive. Follow walkthrough opens the steps in the code." width="720">

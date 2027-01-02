@@ -15,7 +15,7 @@ import { onFrame, frameRequest, ofTab, question, tab, waits, whole, why, store, 
 import { asLedger, emptyLedger, type Ledger, ledgerKey } from '../src/cost'
 import { toast } from './bar'
 import { act, bound, boundIn, cancelAnswerJump, cancelFarTravel, endBatch, endRestore, current, currentId, cursor, diffEl, discardBox, discarded, docApi, draft, drawBar, drawn, flash, focusBox, focusFinding, glideFar, heldQuestion, hub, intoReview, inWorkspace, listFile, markLine, mode, notKept, openMode, openSelectionAnswer, render, review, selectWalkFile, scrollBehavior, setDraft, setMode, setReview, sevVar, shows, syncDisk, typography, walkEl } from './main'
-import { addZone, drawAround, exposeZones, fitHeight, h, measureAgain, measureZones, newId, now, overflow, scrollDiffTo, scrollFor, sections, syncScroll, undrawnBefore } from './diff'
+import { addZone, drawAround, exposeZones, fitHeight, h, measureAgain, measureZones, newId, now, overflow, scrollDiffTo, scrollFor, sections, syncScroll, toWaitingEnd, undrawnBefore } from './diff'
 import { drawAnew, drawSlot, dropSlot } from './review-root'
 import { previewStop, showMatches, showNarration, showNote, showUnreadable } from './walkthrough'
 import { liveAnswerLock } from './partial-answer'
@@ -641,7 +641,7 @@ export async function askLive(f: Finding, choice: ExplainChoice, text: string, s
     if (!walk) requestAnimationFrame(() => {
       const row = document.getElementById(`card-${f.id}`)?.querySelector<HTMLElement>(`.question-response[data-question="${requestId}"]`)
       const body = row?.closest<HTMLElement>('.card-body')
-      if (body) body.scrollTop = body.scrollHeight
+      if (body) toWaitingEnd(body)
     })
     return
   }

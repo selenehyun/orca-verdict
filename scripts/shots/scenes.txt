@@ -691,6 +691,11 @@
 25 GH=remote LOCAL=merge W=320 node scripts/shots/real.mjs quiet sandbox-pr1 split stack-create
 20 GH=remote LOCAL=merge LOC=en W=1200 node scripts/shots/real.mjs off sandbox-pr1-finding unified review-dialogs
 5 GH=remote LOCAL=merge LOC=en W=1200 node scripts/shots/real.mjs off sandbox-pr1-finding unified merge-escape
+20 LOC=ko THEME=dark W=1200 node scripts/shots/real.mjs off sample split needs-you
+20 LOC=en THEME=dark W=400 node scripts/shots/real.mjs off sample split needs-you
+20 LOC=fr THEME=dark W=320 node scripts/shots/real.mjs off sample split needs-you
+20 SIZED=1 LOC=fr THEME=dark W=320 node scripts/shots/real.mjs off sample split needs-you
+10 OPENED=1 LOC=en THEME=dark W=1200 node scripts/shots/real.mjs off sample split needs-you
 20 GH=remote LOCAL=merge LOC=en W=1200 node scripts/shots/real.mjs off sandbox-pr1-finding unified review-popovers
 19 GH=remote node scripts/shots/real.mjs off sandbox-pr1 unified review-cards
 12 GH=remote node scripts/shots/real.mjs off sandbox-pr1 unified broken-cards

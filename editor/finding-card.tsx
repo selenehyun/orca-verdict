@@ -14,6 +14,7 @@ import { prepareCardOpen } from './appear'
 import { agentWho, answerMarkdown, answerPlaces, askMark, elapsed, openExternal } from './github'
 import { FoldArrow, Icon } from './icons'
 import { accept, boxKey, cancel, choose, currentId, dismiss, draft, focusBox, focusFinding, hub, lvl, mode, openInOrca, openMode, openTexts, render, review, send, setDraft, setMode, targets } from './main'
+import { NeedsYouThere } from './needs-you'
 import { Btn, keepScroll, Own, type ReactNode } from './ui'
 import { AnswerAgent, limitNoticeText } from './agent-limit'
 import { PartialAnswer } from './partial-answer'
@@ -230,7 +231,7 @@ function FindingThread({ f, at, liveRequest, walkThread }: { f: Finding; at?: st
         <Own el={agentWho(waiting ? q.recipientId : reply ? reply.agentId : q.agentId)} />
         {unreadReply(f.id, q) && <span className="badge answered">{t('row.answered')}</span>}
         {body || (waiting
-          ? <span className="question-progress">{t(sending ? 'handoff.sending' : 'ask.waitingReply')}{' · '}<span className="question-elapsed" data-since={since}>{elapsed(since)}</span>{' · '}<button type="button" className="link inline" onClick={() => cancelAgentQuestion(f.id, q.id)}>{t('action.cancel')}</button></span>
+          ? <span className="question-progress">{t(sending ? 'handoff.sending' : 'ask.waitingReply')}{' · '}<span className="question-elapsed" data-since={since}>{elapsed(since)}</span>{' · '}<button type="button" className="link inline" onClick={() => cancelAgentQuestion(f.id, q.id)}>{t('action.cancel')}</button>{/* After Cancel, which so stays under the pointer. */}<NeedsYouThere id={q.id} agent={q.recipientId} /></span>
           : <span className="question-progress">{error ? textOf(error) : t('answer.missing')}{' · '}<button type="button" className="link inline" onClick={retry}>{t('action.retry')}</button></span>)}
         {(followAt >= 0 || cited.length >= 2) && <button type="button" className="btn sm" onClick={() => {
           lookAt({ kind: 'finding', id: f.id })

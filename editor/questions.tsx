@@ -13,6 +13,7 @@ import { Icon } from './icons'
 import { BehaviorChange, BehaviorSides, type Bars } from './behavior-change'
 import { BehaviorLine } from './behavior-line'
 import { focusBehavior } from './main'
+import { NeedsYou } from './needs-you'
 import { focusTerminal, sent as sentToWorker, tab, why } from './pending'
 import { Btn, BusyBtn, Own, type ReactElement, type ReactNode, TextBox } from './ui'
 
@@ -323,8 +324,8 @@ function AskedCard({ a }: { a: Asked }) {
   const box = moreId(a)
   const on = desk
   const last = a.turns[a.turns.length - 1]
-  // One way to a session on the card: the approved work's once it went out, else the one that answered.
-  const work = a.turns.flatMap((turn) => { const d = changeCards.get(turn)?.delivery; return d && d.state !== 'cancelled' ? [d] : [] }).at(-1)
+  // One way to a session on the card: that of the last question while it has no answer, else the approved work's once it went out, else the one that answered.
+  const work = last?.sent && last.answer === undefined ? undefined : a.turns.flatMap((turn) => { const d = changeCards.get(turn)?.delivery; return d && d.state !== 'cancelled' ? [d] : [] }).at(-1)
   const terminalId = work ? work.terminalId : a.terminalId
   const toSession = () => <Btn className="btn sm" onClick={() => terminalId && focusTerminal(terminalId, host.flash)}>{t('ask.toSession')}</Btn>
   const more = async () => {
@@ -376,7 +377,7 @@ function AskedCard({ a }: { a: Asked }) {
           {x.answer !== undefined ? <><Own el={agentWho(x.agentId)} />{answerMarkdown(x.answer, x.steps, source, origin, `thread-answer:${x.id}`)}</>
             : x.late
               ? <div className="gh-late"><Own el={agentWho(x.recipientId)} /><span data-say="">{t(a.stale ? 'ask.lateRestart' : 'ask.late')}</span>{terminalId && !work && toSession()}</div>
-              : <div className="gh-waiting" data-say={`${answerAgentName(x.recipientId)} · ${t('ask.waitingReply')}`}><Own el={agentWho(x.recipientId)} /><span className="spin" aria-hidden="true" />{t('ask.waitingReply')}<span className="gh-elapsed" data-since={x.since}>{elapsed(x.since)}</span></div>}
+              : <div className="gh-waiting" data-say={`${answerAgentName(x.recipientId)} · ${t('ask.waitingReply')}`}><Own el={agentWho(x.recipientId)} /><span className="spin" aria-hidden="true" />{t('ask.waitingReply')}<span className="gh-elapsed" data-since={x.since}>{elapsed(x.since)}</span><NeedsYou id={x.id} agent={x.recipientId} /></div>}
           {x.answer !== undefined && source && (x.steps?.length || steps.length >= 2) && <Btn className="btn sm" onClick={() => host.follow(x.id, x.q, steps, source)}>{t('answer.follow')}</Btn>}
           {x === last && !change && follow}
         </div>

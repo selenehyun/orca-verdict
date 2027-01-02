@@ -348,6 +348,8 @@ export function deferFindingCardRedraw(section: HTMLElement, next: Review) {
 
 /** The cards that hear their handle: one that is drawn over (diff.ts placeZones) is handed over again. */
 const resizable = new WeakSet<HTMLElement>()
+/** How high a card stood that its waiting line made higher: the buttons under it stay there as the answer comes, until it is closed or sized by hand. */
+const raised = new WeakMap<Element, number>()
 /** The card's height by its handle. finding-card.tsx draws the card and hands it over. */
 export function resizeFindingCard(f: Finding, card: HTMLElement, body: HTMLElement, handle: HTMLElement) {
   const of = review
@@ -362,24 +364,33 @@ export function resizeFindingCard(f: Finding, card: HTMLElement, body: HTMLEleme
   applyHeight(chosen)
   if (resizable.has(card)) return
   resizable.add(card)
+  const before = document.getElementById(card.id) // the card this one is drawn for, if it was open
+  const keep = before && raised.get(before)
+  if (keep) {
+    raised.set(card, keep)
+    card.style.setProperty('--finding-card-sending-height', `min(${keep}px, max(85vh, var(--finding-card-controls, 0px) + 48px))`)
+  }
   // Measure to the handle even if the card is already clipping its controls.
   const chromeHeight = () => Math.round(handle.getBoundingClientRect().bottom - card.getBoundingClientRect().top - body.getBoundingClientRect().height)
     + card.offsetHeight - card.clientHeight - card.clientTop
-  const bodyMin = () => Math.min(48, body.scrollHeight)
-  const min = () => chromeHeight() + bodyMin()
+  // A line that waits for an answer fits whole, with the place for the sign of an agent that needs the person (needs-you.tsx).
+  const lines = [...body.querySelectorAll('.question-session')].map((x) => x.closest<HTMLElement>('.question-response')!)
+  const bodyMin = () => Math.min(Math.max(48, ...lines.map((x) => x.offsetHeight + 12 + body.offsetHeight - body.clientHeight)), body.scrollHeight + body.offsetHeight - body.clientHeight)
+  const min = () => Math.min(chromeHeight() + bodyMin(), Math.max(Math.round(innerHeight * .85), chromeHeight() + 48)) // as in style.ts
   const max = (minimum: number) => Math.max(minimum, Math.round(innerHeight * .85))
   const sync = () => {
     const chrome = chromeHeight()
     const bodyHeight = bodyMin()
     card.style.setProperty('--finding-card-controls', `${chrome}px`)
     card.style.setProperty('--finding-card-body-min', `${bodyHeight}px`)
-    handle.setAttribute('aria-valuemin', String(chrome + bodyHeight))
-    handle.setAttribute('aria-valuemax', String(max(chrome + bodyHeight)))
+    if (lines.length && (chosen || innerHeight * .6) < chrome + bodyHeight - 1) raised.set(card, chrome + bodyHeight)
+    handle.setAttribute('aria-valuemin', String(min()))
+    handle.setAttribute('aria-valuemax', String(max(min())))
     handle.setAttribute('aria-valuenow', String(card.offsetHeight))
   }
   const observer = new ResizeObserver(() => card.isConnected ? sync() : observer.disconnect())
   observer.observe(card)
-  for (const child of card.children) if (child !== body) observer.observe(child)
+  for (const child of [...card.children, ...lines]) if (child !== body) observer.observe(child)
 
   const clamp = (height: number) => {
     const minimum = min()
@@ -399,6 +410,8 @@ export function resizeFindingCard(f: Finding, card: HTMLElement, body: HTMLEleme
   const resize = (height: number) => {
     endRestore()
     edited = true
+    raised.delete(card)
+    if (keep) card.style.removeProperty('--finding-card-sending-height')
     const finding = of === review ? f : review?.findings.find(next => next.id === f.id)
     if (of && review && finding && (of === review || sameReview(of, review))) rememberHeight(heightKey(review, finding), height)
     showHeight(height)
