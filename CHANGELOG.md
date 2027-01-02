@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **View as tree** in the **Files** tab groups files into folders within the reading order. Verdict remembers the view and each review’s folder folds.
+
 ## 0.22.0
 
 - **Potential issues** marks up to three added lines in yellow, each with a reason you can open to see the evidence. Turn on **Potential issues** in **Cursor features** to check TypeScript, JavaScript, Svelte and Vue in pull requests. The check is off by default. It reads the diff, repository rules and related code such as callers and tests, and can fetch the pull request’s code and read files beyond the diff. It uses your Claude login and tokens. It can miss problems, and a mark can be wrong.

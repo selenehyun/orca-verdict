@@ -96,6 +96,7 @@ HTMLElement.prototype.focus = function (this: HTMLElement, o?: FocusOptions) {
 // diff and list were scrolled. Across reviews: the diff layout (DIFF_MODE_KEY); the defaultDiffMode setting
 // only seeds it until the person picks one.
 type Prefs = { overrides: Record<string, DiffMode>; history?: LeftHistory; listCollapsed: boolean; lastFocused?: string; /** No card was open when the tab was left: none opens by itself. */ closed?: boolean; /** The waiting fixes that were shown (fixKey): a return goes to each once. With the file open for it, whatever `folds` says, until it is judged; '' once the person folds that. */ fixShown?: Record<string, string>; opened: string[]; folds?: Record<string, string>; orderSeen?: string[]; readingOrder?: { head: string; order: ReviewOrder }; orderExpanded?: Record<string, boolean>; orderMap?: { open: boolean; scroll: number }; /** The boxes of before and after pictures, by file (screens.tsx). */ screens?: Record<string, ScreensState>; screenHighlight?: Partial<Record<'base' | 'head', boolean>>; /** Which pictures show: the changed ones unless `all`. */ screenChoice?: ScreenChoice; tab?: 'findings' | 'files'; /** The conversation shows in the list, over that tab: what is open in the diff goes by that one. */ conversation?: true; scroll?: Scroll }
+const FILES_VIEW_KEY = 'filesView'
 const DIFF_MODE_KEY = 'diffMode'
 const DEFAULT_FILE_VIEW_KEY = 'defaultFileView'
 const LAST_FILE_VIEW_KEY = 'lastFileView'
@@ -139,6 +140,7 @@ export let lineNotes = true
 let prefsKey = ''
 export let prefs: Prefs = { overrides: {}, listCollapsed: false, opened: [] }
 let diffMode: DiffMode = 'unified'
+let filesTree = false
 /** By the review's id (a new round is another review; a changed file list is not), as its cost and seen state are. */
 const viewKey = (r: Review) => `view:${ledgerKey(r).slice('cost:'.length)}`
 // Orca allows a plugin 600 frame messages per 10 s across all its editors: J/K held down would spend them here.
@@ -213,7 +215,7 @@ const sayUnread = unreadNotice(() => !document.hidden && innerWidth > 0,
   (text) => toast(() => t(text), undefined, { sticky: true }))
 async function loadPrefs(r: Review, still: () => boolean, wait: AbortSignal) {
   const get = (key: string) => stored(key, wait).catch(() => null)
-  const [view, focus, layout, marks, forms, notes, hide, kindsOff, moves, fileView, lastFileView] = (await Promise.all([keptView(r, wait), get(FOCUS_KEY), get(DIFF_MODE_KEY), get(MARKS_KEY), get(FORMS_KEY), get(NOTES_KEY), get(HIDE_FORMS_KEY), get(FORM_KINDS_KEY), get(MOVES_KEY), get(DEFAULT_FILE_VIEW_KEY), get(LAST_FILE_VIEW_KEY)])) as [Awaited<ReturnType<typeof keptView>>, ...unknown[]]
+  const [view, focus, layout, marks, forms, notes, hide, kindsOff, moves, fileView, lastFileView, filesView] = (await Promise.all([keptView(r, wait), get(FOCUS_KEY), get(DIFF_MODE_KEY), get(MARKS_KEY), get(FORMS_KEY), get(NOTES_KEY), get(HIDE_FORMS_KEY), get(FORM_KINDS_KEY), get(MOVES_KEY), get(DEFAULT_FILE_VIEW_KEY), get(LAST_FILE_VIEW_KEY), get(FILES_VIEW_KEY)])) as [Awaited<ReturnType<typeof keptView>>, ...unknown[]]
   const split = asMode(layout) ?? asMode(await within(wait, () => orca.settings.get('defaultDiffMode')).catch(() => null)) ?? 'unified'
   if (!still()) return
   prefsKey = view ? viewKey(r) : '' // what was not read is never saved over
@@ -226,6 +228,7 @@ async function loadPrefs(r: Review, still: () => boolean, wait: AbortSignal) {
   formKindsOff = new Set(KINDS.filter((x) => Array.isArray(kindsOff) && kindsOff.includes(x)))
   lineNotes = notes !== false
   diffMode = split
+  filesTree = filesView === 'tree'
   fileViews.restore(fileView, lastFileView)
   explanationMarks = MARKS.find((m) => m === marks) ?? 'dot'
 }
@@ -1785,6 +1788,7 @@ let orderDiff: { files: ReviewFile[]; fingerprint: string } | undefined
 const orderSlot = h('div', { class: 'slot' })
 export const readingOrder = mountReviewOrder(orderSlot, {
   show: showFile,
+  filesTree: () => filesTree,
   showFiles: () => {
     tabPicked = prefs.tab = 'files'
     delete prefs.conversation
@@ -2422,6 +2426,11 @@ const panel = mountPanel({
   restoring: () => !!restore,
   files: () => (review ? review.files.map((f) => ({ counts: lineCounts(f), path: f.path, status: f.status, threads: hub.threadCount(f.path), viewed: hub.viewedOf(f.path), seen: prefs.opened.includes(f.path), current: listFile() === f.path })) : []),
   fileGroups: readingOrder.groups,
+  filesTree: () => filesTree,
+  setFilesTree: (tree) => {
+    filesTree = tree
+    void store(FILES_VIEW_KEY, tree ? 'tree' : 'list').catch((e: unknown) => console.warn('files view not saved', e))
+  },
   invite,
   viewedToggle: (path) => hub.viewedToggle(path),
   needsPr: (el) => hub.needs('pr', el)

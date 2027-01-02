@@ -1319,6 +1319,8 @@ export const ja: Catalog = {
   'order.testsReason': "検証するケースを確認します。",
   'order.skim': "流し読みできるファイル",
   'order.skimReason': "生成ファイル、ロックファイル、モック、ストーリー、画像、リネーム、インポート変更を確認します。",
+  'files.viewAsTree': "ツリー表示",
+  'files.viewAsList': "リスト表示",
   'files.unseen': '未確認',
   'files.viewedUnknown': 'GitHub の表示状態は不明',
   'files.viewedAria': "GitHub で表示済み: {path} ({key.viewed})",

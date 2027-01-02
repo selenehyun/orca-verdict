@@ -6,6 +6,8 @@ Severity names are not here: each review declares its own scale (`scale[].label`
 
 | Concept | en | ko | ja | zh | es | fr | pt |
 |---|---|---|---|---|---|---|---|
+| View as tree | View as tree | 트리로 보기 | ツリー表示 | 以树形查看 | Ver como árbol | Afficher en arbre | Ver como árvore |
+| View as list | View as list | 목록으로 보기 | リスト表示 | 以列表查看 | Ver como lista | Afficher en liste | Ver como lista |
 | npmOwner | repository owner unknown | 저장소 소유자를 알 수 없음 | リポジトリの所有者が不明 | 无法确定仓库所有者 | se desconoce el propietario del repositorio | propriétaire du dépôt inconnu | proprietário do repositório desconhecido |
 | npmExcluded | may be a private package, so npm wasn't asked | 비공개일 수 있는 패키지라 npm에서 찾지 않음 | 非公開の可能性があるため npm で検索していません | 此包可能是私有包，因此未向 npm 查询 | puede ser un paquete privado, así que no se consultó npm | le paquet est peut-être privé, donc npm n’a pas été interrogé | o pacote pode ser privado, por isso o npm não foi consultado |
 | npmNetwork | npm unavailable | npm에 연결할 수 없음 | npm に接続できません | 无法连接 npm | no se puede conectar con npm | impossible de joindre npm | não foi possível acessar o npm |

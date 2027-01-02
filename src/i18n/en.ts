@@ -1331,6 +1331,8 @@ export const en = {
   'order.testsReason': "Check which cases the change covers.",
   'order.skim': "Safe to skim",
   'order.skimReason': "Skim generated files, lockfiles, mocks, stories, images, renames and import changes.",
+  'files.viewAsTree': "View as tree",
+  'files.viewAsList': "View as list",
   'files.unseen': 'Unseen',
   'files.viewedUnknown': 'Viewed status unavailable',
   'files.viewedAria': "Viewed on GitHub: {path} ({key.viewed})",

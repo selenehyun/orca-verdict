@@ -6,7 +6,7 @@ type Align = 'start' | 'center' | 'end'
 export function Button(props: ComponentProps<'button'> & {
   variant?: 'default' | 'outline-strong' | 'ghost-muted' | 'ghost-muted-disclosure'
   /** 24px, 28px. */
-  size?: 'xs' | 'toolbar'
+  size?: 'xs' | 'icon-xs' | 'toolbar'
   [data: `data-${string}`]: unknown
 }): ReactNode
 export function Input(props: ComponentProps<'input'> & {
@@ -28,7 +28,7 @@ export function ShortcutKeyCombo(props: { keys: string[]; size?: 'compact'; onFi
 export function TooltipProvider(props: { children: ReactNode }): ReactNode
 export function Tooltip(props: { open?: boolean; children: ReactNode }): ReactNode
 export function TooltipTrigger(props: { asChild: true; onFocus?(event: FocusEvent): void; children: ReactNode }): ReactNode
-export function TooltipContent(props: { style?: Record<string, string>; portalContainer?: HTMLElement | null; onEscapeKeyDown?(event: KeyboardEvent): void; className?: string; children: ReactNode }): ReactNode
+export function TooltipContent(props: { side?: Side; sideOffset?: number; style?: Record<string, string>; portalContainer?: HTMLElement | null; onEscapeKeyDown?(event: KeyboardEvent): void; className?: string; children: ReactNode }): ReactNode
 export const orcaCss: string
 
 export function Select(props: { value?: string; onValueChange(value: string): void; children: ReactNode }): ReactNode

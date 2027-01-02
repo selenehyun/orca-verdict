@@ -1319,6 +1319,8 @@ export const ko: Catalog = {
   'order.testsReason': "어떤 경우를 검증하는지 확인하세요.",
   'order.skim': "훑어봐도 되는 것",
   'order.skimReason': "생성 파일, 잠금 파일, mock, 스토리, 이미지, 이름 변경과 import 변경을 훑어보세요.",
+  'files.viewAsTree': "트리로 보기",
+  'files.viewAsList': "목록으로 보기",
   'files.unseen': '미확인',
   'files.viewedUnknown': 'GitHub 확인 상태를 알 수 없음',
   'files.viewedAria': "GitHub 확인 표시: {path} ({key.viewed})",

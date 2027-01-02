@@ -504,19 +504,55 @@ export function restoreReviewOrder(base: ReviewOrder, value: unknown, language: 
   }
 }
 
-export function bundlesOf(step: OrderStep, order: ReviewOrder) {
+export function bundlesOf(step: OrderStep, order: ReviewOrder, tree = false) {
   if (step.paths.length <= FILES_PER_COLUMN) return []
-  const bundles = new Map<string, { name: string; paths: string[] }>()
   const folders = new Set(step.paths.map(folder))
+  if (tree && (folders.size > 1 || !step.paths.some((path) => order.features[path]))) return []
+  const bundles = new Map<string, { name: string; paths: string[] }>()
+  let previous: { key: string; group: { name: string; paths: string[] } } | undefined
   for (const path of step.paths) {
     const name = (folders.size > 1 ? folder(path) : order.features[path] || folder(path)) || './'
     // Files REVIEW.md speaks of never share a bundle with others.
     const key = JSON.stringify([name, order.guided[path]])
-    const bundle = bundles.get(key) ?? { name, paths: [] }
-    bundle.paths.push(path)
-    bundles.set(key, bundle)
+    if (tree) {
+      if (previous?.key !== key) {
+        previous = { key, group: { name, paths: [] } }
+        bundles.set(path, previous.group)
+      }
+      previous.group.paths.push(path)
+    } else {
+      const bundle = bundles.get(key) ?? { name, paths: [] }
+      bundle.paths.push(path)
+      bundles.set(key, bundle)
+    }
   }
   return [...bundles.values()]
+}
+
+export type FileTreeNode = string | { name: string; folder: string; paths: string[]; children: FileTreeNode[] }
+
+/** Consecutive runs keep the order in the diff, even when a folder recurs. */
+export function fileTreeOf(paths: string[], parent = ''): FileTreeNode[] {
+  const nodes: FileTreeNode[] = []
+  for (let i = 0; i < paths.length;) {
+    const path = paths[i]!
+    const slash = path.indexOf('/', parent.length)
+    if (slash < 0) {
+      nodes.push(path)
+      i++
+      continue
+    }
+    const folder = path.slice(0, slash + 1)
+    let end = i + 1
+    while (paths[end]?.startsWith(folder)) end++
+    const own = paths.slice(i, end)
+    const name = folder.slice(parent.length, -1)
+    const children = fileTreeOf(own, folder)
+    const only = children.length === 1 ? children[0] : undefined
+    nodes.push(only && typeof only !== 'string' ? { ...only, name: `${name}/${only.name}` } : { name, folder, paths: own, children })
+    i = end
+  }
+  return nodes
 }
 
 /** `raise` puts the files the model lifted out of REVIEW.md's skim (raisedBy) in their own steps first. */
