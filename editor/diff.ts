@@ -149,7 +149,7 @@ export type Section = {
   preview?: ReturnType<typeof mountPreview>
 }
 export const sections = new Map<string, Section>()
-/** Open files without their editor yet, or still Unified where Split is chosen or the other way: the ones on screen are drawn first (drawSeen), the others once those show (drawRest). */
+/** Open files without their editor yet, or still Unified where Split is chosen or the other way: the ones on screen are drawn first (drawSeen), the others once those show (drawRest). In a large review those far from the screen stay here. */
 export const undrawn = new Set<string>()
 
 /** As Monaco works it out: below 8 it is a factor of the font size, and without one the factor of the platform. */
@@ -456,7 +456,7 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string, fi
         if (!s.editor && undrawn.has(file.path)) {
           if (s.drawn !== file.hunks) (s.sides = buildSides(file), s.drawn = file.hunks) // its lines can come after the file
           s.tall = first?.[r.files.indexOf(file)] ?? s.tall
-          s.track.style.height = `${s.tall ?? s.sides.newNos.length * lineHeight()}px`
+          s.track.style.height = `${s.tall ?? rowsOf(s.sides, room && isSplit(file.path)) * lineHeight()}px`
         }
         if (!undrawn.has(file.path)) drawFile(s, file, r, fixed, news, returning, room, markDraws)
       } else undrawn.delete(file.path) // folded, or shown as a preview
@@ -514,6 +514,13 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string, fi
     card.querySelector<HTMLElement>('.card-resize')?.focus({ preventScroll: true })
   }
 }
+
+/** The rows of code a file will have: removed lines are beside the new ones in Split, and above them else. */
+const rowsOf = (sides: Sides, split: boolean) => hunkChanges(sides).reduce((rows, c) => {
+  const removed = c.originalEndLineNumber && c.originalEndLineNumber - c.originalStartLineNumber + 1
+  const added = c.modifiedEndLineNumber && c.modifiedEndLineNumber - c.modifiedStartLineNumber + 1
+  return rows + (split ? Math.max(0, removed - added) : removed)
+}, sides.newNos.length)
 
 let previewBatch: PreviewBatch | undefined
 
@@ -602,10 +609,10 @@ function redrawOne(path: string) {
   refreshBehaviorWidgets()
 }
 /** Draws the undrawn file that starts nearest to the top of the screen, of those `among` takes. */
-function drawNext(among: (box: DOMRect, screen: DOMRect) => boolean): boolean {
+function drawNext(among: (box: DOMRect, screen: DOMRect, path: string) => boolean): boolean {
   if (!review || !diffEl.offsetWidth) return false // nor while Orca hides the tab: no layout fits no width, and showing it goes on (main.ts diffResize)
   const screen = diffEl.getBoundingClientRect()
-  const next = [...undrawn].map((path) => ({ path, s: sections.get(path)! })).map((x) => ({ ...x, box: x.s.track.getBoundingClientRect() })).filter(({ box }) => among(box, screen))
+  const next = [...undrawn].map((path) => ({ path, s: sections.get(path)! })).map((x) => ({ ...x, box: x.s.track.getBoundingClientRect() })).filter(({ box, path }) => among(box, screen, path))
     .sort((a, b) => Math.abs(a.box.top - screen.top) - Math.abs(b.box.top - screen.top))[0]
   if (!next) return false
   undrawn.delete(next.path)
@@ -638,13 +645,36 @@ export function drawAround(path: string) {
 }
 /** The files without an editor yet. One that only waits for its other layout, or to be laid out again, has its boxes. */
 export const unmade = () => new Set([...undrawn].filter((path) => !sections.get(path)?.editor))
+/** Whether a file without its final height is on the way to this one or near it: that changes where the file is. */
+export function undrawnBefore(path: string) {
+  const s = sections.get(path)
+  if (!s || !undrawn.size) return false
+  const here = diffEl.getBoundingClientRect().top, there = s.section.getBoundingClientRect().top, room = diffEl.clientHeight
+  return [...undrawn].some((other) => {
+    const { top } = sections.get(other)!.track.getBoundingClientRect()
+    return top > Math.min(here, there) - room && top < Math.max(here, there) + room
+  })
+}
+/** With this many editors made, only files this many screens away or less get theirs: each costs time and nearly 1 MB, and is kept. */
+const EDITORS_MAX = 60
+const NEAR_SCREENS = 2
 let restTimer = 0
-/** The files not on screen, one a task from the next one on, so that the screen shows first and stays free. Under a walkthrough none is drawn: leaving it goes on. */
+/** More files are drawn in a moment. */
+export const drawing = () => !!restTimer
+/** The files not on screen, one a task from the next one on, so that the screen shows first and stays free. A scroll goes on with the ones it comes near.
+ *  Under a walkthrough none is drawn: leaving it goes on. */
 export function drawRest() {
   clearTimeout(restTimer)
+  restTimer = 0
   if (!undrawn.size) return
   // Not during a jump: a file that gets taller would move its end.
-  restTimer = window.setTimeout(() => jumping() ? drawRest() : drawNext(() => true) && (refreshBehaviorWidgets(), drawRest()), jumping() ? 100 : 0)
+  restTimer = window.setTimeout(() => {
+    if (jumping()) return drawRest()
+    restTimer = 0
+    const all = [...sections.values()].filter((s) => s.editor).length < EDITORS_MAX
+    // One with unsent text too: only a drawn file tells whether the text still has its line (awayDue).
+    if (drawNext((box, screen, path) => all || waitsForDraftFile(path) || (box.bottom > screen.top - NEAR_SCREENS * screen.height && box.top < screen.bottom + NEAR_SCREENS * screen.height))) (drawRest(), refreshBehaviorWidgets())
+  }, jumping() ? 100 : 0)
 }
 
 /** A failed read of the files' lines, in each such file head with 다시 시도. Quiet: the bar announces it once

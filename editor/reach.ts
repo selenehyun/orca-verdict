@@ -8,7 +8,7 @@ import { modelLine } from '../src/diff-model'
 import { PACKAGE_JSON } from '../src/changed-packages.mjs'
 import { t } from '../src/i18n'
 import type { SymbolChange } from '../src/protocol'
-import { h, lineHeight, type Section, sections, undrawn } from './diff'
+import { drawing, h, lineHeight, type Section, sections } from './diff'
 import { shownFile } from './forms'
 import { atLine, atRemoved, yieldNote } from './line-note'
 import { changedPlaces, diffEl, flash, mode, review } from './main'
@@ -59,7 +59,7 @@ export function seekReach() {
 async function next() {
   on ??= await orca.settings.get(SETTING).then((x) => x !== false, () => undefined)
   const r = review
-  if (busy || !on || !r || walk || diffEl.hidden || undrawn.size || mode.kind === 'finish' || closed.has(r.files)) return
+  if (busy || !on || !r || walk || diffEl.hidden || drawing() || mode.kind === 'finish' || closed.has(r.files)) return
   for (const path of onScreen()) {
     const file = r.files.find((f) => f.path === path)
     const at = file && sidesOf(r, file)

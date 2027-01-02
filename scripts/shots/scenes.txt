@@ -335,6 +335,8 @@
 34 HOME_WS=1 PERSIST=1 THEME=light node scripts/shots/real.mjs off sample unified gh file-ask
 30 GH=remote node scripts/shots/real.mjs quiet sandbox-pr1-finding unified gh redraw-press
 12 GH=remote LOCAL=conversation node scripts/shots/real.mjs quiet sandbox-pr1-finding unified gh redraw-press wide-offer
+20 PERSIST=1 node scripts/shots/real.mjs off sample unified many-files
+20 PERSIST=1 node scripts/shots/real.mjs off sample split many-files
 6 GH=remote node scripts/shots/real.mjs off sandbox-pr1 unified piling-listeners
 18 HOME=$SCENE_HOME GH=remote PERSIST=marks AGENT=working ANSWER_BOX=1 node scripts/shots/real.mjs quiet sandbox-pr1-finding unified gh selection-question
 60 GH=remote AGENT=working node scripts/shots/real.mjs quiet sandbox-pr1 unified gh line-answers
