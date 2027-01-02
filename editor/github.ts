@@ -3075,19 +3075,14 @@ export const mergeBlock = (info: MergeInfo) =>
   stackHere()?.stack ? t('gh.merge.why.changed') :
   !headMatches() || info.head !== load!.pr.headSha || (load!.pr.baseRef && info.base !== load!.pr.baseRef) ? t('gh.merge.why.moved')
     : info.block ? t(`gh.merge.why.${info.block.why}`, { n: info.block.n ?? 0 }) : ''
-async function openLink(open: () => Promise<{ opened: boolean; reason?: string } | undefined>, failure: (error?: unknown) => string) {
-  let error: unknown
+export async function openExternal(url: string, failure = t('link.openFailed')) {
   try {
-    const answer = await open()
+    const answer = await orca.shell?.openExternal(url)
     if (answer?.opened || answer?.reason === 'cancelled') return
-  } catch (e) {
-    error = e
-  }
-  host.toast(failure(error))
+  } catch {}
+  host.toast(failure)
 }
-export const openExternal = (url: string, failure: 'link.openFailed' | 'gh.err.openInBrowser' = 'link.openFailed') =>
-  openLink(async () => orca.shell?.openExternal(url), () => t(failure))
-const openPrPage = () => void openExternal(load!.pr.url, 'gh.err.openInBrowser')
+const openPrPage = () => void openExternal(load!.pr.url, t('gh.err.openInBrowser'))
 /** Back to the merge button or, once it is gone, to the PR's number: the other buttons are off while GitHub is read. */
 export const focusMerge = () => focusSoon(() => (document.querySelector<HTMLElement>('[data-anchor="btn.ghMerge"]') ?? document.querySelector<HTMLElement>('[data-anchor="btn.ghPr"]'))?.focus())
 /** Merged from here. Shown at once: the read after it may take seconds, or fail. */
@@ -3182,10 +3177,7 @@ function header() {
   if (was) queueMicrotask(() => document.activeElement === document.body && (document.querySelector<HTMLElement>(`.gh-pr [data-anchor="${was}"]`) ?? document.querySelector<HTMLElement>('[data-anchor="btn.ghPr"]'))?.focus({ preventScroll: true }))
   return {
     pr, openPrPage, merging: mergeAction(), stackPreview: stackOfferHere() ? openStackPreview : undefined, stack: stackHere()?.stack,
-    openStackPr: (number: number) => void openLink(async () => {
-      await tab('gh.openPr', { url: `${pr.owner}/${pr.repo}#${number}` }, LONG)
-      return { opened: true }
-    }, (e) => textOf(why(e))),
+    openStackPr: (number: number) => void tab('gh.openPr', { url: `${pr.owner}/${pr.repo}#${number}` }, LONG).catch((e) => host.toast(textOf(why(e)))),
     busy: !!busy, count: pr.pending?.count ?? 0,
     // A review of a checkout goes by its branch, which may fit more than one; a PR opened by its URL is that one.
     changing: !remote() || r()?.repo ? { busy: pending.busy(chooseKey()), press: () => void changePr() } : undefined,

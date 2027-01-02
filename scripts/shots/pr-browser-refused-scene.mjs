@@ -34,7 +34,11 @@ export async function scene({ ev, cdp, sleep, OUT }) {
       }
     }
   }
+  await ev(`${at('btn.ghPr')}.click(); ${at('btn.ghPr')}.click()`)
+  await until('window.__opened.length === 6')
+  await sleep(100)
+  assert.equal(await ev("document.querySelectorAll('.workspace-toast').length"), 1, 'the same failure again stays one notice')
   const url = await ev('window.__gh.pr.url')
-  assert.deepEqual(await ev('window.__opened'), [url, url, url, url])
+  assert.deepEqual(await ev('window.__opened'), Array(6).fill(url))
   console.log('PASS pr-browser-refused')
 }

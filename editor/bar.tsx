@@ -254,6 +254,7 @@ export function toast(text: Notice['text'], undo?: ToastUndo, { workspace = fals
     drawBar()
   }
   tick()
+  notices = notices.filter((notice) => notice.undo || notice.text !== text) // said again: one notice, not a pile
   const id = ++serial
   notices.unshift({ id, text, left: undo ? 10_000 : 4000, undo, finding })
   drawToasts()
