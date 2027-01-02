@@ -106,6 +106,7 @@ html.dark .panel .row .m .badge.waiting { color: #a78bfa; }
 @container (max-width: 250px) {
   .ph:lang(ja) .tab { padding-inline: 6px; }
   .ph:lang(ja) .tabs { word-spacing: 0; }
+  .ph:lang(zh)::before { margin-left: 2px; }
 }
 @container (330px <= width <= 375px) {
   .ph:is(:lang(fr), :lang(pt)) .tab { padding-inline: 5px; }
