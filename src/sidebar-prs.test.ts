@@ -52,7 +52,7 @@ const node = (number: number) => ({
 })
 const connection = (n: number, more = true) => ({ totalCount: 6537, issueCount: 1, nodes: [node(n)], pageInfo: { hasNextPage: more, endCursor: more ? 'seed-next' : null } })
 
-async function seed(options: { onScope?: (part: { read: number; keys: string[] }) => void; filtered?: (query: string) => ReturnType<typeof node>[]; search?: (query: string, variables: Record<string, unknown>) => unknown; pause?: () => Promise<void>; focus?: string | null; many?: number; limited?: boolean; metadata?: boolean; readableDenied?: boolean; moreSignal?: AbortSignal; count?: number; onViewer?: () => Promise<void>; onRemote?: (path: string) => Promise<void>; storage?: Record<string, JsonValue>; localAccount?: string | null; onBatch?: (repos: string[]) => Promise<void>; /** What GitHub lists as open for Org/App, a page each. */ open?: () => number[][] } = {}) {
+async function seed(options: { onScope?: (part: { read: number; keys: string[] }) => void; filtered?: (query: string) => ReturnType<typeof node>[]; search?: (query: string, variables: Record<string, unknown>) => unknown; pause?: () => Promise<void>; focus?: string | null; many?: number; limited?: boolean; metadata?: boolean; readableDenied?: boolean; moreSignal?: AbortSignal; count?: number; onViewer?: () => Promise<void>; onRemote?: (path: string) => Promise<void>; storage?: Record<string, JsonValue>; localAccount?: string | null; onAnswer?: () => Promise<void>; onBatch?: (repos: string[]) => Promise<void>; /** What GitHub lists as open for Org/App, a page each. */ open?: () => number[][] } = {}) {
   const host = mockHost({ capabilities: ['workspace:read', 'storage:own', 'settings:own'], storage: options.storage, results: {
     'project.list': { projects: options.many ? Array.from({ length: options.many }, (_, i) => project(`p${i}`, `${"🧪".repeat(160)} ${i}`)) : projects, truncated: false },
     'workspace.list': { workspaces, truncated: false },
@@ -146,6 +146,7 @@ async function seed(options: { onScope?: (part: { read: number; keys: string[] }
       data.r1 = { id: 'r1', pullRequests: connection(900) }
       data.p1 = connection(900)
     }
+    await options.onAnswer?.()
     return answer({ data, ...(variables.repo1 && (!options.readableDenied || githubFailures.has('denied')) ? { errors: [{ path: ['r1'], message: 'access denied' }] } : {}) })
   }
   const unavailable = new Set<string>()
@@ -805,6 +806,34 @@ test('concurrent Load more requests keep both repository pages in the sidebar ca
     }
     const restored = await kept(worker, 'all')
     assert.deepEqual(restored.page?.projects.map(p => p.rows.at(-1)?.number), [40, 40])
+  } finally {
+    hold.open()
+    await worker.deactivate()
+  }
+})
+
+test('Load more skips the cache when another window refreshed meanwhile, as the same cursor then starts elsewhere', async () => {
+  const hold = gate()
+  let pages = [[6, 5], [4, 3], [2, 1]]
+  let paging = false
+  const { worker } = await seed({ open: () => pages, onAnswer: async () => {
+    if (!paging) return
+    paging = false
+    await hold.wait
+  } })
+  try {
+    const list = { account: 'dev', filters: sets.mine }
+    assert.ok((await worker.request('prs.account', {})).ok)
+    const first = await worker.request('prs.read', list)
+    assert.ok(first.ok)
+    paging = true
+    const more = worker.request('prs.more', { ...list, key: 'org/app', after: '1' }, { panel: 'first' })
+    await until(() => !paging)
+    pages = [[7, 6], [5, 4], [3, 2], [1]]
+    assert.ok((await worker.request('prs.read', list, { panel: 'second' })).ok)
+    hold.open()
+    assert.ok((await more).ok)
+    assert.deepEqual((await kept(worker, 'mine')).page?.projects[0]?.rows.map(pr => pr.number), [7, 6])
   } finally {
     hold.open()
     await worker.deactivate()
