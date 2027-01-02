@@ -14,17 +14,26 @@ const review = {
     url: 'https://github.com/selenehyun/verdict-sandbox/pull/1', owner: 'selenehyun', repo: 'verdict-sandbox', number: 1,
     headSha: 'b2b6a19efede89fc0a0c473b46cc38c4828a4d1b', baseSha: 'be5bdf9b0471079676c50ed16a21e412bd9c4fe4'
   },
-  files: paths.map((path) => ({
+  files: paths.map((path, index) => ({
     path, status: 'modified',
-    hunks: [{ header: '@@ -1,2 +1,2 @@', lines: [
+    hunks: [{ header: index < 2 ? '@@ -1,82 +1,82 @@' : '@@ -1,2 +1,2 @@', lines: [
       { type: 'ctx', oldNo: 1, newNo: 1, text: 'export function price(total: number) {' },
       { type: 'del', oldNo: 2, text: '  return total' },
-      { type: 'add', newNo: 2, text: '  return total - coupon' }
+      { type: 'add', newNo: 2, text: '  return total - coupon' },
+      // Keep the first viewport within an API file when the model responds.
+      ...(index < 2 ? Array.from({ length: 80 }, (_, i) => ({ type: 'ctx', oldNo: i + 3, newNo: i + 3, text: `  const part${i} = total` })) : [])
     ] }]
   }))
 }
 
-export const seed = `sessionStorage.setItem('review-document', ${JSON.stringify(JSON.stringify(review))})`
+const domain = 'src/services/order/domain'
+const domainOrder = ['rounding.ts', 'coupon.ts', 'price.ts'].map((name) => `${domain}/${name}`)
+const core = [...paths.slice(2, 5), ...domainOrder, paths[8]]
+export const seed = `sessionStorage.setItem('review-document', ${JSON.stringify(JSON.stringify(review))})
+Object.defineProperty(window, '__handlers', { configurable: true, set(handlers) {
+  Object.defineProperty(window, '__handlers', { configurable: true, value: handlers })
+  handlers['review.order'] = async () => ({ result: { steps: [{ id: 1, name: 'Reordered logic', reason: 'Read rounding first.', paths: ${JSON.stringify(core)}, bundles: [] }] } })
+} })`
 
 export async function scene({ ev, cdp, key, click, sleep, logs }) {
   const until = async (expr) => {
@@ -103,6 +112,26 @@ export async function scene({ ev, cdp, key, click, sleep, logs }) {
     await key('J', 'KeyJ', 8)
     await until(`${current} === ${JSON.stringify(next)}`)
   }
+  // Before this check, a jump from the map took the person from the conversation to the files.
+  await ev(`document.querySelector('[data-anchor="tab.conversation"]').click()`)
+  await press(map)
+  await press(`document.querySelector('.review-order-box[title="src/api/types/order.ts"]')`)
+  await until(`document.querySelector('.review-order-file')?.title === 'src/api/types/order.ts'`)
+  assert.equal(await ev(`document.querySelector('.tab[aria-selected="true"]').dataset.anchor`), 'tab.conversation', 'the map leaves the chosen tab, as in the list')
+  await ev(`document.querySelector('[data-anchor="tab.files"]').click()`)
+  const domainFolder = `document.querySelector('.tree-folder[title="${domain}"]')`
+  await ev(`${domainFolder}.click()`)
+  await until(`(() => {
+    const fold = ${domainFolder}
+    return fold?.ariaExpanded === 'false' && Object.values(JSON.parse(sessionStorage.getItem('mem') || '{}')).some((x) => x?.orderExpanded?.[fold.dataset.anchor] === false)
+  })()`)
+  await ev(`document.querySelector('.diff').scrollTop = 0`)
+  await ev(`orca.settings.set('cursorLevel', 'normal')`)
+  await until(`document.querySelector('[data-order-group="step:1"] > button')?.title === 'Read rounding first.'`)
+  await openList()
+  assert.equal(await ev(`${domainFolder}?.ariaExpanded`), 'false', 'the folder stays closed when the model changes its first file')
+  await ev(`${domainFolder}.click()`)
+  assert.deepEqual(await ev(`${all}.map((row) => row.dataset.anchor).filter((path) => path.startsWith('file.${domain}/'))`), domainOrder.map((path) => `file.${path}`))
   assert.deepEqual(logs.filter((line) => line.startsWith('EXC ')), [])
   console.log(`PASS files tree at ${await ev('innerWidth')} px`)
 }

@@ -443,7 +443,7 @@ export function mountReviewOrder(slot: HTMLElement, host: {
                 const bundle = bundles.find(({ paths }) => paths.includes(path))
                 if (host.filesTree()) {
                   pendingScroll = { file: path }
-                  host.showFiles()
+                  if (bundle) host.showFiles()
                 } else if (bundle) {
                   host.expand(stepKey(step), true)
                   const folderGroup = bundleKey(step, bundle.name, bundle.paths)
@@ -573,6 +573,8 @@ export function mountReviewOrder(slot: HTMLElement, host: {
       const looked = seen()
       const expanded = host.expanded()
       const useTree = host.filesTree()
+      // The list may open later than the jump: only for the file still in view.
+      if (pendingScroll && 'file' in pendingScroll && pendingScroll.file !== current) pendingScroll = undefined
       const planned = pendingScroll && 'file' in pendingScroll ? pendingScroll.file : undefined
       const revealPath = keep ?? planned
       const openFor = (id: string, paths: string[], open: boolean) => {
@@ -588,13 +590,18 @@ export function mountReviewOrder(slot: HTMLElement, host: {
         requestAnimationFrame(() => revealListRow(row))
       }
       const renderPaths = (paths: string[], directories = true) => list(paths.flatMap((path) => byPath.get(path) ?? []), directories)
+      const turns = new Map<string, number>()
       const drawTree = (paths: string[], scope: number | undefined, depth: number) => {
-        const draw = (nodes: FileTreeNode[], depth: number): ReactNode => nodes.map((node) => {
+        const draw = (nodes: FileTreeNode[], depth: number, parent: string): ReactNode => nodes.map((node) => {
           if (typeof node === 'string') {
             const row = byPath.get(node)
             return row && file(row, depth)
           }
-          const id = `tree:${JSON.stringify([scope, node.paths[0], node.folder])}`
+          // By its turn among the same folders beside it: a new order of the files keeps the fold.
+          const place = `${parent}/${node.name}`
+          const turn = (turns.get(place) ?? 0) + 1
+          turns.set(place, turn)
+          const id = `${place}:${turn}`
           const isOpen = openFor(id, node.paths, expanded[id] !== false)
           const selector = `[data-anchor="${CSS.escape(id)}"]`
           return <Fragment key={id}>
@@ -607,10 +614,10 @@ export function mountReviewOrder(slot: HTMLElement, host: {
                   document.querySelector<HTMLElement>(selector)?.focus({ preventScroll: true })
                 }}><FoldArrow /><span>{node.name}</span><small>{`${count(node.paths, looked)}/${node.paths.length}`}</small></button>
             </div>
-            {isOpen && draw(node.children, depth + 1)}
+            {isOpen && draw(node.children, depth + 1, id)}
           </Fragment>
         })
-        return <div className="section files file-tree" role="list" data-anchor="section.files" ref={scrollFile}>{draw(fileTreeOf(paths), depth)}</div>
+        return <div className="section files file-tree" role="list" data-anchor="section.files" ref={scrollFile}>{draw(fileTreeOf(paths), depth, `tree:${scope}`)}</div>
       }
       /** A list bundle opened from the map: its heading is brought into view. */
       const reveal = (id: string) => (group: HTMLElement | null) => {

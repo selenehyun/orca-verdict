@@ -31,7 +31,7 @@ body.list-collapsed .invite { width: calc(var(--panel-w, 340px) - 1px); }
 /* Keep the rows at their open width while hidden, so wrapping cannot change the scroll place. */
 body.list-collapsed .panel { width: var(--panel-w, 340px); }
 @media (max-width: 1100px) { body.list-collapsed:not(.list-sized) .panel { width: min(var(--panel-w, 340px), max(240px, 30vw)); } }
-.panel { position: relative; display: flex; flex-direction: column; min-height: 0; min-width: 0; background: var(--orca-card); color: var(--orca-card-foreground); box-shadow: 1px 0 0 var(--orca-border); }
+.panel { container-type: inline-size; position: relative; display: flex; flex-direction: column; min-height: 0; min-width: 0; background: var(--orca-card); color: var(--orca-card-foreground); box-shadow: 1px 0 0 var(--orca-border); }
 .panel kbd { height: 16px; min-width: 16px; font-size: 10px; }
 
 .ph { position: relative; padding: 14px 16px 12px; box-shadow: 0 1px 0 var(--orca-border); }
@@ -103,9 +103,13 @@ html.dark .panel .row .m .badge.waiting { color: #a78bfa; }
 .tabs { font-size: 0; line-height: 0; word-spacing: 4px; margin-bottom: -4px; }
 .ph::before { content: ''; float: right; width: var(--ctl-h-sm); height: var(--ctl-h-sm); margin: 0 -6px 0 4px; }
 .files-view-slot { position: absolute; top: 14px; right: 10px; }
-@media (max-width: 520px) {
-  .ph:lang(ja) .tab { padding-inline: 7px; }
-  .ph:lang(ja) .tabs { word-spacing: 1px; }
+@container (max-width: 250px) {
+  .ph:lang(ja) .tab { padding-inline: 6px; }
+  .ph:lang(ja) .tabs { word-spacing: 0; }
+}
+@container (330px <= width <= 375px) {
+  .ph:is(:lang(fr), :lang(pt)) .tab { padding-inline: 5px; }
+  .ph:is(:lang(fr), :lang(pt)) .tabs { word-spacing: 1px; }
 }
 /* Orca's Tabs, its line variant. The chosen one has the same weight, so that no tab moves. */
 .tab { position: relative; display: inline-grid; vertical-align: top; align-items: center; margin-bottom: 4px; line-height: 1.5; word-spacing: normal; height: var(--ctl-h-sm); padding: 0 8px; border-radius: var(--ctl-radius); font-size: var(--ctl-font); font-weight: 500; font-variant-numeric: tabular-nums; color: var(--orca-muted-foreground); }
@@ -118,9 +122,10 @@ html.dark .panel .row .m .badge.waiting { color: #a78bfa; }
 .file-tree { --tree-indent: 12px; }
 @media (max-width: 520px) { .file-tree { --tree-indent: 8px; } }
 .review-order-group .file-tree { margin-inline: -6px; }
-.file-tree .frow { margin: 0; padding-inline: calc(11px + var(--depth) * var(--tree-indent)) 12px; }
+.file-tree :is(.frow, .tree-folder) { --indent: calc(min(var(--depth), 5) * var(--tree-indent)); }
+.file-tree .frow { margin: 0; padding-inline: calc(11px + var(--indent)) 12px; }
 .file-tree .frow.cur, .file-tree .frow > .mark { background: color-mix(in srgb, var(--focus) 14%, var(--orca-card)); box-shadow: inset 0 0 0 1px var(--focus); }
-.file-tree .tree-folder { padding-inline: calc(12px + var(--depth) * var(--tree-indent)) 14px; min-height: var(--ctl-h-sm); color: var(--orca-muted-foreground); font-family: var(--orca-font-mono); font-weight: 400; }
+.file-tree .tree-folder { padding-inline: calc(12px + var(--indent)) 14px; min-height: var(--ctl-h-sm); color: var(--orca-muted-foreground); font-family: var(--orca-font-mono); font-weight: 400; }
 .file-tree .tree-folder:focus-visible { outline-offset: -2px; }
 .file-tree .tree-folder small { font: var(--chip-font) var(--orca-font-sans); font-variant-numeric: tabular-nums; }
 .files .dir { font-family: var(--orca-font-mono); }
