@@ -1343,13 +1343,13 @@ export function sidebarRequests(
     const filterKey = searchOf(filters)
     const list = sortedListKey(filterKey, sort)
     const search = filterKey ? githubSearchOf(filters, account) : ''
-    const kept = cachedAccount === account ? cachedPages.get(list) : undefined
     const group = { key, projects: [{ id: '', name: key, path: '' }] }
     const [answer] = await fetchBatch(ghFor(...checkouts), account, search, sort, [{ group, after }])
     if (!answer || answer.error) throw new Error(answer?.error ?? coded('prs.unreadable'))
     if (await accountNow(...checkouts) !== account || signal.aborted) throw new Error(coded('prs.account'))
     const next = unmerged(answer)
-    if (kept && cachedAccount === account && cachedPages.get(list) === kept) {
+    const kept = cachedAccount === account ? cachedPages.get(list) : undefined
+    if (kept?.page.projects.some(project => project.key === key && project.next === after)) {
       const page = { ...kept.page, projects: kept.page.projects.map(project =>
         project.key === key && project.next === after ? appendPrPage(project, next) : project) }
       if (!fitsPrAnswer({ account, list: { [list]: page }, current: null })) throw new Error(coded('prs.truncated'))

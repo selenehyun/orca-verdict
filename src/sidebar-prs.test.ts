@@ -779,6 +779,38 @@ test('refresh restores 1,000 rows with wider cursor pages and falls back if reje
   }
 })
 
+test('concurrent Load more requests keep both repository pages in the sidebar cache', async () => {
+  const hold = gate()
+  let paging = false
+  let started = 0
+  const { worker } = await seed({ many: 2, onBatch: async () => {
+    if (!paging) return
+    started++
+    await hold.wait
+  } })
+  try {
+    const list = { account: 'dev', filters: sets.all }
+    assert.ok((await worker.request('prs.account', {})).ok)
+    const first = await worker.request('prs.read', list)
+    assert.ok(first.ok)
+    const projects = first.value.list['']!.projects
+    assert.equal(projects.length, 2)
+    paging = true
+    const requests = projects.map(({ key, next }) => worker.request('prs.more', { ...list, key, after: next! }, { panel: key }))
+    await until(() => started === 2)
+    hold.open()
+    for (const page of await Promise.all(requests)) {
+      assert.ok(page.ok)
+      assert.equal(page.value.rows[0]?.number, 21)
+    }
+    const restored = await kept(worker, 'all')
+    assert.deepEqual(restored.page?.projects.map(p => p.rows.at(-1)?.number), [40, 40])
+  } finally {
+    hold.open()
+    await worker.deactivate()
+  }
+})
+
 test('a cancelled Load more cannot commit while the final account check is pending', async () => {
   const controller = new AbortController()
   let pause = false
