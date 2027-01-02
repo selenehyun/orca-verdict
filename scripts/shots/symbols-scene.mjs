@@ -808,6 +808,21 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
       await mod('keyUp')
       await clear(tax)
     }
+    if (mode === 'unified') {
+      const old = await at('flatTax(cart.total)', 'flatTax')
+      await ev(`window.__go = null; window.__hold = true`)
+      await hold(tax)
+      await wait('!!window.__go')
+      await press('mouseMoved', old, MOD)
+      const visible = `[...document.querySelectorAll('.goto-definition-link')].filter(e => e.checkVisibility()).map(e => e.textContent)`
+      const removed = `[...CSS.highlights.get('symbol-link')].map(r => r.toString())`
+      await wait(`${removed}.includes('flatTax')`)
+      await ev('window.__hold = false; __go()')
+      await sleep(400)
+      assert.deepEqual(await ev(`[${visible}, ${removed}]`), [[], ['flatTax']], 'a late Monaco link cannot join the removed-line link')
+      await mod('keyUp')
+      await clear(tax)
+    }
     await ev(`window.__keys = 0, addEventListener('keyup', () => __keys++, true)`)
     await held()
     await mod('keyUp')

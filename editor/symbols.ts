@@ -243,10 +243,12 @@ function link(range?: Range) {
 type Keys = { metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean }
 function hover(e: Keys) {
   const at = modKey(e) && !e.altKey && !e.shiftKey && mode.kind !== 'finish' ? spotAt(pointer.x, pointer.y) : undefined
-  link(at?.removed && LANGUAGE.test(at.spot.path) ? at.range : undefined)
+  const removed = at?.removed && LANGUAGE.test(at.spot.path) ? at.range : undefined
+  if (removed && links.size) unlink()
+  link(removed)
 }
 /** Monaco's own link, which each editor keeps for itself. */
-type Link = { textModelResolverService: Models; currentWordAtPosition: unknown; previousPromise: { cancel(): void } | null; removeLinkDecorations(): void }
+type Link = { editor: monaco.editor.ICodeEditor; textModelResolverService: Models; currentWordAtPosition: unknown; previousPromise: { cancel(): void } | null; removeLinkDecorations(): void }
 const linkOf = (editor: monaco.editor.ICodeEditor) => editor.getContribution<Link>('editor.contrib.gotodefinitionatposition')
 const links = new Map<Link, monaco.IDisposable>()
 /** The key is up, or the window or the code left: no editor keeps its link, and none still being looked up comes later. Monaco hears the key only in the editor with the focus. */
@@ -1413,14 +1415,16 @@ export function wireSymbols() {
     forgetDefinitionGuide()
     hideTypeHover()
   }, true)
-  let linkHome: Element | null | undefined
   addEventListener('pointerout', (e) => {
     if (!e.relatedTarget) hideTypeHover()
     if (!links.size && !highlight.size) return
-    // Keep the link within its own code and preview, even if another frame has the keyboard. All editors draw previews in one element, outside their own.
-    const [from, next] = [e.target, e.relatedTarget].map((x) => (x as Element | null)?.closest('.monaco-editor'))
-    if (from !== overflow.overflowWidgetsDomNode) linkHome = from
-    if (!next || next !== overflow.overflowWidgetsDomNode && next !== linkHome) unlink()
+    // Monaco draws previews in one shared element. Leaving it still has to lead back to the editor with the link.
+    const next = (e.relatedTarget as Element | null)?.closest('.monaco-editor')
+    if (next === overflow.overflowWidgetsDomNode) return
+    const stays = highlight.size
+      ? next === (e.target as Element).closest('.monaco-editor')
+      : [...links.keys()].some((own) => own.editor.getDomNode() === next)
+    if (!next || !stays) unlink()
   })
   addEventListener('pagehide', () => {
     forgetDefinitionGuide()
