@@ -13372,7 +13372,7 @@ if (process.argv[5] === 'gh') {
     await ev(`document.querySelector('.conv [data-id="plain"] .conv-more').click()`)
     await ev(`(() => { const list = document.querySelector('.plist'); list.scrollTop += document.querySelector('.conv [data-id="failed"]').getBoundingClientRect().top - list.getBoundingClientRect().top - 5 })()`)
     await sleep(200)
-    const place = () => ev(`document.querySelector('.conv [data-id="video"]').getBoundingClientRect().top`)
+    const place = () => ev(`document.querySelector('.conv [data-id="failed"]').getBoundingClientRect().top`)
     const [before, small] = [await place(), await height(1)]
     await letGo()
     await wait(has(1))
@@ -13380,8 +13380,8 @@ if (process.argv[5] === 'gh') {
     assert.ok(await height(1) > small + 80, 'the picture took room')
     assert.ok(Math.abs(await place() - before) <= 1, `the reading place stays: ${JSON.stringify([before, await place()])}`)
     assert.equal(await height(2), room, 'the kept room is the room it takes')
-    assert.deepEqual(await ev(`[3, 9, 4].map((n) => { const a = document.querySelector('.conv .md a[href*="/' + n + n + '"]'); return [a.textContent, a.className, a.querySelector('img')] })`),
-      [['A lost picture', '', null], ['Not a picture', '', null], [`https://github.com/user-attachments/assets/${asset(4)}`, '', null]], 'one that failed and a video are links')
+    assert.deepEqual(await ev(`[3, 9, 4].map((n) => { const a = document.querySelector('.conv .md a[href*="/' + n + n + '"]'); return [a.textContent, a.className, a.querySelector('img'), a.closest('.picture-at')?.dataset.unread ?? 'link'] })`),
+      [['A lost picture', '', null, 'box'], ['Not a picture', '', null, 'link'], [`https://github.com/user-attachments/assets/${asset(4)}`, '', null, 'link']], 'one that failed has a frame, and one that can never show and a video are links')
     assert.equal(await ev(has(5)), !reduced, 'one that moves stays a link where the person wants less motion')
 
     // Alt text, keyboard and press, as the link has them.

@@ -129,8 +129,10 @@ export function mountPreview(on: Mounted | undefined, beside: HTMLElement, revie
       const stage = h('div')
       await drawMarkdownPreview(stage, signal, review, file, next.before, next.after, mounted.holding ? beside : undefined)
       if (signal.aborted) return
-      const controls = 'a, button, [tabindex]'
-      const focused = sameText ? [...el.querySelectorAll(controls)].indexOf(document.activeElement!) : -1
+      // The retry of a picture comes and goes: the focus on one is found again by its picture.
+      const controls = 'a, [data-preview-picture], button:not(.picture-at > button), [tabindex]'
+      const active = document.activeElement!, retry = active.matches('.picture-at > button')
+      const focused = sameText ? [...el.querySelectorAll(controls)].indexOf(retry ? active.parentElement!.querySelector('[data-preview-picture]')! : active) : -1
       // All of it in there: the old document gets shorter on the way, and measured then the page would scroll up to its end.
       reveal(() => {
         if (sameText) {
@@ -145,7 +147,8 @@ export function mountPreview(on: Mounted | undefined, beside: HTMLElement, revie
         }
         was?.cancel.abort()
         el.replaceChildren(...stage.childNodes)
-        if (focused >= 0) el.querySelectorAll<HTMLElement>(controls)[focused]?.focus({ preventScroll: true })
+        const to = focused >= 0 && el.querySelectorAll<HTMLElement>(controls)[focused]
+        if (to) retry ? (to.parentElement!.querySelector<HTMLElement>(':scope > button') ?? to).focus({ preventScroll: true }) : to.focus({ preventScroll: true })
         mounted.drawn = { ...next, cancel }
       })
     }).catch(reportError).finally(done)

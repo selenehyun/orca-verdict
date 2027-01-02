@@ -6,12 +6,13 @@ import { Bar } from '../../editor/bar'
 import { Merge } from '../../editor/header'
 import { selIcon } from '../../editor/diff'
 import { findingCard } from '../../editor/finding-card'
-import { answerMarkdown, btn, busyBtn, failNote, h, markdown } from '../../editor/github'
+import { answerMarkdown, btn, busyBtn, failNote, h, markdown, markdownLink } from '../../editor/github'
 import { finishDialog } from '../../editor/finish'
 import { flash, focusFinding, hub, review, setReview } from '../../editor/main'
 import { pendingActions } from '../../editor/pending'
 import { commentCard, threadCard } from '../../editor/thread'
 import { drawIn } from '../../editor/ui'
+import { PictureAt, picturePlace } from '../../editor/unread-picture'
 import type { ExplainRequest, Finding } from '../../src/format'
 import type { GhComment, GhThread } from '../../src/gh-model'
 import { createElement } from '../../vendor/react/react.js'
@@ -96,6 +97,12 @@ const merging = () => {
   return at // with its root, which hears the press
 }
 
+const unread = (alone: boolean, again = false, text: [string, string] = ['', '']) => {
+  const at = h('div', { class: 'md' }), place = picturePlace(), name = 'The widget list', href = 'https://example.com/list.png'
+  drawIn(at, createElement('p', null, text[0], createElement(PictureAt, { place, id: name, name, anchor: 'retry', failed: true, alone, size: alone ? { width: 480, height: 160 } : undefined, retry: nothing }, markdownLink(href, undefined, [name])), text[1]))
+  if (again) place.show('again')
+  return at
+}
 type Drawn = Element | Element[]
 const PARTS: Record<string, Record<string, () => Drawn | Promise<Drawn>>> = {
   buttons: {
@@ -143,6 +150,11 @@ const PARTS: Record<string, Record<string, () => Drawn | Promise<Drawn>>> = {
   table: {
     Fits: () => drawn(markdown('| Widget | Before | After |\n| --- | ---: | ---: |\n| `label` | 12.4 kB | 12.1 kB |\n| `list` | 8.0 kB | 8.0 kB |')),
     'Wider than the box': () => drawn(markdown(`| ${Array.from({ length: 14 }, (_, i) => `Column ${i + 1}`).join(' | ')} |\n|${' --- |'.repeat(14)}\n|${' 12.4 kB |'.repeat(14)}`))
+  },
+  picture: {
+    'Could not be read': () => unread(true),
+    'Read again': () => unread(true, true),
+    'In a sentence': () => [unread(false, false, ['The label ', ' stays on top.']), unread(false, true, ['The label ', ' stays on top.'])]
   },
   'message-line': {
     'Nothing to say': () => (flash(''), bar()),

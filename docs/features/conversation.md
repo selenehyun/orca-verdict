@@ -10,6 +10,6 @@ The **Conversation** tab lists the PR's comments, review summaries and threads, 
 
 Supported Mermaid flowcharts and sequence diagrams render inside GitHub comments. **Show source** opens their code. In the **Conversation** tab, press **Open wide** first to see that button. Diagrams over 4,096 characters or with unsupported statements stay as code. See the [diagram limits](../reference.md#github-pull-requests).
 
-Supported GitHub attachments in PNG, JPEG, GIF and WebP show in place up to 5 MiB and 50 million pixels. Select an image to open it in your browser. Other attachments and external images appear as links. With reduced motion on, animated attachments appear as links too.
+Supported GitHub attachments in PNG, JPEG, GIF and WebP show in place up to 5 MiB and 50 million pixels. Select an image to open it in your browser. One that could not be read leaves a dashed frame, or a small icon in a sentence, with **Try again**. Other attachments and external images appear as links. With reduced motion on, animated attachments appear as links too.
 
 See [conversation, threads and attachments](../reference.md#github-pull-requests).

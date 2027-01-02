@@ -560,7 +560,7 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 .md-preview h3 { font-size: 15px; }
 .md-preview :is(h1, h2) { padding-bottom: 6px; border-bottom: 1px solid var(--line); }
 .md-preview .pic { vertical-align: middle; } /* in a sentence it stays in the line, as on GitHub */
-.md-preview [data-md-word] > .pic { max-width: calc(100% - 4px); margin: 2px; box-shadow: 0 0 0 2px var(--md-change); } /* it covers the mark behind it */
+.md-preview [data-md-word] > .picture-at > .pic { max-width: calc(100% - 4px); margin: 2px; box-shadow: 0 0 0 2px var(--md-change); } /* it covers the mark behind it */
 .md-preview [data-md-change] { --md-edge: linear-gradient(var(--del) 50%, var(--add) 50%); }
 .md-preview :is([data-md-change="added"], [data-md-word="added"]) { --md-change: var(--add); --md-edge: linear-gradient(var(--add), var(--add)); }
 .md-preview :is([data-md-change="removed"], [data-md-word="removed"]) { --md-change: var(--del); --md-edge: linear-gradient(var(--del), var(--del)); }
@@ -1214,6 +1214,30 @@ html.dark .workspace-toast { background: color-mix(in srgb, var(--orca-foregroun
 .md .pic:not(:has(img)) { background: var(--orca-muted); }
 .md .pic img { display: block; width: 100%; aspect-ratio: inherit; object-fit: contain; }
 .md .pic:focus-visible { outline-offset: -2px; } /* a cut comment would clip it */
+/* A picture that could not be read: a frame in its place, or a few signs in the sentence. Both texts keep their room, so the button beside them stays. */
+.unread-icon { display: inline-grid; flex: none; place-items: center; color: var(--orca-muted-foreground); }
+.unread-icon > *, .unread-said > * { grid-area: 1 / 1; }
+.unread-icon > .spin, .unread-said > :last-child { visibility: hidden; }
+.unread-said { font-size: 12px; color: var(--orca-muted-foreground); } .unread-said:not(.symbols-said) { display: inline-grid; }
+.picture-at[data-unread] { position: relative; } /* holds the words only a screen reader hears, or they would stretch the page */
+.picture-at > .link { color: var(--focus); }
+.picture-at[data-again] > .unread-icon > svg, .picture-at[data-again] > .unread-said > :first-child { animation: unread-gone 0s .2s both; } /* a fast answer changes nothing */
+.picture-at[data-again] > .unread-icon > .spin { visibility: visible; animation: spin 1s linear infinite, hw-late 0s .2s both; } .picture-at[data-again] > .unread-said > :last-child { visibility: visible; animation: hw-late 0s .2s both; }
+@keyframes unread-gone { to { visibility: hidden; } }
+@media (prefers-reduced-motion: reduce) { .picture-at[data-again] > .unread-icon > .spin { animation: hw-late 0s .2s both; } }
+.picture-at[data-unread="line"] { white-space: nowrap; } .picture-at[data-unread="line"] > :is(a, [data-preview-picture]) { white-space: normal; }
+.picture-at[data-unread="line"] > .unread-icon { margin-inline-end: 3px; vertical-align: -2px; }
+.picture-at[data-unread="line"] > .link { position: relative; display: inline-flex; margin-inline-start: 4px; vertical-align: -2px; } .picture-at[data-unread="line"] > .link::before { content: ''; position: absolute; inset: -6px; }
+.picture-at[data-unread="line"]:has(~ .picture-at[data-unread="line"]) > .link { display: none; } /* one press reads them all: one button, after the last */
+.picture-at[data-unread="box"] { display: inline-flex; box-sizing: border-box; flex-flow: row wrap; place-content: center; align-items: center; gap: 4px 6px; width: min(100%, 480px); height: 112px; padding: 4px 12px; vertical-align: top; text-align: center; border: 1px dashed color-mix(in srgb, var(--orca-muted-foreground) 45%, transparent); border-radius: var(--btn-radius); background: color-mix(in srgb, var(--orca-muted) 45%, transparent); container-type: size; }
+.picture-at[data-sized] { height: auto; min-height: 48px; }
+.picture-at[data-unread="box"] > .unread-icon { flex: 1 0 100%; }
+.picture-at[data-unread="box"] > :is(a, [data-preview-picture]) { display: -webkit-box; flex: 1 0 100%; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+/* The list cuts a comment after a few lines: the words stand at the top of the frame, above the cut. */
+.conv-cut .picture-at[data-unread="box"] { place-content: start; padding-block: 8px; text-align: start; } .conv-cut .picture-at[data-unread="box"]:not([data-sized]) { height: 64px; }
+.conv-cut .picture-at[data-unread="box"] > .unread-icon { flex: none; } .conv-cut .picture-at[data-unread="box"] > :is(a, [data-preview-picture]) { flex: 1 1 calc(100% - 24px); -webkit-line-clamp: 1; }
+@container (max-height: 84px) { .picture-at[data-unread="box"] > .unread-icon { flex: none; } .picture-at[data-unread="box"] > :is(a, [data-preview-picture]) { flex: 0 1 auto; max-width: calc(100% - 24px); -webkit-line-clamp: 1; } }
+@container (max-height: 84px) and (max-width: 200px) { .picture-at[data-unread="box"] > .unread-said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
 .md .md-literal { white-space: pre-wrap; overflow-wrap: anywhere; }
 .md li.md-task { list-style: none; }
 .md .md-task > input { margin: 0 6px 0 -20px; vertical-align: middle; accent-color: var(--focus); }
