@@ -174,7 +174,7 @@ Register: ko 해요체; ja です/ます; zh neutral written Mandarin; es tú; f
 | ko | 원본, 수정본 | `이전`, `이후`, `전후`, `변경 전`, `변경 후` | `screens.before`, `screens.after`, `screens.highlight.*`, `screens.added`, `screens.deleted`, `screens.split`, `screens.title`, `make.button`, `make.title` | the button to the image before keeps 이전 이미지 |
 | en | image | `picture` | | |
 | en | Unsent draft | `unsent text`, `your text`, `what you wrote` | | |
-| en | Original, Modified | `before`, `after` | `screens.*`, `make.button`, `make.title`, `screenPictures title` | `screenPictures title`: keep Orca’s existing settings label until a release that already requires reapproval |
+| en | Original, Modified | `before`, `after` | `screens.*`, `make.button`, `make.title`, `screenPictures title` | |
 | en | Images | `Screens` | `screens.*`, `make.*` | |
 | en | explanation, Explanations | `explains`, `# explain`, `an explain`, `the explain` | | the button and the verb stay Explain; `explainModel description`: the verb, the model explains a finding |
 | en | Line history | `Code history` | | |
