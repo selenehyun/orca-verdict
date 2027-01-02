@@ -20,7 +20,7 @@ import { ledgerKey } from '../src/cost'
 import { appear } from './appear'
 import { diskTags, held } from './sync'
 import { FoldArrow } from './icons'
-import { PictureAt, pictureAnswered, picturePlace, type PicturePlace } from './unread-picture'
+import { type Failure, PictureAt, pictureAnswered, picturePlace, type PicturePlace } from './unread-picture'
 import { drawSlot, dropSlot } from './review-root'
 import { Btn, Own, type ReactElement, type ReactNode } from './ui'
 import { cloneElement, createElement as jsx, Fragment, isValidElement, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type ToggleEvent } from '../vendor/react/react.js'
@@ -32,7 +32,7 @@ import { askedCard, behaviorNote, behaviorRow, composeBox } from './questions'
 import { overlay } from './pr-dialogs'
 import { fileCards, threadCard } from './thread'
 import type { LostText } from './hint'
-import { closeWide, CodeRow, conversationEl, drawWide, drawWideScreens, markEntry, obsoleteEntries, redrawEntries, shownWhole, wideEl, wideId } from './conversation'
+import { closeWide, CodeRow, conversationEl, drawWide, drawWideScreens, markEntry, measureCut, obsoleteEntries, redrawEntries, shownWhole, wideEl, wideId } from './conversation'
 import { onFrame, frameRequest, answered, ofTab, pendingActions, type Pending, sent, tab, tabIdentity, whole, why, store, stored } from './pending'
 import { promptPath } from '../src/pr-digest'
 import { rangeCode, selectionBase, selectionHead, type Quote } from '../src/cursor/interact'
@@ -210,11 +210,11 @@ const answerWords = (text: string, code: boolean, jump?: Jump, paths?: ReadonlyS
 const pictures = new Map<string, HTMLImageElement | null>()
 const pictureReads = new Map<string, Promise<void>>()
 /** When a picture could not be read: a frame, until its retry, Refresh, or a draw a minute later, asks again (as avatars do). */
-const pictureFailed = new Map<string, number>()
-const failedLately = (asset: string) => Date.now() - (pictureFailed.get(asset) ?? -Infinity) < 60_000
-const unreadPicture = (asset: string) => pictureFailed.has(asset) && !pictures.has(asset)
+const pictureFailed = new Map<string, Failure & { at: number }>()
+const failedLately = (asset: string) => Date.now() - (pictureFailed.get(asset)?.at ?? -Infinity) < 60_000
+const unreadPicture = (asset: string) => pictures.has(asset) ? undefined : pictureFailed.get(asset)
 function retryPictures() {
-  for (const asset of pictureFailed.keys()) pictureFailed.set(asset, -Infinity) // the frames stay until the answers
+  for (const failure of pictureFailed.values()) failure.at = -Infinity // the frames stay until the answers
   for (const a of document.querySelectorAll('.md a[data-anchor^="pic."]:not(:has(img))')) pictureSeen.observe(a)
 }
 /** Their real sizes where the comment gives none (GhView). */
@@ -238,9 +238,10 @@ export async function decoded(data: string): Promise<HTMLImageElement | null> {
 }
 async function readPicture(id: string, asset: string) {
   let img: HTMLImageElement | null = null
-  const { data, moves, never } = pictureRoom > 0 ? await whole('gh.picture', { id, asset }, LONG).catch(() => ({ data: undefined, moves: undefined, never: undefined })) : { never: true }
-  pictureAnswered(asset, !data && !never)
-  if (!data && !never) return void (pictureFailed.set(asset, Date.now()), pictureReads.delete(asset))
+  const { data, moves, never, why } = pictureRoom > 0 ? await whole('gh.picture', { id, asset }, LONG).then(got => ({ ...got, why: undefined }), (e: Error) => ({ data: undefined, moves: undefined, never: undefined, why: whyOf(e) })) : { never: true }
+  const failure = data || never ? undefined : { why, at: Date.now() }
+  pictureAnswered(asset, failure)
+  if (failure) return void (pictureFailed.set(asset, failure), pictureReads.delete(asset))
   if (data && !(moves && lessMotion())) img = await decoded(data)
   if (img) pictureRoom -= data!.length
   pictures.set(asset, img)
@@ -254,10 +255,27 @@ export function pictureNear(el: HTMLElement, signal: AbortSignal, read: () => vo
   pictureSeen.observe(el)
   signal.addEventListener('abort', () => pictureSeen.unobserve(el), { once: true })
 }
+/** The text being read in `root`, between `top` and `bottom` on the screen: what the pointer is on, or else the first. */
+export function readText(root: Element, top: number, bottom: number) {
+  const visible = [...root.querySelectorAll('.md :is(h1,h2,h3,h4,h5,h6,p,li,pre,table,blockquote)')].filter(node => {
+    const box = node.getBoundingClientRect(), cut = node.closest('.conv-cut')?.getBoundingClientRect().bottom ?? Infinity
+    return box.height && Math.min(box.bottom, cut) > top && box.top < Math.min(bottom, cut)
+  })
+  return visible.filter(node => node.matches(':hover')).at(-1) ?? visible[0]
+}
 /** Draws what changes the height of `el` in a comment; the text being read stays where it is. */
 function drawLate(el: HTMLElement, draw: () => void) {
   const card = el.closest('.zone-inner')
-  if (!card) return draw()
+  if (!card) {
+    const list = el.closest<HTMLElement>('.plist, .wide'), view = list?.getBoundingClientRect()
+    if (!list || !view || !el.getClientRects().length || el.getBoundingClientRect().top >= view.bottom) return draw()
+    const read = readText(list, list.querySelector('.wide-head')?.getBoundingClientRect().bottom ?? view.top, view.bottom), y = read?.getBoundingClientRect().top
+    draw()
+    const cut = el.closest('.conv-cut')
+    if (cut) measureCut(cut) // now, not a moment later: its button takes room too
+    if (read) list.scrollTop += read.getBoundingClientRect().top - y!
+    return
+  }
   // Monaco has put the card away since: drawn once it is back, or the card would grow under the person's eyes.
   if (!el.getClientRects().length || !host.zoneIsDrawn(card.firstElementChild!)) return pictureSeen.observe(el)
   const code = card.closest('.host')!.getBoundingClientRect()
@@ -290,7 +308,7 @@ function showPicture(a: HTMLAnchorElement, picture: Picture, id: string, place: 
     if (img && !(picture.width && picture.height)) pictureSizes.set(asset, [img.naturalWidth, img.naturalHeight])
     fitPicture(a, img === null || failed ? undefined : roomOf(picture, pictureSizes.get(asset)))
     if (img) a.replaceChildren(Object.assign(img.cloneNode() as HTMLImageElement, { alt }))
-    place.show(failed ? 'failed' : undefined)
+    place.show(failed)
   }
   draw()
   if (pictures.get(asset)) return
@@ -1247,6 +1265,8 @@ function readIn(ms: number) {
     void refresh(true)
   }, ms)
 }
+/** Why a picture could not be read, where that says more than that it failed: how long GitHub wants us to wait. */
+export const whyOf = (e: Error) => limitedUntil(e.message) ? e.message : undefined
 const limitedUntil = (msg: string) => (codeOf(msg) === 'gh.err.rateLimited' && Number(paramsOf(msg).until)) || 0
 /** Plans the next try after a failed read. Whether a later read of the same PR may work: the failure passes, or is not about that PR. */
 function readFailed(msg: string) {

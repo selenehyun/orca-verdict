@@ -2,11 +2,13 @@ import assert from 'node:assert/strict'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
+const limited = `\u2063i18n:gh.err.rateLimited${JSON.stringify({ at: '09:42:00', until: Date.UTC(2099, 0) })}` // as src/i18n.ts codes it
+const limitText = 'GitHub 요청 한도를 다 썼어요. 09:42:00 이후에 다시 시도하세요.'
 const file = '.file[aria-label="docs/packing.md"]'
 export const box = `${file} .md-preview`
 
 /** Opens docs/packing.md as `before` and `after` in the preview. Its pictures (`[width, height]` by file name) come once window.__letGo() is called;
- *  'never' can never show, 'moves' is animated, and one that is not listed fails. */
+ *  'never' can never show, 'moves' is animated, for 'wait' GitHub wants us to wait, and one that is not listed fails. */
 export async function open({ ev, cdp, sleep, logs, OUT }, { before, after, pictures, width }) {
   const wait = async (expression) => {
     for (let i = 0; i < 200; i++) {
@@ -35,6 +37,7 @@ export async function open({ ev, cdp, sleep, logs, OUT }, { before, after, pictu
       window.__asked.push(path)
       await window.__held
       const size = window.__sizes[path.split('/').at(-1)]
+      if (size === 'wait') throw new Error(${JSON.stringify(limited)})
       return size === 'never' ? { never: true } : size === 'moves' ? { data: draw(200, 120), moves: true } : size ? { data: draw(...size) } : {}
     }
   })()`)
@@ -115,7 +118,7 @@ async function unread(tools, width) {
   const text = ['# 포장 안내', '',
     '<img src="./label.png" width="640" height="260" alt="상자 윗면에 붙인 배송 라벨">', '',
     `<img src="./banner.png" width="1000" height="90" alt="${banner}">`, '',
-    '윗면에 ![로고](./logo.png) 로고가 보이게 놓고 테이프를 붙이세요.', '', '주소를 한 번 더 확인하세요.', '',
+    '- [ ] 윗면에 ![로고](./logo.png) 로고가 보이게 놓고 테이프를 붙이세요.', '', '주소를 한 번 더 확인하세요.', '',
     '![빌드](./build.png) ![테스트](./tests.png)', '',
     '| 부품 | 그림 |', '| --- | --- |', '| 상자 | ![표 그림](./cell.png) |', '',
     '![라벨 프린터 설정 화면](./printer.png)', '',
@@ -136,8 +139,13 @@ async function unread(tools, width) {
   await wait(`document.querySelectorAll('${box} [data-unread]').length >= 8`)
   await wait(`window.__asked.some((path) => path.endsWith('moves.gif'))`)
   await sleep(500)
+  const { root } = await cdp('DOM.getDocument')
+  const { nodeId: task } = await cdp('DOM.querySelector', { nodeId: root.nodeId, selector: `${box} .md-task input` })
+  const { nodes } = await cdp('Accessibility.getPartialAXTree', { nodeId: task, fetchRelatives: false })
+  assert.equal(nodes.find((node) => node.role?.value === 'checkbox')?.name?.value, '윗면에 로고 로고가 보이게 놓고 테이프를 붙이세요.', 'a picture that failed adds nothing to the name of its task')
+  assert.deepEqual(await ev(`(({ title, ariaLabel }) => [title || document.querySelector('${box} .md-task button').getAttribute('aria-label'), ariaLabel])(document.querySelector('${box} .md-task button'))`), ['다시 시도, 로고', '다시 시도, 로고'], 'the tooltip of the icon says what its name says')
   const first = await places()
-  assert.deepEqual(Object.entries(first).map(([name, [kind]]) => [name, kind]), [[label, 'box'], [banner, 'box'], ['로고', 'line'], ['빌드', 'line'], ['테스트', 'line'], ['표 그림', 'line'], [printer, 'box'], ['작은 그림', 'line'], ['도면', 'link'], ['움직임', 'link'], ['먼 그림', 'link']],
+  assert.deepEqual(Object.entries(first).map(([name, [kind]]) => [name, kind]), [[label, 'box'], [banner, width < 800 ? 'line' : 'box'], ['로고', 'line'], ['빌드', 'line'], ['테스트', 'line'], ['표 그림', 'line'], [printer, 'box'], ['작은 그림', 'line'], ['도면', 'link'], ['움직임', 'link'], ['먼 그림', 'link']],
     'alone on its line a picture has a frame; in a sentence, a row or a table, or small, a few signs; one that can never show or moves is a link')
   const room = Math.min(640, await ev(`document.querySelector('${box} h1').clientWidth`))
   assert.ok(Math.abs(first[label][1] - room) <= 1 && Math.abs(first[label][2] - room * 260 / 640) <= 1, `the frame has the room of the picture: ${first[label]}`)
@@ -174,6 +182,13 @@ async function unread(tools, width) {
   const again = await asked()
   assert.ok(new Set(again).size === again.length && again.includes('label.png') && again.includes('logo.png') && !again.includes('far.png') && !again.includes('drawing.svg') && !again.includes('moves.gif'), `one press reads each failed one near the screen once: ${again}`)
 
+  // GitHub wants us to wait: the frame and the message line say until when, and it can be pressed again.
+  await ev(`window.__sizes['label.png'] = 'wait'; document.querySelector(${JSON.stringify(retry(label))}).click()`)
+  await wait(`document.querySelector(${JSON.stringify(retry(label))}).parentElement.textContent.includes('${limitText}') && !document.querySelector('${box} [data-again]')`)
+  await sleep(300)
+  assert.deepEqual([await places(), await ev(`document.querySelector(${JSON.stringify(retry(label))}).getAttribute('aria-disabled')`), await ev(`document.querySelector('.bar').textContent.includes('${limitText}')`)], [was[1], null, true])
+  await shot('wait')
+
   // One comes, the others fail again.
   await ev(`window.__sizes['label.png'] = [1280, 520]; document.querySelector(${JSON.stringify(retry(label))}).click()`)
   await wait(`document.querySelector('${box} img[alt="${label}"]')`)
@@ -200,6 +215,7 @@ async function unread(tools, width) {
   await ev(`window.__hold(); document.querySelector('[data-anchor="file-view:preview:docs/packing.md"]').click()`)
   await wait(`document.querySelector('${box}')?.checkVisibility()`)
   assert.equal((await places())[printer][0], 'box', 'a preview opened again starts with the frame')
+  await wait(`document.querySelector(${JSON.stringify(retry(banner))}).parentElement.dataset.unread === '${first[banner][0]}'`)
   await ev(`window.__sizes['printer.png'] = [700, 300]; window.__letGo()`)
   await ev(`document.querySelector('${box} table').scrollIntoView({ block: 'center' })`)
   await wait(`document.querySelector('${box} img[alt="${printer}"]')`)
@@ -270,12 +286,26 @@ async function comments({ ev, cdp, sleep, logs, OUT }, width) {
     await wait(`!${q(button)}.hasAttribute('aria-disabled')`)
     await sleep(300)
     assert.deepEqual([await rect(), await ev(`document.activeElement === ${q(button)}`), await ev(spoken)], [before, true, 1], `${root}: it failed again, and that is said once`)
-    await ev(`window.__pictures['${asset(n)}'] = window.__draw(${size}); ${q(button)}.click()`)
+    // GitHub wants us to wait: that is said, and the retry can be pressed when the wait is over.
+    await ev(`window.__read = __handlers['gh.picture']; __handlers['gh.picture'] = async () => { throw new Error(${JSON.stringify(limited)}) }; ${q(button)}.click()`)
+    await wait(`${q(button)}.parentElement.textContent.includes('${limitText}') && !${q(button)}.hasAttribute('aria-disabled')`)
+    assert.ok(await ev(`document.querySelector('.bar').textContent.includes('${limitText}')`), `${root}: the message line says it in full`)
+    await shot(`wait-${root.split(' ').at(-1).slice(1)}`)
+    await ev(`__handlers['gh.picture'] = window.__read; window.__pictures['${asset(n)}'] = window.__draw(${size}); ${q(button)}.click()`)
     await wait(`${q(`${root} .pic img[alt="${name}"]`)}`)
     await sleep(300)
     assert.ok(await ev(`document.activeElement === ${q(`${root} .pic:has(img[alt="${name}"])`)}`), `${root}: the focus goes to the picture`)
   }
   await retries('.conv', '경고', 2, [16, 16])
+
+  // The list is drawn again while one is read: the answer goes to the new frame, and the old one is left alone.
+  await ev(`window.__pictureHeld = new Promise((go) => { window.__letGo = go }); window.__old = ${q(at('.conv', '옮긴 뒤의 라벨'))}; window.__old.click()`)
+  await ev(`window.__gh.posts.find((post) => post.id === 'moved').body += '\\n\\n고마워요.'; document.querySelector('.gh-pr button:last-child').click()`)
+  await wait(`!window.__old.isConnected && ${q(at('.conv', '옮긴 뒤의 라벨'))}`)
+  await ev('window.__letGo()')
+  await sleep(500)
+  assert.ok(await ev(`!document.querySelector('.conv [data-again]')`), 'the new frame has the answer')
+  assert.deepEqual(logs.filter((line) => line.startsWith('EXC')), [], 'the old frame throws nothing')
 
   // Between the lines of code.
   await ev(`document.querySelector('[data-anchor="ghrow.seed-thread"]').click()`)
@@ -292,7 +322,7 @@ async function comments({ ev, cdp, sleep, logs, OUT }, width) {
   await ev(`document.querySelector('.conv-item[data-id="moved"] .conv-wide').click()`)
   await wait(q(at('.wide', '옮긴 뒤의 라벨')))
   await sleep(300)
-  assert.equal((await ev(placesIn('.wide')))['옮긴 뒤의 라벨'][0], 'box')
+  assert.equal((await ev(placesIn('.wide')))['옮긴 뒤의 라벨'][0], width < 800 ? 'line' : 'box', 'beside the list a narrow window leaves no room for a frame')
   await shot('wide')
   await retries('.wide', '옮긴 뒤의 라벨', 1, [1200, 600])
   assert.deepEqual(logs.filter((line) => line.startsWith('EXC')), [], 'no exceptions')

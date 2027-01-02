@@ -1219,6 +1219,7 @@ html.dark .workspace-toast { background: color-mix(in srgb, var(--orca-foregroun
 .unread-icon > *, .unread-said > * { grid-area: 1 / 1; }
 .unread-icon > .spin, .unread-said > :last-child { visibility: hidden; }
 .unread-said { font-size: 12px; color: var(--orca-muted-foreground); } .unread-said:not(.symbols-said) { display: inline-grid; }
+.unread-said[title] { grid-template-columns: minmax(0, max-content); max-width: calc(100% - 76px); } .unread-said[title] > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } /* how long GitHub wants us to wait: longer than a small frame */
 .picture-at[data-unread] { position: relative; } /* holds the words only a screen reader hears, or they would stretch the page */
 .picture-at > .link { color: var(--focus); }
 .picture-at[data-again] > .unread-icon > svg, .picture-at[data-again] > .unread-said > :first-child { animation: unread-gone 0s .2s both; } /* a fast answer changes nothing */

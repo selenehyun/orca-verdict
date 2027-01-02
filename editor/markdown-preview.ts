@@ -5,17 +5,18 @@ import { diffMarkdownBlocks } from '../src/markdown-diff'
 import { button, h } from './diff'
 import { createElement as jsx, Fragment, memo, type ReactNode } from '../vendor/react/react.js'
 import { t } from '../src/i18n'
-import { decoded, fitPicture, lessMotion, markdownLink, markdownView, pictureNear, roomOf, wordsOf } from './github'
+import { decoded, fitPicture, lessMotion, markdownLink, markdownView, pictureNear, readText, roomOf, whyOf, wordsOf } from './github'
 import { keepRead } from './main'
 import { whole } from './pending'
 import { broke, drawSlot, dropSlot } from './review-root'
-import { PictureAt, pictureAnswered, picturePlace } from './unread-picture'
+import { type Failure, PictureAt, pictureAnswered, picturePlace } from './unread-picture'
 import { whereOf } from './walk'
 
 const encodePath = (path: string) => path.split('/').map(encodeURIComponent).join('/')
 const PreviewSlice = memo(({ children }: { children?: ReactNode }) => children)
 /** The pictures whose last read failed, by side and path: a document drawn again, also at a new commit, starts with their frames. */
-const unread = new Set<string>()
+const unread = new Map<string, Failure>()
+const failureOf = (got: HTMLImageElement | Failure | null) => got instanceof HTMLImageElement || !got ? undefined : got
 const pause = () => new Promise<void>(resolve => setTimeout(resolve))
 
 /** Draws a picture that came late: the text under the pointer, or else the first below the file's head, stays where it is. */
@@ -23,11 +24,7 @@ function drawLate(el: HTMLElement, draw: () => void) {
   const preview = el.closest('.md-preview'), view = preview?.closest('.diff')?.getBoundingClientRect()
   if (!preview || !view || !el.getClientRects().length || el.getBoundingClientRect().bottom >= view.bottom) return draw()
   const top = Math.max(view.top, preview.closest('.file')!.querySelector('.file-head')!.getBoundingClientRect().bottom)
-  const visible = [...preview.querySelectorAll('h1,h2,h3,h4,h5,h6,p,li,pre,table,blockquote')].filter(node => {
-    const box = node.getBoundingClientRect()
-    return box.height && box.bottom > top && box.top < view.bottom
-  })
-  const anchor = visible.filter(node => node.matches(':hover')).at(-1) ?? visible[0]
+  const anchor = readText(preview, top, view.bottom)
   if (anchor) keepRead(draw, anchor)
   else draw()
 }
@@ -55,11 +52,11 @@ export async function drawMarkdownPreview(el: HTMLElement, signal: AbortSignal, 
   if (signal.aborted) return
   const blocks = before === undefined || sourceOnly ? updated : after === undefined ? original : diffMarkdownBlocks(original, updated)
   const deleted = after === undefined
-  const images = new Map<string, Promise<HTMLImageElement | 'failed' | null>>()
+  const images = new Map<string, Promise<HTMLImageElement | Failure | null>>()
   /** Those with a frame here, and how each is read again once it is near. */
   const failed = new Map<HTMLElement, () => void>()
   const pictures = new Map<HTMLElement, () => Promise<void>>()
-  let imageReads = Promise.resolve<HTMLImageElement | 'failed' | null>(null)
+  let imageReads = Promise.resolve<HTMLImageElement | Failure | null>(null)
   let imageRoom = 32 * 1024 * 1024
   // One press reads again all that failed in the document, each once it is near.
   const retry = () => {
@@ -82,7 +79,7 @@ export async function drawMarkdownPreview(el: HTMLElement, signal: AbortSignal, 
     const render = (anchor?: (el: HTMLAnchorElement | null) => void) => href ? markdownLink(href, part.title, children, anchor) : jsx('span', { ref: anchor }, ...children)
     if (!where || !ref || !picture || !isTreePath(picture.path)) return [render()]
     const key = JSON.stringify([ref, picture.path]), id = `${side}:${picture.path}`, place = picturePlace()
-    return [jsx(PictureAt, { place, id, name: wordsOf(children), anchor: `preview-retry:${id}`, failed: unread.has(id), alone, size: part.size, retry }, render((a) => {
+    return [jsx(PictureAt, { place, id, name: wordsOf(children), anchor: `preview-retry:${id}`, failed: unread.get(id), alone, size: part.size, retry }, render((a) => {
       if (!a) return
       a.dataset.previewPicture = ''
       const alt = a.textContent ?? ''
@@ -96,16 +93,17 @@ export async function drawMarkdownPreview(el: HTMLElement, signal: AbortSignal, 
             if (signal.aborted || imageRoom <= 0) return null
             const github = gh ? { owner: gh.owner, repo: gh.repo, number: gh.number } : where.github
             const { data, moves, never } = await whole('file.picture', { ref, path: picture.path, ...(github ? { github } : {}) }, { signal })
-            if (!data && !never) return 'failed'
+            if (!data && !never) return {}
             if (!data || signal.aborted || (moves && lessMotion()) || data.length > imageRoom) return null
             imageRoom -= data.length
             return decoded(data)
-          }).catch(() => 'failed' as const)
+          }).catch((e: Error) => ({ why: whyOf(e) }))
           const answer = imageReads.then(img => {
             if (signal.aborted) return img
-            if (img !== 'failed') unread.delete(id)
-            else unread.add(id)
-            pictureAnswered(id, img === 'failed')
+            const failure = failureOf(img)
+            if (failure) unread.set(id, failure)
+            else unread.delete(id)
+            pictureAnswered(id, failure)
             return img
           })
           images.set(key, answer)
@@ -116,9 +114,9 @@ export async function drawMarkdownPreview(el: HTMLElement, signal: AbortSignal, 
           drawLate(a, () => {
             fitPicture(a, shown ? roomOf(part.size, [shown.naturalWidth, shown.naturalHeight]) : undefined)
             a.replaceChildren(...(shown ? [Object.assign(shown.cloneNode(), { alt })] : fallback))
-            place.show(img === 'failed' ? 'failed' : undefined)
+            place.show(failureOf(img))
           })
-          if (img === 'failed') failed.set(a, () => { images.delete(key); pictureNear(a, signal, read) })
+          if (failureOf(img)) failed.set(a, () => { images.delete(key); pictureNear(a, signal, read) })
         })
       }
       pictures.set(a, read)

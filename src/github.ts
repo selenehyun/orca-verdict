@@ -289,7 +289,7 @@ export async function fetchAvatar(url: string, get: (url: string) => Promise<Res
   }
 }
 
-/** A picture attached to the comment `id`, at most 5 MiB; null or undefined without one, as pictureIn says. GitHub's HTML of the comment
+/** A picture attached to the comment `id`, at most 5 MiB; null or undefined without one, as pictureIn says. It throws only what says how long to wait. GitHub's HTML of the comment
  *  has an address for it that works five minutes without a token. That address is used here once, never kept or logged. */
 export async function fetchPicture(gh: GitHub, id: string, asset: string, get: (url: string, init: RequestInit) => Promise<Response> = fetch): Promise<Picture | null | undefined> {
   if (typeof id !== 'string' || !/^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/.test(asset)) return undefined
@@ -301,7 +301,9 @@ export async function fetchPicture(gh: GitHub, id: string, asset: string, get: (
       if (u.origin !== 'https://private-user-images.githubusercontent.com' || u.username || u.password || !u.pathname.includes(asset)) continue
       return await pictureIn(await get(u.href, { redirect: 'error', signal: AbortSignal.timeout(30_000) }), PICTURE_BYTES)
     }
-  } catch {} // the editor keeps the link
+  } catch (e) {
+    if (e instanceof GhError && e.code === 'rateLimited') throw e
+  }
   return undefined
 }
 /** What Verdict shows of a picture at most. */

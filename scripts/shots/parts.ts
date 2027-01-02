@@ -15,6 +15,7 @@ import { drawIn } from '../../editor/ui'
 import { PictureAt, picturePlace } from '../../editor/unread-picture'
 import type { ExplainRequest, Finding } from '../../src/format'
 import type { GhComment, GhThread } from '../../src/gh-model'
+import { coded } from '../../src/i18n'
 import { createElement } from '../../vendor/react/react.js'
 
 const at = '2026-12-21T08:58:00Z' // two minutes before the page's clock (real.mjs)
@@ -97,9 +98,9 @@ const merging = () => {
   return at // with its root, which hears the press
 }
 
-const unread = (alone: boolean, again = false, text: [string, string] = ['', '']) => {
+const unread = (alone: boolean, again = false, text: [string, string] = ['', ''], why?: string) => {
   const at = h('div', { class: 'md' }), place = picturePlace(), name = 'The widget list', href = 'https://example.com/list.png'
-  drawIn(at, createElement('p', null, text[0], createElement(PictureAt, { place, id: name, name, anchor: 'retry', failed: true, alone, size: alone ? { width: 480, height: 160 } : undefined, retry: nothing }, markdownLink(href, undefined, [name])), text[1]))
+  drawIn(at, createElement('p', null, text[0], createElement(PictureAt, { place, id: name, name, anchor: 'retry', failed: { why }, alone, size: alone ? { width: 480, height: 160 } : undefined, retry: nothing }, markdownLink(href, undefined, [name])), text[1]))
   if (again) place.show('again')
   return at
 }
@@ -154,6 +155,7 @@ const PARTS: Record<string, Record<string, () => Drawn | Promise<Drawn>>> = {
   picture: {
     'Could not be read': () => unread(true),
     'Read again': () => unread(true, true),
+    'GitHub wants us to wait': () => unread(true, false, ['', ''], coded('gh.err.rateLimited', { at: '09:42:00' })),
     'In a sentence': () => [unread(false, false, ['The label ', ' stays on top.']), unread(false, true, ['The label ', ' stays on top.'])]
   },
   'message-line': {

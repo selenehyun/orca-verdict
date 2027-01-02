@@ -13346,6 +13346,10 @@ if (process.argv[5] === 'gh') {
     })()`)
     await seedPictures()
     await hold()
+    await ev(`(() => { // the one that cannot be read answers after the others
+      const read = __handlers['gh.picture'], later = new Promise((go) => { window.__letFail = go })
+      __handlers['gh.picture'] = async (at) => { const got = await read(at); if (at.asset === '${asset(3)}') await later; return got }
+    })()`)
     await wait(`!!document.querySelector('[data-anchor="tab.conversation"]')`)
     if (process.env.W < 900) await press('.top .icon-btn[aria-expanded="false"]') // a window this narrow folds the list
     await conversation()
@@ -13372,13 +13376,21 @@ if (process.argv[5] === 'gh') {
     await ev(`document.querySelector('.conv [data-id="plain"] .conv-more').click()`)
     await ev(`(() => { const list = document.querySelector('.plist'); list.scrollTop += document.querySelector('.conv [data-id="failed"]').getBoundingClientRect().top - list.getBoundingClientRect().top - 5 })()`)
     await sleep(200)
-    const place = () => ev(`document.querySelector('.conv [data-id="failed"]').getBoundingClientRect().top`)
+    const place = () => ev(`document.querySelector('.conv [data-id="video"]').getBoundingClientRect().top`)
     const [before, small] = [await place(), await height(1)]
     await letGo()
     await wait(has(1))
     await sleep(300)
     assert.ok(await height(1) > small + 80, 'the picture took room')
     assert.ok(Math.abs(await place() - before) <= 1, `the reading place stays: ${JSON.stringify([before, await place()])}`)
+    // The person reads the comment below one whose picture could not be read.
+    const [x, y] = await ev(`(({ x, y, height }) => [x + 20, y + height / 2])(document.querySelector('.conv [data-id="video"] .md p').getBoundingClientRect())`)
+    await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y })
+    const reading = await place()
+    await ev('window.__letFail()')
+    await wait(`document.querySelector('.conv [data-id="failed"] [data-unread]')`)
+    await sleep(300)
+    assert.ok(Math.abs(await place() - reading) <= 1, `a frame above it does not move it: ${JSON.stringify([reading, await place()])}`)
     assert.equal(await height(2), room, 'the kept room is the room it takes')
     assert.deepEqual(await ev(`[3, 9, 4].map((n) => { const a = document.querySelector('.conv .md a[href*="/' + n + n + '"]'); return [a.textContent, a.className, a.querySelector('img'), a.closest('.picture-at')?.dataset.unread ?? 'link'] })`),
       [['A lost picture', '', null, 'box'], ['Not a picture', '', null, 'link'], [`https://github.com/user-attachments/assets/${asset(4)}`, '', null, 'link']], 'one that failed has a frame, and one that can never show and a video are links')

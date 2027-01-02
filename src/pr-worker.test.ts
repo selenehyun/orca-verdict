@@ -129,6 +129,34 @@ return api({ data: { node: { bodyHTML: '<img src="https://private-user-images.gi
   }
 })
 
+test('while GitHub says to wait no picture asks it, and after that one is read', async () => {
+  const handlers: Record<string, (i: object, at: object) => Promise<object>> = {}
+  githubRequests({ log: () => {}, panels: { handle: (n: string, f: never) => void (handlers[n] = f) } } as unknown as OrcaWorkerApi, { tabWs: async () => undefined } as never)
+  const at = { panel: { id: 'tab' } }, asset = '11111111-1111-4111-8111-111111111111'
+  const folder = await mkdtemp(join(tmpdir(), 'asked-')), log = join(folder, 'log')
+  const attached = () => handlers['gh.picture']!({ id: 'c1', asset }, at)
+  const file = () => handlers['file.picture']!({ github: { owner: 'o', repo: 'app', number: 1 }, ref: 'a'.repeat(40), path: 'a.png' }, at)
+  const asked = async () => (await readFile(log, 'utf8')).length
+  const [fetched, now] = [globalThis.fetch, Date.now]
+  globalThis.fetch = async () => new Response(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1]))
+  try {
+    await withGh(`fs.appendFileSync(${JSON.stringify(log)}, '.')
+if (n === 1) return [1, 'HTTP/2.0 403 Forbidden\\nRetry-After: 600\\n\\n{"message":"slow down"}']
+return api({ data: { node: { bodyHTML: '<img src="https://private-user-images.githubusercontent.com/${asset}">' } } })`, async () => {
+      await assert.rejects(attached(), /gh\.err\.rateLimited.*until/)
+      assert.equal(await asked(), 1)
+      for (const read of [attached, file, attached]) await assert.rejects(read(), /gh\.err\.rateLimited/)
+      assert.equal(await asked(), 1, 'nothing more went out')
+      Date.now = () => now() + 601_000
+      assert.deepEqual(await attached(), { data: 'data:image/png;base64,iVBORw0KGgoB' })
+    })
+  } finally {
+    globalThis.fetch = fetched
+    Date.now = now
+    await rm(folder, { recursive: true, force: true })
+  }
+})
+
 hostedTest('names in a PR without a clone resolve through its imports, and usages say they cover its files only', async () => {
   const head = 'a'.repeat(40)
   const files = {

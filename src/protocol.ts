@@ -329,7 +329,7 @@ declare module 'orca' {
     'gh.openPr': { input: { url: string; newRound?: true; /** The standalone form: in the focused workspace. Otherwise the tab's file's workspace. */ focused?: true; /** One of those the branch fits: kept as its pick. */ picked?: true; /** The workspace that supplied those choices. */ workspacePath?: string }; output: { file: string } }
     /** A comment author's avatar (GhComment.avatarUrl) as a data URI; none when it cannot be read. */
     'gh.avatar': { input: { url: string }; output: { data?: string } }
-    /** A picture attached to the comment `id` (src/github.ts fetchPicture); without `data` it could not be read now, or `never` shows (another kind of file, too large). `moves`: it can be animated. */
+    /** A picture attached to the comment `id` (src/github.ts fetchPicture); without `data` it could not be read now (it rejects while GitHub wants us to wait), or `never` shows (another kind of file, too large). `moves`: it can be animated. */
     'gh.picture': { input: { id: string; asset: string }; output: { data?: string; moves?: true; never?: true } | Parts }
     /** The changed UI files with a story, by their Storybook (src/screen-requests.ts). Reads the file tree of the commit, no code.
      *  `lacks`: what this computer has not got to make pictures; `mac`: what its sandbox does is said by system. */
