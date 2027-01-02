@@ -127,6 +127,31 @@ export async function scene({ ev, cdp, sleep, click, key, OUT, logs }) {
     await ev(`${el(link)}.click(); true`)
     await until(collapsed)
     assert.equal(await ev('document.activeElement.ariaLabel'), 'src/widget-05.tsx', 'a link to a line goes to the code too')
+    // A comment that came while the list left the code no room: its card is measured there, and read at the full width.
+    await press(header)
+    await ev(`(() => {
+      const thread = window.__gh.threads().find((x) => x.id === 'seed-thread')
+      thread.comments.length = 1
+      thread.comments[0].body = 'Came while the list was open. ' + 'Can the widget label be shorter? '.repeat(8)
+      document.querySelector('[data-anchor="btn.ghRefresh"]').click()
+    })()`)
+    await until(`${el('#ght-seed-thread')}?.textContent.includes('Came while')`)
+    await sleep(300)
+    // What each frame paints: the observer runs after everything else of the frame.
+    await ev(`(() => {
+      window.__rooms = []
+      const box = document.body.appendChild(Object.assign(document.createElement('i'), { style: 'position: fixed; top: -9px; width: 1px; height: 1px' }))
+      new ResizeObserver(() => {
+        const card = ${el('#ght-seed-thread')}?.closest('.zone-inner')
+        if (${collapsed} && card?.checkVisibility()) window.__rooms.push([card.parentElement, card].map((x) => x.getBoundingClientRect().height))
+      }).observe(box)
+      const tick = (n) => { box.style.width = 1 + n % 2 + 'px'; requestAnimationFrame(() => tick(n + 1)) }
+      tick(0)
+    })()`)
+    await press(thread)
+    await until('window.__rooms.length > 20')
+    const wrong = (await ev('window.__rooms')).filter(([room, card]) => Math.abs(room - card) >= 1)
+    assert.deepEqual(wrong, [], 'every frame has the code right under the card: [its room, the card]')
   }
   assert.deepEqual(logs.filter((line) => line.startsWith('EXC ')), [])
   console.log(`PASS narrow-list ${width}`)

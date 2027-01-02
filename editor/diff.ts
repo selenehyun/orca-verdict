@@ -2357,15 +2357,27 @@ type Added = { id: string; ed: monaco.editor.ICodeEditor; zone: CardZone; inner:
 /** Gives new zones their real height before the page is drawn: one too short for a frame loses its place. All in one pass, as each
  *  read after a write is a layout of its own. A hidden file's zones keep their guess until the file is shown. */
 export function measureZones(acc: monaco.editor.IViewZoneChangeAccessor, added: Added[]) {
+  const shown = added.map(({ zone }) => zone.domNode.style.display) // one that Monaco draws already stays shown: it would not show it again
   for (const { zone } of added) zone.domNode.style.display = 'block' // Monaco adds it with none, and shows it as it draws
   const heights = added.map(({ inner }) => inner.offsetHeight)
   for (const [i, { id, zone, measured }] of added.entries()) {
-    zone.domNode.style.display = 'none'
+    zone.domNode.style.display = shown[i]!
     if (!heights[i]) continue
     zone.heightInPx = heights[i] + zone.pad
     acc.layoutZone(id)
     measured?.(heights[i])
   }
+}
+/** Gives a file the width it has now, and its cards their height in it, before the page is drawn: on their own they follow some frames later. */
+export function refitCards(s: Section) {
+  if (!s.editor) return
+  fitHeight(s, true)
+  for (const ed of [s.editor.getOriginalEditor(), s.editor.getModifiedEditor()]) {
+    const cards = s.cardZones.filter((x) => x.ed === ed).map((x) => ({ ...x, measured: undefined })) // the twins once, below
+    if (cards.length) ed.changeViewZones((acc) => measureZones(acc, cards))
+  }
+  layTwins(s)
+  fitHeight(s, true)
 }
 /** A view zone holding `inner` (.zone-inner), which has its cards already: a zone has a fixed height, `guess` until measureZones, and is measured again whenever it resizes. */
 export function addZone(
