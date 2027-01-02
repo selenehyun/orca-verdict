@@ -76,7 +76,8 @@ export async function npmDeclarations(source: Source, owner: string | string[], 
     if (/^(?:file:|link:|patch:|npm:|https?:)/.test(range)) return false
     if (!locked) return false
     let reason: NpmTypeCause = 'npmVersion'
-    const pkg = locked(name, depth ? undefined : range, parent, (why) => { reason = why })
+    const lockImporter = lock === 'pnpm-lock.yaml' && !depth && asked[name] == null ? '' : parent
+    const pkg = locked(name, depth ? undefined : range, lockImporter, (why) => { reason = why })
     if (!pkg) { report(reason); return false }
     const patch = posix.join(root, 'patches', name.replace('/', '+') + '+' + pkg.version)
     if ([...tree].some((file) => file.startsWith(patch) && file.endsWith('.patch'))) return false
