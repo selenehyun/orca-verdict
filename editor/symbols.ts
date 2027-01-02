@@ -16,6 +16,7 @@ import type { SymbolAnswer, SymbolPlace, SymbolWhere } from '../src/protocol'
 import * as monaco from '../vendor/monaco/monaco.js'
 import { h, newId, overflow, sections, syncScroll } from './diff'
 import { shownFile } from './forms'
+import { openExternal } from './github'
 import { canOfferDefinitionGuide, cancelAnswerJump, cancelFarTravel, codeViews, diffEl, flash, glideTo, hub, type LineAt, type MovedTravel, mode, offerFeatureGuide, refusal, render, review, showInDiff, shows, travelToLine, usedFeatureGuide } from './main'
 import { focusedLabel, lightMove } from './moved'
 import { frameRequest, onFrame, paced, stored, tab, whole, why } from './pending'
@@ -1443,7 +1444,7 @@ export function wireSymbols() {
     if (href === undefined || href === null) return
     e.preventDefault()
     e.stopImmediatePropagation()
-    if (/^https?:/.test(href)) void orca.shell?.openExternal(href).catch(() => null)
+    if (/^https?:/.test(href)) void openExternal(href)
   }, true)
   for (const type of ['blur', 'scroll', 'keyup'] as const) addEventListener(type, () => highlight.size && link(), true)
   // Monaco hears the key only in the editor with the focus: a pointer already resting on a name moves again for it.

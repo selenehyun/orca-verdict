@@ -24,6 +24,9 @@ import { drawButtons, newId, scrollIntoDiffView, showInZone } from '../diff'
 import { answerPlaces, answerAgentName, answerMarkdown } from '../github'
 import { onFrame, paced, question as askQuestion, sent, tab, store, stored } from '../pending'
 import { isUsageLimit } from '../../src/usage-limit'
+import { seekNewCode, stopNewCode } from '../new-code'
+// By way of this file: main.ts imports as many files as Orca's validate reads in one go.
+export { newCodeSection } from '../new-code'
 import { limitNoticeText } from '../agent-limit'
 import { Btn } from '../ui'
 import { drawAnew, drawSlot, dropSlot } from '../review-root'
@@ -73,6 +76,7 @@ export type CursorHost = AnchorHost & {
   openSettings(settings: CursorSettings): void
   /** What it shows changed. */
   settingsChanged(): void
+  levelNotRead(): void
   /** Its ledger key: what the director costs is booked there. */
   cost(): string
   current(): Finding | undefined
@@ -106,6 +110,8 @@ export type CursorHost = AnchorHost & {
 }
 export type CursorApi = {
   orderMode(): 'loading' | 'off' | 'enabled'
+  /** The level could not be read: the cursor stays off until the person picks one or a later read works. */
+  levelUnread(): boolean
   automaticGuides(): boolean
   resumeHints(): void
   dragEnabled(): boolean
@@ -163,6 +169,7 @@ export function mountCursor(host: CursorHost): CursorApi {
   const renderer = new CursorRenderer(host.guideChanged, host.overlaysChanged)
   let level = DEFAULT_LEVEL
   let levelReady = false
+  let levelFailed = false
   let levelRead = new AbortController()
   let guideSettingsRead = false
   /** What the person turned off. All of it until that is read: nothing they do not want shows or is paid for. */
@@ -1736,6 +1743,8 @@ export function mountCursor(host: CursorHost): CursorApi {
     }))
   }
 
+  const newCode = () => { if (opened && host.behaviorDiffReady()) seekNewCode(host.review(), host.cost()) }
+
   function setDirector(next: DirectorStatus, r: Review) {
     director = next
     start?.ready(startLevel())
@@ -1809,7 +1818,7 @@ export function mountCursor(host: CursorHost): CursorApi {
   // ---- quietness and the header's view settings menu ----
   function setLevel(next: Level, save = true) {
     level = next
-    if (save) levelRead.abort(), (levelReady = true)
+    if (save) levelRead.abort(), (levelReady = true), (levelFailed = false)
     if (next === 'off') {
       clearSelection(false)
       start?.suppress()
@@ -1988,9 +1997,14 @@ export function mountCursor(host: CursorHost): CursorApi {
       savedLevel = asLevel(value) ?? DEFAULT_LEVEL
       if (levelReady && savedLevel === level) return
       levelReady = true
+      levelFailed = false
       setLevel(savedLevel, false)
     } catch (e) {
-      if (!signal.aborted) console.warn('cursor level not read', e)
+      if (signal.aborted) return
+      console.warn('cursor level not read', e)
+      levelFailed = true
+      setLevel('off', false)
+      host.levelNotRead()
     }
   }
   void updateBehaviorSetting()
@@ -2047,11 +2061,13 @@ export function mountCursor(host: CursorHost): CursorApi {
     levelRead.abort()
     answer?.controller.abort()
     stopBehavior()
+    stopNewCode()
     start?.dispose()
   })
 
   return {
-    orderMode: () => !levelReady ? 'loading' : level === 'off' ? 'off' : 'enabled',
+    levelUnread: () => levelFailed,
+    orderMode: () => levelFailed ? 'off' : !levelReady ? 'loading' : level === 'off' ? 'off' : 'enabled',
     automaticGuides: () => guideSettingsRead && levelReady && level !== 'off',
     resumeHints: () => { draw(); start?.ready(startLevel()) },
     dragEnabled: () => level !== 'off' && !off.has('drag'),
@@ -2062,6 +2078,7 @@ export function mountCursor(host: CursorHost): CursorApi {
         opened = true
         enterReview()
         changedBehavior()
+        newCode()
         told = codeNow()
         void openDirector()
       }
@@ -2121,6 +2138,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     bound: () => void (director && !director.available && codeOf(director.reason) !== 'cursor.preparing' && reopenDirector()),
     left: () => {
       stopBehavior()
+      stopNewCode()
       questionFlight?.cancel()
       questionFlight = undefined
       if (questions.length) resetQuestion()
@@ -2136,7 +2154,7 @@ export function mountCursor(host: CursorHost): CursorApi {
       opened = false
       told = undefined // the next draw opens one, also for a review without a head
       if (director) endDirector()
-      if (level !== savedLevel) setLevel(savedLevel, false)
+      if (!levelFailed && level !== savedLevel) setLevel(savedLevel, false)
     },
     moved(now) {
       if (!now) return anchors.schedule()
@@ -2146,6 +2164,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     },
     refresh() {
       changedBehavior()
+      newCode()
       // Another head (or another diff of it): what was said and asked about the one before is not about this code.
       const source = answer && selectionReview()
       if (answer && answer.head !== (source ? headOf(source) : '')) closeSelectionAnswer(false)

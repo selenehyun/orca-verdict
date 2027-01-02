@@ -129,7 +129,20 @@ function Label({ t, at: [x, y], text, aside, start }: { t: number; at: At; text:
 }
 
 type Scene = { /** The moment that explains it, for a still picture. */ still: number; draw(t: number): ReactNode }
-export const SCENES: Record<Feature, Scene> = {
+export const SCENES: Record<Feature | 'newCode', Scene> = {
+  newCode: {
+    still: 1,
+    draw: () => (
+      <>
+        <Fill rows={[...whole(2, 3), ...whole(6, 7)]} fill="var(--add)" o={0.18} />
+        <Fill rows={[4, 5].flatMap((line) => [{ line, x0: 0, x1: W }])} fill="var(--risk)" o={0.3} />
+        <Fill rows={[4, 5].flatMap((line) => [{ line, x0: 0, x1: 3 }])} fill="var(--risk)" o={1} />
+        <Code />
+        {[4, 5].map((line) => <path key={line} d={`M14.5 ${top(line) + 4}l5.5 10h-11zm0 4v2.5m0 1.8v.1`} fill="var(--orca-background)" stroke="var(--risk-ink)" strokeWidth="1.3" strokeLinejoin="round" />)}
+        {[4, 5].map((line) => <Bar key={line} at={[endOf(line) + 14, top(line) + 5]} w={line === 4 ? 92 : 70} h={8} r={4} fill="var(--risk)" />)}
+      </>
+    )
+  },
   drag: {
     still: 0.85,
     draw(t) {

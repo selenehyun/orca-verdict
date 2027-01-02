@@ -117,7 +117,8 @@ export function objectStores(life: AbortSignal, inUse: (path: string) => boolean
     await utimes(had.path, now, now).catch(() => {})
     return had
   }
-  const start = async (slug: string, sha: string, top: string | undefined, identify: () => Promise<string | undefined>, verify: (account?: string) => Promise<void>): Promise<FetchResult> => {
+  /** `asked`: keeps a fetch from being started. One that runs goes on: others can wait for it, and its pack is kept. */
+  const start = async (slug: string, sha: string, top: string | undefined, identify: () => Promise<string | undefined>, verify: (account?: string) => Promise<void>, asked?: AbortSignal): Promise<FetchResult> => {
     if (!/^[a-f0-9]{40}$/.test(sha)) return 'fetch'
     const key = keyOf(slug, sha, top)
     const limitKey = JSON.stringify([slug, top])
@@ -127,11 +128,11 @@ export function objectStores(life: AbortSignal, inUse: (path: string) => boolean
     stores.delete(key)
     while (running.has(slug)) {
       await running.get(slug)
-      if (life.aborted) return
+      if (life.aborted || asked?.aborted) return
       const stored = stores.get(key)
       if (stored) return stored
     }
-    if (life.aborted) return
+    if (life.aborted || asked?.aborted) return
     if (limited.has(limitKey)) return 'limit'
     if ((failed.get(key) ?? 0) > Date.now()) return 'fetch'
     const run = (async (): Promise<FetchResult> => {
@@ -147,6 +148,7 @@ export function objectStores(life: AbortSignal, inUse: (path: string) => boolean
       life.throwIfAborted()
       const alternate = clone?.alternate
       const account = await identify()
+      if (asked?.aborted) return
       const path = await mkdtemp(join(root, 'pack-'))
       try {
         await git(path, ['init', '--bare', '--template='], undefined, top)
@@ -158,6 +160,7 @@ export function objectStores(life: AbortSignal, inUse: (path: string) => boolean
           }
         }
         const store = { path, alternate, disk: clone ? top : undefined, account, avoid: top }
+        if (asked?.aborted) return
         const result = await fetchPack(store, slug, sha, top, life)
         if (result !== true) return result
         if (await bytes(join(path, 'objects')) > PACK_BYTES) return 'limit'

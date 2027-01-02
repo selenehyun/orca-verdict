@@ -7,7 +7,7 @@ import { type Action, needsDecision, newMarks, orderFindings, progress, reasonLa
 import { asMode, asScroll, type DiffMode, isSplit as splitIn, modelLine, type Place, placeLine, type Scroll, stillness, toggleAll, toggleFile, type ViewState } from '../src/diff-model'
 import type { Candidate } from '../src/protocol'
 import * as monaco from '../vendor/monaco/monaco.js'
-import { behaviorAnchor, BEHAVIOR_SETTING, FORMS, isCheckSource, MARKS, type PrCheck, type CursorApi, mountCursor } from './cursor/index'
+import { behaviorAnchor, BEHAVIOR_SETTING, FORMS, isCheckSource, MARKS, type PrCheck, type CursorApi, mountCursor, newCodeSection } from './cursor/index'
 import { type Quote, selectionHead, withQuote } from '../src/cursor/interact'
 import type { CodeView } from './cursor/anchors'
 import type { AnchorRef } from '../src/cursor/cue'
@@ -25,7 +25,7 @@ import type { DefaultFileView, FileView } from './file-views'
 import { createElement as jsx } from '../vendor/react/react.js'
 import { ReviewLoadError } from './launcher'
 import { drawWindow, dropWindow, windowDialog } from './window'
-import { onFrame, onFull, PIECE, bindSettles, frameRequest, ofTab, openWait, paced, pendingActions, sent, tab, tabIdentity, tabView, waits, whole, why, within, store, stored } from './pending'
+import { onFrame, onFull, PIECE, bindSettles, frameRequest, ofTab, openWait, paced, pendingActions, sent, tab, tabIdentity, tabView, unreadNotice, waits, whole, why, within, store, stored } from './pending'
 import { lookAgain } from './make-screens'
 import { endsIn, labelId as moveLabelId, showMoves } from './moved'
 import { css, featureGuideCss, reviewOrderCss } from './style'
@@ -205,13 +205,19 @@ export let visibilityChanged = 0
 document.addEventListener('visibilitychange', () => {
   visibilityChanged = performance.now()
   if (document.hidden) saveOnHide()
+  else sayUnread()
 })
+let viewUnread = false
+const sayUnread = unreadNotice(() => !document.hidden && innerWidth > 0,
+  () => ({ view: drawn && viewUnread, cursor: drawn && !!cursor?.levelUnread() }),
+  (text) => toast(() => t(text), undefined, { sticky: true }))
 async function loadPrefs(r: Review, still: () => boolean, wait: AbortSignal) {
   const get = (key: string) => stored(key, wait).catch(() => null)
   const [view, focus, layout, marks, forms, notes, hide, kindsOff, moves, fileView, lastFileView] = (await Promise.all([keptView(r, wait), get(FOCUS_KEY), get(DIFF_MODE_KEY), get(MARKS_KEY), get(FORMS_KEY), get(NOTES_KEY), get(HIDE_FORMS_KEY), get(FORM_KINDS_KEY), get(MOVES_KEY), get(DEFAULT_FILE_VIEW_KEY), get(LAST_FILE_VIEW_KEY)])) as [Awaited<ReturnType<typeof keptView>>, ...unknown[]]
   const split = asMode(layout) ?? asMode(await within(wait, () => orca.settings.get('defaultDiffMode')).catch(() => null)) ?? 'unified'
   if (!still()) return
   prefsKey = view ? viewKey(r) : '' // what was not read is never saved over
+  viewUnread = !view
   setPrefs(viewOf(r, view?.saved))
   focusMode = focus === true
   foldForms = FORMS.find((x) => x === forms) ?? 'lines'
@@ -841,6 +847,7 @@ export function changedPlaces(): Behavior[] {
   })
 }
 const sameBehavior = (a: Behavior | undefined, b: Behavior) => a?.path === b.path && a.line === b.line && a.side === b.side
+const behaviorIsOpen = (place: Behavior) => sameBehavior(pickedBehavior, place) && !sections.get(place.path)?.host.hidden
 const behaviors = () => changedPlaces().map((p) => ({ ...p, open: sameBehavior(pickedBehavior, p), id: behaviorId(p) }))
 export function closeBehavior() {
   if (!pickedBehavior) return false
@@ -882,7 +889,7 @@ let openedFrom: number | undefined
 /** `inPlace`: from its name on the line, so the code stays where it is read, unless what opens is out of view. */
 export function focusBehavior(place: Behavior, toggle = true, inPlace = false) {
   if (!review) return
-  if (sameBehavior(pickedBehavior, place) && !sections.get(place.path)?.host.hidden) {
+  if (behaviorIsOpen(place)) {
     if (toggle) closeBehavior()
     return
   }
@@ -1562,6 +1569,23 @@ export function toggleList() {
   if (box === slots.list) buttons(slots.top)[0].focus({ preventScroll: true })
   // render() draws the headers' and bars' buttons anew: the same one gets the focus back.
   else if (box && document.activeElement === document.body) buttons(box)[at]?.focus({ preventScroll: true })
+}
+/** Lay out the destination at the reading width before the navigation scrolls to it. */
+function readFromList(path: string, go: (closing: boolean) => void) {
+  if (!tiny() || !listForced) return go(false)
+  listForced = false
+  listHeld = undefined
+  cancelFarTravel()
+  // The second press of a double click meets the code here: it would stop the jump, or press what lies there.
+  const signal = AbortSignal.timeout(500)
+  for (const type of ['pointerdown', 'mousedown', 'click'] as const) addEventListener(type, (e) => void (diffEl.contains(e.target as Node) && (e.preventDefault(), e.stopImmediatePropagation())), { capture: true, signal })
+  if (restore) endRestore()
+  leaveReadingPlace()
+  leaveWalk()
+  go(true)
+  const target = sections.get(path)?.section ?? diffEl
+  target.tabIndex = -1
+  target.focus({ preventScroll: true })
 }
 const hasSection = (path: string) => !!review && filesShown(review).some((f) => f.path === path)
 export function openFileSection(path: string) {
@@ -2369,10 +2393,15 @@ const panel = mountPanel({
   selected: () => selected,
   setSelected: (ids) => (leaveWalk(), (selected = ids), render()), // a batch button: on all it names
   focus: (id) => focusFinding(id, true, true),
+  readFromList,
   focusCurrent,
   behavior: behaviors,
   behaviorReason: () => currentBehavior()?.reason,
-  focusBehavior,
+  newCode: () => newCodeSection(readFromList),
+  focusBehavior: (place) => {
+    if (behaviorIsOpen(place)) focusBehavior(place)
+    else readFromList(place.path, () => focusBehavior(place))
+  },
   newAnswer: (id) => delta().answered.includes(id),
   showFile,
   filtered: (r) => skills.filtered(r),
@@ -2469,6 +2498,7 @@ export const hub = mountGithub({
     if (go && undrawn.size) (paths.forEach(drawAround), allDrawn())
   },
   hasSection,
+  readFromList,
   keepReadingScroll,
   chooseBox,
   revealZone: revealDiffZone,
@@ -2769,7 +2799,7 @@ addEventListener('click', (e) => {
 const seen = (x: Element) => x.isConnected && !x.closest('[hidden], [inert], .find-widget')
 /** A text box as it is on the page now: itself, or the one a redraw made for the same text (emptied once it was sent: `data-sent`). */
 const onScreen = (was: HTMLTextAreaElement | HTMLInputElement) =>
-  seen(was) ? was : [...document.querySelectorAll<HTMLTextAreaElement>(BOX)].find((x) => seen(x) && x.readOnly === was.readOnly && (x.value === was.value || (was.dataset.sent === '' && !x.value)) && x.dataset.key === was.dataset.key && x.dataset.box === was.dataset.box && x.dataset.boxScope === was.dataset.boxScope)
+  seen(was) ? was : [...document.querySelectorAll<HTMLTextAreaElement>(BOX)].find((x) => seen(x) && (x.readOnly === was.readOnly || !!was.dataset.key) && (x.value === was.value || (was.dataset.sent === '' && !x.value)) && x.dataset.key === was.dataset.key && x.dataset.box === was.dataset.box && x.dataset.boxScope === was.dataset.boxScope)
 function keepTyping() {
   const was = typed
   if (!was || !document.hasFocus()) return // the person is in another pane: when they are back (focus)
@@ -3202,7 +3232,7 @@ function bindEnded(x: Bound, pick: string | undefined) {
     if (x.gen) waits.seen(x.gen)
     home = x.workspacePath
     boundGen = x.gen
-    if (x.file && x.file !== boundFile) clearWorkspaceToasts()
+    if (boundFile && x.file && x.file !== boundFile) clearWorkspaceToasts()
     boundFile = x.file ?? boundFile
     if (x.openedElsewhere && x.file) showOpenedElsewhere({ file: x.file, ...x.openedElsewhere })
     if (x.diskTag) bindingDisk = syncDisk(x.diskTag)
@@ -3321,6 +3351,7 @@ async function open(r: Review, another = false) {
     if (no !== opens || !review) return
     documentPending = false
     drawOpen(another)
+    sayUnread()
     if (missed) flash(t('toast.opening'), 4000)
     const kept = looks.splice(0)
     forgetPresses()
@@ -3461,6 +3492,7 @@ function show(result: ParseResult, same = false) {
       clearBar()
       // The form covers the page, whose own <main> is still there: render() gives it back.
       coverPage(true)
+      workspaceToastSlot.inert = false // these pages have no bar: a failure is said there
       closeOpenForm()
       if (isCommit) {
         const tab = commitTab(text)
@@ -3687,6 +3719,7 @@ const diffResize = new ResizeObserver(() => {
     endCardMotion()
     // Orca hid the tab (display:none, 0 wide): keep the last layout, and the place, for when it shows again.
     if (!innerWidth) return void ((wasHidden = true), resumeMoved(), hideTypeHover(), composed(), released())
+    sayUnread()
     const roomy = splitRoom()
     if (review && (listState().collapsed !== document.body.classList.contains('list-collapsed') ||
       [...sections].some(([path, s]) => s.editor && !s.host.hidden && !undrawn.has(path) && (s.split || !!s.narrow) !== (roomy && prefersSplit(path))))) render()
@@ -4171,6 +4204,7 @@ cursor = mountCursor({
     refreshBehaviorWidgets()
   }),
   orderModeChanged: render,
+  levelNotRead: sayUnread,
   guideVisible: guide.visible,
   guideChanged: guide.schedule,
   openGuide: () => guide.replay(),

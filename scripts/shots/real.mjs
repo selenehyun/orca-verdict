@@ -1689,6 +1689,10 @@ if (process.argv[5] === 'reach') {
   await (await import('./reach-scene.mjs')).scene({ ev, cdp, key, sleep, OUT, logs, mode, name: [process.env.THEME ?? 'dark', mode].join('-') })
   process.exit(0)
 }
+if (process.argv[5] === 'new-code') {
+  await (await import('./new-code-scene.mjs')).scene({ ev, cdp, key, sleep, OUT, logs, name: [process.env.THEME ?? 'dark', mode, process.env.W ?? 1400].join('-') })
+  process.exit(0)
+}
 if (process.argv[5] === 'packages') {
   await (await import('./packages-scene.mjs')).scene({ ev, cdp, key, sleep, OUT, logs, name: [process.env.THEME ?? 'dark', mode].join('-') })
   process.exit(0)
@@ -2675,6 +2679,15 @@ if (process.argv[5] === 'changed-behavior') {
     await opened(money, 2)
     await press(`${money} ${count}`)
     await wait(`!document.querySelector('${money} .behavior-lines')`)
+    if (await ev('innerWidth <= 520')) {
+      const list = '[data-anchor="header.list"]'
+      await press(list)
+      await press('[data-anchor="tab.findings"]')
+      await press('.changed-behavior-row')
+      await opened(cart, 6)
+      assert.equal(await ev("document.body.classList.contains('list-collapsed')"), true)
+      assert.equal(await ev('document.activeElement.ariaLabel'), 'src/cart.ts')
+    }
     await ev('window.__behaviorSetting(false)')
     await wait(`!document.querySelector('${count}')`)
     finish()
@@ -3642,7 +3655,10 @@ if (process.argv[5] === 'first-guide') {
         const day = new Date()
         const today = day.getFullYear() * 10000 + (day.getMonth() + 1) * 100 + day.getDate()
         let state = JSON.parse(sessionStorage.getItem('first-guide')) ?? { mapSeen: false, firstSeen: false, legacy: false }
-        if (name === 'guide.state') return Promise.resolve({ state })
+        if (name === 'guide.state') {
+          window.__guideStateRead = true
+          return Promise.resolve({ state })
+        }
         if (name === 'guide.claim') {
           const accepted = state.day !== today && (input.first ? !state.firstSeen : state.firstSeen && !state.mapSeen)
           if (accepted) {
@@ -3659,12 +3675,37 @@ if (process.argv[5] === 'first-guide') {
   await cdp('Page.reload')
   if (refused) {
     await until("window.__guideReadRefused && !!document.querySelector('.diff .view-line')")
-    await sleep(300)
-    const automatic = await ev(step)
-    await tap('.ac-gear')
-    await until("!!document.querySelector('.ac-menu:not([hidden]) button[aria-controls=ac-levels]')")
-    assert.match(await ev("document.querySelector('.ac-menu button[aria-controls=ac-levels]').textContent"), /자세히/, 'a refused level read keeps the default guidance')
-    assert.equal(automatic, 0, 'a refused read suppresses the automatic guide')
+    const toasts = `[...document.querySelectorAll('.workspace-toast-copy')].map((toast) => toast.textContent)`
+    await until(`window.__guideStateRead && ${toasts}.some((text) => text.includes('커서 안내 설정을 읽지 못해'))`)
+    await until("document.hasFocus() && !document.hidden && getComputedStyle(document.querySelector('.diff')).opacity === '1'")
+    // Run the scroll-settled guide check without giving the transient scroll guard a wall-clock window.
+    await ev(`(() => {
+      const later = window.setTimeout
+      const settled = []
+      window.setTimeout = (fn, ms, ...args) => {
+        if (ms !== 150) return later(fn, ms, ...args)
+        settled.push(() => fn(...args))
+        return -settled.length
+      }
+      try { document.dispatchEvent(new Event('scroll')) } finally { window.setTimeout = later }
+      for (const check of settled) check()
+      return new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
+    })()`)
+    assert.deepEqual([await ev(step), await ev("sessionStorage.getItem('first-guide')")], [0, null], 'the first guide does not show, and is not counted as seen')
+    const level = async () => {
+      await tap('.ac-gear')
+      await until("!!document.querySelector('.ac-menu:not([hidden]) button[aria-controls=ac-levels]')")
+      return ev("document.querySelector('.ac-menu button[aria-controls=ac-levels]').textContent")
+    }
+    assert.match(await level(), /끔/, 'a refused level read turns the guide off in this tab')
+    await key('Escape', 'Escape')
+    await until("!document.querySelector('.ac-menu:not([hidden])')")
+    assert.deepEqual((await ev(toasts)).map((text) => text.includes('커서 안내 설정을 읽지 못해')), [true])
+    assert.equal(await ev("orca.settings.get('cursorLevel')"), 'active', 'the saved level was not changed')
+    // The setting is saved in another tab, and read this time.
+    await ev("orca.settings.get('cursorLevel').then((saved) => orca.settings.set('cursorLevel', saved))")
+    await until(`${step} === 1`)
+    assert.match(await level(), /자세히/, 'the saved level is back')
     console.log('PASS first-guide refused')
     process.exit(0)
   }
@@ -5010,6 +5051,13 @@ if (process.argv[5] === 'welcome') {
   await ev(`orca.settings.set('keyAccept', 'G')`)
   await sleep(300)
   assert.deepEqual(await names(), ['G', 'D', 'C', '?'], 'an open welcome tab names the changed key')
+  // A link the browser did not open: said in a toast, as there is no bar here, and its Close works.
+  await ev(`orca.shell = { openExternal: async () => ({ opened: false, reason: 'consent-unavailable' }) }; document.querySelector('.welcome footer a').click()`)
+  await wait("/링크를 열지|open the link/.test(document.querySelector('.workspace-toast')?.textContent)")
+  await sleep(300)
+  await click(...await ev("(() => { const b = document.querySelector('.workspace-toast .icon-btn').getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2] })()"))
+  await sleep(600)
+  assert.equal(await ev("!!document.querySelector('.workspace-toast')"), false, 'Close puts the toast away')
   // A review in the same tab: what a screen reader hears is not left behind the form.
   await ev(`fetch('/examples/sample${REVIEW_EXT}').then((r) => r.text()).then((text) => window.__replace(text))`)
   await wait("!!document.querySelector('[role=tabpanel] .row')")
@@ -9846,7 +9894,7 @@ if (process.argv[5] === 'sent-composing') {
       if (how === 'next') await compose('글'), await cdp('Input.insertText', { text: '글' })
       await sleep(400)
       // An edit is the whole comment: its box keeps all of it.
-      const rest = !more && !late ? [] : [op === 'edit' ? 'ok한글' : '글']
+      const rest = op === 'submit' || (!more && !late) ? [] : [op === 'edit' ? 'ok한글' : '글']
       assert.deepEqual(await ev('window.__sends'), [[op, 'ok한']], 'sent once, whole')
       assert.equal(await ev(`!!document.querySelector('.summary')`), false, 'and the finish dialog stays closed')
       const kept = `(window.__view?.drafts ?? []).map((x) => x[1]).filter((x) => x.trim())`
@@ -9855,7 +9903,7 @@ if (process.argv[5] === 'sent-composing') {
       // Its box closed with the answer: open it again. The new comment's card moved the lines: that box is not found by a word.
       if (late && !await ev(`!!${typed}.length`) && name !== 'comment') await open(), await sleep(400)
       if (!late || name !== 'comment') assert.deepEqual(await ev(typed), rest, 'and is in the box')
-      if (more) {
+      if (more && rest.length) {
         assert.equal(await ev('document.activeElement.value'), rest[0], 'and its box has the focus: the next letters go in')
         // In view: right after an opening the page can go back to its finding, and a box out of view would only be shown.
         await ev(`(() => { const b = [...document.querySelectorAll('textarea:not(.inputarea)')].find((x) => x.value === '${rest[0]}'); b.scrollIntoView({ block: 'center' }); b.focus() })()`)
@@ -11825,7 +11873,7 @@ if (process.argv[5] === 'finding-ask') {
 // GitHub sync scenes (GH=remote node real.mjs quiet sandbox-pr1 unified gh <scene>): the recorded
 // verdict-sandbox PR replayed by gh-stub.js, driven with trusted input; each scene saves .shots/gh-<scene>-*.png.
 if (process.argv[5] === 'refused-read') {
-  await (await import('./refused-read-scene.mjs')).scene({ ev, cdp, sleep })
+  await (await import('./refused-read-scene.mjs'))[process.argv[6] === 'told' ? 'told' : 'scene']({ ev, cdp, drag, sleep, OUT })
   process.exit(0)
 }
 if (process.argv[5] === 'piling-listeners') {
@@ -11834,6 +11882,14 @@ if (process.argv[5] === 'piling-listeners') {
 }
 if (process.argv[5] === 'many-files') {
   await (await import('./many-files-scene.mjs')).scene({ ev, cdp, key, sleep })
+  process.exit(0)
+}
+if (process.argv[5] === 'submit-locked') {
+  await (await import('./submit-locked-scene.mjs')).scene({ ev, cdp, click, key, sleep, OUT })
+  process.exit(0)
+}
+if (process.argv[5] === 'pr-browser-refused') {
+  await (await import('./pr-browser-refused-scene.mjs')).scene({ ev, cdp, sleep, OUT })
   process.exit(0)
 }
 if (process.argv[5] === 'merge-escape') {
@@ -11858,6 +11914,10 @@ if (process.argv[5] === 'list-aside') {
 }
 if (process.argv[5] === 'list-place') {
   await (await import('./list-place-scene.mjs')).scene({ ev, cdp, sleep, key, click, logs, mode: process.argv[4] })
+  ws.close(); chrome.kill(); process.exit(0)
+}
+if (process.argv[5] === 'narrow-list') {
+  await (await import('./narrow-list-scene.mjs')).scene({ ev, cdp, sleep, click, key, OUT, logs })
   ws.close(); chrome.kill(); process.exit(0)
 }
 if (process.argv[5] === 'cursor-hidden') {
@@ -19458,10 +19518,10 @@ if (process.argv[5] === 'gh') {
     await sleep(300)
     assert.deepEqual(await ev('window.__pendingVerdict'), { op: 'submit', event: 'APPROVE', body: 'First verdict' })
     await press('.gh-submit label:has(input[value="REQUEST_CHANGES"])')
+    assert.equal(await ev("document.querySelector('.gh-submit input:checked')?.value"), 'APPROVE')
     await ev('window.__finishSend()')
     await sleep(900)
-    assert.equal(await ev("document.querySelector('.gh-submit textarea')?.value"), '')
-    assert.equal(await ev("document.querySelector('.gh-submit input:checked')?.value"), 'REQUEST_CHANGES')
+    assert.equal(await ev("!!document.querySelector('.gh-submit')"), false)
   }
   // GitHub is slow: a write is on screen as soon as GitHub saved it, while the read of every thread behind it is still on its way.
   if (scene === 'saved-at-once') {
@@ -21697,7 +21757,7 @@ if (process.argv[5] === 'gh') {
         if (how === 'keyboard') await cdp('Input.insertText', { text: 'not submitted' })
         if (how === 'keyboard') await byKeys(), await ev(`document.querySelector('.gh-submit .btn.primary').focus()`), await enter()
         else await press('.gh-submit .btn.primary')
-        await on(`e.matches('.gh-submit textarea') && e.value === 'not submitted'`, `a review that was not submitted (${how})`)
+        await on(`e.matches('[data-anchor="submit.go"]') && e.closest('.gh-submit').querySelector('textarea').value === 'not submitted'`, `a review that was not submitted (${how})`)
         await hit('Escape', 'Escape', 27)
         await sleep(400)
       }
@@ -22007,28 +22067,37 @@ if (process.argv[5] === 'list-toggle') {
     return [...document.querySelectorAll('main.diff .editor.modified .view-line')].map((e) => [e.textContent, e.getBoundingClientRect().top])
       .filter(([, y]) => document.elementFromPoint(d.left + d.width / 2, y + 1)?.closest('.editor.modified')).sort((x, y) => x[1] - y[1]) })()`
   const [text, was] = (await ev(rows))[0]
-  const held = async (what) => {
-    const now = (await ev(rows)).find(([t]) => t === text)?.[1]
-    assert.ok(Math.abs(now - was) <= 1, `${what}: ${JSON.stringify(text)} was at ${was}, now ${now}`)
-    const [saved, shown] = (await state()).scroll
-    assert.equal(saved, shown, `${what}: the place to come back to is the one on screen`)
+  const held = async (what, open) => {
+    const onLine = async () => {
+      const now = (await ev(rows)).find(([t]) => t === text)?.[1]
+      assert.ok(Math.abs(now - was) <= 1, `${what}: ${JSON.stringify(text)} was at ${was}, now ${now}`)
+    }
+    await onLine()
+    // Stored a while after the last change, and how long that takes depends on how busy the computer is.
+    let s
+    for (let i = 0; i < 100; i++) {
+      s = await state()
+      if (s.open === open && s.drawn === open && s.saved === !open && s.scroll[0] === s.scroll[1]) return onLine()
+      await sleep(50)
+    }
+    assert.deepEqual([s.open, s.drawn, s.saved, s.scroll[0]], [open, open, !open, s.scroll[1]], `${what}: the list and the place to come back to are the ones on screen`)
   }
   await b()
-  assert.equal((await is(false, 'B folds the list')).saved, true)
-  await held('B folds')
+  await is(false, 'B folds the list')
+  await held('B folds', false)
   await shot('folded')
   await b()
-  assert.equal((await is(true, 'B opens the list')).saved, false)
-  await held('B opens')
+  await is(true, 'B opens the list')
+  await held('B opens', true)
   await key('b', 'KeyB')
   await sleep(50)
   await b()
-  await held('B twice at once')
+  await held('B twice at once', true)
   const at = await ev(`(() => { const r = ${button}.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2] })()`)
   await click(...at)
   await sleep(600)
   assert.equal((await is(false, '≡ folds the list')).onButton, true, '≡ keeps the focus')
-  await held('≡ folds')
+  await held('≡ folds', false)
   await b()
   assert.equal((await is(true, 'B on ≡ opens the list')).onButton, true)
   // Where the first file ends just below its sticky head, the next file is the first thing that shows whole.
@@ -23706,14 +23775,27 @@ if (process.argv[5] === 'starting') {
         const send = H[name]
         H[name] = (input) => (window.__sent.push(name), send(input))
       }
+      if (seed.trackRules) {
+        const request = v.plugin.request
+        window.__appliedRules = []
+        v.plugin.request = async (name, ...args) => {
+          const result = await request(name, ...args)
+          if (name !== 'review.rules' || !result) return result
+          return new Proxy(result, { get(target, key) {
+            if (key === 'draftable') window.__appliedRules.push(target.hash)
+            return target[key]
+          } })
+        }
+      }
       // The order from REVIEW.md. As in the worker, the event goes out only where an agent is really asked.
       const orders = (input) => window.__pon['review.ordering']?.forEach((fn) => fn({ key: input.key, verdictFrame: input.verdictFrame }))
       if (seed.rules) H['review.rules'] = async (input) => {
-        if (['new', 'fails', 'dies'].includes(seed.rules)) orders(input)
+        if (input.ask && ['new', 'fails', 'dies'].includes(seed.rules)) orders(input)
+        const { hash, pattern } = window.__reviewMd ?? { hash: 'seeded', pattern: '**/*.md' } // as it is when asked
         await held('rules')
         if (seed.rules === 'dies') throw Object.assign(new Error('host did not answer'), { code: 'timeout' })
         if (seed.rules === 'none') return { hash: '', rules: [] }
-        return { hash: 'seeded', text: 'seeded', ...(seed.rules === 'fails' ? {} : { rules: [{ pattern: '**/*.md', target: 'skim', reason: 'seeded' }] }) }
+        return { hash, text: 'seeded', ...(seed.rules === 'fails' || (seed.rules === 'new' && !input.ask) ? {} : { rules: [{ pattern, target: 'skim', reason: 'seeded' }] }) }
       }
       if (seed.rules) H['review.order'] = async (input) => {
         if (input.guide && seed.rules === 'new') orders(input)
@@ -23969,6 +24051,67 @@ if (process.argv[5] === 'starting') {
     await together()
     console.log('PASS REVIEW.md, the order', order)
   }
+  // The guide goes off while the order is being made: the late answer changes nothing, and the same diff gets its order once it is on again.
+  const frame = 'new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))'
+  const releaseOrder = (name) => ev(`(window.__open.${name}(), ${frame})`)
+  const releaseLate = () => ev(`(window.__late(), ${frame})`)
+  const guide = (level) => ev(`(window.__open = {}, orca.settings.set('cursorLevel', '${level}'))`)
+  const files = () => ev(`(async () => {
+    const kept = (await orca.storage.keys()).filter((key) => key.startsWith('view:'))
+    return JSON.stringify([document.querySelector('.plist').textContent, await Promise.all(kept.map(async (key) => (await orca.storage.get(key)).readingOrder))])
+  })()`)
+  const made = () => ev("/seeded \\d/.test(document.querySelector('.review-order').textContent)")
+  for (const late of ['rules', 'order']) {
+    await started({ rules: 'new', order: 'comes', hold: ['rules', 'order'] })
+    await wait(`!!window.__open.rules && !!document.querySelector('.gh-viewed input:not(:disabled)')`)
+    if (late === 'order') await releaseOrder('rules')
+    await wait(`!!window.__open.${late}`)
+    await due()
+    assert.equal(await sign(), ORDER)
+    const before = await files()
+    await ev(`window.__late = window.__open.${late}`)
+    await guide('off')
+    await wait('!!window.__open.rules')
+    assert.equal(await sign(), null, 'no agent orders any more')
+    await releaseOrder('rules')
+    await releaseLate()
+    await due()
+    assert.equal(await sign(), null, `off, the ${late} late`)
+    assert.equal(await files(), before, `the late ${late} moves and stores nothing`)
+    await guide('quiet')
+    await wait('!!window.__open.rules')
+    await releaseOrder('rules')
+    await wait('!!window.__open.order')
+    await releaseOrder('order')
+    assert.ok(await made(), 'on again, the order is made')
+    // A finished one stays, and is not asked for again.
+    const asked = await ev('window.__asked.order')
+    const finished = await files()
+    for (const level of ['off', 'quiet']) {
+      await guide(level)
+      await wait('!!window.__open.rules')
+      await releaseOrder('rules')
+      assert.deepEqual([await files(), await ev('window.__asked.order')], [finished, asked], level)
+    }
+    console.log('PASS REVIEW.md, off while it waits for the', late)
+  }
+  // Off and on again, and REVIEW.md changed meanwhile: the first read answers after the newer rules are in, and does not replace them.
+  await started({ rules: 'new', order: 'comes', trackRules: true, hold: ['rules', 'order'] })
+  await wait('!!window.__open.rules')
+  await ev("(window.__late = window.__open.rules, window.__reviewMd = { hash: 'newer', pattern: '**/cart.ts' })")
+  for (const level of ['off', 'quiet']) {
+    await guide(level)
+    await wait('!!window.__open.rules')
+  }
+  await releaseOrder('rules')
+  await wait('!!window.__open.order')
+  await releaseOrder('order')
+  const newer = await files()
+  assert.match(newer, /"review":"newer"/)
+  await releaseLate()
+  assert.deepEqual(await ev('window.__appliedRules'), ['newer'], 'the first rules are discarded before they are used')
+  assert.equal(await files(), newer, 'the first rules do not replace the newer ones')
+  console.log('PASS REVIEW.md, the first read after the newer one')
   await open({ rules: 'new', hold: ['gh', 'rules'] })
   await wait('!!window.__open.rules && !!window.__open.gh')
   await due()

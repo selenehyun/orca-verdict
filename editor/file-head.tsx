@@ -11,6 +11,7 @@ import { pressFold } from './appear'
 import { canComment, headMatches, refused, snapshotHead, startReason, viewed, viewedToggle, waitsFor } from './github'
 import { focusFileBehavior, foldFile, hub, lineCounts, openFileSection, openInOrca, pickedBehavior, render, reserveBehaviorCount, review } from './main'
 import { FileBehaviorCount } from './file-behavior-count'
+import { newCodeCount } from './new-code'
 import { Counts } from './panel/panel'
 import { drawSlot } from './review-root'
 import { pictureOf, screensIn, ScreensButton } from './screens'
@@ -54,13 +55,13 @@ function fileHead(r: Review, file: ReviewFile, reason: false | 'automatic' | 'vi
   const size = typeof picture === 'object' && !picture.same && sizeChange(picture)
   const counts = previewed ? countsOf(file) : lineCounts(file, picture)
   return <Fragment key={JSON.stringify([collapsed, snapshotHead, viewed[path]])}>
-    <span role="heading" aria-level={2} style={{ display: 'contents' }}><button type="button" className="name" data-anchor={`file-name.${path}`} aria-expanded={!collapsed} onClick={() => {
+    <span className="file-head-name"><span role="heading" aria-level={2} style={{ display: 'contents' }}><button type="button" className="name" data-anchor={`file-name.${path}`} aria-expanded={!collapsed} onClick={() => {
       foldFile(path, !collapsed)
       pressFold(path)
       if (collapsed) openFileSection(path)
       render()
       sections.get(path)?.head.querySelector<HTMLElement>('.name')?.focus({ preventScroll: true })
-    }}>{path}</button></span>
+    }}>{path}</button></span>{!away && newCodeCount(path)}</span>
     {reason && <span className="file-status" data-fold-reason={reason}>{t(`file.fold.${reason}`)}</span>}
     {previousPath && <span className="file-status renamed" title={previousPath}>{t('file.renamedFrom', { path: previousPath })}</span>}
     {status !== 'modified' && note !== 'emptied' && <span className={`file-status ${status}`}>{t(`file.${status}`)}</span>}

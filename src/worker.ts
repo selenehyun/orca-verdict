@@ -34,6 +34,7 @@ import { startKey } from './cursor/pr-signals'
 import { screenRequests } from './screen-requests'
 import { commitTabRequests } from './history-tab'
 import { historyRequests } from './line-history'
+import { newCodeRequests } from './new-code-requests'
 import { symbolRequests } from './symbols'
 
 const STATUS_ITEM = 'review'
@@ -508,6 +509,7 @@ export default function activate(host: OrcaWorkerApi): void {
     if (listed.truncated) throw new Error('Workspace list is incomplete')
     return listed.workspaces.filter(isLocal).map((w) => w.path)
   }, tabText: async (panel) => (await tabAt(panel, false, reachText)).text }, life.signal)
+  newCodeRequests(orca, { tabWs, sourceOf, shares: records.shares }, life.signal)
   screenRequests(orca, sourceOf, life.signal, (panel) => tabWs(panel, false).then((ws) => ws.path, () => undefined))
 
   // The review files being handed over, one hand-off each at a time: a second press is refused. It ends as `handoff.done`,

@@ -170,6 +170,13 @@
         "default": true
       },
       {
+        "key": "newCodeMarks",
+        "title": "Potential issues in new code",
+        "description": "AI marks potential issues on up to three added lines of a pull request. It can miss problems, and a mark can be wrong. Each check asks up to two questions with your Claude login and tokens. If needed, Verdict fetches the code of the pull request, and AI may read repository files beyond the diff. Only for TypeScript, JavaScript, Svelte and Vue. Off by default.",
+        "type": "boolean",
+        "default": false
+      },
+      {
         "key": "cursorUse",
         "title": "Agent cursor: usage record",
         "description": "Counts how often each kind of cue is shown, used, closed or ignored, and how long it took to use it. Stored only on this computer, for 30 days, without code, file names or text. Turning this off deletes the record.",

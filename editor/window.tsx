@@ -50,12 +50,16 @@ export function windowDialog(): ReactNode {
 /** `head` stays in place above `children`, which scroll. */
 export function Window({ id, title, help, head, children }: { id: string; title: string; help: string; head?: ReactNode; children: ReactNode }) {
   const first = useRef<Element | null>(null)
-  // The first press of a double-click can open this window or move its rows: the rest of it never reaches another button.
+  // The first press of a double-click can open this window, move its rows or hand the focus on: the rest of it never reaches another
+  // button, nor takes the focus back.
   const keepButton = (e: MouseEvent) => {
     if (!e.detail || e.button) return
     const button = (e.target as Element).closest('button')
     if (e.detail === 1) first.current = button
-    else if (button && button !== first.current) e.preventDefault(), e.stopPropagation()
+    else if (button) {
+      e.preventDefault()
+      if (button !== first.current) e.stopPropagation()
+    }
   }
   return (
     <div className="gh gh-submit keys-win" onMouseDownCapture={keepButton} onClickCapture={keepButton} role="dialog" aria-modal="true" aria-labelledby={`${id}-title`} aria-describedby={`${id}-help`}>

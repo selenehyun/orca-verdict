@@ -11,7 +11,7 @@ import { isUsageLimit } from '../src/usage-limit'
 import { keyLabel } from '../src/cursor/geometry'
 import { earlierOpen, openSuggestions, resizeFindingCard, startComment } from './cards'
 import { prepareCardOpen } from './appear'
-import { agentWho, answerMarkdown, answerPlaces, askMark, elapsed } from './github'
+import { agentWho, answerMarkdown, answerPlaces, askMark, elapsed, openExternal } from './github'
 import { FoldArrow, Icon } from './icons'
 import { accept, boxKey, cancel, choose, currentId, dismiss, draft, focusBox, focusFinding, hub, lvl, mode, openInOrca, openMode, openTexts, render, review, send, setDraft, setMode, targets } from './main'
 import { Btn, keepScroll, Own, type ReactNode } from './ui'
@@ -417,7 +417,7 @@ function AnswerRow({ f, a }: { f: Finding; a: Answer }) {
         <ul className="evidence" aria-label={t('evidence.aria')}>
           {a.evidence.map((e, i) => (
             <li key={i}>
-              {e.url ? <button type="button" className="link inline" title={t('evidence.open')} onClick={() => void orca.shell?.openExternal(e.url!).catch(() => null)}>{e.url}</button> : <code>{e.text}</code>}
+              {e.url ? <button type="button" className="link inline" title={t('evidence.open')} onClick={() => void openExternal(e.url!)}>{e.url}</button> : <code>{e.text}</code>}
               {e.url && e.text !== e.url && <span>{e.text}</span>}
             </li>
           ))}

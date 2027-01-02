@@ -1,7 +1,7 @@
 /** @jsxImportSource ../vendor/react */
 
-/** Lucide's icons (ISC), those Orca shows: panel-left, refresh-cw, rotate-ccw, x and the chevrons. */
-const ICONS = {
+/** Lucide's icons (ISC), those Orca shows: panel-left, refresh-cw, rotate-ccw, triangle-alert, x and the chevrons. */
+export const ICONS = {
   list: 'M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM9 3v18',
   refresh: 'M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8M21 3v5h-5M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16M8 16H3v5',
   reset: 'M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8M3 3v5h5',
@@ -9,6 +9,7 @@ const ICONS = {
   branch: 'M6 8v8m0-2a8 8 0 0 0 8-8M6 4a2 2 0 1 0 0 4 2 2 0 0 0 0-4Zm0 12a2 2 0 1 0 0 4 2 2 0 0 0 0-4ZM16 2a2 2 0 1 0 0 4 2 2 0 0 0 0-4Z',
   imageOff: 'M2 2l20 20M10.41 10.41a2 2 0 1 1-2.83-2.83M13.5 13.5 6 21M18 12l3 3M3.59 3.59A1.99 1.99 0 0 0 3 5v14a2 2 0 0 0 2 2h14c.55 0 1.052-.22 1.41-.59M21 15V5a2 2 0 0 0-2-2H9',
   info: 'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0ZM12 16v-4m0-4h.01',
+  warning: 'm21.7 18-8-14a2 2 0 0 0-3.5 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.7-3ZM12 9v4m0 4h.01',
   close: 'M18 6 6 18M6 6l12 12',
   edit: 'm13.5 6.5 4 4M4 20l4-.8L20 7l-4-4L4 15l-.8 5z',
   trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5m4-5v5',

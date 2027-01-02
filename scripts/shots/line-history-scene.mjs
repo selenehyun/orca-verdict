@@ -380,6 +380,16 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name, narro
 
   await ev(`document.querySelectorAll('${box} .lh-what .gh-badge')[1].click()`)
   assert.deepEqual(await ev('__opened'), [rows[1].pull.url])
+  const link = `document.querySelectorAll('${box} .lh-what .gh-badge')[1]`
+  const failed = `/링크를 열지|open the link/.test(document.querySelector('.workspace-toast')?.textContent)`
+  await ev(`orca.shell.openExternal = async () => ({ opened: false, reason: 'cancelled' }); ${link}.click()`)
+  assert.equal(await ev(failed), false)
+  await ev(`orca.shell.openExternal = async () => ({ opened: false, reason: 'consent-unavailable' }); ${link}.click()`)
+  await wait(failed)
+  if (process.env.LOC === 'ko') {
+    await ev("Promise.all(document.querySelector('.workspace-toast').getAnimations().map(animation => animation.finished)).then(() => true)")
+    await capture('browser-refused')
+  }
 
   // A press on the hash copies all of it.
   await into(`document.querySelectorAll('${box} .lh-hash')[1]`)

@@ -10,11 +10,11 @@ export async function scene({ ev, cdp, key, sleep, mouse }) {
     assert.fail(expression)
   }
   const row = (name) => `document.querySelector('[data-key="${name}"]')`
-  const point = (name, lower = false) => ev(`(() => {
+  const point = (name, edge) => ev(`(() => {
     const button = ${row(name)}
     button.scrollIntoView({ block: 'nearest', behavior: 'instant' })
     const r = button.getBoundingClientRect()
-    return [Math.round(r.left + r.width / 2), Math.floor(${lower ? 'r.bottom - 6' : 'r.top + r.height / 2'})]
+    return [Math.round(r.left + r.width / 2), Math.floor(${{ bottom: 'r.bottom - 6', top: 'r.top + 6' }[edge] ?? 'r.top + r.height / 2'})]
   })()`)
   const press = async (x, y, count = 1) => {
     await mouse('mousePressed', x, y, count)
@@ -31,18 +31,22 @@ export async function scene({ ev, cdp, key, sleep, mouse }) {
   const switches = () => ev(`[...document.querySelectorAll('.keys-win [role="switch"]')].filter(b => b.ariaChecked === 'true').map(b => b.dataset.key)`)
   for (const width of [1200, 320]) {
     await cdp('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 2, mobile: false })
-    for (const name of ['npmTypes', 'symbolServerBeta']) {
+    // Cover both the same button and another one after the form changes the layout.
+    for (const name of ['npmTypes', 'symbolServerBeta']) for (const edge of ['bottom', 'top']) {
       await ev(`document.querySelector('[data-anchor="header.settings"]').click()
         document.querySelector('[data-anchor="cursorSet.open"]').click()`)
       await until(`${row('npmTypes')}?.ariaDisabled === 'false' && ${row('symbolServerBeta')}?.matches(':enabled')`)
       const cancel = `${name}.cancel`
-      const label = `${width}px ${name}`
-      const [x, y] = await point(name, true)
+      const label = `${width}px ${name} ${edge}`
+      const [x, y] = await point(name, edge)
       await mouse('mouseMoved', x, y, 0, 0)
       assert.equal(await ev(`document.elementFromPoint(${x}, ${y})?.closest('button')?.dataset.key`), name, `${label} starts under the mouse`)
       const before = await switches()
       await press(x, y)
       await until(`${focus} === '${cancel}'`)
+      if (width === 1200 && edge === 'top') {
+        assert.equal(await ev(`document.elementFromPoint(${x}, ${y})?.closest('button')?.dataset.key`), name, `${label}: second press is on the same button`)
+      }
       await press(x, y, 2)
       assert.deepEqual(await switches(), before, `${label}: a double-click changes no switch`)
       assert.equal(await ev(focus), cancel, `${label}: Cancel keeps focus`)

@@ -129,6 +129,18 @@ export const openWait = () => AbortSignal.timeout(5_000)
 /** As `paced`, but it fails when `wait` ends, also while a call is still on its way. */
 export const within = <T>(wait: AbortSignal, call: () => Promise<T>) =>
   Promise.race([paced(call, wait), new Promise<never>((_, fail) => wait.addEventListener('abort', () => fail(wait.reason), { once: true }))])
+/** Says once in a tab what could not be read, in one text when both are new. The caller checks again when the page comes into view. */
+export function unreadNotice(visible: () => boolean, now: () => { view: boolean; cursor: boolean }, say: (text: Key) => void) {
+  const told = { view: false, cursor: false }
+  return () => void requestAnimationFrame(() => {
+    if (!visible()) return
+    const unread = now()
+    const view = unread.view && !told.view, cursor = unread.cursor && !told.cursor
+    told.view ||= view
+    told.cursor ||= cursor
+    if (view || cursor) say(view && cursor ? 'toast.bothUnread' : view ? 'toast.viewUnread' : 'toast.cursorUnread')
+  })
+}
 /** A request whose input grows with the review (a whole review, the code an answer reads): sent whole when it fits one
  *  message, else in pieces under a token the worker joins (src/handoff.ts unpack), as `whole` joins big answers.
  *  `asking` marks the start of the request, after any uploads. `beforeSend` checks every attempt, including after a rate-limit wait. */
