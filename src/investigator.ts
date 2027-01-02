@@ -10,7 +10,6 @@ import { intentText, promptPath } from './pr-digest'
 import { VERDICTS, type Verdict } from './format'
 
 export const INVESTIGATE_MODEL = 'claude-sonnet-5-5'
-export const INVESTIGATE_MS = 180_000
 
 /** Read-only: file tools confined to the workspace (no .env) and web search. No Edit or Write, and no Bash rule:
  *  only BASH_HOOK allows a command. */
@@ -196,14 +195,14 @@ export function toVerdict(raw: unknown): Omit<InvestigateResult, 'ms'> {
 }
 
 /** As ExplainerOptions: `agent` picks the runner (codex: its sandbox's read-only mode, no gh, the web's index only). */
-export type InvestigatorOptions = { command: string[]; agent?: Agent; model: string; effort: string; totalMs?: number; onUsage?: UsageListener }
+export type InvestigatorOptions = { command: string[]; agent?: Agent; model: string; effort: string; onUsage?: UsageListener }
 
 /** One check, its own CLI process in the workspace. */
 export class Investigator {
   private stop?: () => void
   constructor(readonly opts: InvestigatorOptions) {}
 
-  run(a: ExplainAsk, cwd: string, onProgress: (line: string) => void): Promise<InvestigateResult> {
+  run(a: ExplainAsk, cwd: string, onProgress: (line: string) => void, onActivity?: () => void): Promise<InvestigateResult> {
     // The editor's rule, held here too: only the person's own words start a check.
     if (routeMode(a.text) !== 'investigate') return Promise.resolve({ evidence: [], ms: 0, error: coded('live.notStarted') })
     const t0 = performance.now()
@@ -218,12 +217,10 @@ export class Investigator {
       const end = (r: Omit<InvestigateResult, 'ms'>) => {
         if (over) return
         over = true
-        clearTimeout(timer)
         this.stop = undefined
         proc.kill()
         resolve({ ...r, ms: since() })
       }
-      const timer = setTimeout(() => end({ evidence: [], error: coded('live.timeout', { s: Math.round((this.opts.totalMs ?? INVESTIGATE_MS) / 1000) }) }), this.opts.totalMs ?? INVESTIGATE_MS)
       this.stop = () => end({ evidence: [], error: coded('live.cancelled') })
       proc.send(
         investigatePrompt(a),
@@ -234,7 +231,10 @@ export class Investigator {
           end(toVerdict(r.raw))
         },
         undefined,
-        (content) => progressLines(content).forEach(onProgress)
+        (content) => progressLines(content).forEach(onProgress),
+        false,
+        o.onUsage,
+        onActivity
       )
     })
   }

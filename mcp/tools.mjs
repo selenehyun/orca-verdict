@@ -444,6 +444,7 @@ var en = {
   "live.failedExplain": "Couldn't write the explanation: {error}. The agent has the request too.",
   "live.checkStart": "Starting the check\u2026",
   "live.explaining": "Writing the explanation\u2026",
+  "live.takingLonger": "The answer is taking longer",
   "live.timeout": "Timed out ({s}s)",
   "live.unfinished": "The answer didn't finish in time ({s}s)",
   "live.superseded": "Stopped for a new question",
@@ -689,7 +690,6 @@ var en = {
   "cursor.noCli": "claude CLI isn't available",
   "cursor.rulesOnly": "Basic guidance without AI",
   "cursor.rulesOnlyTitle": "{reason}. The cursor gives only the basic guide.",
-  "cursor.explaining": "Writing the explanation\u2026{what, select, none {} other { \xB7 {what}}}{n, plural, =0 {} =1 {} other { (try #)}}",
   "start.finding": "Start with this finding",
   "cursor.testGap": "{symbol}: no matching test change",
   "cursor.testGapReason": "Look for a test change that covers this code.",
@@ -2025,6 +2025,7 @@ var es = {
   "live.failedExplain": "No se pudo escribir la explicaci\xF3n: {error}. El agente tambi\xE9n tiene la solicitud.",
   "live.checkStart": "Iniciando la comprobaci\xF3n\u2026",
   "live.explaining": "Escribiendo la explicaci\xF3n\u2026",
+  "live.takingLonger": "La respuesta est\xE1 tardando m\xE1s",
   "live.timeout": "Tiempo de espera agotado ({s} s)",
   "live.unfinished": "La respuesta no termin\xF3 a tiempo ({s} s)",
   "live.superseded": "Detenida por una pregunta nueva",
@@ -2265,7 +2266,6 @@ var es = {
   "cursor.noCli": "claude CLI no est\xE1 disponible",
   "cursor.rulesOnly": "Cursor: solo gu\xEDa b\xE1sica",
   "cursor.rulesOnlyTitle": "{reason}. El cursor solo da la gu\xEDa b\xE1sica.",
-  "cursor.explaining": "Escribiendo la explicaci\xF3n\u2026{what, select, none {} other { \xB7 {what}}}{n, plural, =0 {} =1 {} other { (intento #)}}",
   "start.finding": "Empieza por este hallazgo",
   "cursor.testGap": "{symbol}: sin cambios de pruebas asociados",
   "cursor.testGapReason": "Busca un cambio de pruebas que cubra este c\xF3digo.",
@@ -3600,6 +3600,7 @@ var fr = {
   "live.failedExplain": "Impossible d'\xE9crire l'explication : {error}. L'agent a aussi la demande.",
   "live.checkStart": "D\xE9but de la v\xE9rification\u2026",
   "live.explaining": "R\xE9daction de l'explication\u2026",
+  "live.takingLonger": "La r\xE9ponse prend plus de temps",
   "live.timeout": "D\xE9lai d\xE9pass\xE9 ({s} s)",
   "live.unfinished": "La r\xE9ponse n'a pas fini \xE0 temps ({s} s)",
   "live.superseded": "Arr\xEAt\xE9e pour une nouvelle question",
@@ -3840,7 +3841,6 @@ var fr = {
   "cursor.noCli": "claude CLI n'est pas disponible",
   "cursor.rulesOnly": "Curseur : guide de base seulement",
   "cursor.rulesOnlyTitle": "{reason}. Le curseur ne donne que le guide de base.",
-  "cursor.explaining": "R\xE9daction de l'explication\u2026{what, select, none {} other { \xB7 {what}}}{n, plural, =0 {} =1 {} other { (essai #)}}",
   "start.finding": "Commencez par ce constat",
   "cursor.testGap": "{symbol} : aucun changement de test associ\xE9",
   "cursor.testGapReason": "V\xE9rifiez si un changement de test couvre ce code.",
@@ -5175,6 +5175,7 @@ var ja = {
   "live.failedExplain": "\u8AAC\u660E\u3092\u4F5C\u308C\u307E\u305B\u3093\u3067\u3057\u305F: {error}\u3002\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u306B\u306F\u4F9D\u983C\u3092\u6B8B\u3057\u307E\u3057\u305F\u3002",
   "live.checkStart": "\u78BA\u8A8D\u3092\u958B\u59CB\u2026",
   "live.explaining": "\u8AAC\u660E\u3092\u751F\u6210\u4E2D\u2026",
+  "live.takingLonger": "\u56DE\u7B54\u306B\u6642\u9593\u304C\u304B\u304B\u3063\u3066\u3044\u307E\u3059",
   "live.timeout": "\u5FDC\u7B54\u30BF\u30A4\u30E0\u30A2\u30A6\u30C8\uFF08{s} \u79D2\uFF09",
   "live.unfinished": "\u5FDC\u7B54\u304C\u7D42\u308F\u308A\u307E\u305B\u3093\u3067\u3057\u305F\uFF08\u30BF\u30A4\u30E0\u30A2\u30A6\u30C8\u3001{s} \u79D2\uFF09",
   "live.superseded": "\u65B0\u3057\u3044\u8CEA\u554F\u306E\u305F\u3081\u4E2D\u65AD",
@@ -5415,7 +5416,6 @@ var ja = {
   "cursor.noCli": "claude CLI \u3092\u4F7F\u3048\u307E\u305B\u3093",
   "cursor.rulesOnly": "\u30AB\u30FC\u30BD\u30EB: \u57FA\u672C\u306E\u6848\u5185\u306E\u307F",
   "cursor.rulesOnlyTitle": "{reason}\u3002\u30AB\u30FC\u30BD\u30EB\u306F\u57FA\u672C\u306E\u6848\u5185\u3060\u3051\u3092\u3057\u307E\u3059",
-  "cursor.explaining": "\u8AAC\u660E\u3092\u751F\u6210\u4E2D\u2026{what, select, none {} other { \xB7 {what}}}{n, plural, =0 {} =1 {} other {\uFF08{n} \u56DE\u76EE\uFF09}}",
   "start.finding": "\u3053\u306E\u6307\u6458\u304B\u3089\u78BA\u8A8D\u3057\u307E\u305B\u3093\u304B\uFF1F",
   "cursor.testGap": "{symbol}: \u5BFE\u5FDC\u3059\u308B\u30C6\u30B9\u30C8\u306E\u5909\u66F4\u306A\u3057",
   "cursor.testGapReason": "\u3053\u306E\u30B3\u30FC\u30C9\u3092\u5BFE\u8C61\u306B\u3057\u305F\u30C6\u30B9\u30C8\u306E\u5909\u66F4\u304C\u3042\u308B\u304B\u78BA\u8A8D\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
@@ -6750,6 +6750,7 @@ var ko = {
   "live.failedExplain": "\uC124\uBA85\uC744 \uB9CC\uB4E4\uC9C0 \uBABB\uD588\uC5B4\uC694: {error}. \uC5D0\uC774\uC804\uD2B8\uC5D0\uAC8C\uB294 \uC694\uCCAD\uC744 \uB0A8\uACBC\uC5B4\uC694.",
   "live.checkStart": "\uD655\uC778 \uC2DC\uC791\u2026",
   "live.explaining": "\uC124\uBA85 \uC0DD\uC131 \uC911\u2026",
+  "live.takingLonger": "\uB2F5\uBCC0\uC5D0 \uC2DC\uAC04\uC774 \uB354 \uAC78\uB9AC\uACE0 \uC788\uC5B4\uC694",
   "live.timeout": "\uC751\uB2F5 \uC2DC\uAC04 \uCD08\uACFC ({s}\uCD08)",
   "live.unfinished": "{s}\uCD08 \uC548\uC5D0 \uB2F5\uBCC0\uC744 \uB05D\uB0B4\uC9C0 \uBABB\uD588\uC5B4\uC694.",
   "live.superseded": "\uC0C8 \uC9C8\uBB38\uC774 \uC788\uC5B4 \uC911\uB2E8\uD588\uC5B4\uC694",
@@ -6990,7 +6991,6 @@ var ko = {
   "cursor.noCli": "claude CLI\uB97C \uC0AC\uC6A9\uD560 \uC218 \uC5C6\uC5B4\uC694.",
   "cursor.rulesOnly": "AI \uC5C6\uC774 \uAE30\uBCF8 \uC548\uB0B4\uB9CC",
   "cursor.rulesOnlyTitle": "{reason}. \uAE30\uBCF8 \uCEE4\uC11C \uC548\uB0B4\uB9CC \uD45C\uC2DC\uD574\uC694.",
-  "cursor.explaining": "\uC124\uBA85 \uC0DD\uC131 \uC911\u2026{what, select, none {} other { \xB7 {what}}}{n, plural, =0 {} =1 {} other { ({n}\uBC88\uC9F8)}}",
   "start.finding": "\uC774 \uC9C0\uC801\uBD80\uD130 \uC2DC\uC791\uD558\uC138\uC694",
   "cursor.testGap": "{symbol}: \uAD00\uB828 \uD14C\uC2A4\uD2B8 \uBCC0\uACBD \uC5C6\uC74C",
   "cursor.testGapReason": "\uC774 \uCF54\uB4DC\uB97C \uB2E4\uB8E8\uB294 \uD14C\uC2A4\uD2B8 \uBCC0\uACBD\uC774 \uC788\uB294\uC9C0 \uD655\uC778\uD574 \uBCF4\uC138\uC694.",
@@ -8325,6 +8325,7 @@ var pt = {
   "live.failedExplain": "N\xE3o foi poss\xEDvel escrever a explica\xE7\xE3o: {error}. O agente tamb\xE9m recebeu o pedido.",
   "live.checkStart": "Iniciando a verifica\xE7\xE3o\u2026",
   "live.explaining": "Escrevendo a explica\xE7\xE3o\u2026",
+  "live.takingLonger": "A resposta est\xE1 demorando mais",
   "live.timeout": "Tempo esgotado ({s} s)",
   "live.unfinished": "A resposta n\xE3o terminou a tempo ({s} s)",
   "live.superseded": "Interrompida por uma nova pergunta",
@@ -8565,7 +8566,6 @@ var pt = {
   "cursor.noCli": "claude CLI n\xE3o est\xE1 dispon\xEDvel",
   "cursor.rulesOnly": "Cursor: s\xF3 o guia b\xE1sico",
   "cursor.rulesOnlyTitle": "{reason}. O cursor d\xE1 s\xF3 o guia b\xE1sico.",
-  "cursor.explaining": "Escrevendo a explica\xE7\xE3o\u2026{what, select, none {} other { \xB7 {what}}}{n, plural, =0 {} =1 {} other { (tentativa #)}}",
   "start.finding": "Comece por este achado",
   "cursor.testGap": "{symbol}: sem altera\xE7\xE3o de teste correspondente",
   "cursor.testGapReason": "Veja se h\xE1 uma altera\xE7\xE3o de teste que cubra este c\xF3digo.",
@@ -9900,6 +9900,7 @@ var zh = {
   "live.failedExplain": "\u65E0\u6CD5\u751F\u6210\u8BB2\u89E3\uFF1A{error}\u3002\u5DF2\u7ED9\u667A\u80FD\u4F53\u7559\u4E0B\u8BF7\u6C42\u3002",
   "live.checkStart": "\u5F00\u59CB\u6838\u5B9E\u2026",
   "live.explaining": "\u6B63\u5728\u751F\u6210\u8BB2\u89E3\u2026",
+  "live.takingLonger": "\u56DE\u7B54\u9700\u8981\u66F4\u591A\u65F6\u95F4",
   "live.timeout": "\u54CD\u5E94\u8D85\u65F6\uFF08{s} \u79D2\uFF09",
   "live.unfinished": "\u56DE\u7B54\u672A\u80FD\u6309\u65F6\u5B8C\u6210\uFF08\u8D85\u65F6\uFF0C{s} \u79D2\uFF09",
   "live.superseded": "\u56E0\u65B0\u95EE\u9898\u800C\u4E2D\u6B62",
@@ -10140,7 +10141,6 @@ var zh = {
   "cursor.noCli": "\u65E0\u6CD5\u4F7F\u7528 claude CLI",
   "cursor.rulesOnly": "\u5149\u6807\uFF1A\u4EC5\u57FA\u672C\u5F15\u5BFC",
   "cursor.rulesOnlyTitle": "{reason}\u3002\u5149\u6807\u53EA\u63D0\u4F9B\u57FA\u672C\u5F15\u5BFC",
-  "cursor.explaining": "\u6B63\u5728\u751F\u6210\u8BB2\u89E3\u2026{what, select, none {} other { \xB7 {what}}}{n, plural, =0 {} =1 {} other {\uFF08\u7B2C {n} \u6B21\uFF09}}",
   "start.finding": "\u5148\u770B\u8FD9\u6761\u53D1\u73B0\uFF1F",
   "cursor.testGap": "{symbol}\uFF1A\u6CA1\u6709\u5BF9\u5E94\u7684\u6D4B\u8BD5\u53D8\u66F4",
   "cursor.testGapReason": "\u67E5\u770B\u662F\u5426\u6709\u8986\u76D6\u8FD9\u6BB5\u4EE3\u7801\u7684\u6D4B\u8BD5\u53D8\u66F4\u3002",
@@ -12406,9 +12406,20 @@ function suggestedReply(value) {
 var ASK_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/;
 var changeContextFile = (home, id) => /^work-[a-f0-9-]{36}$/.test(id) ? join(repliesDir(home), `${id}.context.json`) : void 0;
 var repliesDir = (home) => join(home, DATA_DIR, "replies");
+var PUT_MS = 1e3;
+async function whileOpen(put) {
+  for (const end = performance.now() + PUT_MS; ; ) {
+    try {
+      return await put();
+    } catch (e) {
+      if (!["EPERM", "EACCES", "EBUSY"].includes(e.code ?? "") || performance.now() > end) throw e;
+      await new Promise((r) => setTimeout(r, 5 + Math.random() * 20));
+    }
+  }
+}
 async function writeAtomic(file, text2) {
   const tmp = join(dirname(file), `.${basename(file)}.${randomUUID()}.tmp`);
-  await writeFile(tmp, text2, { flag: "wx", mode: 384 }).then(() => rename(tmp, file)).catch(async (e) => {
+  await writeFile(tmp, text2, { flag: "wx", mode: 384 }).then(() => whileOpen(() => rename(tmp, file))).catch(async (e) => {
     await rm(tmp, { force: true });
     throw e;
   });
@@ -12425,9 +12436,11 @@ async function writeOver(file, was, text2) {
     await mkdir(made, { mode: 448 });
     await writeFile(join(made, own2), text2, { flag: "wx", mode: 384 });
     if (!await takeLock(made, lock)) return "held";
-    const now = await readFile(file, "utf8").catch((e) => e.code === "ENOENT" ? void 0 : Promise.reject(e));
-    if (now !== was) return "moved";
-    return await rename(join(lock, own2), file).then(() => "saved", (e) => e.code === "ENOENT" ? "moved" : Promise.reject(e));
+    return await whileOpen(async () => {
+      const now = await readFile(file, "utf8").catch((e) => e.code === "ENOENT" ? void 0 : Promise.reject(e));
+      if (now !== was) return "moved";
+      return rename(join(lock, own2), file).then(() => "saved", (e) => e.code === "ENOENT" ? "moved" : Promise.reject(e));
+    });
   } finally {
     await rm(made, { recursive: true, force: true }).catch(() => void 0);
     await rm(join(lock, own2), { force: true }).catch(() => void 0);

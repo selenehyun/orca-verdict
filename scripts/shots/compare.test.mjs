@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -7,6 +8,7 @@ import { runInNewContext } from 'node:vm'
 import { deflateSync } from 'node:zlib'
 import { choose, differences, exitCode, later, pictureDiff, summary, told } from './compare.mjs'
 import { outline, traced } from './trace.mjs'
+import { parse } from './scenes.mjs'
 
 // An RGB picture, 2 pixels wide: each row is its filter and 6 values.
 const part = (type, data) => { const head = Buffer.alloc(8); head.writeUInt32BE(data.length); head.write(type, 4); return Buffer.concat([head, data, Buffer.alloc(4)]) }
@@ -111,9 +113,49 @@ test('a slower first diff counts only when every play is slower', () => {
 })
 
 test('all scenes are those with a page, and the last line says what was left out', () => {
-  assert.deepEqual(choose('1 node real.mjs refresh-pinned worker\n7 node real.mjs refresh-pinned small\n2 node other.mjs', ['all']), ['node real.mjs refresh-pinned small'])
+  const scenes = parse('1 node real.mjs refresh-pinned worker\n7 node real.mjs refresh-pinned small\n2 node other.mjs')
+  assert.deepEqual(choose(scenes, ['all']).map(({ command }) => command), ['node real.mjs refresh-pinned small'])
   assert.equal(summary({ bad: 0, short: 2, of: 5, skipped: 9 }), 'No difference in what was compared; 2 of 5 scenes cut short, 9 facts not compared')
   assert.deepEqual([{ bad: 1, short: 2, skipped: 9 }, { bad: 0, short: 1, skipped: 0 }, { bad: 0, short: 0, skipped: 1 }, { bad: 0, short: 0, skipped: 0 }].map(exitCode), [1, 2, 2, 0])
+})
+
+test('both comparison sides give a marked scene its own home at another size', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'verdict-compare-home-')), shots = join(root, 'scripts/shots')
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  mkdirSync(shots, { recursive: true })
+  for (const file of ['compare.mjs', 'scenes.mjs', 'trace.mjs']) copyFileSync(join(import.meta.dirname, file), join(shots, file))
+  writeFileSync(join(shots, 'scenes.txt'), '1@ W=720 node real.mjs finish-command\n1 node real.mjs plain\n')
+  writeFileSync(join(root, 'plan.json'), JSON.stringify(['THEME=light W=320 node real.mjs finish-command', 'THEME=light W=320 node real.mjs plain']))
+  writeFileSync(join(root, 'git'), '#!/bin/sh\nexit 0\n', { mode: 0o755 })
+  writeFileSync(join(root, 'sh'), `#!/bin/sh
+set -eu
+case "$*" in
+  *'git archive'*) mkdir -p "$5/scripts/shots" ;;
+  scripts/shots/build.sh*) mkdir .shots; touch .shots/main.js ;;
+  '-c exec env '*)
+    test -d "$SCENE_HOME"
+    printf '%s\\t%s\\t%s\\n' "$2" "$HOME" "$SCENE_HOME" >> "$FIXTURE/homes"
+    cp "$FIXTURE/steps.json" "$TRACE/steps.json"
+    cp "$FIXTURE/0.png" "$TRACE/0.png" ;;
+  *) exit 1 ;;
+esac
+`, { mode: 0o755 })
+  writeFileSync(join(root, 'steps.json'), JSON.stringify([step({ step: 'the end', sent: [] })]))
+  writeFileSync(join(root, '0.png'), dark, 'base64')
+  const home = join(root, 'inherited')
+  mkdirSync(home)
+  execFileSync(process.execPath, [join(shots, 'compare.mjs'), 'old', 'new', '--plan=plan.json'], {
+    cwd: root, env: { ...process.env, PATH: `${root}:/usr/bin:/bin`, HOME: home, TMPDIR: root, FIXTURE: root }
+  })
+  const plays = readFileSync(join(root, 'homes'), 'utf8').trim().split('\n').map((line) => line.split('\t'))
+  const marked = plays.filter(([command]) => command.includes('finish-command'))
+  assert.equal(marked.length, 2)
+  assert.equal(new Set(marked.map(([, , sceneHome]) => sceneHome)).size, 2)
+  for (const [, childHome, sceneHome] of marked) {
+    assert.equal(childHome, sceneHome)
+    assert.notEqual(childHome, home)
+  }
+  assert.deepEqual(plays.filter(([command]) => command.includes('plain')).map(([, childHome]) => childHome), [home, home])
 })
 
 test('says where two pictures differ, through each row filter', () => {
