@@ -850,7 +850,8 @@ async function readKeptAsks(review: Review) {
   const key = asksKey(review)
   if (asksKept.key === key) return
   await readAsks().catch(() => {}) // first: only the worker has a question still on its way
-  const kept = (await stored(key)) as { questions: Asked[] } | null // not read: nothing is saved over it, and the next look reads again
+  const kept = (await stored(key).catch((e: unknown) => void console.warn('question cards not read', e))) as { questions: Asked[] } | null | undefined
+  if (kept === undefined) return // nothing is saved over it, and the next look reads again
   const now = r()
   if (asksKept.key === key || !now || asksKey(now) !== key || loadHere()) return
   asksKept = { key, text: JSON.stringify(kept?.questions ?? []) }

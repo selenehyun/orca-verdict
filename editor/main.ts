@@ -4,7 +4,7 @@ import { pictureOf, type ScreenChoice, type ScreensState, syncScreens } from './
 import { type Came, type CodeRef, countsOf, type Decision, DISMISS_REASONS, fileStatus, type Finding, isOneSided, MAX_REVIEW_BYTES, parseReview, selectionMarkKey, readHead, type ParseResult, type Review, type ReviewFile, type SelectionExplanation, serializeReview, textTag, inferLevel, isPrForm, levelOf, welcomeWorkspace, isCommitTab } from '../src/format'
 import { type CitationPlace, verifyPlace, walkStops } from '../src/explain'
 import { type Action, needsDecision, newMarks, orderFindings, progress, reasonLabel, reduce, sameDecision, type Undo } from '../src/decisions'
-import { asMode, asScroll, type DiffMode, isSplit as splitIn, modelLine, type Place, placeLine, type Scroll, stillness, toggleAll, toggleFile, type ViewState } from '../src/diff-model'
+import { asMode, asScroll, type DiffMode, isSplit as splitIn, modelLine, type Place, placeLine, type Scroll, stillness, toggleAll, toggleFile, type ViewState, withEdits } from '../src/diff-model'
 import type { Candidate } from '../src/protocol'
 import * as monaco from '../vendor/monaco/monaco.js'
 import { behaviorAnchor, BEHAVIOR_SETTING, FORMS, isCheckSource, MARKS, type PrCheck, type CursorApi, mountCursor } from './cursor/index'
@@ -25,7 +25,7 @@ import type { DefaultFileView, FileView } from './file-views'
 import { createElement as jsx } from '../vendor/react/react.js'
 import { ReviewLoadError } from './launcher'
 import { drawWindow, dropWindow, windowDialog } from './window'
-import { onFrame, onFull, PIECE, bindSettles, frameRequest, ofTab, paced, pendingActions, sent, tab, waits, whole, why, store, stored } from './pending'
+import { onFrame, onFull, PIECE, bindSettles, frameRequest, ofTab, openWait, paced, pendingActions, sent, tab, waits, whole, why, store, stored } from './pending'
 import { lookAgain } from './make-screens'
 import { endsIn, labelId as moveLabelId, showMoves } from './moved'
 import { css, featureGuideCss, reviewOrderCss } from './style'
@@ -130,6 +130,8 @@ export let foldMoves: (typeof MODES)[number] = 'off'
 /** The kinds that stay a normal change, folded or hidden with none of the others. */
 const FORM_KINDS_KEY = 'formKindsOff'
 export let formKindsOff: ReadonlySet<FormKind> = new Set()
+let kindsRead = false
+const kindsIn = (saved: unknown) => new Set(KINDS.filter((x) => Array.isArray(saved) && saved.includes(x)))
 const NOTES_KEY = 'lineNotes'
 /** Who last changed the line the caret is on shows at its end (line-note.tsx). */
 export let lineNotes = true
@@ -204,15 +206,53 @@ document.addEventListener('visibilitychange', () => {
   visibilityChanged = performance.now()
   if (document.hidden) saveOnHide()
 })
-async function loadPrefs(r: Review, still: () => boolean, opening = true) {
-  const key = viewKey(r)
-  const get = (key: string) => stored(key).catch(() => null)
-  let read = true
-  const view = (key: string) => stored(key).catch((e: unknown) => (console.warn('view state not read', e), read = false, null))
-  const [saved, focus, layout, marks, forms, notes, hide, kindsOff, moves, fileView, lastFileView] = (await Promise.all([view(key).then(async (value) => value ?? (r.id ? await view(`view-migrated:${r.id}`) : null)), get(FOCUS_KEY), get(DIFF_MODE_KEY), get(MARKS_KEY), get(FORMS_KEY), get(NOTES_KEY), get(HIDE_FORMS_KEY), get(FORM_KINDS_KEY), get(MOVES_KEY), get(DEFAULT_FILE_VIEW_KEY), get(LAST_FILE_VIEW_KEY)])) as [Partial<Prefs> | null, ...unknown[]]
-  const split = asMode(layout) ?? asMode(await paced(() => orca.settings.get('defaultDiffMode')).catch(() => null)) ?? 'unified'
+async function loadPrefs(r: Review, still: () => boolean) {
+  const wait = openWait()
+  const get = (key: string) => stored(key, wait).catch(() => undefined)
+  const [view, focus, layout, marks, forms, notes, hide, kindsOff, moves, fileView, lastFileView] = (await Promise.all([keptView(r, wait), get(FOCUS_KEY), get(DIFF_MODE_KEY), get(MARKS_KEY), get(FORMS_KEY), get(NOTES_KEY), get(HIDE_FORMS_KEY), get(FORM_KINDS_KEY), get(MOVES_KEY), get(DEFAULT_FILE_VIEW_KEY), get(LAST_FILE_VIEW_KEY)])) as [Awaited<ReturnType<typeof keptView>>, ...unknown[]]
+  const split = asMode(layout) ?? asMode(await paced(() => orca.settings.get('defaultDiffMode'), wait).catch(() => null)) ?? 'unified'
   if (!still()) return
-  prefsKey = read ? key : '' // never saved over what was not read
+  prefsKey = view ? viewKey(r) : '' // never saved over what was not read (lateView)
+  setPrefs(viewOf(r, view?.saved))
+  focusMode = focus === true
+  foldForms = FORMS.find((x) => x === forms) ?? 'lines'
+  hideForms = hide === true
+  foldMoves = MODES.find((x) => x === moves) ?? 'off'
+  kindsRead = kindsOff !== undefined
+  formKindsOff = kindsIn(kindsOff)
+  lineNotes = notes !== false
+  diffMode = split
+  fileViews.restore(fileView, lastFileView)
+  explanationMarks = MARKS.find((m) => m === marks) ?? 'dot'
+}
+/** What is kept of a review's view (`saved`), or undefined when it could not be read. */
+async function keptView(r: Review, wait?: AbortSignal): Promise<{ saved: unknown } | undefined> {
+  try {
+    return { saved: (await stored(viewKey(r), wait)) ?? (r.id ? await stored(`view-migrated:${r.id}`, wait) : null) }
+  } catch (e) {
+    console.warn('view state not read', e)
+  }
+}
+/** The view that was kept comes to a review already on screen: it opened before Orca let it be read, or it got its id. What the
+ *  person changed since `was` stays. */
+async function lateView(r: Review, was: Prefs) {
+  const view = await keptView(r)
+  if (!view || !drawn || !review || viewKey(review) !== viewKey(r)) return
+  const touched = JSON.stringify(was) !== JSON.stringify(prefs)
+  prefsKey = viewKey(review)
+  if (view.saved) {
+    setPrefs(withEdits(viewOf(review, view.saved), was, prefs))
+    holdDiff()
+    render()
+  }
+  if (touched) savePrefs()
+}
+function setPrefs(next: Prefs) {
+  prefs = next
+  tabPicked = next.tab === 'files' || next.tab === 'findings' ? next.tab : undefined
+}
+function viewOf(r: Review, saved: unknown): Prefs {
+  const key = viewKey(r)
   const { split: _v2, scroll: kept, orderMap, ...rest } = (saved && typeof saved === 'object' ? saved : {}) as Partial<Prefs> & { split?: unknown }
   const last = asScroll(kept)
   // This pane's own place, also when the stored one is newer: that is another pane's, as this one hands over each change before it stores it.
@@ -222,20 +262,10 @@ async function loadPrefs(r: Review, still: () => boolean, opening = true) {
   // Whole paths in a value from before they were tags.
   const paths = (list: unknown) => { const kept = new Set(Array.isArray(list) ? list : []); return r.files.map((f) => f.path).filter((path) => kept.has(textTag(path)) || kept.has(path)) }
   // Never `scroll: undefined`: Orca refuses a stored value that holds an undefined key, and the prefs would never save.
-  prefs = {
+  return {
     overrides: {}, listCollapsed: false, ...rest, opened: paths(rest.opened), ...(rest.orderSeen ? { orderSeen: paths(rest.orderSeen) } : {}), ...(scroll ? { scroll } : {}),
     ...(typeof orderMap?.open === 'boolean' && Number.isFinite(orderMap.scroll) && orderMap.scroll >= 0 ? { orderMap } : {})
   }
-  tabPicked = rest.tab === 'files' || rest.tab === 'findings' ? rest.tab : undefined
-  focusMode = focus === true
-  foldForms = FORMS.find((x) => x === forms) ?? 'lines'
-  hideForms = hide === true
-  foldMoves = MODES.find((x) => x === moves) ?? 'off'
-  formKindsOff = new Set(KINDS.filter((x) => Array.isArray(kindsOff) && kindsOff.includes(x)))
-  lineNotes = notes !== false
-  diffMode = split
-  if (opening) fileViews.restore(fileView, lastFileView)
-  explanationMarks = MARKS.find((m) => m === marks) ?? 'dot'
 }
 export const viewState = (): ViewState => ({ mode: diffMode, overrides: prefs.overrides })
 export function setView(next: ViewState) {
@@ -508,19 +538,33 @@ export function toggleFocus(say = false) {
   scrollToCurrent()
 }
 
+/** Several choices in one value: those not read yet go along. */
+async function storeKinds() {
+  if (!kindsRead) {
+    const saved = kindsIn(await stored(FORM_KINDS_KEY))
+    if (!kindsRead) formKindsOff = new Set([...saved, ...formKindsOff])
+    kindsRead = true
+    render()
+  }
+  await store(FORM_KINDS_KEY, [...formKindsOff])
+}
 function toggleNotes() {
   lineNotes = !lineNotes
   if (!lineNotes) hideNote()
   void store(NOTES_KEY, lineNotes).catch((e: unknown) => console.warn('line notes not saved', e))
   render()
 }
-function setForms({ forms = foldForms, hide = hideForms, kindsOff = formKindsOff, moves = foldMoves }: { forms?: typeof foldForms; hide?: boolean; kindsOff?: typeof formKindsOff; moves?: typeof foldMoves }) {
+/** Saves only what the person changed: another one may show its default because it could not be read. */
+function setForms(next: { forms?: typeof foldForms; hide?: boolean; kindsOff?: typeof formKindsOff; moves?: typeof foldMoves }) {
+  const { forms = foldForms, hide = hideForms, kindsOff = formKindsOff, moves = foldMoves } = next
   foldForms = forms
   hideForms = hide
   formKindsOff = kindsOff
   foldMoves = moves
   foldAgain()
-  void Promise.all([store(FORMS_KEY, forms), store(HIDE_FORMS_KEY, hide), store(FORM_KINDS_KEY, [...kindsOff]), store(MOVES_KEY, moves)]).catch((e: unknown) => console.warn('changed lines setting not saved', e))
+  void Promise.all([
+    next.forms && store(FORMS_KEY, forms), next.hide !== undefined && store(HIDE_FORMS_KEY, hide), next.moves && store(MOVES_KEY, moves), next.kindsOff && storeKinds()
+  ]).catch((e: unknown) => console.warn('changed lines setting not saved', e))
   holdDiff()
   render()
 }
@@ -3246,11 +3290,11 @@ async function loads() {
 /** What is kept of a review moving to the id it just got (adoptKept): nothing is read under that id before. */
 let naming: Promise<void> = Promise.resolve()
 /** The review on screen got its id (`r`): its view, cost and seen state go on under it. */
-async function keepNamed(r: Review) {
+async function keepNamed(r: Review, was: Prefs) {
   await naming
   if (review?.id !== r.id || !drawn) return
-  // Moved along, or the settings another tab kept under this id already: never written over.
-  await loadPrefs(r, () => review?.id === r.id && drawn, false)
+  // Moved along, or what another tab kept under this id already.
+  await lateView(r, was)
   if (review?.id !== r.id || !drawn) return
   await loadCost(r)
   if (loaded) await loadSeen(r)
@@ -3280,6 +3324,7 @@ async function open(r: Review, another = false) {
     if (no !== opens || !review) return
     documentPending = false
     drawOpen(another)
+    if (!prefsKey) void lateView(r, structuredClone(prefs))
     if (missed) flash(t('toast.opening'), 4000)
     const kept = looks.splice(0)
     forgetPresses()
@@ -3485,8 +3530,9 @@ function show(result: ParseResult, same = false) {
   if (!bound) void bindHome(review, !!(refusal || binding))
   if (named) {
     if (prefsTimer) writePrefs()
+    prefsKey = '' // the old name's key goes; the new one's is read first
     naming = adoptKept(review, before)
-    if (drawn && !firstLoad) void keepNamed(review)
+    if (drawn && !firstLoad) void keepNamed(review, structuredClone(prefs))
   }
   if (firstLoad || another || (named && !drawn)) return void open(review, another)
   if (!drawn) return // the first draw is on its way, and shows this text

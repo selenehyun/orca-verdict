@@ -255,10 +255,9 @@ const list = createRef<HTMLDivElement>()
 const handle = createRef<HTMLDivElement>()
 /** The height of the REVIEW.md box above the files. */
 export const inviteRoom = () => list.current?.querySelector<HTMLElement>('.invite')?.offsetHeight ?? 0
-void stored(WIDTH_KEY).then(
-  (w) => setWidth(typeof w === 'number' ? w : WIDTH.initial),
-  () => setWidth(WIDTH.initial)
-)
+void stored(WIDTH_KEY).catch(() => null).then((w) => {
+  if (!document.body.style.getPropertyValue('--panel-w')) setWidth(typeof w === 'number' ? w : WIDTH.initial) // else the person sized it meanwhile
+})
 function setWidth(px: number) {
   const w = Math.round(Math.min(WIDTH.max, Math.max(WIDTH.min, px)))
   document.body.style.setProperty('--panel-w', `${w}px`)

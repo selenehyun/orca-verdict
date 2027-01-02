@@ -311,7 +311,7 @@
 4 node scripts/shots/real.mjs quiet sample unified walk-first
 4 node scripts/shots/real.mjs active sample unified walk-first-retry
 3 GH=remote HOME_WS=1 node scripts/shots/real.mjs off sandbox-pr1-finding unified failed-read
-14 PERSIST=1 node scripts/shots/real.mjs off sample unified refused-read
+40 PERSIST=1 node scripts/shots/real.mjs off sample unified refused-read
 87 GH=remote node scripts/shots/real.mjs off sandbox-pr1-finding unified gh finding-ghost
 11 GH=remote node scripts/shots/real.mjs off sandbox-pr1-finding split gh finding-answer-refresh
 7 GH=remote W=650 node scripts/shots/real.mjs off sandbox-pr1-finding split gh narrow-deleted-citation

@@ -10,12 +10,11 @@ import type { HiddenRepo, PrFilter, PrList, PrListKey, PrOrder, PrProject, PrRea
 /** The worker keeps as many, one for each set of filters used last. */
 const LISTS = 6
 const view = atom<PrView>({ search: '', offsets: {}, groups: {} })
-// Not `persist: 'storage'`: Orca holds the panel's first draw until such an atom has loaded.
-const folded = atom<Record<string, boolean>>({})
 // Orca hands `persist: 'plugin'` values over with the message every first draw waits for anyway, so these copies of
 // what was last saved cost no wait. Other windows' changes do not reach them: read them in setup() only.
 const lastFilters = atom<PrFilter[] | null>('prs.lastFilters', null, { persist: 'plugin' })
 const filters = savedChoice('prs.filters', lastFilters, savedFilters, filtersChanged, loadFilters)
+const folded = savedChoice('prs.folded', atom<Record<string, boolean> | null>(null), saved => (saved ?? {}) as Record<string, boolean>, () => {})
 /** The list of filters is open. */
 const choosing = atom(false)
 const choosingSort = atom(false)
@@ -209,7 +208,6 @@ let running = ''
 let pressed: [Pick<PrProject, 'key'>, SidebarPr, (true | undefined)?] | undefined
 let recovery: Promise<void>
 let viewEdits: Partial<PrView> | undefined
-let foldEdits = 0
 
 const refreshing = () => read(manual) && read(busy)
 /** Not every project is in: still being read, or left so by a read that failed or was stopped. */
@@ -252,21 +250,9 @@ function editView(change: Partial<PrView>) {
   saveView({ ...read(view), ...change })
 }
 
-async function loadFolds() {
-  const edits = foldEdits
-  try {
-    const saved = await storage.get('prs.folded')
-    // A fold made during the read is newer than its answer.
-    if (edits === foldEdits) set(folded, (saved ?? {}) as Record<string, boolean>)
-  } catch (e) {
-    console.error(e)
-  }
-}
-
-function saveFolds(value: Record<string, boolean>) {
-  foldEdits++
-  set(folded, value)
-  void storage.set('prs.folded', value).catch(() => {})
+function fold(key: string, closed: boolean) {
+  const edit = (saved: Record<string, boolean>) => ({ ...saved, [key]: closed })
+  folded.press(edit(folded.value() ?? {}), edit)
 }
 
 async function loadOrder(wanted = () => true) {
@@ -469,8 +455,7 @@ export function setup(ctx: PanelContext) {
   set(undoable, null)
   // Another window can change any of them.
   ctx.subscriptions.push(storage.onDidChange(({ key }) => {
-    for (const saved of [filters, hidden, sorting]) if (key === saved.key) void saved.load()
-    if (key === 'prs.folded') void loadFolds()
+    for (const saved of [filters, hidden, sorting, folded]) if (key === saved.key) void saved.load()
   }))
   const [labels, assignedOnly, hideInProgress] = [read(lastLabels), read(lastAssigned), read(lastHideInProgress)]
   if (!read(lastFilters) && labels && assignedOnly !== null && hideInProgress !== null)
@@ -478,11 +463,12 @@ export function setup(ctx: PanelContext) {
   filters.start()
   sorting.start()
   hidden.start()
+  folded.start()
   const hiddenBefore = read(lastHidden) ?? []
   set(view, { ...read(view), search: read(lastView)?.search ?? '' })
   const stored = new Promise<void>(resolve => {
     const late = setTimeout(resolve, SAVED_WAIT_MS)
-    void Promise.all([filters.load(), sorting.load(), hidden.load(), loadFolds(), loadFirstOrder()]).then(() => { clearTimeout(late); resolve() })
+    void Promise.all([filters.load(), sorting.load(), hidden.load(), folded.load(), loadFirstOrder()]).then(() => { clearTimeout(late); resolve() })
   }).then(() => {
     if (ctx.signal.aborted) return
     // Unreadable or stuck storage or settings.
@@ -922,7 +908,9 @@ function savedChoice<T extends JsonValue>(key: string, last: Atom<T | null>, par
   async function save() {
     if (!known) {
       const signal = panelSignal
-      const saved = await get().catch(() => undefined)
+      const saved = await get().catch((e: { code?: string }) => {
+        if (e?.code === 'rate_limited') throw e // refused, not unreadable: nothing is saved over it, and the next press reads it again
+      })
       if (signal.aborted) return
       if (saved !== undefined && !known) {
         known = true
@@ -1175,7 +1163,7 @@ function group({ project, rows, visibleRows, offset }: GroupPage, key: PrListKey
         {/* The rows are beside it to keep the full width. The Box lets a long name shrink, and its height leaves out the
             8px that Orca adds below an open title. */}
         <Box height={36}>
-          <Collapsible title={project.name} open={visibleRows !== null} onChange={next => saveFolds({ ...read(folded), [project.key]: !next })} />
+          <Collapsible title={project.name} open={visibleRows !== null} onChange={next => fold(project.key, !next)} />
         </Box>
         <Badge>{project.loading ? '…' : project.count.toLocaleString(env.locale)}</Badge>
       </Row>
@@ -1583,7 +1571,7 @@ function content(key: PrListKey, value: PrRead, all: boolean, reloading: boolean
   const page = value.list[key]
   if (!page) return read(error) ? null : placeholder(all)
   const limit = Math.max(1, Math.min(PAGE, Math.floor(80 / page.projects.length)))
-  const fold = read(folded)
+  const folds = folded.value() ?? {}
   const { groups: pages, offsets: offsetsByGroup } = read(view)
   const groupOffset = pages[key] ?? 0
   const moveGroups = (offset: number) => { if (key === keyNow()) void refresh(true, offset) }
@@ -1598,7 +1586,7 @@ function content(key: PrListKey, value: PrRead, all: boolean, reloading: boolean
   const groups = projects.flatMap((project): GroupPage[] => {
     const rows = project.rows
     if (!rows.length && !(project.count || (project.loading && read(busy)) || read(held).includes(project.key))) return []
-    const expanded = !(fold[project.key] ?? all)
+    const expanded = !(folds[project.key] ?? all)
     const offset = Math.min(offsetsByGroup[`${key}:${project.key}`] ?? 0, Math.max(0, Math.ceil(rows.length / limit) - 1) * limit)
     const visibleRows = expanded ? rows.slice(offset, offset + limit) : null
     for (const row of visibleRows ?? []) remainingLabels -= Math.min(reserve, row.labels?.length ?? 0)

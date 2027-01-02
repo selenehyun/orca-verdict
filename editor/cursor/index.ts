@@ -167,6 +167,7 @@ export function mountCursor(host: CursorHost): CursorApi {
   const renderer = new CursorRenderer(host.guideChanged, host.overlaysChanged)
   let level = DEFAULT_LEVEL
   let levelReady = false
+  let levelAsked = 0
   let guideSettingsRead = false
   /** What the person turned off. All of it until that is read: nothing they do not want shows or is paid for. */
   let off: ReadonlySet<Feature> = new Set(FEATURES)
@@ -1810,6 +1811,7 @@ export function mountCursor(host: CursorHost): CursorApi {
   // ---- quietness and the header's view settings menu ----
   function setLevel(next: Level, save = true) {
     level = next
+    if (save) levelAsked++, (levelReady = true)
     if (next === 'off') {
       clearSelection(false)
       start?.suppress()
@@ -1972,20 +1974,30 @@ export function mountCursor(host: CursorHost): CursorApi {
   })
 
   // ---- start ----
-  /** Asked again until Orca answers, as readOff: the level that is on by default is not what the person chose. */
-  async function readLevel(): Promise<Level> {
+  /** Asked again until Orca answers, as readOff: the level that is on by default is not what the person chose, so no model is
+   *  asked meanwhile. Only the newest read counts, and none once the person picks a level here (setLevel). */
+  async function readLevel() {
+    const asked = ++levelAsked
+    let value: unknown
     try {
-      return asLevel(await orca.settings.get(LEVEL_KEY)) ?? DEFAULT_LEVEL
+      value = await orca.settings.get(LEVEL_KEY)
+      await othersRead
     } catch (e) {
-      await new Promise((ok) => setTimeout(ok, (e as { retryAfterMs?: number }).retryAfterMs ?? 1000))
-      return readLevel()
+      if (asked !== levelAsked) return
+      levelReady = false
+      if (director) endDirector()
+      return void window.setTimeout(() => asked === levelAsked && void readLevel(), (e as { retryAfterMs?: number }).retryAfterMs ?? 1000)
     }
+    if (asked !== levelAsked) return
+    savedLevel = asLevel(value) ?? DEFAULT_LEVEL
+    if (levelReady && savedLevel === level) return
+    levelReady = true
+    setLevel(savedLevel, false)
   }
   void updateBehaviorSetting()
-  void (async () => {
+  const othersRead = (async () => {
     let refused = false
-    const [lv, tags, col] = await Promise.all([
-      readLevel(),
+    const [tags, col] = await Promise.all([
       stored(TAG_KEY).catch(() => TAG_TIMES),
       paced(() => orca.settings.get(COLOR_KEY)).catch(() => undefined),
       readOff().then((read) => void (refused ||= !read))
@@ -1993,20 +2005,15 @@ export function mountCursor(host: CursorHost): CursorApi {
     setColor(asColor(col), false)
     tagSeen = typeof tags === 'number' ? tags : 0
     // A refused read (Orca's call limit, say) is not "never seen", nor is the cursor known to be on: nothing starts by itself.
-    levelReady = true
     guideSettingsRead = !refused
-    savedLevel = lv
-    setLevel(savedLevel, false)
   })()
+  void readLevel()
   orca.settings.onDidChange(({ key }) => {
     if (key === BEHAVIOR_SETTING) void updateBehaviorSetting()
     if (!saving && FEATURES.some((f) => featureSetting(f) === key)) void readOff()
     if (key === COLOR_KEY) void paced(() => orca.settings.get(COLOR_KEY)).then((v) => asColor(v) !== color && setColor(asColor(v), false))
     if (key !== LEVEL_KEY) return
-    void readLevel().then((next) => {
-      savedLevel = next
-      if (next !== level) setLevel(next, false)
-    })
+    void readLevel()
   })
 
   /** Start the browsing clock, static scan and start card together. */
@@ -2044,7 +2051,7 @@ export function mountCursor(host: CursorHost): CursorApi {
 
   return {
     orderMode: () => !levelReady ? 'loading' : level === 'off' ? 'off' : 'enabled',
-    automaticGuides: () => guideSettingsRead && level !== 'off',
+    automaticGuides: () => guideSettingsRead && levelReady && level !== 'off',
     resumeHints: () => { draw(); start?.ready(startLevel()) },
     dragEnabled: () => level !== 'off' && !off.has('drag'),
     guideBlocked: () => !card.hidden || !bubble.hidden || !!start?.visible() || renderer.cueVisible,

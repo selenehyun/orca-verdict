@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { buildSides, splitAnchor, splitTwins, findingLines, foldAround, hunkChanges, hunkOf, hunkRanges, isLower, modelLine, sameShared, zoneAnchors } from './diff-model'
+import { buildSides, splitAnchor, splitTwins, withEdits, findingLines, foldAround, hunkChanges, hunkOf, hunkRanges, isLower, modelLine, sameShared, zoneAnchors } from './diff-model'
 import { fileStatus, isOneSided, type ReviewFile } from './format'
 
 const file: ReviewFile = {
@@ -177,4 +177,17 @@ test('focus view: the longest run stays folded around the lines to show', () => 
   assert.deepEqual(foldAround([1, 12], [6, 20]), [1, 6])
   assert.deepEqual(foldAround([1, 12], [1, 2, 3]), [4, 12])
   assert.deepEqual(foldAround([5, 7], [6, 5]), [5, 5])
+})
+
+test('a kept view that is read late keeps what the person changed meanwhile, and brings the rest', () => {
+  type View = { opened: string[]; listCollapsed: boolean; tab?: string; lastFocused?: string; conversation?: true; folds?: Record<string, string> }
+  const saved: View = { opened: ['a', 'b'], listCollapsed: true, tab: 'files', lastFocused: 'f1', folds: { a: 'shut', b: 'shut' } }
+  // It opened with the defaults; then a card was chosen, and c folded and read.
+  const was: View = { opened: [], listCollapsed: false }
+  assert.deepEqual(withEdits(saved, was, { opened: ['c'], listCollapsed: false, lastFocused: 'f2', folds: { c: 'shut' } }),
+    { opened: ['a', 'b', 'c'], listCollapsed: true, tab: 'files', lastFocused: 'f2', folds: { a: 'shut', b: 'shut', c: 'shut' } })
+  // It was on screen already: what was taken back since is not brought again, and what another tab kept is.
+  const shown: View = { opened: ['a'], listCollapsed: true, conversation: true, folds: { a: 'shut' } }
+  assert.deepEqual(withEdits({ ...saved, conversation: true }, shown, { opened: [], listCollapsed: true, folds: {} }),
+    { opened: ['b'], listCollapsed: true, tab: 'files', lastFocused: 'f1', folds: { b: 'shut' } })
 })

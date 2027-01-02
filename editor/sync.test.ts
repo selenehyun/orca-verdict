@@ -864,6 +864,24 @@ test('reads Orca refused for its call limit go again: the kept state moves to th
   }
 })
 
+test('kept state that Orca refuses to read on and on is left where it is, and holds up the review that got its id no longer', async () => {
+  const host = mockEditorHost({ text })
+  const real = orca
+  const limited = async () => { throw Object.assign(new Error('rate limited'), { code: 'rate_limited', retryAfterMs: 100 }) }
+  const written: string[] = []
+  const write = async (k: string) => void written.push(k)
+  Object.defineProperty(globalThis, 'orca', { value: { storage: { get: limited, keys: limited, set: write, delete: write } }, configurable: true, writable: true })
+  try {
+    const was = { ...parse(text), id: undefined }
+    const ended = await Promise.race([adoptKept({ ...was, id: 'r1' }, was).then(() => true), new Promise((done) => setTimeout(done, 8_000, false))])
+    assert.equal(ended, true)
+    assert.deepEqual(written, [])
+  } finally {
+    Object.defineProperty(globalThis, 'orca', { value: real, configurable: true, writable: true })
+    host.dispose()
+  }
+})
+
 test('another review that takes the file while a submission is on its way gets nothing of it, before or after the tab gets the edits back', async () => {
   const first = serializeReview({ ...parse(text), id: 'r1' })
   const next = serializeReview({ ...parse(first), id: 'r2', title: 'Round two' })
