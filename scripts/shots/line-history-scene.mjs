@@ -29,6 +29,12 @@ const threads = [
 ]
 
 export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name, narrow, orcaColors }) {
+  // The fixture commits are dated. Keep their relative ages while letting time advance within the scene.
+  await ev(`(() => {
+    const now = Date.now
+    const offset = Date.parse('2026-12-31T12:00:00Z') - now()
+    Date.now = () => now() + offset
+  })()`)
   const wait = async (expr) => {
     for (let i = 0; i < 80; i++) {
       const result = await ev(expr)
@@ -389,7 +395,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name, narro
   assert.equal(await ev(chosen), subjects[1])
   // What a screen reader hears of a commit, and its place: the last answer ended the history.
   assert.deepEqual(await ev(`(() => { const x = document.activeElement; return [x.ariaPosInSet, x.ariaSetSize, x.getAttribute('aria-describedby').split(' ').map((id) => document.getElementById(id)?.ariaLabel ?? document.getElementById(id)?.textContent)] })()`), ['2', '3', [await ev(`document.activeElement.querySelector('.lh-meta > span').textContent`), await ev(`document.activeElement.querySelector('.gh-badge').ariaLabel`)]])
-  assert.match(await ev(`document.activeElement.querySelector('.lh-meta > span').textContent`), /^Jonas Weber · 4/)
+  assert.match(await ev(`document.activeElement.querySelector('.lh-meta > span').textContent`), /^Jonas Weber · (4 months ago|4개월 전)$/)
   // Its PR's comments are on the name the file had then.
   await real('End', 35)
   await wait(`__asked.at(-1).number === 12`)

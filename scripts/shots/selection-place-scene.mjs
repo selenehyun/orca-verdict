@@ -161,6 +161,8 @@ export async function scene({ ev, cdp, mouse, click, drag, key, sleep, OUT, logs
   await still()
 
   await ready(...word)
+  await ev(`document.querySelector('.diff').scrollTop = 0`)
+  await still()
   await size(width, Math.round((await spot(...word[0]))[1] + row / 2 + 1 + 900 - await bar()))
   await sleep(400)
   await ev(`document.querySelector('.diff').scrollTop = ${row * 2}`)

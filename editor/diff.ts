@@ -1194,8 +1194,9 @@ function commentWidget(s: Section, path: string, ed: monaco.editor.ICodeEditor, 
     const last = { lineNumber: end, column: ed.getModel()?.getLineMaxColumn(end) ?? 1 }
     const tail = sel.endLineNumber > end ? last : { lineNumber: end, column: sel.endColumn }
     const start = { lineNumber: sel.startLineNumber, column: sel.startColumn }
-    // Right of the last line's text, under the selection, over it, and at the edge of the last row: only that one can cover selected code.
-    const places = [[last, EXACT], [tail, BELOW], [start, ABOVE], [last, EXACT]] as const
+    // The buttons can straddle two rows. If a view zone blocks them above the selection, try the two lines before it.
+    const above = [start, ...[1, 2].filter((back) => back < start.lineNumber).map((back) => ({ lineNumber: start.lineNumber - back, column: 1 }))]
+    const places = [[last, EXACT], [tail, BELOW], ...above.map((position) => [position, ABOVE] as const), [last, EXACT]] as const
     const edge = places.length - 1
     place = 0
     return (stay = false) => {
