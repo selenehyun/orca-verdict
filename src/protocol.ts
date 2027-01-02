@@ -1,3 +1,4 @@
+import type { QuestionWindow } from './question-wait'
 // The editor <-> worker contract, declared once: editor/main.ts and src/worker.ts both read it.
 import type { AnswerAgentId, Came, CitedFile, Hunk, Repo, Review, ReviewFile, SelectionRange, Step, ProjectCheck, HandoffResult, ExplainRequest, GithubSource } from './format'
 import type { FormSpan, Shown } from './form-spans'
@@ -254,10 +255,12 @@ declare module 'orca' {
     'explain.warm': { input: { cost?: string }; output: { ok: boolean; reason?: string } }
     /** Answers "이해 안 됨" on the spot; the answer and each step also arrive as `explain.live` while they stream. */
     'explain.changedBehavior': { input: { url: string; head: string; title: string; locale?: string; hunks: CheckHunk[]; omitted: number; cost?: string } | Uploaded; output: { checks?: PrCheck[]; reason?: string; retryIn?: number } }
+    'question.wait': { input: { id: string }; output: QuestionWindow }
+    'question.stop': { input: { id: string }; output: { ok: boolean } }
     'explain.ask': { input: { ask: ExplainAsk; cost?: string } | Uploaded; output: ExplainResult & AnswerOrigin & { model: string } }
     /** 확인을 맡기기: starts a read-only check in the review's workspace. It can outlast a request, so it
      *  streams `explain.live` progress lines and ends as `explain.done`. */
-    'explain.investigate': { input: { ask: ExplainAsk; cost?: string } | Uploaded; output: { started: boolean; error?: string; /** The worker generation running it (worker.started). */ gen?: string } }
+    'explain.investigate': { input: { ask: ExplainAsk; cost?: string } | Uploaded; output: { started: boolean; error?: string; /** The worker generation running it (worker.started). */ gen?: string; result?: InvestigateResult } }
     /** Cancels the question or check being answered for this editor. */
     'explain.cancel': { input: { requestId: string; finding?: { id: string; tags: string[] } }; output: { ok: boolean } }
     /** Binds the tab to its review file: the one local file that holds the review with the tab's text. Several: `choose`. */

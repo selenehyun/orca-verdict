@@ -63,6 +63,16 @@ test('a time just past does not turn into a reset tomorrow, but a reset across m
   assert.equal(paramsOf(midnight!).at, Date.UTC(2027, 3, 16, 15, 15))
 })
 
+test('only a near reset can borrow the next year from the calendar', () => {
+  const parse = (time: string, now: number) => paramsOf(noteUsageLimit('claude', `You've hit your weekly limit · resets ${time} (UTC)`, undefined, now)!)
+  assert.deepEqual(parse('Jan 1 at 1am', Date.UTC(2026, 11, 31, 23)), { agent: 'Claude', at: Date.UTC(2027, 0, 1, 1) })
+  assert.deepEqual(parse('Jan 1 at 12am', Date.UTC(2026, 11, 5)), { agent: 'Claude', at: Date.UTC(2027, 0, 1) })
+  const now = Date.UTC(2027, 0, 2, 10)
+  assert.deepEqual(parse('Jan 2 at 9am', now), { agent: 'Claude' })
+  assert.deepEqual(parse('Dec 31 at 9am', now), { agent: 'Claude' })
+  assert.deepEqual(parse('Feb 1 at 12am', now), { agent: 'Claude', at: Date.UTC(2027, 1, 1) })
+})
+
 test('Codex recognizes workspace credits and spending cap errors', () => {
   const now = Date.UTC(2027, 3, 17)
   for (const message of ['Your workspace is out of credits. Buy more to continue.', 'You hit your spend cap. Try again later.'])

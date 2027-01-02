@@ -2,6 +2,7 @@ import { AI, keepUsed, scene as cursorOff, turnedOff } from './cursor-off-scene.
 import { answer, hostAnswer, REFUSAL_PREFIX, refusedAnswers, requestBody } from './wire.mjs'
 import { PR_FORM_EXT, REVIEW_EXT } from '../../src/build.mjs'
 import { pixels } from './compare.mjs'
+import { highlightTiming } from './highlight-timing.mjs'
 // Harness only: drives the real editor bundle (real Monaco) in headless Chrome with trusted input
 // (CDP Input.dispatchMouseEvent / dispatchKeyEvent, the same path a person's mouse takes), not synthetic DOM events.
 // node scripts/shots/real.mjs [level] [file] [mode] [scene]   (after scripts/shots/build.sh)
@@ -8155,7 +8156,6 @@ if (process.argv[5] === 'controls') {
   }
   const tip = () => ev(`(() => { const x = document.querySelector('[data-slot="tooltip-content"]:not([data-state="closed"])'); return x && x.getBoundingClientRect().width > 0 ? x.firstChild.data : null })()`)
   const title = (selector) => ev(`document.querySelector('${selector}').title`)
-  const looks = (selector, extra = '') => ev(`(() => { const c = getComputedStyle(document.querySelector('${selector}')); return ['height', 'borderRadius', 'border', 'backgroundColor', 'color', 'font'${extra}].map((x) => c[x]) })()`)
 
   const refresh = '[data-anchor="btn.ghRefresh"]', file = '.frow .t', box = '.frow input'
   await ev(`document.querySelector('[data-anchor="tab.files"]').click()`)
@@ -10503,6 +10503,27 @@ if (['walk-question', 'walk-question-local'].includes(process.argv[5])) {
     await pressDuringCheck('[data-anchor="walk.next"]')
     await until(`document.querySelector('.walk-note').textContent.includes('처음 선택한 코드')`, 'replacement hop did not open')
     if (await ev(`!!document.querySelector('.walk .answer-row')`)) throw new Error('retry also appeared at the replacement hop')
+    // Back to the card, and another question: neither ends the one that waits.
+    await ev(`(() => {
+      window.__stopped = 0
+      window.__walkAsks = []
+      for (const name of ['question.stop', 'explain.cancel']) window.__handlers[name] = async () => (window.__stopped++, { ok: true })
+      window.__handlers['explain.ask'] = () => new Promise((done) => window.__walkAsks.push(done))
+    })()`)
+    const askAgain = async (box) => {
+      await key('?', 'Slash', 8)
+      await until(`document.activeElement.matches('${box} textarea')`, 'the question box did not open')
+      await cdp('Input.insertText', { text: '타이머는 언제 해제되나요?' })
+      await key('Enter', 'Enter', MOD)
+    }
+    await askAgain('.walk .ask-more')
+    await until('window.__walkAsks.length === 1', 'the question at the step did not go out')
+    await key('Escape', 'Escape')
+    await until(`!document.querySelector('.walk:not([hidden])') && !!document.querySelector('#card-sleep-already-aborted .answer-row.live')`, 'the card does not show the waiting question')
+    assert.equal(await ev('window.__stopped'), 0, 'closing the walkthrough stopped the question')
+    await askAgain('.ask-more')
+    await until('window.__walkAsks.length === 2', 'the second question did not go out')
+    assert.equal(await ev('window.__stopped'), 0, 'a new question stopped the one before')
     if (logs.some((l) => l.startsWith('EXC'))) throw new Error(logs.join('\n'))
     console.log('ok local walkthrough retry follows its saved hop')
     process.exit(0)
@@ -21641,10 +21662,7 @@ if (process.argv[5] === 'focus') {
   const frames = await ev('window.__hlFrames')
   const cues = await ev(`(window.__log||[]).slice(${before}).filter(e => String(e.id).startsWith('rule:finding-focused') || String(e.id).startsWith('director')).map(e => e.ms + ' ' + e.ev + ' ' + e.id + ' ' + (e.form||'') + ' ' + (e.reason||''))`)
   ws.close(); chrome.kill()
-  const on = frames.filter((f) => f.n > 0)
-  const first = on[0]?.t
-  let run = 0, best = 0, prev = null
-  for (const f of frames) { if (f.n > 0) { run += prev === null ? 0 : f.t - prev; best = Math.max(best, run) } else run = 0; prev = f.t }
+  const { first, best } = highlightTiming(frames)
   console.log(JSON.stringify({ level, how: process.argv[6], firstPaintMs: first ?? null, longestMs: best, cues }, null, 1))
   const fails = []
   if (first === undefined) fails.push('the finding\'s lines were never highlighted')

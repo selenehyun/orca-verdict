@@ -17,6 +17,7 @@ import { type Came, cameText, type CitedFile, ghChecks, isRepoPath, isRepoSlug, 
 import { AGAIN_NOTE, AGAIN_PROMPT, agentWaiter, CONVERT_PROMPT, deliver, type DeliverOptions, findReviewFile, handOff, holdsReview, inWorkspace, isInside, launch, newestReviewFile, cachedSnapshot, readSnapshot, stillHolds, tailOf, unpack, uploadPart, WORKER_GEN, writeSubmitted } from './handoff'
 import { ASKS } from './skills'
 import { FRAME_KEY } from './protocol'
+import { QUESTION_KEY, questionWindows } from './question-wait'
 import { codeOf, coded, locale, setLocale, t, text as textOf } from './i18n'
 import { cameWith, cameWithBranch, entriesOf, excludeReviews, forAgent, importId, realReviewsDir, recordDecisions, reportId } from './ledger-io'
 import { callTool, readReport, updateReview } from '../mcp/tools'
@@ -171,16 +172,26 @@ function wireValue<T>(value: T): T {
 /** Orca routes requests and pushes by contribution within a window. Keep review state per frame. */
 function editorPanels(panels: PanelsApi): PanelsApi {
   const answer = async (value: unknown) => wireValue((await value) ?? null)
+  const questions = questionWindows()
+  life.signal.addEventListener('abort', questions.close, { once: true })
   const handle = (name: string, next: (input: unknown, context: PanelRequestContext) => unknown) =>
     panels.handle(name, (input, context) => {
-      const data = input as { [FRAME_KEY]?: string } | undefined
+      const data = input as { [FRAME_KEY]?: string; [QUESTION_KEY]?: string } | undefined
+      const run = (body: unknown, ctx: PanelRequestContext) => {
+        const id = data?.[QUESTION_KEY]
+        const accepts = name === 'explain.ask' || name === 'explain.investigate' || name === 'prs.ask' || name === 'director.plan'
+        if (accepts && typeof id === 'string' && /^[\w-]{8,80}$/.test(id)) {
+          return answer(questions.start(id, ctx, c => next(body, c)))
+        }
+        return answer(next(body, ctx))
+      }
       const frame = data?.[FRAME_KEY]
       if (typeof frame !== 'string' || !/^[A-Za-z0-9-]{8,80}$/.test(frame)) {
         if (context.panel.surface === 'editor' || frame !== undefined) throw new Error(coded('handoff.olderTab'))
-        return answer(next(input, context))
+        return run(input, context)
       }
-      const { [FRAME_KEY]: _, ...body } = data!
-      return answer(next(body, { ...context, panel: { ...context.panel, id: `${context.panel.id}/${frame}` } }))
+      const { [FRAME_KEY]: _, [QUESTION_KEY]: __, ...body } = data!
+      return run(body, { ...context, panel: { ...context.panel, id: `${context.panel.id}/${frame}` } })
     })
   const post = (name: string, payload?: JsonValue, options?: { panel?: string }) => {
     const split = options?.panel?.indexOf('/') ?? -1
@@ -188,7 +199,10 @@ function editorPanels(panels: PanelsApi): PanelsApi {
     const panel = options!.panel!
     panels.post(name, { ...(wireValue(payload) as object), [FRAME_KEY]: panel.slice(split + 1) }, { panel: panel.slice(0, split) })
   }
-  return { handle: handle as PanelsApi['handle'], post: post as PanelsApi['post'] }
+  const api = { handle: handle as PanelsApi['handle'], post: post as PanelsApi['post'] }
+  api.handle('question.wait', ({ id }, { panel, signal }) => questions.wait(panel.id, id, signal))
+  api.handle('question.stop', ({ id }, { panel }) => (questions.stop(panel.id, id), { ok: true }))
+  return api
 }
 
 export default function activate(host: OrcaWorkerApi): void {
@@ -368,11 +382,19 @@ export default function activate(host: OrcaWorkerApi): void {
     const focus = await resolveWorkspace(orca).catch(() => undefined)
     if (focus?.id === ws.id) noteSidebarReview(r.review.github, ws.id)
     const had = watched.get(file)
-    if (had) watched.delete(file)
-    // Already watched under another key or tab: its marks stay, so news not yet told is not taken as seen.
-    watched.set(file, { tabs: new Set([...(had?.tabs ?? []), tab]), ws, title: review.title, agent: r.review.handoff?.terminalId, marks: had?.marks ?? marksOf(r.review), busy: had?.busy ?? Promise.resolve() })
-    // shortcut: keeps the 20 most recently registered reviews; raise it if people juggle more.
-    if (watched.size > 20) {
+    if (had) {
+      // Keep the same marks and queue when another tab reports while a check is running.
+      watched.delete(file)
+      had.tabs.add(tab)
+      had.ws = ws
+      had.title = review.title
+      had.agent = r.review.handoff?.terminalId
+      watched.set(file, had)
+    } else {
+      watched.set(file, { tabs: new Set([tab]), ws, title: review.title, agent: r.review.handoff?.terminalId, marks: marksOf(r.review), busy: Promise.resolve() })
+    }
+    // shortcut: keeps the 200 most recently registered reviews (Orca tells no tab closing); raise it if people juggle more.
+    if (watched.size > 200) {
       const [old, w] = watched.entries().next().value!
       watched.delete(old)
       for (const x of w.tabs) watching.delete(x)

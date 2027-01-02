@@ -39,10 +39,10 @@ afterEach(async () => {
   if (dir) await rm(dir, { recursive: true, force: true })
   dir = ''
 })
-async function make(mode: string, delay: number, opts: { firstStepMs?: number; totalMs?: number } = {}) {
+async function make(mode: string, delay: number) {
   dir = await mkdtemp(join(tmpdir(), 'explainer-'))
   const log = join(dir, 'log.jsonl')
-  const e = new Explainer({ command: [process.execPath, STUB, mode, String(delay), log], model: 'claude-sonnet-5-5', effort: 'low', ...opts })
+  const e = new Explainer({ command: [process.execPath, STUB, mode, String(delay), log], model: 'claude-sonnet-5-5', effort: 'low' })
   explainers.push(e)
   return { e, lines: () => linesOf(log) }
 }
@@ -164,29 +164,16 @@ hostedTest('a step at a place the chain already shows is dropped (and logged); t
   assert.deepEqual(r2.steps.map((s) => s.kind), ['trace'])
 })
 
-hostedTest('the deadline keeps the steps that streamed and says it plainly', async () => {
-  const { e } = await make('slow', 50, { totalMs: 300 })
-  // A fake clock: the deadline passes once the answer streamed (the next pieces are 10 delays away).
-  mock.timers.enable({ apis: ['setTimeout'] })
-  let streamed!: () => void
-  const heard = new Promise<void>((done) => (streamed = done))
-  const asked = e.ask(ask, (live) => live.answer && streamed())
-  await heard
-  mock.timers.tick(300)
-  const r = await asked
-  assert.ok(r.answer, 'the answer that streamed is kept')
-  assert.equal(r.steps.length, 0)
-  assert.match(text(r.error), /^\d+초 안에 답변을 끝내지 못했어요\.$/)
-})
-
-hostedTest('no step in time is a timeout', async () => {
-  const { e } = await make('ok', 500, { firstStepMs: 100 })
+hostedTest('the first and final explanation can arrive after the old deadlines', async () => {
+  const { e, lines } = await make('slow', 50)
   mock.timers.enable({ apis: ['setTimeout'] })
   const asked = e.ask(ask, () => {})
-  mock.timers.tick(100)
+  await until(async () => (await lines()).some(line => line.user?.startsWith('EXPLAIN REQUEST')), 'the real question reached the CLI')
+  mock.timers.tick(60_001)
   const r = await asked
-  assert.deepEqual(r.steps, [])
-  assert.match(text(r.error), /^응답 시간 초과/)
+  assert.equal(r.answer, '5xx 응답도 fetch에서는 성공으로 끝나서 재시도 조건에 걸리지 않아요.')
+  assert.deepEqual(r.steps.map(s => s.kind), ['code', 'trace'])
+  assert.equal(r.error, undefined)
 })
 
 hostedTest('a missing CLI or a signed-out one is named', async () => {

@@ -469,12 +469,18 @@ hostedTest('without a Claude CLI `auto` asks Codex, and an agent the person chos
   }
 })
 
-hostedTest('the agent is stopped after a minute, and when the sidebar that asked is closed', async () => {
+hostedTest('the agent answers after a minute and stops when the sidebar is closed', async () => {
   const dir = await realpath(await mkdtemp(join(tmpdir(), 'verdict-ask-')))
   const cli = join(dir, 'claude')
   await writeFile(cli, `#!${process.execPath}
-process.stdin.once('data', () => require('node:fs').writeFileSync(process.argv[1] + '.pid', String(process.pid)))
-setInterval(() => {}, 1000)`)
+const fs = require('node:fs')
+const base = process.argv[1]
+process.stdin.once('data', () => fs.writeFileSync(base + '.pid', String(process.pid)))
+const wait = setInterval(() => {
+  if (!fs.existsSync(base + '.go')) return
+  clearInterval(wait)
+  console.log(JSON.stringify({ type: 'result', structured_output: { refusal: 'No filter change needed.' } }))
+}, 10)`)
   await chmod(cli, 0o755)
   const alive = (pid: number) => { try { process.kill(pid, 0); return true } catch { return false } }
   const until = async (ok: () => Promise<boolean> | boolean) => {
@@ -496,10 +502,13 @@ setInterval(() => {}, 1000)`)
         let pid = 0
         await until(async () => !!(pid = Number(await readFile(`${cli}.pid`, 'utf8').catch(() => 0))))
         await rm(`${cli}.pid`)
-        if (how === 'late') mock.timers.tick(60_000)
-        else closing.abort()
+        if (how === 'late') {
+          mock.timers.tick(60_001)
+          await writeFile(`${cli}.go`, '')
+        } else closing.abort()
         const answer = await asked
-        assert.match(answer.ok ? 'done' : answer.error, how === 'late' ? /live\.timeout\{"s":60\}/ : /cli\.error/)
+        if (how === 'late') assert.deepEqual(answer, { ok: true, value: { refusal: 'No filter change needed.' } })
+        else assert.match(answer.ok ? 'done' : answer.error, /cli\.error/)
         await until(() => !alive(pid))
       } finally {
         mock.timers.reset()

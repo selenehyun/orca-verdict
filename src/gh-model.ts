@@ -111,7 +111,7 @@ export type PrMeta = {
   viewer: string
   /** The viewer's unsubmitted review, if any (others' pending reviews are invisible to the API). `mark`
    *  changes with any draft added, deleted or edited: a digest of every comment's id, text and last edit. */
-  pending?: { id: string; count: number; mark?: string; /** The commit it was started on: its comments sit on that commit's lines. */ commit?: string }
+  pending?: { id: string; count: number; mark?: string; /** The text it already has. */ body?: string; /** The commit it was started on: its comments sit on that commit's lines. */ commit?: string }
 }
 /** A checkout review's pinned merge base as gh.load's `since` and in diffAt: its base
  *  tip on GitHub is unknown (''), so GitHub's merge base is read every time and compared with the local one. */

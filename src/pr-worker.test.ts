@@ -1397,7 +1397,7 @@ test("a PR read straddling an account change is discarded, during the pages or a
   const github = { owner: 'o', repo: 'app', number: 3, url: 'https://github.com/o/app/pull/3', headSha: 'a', baseSha: 'b' }
   const read = `const body = JSON.parse(fs.readFileSync(0, 'utf8')), q = body.query
 const last = q === 'query { viewer { login } }'
-if (q.includes('headRefOid')) fs.appendFileSync(log + '.reads', '.') // each read of the PR starts with this
+if (q.includes('headRefOid') && !q.includes('viewerViewedState')) fs.appendFileSync(log + '.reads', '.') // each read of the PR starts with this
 const read = fs.readFileSync(log + '.reads', 'utf8').length
 const viewer = { login: SWITCHED ? 'bob' : 'alice' }
 if (last) return api({ data: { viewer } })
@@ -1409,6 +1409,60 @@ return pr({ id: 'P', number: 3, url: '', title: 'T', state: 'OPEN', isDraft: fal
   for (const changed of ["q.includes('viewerViewedState') && read === 1", 'last && read === 1']) await withGh(read.replace('SWITCHED', changed), async () => {
     const got = await handlers['gh.load']!({ github }, { panel: { id: 'tab' } })
     assert.deepEqual([got.pr.viewer, got.first.viewed.items], ['alice', [['a.ts', 'UNVIEWED']]])
+  })
+})
+
+test("a big PR's next page survives 60 other reads, and expires when old or over the cap", async () => {
+  const handlers: Record<string, (input: object, ctx: object) => Promise<any>> = {}
+  githubRequests({ storage: { get: async () => null }, log: () => {}, panels: { handle: (n: string, f: never) => void (handlers[n] = f) } } as unknown as OrcaWorkerApi, { tabWs: async () => { throw new Error('no file') } } as never)
+  const load = (number: number) => handlers['gh.load']!({ github: { owner: 'o', repo: 'app', number, url: `https://github.com/o/app/pull/${number}`, headSha: 'a', baseSha: 'b' } }, { panel: { id: `tab-${number}` } })
+  // Every PR has 300 files: with paths this long the first answer cannot hold them.
+  await withGh(`if (args[0] === 'config') return [0, 'me']
+const { variables } = JSON.parse(fs.readFileSync(0, 'utf8')), none = { nodes: [], pageInfo: { hasNextPage: false } }, from = Number(variables?.after ?? 0)
+const files = { nodes: Array.from({ length: 100 }, (_, i) => ({ path: 'folder/'.repeat(100) + (from + i), viewerViewedState: 'UNVIEWED' })), pageInfo: { hasNextPage: from < 200, endCursor: String(from + 100) } }
+return api({ data: { viewer: { login: 'me' }, repository: { pullRequest: { id: 'P', number: variables?.number, state: 'OPEN', headRefOid: 'a', baseRefOid: 'b', reviews: none, reviewThreads: none, files, comments: none } } } })`, async () => {
+    const [big, left] = [await load(1), await load(2)]
+    const offset = big.first.viewed.next
+    assert.ok(offset > 0 && offset < 300)
+    for (let n = 100; n < 160; n += 6) await Promise.all([0, 1, 2, 3, 4, 5].map((i) => load(n + i)))
+    const rest = await handlers['gh.page']!({ snap: big.snap, kind: 'viewed', offset }, {})
+    assert.deepEqual([rest.items.length, rest.items.at(-1)[0].endsWith('/299'), rest.next], [300 - offset, true, undefined])
+    const more = await Promise.all([load(3), load(4)])
+    const keep = await load(5)
+    const firstOfMore = more[0]
+    await Promise.all([load(6), load(7)])
+    await assert.rejects(async () => handlers['gh.page']!({ snap: left.snap, kind: 'viewed', offset }, {}), /gh.err.notFound/)
+    const next = await handlers['gh.page']!({ snap: firstOfMore.snap, kind: 'viewed', offset }, {})
+    assert.equal(next.items.length, 300 - offset)
+    const now = performance.now()
+    Object.defineProperty(performance, 'now', { configurable: true, value: () => now + 5 * 60_000 + 1 })
+    try {
+      await assert.rejects(async () => handlers['gh.page']!({ snap: keep.snap, kind: 'viewed', offset }, {}), /gh.err.notFound/)
+    } finally {
+      Reflect.deleteProperty(performance, 'now')
+    }
+  })
+})
+
+test('a failed, repeated or changed GitHub file page is never returned as a complete read', async () => {
+  const handlers: Record<string, (input: object, ctx: object) => Promise<unknown>> = {}
+  githubRequests({ storage: { get: async () => null }, log: () => {}, panels: { handle: (n: string, f: never) => void (handlers[n] = f) } } as unknown as OrcaWorkerApi, { tabWs: async () => { throw new Error('no file') } } as never)
+  await withGh(`if (args[0] === 'config') return [0, 'me']
+const { query, variables } = JSON.parse(fs.readFileSync(0, 'utf8'))
+const { number, after } = variables
+const next = query.includes('viewerViewedState') && after
+if (next && number === 1) return [1, '', 'connection closed']
+const none = { nodes: [], pageInfo: { hasNextPage: false } }
+let files = { nodes: [{ path: after ? 'two.ts' : 'one.ts', viewerViewedState: 'VIEWED' }], pageInfo: { hasNextPage: !after, endCursor: 'cursor' } }
+if (next && number === 2 && !fs.existsSync(log + '.repeat')) {
+  fs.writeFileSync(log + '.repeat', '')
+  files.pageInfo.hasNextPage = true
+}
+return api({ data: { viewer: { login: 'me' }, repository: { pullRequest: { id: 'P', number, state: 'OPEN', headRefOid: next && number === 3 ? 'b' : 'a', baseRefOid: 'c', reviews: none, reviewThreads: none, files, comments: none } } } })`, async () => {
+    for (const [number, error] of [[1, /gh.err.network/], [2, /gh.err.graphql/], [3, /gh.err.changed/]] as const) {
+      const github = { owner: 'o', repo: 'app', number, url: `https://github.com/o/app/pull/${number}`, headSha: 'a', baseSha: 'c' }
+      await assert.rejects(handlers['gh.load']!({ github }, { panel: { id: 'tab' } }), error)
+    }
   })
 })
 
