@@ -242,9 +242,14 @@ const NEW_THREAD = `${THREAD_ONLY} comments(first: 1) { nodes { ${COMMENT} } }`
 type Page<T> = { nodes: T[]; pageInfo: { hasNextPage: boolean; endCursor: string | null } }
 /** Every node of a paged list: `read` gives the page after a cursor (null: the first), `first` a page read already. */
 async function* nodesOf<T>(read: (after: string | null) => Promise<Page<T>>, first?: Page<T>): AsyncGenerator<T> {
-  for (let page = first ?? (await read(null)); ; page = await read(page.pageInfo.endCursor)) {
+  const seen = new Set<string>()
+  for (let page = first ?? (await read(null)); ; ) {
     yield* page.nodes
-    if (!page.pageInfo.hasNextPage) return
+    const { hasNextPage, endCursor } = page.pageInfo
+    if (!hasNextPage) return
+    if (!endCursor || seen.has(endCursor)) throw new GhError('graphql', 'a page did not advance')
+    seen.add(endCursor)
+    page = await read(endCursor)
   }
 }
 type RawAuthor = { login: string; avatarUrl?: string; __typename?: string } | null
@@ -384,8 +389,14 @@ async function pageAs<T>(gh: GitHub, query: string, vars: Record<string, unknown
 const commentsOf = (gh: GitHub, thread: string, fields: string, viewer?: string, o?: { noWait: true }) => async (after: string | null) =>
   (await pageAs<{ node: { comments: Page<never> } }>(gh, `query($id: ID!, $after: String) { ${viewer ? 'viewer { login }' : ''} node(id: $id) { ... on PullRequestReviewThread { comments(first: 100, after: $after) { nodes { ${fields} } pageInfo { hasNextPage endCursor } } } } }`, { id: thread, after }, viewer, o)).node.comments
 /** One of the PR's lists, page by page. */
-const prList = <T>(gh: GitHub, ref: PrRef, list: string, args: string, fields: string, viewer?: string, o?: { noWait: true }) =>
-  nodesOf<T>(async (after) => (await pageAs<{ repository: { pullRequest: Record<string, Page<T>> } }>(gh, `query(${PR_ARGS}, $after: String) { ${viewer ? 'viewer { login }' : ''} ${PR_AT} ${list}(${args}, after: $after) { nodes { ${fields} } pageInfo { hasNextPage endCursor } } } } }`, { ...ref, after }, viewer, o)).repository.pullRequest[list]!)
+type PrRevision = Pick<PrMeta, 'headSha' | 'baseSha'>
+const prList = <T>(gh: GitHub, ref: PrRef, list: string, args: string, fields: string, viewer?: string, o?: { noWait: true }, revision?: PrRevision) =>
+  nodesOf<T>(async (after) => {
+    const d = await pageAs<{ repository: { pullRequest: { headRefOid: string; baseRefOid: string } & Record<string, Page<T>> } }>(gh, `query(${PR_ARGS}, $after: String) { ${viewer ? 'viewer { login }' : ''} ${PR_AT} ${revision ? 'headRefOid baseRefOid ' : ''}${list}(${args}, after: $after) { nodes { ${fields} } pageInfo { hasNextPage endCursor } } } } }`, { ...ref, after }, viewer, o)
+    const pr = d.repository.pullRequest
+    if (revision && (after !== null || pr[list]!.pageInfo.hasNextPage) && (pr.headRefOid !== revision.headSha || pr.baseRefOid !== revision.baseSha)) throw new GhError('changed', 'the pull request revision')
+    return pr[list]!
+  })
 
 /** Every review thread, with every comment (a thread's own comment pages fetched by its node id). */
 export async function listThreads(gh: GitHub, ref: PrRef, viewer?: string, o?: { noWait: true }): Promise<GhThread[]> {
@@ -454,10 +465,10 @@ async function commentIds(gh: GitHub, ref: PrRef): Promise<Set<string>> {
 }
 
 /** Every changed file's Viewed state for the viewer. */
-export async function listViewed(gh: GitHub, ref: PrRef, viewer?: string): Promise<Record<string, ViewedState>> {
+export async function listViewed(gh: GitHub, ref: PrRef, viewer?: string, revision?: PrRevision): Promise<Record<string, ViewedState>> {
   // No prototype: a file named __proto__ keeps its state.
   const out: Record<string, ViewedState> = Object.create(null)
-  for await (const f of prList<{ path: string; viewerViewedState: ViewedState }>(gh, ref, 'files', 'first: 100', 'path viewerViewedState', viewer)) out[f.path] = f.viewerViewedState
+  for await (const f of prList<{ path: string; viewerViewedState: ViewedState }>(gh, ref, 'files', 'first: 100', 'path viewerViewedState', viewer, undefined, revision)) out[f.path] = f.viewerViewedState
   return out
 }
 
