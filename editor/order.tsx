@@ -4,11 +4,11 @@ import type { PluginRequestInput } from 'orca'
 import { createRef, type CSSProperties, Fragment, type ReactNode } from '../vendor/react/react.js'
 import type { Review } from '../src/format'
 import { codeOf, locale, t } from '../src/i18n'
-import { bundlesOf, byReason, guidedReason, guideOrder, type OrderStep, readFirst, requestOrder, restoreReviewOrder, type ReviewOrder, type ReviewRule, ruleOrder, skimmed } from '../src/panel-model'
+import { bundlesOf, byReason, fileTreeOf, type FileTreeNode, guidedReason, guideOrder, type OrderStep, readFirst, requestOrder, restoreReviewOrder, type ReviewOrder, type ReviewRule, ruleOrder, skimmed } from '../src/panel-model'
 import { DIFF_PAD, inView } from './diff'
 import { FoldArrow } from './icons'
 import { changedPlaces, cursor, diffEl, restore } from './main'
-import { type FileRow, moveRows } from './panel/panel'
+import { type FileRow, moveRows, revealListRow } from './panel/panel'
 import { frameRequest, onFrame, sent, tab } from './pending'
 import { drawSlot } from './review-root'
 
@@ -20,6 +20,7 @@ const svg = <K extends keyof SVGElementTagNameMap>(tag: K) => document.createEle
 
 /** `slot`: the element the line of steps and the map are drawn in. */
 export function mountReviewOrder(slot: HTMLElement, host: {
+  filesTree(): boolean
   show(path: string, header?: boolean): void
   showFiles(): void
   draw(): void
@@ -239,7 +240,7 @@ export function mountReviewOrder(slot: HTMLElement, host: {
   }
   let turn = 0
   let mapBoxes = new Map<string, HTMLElement>()
-  let pendingScroll: string | undefined
+  let pendingScroll: { folderGroup: string } | { file: string } | undefined
   let lastCurrent: string | undefined
   let visibleFile: string | undefined
   /** The open map's scroll as last drawn or seen. */
@@ -440,10 +441,14 @@ export function mountReviewOrder(slot: HTMLElement, host: {
                 const path = first(paths, looked)
                 if (!path) return
                 const bundle = bundles.find(({ paths }) => paths.includes(path))
-                if (bundle) {
+                if (host.filesTree()) {
+                  pendingScroll = { file: path }
+                  if (bundle) host.showFiles()
+                } else if (bundle) {
                   host.expand(stepKey(step), true)
-                  pendingScroll = bundleKey(step, bundle.name, bundle.paths)
-                  host.expand(pendingScroll, true)
+                  const folderGroup = bundleKey(step, bundle.name, bundle.paths)
+                  pendingScroll = { folderGroup }
+                  host.expand(folderGroup, true)
                   host.showFiles()
                 }
                 host.show(path, true)
@@ -492,7 +497,7 @@ export function mountReviewOrder(slot: HTMLElement, host: {
     update(r: Review, head: string, cursorMode: 'loading' | 'off' | 'enabled', hasSource: boolean, cost?: string) {
       if (key !== head) {
         // Another review, not a new diff of the one on screen.
-        if (JSON.parse(key || '[]')[0] !== JSON.parse(head)[0]) (held.clear(), (lastCurrent = undefined))
+        if (JSON.parse(key || '[]')[0] !== JSON.parse(head)[0]) (held.clear(), (lastCurrent = undefined), (pendingScroll = undefined))
         key = head
         asked = undefined
         ordering = ''
@@ -562,28 +567,68 @@ export function mountReviewOrder(slot: HTMLElement, host: {
     draftable: () => draftable,
     /** An agent is working on the order made from REVIEW.md. */
     ordering: () => !!ordering && waits(),
-    groups(rows: FileRow[], tree: (rows: FileRow[], directories?: boolean) => ReactNode): ReactNode {
+    groups(rows: FileRow[], list: (rows: FileRow[], directories?: boolean) => ReactNode, file: (row: FileRow, depth: number) => ReactNode, keep?: string): ReactNode {
       const byPath = new Map(rows.map((row) => [row.path, row]))
       const current = currentPath()
       const looked = seen()
       const expanded = host.expanded()
-      const renderPaths = (paths: string[], directories = true) => tree(paths.flatMap((path) => byPath.get(path) ?? []), directories)
-      /** A group opened from the map: its heading is brought into view. */
-      const reveal = (id: string) => (group: HTMLElement | null) => {
-        if (!group || pendingScroll !== id) return
+      const useTree = host.filesTree()
+      // The list may open later than the jump: only for the file still in view.
+      if (pendingScroll && 'file' in pendingScroll && pendingScroll.file !== current) pendingScroll = undefined
+      const planned = pendingScroll && 'file' in pendingScroll ? pendingScroll.file : undefined
+      const revealPath = keep ?? planned
+      const openFor = (id: string, paths: string[], open: boolean) => {
+        if (open || !revealPath || !paths.includes(revealPath)) return open
+        host.expand(id, true)
+        return true
+      }
+      const scrollFile = (group: HTMLElement | null) => {
+        if (!group || !planned || !pendingScroll || !('file' in pendingScroll) || pendingScroll.file !== planned) return
+        const row = group.querySelector(`.frow[data-anchor="file.${CSS.escape(planned)}"]`)
+        if (!row) return
         pendingScroll = undefined
-        requestAnimationFrame(() => {
-          const list = group.closest<HTMLElement>('.plist')
-          const header = group.firstElementChild
-          if (!list || !header) return
-          const rect = header.getBoundingClientRect()
-          const y = rect.top - list.getBoundingClientRect().top
-          list.scrollTop += y < 0 ? y : Math.max(0, y + rect.height - list.clientHeight)
+        requestAnimationFrame(() => revealListRow(row))
+      }
+      const renderPaths = (paths: string[], directories = true) => list(paths.flatMap((path) => byPath.get(path) ?? []), directories)
+      const turns = new Map<string, number>()
+      const drawTree = (paths: string[], scope: number | undefined, depth: number) => {
+        const draw = (nodes: FileTreeNode[], depth: number, parent: string): ReactNode => nodes.map((node) => {
+          if (typeof node === 'string') {
+            const row = byPath.get(node)
+            return row && file(row, depth)
+          }
+          // By its turn among the same folders beside it: a new order of the files keeps the fold.
+          const place = `${parent}/${node.name}`
+          const turn = (turns.get(place) ?? 0) + 1
+          turns.set(place, turn)
+          const id = `${place}:${turn}`
+          const isOpen = openFor(id, node.paths, expanded[id] !== false)
+          const selector = `[data-anchor="${CSS.escape(id)}"]`
+          return <Fragment key={id}>
+            <div role="listitem">
+              <button type="button" className="review-order-disclosure tree-folder" /* own-control: matches the review order disclosure */ data-anchor={id} aria-expanded={isOpen}
+                title={node.folder.slice(0, -1)} style={{ '--depth': depth } as CSSProperties} onClick={() => {
+                  host.expand(id, !isOpen)
+                  moveRows(selector)
+                  host.draw()
+                  document.querySelector<HTMLElement>(selector)?.focus({ preventScroll: true })
+                }}><FoldArrow /><span>{node.name}</span><small>{`${count(node.paths, looked)}/${node.paths.length}`}</small></button>
+            </div>
+            {isOpen && draw(node.children, depth + 1, id)}
+          </Fragment>
         })
+        return <div className="section files file-tree" role="list" data-anchor="section.files" ref={scrollFile}>{draw(fileTreeOf(paths), depth, `tree:${scope}`)}</div>
+      }
+      /** A list bundle opened from the map: its heading is brought into view. */
+      const reveal = (id: string) => (group: HTMLElement | null) => {
+        if (!group || !pendingScroll || !('folderGroup' in pendingScroll) || pendingScroll.folderGroup !== id) return
+        pendingScroll = undefined
+        const header = group.firstElementChild
+        if (header) requestAnimationFrame(() => revealListRow(header))
       }
       const disclosure = (id: string, name: string, paths: string[], children: () => ReactNode, reason?: string) => {
         // What the project wants read first is open until it is seen, also when it came late.
-        const isOpen = expanded[id] ?? ((!!current && paths.includes(current)) || (id === 'step:-1' && paths.some((path) => !looked.has(path))))
+        const isOpen = openFor(id, paths, expanded[id] ?? ((!!current && paths.includes(current)) || (id === 'step:-1' && paths.some((path) => !looked.has(path)))))
         return (
           <div key={id} ref={reveal(id)} className="review-order-group" data-order-group={id}>
             <button type="button" className="review-order-disclosure" aria-expanded={isOpen} title={reason ?? name} onClick={() => {
@@ -596,14 +641,20 @@ export function mountReviewOrder(slot: HTMLElement, host: {
           </div>
         )
       }
-      if (!order.steps.length) return tree(rows)
+      if (!order.steps.length) return useTree ? drawTree(rows.map(({ path }) => path), undefined, 0) : list(rows)
       return <div className="review-order-groups">{order.steps.map((step) => {
-        const bundles = grouped(step)
+        const bundles = useTree ? bundlesOf(step, order, true) : grouped(step)
+        const bundleIds = new Set<string>()
         const why = (reason = step.reason) => reason && <p>{reason}</p>
         return disclosure(stepKey(step), step.name, step.paths, () => bundles.length
           ? byReason(order, bundles, ({ paths }) => paths[0]!).map(({ reason, items }, i) => <Fragment key={i}>{why(reason)}
-            <div className="review-order-bundles">{items.map(({ name, paths }) => disclosure(bundleKey(step, name, paths), name, paths, () => renderPaths(paths, false)))}</div></Fragment>)
-          : byReason(order, step.paths, (path) => path).map(({ reason, items }, i) => <Fragment key={i}>{why(reason)}{renderPaths(items)}</Fragment>), stepReason(step))
+            <div className="review-order-bundles" ref={useTree ? scrollFile : undefined}>{items.map(({ name, paths }) => {
+              const id = bundleKey(step, name, paths)
+              const repeated = useTree && bundleIds.has(id)
+              bundleIds.add(id)
+              return disclosure(repeated ? `tree-feature:${JSON.stringify([id, paths[0]])}` : id, name, paths, () => renderPaths(paths, false))
+            })}</div></Fragment>)
+          : byReason(order, step.paths, (path) => path).map(({ reason, items }, i) => <Fragment key={i}>{why(reason)}{useTree ? drawTree(items, step.id, 1) : renderPaths(items)}</Fragment>), stepReason(step))
       })}</div>
     }
   }

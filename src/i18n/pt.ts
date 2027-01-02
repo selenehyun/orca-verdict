@@ -1319,6 +1319,8 @@ export const pt: Catalog = {
   'order.testsReason': "Confira quais casos a mudança cobre.",
   'order.skim': "Revisão rápida",
   'order.skimReason': "Passe pelos arquivos gerados, arquivos de bloqueio, mocks, stories, imagens, renomeações e mudanças de importação.",
+  'files.viewAsTree': "Ver como árvore",
+  'files.viewAsList': "Ver como lista",
   'files.unseen': 'Não visto',
   'files.viewedUnknown': 'Estado Visualizado do GitHub indisponível',
   'files.viewedAria': "Visualizado no GitHub: {path} ({key.viewed})",

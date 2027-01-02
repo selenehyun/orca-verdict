@@ -1,6 +1,6 @@
 import { assert, test } from 'orca/testing'
 import type { ReviewFile } from './format'
-import { bundlesOf, byReason, guidedReason, guideOrder, nextUnseen, refineOrder, requestOrder, restoreReviewOrder, reviewRules, type ReviewOrder, ruleOrder } from './panel-model'
+import { bundlesOf, byReason, fileTreeOf, guidedReason, guideOrder, nextUnseen, refineOrder, requestOrder, restoreReviewOrder, reviewRules, type ReviewOrder, ruleOrder } from './panel-model'
 
 const core = 'src/quote.ts'
 const api = 'src/types.ts'
@@ -211,4 +211,26 @@ test('an order kept from an earlier visit comes back as it was, without what no 
   const back = restoreReviewOrder(base, JSON.parse(JSON.stringify(saved)), 'en')!
   assert.deepEqual([shown(back), back.review, back.unrefined], [[[-1, domain], [1, service], [2, post], [4, patch, 'yarn.lock']], 'h', true])
   assert.deepEqual(shown(restoreReviewOrder(base, { steps: [{ id: -1, paths: [service] }, { id: 4, paths: [domain] }, { id: 2, paths: ['yarn.lock', 'gone.ts', post, post] }] }, 'en')!), shown(base))
+})
+
+test('the file tree keeps root files and repeated folder runs in review order', () => {
+  const paths = ['root.ts', 'src/api/types/b.ts', 'src/api/types/a.ts', 'lib/c.ts', 'src/api/d.ts']
+  assert.deepEqual(fileTreeOf(paths), [
+    'root.ts',
+    { name: 'src/api/types', folder: 'src/api/types/', paths: ['src/api/types/b.ts', 'src/api/types/a.ts'], children: ['src/api/types/b.ts', 'src/api/types/a.ts'] },
+    { name: 'lib', folder: 'lib/', paths: ['lib/c.ts'], children: ['lib/c.ts'] },
+    { name: 'src/api', folder: 'src/api/', paths: ['src/api/d.ts'], children: ['src/api/d.ts'] }
+  ])
+})
+
+test('feature bundles keep their names in the tree and stay in reading order', () => {
+  const paths = ['a.ts', 'b.ts', 'c.ts', 'd.ts', 'e.ts', 'f.ts', 'g.ts'].map((path) => `src/${path}`)
+  const order = ruleOrder(paths.map((path) => ({ path })), 'en')
+  order.features = { 'src/a.ts': 'Checkout', 'src/b.ts': 'Pricing', 'src/c.ts': 'Checkout', 'src/d.ts': 'Checkout' }
+  assert.deepEqual(bundlesOf(order.steps[0]!, order, true), [
+    { name: 'Checkout', paths: ['src/a.ts'] },
+    { name: 'Pricing', paths: ['src/b.ts'] },
+    { name: 'Checkout', paths: ['src/c.ts', 'src/d.ts'] },
+    { name: 'src/', paths: ['src/e.ts', 'src/f.ts', 'src/g.ts'] }
+  ])
 })

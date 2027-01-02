@@ -6,7 +6,7 @@ type Align = 'start' | 'center' | 'end'
 export function Button(props: ComponentProps<'button'> & {
   variant?: 'default' | 'outline-strong' | 'ghost-muted' | 'ghost-muted-disclosure'
   /** 24px, 28px. */
-  size?: 'xs' | 'toolbar'
+  size?: 'xs' | 'icon-xs' | 'toolbar'
   [data: `data-${string}`]: unknown
 }): ReactNode
 export function Input(props: ComponentProps<'input'> & {

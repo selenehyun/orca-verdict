@@ -2,7 +2,9 @@
 
 <img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.18.1/skim.gif" alt="The Files tab opens Safe to skim to show a mock, a Storybook story and a lockfile." width="720">
 
-The review-order bar shows where to start and what you’ve seen. Open the change map to see the current file’s connections. Point to a box or focus it with the keyboard to see its connections, and select it to jump to the code. In narrow windows, the map lists the connections as text. The map keeps its open state and scroll position when you switch tabs. The grouped **Files** tab follows the same order.
+The review-order bar shows where to start and what you’ve seen. Open the change map to see the current file’s connections. Point to a box or focus it with the keyboard to see its connections, and select it to jump to the code. In narrow windows, the map lists the connections as text. The map keeps its open state and scroll position when you switch tabs. The **Files** tab shows the same reading groups.
+
+Choose **View as tree** at the right of the **Files** tabs to see the folders inside each reading group. Folders start open and show how many files you’ve seen. Click a folder or press Enter on its row to fold it. **View as list** returns to the default list. Verdict remembers the view across reviews and each review’s folder folds.
 
 If you’re new to Verdict, a card can appear beside **Expand map** on a later day after the first guide. Open the map, click the card’s close button or press Esc to dismiss it. Set the cursor guide to **Off** to skip automatic cards.
 

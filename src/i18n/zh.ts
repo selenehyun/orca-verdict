@@ -1319,6 +1319,8 @@ export const zh: Catalog = {
   'order.testsReason': "检查变更覆盖了哪些情况。",
   'order.skim': "可略读",
   'order.skimReason': "略读生成文件、锁文件、mock、story、图片、重命名和导入变更。",
+  'files.viewAsTree': "以树形查看",
+  'files.viewAsList': "以列表查看",
   'files.unseen': '未查看',
   'files.viewedUnknown': '无法获取 GitHub 查看状态',
   'files.viewedAria': "在 GitHub 上已查看：{path} ({key.viewed})",

@@ -15,6 +15,7 @@ import { FoldArrow } from '../icons'
 import { openWait, store, stored } from '../pending'
 import { bulkIds, cleanFiles, groupTargets, latestAgentAnswer, listTitle, panelModel, panelTurns, rowAt, stepRow, undecidedAfter, TURN_GLYPH, type Group, type PanelModel, type SevSection, type Turn } from '../../src/panel-model'
 import { drawSlot } from '../review-root'
+import { FilesViewToggle } from './files-view-toggle'
 
 // The left panel's CSS (v5). Colours from --orca-* and the editor's --sev-* / --focus; the 3px severity
 // stripe on each row is the same colour as the open card's left rail.
@@ -33,7 +34,7 @@ body.list-collapsed .panel { width: var(--panel-w, 340px); }
 .panel { position: relative; display: flex; flex-direction: column; min-height: 0; min-width: 0; background: var(--orca-card); color: var(--orca-card-foreground); box-shadow: 1px 0 0 var(--orca-border); }
 .panel kbd { height: 16px; min-width: 16px; font-size: 10px; }
 
-.ph { padding: 14px 16px 12px; box-shadow: 0 1px 0 var(--orca-border); }
+.ph { position: relative; padding: 14px 16px 12px; box-shadow: 0 1px 0 var(--orca-border); }
 
 .plist { isolation: isolate; flex: 1; min-height: 0; overflow: auto; padding: 4px 0 8px; }
 .plist.with-changed-behavior { overflow-x: hidden; }
@@ -98,15 +99,26 @@ html.dark .panel .row .m .badge.waiting { color: #a78bfa; }
 .bulk .d { flex: 1 1 100%; font-size: 12px; color: var(--orca-muted-foreground); }
 /* Sub-headings under a section (a folder) and the conversation's own words: one size, on the rows' left edge. */
 .conv .gh-sub, .plist > .gh-sub, .files .dir { padding: 8px 16px 2px; font-size: 11px; color: var(--orca-muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tabs { display: flex; flex-wrap: wrap; gap: 4px; }
+/* Room for the switch. The tabs give it up from their own sides (two can give all of it), and only as far as the row needs, so that no row breaks sooner than without it. */
+.tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-right: 22px; }
+.files-view-slot { position: absolute; top: 14px; right: 10px; }
 /* Orca's Tabs, its line variant. The chosen one has the same weight, so that no tab moves. */
-.tab { position: relative; display: inline-grid; align-items: center; height: var(--ctl-h-sm); padding: 0 8px; border-radius: var(--ctl-radius); font-size: var(--ctl-font); font-weight: 500; font-variant-numeric: tabular-nums; color: var(--orca-muted-foreground); }
+.tab { position: relative; display: inline-grid; align-items: center; justify-content: center; flex: 1 1 auto; max-width: calc-size(max-content, size + 11px); height: var(--ctl-h-sm); padding: 0 2.5px; border-radius: var(--ctl-radius); font-size: var(--ctl-font); font-weight: 500; font-variant-numeric: tabular-nums; color: var(--orca-muted-foreground); }
 /* Keep the neighbouring controls still when a count disappears or gains a digit. */
 .tab > span, .tab::before { grid-area: 1 / 1; }
 .tab::before { content: attr(data-count-space); visibility: hidden; }
 .tab:hover { color: var(--orca-foreground); }
 .tab[aria-selected="true"] { color: var(--orca-foreground); }
 .tab[aria-selected="true"]::after { content: ''; position: absolute; inset: auto 0 -4px; border-bottom: 2px solid; transform-origin: 0 0; }
+.file-tree { --tree-indent: 12px; }
+@media (max-width: 520px) { .file-tree { --tree-indent: 8px; } }
+.review-order-group .file-tree { margin-inline: -6px; }
+.file-tree :is(.frow, .tree-folder) { --indent: calc(min(var(--depth), 5) * var(--tree-indent)); }
+.file-tree .frow { margin: 0; padding-inline: calc(11px + var(--indent)) 12px; }
+.file-tree .frow.cur, .file-tree .frow > .mark { background: color-mix(in srgb, var(--focus) 14%, var(--orca-card)); box-shadow: inset 0 0 0 1px var(--focus); }
+.file-tree .tree-folder { padding-inline: calc(12px + var(--indent)) 14px; min-height: var(--ctl-h-sm); color: var(--orca-muted-foreground); font-family: var(--orca-font-mono); font-weight: 400; }
+.file-tree .tree-folder:focus-visible { outline-offset: -2px; }
+.file-tree .tree-folder small { font: var(--chip-font) var(--orca-font-sans); font-variant-numeric: tabular-nums; }
 .files .dir { font-family: var(--orca-font-mono); }
 .frow { display: flex; align-items: center; gap: 4px; margin: 0 6px; padding: 0 6px 0 5px; border-radius: var(--btn-radius); }
 .panel .frow:hover:not(.cur) { background: var(--ctl-hover); }
@@ -164,7 +176,9 @@ export type PanelHost = {
   /** The PR's comments and threads, when the review is linked to one: how many once it is read, and the list. */
   conversation?(): { status: string; count?: never } | { el(): HTMLElement; count: number } | undefined
   /** GitHub's Viewed files, when linked: then they, not the opened files, count as seen. */
-  fileGroups?(rows: FileRow[], tree: (rows: FileRow[], directories?: boolean) => ReactNode): ReactNode
+  fileGroups?(rows: FileRow[], list: (rows: FileRow[], directories?: boolean) => ReactNode, file: (row: FileRow, depth: number) => ReactNode, keep?: string): ReactNode
+  filesTree(): boolean
+  setFilesTree(tree: boolean): void
   /** What the box above the files says, for a repository without a REVIEW.md. */
   invite?(): ReactNode
   viewed?(): string[] | undefined
@@ -248,7 +262,7 @@ let marked: string | undefined
 let markedAt = -1e9
 const ROWS = '.row, .sub, .frow, .dir, .sec, .fold, .bulk, .done-line, .changed-behavior-head, .review-order-disclosure, .review-order-group > p, .conv-item'
 const rowName = (el: HTMLElement) => {
-  if (el.matches('.review-order-disclosure')) return `order:${el.parentElement!.dataset.orderGroup}`
+  if (el.matches('.review-order-disclosure:not(.tree-folder)')) return `order:${el.parentElement!.dataset.orderGroup}`
   // A folder and a reason stand for the first file under them: two may read the same.
   const next = el.matches('.dir, p') ? el.nextElementSibling : undefined
   const first = next?.matches('.frow') ? next : next?.querySelector('.frow')
@@ -307,7 +321,16 @@ function after(id: string | undefined): Finding[] {
 // ---- drawing ----
 
 /** Only the rows follow a skill chip's filter; counts and coverage stay the review's. */
-function paint(r: Review, handoff = r.handoff) {
+/** Brings a row into view within the panel alone. */
+export function revealListRow(row: Element, offset?: number) {
+  const box = list.current
+  if (!box || !box.contains(row)) return
+  const rect = row.getBoundingClientRect()
+  const y = rect.top - box.getBoundingClientRect().top
+  box.scrollTop += offset !== undefined ? y - offset : y < 0 ? y : Math.max(0, y + rect.height - box.clientHeight)
+}
+
+function paint(r: Review, handoff = r.handoff, keep?: { path: string; offset: number }) {
   const tab = host!.tab()
   // The closing motion still shows the list. What the keys and the counts go by is read from the review
   // (drawn). The conversation is left out, as its entries also show at full width, and so is a list whose place is still put back.
@@ -363,7 +386,7 @@ function paint(r: Review, handoff = r.handoff) {
     inviteWaits = hold && !was && !!wanted
     content = <Fragment key={draw}>
       {(hold ? was > 0 : wanted) && <div className="invite">{wanted}</div>}
-      {host!.fileGroups?.(files, (rows, directories) => fileTree(rows, !!r.github, directories)) ?? fileTree(files, !!r.github)}
+      {host!.fileGroups?.(files, (rows, directories) => fileList(rows, !!r.github, directories), (f, depth) => <FileLine key={f.path} f={f} pr={!!r.github} depth={depth} />, keep?.path) ?? fileList(files, !!r.github)}
     </Fragment>
     settle = () => {
       if (hold && was && inviteRoom() < was) {
@@ -389,7 +412,15 @@ function paint(r: Review, handoff = r.handoff) {
     {host!.newCode?.()}
     <CleanFiles r={r} />
   </Fragment>
-  drawSlot(at, <Panel draw={draw} tab={tab} changed={places.length > 0} kept={kept} top={<Tabs r={r} cur={tab} talk={talk} />} foot={<Coverage files={files} pr={!!r.github} />}>{content}</Panel>)
+  const switchView = () => {
+    const current = list.current?.querySelector('.frow.cur')
+    const box = list.current?.getBoundingClientRect()
+    const rect = current?.getBoundingClientRect()
+    const keep = now && rect && box && rect.top >= box.top && rect.bottom <= box.bottom ? { path: now, offset: rect.top - box.top } : undefined
+    host!.setFilesTree(!host!.filesTree())
+    paint(r, handoff, keep)
+  }
+  drawSlot(at, <Panel switchView={switchView} draw={draw} tab={tab} changed={places.length > 0} kept={kept} top={<Tabs r={r} cur={tab} talk={talk} />} foot={<Coverage files={files} pr={!!r.github} />}>{content}</Panel>)
   if (!list.current) {
     scrolls[tab] = scroll
     shownTab = undefined
@@ -401,6 +432,10 @@ function paint(r: Review, handoff = r.handoff) {
   settle()
   if (tab !== 'conversation' || shownTab !== tab) list.current!.scrollTop = scroll
   shownTab = tab
+  if (keep) {
+    const row = list.current.querySelector('.frow.cur')
+    if (row) revealListRow(row, keep.offset)
+  }
   fill?.()
   place?.()
   lined?.from()
@@ -408,7 +443,7 @@ function paint(r: Review, handoff = r.handoff) {
 }
 
 /** The panel's own elements stay: the list keeps its scroll and the handle its drag. What is in them is new at each draw (the key). */
-function Panel({ draw, tab, changed, kept, top, foot, children }: { draw: number; tab: ListTab; changed: boolean; /** The conversation's element, which conversation.ts keeps: the list's only child then. */ kept?: HTMLElement; top: ReactNode; foot: ReactNode; children: ReactNode }) {
+function Panel({ draw, tab, changed, kept, top, foot, children, switchView }: { switchView(): void; draw: number; tab: ListTab; changed: boolean; /** The conversation's element, which conversation.ts keeps: the list's only child then. */ kept?: HTMLElement; top: ReactNode; foot: ReactNode; children: ReactNode }) {
   useLayoutEffect(() => {
     // Not React's onPointerLeave: it goes by the element the pointer was on, which a redraw may have taken away.
     const rows = list.current!
@@ -430,7 +465,10 @@ function Panel({ draw, tab, changed, kept, top, foot, children }: { draw: number
   }, [kept])
   return (
     <aside ref={panel} className="panel" data-anchor="list" aria-label={t('tabs.aria')}>
-      <div ref={head} className="ph"><Fragment key={draw}>{top}</Fragment></div>
+      <div ref={head} className="ph">
+        <Fragment key={draw}>{top}</Fragment>
+        {tab === 'files' && <div className="files-view-slot"><FilesViewToggle tree={host!.filesTree()} toggle={switchView} /></div>}
+      </div>
       <div ref={list} className={`plist${changed ? ' with-changed-behavior' : ''}`} id="list-panel" role="tabpanel" aria-labelledby={`tab-${tab}`}>{children}</div>
       <div className="pfoot"><Fragment key={draw}>{foot}</Fragment></div>
       <div ref={handle} className="resize" role="separator" tabIndex={0} aria-orientation="vertical" aria-keyshortcuts="ArrowLeft ArrowRight Home End Enter" data-anchor="panel.resize" aria-valuemin={WIDTH.min} aria-valuemax={WIDTH.max} aria-label={t('panel.widthAria')} title={t('panel.widthTitle')} onPointerDown={drag} onDoubleClick={resetWidth} />
@@ -485,25 +523,30 @@ export function Counts({ of }: { of: FileRow['counts'] }) {
 }
 const dirOf = (path: string) => path.slice(0, path.lastIndexOf('/') + 1)
 /** The files tab: like a "Files changed" list, by folder, each with its counts, threads and Viewed box. */
-const fileTree = (rows: FileRow[], pr: boolean, directories = true) => (
+const fileList = (rows: FileRow[], pr: boolean, directories = true) => (
   <div className="section files" role="list" data-anchor="section.files">
     {rows.map((f, i) => (
       <Fragment key={f.path}>
         {directories && dirOf(f.path) && (!i || dirOf(rows[i - 1]!.path) !== dirOf(f.path)) && <div className="dir">{dirOf(f.path)}</div>}
-        <div className={`frow${f.current ? ' cur' : ''}${fileSeen(f, pr) ? ' mute' : ''}`} role="listitem" data-anchor={`file.${f.path}`}>
-          {pr && f.viewed && host?.viewedToggle ? <ViewedBox f={f} toggle={host.viewedToggle(f.path)} /> : <span className="g" aria-hidden="true">{pr && !f.viewed ? '' : fileSeen(f, pr) ? '✓' : '○'}</span>}
-          <button type="button" className="fname" aria-description={pr ? (!f.viewed ? t('files.viewedUnknown') : undefined) : t(f.seen ? 'clean.seen' : 'files.unseen')} aria-current={f.current} onClick={() => host!.readFromList(f.path, () => host!.showFile(f.path))}>
-            <span className="t" title={f.path}>{short(f.path)}</span>
-            {f.viewed === 'DISMISSED' && <span className="badge warn" title={t('gh.dismissedTitle')}>{t('gh.dismissed')}</span>}
-            {f.threads > 0 && <span className="badge" title={t('files.threads', { n: f.threads })}><CommentIcon />{f.threads}</span>}
-            <span className="sp" />
-            <Counts of={f.counts} />
-          </button>
-        </div>
+        <FileLine f={f} pr={pr} />
       </Fragment>
     ))}
   </div>
 )
+function FileLine({ f, pr, depth }: { f: FileRow; pr: boolean; depth?: number }) {
+  return (
+    <div className={`frow${f.current ? ' cur' : ''}${fileSeen(f, pr) ? ' mute' : ''}`} style={depth === undefined ? undefined : { '--depth': depth } as CSSProperties} role="listitem" data-anchor={`file.${f.path}`}>
+      {pr && f.viewed && host?.viewedToggle ? <ViewedBox f={f} toggle={host.viewedToggle(f.path)} /> : <span className="g" aria-hidden="true">{pr && !f.viewed ? '' : fileSeen(f, pr) ? '✓' : '○'}</span>}
+      <button type="button" className="fname" aria-description={pr ? (!f.viewed ? t('files.viewedUnknown') : undefined) : t(f.seen ? 'clean.seen' : 'files.unseen')} aria-current={f.current} onClick={() => host!.readFromList(f.path, () => host!.showFile(f.path))}>
+        <span className="t" title={f.path}>{short(f.path)}</span>
+        {f.viewed === 'DISMISSED' && <span className="badge warn" title={t('gh.dismissedTitle')}>{t('gh.dismissed')}</span>}
+        {f.threads > 0 && <span className="badge" title={t('files.threads', { n: f.threads })}><CommentIcon />{f.threads}</span>}
+        <span className="sp" />
+        <Counts of={f.counts} />
+      </button>
+    </div>
+  )
+}
 function ViewedBox({ f, toggle }: { f: FileRow; toggle: (checked: boolean) => void }) {
   return (
     <label className="cb">
