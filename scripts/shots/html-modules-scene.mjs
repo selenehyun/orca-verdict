@@ -204,46 +204,19 @@ function worker(files, sites) {
   } })
 }
 
-/** Presses a visible control with trusted input, retrying if a redraw moved it before the click. */
-export const presser = ({ ev, click, shot, wait, query }) => async (selector) => {
-  const target = query(selector)
-  await wait(target)
-  await ev(`${target}?.scrollIntoView({ block: 'nearest' })`)
-  const until = performance.now() + 5000
-  while (performance.now() < until) {
-    const at = await ev(`(() => {
-      const to = ${target}
-      if (!to) return
-      const r = to.getBoundingClientRect(), at = [r.x + r.width / 2, r.y + r.height / 2]
-      if (!to.contains(document.elementFromPoint(...at))) {
-        to.scrollIntoView({ block: 'center' })
-        return
-      }
-      let reached = false
-      const see = (e) => {
-        if (!e.isTrusted) return
-        if (e.composedPath().includes(${target})) reached = true
-        else { e.preventDefault(); e.stopImmediatePropagation() }
-      }
-      addEventListener('click', see, true)
-      window.__finishHtmlPress = () => {
-        removeEventListener('click', see, true)
-        delete window.__finishHtmlPress
-        return reached
-      }
-      return at
-    })()`)
-    if (!at) {
-      await ev('new Promise(requestAnimationFrame)')
-      continue
-    }
-    let reached
-    try { await click(...at) }
-    finally { reached = await ev('window.__finishHtmlPress()') }
-    if (reached) return
+/** Presses what a selector names, where it still is after a while and nothing lies over it. */
+export const presser = ({ ev, click, sleep, shot, wait, query }) => async (selector) => {
+  await wait(query(selector))
+  await ev(`${query(selector)}.scrollIntoView({ block: 'nearest' })`)
+  let was
+  for (let i = 0; i < 50; i++) {
+    const at = await ev(`(() => { const to = ${query(selector)}, r = to.getBoundingClientRect(), at = [r.x + r.width / 2, r.y + r.height / 2]; if (to.contains(document.elementFromPoint(...at))) return at; to.scrollIntoView({ block: 'center' }) })()`)
+    if (at && `${at}` === `${was}`) return click(...at)
+    was = at
+    await sleep(100)
   }
   await shot('timeout')
-  assert.fail(`Click never reached ${selector}`)
+  assert.fail(`Nothing to press at ${selector}`)
 }
 
 /** All that is not loaded, unfolded: what it is, and whether it has a button. */
@@ -301,7 +274,7 @@ export async function stage({ ev, cdp, click, sleep, OUT, logs, name }, scene, f
     assert.fail(`Timed out: ${expr}\nsaid: ${await ev('JSON.stringify(window.__said)')}\nasked: ${await ev('window.__asked.join(", ")')}\n${logs.slice(-8).join('\n')}`)
   }
   const query = (selector) => `document.querySelector(${JSON.stringify(selector)})`
-  const press = presser({ ev, click, shot, wait, query })
+  const press = presser({ ev, click, sleep, shot, wait, query })
   const rows = () => rowsOf(ev)
   /** Another commit, with this text of the page: waits until that very page runs. */
   const commit = async (sha, html) => {
@@ -313,6 +286,7 @@ export async function stage({ ev, cdp, click, sleep, OUT, logs, name }, scene, f
   /** The review, under Orca's policy for its frames, and then the page. */
   const preview = async () => {
     await wait(query('.file .view-lines'))
+    await wait(query('.file .gh-viewed')) // GitHub's answer draws it in the head, and moves the button beside it
     await ev(`document.head.append(Object.assign(document.createElement('meta'), { httpEquiv: 'Content-Security-Policy', content: ${JSON.stringify(ORCA)} }))`)
     assert.deepEqual(await ev('window.__asked'), [])
     await press('[data-anchor="file-view:preview:design/board.html"]')
