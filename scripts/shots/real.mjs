@@ -11770,7 +11770,7 @@ if (process.argv[5] === 'finding-ask') {
     assert.equal(await position(), top, 'answer keeps the diff scroll position')
     assert.equal(await cardPosition(), cardTop, 'answer keeps the card scroll position')
     assert.equal(await ev("document.querySelector('.question-response').dataset.question"), q.id)
-    assert.ok(await ev("!document.querySelector('.question-wait, .question-new')"), 'read answer clears gutter')
+    assert.ok(await ev("!document.querySelector('.question-band, .question-new')"), 'read answer clears gutter')
   }
   if (longWait) {
     assert.ok(await ev(`document.querySelector('.question-response')?.textContent.includes('첫 POST는 성공했지만')`), 'the late reply replaces waiting')
@@ -11804,8 +11804,11 @@ if (process.argv[5] === 'finding-ask') {
     assert.ok(await ev(`${row}.querySelector('button')?.textContent === '다시 시도' && ${row}.textContent.includes('답변할 에이전트 세션이 없어요') && !document.querySelector('.question-band, [data-anchor="row.post-not-idempotent"] .badge.waiting')`), 'a question whose session ended says so, offers retry and clears waiting marks')
     delete followup.error
     delete followup.agent
+    await ev(`(() => { const now = Date.now(); Date.now = () => now })()`)
     followup.at = await iso(58_000)
     await replace(file)
+    assert.equal(await ev(`!!${row}`), false, 'an unsent question under a minute old has no retry yet')
+    await ev(`(() => { const now = Date.now; Date.now = () => now() + 3000 })()`)
     for (let i = 0; i < 50 && !(await ev(`!!${row}`)); i++) await sleep(100)
     assert.equal(await ev(`${row}?.querySelector('button')?.textContent`), '다시 시도', 'a question that no session got offers retry once its minute is over')
     await shot('legacy-expired')

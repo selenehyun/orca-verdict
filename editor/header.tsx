@@ -17,7 +17,7 @@ import { DraftRow, LookSpin } from './invite'
 import { cursor, hub, openMode, skills, slots, toggleList } from './main'
 import { StackHeader } from './stack'
 import { Btn, BusyBtn } from './ui'
-import { checksPill } from './walk'
+import { checksPill, waitingHere } from './walk'
 import { drawSlot } from './review-root'
 
 let made = 0
@@ -62,7 +62,7 @@ type Parts = {
 }
 function Header({ r, folded, gh, session, menu, chips, checks, gear }: Parts) {
   const p = progress(r)
-  const waiting = waitingCount(r, panelTurns(r, lastHandoff(r)))
+  const waiting = waitingCount(r, panelTurns(r, lastHandoff(r), waitingHere))
   const waitingText = waiting ? t('progress.waiting', { n: waiting }) : ''
   const decided = p.decided ? t('progress.decided', { decided: p.decided, total: p.total }) : ''
   const blocking = p.blockingLeft ? t('progress.left', { label: p.mustLabel, n: p.blockingLeft }) : ''

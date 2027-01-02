@@ -17,7 +17,7 @@ import { accept, boxKey, cancel, choose, currentId, dismiss, draft, focusBox, fo
 import { Btn, keepScroll, Own, type ReactNode } from './ui'
 import { AnswerAgent, limitNoticeText } from './agent-limit'
 import { PartialAnswer } from './partial-answer'
-import { answering, askLive, cancelAgentQuestion, cancelLive, checkOf, checkStops, CIRCLED, delta, fixPending, fixVerdict, live, type Live, lookAt, openAnswerWalk, openWalk, pendingAgentRequests, questionOf, questionStop, requestMore, retryLive, sendMore, setLive, stopKey, stopNow, unreadReply, walk, writtenHere } from './walk'
+import { answering, askLive, cancelAgentQuestion, cancelLive, checkOf, checkStops, CIRCLED, delta, fixPending, fixVerdict, live, type Live, lookAt, openAnswerWalk, openWalk, pendingAgentRequests, questionOf, questionStop, requestMore, retryLive, sendMore, setLive, stopKey, stopNow, unreadReply, waitingHere, walk, writtenHere } from './walk'
 
 /** The current finding is the one open card; every other finding is a one-line row. */
 export const findingCard = (f: Finding) => <Card key={`card-${f.id}`} f={f} />
@@ -57,7 +57,7 @@ function Card({ f }: { f: Finding }) {
         <RevisitLine f={f} />
         {structured ? <><BasisLine f={f} /><CardParts f={f} /><ExplainParts f={f} /></> : <Claim f={f} />}
         <FixBlock f={f} />
-        <FindingThread f={f} />
+        <FindingThread f={f} liveRequest={live?.id === f.id ? live.request : undefined} />
       </div>
       {mode.kind === 'comment' && mode.id === f.id && <CommentBox />}
       <CardFoot f={f} />
@@ -312,7 +312,7 @@ function ExplainParts({ f }: { f: Finding }) {
   const stops = walkStops(f)
   checkStops(f)
   const bad = stops.map((s) => checkOf(f, s)).filter((c): c is Extract<Check, { ok: false }> => !!c && c !== 'pending' && !c.ok)
-  const asked = openRequests(f).some((q) => !q.agent && waitingForAgent(q))
+  const asked = openRequests(f).some((q) => !q.agent && waitingHere(q))
   const l = live?.id === f.id ? live : undefined
   const choosing = mode.kind === 'more' && mode.id === f.id && !mode.stepId
   return <>

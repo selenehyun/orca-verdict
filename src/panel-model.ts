@@ -15,16 +15,16 @@ export const waitingForAgent = (q: ExplainRequest) => !q.answeredAt && !q.answer
 
 /** Whose turn a finding is: `todo`/`verify` are mine, `agent` waits on the agent, `draft`/`closed` are decided. */
 export type Turn = 'todo' | 'verify' | 'agent' | 'draft' | 'closed'
-export function turnOf(f: Finding, handedQuestion = false): Turn {
+export function turnOf(f: Finding, handedQuestion = false, waiting = waitingForAgent): Turn {
   if (handedQuestion || f.explain?.requests.some((q) => q.agent && waitingForAgent(q))) return 'agent'
   if (f.decision) return f.decision.submitted ? 'closed' : 'draft'
-  if (f.explain?.requests.some(waitingForAgent)) return 'agent'
+  if (f.explain?.requests.some(waiting)) return 'agent'
   return f.fix ? 'verify' : 'todo'
 }
 export const TURN_GLYPH: Record<Turn, string> = { todo: '○', verify: '◐', agent: '⋯', draft: '●', closed: '✓' }
-export function panelTurns(r: Review, last = r.handoff): (f: Finding) => Turn {
+export function panelTurns(r: Review, last = r.handoff, waiting = waitingForAgent): (f: Finding) => Turn {
   const questions = new Set(last && workOwed(r, last).questions)
-  return (f) => turnOf(f, f.thread.some((e) => questions.has(e)))
+  return (f) => turnOf(f, f.thread.some((e) => questions.has(e)), waiting)
 }
 /** The list's title: the agent's short title in the person's language, else the full one. */
 export const listTitle = (f: Finding) => f.shortTitle?.trim() || f.title
