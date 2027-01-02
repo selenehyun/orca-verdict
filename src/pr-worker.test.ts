@@ -133,7 +133,7 @@ test('while GitHub says to wait no picture asks it, and after that one is read',
   const handlers: Record<string, (i: object, at: object) => Promise<object>> = {}
   githubRequests({ log: () => {}, panels: { handle: (n: string, f: never) => void (handlers[n] = f) } } as unknown as OrcaWorkerApi, { tabWs: async () => undefined } as never)
   const at = { panel: { id: 'tab' } }, asset = '11111111-1111-4111-8111-111111111111'
-  const folder = await mkdtemp(join(tmpdir(), 'asked-')), log = join(folder, 'log')
+  const folder = await mkdtemp(join(tmpdir(), 'asked-')), log = join(folder, 'log'), started = join(folder, 'started'), release = join(folder, 'release')
   const attached = (id = 'c1') => handlers['gh.picture']!({ id, asset }, at)
   const file = () => handlers['file.picture']!({ github: { owner: 'o', repo: 'app', number: 1 }, ref: 'a'.repeat(40), path: 'a.png' }, at)
   const asked = async () => (await readFile(log, 'utf8')).length
@@ -143,12 +143,22 @@ test('while GitHub says to wait no picture asks it, and after that one is read',
     await withGh(`fs.appendFileSync(${JSON.stringify(log)}, '.')
 const slow = (s) => [1, 'HTTP/2.0 403 Forbidden\\nRetry-After: ' + s + '\\n\\n{"message":"slow down"}']
 const id = JSON.parse(fs.readFileSync(0, 'utf8')).variables.id
-if (id === 'late') return Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500), slow(1)
+if (id === 'late') {
+  fs.writeFileSync(${JSON.stringify(started)}, '')
+  const wait = new Int32Array(new SharedArrayBuffer(4))
+  while (!fs.existsSync(${JSON.stringify(release)})) Atomics.wait(wait, 0, 0, 10)
+  return slow(1)
+}
 if (n <= 2) return slow(600)
 return api({ data: { node: { bodyHTML: '<img src="https://private-user-images.githubusercontent.com/${asset}">' } } })`, async () => {
       const late = assert.rejects(attached('late'), /gh\.err\.rateLimited/)
-      await assert.rejects(attached(), /gh\.err\.rateLimited.*until/)
-      await late
+      try {
+        await until(() => readFile(started).then(() => true, () => false), 'the short request is on its way')
+        await assert.rejects(attached(), /gh\.err\.rateLimited.*until/)
+      } finally {
+        await writeFile(release, '')
+        await late
+      }
       assert.equal(await asked(), 2)
       for (const read of [attached, file, attached]) await assert.rejects(read(), /gh\.err\.rateLimited/)
       Date.now = () => now() + 30_000
