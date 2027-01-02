@@ -30,7 +30,7 @@ const fixture = (kind) => {
     ...(same ? [['add', edited], ['ctx', rows(70, 'coupon')]] : [])])
   const between = far ? [file('src/catalog.ts', [['ctx', rows(4999, 'product')], ['add', ['export const catalog = readCatalog()']]]),
     ...(kind === 'many' ? Array.from({ length: 97 }, (_, i) => `warehouse${i}`) : ['inventory', 'orders', 'receipts']).map(name => file(`src/${name}.ts`, [['ctx', rows(kind === 'many' ? 3 : 66, name)], ['add', [`export const ${name} = refresh()`]]]))] : []
-  return same ? [from] : [from, ...between, file(target, [['ctx', rows(12, 'zone')], ['add', arrived], ['ctx', kind === 'tail' ? rows(2500, 'rate').map(row => row + ' + readEntry(7)'.repeat(90)) : rows(kind === 'bottom' ? 1 : 75, 'rate')]])]
+  return same ? [from] : [from, ...between, file(target, [['ctx', rows(12, 'zone')], ['add', arrived], ['ctx', rows(kind === 'bottom' ? 1 : 75, 'rate')]])]
 }
 
 export async function scene({ ev, cdp, click, key, sleep, mode, OUT, logs }) {
@@ -48,8 +48,10 @@ export async function scene({ ev, cdp, click, key, sleep, mode, OUT, logs }) {
   if (kind === 'reduced') await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
   await wait('window.__text && document.querySelector("main.diff")')
   const existing = JSON.parse(await ev('window.__text'))
-  // A busy page: Monaco colours in idle time the lines that were not on screen yet. Until `exact` lets it, the code to go to has no colours.
-  if (['far', 'up', 'tail'].includes(kind)) await ev(`(() => {
+  // A busy page: Monaco's idle time, in which it colours what was not on screen yet, is held until the code has moved. The code of a short file still has its colours then.
+  // The removed lines of Unified are copies that get theirs later: on the way to them `exact` waits for the colours before the press.
+  const late = kind === 'far' || (kind === 'up' && mode === 'split')
+  if (late) await ev(`(() => {
     const native = requestIdleCallback, held = []
     window.requestIdleCallback = callback => held.push(callback)
     window.__idle = () => { window.requestIdleCallback = native; held.splice(0).forEach(callback => native(callback)) }
@@ -86,11 +88,10 @@ export async function scene({ ev, cdp, click, key, sleep, mode, OUT, logs }) {
   await sleep(300)
   await ev(`(() => {
     const native = requestAnimationFrame
-    const now = window.__now = performance.now.bind(performance)
+    const now = performance.now.bind(performance)
     let move
     // Only the prepared picture uses a scene-driven clock. Input deadlines in the fallback use real time.
-    // With a long tail the colouring is what may use up the time to start: until the code moves, the clock counts that alone, so a slow computer changes nothing.
-    performance.now = () => move && !move.slow && !move.animating && (${kind === 'tail'} || document.querySelector('.moved-settled')) ? (move.clock ??= now()) : now()
+    performance.now = () => move && !move.slow && !move.animating && document.querySelector('.moved-settled') ? (move.clock ??= now()) : now()
     addEventListener('click', event => {
       if (!event.target.closest('.moved-title')) return
       move = window.__nextMove
@@ -99,9 +100,6 @@ export async function scene({ ev, cdp, click, key, sleep, mode, OUT, logs }) {
           const until = now() + 125
           while (now() < until) {}
         })
-      } else if (${kind === 'tail'}) {
-        move.clock = event.timeStamp
-        move.calls = []
       } else {
         // Exercise the prepared picture independently of the host's preparation speed.
         Object.defineProperty(event, 'timeStamp', { value: now() + 1000 })
@@ -161,6 +159,13 @@ export async function scene({ ev, cdp, click, key, sleep, mode, OUT, logs }) {
   })()`)
   /** Holds the last frame of the moving code, and compares it with the real code once that has all its colours. */
   const exact = async (from, to) => {
+    const coloured = `import('/vendor/monaco/monaco.js').then(({ editor }) => {
+      const models = editor.getModels().filter(m => ['/${source}', '/${target}'].includes(m.uri.path))
+      const words = nodes => new Set(Array.from(nodes, x => /mtk\\d+/.exec(x.className)?.[0])).size > 1
+      return models.length === 4 && models.every(m => m.tokenization.hasAccurateTokensForLine(m.getLineCount()) && (m.getLineCount() < 2 || m.tokenization.getLineTokens(m.getLineCount()).getCount() > 1))
+        && [...document.querySelectorAll('.file:is([aria-label="${source}"], [aria-label="${target}"]) .view-zones .view-lines')].every(x => words(x.querySelectorAll('span[class*=mtk]')))
+    })`
+    if (!late) await wait(coloured)
     await ev(`(() => {
       const next = requestAnimationFrame, held = []
       window.requestAnimationFrame = callback => document.querySelector('.moved-settled[style*="opacity: 1"]')
@@ -176,14 +181,14 @@ export async function scene({ ev, cdp, click, key, sleep, mode, OUT, logs }) {
     await wait('window.__landing')
     const bounds = await ev(`(() => {
       const title = ${to}.closest('.moved-title'), r = title.getBoundingClientRect()
-      return [r.left, r.top, r.width, parseFloat(title.style.getPropertyValue('--block'))].map(Math.round)
+      // In Unified the line that changed on the way is such a copy too: up to there.
+      const copy = ${late && mode === 'unified'} && title.closest('.file').querySelector('.editor.modified .view-zones > .line-delete').getBoundingClientRect().top - r.top
+      return [r.left, r.top, r.width, copy || parseFloat(title.style.getPropertyValue('--block'))].map(Math.round)
     })()`)
     const moving = await shot()
-    await ev('window.__land(); window.__idle()')
+    await ev('window.__land(); window.__idle?.()')
     await clean(to)
-    await wait(`import('/vendor/monaco/monaco.js').then(({ editor }) => editor.getModels()
-      .filter(m => ['${source}', '${target}'].some(path => m.uri.path === '/' + path))
-      .every(m => m.tokenization.hasAccurateTokensForLine(${kind === 'tail' ? 'Math.min(40, m.getLineCount())' : 'm.getLineCount()'})))`)
+    await wait(coloured)
     await ev('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))')
     const landed = await shot()
     const different = await pixelDifference(moving, landed, bounds)
@@ -314,21 +319,7 @@ export async function scene({ ev, cdp, click, key, sleep, mode, OUT, logs }) {
     }
     return
   }
-  if (kind === 'tail') await ev(`import('/vendor/monaco/monaco.js').then(({ editor }) => {
-    const proto = Object.getPrototypeOf(editor.getModels()[0].tokenization), force = proto.forceTokenization, now = window.__now
-    proto.forceTokenization = function (line) {
-      const move = window.__nextMove, start = now()
-      force.call(this, line)
-      if (!move?.calls || move.animating) return
-      move.clock += now() - start
-      move.calls.push([line, now() - start])
-    }
-  })`)
-  if (['up', 'tail'].includes(kind)) {
-    await exact(from, to)
-    if (kind === 'tail') console.log('Colouring calls, last line and ms:', JSON.stringify(await ev('window.__nextMove.calls')))
-    return
-  }
+  if (kind === 'up') return exact(from, to)
   if (kind !== 'far') {
     await press(from)
     await clean(to)

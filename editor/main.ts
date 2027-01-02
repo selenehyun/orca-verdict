@@ -3921,7 +3921,8 @@ export function travelToLine(path: string, side: 'old' | 'new', line: number, ar
       if (!place || resizeFrame || laidOutWidth !== innerWidth || laidOutDiffWidth !== diffEl.clientWidth) return later(step)
       if (performance.now() > revealBy - 17) return finish(place)
       const title = place.button.closest<HTMLElement>('.moved-title')!.style
-      colourTo(place.at.s, parseFloat(title.top) + parseFloat(title.getPropertyValue('--block')))
+      // Only with time to spare: late colours are better than no movement.
+      if (performance.now() < revealBy - 60) colourTo(place.at.s, parseFloat(title.top) + parseFloat(title.getPropertyValue('--block')))
       cover()
       scroll(place)
       const paint = picture.prepare(place.at.s)

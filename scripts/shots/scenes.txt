@@ -664,7 +664,6 @@
 20 LOC=en THEME=light WRAP=on node scripts/shots/real.mjs off moved split moved-travel
 20 LOC=en THEME=light WRAP=on KIND=up node scripts/shots/real.mjs off moved unified moved-travel
 20 LOC=en THEME=dark KIND=up node scripts/shots/real.mjs off moved split moved-travel
-20 LOC=en THEME=light KIND=tail node scripts/shots/real.mjs off moved split moved-travel
 20 LOC=en THEME=dark KIND=wheel node scripts/shots/real.mjs off moved unified moved-travel
 20 LOC=en THEME=light WRAP=on KIND=plain node scripts/shots/real.mjs off moved split moved-travel
 
