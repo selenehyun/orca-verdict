@@ -14062,7 +14062,7 @@ if (process.argv[5] === 'gh') {
     // Opened: over the code, which stays where it is.
     await ev(`(() => { const d = document.querySelector('.diff'); window.__moved = []; const see = () => { if (d.scrollTop !== ${at} || !d.checkVisibility()) window.__moved.push(d.scrollTop); requestAnimationFrame(see) }; see() })()`)
     await click(...await rectOf(row('code')))
-    await sleep(300)
+    await wait(`document.querySelector('.wide')?.checkVisibility() && !document.querySelector('.wide').getAnimations().length`) // it grows out of its row
     assert.ok(await open(), 'opened')
     assert.deepEqual(await marked(), ['code'])
     assert.equal(await focused(), 'wide')
@@ -18956,7 +18956,7 @@ if (process.argv[5] === 'gh') {
         await shot(`ask-mark-${name}-${id}-${state}`)
       }
       await ev("document.querySelector('.agent-chip').click()")
-      await until("!!document.querySelector('.agent-dot')")
+      await until("!!document.querySelector('.agent-chip .agent-dot')") // a waiting question holds one too
       await is(line, agent('grok.svg', 'Grok'), `${name}: the session takes it, not the chosen agent`)
       assert.deepEqual((await typed()).slice(0, 2), [TEXT, 3], `${name}: the text and the caret stay`)
       await shot(`ask-mark-${name}-session-${state}`)
@@ -19056,7 +19056,7 @@ if (process.argv[5] === 'gh') {
     assert.deepEqual(await chip(), ['Claude', false, 'true'], 'a press opens nothing meanwhile')
     await type(TEXT)
     await key('Enter', 'Enter', MOD)
-    await until("!!document.querySelector('.agent-dot')")
+    await until("!!document.querySelector('.agent-chip .agent-dot')") // a waiting question holds one too
     assert.deepEqual([await chip(), await ev("document.querySelector('.bar .starting')")], [['Claude', true, null], null], 'its agent is known: the button is on')
     await ev('window.__answerLookup()')
     await sleep(500)
