@@ -348,6 +348,8 @@ export function deferFindingCardRedraw(section: HTMLElement, next: Review) {
 
 /** The cards that hear their handle: one that is drawn over (diff.ts placeZones) is handed over again. */
 const resizable = new WeakSet<HTMLElement>()
+/** How high a card stood that its waiting line made higher: the buttons under it stay there as the answer comes, until it is closed or sized by hand. */
+const raised = new WeakMap<Element, number>()
 /** The card's height by its handle. finding-card.tsx draws the card and hands it over. */
 export function resizeFindingCard(f: Finding, card: HTMLElement, body: HTMLElement, handle: HTMLElement) {
   const of = review
@@ -362,6 +364,12 @@ export function resizeFindingCard(f: Finding, card: HTMLElement, body: HTMLEleme
   applyHeight(chosen)
   if (resizable.has(card)) return
   resizable.add(card)
+  const before = document.getElementById(card.id) // the card this one is drawn for, if it was open
+  const keep = before && raised.get(before)
+  if (keep) {
+    raised.set(card, keep)
+    card.style.setProperty('--finding-card-sending-height', `min(${keep}px, 85vh)`)
+  }
   // Measure to the handle even if the card is already clipping its controls.
   const chromeHeight = () => Math.round(handle.getBoundingClientRect().bottom - card.getBoundingClientRect().top - body.getBoundingClientRect().height)
     + card.offsetHeight - card.clientHeight - card.clientTop
@@ -375,6 +383,7 @@ export function resizeFindingCard(f: Finding, card: HTMLElement, body: HTMLEleme
     const bodyHeight = bodyMin()
     card.style.setProperty('--finding-card-controls', `${chrome}px`)
     card.style.setProperty('--finding-card-body-min', `${bodyHeight}px`)
+    if (lines.length && (chosen || innerHeight * .6) < chrome + bodyHeight - 1) raised.set(card, chrome + bodyHeight)
     handle.setAttribute('aria-valuemin', String(chrome + bodyHeight))
     handle.setAttribute('aria-valuemax', String(max(chrome + bodyHeight)))
     handle.setAttribute('aria-valuenow', String(card.offsetHeight))
@@ -401,6 +410,8 @@ export function resizeFindingCard(f: Finding, card: HTMLElement, body: HTMLEleme
   const resize = (height: number) => {
     endRestore()
     edited = true
+    raised.delete(card)
+    if (keep) card.style.removeProperty('--finding-card-sending-height')
     const finding = of === review ? f : review?.findings.find(next => next.id === f.id)
     if (of && review && finding && (of === review || sameReview(of, review))) rememberHeight(heightKey(review, finding), height)
     showHeight(height)

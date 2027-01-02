@@ -30,12 +30,12 @@ export function setAsking(id: string, terminalId?: string) {
 onFrame('ask.asking', ({ id, terminalId }) => setAsking(id, terminalId))
 
 /** As on the header's agent button. Its place is taken from the start, unseen and out of reach (`inert`, style.ts), so that nothing moves when it comes or goes. */
-export function NeedsYou({ id, agent }: { id: string; agent?: AnswerAgentId }) {
-  const on = !!useAsking(id)
-  return <span className="needs-you" inert={!on} data-say={on ? `${answerAgentName(agent)} · ${t('agent.state.waiting')}` : undefined}><span className="agent-dot waiting" aria-hidden="true" />{t('agent.state.waiting')}</span>
-}
+const Sign = ({ on, agent }: { on: boolean; agent?: AnswerAgentId }) => (
+  <span className="needs-you" inert={!on} data-say={on ? `${answerAgentName(agent)} · ${t('agent.state.waiting')}` : undefined}><span className="agent-dot waiting" aria-hidden="true" />{t('agent.state.waiting')}</span>
+)
+export const NeedsYou = ({ id, agent }: { id: string; agent?: AnswerAgentId }) => <Sign on={!!useAsking(id)} agent={agent} />
 /** The same with the way to that terminal, for a line that has none. */
 export function NeedsYouThere({ id, agent }: { id: string; agent?: AnswerAgentId }) {
   const terminalId = useAsking(id)
-  return <span className="question-session" inert={!terminalId}>{' · '}<NeedsYou id={id} agent={agent} />{' · '}<button type="button" className="link inline" onClick={() => terminalId && focusTerminal(terminalId, flash)}>{t('ask.toSession')}</button></span>
+  return <span className="question-session" inert={!terminalId}>{' · '}<Sign on={!!terminalId} agent={agent} />{' · '}<button type="button" className="link inline" onClick={() => terminalId && focusTerminal(terminalId, flash)}>{t('ask.toSession')}</button></span>
 }

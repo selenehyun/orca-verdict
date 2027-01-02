@@ -1279,6 +1279,18 @@ test('an agent that asks without an event is found at the next look, stays so wh
   await writeFile(file, JSON.stringify(review))
   await until(() => !('terminalId' in (told().at(-1) as object)), 'told that it is over', 9000)
 })
+test('a question that ends before the next worker looked at it is said to ask no more', async () => {
+  const { file, host } = await questionToA()
+  await worker!.deactivate()
+  worker = await mountWorker(main, { host })
+  await worker.request('review.bind', { title: 'PR 7', findingIds: ['f1'], id: 'rev-7', tags: await tagsOf(file) })
+  const review = JSON.parse(await readFile(file, 'utf8'))
+  review.findings[0].explain.requests[0].answeredAt = new Date().toISOString()
+  await writeFile(file, JSON.stringify(review))
+  const told = () => worker!.posts.filter((p) => p.event === 'ask.asking').map((p) => p.payload)
+  await until(() => told().length > 0, 'told at its end', 9000)
+  assert.deepEqual(told(), [GOES_ON])
+})
 test('the next worker says of a question sent before it whether its agent asks', async () => {
   const { a, file, host } = await questionToA()
   await worker!.deactivate()

@@ -2067,15 +2067,16 @@ export function toWaitingEnd(body: Element) {
   const line = [...body.querySelectorAll('.question-response')].at(-1)
   if (line) body.scrollTop += Math.min(0, line.getBoundingClientRect().top - body.getBoundingClientRect().top)
 }
-/** A card just opened: a waiting line that its edge cuts is shown whole, once it has a size (Monaco shows a card some frames later). */
+/** A card just opened: its last waiting line is shown whole, also when it lies below the card's edge, once it has a size (Monaco shows a card some frames later). */
 function wholeWaitingLine(body: Element) {
   if (!body.querySelector('.question-session')) return
   const shown = new ResizeObserver(() => {
     if (!body.clientHeight) return
     shown.disconnect()
     const view = body.getBoundingClientRect()
-    const cut = [...body.querySelectorAll('.question-session')].map((x) => x.closest('.question-response')!.getBoundingClientRect()).find((line) => line.top < view.bottom && line.bottom > view.bottom)
-    if (cut) body.scrollTop += Math.min(cut.bottom - view.bottom, cut.top - view.top)
+    const bottom = view.top + body.clientHeight // above a scrollbar
+    const line = [...body.querySelectorAll('.question-session')].at(-1)!.closest('.question-response')!.getBoundingClientRect()
+    if (line.bottom > bottom) body.scrollTop += Math.min(line.bottom - bottom, line.top - view.top)
   })
   shown.observe(body)
 }

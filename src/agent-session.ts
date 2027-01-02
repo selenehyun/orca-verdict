@@ -512,7 +512,6 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
     const waiter = agentWaiter(orca, inWorkspace(ws.id, terminalId))
     signal.addEventListener('abort', waiter.dispose, { once: true })
     const questionIn = (r: Review) => r.findings.find((f) => f.id === findingId)?.explain?.requests.find((q) => q.id === requestId)
-    let asking = false
     try {
       while (!signal.aborted) {
         if (terminalId) await waiter.next(5000)
@@ -531,10 +530,7 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
         const error = !questionOver(session, sentAt, seen) ? undefined : coded(typeof session === 'string' ? 'agent.questionNoSession' : 'live.noAnswer')
         seen ||= !!session && typeof session !== 'string'
         // Orca did not tell (undefined): what is shown stays.
-        if (session) {
-          asking = asksNow(session)
-          orca.panels.post('ask.asking', { id: requestId, ...(asking ? { terminalId } : {}) })
-        }
+        if (session) orca.panels.post('ask.asking', { id: requestId, ...(asksNow(session) ? { terminalId } : {}) })
         if (!error || signal.aborted) continue
         const result = await deps.sessionWrite(file, (r) => {
           const now = questionIn(r)
@@ -550,8 +546,10 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
       signal.removeEventListener('abort', waiter.dispose)
       waiter.dispose()
       watching.delete(requestId)
-      if (asking && !signal.aborted) orca.panels.post('ask.asking', { id: requestId })
-      if (!signal.aborted) await orca.storage.delete(QUESTION_SENT + requestId).catch(() => null)
+      if (!signal.aborted) {
+        orca.panels.post('ask.asking', { id: requestId })
+        await orca.storage.delete(QUESTION_SENT + requestId).catch(() => null)
+      }
     }
   }
 

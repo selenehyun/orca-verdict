@@ -3425,7 +3425,10 @@ function orderAt(turn: Turn, since: number) {
   const before = Math.max(0, ...others.filter((x) => x.since <= since).map((x) => x.order ?? 0))
   return (before + Math.min(before + 2, ...others.map((x) => x.order ?? 0).filter((order) => order > before))) / 2
 }
-const drop = (card: Asked) => [...desks].forEach((d) => d.asked.includes(card) && d.asked.splice(d.asked.indexOf(card), 1))
+const drop = (card: Asked) => {
+  for (const d of desks) if (d.asked.includes(card)) d.asked.splice(d.asked.indexOf(card), 1)
+  for (const turn of card.turns) setAsking(turn.id)
+}
 let polling: ReturnType<typeof setInterval> | undefined
 let ticks = 0
 // The ids still to look at, newest first: the worker looks at 50 at most, so each look takes the next 50 of them, and a
@@ -3458,17 +3461,19 @@ function poll() {
       .then(({ replies, ended, asking }) => {
         let got = false
         // Of the questions only, not of an approved edit at work. What the worker could not tell stays as it is.
-        for (const { id, terminalId } of sessions) if (asking && id in asking && open.some((x) => x.id === id)) setAsking(id, asking[id] ? terminalId : undefined)
+        for (const { id, terminalId } of sessions) if (asking && id in asking && waiting().some((x) => x.id === id)) setAsking(id, asking[id] ? terminalId : undefined)
         for (const card of allAsked())
           for (const turn of card.turns) {
             if (!ended?.includes(replyKey(turn)) || turn.late) continue
             turn.late = got = true
+            setAsking(turn.id)
             if (card.selection) host.selectionCancelled(turn.id)
             if (card.terminalId && card.stale === undefined) void lookStale(card)
           }
         for (const x of open) {
           const reply = replies[replyKey(x)]
           if (!reply) continue
+          setAsking(x.id)
           announce(`${t('delta.answered', { n: 1 })}: ${x.q}`, 'answer')
           if (x.workId) {
             x.workAnswer = reply.text

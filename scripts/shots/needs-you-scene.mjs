@@ -99,6 +99,33 @@ export async function scene({ ev, cdp, key, MOD, sleep, OUT, logs }) {
   })()`)
   const body = `${card}.querySelector('.card-body').getBoundingClientRect()`
   const inSight = (el) => ev(`(() => { const r = (${el}).getBoundingClientRect(), b = ${body}; return r.top >= b.top - .5 && r.bottom <= b.top + ${card}.querySelector('.card-body').clientHeight + .5 && r.left >= b.left && r.right <= b.right })()`)
+  /** A hand on its way to a button meets that button: each old place is pressed for real, and only what it hit is kept. */
+  const pressOld = async (buttons) => {
+    let pressed = 0
+    const from = await ev(`${body}.top`)
+    await ev(`window.__trap = (e) => { e.preventDefault(); e.stopImmediatePropagation(); window.__hit = e.target.closest('button')?.textContent }; addEventListener('click', window.__trap, true)`)
+    for (const [name, x, y, w, h] of buttons) {
+      if (y < from || y + h > await ev('innerHeight')) continue
+      for (const [px, py] of [[x + w / 2, y + 3], [x + w / 2, y + h - 3]]) {
+        if (!(await ev(`!!document.elementFromPoint(${px}, ${py})?.closest('.file')`))) continue // the page's own foot is over it
+        await ev('window.__hit = undefined')
+        await tap(px, py)
+        assert.equal(await ev('window.__hit'), name, `the old place of ${name}`)
+        pressed++
+      }
+    }
+    await ev(`removeEventListener('click', window.__trap, true)`)
+    return pressed
+  }
+  const reopen = async () => {
+    await ev(`document.querySelector('button.chip[id^="card-"]').click()`)
+    await until(`${card}.matches('button.chip')`, 'another finding is open')
+    await sleep(400)
+    await ev(`document.querySelector('[data-anchor="row.post-not-idempotent"]').click()`)
+    await until(`!!${card}?.querySelector('.card-body')`)
+    await sleep(700)
+    await settle()
+  }
   if (process.env.OPENED) {
     // The card's edge goes through the line that waits. Opened again at that height, it shows the line whole.
     const line = () => ev(`(() => { const r = ${row(mine)}.getBoundingClientRect(), b = ${card}.querySelector('.card-body'), v = b.getBoundingClientRect(); return [b.scrollTop, r.top - v.top, r.bottom - v.top, b.clientHeight] })()`)
@@ -111,13 +138,7 @@ export async function scene({ ev, cdp, key, MOD, sleep, OUT, logs }) {
       await key('ArrowUp', 'ArrowUp')
     }
     assert.ok(cut[0] === 0 && cut[1] < cut[3] && cut[2] > cut[3], `the edge cuts the line: ${cut}`)
-    await ev(`document.querySelector('button.chip[id^="card-"]').click()`)
-    await until(`${card}.matches('button.chip')`, 'another finding is open')
-    await sleep(400)
-    await ev(`document.querySelector('[data-anchor="row.post-not-idempotent"]').click()`)
-    await until(`!!${card}?.querySelector('.card-body')`)
-    await sleep(700)
-    await settle()
+    await reopen()
     const [, top, bottom, height] = await line()
     assert.ok(top >= -0.5 && bottom <= height + 0.5, `the line is whole: ${[top, bottom, height]}`)
   }
@@ -129,6 +150,51 @@ export async function scene({ ev, cdp, key, MOD, sleep, OUT, logs }) {
     assert.deepEqual(await places(), was, 'nothing moves in a card sized by hand')
     await shot('sized')
     assert.equal(await inSight(way(mine)), true, 'the way to the session is whole in sight')
+    // Where the person scrolled to in the open card stays.
+    await ev(`${card}.querySelector('.card-body').scrollTop = 0`)
+    await tell(mine)
+    await until(hides(mine))
+    await tell(mine, 't-mine')
+    await sleep(300)
+    assert.equal(await ev(`${card}.querySelector('.card-body').scrollTop`), 0, 'the person’s own scroll stays')
+    assert.ok(await ev(`${row(mine)}.getBoundingClientRect().top > ${body}.bottom`), 'the whole line lies below the card’s edge')
+    await reopen()
+    await until(shows(mine), 'a card opened again shows its sign')
+    assert.equal(await inSight(way(mine)), true, 'and the whole way to the session')
+
+    // An answer, a failure or Cancel leaves the buttons where they were. Opened again or sized by hand, the card is as low as the person made it.
+    const feet = async () => { const now = await places(); return { card: now.card, buttons: (await ev(`[...${card}.querySelectorAll('.card-foot button')].map((b) => b.textContent)`)).map((name) => now.buttons.findLast((b) => b[0] === name)) } }
+    let id = mine
+    for (const [how, change] of [
+      ['failure', `q.error = '\\u2063i18n:agent.questionNoSession'`],
+      ['answer', `q.answeredAt = q.at; f.thread.push({ id: 'answer-' + q.id, from: 'agent', requestId: q.id, at: q.at, text: 'Yes.' })`],
+      ['cancel', undefined]
+    ]) {
+      if (how !== 'failure') {
+        id = `low-${how}`
+        await edit(`(f) => { f.thread = []; f.explain.requests = [{ id: '${id}', kind: 'question', agent: true, recipientId: 'claude', at: ${waitsSince}, text: 'And now?' }] }`)
+        await until(`!!${way(id)}`, `a question to end by ${how}`)
+        await tell(id, 't-mine')
+        await reopen()
+        await until(shows(id), `its sign is on before the ${how}`)
+      }
+      const before = await feet()
+      if (change) await edit(`(f) => { const q = f.explain.requests.at(-1); ${change} }`)
+      else await press(stop(id))
+      await until(`!!${row(id)} && !${way(id)}`, `the line ends by ${how}`)
+      await sleep(600)
+      assert.deepEqual(await feet(), before, `the buttons stay: ${how}`)
+      assert.ok(await pressOld(before.buttons) >= 6, how)
+      await shot(`ended-${how}`)
+      if (how === 'answer') {
+        await ev(`${card}.querySelector('.card-resize').focus({ preventScroll: true })`)
+        await key('ArrowUp', 'ArrowUp')
+        await sleep(300)
+      } else await reopen()
+      const height = (await places()).card[3]
+      assert.ok(height < before.card[3], `its own height counts again: ${how}: ${height}, was ${before.card[3]}`)
+    }
+    assert.ok(!logs.some((l) => l.startsWith('EXC')), logs.join('\n'))
     return console.log('SIZED', JSON.stringify({ loc, W: process.env.W, body: was.body[3] }))
   }
   await shot('before')
@@ -157,20 +223,7 @@ export async function scene({ ev, cdp, key, MOD, sleep, OUT, logs }) {
   assert.equal(await named(see), 1, 'a screen reader finds it')
   assert.equal(await ev(`document.documentElement.scrollWidth <= innerWidth`), true, 'nothing runs out sideways')
   await shot('asks')
-  // A hand on its way to a button meets that button: each old place is pressed for real, and only what it hit is kept.
-  await ev(`window.__trap = (e) => { e.preventDefault(); e.stopImmediatePropagation(); window.__hit = e.target.closest('button')?.textContent }; addEventListener('click', window.__trap, true)`)
-  let pressed = 0
-  for (const [name, x, y, w, h] of was.buttons) {
-    if (y < was.body[1] || y + h > await ev('innerHeight')) continue
-    for (const [px, py] of [[x + w / 2, y + 3], [x + w / 2, y + h - 3]]) {
-      if (!(await ev(`!!document.elementFromPoint(${px}, ${py})?.closest('.card')`))) continue // the page's own foot is over it
-      await ev('window.__hit = undefined')
-      await tap(px, py)
-      assert.equal(await ev('window.__hit'), name, `the old place of ${name}`)
-      pressed++
-    }
-  }
-  await ev(`removeEventListener('click', window.__trap, true)`)
+  const pressed = await pressOld(was.buttons)
   assert.ok(pressed >= 4, `old places pressed: ${pressed}`)
   if (process.env.MATRIX || process.env.OPENED) return console.log('MATRIX', JSON.stringify({ loc, W: process.env.W, pressed, body: was.body[3] }))
 
