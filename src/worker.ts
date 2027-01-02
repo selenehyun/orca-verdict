@@ -270,7 +270,7 @@ export default function activate(host: OrcaWorkerApi): void {
   const { drafts } = githubRequests(orca, ghDeps, noteSidebarReview.reviewed)
   void drafts.resume()
   void sweepChanges(orca).catch((e: unknown) => orca.log(`change records: ${String(e)}`)).then(() => records.free())
-  const { adopt, target, launching } = sessionRequests(orca, sessionDeps, life.signal)
+  const { adopt, watchAgain, target, launching } = sessionRequests(orca, sessionDeps, life.signal)
 
   orca.panels.handle('review.openFile', async ({ path, shown }, { panel }) => {
     if (!isRepoPath(path)) throw new Error('path must be relative to the workspace')
@@ -650,6 +650,7 @@ export default function activate(host: OrcaWorkerApi): void {
       if (bindTurns.late(panel.id, turn)) throw new Error(coded('handoff.rebind'))
       setBound(panel.id, file, real, { review: id ?? title, tag, workspace: ws.path })
       void adopt(file) // a skill run nobody drives any more ends here
+      void watchAgain(file, panel.id).catch((e: unknown) => orca.log(`questions not watched on: ${String(e)}`))
       // Not awaited, nor is what came with the branch (review.came): the tab's other requests wait for this answer.
       if (relative(ws.path, file).startsWith(REVIEWS)) void excludeReviews(ws.path, (m) => orca.log(m))
       orca.log(`review.bind bound ${Math.round(performance.now() - began)} ms`)
@@ -870,7 +871,10 @@ export default function activate(host: OrcaWorkerApi): void {
         let seen = sent.path === 'live'
         let worked = false
         let idleAt = 0
-        let said: 'blocked' | undefined
+        let said: 'blocked' | 'stopped' | undefined
+        // Not at work for this long, it has ended: a clock never ends the wait for one that works or asks the person.
+        let workedAt = Date.now()
+        const over = () => Date.now() - workedAt >= 30 * 60_000
         // Back to the job's progress, unless another agent still needs the person (paint shows that first).
         const unsay = () => {
           said = undefined
@@ -892,6 +896,7 @@ export default function activate(host: OrcaWorkerApi): void {
           const a = list.agents.find((x) => x.terminalId === term)
           seen ||= !!a
           if (seen && !a) await giveUp('agent.exited')
+          if (a && (a.state === 'working' || ASKS.has(a.state))) workedAt = Date.now()
           if (a && ASKS.has(a.state)) {
             if (said !== 'blocked') await callFor(ws, term, t('agent.blocked', { agent }), t('agent.blockedHow'), true)
             said = 'blocked'
@@ -904,11 +909,12 @@ export default function activate(host: OrcaWorkerApi): void {
             continue
           }
           if (said === 'blocked') unsay()
-          // Its turn ended without the file. Give the file write time to land before reporting that end.
+          // Its turn ended without the file: said once, and the wait goes on (the file may still come).
           if (a && worked && IDLE.has(a.state) && !said) {
             idleAt ||= Date.now()
-            if (Date.now() - idleAt >= 10_000) await giveUp('agent.stopped')
+            if (Date.now() - idleAt >= 10_000) (said = 'stopped'), await tell('agent.stopped')
           }
+          if (over()) await giveUp('agent.stopped')
         }
       } finally {
         // A delivery that failed while the session was blocked leaves no call behind.

@@ -477,3 +477,47 @@ test('the agent chosen for a review without a PR is still its agent in the next 
   await worker.request('agent.ask', { prompt: 'why?' }, panel)
   assert.deepEqual(sent.map((x) => x.terminalId), ['t-new', 't-new'])
 })
+
+test('a review the agent writes in a later turn opens by itself', async () => {
+  const { root, git } = await makeRepo()
+  cleanup = root
+  const first = await call(root, 'review_create', { id: 'self-review-pr-2-0118077b9695', title: 'Y', repo: { base: 'main', head: 'feature' }, findings: [caps()], createdBy: { agent: 'claude', sessionId: 's-review' } })
+  const made = parseReview(await readFile(first.path, 'utf8'))
+  if (!made.ok) throw new Error(made.errors.join('\n'))
+  await writeFile(first.path, serializeReview(finished(made.review, 's-review')))
+  const agents = [{ terminalId: 't-review', title: 'claude', agent: 'claude', state: 'done', stateStartedAt: 1, sessionId: 's-review' }]
+  let unavailable = false
+  const host = mockHost({ results: {
+    'workspace.list': { workspaces: [{ id: 'ws-1', kind: 'worktree', name: 'feature', path: root, branch: 'feature', hostId: 'local' }], truncated: false },
+    'workspace.readContext': { workspaceId: 'ws-1', branch: 'feature', displayName: 'feature', terminals: [] },
+    'notifications.show': { delivered: true }, 'workspace.open': { opened: true }, 'editor.open': { opened: true }, 'statusBar.update': { ok: true },
+    'terminal.focus': { focused: true }, 'terminal.read': { lines: ['waiting for the reviewers'], truncated: false },
+    'agents.list': () => {
+      if (unavailable) throw new Error('agent status unavailable')
+      return { agents }
+    }, 'terminal.sendText': { accepted: true } } })
+  worker = await mountWorker(main, { host })
+  const review = { title: 'Y', findingIds: ['caps'], tags: await tagsOf(first.path) }
+  await worker.request('review.bind', review, { panel: 'review-tour' })
+  await worker.request('review.again', review, { panel: 'review-tour' })
+  await until(() => host.callsOf('terminal.sendText').length > 0, 'typed')
+  const t0 = Date.now()
+  const go = async (state: string, ms: number) => { agents[0]!.state = state; mock.timers.reset(); mock.timers.enable({ apis: ['Date'] }); mock.timers.tick(t0 + ms); await worker!.emit('agent.status.changed', { workspaceId: 'ws-1', workspaceListId: 'ws-1', paneKey: 'p', terminalId: 't-review', state: state as 'done', receivedAt: Date.now() }); await new Promise((ok) => setTimeout(ok, 200)) }
+  const ended = () => worker!.posts.filter((p) => p.event === 'review.againEnded').map((p) => (p.payload as { error?: string }).error?.slice(0, 60) ?? 'ok')
+  await go('working', 1000)
+  await go('done', 60_000)
+  await go('done', 71_000)
+  assert.deepEqual(ended(), [], 'its next turn may write it')
+  await go('working', 75_000)
+  unavailable = true
+  await go('working', 3_600_000)
+  assert.deepEqual(ended(), [], 'a failed status lookup leaves the review waiting')
+  unavailable = false
+  const head = (await git('rev-parse', 'HEAD')).trim().slice(0, 12)
+  const opens = host.callsOf('editor.open').length
+  await call(root, 'review_create', { id: `self-review-pr-2-${head}`, previous: 'self-review-pr-2-0118077b9695', title: 'Y', repo: { base: 'main', head: 'feature' }, findings: [caps({ id: 'upper' })] })
+  await go('done', 3_601_000)
+  mock.timers.reset()
+  await until(() => ended().length > 0, 'the review opens')
+  assert.deepEqual([ended(), host.callsOf('editor.open').length > opens], [['ok'], true])
+})

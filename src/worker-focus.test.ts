@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url'
 import { afterEach, assert, mockHost, mountWorker, test, type TestWorker } from 'orca/testing'
 import { makeRepo, until, tagsOf, usedVerdictHost } from './test-repo'
 import { submissionKey } from './decisions'
+import { mock } from 'node:test'
 import * as main from './worker'
 import { setLocale } from './i18n'
 
@@ -19,6 +20,7 @@ let worker: TestWorker | undefined
 const cleanup: string[] = []
 const { PATH } = process.env
 afterEach(async () => {
+  mock.timers.reset()
   process.env.PATH = PATH
   await worker?.deactivate()
   worker = undefined
@@ -771,6 +773,7 @@ type PrCase = {
   /** The terminal of the agent started for the PR before, from its chip or a question. */ chat?: string
   /** Answers agent.launch. */ launch?: () => unknown
   /** A resumed agent has its terminal, and does not report to Orca yet. */ slowStart?: true
+  workspaceListUnavailable?: () => boolean
 }
 /** A PR's review open in the repo's main folder (`main`); the PR's branch is checked out in another worktree (`pr`), unless `noCheckout`. */
 async function prReview(o: PrCase) {
@@ -807,7 +810,10 @@ async function prReview(o: PrCase) {
   const host = usedVerdictHost({
     storage: o.chat ? { 'pr-agent:o/r#7': { terminalId: o.chat } } : {},
     results: {
-      'workspace.list': { workspaces: listed, truncated: false },
+      'workspace.list': () => {
+        if (o.workspaceListUnavailable?.()) throw new Error('workspace list unavailable')
+        return { workspaces: listed, truncated: false }
+      },
       'workspace.readContext': () => ({ workspaceId: focus.on, branch: '', displayName: focus.on, terminals: [] }),
       'workspace.open': (p: { workspaceId: string }) => (setTimeout(() => (focus.on = p.workspaceId), 50), { opened: true }),
       'statusBar.update': { ok: true },
@@ -1183,4 +1189,72 @@ test('a next round with no checkout of the PR is asked for its current head, not
   await until(() => host.callsOf('agent.launch').length > 0, 'an agent is started')
   const { prompt } = host.callsOf('agent.launch')[0] as { prompt: string }
   assert.deepEqual([/current head of o\/r#7/.test(prompt), prompt.includes('a'.repeat(40)), prompt.includes('make any change')], [true, false, false])
+})
+
+const HOUR = 3600_000
+/** The clock an hour on; Orca then tells of a status, which wakes every wait. */
+async function hourLater(since: number) {
+  mock.timers.reset()
+  mock.timers.enable({ apis: ['Date'] }); mock.timers.tick(since + HOUR)
+  for (let i = 0; i < 3; i++) {
+    await worker!.emit('agent.status.changed', { workspaceId: 'main', paneKey: 'p', terminalId: 't-a', state: 'done', receivedAt: Date.now() })
+    await new Promise((ok) => setTimeout(ok, 100))
+  }
+}
+for (const [name, seat, restart, error] of [
+  ['its session still works', { state: 'working' }, false, undefined],
+  ['its session still works and the worker started again', { state: 'working' }, true, undefined],
+  ['its session asks the person', { state: 'blocked' }, false, undefined],
+  ['its turn ended a moment ago', { stateStartedAt: HOUR - 2000 }, false, undefined],
+  ['its turn ended', { stateStartedAt: HOUR - 6000 }, false, /live\.noAnswer/],
+  ['the text started no turn', {}, false, /live\.noAnswer/],
+  ['the agent left its terminal before it was seen at work', { state: 'starting' }, false, /agent\.questionNoSession/],
+  ['the worker started again and the terminal is gone', undefined, true, /agent\.questionNoSession/]
+] as const)
+  test(`a finding’s question after an hour: ${name}`, async () => {
+    const seats: Seat[] = [live('t-a', 's-a')]
+    const { file, host } = await prReview({ noCheckout: true, live: { main: seats }, review: by('s-a') })
+    const since = Date.now()
+    await worker!.request('agent.ask', { github: { owner: 'o', repo: 'r', number: 7, headRef: 'fix/cart' }, prompt: 'why?', review: { tags: await tagsOf(file) }, findingId: 'f1', request: { ...why, agent: true }, terminalId: 't-a' })
+    if (seat) Object.assign(seats[0]!, seat, 'stateStartedAt' in seat ? { stateStartedAt: since + seat.stateStartedAt } : {})
+    else seats.length = 0
+    if (restart) {
+      await worker!.deactivate()
+      worker = await mountWorker(main, { host })
+      await worker.request('review.bind', { title: 'PR 7', findingIds: ['f1'], id: 'rev-7', tags: await tagsOf(file) })
+    }
+    await hourLater(since)
+    // Counted: the clock stands still here, so a wait by time would never end.
+    for (let i = 0; error && i < 40 && !(await savedQuestion(file)).error; i++) await new Promise((ok) => setTimeout(ok, 50))
+    const ended = (await savedQuestion(file)).error
+    if (error) assert.match(ended ?? 'still waiting', error)
+    else assert.equal(ended, undefined)
+  })
+
+test('a question about lines ends once nobody works on it, also when its worker is gone or no agent ever reported', async () => {
+  const seats: Seat[] = []
+  let unavailable = false
+  const { host, file } = await prReview({ noCheckout: true, live: { main: seats }, workspaceListUnavailable: () => unavailable, launch: () => (seats.push({ terminalId: 't-a', state: 'starting' }), { terminalId: 't-a' }) })
+  const since = Date.now()
+  await worker!.request('agent.ask', { github: { owner: 'o', repo: 'r', number: 7, headRef: 'fix/cart' }, prompt: 'why?', id: 'q-1' })
+  const ended = async () => (await worker!.request('ask.replies', { ids: ['q-1'], sessions: [{ id: 'q-1', terminalId: 't-a', since }] }) as { ended?: string[] }).ended
+  assert.deepEqual(await ended(), [], 'it starts')
+  await hourLater(since)
+  assert.deepEqual(await ended(), ['q-1'], 'no agent reported')
+  Object.assign(seats[0]!, { state: 'working' })
+  for (const on of [[], ['q-1']]) {
+    await worker!.deactivate()
+    mock.timers.reset()
+    worker = await mountWorker(main, { host })
+    await worker.request('review.bind', { title: 'PR 7', findingIds: ['f1'], id: 'rev-7', tags: await tagsOf(file) })
+    await hourLater(since + HOUR)
+    if (!on.length) {
+      unavailable = true
+      assert.deepEqual(await ended(), [], 'a failed workspace lookup leaves the question waiting')
+      unavailable = false
+    }
+    assert.deepEqual(await ended(), on)
+    seats.length = 0
+    mock.timers.tick(5000)
+  }
 })
