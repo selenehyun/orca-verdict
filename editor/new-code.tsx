@@ -48,11 +48,12 @@ function forget() {
 }
 /** After each draw of an open review: asks once for its head. `cost`: what it is booked on. */
 export function seekNewCode(r: Review | undefined, cost: string | undefined) {
-  const { url, headSha: head, baseSha: base } = r?.github ?? {}
+  const { url, headSha: head, baseSha, mergeBase } = r?.github ?? {}
+  const base = mergeBase ?? baseSha // the side the diff is from: the branch moves on, this does not
   if (!on || !r || !url || !head || !base) return forget()
   if (input?.files !== r.files || input.url !== url || input.head !== head || input.base !== base) {
     const asks = newCodeInput(r.files)
-    input = { files: r.files, url, head, base, asks, identity: typeof asks === 'object' ? behaviorIdentity(url, head, asks.hunks) : `${asks} ${url} ${head}` }
+    input = { files: r.files, url, head, base, asks, identity: typeof asks === 'object' ? behaviorIdentity(url, `${head} ${base}`, asks.hunks) : `${asks} ${url} ${head}` }
   }
   const { asks, identity } = input
   if (asking?.identity === identity) return
@@ -123,7 +124,10 @@ export function drawNewCode() {
     undraw(s)
     if (!rows.length || !mod) continue
     const { sides } = s
-    const lines = mod.createDecorationsCollection(rows.map(({ at }) => ({ range: new monaco.Range(at, 1, at, 1), options: { isWholeLine: true, className: 'risk-line', marginClassName: 'risk-line risk-edge' } })))
+    const lines = mod.createDecorationsCollection(rows.map(({ m, at, full }) => ({
+      range: new monaco.Range(at, 1, at, mod.getModel()!.getLineMaxColumn(at)),
+      options: { isWholeLine: true, className: 'risk-line', marginClassName: 'risk-line risk-edge', ...(full && { hoverMessage: { value: hoverOf(m) } }) }
+    })))
     const clears = rows.map(({ m, at, full }) => {
       const label = t('newCode.line', { claim: m.claim })
       const button = (cls: string, ...content: (Node | string)[]) => {
@@ -155,6 +159,12 @@ export function drawNewCode() {
   }
   placeTicks()
   requestAnimationFrame(yieldNote)
+}
+/** What the card says, as Markdown: on a line without the sign, where the end may have no room for the reason either. */
+const hoverOf = ({ claim, evidence, from }: NewCodeMark) => {
+  const plain = (text: string) => text.replace(/\s+/g, ' ').replace(/[!-/:-@[-`{-~]/g, '\\$&')
+  return [`**${plain(t('newCode.title'))}**`, plain(claim), plain(`${t('newCode.evidence')} · ${from.path}${from.line ? `:${from.line}` : ''}`),
+    evidence.split('\n').map((line) => `    ${line}`).join('\n'), plain(t('newCode.caveat'))].join('\n\n')
 }
 function undraw(s: Section) {
   drawn.get(s)?.clear()
@@ -248,8 +258,9 @@ function openMark(mark: NewCodeMark) {
 
 /** Once, with the diff's own listeners. `changed`: the setting was read. */
 export function wireNewCode() {
-  const read = () => void orca.settings.get(NEW_CODE_SETTING).then((x) => x === true, () => false).then((x) => {
-    if (x === on) return
+  let reads = 0
+  const read = (mine = ++reads) => void orca.settings.get(NEW_CODE_SETTING).then((x) => x === true, () => false).then((x) => {
+    if (x === on || mine !== reads) return // an earlier read can come later
     on = x
     if (on) render()
     else forget()

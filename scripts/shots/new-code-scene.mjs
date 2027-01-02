@@ -83,6 +83,20 @@ export async function scene({ ev, cdp, key, sleep, OUT, logs, name }) {
   const room = await ev(`[...document.querySelectorAll('.risk-note')].every((x) => x.getBoundingClientRect().right <= x.closest('.editor').getBoundingClientRect().right + 1)`)
   assert.ok(room, 'the reason ends with the code')
 
+  // A line with a dot and no room at its end: what the card says is in the hover of its code.
+  if (name.includes('split') && Number(name.split('-')[2]) >= 1200) {
+    assert.equal(await ev(`${visible(`${cart} .risk-note`)}.length`), 0, 'no room for a reason here')
+    const at = await ev(`(() => { const b = [...document.querySelectorAll('${cart} .editor.modified .view-line')].find((x) => x.textContent.includes("'TEN'")).getBoundingClientRect(); return { x: b.left + 20, y: b.top + b.height / 2 } })()`)
+    await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', ...at })
+    await wait('the hover is there', `${visible('.monaco-hover')}.some((x) => x.innerText.includes(${JSON.stringify(marks[1].claim)}))`)
+    await sleep(400)
+    const said = await ev(`${visible('.monaco-hover')}.map((x) => x.innerText).join('\\n')`)
+    for (const text of ['확인 필요', 'AGENTS.md', marks[1].evidence, 'AI']) assert.ok(name.startsWith('light') || said.includes(text), `the hover says ${text}: ${said}`)
+    assert.match(await ev(`getComputedStyle(${visible('.monaco-hover')}[0]).backgroundColor`), /^rgb\(/, 'no code shows through it')
+    await capture('hover')
+    await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 1 })
+  }
+
   // From the title: to the line, and its card.
   await ev(`document.querySelector('[aria-label="src/checkout.ts"] .risk-count').focus()`)
   await enter()
@@ -109,6 +123,19 @@ export async function scene({ ev, cdp, key, sleep, OUT, logs, name }) {
   assert.equal(await ev(left), '', 'off takes all of it away')
   await sleep(300)
   assert.equal(await ev('__asked.length'), 2)
+
+  // On and off at once: the answer to the first read comes last, and does not turn it on again.
+  await ev(`(() => {
+    const { settings } = orca, get = settings.get
+    let first = true
+    settings.get = async (key) => { const value = await get.call(settings, key); if (key === 'newCodeMarks' && first) { first = false; await new Promise((done) => setTimeout(done, 300)) } return value }
+    setTimeout(() => { settings.get = get }, 1000)
+  })()`)
+  await set(true)
+  await set(false)
+  await sleep(600)
+  assert.deepEqual([await ev('__asked.length'), await ev(left)], [2, ''], 'it stays off')
+  await sleep(500)
 
   // Its switch, beside the other helps of AI.
   await ev(`document.querySelector('.ac-gear').click()`)

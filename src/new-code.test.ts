@@ -1,5 +1,5 @@
 // Lines to check in new code: what is asked, what of an answer stays, and the worker's part with an invented AI. No CLI is started.
-import { mkdir, mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { mock } from 'node:test'
@@ -10,6 +10,8 @@ import { addedLine, marksOn, type NewCodeInput, newCodeInput } from './new-code'
 import { findMarks } from './new-code-method'
 import { newCodeRequests } from './new-code-requests'
 import type { Source } from './symbols'
+import { hostedTest } from './test-jail'
+import { noteUsageLimit } from './usage-limit'
 
 const home = await mkdtemp(join(tmpdir(), 'verdict-new-code-'))
 process.env.HOME = process.env.USERPROFILE = home
@@ -57,9 +59,12 @@ test('two questions: the second refutes, with the files to read, and only what s
   assert.ok(asked.every((q) => q.system.includes('Korean')))
   // The evidence can be in a file it read, at the place it names.
   assert.deepEqual((await answer([{ ...standing, source: 'src/pay.ts:2', evidence: '// No limit here.' }]))[0]?.from, { path: 'src/pay.ts', line: 2 })
+  // The one added line with these words, when its number is another's; and a source named in words.
+  assert.equal((await answer([{ ...standing, line: 2, source: 'hunk src/refund.ts#0' }]))[0]?.line, 3)
   for (const [why, wrong] of Object.entries({
     refuted: { verdict: 'refuted' }, unproven: { verdict: 'unproven' }, 'evidence nowhere': { evidence: 'if (amount > order.total) throw' }, 'no evidence': { evidence: '' },
-    'the line is not in the diff': { basis: 'return pay(order.charge)' }, 'another file': { hunk: 'src/pay.ts#0' }, 'a rule nobody wrote': { kind: 'broken_rule' }
+    'the line is not in the diff': { basis: 'return pay(order.charge)' }, 'another file': { hunk: 'src/pay.ts#0' }, 'a rule nobody wrote': { kind: 'broken_rule' },
+    'evidence of another source': { source: 'src/pay.ts' }, 'a remark that was not asked': { id: 'Q2' }
   })) assert.deepEqual(await answer([{ ...standing, ...wrong }]), [], why)
   asked.length = 0
   assert.deepEqual(await answer([], { looked: [], places: [] }), [])
@@ -69,20 +74,20 @@ test('two questions: the second refutes, with the files to read, and only what s
 
 type Asked = { turn: string; reads: boolean; cwd?: string }
 /** The worker's part with an invented AI and source. */
-function worker({ on = true as unknown, stored = {} as Record<string, unknown>, answer = async (q: Asked): Promise<unknown> => q.reads ? { remarks: [{ ...place, verdict: 'stands', weight: 1 }] } : { looked: [], places: [place] }, source = async (): Promise<Source> => ({
+function worker({ on = true as unknown, stored = {} as Record<string, unknown>, answer = async (q: Asked): Promise<unknown> => q.reads ? { remarks: [{ ...place, id: 'Q1', verdict: 'stands', weight: 1 }] } : { looked: [], places: [place] }, source = async (_?: AbortSignal): Promise<Source> => ({
   tree: async () => [...head.keys()], read: async (paths: string[]) => paths.map((p) => head.get(p))
-} as unknown as Source) } = {}) {
+} as unknown as Source), cli = '' } = {}) {
   const asked: Asked[] = [], life = new AbortController()
   lives.push(life)
   let read = 0, changed = (_: { key: string }) => {}
   let handler!: (input: unknown, at: { panel: { id: string }; signal: AbortSignal }) => Promise<{ marks?: unknown[]; reason?: string }>
-  const settings: Record<string, unknown> = { newCodeMarks: on }
+  const settings: Record<string, unknown> = { newCodeMarks: on, directorCliPath: cli }
   newCodeRequests({
     log() {}, settings: { get: async (key: string) => settings[key], onDidChange: (fn: typeof changed) => { changed = fn } },
     storage: { get: async (key: string) => stored[key] ?? null, set: async (key: string, value: unknown) => { stored[key] = value } },
     panels: { handle: (_: string, fn: typeof handler) => { handler = fn } }
-  } as unknown as OrcaWorkerApi, { tabWs: async () => ({ path: '/repo' }), sourceOf: async () => (read++, source()), shares() {} }, life.signal,
-  async () => async (q, cwd) => { const x = { turn: q.turn, reads: q.reads, cwd }; asked.push(x); return answer(x) })
+  } as unknown as OrcaWorkerApi, { tabWs: async () => ({ path: '/repo' }), sourceOf: async (_, __, options) => (read++, source(options?.signal)), shares() {} }, life.signal,
+  cli ? undefined : async () => async (q, cwd) => { const x = { turn: q.turn, reads: q.reads, cwd }; asked.push(x); return answer(x) })
   const input = { url: 'https://github.com/a/b/pull/1', head: 'a'.repeat(40), base: 'b'.repeat(40), title: 'Refunds', locale: 'ko', ...(newCodeInput(files) as object) }
   return {
     asked, stored, life, reads: () => read,
@@ -105,7 +110,7 @@ test('an answer is stored, and the same pull request asks nothing again', async 
   const w = worker({ answer: async (q) => {
     if (!q.reads) return { looked: [], places: [place] }
     seen = { text: await readFile(join(q.cwd!, 'src/pay.ts'), 'utf8'), mode: (await stat(q.cwd!)).mode & 0o777 }
-    return { remarks: [{ ...place, verdict: 'stands', weight: 1 }] }
+    return { remarks: [{ ...place, id: 'Q1', verdict: 'stands', weight: 1 }] }
   } })
   const first = await w.request()
   assert.equal((first.marks?.[0] as typeof mark).claim, mark.claim)
@@ -117,6 +122,54 @@ test('an answer is stored, and the same pull request asks nothing again', async 
   assert.deepEqual(await again.request(), first)
   assert.deepEqual([again.asked.length, again.reads()], [0, 0])
   assert.equal((await worker({ stored: w.stored }).request({ head: 'c'.repeat(40) })).marks?.length, 1)
+  // Its rules are those of the base: another base is another question.
+  const rebased = worker({ stored: w.stored })
+  await rebased.request({ base: 'd'.repeat(40) })
+  assert.equal(rebased.asked.length, 2)
+})
+
+test('a tab that is gone before it asks gets its end, and does not hold the run of the others', async () => {
+  const w = worker()
+  const open = w.request()
+  assert.deepEqual(await w.request({}, AbortSignal.abort()), {})
+  assert.equal((await open).marks?.length, 1)
+  assert.equal(w.asked.length, 2)
+})
+
+test('turning it off ends the reading of the code too', async () => {
+  let reading!: (signal?: AbortSignal) => void
+  const started = new Promise<AbortSignal | undefined>((done) => { reading = done })
+  const w = worker({ source: (signal) => (reading(signal), new Promise(() => {})) })
+  const answer = w.request(), signal = await started
+  assert.equal(signal?.aborted, false)
+  w.off()
+  assert.equal(signal?.aborted, true)
+  assert.deepEqual([await answer, w.asked], [{}, []])
+})
+
+test('no copy is made where the folder of the copies is a link, and that is said', async () => {
+  if (process.platform === 'win32') return
+  const other = join(home, 'other')
+  await mkdir(join(home, '.verdict'))
+  await mkdir(join(other, 'copy-abc123'), { recursive: true })
+  await symlink(other, join(home, '.verdict/new-code'))
+  const later = Date.now() + 25 * 3_600_000
+  const clock = mock.method(Date, 'now', () => later)
+  const w = worker()
+  assert.match((await w.request().finally(() => clock.mock.restore())).reason!, /cli\.tempFile/)
+  assert.deepEqual([w.asked.length, await readdir(other)], [1, ['copy-abc123']])
+})
+
+hostedTest('the CLI runs in its restricted mode, and one that lacks it is a failure with its reason', async () => {
+  const cli = join(home, 'claude'), log = join(home, 'args')
+  await writeFile(cli, `#!${process.execPath}
+require('node:fs').writeFileSync(${JSON.stringify(log)}, JSON.stringify(process.argv.slice(2)))
+process.stderr.write("error: unknown option '--restricted'")
+process.exit(1)`)
+  await chmod(cli, 0o755)
+  assert.match((await worker({ cli }).request()).reason!, /newCode\.failed.*cli\.error.*unknown option '--restricted'/s)
+  const args = JSON.parse(await readFile(log, 'utf8')) as string[]
+  for (const flag of ['--restricted', '--safe-mode', '--strict-mcp-config']) assert.ok(args.includes(flag), flag)
 })
 
 test('a failure is said and not stored, and leaves no copy', async () => {
@@ -157,4 +210,22 @@ test('a start removes the old copies of a worker that ended, and nothing else', 
   for (let i = 0; i < 50 && (await copies()).length > 1; i++) await new Promise((done) => setTimeout(done, 20))
   clock.mock.restore()
   assert.deepEqual(await copies(), ['mine'])
+})
+
+// Last: the limit is kept for the whole process.
+test('after a usage limit at the second question only that one is asked again', async () => {
+  let limited = true
+  const w = worker({ answer: async (q) => {
+    if (!q.reads) return { looked: [], places: [place] }
+    if (limited) throw new Error(noteUsageLimit('claude', "You've hit your usage limit"))
+    return { remarks: [{ ...place, id: 'Q1', verdict: 'stands', weight: 1 }] }
+  } })
+  assert.match((await w.request()).reason!, /cli\.usageLimit/)
+  assert.match((await w.request()).reason!, /cli\.usageLimit/)
+  assert.deepEqual(w.asked.map((q) => q.reads), [false, true], 'nothing is asked while the limit lasts')
+  limited = false
+  const later = Date.now() + 24 * 3_600_000
+  const clock = mock.method(Date, 'now', () => later)
+  assert.equal((await w.request().finally(() => clock.mock.restore())).marks?.length, 1)
+  assert.deepEqual(w.asked.map((q) => q.reads), [false, true, true])
 })

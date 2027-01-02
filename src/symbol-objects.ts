@@ -117,7 +117,8 @@ export function objectStores(life: AbortSignal, inUse: (path: string) => boolean
     await utimes(had.path, now, now).catch(() => {})
     return had
   }
-  const start = async (slug: string, sha: string, top: string | undefined, identify: () => Promise<string | undefined>, verify: (account?: string) => Promise<void>): Promise<FetchResult> => {
+  const start = async (slug: string, sha: string, top: string | undefined, identify: () => Promise<string | undefined>, verify: (account?: string) => Promise<void>, asked?: AbortSignal): Promise<FetchResult> => {
+    const signal = asked ? AbortSignal.any([life, asked]) : life
     if (!/^[a-f0-9]{40}$/.test(sha)) return 'fetch'
     const key = keyOf(slug, sha, top)
     const limitKey = JSON.stringify([slug, top])
@@ -127,11 +128,11 @@ export function objectStores(life: AbortSignal, inUse: (path: string) => boolean
     stores.delete(key)
     while (running.has(slug)) {
       await running.get(slug)
-      if (life.aborted) return
+      if (signal.aborted) return
       const stored = stores.get(key)
       if (stored) return stored
     }
-    if (life.aborted) return
+    if (signal.aborted) return
     if (limited.has(limitKey)) return 'limit'
     if ((failed.get(key) ?? 0) > Date.now()) return 'fetch'
     const run = (async (): Promise<FetchResult> => {
@@ -142,9 +143,9 @@ export function objectStores(life: AbortSignal, inUse: (path: string) => boolean
         await remove(old[1].path)
       }
       await prepare()
-      life.throwIfAborted()
+      signal.throwIfAborted()
       const clone = await borrowed(top, slug)
-      life.throwIfAborted()
+      signal.throwIfAborted()
       const alternate = clone?.alternate
       const account = await identify()
       const path = await mkdtemp(join(root, 'pack-'))
@@ -158,15 +159,15 @@ export function objectStores(life: AbortSignal, inUse: (path: string) => boolean
           }
         }
         const store = { path, alternate, disk: clone ? top : undefined, account, avoid: top }
-        const result = await fetchPack(store, slug, sha, top, life)
+        const result = await fetchPack(store, slug, sha, top, signal)
         if (result !== true) return result
         if (await bytes(join(path, 'objects')) > PACK_BYTES) return 'limit'
         // Git only promotes a complete pack. The store is reusable only once the requested commit and its tree are readable.
         if (await git(path, ['cat-file', '-t', sha], alternate, top) !== 'commit') return
         const tree = await git(path, ['rev-parse', '--verify', `${sha}^{tree}`], alternate, top)
-        if (!/^[a-f0-9]{40}$/.test(tree) || life.aborted) return 'fetch'
+        if (!/^[a-f0-9]{40}$/.test(tree) || signal.aborted) return 'fetch'
         await verify(account)
-        life.throwIfAborted()
+        signal.throwIfAborted()
         stores.set(key, store)
         return store
       } finally {
@@ -175,7 +176,7 @@ export function objectStores(life: AbortSignal, inUse: (path: string) => boolean
     })().catch(() => 'fetch' as const)
     const settled = run.then((store) => {
       if (store === 'limit') limited.add(limitKey)
-      if (store === 'fetch' && !life.aborted) failed.set(key, Date.now() + 60_000)
+      if (store === 'fetch' && !signal.aborted) failed.set(key, Date.now() + 60_000)
       return store
     }).finally(() => { running.delete(slug) })
     running.set(slug, settled)

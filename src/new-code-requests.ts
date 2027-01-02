@@ -1,6 +1,6 @@
 // What the frame asks about lines to check in new code: one search per pull request head, kept in storage. It reads the source at the
 // head through the lookup of definitions (src/symbols.ts), and gives the second question a private copy of it to read.
-import { mkdir, mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, mkdtemp, readdir, realpath, rm, stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { OrcaWorkerApi } from 'orca/worker'
@@ -8,7 +8,7 @@ import { costTo } from './agent-session'
 import { DATA_DIR } from './build.mjs'
 import { cliArgs, CliProcess, findCli } from './director'
 import { cliProblem } from './explainer'
-import { isTreePath } from './format'
+import { isRepoPath } from './format'
 import { unpack } from './handoff'
 import { coded, codeOf, LANGUAGE_NAME, resolveLocale } from './i18n'
 import { ALLOWED_TOOLS, DENIED_TOOLS } from './investigator'
@@ -25,34 +25,45 @@ const MODEL = 'claude-sonnet-5-5' // it was measured with this one, at low effor
 const MOST_MS = 115_000
 /** The text that is read of one commit: as much as the store takes of one. */
 const MOST_BYTES = 64 * 1024 * 1024
-const COPIES = () => join(homedir(), DATA_DIR, 'new-code')
 /** Longer than a copy is used: an older one is of a worker that ended without removing it. */
 const LEFT_MS = 5 * 60_000
 
 type Answer = { marks?: NewCodeMark[]; reason?: string; retryIn?: number }
 type Deps = {
   tabWs(panel: string): Promise<{ path: string }>
-  sourceOf(panel: string, where: SymbolWhere, options?: { follow?: (result: Promise<Source | 'limit' | 'fetch' | undefined>) => void; noLazy?: boolean }): Promise<Source>
+  sourceOf(panel: string, where: SymbolWhere, options?: { follow?: (result: Promise<Source | 'limit' | 'fetch' | undefined>) => void; noLazy?: boolean; signal?: AbortSignal }): Promise<Source>
   shares(ledger: string | undefined, key: string): void
 }
 
+const COPIES = () => join(homedir(), DATA_DIR, 'new-code')
+/** The folder of the copies, where it really is: a folder of this person, and no link to another place. */
+async function copiesAt() {
+  const root = join(await realpath(dirname(COPIES())), 'new-code')
+  const info = await lstat(root)
+  if (!info.isDirectory() || (process.getuid && info.uid !== process.getuid())) throw new Error(coded('cli.tempFile', { error: `${root} is a link, or not yours` }))
+  return root
+}
 /** Removes the copies a worker left that ended in the middle of a search. */
 async function sweepCopies() {
-  for (const name of await readdir(COPIES()).catch(() => [])) {
-    const path = join(COPIES(), name)
+  if (!await lstat(COPIES()).catch(() => undefined)) return
+  const root = await copiesAt()
+  for (const name of await readdir(root)) {
+    const path = join(root, name)
     if (/^copy-\w{6}$/.test(name) && Date.now() - ((await stat(path).catch(() => undefined))?.mtimeMs ?? Infinity) > LEFT_MS) await rm(path, { recursive: true, force: true })
   }
 }
 /** A folder only this person can open, with the files in it, for as long as `use` takes. */
 export async function withCopy<T>(files: Files, use: (dir: string) => Promise<T>, signal: AbortSignal): Promise<T> {
   await mkdir(COPIES(), { recursive: true, mode: 0o700 })
-  const dir = await mkdtemp(join(COPIES(), 'copy-'))
+  const dir = await mkdtemp(join(await copiesAt(), 'copy-'))
   try {
     for (const folder of new Set([...files.keys()].map((p) => dirname(join(dir, p))))) await mkdir(folder, { recursive: true })
     const all = [...files]
     for (let i = 0; i < all.length; i += 50) {
       signal.throwIfAborted()
-      await Promise.all(all.slice(i, i + 50).map(([path, text]) => writeFile(join(dir, path), text, { mode: 0o600 })))
+      // All of them end before the folder is removed, also when one fails.
+      const failed = (await Promise.allSettled(all.slice(i, i + 50).map(([path, text]) => writeFile(join(dir, path), text, { mode: 0o600 })))).find((x) => x.status === 'rejected')
+      if (failed) throw failed.reason
     }
     return await use(dir)
   } finally {
@@ -64,11 +75,11 @@ const noSource = () => new Error(coded('newCode.noSource'))
 /** The text files of the head, from this machine's clone or the one commit Verdict fetches. */
 async function headFiles({ sourceOf }: Deps, panel: string, where: SymbolWhere, signal: AbortSignal): Promise<Files> {
   let fetched: Promise<Source | 'limit' | 'fetch' | undefined> | undefined
-  const near = await sourceOf(panel, where, { follow: (result) => { fetched = result }, noLazy: true })
+  const near = await sourceOf(panel, where, { follow: (result) => { fetched = result; result.catch(() => {}) }, noLazy: true, signal })
   const source = fetched ? await fetched : near
   signal.throwIfAborted()
   if (typeof source !== 'object') throw noSource()
-  const paths = (await source.tree(signal)).filter((p) => isReadable(p) && isTreePath(p)).sort()
+  const paths = (await source.tree(signal)).filter((p) => isReadable(p) && isRepoPath(p)).sort()
   const files = new Map<string, string>()
   let size = 0
   for (let i = 0; i < paths.length; i += 500) {
@@ -87,6 +98,8 @@ const isHunk = (h: CheckHunk) => !!h && typeof h.hunk === 'string' && typeof h.h
 /** `claude`: one question to the CLI, or why there is none. */
 export function newCodeRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSignal, claude = askClaude) {
   const runs = new Map<string, SharedRun<Answer, { panel: string; checkout: string }>>()
+  /** The first answer of a search that a usage limit ended at its second question: the next one goes on from there. */
+  const firsts = new Map<string, unknown>()
   const stop = () => { for (const { controller } of runs.values()) controller.abort() }
   life.addEventListener('abort', stop, { once: true })
   orca.settings.onDidChange(({ key }) => void (key === NEW_CODE_SETTING && stop()))
@@ -100,7 +113,7 @@ export function newCodeRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSign
     const { url, head, base, title, locale, hunks, docs, cost } = unpack(input, panel.id, 'explain.newCode')
     const pr = /^https:\/\/github\.com\/([^/\s]+)\/([^/\s]+)\/pull\/(\d+)$/.exec(url)
     if (!pr || ![head, base].every((sha) => /^[0-9a-f]{40}$/i.test(sha)) || typeof title !== 'string' || !Array.isArray(hunks) || !hunks.length || !hunks.every(isHunk) || !fits(hunks) || !Array.isArray(docs)) return {}
-    const identity = behaviorIdentity(url, head, hunks)
+    const identity = behaviorIdentity(url, `${head} ${base}`, hunks)
     return shareRun(runs, identity, {
       signal, enabled, from: () => deps.tabWs(panel.id).then(({ path }) => path ? { panel: panel.id, checkout: path } : undefined, () => undefined),
       work: async (tab, active): Promise<Answer> => {
@@ -114,23 +127,27 @@ export function newCodeRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSign
         const until = AbortSignal.any([active, AbortSignal.timeout(MOST_MS)])
         const late = new Promise<never>((_, reject) => until.addEventListener('abort', () => reject(new Error(coded('newCode.late'))), { once: true }))
         late.catch(() => {}) // also when nothing waits for it yet
+        let first: unknown
         try {
           const path = await orca.settings.get('directorCliPath').catch(() => undefined)
           const ask = await claude(typeof path === 'string' ? path.trim() : '', { title, checkout: tab.checkout, signal: until, onUsage: costTo(orca, cost, 'explain') })
           const github = { owner: pr[1]!, repo: pr[2]!, number: Number(pr[3]) }
           const search = async () => {
-            const [files, old] = await Promise.all([headFiles(deps, tab.panel, { ref: head, github }, until), deps.sourceOf(tab.panel, { ref: base, github })])
+            const [files, old] = await Promise.all([headFiles(deps, tab.panel, { ref: head, github }, until), deps.sourceOf(tab.panel, { ref: base, github }, { signal: until })])
             const rules = await rulesFrom(await old.tree(until), async (file) => {
               const [text] = await old.read([file], until)
               if (typeof text !== 'string') throw noSource()
               return text
             }, [...new Set(hunks.map((h) => realPath(h.hunk.replace(/#\d+$/, ''))))])
-            return findMarks({ title, hunks, docs, rules, files, language: LANGUAGE_NAME[resolveLocale(locale)], ask: async (question) => {
+            return findMarks({ title, hunks, docs, rules, files, signal: until, language: LANGUAGE_NAME[resolveLocale(locale)], ask: async (question) => {
               if (until.aborted || !await enabled()) throw new Error('stopped')
-              return question.reads ? withCopy(files, (cwd) => ask(question, cwd), until) : ask(question)
+              if (question.reads) return withCopy(files, (cwd) => ask(question, cwd), until)
+              first = firsts.get(key) ?? await ask(question)
+              return first
             } })
           }
           const marks = await Promise.race([search(), late])
+          firsts.delete(key)
           if (active.aborted) return {}
           await orca.storage.set(key, marks).then(() => deps.shares(cost, key), () => {})
           return { marks }
@@ -138,6 +155,7 @@ export function newCodeRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSign
           if (active.aborted) return {}
           const reason = (e as Error).message
           orca.log(`new code not checked: ${reason}`)
+          if (isUsageLimit(reason) && first) firsts.set(key, first)
           return isUsageLimit(reason) ? { reason, retryIn: usageLimitRetryIn('claude') } : { reason: coded('newCode.failed', { why: codeOf(reason) ? reason : coded('newCode.noAnswer') }) }
         }
       }
@@ -152,7 +170,8 @@ const askClaude: Claude = async (path, { title, checkout, signal, onUsage }) => 
   if (!cli) throw new Error(coded('cli.notFound', { agent: 'claude', where: path || 'PATH, ~/.local/bin, /opt/homebrew/bin' }))
   return ({ system, schema, turn, reads }, cwd) => new Promise((done, fail) => {
     if (signal.aborted) return fail(new Error('stopped'))
-    const args = cliArgs(MODEL, 'low', { title, findings: [] }, { system, schema })
+    // Nothing the repository or this computer has set up joins in, and the file tools stay in the copy. A CLI without these flags says so and ends.
+    const args = [...cliArgs(MODEL, 'low', { title, findings: [] }, { system, schema }), '--restricted', '--safe-mode']
     if (reads) args.splice(args.indexOf('--tools'), 2, '--tools', 'Read,Grep,Glob', '--allowedTools', ...ALLOWED_TOOLS.filter((tool) => /^(Read|Grep|Glob)\(/.test(tool)),
       '--disallowedTools', ...DENIED_TOOLS, 'Bash', 'WebFetch', 'WebSearch', '--permission-mode', 'dontAsk', '--permission-prompts', 'none', '--max-turns', String(STEPS + 8))
     const process = new CliProcess([cli], args, () => {}, { checkout, ...(cwd ? { cwd } : {}) })

@@ -41,6 +41,7 @@ export declare namespace editor {
     glyphMarginClassName?: string
     marginClassName?: string
     glyphMarginHoverMessage?: { value: string }
+    hoverMessage?: { value: string }
     linesDecorationsClassName?: string
     lineNumberClassName?: string
     stickiness?: number

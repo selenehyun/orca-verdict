@@ -259,3 +259,15 @@ hostedTest('a partial clone fetches a missing pinned commit without borrowing ob
 hostedTest('a remembered size limit allows a new lookup with a clone', () => prove({ cloned: true, limit: true }))
 
 hostedTest('the commit download uses the same program lookup for its credential helper', () => prove({ account: true }))
+
+hostedTest('a fetch nobody waits for any more ends before its download, and the next one starts anew', async () => {
+  const life = new AbortController()
+  const { start } = objectStores(life.signal, () => false)
+  let asked = 0
+  for (let i = 0; i < 2; i++) {
+    const request = new AbortController()
+    await start('demo/shop', 'a'.repeat(40), undefined, async () => { asked++; request.abort(); return undefined }, async () => {}, request.signal)
+  }
+  life.abort()
+  assert.equal(asked, 2)
+})

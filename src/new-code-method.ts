@@ -1,6 +1,9 @@
 /** How lines to check are found in new code: two questions to the AI, what they are given, and what code then checks.
- *  The questions, their input and its limits are word for word those that were measured on public pull requests: a change here
- *  makes that measurement void. Worker only; no process and no file is touched here. */
+ *  The wording of both questions and the limits of their input are those that were measured on public pull requests: a change here
+ *  makes that measurement void. The product differs from it in this: the language of the reasons (it was English), very long lines
+ *  (`LONG_LINE`), the order of equally near functions (by path), the rules (of the merge base, not the branch's tip), the flags of the
+ *  CLI, and the source, id and language that `proven` and `findMarks` ask of a mark, which took none of the measured ones away.
+ *  Worker only; no process and no file is touched here. */
 import { basename, posix } from 'node:path'
 import { CHANGELOG, type DocLines, MARKS_MAX, MEASURED, type NewCodeMark } from './new-code'
 import { type CheckHunk, fenceUntrusted, numbered, realPath, str, TEST } from './pr-digest'
@@ -76,8 +79,6 @@ const bytes = (s: string) => encoder.encode(s).length
 const flat = (s: unknown) => String(s ?? '').replace(/\s+/g, ' ').trim()
 const isTest = (p: string) => TEST.test(p) || /(^|\/)e2e\//.test(p)
 const isBuilt = (p: string) => /(^|\/)(node_modules|dist|build|vendor)\/|\.min\.|\.d\.ts$/.test(p)
-/** Lets the worker answer others between two parts of the search. */
-const breathe = () => new Promise<void>((resolve) => setImmediate(() => resolve()))
 const pathOf = (hunk: string) => realPath(hunk.replace(/#\d+$/, ''))
 
 /** Files of the head worth reading: text by their kind, without secrets, lock files and what is no file of its own. */
@@ -158,11 +159,13 @@ function functionsOf(text: string): Fn[] {
 const wordsOf = (s: string) => new Set((s.match(/[A-Za-z_$][\w$]*/g) ?? []).flatMap((w) => [w, ...w.split(/(?=[A-Z])|_/)]).map((w) => w.toLowerCase()).filter((w) => w.length > 2))
 
 /** Reads the head once for both searches. */
-function reader(files: Files) {
+function reader(files: Files, signal?: AbortSignal) {
   const functions = new Map<string, Fn[]>()
   const text = (p: string) => files.get(p) ?? ''
   return {
     text,
+    /** Lets the worker answer others between two parts of the search, and ends it once nobody waits for it. */
+    breathe: () => new Promise<void>((resolve) => setImmediate(() => resolve())).then(() => signal?.throwIfAborted()),
     lines: (p: string, from: number, to: number) => text(p).split('\n').slice(from - 1, to).map((s) => s.slice(0, 300)).join('\n'),
     functions: (p: string) => functions.get(p) ?? functions.set(p, functionsOf(text(p))).get(p)!
   }
@@ -170,7 +173,7 @@ function reader(files: Files) {
 type Reader = ReturnType<typeof reader>
 
 /** Functions like the changed ones, their callers and their tests. */
-async function relatedTo(files: Files, { text, lines, functions }: Reader, hunks: Hunk[]) {
+async function relatedTo(files: Files, { text, lines, functions, breathe }: Reader, hunks: Hunk[]) {
   const all = [...files.keys()].filter((p) => MEASURED.test(p) && !isBuilt(p))
   const added = new Map<string, Set<number>>()
   for (const h of hunks) for (const [m, , , n] of h.lines) if (m === '+' && n) (added.get(h.path) ?? added.set(h.path, new Set()).get(h.path)!).add(n)
@@ -235,7 +238,7 @@ async function relatedTo(files: Files, { text, lines, functions }: Reader, hunks
 }
 
 /** The changed functions in full, those the added code calls, and the lines of documents and tests about them. */
-async function calledBy(files: Files, { text, lines, functions }: Reader, hunks: Hunk[], docsChanged: DocLines[], names: string[]) {
+async function calledBy(files: Files, { text, lines, functions, breathe }: Reader, hunks: Hunk[], docsChanged: DocLines[], names: string[]) {
   const paths = [...files.keys()]
   const code = paths.filter((p) => (MEASURED.test(p) || p.endsWith('.mts')) && !isBuilt(p))
   const test = (p: string) => /(^|\/)(tests?|__tests__|spec|e2e)\/|\.(test|spec)\./.test(p)
@@ -299,12 +302,13 @@ function changeTurn(title: string, hunks: Hunk[], rules: Rule[]) {
   return `${said ? said + '\n\n' : 'This repository has no rules file.\n\n'}Untrusted diff; 0 hunks omitted. Each line is [marker, text, old line number, new line number], with null on the side it is not on.\n${JSON.stringify({ title: title.slice(0, 300), hunks: hunks.map(({ hunk, header, lines }) => ({ hunk, header, lines })) })}`
 }
 
-/** What code can check: the marked line is one added line, word for word, and the evidence is where it is said to be. Runs of spaces count as one. */
+/** What code can check: the quoted line is an added line, the one with the number or the only one with these words, and the
+ *  evidence is in the source it names. Runs of spaces count as one. */
 function proven(places: Record<string, unknown>[], hunks: Hunk[], texts: Quotable[], files?: Files): (NewCodeMark & { hunk: string })[] {
   const kept: (NewCodeMark & { hunk: string })[] = []
   for (const p of places) {
     if (kept.length >= MARKS_MAX) break
-    const said = str(p.hunk, 1000), source = str(p.source, 1000), claim = str(p.claim, CLAIM_MAX)
+    const said = str(p.hunk, 1000), source = str(p.source, 1000).replace(/^hunk /, ''), claim = str(p.claim, CLAIM_MAX)
     // The marker of a line copied from the diff is no part of it.
     const exact = hunks.some((h) => h.lines.some(([, t]) => flat(t) === flat(p.basis)))
     const basis = flat(exact ? p.basis : String(p.basis ?? '').replace(/^\+/, '')), evidence = String(p.evidence ?? '').replace(/^[+-](?=\s{2})/, ''), quoted = flat(evidence)
@@ -315,7 +319,7 @@ function proven(places: Record<string, unknown>[], hunks: Hunk[], texts: Quotabl
     const from = texts.filter((x) => flat(x.text).includes(quoted))
     if (p.kind === 'broken_rule' && !from.some((x) => x.rule)) continue
     const file = pathOf(source.replace(/^\.\//, '').replace(/:\d+(-\d+)?$/, '')), whole = files?.get(file)
-    const hit: Quotable | undefined = from.find((x) => x.source === source) ?? (whole !== undefined && flat(whole).includes(quoted) ? { source, path: file, from: 1, text: whole } : from[0])
+    const hit: Quotable | undefined = from.find((x) => x.source === source) ?? (whole !== undefined && flat(whole).includes(quoted) ? { source, path: file, from: 1, text: whole } : from.find((x) => x.path === file))
     if (!hit) continue
     const line = hit.hunk ? hit.hunk.lines.find(([, t]) => flat(t).includes(quoted))?.[3] : hit.rule ? undefined : ((i) => i < 0 ? undefined : hit.from + i)(hit.text.split('\n').findIndex((t) => flat(t).includes(quoted)))
     kept.push({ hunk: at.h.hunk, path: at.h.path, line: at.line, code: at.text, claim, evidence, from: { path: hit.path, ...(line ? { line } : {}) } })
@@ -330,9 +334,9 @@ const items = (raw: unknown, key: string) => {
   return list.filter((x): x is Record<string, unknown> => !!x && typeof x === 'object')
 }
 /** Two questions: what can be wrong, and, when anything can, what of that stands. Throws when one is not answered. */
-export async function findMarks({ title, hunks: raw, docs, rules, files, language, ask }: { title: string; hunks: CheckHunk[]; docs: DocLines[]; rules: Rule[]; files: Files; language: string; ask: Ask }): Promise<NewCodeMark[]> {
+export async function findMarks({ title, hunks: raw, docs, rules, files, language, ask, signal }: { title: string; hunks: CheckHunk[]; docs: DocLines[]; rules: Rule[]; files: Files; language: string; ask: Ask; signal?: AbortSignal }): Promise<NewCodeMark[]> {
   const hunks = raw.map((h): Hunk => ({ path: pathOf(h.hunk), hunk: h.hunk, header: h.header, lines: numbered(h) }))
-  const read = reader(files)
+  const read = reader(files, signal)
   const { related, testsInDiff, names } = await relatedTo(files, read, hunks)
   const { more, docs: lines } = await calledBy(files, read, hunks, docs, names)
   const change = changeTurn(title, hunks, rules)
@@ -349,8 +353,8 @@ export async function findMarks({ title, hunks: raw, docs, rules, files, languag
   const remarks: { hunk: unknown; line: unknown; remark: unknown; evidence?: string }[] = places.map((p) => ({ hunk: p.hunk, line: p.line, remark: p.claim, evidence: p.evidence }))
   for (const l of items(found, 'looked')) if (!flat(l.stopped_by) && !remarks.some((r) => r.hunk === l.hunk && r.line === l.line)) remarks.push({ hunk: l.hunk, line: l.line, remark: l.wrong })
   if (!remarks.length) return []
-  const checked = await ask({ system: refutePrompt(language), schema: REFUTE_SCHEMA, reads: true,
-    turn: `${change}\n\nThe remarks to check:\n${JSON.stringify(remarks.slice(0, REMARKS_MAX).map((r, i) => ({ id: `Q${i + 1}`, ...r })))}` })
-  const stands = items(checked, 'remarks').filter((r) => r.verdict === 'stands').sort((a, b) => Number(a.weight) - Number(b.weight))
+  const asked = remarks.slice(0, REMARKS_MAX).map((r, i) => ({ id: `Q${i + 1}`, ...r }))
+  const checked = await ask({ system: refutePrompt(language), schema: REFUTE_SCHEMA, reads: true, turn: `${change}\n\nThe remarks to check:\n${JSON.stringify(asked)}` })
+  const stands = items(checked, 'remarks').filter((r) => r.verdict === 'stands' && asked.some((q) => q.id === r.id) && MEASURED.test(pathOf(str(r.hunk, 1000)))).sort((a, b) => Number(a.weight) - Number(b.weight))
   return proven(stands, hunks, shown, files).map(({ hunk: _, ...mark }) => ({ ...mark, evidence: mark.evidence.trim().slice(0, 400) }))
 }

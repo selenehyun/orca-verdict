@@ -672,9 +672,11 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
   const fetchCommit = objectStores(life, (path) => [...sources.values()].some((s) => s.storePath === path && (searches.reads(s.key) || hovers.reads(s.key))))
 
   /** The commit a side is read at, from where this machine or GitHub has it. */
-  async function sourceOf(panel: string, { ref, github, files }: SymbolWhere, { follow, noLazy = false }: {
+  async function sourceOf(panel: string, { ref, github, files }: SymbolWhere, { follow, noLazy = false, signal }: {
     follow?: (result: Promise<Source | 'limit' | 'fetch' | undefined>) => void
     noLazy?: boolean
+    /** Ends the reading of GitHub and the fetch of a commit. */
+    signal?: AbortSignal
   } = {}): Promise<Source> {
     const refs = typeof ref === 'string' ? ref.split('...') : []
     if (!refs.length || refs.length > 2 || !refs.every(isSafeRef)) throw new Error('ref must be a plain git ref')
@@ -707,7 +709,7 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
       }
     }
     const checkout = top ?? ws?.path
-    const exec = ghExec([checkout])
+    const exec = ghExec([checkout], undefined, undefined, signal)
     // A bound tab reads as the account it was opened with, as file.read does.
     const account = ws ? await githubAccount(exec) : undefined
     const gh = account ? githubCom(exec) : new GitHub(exec)
@@ -735,7 +737,7 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
       const source = await use(store)
       if (typeof source === 'object') return source
     } else if (follow) {
-      follow(fetchCommit.start(slug, sha, checkout, identify, verify).then(use))
+      follow(fetchCommit.start(slug, sha, checkout, identify, verify, signal).then(use))
     }
     await same()
     const source = fromGithub(gh, pr, sha, (files ?? []).filter(isTreePath), same)

@@ -10,6 +10,7 @@ export function shareRun<Answer extends object, From>(runs: Map<string, SharedRu
   work: (from: From, active: AbortSignal) => Promise<Answer>
 }): Promise<Answer> {
   const nothing = {} as Answer
+  if (signal.aborted) return Promise.resolve(nothing) // its event is over, so nothing would end this wait
   let run = runs.get(key)
   if (!run || run.controller.signal.aborted) {
     const controller = new AbortController()
