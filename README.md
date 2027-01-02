@@ -7,7 +7,7 @@
 
 **The whole review, on one screen.**
 
-https://github.com/user-attachments/assets/31687868-e29e-463d-9f51-f3a07896436d
+https://github.com/user-attachments/assets/7b8f3545-8e83-4719-b825-f89bf7bbab59
 
 Review GitHub pull requests in [Orca](https://www.onorca.dev). Read the diff, follow moved code, and leave your review in the same tab.
 
