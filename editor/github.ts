@@ -83,6 +83,7 @@ export type HubHost = {
   revealZone(path: string, target: () => HTMLElement | null, height: (target: HTMLElement, top: number) => number, arrived?: () => void): void
   /** Opens the conversation tab, also from a folded list. */
   showConversation(): void
+  readFromList(path: string, go: (closing: boolean) => void): void
   keepReadingScroll(draw: () => void): void
   keepZonePosition(target: () => HTMLElement | null, top: number): void
   /** Monaco draws the card's zone where the page is now; one it has put away can still have a rectangle (split view). */
@@ -325,7 +326,8 @@ function inlineNodes(parts: Inline[], jump?: Jump, paths?: ReadonlySet<string>, 
 export function markdownLink(href: string, title: string | undefined, children: ReactNode[], ref?: (el: HTMLAnchorElement | null) => void) {
   return jsx('a', { href, title: title ?? href, rel: 'noreferrer', ref, onClick: (e: ReactMouseEvent<HTMLAnchorElement>) => {
     e.preventDefault()
-    void placeOfLink(href).then(async (to) => to ? host.showCode(to.path, to) : void (await orca.shell?.openExternal(href))).catch(() => null)
+    const show = e.currentTarget.closest('.plist') ? host.readFromList : (_: string, go: () => void) => go()
+    void placeOfLink(href).then(async (to) => to ? show(to.path, () => host.showCode(to.path, to)) : void (await orca.shell?.openExternal(href))).catch(() => null)
   } }, ...children)
 }
 /** The line of the diff on screen a GitHub link names: only at the very commit the diff shows, where its line numbers hold. */
@@ -3206,12 +3208,12 @@ function conversation(): { status: string; count?: never } | { el(): HTMLElement
 
 /** Shows one thread in the code: opens its file (or its fold) and scrolls to it. One written on earlier code: its file, at
  *  the same line when that is certain. The list it was pressed in stays where it is. */
-function reveal(id: string) {
+function reveal(id: string, closingList = false) {
   const x = threads.find((y) => y.id === id)
   if (!x) return
   closeWide()
   const card = () => document.getElementById(`ght-${id}`)
-  const again = fromList && picked === id
+  const again = fromList && picked === id && !closingList
   choose(id, true)
   markEntry(id)
   if (placementOf(x).kind === 'apart') return host.showCode(x.path, nowAt(x))

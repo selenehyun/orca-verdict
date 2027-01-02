@@ -10,6 +10,7 @@ import { inPopup } from '../../src/cursor/geometry'
 import { t, text as textOf } from '../../src/i18n'
 import { sameReview } from '../../src/merge'
 import { endGlide, fills, glide, glideOn, slideMark } from '../appear'
+import type { BehaviorPlace } from '../github'
 import { FoldArrow } from '../icons'
 import { openWait, store, stored } from '../pending'
 import { bulkIds, cleanFiles, groupTargets, latestAgentAnswer, listTitle, panelModel, panelTurns, rowAt, stepRow, undecidedAfter, TURN_GLYPH, type Group, type PanelModel, type SevSection, type Turn } from '../../src/panel-model'
@@ -26,9 +27,9 @@ body.list-collapsed .panel { visibility: hidden; }
 /* As wide as in the open list (less its edge): the list's place counts the box's height, also while the list is folded. */
 body.list-collapsed .invite { width: calc(var(--panel-w, 340px) - 1px); }
 @media (max-width: 1100px) { body.list-collapsed:not(.list-sized) .invite { width: calc(min(var(--panel-w, 340px), max(240px, 30vw)) - 1px); } }
-/* Where it slides (not in a tiny window), all of it: it is not laid out again. */
-@media (min-width: 521px) { body.list-collapsed .panel { width: var(--panel-w, 340px); } }
-@media (min-width: 521px) and (max-width: 1100px) { body.list-collapsed:not(.list-sized) .panel { width: min(var(--panel-w, 340px), max(240px, 30vw)); } }
+/* Keep the rows at their open width while hidden, so wrapping cannot change the scroll place. */
+body.list-collapsed .panel { width: var(--panel-w, 340px); }
+@media (max-width: 1100px) { body.list-collapsed:not(.list-sized) .panel { width: min(var(--panel-w, 340px), max(240px, 30vw)); } }
 .panel { position: relative; display: flex; flex-direction: column; min-height: 0; min-width: 0; background: var(--orca-card); color: var(--orca-card-foreground); box-shadow: 1px 0 0 var(--orca-border); }
 .panel kbd { height: 16px; min-width: 16px; font-size: 10px; }
 
@@ -131,9 +132,9 @@ html .frow.cur .plus { color: color-mix(in srgb, var(--add) 70%, var(--orca-fore
 
 /** What the panel needs from the editor. */
 export type PanelHost = {
-  behavior?(): { path: string; line: number; side: 'old' | 'new'; text: string; open: boolean; id: string }[]
+  behavior?(): (BehaviorPlace & { id: string })[]
   behaviorReason?(): string | undefined
-  focusBehavior?(place: { path: string; line: number; side: 'old' | 'new'; text: string }): void
+  focusBehavior?(place: BehaviorPlace): void
   review(): Review | undefined
   waiting?(request: ExplainRequest): boolean
   /** The places of an earlier visit are being put back. */
@@ -143,6 +144,7 @@ export type PanelHost = {
   selected(): Set<string>
   setSelected(ids: Set<string>): void
   focus(id: string): void
+  readFromList(path: string, go: () => void): void
   /** The keyboard goes to the open walkthrough or the current card; false when there is neither. */
   focusCurrent(): boolean
   newAnswer(id: string): boolean
@@ -487,7 +489,7 @@ const fileTree = (rows: FileRow[], pr: boolean, directories = true) => (
         {directories && dirOf(f.path) && (!i || dirOf(rows[i - 1]!.path) !== dirOf(f.path)) && <div className="dir">{dirOf(f.path)}</div>}
         <div className={`frow${f.current ? ' cur' : ''}${fileSeen(f, pr) ? ' mute' : ''}`} role="listitem" data-anchor={`file.${f.path}`}>
           {pr && f.viewed && host?.viewedToggle ? <ViewedBox f={f} toggle={host.viewedToggle(f.path)} /> : <span className="g" aria-hidden="true">{pr && !f.viewed ? '' : fileSeen(f, pr) ? '✓' : '○'}</span>}
-          <button type="button" className="fname" aria-description={pr ? (!f.viewed ? t('files.viewedUnknown') : undefined) : t(f.seen ? 'clean.seen' : 'files.unseen')} aria-current={f.current} onClick={() => host!.showFile(f.path)}>
+          <button type="button" className="fname" aria-description={pr ? (!f.viewed ? t('files.viewedUnknown') : undefined) : t(f.seen ? 'clean.seen' : 'files.unseen')} aria-current={f.current} onClick={() => host!.readFromList(f.path, () => host!.showFile(f.path))}>
             <span className="t" title={f.path}>{short(f.path)}</span>
             {f.viewed === 'DISMISSED' && <span className="badge warn" title={t('gh.dismissedTitle')}>{t('gh.dismissed')}</span>}
             {f.threads > 0 && <span className="badge" title={t('files.threads', { n: f.threads })}><CommentIcon />{f.threads}</span>}
@@ -532,8 +534,8 @@ function Row({ f, cur, group, turn }: { f: Finding; cur: string | undefined; gro
   return (
     <>
       <button type="button" className={`row${g ? ' dup' : ''}${f.decision ? ' mute' : ''}`} style={sev(levelFor(f).tone)} aria-current={isCur} data-now-row={isCur ? `card:${cur}` : undefined} aria-expanded={g ? open : undefined} aria-description={g ? levelFor(f).label : `${levelFor(f).label}, ${f.file}`} data-anchor={g ? `group.${g.lead.id}` : `row.${f.id}`} onClick={() => {
-        if (g && isCur) toggleGroup(g)
-        host!.focus(f.id)
+        if (g && isCur) (toggleGroup(g), host!.focus(f.id))
+        else host!.readFromList(f.file, () => host!.focus(f.id))
       }}>
         <span className="g" aria-hidden="true">{TURN_GLYPH[turn(f)]}</span>
         <span className="t" title={f.title} data-anchor={isCur ? 'list.current' : undefined}>{listTitle(f)}</span>
@@ -549,7 +551,7 @@ function Row({ f, cur, group, turn }: { f: Finding; cur: string | undefined; gro
       </button>
       {open && (
         <div className="sub" data-anchor={`group.${g.lead.id}.places`}>
-          {g.members.map((x) => <button key={x.id} type="button" className="loc" aria-current={x.id === cur} data-now-row={`card:${x.id}`} data-anchor={`row.${x.id}`} onClick={() => host!.focus(x.id)}>{`${short(x.file)}:${x.line}`}</button>)}
+          {g.members.map((x) => <button key={x.id} type="button" className="loc" aria-current={x.id === cur} data-now-row={`card:${x.id}`} data-anchor={`row.${x.id}`} onClick={() => host!.readFromList(x.file, () => host!.focus(x.id))}>{`${short(x.file)}:${x.line}`}</button>)}
         </div>
       )}
     </>
@@ -647,7 +649,7 @@ function CleanFiles({ r }: { r: Review }) {
     <div className="section" data-anchor="section.clean">
       <Fold id="clean" label={t('fold.clean')} n={cov.total} desc={cov.seen < cov.total ? t(viewed ? 'clean.notViewed' : 'clean.unseen', { n: cov.total - cov.seen }) : t(viewed ? 'clean.allViewed' : 'clean.allSeen')} />
       {isOpen('clean') && cov.files.map((f) => (
-        <button key={f.path} type="button" className={`row compact clean${f.seen ? ' mute' : ''}`} aria-description={f.path} data-anchor={`file.${f.path}`} onClick={() => host!.showFile(f.path)}>
+        <button key={f.path} type="button" className={`row compact clean${f.seen ? ' mute' : ''}`} aria-description={f.path} data-anchor={`file.${f.path}`} onClick={() => host!.readFromList(f.path, () => host!.showFile(f.path))}>
           <span className="g" aria-hidden="true">{f.seen ? '✓' : '○'}</span><span className="t" title={f.path}>{short(f.path)}</span><span className="x">{f.seen ? t(viewed ? 'gh.viewed' : 'clean.seen') : ''}</span>
         </button>
       ))}

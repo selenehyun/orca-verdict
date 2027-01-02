@@ -294,7 +294,10 @@ function ReplyBox(props: { box: string; placeholder: string; onSubmit(): void })
 function Place({ x, short }: { x: GhThread; short?: string }) {
   const p = placementOf(x)
   if (p.kind === 'apart' && p.reason === 'noFile') return <span className="gh-where">{short ?? lineLabel(x)}</span>
-  return <Btn className="link gh-where" title={t(p.kind !== 'apart' ? 'gh.toCode' : nowAt(x) ? 'gh.toCodeNow' : 'gh.toFile')} aria-label={short && lineLabel(x)} data-anchor={`ghrow.${x.id}`} onClick={() => reveal(x.id)}>{short ?? lineLabel(x)}</Btn>
+  return <Btn className="link gh-where" title={t(p.kind !== 'apart' ? 'gh.toCode' : nowAt(x) ? 'gh.toCodeNow' : 'gh.toFile')} aria-label={short && lineLabel(x)} data-anchor={`ghrow.${x.id}`} onClick={(e) => {
+    if (e.currentTarget.closest('.plist')) host.readFromList(x.path, (closing) => reveal(x.id, closing))
+    else reveal(x.id)
+  }}>{short ?? lineLabel(x)}</Btn>
 }
 /** The same in the narrow list: the file's name and line, with the folder below. A screen reader hears the whole path. */
 function PlaceHead({ x, open }: { x: GhThread; open?: ReactNode }) {
