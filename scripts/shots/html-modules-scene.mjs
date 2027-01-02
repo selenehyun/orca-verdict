@@ -286,7 +286,6 @@ export async function stage({ ev, cdp, click, sleep, OUT, logs, name }, scene, f
   /** The review, under Orca's policy for its frames, and then the page. */
   const preview = async () => {
     await wait(query('.file .view-lines'))
-    await wait(query('.file .gh-viewed')) // GitHub's answer draws it in the head, and moves the button beside it
     await ev(`document.head.append(Object.assign(document.createElement('meta'), { httpEquiv: 'Content-Security-Policy', content: ${JSON.stringify(ORCA)} }))`)
     assert.deepEqual(await ev('window.__asked'), [])
     await press('[data-anchor="file-view:preview:design/board.html"]')

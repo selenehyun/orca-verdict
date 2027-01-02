@@ -35,7 +35,7 @@ export async function scene({ ev, sleep, logs }) {
   })()`)
   await until(`window.__doc?.review.github.headSha[0] === 'e' && !document.querySelector('.gh-pr [aria-busy="true"]')`)
   await until("document.querySelector('.file[aria-label=\"src/cart.ts\"]').textContent.replaceAll('\\u00a0', ' ').includes('// pushed')")
-  await until("!!document.querySelector('[data-anchor=\"comment-file:src/text.ts\"]')") // the PR is read again for its new head
+  await until("!!document.querySelector('[data-anchor=\"comment-file:src/text.ts\"]:not([inert])')") // the PR is read again for its new head
   assert.ok(await ev(`!!${button}?.closest('[data-same]')`), 'src/text.ts did not change and is not drawn again')
   await ev(`${button}.click()`)
   await until(`!!document.querySelector('${file} .gh-compose')`)
