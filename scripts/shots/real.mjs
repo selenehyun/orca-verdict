@@ -11921,7 +11921,7 @@ if (process.argv[5] === 'file-tree') {
   process.exit(0)
 }
 if (process.argv[5] === 'map-press') {
-  await (await import('./map-press-scene.mjs')).scene({ ev, cdp, key, mouse, sleep, logs })
+  await (await import('./map-press-scene.mjs')).scene({ ev, cdp, mouse, sleep, logs })
   process.exit(0)
 }
 if (process.argv[5] === 'many-files') {

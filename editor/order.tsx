@@ -24,6 +24,8 @@ export function mountReviewOrder(slot: HTMLElement, host: {
   show(path: string, header?: boolean): void
   showFiles(): void
   draw(): void
+  /** Whether `draw` waits for a press in the map to end: it would replace the button, and the browser would send no click. */
+  waits(draw: () => void): boolean
   seen(): readonly string[]
   historicallySeen(): readonly string[]
   restored(key: string): unknown
@@ -35,6 +37,7 @@ export function mountReviewOrder(slot: HTMLElement, host: {
   storeMap(open: boolean, scroll: number): void
   usedMap(): void
 }) {
+  let made = 0
   const toggle = createRef<HTMLButtonElement>()
   const clip = createRef<HTMLDivElement>()
   const graph = createRef<HTMLDivElement>()
@@ -358,7 +361,7 @@ export function mountReviewOrder(slot: HTMLElement, host: {
   // What the last draw put in the bar: the map keeps its boxes while it is shut.
   let steps: ReactNode
   let columns: ReactNode
-  /** The bar, the toggle and the map with its scroll stay, as do the steps and boxes: the scroll of the code draws them during a press, and a new element would get no click. */
+  /** The bar, the toggle and the map with its scroll stay; the steps and boxes are new at each draw (the key). */
   function show(hidden: boolean) {
     const before = graph.current
     const arrowsSoon = () => void requestAnimationFrame(drawArrows)
@@ -398,7 +401,8 @@ export function mountReviewOrder(slot: HTMLElement, host: {
     const looked = seen()
     if (order.steps.length < 2) return show(true)
     const active = order.steps.find(({ paths }) => current && paths.includes(current)) ?? order.steps[0]
-    steps = order.steps.map((step, i) => {
+    const key = ++made
+    steps = <Fragment key={key}>{order.steps.map((step, i) => {
       const progress = `${count(step.paths, looked)}/${step.paths.length}`
       const done = count(step.paths, looked) === step.paths.length
       const file = step === active && current && step.paths.includes(current) ? current : undefined
@@ -413,7 +417,7 @@ export function mountReviewOrder(slot: HTMLElement, host: {
           {file && <span className="review-order-file" title={file}>{short(file)}</span>}
         </button>
       )
-    })
+    })}</Fragment>
     if (open) {
       const boxes = mapBoxes = new Map<string, HTMLElement>()
       const names = new Map<string, number>()
@@ -421,7 +425,7 @@ export function mountReviewOrder(slot: HTMLElement, host: {
         const name = short(path)
         names.set(name, (names.get(name) ?? 0) + 1)
       }
-      columns = order.steps.map((step) => {
+      columns = <Fragment key={key}>{order.steps.map((step) => {
         const bundles = grouped(step)
         const hidden = bundles.slice(MAP_BOXES)
         const entries = bundles.length ? bundles.slice(0, MAP_BOXES) : step.paths.map((path) => ({ name: names.get(short(path)) === 1 ? short(path) : path.split('/').slice(-2).join('/'), paths: [path] }))
@@ -432,7 +436,7 @@ export function mountReviewOrder(slot: HTMLElement, host: {
           const state = currentBox ? t('order.current') : checked === paths.length ? t('order.viewed') : ''
           const detail = bundles.length ? `${checked}/${paths.length}${state ? ` · ${state}` : ''}` : state
           return (
-            <button key={paths[0]} type="button" className={`review-order-box${checked === paths.length ? ' done' : ''}`} aria-current={currentBox} aria-label={detail ? `${name}, ${detail}` : name}
+            <button key={index} type="button" className={`review-order-box${checked === paths.length ? ' done' : ''}`} aria-current={currentBox} aria-label={detail ? `${name}, ${detail}` : name}
               title={bundles.length ? name : paths[0]} data-order-focus={bundles.length ? bundleKey(step, index === MAP_BOXES ? '' : name, paths) : `file:${paths[0]}`}
               ref={(box) => { if (box) for (const path of paths) boxes.set(path, box) }}
               onClick={() => {
@@ -455,10 +459,10 @@ export function mountReviewOrder(slot: HTMLElement, host: {
                 if (event.key !== 'Enter' || event.defaultPrevented || event.altKey) return
                 event.preventDefault()
                 if (!event.repeat) event.currentTarget.click()
-              }}><span>{name}</span><small>{detail}</small></button>
+              }}><span>{name}</span>{detail && <small>{detail}</small>}</button>
           )
         })}</div>
-      })
+      })}</Fragment>
     }
     show(false)
     mapTop = undefined
@@ -483,7 +487,7 @@ export function mountReviewOrder(slot: HTMLElement, host: {
       const path = file?.getAttribute('aria-label') ?? undefined
       if (path === visibleFile || !path) return
       visibleFile = path
-      draw()
+      if (!host.waits(draw)) draw()
     },
     guideTarget: (includeOpen = false) => order.steps.length > 1 && (includeOpen || !open) ? toggle.current : null,
     first: () => readFirst(order),
