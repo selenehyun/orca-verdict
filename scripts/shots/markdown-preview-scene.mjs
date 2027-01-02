@@ -66,7 +66,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
     }`)
     return sha
   }
-  await wait(query(`${file(packing)} .gh-pair [data-anchor^="comment-file:"]`))
+  await wait(query(`${file(packing)} .gh-pair [data-anchor^="comment-file:"]:not([inert])`))
   await wait(query(`${file(packing)} .view-lines`))
   assert.equal(await ev(aria(packing, 'code')), 'true')
   assert.deepEqual(await ev('window.__markdownReads ?? []'), [], 'no preview reads when Code opens')
