@@ -174,6 +174,10 @@ export async function scene({ ev, cdp, at, drag, key, sleep, path, fixture, requ
     assert.match(await ev(`${bubble}.innerText`), /Claude.*한도.*3:10/)
     const layout = await ev(`(() => {
       const card = ${bubble}
+      const cursor = card.parentElement
+      const transform = cursor.style.transform
+      // The cursor can still be turning as the answer arrives. Measure in the card's own axes.
+      cursor.style.transform = 'translate(0, 0)'
       const answer = ${meaning}
       const notice = [...card.querySelectorAll('small')].find(el => el.textContent.startsWith('Claude'))
       const node = notice.firstChild
@@ -189,6 +193,7 @@ export async function scene({ ev, cdp, at, drag, key, sleep, path, fixture, requ
       range.selectNodeContents(notice)
       const longWordFits = [...range.getClientRects()].every(rect => rect.right <= card.getBoundingClientRect().right)
       node.data = text
+      cursor.style.transform = transform
       return { spacedBelow, splitWords, longWordFits }
     })()`)
     assert.deepEqual(layout, { spacedBelow: true, splitWords: [], longWordFits: true }, 'The limit follows the answer with room, wrapping only between words when they fit')
