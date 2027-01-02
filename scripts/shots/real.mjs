@@ -11821,7 +11821,7 @@ if (process.argv[5] === 'finding-ask') {
 // GitHub sync scenes (GH=remote node real.mjs quiet sandbox-pr1 unified gh <scene>): the recorded
 // verdict-sandbox PR replayed by gh-stub.js, driven with trusted input; each scene saves .shots/gh-<scene>-*.png.
 if (process.argv[5] === 'refused-read') {
-  await (await import('./refused-read-scene.mjs')).scene({ ev, cdp, sleep })
+  await (await import('./refused-read-scene.mjs'))[process.argv[6] === 'told' ? 'told' : 'scene']({ ev, cdp, sleep, OUT })
   process.exit(0)
 }
 if (process.argv[5] === 'piling-listeners') {

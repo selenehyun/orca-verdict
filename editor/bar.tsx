@@ -131,7 +131,7 @@ function Cost() {
 export const workspaceToastSlot = h('div', { class: 'workspace-toast-slot' })
 let last: { file: string; expires: number } | undefined
 type ToastUndo = { available: () => boolean; run: () => void }
-type Notice = { id: number; text: string | (() => string); left: number; undo?: ToastUndo; finding?: string }
+type Notice = { id: number; text: string | (() => string); left: number; undo?: ToastUndo; finding?: string; /** Behind the others, and its time runs only in front. */ waits?: boolean }
 let notices: Notice[] = []
 let serial = 0
 let started: number | undefined
@@ -168,9 +168,10 @@ function toastPaused() {
   return document.hidden || workspaceToastSlot.matches(':hover, :focus-within')
 }
 
+const running = () => notices.filter((notice, i) => !i || !notice.waits)
 function tick() {
   const elapsed = elapsedToastTime()
-  for (const notice of notices) notice.left -= elapsed
+  for (const notice of running()) notice.left -= elapsed
   notices = notices.filter((notice) => notice.left > 0)
 }
 
@@ -188,7 +189,7 @@ function scheduleToasts() {
   clearTimeout(timer)
   if (!notices.length || toastPaused()) return
   started = performance.now()
-  timer = setTimeout(updateToastTimer, Math.ceil(Math.min(...notices.map(({ left }) => left))))
+  timer = setTimeout(updateToastTimer, Math.ceil(Math.min(...running().map(({ left }) => left))))
 }
 
 const toastText = (text: Notice['text']) => typeof text === 'string' ? text : text()
@@ -248,14 +249,14 @@ function drawToasts() {
   scheduleToasts()
 }
 
-export function toast(text: Notice['text'], undo?: ToastUndo, { workspace = false, finding }: { workspace?: boolean; finding?: string } = {}) {
-  if (message && !workspace) {
+export function toast(text: Notice['text'], undo?: ToastUndo, { workspace = false, finding, waits = false }: { workspace?: boolean; finding?: string; waits?: boolean } = {}) {
+  if (message && !workspace && !waits) {
     flash('', 0, false)
     drawBar()
   }
   tick()
   const id = ++serial
-  notices.unshift({ id, text, left: undo ? 10_000 : 4000, undo, finding })
+  notices[waits ? 'push' : 'unshift']({ id, text, left: undo ? 10_000 : 4000, undo, finding, waits })
   drawToasts()
   const result = toastText(text) + (undo?.available() && keyOf('undo') ? t('toast.undoHint') : '')
   announce(finding ? `${finding} — ${result}` : result, workspace ? 'workspace' : `toast-${id}`)

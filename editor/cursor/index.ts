@@ -73,6 +73,7 @@ export type CursorHost = AnchorHost & {
   openSettings(settings: CursorSettings): void
   /** What it shows changed. */
   settingsChanged(): void
+  levelNotRead(): void
   /** Its ledger key: what the director costs is booked there. */
   cost(): string
   current(): Finding | undefined
@@ -106,6 +107,8 @@ export type CursorHost = AnchorHost & {
 }
 export type CursorApi = {
   orderMode(): 'loading' | 'off' | 'enabled'
+  /** The level could not be read: the cursor stays off until the person picks one. */
+  levelUnread(): boolean
   automaticGuides(): boolean
   resumeHints(): void
   dragEnabled(): boolean
@@ -163,6 +166,7 @@ export function mountCursor(host: CursorHost): CursorApi {
   const renderer = new CursorRenderer(host.guideChanged, host.overlaysChanged)
   let level = DEFAULT_LEVEL
   let levelReady = false
+  let levelFailed = false
   let levelRead = new AbortController()
   let guideSettingsRead = false
   /** What the person turned off. All of it until that is read: nothing they do not want shows or is paid for. */
@@ -1809,7 +1813,7 @@ export function mountCursor(host: CursorHost): CursorApi {
   // ---- quietness and the header's view settings menu ----
   function setLevel(next: Level, save = true) {
     level = next
-    if (save) levelRead.abort(), (levelReady = true)
+    if (save) levelRead.abort(), (levelReady = true), (levelFailed = false)
     if (next === 'off') {
       clearSelection(false)
       start?.suppress()
@@ -1868,14 +1872,16 @@ export function mountCursor(host: CursorHost): CursorApi {
     return !!settings
   }
 
+  /** One that is only the default is not shown as chosen: it could not be picked then. */
+  const shownLevel = (): Level => (levelFailed ? 'off' : level)
   const settings = viewSettings({
-    host, level: () => level, setLevel, color: () => color, setColor,
+    host, level: shownLevel, setLevel, color: () => color, setColor,
     reopenGuide(choice, focus) {
       engine.cancelActive()
       draw()
       host.reopenGuide(choice, focus)
     },
-    details: () => { unsaved = false; host.openSettings({ level: () => level, off: () => off, set: setFeature, unsaved: () => unsaved, sendUse }) },
+    details: () => { unsaved = false; host.openSettings({ level: shownLevel, off: () => off, set: setFeature, unsaved: () => unsaved, sendUse }) },
     off: () => (director && !director.available && codeOf(director.reason) !== 'cursor.preparing' ? (director.reason ? textOf(director.reason) : t('cursor.noCli')) : undefined)
   })
   /** With the menu closed nothing else shows what a key changed. */
@@ -1940,7 +1946,7 @@ export function mountCursor(host: CursorHost): CursorApi {
       host.setMarks(MARKS[(MARKS.indexOf(host.view().marks) + 1) % MARKS.length])
       say(t('selectionMarks.label', { mode: t(`selectionMarks.${host.view().marks}`) }))
     } else {
-      setLevel(LEVELS[(LEVELS.indexOf(level) + 1) % LEVELS.length])
+      setLevel(LEVELS[(LEVELS.indexOf(shownLevel()) + 1) % LEVELS.length])
       say(t('level.button', { level: levelLabel(level) }))
     }
     return true
@@ -1977,6 +1983,7 @@ export function mountCursor(host: CursorHost): CursorApi {
   async function readLevel() {
     levelRead.abort()
     const { signal } = (levelRead = new AbortController())
+    levelFailed = false
     try {
       const value = await paced(() => orca.settings.get(LEVEL_KEY).catch((e: unknown) => {
         if (!signal.aborted) levelReady = false
@@ -1990,7 +1997,12 @@ export function mountCursor(host: CursorHost): CursorApi {
       levelReady = true
       setLevel(savedLevel, false)
     } catch (e) {
-      if (!signal.aborted) console.warn('cursor level not read', e)
+      if (signal.aborted) return
+      console.warn('cursor level not read', e)
+      levelFailed = true
+      settings.draw()
+      host.settingsChanged()
+      host.levelNotRead()
     }
   }
   void updateBehaviorSetting()
@@ -2051,6 +2063,7 @@ export function mountCursor(host: CursorHost): CursorApi {
   })
 
   return {
+    levelUnread: () => levelFailed,
     orderMode: () => !levelReady ? 'loading' : level === 'off' ? 'off' : 'enabled',
     automaticGuides: () => guideSettingsRead && levelReady && level !== 'off',
     resumeHints: () => { draw(); start?.ready(startLevel()) },

@@ -1,6 +1,6 @@
 import { mock } from 'node:test'
 import { assert, test } from 'orca/testing'
-import { answered, pendingActions, workerWaits } from './pending'
+import { answered, pendingActions, workerWaits, unreadNotice } from './pending'
 import type { Grows, TabIdentity } from '../src/protocol'
 
 test('a press shows pending at once, a second press joins the first, the end repaints', async () => {
@@ -231,4 +231,42 @@ test('each page Orca makes for a tab names the same tab, another pane another on
   assert.notEqual((await page(right)).tab, first.tab)
   assert.deepEqual(await page({}), {})
   assert.deepEqual(await page({ ...pane(null), setViewState: () => { throw new RangeError('view state is over 16384 characters of JSON') } }), {})
+})
+
+test('what could not be read is said once, when the page is on screen, and both in one text', () => {
+  const real = globalThis.requestAnimationFrame
+  let frames: (() => void)[] = []
+  globalThis.requestAnimationFrame = ((f: () => void) => frames.push(f)) as typeof requestAnimationFrame
+  const look = () => { for (const f of frames.splice(0)) f() }
+  const opened = (view: boolean, cursor: boolean) => {
+    frames = []
+    const unread = { view, cursor }, said: string[] = []
+    return { unread, said, check: unreadNotice(() => unread, (text) => void said.push(text)) }
+  }
+  try {
+    const fine = opened(false, false)
+    fine.check(), look()
+    assert.deepEqual(fine.said, [])
+
+    const both = opened(true, true)
+    both.check()
+    assert.deepEqual(both.said, [], 'a hidden page gets no frame')
+    both.check(), look()
+    both.check(), look()
+    assert.deepEqual(both.said, ['toast.bothUnread'])
+
+    const later = opened(true, false)
+    later.check(), look()
+    later.unread.cursor = true
+    later.check(), look()
+    assert.deepEqual(later.said, ['toast.viewUnread', 'toast.cursorUnread'])
+
+    const read = opened(false, true)
+    read.check()
+    read.unread.cursor = false // read after all, before anyone looked
+    look()
+    assert.deepEqual(read.said, [])
+  } finally {
+    globalThis.requestAnimationFrame = real
+  }
 })
