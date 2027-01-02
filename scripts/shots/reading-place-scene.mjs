@@ -142,18 +142,25 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, what }) {
 
   if (what === 'return') {
     const diff = "document.querySelector('.diff')"
-    const frame = 'new Promise(requestAnimationFrame)'
     const file = `${diff}.querySelector('.file[aria-label="src/part02.ts"]')`
     const text = 'export const part2step17 = 17'
     const code = `Array.from(${file}.querySelectorAll('.modified .view-line')).find((line) => line.textContent.replaceAll('\\u00a0', ' ') === ${JSON.stringify(text)})`
     const mark = `Math.round(${code}?.getBoundingClientRect().top ?? -1)`
-    // A reader's scroll ends the opening jump to the finding.
+    // A reader's scroll ends the opening jump. Let the wheel finish before placing the line.
+    await ev(`window.__wheelDone = new Promise((done) => ${diff}.addEventListener('wheel', () => {
+      const scroller = ${diff}, from = scroller.scrollTop;
+      scroller.addEventListener('scrollend', function end() {
+        if (scroller.scrollTop <= from) return;
+        scroller.removeEventListener('scrollend', end);
+        done();
+      });
+    }, { once: true, capture: true })); true`)
     await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 850, y: 300, deltaX: 0, deltaY: 30 })
-    await ev(frame)
+    await ev('window.__wheelDone')
     await ev(`${diff}.scrollTop += ${file}.getBoundingClientRect().top - ${diff}.getBoundingClientRect().top + 359; true`)
     await wait(`${mark} > 120`)
     const y = await lineAt(text)
-    assert.ok(y > 120 && y < 500, 'the line starts in view')
+    assert.ok(y > 120 && y < 500, `the line starts in view: ${y}`)
     await shot('before-hide')
     await ev(`
       window.__returnWidth = Object.getOwnPropertyDescriptor(window, 'innerWidth');
