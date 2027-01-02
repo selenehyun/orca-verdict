@@ -14,9 +14,10 @@ test('a late link adds its definition to the same hover without duplicating othe
     _computer: { computeSync: () => [{ contents: [{ value: 'A different message' }] }, definition] },
     _fireResult: () => seen.push(operation._result?.map(part => part.contents?.[0].value))
   }
-  addDefinitionHover(operation, name, message)
-  addDefinitionHover(operation, name, message)
-  assert.deepEqual(seen, [['const flatTax: () => number', 'function flatTax() {}']])
+  const restore = () => seen.push('restore placement')
+  addDefinitionHover(operation, name, message, restore)
+  addDefinitionHover(operation, name, message, restore)
+  assert.deepEqual(seen, ['restore placement', ['const flatTax: () => number', 'function flatTax() {}']])
 })
 
 test('a quick reply stays with the scheduled hover and a different anchor or keyboard hover stays untouched', () => {
@@ -31,4 +32,10 @@ test('a quick reply stays with the scheduled hover and a different anchor or key
   operation.options = { ...options, source: 2 }
   addDefinitionHover(operation, name, message)
   assert.deepEqual(operation._result, [])
+})
+
+test('missing Monaco hover members leave even an improved type alone', () => {
+  const operation: DefinitionHoverOperation = { options, _state: 0, _result: [type], _computer: {} }
+  addDefinitionHover(operation, name, message, () => { throw new Error('must keep the previous placement') })
+  assert.deepEqual(operation._result, [type])
 })

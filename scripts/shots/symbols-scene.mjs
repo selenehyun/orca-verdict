@@ -776,9 +776,23 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
     await clear(tax)
 
     // Let the hover finish before letting the definition add its decoration.
-    for (const kind of ['type', 'definition', 'inside']) {
+    for (const kind of ['type', 'definition', 'inside', 'npm-loading', 'npm-ready', 'comment']) {
       const type = kind !== 'definition'
+      const npm = kind.startsWith('npm-')
       await press('mouseMoved', [5, 5])
+      if (kind === 'comment') {
+        await ev(`{
+          window.__beforeFinding = __text
+          const review = JSON.parse(__text)
+          review.findings = [{ id: 'late-preview', file: 'src/checkout.ts', line: 9, severity: 'major', title: 'Check', message: 'Check it.', thread: [] }]
+          __replace(JSON.stringify(review))
+          document.activeElement?.blur()
+        }`)
+        await wait(`document.body.innerText.includes('Check it.')`)
+        await key('j', 'KeyJ')
+        await key('c', 'KeyC')
+        await wait(`[...document.querySelectorAll('.compose.in-card textarea')].some(e => e.checkVisibility())`)
+      }
       await ev(`(async () => {
         const { editor } = await import('/vendor/monaco/monaco.js')
         const code = editor.getEditors().find(e => e.getDomNode()?.closest('.editor.modified') &&
@@ -790,10 +804,20 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
         const find = __handlers['symbols.find']
         window.__lateDefinition = null
         window.__typeAnswered = false
+        window.__npmLate = null
+        const npmTypes = __handlers['symbols.npmTypes']
+        if (${npm}) __handlers['symbols.npmTypes'] = ({ id }) => new Promise(done => {
+          window.__npmLoading = () => { for (const tell of __pon['symbols.npmLoading'] ?? []) tell({ id, name: 'zod' }) }
+          window.__npmLate = () => {
+            __handlers['symbols.npmTypes'] = npmTypes
+            done({ state: 'type', signature: 'const fixtureImproved: ZodString', unsure: true })
+          }
+        })
         __handlers['symbols.find'] = async (input) => {
           if (input.want === 'type') {
             window.__typeAnswered = true
-            return ${type} ? {state: 'type', signature: 'const fixtureType: number', unsure: true} : {state: 'unknown'}
+            return ${type} ? {state: 'type', signature: 'const fixtureType: number', unsure: true,
+              ...(${npm} ? {cause: 'packages', npmOffer: true} : {})} : {state: 'unknown'}
           }
           const reply = await find(input)
           if (input.spot.word === 'taxFor' && input.loaded) await new Promise(done => {
@@ -804,6 +828,17 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
       })()`)
       await hold(tax)
       await wait(`!!__lateDefinition && __typeAnswered && __hoverSettled() && (${type} ? ${lateBox}?.innerText.includes('fixtureType') : !(${lateBox}))`)
+      const loading = `${lateBox}?.querySelector('.codicon-loading')`
+      const improved = `${lateBox}?.innerText.includes('fixtureImproved: ZodString')`
+      if (npm) {
+        await wait('!!__npmLate')
+        await ev('__npmLoading()')
+        await wait(loading)
+        if (kind === 'npm-ready') {
+          await ev('__npmLate()')
+          await wait(improved)
+        }
+      }
       const [, nameY] = await tax()
       if (kind === 'inside') {
         const inType = await ev(`(() => { const r = ${lateBox}.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()`)
@@ -826,6 +861,12 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
       await wait(`${link} === 'taxFor'`)
       if (kind === 'inside') assert.ok(!await ev(definition), 'the definition does not appear after moving into the type hover')
       else await wait(definition)
+      if (kind === 'npm-loading') {
+        assert.ok(await ev(loading), 'the npm lookup stays visible when the definition arrives')
+        await ev('__npmLate()')
+      }
+      if (npm) await wait(`${definition} && ${improved}`)
+      if (kind === 'comment') assert.ok(await ev(`!!document.querySelector('.compose.in-card textarea')`), 'the finding comment stays open')
       if (kind === 'type') {
         assert.equal(await ev('__hid'), false, 'the open type hover stays visible')
         assert.match(await ev(`${lateBox}.innerText`), /fixtureType/)
@@ -838,6 +879,11 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
       await ev('__watch?.disconnect()')
       await mod('keyUp')
       await clear(tax)
+      if (kind === 'comment') {
+        await key('Escape', 'Escape')
+        await ev('__replace(__beforeFinding)')
+        await wait(`!document.querySelector('.compose.in-card textarea')`)
+      }
     }
 
     // The window left with the key held, as to Orca around this frame: its release is never heard here.

@@ -13,7 +13,7 @@ export type DefinitionHoverOperation = {
   _fireResult?(options: Options): void
 }
 
-export function addDefinitionHover(operation: DefinitionHoverOperation | undefined, name: editor.IRange, message: { value: string }) {
+export function addDefinitionHover(operation: DefinitionHoverOperation | undefined, name: editor.IRange, message: { value: string }, restorePlacement?: () => void) {
   const options = operation?.options
   const anchor = options?.anchor?.range
   if (!operation || !options || !anchor || options.source !== 0 ||
@@ -25,6 +25,7 @@ export function addDefinitionHover(operation: DefinitionHoverOperation | undefin
     _result.some(part => part.contents?.includes(message))) return
   const definition = _computer.computeSync(options).find(part => part.contents?.includes(message))
   if (definition) {
+    restorePlacement?.()
     _result.push(definition)
     operation._fireResult(options)
   }

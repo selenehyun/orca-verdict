@@ -297,7 +297,7 @@ async function definitionFor(model: monaco.editor.ITextModel, at: { lineNumber: 
   const name = word && rangeAt(at.lineNumber, word.startColumn, word.endColumn - word.startColumn)
   const preview = { pointed: () => {
     if (!linkKey || pointer.down || document.hidden || source !== review || editor.getModel() !== model ||
-      mode.kind !== 'none' || !hub.wideEl.hidden || document.querySelector(`${SPEAKS}, :popover-open, [aria-modal="true"]`)) return false
+      mode.kind === 'finish' || !hub.wideEl.hidden || document.querySelector(`${SPEAKS}, :popover-open, [aria-modal="true"], .ac-menu:not([hidden])`)) return false
     const row = document.elementFromPoint(pointer.x, pointer.y)?.closest('.view-line')
     if (!row || !editor.getDomNode()?.contains(row)) return false
     const target = editor.getTargetAtClientPoint(pointer.x, pointer.y)
@@ -350,7 +350,7 @@ async function definitionFor(model: monaco.editor.ITextModel, at: { lineNumber: 
       const markdown = decoration.options.hoverMessage
       if (!markdown || !preview.pointed()) return
       const widget = editor.getContribution<HoverController>('editor.contrib.contentHover')?._getOrCreateContentWidget?.()
-      addDefinitionHover(widget?._hoverOperation, name, markdown)
+      addDefinitionHover(widget?._hoverOperation, name, markdown, widget && unpinTypeHover.get(widget))
     })
   }
   return places
@@ -410,6 +410,7 @@ let saidWhy = ''
 /** The one whose hover may be on screen. */
 let hovered: HoverController | undefined
 let activeType: AbortController | undefined
+const unpinTypeHover = new WeakMap<HoverWidget, () => void>()
 function hoverOf(editor: monaco.editor.ICodeEditor) {
   const own = editor.getContribution<HoverController>('editor.contrib.contentHover')
   // Each editor has a box of its own: one at a time.
@@ -512,9 +513,12 @@ function improveType(editor: monaco.editor.ICodeEditor, hover: HoverController, 
       node.style.setProperty('--verdict-type-room', height)
       node.style.removeProperty('translate')
       contents = next
-      const parts = result.hoverParts.map((old) => old === part
-        ? Object.assign(Object.create(Object.getPrototypeOf(old)), old, { contents })
-        : old)
+      const improved = Object.assign(Object.create(Object.getPrototypeOf(part)), part, { contents })
+      const parts = result.hoverParts.map((old) => old === part ? improved : old)
+      // A late definition sends the operation's own parts again (addDefinitionHover).
+      const kept = widget._hoverOperation?._result
+      const at = kept?.indexOf(part) ?? -1
+      if (kept && at >= 0) kept[at] = improved
       const Result = (result.original ?? result).constructor as new (parts: HoverPart[], complete: boolean, options: unknown) => HoverResult
       widget._setCurrentResult?.(new Result(parts, result.isComplete, result.options))
       editor.render()
@@ -548,6 +552,12 @@ function improveType(editor: monaco.editor.ICodeEditor, hover: HoverController, 
       observer.observe(node, { attributes: true, attributeFilter: ['style'] })
       requestAnimationFrame(() => requestAnimationFrame(() => observer.disconnect()))
     }
+    if (!own) unpinTypeHover.set(widget, () => {
+      placing?.disconnect()
+      node.style.removeProperty('translate')
+      node.style.setProperty('--verdict-type-room', room)
+      unpinTypeHover.delete(widget)
+    })
     applied?.()
   }
   const until = performance.now() + 750
@@ -754,6 +764,7 @@ async function hoverFor(model: monaco.editor.ITextModel, at: { lineNumber: numbe
   // Monaco can shift a tall box over the name when neither side fits its normal height.
   if (room < Math.max(250, editor.getLayoutInfo().height / 4))
     box?.style.setProperty('--verdict-type-room', `${Math.max(0, room)}px`)
+  if (widget) unpinTypeHover.delete(widget)
   if (activeType !== stop) activeType?.abort()
   activeType = stop
   token.onCancellationRequested(() => {
