@@ -27,6 +27,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT }) {
   await press(submit)
   await until('!!window.__submission')
   await until(`${submit}?.textContent.includes('GitHub에 보내는 중')`)
+  await until(`getComputedStyle(${at('submit.cancel')}).opacity === '0.5' && getComputedStyle(${submit}).opacity === '0.5'`)
   writeFileSync(join(OUT, 'submit-sending.png'), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
   assert.equal(await ev(`document.activeElement === ${submit}`), true, 'Submit keeps focus when locked')
   assert.deepEqual(await ev('window.__submission'), { op: 'submit', event: 'COMMENT', body: 'Sample review' })
@@ -56,6 +57,18 @@ export async function scene({ ev, cdp, click, key, sleep, OUT }) {
   await ev('window.__rejectSubmit()')
   await until("document.querySelector('.gh-submit [role=alert]')?.textContent.includes('Seeded review refusal')")
   assert.equal(await ev(`document.activeElement === ${submit}`), true, 'Submit keeps focus when unlocked')
+  // Sent from the text: the caret stays in it, also when the answer comes while the person is in another pane.
+  for (const away of [false, true]) {
+    await ev(`${field}.focus(); ${field}.setSelectionRange(3, 3); window.__rejectSubmit = undefined`)
+    await key('Enter', 'Enter', process.platform === 'darwin' ? 4 : 2)
+    await until(`!!window.__rejectSubmit && ${field}.readOnly`)
+    if (away) await ev(`document.hasFocus = () => false; dispatchEvent(new Event('blur'))`)
+    await ev('window.__rejectSubmit()')
+    await until(`!${field}.readOnly`)
+    if (away) await ev(`delete document.hasFocus; dispatchEvent(new Event('focus'))`)
+    await sleep(200)
+    assert.deepEqual(await ev(`[document.activeElement === ${field}, ${field}.selectionStart]`), [true, 3], away ? 'back from another pane' : 'refused')
+  }
   await press(at('submit.cancel'))
   assert.equal(await ev(`!!${field}`), false)
   console.log('PASS submit-locked')

@@ -1864,7 +1864,6 @@ async function send(from: Desk, m: Mutation, draftKey?: string, done?: () => voi
     delete turn.githubReply
     turn.replied = true
   }
-  const verdictRevision = from.submitRevision
   let failed = false
   const pressesThen = presses
   const resolved = review.github && !review.repo && threads.some((x) => x.isResolved && (
@@ -1920,12 +1919,11 @@ async function send(from: Desk, m: Mutation, draftKey?: string, done?: () => voi
     // Where the draft is now: another diff may have moved its box meanwhile, next to text already there (carryBoxes).
     const at = draftKey ? from.inflight : undefined
     const now = at ? from.drafts.get(at.key) : undefined
-    const keepVerdict = m.op === 'submit' && verdictRevision !== from.submitRevision
     // The same object: a box typed in since goes on with its marks. Not an edit: what is typed on there is still the whole comment.
     if (at && m.op !== 'edit') from.landed = Object.assign(at, { text: textareaText(now ?? '') })
     if (!at || (now === typed && !at.sent.includes('0'))) {
       if (at) dropSent(at.key, from)
-      if (!keepVerdict) done?.()
+      done?.()
     } else if (m.op === 'edit') from.editFrom = m.body // an edit replaces the whole comment: the box keeps all of it
     else if (now && at.sent.includes('1')) from.drafts.set(at.key, unsentPart(textareaText(now), at.sent))
     // On GitHub now: the box is drawn without it at once (sig), or what is typed while the PR is read would go on from the old text.
@@ -1933,7 +1931,7 @@ async function send(from: Desk, m: Mutation, draftKey?: string, done?: () => voi
       from.inflight = undefined
       if (at) redrawDraft(from, at.key)
     }
-    if (m.op === 'submit' && !keepVerdict) from.submitEvent = 'COMMENT'
+    if (m.op === 'submit') from.submitEvent = 'COMMENT'
     if (m.op === 'submit') host.submitted?.(theirs)
     if (out.reconciled) host.toast(t('gh.reconciled'))
     if (from === desk) host.afterText(keepBox)
