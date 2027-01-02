@@ -262,7 +262,6 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name, liste
   const press = presser({ ev, click, sleep, shot, wait, query })
   const show = (path, view) => press(`[data-anchor="file-view:${view}:design/${path}"]`)
   const frame = `${at('checkout.html')} iframe`
-  const text = (selector) => ev(`${query(selector)}?.innerText.replace(/\\s+/g, ' ').trim()`)
   const place = (what) => wait(`window.__at?.${what}`)
   const newest = (what) => `window.__said.filter((x) => x.${what} !== undefined).at(-1)?.${what}`
   const last = (what) => ev(newest(what))
