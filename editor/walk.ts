@@ -539,7 +539,6 @@ export async function askLive(f: Finding, choice: ExplainChoice, text: string, s
     : undefined
   live = { id: f.id, asked: review!, requestId, answerId, choice, text, ...(quote ? { quote } : {}), request, state: 'thinking', got: 0, ...(stepId ? { stepId } : {}), ...(investigate ? { investigate, progress: [] } : {}), ...(sendingHeight ? { sendingHeight } : {}) }
   render()
-  cursor?.thinking(true, investigate ? t('ask.checking') : choice === 'more' ? undefined : choiceLabel(choice))
 
   // The code the model sees: the finding's file on both sides and every file its steps point at.
   const places = new Map<string, { ref: CodeRef; path: string; focus: { line: number; endLine?: number }[] }>()

@@ -44,6 +44,7 @@ export async function scene({ ev, cdp, sleep, OUT, kind }) {
     if (!old) assert.match(await ev(`${status}.textContent`), /취소/)
     await ev(`${status}.scrollIntoView({ block: 'center' })`)
     await sleep(350)
+    if (!old) assert.equal(await ev(`[...document.querySelectorAll('.ac.lbl')].some(label => label.checkVisibility() && label.textContent.includes('설명 생성 중'))`), false, 'the long wait is only shown in the card')
     const { data } = await cdp('Page.captureScreenshot', { format: 'png' })
     writeFileSync(join(OUT, `wait-answer-${old ? 'before' : 'after'}.png`), Buffer.from(data, 'base64'))
     if (!old) {
