@@ -693,6 +693,10 @@
 12 GH=remote node scripts/shots/real.mjs off sandbox-pr1 unified broken-cards
 5 GH=remote W=1200 node scripts/shots/real.mjs off markdown-preview split preview-pictures sizes
 5 GH=remote W=400 THEME=light node scripts/shots/real.mjs off markdown-preview unified preview-pictures sizes
+12 GH=remote W=1200 node scripts/shots/real.mjs off markdown-preview split preview-pictures unread
+12 GH=remote W=400 THEME=light node scripts/shots/real.mjs off markdown-preview unified preview-pictures unread
+12 GH=remote W=1200 node scripts/shots/real.mjs off thread-scroll unified preview-pictures comments
+12 GH=remote W=400 THEME=light node scripts/shots/real.mjs off thread-scroll unified preview-pictures comments
 4 GH=remote node scripts/shots/real.mjs off markdown-preview split preview-all
 4 GH=remote node scripts/shots/real.mjs off markdown-preview split preview-all place
 4 GH=remote node scripts/shots/real.mjs off markdown-preview split preview-all queue

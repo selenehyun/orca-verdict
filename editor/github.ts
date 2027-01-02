@@ -20,6 +20,7 @@ import { ledgerKey } from '../src/cost'
 import { appear } from './appear'
 import { diskTags, held } from './sync'
 import { FoldArrow } from './icons'
+import { type Failure, PictureAt, pictureAnswered, picturePlace, type PicturePlace } from './unread-picture'
 import { drawSlot, dropSlot } from './review-root'
 import { Btn, Own, type ReactElement, type ReactNode } from './ui'
 import { cloneElement, createElement as jsx, Fragment, isValidElement, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type ToggleEvent } from '../vendor/react/react.js'
@@ -31,7 +32,7 @@ import { askedCard, behaviorNote, behaviorRow, composeBox } from './questions'
 import { overlay } from './pr-dialogs'
 import { fileCards, threadCard } from './thread'
 import type { LostText } from './hint'
-import { closeWide, CodeRow, conversationEl, drawWide, drawWideScreens, markEntry, obsoleteEntries, redrawEntries, shownWhole, wideEl, wideId } from './conversation'
+import { closeWide, CodeRow, conversationEl, drawWide, drawWideScreens, markEntry, measureCut, obsoleteEntries, redrawEntries, shownWhole, wideEl, wideId } from './conversation'
 import { onFrame, frameRequest, answered, ofTab, pendingActions, type Pending, sent, tab, tabIdentity, whole, why, store, stored } from './pending'
 import { promptPath } from '../src/pr-digest'
 import { rangeCode, selectionBase, selectionHead, type Quote } from '../src/cursor/interact'
@@ -209,11 +210,12 @@ const answerWords = (text: string, code: boolean, jump?: Jump, paths?: ReadonlyS
  *  person wants less motion). Kept decoded, so one shown once is there in the very draw that makes its comment again. */
 const pictures = new Map<string, HTMLImageElement | null>()
 const pictureReads = new Map<string, Promise<void>>()
-/** When a picture could not be read: a link, until Refresh, or a draw a minute later, asks again (as avatars do). */
-const pictureFailed = new Map<string, number>()
-const failedLately = (asset: string) => Date.now() - (pictureFailed.get(asset) ?? -Infinity) < 60_000
+/** When a picture could not be read: a frame, until its retry, Refresh, or a draw a minute later, asks again (as avatars do). */
+const pictureFailed = new Map<string, Failure & { at: number }>()
+const failedLately = (asset: string) => Date.now() - (pictureFailed.get(asset)?.at ?? -Infinity) < 60_000
+const unreadPicture = (asset: string) => pictures.has(asset) ? undefined : pictureFailed.get(asset)
 function retryPictures() {
-  pictureFailed.clear()
+  for (const failure of pictureFailed.values()) failure.at = -Infinity // the frames stay until the answers
   for (const a of document.querySelectorAll('.md a[data-anchor^="pic."]:not(:has(img))')) pictureSeen.observe(a)
 }
 /** Their real sizes where the comment gives none (GhView). */
@@ -237,8 +239,10 @@ export async function decoded(data: string): Promise<HTMLImageElement | null> {
 }
 async function readPicture(id: string, asset: string) {
   let img: HTMLImageElement | null = null
-  const { data, moves, never } = pictureRoom > 0 ? await whole('gh.picture', { id, asset }, LONG).catch(() => ({ data: undefined, moves: undefined, never: undefined })) : { never: true }
-  if (!data && !never) return void (pictureFailed.set(asset, Date.now()), pictureReads.delete(asset))
+  const { data, moves, never, why } = pictureRoom > 0 ? await whole('gh.picture', { id, asset }, LONG).then(got => ({ ...got, why: undefined }), (e: Error) => ({ data: undefined, moves: undefined, never: undefined, why: whyOf(e) })) : { never: true }
+  const failure = data || never ? undefined : { why, at: Date.now() }
+  pictureAnswered(asset, failure)
+  if (failure) return void (pictureFailed.set(asset, failure), pictureReads.delete(asset))
   if (data && !(moves && lessMotion())) img = await decoded(data)
   if (img) pictureRoom -= data!.length
   pictures.set(asset, img)
@@ -252,10 +256,28 @@ export function pictureNear(el: HTMLElement, signal: AbortSignal, read: () => vo
   pictureSeen.observe(el)
   signal.addEventListener('abort', () => pictureSeen.unobserve(el), { once: true })
 }
+/** The text being read in `root`, between `top` and `bottom` on the screen: what the pointer is on, else where the focus is, else the first. */
+export function readText(root: Element, top: number, bottom: number) {
+  const visible = [...root.querySelectorAll('.md :is(h1,h2,h3,h4,h5,h6,p,li,pre,table,blockquote)')].filter(node => {
+    const box = node.getBoundingClientRect(), cut = node.closest('.conv-cut')?.getBoundingClientRect().bottom ?? Infinity
+    return box.height && Math.min(box.bottom, cut) > top && box.top < Math.min(bottom, cut)
+  })
+  const last = (state: string) => visible.filter(node => node.matches(state)).at(-1)
+  return last(':hover') ?? last(':focus-within') ?? visible[0]
+}
 /** Draws what changes the height of `el` in a comment; the text being read stays where it is. */
 function drawLate(el: HTMLElement, draw: () => void) {
   const card = el.closest('.zone-inner')
-  if (!card) return draw()
+  if (!card) {
+    const list = el.closest<HTMLElement>('.plist, .wide'), view = list?.getBoundingClientRect()
+    if (!list || !view || !el.getClientRects().length || el.getBoundingClientRect().top >= view.bottom) return draw()
+    const read = readText(list, list.querySelector('.wide-head')?.getBoundingClientRect().bottom ?? view.top, view.bottom), y = read?.getBoundingClientRect().top
+    draw()
+    const cut = el.closest('.conv-cut')
+    if (cut) measureCut(cut) // now, not a moment later: its button takes room too
+    if (read) list.scrollTop += read.getBoundingClientRect().top - y!
+    return
+  }
   // Monaco has put the card away since: drawn once it is back, or the card would grow under the person's eyes.
   if (!el.getClientRects().length || !host.zoneIsDrawn(card.firstElementChild!)) return pictureSeen.observe(el)
   const code = card.closest('.host')!.getBoundingClientRect()
@@ -265,31 +287,36 @@ function drawLate(el: HTMLElement, draw: () => void) {
     card.dispatchEvent(new CustomEvent('finding-card-resize', { detail: above && 'above' }))
   })
 }
-/** Gives a picture's link its room: the size the text says, and what that leaves out from the picture's `own`. None while that is not known.
- *  Without `size` it has no room, as a link. */
-export function fitPicture(el: HTMLElement, size?: PictureSize, own?: [number, number]) {
-  const { width, height } = size ?? {}
-  const [w, h] = width && height ? [width, height] : own ?? [0, 1]
-  const wide = size ? Math.min(width ?? (height ? height * w / h : w), PICTURE_HEIGHT * w / h) : 0
-  el.classList.toggle('pic', !!wide)
-  el.style.width = wide ? `min(100%, ${wide}px)` : '' // not `max-width`: a cell of a table would be as wide as the picture
-  el.style.aspectRatio = wide ? `${w} / ${h}` : ''
+/** The room of a picture: the size the text says, and what that leaves out from the picture's `own`. None while that is not known. */
+export function roomOf({ width, height }: PictureSize = {}, own?: [number, number]): { width: number; ratio: [number, number] } | undefined {
+  const ratio = width && height ? [width, height] as [number, number] : own
+  if (!ratio) return
+  const [w, h] = ratio
+  return { width: Math.min(width ?? (height ? height * w / h : w), PICTURE_HEIGHT * w / h), ratio }
+}
+/** Gives a picture's link its room. Without one it is a link like any other. */
+export function fitPicture(el: HTMLElement, room?: ReturnType<typeof roomOf>) {
+  el.classList.toggle('pic', !!room)
+  el.style.width = room ? `min(100%, ${room.width}px)` : '' // not `max-width`: a cell of a table would be as wide as the picture
+  el.style.aspectRatio = room ? room.ratio.join(' / ') : ''
 }
 /** Shows the picture in its link once that comes near the screen, in the room the comment's size gives it. */
-function showPicture(a: HTMLAnchorElement, picture: Picture, id: string) {
+function showPicture(a: HTMLAnchorElement, picture: Picture, id: string, place: PicturePlace) {
   const { asset } = picture
   const alt = a.textContent!
   a.dataset.anchor = `pic.${id}.${asset}`
   const draw = () => {
-    const img = pictures.has(asset) ? pictures.get(asset) : failedLately(asset) ? null : undefined
+    const img = pictures.get(asset), failed = unreadPicture(asset)
     if (img && !(picture.width && picture.height)) pictureSizes.set(asset, [img.naturalWidth, img.naturalHeight])
-    fitPicture(a, img === null ? undefined : picture, pictureSizes.get(asset))
+    fitPicture(a, img === null || failed ? undefined : roomOf(picture, pictureSizes.get(asset)))
     if (img) a.replaceChildren(Object.assign(img.cloneNode() as HTMLImageElement, { alt }))
+    place.show(failed)
   }
   draw()
   if (pictures.get(asset)) return
   nearPicture.set(a, () => {
     if (!pictures.has(asset) && !failedLately(asset) && !pictureReads.has(asset)) pictureReads.set(asset, readPicture(id, asset))
+    if (unreadPicture(asset) && pictureReads.has(asset)) place.show('again')
     void Promise.resolve(pictureReads.get(asset)).then(() => {
       drawLate(a, draw)
     })
@@ -298,7 +325,8 @@ function showPicture(a: HTMLAnchorElement, picture: Picture, id: string) {
 }
 /** `said`: the GitHub comment the text is of, whose pictures show in place. */
 type DocumentLinks = {
-  link(part: Extract<Inline, { t: 'link' }>, children: ReactNode[], old: boolean): ReactNode[]
+  /** `alone`: nothing else is on its line. */
+  link(part: Extract<Inline, { t: 'link' }>, children: ReactNode[], old: boolean, alone: boolean): ReactNode[]
   footnote(id: string): ReactElement
 }
 function changeMark(mark?: MarkdownMark) {
@@ -309,8 +337,14 @@ function changed(mark: MarkdownMark | undefined, children: ReactNode[], label = 
     jsx(mark === 'added' ? 'ins' : 'del', { 'data-md-word': mark }, label ? changeMark(mark) : null, ...children),
   ]
 }
-function inlineNodes(parts: Inline[], jump?: Jump, paths?: ReadonlySet<string>, said?: string, doc?: DocumentLinks, old = false): ReactNode[] {
-  return parts.flatMap((p): ReactNode[] => {
+/** `lines`: the text is a paragraph, where a picture can have a line of its own. */
+function inlineNodes(parts: Inline[], jump?: Jump, paths?: ReadonlySet<string>, said?: string, doc?: DocumentLinks, old = false, lines = false): ReactNode[] {
+  const alone = (i: number) => lines && [-1, 1].every(step => {
+    let at = i + step
+    for (let p = parts[at]; p?.t === 'text' && !p.text.trim(); p = parts[at]) at += step
+    return !parts[at] || parts[at].t === 'br'
+  })
+  return parts.flatMap((p, i): ReactNode[] => {
     if (p.t === 'br') return [jsx('br')]
     if ('text' in p) {
       const { file } = p
@@ -320,14 +354,17 @@ function inlineNodes(parts: Inline[], jump?: Jump, paths?: ReadonlySet<string>, 
     }
     if (p.t === 'footnote') return doc ? [doc.footnote(p.id)] : []
     if (p.t !== 'link') {
-      const contents = inlineNodes(p.children, jump, paths, said, doc, old || p.t === 'removed')
+      const contents = inlineNodes(p.children, jump, paths, said, doc, old || p.t === 'removed', alone(i))
       if (p.t === 'added' || p.t === 'removed') return changed(p.t, contents)
       return [jsx(p.t === 'b' ? 'strong' : p.t === 'i' ? 'em' : p.t, {}, ...contents)]
     }
     const contents = inlineNodes(p.children)
-    if (doc) return doc.link(p, contents, old)
+    if (doc) return doc.link(p, contents, old, alone(i))
     const picture = p.picture
-    return [markdownLink(p.href, p.title, contents, picture && said ? (a) => { if (a) showPicture(a, picture, said) } : undefined)]
+    if (!picture || !said) return [markdownLink(p.href, p.title, contents)]
+    const { asset } = picture, place = picturePlace()
+    return [jsx(PictureAt, { place, id: asset, name: wordsOf(contents), anchor: `pic-retry.${said}.${asset}`, failed: unreadPicture(asset), alone: alone(i), size: picture, own: pictureSizes.get(asset), retry: retryPictures },
+      markdownLink(p.href, p.title, contents, (a) => { if (a) showPicture(a, picture, said, place) }))]
   })
 }
 export function markdownLink(href: string, title: string | undefined, children: ReactNode[], ref?: (el: HTMLAnchorElement | null) => void) {
@@ -351,7 +388,7 @@ async function placeOfLink(href: string) {
   return file && anchorLine(file, link.side, link.line) ? { path: file.path, side: link.side, line: link.line } : undefined
 }
 type DocumentLink = DocumentLinks['link']
-function wordsOf(node: ReactNode, heading = false): string {
+export function wordsOf(node: ReactNode, heading = false): string {
   if (typeof node === 'string' || typeof node === 'number') return String(node)
   if (Array.isArray(node)) return node.map(child => wordsOf(child, heading)).join('')
   if (!isValidElement<{ children?: ReactNode; 'data-md-word'?: string; className?: string }>(node)) return ''
@@ -386,9 +423,9 @@ export function markdownView({ jump, diagrams, paths, cardId, link, compact, sum
       el?.scrollIntoView({ block: 'start' })
     } }, ...children)
   const doc: DocumentLinks | undefined = link ? {
-    link: (part, children, old) => part.relative && part.href.startsWith('#') && !part.image
+    link: (part, children, old, alone) => part.relative && part.href.startsWith('#') && !part.image
       ? [go(prefix + (markdownRelative(part.href, 'file.md')?.hash ?? ''), children)]
-      : link(part, children, old),
+      : link(part, children, old, alone),
     footnote: (id) => {
       const number = noteNumber(id)
       const first = !seenNotes.has(id)
@@ -404,7 +441,7 @@ export function markdownView({ jump, diagrams, paths, cardId, link, compact, sum
     return jsx('div', { 'data-md-change': b.mark }, ...changed(b.mark, [el]))
   }
   function block(b: Block, old: boolean): ReactElement<any> {
-    const inline = (nodes: Inline[]) => inlineNodes(nodes, jump, paths, said, doc, old)
+    const inline = (nodes: Inline[], lines = false) => inlineNodes(nodes, jump, paths, said, doc, old, lines)
     const sub = (nested: Block) => render(nested, old)
     const mermaid = b.kind === 'code' && b.lang.toLowerCase() === 'mermaid'
     if (mermaid && diagrams && !doc) return jsx(Diagram, { source: b.text, jump, paths })
@@ -463,7 +500,7 @@ export function markdownView({ jump, diagrams, paths, cardId, link, compact, sum
         b.rows.length ? jsx('tbody', {}, ...b.rows.map((cells, i) => row(cells, 'td', b.rowMarks?.[i + 1]))) : null))
     }
     if (b.kind === 'quote') return jsx('blockquote', {}, ...b.blocks.map(sub))
-    const words = inline(b.inline)
+    const words = inline(b.inline, b.kind === 'p')
     const props: { id?: string; tabIndex?: number } = {}
     if (doc && b.kind === 'h' && !old) {
       const slug = wordsOf(words, true).trim().toLowerCase().replace(/[^\p{L}\p{N}\p{M}_ -]/gu, '').replaceAll(' ', '-')
@@ -1231,6 +1268,8 @@ function readIn(ms: number) {
     void refresh(true)
   }, ms)
 }
+/** Why a picture could not be read, where that says more than that it failed: how long GitHub wants us to wait. */
+export const whyOf = (e: Error) => limitedUntil(e.message) ? e.message : undefined
 const limitedUntil = (msg: string) => (codeOf(msg) === 'gh.err.rateLimited' && Number(paramsOf(msg).until)) || 0
 /** Plans the next try after a failed read. Whether a later read of the same PR may work: the failure passes, or is not about that PR. */
 function readFailed(msg: string) {

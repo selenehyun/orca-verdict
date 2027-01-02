@@ -44,10 +44,11 @@ let root: HTMLElement | undefined
 let draw = () => {}
 
 /** Long comments are cut (style.ts .conv-cut); the button is there only while something is cut, at the width it has now. */
+export const measureCut = (box: Element) => box.classList.toggle('over', box.scrollHeight > box.clientHeight + 4)
 const cuts = new ResizeObserver((seen) => {
   for (const { target } of seen) {
     const box = target.isConnected && target.closest('.conv-cut')
-    if (box) box.classList.toggle('over', box.scrollHeight > box.clientHeight + 4)
+    if (box) measureCut(box)
   }
 })
 /** A comment in the list (`words`, its markdown), and the button for the rest of it. Opened in place: nothing is drawn for it. */

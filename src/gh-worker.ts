@@ -8,7 +8,7 @@ import { basename, dirname, join } from 'node:path'
 import { homedir } from 'node:os'
 import type { ChangeDelivery, ChangePlan, ChangeStep, GhQuestion, GhView, PageFile } from './protocol'
 import { IDLE, typable } from './skills'
-import { GhError, GitHub, buildRemoteReview, bytesAt, diffTexts, fetchAvatar, fetchPicture, fileAt, pictureFile, PICTURE_BYTES, forgetPosts, ghExec, githubAccount, githubCom, githubRepoAt, listPosts, listThreads, listViewed, mergeBaseOf, mutate, pollStackMerge, prMeta, prOfHead, readMerge, readStack, readStackOffer, repoOf, viewerNow, type Applied, type Picture, type PrChoiceGuard, type PrRef } from './github'
+import { GhError, GitHub, buildRemoteReview, bytesAt, diffTexts, fetchAvatar, fetchPicture, fileAt, pictureFile, PICTURE_BYTES, forgetPosts, ghExec, githubAccount, githubCom, githubRepoAt, listPosts, listThreads, listViewed, mergeBaseOf, mutate, pollStackMerge, prMeta, prOfHead, readMerge, readStack, readStackOffer, repoOf, viewerNow, type Applied, type Exec, type Picture, type PrChoiceGuard, type PrRef } from './github'
 import { ASKS_DESK, changedFiles, checkoutBase, type LostMerge, pageOf, splitThreads, parsePrInput, type Maps, type Parts, partsOf, repoOfRemote, samePr, stackScope, type Versions, type GhComment, type GhThread, type PostsFailed, type PrMeta, type ViewedState, isAsk, VIEW_MAX } from './gh-model'
 import { commonDir, execProgram, FETCH_MS, gitFetch, gitShow, isSafeRef, pinned, run, timeLeft } from './git'
 import { base64, libraries, namesOf } from './libraries'
@@ -1154,14 +1154,26 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
   const pictures = new Map<string, Picture>()
   const queue: (() => void)[] = []
   let reading = 0
+  /** What GitHub last said to wait for: until then no picture asks it, whoever presses. */
+  let limited: GhError | undefined
+  const patient = (exec: Exec): Exec => async (...call) => {
+    if (limited && limited.extra.retryAt! > Date.now()) throw limited
+    return exec(...call)
+  }
   const pictureOf = async (key: string, read: () => Promise<Picture | null | undefined>) => {
     let got: Picture | null | undefined = pictures.get(key)
     if (!got) {
       if (reading < 4) reading++
       else await new Promise<void>((go) => queue.push(go))
-      got = await read()
-      const next = queue.shift()
-      next ? next() : reading--
+      try {
+        got = await read()
+      } catch (e) {
+        if (!(e instanceof GhError && e.extra.retryAt)) throw e
+        throw limited = limited && limited.extra.retryAt! > e.extra.retryAt ? limited : e // several were on their way: the longest wait holds
+      } finally {
+        const next = queue.shift()
+        next ? next() : reading--
+      }
     }
     if (!got) return got === null ? { never: true as const } : {}
     pictures.delete(key)
@@ -1176,20 +1188,21 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
   }
   orca.panels.handle('gh.picture', ({ id, asset }, { panel }) => pictureOf(`${id} ${asset}`, async () => {
     const ws = await deps.tabWs(panel.id, false).catch(() => undefined)
-    return fetchPicture(githubCom(ghExec([ws?.path], 20_000)), id, asset)
+    return fetchPicture(githubCom(patient(ghExec([ws?.path], 20_000))), id, asset)
   }))
   orca.panels.handle('file.picture', async ({ github, ref, path }, { panel }) => {
-    const from = await commitOf(panel.id, { github, ref, path })
+    const from = await commitOf(panel.id, { github, ref, path }, undefined, patient)
     return pictureOf(JSON.stringify([from.cwd, github?.owner, github?.repo, ref, path]), () => pictureFile(from, path, ref).catch((e: unknown) => {
       orca.log(`file.picture ${path}: ${(e as Error).message}`)
+      if (e instanceof GhError && e.code === 'rateLimited') throw e
       return undefined
     }))
   })
   /** Where a file of a commit is read. */
-  async function commitOf(panel: string, { github, ref, path }: { github?: PrRef; ref: string; path: string }, signal?: AbortSignal) {
+  async function commitOf(panel: string, { github, ref, path }: { github?: PrRef; ref: string; path: string }, signal?: AbortSignal, through = (exec: Exec) => exec) {
     if (!isTreePath(path) || typeof ref !== 'string' || (github && (!isRepoSlug(github.owner, github.repo) || !/^[0-9a-f]{40}(?:\.\.\.[0-9a-f]{40})?$/.test(ref)))) throw new Error(coded('gh.err.invalid', { detail: 'expected a commit and a file path' }))
     const ws = github ? await deps.tabWs(panel, false).catch(() => undefined) : await deps.tabWs(panel)
-    return { cwd: ws?.path, ...(github ? { gh: { gh: githubCom(ghExec([ws?.path], undefined, undefined, signal)), pr: github } } : {}) }
+    return { cwd: ws?.path, ...(github ? { gh: { gh: githubCom(through(ghExec([ws?.path], undefined, undefined, signal))), pr: github } } : {}) }
   }
 
   /** An open HTML preview at one pair of commits, by its panel and its own id. All that is of it hangs here: its pages, each with what it was handed over

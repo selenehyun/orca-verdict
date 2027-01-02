@@ -13406,6 +13406,10 @@ if (process.argv[5] === 'gh') {
     })()`)
     await seedPictures()
     await hold()
+    await ev(`(() => { // the one that cannot be read answers after the others
+      const read = __handlers['gh.picture'], later = new Promise((go) => { window.__letFail = go })
+      __handlers['gh.picture'] = async (at) => { const got = await read(at); if (at.asset === '${asset(3)}') await later; return got }
+    })()`)
     await wait(`!!document.querySelector('[data-anchor="tab.conversation"]')`)
     if (process.env.W < 900) await press('.top .icon-btn[aria-expanded="false"]') // a window this narrow folds the list
     await conversation()
@@ -13439,9 +13443,17 @@ if (process.argv[5] === 'gh') {
     await sleep(300)
     assert.ok(await height(1) > small + 80, 'the picture took room')
     assert.ok(Math.abs(await place() - before) <= 1, `the reading place stays: ${JSON.stringify([before, await place()])}`)
+    // The person reads the comment below one whose picture could not be read.
+    const [x, y] = await ev(`(({ x, y, height }) => [x + 20, y + height / 2])(document.querySelector('.conv [data-id="video"] .md p').getBoundingClientRect())`)
+    await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y })
+    const reading = await place()
+    await ev('window.__letFail()')
+    await wait(`document.querySelector('.conv [data-id="failed"] [data-unread]')`)
+    await sleep(300)
+    assert.ok(Math.abs(await place() - reading) <= 1, `a frame above it does not move it: ${JSON.stringify([reading, await place()])}`)
     assert.equal(await height(2), room, 'the kept room is the room it takes')
-    assert.deepEqual(await ev(`[3, 9, 4].map((n) => { const a = document.querySelector('.conv .md a[href*="/' + n + n + '"]'); return [a.textContent, a.className, a.querySelector('img')] })`),
-      [['A lost picture', '', null], ['Not a picture', '', null], [`https://github.com/user-attachments/assets/${asset(4)}`, '', null]], 'one that failed and a video are links')
+    assert.deepEqual(await ev(`[3, 9, 4].map((n) => { const a = document.querySelector('.conv .md a[href*="/' + n + n + '"]'); return [a.textContent, a.className, a.querySelector('img'), a.closest('.picture-at')?.dataset.unread ?? 'link'] })`),
+      [['A lost picture', '', null, 'box'], ['Not a picture', '', null, 'link'], [`https://github.com/user-attachments/assets/${asset(4)}`, '', null, 'link']], 'one that failed has a frame, and one that can never show and a video are links')
     assert.equal(await ev(has(5)), !reduced, 'one that moves stays a link where the person wants less motion')
 
     // Alt text, keyboard and press, as the link has them.
@@ -13484,6 +13496,21 @@ if (process.argv[5] === 'gh') {
     assert.deepEqual(await asks(), [...read, 'failed 3'], 'asked once more, and nothing else')
     await ev(`document.querySelector('.plist').scrollTop = 0`)
     await shot(`pictures-${tag}`)
+
+    // The same from the keyboard: the focus is in the comment below the new frame, and the pointer elsewhere.
+    await hold()
+    await ev(`window.__gh.posts.find((c) => c.id === 'video').body += ${JSON.stringify('\n\n![Lost later](https://github.com/user-attachments/assets/' + asset('c') + ')')}; document.querySelector('.gh-pr button:last-child').click()`)
+    await wait(`!!${link('c')}`)
+    await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1000, y: 20 })
+    await ev(`(() => { const list = document.querySelector('.plist'); list.scrollTop += document.querySelector('.conv [data-id="video"]').getBoundingClientRect().top - list.getBoundingClientRect().top - 5; ${link(5)}.focus({ preventScroll: true }) })()`)
+    await wait(`window.__pictureAsks.some(([, x]) => x === '${asset('c')}')`)
+    await sleep(300)
+    const focused = () => ev(`${link(5)}.getBoundingClientRect().top`)
+    const kept = await focused()
+    await letGo()
+    await wait(`!!${link('c')}.closest('[data-unread]')`)
+    await sleep(300)
+    assert.ok(Math.abs(await focused() - kept) <= 1, `nor the comment with the focus: ${JSON.stringify([kept, await focused()])}`)
 
     // In a thread on the diff, read past its pictures while they are on their way.
     // The size of the thread's picture is forgotten at each reload, so its room is not kept before it arrives.
