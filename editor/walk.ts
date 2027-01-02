@@ -433,7 +433,7 @@ export function sendMore(choice: ExplainChoice = 'more') {
 export function retryLive(f: Finding, l: Live) {
   if (discarded.has(l.requestId) || !shows(l.asked)) return
   const source = f.explain?.requests.find((q) => q.id === l.requestId) ?? l.request
-  void askLive(f, l.choice, l.text, l.stepId, l.quote, { walkStop: source.walkStop, walkOrigin: source.walkOrigin, origin: source.origin }, l.state === 'partial' ? source : undefined)
+  void askLive(f, l.choice, l.text, l.stepId, l.quote, { walkStop: source.walkStop, walkOrigin: source.walkOrigin, origin: source.origin }, l.state === 'partial' ? source : f.explain?.requests.find((q) => q.id === source.retryOf))
 }
 /** Investigations end as an event (they can outlast a request): their waiters, by request id. */
 const investigations = new Map<string, (r: InvestigateResult) => void>()
@@ -656,7 +656,11 @@ async function answerLive(asked: Live, ask: ExplainAsk, cost: string) {
   if (!shows(asked.asked)) intoReview(asked, () => {
     liveChain = liveChain.then(() => { finish(render) }).catch(reportError)
   })
-  const flush = () => saved ? docApi.flush().catch(reportError) : undefined
+  const flush = async () => {
+    if (saved) await docApi.flush().catch(reportError)
+    // Finished: the lock stays until this frame closes, as another window can read the file before Orca saves it.
+    if (!r.error) await new Promise(() => {})
+  }
   if (live?.requestId !== requestId) {
     replaced.delete(requestId)
     return flush()

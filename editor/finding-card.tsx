@@ -388,7 +388,7 @@ function AnswerRow({ f, a }: { f: Finding; a: Answer }) {
   const cited = stops.length || !source ? [] : answerPlaces(a.answer ?? '', source.files, [], origin)
   const l = live?.answerId === a.id ? live : undefined
   const writing = l?.state === 'thinking'
-  const retried = request && f.explain?.requests.some((q) => q.retryOf === request.id && (q.answeredLive || q.answeredAt))
+  const retried = request && (live?.request.retryOf === request.id || f.explain?.requests.some((q) => q.retryOf === request.id && (q.answeredLive || q.answeredAt)))
   const error = !writing && !retried && !closedPartial.has(a.id) && (l?.state === 'partial' ? l.error : request?.answeredLive && request.error)
   const count = stops.length && !writing ? `· ${t('answer.steps', { n: stops.length })}` : ''
   const notice = limitNoticeText(a.limitNotice)
