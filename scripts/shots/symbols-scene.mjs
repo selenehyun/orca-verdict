@@ -781,6 +781,33 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
 
     // The keyboard stays there, so this frame hears neither the key nor a loss of focus: what the pointer does next tells.
     const held = async () => { await hold(tax); await wait(`${link} === 'taxFor'`) }
+    if (mode === 'split' && await ev('innerWidth >= 600')) {
+      const old = await at('flatTax(cart.total)', 'flatTax')
+      await held()
+      await press('mouseMoved', old, MOD)
+      const marks = `[...document.querySelectorAll('.goto-definition-link')].filter(x => x.checkVisibility()).map(x => x.textContent)`
+      await wait(`${marks}.includes('flatTax')`)
+      assert.deepEqual(await ev(marks), ['flatTax'], 'only the destination editor keeps a link')
+      // Where Split is narrow, its preview reaches over the other side: the link stays there, and goes once the pointer is on the code beside the preview.
+      if (await ev('innerWidth <= 900')) {
+        const [over, beside] = await wait(`(() => {
+          const r = [...document.querySelectorAll('.monaco-hover')].find((x) => x.checkVisibility() && x.innerText.includes('flatTax'))?.getBoundingClientRect()
+          const code = [...document.querySelectorAll('.editor.modified .view-lines')].find((x) => x.closest('.file')?.getAttribute('aria-label') === 'src/checkout.ts')?.getBoundingClientRect()
+          if (!r || r.right < code.left + 20) return
+          const x = r.right - 10, on = (y, where) => document.elementFromPoint(x, y)?.closest(where)
+          const y = [r.bottom + 8, r.top - 8].find((y) => on(y, '.editor.modified'))
+          return y && on(r.top + r.height / 2, '.monaco-hover') && [[x, r.top + r.height / 2], [x, y]]
+        })()`)
+        await press('mouseMoved', over, MOD)
+        await sleep(400)
+        assert.deepEqual(await ev(marks), ['flatTax'], 'the link stays while the pointer is on its preview over the other side')
+        await press('mouseMoved', beside, MOD)
+        await sleep(400)
+        assert.ok(!(await ev(marks)).includes('flatTax'), 'from the preview to the other side')
+      }
+      await mod('keyUp')
+      await clear(tax)
+    }
     await ev(`window.__keys = 0, addEventListener('keyup', () => __keys++, true)`)
     await held()
     await mod('keyUp')

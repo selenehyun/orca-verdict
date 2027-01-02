@@ -14,7 +14,7 @@ import { NPM_TYPES_KEY, npmTypesEnabled } from '../src/npm-types-setting'
 import { t, text as textOf } from '../src/i18n'
 import type { SymbolAnswer, SymbolPlace, SymbolWhere } from '../src/protocol'
 import * as monaco from '../vendor/monaco/monaco.js'
-import { h, newId, sections, syncScroll } from './diff'
+import { h, newId, overflow, sections, syncScroll } from './diff'
 import { shownFile } from './forms'
 import { canOfferDefinitionGuide, cancelAnswerJump, cancelFarTravel, codeViews, diffEl, flash, glideTo, hub, type LineAt, type MovedTravel, mode, offerFeatureGuide, refusal, render, review, showInDiff, shows, travelToLine, usedFeatureGuide } from './main'
 import { focusedLabel, lightMove } from './moved'
@@ -1405,7 +1405,7 @@ export function wireSymbols() {
   addEventListener('pointermove', (e) => {
     pointer = { x: e.clientX, y: e.clientY, down: e.buttons > 0 }
     if (modKey(e)) hover(e)
-    else unlink()
+    else if (links.size || highlight.size) unlink()
     overRemoved(e.target as Element)
   }, { passive: true })
   addEventListener('scroll', (e) => {
@@ -1413,10 +1413,14 @@ export function wireSymbols() {
     forgetDefinitionGuide()
     hideTypeHover()
   }, true)
+  let linkHome: Element | null | undefined
   addEventListener('pointerout', (e) => {
     if (!e.relatedTarget) hideTypeHover()
-    // Another frame may have the keyboard, and then the key goes up unheard. The link's preview is in an editor's element too.
-    if (!(e.relatedTarget as Element | null)?.closest('.monaco-editor')) unlink()
+    if (!links.size && !highlight.size) return
+    // Keep the link within its own code and preview, even if another frame has the keyboard. All editors draw previews in one element, outside their own.
+    const [from, next] = [e.target, e.relatedTarget].map((x) => (x as Element | null)?.closest('.monaco-editor'))
+    if (from !== overflow.overflowWidgetsDomNode) linkHome = from
+    if (!next || next !== overflow.overflowWidgetsDomNode && next !== linkHome) unlink()
   })
   addEventListener('pagehide', () => {
     forgetDefinitionGuide()
