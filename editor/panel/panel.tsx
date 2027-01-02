@@ -10,6 +10,7 @@ import { inPopup } from '../../src/cursor/geometry'
 import { t, text as textOf } from '../../src/i18n'
 import { sameReview } from '../../src/merge'
 import { endGlide, fills, glide, glideOn, slideMark } from '../appear'
+import type { BehaviorPlace } from '../github'
 import { FoldArrow } from '../icons'
 import { openWait, store, stored } from '../pending'
 import { bulkIds, cleanFiles, groupTargets, latestAgentAnswer, listTitle, panelModel, panelTurns, rowAt, stepRow, undecidedAfter, TURN_GLYPH, type Group, type PanelModel, type SevSection, type Turn } from '../../src/panel-model'
@@ -131,9 +132,9 @@ html .frow.cur .plus { color: color-mix(in srgb, var(--add) 70%, var(--orca-fore
 
 /** What the panel needs from the editor. */
 export type PanelHost = {
-  behavior?(): { path: string; line: number; side: 'old' | 'new'; text: string; open: boolean; id: string }[]
+  behavior?(): (BehaviorPlace & { id: string })[]
   behaviorReason?(): string | undefined
-  focusBehavior?(place: { path: string; line: number; side: 'old' | 'new'; text: string }): void
+  focusBehavior?(place: BehaviorPlace): void
   review(): Review | undefined
   waiting?(request: ExplainRequest): boolean
   /** The places of an earlier visit are being put back. */
