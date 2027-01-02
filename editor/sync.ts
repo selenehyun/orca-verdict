@@ -6,7 +6,7 @@ import { diffSource } from '../src/gh-model'
 import { choiceLabel, questionLabel } from '../src/explain'
 import { coded, codeOf, t } from '../src/i18n'
 import type { EditorSession } from 'orca/frame'
-import { paced, store, stored } from './pending'
+import { openWait, paced, store, stored, within } from './pending'
 
 // A decoded document encodes back to its exact text, so sending it makes Orca's buffer byte-identical to
 // the file (Orca marks the tab clean when the buffer equals the disk text it loaded).
@@ -544,14 +544,15 @@ const keyName = (r: Review) => ledgerKey(r).slice('cost:'.length)
 export async function adoptKept(r: Review, was: Review): Promise<void> {
   if (!r.id) return
   const old = keyName({ ...was, id: undefined })
-  for (const k of await paced(() => orca.storage.keys()).catch(() => [])) {
+  const wait = openWait()
+  for (const k of await within(wait, () => orca.storage.keys()).catch(() => [])) {
     const [, kind, name, at = ''] = /^(cost|view|seen):([^@]+)(@.*)?$/s.exec(k) ?? []
     if (name !== old) continue
     const to = `${kind === 'view' ? 'view-migrated' : kind}:${r.id}${at}`
     try {
-      const value = await stored(k)
+      const value = await stored(k, wait)
       if (value === null) continue
-      if ((await stored(to)) === null) await store(to, value)
+      if ((await stored(to, wait)) === null) await store(to, value)
       await orca.storage.delete(k)
     } catch (e) {
       console.warn('kept state not moved to the review id', e)

@@ -13,13 +13,16 @@ const review = JSON.stringify({
 })
 const unnamed = JSON.stringify({ ...JSON.parse(review), id: undefined, previous: undefined, title: 'Unnamed' })
 /** `refuse` in sessionStorage: which reads fail, and with which code. 'rate_limited' refuses each once, 'limit' (the same code) until
- *  the keys are cleared (a cost never answers then), 'hold' answers once `__release` is called, with what was stored when it was asked. Anything else, always. */
+ *  the keys are cleared (a cost never answers then), 'hold' answers once `__release` is called, with what was stored when it was asked. Anything else, always.
+ *  A request to the worker named in `keys` is never answered. */
 export const seed = `{
   const id = sessionStorage.getItem('unnamed')
   sessionStorage.setItem('review-document', id ? JSON.stringify({ ...${unnamed}, ...(id === 'no' ? {} : { id }) }) : ${JSON.stringify(review)})
 }
 window.__asked = []
 window.__unhandled = []
+window.__read = []
+new MutationObserver((_, o) => document.querySelector('.file') && (o.disconnect(), window.__drawnAt = performance.now())).observe(document, { childList: true, subtree: true })
 addEventListener('unhandledrejection', (e) => window.__unhandled.push(String(e.reason)))
 {
   let orca
@@ -30,7 +33,9 @@ addEventListener('unhandledrejection', (e) => window.__unhandled.push(String(e.r
   const guard = (get) => async (key) => {
     const { keys, code } = window.__refuse
     const hit = key && keys.find((k) => key.startsWith(k))
+    window.__read.push(key)
     if (!hit) return get(key)
+    window.__firstRefused ??= performance.now()
     window.__refused.push(hit)
     if (code === 'rate_limited' || code === 'hold') window.__refuse.keys = keys.filter((k) => k !== hit)
     if (code === 'hold') {
@@ -46,7 +51,7 @@ addEventListener('unhandledrejection', (e) => window.__unhandled.push(String(e.r
     v.storage.get = guard(v.storage.get)
     v.settings.get = guard(v.settings.get)
     const { request } = v.plugin
-    v.plugin.request = (name, ...a) => (window.__asked.push(name), request(name, ...a))
+    v.plugin.request = (name, ...a) => (window.__asked.push(name), window.__refuse.keys.includes(name) ? new Promise(() => {}) : request(name, ...a))
     orca = v
   } })
 }`
@@ -140,7 +145,11 @@ export async function scene({ ev, cdp, sleep }) {
   // Refused on and on, and one read that never ends: the review opens in time. What comes later changes nothing on the page, and what
   // was kept stays whole for the next time.
   const folds = (key) => `Object.keys(${mem}['${key}']?.folds ?? {}).length`
-  const inTime = async () => assert.ok(await ev('performance.now()') < 7500, 'the review opens by one deadline')
+  /** The limit is 5 s from the first read; the rest is for drawing. */
+  const inTime = async () => {
+    const took = await ev('window.__drawnAt - window.__firstRefused')
+    assert.ok(took < 5600, `the review opens by one deadline, not after ${took} ms`)
+  }
   const whole = await ev(`JSON.stringify(${mem}['view:refused-read'])`)
   await back(['view:', 'cost:'], 'limit')
   await inTime()
@@ -173,6 +182,11 @@ export async function scene({ ev, cdp, sleep }) {
   await tick('indent')
   assert.deepEqual(await kinds(), [['commas', 'quotes'], 'fold'], 'what was ticked last counts')
 
+  // Another tab changes a kind already saved here. A different checkbox must leave that change alone.
+  await ev(`orca.storage.set('formKindsOff', ['quotes'])`)
+  await tick('indent')
+  assert.deepEqual(await kinds(), [['indent', 'quotes'], 'fold'])
+
   // The list's width comes after the person sized it.
   await ev(`orca.storage.set('panelWidth', 500)`)
   await back(['panelWidth'], 'hold')
@@ -193,12 +207,15 @@ export async function scene({ ev, cdp, sleep }) {
   await press('file-name.b.ts')
   await drawn('101')
   await sleep(600)
-  // First: it gets the id while it still opens. The deadline stays the same, and the kept view moves along for the next time.
-  await ev(`sessionStorage.setItem('refuse', JSON.stringify({ keys: ['view:'], code: 'limit' }))`)
+  // First: it gets the id while it still opens, and the worker does not answer. The deadline stays the same, the settings do not
+  // wait for the move, and the kept view moves along for the next time.
+  await ev(`sessionStorage.setItem('refuse', JSON.stringify({ keys: ['view:', 'gh.peek', 'agent.peek'], code: 'limit' }))`)
   await cdp('Page.reload')
   await until('the page asks', `window.__refused?.includes('view:') && !!window.__replace`)
   await sleep(2000)
   await ev(`window.__replace(JSON.stringify({ ...JSON.parse(window.__text), id: 'early' }))`)
+  await sleep(500)
+  assert.equal(await ev(`window.__read.filter((k) => k === 'focusMode').length`), 2, 'the settings are read at once')
   await until('the review is drawn', `!!document.querySelector('.file .host')?.offsetHeight`)
   await inTime()
   await ev('window.__refuse = { keys: [] }')
@@ -223,6 +240,22 @@ export async function scene({ ev, cdp, sleep }) {
   await until('it is saved under the new id', `${folds('view:named')} === 2`)
   await drawn('100')
   assert.deepEqual(await ev(`Object.keys(${mem}).filter((k) => /^view:/.test(k) && !/:(named|early|refused-read)$/.test(k))`), [], 'nothing is saved under the old name')
+  // A move that is refused on and on holds no other review that takes the tab, and ends.
+  await ev(`sessionStorage.setItem('unnamed', 'no')`)
+  await back([], '')
+  await press('tab.files')
+  await press('file-name.b.ts')
+  await sleep(600)
+  const old = await ev(`Object.keys(${mem}).find((k) => /^view:/.test(k) && !/:(named|early|refused-read)$/.test(k))`)
+  await ev(`(window.__refuse = { keys: [${JSON.stringify(old)}], code: 'limit' }, window.__replace(JSON.stringify({ ...JSON.parse(window.__text), id: 'stuck' })))`)
+  await until('the move is refused', `window.__refused.includes(${JSON.stringify(old)})`)
+  await ev(`(window.__from = performance.now(), window.__replace(JSON.stringify({ ...JSON.parse(window.__text), id: 'after', title: 'After' })))`)
+  await until('the other review keeps its seen state', `!!${mem}['seen:after'] && !!document.querySelector('.file')`)
+  assert.ok(await ev('performance.now() - window.__from') < 3000, 'it does not wait for the move')
+  await sleep(5000)
+  const refusals = await ev('window.__refused.length')
+  await sleep(1000)
+  assert.equal(await ev('window.__refused.length'), refusals, 'the move ends')
   // Another review takes the tab, and its question cards cannot be read.
   await ev(`(window.__refuse = { keys: ['asks:'], code: 'unavailable' }, window.__replace(JSON.stringify({ ...JSON.parse(window.__text), id: 'next', title: 'Next' })))`)
   await until('the question cards were asked for', `window.__refused.includes('asks:')`)

@@ -132,6 +132,7 @@ const FORM_KINDS_KEY = 'formKindsOff'
 export let formKindsOff: ReadonlySet<FormKind> = new Set()
 /** The ones changed here, which alone are saved over what is kept. */
 const kindsChosen = new Map<FormKind, boolean>()
+let kindsSaving = Promise.resolve()
 const NOTES_KEY = 'lineNotes'
 /** Who last changed the line the caret is on shows at its end (line-note.tsx). */
 export let lineNotes = true
@@ -226,6 +227,7 @@ async function loadPrefs(r: Review, still: () => boolean, wait: AbortSignal) {
 /** What is kept of a review's view (`saved`), or undefined when it could not be read. */
 async function keptView(r: Review, wait: AbortSignal): Promise<{ saved: unknown } | undefined> {
   try {
+    await within(wait, () => naming)
     return { saved: (await stored(viewKey(r), wait)) ?? (r.id ? await stored(`view-migrated:${r.id}`, wait) : null) }
   } catch (e) {
     console.warn('view state not read: what is folded and where it is read is not kept until the tab opens again', e)
@@ -524,8 +526,11 @@ export function toggleFocus(say = false) {
 
 /** Several choices in one value, which is read at each press. */
 async function storeKinds() {
+  if (!kindsChosen.size) return
   const saved = await orca.storage.get(FORM_KINDS_KEY)
-  await store(FORM_KINDS_KEY, KINDS.filter((x) => kindsChosen.get(x) ?? (Array.isArray(saved) && saved.includes(x))))
+  const edits = new Map(kindsChosen)
+  await store(FORM_KINDS_KEY, KINDS.filter((x) => edits.get(x) ?? (Array.isArray(saved) && saved.includes(x))))
+  for (const [kind, off] of edits) if (kindsChosen.get(kind) === off) kindsChosen.delete(kind)
 }
 function toggleNotes() {
   lineNotes = !lineNotes
@@ -543,7 +548,7 @@ function setForms(next: { forms?: typeof foldForms; hide?: boolean; kindsOff?: t
   foldMoves = moves
   foldAgain()
   void Promise.all([
-    next.forms && store(FORMS_KEY, forms), next.hide !== undefined && store(HIDE_FORMS_KEY, hide), next.moves && store(MOVES_KEY, moves), next.kindsOff && storeKinds()
+    next.forms && store(FORMS_KEY, forms), next.hide !== undefined && store(HIDE_FORMS_KEY, hide), next.moves && store(MOVES_KEY, moves), next.kindsOff && (kindsSaving = kindsSaving.then(storeKinds, storeKinds))
   ]).catch((e: unknown) => console.warn('changed lines setting not saved', e))
   holdDiff()
   render()
@@ -3274,8 +3279,9 @@ let naming: Promise<void> = Promise.resolve()
 /** The review on screen got its id (`r`): its view, cost and seen state go on under it. `was`: its view then, if that is kept. */
 async function keepNamed(r: Review, was: string) {
   const no = opens
-  const wait = openWait()
-  const saved = await within(wait, () => naming).then(() => stored(viewKey(r), wait)).catch((e: unknown) => void console.warn('view state not read under the new id', e))
+  await naming
+  if (no !== opens) return
+  const saved = await stored(viewKey(r), openWait()).catch((e: unknown) => void console.warn('view state not read under the new id', e))
   if (no !== opens) return
   const touched = was !== JSON.stringify(prefs)
   // One that another tab keeps under this id already is taken, never written over.
@@ -3284,8 +3290,6 @@ async function keepNamed(r: Review, was: string) {
     if (saved) setPrefs(viewOf(r, saved))
     else if (touched) savePrefs()
   }
-  await naming
-  if (no !== opens) return
   await loadCost(r)
   if (loaded) await loadSeen(r)
   render()
@@ -3303,16 +3307,13 @@ async function open(r: Review, another = false) {
   documentPending = true
   const no = ++opens
   const wait = (opening ??= openWait())
-  await within(wait, () => naming).catch(() => {}) // it goes on, for the next time
   let warming = true
-  let timer = 0
   const current = () => no === opens && warming
   // The file still opens if Orca takes longer to bind the tab than to paint its document.
-  const warm = Promise.race([
-    Promise.all([hub.warm(r, current).then(() => { if (current()) void refreshChecks('peek') }), hub.warmPicker(r, current)]),
-    new Promise<void>((done) => { timer = window.setTimeout(done, 750) })
-  ]).finally(() => { clearTimeout(timer); warming = false })
-  await Promise.all([loadPrefs(r, () => no === opens, wait), loadCost(r, wait), warm])
+  const warm = within(AbortSignal.any([wait, AbortSignal.timeout(750)]), () => Promise.all([hub.warm(r, current).then(() => { if (current()) void refreshChecks('peek') }), hub.warmPicker(r, current)]))
+    .catch(() => {}).finally(() => (warming = false))
+  const cost = within(wait, () => naming).catch(() => {}).then(() => (no === opens ? loadCost(r, wait) : undefined))
+  await Promise.all([loadPrefs(r, () => no === opens, wait), cost, warm])
   const ready = () => {
     if (no !== opens || !review) return
     documentPending = false
@@ -3514,6 +3515,7 @@ function show(result: ParseResult, same = false) {
     if (prefsTimer) writePrefs()
     prefsKey = ''
     opening = undefined
+    naming = Promise.resolve() // the move of the one before goes on by itself
     early.clear()
     drawn = loaded = false
     selected = new Set()
