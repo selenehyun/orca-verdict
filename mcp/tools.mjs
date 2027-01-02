@@ -12406,9 +12406,20 @@ function suggestedReply(value) {
 var ASK_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/;
 var changeContextFile = (home, id) => /^work-[a-f0-9-]{36}$/.test(id) ? join(repliesDir(home), `${id}.context.json`) : void 0;
 var repliesDir = (home) => join(home, DATA_DIR, "replies");
+var PUT_MS = 1e3;
+async function whileOpen(put) {
+  for (const end = performance.now() + PUT_MS; ; ) {
+    try {
+      return await put();
+    } catch (e) {
+      if (!["EPERM", "EACCES", "EBUSY"].includes(e.code ?? "") || performance.now() > end) throw e;
+      await new Promise((r) => setTimeout(r, 5 + Math.random() * 20));
+    }
+  }
+}
 async function writeAtomic(file, text2) {
   const tmp = join(dirname(file), `.${basename(file)}.${randomUUID()}.tmp`);
-  await writeFile(tmp, text2, { flag: "wx", mode: 384 }).then(() => rename(tmp, file)).catch(async (e) => {
+  await writeFile(tmp, text2, { flag: "wx", mode: 384 }).then(() => whileOpen(() => rename(tmp, file))).catch(async (e) => {
     await rm(tmp, { force: true });
     throw e;
   });
@@ -12425,9 +12436,11 @@ async function writeOver(file, was, text2) {
     await mkdir(made, { mode: 448 });
     await writeFile(join(made, own2), text2, { flag: "wx", mode: 384 });
     if (!await takeLock(made, lock)) return "held";
-    const now = await readFile(file, "utf8").catch((e) => e.code === "ENOENT" ? void 0 : Promise.reject(e));
-    if (now !== was) return "moved";
-    return await rename(join(lock, own2), file).then(() => "saved", (e) => e.code === "ENOENT" ? "moved" : Promise.reject(e));
+    return await whileOpen(async () => {
+      const now = await readFile(file, "utf8").catch((e) => e.code === "ENOENT" ? void 0 : Promise.reject(e));
+      if (now !== was) return "moved";
+      return rename(join(lock, own2), file).then(() => "saved", (e) => e.code === "ENOENT" ? "moved" : Promise.reject(e));
+    });
   } finally {
     await rm(made, { recursive: true, force: true }).catch(() => void 0);
     await rm(join(lock, own2), { force: true }).catch(() => void 0);
