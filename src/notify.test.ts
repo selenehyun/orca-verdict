@@ -4,7 +4,7 @@ import { afterEach, assert, mountWorker, test, type TestWorker } from 'orca/test
 import { callTool } from '../mcp/tools'
 import { parseReview, serializeReview } from './format'
 import { marksOf, newsSince } from './decisions'
-import { usedVerdictHost as mockHost, makeRepo, strict, until, tagsOf } from './test-repo'
+import { usedVerdictHost as mockHost, ends, makeRepo, strict, until, tagsOf } from './test-repo'
 import * as main from './worker'
 import { setLocale } from './i18n'
 // Run inside a Claude Code session or not, reviews here record no session of their own.
@@ -51,7 +51,37 @@ test('an agent answer while the person is in another workspace: one notification
   const settle = () => new Promise((r) => setTimeout(r, 100))
 
   await callTool('review_answer', { id: 'r1', findingId: 'caps', text: 'Because.' }, { cwd: root })
-  await worker.emit('agent.status.changed', event)
+  const builtin = (process as unknown as { getBuiltinModule(name: string): Record<string, (...a: any[]) => any> }).getBuiltinModule
+  const fs = builtin('fs/promises')
+  const sync = () => builtin('module').syncBuiltinESMExports!()
+  const realRead = fs.readFile!
+  let entered!: () => void
+  let release!: () => void
+  const reading = new Promise<void>((resolve) => (entered = resolve))
+  const released = new Promise<void>((resolve) => (release = resolve))
+  try {
+    fs.readFile = async (path: string, ...args: unknown[]) => {
+      if (path === made.path) {
+        fs.readFile = realRead
+        sync()
+        entered()
+        await released
+      }
+      return realRead(path, ...args)
+    }
+    sync()
+    await worker.emit('agent.status.changed', event)
+    await ends(reading)
+    const tags = await tagsOf(made.path)
+    const frame = { verdictFrame: 'frame-other-review-tab' }
+    await worker.request('review.bind', { title: 'Caps', findingIds: ['caps'], workspacePath: root, tags, ...frame } as never)
+    await worker.request('review.status', { text: 'x', tone: 'neutral', review: { title: 'Caps', findingIds: ['caps'], tags }, ...frame } as never)
+    await worker.emit('agent.status.changed', event)
+  } finally {
+    fs.readFile = realRead
+    sync()
+    release()
+  }
   await until(() => host.callsOf('notifications.show').length > 0, 'the answer is told')
   assert.deepEqual(host.callsOf('notifications.show'), [{ title: 'The agent answered', body: 'Caps · feature' }])
   await worker.emit('agent.status.changed', { ...event, state: 'working' })
