@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.22.0
+
+- **Potential issue** marks added lines in yellow with a reason you can open to see the evidence. Turn on **Potential issues** in **Cursor features** to check TypeScript, JavaScript, Svelte and Vue in pull requests. The check is off by default. It reads the diff, repository rules and related code such as callers and tests, and can fetch the pull request’s code and read files beyond the diff. It uses your Claude login and tokens. It can miss problems, and a mark can be wrong.
+- **Keep waiting while the agent works.** Questions in the diff and checks on findings can stay open while the agent works. The card says when an answer is taking longer. If the session finishes without an answer, use **View in session** to look there. Selection explanations and requests in the PR filter box also wait for slow answers.
+- **Large reviews draw code as you come to it.** Files farther from the screen keep their space until you scroll or jump near them, so expanding all files needs less work up front.
+- In a narrow review, choosing a file or following a link to code closes the list to give the diff room. Reopen the list to return to its tab and scroll position.
+- With Orca 1.4.324 or newer, a PR tab keeps its own unsent drafts when other tabs read or write on the same review. If a GitHub write succeeds after you leave the tab, reopening it clears the draft that was sent.
+- A toast tells you when Verdict cannot read how you left a review or cannot read the **Cursor guide** setting. Verdict keeps the saved view for the next opening and turns the guide off in that tab until it can read the setting.
+- The Markdown preview respects the pixel sizes the file gives its pictures. When only the size changes, it shows the original outlined in red and the modified size in green.
+- A picture that could not be read in a comment or Markdown preview leaves a dashed frame, or a small icon in a sentence, with **Try again**.
+- Image and HTML comparisons use **Original** and **Modified**. Text you have yet to send is called an **Unsent draft**, and the button for a new review guide says **Propose REVIEW.md**. **Viewed** names the GitHub mark you set by hand, and **Seen** names a file opened in a local review.
+- Fixed the line or comment you were reading moving as the list opens or closes, or the code jumping when a hidden review tab returns after a change in height.
+- Fixed links to definitions sometimes staying underlined after you let go of the shortcut key or leave the review frame. The underline that marks uses of a name now has straight ends.
+- Fixed moved code near the top of a diff sometimes getting its syntax colors only after it arrives at its other place.
+- Fixed partial answers in finding cards losing their notice and **Retry** after reopening the review.
+- Fixed a lost GitHub response sometimes making **Submit review** report success for a review with a different summary. The dialog also keeps your verdict and text in place while GitHub is answering.
+- Fixed the PR sidebar sometimes losing a loaded page when two repositories load more at once. Large reviews also keep the remaining pages of comments and **Viewed** marks when many tabs read GitHub together. If the PR changes while its file list is loading, Verdict reads the list again.
+- Fixed Verdict sometimes overwriting saved review state when Orca refused to read it.
+- Fixed missing types for nested pnpm projects that use dependencies declared at the lockfile root, and usage-limit messages showing an old reset date as a future one.
+- Fixed answer and fix notifications disappearing when many reviews are open or appearing twice when another tab opens the same review. On Windows, saving also waits briefly when another program has the file open.
+- Fixed links that fail to open in the browser leaving you without feedback. A toast also tells you when a PR in a stack could not be opened.
+- **Orca asks for approval again when you update from 0.21.0 or 0.19.0–0.20.x.** Verdict adds the **Potential issues in new code** setting and requests no new permissions or hosts. Orca also asks again when you update from 0.18.x. Orca versions before 1.4.285 also count the wording change to **Automatic PR review opening** from 0.19.0. From 0.17.0 or older, the settings added since your version also count.
+
 ## 0.21.0
 
 - **Large reviews and many files open faster.** The code on screen appears first when you open a review, open **Files** for the first time or expand all files. The other files follow. In a large review, comment and question boxes open faster while the list is closed, and a refresh from GitHub with a new commit holds up the page for less time.
