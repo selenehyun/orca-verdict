@@ -612,6 +612,10 @@ test('a lost submit is confirmed by its event and summary, including an empty su
     assert.deepEqual(await submit('', ''), { reconciled: true })
     assert.deepEqual(await submit('', null), { reconciled: true })
   }
+  const withText = { ...pending, pending: { ...pending.pending, mark: '#kept' } }
+  for (const [body, published, out] of [['', 'kept', { reconciled: true }], ['', '', { reconciled: true }], ['', 'another', 'unknownOutcome'], ['mine', 'kept', 'unknownOutcome']] as const)
+    assert.deepEqual((await write({ op: 'submit', event: 'COMMENT', body }, { pr: withText }, {}, (c) => c.query!.startsWith('mutation')
+      ? http(502, { message: 'Bad gateway' }) : http(200, { data: { ...here, node: { state: 'COMMENTED', body: published } } }))).out, out)
   for (const data of [{ ...here, node: null }, { repository: { pullRequest: null }, node: null }, { ...here, node: { state: 'COMMENTED' } }]) {
     const { out } = await write({ op: 'submit', event: 'COMMENT', body: '' }, { pr: pending }, {}, (c) => c.query!.startsWith('mutation')
       ? http(502, { message: 'Bad gateway' }) : http(200, { data }))

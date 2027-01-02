@@ -372,7 +372,7 @@ export async function prMeta(gh: GitHub, ref: PrRef, o: { body?: boolean; commen
   const pend = p.reviews.nodes[0]
   const drafts = pend?.comments.nodes ?? []
   if (o.ids) for (const c of [...older, ...drafts, ...(d.thread?.comments.nodes ?? [])]) ids.add(c.id)
-  return { id: p.id, owner: ref.owner, repo: ref.repo, ...(d.repository?.databaseId ? { repoId: d.repository.databaseId } : {}), number: p.number, url: p.url, title: p.title, ...(p.body ? { body: p.body } : {}), ...(p.updatedAt ? { updatedAt: p.updatedAt } : {}), state: p.state, isDraft: p.isDraft, reviewDecision: p.reviewDecision, ...(p.author ? { author: p.author.login } : {}), baseSha: p.baseRefOid, ...(p.baseRefName ? { baseRef: p.baseRefName } : {}), headSha: p.headRefOid, ...(d.repository?.defaultBranchRef?.name ? { defaultRef: d.repository.defaultBranchRef.name } : {}), ...(p.isCrossRepository ? { crossRepo: true } : {}), ...(p.headRefName ? { headRef: p.headRefName } : {}), viewer: d.viewer.login, ...(o.comment ? { comment: d.comment ?? null } : {}), ...(o.ids ? { ids } : {}), ...(pend ? { pending: { id: pend.id, count: pend.comments.totalCount, ...(pend.commit?.oid ? { commit: pend.commit.oid } : {}), ...(drafts.length || pend.body ? { mark: markOf(pend.body ?? '', [...older, ...drafts]) } : {}) } } : {}) }
+  return { id: p.id, owner: ref.owner, repo: ref.repo, ...(d.repository?.databaseId ? { repoId: d.repository.databaseId } : {}), number: p.number, url: p.url, title: p.title, ...(p.body ? { body: p.body } : {}), ...(p.updatedAt ? { updatedAt: p.updatedAt } : {}), state: p.state, isDraft: p.isDraft, reviewDecision: p.reviewDecision, ...(p.author ? { author: p.author.login } : {}), baseSha: p.baseRefOid, ...(p.baseRefName ? { baseRef: p.baseRefName } : {}), headSha: p.headRefOid, ...(d.repository?.defaultBranchRef?.name ? { defaultRef: d.repository.defaultBranchRef.name } : {}), ...(p.isCrossRepository ? { crossRepo: true } : {}), ...(p.headRefName ? { headRef: p.headRefName } : {}), viewer: d.viewer.login, ...(o.comment ? { comment: d.comment ?? null } : {}), ...(o.ids ? { ids } : {}), ...(pend ? { pending: { id: pend.id, count: pend.comments.totalCount, ...(pend.commit?.oid ? { commit: pend.commit.oid } : {}), ...(pend.body ? { body: pend.body } : {}), ...(drafts.length || pend.body ? { mark: markOf(pend.body ?? '', [...older, ...drafts]) } : {}) } } : {}) }
 }
 
 async function pageAs<T>(gh: GitHub, query: string, vars: Record<string, unknown>, viewer?: string, o?: { noWait: true }): Promise<T> {
@@ -1018,8 +1018,10 @@ export async function mutate(gh: GitHub, ref: PrRef, seen: Seen, m: Mutation): P
       const state = SUBMITTED[m.event]
       const normalize = (body: string) => body.replace(/\r\n?/g, '\n').trim()
       const summary = normalize(m.body)
+      // Without a summary, GitHub may keep the text the pending review already had.
+      const bodies = [summary, ...(summary ? [] : [normalize(pr.pending?.body ?? '')])]
       const matches = (r: { state: string; body?: string | null } | null | undefined) =>
-        r?.state === state && (r.body === null || typeof r.body === 'string') && normalize(r.body ?? '') === summary
+        r?.state === state && (r.body === null || typeof r.body === 'string') && bodies.includes(normalize(r.body ?? ''))
       if (pr.pending) {
         const id = pr.pending.id
         run = () => made(M.submit, { review: id, event: m.event, body: m.body || null })
