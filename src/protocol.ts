@@ -12,6 +12,7 @@ import type { ScreenState } from './cursor/screen'
 import type { Used } from './cursor/use'
 import type { PlanSource, ReviewBrief } from './director'
 import type { CheckHunk, PrCheck, PrIntent, PrWarm } from './pr-digest'
+import type { NewCodeInput, NewCodeMark } from './new-code'
 import type { GhLoad, GhThread, LineAnchor, LostMerge, Maps, MergeInfo, PrStack, StackMergeResult, StackOffer, Parts, Versions } from './gh-model'
 import type { ChangeProposal } from './ask-reply'
 import type { Applied, Mutation, Seen } from './github'
@@ -27,7 +28,7 @@ export type AnswerOrigin = { agentId?: AnswerAgentId; limitNotice?: string }
 export type Candidate = { file: string; rel: string; ws: string }
 /** Requests whose input can pass Orca's frame message limits (64 KiB, 10,000 values): the editor sends those in pieces and
  *  the handler joins them (unpack), whatever the input's declared type says. */
-export type Grows = 'review.reload' | 'review.handoff' | 'review.again' | 'explain.ask' | 'explain.investigate' | 'agent.ask' | 'gh.view' | 'gh.changeApply' | 'review.bind' | 'review.own' | 'review.status' | 'gh.mutate' | 'gh.fresh' | 'gh.lines' | 'skills.run' | 'review.order' | 'director.open' | 'director.plan' | 'cursor.trace' | 'explain.changedBehavior'
+export type Grows = 'review.reload' | 'review.handoff' | 'review.again' | 'explain.ask' | 'explain.investigate' | 'agent.ask' | 'gh.view' | 'gh.changeApply' | 'review.bind' | 'review.own' | 'review.status' | 'gh.mutate' | 'gh.fresh' | 'gh.lines' | 'skills.run' | 'review.order' | 'director.open' | 'director.plan' | 'cursor.trace' | 'explain.changedBehavior' | 'explain.newCode'
 /** A PR opened by URL: its repo, head branch and number (src/agent-session.ts workspaceForPr). */
 export type PrWhere = { owner: string; repo: string; headRef?: string; number?: number }
 /** Where the session and the review are: agent.attach's place, the review's identity, and its own workspace. */
@@ -255,6 +256,8 @@ declare module 'orca' {
     'explain.warm': { input: { cost?: string }; output: { ok: boolean; reason?: string } }
     /** Answers "이해 안 됨" on the spot; the answer and each step also arrive as `explain.live` while they stream. */
     'explain.changedBehavior': { input: { url: string; head: string; title: string; locale?: string; hunks: CheckHunk[]; omitted: number; cost?: string } | Uploaded; output: { checks?: PrCheck[]; reason?: string; retryIn?: number } }
+    /** The lines to check in new code. `reason`: why there is no answer; `retryIn`: when a usage limit ends. */
+    'explain.newCode': { input: ({ url: string; head: string; base: string; title: string; locale?: string; cost?: string } & NewCodeInput) | Uploaded; output: { marks?: NewCodeMark[]; reason?: string; retryIn?: number } }
     'question.wait': { input: { id: string }; output: QuestionWindow }
     'question.stop': { input: { id: string }; output: { ok: boolean } }
     'explain.ask': { input: { ask: ExplainAsk; cost?: string } | Uploaded; output: ExplainResult & AnswerOrigin & { model: string } }

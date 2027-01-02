@@ -170,6 +170,13 @@
         "default": true
       },
       {
+        "key": "newCodeMarks",
+        "title": "Lines worth checking in new code",
+        "description": "AI marks up to three added lines of a pull request that may cause a problem. It can miss problems, and a mark can be wrong. AI is asked twice per pull request, with your own Claude login and tokens. For this, Verdict fetches the code of the pull request, and AI may read other files of the repository, not only the change. Only for TypeScript, JavaScript, Svelte and Vue. Off by default.",
+        "type": "boolean",
+        "default": false
+      },
+      {
         "key": "cursorUse",
         "title": "Agent cursor: usage record",
         "description": "Counts how often each kind of cue is shown, used, closed or ignored, and how long it took to use it. Stored only on this computer, for 30 days, without code, file names or text. Turning this off deletes the record.",

@@ -394,7 +394,7 @@ Digest (one line per hunk: path#n from 0, header, +/−, symbols touched, [risk 
 ${pr.digest}`
 }
 
-const str = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, max) : '')
+export const str = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, max) : '')
 
 /** The warm-up's answer, kept only where it names unviewed files and hunks in the digest. A start order the
  *  model did not give falls back to the static one (threads first, then unviewed code by size), with no reasons. */
@@ -455,6 +455,7 @@ export function isCheckSource(path: string): boolean {
     && !SKIP.test(path)
 }
 
+export const hunkId = (path: string, i: number) => `${promptPath(path)}#${i}`
 /** `old`, `now`: the first and last line, on that side, of the code that `before` and `after` are about. Absent when the agent gave none that fits the hunk. */
 export type PrCheck = { hunk: string; basis: string; text: string; before: string; after: string; old?: [number, number]; now?: [number, number] }
 export type CheckHunk = { hunk: string; header: string; lines: [string, string][] }
@@ -483,7 +484,7 @@ export function prChecksOf(files: ReviewFile[], budget = CHECK_BUDGET_BYTES) {
       const h = f.hunks![i]
       if (!h || !h.lines.some((l) => l.type !== 'ctx')) continue
       const hunk: CheckHunk = {
-        hunk: `${promptPath(f.path)}#${i}`,
+        hunk: hunkId(f.path, i),
         header: h.header,
         lines: h.lines.map((l) => [l.type === 'add' ? '+' : l.type === 'del' ? '-' : ' ', l.text])
       }
@@ -500,7 +501,7 @@ export function prChecksOf(files: ReviewFile[], budget = CHECK_BUDGET_BYTES) {
 }
 
 /** The hunk's lines with their numbers, by its header; null without one that says where it starts. */
-function numbered({ header, lines }: CheckHunk): [string, string, number | null, number | null][] {
+export function numbered({ header, lines }: CheckHunk): [string, string, number | null, number | null][] {
   const at = /^@@ -(\d+)(?:,\d+)? \+(\d+)/.exec(header)
   let old = Number(at?.[1]), now = Number(at?.[2])
   return lines.map(([mark, text]) => [mark, text, at && mark !== '+' ? old++ : null, at && mark !== '-' ? now++ : null])
@@ -562,10 +563,10 @@ export const BEHAVIOR_SETTING = 'changedBehavior'
 export const behaviorIdentity = (url: string, head: string, hunks: CheckHunk[]) =>
   JSON.stringify([url, head, hunks.map(({ hunk, header, lines }) => [hunk, header, lines])])
 
-export async function behaviorCacheKey(identity: string): Promise<string> {
+export async function behaviorCacheKey(identity: string, kind = 'changed-behavior:v3'): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(identity))
   const hex = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')
-  return `changed-behavior:v3:${hex}`
+  return `${kind}:${hex}`
 }
 
 export function behaviorAnchor(files: ReviewFile[], check: PrCheck): { path: string; line: number; side: 'old' | 'new' } | undefined {

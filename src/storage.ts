@@ -28,7 +28,7 @@ const USED = 'used:'
 /** Records named by their review. */
 const OWN = /^(?:used|view|view-migrated|cost|seen|cursor-start:(?:finding|files):cost):([^@]+)/
 /** Records named by something else: a PR head, a diff, a workspace, a title. Theirs is the review whose `also` names them. */
-const SHARED = /^(?:pr-start|review-order-v1|changed-behavior|skills|card-height):/
+const SHARED = /^(?:pr-start|review-order-v1|changed-behavior|new-code-marks|skills|card-height):/
 
 const json = (text: string): unknown => {
   try {

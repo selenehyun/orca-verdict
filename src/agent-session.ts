@@ -29,6 +29,7 @@ import { promptReview, sameReview } from './merge'
 import { updateReview } from '../mcp/tools'
 import { CodexProcess, migrateModel, resolveAgent, resolveModel, type Agent, type Role } from './agents'
 import { isUsageLimit, usageLimit, usageLimitRetryIn } from './usage-limit'
+import { shareRun, type SharedRun } from './shared-runs'
 import { coded, codeOf, LANGUAGE_NAME, resolveLocale, t } from './i18n'
 import { execProgram, gitHead, isSafeRef, onEnd, outside, smallFileAtTip, spawnCli } from './git'
 import { forAgent, nearbyDecisions } from './ledger-io'
@@ -1009,8 +1010,7 @@ const explainers = new Map<string, { explainer: Explainer; used: number }>()
 /** Investigations in flight, by request id. */
 const checks = new Map<string, () => void>()
 type BehaviorAnswer = { checks?: PrCheck[]; reason?: string; retryIn?: number }
-type BehaviorRun = { controller: AbortController; waiting: number; ready: (checkout: string) => void; work: Promise<BehaviorAnswer> }
-const behaviorRuns = new Map<string, BehaviorRun>()
+const behaviorRuns = new Map<string, SharedRun<BehaviorAnswer, string>>()
 let reaper: ReturnType<typeof setInterval> | undefined
 
 /** The agent, model, effort and CLI the settings choose for a role. The claude CLI path keeps its old key (directorCliPath); codex has its own. */
@@ -1572,18 +1572,11 @@ Put a narrower pattern before a wider one: the first rule that matches a file de
         hunks.some((h) => !h || typeof h.hunk !== 'string' || typeof h.header !== 'string' || !Array.isArray(h.lines) ||
           h.lines.some((l) => !Array.isArray(l) || !['+', '-', ' '].includes(l[0]) || typeof l[1] !== 'string'))) return {}
     const identity = behaviorIdentity(url, head, hunks)
-    const activeKey = `${workerGeneration}:${version}:${identity}`
-    let run = behaviorRuns.get(activeKey)
-    if (!run || run.controller.signal.aborted) {
-      const controller = new AbortController()
-      const active = controller.signal
-      const stopped = () => active.aborted || retired()
-      let ready!: (checkout: string) => void
-      const workspace = new Promise<string>((resolve) => { ready = resolve })
-      active.addEventListener('abort', () => ready(''), { once: true })
-      const work = async (): Promise<BehaviorAnswer> => {
-        const checkout = await workspace
-        if (stopped() || !checkout) return {}
+    return shareRun(behaviorRuns, `${workerGeneration}:${version}:${identity}`, {
+      signal, enabled: behaviorEnabled, from: () => deps.tabWs(panel.id).then((ws) => ws.path || undefined, () => undefined),
+      work: async (checkout, active): Promise<BehaviorAnswer> => {
+        const stopped = () => active.aborted || retired()
+        if (stopped()) return {}
         const key = await behaviorCacheKey(identity)
         if (stopped()) return {}
         const stored = await orca.storage.get(key).catch(() => null)
@@ -1626,35 +1619,6 @@ Put a narrower pattern before a wider one: the first rule that matches a file de
         await orca.storage.set(key, result.checks).then(() => deps.shares(cost, key), () => {})
         return stopped() ? {} : result
       }
-      run = { controller, waiting: 0, ready, work: work().catch(() => ({})) }
-      behaviorRuns.set(activeKey, run)
-    }
-    const waiting = run
-    waiting.waiting++
-    // A tab leaving ends only its wait. The last tab leaving ends the shared turn.
-    const cancelled = AbortSignal.any([signal, waiting.controller.signal])
-    return new Promise<BehaviorAnswer>((done) => {
-      const finish = (answer: BehaviorAnswer) => {
-        cancelled.removeEventListener('abort', cancel)
-        if (--waiting.waiting === 0) {
-          if (behaviorRuns.get(activeKey) === waiting) behaviorRuns.delete(activeKey)
-          waiting.controller.abort()
-        }
-        done(answer)
-      }
-      const cancel = () => finish({})
-      cancelled.addEventListener('abort', cancel, { once: true })
-      void (async () => {
-        const enabled = await behaviorEnabled()
-        if (cancelled.aborted) return
-        if (!enabled) return finish({})
-        const workspace = await deps.tabWs(panel.id).catch(() => null)
-        if (cancelled.aborted) return
-        if (!workspace?.path) return finish({})
-        waiting.ready(workspace.path)
-        const answer = await waiting.work
-        if (!cancelled.aborted) finish(answer)
-      })()
     })
   })
 
@@ -1795,7 +1759,7 @@ let costChain = Promise.resolve()
 /** Books a call on the review that asked for it: the ledger key comes with the request, so neither a wait before the call nor
  *  another review in the tab since moves it. One queue, so two editors on one review never lose a call, and one that ends after
  *  its editor closed still counts. The editors see it through storage's onDidChange. */
-const costTo = (orca: OrcaWorkerApi, key: string | undefined, source: Source) => (usage: CallUsage, warm: boolean) => {
+export const costTo = (orca: OrcaWorkerApi, key: string | undefined, source: Source) => (usage: CallUsage, warm: boolean) => {
   if (!key || !/^cost:[A-Za-z0-9_-]{1,90}$/.test(key)) return orca.log(`cost not saved: no review's ledger (${source})`)
   costChain = costChain
     .then(async () => orca.storage.set(key, addCall(asLedger(await orca.storage.get(key)), source, usage, warm)))

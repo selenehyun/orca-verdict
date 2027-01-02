@@ -12,7 +12,7 @@ const ENDS = [
   // Each of these starts a CLI or a program that is ended by its group, or signals one itself.
   String.raw`\b(?:endsGroup|spawnCli|starts|findCli|runnerOf|CliProcess|CodexProcess|Director|Explainer|Investigator|jailed)\(`,
   // The worker's requests that do. With `ask: false` REVIEW.md is only read.
-  String.raw`request\('(?:director\.(?:open|plan)|explain\.(?:ask|warm|investigate|changedBehavior)|review\.order|skills\.list|prs\.ask|review\.rules'(?!.*ask: false))`
+  String.raw`request\('(?:director\.(?:open|plan)|explain\.(?:ask|warm|investigate|changedBehavior|newCode)|review\.order|skills\.list|prs\.ask|review\.rules'(?!.*ask: false))`
 ].join('|')
 /** Read one by one: these signal nothing on any computer. */
 const FINE = {
