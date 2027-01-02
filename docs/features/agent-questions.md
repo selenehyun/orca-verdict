@@ -16,6 +16,8 @@ The question card keeps waiting while its agent session works. If the session fi
 
 Where a comment box has the GitHub mark, a question box has the icon of the agent that gets the question. Ask an agent about a GitHub thread, and its answer can suggest a reply in grey in the reply box, written from your side as the author or a reviewer. Press `Tab` to use it, edit it, then press reply to post it. **Ask a follow-up** at the end of an answer opens a question box there.
 
+<img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.22.0/answer-steps.gif" alt="An answer stays in place as two walkthrough steps arrive. Follow walkthrough opens the steps in the code." width="720">
+
 An answer about a finding can come with steps through the code. It stays in the card while you read; press **Follow walkthrough** to go through the steps, also while more are still coming.
 
 You can ask for an edit in a PR question card and approve it there once the agent proposes one. A new agent does the work in the PR's workspace while your review stays where it is, and its result appears in the card.

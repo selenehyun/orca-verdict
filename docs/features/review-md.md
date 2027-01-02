@@ -1,6 +1,6 @@
-# Draft a REVIEW.md
+# Propose a REVIEW.md
 
-<img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.18.1/review-md-box.gif" alt="Propose REVIEW.md in the Files tab starts an agent, and a bar says when its proposal is ready to view." width="720">
+<img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.22.0/review-md-box.gif" alt="Propose REVIEW.md starts an agent from the Files tab. When it finishes, the review shows a View proposal button." width="720">
 
 `REVIEW.md` in a repository's root tells reviewers what to read first, what to skim and which questions to keep in mind. The [init-review-md skill](../../skills/init-review-md/SKILL.md) has your agent draft one from the code, the history, past reviews and what you keep pointing out in your own, and shows you the evidence for each point.
 

@@ -1,6 +1,6 @@
 # HTML preview
 
-<img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.16.0/preview-html.gif" alt="Two checkout previews appear side by side, and Apply discount lowers the total on the right." width="720">
+<img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.22.0/preview-html.gif" alt="The original and modified checkout previews appear side by side. Apply discount lowers the modified preview’s total from $48.00 to $43.20." width="720">
 
 An HTML file, such as a wireframe, runs as a page when you choose **Preview** in its header. Press its buttons, compare the original and modified previews side by side, or choose **Open wide**. Eligible npm libraries can load automatically. Load one file, one kind, one site or everything waiting for your choice. You can always allow a site for this repository. When a preview learns you used **Stop allowing** under **Loaded** to take back a permission its page used, it removes the page at once and shows a loading message until the rebuilt page is ready. See the [HTML preview rules](../reference.md#html-preview).
 
