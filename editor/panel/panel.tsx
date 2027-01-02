@@ -31,7 +31,7 @@ body.list-collapsed .invite { width: calc(var(--panel-w, 340px) - 1px); }
 /* Keep the rows at their open width while hidden, so wrapping cannot change the scroll place. */
 body.list-collapsed .panel { width: var(--panel-w, 340px); }
 @media (max-width: 1100px) { body.list-collapsed:not(.list-sized) .panel { width: min(var(--panel-w, 340px), max(240px, 30vw)); } }
-.panel { container-type: inline-size; position: relative; display: flex; flex-direction: column; min-height: 0; min-width: 0; background: var(--orca-card); color: var(--orca-card-foreground); box-shadow: 1px 0 0 var(--orca-border); }
+.panel { position: relative; display: flex; flex-direction: column; min-height: 0; min-width: 0; background: var(--orca-card); color: var(--orca-card-foreground); box-shadow: 1px 0 0 var(--orca-border); }
 .panel kbd { height: 16px; min-width: 16px; font-size: 10px; }
 
 .ph { position: relative; padding: 14px 16px 12px; box-shadow: 0 1px 0 var(--orca-border); }
@@ -99,21 +99,11 @@ html.dark .panel .row .m .badge.waiting { color: #a78bfa; }
 .bulk .d { flex: 1 1 100%; font-size: 12px; color: var(--orca-muted-foreground); }
 /* Sub-headings under a section (a folder) and the conversation's own words: one size, on the rows' left edge. */
 .conv .gh-sub, .plist > .gh-sub, .files .dir { padding: 8px 16px 2px; font-size: 11px; color: var(--orca-muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* The switch takes space from the first line. Each later line can use the whole width. */
-.tabs { font-size: 0; line-height: 0; word-spacing: 4px; margin-bottom: -4px; }
-.ph::before { content: ''; float: right; width: var(--ctl-h-sm); height: var(--ctl-h-sm); margin: 0 -6px 0 4px; }
+/* Room for the switch. The tabs give it up from their own sides (two can give all of it), and only as far as the row needs, so that no row breaks sooner than without it. */
+.tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-right: 22px; }
 .files-view-slot { position: absolute; top: 14px; right: 10px; }
-@container (max-width: 250px) {
-  .ph:lang(ja) .tab { padding-inline: 6px; }
-  .ph:lang(ja) .tabs { word-spacing: 0; }
-  .ph:lang(zh)::before { margin-left: 2px; }
-}
-@container (330px <= width <= 375px) {
-  .ph:is(:lang(fr), :lang(pt)) .tab { padding-inline: 5px; }
-  .ph:is(:lang(fr), :lang(pt)) .tabs { word-spacing: 1px; }
-}
 /* Orca's Tabs, its line variant. The chosen one has the same weight, so that no tab moves. */
-.tab { position: relative; display: inline-grid; vertical-align: top; align-items: center; margin-bottom: 4px; line-height: 1.5; word-spacing: normal; height: var(--ctl-h-sm); padding: 0 8px; border-radius: var(--ctl-radius); font-size: var(--ctl-font); font-weight: 500; font-variant-numeric: tabular-nums; color: var(--orca-muted-foreground); }
+.tab { position: relative; display: inline-grid; align-items: center; justify-content: center; flex: 1 1 auto; max-width: calc-size(max-content, size + 11px); height: var(--ctl-h-sm); padding: 0 2.5px; border-radius: var(--ctl-radius); font-size: var(--ctl-font); font-weight: 500; font-variant-numeric: tabular-nums; color: var(--orca-muted-foreground); }
 /* Keep the neighbouring controls still when a count disappears or gains a digit. */
 .tab > span, .tab::before { grid-area: 1 / 1; }
 .tab::before { content: attr(data-count-space); visibility: hidden; }
@@ -514,8 +504,9 @@ function Tabs({ r, cur, talk }: { r: Review; cur: ListTab; talk: ReturnType<NonN
   }
   return (
     <div className="tabs" role="tablist" aria-label={t('tabs.aria')}>
-      {tab('findings', r.findings.length)}{' '}{tab('files', r.files.length)}
-      {talk && <>{' '}{tab('conversation', talk.count ?? 0)}</>}
+      {tab('findings', r.findings.length)}
+      {tab('files', r.files.length)}
+      {talk && tab('conversation', talk.count ?? 0)}
     </div>
   )
 }
