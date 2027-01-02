@@ -1235,8 +1235,11 @@ function commentWidget(s: Section, path: string, ed: monaco.editor.ICodeEditor, 
         ed.layoutContentWidget(widget)
         ed.render()
       }
-      const found = places.some((_, at) => {
+      const startTop = ed.getTopForPosition(start.lineNumber, start.column)
+      const found = places.some(([position], at) => {
         if (stay && at === was) return false
+        // A comment box or wrapped rows can be between the lines: no farther than two lines and one removed row.
+        if (startTop - ed.getTopForPosition(position.lineNumber, position.column) > 3 * lineHeight()) return false
         lay(at)
         return inSight()
       })
