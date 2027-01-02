@@ -48,12 +48,11 @@ type KeptView = { at: number; view: GhView; unread?: true; blind?: boolean }
 const TABS_MAX = 32 * 1024 * 1024
 const tabOf = (tab?: string) => (typeof tab === 'string' && /^[A-Za-z0-9-]{8,80}$/.test(tab) ? tab : '')
 const NO_VIEW: GhView = { resolved: [], picker: false, drafts: [] }
-/** The view without a text that was sent, and without its box. Another text in that box stays, as does the box. */
-const withoutSent = (view: GhView, key: string, text: string): GhView => {
-  const drafts = view.drafts.filter(([k, left]) => k !== key || left.trim() !== text.trim())
-  if (drafts.some(([k]) => k === key)) return { ...view, drafts }
+/** What of a kept view is still unsent: without the draft of a write that went through, and without its box. */
+const unsentOf = ({ write, ...view }: GhView, landed: Set<string>): GhView => {
+  if (!write || !landed.has(write.id)) return view
   const { composer, box, editing, submit, ...rest } = view
-  return { ...rest, drafts, ...(composer !== undefined && composer !== key ? { composer, ...(box ? { box } : {}) } : {}), ...(editing !== undefined && `edit:${editing}` !== key ? { editing } : {}), ...(submit && key !== 'submit' ? { submit } : {}) }
+  return { ...rest, drafts: view.drafts.filter(([key]) => key !== write.key), ...(composer !== undefined && composer !== write.key ? { composer, ...(box ? { box } : {}) } : {}), ...(editing !== undefined && `edit:${editing}` !== write.key ? { editing } : {}), ...(submit && write.key !== 'submit' ? { submit } : {}) }
 }
 const asksOf = ({ drafts, composer, box, askOpen, questions, sending, failed }: GhView): GhView =>
   ({ ...NO_VIEW, drafts: drafts.filter(([key]) => isAsk(key)), ...(isAsk(composer) ? { composer, box } : {}), askOpen, questions, sending, failed })
@@ -426,7 +425,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
     return e
   }
   // The last view of each tab, by PR and account ('': its questions alone), apart from the snapshots: no read of GitHub and no other tab
-  // drops it. An empty one stays too: by its time, a save from before it that comes late does not bring back what was sent.
+  // drops it. An empty one stays too: a save from before it that comes late is known by its time.
   type Tab = { path: string; review: string; at: number; views: Map<string, KeptView> }
   const tabs = new Map<string, Tab & { size: number }>()
   let tabsSize = 0
@@ -440,21 +439,20 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
       tabs.delete(oldest)
       tabsSize -= size
     }
-    return tab
   }
   const tabId = (tab: string | undefined, path: string, review: string) => JSON.stringify([tabOf(tab), path, review])
-  /** A tab not known yet is a new one (the review was closed and opened again, or has a second window): from now on it has the last view saved as its own. */
-  const tabAt = (tab: string | undefined, path: string, review: string) => {
+  /** The tab's view in `scope`. One that has none there (the review was closed and opened again, or has a second window) gets a copy of the last one saved there. */
+  const viewOf = (tab: string | undefined, path: string, review: string, scope: string) => {
     const id = tabId(tab, path, review), own = tabs.get(id)
-    if (own) return tabs.delete(id), tabs.set(id, own), own
-    const last = [...tabs.values()].filter((x) => x.path === path && x.review === review).sort((a, b) => b.at - a.at)[0]
-    return keepTab(id, { path, review, at: 0, views: new Map(last?.views) })
+    if (own) tabs.delete(id), tabs.set(id, own)
+    let view = own?.views.get(scope)
+    if (view) return view
+    for (const x of tabs.values()) if (x.path === path && x.review === review && (x.views.get(scope)?.at ?? -1) > (view?.at ?? -1)) view = x.views.get(scope)
+    if (view) keepTab(id, { path, review, at: own?.at ?? 0, views: new Map(own?.views).set(scope, view) })
+    return view
   }
-  /** This text is sent: no tab of the review has it unsent any more, be it hidden, closed or opened with a copy. `but`: the tab that still holds it, should it fail. */
-  const sentFrom = (path: string, review: string, [key, text]: [string, string], but?: string) => {
-    for (const [id, tab] of [...tabs]) if (tab.path === path && tab.review === review && id !== but)
-      keepTab(id, { ...tab, views: new Map([...tab.views].map(([scope, kept]) => [scope, { ...kept, view: withoutSent(kept.view, key, text) }])) })
-  }
+  /** The writes of a person's words that went through. shortcut: 36 characters each, for the worker's life. */
+  const landed = new Set<string>()
   const toError = (e: unknown) => (e instanceof GhError ? new Error(e.message) : e)
   type Approval = {
     panel: string; source: string; ref: PrRef; head: string; question: string; proposal: ChangeProposal
@@ -777,11 +775,11 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
       if (peek) binding.choice?.check()
       else if (pr.headRef) await prAgent(orca, binding.ref, { headRef: pr.headRef })
       if (!peek && account && review && tag && (pinned || repo?.workspacePath === ws?.path)) rememberSnapshot(warmScope(account), scope, 300_000)
-      const views = path ? tabAt(tab, path, review!).views : undefined
       const unsent = JSON.stringify([ws?.id, github, repo, localHead, lockOf(binding.ref), pr.viewer.toLowerCase()])
-      const kept = views?.get(unsent)
+      const last = path ? viewOf(tab, path, review!, unsent) : undefined
+      const kept = last && { ...last, view: unsentOf(last.view, landed) }
       // Kept since by a page without a load: its questions are the newer ones.
-      const asks = views?.get('')
+      const asks = path ? viewOf(tab, path, review!, '') : undefined
       // That page may never have had the others: the stored ones when this worker kept no view of the PR, or a blind one.
       const others = (kept ? asks?.blind && kept.view.questions : saved?.questions) || []
       const view = asks?.unread && asks.at > (kept?.at ?? 0)
@@ -801,7 +799,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
 
   orca.panels.handle('gh.asks', async ({ review, tab }, { panel }) => {
     const path = await deps.tabPath?.(panel.id)
-    const asks = path && tabAt(tab, path, review).views.get('')
+    const asks = path && viewOf(tab, path, review, '')
     return partsOf(asks ? { view: asks.view } : {})
   })
   orca.panels.handle('gh.view', async (input, { panel }) => {
@@ -821,14 +819,13 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
       (view.questions === undefined || Array.isArray(view.questions) && view.questions.every((q) => q && q.review &&
         typeof q.path === 'string' && typeof q.context === 'string' && typeof q.title === 'string' &&
         Array.isArray(q.turns) && q.turns.length && q.turns.every((turn) => turn && typeof turn.id === 'string' && typeof turn.q === 'string' && Number.isFinite(turn.since)))) &&
+      (view.write === undefined || view.write && typeof view.write.id === 'string' && typeof view.write.key === 'string') &&
       [view.focus, view.draftFocus, view.composer, view.editing].every((part) => part === undefined || typeof part === 'string') &&
       (view.submit === undefined || ['COMMENT', 'APPROVE', 'REQUEST_CHANGES'].includes(view.submit))) {
-      const own = tabAt(tab, path, review)
-      if (own.at <= at) {
+      const id = tabId(tab, path, review), own = tabs.get(id)
+      if (!own || own.at <= at) {
         // The questions apart too, for a page whose load does not come (offline, signed out).
-        keepTab(tabId(tab, path, review), { path, review, at, views: new Map([...own.views, ['', { at, view: asksOf(view), ...(e ? {} : { unread: true, blind: !!known }) }], ...(e ? [[e.unsent!, { at, view }] as const] : [])]) })
-        // A question on its way to the agent: its own tab gets the text back if it fails.
-        for (const { key, text } of view.sending ?? []) sentFrom(path, review, [key, text], tabId(tab, path, review))
+        keepTab(id, { path, review, at, views: new Map([...(own?.views ?? []), ['', { at, view: asksOf(view), ...(e ? {} : { unread: true, blind: !!known }) }], ...(e ? [[e.unsent!, { at, view }] as const] : [])]) })
         if (e?.viewer) {
           const slot = changeDeskKey(path, review, e.ref, e.viewer)
           // Only this process knows how a question on its way ends: a copy that outlives it would wait for ever.
@@ -937,12 +934,12 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
     // This worker never saw it: the one that did has stopped, and may have sent it.
     if (input.again) throw toError(new GhError('unknownOutcome', 'the Verdict worker restarted'))
     // From a tab that still has its file only: a refused one writes nothing (its cached load would still let it).
-    const p = deps.tabWs(panel.id).then(async () => mutateOnce(input, await deps.tabPath?.(panel.id).catch(() => undefined)))
+    const p = deps.tabWs(panel.id).then(() => mutateOnce(input))
     writes.set(input.id, p)
     if (writes.size > 200) writes.delete(writes.keys().next().value!)
     return p
   })
-  const mutateOnce = async ({ key, mutation, expectedHead, diff, pending, viewer, review, draft }: PluginRequests['gh.mutate']['input'], path?: string): Promise<Applied> => {
+  const mutateOnce = async ({ key, id, mutation, expectedHead, diff, pending, viewer }: PluginRequests['gh.mutate']['input']): Promise<Applied> => {
     const e = entry(key)
     const write = async () => {
       const choice = await recheck(e)
@@ -981,7 +978,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
     change(e.ref)
     try {
       const result = await write()
-      if (path && review && draft) sentFrom(path, review, draft) // before the next page is let in: this one may be gone
+      if ('body' in mutation) landed.add(id) // before the next page is let in: this one may be gone
       if (mutation.op === 'submit' || mutation.op === 'single' || mutation.op === 'merge') reviewed?.(e.ref, viewer, mutation.op === 'merge')
       return result
     } catch (err) {

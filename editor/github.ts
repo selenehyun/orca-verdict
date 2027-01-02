@@ -714,7 +714,7 @@ export function detailsState(key: string | undefined, content: string | undefine
   } }
 }
 export type CommentArea = 'diff' | 'conv' | 'wide'
-type Inflight = { key: string; sent: string; area?: CommentArea }
+type Inflight = { key: string; sent: string; area?: CommentArea; /** The write's id, and the draft as it went. */ write?: { id: string; text?: string } }
 const commentAreas = ['diff', 'conv', 'wide'] as const
 const boxOnScreen = ':not([hidden] *, [inert] *, .list-collapsed .list-slot *)'
 
@@ -887,6 +887,7 @@ async function keepView(immediate = false): Promise<string> {
   if (!review || (!key && asksRead !== viewSource(review))) return coded('agent.notKept')
   const name = viewName(review)
   const focused = (document.activeElement as HTMLElement | null)?.dataset.anchor
+  const going = desk.inflight
   const view = {
     resolved: [...openResolved], ...(shownWhole.size ? { more: [...shownWhole] } : {}), picker: !!pickerPanel, drafts: [...desk.drafts],
     ...(desk.askOpen.size ? { askOpen: [...desk.askOpen] } : {}),
@@ -894,6 +895,7 @@ async function keepView(immediate = false): Promise<string> {
     ...(desk.composer ? { composer: composerKey(desk.composer), box: { ...desk.composer } } : {}),
     ...(desk.sending.length ? { sending: desk.sending } : {}),
     ...(desk.failed.size ? { failed: [...desk.failed] } : {}),
+    ...(going?.write && !going.sent.includes('0') && desk.drafts.get(going.key) === going.write.text && !desk.late.has(going.key) ? { write: { id: going.write.id, key: going.key } } : {}),
     ...(desk.editing ? { editing: desk.editing } : {}),
     ...(desk.submitOpen ? { submit: desk.submitEvent } : {}),
     ...(focused ? { focus: focused } : {}),
@@ -1854,9 +1856,10 @@ async function send(from: Desk, m: Mutation, draftKey?: string, done?: () => voi
   const review = r()!
   const at = diffSource(review)
   const choice = choiceVersion
-  const saw = { key: load!.key, id: crypto.randomUUID(), expectedHead: snapshotHead, pending: load!.pr.pending ?? null, viewer: load!.pr.viewer, mutation: m, ...(draftKey ? { review: viewName(review), draft: [draftKey, from.drafts.get(draftKey) ?? ''] as [string, string] } : {}) }
+  const saw = { key: load!.key, id: crypto.randomUUID(), expectedHead: snapshotHead, pending: load!.pr.pending ?? null, viewer: load!.pr.viewer, mutation: m }
   const theirs = load!.pr.author !== load!.pr.viewer ? load!.pr.url : undefined
-  const typed = draftKey && from.drafts.get(draftKey)
+  const typed = draftKey ? from.drafts.get(draftKey) : undefined
+  if (from.inflight) from.inflight.write = { id: saw.id, text: typed }
   // Used up at the press: they come back neither with the saved reply, nor when its outcome is unknown and the text stays.
   if (m.op === 'reply') for (const turn of threadTurns(m.threadId, from.asked)) {
     delete turn.githubReply
@@ -1873,6 +1876,7 @@ async function send(from: Desk, m: Mutation, draftKey?: string, done?: () => voi
   const writable = !resolved || await checkCheckout(true)
   // The diff's head only once the files are known to be that commit's.
   await ownCheck()
+  if (from.inflight) await keepView(true) // the worker knows which draft this write has, should this page go before the answer
   const now = r()
   // The lines the person pressed on are not the ones a check of the diff on screen now would pass: their call again.
   if (!now || !sameReview(review, now) || diffSource(now) !== at || choice !== choiceVersion || desk !== from || load?.key !== saw.key) {
@@ -1885,7 +1889,6 @@ async function send(from: Desk, m: Mutation, draftKey?: string, done?: () => voi
   host.render()
   try {
     if (!writable) throw new Error(checkoutFailure?.message ?? coded('gh.resolvedReadOnly'))
-    void keepView(true) // what is sent is what the worker has as unsent, should this page go before the answer
     const out = await answered((again) => sent('gh.mutate', { ...seen, ...(again ? { again } : {}) }, LONG))
     if (m.op === 'mergeStack') {
       if (out.stackResult) {

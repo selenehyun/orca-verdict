@@ -19206,14 +19206,14 @@ if (process.argv[5] === 'gh') {
     await ev(`(() => { const H = window.__handlers, load = H['gh.load'], put = H['gh.mutate'], views = window.__views = {}
       H['gh.view'] = async ({ review, view }) => ((views[review] = structuredClone(view)), { ok: true })
       H['gh.load'] = async (input) => { const { view: _, ...got } = await load(input), view = views[input.review]; return { ...got, ...(view ? { view: structuredClone(view) } : {}) } }
-      H['gh.mutate'] = (input) => (window.__going = [views[input.review]?.drafts, [input.draft]], new Promise((yes, no) => { window.__post = () => put(input).then(yes, no) })) })()`)
+      H['gh.mutate'] = (input) => (window.__going = [Object.values(views).find((view) => view.write?.id === input.id), input.mutation], new Promise((yes, no) => { window.__post = () => put(input).then(yes, no) })) })()`)
     const saved = (text) => until(`Object.values(window.__views).some((view) => view.drafts.some((x) => x[1] === '${text}'))`)
     await write(reply, 'Posted meanwhile')
     await key('Enter', 'Enter', MOD)
     await until('!!window.__post')
-    // The worker takes the text out of what the tab left unsent, as this page may be gone by then: it has it as it is sent.
+    // The worker has what is sent, and as what write: this page may be gone before the answer.
     const [left, sent] = await ev('window.__going')
-    assert.deepEqual([left, sent[0]?.[1]], [sent, 'Posted meanwhile'])
+    assert.deepEqual(left?.drafts.find(([key]) => key === left.write.key), ['reply:' + sent.threadId, sent.body])
     await open(other)
     await ev('window.__post(); true')
     await sleep(500)
