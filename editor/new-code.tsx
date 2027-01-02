@@ -90,9 +90,10 @@ export function seekNewCode(r: Review | undefined, cost: string | undefined) {
   }))
 }
 
-export function newCodeSection() {
+/** `show`: leaves a list that covers the code. */
+export function newCodeSection(show: (path: string, go: () => void) => void) {
   const now = shown()
-  return now && <NewCodeSection state={now.state} marks={now.marks} open={openMark} />
+  return now && <NewCodeSection state={now.state} marks={now.marks} open={(mark) => show(mark.path, () => openMark(mark))} />
 }
 /** Its press goes to the first mark of the file, and then to the next. */
 export function newCodeCount(path: string) {

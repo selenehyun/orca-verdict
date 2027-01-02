@@ -122,7 +122,17 @@ export async function scene({ ev, cdp, key, sleep, OUT, logs, name }) {
   await sleep(300)
   assert.equal(await ev(`window.__text.includes(${JSON.stringify(marks[0].claim)}) || JSON.stringify(window.__gh?.writes ?? []).includes('checkout')`), false, 'nothing of it is in the review or sent')
 
+  if (await ev('innerWidth <= 520')) {
+    await ev(`document.querySelector('.risk-list .row').click()`)
+    await wait('a row of the list opens the card too', `document.querySelector('.risk-card:popover-open')`)
+    assert.ok(await ev(`document.body.classList.contains('list-collapsed')`), 'the list makes room for the code in a narrow window')
+    await key('Escape', 'Escape')
+    await wait('and Esc closes it', `!document.querySelector('.risk-card')`)
+  }
+
   await set(false)
+  // The list that closed above is drawn again as it opens.
+  if (await ev(`document.body.classList.contains('list-collapsed')`)) await ev(`document.querySelector('[data-anchor="header.list"]').click()`)
   const left = `[...document.querySelectorAll('.risk-count, .risk-list, .risk-line, .risk-sign, .risk-note, .risk-ticks > i')].map((x) => x.className || 'tick').join()`
   for (let i = 0; i < 60 && await ev(left); i++) await sleep(50)
   assert.equal(await ev(left), '', 'off takes all of it away')

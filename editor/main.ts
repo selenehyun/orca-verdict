@@ -2391,7 +2391,7 @@ const panel = mountPanel({
   focusCurrent,
   behavior: behaviors,
   behaviorReason: () => currentBehavior()?.reason,
-  newCode: newCodeSection,
+  newCode: () => newCodeSection(readFromList),
   focusBehavior: (place) => {
     if (behaviorIsOpen(place)) focusBehavior(place)
     else readFromList(place.path, () => focusBehavior(place))

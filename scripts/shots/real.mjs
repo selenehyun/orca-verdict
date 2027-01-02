@@ -22000,15 +22000,21 @@ if (process.argv[5] === 'list-toggle') {
   const held = async (what) => {
     const now = (await ev(rows)).find(([t]) => t === text)?.[1]
     assert.ok(Math.abs(now - was) <= 1, `${what}: ${JSON.stringify(text)} was at ${was}, now ${now}`)
-    const [saved, shown] = (await state()).scroll
-    assert.equal(saved, shown, `${what}: the place to come back to is the one on screen`)
+    // Stored a while after the last change, and how long that takes depends on how busy the computer is.
+    let s
+    for (let i = 0; i < 100; i++) {
+      s = await state()
+      if (s.saved === !s.open && s.scroll[0] === s.scroll[1]) return
+      await sleep(50)
+    }
+    assert.deepEqual([s.saved, s.scroll[0]], [!s.open, s.scroll[1]], `${what}: the list and the place to come back to are the ones on screen`)
   }
   await b()
-  assert.equal((await is(false, 'B folds the list')).saved, true)
+  await is(false, 'B folds the list')
   await held('B folds')
   await shot('folded')
   await b()
-  assert.equal((await is(true, 'B opens the list')).saved, false)
+  await is(true, 'B opens the list')
   await held('B opens')
   await key('b', 'KeyB')
   await sleep(50)
