@@ -43,7 +43,7 @@ type Lists = { threads: GhThread[]; viewed: [string, ViewedState][]; posts: GhCo
 
 /** What a page shows, by its PR scope; with none, its questions alone (`unread`: kept without a load of the PR; `blind`: under
  *  one read before the tab had its file, so the page never had what was kept before). */
-type KeptView = { at: number; view: GhView; unread?: true; blind?: boolean }
+type KeptView = { at: number; view: GhView; unread?: true; blind?: boolean; copied?: true }
 // shortcut: Orca tells no tab closing, so the last view of a closed tab stays until all together pass this many characters: at least 40 tabs, as a view can count twice (its questions apart too), thousands with a few comments each.
 const TABS_MAX = 32 * 1024 * 1024
 const tabOf = (tab?: string) => (typeof tab === 'string' && /^[A-Za-z0-9-]{8,80}$/.test(tab) ? tab : '')
@@ -51,8 +51,11 @@ const NO_VIEW: GhView = { resolved: [], picker: false, drafts: [] }
 /** What of a kept view is still unsent: without the draft of a write that went through, and without its box. */
 const unsentOf = ({ write, ...view }: GhView, landed: Set<string>): GhView => {
   if (!write || !landed.has(write.id)) return view
-  const { composer, box, editing, submit, ...rest } = view
-  return { ...rest, drafts: view.drafts.filter(([key]) => key !== write.key), ...(composer !== undefined && composer !== write.key ? { composer, ...(box ? { box } : {}) } : {}), ...(editing !== undefined && `edit:${editing}` !== write.key ? { editing } : {}), ...(submit && write.key !== 'submit' ? { submit } : {}) }
+  view.drafts = view.drafts.filter(([key]) => key !== write.key)
+  if (view.composer === write.key) delete view.composer, delete view.box
+  if (`edit:${view.editing}` === write.key) delete view.editing
+  if (write.key === 'submit') delete view.submit
+  return view
 }
 const asksOf = ({ drafts, composer, box, askOpen, questions, sending, failed }: GhView): GhView =>
   ({ ...NO_VIEW, drafts: drafts.filter(([key]) => isAsk(key)), ...(isAsk(composer) ? { composer, box } : {}), askOpen, questions, sending, failed })
@@ -445,11 +448,19 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
   const viewOf = (tab: string | undefined, path: string, review: string, scope: string) => {
     const id = tabId(tab, path, review), own = tabs.get(id)
     if (own) tabs.delete(id), tabs.set(id, own)
-    let view = own?.views.get(scope)
-    if (view) return view
-    for (const x of tabs.values()) if (x.path === path && x.review === review && (x.views.get(scope)?.at ?? -1) > (view?.at ?? -1)) view = x.views.get(scope)
-    if (view) keepTab(id, { path, review, at: own?.at ?? 0, views: new Map(own?.views).set(scope, view) })
-    return view
+    const kept = own?.views.get(scope)
+    if (kept) return { ...kept, view: unsentOf(kept.view, landed) }
+    let latest: KeptView | undefined
+    for (const x of tabs.values()) {
+      if (x.path !== path || x.review !== review) continue
+      const candidate = x.views.get(scope)
+      if (candidate && !candidate.copied && (!latest || candidate.at > latest.at)) latest = candidate
+    }
+    if (!latest) return
+    // A second window gets the current text, but its copy does not belong to the originating write.
+    const copy = { ...latest, copied: true as const, view: unsentOf(latest.view, landed) }
+    keepTab(id, { path, review, at: own?.at ?? 0, views: new Map(own?.views).set(scope, copy) })
+    return copy
   }
   /** The writes of a person's words that went through. shortcut: 36 characters each, for the worker's life. */
   const landed = new Set<string>()
@@ -776,8 +787,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
       else if (pr.headRef) await prAgent(orca, binding.ref, { headRef: pr.headRef })
       if (!peek && account && review && tag && (pinned || repo?.workspacePath === ws?.path)) rememberSnapshot(warmScope(account), scope, 300_000)
       const unsent = JSON.stringify([ws?.id, github, repo, localHead, lockOf(binding.ref), pr.viewer.toLowerCase()])
-      const last = path ? viewOf(tab, path, review!, unsent) : undefined
-      const kept = last && { ...last, view: unsentOf(last.view, landed) }
+      const kept = path ? viewOf(tab, path, review!, unsent) : undefined
       // Kept since by a page without a load: its questions are the newer ones.
       const asks = path ? viewOf(tab, path, review!, '') : undefined
       // That page may never have had the others: the stored ones when this worker kept no view of the PR, or a blind one.

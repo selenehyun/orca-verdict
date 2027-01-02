@@ -1601,11 +1601,14 @@ return api({ data: { viewer: { login: me }, repository: { pullRequest: { id: 'P'
 
     // The page goes before the answer: the next one waits for it.
     await save(key, 'tab-sender', 6, mine, named('TAKEN'))
+    assert.deepEqual(await left('tab-copy-before-dispatch'), mine)
     const sent = send(key, 'TAKEN')
     await new Promise(setImmediate)
     const { view } = await load('tab-sender')
     assert.deepEqual([view?.drafts, view?.submit], [[['reply:T', 'Not yet']], undefined])
     await sent
+    assert.deepEqual(await left('tab-copy-before-dispatch'), mine)
+    assert.deepEqual(await left('tab-copy-after-success'), [['reply:T', 'Not yet']])
     assert.deepEqual([await left('tab-with-copy'), await left('tab-independent'), await as('other', () => left('tab-of-other'))], [mine, [['submit', text]], [['submit', text]]])
     // What the old page saved while it waited comes only now.
     await save(key, 'tab-sender', 7, mine, named('TAKEN'))

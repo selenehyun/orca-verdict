@@ -1859,7 +1859,6 @@ async function send(from: Desk, m: Mutation, draftKey?: string, done?: () => voi
   const saw = { key: load!.key, id: crypto.randomUUID(), expectedHead: snapshotHead, pending: load!.pr.pending ?? null, viewer: load!.pr.viewer, mutation: m }
   const theirs = load!.pr.author !== load!.pr.viewer ? load!.pr.url : undefined
   const typed = draftKey ? from.drafts.get(draftKey) : undefined
-  if (from.inflight) from.inflight.write = { id: saw.id, text: typed }
   // Used up at the press: they come back neither with the saved reply, nor when its outcome is unknown and the text stays.
   if (m.op === 'reply') for (const turn of threadTurns(m.threadId, from.asked)) {
     delete turn.githubReply
@@ -1876,7 +1875,10 @@ async function send(from: Desk, m: Mutation, draftKey?: string, done?: () => voi
   const writable = !resolved || await checkCheckout(true)
   // The diff's head only once the files are known to be that commit's.
   await ownCheck()
-  if (from.inflight) await keepView(true) // the worker knows which draft this write has, should this page go before the answer
+  if (from === desk && from.inflight) {
+    from.inflight.write = { id: saw.id, text: typed }
+    await keepView(true)
+  }
   const now = r()
   // The lines the person pressed on are not the ones a check of the diff on screen now would pass: their call again.
   if (!now || !sameReview(review, now) || diffSource(now) !== at || choice !== choiceVersion || desk !== from || load?.key !== saw.key) {

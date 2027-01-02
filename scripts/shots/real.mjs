@@ -19231,6 +19231,32 @@ if (process.argv[5] === 'gh') {
     await open({})
     got.discarded = await texts()
     assert.deepEqual(got, { asked: [], posted: [], discarded: [] })
+
+    // A save from while the checkout is looked up is still on its way: the write waits for the one that names it, not for none.
+    await ev(`(() => { const H = window.__handlers
+      H['gh.checkout'] = async () => ({ ok: true })
+      window.__gh.threads().find((x) => x.id === 'PRRT_kwDOWX9GK87F8EWF').isResolved = true })()`)
+    await open(other)
+    await open({})
+    const fold = '.diff #ght-PRRT_kwDOWX9GK87F8EWF .gh-th-head [aria-expanded="false"]'
+    if (await ev(`!!document.querySelector('${fold}')`)) await press(fold)
+    await write(reply, 'Overtaken')
+    await saved('Overtaken')
+    await ev(`(() => { const H = window.__handlers, views = window.__views, held = window.__held = []
+      window.__post = window.__going = undefined
+      H['gh.checkout'] = () => new Promise((done) => { window.__checkout = done })
+      H['gh.view'] = ({ review, view }) => new Promise((done) => held.push(() => { views[review] = structuredClone(view); done({ ok: true }) })) })()`)
+    await key('Enter', 'Enter', MOD)
+    await until('!!window.__checkout')
+    await ev(`document.querySelector('[data-anchor="header.agent"]').focus()`)
+    await until('window.__held.length === 1')
+    await ev('window.__checkout({ ok: true })')
+    await until('window.__held.length === 2 || !!window.__post')
+    assert.equal(await ev('!!window.__post'), false, 'the write does not go before the save that names it')
+    await ev('window.__held.forEach((land) => land())')
+    await until('!!window.__post')
+    const [named, last] = await ev('window.__going')
+    assert.deepEqual(named?.drafts.find(([key]) => key === named.write.key), ['reply:' + last.threadId, 'Overtaken'])
     console.log('PASS ask-kept')
     process.exit(logs.some((l) => l.startsWith('EXC')) ? 1 : 0)
   }
