@@ -326,7 +326,8 @@ function inlineNodes(parts: Inline[], jump?: Jump, paths?: ReadonlySet<string>, 
 export function markdownLink(href: string, title: string | undefined, children: ReactNode[], ref?: (el: HTMLAnchorElement | null) => void) {
   return jsx('a', { href, title: title ?? href, rel: 'noreferrer', ref, onClick: (e: ReactMouseEvent<HTMLAnchorElement>) => {
     e.preventDefault()
-    void placeOfLink(href).then(async (to) => to ? host.showCode(to.path, to) : void (await orca.shell?.openExternal(href))).catch(() => null)
+    const show = e.currentTarget.closest('.plist') ? host.readFromList : (_: string, go: () => void) => go()
+    void placeOfLink(href).then(async (to) => to ? show(to.path, () => host.showCode(to.path, to)) : void (await orca.shell?.openExternal(href))).catch(() => null)
   } }, ...children)
 }
 /** The line of the diff on screen a GitHub link names: only at the very commit the diff shows, where its line numbers hold. */

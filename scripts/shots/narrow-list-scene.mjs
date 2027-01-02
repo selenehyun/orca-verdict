@@ -25,6 +25,10 @@ export async function scene({ ev, cdp, sleep, click, key, OUT, logs }) {
     return [(r.left + r.right) / 2, (r.top + r.bottom) / 2]
   })()`)
   const press = async (sel) => click(...await center(sel))
+  const tap = async (x, y) => {
+    await cdp('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
+    await cdp('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  }
   const still = () => ev(`(async () => {
     const pane = ${pane}
     for (let i = 0, same = 0, last; i < 180 && same < 15; i++) {
@@ -64,9 +68,7 @@ export async function scene({ ev, cdp, sleep, click, key, OUT, logs }) {
     for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' && { text: '\r' }) })
   } else if (width === 520) {
     await cdp('Emulation.setTouchEmulationEnabled', { enabled: true })
-    const [x, y] = await center(file)
-    await cdp('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
-    await cdp('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    await tap(...await center(file))
     await cdp('Emulation.setTouchEmulationEnabled', { enabled: false })
   } else await press(file)
   await until(`!!${el(file)}?.matches('[aria-current="true"]')`)
@@ -86,6 +88,23 @@ export async function scene({ ev, cdp, sleep, click, key, OUT, logs }) {
     await still()
     assert.ok(Math.abs(await y() - arrived) <= 1, 'scrolling with the list open does not change the selected file’s destination')
     await press(header)
+    await ev(`${pane}.scrollTop = 0; true`)
+    await still()
+    const [x, yAt] = await center(file)
+    if (width === 520) await cdp('Emulation.setTouchEmulationEnabled', { enabled: true })
+    await (width === 520 ? tap : click)(x, yAt)
+    await sleep(120)
+    if (width === 520) {
+      await tap(x + 3, yAt)
+      await cdp('Emulation.setTouchEmulationEnabled', { enabled: false })
+    } else {
+      for (const type of ['mousePressed', 'mouseReleased']) await cdp('Input.dispatchMouseEvent', { type, x: x + 3, y: yAt, button: 'left', clickCount: 2 })
+    }
+    await until(`Math.abs(${el(target)}.getBoundingClientRect().top - ${arrived}) <= 1`)
+    await still()
+    assert.ok(Math.abs(await y() - arrived) <= 1, 'two presses at the same spot arrive at the file too')
+    assert.ok(await ev(`document.activeElement === ${el(target)}`), 'its second press does nothing in the code')
+    await press(header)
   }
   assert.equal(await ev(`${el(files)}.getAttribute('aria-selected')`), 'true')
   assert.equal(await ev(`${list}.scrollTop`), scroll)
@@ -103,6 +122,12 @@ export async function scene({ ev, cdp, sleep, click, key, OUT, logs }) {
     assert.equal(await ev(`${el('[data-anchor="tab.conversation"]')}.getAttribute('aria-selected')`), 'true')
   }
   assert.equal(await ev(`${list}.scrollTop`), conversationScroll)
+  if (width <= 520) {
+    const link = '.plist a[href*="widget-05.tsx#L60"]'
+    await ev(`${el(link)}.click(); true`)
+    await until(collapsed)
+    assert.equal(await ev('document.activeElement.ariaLabel'), 'src/widget-05.tsx', 'a link to a line goes to the code too')
+  }
   assert.deepEqual(logs.filter((line) => line.startsWith('EXC ')), [])
   console.log(`PASS narrow-list ${width}`)
 }

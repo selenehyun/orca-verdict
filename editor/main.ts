@@ -1570,6 +1570,9 @@ function readFromList(path: string, go: (closing: boolean) => void) {
   listForced = false
   listHeld = undefined
   cancelFarTravel()
+  // The second press of a double click meets the code here: it would stop the jump, or press what lies there.
+  const signal = AbortSignal.timeout(500)
+  for (const type of ['pointerdown', 'mousedown', 'click'] as const) addEventListener(type, (e) => void (diffEl.contains(e.target as Node) && (e.preventDefault(), e.stopImmediatePropagation())), { capture: true, signal })
   if (restore) endRestore()
   leaveReadingPlace()
   leaveWalk()
