@@ -13,9 +13,20 @@ import { lstat, mkdir, readdir, readFile, rename, rm, rmdir, stat, writeFile } f
 import { basename, dirname, join } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 var ASK_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/;
+var PUT_MS = 1e3;
+async function whileOpen(put) {
+  for (const end = performance.now() + PUT_MS; ; ) {
+    try {
+      return await put();
+    } catch (e) {
+      if (!["EPERM", "EACCES", "EBUSY"].includes(e.code ?? "") || performance.now() > end) throw e;
+      await new Promise((r) => setTimeout(r, 5 + Math.random() * 20));
+    }
+  }
+}
 async function writeAtomic(file, text) {
   const tmp = join(dirname(file), `.${basename(file)}.${randomUUID()}.tmp`);
-  await writeFile(tmp, text, { flag: "wx", mode: 384 }).then(() => rename(tmp, file)).catch(async (e) => {
+  await writeFile(tmp, text, { flag: "wx", mode: 384 }).then(() => whileOpen(() => rename(tmp, file))).catch(async (e) => {
     await rm(tmp, { force: true });
     throw e;
   });

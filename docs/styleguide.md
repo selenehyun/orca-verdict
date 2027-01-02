@@ -223,4 +223,4 @@ Only to show where something came from or went. Turn movement off under `prefers
 
 ## When this guide is silent
 
-Follow the nearest part in the same flow. If there is none, look at how Orca does it, then ask the owner before inventing a look.
+Follow the nearest part in the same flow. If there is none, decide by the [UX criteria](../AGENTS.md#ux-criteria).

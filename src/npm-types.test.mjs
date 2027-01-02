@@ -201,6 +201,42 @@ test('only the package that changes the hovered type is offered even after unrel
   finder.dispose()
 })
 
+test('a nested pnpm project uses the root lock entry for root dependencies and their declared types', async () => {
+  const { npmDeclarations } = await import('./npm-type-project.ts')
+  const files = {
+    'package.json': '{"packageManager":"pnpm@9","dependencies":{"sample":"^1"},"devDependencies":{"@types/plain":"^2"}}',
+    'packages/app/package.json': '{"name":"app"}',
+    'pnpm-lock.yaml': `lockfileVersion: '9.0'
+importers:
+  .:
+    dependencies:
+      sample:
+        specifier: ^1
+        version: 1.2.3
+    devDependencies:
+      '@types/plain':
+        specifier: ^2
+        version: 2.3.4
+  packages/app: {}
+packages:
+  sample@1.2.3:
+    resolution: {integrity: ${integrity}}
+  '@types/plain@2.3.4':
+    resolution: {integrity: ${integrity}}
+  unlisted@1.2.3:
+    resolution: {integrity: ${integrity}}
+`
+  }
+  const source = { tree: async () => Object.keys(files), read: async paths => paths.map(path => files[path]) }
+  const requests = []
+  const declarations = await npmDeclarations(source, 'team', 'packages/app/index.ts', ['sample', 'plain', 'unlisted'], { get: async ({ name, version }) => {
+    requests.push(`${name}@${version}`)
+    return { 'index.d.ts': 'export declare const n: number' }
+  } }, new AbortController().signal, () => {})
+  assert.deepEqual(requests, ['sample@1.2.3', '@types/plain@2.3.4'])
+  assert.equal(Object.keys(declarations).length, 2)
+})
+
 test('declaration downloads stop at two levels and eight packages', async () => {
   const { npmDeclarations } = await import('./npm-type-project.ts')
   const names = ['sample', ...Array.from({ length: 9 }, (_, i) => 'child' + i)]

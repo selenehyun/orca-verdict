@@ -683,7 +683,7 @@ function sectionSig(file: ReviewFile, r: Review, fixed: Set<string>, news: Set<s
     keyStamp,
     mine && [cur.id, mode, openTexts.has(cur.id), openSuggestions.has(cur.id), checksOf(cur)],
     // Live answer state and the "이전 답" fold are not in the document: without them here the card keeps its last frame.
-    r.findings.filter((f) => f.file === file.path && (f.id === live?.id || earlierOpen.has(f.id))).map((f) => [f.id, earlierOpen.has(f.id), f.id === live?.id && [live.state, live.got, live.error, live.progress?.at(-1)]])
+    r.findings.filter((f) => f.file === file.path && (f.id === live?.id || earlierOpen.has(f.id))).map((f) => [f.id, earlierOpen.has(f.id), f.id === live?.id && [live.state, live.got, live.error, live.quiet, live.progress?.at(-1)]])
   ])
 }
 
@@ -2786,6 +2786,20 @@ export function repaintDeleted(ed: monaco.editor.IStandaloneDiffEditor, original
       return result
     }
   } catch {}
+}
+
+/** Colours the code down to `bottom` now if that is little: Monaco does it a moment after it is on screen. Removed lines of a unified view are copies, and come later. */
+export function colourTo({ editor, split }: Section, bottom: number) {
+  let left = 5000 // characters of both sides, about 2 ms
+  const sides = [editor!.getModifiedEditor(), ...(split ? [editor!.getOriginalEditor()] : [])].map((ed) => {
+    const model = ed.getModel()!
+    // Many short lines can take longer than a few long ones.
+    if (model.getLineCount() > 128 && ed.getTopForLineNumber(129) < bottom) left = -1
+    let n = 1
+    for (; left >= 0 && n <= model.getLineCount() && ed.getTopForLineNumber(n) < bottom; n++) left -= model.getLineMaxColumn(n)
+    return () => model.tokenization.forceTokenization(n - 1)
+  })
+  if (left >= 0) for (const colour of sides) colour()
 }
 
 function install(model: DiffModel): (nos: Nos, source?: Source) => void {

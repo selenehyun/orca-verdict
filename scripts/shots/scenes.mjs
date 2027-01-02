@@ -16,13 +16,13 @@ export const parse = (text) => text.split('\n').filter((line) => line.trim() && 
 })
 
 /** The scenes that match one of the comma-separated patterns, or all without any. Each pattern must match, so a typo never passes as a green run. */
-export function choose(scenes, patterns) {
+export function choose(scenes, patterns, where = 'in scenes.txt') {
   if (!patterns) return scenes
   const wanted = patterns.split(',').map((pattern) => pattern.trim())
   if (wanted.includes('')) throw new Error(`An empty scene pattern in "${patterns}"`)
   const matches = (pattern, { command }) => new RegExp(pattern).test(command)
   const lost = wanted.filter((pattern) => !scenes.some((scene) => matches(pattern, scene)))
-  if (lost.length) throw new Error(`No scene in scenes.txt matches: ${lost.join(', ')}`)
+  if (lost.length) throw new Error(`No scene ${where} matches: ${lost.join(', ')}`)
   return scenes.filter((scene) => wanted.some((pattern) => matches(pattern, scene)))
 }
 

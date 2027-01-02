@@ -4424,7 +4424,7 @@ function openForm(text: string): HTMLElement {
     void checkAgent()
   } else {
     paint()
-    void stored('openPrMode').then((saved) => {
+    void orca.storage.get('openPrMode').then((saved) => {
       if (!el.isConnected) return
       const next = saved === 'remote' ? 'remote' : 'local'
       if (mode !== next) { mode = next; paint() }

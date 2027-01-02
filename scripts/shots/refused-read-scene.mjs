@@ -13,8 +13,11 @@ const review = JSON.stringify({
 })
 const unnamed = JSON.stringify({ ...JSON.parse(review), id: undefined, previous: undefined, title: 'Unnamed' })
 /** `refuse` in sessionStorage: which reads fail, and with which code. 'rate_limited' refuses each once, 'limit' (the same code) until
- *  the keys are cleared, 'hold' answers once `__release` is called, with what was stored when it was asked. Anything else, always. */
-export const seed = `sessionStorage.setItem('review-document', sessionStorage.getItem('unnamed') ? ${JSON.stringify(unnamed)} : ${JSON.stringify(review)})
+ *  the keys are cleared (a cost never answers then), 'hold' answers once `__release` is called, with what was stored when it was asked. Anything else, always. */
+export const seed = `{
+  const id = sessionStorage.getItem('unnamed')
+  sessionStorage.setItem('review-document', id ? JSON.stringify({ ...${unnamed}, ...(id === 'no' ? {} : { id }) }) : ${JSON.stringify(review)})
+}
 window.__asked = []
 window.__unhandled = []
 addEventListener('unhandledrejection', (e) => window.__unhandled.push(String(e.reason)))
@@ -35,9 +38,11 @@ addEventListener('unhandledrejection', (e) => window.__unhandled.push(String(e.r
       await new Promise((done) => (window.__release = done))
       return value
     }
+    if (code === 'limit' && hit === 'cost:') await new Promise(() => {})
     throw Object.assign(new Error('seeded refusal'), code === 'limit' || code === 'rate_limited' ? { code: 'rate_limited', retryAfterMs: 200 } : { code })
   }
   Object.defineProperty(window, 'orca', { configurable: true, get: () => orca, set: (v) => {
+    if (sessionStorage.getItem('level')) void v.settings.set('cursorLevel', sessionStorage.getItem('level')) // the stub starts with its own
     v.storage.get = guard(v.storage.get)
     v.settings.get = guard(v.settings.get)
     const { request } = v.plugin
@@ -104,7 +109,7 @@ export async function scene({ ev, cdp, sleep }) {
   await ev('window.__refuse = { keys: [] }')
   await sleep(400)
   // An older answer ('normal') comes after the newer one ('off').
-  await ev(`orca.settings.set('cursorLevel', 'normal')`)
+  await ev(`sessionStorage.setItem('level', 'normal')`)
   await back(['cursorLevel'], 'hold')
   await until('the older level is held', '!!window.__release')
   await ev(`orca.settings.set('cursorLevel', 'off')`)
@@ -112,6 +117,15 @@ export async function scene({ ev, cdp, sleep }) {
   await ev('window.__release()')
   await sleep(800)
   assert.deepEqual(await ev(`window.__asked.filter((x) => x === 'director.open')`), [], 'an older answer does not turn the cursor on')
+
+  await back([], '')
+  await until('a cursor that is on starts with the review', `window.__asked.includes('director.open')`)
+
+  // A level that cannot be read for another reason is asked for once, and the cursor stays off.
+  await back(['cursorLevel'], 'unavailable')
+  await sleep(2500)
+  assert.deepEqual(await ev(`[window.__refused.length, window.__asked.includes('director.open')]`), [1, false], 'no retry on a lasting error')
+  await ev(`sessionStorage.removeItem('level')`)
 
   // The seen state cannot be read, but the one of the round before can: that one shows, and is not saved over the other.
   const seen = () => ev(`JSON.stringify(${mem}['seen:refused-read'])`)
@@ -123,31 +137,41 @@ export async function scene({ ev, cdp, sleep }) {
   await until('it was looked at', `!document.querySelector('.delta .link')`)
   assert.equal(await seen(), before, 'the seen state of the round before is not saved over one that was not read')
 
-  // Refused on and on: the review opens all the same, and the view that comes later keeps what the person did meanwhile.
+  // Refused on and on, and one read that never ends: the review opens in time. What comes later changes nothing on the page, and what
+  // was kept stays whole for the next time.
   const folds = (key) => `Object.keys(${mem}['${key}']?.folds ?? {}).length`
-  const one = await ev(folds('view:refused-read'))
+  const inTime = async () => assert.ok(await ev('performance.now()') < 7500, 'the review opens by one deadline')
+  const whole = await ev(`JSON.stringify(${mem}['view:refused-read'])`)
   await back(['view:', 'cost:'], 'limit')
+  await inTime()
   await press('tab.files')
   await drawn('111')
   await press('file-name.c.ts')
   await drawn('110')
-  await sleep(600)
-  assert.equal(await ev(folds('view:refused-read')), one, 'nothing is saved before the view is read')
   await ev('window.__refuse = { keys: [] }')
-  await drawn('100')
-  await until('both are saved', `${folds('view:refused-read')} === ${one + 1}`)
+  await scrolled(80)
+  await drawn('110')
+  assert.equal(await ev(`JSON.stringify(${mem}['view:refused-read'])`), whole, 'a view that was not read is not written')
+  await back([], '')
+  await drawn(files)
 
-  // One setting of changed lines could not be read: changing another does not save a default over it.
+  // Two settings of changed lines could not be read: only what is changed is saved, and a list is read at the press.
   await ev(`(orca.storage.set('foldMoves', 'fold'), orca.storage.set('formKindsOff', ['indent']))`)
   await back(['foldMoves', 'formKindsOff'], 'unavailable')
-  await ev('window.__refuse = { keys: [] }')
   await press('header.settings')
   await until('the menu', `!!document.querySelector('[data-anchor="editorSet.open"]')`)
   await press('editorSet.open')
   await until('the settings', `!!document.querySelector('[data-key="form.quotes"]')`)
-  await ev(`document.querySelector('[data-key="form.quotes"]').click()`)
-  await until('the kind is saved', `${mem}.formKindsOff.includes('quotes')`)
-  assert.deepEqual(await ev(`[${mem}.formKindsOff, ${mem}.foldMoves]`), [['indent', 'quotes'], 'fold'])
+  const tick = async (kind) => { await ev(`document.querySelector('[data-key="form.${kind}"]').click()`); await sleep(200) }
+  const kinds = () => ev(`[${mem}.formKindsOff, ${mem}.foldMoves]`)
+  await tick('quotes')
+  assert.deepEqual(await kinds(), [['indent'], 'fold'], 'nothing is saved over a list that was not read')
+  await ev('window.__refuse = { keys: [] }')
+  await tick('commas')
+  assert.deepEqual(await kinds(), [['indent', 'commas', 'quotes'], 'fold'])
+  await tick('indent')
+  await tick('indent')
+  assert.deepEqual(await kinds(), [['commas', 'quotes'], 'fold'], 'what was ticked last counts')
 
   // The list's width comes after the person sized it.
   await ev(`orca.storage.set('panelWidth', 500)`)
@@ -163,7 +187,28 @@ export async function scene({ ev, cdp, sleep }) {
   assert.equal(await width(), sized, 'a width read late does not undo the one just chosen')
 
   // A review that gets its id while it is on screen: what is done before its view is read under that id stays.
-  await ev(`sessionStorage.setItem('unnamed', '1')`)
+  await ev(`sessionStorage.setItem('unnamed', 'no')`)
+  await back([], '')
+  await press('tab.files')
+  await press('file-name.b.ts')
+  await drawn('101')
+  await sleep(600)
+  // First: it gets the id while it still opens. The deadline stays the same, and the kept view moves along for the next time.
+  await ev(`sessionStorage.setItem('refuse', JSON.stringify({ keys: ['view:'], code: 'limit' }))`)
+  await cdp('Page.reload')
+  await until('the page asks', `window.__refused?.includes('view:') && !!window.__replace`)
+  await sleep(2000)
+  await ev(`window.__replace(JSON.stringify({ ...JSON.parse(window.__text), id: 'early' }))`)
+  await until('the review is drawn', `!!document.querySelector('.file .host')?.offsetHeight`)
+  await inTime()
+  await ev('window.__refuse = { keys: [] }')
+  await until('the view moved', `${folds('view-migrated:early')} === 1`)
+  await sleep(600)
+  assert.equal(await ev(`${mem}['view:early'] === undefined`), true)
+  await ev(`sessionStorage.setItem('unnamed', 'early')`)
+  await back([], '')
+  await drawn('101')
+  await ev(`sessionStorage.setItem('unnamed', 'no')`)
   await back([], '')
   await press('tab.files')
   await press('file-name.b.ts')
@@ -177,7 +222,7 @@ export async function scene({ ev, cdp, sleep }) {
   await ev(`window.__release()`)
   await until('it is saved under the new id', `${folds('view:named')} === 2`)
   await drawn('100')
-  assert.deepEqual(await ev(`Object.keys(${mem}).filter((k) => /^view:/.test(k) && !/:(named|refused-read)$/.test(k))`), [], 'nothing is saved under the old name')
+  assert.deepEqual(await ev(`Object.keys(${mem}).filter((k) => /^view:/.test(k) && !/:(named|early|refused-read)$/.test(k))`), [], 'nothing is saved under the old name')
   // Another review takes the tab, and its question cards cannot be read.
   await ev(`(window.__refuse = { keys: ['asks:'], code: 'unavailable' }, window.__replace(JSON.stringify({ ...JSON.parse(window.__text), id: 'next', title: 'Next' })))`)
   await until('the question cards were asked for', `window.__refused.includes('asks:')`)

@@ -40,6 +40,20 @@ export const changeContextFile = (home: string, id: string) =>
   /^work-[a-f0-9-]{36}$/.test(id) ? join(repliesDir(home), `${id}.context.json`) : undefined
 export const repliesDir = (home: string) => join(home, DATA_DIR, 'replies')
 
+/** How long a last rename is tried again. Under LOCK_STALE_MS, or a waiter takes the holder for a crashed one. */
+const PUT_MS = 1000
+/** A last rename over a file, again for a short time while another program (a virus scanner on Windows) has that file open. `put` looks again itself at what must still hold. */
+async function whileOpen<T>(put: () => Promise<T>): Promise<T> {
+  for (const end = performance.now() + PUT_MS; ; ) {
+    try {
+      return await put()
+    } catch (e) {
+      if (!['EPERM', 'EACCES', 'EBUSY'].includes((e as { code?: string }).code ?? '') || performance.now() > end) throw e
+      await new Promise((r) => setTimeout(r, 5 + Math.random() * 20))
+    }
+  }
+}
+
 // Here, not in ledger-io: the MCP server's entry imports this file and stays free of the rest.
 /** A tmp file of its own, renamed over `file`: a reader never sees half a file, two writers never move each other's
  *  half-written one, and a link put at `file` is replaced, not followed. For the owner only: most of these files hold code.
@@ -47,7 +61,7 @@ export const repliesDir = (home: string) => join(home, DATA_DIR, 'replies')
 export async function writeAtomic(file: string, text: string): Promise<void> {
   const tmp = join(dirname(file), `.${basename(file)}.${randomUUID()}.tmp`)
   await writeFile(tmp, text, { flag: 'wx', mode: 0o600 })
-    .then(() => rename(tmp, file))
+    .then(() => whileOpen(() => rename(tmp, file)))
     .catch(async (e: unknown) => {
       await rm(tmp, { force: true })
       throw e
@@ -82,9 +96,11 @@ export async function writeOver(file: string, was: string | undefined, text: str
     await mkdir(made, { mode: 0o700 })
     await writeFile(join(made, own), text, { flag: 'wx', mode: 0o600 })
     if (!(await takeLock(made, lock))) return 'held'
-    const now = await readFile(file, 'utf8').catch((e: { code?: string }) => (e.code === 'ENOENT' ? undefined : Promise.reject(e)))
-    if (now !== was) return 'moved'
-    return await rename(join(lock, own), file).then(() => 'saved' as const, (e: { code?: string }) => (e.code === 'ENOENT' ? 'moved' : Promise.reject(e)))
+    return await whileOpen(async () => {
+      const now = await readFile(file, 'utf8').catch((e: { code?: string }) => (e.code === 'ENOENT' ? undefined : Promise.reject(e)))
+      if (now !== was) return 'moved'
+      return rename(join(lock, own), file).then(() => 'saved' as const, (e: { code?: string }) => (e.code === 'ENOENT' ? 'moved' : Promise.reject(e)))
+    })
   } finally {
     // By its own name, and the folder only when empty (rmdir): never another holder's lock. A failure here does not undo a save.
     await rm(made, { recursive: true, force: true }).catch(() => undefined)

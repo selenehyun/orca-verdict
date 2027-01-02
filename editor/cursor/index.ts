@@ -22,7 +22,7 @@ import type { DirectorStatus, SelectionTrace } from '../../src/protocol'
 import type { DiffMode } from '../../src/diff-model'
 import { drawButtons, newId, scrollIntoDiffView, showInZone } from '../diff'
 import { answerPlaces, answerAgentName, answerMarkdown } from '../github'
-import { onFrame, paced, sent, tab, store, stored } from '../pending'
+import { onFrame, paced, question as askQuestion, sent, tab, store, stored } from '../pending'
 import { isUsageLimit } from '../../src/usage-limit'
 import { limitNoticeText } from '../agent-limit'
 import { Btn } from '../ui'
@@ -124,8 +124,6 @@ export type CursorApi = {
   moved(now?: boolean): void
   /** Something the person did that a cue may wait for (asking or noting counts as a decision). */
   user(kind: UserKind): void
-  /** An on-the-spot explanation is being written: the cursor waits on the card's steps, busy. */
-  thinking(on: boolean, what?: string): void
   question(finding: string, id: string, target: LineTarget, reveal?: boolean): void
   selectionQuestion(id: string, range: SelectionRange): void
   forgetQuestion(id: string): void
@@ -142,8 +140,6 @@ export type CursorApi = {
   /** Another review takes the tab: the director of the one before ends now, not with the next draw (it waits for storage). */
   left(): void
 }
-const THINKING = 'explain:thinking'
-let asks = 0
 
 const LEVEL_KEY = 'cursorLevel'
 const COLOR_KEY = 'cursorColor'
@@ -167,7 +163,7 @@ export function mountCursor(host: CursorHost): CursorApi {
   const renderer = new CursorRenderer(host.guideChanged, host.overlaysChanged)
   let level = DEFAULT_LEVEL
   let levelReady = false
-  let levelAsked = 0
+  let levelRead = new AbortController()
   let guideSettingsRead = false
   /** What the person turned off. All of it until that is read: nothing they do not want shows or is paid for. */
   let off: ReadonlySet<Feature> = new Set(FEATURES)
@@ -412,7 +408,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     const o = offerRect()
     return t ? { ...t, avoid: [...keepClear(), ...(o ? [o] : [])] } : undefined
   }
-  type SelectionAnswer = { event: Extract<CursorEvent, { kind: 'select' }>; id: string; head: string; phase: 'queued' | 'running' | 'done'; fallback?: HTMLElement; saved?: SelectionExplanation; source?: Review; streamed?: string; origin?: CitationOrigin; reopened?: boolean; passed?: boolean; /** A question about it has a place of its own. */ asks: boolean; agentId?: AnswerAgentId; limitNotice?: string }
+  type SelectionAnswer = { event: Extract<CursorEvent, { kind: 'select' }>; id: string; head: string; phase: 'queued' | 'running' | 'done'; controller: AbortController; fallback?: HTMLElement; saved?: SelectionExplanation; source?: Review; streamed?: string; origin?: CitationOrigin; reopened?: boolean; passed?: boolean; /** A question about it has a place of its own. */ asks: boolean; agentId?: AnswerAgentId; limitNotice?: string }
   let answer: SelectionAnswer | undefined
   let fork: CursorRenderer | undefined
   let answerRenderer: CursorRenderer | undefined
@@ -731,8 +727,6 @@ export function mountCursor(host: CursorHost): CursorApi {
     placeSelection()
     saveSelection(answer, text, true)
   })
-  let pressing = false
-  for (const type of ['pointerdown', 'pointerup', 'pointercancel']) addEventListener(type, () => { pressing = type === 'pointerdown' }, true)
   // Keep the editor selection while using the card, and take Esc before the Monaco/review keys.
   addEventListener('pointerdown', (e) => {
     const target = e.target as Element
@@ -777,6 +771,7 @@ export function mountCursor(host: CursorHost): CursorApi {
   /** `byPerson`: not for new code, a switch or the end of the review. */
   function closeSelectionAnswer(byPerson = true) {
     if (byPerson && answer && answer.phase !== 'done' && !answer.streamed) did(answer, 'passed')
+    answer?.controller.abort()
     answer = undefined
     card.hidden = true
     host.overlaysChanged()
@@ -875,7 +870,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     const busy = questions.length || host.guideStep() || (renderer.visible && ((!!shown?.cue && shown.form !== 'idle') || !!host.walk()))
     answerRenderer ??= busy ? (fork ??= new CursorRenderer(undefined, host.overlaysChanged)) : renderer
     if (card.parentElement !== answerRenderer.el) answerRenderer.el.append(card)
-    const a: SelectionAnswer = answer = { event: e, id: newId(), head, phase: saved ? 'done' : 'queued', saved, fallback, source: r, origin, asks: !!own || sel.where !== 'code' || !!host.walk() }
+    const a: SelectionAnswer = answer = { event: e, id: newId(), head, controller: new AbortController(), phase: saved ? 'done' : 'queued', saved, fallback, source: r, origin, asks: !!own || sel.where !== 'code' || !!host.walk() }
     explained = a
     if (asked) saw(a, 'drag')
     const changed = !!saved && !!r && selectionChanged(r, saved)
@@ -981,8 +976,13 @@ export function mountCursor(host: CursorHost): CursorApi {
     const context = selectionContext(a)
     a.id = newId()
     const key = `explain:${a.id}`
-    const result = (director?.available || isUsageLimit(director?.reason)) ? await sent('director.plan', { screen: s, key, selectionId: a.id, ...(context ? { context } : {}), ...toldPr(), turn: [frame, gen], cost: host.cost() }, { timeoutMs: 75_000, signal: sending.signal }, undefined, () => {
+    const result = (director?.available || isUsageLimit(director?.reason)) ? await askQuestion('director.plan', { screen: s, key, selectionId: a.id, ...(context ? { context } : {}), ...toldPr(), turn: [frame, gen], cost: host.cost() }, a.id, AbortSignal.any([sending.signal, a.controller.signal]), () => {
       if (answer !== a) throw new Error('selection changed')
+    }, quiet => {
+      if (answer !== a || a.streamed) return
+      selectionCard.content = t(quiet ? 'live.takingLonger' : 'select.reading')
+      drawSelection()
+      placeSelection()
     }).catch(() => null) : null
     if (answer !== a) return
     const reason = result?.reason
@@ -1259,8 +1259,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     let words = override ?? (cue && own ? wordsOf(cue, own) : undefined)
     // A label that only repeats the card shows as the pointer alone.
     if (form === 'label' && !words) form = 'pointer'
-    const busy = cue?.id === THINKING // the waiting dot before the words
-    const label = words ? (form === 'label' ? renderer.labelSize(words.text, words.aside, busy) : { w: Math.ceil(textWidth(words.text, 600) + (words.aside ? textWidth(words.aside, 500) + 6 : 0) + 28), h: 0 }) : undefined
+    const label = words ? (form === 'label' ? renderer.labelSize(words.text, words.aside) : { w: Math.ceil(textWidth(words.text, 600) + (words.aside ? textWidth(words.aside, 500) + 6 : 0) + 28), h: 0 }) : undefined
     let shape = place(form, rect, label, edge, cue?.target)
     if (!shape) {
       // No spot clear of the ask box and the offer: the pointer, without words.
@@ -1290,7 +1289,6 @@ export function mountCursor(host: CursorHost): CursorApi {
       aside: words?.aside,
       arrow: edge === 'top' ? 'up' : 'down',
       tag,
-      busy,
       sweepTo: held ? undefined : rect.w + 4,
       handoff: form === 'highlight' && lines && !held ? () => anchors.paint(lines) : undefined
     })
@@ -1811,7 +1809,7 @@ export function mountCursor(host: CursorHost): CursorApi {
   // ---- quietness and the header's view settings menu ----
   function setLevel(next: Level, save = true) {
     level = next
-    if (save) levelAsked++, (levelReady = true)
+    if (save) levelRead.abort(), (levelReady = true)
     if (next === 'off') {
       clearSelection(false)
       start?.suppress()
@@ -1974,25 +1972,26 @@ export function mountCursor(host: CursorHost): CursorApi {
   })
 
   // ---- start ----
-  /** Asked again until Orca answers, as readOff: the level that is on by default is not what the person chose, so no model is
-   *  asked meanwhile. Only the newest read counts, and none once the person picks a level here (setLevel). */
+  /** The level that is on by default is not what the person chose: until it is read no model is asked. Only the newest read counts,
+   *  and none once the person picks a level here (setLevel). */
   async function readLevel() {
-    const asked = ++levelAsked
-    let value: unknown
+    levelRead.abort()
+    const { signal } = (levelRead = new AbortController())
     try {
-      value = await orca.settings.get(LEVEL_KEY)
+      const value = await paced(() => orca.settings.get(LEVEL_KEY).catch((e: unknown) => {
+        if (!signal.aborted) levelReady = false
+        if (!signal.aborted && director) endDirector()
+        throw e
+      }), signal)
       await othersRead
+      if (signal.aborted) return
+      savedLevel = asLevel(value) ?? DEFAULT_LEVEL
+      if (levelReady && savedLevel === level) return
+      levelReady = true
+      setLevel(savedLevel, false)
     } catch (e) {
-      if (asked !== levelAsked) return
-      levelReady = false
-      if (director) endDirector()
-      return void window.setTimeout(() => asked === levelAsked && void readLevel(), (e as { retryAfterMs?: number }).retryAfterMs ?? 1000)
+      if (!signal.aborted) console.warn('cursor level not read', e)
     }
-    if (asked !== levelAsked) return
-    savedLevel = asLevel(value) ?? DEFAULT_LEVEL
-    if (levelReady && savedLevel === level) return
-    levelReady = true
-    setLevel(savedLevel, false)
   }
   void updateBehaviorSetting()
   const othersRead = (async () => {
@@ -2045,6 +2044,8 @@ export function mountCursor(host: CursorHost): CursorApi {
   addEventListener('pagehide', () => used.length && void sendUse())
   document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && used.length && void sendUse())
   addEventListener('pagehide', () => {
+    levelRead.abort()
+    answer?.controller.abort()
     stopBehavior()
     start?.dispose()
   })
@@ -2102,15 +2103,6 @@ export function mountCursor(host: CursorHost): CursorApi {
       const q = quote()
       if (q) hideOffer()
       return q
-    },
-    thinking(on, what) {
-      if (on) {
-        // A label is never said twice in a session (engine): each ask gets its own words.
-        const text = t('cursor.explaining', { what: what ?? 'none', n: ++asks })
-        engine.cancel('walk')
-        engine.offer([{ id: THINKING, form: 'label', target: { kind: 'element', id: host.walking() ? 'walk.note' : 'card.steps' }, text, durationMs: 12_000, until: 'time', priority: PRIORITY.walk, feature: 'answers' }], 'walk')
-      } else if (engine.current()?.id === THINKING) engine.cancel('walk')
-      draw()
     },
     question(finding, id, target, reveal) {
       queueQuestion({ finding, id, target }, reveal)

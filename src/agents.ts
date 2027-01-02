@@ -222,7 +222,7 @@ export class CodexProcess {
 
   constructor(private command: string[], private o: CodexOptions) {}
 
-  send(user: string, done: Done, onPiece?: (text: string) => void, onAssistant?: (content: unknown[]) => void, warm = false, onUsage = this.o.onUsage): { partial(): unknown[] } {
+  send(user: string, done: Done, onPiece?: (text: string) => void, onAssistant?: (content: unknown[]) => void, warm = false, onUsage = this.o.onUsage, onActivity?: () => void): { partial(): unknown[] } {
     if (warm) {
       done({ resultMs: 0, partial: [] })
       return { partial: () => [] }
@@ -256,7 +256,7 @@ export class CodexProcess {
         } catch {
           return refuse(coded('worker.noWorkspace')) // the folder went while the servers were read
         }
-        this.start(args, list, servers, user, t0, piece, onAssistant, onUsage)
+        this.start(args, list, servers, user, t0, piece, onAssistant, onUsage, onActivity)
       }, refuse)
     }, refuse)
     return { partial: () => completeCues(shown) }
@@ -307,7 +307,7 @@ export class CodexProcess {
     onEnd(child, (code) => over(() => (code === 127 ? refuse('codex exited 127') : then(code, out))))
   }
 
-  private start(args: string[], list: string[], servers: string[], user: string, t0: number, onPiece: (text: string) => void, onAssistant?: (content: unknown[]) => void, onUsage?: UsageListener) {
+  private start(args: string[], list: string[], servers: string[], user: string, t0: number, onPiece: (text: string) => void, onAssistant?: (content: unknown[]) => void, onUsage?: UsageListener, onActivity?: () => void) {
     const turn = this.done
     const since = () => performance.now() - t0
     let problem = ''
@@ -369,7 +369,10 @@ export class CodexProcess {
         if (u) onUsage?.(u, false) // also when the turn was stopped meanwhile: the tokens are spent
       }
       if (this.done !== turn) return // cancelled or stopped: what it still says is not the next turn's
-      if (ev.type) look()
+      if (ev.type) {
+        onActivity?.()
+        look()
+      }
       if (ev.type === 'item.completed' && ev.item?.type === 'agent_message' && typeof ev.item.text === 'string') {
         const text = (last = ev.item.text)
         show(() => {

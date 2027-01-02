@@ -1,3 +1,4 @@
+import { questionActivity } from './question-wait'
 // The sidebar's text box: the person's words become changes to their filters. Their agent answers with data only. Every id,
 // condition and value of it is checked here, and one bad part drops the whole answer: a search GitHub does not understand
 // finds nothing and says nothing, so PRs would be missing without a word.
@@ -159,7 +160,7 @@ type Runner = Awaited<ReturnType<typeof runnerOf>>
 
 async function askAgent(orca: OrcaWorkerApi, prompt: string, signal: AbortSignal, suggestions = false, turn = askOnce): Promise<unknown> {
   const deadline = performance.now() + ASK_MS
-  const cancelled = () => signal.aborted || performance.now() >= deadline
+  const cancelled = () => signal.aborted || (suggestions && performance.now() >= deadline)
   const chosen = await runnerOf(orca, 'explain', undefined, undefined, { respectLimit: true })
   const path = await orca.settings.get('directorCliPath').catch(() => undefined)
   // Keep the ordinary CLI discovery fallback and the original manual error if neither CLI exists.
@@ -168,7 +169,7 @@ async function askAgent(orca: OrcaWorkerApi, prompt: string, signal: AbortSignal
   const call = async (run: Runner & { cli: string }): Promise<{ answer?: unknown; error?: string }> => {
     signal.throwIfAborted()
     const remaining = deadline - performance.now()
-    if (remaining <= 0) return { error: coded('live.timeout', { s: ASK_MS / 1000 }) }
+    if (suggestions && remaining <= 0) return { error: coded('live.timeout', { s: ASK_MS / 1000 }) }
     try {
       return { answer: await turn(run, prompt, signal, suggestions, remaining) }
     } catch (error) {
@@ -195,8 +196,8 @@ async function askOnce({ agent, model, effort, cli }: Runner & { cli: string }, 
   signal.addEventListener('abort', stop)
   try {
     return await new Promise((resolve, reject) => {
-      late = setTimeout(() => reject(new Error(coded('live.timeout', { s: ASK_MS / 1000 }))), remaining)
-      process.send(prompt, ({ raw, error }) => error ? reject(new Error(cliProblem(error, cli))) : resolve(raw))
+      if (suggestions) late = setTimeout(() => reject(new Error(coded('live.timeout', { s: ASK_MS / 1000 }))), remaining)
+      process.send(prompt, ({ raw, error }) => error ? reject(new Error(cliProblem(error, cli))) : resolve(raw), undefined, undefined, false, undefined, questionActivity(signal))
     })
   } finally {
     clearTimeout(late)

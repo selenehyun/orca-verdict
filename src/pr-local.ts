@@ -1343,15 +1343,17 @@ export function sidebarRequests(
     const filterKey = searchOf(filters)
     const list = sortedListKey(filterKey, sort)
     const search = filterKey ? githubSearchOf(filters, account) : ''
-    const kept = cachedAccount === account ? cachedPages.get(list) : undefined
     const group = { key, projects: [{ id: '', name: key, path: '' }] }
+    const keptNow = () => cachedAccount === account ? cachedPages.get(list) : undefined
+    const asked = keptNow()?.page.projects.find(project => project.key === key && project.next === after)
     const [answer] = await fetchBatch(ghFor(...checkouts), account, search, sort, [{ group, after }])
     if (!answer || answer.error) throw new Error(answer?.error ?? coded('prs.unreadable'))
     if (await accountNow(...checkouts) !== account || signal.aborted) throw new Error(coded('prs.account'))
     const next = unmerged(answer)
-    if (kept && cachedAccount === account && cachedPages.get(list) === kept) {
-      const page = { ...kept.page, projects: kept.page.projects.map(project =>
-        project.key === key && project.next === after ? appendPrPage(project, next) : project) }
+    const kept = keptNow()
+    // The same rows, not only the same cursor: a search cursor is a position, and a refresh may have moved the rows.
+    if (kept && asked && kept.page.projects.includes(asked)) {
+      const page = { ...kept.page, projects: kept.page.projects.map(project => project === asked ? appendPrPage(project, next) : project) }
       if (!fitsPrAnswer({ account, list: { [list]: page }, current: null })) throw new Error(coded('prs.truncated'))
       cachedPages.set(list, { ...kept, page })
       saveSlot(kept.slot)

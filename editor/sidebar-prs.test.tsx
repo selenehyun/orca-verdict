@@ -886,12 +886,12 @@ test('a press or a search before the saved choices arrive wins, and the untouche
   }
 })
 
-test('a fold made while Orca refuses to read the saved folds never replaces them', async () => {
+for (const code of ['rate_limited', 'unavailable']) test(`a fold made while the saved folds cannot be read (${code}) never replaces them`, async () => {
   const saved = { 'example/web-app': true }
   const host = mockHost({ capabilities: ['workspace:read', 'storage:own', 'settings:own'], requests: listRequests, storage: { 'prs.folded': saved } })
   let refusing = true
   host.respond('storage.get', ({ key }: { key: string }) => {
-    if (refusing && key === 'prs.folded') throw Object.assign(new Error('too many panel requests'), { code: 'rate_limited' })
+    if (refusing && key === 'prs.folded') throw Object.assign(new Error('not read'), { code })
     return { value: host.data().storage[key] ?? null }
   })
   const { mounting } = mountPending(host)
@@ -1747,8 +1747,8 @@ test('words change several filters in one go while everything else works, and on
     await view.type(box, 'Over two days, and drop mine')
     pressNow(/^Send$/)
     for (let i = 0; i < 5; i++) await turn()
-    // A second press asks nothing more, the list and the words stay, and a filter can still be turned off.
-    pressNow(/^Send$/)
+    // The same button now cancels, and another filter can still be turned off.
+    assert.ok(nodes(now(), 'Button').some(({ props }) => props.children === 'Cancel' && !props.disabled))
     pressNow(/^Hide work/)
     for (let i = 0; i < 20; i++) await turn()
     assert.equal(asks.length, 1)
@@ -1771,6 +1771,34 @@ test('words change several filters in one go while everything else works, and on
     assert.deepEqual(ids(), ['requested on', 'mine', 'unapproved', 'wip'])
     assert.equal(view.find(button(/^Undo$/)), null)
     assert.deepEqual([...view.refusals, ...view.errors, ...view.warnings], [])
+  } finally {
+    held.open()
+    await view.unmount()
+  }
+})
+
+test('Cancel ends the request in words, keeps the words, and its late answer changes nothing', async () => {
+  const held = gate()
+  const stopped: string[] = []
+  const { host } = countedHost({ requests: {
+    'prs.ask': async () => { await held.wait; return { ok: true, value: { changes: [{ id: 'mine', gone: true }] } } },
+    'question.stop': ({ id }: { id: string }) => { stopped.push(id); return { ok: true } }
+  } })
+  const view = await mount(sidebar, { host, locale: 'en' })
+  try {
+    await view.press(funnel)
+    await view.type(box, 'Drop mine')
+    const before = JSON.stringify(host.data().storage['prs.filters'])
+    pressNow(/^Send$/)
+    for (let i = 0; i < 5; i++) await turn()
+    pressNow(/^Cancel$/)
+    for (let i = 0; i < 5; i++) await turn()
+    assert.equal(stopped.length, 1)
+    assert.ok(nodes(now(), 'Button').some(({ props }) => props.children === 'Send' && !props.disabled))
+    held.open()
+    await view.settled()
+    assert.equal(view.valueOf(box), 'Drop mine')
+    assert.equal(JSON.stringify(host.data().storage['prs.filters']), before)
   } finally {
     held.open()
     await view.unmount()

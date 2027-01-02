@@ -300,6 +300,7 @@ export const isMissing = (error: string) =>
 // ---------- one CLI process ----------
 
 type Turn = {
+  onActivity?: () => void
   t0: number
   partial: string
   limit?: unknown
@@ -377,8 +378,8 @@ export class CliProcess {
     return this.turn !== null
   }
 
-  send(user: string, done: Turn['done'], onPiece?: Turn['onPiece'], onAssistant?: Turn['onAssistant'], warm = false, onUsage = this.onUsage): { partial(): unknown[] } {
-    const turn: Turn = { t0: performance.now(), partial: '', done, warm, onUsage, ...(onPiece ? { onPiece } : {}), ...(onAssistant ? { onAssistant } : {}) }
+  send(user: string, done: Turn['done'], onPiece?: Turn['onPiece'], onAssistant?: Turn['onAssistant'], warm = false, onUsage = this.onUsage, onActivity?: () => void): { partial(): unknown[] } {
+    const turn: Turn = { onActivity, t0: performance.now(), partial: '', done, warm, onUsage, ...(onPiece ? { onPiece } : {}), ...(onAssistant ? { onAssistant } : {}) }
     this.turn = turn
     this.turns++
     this.child.stdin.write(JSON.stringify({ type: 'user', message: { role: 'user', content: user } }) + '\n')
@@ -388,6 +389,7 @@ export class CliProcess {
   private onMessage(msg: StreamMessage) {
     const t = this.turn
     if (!t) return
+    if (msg.type) t.onActivity?.()
     if (msg.type === 'rate_limit_event') {
       t.limit = msg.rate_limit_info
     } else if (msg.type === 'stream_event') {
@@ -525,13 +527,13 @@ export class Director {
   }
 
   /** A cue plan for this screen, within the turn deadline; `onUsage` hears the turn it asks, if it asks one. */
-  async plan(screen: ScreenState, key: string, prefetch = false, onUsage?: UsageListener, selection?: { onText(text: string): void; context?: string }, pr?: PrIntent): Promise<PlanResult> {
+  async plan(screen: ScreenState, key: string, prefetch = false, onUsage?: UsageListener, selection?: { onText(text: string): void; context?: string; signal?: AbortSignal; onActivity?: () => void }, pr?: PrIntent): Promise<PlanResult> {
     this.pr = pr
     const t0 = performance.now()
     const sel = screen.event.kind === 'select' && (screen.event.sel.where === 'code' || selection) ? screen.event.sel : undefined
     const h = screen.hunk
     const explicit = sel && selection
-    const deadline = explicit ? 8500 : this.opts.turnTimeoutMs
+    const deadline = this.opts.turnTimeoutMs
     const snapshot = summarize(screen, !!explicit)
     const user = explicit ? [
       'Explicit code explanation request.',
@@ -555,17 +557,19 @@ export class Director {
     // A real request makes a prefetch it joins real: a later prefetch does not displace it, until the last one gave up.
     if (pending && !prefetch) pending.job.real++
     let timer: ReturnType<typeof setTimeout> | undefined
-    const outcome = pending
-      ? await Promise.race([pending.outcome, new Promise<TurnOutcome>((ok) => {
-          timer = setTimeout(() => ok({ resultMs: deadline, partial: pending.job.partial() }), prefetch ? PREFETCH_TIMEOUT_MS : deadline)
-        })]).finally(() => {
-          clearTimeout(timer)
-          if (!prefetch) pending.job.real--
-        })
-      : await this.enqueue(key, user, prefetch, onUsage, deadline, explicit ? (piece) => {
-        const label = validatePlan({ cues: completeCues(piece) }, path, 'selection:', side, undefined, true).cues.find((c) => c.form === 'label')
-        if (label?.text) explicit.onText(label.text)
-      } : undefined)
+    const outcome = explicit
+      ? await this.selection(user, explicit.signal, onUsage, (piece) => {
+          const label = validatePlan({ cues: completeCues(piece) }, path, 'selection:', side, undefined, true).cues.find((c) => c.form === 'label')
+          if (label?.text) explicit.onText(label.text)
+        }, explicit.onActivity)
+      : pending
+        ? await Promise.race([pending.outcome, new Promise<TurnOutcome>((ok) => {
+            timer = setTimeout(() => ok({ resultMs: deadline, partial: pending.job.partial() }), prefetch ? PREFETCH_TIMEOUT_MS : deadline)
+          })]).finally(() => {
+            clearTimeout(timer)
+            if (!prefetch) pending.job.real--
+          })
+        : await this.enqueue(key, user, prefetch, onUsage, deadline)
     // Never a key with `undefined`: Orca rejects the whole answer as non-JSON (an empty plan has no first cue).
     const firstCueMs = outcome.firstCueMs !== undefined ? { firstCueMs: Math.round(outcome.firstCueMs) } : {}
     if (outcome.superseded) return fallback('superseded')
@@ -579,6 +583,24 @@ export class Director {
       return outcome.partial.length ? validate({ cues: outcome.partial }, 'partial', { reason: 'timeout', ...firstCueMs }) : fallback('timeout', firstCueMs)
     }
     return validate(outcome.raw, 'director', firstCueMs)
+  }
+
+  /** A person's explanation owns its process, so neither a cue nor another review has to queue behind it. */
+  private selection(user: string, signal: AbortSignal | undefined, onUsage: UsageListener | undefined, onPiece: Turn['onPiece'], onActivity?: () => void): Promise<TurnOutcome> {
+    const early = usageLimit('claude')
+    if (early || signal?.aborted) return Promise.resolve({ error: early ?? 'superseded', resultMs: 0, partial: [] })
+    const o = this.opts
+    const proc = new CliProcess(o.command, cliArgs(o.model, o.effort, o.brief), () => {}, { checkout: o.checkout })
+    return new Promise(resolve => {
+      const stop = () => proc.kill()
+      signal?.addEventListener('abort', stop, { once: true })
+      const intent = cursorIntent(this.pr)
+      proc.send(intent ? `${intent}\n\n${user}` : user, r => {
+        signal?.removeEventListener('abort', stop)
+        resolve(r.error === 'killed' ? { ...r, superseded: true } : r)
+        if (r.error !== 'killed') proc.kill()
+      }, onPiece, undefined, false, onUsage, onActivity)
+    })
   }
 
   private inflight = new Map<string, { job: Job; outcome: Promise<TurnOutcome> }>()
@@ -620,7 +642,7 @@ export class Director {
 
   /** One turn through the process, resolved by the deadline (raw undefined, with the cues streamed
    *  so far) or by the answer. The answer, even a late one, lands in the cache under its key. */
-  private enqueue(key: string, user: string, prefetch: boolean, onUsage?: UsageListener, timeout = this.opts.turnTimeoutMs, onPiece?: Turn['onPiece']): Promise<TurnOutcome> {
+  private enqueue(key: string, user: string, prefetch: boolean, onUsage?: UsageListener, timeout = this.opts.turnTimeoutMs): Promise<TurnOutcome> {
     let job!: Job
     const outcome = new Promise<TurnOutcome>((resolve) => {
       const warmUp = key === 'warm-up'
@@ -643,7 +665,6 @@ export class Director {
           const limit = usageLimit('claude')
           if (limit) return job.settle({ error: limit, resultMs: 0, partial: [] })
           const proc = this.ensure()
-          if (onPiece) timer = setTimeout(expire, deadline)
           const stuck = setTimeout(() => proc.kill(), STUCK_MS)
           // The PR loaded after this process started (or is not the review's own): its description goes before one turn.
           const intent = warmUp || this.knowsPr ? '' : cursorIntent(this.pr)
@@ -655,10 +676,10 @@ export class Director {
             // Used up: start the next process now, so its start-up overlaps the person's reading.
             if (this.proc && this.proc.turns >= this.opts.maxTurns && !this.waiting && !isUsageLimit(r.error)) this.ensure()
             this.pump()
-          }, (piece) => { if (!job.settled) onPiece?.(piece) }, undefined, warmUp, onUsage)
+          }, undefined, undefined, warmUp, onUsage)
         }
       }
-      if (!warmUp && !onPiece) timer = setTimeout(expire, deadline)
+      if (!warmUp) timer = setTimeout(expire, deadline)
       if (!this.proc?.busy) return job.run()
       // Busy: the newest request waits in the one slot; a prefetch never displaces a real request, unless that one already gave up.
       if (prefetch && this.waiting?.real && !this.waiting.settled) return job.settle({ superseded: true, resultMs: 0, partial: [] })

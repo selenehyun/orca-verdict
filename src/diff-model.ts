@@ -278,23 +278,6 @@ export function asScroll(v: unknown): Scroll | undefined {
   return { diff: s.diff, list: s.list, at: s.at, ...(read ? { read } : {}), ...(tall ? { tall } : {}) }
 }
 
-/** The parts of a kept view that hold one value per file or card. */
-const BY_NAME = ['overrides', 'folds', 'fixShown', 'orderExpanded', 'screens', 'screenHighlight']
-/** A kept view that is read late (`saved`), with what the person changed meanwhile, from `was` to `now`. */
-export function withEdits<T extends { opened: string[] }>(saved: T, was: T, now: T): T {
-  type Values = Record<string, Record<string, unknown> | undefined>
-  const [s, w, n] = [saved, was, now] as unknown as Values[]
-  const out: Record<string, unknown> = { ...saved }
-  for (const key of new Set([...Object.keys(was), ...Object.keys(now)])) {
-    if (JSON.stringify(w![key]) === JSON.stringify(n![key])) continue
-    if (n![key] === undefined) delete out[key]
-    else if (key === 'opened') out[key] = [...new Set([...saved.opened.filter((path) => !was.opened.includes(path)), ...now.opened])]
-    else if (BY_NAME.includes(key)) out[key] = { ...Object.fromEntries(Object.entries(s![key] ?? {}).filter(([name]) => !(name in (w![key] ?? {})))), ...n![key] }
-    else out[key] = n![key]
-  }
-  return out as T
-}
-
 /** For showing a restored layout only once it holds still: the returned check is true when `sig` has not
  *  changed for `quietMs`, or `capMs` after its first call, whichever comes first. */
 export function stillness(quietMs: number, capMs: number) {

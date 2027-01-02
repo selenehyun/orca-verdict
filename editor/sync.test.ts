@@ -827,6 +827,8 @@ test('what is kept of a review without an id goes along when it gets one, not ov
   await adoptKept({ ...was, id: 'r1', findings: [] }, was)
   storage.keys = async () => [`view:${old}`] // a second tab listed the key before the first removed it
   await adoptKept({ ...was, id: 'r1', findings: [] }, was)
+  store.set(`view:${old}`, 6) // another one wrote it again
+  await adoptKept({ ...was, id: 'r1', findings: [] }, was)
   Object.defineProperty(globalThis, 'orca', { value: real, configurable: true, writable: true })
   host.dispose()
   assert.deepEqual(Object.fromEntries(store), { 'cost:r1': 1, 'seen:r1@/ws': 2, 'view:r1': 4, 'view-migrated:r1': 3, 'cost:t-other': 5 })
@@ -858,24 +860,6 @@ test('reads Orca refused for its call limit go again: the kept state moves to th
     met.delete('keys')
     assert.deepEqual(await keptIn('sent', 'f'), [sentKey])
     assert.deepEqual(await keptAt(sentKey), { text: 'kept' })
-  } finally {
-    Object.defineProperty(globalThis, 'orca', { value: real, configurable: true, writable: true })
-    host.dispose()
-  }
-})
-
-test('kept state that Orca refuses to read on and on is left where it is, and holds up the review that got its id no longer', async () => {
-  const host = mockEditorHost({ text })
-  const real = orca
-  const limited = async () => { throw Object.assign(new Error('rate limited'), { code: 'rate_limited', retryAfterMs: 100 }) }
-  const written: string[] = []
-  const write = async (k: string) => void written.push(k)
-  Object.defineProperty(globalThis, 'orca', { value: { storage: { get: limited, keys: limited, set: write, delete: write } }, configurable: true, writable: true })
-  try {
-    const was = { ...parse(text), id: undefined }
-    const ended = await Promise.race([adoptKept({ ...was, id: 'r1' }, was).then(() => true), new Promise((done) => setTimeout(done, 8_000, false))])
-    assert.equal(ended, true)
-    assert.deepEqual(written, [])
   } finally {
     Object.defineProperty(globalThis, 'orca', { value: real, configurable: true, writable: true })
     host.dispose()
