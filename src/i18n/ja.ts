@@ -1012,6 +1012,7 @@ export const ja: Catalog = {
   'gh.pickPr': "このレビューに対応する PR を選んでください:",
   'gh.onlyPr': "このブランチに合う PR はほかにありません。",
   'gh.openInBrowser': "ブラウザで PR #{n} を開く",
+  'link.openFailed': "ブラウザでリンクを開けませんでした。",
   'gh.err.openInBrowser': "ブラウザで PR を開けませんでした。",
   'gh.sending': "GitHub に送信中…",
   'gh.reconciled': "接続が切れましたが、GitHub には反映されていました。",

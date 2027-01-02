@@ -1012,6 +1012,7 @@ export const zh: Catalog = {
   'gh.pickPr': "请选择此评审对应的 PR：",
   'gh.onlyPr': "没有其他 PR 与此分支匹配。",
   'gh.openInBrowser': "在浏览器中打开 PR #{n}",
+  'link.openFailed': "无法在浏览器中打开链接。",
   'gh.err.openInBrowser': "无法在浏览器中打开 PR。",
   'gh.sending': "正在发送到 GitHub…",
   'gh.reconciled': "连接中断了，但 GitHub 显示已经成功。",

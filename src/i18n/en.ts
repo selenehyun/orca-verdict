@@ -1024,6 +1024,7 @@ export const en = {
   'gh.pickPr': "Pick the pull request this review goes with:",
   'gh.onlyPr': "No other pull request fits this branch.",
   'gh.openInBrowser': "Open PR #{n} in the browser",
+  'link.openFailed': "Couldn’t open the link in the browser.",
   'gh.err.openInBrowser': "Couldn’t open the PR in the browser.",
   'gh.sending': "Sending to GitHub…",
   'gh.reconciled': "The connection dropped, but GitHub shows it went through.",

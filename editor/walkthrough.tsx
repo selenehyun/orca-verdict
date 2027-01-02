@@ -9,7 +9,7 @@ import { ariaKey, keyOf, locale, t, text as textOf } from '../src/i18n'
 import { backKey } from '../src/cursor/geometry'
 import { openFileButton } from './diff'
 import { AskMore, HunksDiff, sev, stepAsk, StopStrip } from './finding-card'
-import { announce, answerMarkdown } from './github'
+import { announce, answerMarkdown, openExternal } from './github'
 import { mode, review } from './main'
 import { apart, drawAnew, drawSlot } from './review-root'
 import { Own } from './ui'
@@ -105,7 +105,7 @@ export function showUnreadable(box: Element, stop: Stop, error: string, { retry,
   drawAnew(box, <>
     {t('walk.unreadable', { ref: stop.ref, path: stop.path, error: textOf(error) })}
     {retry && <button type="button" className="btn sm" onClick={retry}>{t('action.retry')}</button>}
-    {url && <button type="button" className="btn sm" onClick={() => void orca.shell?.openExternal(url).catch(() => null)}>{t('cited.browse')}</button>}
+    {url && <button type="button" className="btn sm" onClick={() => void openExternal(url)}>{t('cited.browse')}</button>}
   </>)
 }
 /** The repository's files on GitHub at the commit the step cites. */

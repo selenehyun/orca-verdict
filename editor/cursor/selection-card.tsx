@@ -5,6 +5,7 @@ import type { AnswerAgentId } from '../../src/format'
 import { t } from '../../src/i18n'
 import type { SelectionTrace } from '../../src/protocol'
 import { AnswerAgent } from '../agent-limit'
+import { openExternal } from '../github'
 import { FoldArrow } from '../icons'
 import { apart } from '../review-root'
 import { Btn } from '../ui'
@@ -49,7 +50,7 @@ export function SelectionCard({ state, told, meaning, question, details, ask, re
       <div>{!trace ? t('select.reading') : <>
         {trace.commits.map((c, i) => <p key={i}>
           {`${c.sha.slice(0, 8)} · ${c.author} · ${c.date} · ${c.subject}`}
-          {c.pull && <> · <Btn className="link inline" onClick={() => void orca.shell?.openExternal(c.pull!.url).catch(() => null)}>
+          {c.pull && <> · <Btn className="link inline" onClick={() => void openExternal(c.pull!.url)}>
             {`#${c.pull.number} ${c.pull.title}`}
           </Btn></>}
         </p>)}
