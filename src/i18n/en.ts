@@ -442,6 +442,7 @@ export const en = {
   'live.failedExplain': "Couldn't write the explanation: {error}. The agent has the request too.",
   'live.checkStart': 'Starting the check…',
   'live.explaining': 'Writing the explanation…',
+  'live.takingLonger': 'The answer is taking longer',
   'live.timeout': 'Timed out ({s}s)',
   'live.unfinished': "The answer didn't finish in time ({s}s)",
   'live.superseded': 'Stopped for a new question',

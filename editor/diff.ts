@@ -683,7 +683,7 @@ function sectionSig(file: ReviewFile, r: Review, fixed: Set<string>, news: Set<s
     keyStamp,
     mine && [cur.id, mode, openTexts.has(cur.id), openSuggestions.has(cur.id), checksOf(cur)],
     // Live answer state and the "이전 답" fold are not in the document: without them here the card keeps its last frame.
-    r.findings.filter((f) => f.file === file.path && (f.id === live?.id || earlierOpen.has(f.id))).map((f) => [f.id, earlierOpen.has(f.id), f.id === live?.id && [live.state, live.got, live.error, live.progress?.at(-1)]])
+    r.findings.filter((f) => f.file === file.path && (f.id === live?.id || earlierOpen.has(f.id))).map((f) => [f.id, earlierOpen.has(f.id), f.id === live?.id && [live.state, live.got, live.error, live.quiet, live.progress?.at(-1)]])
   ])
 }
 

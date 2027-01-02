@@ -437,6 +437,7 @@ export const ja: Catalog = {
   'live.failedExplain': '説明を作れませんでした: {error}。エージェントには依頼を残しました。',
   'live.checkStart': '確認を開始…',
   'live.explaining': '説明を生成中…',
+  'live.takingLonger': '回答に時間がかかっています',
   'live.timeout': '応答タイムアウト（{s} 秒）',
   'live.unfinished': '応答が終わりませんでした（タイムアウト、{s} 秒）',
   'live.superseded': '新しい質問のため中断',

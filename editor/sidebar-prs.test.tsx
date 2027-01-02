@@ -1723,8 +1723,8 @@ test('words change several filters in one go while everything else works, and on
     await view.type(box, 'Over two days, and drop mine')
     pressNow(/^Send$/)
     for (let i = 0; i < 5; i++) await turn()
-    // A second press asks nothing more, the list and the words stay, and a filter can still be turned off.
-    pressNow(/^Send$/)
+    // The same button now cancels, and another filter can still be turned off.
+    assert.ok(nodes(now(), 'Button').some(({ props }) => props.children === 'Cancel' && !props.disabled))
     pressNow(/^Hide work/)
     for (let i = 0; i < 20; i++) await turn()
     assert.equal(asks.length, 1)

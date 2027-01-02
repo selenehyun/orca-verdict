@@ -437,6 +437,7 @@ export const zh: Catalog = {
   'live.failedExplain': '无法生成讲解：{error}。已给智能体留下请求。',
   'live.checkStart': '开始核实…',
   'live.explaining': '正在生成讲解…',
+  'live.takingLonger': '回答需要更多时间',
   'live.timeout': '响应超时（{s} 秒）',
   'live.unfinished': '回答未能按时完成（超时，{s} 秒）',
   'live.superseded': '因新问题而中止',

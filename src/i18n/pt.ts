@@ -437,6 +437,7 @@ export const pt: Catalog = {
   'live.failedExplain': 'Não foi possível escrever a explicação: {error}. O agente também recebeu o pedido.',
   'live.checkStart': 'Iniciando a verificação…',
   'live.explaining': 'Escrevendo a explicação…',
+  'live.takingLonger': 'A resposta está demorando mais',
   'live.timeout': 'Tempo esgotado ({s} s)',
   'live.unfinished': 'A resposta não terminou a tempo ({s} s)',
   'live.superseded': 'Interrompida por uma nova pergunta',

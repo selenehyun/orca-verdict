@@ -1,5 +1,6 @@
 // 확인을 맡기기 against the fake CLI: routing, the read-only tool flags, progress lines, the verdict,
 // the time limit and cancel.
+import { mock } from 'node:test'
 import { execFile } from 'node:child_process'
 import { mkdtemp, readFile, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -28,14 +29,15 @@ const ask: ExplainAsk = {
 }
 let dir = ''
 afterEach(async () => {
+  mock.timers.reset()
   await cliGone()
   if (dir) await rm(dir, { recursive: true, force: true })
   dir = ''
 })
-async function make(mode: string, delay: number, totalMs?: number) {
+async function make(mode: string, delay: number) {
   dir = await realpath(await mkdtemp(join(tmpdir(), 'inv-')))
   const log = join(dir, 'log.jsonl')
-  const inv = new Investigator({ command: [process.execPath, STUB, mode, String(delay), log], model: 'claude-sonnet-5-5', effort: 'medium', ...(totalMs ? { totalMs } : {}) })
+  const inv = new Investigator({ command: [process.execPath, STUB, mode, String(delay), log], model: 'claude-sonnet-5-5', effort: 'medium' })
   const lines = async () => (await readFile(log, 'utf8').catch(() => '')).trim().split('\n').filter(Boolean).map((l) => JSON.parse(l) as { spawn?: boolean; args?: string[]; cwd?: string; path?: string; user?: string })
   return { inv, lines }
 }
@@ -187,12 +189,9 @@ hostedTest('runs in the workspace, streams what it checks, ends in a verdict wit
   assert.ok(spawn.args!.includes('dontAsk'))
 })
 
-hostedTest('no verdict, the time limit and cancel each end with a reason', async () => {
+hostedTest('no verdict and cancel each end with a reason', async () => {
   const none = await make('noverdict', 5)
   assert.equal(text((await none.inv.run(ask, dir, () => {})).error), '판정이 나오기 전에 응답이 끝났어요.')
-  await rm(dir, { recursive: true, force: true })
-  const slow = await make('slow', 5, 300)
-  assert.match(text((await slow.inv.run(ask, dir, () => {})).error), /시간 초과/)
   await rm(dir, { recursive: true, force: true })
   const c = await make('slow', 5)
   let progressed!: () => void
@@ -201,6 +200,14 @@ hostedTest('no verdict, the time limit and cancel each end with a reason', async
   await running // it is checking something: cancel it mid-run
   c.inv.cancel()
   assert.equal(text((await p).error), '취소했어요')
+})
+
+hostedTest('a verdict still arrives after the old three-minute deadline', async () => {
+  const { inv } = await make('ok', 30)
+  mock.timers.enable({ apis: ['setTimeout'] })
+  const verdict = await inv.run(ask, dir, () => mock.timers.tick(180_001))
+  assert.equal(verdict.verdict, 'confirmed')
+  assert.equal(verdict.answer, '배포된 번들에 그 값이 들어 있어요.')
 })
 
 test('verdict parsing: bad verdicts, non-http urls and long evidence', () => {

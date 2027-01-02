@@ -437,6 +437,7 @@ export const ko: Catalog = {
   'live.failedExplain': '설명을 만들지 못했어요: {error}. 에이전트에게는 요청을 남겼어요.',
   'live.checkStart': '확인 시작…',
   'live.explaining': '설명 생성 중…',
+  'live.takingLonger': '답변에 시간이 더 걸리고 있어요',
   'live.timeout': '응답 시간 초과 ({s}초)',
   'live.unfinished': '{s}초 안에 답변을 끝내지 못했어요.',
   'live.superseded': '새 질문이 있어 중단했어요',

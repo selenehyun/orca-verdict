@@ -364,7 +364,7 @@ const LiveError = ({ f, l }: { f: Finding; l: Live }) =>
 
 /** A question still being answered, before anything landed: what it is doing now, and 취소. */
 function LiveRow({ l }: { l: Live }) {
-  const doing = textOf(l.progress?.at(-1)) || t(l.investigate ? 'live.checkStart' : 'live.explaining')
+  const doing = l.quiet ? t('live.takingLonger') : textOf(l.progress?.at(-1)) || t(l.investigate ? 'live.checkStart' : 'live.explaining')
   return (
     <div className="answer-row live" data-question={l.request.id} data-retry-of={l.request.retryOf}>
       <div className="answer-head">{questionOf(l) ? `“${questionOf(l)}”` : l.choice === 'more' ? t('answer.more') : choiceLabel(l.choice)}</div>
@@ -390,6 +390,7 @@ function AnswerRow({ f, a }: { f: Finding; a: Answer }) {
   const writing = l?.state === 'thinking'
   const retried = request && (live?.request.retryOf === request.id || f.explain?.requests.some((q) => q.retryOf === request.id && (q.answeredLive || q.answeredAt)))
   const error = !writing && !retried && !closedPartial.has(a.id) && (l?.state === 'partial' ? l.error : request?.answeredLive && request.error)
+  const progress = t(l?.quiet ? 'live.takingLonger' : 'answer.coming')
   const count = stops.length && !writing ? `· ${t('answer.steps', { n: stops.length })}` : ''
   const notice = limitNoticeText(a.limitNotice)
   const head = a.mode === 'investigate' ? t('answer.check', { q: a.question ?? '' }) : questionLabel(a)
@@ -400,7 +401,7 @@ function AnswerRow({ f, a }: { f: Finding; a: Answer }) {
         {/* One place for both, as wide as the status: the head wraps the same before and after, and the text being read stays. */}
         {writtenHere.has(a.id)
           ? <span className="answer-tail">
-              <span className="more-coming" style={{ visibility: writing ? undefined : 'hidden' }} data-say={writing ? t('answer.coming') : undefined}><span className="spin" aria-hidden="true" />{` ${t('answer.coming')}`}</span>
+              <span className="more-coming" style={{ visibility: writing ? undefined : 'hidden' }} data-say={writing ? progress : undefined}><span className="spin" aria-hidden="true" />{` ${progress}`}{' '}<button type="button" className="link inline" onClick={cancelLive}>{t('action.cancel')}</button></span>
               {count && <span>{`\u00a0${count}`}</span>}
             </span>
           : count && ` ${count}`}

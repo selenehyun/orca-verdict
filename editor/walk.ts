@@ -9,8 +9,9 @@ import type { InvestigateResult } from '../src/investigator'
 import * as monaco from '../vendor/monaco/monaco.js'
 import { type Quote, withQuote } from '../src/cursor/interact'
 import { promptPath } from '../src/pr-digest'
+import type { PluginRequestInput } from 'orca'
 import { coded, codeOf, locale, t, text as textOf } from '../src/i18n'
-import { onFrame, frameRequest, ofTab, sent, tab, waits, whole, why, store } from './pending'
+import { onFrame, frameRequest, ofTab, question, tab, waits, whole, why, store } from './pending'
 import { asLedger, emptyLedger, type Ledger, ledgerKey } from '../src/cost'
 import { toast } from './bar'
 import { act, bound, boundIn, cancelAnswerJump, cancelFarTravel, endBatch, endRestore, current, currentId, cursor, diffEl, discardBox, discarded, docApi, draft, drawBar, drawn, flash, focusBox, focusFinding, glideFar, heldQuestion, hub, intoReview, inWorkspace, listFile, markLine, mode, notKept, openMode, openSelectionAnswer, render, review, selectWalkFile, scrollBehavior, setDraft, setMode, setReview, sevVar, shows, syncDisk, typography, walkEl } from './main'
@@ -351,6 +352,7 @@ export function leaveWalk() {
   cursor?.signal({ kind: 'walk-closed' })
 }
 export function closeWalk(understood = false) {
+  if (walk && live?.id === walk.id && live.request.walkStop) cancelLive()
   const from = walk?.answer
   if (from?.trail) return from.trail.leave()
   leaveWalk()
@@ -391,11 +393,25 @@ export function walkStep(delta: number) {
 // ---- 묻기 (?): asked in the card or at a walkthrough step, answered on the spot (explained, or checked) ----
 // The answer is its own track (explain.answers): the finding's chain is never changed by it.
 /** `asked`: the review as the question was sent: the code the model reads is that one's (sourceOf). */
-export type Live = { id: string; asked: Review; requestId: string; answerId: string; choice: ExplainChoice; /** The person's words; the code they quoted apart (routeMode). */ text: string; quote?: Quote; request: ExplainRequest; state: 'thinking' | 'error' | 'partial'; error?: string; got: number; stepId?: string; investigate?: boolean; progress?: string[]; cancelled?: boolean; delivered?: true; sendingHeight?: number }
+export type Live = { id: string; asked: Review; requestId: string; answerId: string; choice: ExplainChoice; /** The person's words; the code they quoted apart (routeMode). */ text: string; quote?: Quote; request: ExplainRequest; state: 'thinking' | 'error' | 'partial'; error?: string; got: number; stepId?: string; investigate?: boolean; progress?: string[]; quiet?: boolean; cancelled?: boolean; delivered?: true; sendingHeight?: number }
 /** The one answer being written (or that failed), for its card. */
 export let live: Live | undefined
 export function setLive(next: Live | undefined) {
   live = next
+}
+const runningQuestions = new Map<string, AbortController>()
+addEventListener('pagehide', () => { for (const run of runningQuestions.values()) run.abort() })
+
+function localQuestion<K extends 'explain.ask' | 'explain.investigate'>(name: K, asked: Live, ask: ExplainAsk, cost: string) {
+  const run = new AbortController()
+  runningQuestions.set(asked.requestId, run)
+  const wait = question(name, { ask, cost } as Exclude<PluginRequestInput<K>, { upload: string }>, asked.requestId, run.signal, () => checkQuestion(asked), quiet => {
+    if (live?.requestId === asked.requestId && !!live.quiet !== quiet) {
+      live = { ...live, quiet }
+      render()
+    }
+  })
+  return wait.finally(() => runningQuestions.delete(asked.requestId))
 }
 /** Explanations another question replaced on the card, by request id: what still arrives lands on their own finding. */
 const replaced = new Map<string, Live>()
@@ -497,6 +513,7 @@ function questionTarget(f: Finding, request: ExplainRequest) {
 }
 export async function askLive(f: Finding, choice: ExplainChoice, text: string, stepId?: string, quote?: Quote, origin?: Stop | Pick<ExplainRequest, 'walkStop' | 'walkOrigin' | 'origin'>, retry?: ExplainRequest) {
   if (notKept()) return // the answer would be lost with the tab
+  if (live?.state === 'thinking') cancelLive()
   stepBack() // one answer shows at a time
   const investigate = !retry && choice === 'more' && routeMode(text) === 'investigate'
   const requestId = newId()
@@ -634,8 +651,8 @@ export async function askLive(f: Finding, choice: ExplainChoice, text: string, s
 
 async function answerLive(asked: Live, ask: ExplainAsk, cost: string) {
   const { id, requestId } = asked
-  const r: AnswerOrigin & { answer?: string; steps: Step[]; error?: string } = await sent('explain.ask', { ask, cost }, { timeoutMs: 60_000 }, undefined, () => checkQuestion(asked))
-    .catch((e: Error) => ({ steps: [] as Step[], error: /timeout/i.test(e.message) ? coded('live.timeout', { s: 60 }) : e.message }))
+  const r: AnswerOrigin & { answer?: string; steps: Step[]; error?: string } = await localQuestion('explain.ask', asked, ask, cost)
+    .catch((e: Error) => ({ steps: [] as Step[], error: live?.cancelled && live.requestId === requestId ? coded('live.cancelled') : why(e) }))
   // What a lost event did not bring still lands, once.
   if (r.answer) addLive(requestId, { answer: r.answer, agentId: r.agentId, limitNotice: r.limitNotice })
   for (const step of r.steps) addLive(requestId, { step, agentId: r.agentId, limitNotice: r.limitNotice })
@@ -695,11 +712,11 @@ const newAnswer = (l: Live): Answer => ({ id: l.answerId, requestId: l.requestId
 async function investigateLive(asked: Live, ask: ExplainAsk, cost: string) {
   const { requestId } = ask
   const done = new Promise<InvestigateResult>((resolve) => investigations.set(requestId, resolve))
-  const started = await sent('explain.investigate', { ask, cost }, undefined, undefined, () => checkQuestion(asked))
-    .catch((e: Error): { started: boolean; error?: string; gen?: string } => ({ started: false, error: why(e) }))
+  const started = await localQuestion('explain.investigate', asked, ask, cost)
+    .catch((e: Error): { started: boolean; error?: string; gen?: string; result?: InvestigateResult } => ({ started: false, error: why(e) }))
   // Done, cancelled or its worker restarted: each resolves the one waiter, so the check ends once.
   const stop = started.started ? waits.watch(started.gen, () => investigations.get(requestId)?.({ evidence: [], ms: 0, error: coded('worker.restarted') })) : undefined
-  const r = started.started ? await done : { evidence: [], ms: 0, error: started.error ?? coded('live.notStarted') }
+  const r = started.result ?? (started.started ? await done : { evidence: [], ms: 0, error: started.error ?? coded('live.notStarted') })
   stop?.()
   investigations.delete(requestId)
   intoReview(asked, () => {
@@ -745,6 +762,7 @@ export function cancelAgentQuestion(id: string, requestId: string) {
 export function cancelLive() {
   const l = live
   if (!l || l.state !== 'thinking') return
+  runningQuestions.get(l.requestId)?.abort(new Error(coded('live.cancelled')))
   live = { ...l, cancelled: true } // askLive reads it once the code is read, before anything is sent
   void frameRequest('explain.cancel', { requestId: l.requestId }).catch(() => null)
   // A check ends here: its explain.done may never come (a restarted worker does not know it), and a later one finds no waiter.

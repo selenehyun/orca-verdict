@@ -36,6 +36,7 @@ Severity names are not here: each review declares its own scale (`scale[].label`
 | note (PR export) | Note | 메모 | メモ | 备注 | Nota | Note | Nota |
 | hand over to the agent | hand over | 전달 | 引き渡し | 交付 | entregar | transmettre | entregar |
 | waiting for the agent (badge) | Waiting for the agent | 에이전트 답변 대기 | エージェントの回答待ち | 等待智能体回答 | Esperando al agente | En attente de l'agent | Aguardando o agente |
+| answer taking longer (status) | The answer is taking longer | 답변에 시간이 더 걸리고 있어요 | 回答に時間がかかっています | 回答需要更多时间 | La respuesta está tardando más | La réponse prend plus de temps | A resposta está demorando mais |
 | new answer (badge) | New answer | 새 답변 | 新しい回答 | 新回答 | Respuesta nueva | Nouvelle réponse | Nova resposta |
 | finish the review | Finish review | 리뷰 완료 | レビュー完了 | 完成评审 | Terminar revisión | Terminer la revue | Concluir revisão |
 | seen file | Seen | 확인 | 確認済み | 已查看 | Visto | Vu | Visto |

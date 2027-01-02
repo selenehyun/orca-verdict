@@ -22,7 +22,7 @@ import type { DirectorStatus, SelectionTrace } from '../../src/protocol'
 import type { DiffMode } from '../../src/diff-model'
 import { drawButtons, newId, scrollIntoDiffView, showInZone } from '../diff'
 import { answerPlaces, answerAgentName, answerMarkdown } from '../github'
-import { onFrame, paced, sent, tab, store } from '../pending'
+import { onFrame, paced, question as askQuestion, sent, tab, store } from '../pending'
 import { isUsageLimit } from '../../src/usage-limit'
 import { limitNoticeText } from '../agent-limit'
 import { Btn } from '../ui'
@@ -411,7 +411,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     const o = offerRect()
     return t ? { ...t, avoid: [...keepClear(), ...(o ? [o] : [])] } : undefined
   }
-  type SelectionAnswer = { event: Extract<CursorEvent, { kind: 'select' }>; id: string; head: string; phase: 'queued' | 'running' | 'done'; fallback?: HTMLElement; saved?: SelectionExplanation; source?: Review; streamed?: string; origin?: CitationOrigin; reopened?: boolean; passed?: boolean; /** A question about it has a place of its own. */ asks: boolean; agentId?: AnswerAgentId; limitNotice?: string }
+  type SelectionAnswer = { event: Extract<CursorEvent, { kind: 'select' }>; id: string; head: string; phase: 'queued' | 'running' | 'done'; controller: AbortController; fallback?: HTMLElement; saved?: SelectionExplanation; source?: Review; streamed?: string; origin?: CitationOrigin; reopened?: boolean; passed?: boolean; /** A question about it has a place of its own. */ asks: boolean; agentId?: AnswerAgentId; limitNotice?: string }
   let answer: SelectionAnswer | undefined
   let fork: CursorRenderer | undefined
   let answerRenderer: CursorRenderer | undefined
@@ -776,6 +776,7 @@ export function mountCursor(host: CursorHost): CursorApi {
   /** `byPerson`: not for new code, a switch or the end of the review. */
   function closeSelectionAnswer(byPerson = true) {
     if (byPerson && answer && answer.phase !== 'done' && !answer.streamed) did(answer, 'passed')
+    answer?.controller.abort()
     answer = undefined
     card.hidden = true
     host.overlaysChanged()
@@ -874,7 +875,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     const busy = questions.length || host.guideStep() || (renderer.visible && ((!!shown?.cue && shown.form !== 'idle') || !!host.walk()))
     answerRenderer ??= busy ? (fork ??= new CursorRenderer(undefined, host.overlaysChanged)) : renderer
     if (card.parentElement !== answerRenderer.el) answerRenderer.el.append(card)
-    const a: SelectionAnswer = answer = { event: e, id: newId(), head, phase: saved ? 'done' : 'queued', saved, fallback, source: r, origin, asks: !!own || sel.where !== 'code' || !!host.walk() }
+    const a: SelectionAnswer = answer = { event: e, id: newId(), head, controller: new AbortController(), phase: saved ? 'done' : 'queued', saved, fallback, source: r, origin, asks: !!own || sel.where !== 'code' || !!host.walk() }
     explained = a
     if (asked) saw(a, 'drag')
     const changed = !!saved && !!r && selectionChanged(r, saved)
@@ -980,8 +981,13 @@ export function mountCursor(host: CursorHost): CursorApi {
     const context = selectionContext(a)
     a.id = newId()
     const key = `explain:${a.id}`
-    const result = (director?.available || isUsageLimit(director?.reason)) ? await sent('director.plan', { screen: s, key, selectionId: a.id, ...(context ? { context } : {}), ...toldPr(), turn: [frame, gen], cost: host.cost() }, { timeoutMs: 75_000, signal: sending.signal }, undefined, () => {
+    const result = (director?.available || isUsageLimit(director?.reason)) ? await askQuestion('director.plan', { screen: s, key, selectionId: a.id, ...(context ? { context } : {}), ...toldPr(), turn: [frame, gen], cost: host.cost() }, a.id, AbortSignal.any([sending.signal, a.controller.signal]), () => {
       if (answer !== a) throw new Error('selection changed')
+    }, quiet => {
+      if (answer !== a || a.streamed) return
+      selectionCard.content = t(quiet ? 'live.takingLonger' : 'select.reading')
+      drawSelection()
+      placeSelection()
     }).catch(() => null) : null
     if (answer !== a) return
     const reason = result?.reason
@@ -2030,6 +2036,7 @@ export function mountCursor(host: CursorHost): CursorApi {
   addEventListener('pagehide', () => used.length && void sendUse())
   document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && used.length && void sendUse())
   addEventListener('pagehide', () => {
+    answer?.controller.abort()
     stopBehavior()
     start?.dispose()
   })
