@@ -123,8 +123,9 @@ export async function scene({ ev, cdp, key, sleep, OUT, logs, name }) {
   assert.equal(await ev(`window.__text.includes(${JSON.stringify(marks[0].claim)}) || JSON.stringify(window.__gh?.writes ?? []).includes('checkout')`), false, 'nothing of it is in the review or sent')
 
   if (await ev('innerWidth <= 520')) {
-    await ev(`document.querySelector('.risk-list .row').click()`)
-    await wait('a row of the list opens the card too', `document.querySelector('.risk-card:popover-open')`)
+    await ev(`document.querySelector('.risk-list .row').focus()`)
+    await enter()
+    await wait('a row of the list opens its card', `document.querySelector('.risk-card:popover-open')?.textContent.includes(${JSON.stringify(marks[0].claim)})`)
     assert.ok(await ev(`document.body.classList.contains('list-collapsed')`), 'the list makes room for the code in a narrow window')
     await key('Escape', 'Escape')
     await wait('and Esc closes it', `!document.querySelector('.risk-card')`)

@@ -21997,34 +21997,37 @@ if (process.argv[5] === 'list-toggle') {
     return [...document.querySelectorAll('main.diff .editor.modified .view-line')].map((e) => [e.textContent, e.getBoundingClientRect().top])
       .filter(([, y]) => document.elementFromPoint(d.left + d.width / 2, y + 1)?.closest('.editor.modified')).sort((x, y) => x[1] - y[1]) })()`
   const [text, was] = (await ev(rows))[0]
-  const held = async (what) => {
-    const now = (await ev(rows)).find(([t]) => t === text)?.[1]
-    assert.ok(Math.abs(now - was) <= 1, `${what}: ${JSON.stringify(text)} was at ${was}, now ${now}`)
+  const held = async (what, open) => {
+    const onLine = async () => {
+      const now = (await ev(rows)).find(([t]) => t === text)?.[1]
+      assert.ok(Math.abs(now - was) <= 1, `${what}: ${JSON.stringify(text)} was at ${was}, now ${now}`)
+    }
+    await onLine()
     // Stored a while after the last change, and how long that takes depends on how busy the computer is.
     let s
     for (let i = 0; i < 100; i++) {
       s = await state()
-      if (s.saved === !s.open && s.scroll[0] === s.scroll[1]) return
+      if (s.open === open && s.drawn === open && s.saved === !open && s.scroll[0] === s.scroll[1]) return onLine()
       await sleep(50)
     }
-    assert.deepEqual([s.saved, s.scroll[0]], [!s.open, s.scroll[1]], `${what}: the list and the place to come back to are the ones on screen`)
+    assert.deepEqual([s.open, s.drawn, s.saved, s.scroll[0]], [open, open, !open, s.scroll[1]], `${what}: the list and the place to come back to are the ones on screen`)
   }
   await b()
   await is(false, 'B folds the list')
-  await held('B folds')
+  await held('B folds', false)
   await shot('folded')
   await b()
   await is(true, 'B opens the list')
-  await held('B opens')
+  await held('B opens', true)
   await key('b', 'KeyB')
   await sleep(50)
   await b()
-  await held('B twice at once')
+  await held('B twice at once', true)
   const at = await ev(`(() => { const r = ${button}.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2] })()`)
   await click(...at)
   await sleep(600)
   assert.equal((await is(false, '≡ folds the list')).onButton, true, '≡ keeps the focus')
-  await held('≡ folds')
+  await held('≡ folds', false)
   await b()
   assert.equal((await is(true, 'B on ≡ opens the list')).onButton, true)
   // Where the first file ends just below its sticky head, the next file is the first thing that shows whole.

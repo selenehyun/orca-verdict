@@ -31,7 +31,7 @@ export async function scene({ ev, cdp, key, sleep, mouse }) {
   const switches = () => ev(`[...document.querySelectorAll('.keys-win [role="switch"]')].filter(b => b.ariaChecked === 'true').map(b => b.dataset.key)`)
   for (const width of [1200, 320]) {
     await cdp('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 2, mobile: false })
-    // The form moves the row up: the second press meets the next row at the bottom edge, and the same one at the top.
+    // Cover both the same button and another one after the form changes the layout.
     for (const name of ['npmTypes', 'symbolServerBeta']) for (const edge of ['bottom', 'top']) {
       await ev(`document.querySelector('[data-anchor="header.settings"]').click()
         document.querySelector('[data-anchor="cursorSet.open"]').click()`)
@@ -44,6 +44,9 @@ export async function scene({ ev, cdp, key, sleep, mouse }) {
       const before = await switches()
       await press(x, y)
       await until(`${focus} === '${cancel}'`)
+      if (width === 1200 && edge === 'top') {
+        assert.equal(await ev(`document.elementFromPoint(${x}, ${y})?.closest('button')?.dataset.key`), name, `${label}: second press is on the same button`)
+      }
       await press(x, y, 2)
       assert.deepEqual(await switches(), before, `${label}: a double-click changes no switch`)
       assert.equal(await ev(focus), cancel, `${label}: Cancel keeps focus`)
