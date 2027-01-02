@@ -101,6 +101,7 @@ test('every press is on its target, in every language, and a label stays in the 
 
 test('a round ends as it began: the pointer does not jump', () => {
   for (const of of Object.keys(SCENES) as (keyof typeof SCENES)[]) {
+    if (of === 'newCode') continue // its marks need no press, so it draws no pointer
     let last = pointer(draw(of, 1))
     for (const t of TIMES) {
       const now = pointer(draw(of, t))

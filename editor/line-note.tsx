@@ -166,20 +166,26 @@ export function atRemoved(row: HTMLElement, text: HTMLElement, box: HTMLElement)
 
 /** What has the end of a line before this: the agent's words, and the other labels of a line. */
 const FIRST = '.ac:is(.lbl, .go, .ac-answer):not([hidden]), .ac-cap.in, .ac-det.in, .ac-selection:not([hidden]), .changed-behavior-inline, .moved-title'
-/** Then where the export of the line is used (reach.ts), and this last. */
-const REACH = '.reach-note'
+/** Then the reason of a potential issue (new-code.tsx), where its export is used (reach.ts), and this last. */
+const RISK = '.risk-note', REACH = '.reach-note'
 export function yieldNote() {
   const own = note?.box?.isConnected && (note.box.firstElementChild as HTMLElement)
   const reach = [...document.querySelectorAll<HTMLElement>(REACH)]
-  if (!own && !reach.length) return // Nothing has to make room for a label at the end of a line.
+  const risk = [...document.querySelectorAll<HTMLElement>(RISK)]
+  if (!own && !reach.length && !risk.length) return // Nothing has to make room for a label at the end of a line.
   const first = [...document.querySelectorAll<HTMLElement>(FIRST)] // once: a package.json can have many
-  for (const text of [...reach, ...(own ? [own] : [])]) {
+  for (const text of [...risk, ...reach, ...(own ? [own] : [])]) {
+    if (text.matches(RISK)) text.style.paddingLeft = ''
     const at = text.getBoundingClientRect()
     if (!at.height) continue
-    const taken = (text === own ? [...first, ...reach] : first).some((el) => {
+    const taking = (text === own ? [...first, ...risk, ...reach] : reach.includes(text) ? [...first, ...risk] : first).filter((el) => {
       const b = el.getBoundingClientRect()
-      return b.height && el.style.visibility !== 'hidden' && b.top < at.bottom - 2 && b.bottom > at.top + 2 && (!el.matches(REACH) || el.closest('.editor') === text.closest('.editor'))
+      return b.height && el.style.visibility !== 'hidden' && b.top < at.bottom - 2 && b.bottom > at.top + 2 && (!el.matches(`${RISK}, ${REACH}`) || el.closest('.editor') === text.closest('.editor'))
     })
+    // The reason of a potential issue goes on after the name of a changed behavior, in the room there is.
+    const after = text.matches(RISK) && taking.length === 1 && taking[0]!.matches('.changed-behavior-inline') ? taking[0]!.getBoundingClientRect().right - at.left + 16 : 0
+    const taken = after ? parseFloat(text.style.maxWidth) - after < LEAST : taking.length > 0
+    if (after && !taken) text.style.paddingLeft = `${after}px`
     if (taken && text === own) closeCard(note!)
     text.style.visibility = taken ? 'hidden' : ''
   }

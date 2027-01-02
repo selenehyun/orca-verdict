@@ -4,6 +4,7 @@ import { clearNpmTypeAnswers } from './symbols'
 import { AI_FEATURES, type Feature } from '../src/cursor/cue'
 import type { Level } from '../src/cursor/screen'
 import { asUse, OUTCOMES, USE_KEY, USE_SETTING, useOf, type Use } from '../src/cursor/use'
+import { NEW_CODE_SETTING } from '../src/new-code'
 import { NPM_TYPES_CONSENT, NPM_TYPES_KEY, npmTypesEnabled } from '../src/npm-types-setting'
 import { locale, t } from '../src/i18n'
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from '../vendor/react/react.js'
@@ -86,7 +87,7 @@ function Numbers({ use, of }: { use: Use; of: Feature }) {
 }
 
 function Features({ settings }: { settings: CursorSettings }) {
-  const [selected, setAt] = useState<Feature | 'packageBeta' | 'serverBeta' | 'npmBeta'>('drag')
+  const [selected, setAt] = useState<Feature | 'packageBeta' | 'serverBeta' | 'npmBeta' | 'newCode'>('drag')
   const [npm, setNpm] = useState<unknown>()
   const [npmAsk, askNpm] = useState(false)
   const [npmBusy, setNpmBusy] = useState(false)
@@ -122,6 +123,18 @@ function Features({ settings }: { settings: CursorSettings }) {
     read()
     return () => change.dispose()
   }, [])
+  const [newCode, setNewCode] = useState<boolean>()
+  const [newCodeUnsaved, setNewCodeUnsaved] = useState(false)
+  useEffect(() => {
+    const read = () => void orca.settings.get(NEW_CODE_SETTING).then((value) => setNewCode(value === true), () => {})
+    const change = orca.settings.onDidChange(({ key }) => { if (key === NEW_CODE_SETTING) read() })
+    read()
+    return () => change.dispose()
+  }, [])
+  const keepNewCode = (on: boolean) => {
+    setNewCodeUnsaved(false)
+    void orca.settings.set(NEW_CODE_SETTING, on).then(() => setNewCode(on), () => setNewCodeUnsaved(true))
+  }
   const [server, setServer] = useState(lastServer)
   const [ready, show] = useState(!!lastServer)
   const list = useRef<HTMLDivElement>(null)
@@ -252,15 +265,23 @@ function Features({ settings }: { settings: CursorSettings }) {
                   )}
                 </Fragment>
               ))}
+              {group === 'first' && (
+                <button type="button" role="switch" className="ac-row" data-key={NEW_CODE_SETTING} data-preview-setting={at === 'newCode' || undefined}
+                  disabled={newCode === undefined} aria-checked={newCode ?? false} aria-describedby="cur-about-newCode"
+                  onFocus={() => setAt('newCode')} onKeyUp={() => setAt('newCode')} onPointerMove={() => setAt('newCode')} onClick={() => keepNewCode(!newCode)}>
+                  <span>{t('cursorSet.newCode')} <span className="gh-badge">{t('cursorSet.ai')}</span></span><i />
+                </button>
+              )}
             </section>
           ))}
-          <p className={settings.unsaved() ? 'gh-hint bad' : 'gh-hint'} role="status">{t(settings.unsaved() ? 'cursorSet.notSaved' : settings.level() === 'off' ? 'cursorSet.guideOff' : 'cursorSet.often')}</p>
+          <p className={settings.unsaved() || newCodeUnsaved ? 'gh-hint bad' : 'gh-hint'} role="status">{t(settings.unsaved() || newCodeUnsaved ? 'cursorSet.notSaved' : settings.level() === 'off' ? 'cursorSet.guideOff' : 'cursorSet.often')}</p>
         </div>
         <div className="cur-show">
           <Preview key={at} of={at === 'packageBeta' || at === 'serverBeta' || at === 'npmBeta' ? 'names' : at} />
-          {/* All six share one place, as tall as the longest: the list under it never moves. */}
+          {/* They all share one place, as tall as the longest: the list under it never moves. */}
           <div className="cur-about">
             {all.map((f) => <div key={f} hidden={f !== at}><b id={`cur-name-${f}`}>{t(`cursorSet.${f}`)}</b><p id={`cur-about-${f}`}>{t(`cursorSet.${f}.about`)}</p></div>)}
+            <div hidden={at !== 'newCode'}><b id="cur-name-newCode">{t('cursorSet.newCode')}</b><p id="cur-about-newCode">{t('cursorSet.newCode.about')}</p></div>
             <div hidden={at !== 'serverBeta'}>
               <b id="cur-name-serverBeta">{t('symbols.server.beta')}</b>
               <p className="cur-server-about" id="cur-about-serverBeta">{t('symbols.server.about')}</p>
@@ -294,7 +315,7 @@ function Features({ settings }: { settings: CursorSettings }) {
             <div hidden={at !== 'packageBeta'}><b id="cur-name-packageBeta">{t('symbols.packageBeta')}</b><p id="cur-about-packageBeta">{t('symbols.packageBeta.about')}</p></div>
           </div>
         </div>
-        <section className="cur-use" style={{ visibility: at === 'packageBeta' || at === 'serverBeta' || at === 'npmBeta' ? 'hidden' : undefined }} aria-labelledby={`cur-use cur-name-${at}`}>
+        <section className="cur-use" style={{ visibility: at === 'packageBeta' || at === 'serverBeta' || at === 'npmBeta' || at === 'newCode' ? 'hidden' : undefined }} aria-labelledby={`cur-use cur-name-${at}`}>
           <h3 id="cur-use">{t('cursorSet.use')}</h3>
           <div className="cur-about">{all.map((f) => <div key={f} hidden={f !== at}><Numbers use={record?.use ?? asUse(null)} of={f} /></div>)}</div>
         </section>

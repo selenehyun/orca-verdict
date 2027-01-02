@@ -7,7 +7,7 @@ import { H, SCENES, W } from './cursor-scenes'
 const MS = 5000
 
 /** Give it `key={of}`: another feature starts from its beginning. */
-export function Preview({ of }: { of: Feature }) {
+export function Preview({ of }: { of: Feature | 'newCode' }) {
   const { still, draw } = SCENES[of]
   const [t, setT] = useState(() => (matchMedia('(prefers-reduced-motion: reduce)').matches ? still : 0))
   useEffect(() => {

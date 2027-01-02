@@ -79,7 +79,7 @@ export const css = String.raw`
   /* The box to look at now (main.ts showNow): grey, as blue is the keyboard's and purple the agent's. */
   --now: color-mix(in srgb, var(--orca-foreground) 60%, var(--orca-background));
   --code-font: var(--orca-font-mono); --code-size: 12px; --code-lh: 1.6;
-  --tint: 5%; --tint-hot: 16%; --tint-line: 9%;
+  --tint: 5%; --tint-hot: 16%; --risk: #d4a72c; --tint-risk: 32%; --risk-ink: color-mix(in srgb, var(--tone-caution) 75%, var(--orca-foreground)); --tint-line: 9%;
   /* Cards and controls: a surface a step off the editor, hairlines from the foreground. */
   --surface: var(--orca-background); --line: color-mix(in srgb, var(--orca-foreground) 12%, transparent);
   --ctl: color-mix(in srgb, var(--orca-foreground) 3%, var(--orca-background)); --ctl-hover: color-mix(in srgb, var(--orca-foreground) 8%, var(--orca-background));
@@ -100,7 +100,7 @@ export const css = String.raw`
 [data-now]:focus-visible { box-shadow: inset 0 0 0 4px var(--focus); }
 @media (forced-colors: active) { [data-now]:focus-visible { outline-width: 4px !important; outline-offset: -4px !important; } } /* no shadows there */
 html.dark {
-  --focus: #4c8dff; --moved: #4c9bff; --moved-tint: color-mix(in srgb, var(--moved) 17%, transparent); --moved-title: 34%; --tone-caution: #e3b341; --tone-info: #58a6ff; --add: #3fb950; --tint: 6%; --tint-hot: 14%; --tint-line: 11%;
+  --focus: #4c8dff; --moved: #4c9bff; --moved-tint: color-mix(in srgb, var(--moved) 17%, transparent); --moved-title: 34%; --tone-caution: #e3b341; --tone-info: #58a6ff; --add: #3fb950; --tint: 6%; --tint-hot: 14%; --risk: var(--tone-caution); --tint-line: 11%;
   --surface: color-mix(in srgb, #fff 5%, var(--orca-background)); --ctl: color-mix(in srgb, #fff 7%, var(--orca-background)); --ctl-hover: color-mix(in srgb, #fff 12%, var(--orca-background));
   --btn: color-mix(in oklab, var(--orca-input) 30%, transparent); --btn-hover: color-mix(in oklab, var(--orca-input) 50%, transparent); --btn-line: color-mix(in oklab, var(--orca-muted-foreground) 60%, transparent); --ghost-hover: color-mix(in oklab, var(--orca-accent) 50%, transparent);
   --well: var(--orca-background);
@@ -203,6 +203,17 @@ input[type="checkbox"]:disabled { opacity: .5; cursor: not-allowed; }
 /* The evidence lines: a stronger tint and the card's rail colour on their left edge. */
 .host .monaco-editor .hot-line { background: color-mix(in srgb, var(--sev, var(--focus)) var(--tint-hot), transparent); }
 .host .monaco-editor .hot-edge { background: var(--sev, var(--focus)); width: 3px !important; margin-left: 2px; }
+/* A line with a potential issue (new-code.tsx). See-through, so that a finding's tint, a selection and a comment's range show with it; its bar stands beside theirs. */
+.host .monaco-editor .risk-line { background: color-mix(in srgb, var(--risk) var(--tint-risk), transparent); }
+/* All yellow: over the green of an added line it would be olive. The green of its changed words stays. */
+.host .monaco-editor :has(> .risk-line) > :is(.line-insert, .gutter-insert) { background: none; }
+.host .monaco-editor .risk-edge { box-shadow: inset 3px 0 var(--risk); }
+.host .monaco-editor :has(> .gh-range-edge) > .risk-edge { margin-left: 3px; }
+.risk-sign { display: grid; place-items: center end; width: 100%; height: 100%; padding: 0; /* clear of the bars at its left */ transform: translateX(3px); border: 0; border-radius: 4px; background: none; color: var(--risk-ink); cursor: pointer; }
+.risk-icon svg { display: block; width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2.25; stroke-linecap: round; stroke-linejoin: round; }
+.risk-ticks { position: fixed; z-index: 3; width: 8px; pointer-events: none; }
+.risk-ticks > i { position: absolute; right: 0; width: 100%; height: 4px; background: var(--risk); forced-color-adjust: none; }
+.risk-say { display: flex; align-items: center; gap: 8px; line-height: 1.5; } .risk-say > span { min-width: 0; } .risk-say > :is(.spin, .btn) { flex: none; } .risk-say > .btn { margin-left: auto; }
 /* ...and that edge carries on down the margin and turns into the card. */
 .zone-link { position: absolute; inset: 0; pointer-events: none; }
 .zone-link::before { content: ''; position: absolute; left: var(--x); top: 0; width: 3px; height: var(--y); background: var(--sev); }
@@ -402,6 +413,10 @@ html.dark .line-card .gh-badge { background: transparent; }
 /* Who last changed the line, at its end (line-note.tsx), and its card. Where its export is used (reach.ts) looks the same. */
 .line-note, .reach-note { box-sizing: border-box; height: var(--row); margin-left: 24px; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--orca-muted-foreground); font: 12px/var(--row) var(--orca-font-sans, sans-serif); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
 .line-note:is(:hover, :focus-visible, [aria-expanded="true"]), .reach-note:is(:hover, :focus-visible) { color: var(--orca-foreground); }
+.risk-note { box-sizing: border-box; display: flex; align-items: center; gap: 6px; height: var(--row); margin-left: 24px; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--risk-ink); font: 600 12px/var(--row) var(--orca-font-sans, sans-serif); white-space: nowrap; cursor: pointer; }
+.risk-note > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; } .risk-note > .risk-icon { flex: none; } .risk-note:hover { text-decoration: underline; }
+.risk-note { pointer-events: none; } .risk-note > span { pointer-events: auto; } /* its start can be under the name of a changed behavior */
+.risk-name { display: flex; align-items: center; gap: 6px; color: var(--risk-ink); font-weight: 600; } .risk-from { display: grid; gap: 4px; justify-self: stretch; min-width: 0; } .risk-from .lh-meta { overflow-wrap: anywhere; } .risk-card > b { font-size: 13px; }
 .reach-notes { display: flex; gap: 16px; margin-left: 24px; }
 .reach-note { display: flex; min-width: 0; margin-left: 0; white-space: pre; }
 .reach-note > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -523,6 +538,14 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 .file-head .name { flex: 1 1 120px; min-width: 0; min-height: var(--ctl-h-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; font-weight: 600; }
 .file-head .plus { color: var(--add); } .file-head .minus { color: var(--del); margin-right: 4px; }
 .file-head .plus, .file-head .minus { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.file-head-name { display: contents; }
+/* The count takes its room from the name beside it, so the row never wraps for it. Where the two have little, it is only a number. */
+.file-head-name:has(> .risk-count) { container-type: inline-size; display: flex; flex: 1 1 120px; align-items: center; gap: 8px; min-width: 0; }
+.file-head-name:has(> .risk-count) .name { flex: 0 1 auto; }
+.risk-count { display: inline-flex; flex: none; align-items: center; gap: 4px; height: var(--ctl-h-sm); padding: 0 8px; border: 1px solid var(--risk); border-radius: var(--chip-radius); background: color-mix(in srgb, var(--risk) 18%, transparent); color: var(--risk-ink); font: 600 var(--chip-font)/1 var(--orca-font-sans); font-variant-numeric: tabular-nums; white-space: nowrap; cursor: pointer; }
+.risk-count:hover { background: color-mix(in srgb, var(--risk) 30%, transparent); }
+.risk-count > b { display: none; font-weight: 600; }
+@container (width < 240px) { .risk-count { padding: 0 6px; } .risk-count > span { display: none; } .risk-count > b { display: inline; } }
 .file-head .behavior-count { padding: 0 4px; margin-inline: -4px; font-family: var(--orca-font-sans); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .file-head .behavior-count:hover { background: transparent; color: var(--orca-foreground); text-decoration: underline; }
 /* The size of a picture comes once it is read: until then its room is kept, so that the row does not wrap for it. A narrow row leaves it to the

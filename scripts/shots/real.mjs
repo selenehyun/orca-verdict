@@ -1685,6 +1685,10 @@ if (process.argv[5] === 'reach') {
   await (await import('./reach-scene.mjs')).scene({ ev, cdp, key, sleep, OUT, logs, mode, name: [process.env.THEME ?? 'dark', mode].join('-') })
   process.exit(0)
 }
+if (process.argv[5] === 'new-code') {
+  await (await import('./new-code-scene.mjs')).scene({ ev, cdp, key, sleep, OUT, logs, name: [process.env.THEME ?? 'dark', mode, process.env.W ?? 1400].join('-') })
+  process.exit(0)
+}
 if (process.argv[5] === 'packages') {
   await (await import('./packages-scene.mjs')).scene({ ev, cdp, key, sleep, OUT, logs, name: [process.env.THEME ?? 'dark', mode].join('-') })
   process.exit(0)
@@ -22032,28 +22036,37 @@ if (process.argv[5] === 'list-toggle') {
     return [...document.querySelectorAll('main.diff .editor.modified .view-line')].map((e) => [e.textContent, e.getBoundingClientRect().top])
       .filter(([, y]) => document.elementFromPoint(d.left + d.width / 2, y + 1)?.closest('.editor.modified')).sort((x, y) => x[1] - y[1]) })()`
   const [text, was] = (await ev(rows))[0]
-  const held = async (what) => {
-    const now = (await ev(rows)).find(([t]) => t === text)?.[1]
-    assert.ok(Math.abs(now - was) <= 1, `${what}: ${JSON.stringify(text)} was at ${was}, now ${now}`)
-    const [saved, shown] = (await state()).scroll
-    assert.equal(saved, shown, `${what}: the place to come back to is the one on screen`)
+  const held = async (what, open) => {
+    const onLine = async () => {
+      const now = (await ev(rows)).find(([t]) => t === text)?.[1]
+      assert.ok(Math.abs(now - was) <= 1, `${what}: ${JSON.stringify(text)} was at ${was}, now ${now}`)
+    }
+    await onLine()
+    // Stored a while after the last change, and how long that takes depends on how busy the computer is.
+    let s
+    for (let i = 0; i < 100; i++) {
+      s = await state()
+      if (s.open === open && s.drawn === open && s.saved === !open && s.scroll[0] === s.scroll[1]) return onLine()
+      await sleep(50)
+    }
+    assert.deepEqual([s.open, s.drawn, s.saved, s.scroll[0]], [open, open, !open, s.scroll[1]], `${what}: the list and the place to come back to are the ones on screen`)
   }
   await b()
-  assert.equal((await is(false, 'B folds the list')).saved, true)
-  await held('B folds')
+  await is(false, 'B folds the list')
+  await held('B folds', false)
   await shot('folded')
   await b()
-  assert.equal((await is(true, 'B opens the list')).saved, false)
-  await held('B opens')
+  await is(true, 'B opens the list')
+  await held('B opens', true)
   await key('b', 'KeyB')
   await sleep(50)
   await b()
-  await held('B twice at once')
+  await held('B twice at once', true)
   const at = await ev(`(() => { const r = ${button}.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2] })()`)
   await click(...at)
   await sleep(600)
   assert.equal((await is(false, '≡ folds the list')).onButton, true, '≡ keeps the focus')
-  await held('≡ folds')
+  await held('≡ folds', false)
   await b()
   assert.equal((await is(true, 'B on ≡ opens the list')).onButton, true)
   // Where the first file ends just below its sticky head, the next file is the first thing that shows whole.

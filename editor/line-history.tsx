@@ -427,7 +427,7 @@ export const LinesDiff = memo(({ hunks, path, drawn, signal }: { hunks: Hunk[]; 
     : <div key={i} className="rows" style={{ height: `calc(${lines.length} * round(down, 1lh, .015625px))` }} />)}</div>
 })
 
-function HistoryRows({ lines, path, signal }: { lines: Hunk['lines']; path: string; signal?: AbortSignal }) {
+export function HistoryRows({ lines, path, signal }: { lines: Hunk['lines']; path: string; signal?: AbortSignal }) {
   const [painted, setPainted] = useState<{ lines: Hunk['lines']; path: string; colours: RowColours }>()
   const colours = painted?.lines === lines && painted.path === path ? painted.colours : []
   useEffect(() => {

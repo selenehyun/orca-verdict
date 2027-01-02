@@ -7,7 +7,7 @@ import { type Action, needsDecision, newMarks, orderFindings, progress, reasonLa
 import { asMode, asScroll, type DiffMode, isSplit as splitIn, modelLine, type Place, placeLine, type Scroll, stillness, toggleAll, toggleFile, type ViewState } from '../src/diff-model'
 import type { Candidate } from '../src/protocol'
 import * as monaco from '../vendor/monaco/monaco.js'
-import { behaviorAnchor, BEHAVIOR_SETTING, FORMS, isCheckSource, MARKS, type PrCheck, type CursorApi, mountCursor } from './cursor/index'
+import { behaviorAnchor, BEHAVIOR_SETTING, FORMS, isCheckSource, MARKS, type PrCheck, type CursorApi, mountCursor, newCodeSection } from './cursor/index'
 import { type Quote, selectionHead, withQuote } from '../src/cursor/interact'
 import type { CodeView } from './cursor/anchors'
 import type { AnchorRef } from '../src/cursor/cue'
@@ -2397,6 +2397,7 @@ const panel = mountPanel({
   focusCurrent,
   behavior: behaviors,
   behaviorReason: () => currentBehavior()?.reason,
+  newCode: () => newCodeSection(readFromList),
   focusBehavior: (place) => {
     if (behaviorIsOpen(place)) focusBehavior(place)
     else readFromList(place.path, () => focusBehavior(place))

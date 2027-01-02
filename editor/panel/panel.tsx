@@ -134,6 +134,8 @@ html .frow.cur .plus { color: color-mix(in srgb, var(--add) 70%, var(--orca-fore
 export type PanelHost = {
   behavior?(): (BehaviorPlace & { id: string })[]
   behaviorReason?(): string | undefined
+  /** The potential issues. */
+  newCode?(): ReactNode
   focusBehavior?(place: BehaviorPlace): void
   review(): Review | undefined
   waiting?(request: ExplainRequest): boolean
@@ -384,6 +386,7 @@ function paint(r: Review, handoff = r.handoff) {
         ))}
       </div>
     )}
+    {host!.newCode?.()}
     <CleanFiles r={r} />
   </Fragment>
   drawSlot(at, <Panel draw={draw} tab={tab} changed={places.length > 0} kept={kept} top={<Tabs r={r} cur={tab} talk={talk} />} foot={<Coverage files={files} pr={!!r.github} />}>{content}</Panel>)
