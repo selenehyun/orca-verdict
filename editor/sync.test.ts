@@ -5,7 +5,7 @@ import { ledgerKey } from '../src/cost'
 import { reduce } from '../src/decisions'
 import { type ExplainRequest, hopOrigin, hopStopKey, parseReview, serializeReview, textTag, type ParseResult, type Review } from '../src/format'
 import { mergeReview, sameReview } from '../src/merge'
-import { acceptDiskUpdate, adoptKept, discardUnsent, diskTags, draftSlot, dropSubmission, giveBack, hideShown, holdSubmission, mergesFor, readDrafts, recallSubmission, revertToDisk, sameAsShown, start, storeSubmission, submitOnto, submitting, unsent, withSubmission } from './sync'
+import { acceptDiskUpdate, adoptKept, discardUnsent, diskTags, draftSlot, dropSubmission, giveBack, hideShown, holdSubmission, keptAt, keptIn, mergesFor, readDrafts, recallSubmission, revertToDisk, sameAsShown, start, storeSubmission, submitOnto, submitting, unsent, withSubmission } from './sync'
 
 const text = readFileSync(new URL(`../examples/sample${REVIEW_EXT}`, import.meta.url), 'utf8')
 const at = '2026-12-17T10:00:00Z'
@@ -830,6 +830,38 @@ test('what is kept of a review without an id goes along when it gets one, not ov
   Object.defineProperty(globalThis, 'orca', { value: real, configurable: true, writable: true })
   host.dispose()
   assert.deepEqual(Object.fromEntries(store), { 'cost:r1': 1, 'seen:r1@/ws': 2, 'view:r1': 4, 'view-migrated:r1': 3, 'cost:t-other': 5 })
+})
+
+test('reads Orca refused for its call limit go again: the kept state moves to the new id, and a draft and a submission come back', async () => {
+  const host = mockEditorHost({ text })
+  const real = orca
+  const was = { ...parse(text), id: undefined }
+  const old = ledgerKey(was).slice('cost:'.length)
+  const now = Date.now()
+  const draft = `draft:${textTag('here')}:${now}:x`
+  const sentKey = `sent:f@${now.toString(36)}`
+  const store = new Map<string, unknown>([[`cost:${old}`, 1], [draft, { scope: 'here', value: 'typed', savedAt: now }], [sentKey, [`${sentKey}.p0-x`]], [`${sentKey}.p0-x`, '{"text":"kept"}']])
+  const met = new Set<string>()
+  /** Each read is refused the first time. */
+  const limited = (of: string) => {
+    if (met.has(of)) return
+    met.add(of)
+    throw Object.assign(new Error('rate limited'), { code: 'rate_limited', retryAfterMs: 1 })
+  }
+  const storage = { get: async (k: string) => (limited(k), store.get(k) ?? null), set: async (k: string, v: unknown) => void store.set(k, v), delete: async (k: string) => void store.delete(k), keys: async () => (limited('keys'), [...store.keys()]) }
+  Object.defineProperty(globalThis, 'orca', { value: { storage }, configurable: true, writable: true })
+  try {
+    await adoptKept({ ...was, id: 'r1' }, was)
+    assert.equal(store.get('cost:r1'), 1)
+    met.delete('keys')
+    assert.deepEqual((await readDrafts('here')).map((d) => d.value), ['typed'])
+    met.delete('keys')
+    assert.deepEqual(await keptIn('sent', 'f'), [sentKey])
+    assert.deepEqual(await keptAt(sentKey), { text: 'kept' })
+  } finally {
+    Object.defineProperty(globalThis, 'orca', { value: real, configurable: true, writable: true })
+    host.dispose()
+  }
 })
 
 test('another review that takes the file while a submission is on its way gets nothing of it, before or after the tab gets the edits back', async () => {

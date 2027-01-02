@@ -10,7 +10,7 @@ import * as monaco from '../vendor/monaco/monaco.js'
 import { type Quote, withQuote } from '../src/cursor/interact'
 import { promptPath } from '../src/pr-digest'
 import { coded, codeOf, locale, t, text as textOf } from '../src/i18n'
-import { onFrame, frameRequest, ofTab, sent, tab, waits, whole, why, store } from './pending'
+import { onFrame, frameRequest, ofTab, sent, tab, waits, whole, why, store, stored } from './pending'
 import { asLedger, emptyLedger, type Ledger, ledgerKey } from '../src/cost'
 import { toast } from './bar'
 import { act, bound, boundIn, cancelAnswerJump, cancelFarTravel, endBatch, endRestore, current, currentId, cursor, diffEl, discardBox, discarded, docApi, draft, drawBar, drawn, flash, focusBox, focusFinding, glideFar, heldQuestion, hub, intoReview, inWorkspace, listFile, markLine, mode, notKept, openMode, openSelectionAnswer, render, review, selectWalkFile, scrollBehavior, setDraft, setMode, setReview, sevVar, shows, syncDisk, typography, walkEl } from './main'
@@ -1195,14 +1195,14 @@ export const toggleCost = () => ((costOpen = !costOpen), drawBar())
 /** The worker adds each call to the ledger in storage; this editor shows what is there. */
 export async function loadCost(r: Review) {
   const key = (costKey = ledgerKey(r))
-  const read = asLedger(await orca.storage.get(key).catch(() => null))
+  const read = asLedger(await stored(key).catch(() => null))
   if (key === costKey) ledger = read // else another review took the tab
 }
 
 export function wireIndicators() {
   orca.storage.onDidChange(({ key }) => {
     if (key !== costKey) return
-    void orca.storage.get(key).then((v) => {
+    void stored(key).then((v) => {
       if (key !== costKey) return
       ledger = asLedger(v)
       costTick = Date.now()
@@ -1305,7 +1305,8 @@ export async function loadSeen(r: Review) {
   outsideOpen = undefined
   seenAt = ws
   seenKey = at(id)
-  const read = async (key: string) => ((v) => (isSeen(v) ? v : undefined))(await orca.storage.get(key).catch(() => null))
+  let failed = false
+  const read = async (key: string) => ((v) => (isSeen(v) ? v : undefined))(await stored(key).catch((e: unknown) => (console.warn('seen not read', e), failed = true, null)))
   // A new round starts from what the person last saw of the earlier one, so the bar shows what changed between rounds.
   const rounds = [id, ...(r.previous ? [r.previous] : [])]
   let got: Seen | undefined
@@ -1315,7 +1316,7 @@ export async function loadSeen(r: Review) {
   if (ws) for (const x of rounds) got ??= await read(`seen:${x}`).then((old) => old && { at: old.at, findings: old.findings, hunks: [] })
   if (g !== gen || !seenHere()) return
   seen = got
-  if (!seen) await renewSeen(r)
+  if (!seen && !failed) await renewSeen(r) // saves: never over what was not read
 }
 /** Everything shown counts as looked at. The candidate snapshot is taken first, then what changed from the old one up to
  *  it: the same as shown, and the candidate is the new snapshot; else (a change came after the list was read, or git

@@ -25,7 +25,7 @@ import type { DefaultFileView, FileView } from './file-views'
 import { createElement as jsx } from '../vendor/react/react.js'
 import { ReviewLoadError } from './launcher'
 import { drawWindow, dropWindow, windowDialog } from './window'
-import { onFrame, onFull, PIECE, bindSettles, frameRequest, ofTab, pendingActions, sent, tab, waits, whole, why, store } from './pending'
+import { onFrame, onFull, PIECE, bindSettles, frameRequest, ofTab, paced, pendingActions, sent, tab, waits, whole, why, store, stored } from './pending'
 import { lookAgain } from './make-screens'
 import { endsIn, labelId as moveLabelId, showMoves } from './moved'
 import { css, featureGuideCss, reviewOrderCss } from './style'
@@ -153,7 +153,7 @@ function storedPrefs() {
 const writePrefs = () => {
   clearTimeout(prefsTimer)
   prefsTimer = 0
-  if (!prefsKey) return // this review's own is still being read
+  if (!prefsKey) return // this review's own is still being read, or could not be
   void store(prefsKey, storedPrefs()).catch((e: unknown) => console.warn('view state not saved', e))
 }
 /** Orca 1.4.324 and later keep a view for this tab and split pane while Orca runs. An older one, and its types, has no such methods. */
@@ -206,13 +206,15 @@ document.addEventListener('visibilitychange', () => {
 })
 async function loadPrefs(r: Review, still: () => boolean, opening = true) {
   const key = viewKey(r)
-  const get = (key: string) => orca.storage.get(key).catch(() => null)
-  const [saved, focus, layout, marks, forms, notes, hide, kindsOff, moves, fileView, lastFileView] = (await Promise.all([get(key).then(async (value) => value ?? (r.id ? await get(`view-migrated:${r.id}`) : null)), get(FOCUS_KEY), get(DIFF_MODE_KEY), get(MARKS_KEY), get(FORMS_KEY), get(NOTES_KEY), get(HIDE_FORMS_KEY), get(FORM_KINDS_KEY), get(MOVES_KEY), get(DEFAULT_FILE_VIEW_KEY), get(LAST_FILE_VIEW_KEY)])) as [Partial<Prefs> | null, ...unknown[]]
-  const split = asMode(layout) ?? asMode(await orca.settings.get('defaultDiffMode').catch(() => null)) ?? 'unified'
+  const get = (key: string) => stored(key).catch(() => null)
+  let read = true
+  const view = (key: string) => stored(key).catch((e: unknown) => (console.warn('view state not read', e), read = false, null))
+  const [saved, focus, layout, marks, forms, notes, hide, kindsOff, moves, fileView, lastFileView] = (await Promise.all([view(key).then(async (value) => value ?? (r.id ? await view(`view-migrated:${r.id}`) : null)), get(FOCUS_KEY), get(DIFF_MODE_KEY), get(MARKS_KEY), get(FORMS_KEY), get(NOTES_KEY), get(HIDE_FORMS_KEY), get(FORM_KINDS_KEY), get(MOVES_KEY), get(DEFAULT_FILE_VIEW_KEY), get(LAST_FILE_VIEW_KEY)])) as [Partial<Prefs> | null, ...unknown[]]
+  const split = asMode(layout) ?? asMode(await paced(() => orca.settings.get('defaultDiffMode')).catch(() => null)) ?? 'unified'
   if (!still()) return
-  prefsKey = key
-  const { split: _v2, scroll: stored, orderMap, ...rest } = (saved && typeof saved === 'object' ? saved : {}) as Partial<Prefs> & { split?: unknown }
-  const last = asScroll(stored)
+  prefsKey = read ? key : '' // never saved over what was not read
+  const { split: _v2, scroll: kept, orderMap, ...rest } = (saved && typeof saved === 'object' ? saved : {}) as Partial<Prefs> & { split?: unknown }
+  const last = asScroll(kept)
   // This pane's own place, also when the stored one is newer: that is another pane's, as this one hands over each change before it stores it.
   const own = tabView.getViewState?.() as { review?: unknown; scroll?: unknown } | null | undefined
   const place = own?.review === key ? asScroll(own.scroll) : last
@@ -2413,7 +2415,7 @@ export const hub = mountGithub({
     for (const p of changed) delete prefs.folds?.[textTag(p)]
     // 새로고침 carried the places onto lines it read (linesIn first); the boxes follow from the diff shown.
     const was = review
-    prefsKey = viewKey(next)
+    if (prefsKey) prefsKey = viewKey(next)
     savePrefs()
     setReview(next)
     if (was) hub.adopted(was, next)

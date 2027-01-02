@@ -8,7 +8,7 @@ import type { ReviewMdDraft, ReviewMdLook, SkillsWhere } from '../src/protocol'
 import { codeOf, coded, locale, t, text as textOf } from '../src/i18n'
 import { elapsed, focusSoon } from './github'
 import type { hub } from './main'
-import { focusTerminal, ofTab, onFrame, pendingActions, sent, tab, why, store } from './pending'
+import { focusTerminal, ofTab, onFrame, pendingActions, sent, tab, why, store, stored } from './pending'
 
 export type SkillsHost = {
   review(): Review | undefined
@@ -131,7 +131,7 @@ async function ask(force = false, pressed = false) {
 type Cache = Record<string, { list: Skill[]; at: string }>
 /** One workspace's lists, as stored under its key (`cache` once read), and its background call. An answer goes to the workspace
  *  it was asked for, whatever the tab is bound to by then. */
-type Place = { key: string; cache?: Cache; loading?: Promise<void>; bg?: 'running' | 'done'; failed?: string }
+type Place = { key: string; cache?: Cache; /** What is stored could not be read: nothing is saved over it. */ unread?: true; loading?: Promise<void>; bg?: 'running' | 'done'; failed?: string }
 const places = new Map<string, Place>()
 const home = () => host.where().home
 function place(): Place {
@@ -141,17 +141,17 @@ function place(): Place {
 }
 /** Once per workspace; callers meanwhile wait for the same read. */
 const loadCache = (p: Place): Promise<void> =>
-  (p.loading ??= (p.key ? orca.storage.get(p.key) : Promise.resolve(undefined)).then(
+  (p.loading ??= (p.key ? stored(p.key) : Promise.resolve(undefined)).then(
     (v) => {
       p.cache = v && typeof v === 'object' && !Array.isArray(v) ? (v as Cache) : {}
       host.render()
     },
-    () => void (p.cache = {})
+    () => void ((p.cache = {}), (p.unread = true))
   ))
 function remember(p: Place, agent: string, list: Skill[]) {
   if (!p.key || !p.cache || JSON.stringify(p.cache[agent]?.list) === JSON.stringify(list)) return
   p.cache = { ...p.cache, [agent]: { list, at: new Date().toISOString() } }
-  void store(p.key, p.cache).catch(() => null)
+  if (!p.unread) void store(p.key, p.cache).catch(() => null)
 }
 /** No session: the background call reports what claude can invoke in the review's workspace. */
 async function background(force = false) {

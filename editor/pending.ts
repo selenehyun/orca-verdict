@@ -102,6 +102,8 @@ export async function paced<T>(call: () => Promise<T>, signal?: AbortSignal): Pr
     }
   }
 }
+/** What `orca.storage` holds under `key`. A refused call is no answer: taken for "nothing is kept", the next write would go over what is. */
+export const stored = (key: string) => paced(() => orca.storage.get(key))
 /** A request whose input grows with the review (a whole review, the code an answer reads): sent whole when it fits one
  *  message, else in pieces under a token the worker joins (src/handoff.ts unpack), as `whole` joins big answers.
  *  `asking` marks the start of the request, after any uploads. `beforeSend` checks every attempt, including after a rate-limit wait. */

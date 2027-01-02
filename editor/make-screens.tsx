@@ -9,7 +9,7 @@ import type { Screen } from '../src/screens'
 import { sections } from './diff'
 import { announce, LONG } from './github'
 import { binding, diffEl, flash, keepScreens, keptFile, render, review } from './main'
-import { focusTerminal, onFrame, tab, why } from './pending'
+import { focusTerminal, onFrame, paced, tab, why } from './pending'
 import { Btn } from './ui'
 import { whereOf } from './walk'
 
@@ -104,7 +104,7 @@ const stop = (p: ScreenProject) => void tab('screens.stop', { key: p.key }).catc
 /** The setting that runs without a press; the worker looks at it again, and at whose pull request it is. */
 async function automatic() {
   const next = found?.lacks ? undefined : found?.projects.find((p) => p.making.state === 'none' && p.setup.build?.ran)
-  if (next && (await orca.settings.get('screenPictures').catch(() => null)) === 'automatic') await start(next)
+  if (next && (await paced(() => orca.settings.get('screenPictures')).catch(() => null)) === 'automatic') await start(next)
 }
 /** `path`: the file whose button was pressed. A run takes so many stories, those of the first file first. */
 async function start(p: ScreenProject, path?: string) {

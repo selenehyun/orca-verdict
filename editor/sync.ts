@@ -6,7 +6,7 @@ import { diffSource } from '../src/gh-model'
 import { choiceLabel, questionLabel } from '../src/explain'
 import { coded, codeOf, t } from '../src/i18n'
 import type { EditorSession } from 'orca/frame'
-import { store } from './pending'
+import { paced, store, stored } from './pending'
 
 // A decoded document encodes back to its exact text, so sending it makes Orca's buffer byte-identical to
 // the file (Orca marks the tab clean when the buffer equals the disk text it loaded).
@@ -316,9 +316,9 @@ export async function keep<T extends object>(key: string, of: Review, value: T):
 /** What is kept under `key`; null when it is gone, or not whole. */
 export async function keptAt<T extends object>(key: string): Promise<(T & Kept) | null> {
   try {
-    const pieces = (await orca.storage.get(key)) as string[] | null
+    const pieces = (await stored(key)) as string[] | null
     if (!pieces) return null
-    const text = await Promise.all(pieces.map((k) => orca.storage.get(k)))
+    const text = await Promise.all(pieces.map((k) => stored(k)))
     return text.every((part) => typeof part === 'string') ? JSON.parse(text.join('')) : null
   } catch {
     return null
@@ -334,7 +334,7 @@ export const discard = (key: string) => {
 /** The keys of `kind` in `file`, oldest first; what is too old goes, in every file. */
 export async function keptIn(kind: string, file: string): Promise<string[]> {
   const madeAt = (key: string) => parseInt(/@([0-9a-z]+)[^@]*$/.exec(key)?.[1] ?? '0', 36)
-  const all = (await orca.storage.keys().catch(() => [])).filter((k) => k.startsWith(`${kind}:`))
+  const all = (await paced(() => orca.storage.keys()).catch(() => [])).filter((k) => k.startsWith(`${kind}:`))
   for (const k of all) if ((kind !== 'sent' || /^sent:[\[/]/.test(k)) && Date.now() - madeAt(k) > KEEP_MS) discard(k)
   return all.filter((k) => !/\.p\d+-[^@]*$/.test(k) && Date.now() - madeAt(k) <= KEEP_MS && k.slice(0, k.lastIndexOf('@')) === `${kind}:${file}`).sort((a, b) => madeAt(a) - madeAt(b))
 }
@@ -434,9 +434,9 @@ export async function recallSubmission(file: string, shown: () => Review | undef
   const opening = shown()
   if (opening) {
     const legacyNames = [keyName(opening), keyName({ ...opening, id: undefined })]
-    for (const key of await orca.storage.keys().catch(() => [])) {
+    for (const key of await paced(() => orca.storage.keys()).catch(() => [])) {
       if (!legacyNames.some((name) => key.startsWith(`sent:${name}@`))) continue
-      const old = await orca.storage.get(key).catch(() => null) as (Omit<Sent, 'sent' | 'was' | 'notes'> & { sent: Finding[]; was: Finding[]; notes?: Sent['notes'] }) | null
+      const old = await stored(key).catch(() => null) as (Omit<Sent, 'sent' | 'was' | 'notes'> & { sent: Finding[]; was: Finding[]; notes?: Sent['notes'] }) | null
       const r = shown()
       if (!Array.isArray(old?.of?.findings) || !Array.isArray(old.was) || !Array.isArray(old.sent) || !r || !sameReview(old.of, r)) continue
       const legacy: Sent = { ...old, was: old.was.map(partOf), sent: old.sent.map(partOf), notes: old.notes ?? [[], []] }
@@ -544,15 +544,15 @@ const keyName = (r: Review) => ledgerKey(r).slice('cost:'.length)
 export async function adoptKept(r: Review, was: Review): Promise<void> {
   if (!r.id) return
   const old = keyName({ ...was, id: undefined })
-  for (const k of await orca.storage.keys().catch(() => [])) {
+  for (const k of await paced(() => orca.storage.keys()).catch(() => [])) {
     const [, kind, name, at = ''] = /^(cost|view|seen):([^@]+)(@.*)?$/s.exec(k) ?? []
     if (name !== old) continue
     const to = `${kind}:${r.id}${at}`
     try {
-      const value = await orca.storage.get(k)
+      const value = await stored(k)
       if (value === null) continue
       if (kind === 'view') await store(`view-migrated:${r.id}`, value)
-      else if ((await orca.storage.get(to)) === null) await store(to, value)
+      else if ((await stored(to)) === null) await store(to, value)
       await orca.storage.delete(k)
     } catch (e) {
       console.warn('kept state not moved to the review id', e)
@@ -625,11 +625,11 @@ export type DraftEntry<T> = { key: string; value: T }
 export async function readDrafts<T>(scope: string): Promise<DraftEntry<T>[]> {
   const now = Date.now()
   const saved: { entry: DraftEntry<T>; at: number }[] = []
-  for (const key of await orca.storage.keys()) {
+  for (const key of await paced(() => orca.storage.keys())) {
     if (!key.startsWith('draft:')) continue
     const legacy = Number(key.split(':').at(-2))
     if (!key.startsWith(draftPrefix(scope)) && now - legacy <= DRAFT_TTL) continue
-    const value = await orca.storage.get(key) as DraftValue<T> | null
+    const value = await stored(key) as DraftValue<T> | null
     const at = value?.savedAt ?? legacy
     if (value && now - at > DRAFT_TTL) await orca.storage.delete(key)
     else if (value?.scope === scope) saved.push({ entry: { key, value: value.value }, at })

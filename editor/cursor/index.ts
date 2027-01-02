@@ -22,7 +22,7 @@ import type { DirectorStatus, SelectionTrace } from '../../src/protocol'
 import type { DiffMode } from '../../src/diff-model'
 import { drawButtons, newId, scrollIntoDiffView, showInZone } from '../diff'
 import { answerPlaces, answerAgentName, answerMarkdown } from '../github'
-import { onFrame, paced, sent, tab, store } from '../pending'
+import { onFrame, paced, sent, tab, store, stored } from '../pending'
 import { isUsageLimit } from '../../src/usage-limit'
 import { limitNoticeText } from '../agent-limit'
 import { Btn } from '../ui'
@@ -1692,7 +1692,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     // Stop queued retries before the settings read can finish.
     behaviorEnabled = false
     stopBehavior()
-    const enabled = await orca.settings.get(BEHAVIOR_SETTING).catch(() => false) === true
+    const enabled = await paced(() => orca.settings.get(BEHAVIOR_SETTING)).catch(() => false) === true
     if (version !== behaviorVersion) return
     behaviorEnabled = enabled
     if (enabled) changedBehavior()
@@ -1721,7 +1721,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     const { signal } = controller
     requestAnimationFrame(() => requestAnimationFrame(async () => {
       if (signal.aborted) return
-      const cached = await behaviorCacheKey(identity).then((key) => orca.storage.get(key)).catch(() => null)
+      const cached = await behaviorCacheKey(identity).then(stored).catch(() => null)
       if (signal.aborted) return
       const answer = Array.isArray(cached) ? { checks: cached } :
         await sent('explain.changedBehavior', { url, head, title: r.title, locale: locale(), hunks, omitted, cost: host.cost() }, { timeoutMs: 75_000, signal }).catch(() => null)
@@ -1972,13 +1972,22 @@ export function mountCursor(host: CursorHost): CursorApi {
   })
 
   // ---- start ----
+  /** Asked again until Orca answers, as readOff: the level that is on by default is not what the person chose. */
+  async function readLevel(): Promise<Level> {
+    try {
+      return asLevel(await orca.settings.get(LEVEL_KEY)) ?? DEFAULT_LEVEL
+    } catch (e) {
+      await new Promise((ok) => setTimeout(ok, (e as { retryAfterMs?: number }).retryAfterMs ?? 1000))
+      return readLevel()
+    }
+  }
   void updateBehaviorSetting()
   void (async () => {
     let refused = false
     const [lv, tags, col] = await Promise.all([
-      orca.settings.get(LEVEL_KEY).catch(() => void (refused = true)),
-      orca.storage.get(TAG_KEY).catch(() => null),
-      orca.settings.get(COLOR_KEY).catch(() => undefined),
+      readLevel(),
+      stored(TAG_KEY).catch(() => TAG_TIMES),
+      paced(() => orca.settings.get(COLOR_KEY)).catch(() => undefined),
       readOff().then((read) => void (refused ||= !read))
     ])
     setColor(asColor(col), false)
@@ -1986,16 +1995,15 @@ export function mountCursor(host: CursorHost): CursorApi {
     // A refused read (Orca's call limit, say) is not "never seen", nor is the cursor known to be on: nothing starts by itself.
     levelReady = true
     guideSettingsRead = !refused
-    savedLevel = asLevel(lv) ?? DEFAULT_LEVEL
+    savedLevel = lv
     setLevel(savedLevel, false)
   })()
   orca.settings.onDidChange(({ key }) => {
     if (key === BEHAVIOR_SETTING) void updateBehaviorSetting()
     if (!saving && FEATURES.some((f) => featureSetting(f) === key)) void readOff()
-    if (key === COLOR_KEY) void orca.settings.get(COLOR_KEY).then((v) => asColor(v) !== color && setColor(asColor(v), false))
+    if (key === COLOR_KEY) void paced(() => orca.settings.get(COLOR_KEY)).then((v) => asColor(v) !== color && setColor(asColor(v), false))
     if (key !== LEVEL_KEY) return
-    void orca.settings.get(LEVEL_KEY).then((v) => {
-      const next = asLevel(v) ?? DEFAULT_LEVEL
+    void readLevel().then((next) => {
       savedLevel = next
       if (next !== level) setLevel(next, false)
     })
@@ -2269,7 +2277,7 @@ function mountStartCard(host: StartCardHost): StartCardApi {
       return gate.wait()
     }
     const key = r.github && !withFindings ? startKey(r.github) : `cursor-start:${withFindings ? 'finding' : 'files'}:${ledgerKey(r)}`
-    const was = await orca.storage.get(key).catch(() => null)
+    const was = await stored(key).catch(() => null)
     if (mine !== turn || !gate.shown) return
     if (host.guideVisible()) {
       waitingForGuide = true
