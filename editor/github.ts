@@ -327,7 +327,7 @@ export function markdownLink(href: string, title: string | undefined, children: 
   return jsx('a', { href, title: title ?? href, rel: 'noreferrer', ref, onClick: (e: ReactMouseEvent<HTMLAnchorElement>) => {
     e.preventDefault()
     const show = e.currentTarget.closest('.plist') ? host.readFromList : (_: string, go: () => void) => go()
-    void placeOfLink(href).then(async (to) => to ? show(to.path, () => host.showCode(to.path, to)) : void (await orca.shell?.openExternal(href))).catch(() => null)
+    void placeOfLink(href).then((to) => to ? show(to.path, () => host.showCode(to.path, to)) : openExternal(href)).catch(() => null)
   } }, ...children)
 }
 /** The line of the diff on screen a GitHub link names: only at the very commit the diff shows, where its line numbers hold. */
@@ -3075,7 +3075,14 @@ export const mergeBlock = (info: MergeInfo) =>
   stackHere()?.stack ? t('gh.merge.why.changed') :
   !headMatches() || info.head !== load!.pr.headSha || (load!.pr.baseRef && info.base !== load!.pr.baseRef) ? t('gh.merge.why.moved')
     : info.block ? t(`gh.merge.why.${info.block.why}`, { n: info.block.n ?? 0 }) : ''
-const openPrPage = () => void orca.shell?.openExternal(load!.pr.url).catch(() => null)
+export async function openExternal(url: string, failure = t('link.openFailed')) {
+  try {
+    const answer = await orca.shell?.openExternal(url)
+    if (answer?.opened || answer?.reason === 'cancelled') return
+  } catch {}
+  host.toast(failure)
+}
+const openPrPage = () => void openExternal(load!.pr.url, t('gh.err.openInBrowser'))
 /** Back to the merge button or, once it is gone, to the PR's number: the other buttons are off while GitHub is read. */
 export const focusMerge = () => focusSoon(() => (document.querySelector<HTMLElement>('[data-anchor="btn.ghMerge"]') ?? document.querySelector<HTMLElement>('[data-anchor="btn.ghPr"]'))?.focus())
 /** Merged from here. Shown at once: the read after it may take seconds, or fail. */
@@ -3170,7 +3177,7 @@ function header() {
   if (was) queueMicrotask(() => document.activeElement === document.body && (document.querySelector<HTMLElement>(`.gh-pr [data-anchor="${was}"]`) ?? document.querySelector<HTMLElement>('[data-anchor="btn.ghPr"]'))?.focus({ preventScroll: true }))
   return {
     pr, openPrPage, merging: mergeAction(), stackPreview: stackOfferHere() ? openStackPreview : undefined, stack: stackHere()?.stack,
-    openStackPr: (number: number) => void tab('gh.openPr', { url: `${pr.owner}/${pr.repo}#${number}` }, LONG).catch((e) => host.flash(textOf(why(e)))),
+    openStackPr: (number: number) => void tab('gh.openPr', { url: `${pr.owner}/${pr.repo}#${number}` }, LONG).catch((e) => host.toast(textOf(why(e)))),
     busy: !!busy, count: pr.pending?.count ?? 0,
     // A review of a checkout goes by its branch, which may fit more than one; a PR opened by its URL is that one.
     changing: !remote() || r()?.repo ? { busy: pending.busy(chooseKey()), press: () => void changePr() } : undefined,
@@ -4290,7 +4297,7 @@ function openForm(text: string): HTMLElement {
       agent: welcome && agentCard(),
       keys: welcome && jsx(WelcomeKeys, { keys: [[keyOf('accept'), t('action.accept')], [keyOf('dismiss'), t('action.dismiss')], [keyOf('comment'), t('keys.comment')], [keyOf('ask'), t('agent.ask')], [keyLabel('⌘↵'), t('finish')]] }),
       picker: welcome && pickerPage,
-      docs: () => void orca.shell?.openExternal('https://github.com/selenehyun/orca-verdict#readme').catch(() => null)
+      docs: () => void openExternal('https://github.com/selenehyun/orca-verdict#readme')
     }))
   }
 

@@ -11,7 +11,7 @@ import { ariaKey, t, text as textOf, withKey } from '../src/i18n'
 import { appear, fills } from './appear'
 import { againBusy, lastHandoff, requestAgain, offersAgain, sentState } from './cards'
 import { FailNote, StateChip } from './controls'
-import { agentMark } from './github'
+import { agentMark, openExternal } from './github'
 import { Icon } from './icons'
 import { DraftRow, LookSpin } from './invite'
 import { cursor, hub, openMode, skills, slots, toggleList } from './main'
@@ -255,7 +255,7 @@ const Checks = ({ state, label, open, toggle, groups, noGh }: Shown<Parts['check
               {items.map((c, i) => (
                 <li key={i} className={`ck ${c.status}`}>
                   <span className="g" aria-hidden="true">{CHECK_GLYPH[c.status]}</span>
-                  {c.url ? <Btn className="link inline" title={c.url} onClick={() => void orca.shell?.openExternal(c.url!)}>{c.name}</Btn> : <span>{c.name}</span>}
+                  {c.url ? <Btn className="link inline" title={c.url} onClick={() => void openExternal(c.url!)}>{c.name}</Btn> : <span>{c.name}</span>}
                   <span className="st">{t(`checks.st.${c.status}`)}</span>
                 </li>
               ))}

@@ -13,7 +13,7 @@ import { memo, useEffect, useMemo, useState } from '../vendor/react/react.js'
 import { h, newId, onRowColours, type RowColours, rowRuns, showOpened } from './diff'
 import { shownFile } from './forms'
 import { openedFile } from './gaps'
-import { announce, copyText, fullTime } from './github'
+import { announce, copyText, fullTime, openExternal } from './github'
 import { ExtIcon } from './header'
 import { FoldArrow, Icon } from './icons'
 import { codeViews, keepHistory, readingPlace, prefersSplit, render, review } from './main'
@@ -413,7 +413,7 @@ export const CommitHead = ({ row, id, children }: { row: HistoryRow; id?: string
     <PullChip pull={pull} id={named('pr-')} />
   </div>
 }
-export const PullChip = ({ pull, id }: Pick<HistoryRow, 'pull'> & { id?: string }) => pull && <Btn id={id} className="gh-badge" title={`${t('history.openPr', { n: pull.number })}: ${pull.title}`} aria-label={`${t('history.openPr', { n: pull.number })}: ${pull.title}`} onClick={() => void orca.shell?.openExternal(pull.url).catch(() => null)}>#{pull.number} <ExtIcon /></Btn>
+export const PullChip = ({ pull, id }: Pick<HistoryRow, 'pull'> & { id?: string }) => pull && <Btn id={id} className="gh-badge" title={`${t('history.openPr', { n: pull.number })}: ${pull.title}`} aria-label={`${t('history.openPr', { n: pull.number })}: ${pull.title}`} onClick={() => void openExternal(pull.url)}>#{pull.number} <ExtIcon /></Btn>
 /** Without the PR's number GitHub puts at its end: the chip says it. */
 export const subjectOf = ({ subject, pull }: HistoryRow) => (pull ? subject.replace(` (#${pull.number})`, '') : subject)
 

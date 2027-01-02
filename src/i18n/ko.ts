@@ -1012,6 +1012,8 @@ export const ko: Catalog = {
   'gh.pickPr': "이 리뷰에 연결할 PR을 고르세요.",
   'gh.onlyPr': "이 브랜치에 연결할 다른 PR이 없어요.",
   'gh.openInBrowser': "브라우저에서 PR #{n} 열기",
+  'link.openFailed': "브라우저에서 링크를 열지 못했어요.",
+  'gh.err.openInBrowser': "브라우저에서 PR을 열지 못했어요.",
   'gh.sending': "GitHub에 보내는 중…",
   'gh.reconciled': "연결이 끊겼지만 GitHub에는 반영됐어요.",
   'gh.pr.open': "열린 PR",

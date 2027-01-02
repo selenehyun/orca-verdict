@@ -1012,6 +1012,8 @@ export const es: Catalog = {
   'gh.pickPr': "Elige la pull request de esta revisión:",
   'gh.onlyPr': "Ninguna otra pull request corresponde a esta rama.",
   'gh.openInBrowser': "Abrir la PR #{n} en el navegador",
+  'link.openFailed': "No se pudo abrir el enlace en el navegador.",
+  'gh.err.openInBrowser': "No se pudo abrir la PR en el navegador.",
   'gh.sending': "Enviando a GitHub…",
   'gh.reconciled': "Se cortó la conexión, pero GitHub muestra que se aplicó.",
   'gh.pr.open': "Abierto",
