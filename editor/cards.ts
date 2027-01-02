@@ -9,7 +9,7 @@ import { type Named, nameOf, sameReview, spotOf } from '../src/merge'
 import { type Action, actionOf, coded, codeOf, locale, t, text as textOf } from '../src/i18n'
 import { heightScope } from '../src/storage'
 import { dropSubmission, holdSubmission, revertToDisk, storeSubmission, submissionAway, submitOnto } from './sync'
-import { onFrame, ofTab, pendingActions, sent, waits, whole, why, store } from './pending'
+import { onFrame, ofTab, paced, pendingActions, sent, waits, whole, why, store, stored } from './pending'
 import { announce, answerAgentName, elapsed, LONG } from './github'
 import { accept, act, backToFinding, showUnseen, keptFile, cancel, choose, clearSelected, closeBehavior, current, currentId, currentLine, cursor, dismiss, docApi, endRestore, draft, drawn, flash, focusFinding, hub, inBox, keyMode, listTab, mode, openInOrca, openMode, render, review, selected, send, setMode, setReview, stepFile, submissionBack, stepFinding, targets, toggleFileSplit, toggleFocus, toggleLayout, toggleList, undo, skills } from './main'
 import { codeSel, fileFolded, filesShown, filesToReadFirst, lineComment, lineHistory, now, selHere } from './diff'
@@ -283,8 +283,8 @@ function flushHeights() {
 addEventListener('pagehide', flushHeights)
 document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && flushHeights())
 
-const storedHeight = async (key: string) => {
-  const value = await orca.storage.get(key).catch(() => null)
+const keptHeight = async (key: string) => {
+  const value = await stored(key)
   return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? Math.round(value) : undefined
 }
 
@@ -294,7 +294,7 @@ function readHeight(key: string) {
   height.read = true
   height.ready = Promise.resolve(height.ready).then(async () => {
     if (height.value !== undefined) return
-    const value = await storedHeight(key)
+    const value = await keptHeight(key).catch(() => undefined)
     height.value ??= value
   })
   heights.set(key, height)
@@ -324,14 +324,14 @@ export function carryCardHeights(was: Review, next: Review) {
     const source = heights.get(oldKey)
     const target = heights.get(newKey) ?? {}
     const waiting = [source?.ready, target.ready]
-    const keys = source ? undefined : storedKeys ??= orca.storage.keys().catch(() => []).then(keys => new Set(keys))
+    const keys = source ? undefined : storedKeys ??= paced(() => orca.storage.keys()).then(keys => new Set(keys))
     target.ready = Promise.all(waiting).then(async () => {
-      const old = source?.value ?? ((await keys)?.has(oldKey) ? await storedHeight(oldKey) : undefined)
+      const old = source?.value ?? ((await keys)?.has(oldKey) ? await keptHeight(oldKey) : undefined)
       if (old === undefined || target.value !== undefined) return
-      const saved = await storedHeight(newKey)
+      const saved = await keptHeight(newKey)
       target.value ??= saved
       if (target.value === undefined) rememberHeight(newKey, old)
-    })
+    }).catch((e: unknown) => console.warn('finding card height not carried', e))
     heights.set(newKey, target)
   }
 }

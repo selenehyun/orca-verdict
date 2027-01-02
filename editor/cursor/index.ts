@@ -22,7 +22,7 @@ import type { DirectorStatus, SelectionTrace } from '../../src/protocol'
 import type { DiffMode } from '../../src/diff-model'
 import { drawButtons, newId, scrollIntoDiffView, showInZone } from '../diff'
 import { answerPlaces, answerAgentName, answerMarkdown } from '../github'
-import { onFrame, paced, question as askQuestion, sent, tab, store } from '../pending'
+import { onFrame, paced, question as askQuestion, sent, tab, store, stored } from '../pending'
 import { isUsageLimit } from '../../src/usage-limit'
 import { limitNoticeText } from '../agent-limit'
 import { Btn } from '../ui'
@@ -163,6 +163,7 @@ export function mountCursor(host: CursorHost): CursorApi {
   const renderer = new CursorRenderer(host.guideChanged, host.overlaysChanged)
   let level = DEFAULT_LEVEL
   let levelReady = false
+  let levelRead = new AbortController()
   let guideSettingsRead = false
   /** What the person turned off. All of it until that is read: nothing they do not want shows or is paid for. */
   let off: ReadonlySet<Feature> = new Set(FEATURES)
@@ -1690,7 +1691,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     // Stop queued retries before the settings read can finish.
     behaviorEnabled = false
     stopBehavior()
-    const enabled = await orca.settings.get(BEHAVIOR_SETTING).catch(() => false) === true
+    const enabled = await paced(() => orca.settings.get(BEHAVIOR_SETTING)).catch(() => false) === true
     if (version !== behaviorVersion) return
     behaviorEnabled = enabled
     if (enabled) changedBehavior()
@@ -1719,7 +1720,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     const { signal } = controller
     requestAnimationFrame(() => requestAnimationFrame(async () => {
       if (signal.aborted) return
-      const cached = await behaviorCacheKey(identity).then((key) => orca.storage.get(key)).catch(() => null)
+      const cached = await behaviorCacheKey(identity).then(stored).catch(() => null)
       if (signal.aborted) return
       const answer = Array.isArray(cached) ? { checks: cached } :
         await sent('explain.changedBehavior', { url, head, title: r.title, locale: locale(), hunks, omitted, cost: host.cost() }, { timeoutMs: 75_000, signal }).catch(() => null)
@@ -1808,6 +1809,7 @@ export function mountCursor(host: CursorHost): CursorApi {
   // ---- quietness and the header's view settings menu ----
   function setLevel(next: Level, save = true) {
     level = next
+    if (save) levelRead.abort(), (levelReady = true)
     if (next === 'off') {
       clearSelection(false)
       start?.suppress()
@@ -1970,33 +1972,47 @@ export function mountCursor(host: CursorHost): CursorApi {
   })
 
   // ---- start ----
+  /** The level that is on by default is not what the person chose: until it is read no model is asked. Only the newest read counts,
+   *  and none once the person picks a level here (setLevel). */
+  async function readLevel() {
+    levelRead.abort()
+    const { signal } = (levelRead = new AbortController())
+    try {
+      const value = await paced(() => orca.settings.get(LEVEL_KEY).catch((e: unknown) => {
+        if (!signal.aborted) levelReady = false
+        if (!signal.aborted && director) endDirector()
+        throw e
+      }), signal)
+      await othersRead
+      if (signal.aborted) return
+      savedLevel = asLevel(value) ?? DEFAULT_LEVEL
+      if (levelReady && savedLevel === level) return
+      levelReady = true
+      setLevel(savedLevel, false)
+    } catch (e) {
+      if (!signal.aborted) console.warn('cursor level not read', e)
+    }
+  }
   void updateBehaviorSetting()
-  void (async () => {
+  const othersRead = (async () => {
     let refused = false
-    const [lv, tags, col] = await Promise.all([
-      orca.settings.get(LEVEL_KEY).catch(() => void (refused = true)),
-      orca.storage.get(TAG_KEY).catch(() => null),
-      orca.settings.get(COLOR_KEY).catch(() => undefined),
+    const [tags, col] = await Promise.all([
+      stored(TAG_KEY).catch(() => TAG_TIMES),
+      paced(() => orca.settings.get(COLOR_KEY)).catch(() => undefined),
       readOff().then((read) => void (refused ||= !read))
     ])
     setColor(asColor(col), false)
     tagSeen = typeof tags === 'number' ? tags : 0
     // A refused read (Orca's call limit, say) is not "never seen", nor is the cursor known to be on: nothing starts by itself.
-    levelReady = true
     guideSettingsRead = !refused
-    savedLevel = asLevel(lv) ?? DEFAULT_LEVEL
-    setLevel(savedLevel, false)
   })()
+  void readLevel()
   orca.settings.onDidChange(({ key }) => {
     if (key === BEHAVIOR_SETTING) void updateBehaviorSetting()
     if (!saving && FEATURES.some((f) => featureSetting(f) === key)) void readOff()
-    if (key === COLOR_KEY) void orca.settings.get(COLOR_KEY).then((v) => asColor(v) !== color && setColor(asColor(v), false))
+    if (key === COLOR_KEY) void paced(() => orca.settings.get(COLOR_KEY)).then((v) => asColor(v) !== color && setColor(asColor(v), false))
     if (key !== LEVEL_KEY) return
-    void orca.settings.get(LEVEL_KEY).then((v) => {
-      const next = asLevel(v) ?? DEFAULT_LEVEL
-      savedLevel = next
-      if (next !== level) setLevel(next, false)
-    })
+    void readLevel()
   })
 
   /** Start the browsing clock, static scan and start card together. */
@@ -2028,6 +2044,7 @@ export function mountCursor(host: CursorHost): CursorApi {
   addEventListener('pagehide', () => used.length && void sendUse())
   document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && used.length && void sendUse())
   addEventListener('pagehide', () => {
+    levelRead.abort()
     answer?.controller.abort()
     stopBehavior()
     start?.dispose()
@@ -2035,7 +2052,7 @@ export function mountCursor(host: CursorHost): CursorApi {
 
   return {
     orderMode: () => !levelReady ? 'loading' : level === 'off' ? 'off' : 'enabled',
-    automaticGuides: () => guideSettingsRead && level !== 'off',
+    automaticGuides: () => guideSettingsRead && levelReady && level !== 'off',
     resumeHints: () => { draw(); start?.ready(startLevel()) },
     dragEnabled: () => level !== 'off' && !off.has('drag'),
     guideBlocked: () => !card.hidden || !bubble.hidden || !!start?.visible() || renderer.cueVisible,
@@ -2259,7 +2276,7 @@ function mountStartCard(host: StartCardHost): StartCardApi {
       return gate.wait()
     }
     const key = r.github && !withFindings ? startKey(r.github) : `cursor-start:${withFindings ? 'finding' : 'files'}:${ledgerKey(r)}`
-    const was = await orca.storage.get(key).catch(() => null)
+    const was = await stored(key).catch(() => null)
     if (mine !== turn || !gate.shown) return
     if (host.guideVisible()) {
       waitingForGuide = true
