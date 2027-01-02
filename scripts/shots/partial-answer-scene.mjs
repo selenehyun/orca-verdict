@@ -32,6 +32,28 @@ export async function scene({ ev, cdp, sleep, OUT, kind }) {
   await wait(`!!${why}`, 'the quick questions open')
   await ev(`${why}.click()`)
   await wait('!!window.__asked', 'the on-the-spot explainer starts')
+  if (kind === 'waiting') {
+    await ev(`__handlers['question.wait'] = () => new Promise(done => { window.__finishAnswer = done })`)
+    const old = process.env.WAIT_BEFORE === '1'
+    await ev(old
+      ? `__asked.done({ steps: [], error: '\\u2063i18n:live.unfinished{"s":45}' })`
+      : `__asked.done({ pending: true, quiet: true })`)
+    const expected = old ? '45초 안에 답변을 끝내지 못했어요' : '답변에 시간이 더 걸리고 있어요'
+    const status = find(old ? `${card} .live-error` : `${row} .progress`)
+    await wait(`${status}?.textContent.includes(${JSON.stringify(expected)})`, 'shows the result of a long wait')
+    if (!old) assert.match(await ev(`${status}.textContent`), /취소/)
+    await ev(`${status}.scrollIntoView({ block: 'center' })`)
+    await sleep(350)
+    if (!old) assert.equal(await ev(`[...document.querySelectorAll('.ac.lbl')].some(label => label.checkVisibility() && label.textContent.includes('설명 생성 중'))`), false, 'the long wait is only shown in the card')
+    const { data } = await cdp('Page.captureScreenshot', { format: 'png' })
+    writeFileSync(join(OUT, `wait-answer-${old ? 'before' : 'after'}.png`), Buffer.from(data, 'base64'))
+    if (!old) {
+      await wait('!!window.__finishAnswer', 'the same question waits through another host request')
+      await ev(`__finishAnswer({ pending: false, result: { answer: ${JSON.stringify(text)}, steps: [] } })`)
+      await wait(`${find(`${row} .answer-text`)}?.textContent.includes(${JSON.stringify(text)})`, 'the delayed answer lands on the card')
+    }
+    return
+  }
   await tell({ answer: text })
   await tell({ step: { id: 'guard', kind: 'code', ref: 'head', path: 'src/cart.ts', line: 5, note: '음수를 막는 곳이에요.' } })
   await wait(`!!${find(`${row} .steps button`)}`, 'the first saved step shows')
