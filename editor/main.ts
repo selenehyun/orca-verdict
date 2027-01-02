@@ -37,7 +37,7 @@ import { anchorLine, diffKey, type DiffSide, diffSource, fitted, jsonSize, oldAn
 import { ledgerKey } from '../src/cost'
 import { NOTED_MS } from '../src/storage'
 import { type ReviewOrder, latestAgentAnswer } from '../src/panel-model'
-import { clearBehaviorRows, lineHeight, refreshBehaviorWidgets, updateBehaviorPositions, applyTheme, backToBox, colour, DIFF_PAD, DIFF_ZONE_WAIT, fileFolded, filesShown, fitHeight, focusUnseen, h, inView, layOut, newId, now, offPlace, outOfView, renderDiff, scrollDiffTo, scrollFor, scrollIntoDiffView, scrollToZone, showFirst, showOpened, type Section, sections, selHere, snippet, snipsShown, sweepSnips, syncScroll, wireDiff, zoneIsDrawn } from './diff'
+import { clearBehaviorRows, colourTo, lineHeight, refreshBehaviorWidgets, updateBehaviorPositions, applyTheme, backToBox, colour, DIFF_PAD, DIFF_ZONE_WAIT, fileFolded, filesShown, fitHeight, focusUnseen, h, inView, layOut, newId, now, offPlace, outOfView, renderDiff, scrollDiffTo, scrollFor, scrollIntoDiffView, scrollToZone, showFirst, showOpened, type Section, sections, selHere, snippet, snipsShown, sweepSnips, syncScroll, wireDiff, zoneIsDrawn } from './diff'
 import { type FormKind, KINDS } from '../src/form-spans'
 import { foldAgain, hiddenLines, hiddenMoves, openForm, shownFile, standIns } from './forms'
 import { addLive, askLive, cachedFileText, fixPending, focusCurrent, costKey, keepRemovedAgentQuestions, hasStop, layoutWalk, leaveReview, leaveWalk, delta, pendingAgentRequests, questionOf, dropFailedChecks, gh, listenExplain, live, type Live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, stopKey, stopNow, trailFile, walk, openAnswerWalk, readCitation, walkAtShownStop, walkFinding, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
@@ -3794,7 +3794,6 @@ export function travelToLine(path: string, side: 'old' | 'new', line: number, ar
   let frozen = false
   let arriveOnly = false
   let animated = false
-  let coloured = 0
   let rendered: { top: number; layout: number; editor: LineAt['s']['editor'] } | undefined
   let frame = 0
   const landUntil = moved.pressed + 6000
@@ -3921,14 +3920,8 @@ export function travelToLine(path: string, side: 'old' | 'new', line: number, ar
       const place = target()
       if (!place || resizeFrame || laidOutWidth !== innerWidth || laidOutDiffWidth !== diffEl.clientWidth) return later(step)
       if (performance.now() > revealBy - 17) return finish(place)
-      // Monaco colours new lines on screen only after a moment, and the picture would stay plain. Some lines per frame, so a long file blocks nothing;
-      // the next frame also has the removed lines of a unified view drawn again (repaintDeleted).
-      const plain = Object.values(place.at.s.models!).filter((m) => !m.tokenization.hasAccurateTokensForLine(m.getLineCount()))
-      if (plain.length) {
-        coloured += 2000
-        for (const m of plain) m.tokenization.forceTokenization(Math.min(coloured, m.getLineCount()))
-        return later(step)
-      }
+      const title = place.button.closest<HTMLElement>('.moved-title')!.style
+      colourTo(place.at.s, parseFloat(title.top) + parseFloat(title.getPropertyValue('--block')))
       cover()
       scroll(place)
       const paint = picture.prepare(place.at.s)

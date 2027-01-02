@@ -2778,14 +2778,36 @@ export function repaintDeleted(ed: monaco.editor.IStandaloneDiffEditor, original
       if (stale) queueMicrotask(() => {
         if (!stale || model.isDisposed() || !model.tokenization.hasAccurateTokensForLine?.(model.getLineCount())) return
         stale = false
-        if (isSplit()) return
-        ed.getOriginalEditor().changeViewZones((zones) => {
-          zones.removeZone(zones.addZone({ afterLineNumber: 0, heightInPx: 0, domNode: document.createElement('div') }))
-        })
+        if (!isSplit()) redrawDeleted(ed)
       })
       return result
     }
   } catch {}
+}
+const redrawDeleted = (ed: monaco.editor.IStandaloneDiffEditor) => ed.getOriginalEditor().changeViewZones((zones) => {
+  zones.removeZone(zones.addZone({ afterLineNumber: 0, heightInPx: 0, domNode: document.createElement('div') }))
+})
+
+/** Colours the lines above `bottom` now: Monaco does it a moment after they are on screen. A side stops after about 4 ms; what is left comes as it would have. */
+export function colourTo({ editor, split }: Section, bottom: number) {
+  const original = editor!.getOriginalEditor().getModel() as DiffModel
+  const copies = !split && original.tokenization.hasAccurateTokensForLine?.(original.getLineCount()) === false // else repaintDeleted drew them again
+  for (const ed of [editor!.getOriginalEditor(), editor!.getModifiedEditor()]) {
+    const model = ed.getModel() as DiffModel
+    const until = performance.now() + 4
+    let chars = 0
+    for (let n = 1, count = model.getLineCount(); n <= count; n++) {
+      if (model.tokenization.hasAccurateTokensForLine?.(n) ?? true) continue
+      const inside = ed.getTopForLineNumber(n) < bottom
+      if (inside && (chars += model.getLineContent(n).length) < 4000 && n < count) continue
+      model.tokenization.forceTokenization(inside ? n : n - 1)
+      if (!inside || performance.now() > until) break
+      chars = 0
+    }
+  }
+  if (!copies) return
+  redrawDeleted(editor!)
+  editor!.flushViewZoneAlignment() // not in a task of its own
 }
 
 function install(model: DiffModel): (nos: Nos, source?: Source) => void {
