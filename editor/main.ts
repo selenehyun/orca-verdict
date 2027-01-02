@@ -3461,6 +3461,7 @@ function show(result: ParseResult, same = false) {
       clearBar()
       // The form covers the page, whose own <main> is still there: render() gives it back.
       coverPage(true)
+      if (welcomeWorkspace(text)) workspaceToastSlot.inert = false
       closeOpenForm()
       if (isCommit) {
         const tab = commitTab(text)
