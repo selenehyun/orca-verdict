@@ -146,17 +146,8 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, what }) {
     const text = 'export const part2step17 = 17'
     const code = `Array.from(${file}.querySelectorAll('.modified .view-line')).find((line) => line.textContent.replaceAll('\\u00a0', ' ') === ${JSON.stringify(text)})`
     const mark = `Math.round(${code}?.getBoundingClientRect().top ?? -1)`
-    // A reader's scroll ends the opening jump. Let the wheel finish before placing the line.
-    await ev(`window.__wheelDone = new Promise((done) => ${diff}.addEventListener('wheel', () => {
-      const scroller = ${diff}, from = scroller.scrollTop;
-      scroller.addEventListener('scrollend', function end() {
-        if (scroller.scrollTop <= from) return;
-        scroller.removeEventListener('scrollend', end);
-        done();
-      });
-    }, { once: true, capture: true })); true`)
-    await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 850, y: 300, deltaX: 0, deltaY: 30 })
-    await ev('window.__wheelDone')
+    // A reader's wheel ends the opening jump. Sent in the page, it scrolls nothing that could land after the line is placed.
+    await ev(`${diff}.dispatchEvent(new WheelEvent('wheel', { bubbles: true, deltaY: 30 }))`)
     await ev(`${diff}.scrollTop += ${file}.getBoundingClientRect().top - ${diff}.getBoundingClientRect().top + 359; true`)
     await wait(`${mark} > 120`)
     const y = await lineAt(text)
