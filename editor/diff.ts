@@ -570,6 +570,7 @@ function drawFile(s: Section, file: ReviewFile, r: Review, fixed: Set<string>, n
     // Monaco replaces the zones with the cards inside them, which would cancel pointer capture.
     if (deferFindingCardRedraw(s.host, r)) return
     const made = !s.editor
+    if (made) s.tall ??= Number.parseFloat(s.track.style.height) || undefined // Keep the waiting height until Monaco aligns the two sides.
     sameCards = s.sig === sig
     try {
       updateEditor(s, file, r, news, split, narrow, marks)
@@ -651,8 +652,8 @@ export function undrawnBefore(path: string) {
   if (!s || !undrawn.size) return false
   const here = diffEl.getBoundingClientRect().top, there = s.section.getBoundingClientRect().top, room = diffEl.clientHeight
   return [...undrawn].some((other) => {
-    const { top } = sections.get(other)!.track.getBoundingClientRect()
-    return top > Math.min(here, there) - room && top < Math.max(here, there) + room
+    const { top, bottom } = sections.get(other)!.track.getBoundingClientRect()
+    return bottom > Math.min(here, there) - room && top < Math.max(here, there) + room
   })
 }
 /** With this many editors made, only files this many screens away or less get theirs: each costs time and nearly 1 MB, and is kept. */
