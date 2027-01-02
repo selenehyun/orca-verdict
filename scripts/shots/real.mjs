@@ -11832,6 +11832,10 @@ if (process.argv[5] === 'many-files') {
   await (await import('./many-files-scene.mjs')).scene({ ev, cdp, key, sleep })
   process.exit(0)
 }
+if (process.argv[5] === 'pr-browser-refused') {
+  await (await import('./pr-browser-refused-scene.mjs')).scene({ ev, cdp, sleep, OUT })
+  process.exit(0)
+}
 if (process.argv[5] === 'merge-escape') {
   await (await import('./merge-escape-scene.mjs')).scene({ ev, cdp, key, sleep, click })
   process.exit(0)

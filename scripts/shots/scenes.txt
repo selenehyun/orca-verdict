@@ -757,3 +757,4 @@
 13 GH=remote THEME=light W=320 node scripts/shots/real.mjs quiet selection-place unified selection-place card
 30 GH=remote HOME_WS=1 THEME=dark LOC=ko W=320 H=900 node scripts/shots/real.mjs off sandbox-pr1-finding unified comment-feedback
 30 GH=remote HOME_WS=1 THEME=dark LOC=ko W=1200 H=900 node scripts/shots/real.mjs off sandbox-pr1-finding unified comment-feedback
+10 GH=remote LOCAL=merge LOC=ko THEME=dark W=1200 node scripts/shots/real.mjs off sandbox-pr1-finding unified pr-browser-refused

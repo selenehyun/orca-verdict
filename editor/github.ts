@@ -3075,7 +3075,21 @@ export const mergeBlock = (info: MergeInfo) =>
   stackHere()?.stack ? t('gh.merge.why.changed') :
   !headMatches() || info.head !== load!.pr.headSha || (load!.pr.baseRef && info.base !== load!.pr.baseRef) ? t('gh.merge.why.moved')
     : info.block ? t(`gh.merge.why.${info.block.why}`, { n: info.block.n ?? 0 }) : ''
-const openPrPage = () => void orca.shell?.openExternal(load!.pr.url).catch(() => null)
+async function openPrPage() {
+  const on = desk
+  const url = load!.pr.url
+  let opened = false
+  try {
+    opened = !!(await orca.shell?.openExternal(url))?.opened
+  } catch {
+    // A rejected host request is also a failed open.
+  }
+  if (on !== desk || url !== load?.pr.url) return
+  const failure = 'gh.err.openInBrowser'
+  if (opened && codeOf(on.notice) !== failure) return
+  on.notice = opened ? '' : coded(failure)
+  host.render()
+}
 /** Back to the merge button or, once it is gone, to the PR's number: the other buttons are off while GitHub is read. */
 export const focusMerge = () => focusSoon(() => (document.querySelector<HTMLElement>('[data-anchor="btn.ghMerge"]') ?? document.querySelector<HTMLElement>('[data-anchor="btn.ghPr"]'))?.focus())
 /** Merged from here. Shown at once: the read after it may take seconds, or fail. */

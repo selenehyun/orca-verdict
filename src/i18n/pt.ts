@@ -1012,6 +1012,7 @@ export const pt: Catalog = {
   'gh.pickPr': "Escolha a pull request desta revisão:",
   'gh.onlyPr': "Nenhuma outra pull request corresponde a este branch.",
   'gh.openInBrowser': "Abrir o PR #{n} no navegador",
+  'gh.err.openInBrowser': "Não foi possível abrir o PR no navegador.",
   'gh.sending': "Enviando ao GitHub…",
   'gh.reconciled': "A conexão caiu, mas o GitHub mostra que foi aplicado.",
   'gh.pr.open': "Aberto",
