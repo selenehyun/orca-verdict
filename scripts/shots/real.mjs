@@ -1624,7 +1624,7 @@ if (process.argv[5] === 'opening-press') {
   process.exit(0)
 }
 if (process.argv[5] === 'moved-travel') {
-  await (await import('./moved-travel-scene.mjs')).scene({ ev, cdp, click, key, sleep, mode, logs })
+  await (await import('./moved-travel-scene.mjs')).scene({ ev, cdp, click, key, sleep, mode, OUT, logs })
   process.exit(0)
 }
 if (process.argv[5] === 'moved') {
