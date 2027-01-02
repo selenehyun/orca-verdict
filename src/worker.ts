@@ -892,7 +892,11 @@ export default function activate(host: OrcaWorkerApi): void {
           }
           // A failed look says nothing about the agent.
           const list = await orca.host.call('agents.list', { workspaceId: ws.id }).catch(() => undefined)
-          if (!list) continue
+          if (!list) {
+            // Its workspace was deleted: Orca refuses every look from now on.
+            if (!(await exists(ws.path))) await giveUp('agent.exited')
+            continue
+          }
           const a = list.agents.find((x) => x.terminalId === term)
           seen ||= !!a
           if (seen && !a) await giveUp('agent.exited')

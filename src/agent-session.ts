@@ -671,26 +671,26 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
   void sweep(homedir()).catch(() => null)
   // Only Claude Code gives its MCP servers its session id, so only a Claude session can be told apart; a
   // session with no record is called stale (the hint says "may"), one that recorded review_reply is not.
-  async function lookForQuestion(terminalId: string, workspaceId?: string) {
+  /** Every tab asks each second: one look serves them all for 4 s. */
+  const lookForQuestion = async (terminalId: string, workspaceId?: string) => (await readSnapshot(`question-session:${JSON.stringify([workspaceId, terminalId])}`, 4_000, async () => {
     const known = questionWorkspaces.get(terminalId)
     let workspace = workspaceId ?? known?.workspaceId
-    // Sent before this worker started: only a complete search can establish that the terminal is gone.
+    // Sent before this worker started, to a local workspace: gone once each of them told.
     if (!workspace) {
-      const all = await orca.host.call('workspace.list').catch(() => undefined)
+      const all = await localWorkspaces(orca).catch(() => undefined)
       if (!all) return
-      let incomplete = all.truncated
-      for (const ws of all.workspaces) {
+      let incomplete = false
+      for (const ws of all) {
         const session = await sessionNow(orca, ws.id, terminalId)
         if (!session) incomplete = true
         else if (session !== 'gone') { workspace = ws.id; break }
       }
       if (!workspace) return incomplete ? undefined : 'gone' as const
     }
-    // Every tab asks each second: one look serves them all for 4 s.
-    const a = (await readSnapshot(`question-session:${JSON.stringify([workspace, terminalId])}`, 4_000, () => sessionNow(orca, workspace, terminalId))).value
-    if (workspace && a && typeof a !== 'string' && !known?.seen) rememberQuestionSession(terminalId, workspace, true, known?.at ?? 0)
+    const a = await sessionNow(orca, workspace, terminalId)
+    if (a && typeof a !== 'string' && !known?.seen) rememberQuestionSession(terminalId, workspace, true, known?.at ?? 0)
     return a
-  }
+  })).value
   const endedQuestion = async (terminalId: string, since: number, workspaceId?: string) => {
     const known = questionWorkspaces.get(terminalId)
     return questionOver(await lookForQuestion(terminalId, workspaceId), Math.max(since, known?.at ?? 0), known?.seen)

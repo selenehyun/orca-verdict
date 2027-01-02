@@ -1247,7 +1247,7 @@ test('a question about lines ends once nobody works on it, also when its worker 
     mock.timers.reset()
     worker = await mountWorker(main, { host })
     await worker.request('review.bind', { title: 'PR 7', findingIds: ['f1'], id: 'rev-7', tags: await tagsOf(file) })
-    await hourLater(since + HOUR)
+    await hourLater(since + HOUR * (1 + on.length)) // past the last round's shared look
     if (!on.length) {
       unavailable = true
       assert.deepEqual(await ended(), [], 'a failed workspace lookup leaves the question waiting')
@@ -1257,4 +1257,55 @@ test('a question about lines ends once nobody works on it, also when its worker 
     seats.length = 0
     mock.timers.tick(5000)
   }
+})
+
+test('after a worker restart, a remote workspace Orca cannot look into, or a list it cuts, does not keep a question about lines waiting', async () => {
+  const { root, host, file } = await prReview({ noCheckout: true, live: { main: [] } })
+  await worker!.deactivate()
+  host.respond('workspace.list', { workspaces: [{ id: 'far', kind: 'worktree', name: 'far', path: '/far', branch: 'x', hostId: 'ssh:box' }, { id: 'main', kind: 'worktree', name: 'main folder', path: root, branch: 'feature', hostId: 'local' }], truncated: true })
+  host.respond('agents.list', ({ workspaceId }: { workspaceId?: string }) => { if (workspaceId === 'far') throw new Error('not connected'); return { agents: [] } })
+  worker = await mountWorker(main, { host })
+  await worker.request('review.bind', { title: 'PR 7', findingIds: ['f1'], id: 'rev-7', tags: await tagsOf(file) })
+  const out = await worker.request('ask.replies', { ids: ['q-1'], sessions: [{ id: 'q-1', terminalId: 't-gone', since: 1 }] }) as { ended?: string[] }
+  assert.deepEqual(out.ended, ['q-1'])
+})
+
+test('a question about lines whose session cannot be looked up is not searched for again by every tab each second', async () => {
+  const { host, file } = await prReview({ noCheckout: true, live: { main: [] } })
+  await worker!.deactivate()
+  worker = await mountWorker(main, { host })
+  await worker.request('review.bind', { title: 'PR 7', findingIds: ['f1'], id: 'rev-7', tags: await tagsOf(file) })
+  host.respond('agents.list', () => { throw new Error('unavailable') })
+  const look = async () => (await worker!.request('ask.replies', { ids: ['q-2'], sessions: [{ id: 'q-2', terminalId: 't-lost', since: 1 }] }) as { ended?: string[] }).ended
+  assert.deepEqual(await look(), [])
+  const calls = host.callsOf('agents.list').length
+  assert.deepEqual([await look(), await look(), host.callsOf('agents.list').length], [[], [], calls])
+})
+
+test('a finding’s question whose record cannot be read waits, and is watched again once the tab binds', async () => {
+  const seats: Seat[] = [live('t-a', 's-a')]
+  const { file, host } = await prReview({ noCheckout: true, live: { main: seats }, review: by('s-a') })
+  await worker!.request('agent.ask', { github: { owner: 'o', repo: 'r', number: 7, headRef: 'fix/cart' }, prompt: 'why?', review: { tags: await tagsOf(file) }, findingId: 'f1', request: { ...why, agent: true }, terminalId: 't-a' })
+  await worker!.deactivate()
+  seats.length = 0
+  worker = await mountWorker(main, { host })
+  host.respond('storage.get', () => { throw new Error('storage unavailable') })
+  const bind = async () => worker!.request('review.bind', { title: 'PR 7', findingIds: ['f1'], id: 'rev-7', tags: await tagsOf(file) })
+  await bind()
+  await new Promise((ok) => setTimeout(ok, 300))
+  assert.equal((await savedQuestion(file)).error, undefined)
+  host.respond('storage.get', ({ key }: { key: string }) => ({ value: host.data().storage[key] ?? null }))
+  await bind()
+  await until(async () => /questionNoSession/.test((await savedQuestion(file)).error), 'the question ends', 9000)
+})
+
+test('a next round whose workspace was deleted meanwhile is given up', async () => {
+  const done = { status: 'done', findings: [], handoff: { at: '2026-01-01T00:00:00Z', path: 'launch', agent: 'claude', terminalId: 't-pr', workspace: 'cart', key: '' } }
+  const { file, host, sent, pr } = await prReview({ live: { pr: [live('t-pr')] }, review: done })
+  await worker!.request('review.again', { tags: await tagsOf(file) })
+  await until(() => sent.length > 0, 'the agent is asked')
+  await rm(pr, { recursive: true })
+  host.respond('agents.list', () => { throw new Error('no such workspace') })
+  await worker!.emit('agent.status.changed', { workspaceId: 'pr', paneKey: 'p', terminalId: 't-pr', state: 'done', receivedAt: Date.now() })
+  await until(() => worker!.posts.some((p) => p.event === 'review.againEnded' && !!(p.payload as { error?: string }).error), 'the wait ends', 5000)
 })
