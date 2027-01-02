@@ -96,6 +96,8 @@ export function mountReviewOrder(slot: HTMLElement, host: {
   let ordering = ''
   let rulesRead: Promise<void> | undefined
   let refining = -1
+  /** The turn whose order is still being made. */
+  let making = -1
   const waits = () => !!rulesRead || refining === turn
   function ended(moved = false) {
     const shown = !!ordering
@@ -162,15 +164,17 @@ export function mountReviewOrder(slot: HTMLElement, host: {
   }
   async function readGuidance(r: Review, ask: boolean, cost?: string) {
     const at = key
+    const mine = asked
+    const stale = () => at !== key || mine !== asked // another diff, or the guide went on or off: that one reads for itself
     const author = r.createdBy?.agent
     const { owner, repo, baseSha, baseRef } = r.github ?? {}
     const input: PluginRequestInput<'review.rules'> = {
       key: at, ask, ...(owner && repo && baseSha ? { github: { owner, repo, baseSha, ...(baseRef ? { baseRef } : {}) } } : r.repo ? { base: r.repo.base } : {}),
       ...(author === undefined ? {} : { author }), ...(cost === undefined ? {} : { cost })
     }
-    const read = await untilUp('review.rules', r.files.length, () => at === key, () => tab('review.rules', input, { timeoutMs: 28_000 }))
+    const read = await untilUp('review.rules', r.files.length, () => !stale(), () => tab('review.rules', input, { timeoutMs: 28_000 }))
     // Unread, or read without an answer from the agent: the order stays, and the next open asks again.
-    if (at !== key) return
+    if (stale()) return
     const can = read?.draftable ? 'new' : read?.text ? 'add' : undefined
     // The header also shows a search while its menu is closed.
     if (draftable !== can) (draftable = can), host.draw()
@@ -182,7 +186,7 @@ export function mountReviewOrder(slot: HTMLElement, host: {
       from = diffEl.scrollTop
       await new Promise((resolve) => setTimeout(resolve, 100))
     }
-    if (at !== key || !files) return
+    if (stale() || !files) return
     // Not before the wait: a review written meanwhile would be ordered by the rules with nothing held.
     guidance = { hash: read.rules ? read.hash : '', text: read.text, rules: read.rules ?? [] }
     if (!read.rules || same()) return
@@ -223,6 +227,7 @@ export function mountReviewOrder(slot: HTMLElement, host: {
     }, pinnedRows, (only, pinned) =>
       guideOrder(initial, r.files, locale(), { rules, keep: new Set([...keptUp(r), ...only]), pinned, only })).then((refined) => {
       if (own !== turn) return
+      making = -1
       const moved = refined !== initial
       if (moved) {
         moveRows(undefined, 'files')
@@ -526,6 +531,11 @@ export function mountReviewOrder(slot: HTMLElement, host: {
         }
       }
       lift(r)
+      // Turned off while the order is being made: its late answer moves nothing, and turning on again makes one. A finished order stays.
+      if (cursorMode === 'off' && making === turn) {
+        turn++
+        requested = ordering = ''
+      }
       const asking = `${key}\n${cursorMode}`
       if (asked !== asking && cursorMode !== 'loading' && hasSource && basis.steps.length) {
         asked = asking
@@ -545,7 +555,7 @@ export function mountReviewOrder(slot: HTMLElement, host: {
       if (!basis.steps.length) return logOrder('empty_diff', r.files.length)
       if (r.repo && !r.files.every((file) => file.hunks)) return logOrder('diff_pending', r.files.length)
       requested = key
-      const own = refining = ++turn
+      const own = refining = making = ++turn
       void guidanceReady.then(() => refine(r, head, own, cost))
     },
     draftable: () => draftable,

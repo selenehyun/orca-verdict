@@ -23678,11 +23678,11 @@ if (process.argv[5] === 'starting') {
       // The order from REVIEW.md. As in the worker, the event goes out only where an agent is really asked.
       const orders = (input) => window.__pon['review.ordering']?.forEach((fn) => fn({ key: input.key, verdictFrame: input.verdictFrame }))
       if (seed.rules) H['review.rules'] = async (input) => {
-        if (['new', 'fails', 'dies'].includes(seed.rules)) orders(input)
+        if (input.ask && ['new', 'fails', 'dies'].includes(seed.rules)) orders(input)
         await held('rules')
         if (seed.rules === 'dies') throw Object.assign(new Error('host did not answer'), { code: 'timeout' })
         if (seed.rules === 'none') return { hash: '', rules: [] }
-        return { hash: 'seeded', text: 'seeded', ...(seed.rules === 'fails' ? {} : { rules: [{ pattern: '**/*.md', target: 'skim', reason: 'seeded' }] }) }
+        return { hash: 'seeded', text: 'seeded', ...(seed.rules === 'fails' || (seed.rules === 'new' && !input.ask) ? {} : { rules: [{ pattern: '**/*.md', target: 'skim', reason: 'seeded' }] }) }
       }
       if (seed.rules) H['review.order'] = async (input) => {
         if (input.guide && seed.rules === 'new') orders(input)
@@ -23937,6 +23937,46 @@ if (process.argv[5] === 'starting') {
     assert.deepEqual(await ev('window.__said'), [ORDER], 'said once')
     await together()
     console.log('PASS REVIEW.md, the order', order)
+  }
+  // The guide goes off while the order is being made: the late answer changes nothing, and the same diff gets its order once it is on again.
+  const guide = (level) => ev(`(window.__open = {}, orca.settings.set('cursorLevel', '${level}'))`)
+  const files = () => ev(`(async () => {
+    const kept = (await orca.storage.keys()).filter((key) => key.startsWith('view:'))
+    return JSON.stringify([document.querySelector('.plist').textContent, await Promise.all(kept.map(async (key) => (await orca.storage.get(key)).readingOrder))])
+  })()`)
+  const made = () => ev("/seeded \\d/.test(document.querySelector('.review-order').textContent)")
+  for (const late of ['rules', 'order']) {
+    await started({ rules: 'new', order: 'comes', hold: ['rules', 'order'] })
+    await wait(`!!window.__open.rules && !!document.querySelector('.gh-viewed input:not(:disabled)')`)
+    if (late === 'order') await answer('rules')
+    await wait(`!!window.__open.${late}`)
+    await sleep(300)
+    await due()
+    assert.equal(await sign(), ORDER)
+    const before = await files()
+    await ev(`window.__late = window.__open.${late}`)
+    await guide('off')
+    await wait('!!window.__open.rules')
+    assert.equal(await sign(), null, 'no agent orders any more')
+    await answer('rules')
+    await ev('window.__late()')
+    await none(`off, the ${late} late`)
+    assert.equal(await files(), before, `the late ${late} moves and stores nothing`)
+    await guide('quiet')
+    await wait('!!window.__open.rules')
+    await answer('rules')
+    await wait('!!window.__open.order')
+    await answer('order')
+    assert.ok(await made(), 'on again, the order is made')
+    // A finished one stays, and is not asked for again.
+    const asked = await ev('window.__asked.order')
+    for (const level of ['off', 'quiet']) {
+      await guide(level)
+      await wait('!!window.__open.rules')
+      await answer('rules')
+      assert.deepEqual([await made(), await ev('window.__asked.order')], [true, asked], level)
+    }
+    console.log('PASS REVIEW.md, off while it waits for the', late)
   }
   await open({ rules: 'new', hold: ['gh', 'rules'] })
   await wait('!!window.__open.rules && !!window.__open.gh')
