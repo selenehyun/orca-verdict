@@ -344,6 +344,20 @@ test('documents keep linked and relative HTML picture addresses', () => {
   assert.equal(logo.relative, true)
 })
 
+test('a picture of a document has the size its tag gives, and one that makes no sense counts as none', () => {
+  const size = (attributes: string) => {
+    const [p] = parseMarkdown(`<img src="./label.png" ${attributes}>`, true)
+    return p.kind === 'p' && p.inline[0].t === 'link' && p.inline[0].size
+  }
+  assert.deepEqual(size('width="640" height="260"'), { width: 640, height: 260 })
+  assert.deepEqual(size('width=640px'), { width: 640 })
+  assert.deepEqual(size('height="24"'), { height: 24 })
+  for (const none of ['', 'width="100%"', 'width="0" height="-4"', 'width="wide" height="1e9"', 'width="99999999999"', 'width="6.4.0"']) assert.equal(size(none), undefined, none)
+  const [linked] = parseMarkdown('<a href="https://example.com"><img src="./label.png" width="90%" height="40"></a>', true)
+  assert.ok(linked.kind === 'p' && linked.inline[0].t === 'link')
+  assert.deepEqual(linked.inline[0].size, { height: 40 })
+})
+
 test('an indented second footnote paragraph stays with its first paragraph', () => {
   const result = parseMarkdown('A label.[^label]\n\n[^label]: Print it.\n\n    Keep a copy.', true)
   assert.deepEqual(result.map(block => block.kind), ['p', 'footnotes'])

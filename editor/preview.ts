@@ -137,7 +137,10 @@ export function mountPreview(on: Mounted | undefined, beside: HTMLElement, revie
           const old = el.querySelectorAll('[data-preview-picture]')
           stage.querySelectorAll('[data-preview-picture]').forEach((picture, i) => {
             const image = old[i]?.querySelector('img')
-            if (image) picture.replaceChildren(image)
+            if (!image) return
+            picture.replaceChildren(image)
+            picture.className = old[i]!.className
+            picture.setAttribute('style', old[i]!.getAttribute('style') ?? '')
           })
         }
         was?.cancel.abort()

@@ -97,3 +97,10 @@ test('pairing insertions through twenty nested quotes keeps each change', () => 
   assert.ok(quote.kind === 'p')
   assert.deepEqual(edits(quote.inline), [['removed', 'white'], ['added', 'blue']])
 })
+
+test('a picture whose size alone changed shows before and after', () => {
+  const [p] = diff('<img src="./label.png" width="640" alt="Label">', '<img src="./label.png" width="320" alt="Label">')
+  assert.ok(p.kind === 'p')
+  assert.deepEqual(p.inline.map(part => part.t !== 'removed' && part.t !== 'added' ? part.t : [part.t, part.children.map(child => child.t === 'link' && child.size)]),
+    [['removed', [{ width: 640 }]], ['added', [{ width: 320 }]]])
+})

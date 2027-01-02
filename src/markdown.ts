@@ -9,10 +9,11 @@ export type Inline =
   | { t: 'text' | 'code' | 'br'; text: string; file?: { path: string; line: number; label: string } }
   | { t: 'b' | 'i' | 'del' | 'kbd' | 'sub' | 'sup'; children: Inline[] }
   | { t: MarkdownChange; children: Inline[] }
-  | { t: 'link'; href: string; title?: string; children: Inline[]; picture?: Picture; relative?: true; image?: true; imageSource?: string }
+  | { t: 'link'; href: string; title?: string; children: Inline[]; picture?: Picture; relative?: true; image?: true; imageSource?: string; size?: PictureSize }
   | { t: 'footnote'; id: string; children: Inline[] }
+export type PictureSize = { width?: number; height?: number }
 /** A picture attached on GitHub, with the size its comment gives it. */
-export type Picture = { asset: string; width?: number; height?: number }
+export type Picture = { asset: string } & PictureSize
 export type Block = { mark?: MarkdownMark } & (
   | { kind: 'p'; inline: Inline[] }
   | { kind: 'h'; depth: number; inline: Inline[] }
@@ -71,18 +72,23 @@ function attribute(tag: string, name: string) {
     if (key.toLowerCase() === name) return value.find(v => v !== undefined)
   }
 }
+/** The size in pixels that an <img> tag gives. A percentage, zero or what no screen has counts as none. */
+function sizeIn(img: string): PictureSize | undefined {
+  const [width, height] = ['width', 'height'].map(name => Number(/^\s*(\d+)(?:px)?\s*$/i.exec(attribute(img, name) ?? '')?.[1])).map(n => n > 0 && n <= 10_000 ? n : undefined)
+  return width || height ? { ...(width ? { width } : {}), ...(height ? { height } : {}) } : undefined
+}
 /** Only what was attached on GitHub: a picture from elsewhere stays a link. */
 function attached(src: string, img = ''): Picture | undefined {
   const asset = /^https:\/\/github\.com\/user-attachments\/assets\/([\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})$/.exec(src)?.[1]
-  const [width, height] = ['width', 'height'].map(name => Number(/^\d+$/.exec(attribute(img, name) ?? '')?.[0]) || undefined)
-  return asset ? { asset, ...(width ? { width } : {}), ...(height ? { height } : {}) } : undefined
+  return asset ? { asset, ...sizeIn(img) } : undefined
 }
+type DocumentPicture = { imageSource?: string; size?: PictureSize }
 /** The tag as Markdown's image token, or as its link when an <a> goes elsewhere. Without a safe address it stays text. */
-function pictureToken(raw: string, wrappers: string, img: string, document = false): (Token & { imageSource?: string }) | undefined {
+function pictureToken(raw: string, wrappers: string, img: string, document = false): (Token & DocumentPicture) | undefined {
   const src = attribute(img, 'src')
   if (!src || !(safeHref(decode(src)) || document && markdownRelative(decode(src), 'file.md'))) return
   const link = attribute(/<a(?=\s)[^]*/i.exec(wrappers)?.[0] ?? '', 'href')
-  return { type: 'image', raw, href: link && safeHref(decode(link)) ? link : src, text: attribute(img, 'alt')?.trim() || 'image', picture: attached(decode(src), img), ...(document ? { imageSource: decode(src) } : {}) }
+  return { type: 'image', raw, href: link && safeHref(decode(link)) ? link : src, text: attribute(img, 'alt')?.trim() || 'image', picture: attached(decode(src), img), ...(document ? { imageSource: decode(src), size: sizeIn(img) } : {}) }
 }
 
 const noteRef = /^\[\^([^\]\s]{1,128})\]/
@@ -301,7 +307,8 @@ export function parseMarkdown(src: string, document = false): Block[] {
             ...(relative ? { relative: true } : {}),
             ...(document && type === 'image' ? { image: true } : {}),
             ...(document && image && (type === 'link' || ('imageSource' in image && image.imageSource !== rawHref))
-              ? { imageSource: (image as Token & { imageSource?: string }).imageSource ?? decode(image.href ?? '') } : {}),
+              ? { imageSource: (image as Token & DocumentPicture).imageSource ?? decode(image.href ?? '') } : {}),
+            ...(image && (image as Token & DocumentPicture).size ? { size: (image as Token & DocumentPicture).size } : {}),
             ...(picture ? { picture } : {})
           })
         } else {

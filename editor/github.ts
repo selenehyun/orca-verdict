@@ -13,7 +13,7 @@ import { stackScope, type PrStack, type StackMergeResult, type StackOffer } from
 import type { Applied, Mutation } from '../src/github'
 import { routeMode, answerPlaces as blockPlaces, answerRefs, citationPlace, type CitationOrigin, type CitationPlace, citationRevision, diagramRefs, mermaidSourceRefs } from '../src/explain'
 import { diagramSource } from '../src/diagram-source'
-import { markdownRelative, parseMarkdown, type Block, type Inline, type MarkdownMark, type Picture } from '../src/markdown'
+import { markdownRelative, parseMarkdown, type Block, type Inline, type MarkdownMark, type Picture, type PictureSize } from '../src/markdown'
 import { coded, codeOf, keyOf, locale, paramsOf, t, text as textOf } from '../src/i18n'
 import { nameOf, sameReview } from '../src/merge'
 import { ledgerKey } from '../src/cost'
@@ -265,18 +265,25 @@ function drawLate(el: HTMLElement, draw: () => void) {
     card.dispatchEvent(new CustomEvent('finding-card-resize', { detail: above && 'above' }))
   })
 }
+/** Gives a picture's link its room: the size the text says, and what that leaves out from the picture's `own`. None while that is not known.
+ *  Without `size` it has no room, as a link. */
+export function fitPicture(el: HTMLElement, size?: PictureSize, own?: [number, number]) {
+  const { width, height } = size ?? {}
+  const [w, h] = width && height ? [width, height] : own ?? [0, 1]
+  const wide = size ? Math.min(width ?? (height ? height * w / h : w), PICTURE_HEIGHT * w / h) : 0
+  el.classList.toggle('pic', !!wide)
+  el.style.width = wide ? `min(100%, ${wide}px)` : '' // not `max-width`: a cell of a table would be as wide as the picture
+  el.style.aspectRatio = wide ? `${w} / ${h}` : ''
+}
 /** Shows the picture in its link once that comes near the screen, in the room the comment's size gives it. */
-function showPicture(a: HTMLAnchorElement, { asset, width, height }: Picture, id: string) {
+function showPicture(a: HTMLAnchorElement, picture: Picture, id: string) {
+  const { asset } = picture
   const alt = a.textContent!
   a.dataset.anchor = `pic.${id}.${asset}`
   const draw = () => {
     const img = pictures.has(asset) ? pictures.get(asset) : failedLately(asset) ? null : undefined
-    if (img && !(width && height)) pictureSizes.set(asset, [img.naturalWidth, img.naturalHeight])
-    const [w, h] = width && height ? [width, height] : pictureSizes.get(asset) ?? [0, 1]
-    const wide = img === null ? 0 : Math.min(width ?? (height ? height * w / h : w), PICTURE_HEIGHT * w / h)
-    a.classList.toggle('pic', !!wide)
-    a.style.width = wide ? `${wide}px` : ''
-    a.style.aspectRatio = wide ? `${w} / ${h}` : ''
+    if (img && !(picture.width && picture.height)) pictureSizes.set(asset, [img.naturalWidth, img.naturalHeight])
+    fitPicture(a, img === null ? undefined : picture, pictureSizes.get(asset))
     if (img) a.replaceChildren(Object.assign(img.cloneNode() as HTMLImageElement, { alt }))
   }
   draw()

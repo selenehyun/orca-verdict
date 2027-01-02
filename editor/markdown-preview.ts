@@ -5,7 +5,7 @@ import { diffMarkdownBlocks } from '../src/markdown-diff'
 import { button, h } from './diff'
 import { createElement as jsx, Fragment, memo, type ReactNode } from '../vendor/react/react.js'
 import { t } from '../src/i18n'
-import { decoded, lessMotion, markdownLink, markdownView, pictureNear } from './github'
+import { decoded, lessMotion, markdownLink, markdownView, pictureNear, fitPicture } from './github'
 import { keepRead } from './main'
 import { whole } from './pending'
 import { broke, drawSlot, dropSlot } from './review-root'
@@ -75,6 +75,7 @@ export async function drawMarkdownPreview(el: HTMLElement, signal: AbortSignal, 
       a.dataset.previewPicture = ''
       const alt = a.textContent ?? ''
       const fallback = [...a.childNodes]
+      fitPicture(a, part.size)
       pictures.set(a, () => {
         pictures.delete(a)
         const key = JSON.stringify([ref, picture.path])
@@ -91,8 +92,9 @@ export async function drawMarkdownPreview(el: HTMLElement, signal: AbortSignal, 
         }
         return images.get(key)!.then(img => {
           if (signal.aborted) return
-          if (!img && !a.querySelector('img')) return
+          if (!img && !a.matches('.pic, :has(img)')) return
           drawLate(a, () => {
+            fitPicture(a, img ? part.size ?? {} : undefined, img ? [img.naturalWidth, img.naturalHeight] : undefined)
             if (!img) return a.replaceChildren(...fallback)
             a.replaceChildren(Object.assign(img.cloneNode(), { alt }))
           })
