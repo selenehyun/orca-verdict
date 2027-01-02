@@ -787,7 +787,7 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
     const stop = AbortSignal.any([signal, life])
     let pending: Promise<Source | 'limit' | 'fetch' | undefined> | undefined
     const follow = (result: NonNullable<typeof pending>) => { pending = result }
-    // Only what somebody asked for fetches a commit: a press here, and the switch for lines to check in new code (new-code-requests.ts).
+    // Only what somebody asked for fetches a commit: a press here, and the switch for potential issues in new code (new-code-requests.ts).
     const explicit = !loaded && !quiet && (want === 'type' || want === 'definition')
     if (explicit) {
       retry?.abort()

@@ -1,4 +1,4 @@
-/** How lines to check are found in new code: two questions to the AI, what they are given, and what code then checks.
+/** How potential issues are found in new code: two questions to the AI, what they are given, and what code then checks.
  *  The wording of both questions and the limits of their input are those that were measured on public pull requests: a change here
  *  makes that measurement void. The product differs from it in this: the language of the reasons (it was English), very long lines
  *  (`LONG_LINE`), the order of equally near functions (by path), the rules (of the merge base, not the branch's tip), the flags of the

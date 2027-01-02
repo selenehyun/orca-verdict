@@ -1,4 +1,4 @@
-// Lines to check in new code: what is asked, what of an answer stays, and the worker's part with an invented AI. No CLI is started.
+// Potential issues in new code: what is asked, what of an answer stays, and the worker's part with an invented AI. No CLI is started.
 import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'

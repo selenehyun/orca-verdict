@@ -1,4 +1,4 @@
-// What the frame asks about lines to check in new code: one search per pull request head, kept in storage. It reads the source at the
+// What the frame asks about potential issues in new code: one search per pull request head, kept in storage. It reads the source at the
 // head through the lookup of definitions (src/symbols.ts), and gives the second question a private copy of it to read.
 import { lstat, mkdir, mkdtemp, readdir, realpath, rm, stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'

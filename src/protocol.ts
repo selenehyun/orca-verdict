@@ -256,7 +256,7 @@ declare module 'orca' {
     'explain.warm': { input: { cost?: string }; output: { ok: boolean; reason?: string } }
     /** Answers "이해 안 됨" on the spot; the answer and each step also arrive as `explain.live` while they stream. */
     'explain.changedBehavior': { input: { url: string; head: string; title: string; locale?: string; hunks: CheckHunk[]; omitted: number; cost?: string } | Uploaded; output: { checks?: PrCheck[]; reason?: string; retryIn?: number } }
-    /** The lines to check in new code. `reason`: why there is no answer; `retryIn`: when a usage limit ends. */
+    /** The potential issues in new code. `reason`: why there is no answer; `retryIn`: when a usage limit ends. */
     'explain.newCode': { input: ({ url: string; head: string; base: string; title: string; locale?: string; cost?: string } & NewCodeInput) | Uploaded; output: { marks?: NewCodeMark[]; reason?: string; retryIn?: number } }
     'question.wait': { input: { id: string }; output: QuestionWindow }
     'question.stop': { input: { id: string }; output: { ok: boolean } }

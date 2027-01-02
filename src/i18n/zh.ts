@@ -584,7 +584,7 @@ export const zh: Catalog = {
   'cursorSet.next': "下一位置引导",
   'cursorSet.next.about': "建议从哪里开始评审，以及每次判断后去哪里。",
   'cursorSet.newCode': "潜在问题标记",
-  'cursorSet.newCode.about': "AI 会在新增的行中标出最多三处潜在问题。它可能遗漏问题，标记也可能有误。每个 PR 会用你自己的 Claude 登录向 AI 询问两次。为此会获取 PR 的代码，AI 除了改动之外，还可能读取仓库中的其他文件。仅适用于 TypeScript、JavaScript、Svelte 和 Vue。",
+  'cursorSet.newCode.about': "AI 会在新增的行中标出最多三处潜在问题。它可能遗漏问题，标记也可能有误。每次检查会使用你的 Claude 账号向 AI 提问，最多两次。必要时会获取 PR 的代码，AI 也可能读取仓库中改动范围之外的文件。仅适用于 TypeScript、JavaScript、Svelte 和 Vue。",
   'cursorSet.use': "最近 30 天",
   'cursorSet.use.shown': "显示",
   'cursorSet.use.followed': "使用",

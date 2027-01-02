@@ -172,7 +172,7 @@
       {
         "key": "newCodeMarks",
         "title": "Potential issues in new code",
-        "description": "AI marks potential issues on up to three added lines of a pull request. It can miss problems, and a mark can be wrong. AI is asked twice per pull request, with your own Claude login and tokens. For this, Verdict fetches the code of the pull request, and AI may read other files of the repository, not only the change. Only for TypeScript, JavaScript, Svelte and Vue. Off by default.",
+        "description": "AI marks potential issues on up to three added lines of a pull request. It can miss problems, and a mark can be wrong. Each check asks up to two questions with your Claude login and tokens. If needed, Verdict fetches the code of the pull request, and AI may read repository files beyond the diff. Only for TypeScript, JavaScript, Svelte and Vue. Off by default.",
         "type": "boolean",
         "default": false
       },

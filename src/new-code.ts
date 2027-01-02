@@ -1,4 +1,4 @@
-/** Lines to check in new code: what the frame and the worker share. What the AI is asked is in `new-code-method.ts`.
+/** Potential issues in new code: what the frame and the worker share. What the AI is asked is in `new-code-method.ts`.
  *  Pure: no DOM, no `orca`, no Node. */
 import type { ReviewFile } from './format'
 import { behaviorCacheKey, CHECK_BUDGET_BYTES, type CheckHunk, hunkId, isCheckSource, TEST } from './pr-digest'

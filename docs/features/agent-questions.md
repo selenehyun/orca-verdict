@@ -32,7 +32,7 @@ To check how a PR changes behavior, read up to three agent suggestions in **Find
 
 Turn on **Potential issues** in **Cursor features**, and AI marks potential issues on up to three added lines of a PR: the line turns yellow, with a warning sign beside its number and the reason at its end. Press either one, or **Potential issues** in the file's title, to see the code the reason rests on. Where a dot and a long line leave no room for either, point at the code. The marks are also listed in **Findings**, but they are not findings: nothing about them is sent to GitHub.
 
-It can miss problems, so a PR without marks still needs your review, and a mark can be wrong. It is off by default. When it is on, each PR asks AI twice with your Claude login and tokens, Verdict fetches the code of the PR, and AI may read other files of the repository, not only the change. It works for TypeScript, JavaScript, Svelte and Vue. See [its limits](../reference.md#potential-issues-in-new-code).
+It can miss problems, so a PR without marks still needs your review, and a mark can be wrong. It is off by default. When it is on, each check asks up to two questions with your Claude login and tokens. If needed, Verdict fetches the code of the PR, and AI may read repository files beyond the diff. It works for TypeScript, JavaScript, Svelte and Vue. See [its limits](../reference.md#potential-issues-in-new-code).
 
 ## Other help in a review
 

@@ -584,7 +584,7 @@ export const ko: Catalog = {
   'cursorSet.next': "다음 위치 안내",
   'cursorSet.next.about': "리뷰를 시작할 위치와 판정 후 이동할 위치를 추천해요.",
   'cursorSet.newCode': "잠재적 문제 표시",
-  'cursorSet.newCode.about': "추가된 줄에서 AI가 찾은 잠재적 문제를 최대 3줄까지 표시해요. 놓치는 문제가 있을 수 있고, 표시가 틀릴 수도 있어요. PR마다 내 Claude 로그인으로 AI에게 두 번 물어요. 이때 PR의 코드를 가져오고, AI가 변경된 부분뿐 아니라 저장소의 다른 파일도 읽을 수 있어요. TypeScript, JavaScript, Svelte, Vue 코드만 확인해요.",
+  'cursorSet.newCode.about': "추가된 줄에서 AI가 찾은 잠재적 문제를 최대 3줄까지 표시해요. 놓치는 문제가 있을 수 있고, 표시가 틀릴 수도 있어요. 한 번 확인할 때 내 Claude 로그인으로 AI에게 최대 두 번 물어요. 필요하면 PR의 코드를 가져오고, AI가 변경된 부분 외에 저장소의 다른 파일도 읽을 수 있어요. TypeScript, JavaScript, Svelte, Vue 코드만 확인해요.",
   'cursorSet.use': "최근 30일",
   'cursorSet.use.shown': "표시",
   'cursorSet.use.followed': "사용",

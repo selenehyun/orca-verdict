@@ -584,7 +584,7 @@ export const ja: Catalog = {
   'cursorSet.next': "次の場所の案内",
   'cursorSet.next.about': "レビューを始める場所と、判断した後に進む場所を提案します。",
   'cursorSet.newCode': "潜在的な問題の表示",
-  'cursorSet.newCode.about': "追加された行のうち、潜在的な問題がある箇所を AI が最大 3 行まで示します。問題を見落とすことも、表示が誤っていることもあります。PR ごとに、自分の Claude ログインで AI に 2 回質問します。その際、PR のコードを取得し、AI は変更箇所だけでなくリポジトリのほかのファイルも読むことがあります。対象は TypeScript、JavaScript、Svelte、Vue のみです。",
+  'cursorSet.newCode.about': "追加された行のうち、潜在的な問題がある箇所を AI が最大 3 行まで示します。問題を見落とすことも、表示が誤っていることもあります。確認するたびに、ご自身の Claude アカウントで AI に最大 2 回質問します。必要に応じて PR のコードを取得し、AI は差分以外のリポジトリ内のファイルも読むことがあります。対象は TypeScript、JavaScript、Svelte、Vue のみです。",
   'cursorSet.use': "過去30日間",
   'cursorSet.use.shown': "表示",
   'cursorSet.use.followed': "利用",
