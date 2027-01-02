@@ -10,7 +10,6 @@ import { anchorLine, type DiffSide, dragLines, type LineAnchor, oldAnchor, range
 import { type Action, ariaKey, keyOf, keyStamp, locale, mac, t, withKey } from '../src/i18n'
 import { quoteOf, selectionBase, selectionChanged, selectionHead } from '../src/cursor/interact'
 import { allDrawn, cancelAnswerJump, endRestore, keepDiffPosition, foldFile, openFileSection, visibilityChanged, leaveReadingPlace, readingPlace, keepRead, keepReadingScroll, render, foldForms, formKindsOff, hideForms, changedPlaces, fileSizes, focusBehavior, pickedBehavior, autoOpen, beforePress, cancelFarTravel, counts, cursor, explanationMarks, current, currentId, currentLine, diffEl, endedHold, farTravelActive, diffLoad, loadDiff, expanded, flash, focusFinding, focusMode, foldKept, holdDiff, holdZone, hub, isSplit, jumping, prefersSplit, pressed as pointerPressed, lvl, mode, openInOrca, openSelectionAnswer, openTexts, putBack, readingOrder, rememberFileView, restore, review, setCurrentLine, settleUntil, sevVar, showing, splitRoom, typography } from './main'
-import { askingIn } from './needs-you'
 import { answering, checksOf, delta, diffText, live, pendingAgentRequests, scrollToCurrent, walk } from './walk'
 import { deferFindingCardRedraw, earlierOpen, openSuggestions } from './cards'
 import { findingCard } from './finding-card'
@@ -701,7 +700,7 @@ function sectionSig(file: ReviewFile, r: Review, fixed: Set<string>, news: Set<s
     r.notes.filter((n) => n.file === file.path),
     // A fix's "new" mark: the seen state loads after the first draw, and goes once looked at.
     r.findings.filter((f) => f.file === file.path && fixed.has(f.id)).map((f) => f.id),
-    r.findings.filter((f) => f.file === file.path).map((f) => [f.explain?.requests.map((q) => answering(q.id) || agentQuestionError(q)), f.explain?.requests.map((q) => askingIn(q.id)), news.has(f.id), pendingAgentRequests(f)]),
+    r.findings.filter((f) => f.file === file.path).map((f) => [f.explain?.requests.map((q) => answering(q.id) || agentQuestionError(q)), news.has(f.id), pendingAgentRequests(f)]),
     hub.sig(file.path), historySig(file.path),
     file.previousPath, r.repo?.base, r.repo?.mergeBase, r.github?.baseSha, r.github?.mergeBase,
     explanationMarks, (explained?.length || hub.box()?.path === file.path) && selectionHead(r), explained, // whether the code is still the explained one goes by the commit, and so does what an open box may send
@@ -2062,6 +2061,24 @@ const standing = (inner: HTMLElement) => cardsIn.get(inner)!.filter((x) => !brok
 
 /** Split: a changed behavior of an old line comes before the cards of its row, whose ordinal is 1 on the new side and 2 on the old. */
 const BEHAVIOR_FIRST = 0.5
+/** Scrolls a card to its end, where its last question waits, with the place for the sign of an agent that needs the person. A line higher than the card shows its start, with Cancel. */
+export function toWaitingEnd(body: Element) {
+  body.scrollTop = body.scrollHeight
+  const line = [...body.querySelectorAll('.question-response')].at(-1)
+  if (line) body.scrollTop += Math.min(0, line.getBoundingClientRect().top - body.getBoundingClientRect().top)
+}
+/** A card just opened: a waiting line that its edge cuts is shown whole, once it has a size (Monaco shows a card some frames later). */
+function wholeWaitingLine(body: Element) {
+  if (!body.querySelector('.question-session')) return
+  const shown = new ResizeObserver(() => {
+    if (!body.clientHeight) return
+    shown.disconnect()
+    const view = body.getBoundingClientRect()
+    const cut = [...body.querySelectorAll('.question-session')].map((x) => x.closest('.question-response')!.getBoundingClientRect()).find((line) => line.top < view.bottom && line.bottom > view.bottom)
+    if (cut) body.scrollTop += Math.min(cut.bottom - view.bottom, cut.top - view.top)
+  })
+  shown.observe(body)
+}
 /** Cards and notes as view zones under their line, in the modified editor. */
 function placeZones(s: Section, path: string, r: Review) {
   const mod = s.editor!.getModifiedEditor()
@@ -2236,6 +2253,8 @@ function placeZones(s: Section, path: string, r: Review) {
     const body = document.getElementById(cardId)?.querySelector('.card-body')
     if (body) body.scrollTop = cardScroll
   })
+  const fresh = cardId && !oldBody && document.getElementById(cardId)?.querySelector('.card-body')
+  if (fresh) wholeWaitingLine(fresh)
   if (cardId && (cardScroll || waitingAtEnd)) requestAnimationFrame(() => {
     const body = document.getElementById(cardId)?.querySelector('.card-body')
     if (!body) return
@@ -2247,6 +2266,8 @@ function placeZones(s: Section, path: string, r: Review) {
       return
     }
     const answer = waitingAtEnd && body.querySelector(`.question-response[data-question="${CSS.escape(waitingAtEnd)}"] .answer-text`)
+    // It still waits: its words can have taken another line.
+    if (waitingAtEnd && body.querySelector(`.question-response:last-child[data-question="${CSS.escape(waitingAtEnd)}"] .question-session`)) return toWaitingEnd(body)
     if (!answer) return
     const box = body.getBoundingClientRect(), text = answer.getBoundingClientRect()
     body.scrollTop += text.height > box.height ? text.top - box.top : Math.max(0, text.bottom - box.bottom)

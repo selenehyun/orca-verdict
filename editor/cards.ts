@@ -365,7 +365,9 @@ export function resizeFindingCard(f: Finding, card: HTMLElement, body: HTMLEleme
   // Measure to the handle even if the card is already clipping its controls.
   const chromeHeight = () => Math.round(handle.getBoundingClientRect().bottom - card.getBoundingClientRect().top - body.getBoundingClientRect().height)
     + card.offsetHeight - card.clientHeight - card.clientTop
-  const bodyMin = () => Math.min(48, body.scrollHeight)
+  // A line that waits for an answer fits whole, with the place for the sign of an agent that needs the person (needs-you.tsx).
+  const lines = [...body.querySelectorAll('.question-session')].map((x) => x.closest<HTMLElement>('.question-response')!)
+  const bodyMin = () => Math.min(Math.max(48, ...lines.map((x) => x.offsetHeight + 12 + body.offsetHeight - body.clientHeight)), body.scrollHeight + body.offsetHeight - body.clientHeight)
   const min = () => chromeHeight() + bodyMin()
   const max = (minimum: number) => Math.max(minimum, Math.round(innerHeight * .85))
   const sync = () => {
@@ -379,7 +381,7 @@ export function resizeFindingCard(f: Finding, card: HTMLElement, body: HTMLEleme
   }
   const observer = new ResizeObserver(() => card.isConnected ? sync() : observer.disconnect())
   observer.observe(card)
-  for (const child of card.children) if (child !== body) observer.observe(child)
+  for (const child of [...card.children, ...lines]) if (child !== body) observer.observe(child)
 
   const clamp = (height: number) => {
     const minimum = min()

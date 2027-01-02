@@ -904,7 +904,8 @@ button.moved-count:focus-visible { outline-offset: -2px; }
 
 /* Cards: the current finding is the one open card, an inline zone of the editor (like a peek view): square, flush to the code column, hairlines top and bottom, the severity as a rail. */
 .card { display: flex; flex-direction: column; height: var(--finding-card-height, auto); min-height: max(var(--finding-card-controls, 0px), var(--finding-card-sending-height, 0px)); max-height: 60vh; background: var(--surface); color: var(--orca-foreground); font: 13px/1.5 var(--orca-font-sans); white-space: normal; overflow-wrap: anywhere; border-top: 2px solid transparent; border-bottom: 1px solid var(--orca-border); box-shadow: inset 5px 0 0 var(--sev); overflow: hidden; }
-.card.finding-height-set { min-height: max(var(--finding-card-controls, 0px) + var(--finding-card-body-min, 0px), var(--finding-card-sending-height, 0px)); max-height: 85vh; }
+.card:is(.finding-height-set, :has(.question-session)) { min-height: max(var(--finding-card-controls, 0px) + var(--finding-card-body-min, 0px), var(--finding-card-sending-height, 0px)); }
+.card.finding-height-set { max-height: 85vh; }
 .card-head { flex: none; padding: 14px 18px 0 20px; }
 .card-body { flex: 1 1 auto; padding: 0 18px 0 20px; overflow: auto; min-height: 0; }
 .card-body::after { content: ''; display: block; height: 12px; }
@@ -1596,9 +1597,8 @@ html.dark :is(.welcome .gh-url, .gh-open :is(.gh-url, .gh-pick)) { background: c
 .agent-picker-content [role=alert] { color: var(--orca-destructive); }
 .agent-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--orca-muted-foreground); }
 .agent-dot.working { background: var(--focus); } .agent-dot.blocked, .agent-dot.waiting { background: var(--tone-caution); } .agent-dot.done { background: var(--add); }
-/* In a narrow pane the sign takes a line more: a full card grows by it, as scrolling to it would move Cancel. */
-@media (max-width: 700px) { .card:not(.finding-height-set):has(.needs-you) { max-height: calc(60vh + 20px); } }
 .needs-you { color: var(--orca-foreground); white-space: nowrap; } .needs-you > .agent-dot { display: inline-block; margin-inline-end: 4px; }
+:is(.needs-you, .question-session)[inert] { visibility: hidden; }
 /* The menu opens from the header's right edge, not its button's: it fits wherever the button is. 100% in its height is the header's own, which wraps in a narrow pane. */
 .skills-wrap { display: inline-flex; }
 .btn.skills-btn { gap: 4px; }

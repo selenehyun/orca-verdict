@@ -13,9 +13,8 @@ import { earlierOpen, openSuggestions, resizeFindingCard, startComment } from '.
 import { prepareCardOpen } from './appear'
 import { agentWho, answerMarkdown, answerPlaces, askMark, elapsed, openExternal } from './github'
 import { FoldArrow, Icon } from './icons'
-import { accept, boxKey, cancel, choose, currentId, dismiss, draft, flash, focusBox, focusFinding, hub, lvl, mode, openInOrca, openMode, openTexts, render, review, send, setDraft, setMode, targets } from './main'
-import { askingIn, NeedsYou } from './needs-you'
-import { focusTerminal } from './pending'
+import { accept, boxKey, cancel, choose, currentId, dismiss, draft, focusBox, focusFinding, hub, lvl, mode, openInOrca, openMode, openTexts, render, review, send, setDraft, setMode, targets } from './main'
+import { NeedsYouThere } from './needs-you'
 import { Btn, keepScroll, Own, type ReactNode } from './ui'
 import { AnswerAgent, limitNoticeText } from './agent-limit'
 import { PartialAnswer } from './partial-answer'
@@ -220,7 +219,6 @@ function FindingThread({ f, at, liveRequest, walkThread }: { f: Finding; at?: st
     const cited = source && answer && !steps.length ? answerPlaces(answer, source.files, [], origin) : []
     const sending = waitingForAgent(q) && pending.some(({ request, sending }) => sending && request.id === q.id)
     const waiting = sending || waitingForAgent(q)
-    const asks = askingIn(q.id)
     const error = !q.answeredAt && !q.answeredLive ? agentQuestionError(q) : undefined
     const since = Date.parse(q.at)
     const retry = () => {
@@ -233,7 +231,7 @@ function FindingThread({ f, at, liveRequest, walkThread }: { f: Finding; at?: st
         <Own el={agentWho(waiting ? q.recipientId : reply ? reply.agentId : q.agentId)} />
         {unreadReply(f.id, q) && <span className="badge answered">{t('row.answered')}</span>}
         {body || (waiting
-          ? <span className="question-progress">{t(sending ? 'handoff.sending' : 'ask.waitingReply')}{' · '}<span className="question-elapsed" data-since={since}>{elapsed(since)}</span>{' · '}<button type="button" className="link inline" onClick={() => cancelAgentQuestion(f.id, q.id)}>{t('action.cancel')}</button>{/* After Cancel, which so stays under the pointer. */}{asks && <>{' · '}<NeedsYou agent={q.recipientId} />{' · '}<button type="button" className="link inline" onClick={() => focusTerminal(asks, flash)}>{t('ask.toSession')}</button></>}</span>
+          ? <span className="question-progress">{t(sending ? 'handoff.sending' : 'ask.waitingReply')}{' · '}<span className="question-elapsed" data-since={since}>{elapsed(since)}</span>{' · '}<button type="button" className="link inline" onClick={() => cancelAgentQuestion(f.id, q.id)}>{t('action.cancel')}</button>{/* After Cancel, which so stays under the pointer. */}<NeedsYouThere id={q.id} agent={q.recipientId} /></span>
           : <span className="question-progress">{error ? textOf(error) : t('answer.missing')}{' · '}<button type="button" className="link inline" onClick={retry}>{t('action.retry')}</button></span>)}
         {(followAt >= 0 || cited.length >= 2) && <button type="button" className="btn sm" onClick={() => {
           lookAt({ kind: 'finding', id: f.id })

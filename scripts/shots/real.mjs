@@ -11893,7 +11893,7 @@ if (process.argv[5] === 'pr-browser-refused') {
   process.exit(0)
 }
 if (process.argv[5] === 'needs-you') {
-  await (await import('./needs-you-scene.mjs')).scene({ ev, cdp, sleep, OUT, logs })
+  await (await import('./needs-you-scene.mjs')).scene({ ev, cdp, key, MOD, sleep, OUT, logs })
   process.exit(0)
 }
 if (process.argv[5] === 'merge-escape') {
@@ -17893,7 +17893,18 @@ if (process.argv[5] === 'gh') {
 
       // A follow-up is an ordinary question that knows the result; a PR that moved leaves the box to ask in.
       await setPlan({ refuse: 'ask.changeHead' })
+      await ev(`window.__handlers['ask.replies'] = ({ sessions }) => (window.__waitsIn = sessions.map((x) => x.terminalId), { replies: {}, ended: [], asking: Object.fromEntries(sessions.map((x) => [x.id, true])) })`)
       await follow('이름도 바꿔줘', 4)
+      // While it waits, the sign and the one session button mean its terminal, not the finished edit's.
+      await until("document.querySelector('.gh-asked .gh-waiting .needs-you')?.checkVisibility({ visibilityProperty: true })")
+      const waitsIn = await ev('window.__waitsIn')
+      assert.equal(waitsIn.length, 1)
+      assert.notEqual(waitsIn[0], 't-work')
+      assert.equal(await sessions(), 1)
+      await ev('window.__shown = undefined')
+      await press('.gh-asked button', '세션에서 보기')
+      await until('!!window.__shown')
+      assert.equal(await ev('window.__shown'), waitsIn[0], 'the session button opens the terminal of the question that waits')
       assert.notEqual(await ev('window.__asks.at(-1).terminalId'), 't-work')
       assert.match(await ev('window.__asked.at(-1)'), /Result of the approved edit: 할인 계산을 정리했고/)
       // Pressed with the mouse, the second block's Copy keeps the focus over the answer's redraw.

@@ -531,9 +531,10 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
         const error = !questionOver(session, sentAt, seen) ? undefined : coded(typeof session === 'string' ? 'agent.questionNoSession' : 'live.noAnswer')
         seen ||= !!session && typeof session !== 'string'
         // Orca did not tell (undefined): what is shown stays.
-        const asks: boolean = session ? asksNow(session) : asking
-        if (asks || asking) orca.panels.post('ask.asking', { id: requestId, ...(asks ? { terminalId } : {}) })
-        asking = asks
+        if (session) {
+          asking = asksNow(session)
+          orca.panels.post('ask.asking', { id: requestId, ...(asking ? { terminalId } : {}) })
+        }
         if (!error || signal.aborted) continue
         const result = await deps.sessionWrite(file, (r) => {
           const now = questionIn(r)
@@ -708,7 +709,7 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
   const stateOfQuestion = async (terminalId: string, since: number, workspaceId?: string) => {
     const known = questionWorkspaces.get(terminalId)
     const session = await lookForQuestion(terminalId, workspaceId)
-    return { ended: questionOver(session, Math.max(since, known?.at ?? 0), known?.seen), asking: asksNow(session) }
+    return { ended: questionOver(session, Math.max(since, known?.at ?? 0), known?.seen), asking: session && asksNow(session) }
   }
   orca.panels.handle('ask.session', async ({ terminalId, since }) => {
     if (since !== undefined) return { ended: (await stateOfQuestion(terminalId, since)).ended }
@@ -721,8 +722,10 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
     const replies = await takeReplies(homedir(), keys, Array.isArray(suggest) ? suggest : [])
     const pending = Array.isArray(sessions) ? sessions.slice(0, 50).filter(x => keys.includes(x?.id) && !replies[x.id]) : []
     const states = await Promise.all(pending.map(async ({ id, terminalId, since, workspaceId }) => ({ id, ...(await stateOfQuestion(terminalId, since, workspaceId)) })))
-    const those = (is: 'ended' | 'asking') => states.filter((x) => x[is]).map((x) => x.id)
-    return partsOf({ replies, ...(pending.length ? { ended: those('ended'), asking: those('asking') } : {}) })
+    return partsOf({ replies, ...(pending.length ? {
+      ended: states.filter((x) => x.ended).map((x) => x.id),
+      asking: Object.fromEntries(states.flatMap(({ id, asking }) => asking === undefined ? [] : [[id, asking]]))
+    } : {}) })
   })
   // 리뷰 스킬: the review file the session reports into.
   const reviewOf = ({ github, review, session }: SkillsWhere & { session: string }, panel: string) => locate(panel, review, github, session)

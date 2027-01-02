@@ -383,7 +383,7 @@ declare module 'orca' {
     /** How the question sent under `id` ended, once it has: for a tab that lost sight of it. Never sends anything. */
     'agent.asked': { input: { id: string }; output: { path: string; agent: string; terminalId: string; queued?: boolean; workspace: { id: string; name: string } } }
     /** Answers that arrived (review_reply) for these question ids; each is handed over once. */
-    'ask.replies': { input: { ids: string[]; /** Those whose question asked for a GitHub reply. */ suggest?: string[]; sessions?: { terminalId: string; workspaceId?: string; since: number; id: string }[] }; output: { ended?: string[]; /** Those whose session asks the person something in its terminal. */ asking?: string[]; replies: Record<string, { text: string; at: string; agentId?: AnswerAgentId; steps?: unknown; proposal?: ChangeProposal; githubReply?: string }> } | Parts }
+    'ask.replies': { input: { ids: string[]; /** Those whose question asked for a GitHub reply. */ suggest?: string[]; sessions?: { terminalId: string; workspaceId?: string; since: number; id: string }[] }; output: { ended?: string[]; /** Whether its session asks the person something in its terminal, of each that could be looked at. */ asking?: Record<string, boolean>; replies: Record<string, { text: string; at: string; agentId?: AnswerAgentId; steps?: unknown; proposal?: ChangeProposal; githubReply?: string }> } | Parts }
     /** 리뷰 스킬 (src/skills.ts): asks the session (`session`, its terminal) for its review skills; the answer
      *  comes back into the review file through review_skills_report. `home`: the review's own workspace. */
     'skills.ask': { input: SkillsWhere & { session: string; force?: boolean; /** The person just opened this session. Without it or `force`, Orca's focus stays put and a session in an unfocused workspace is not asked. */ pressed?: boolean }; output: { agent?: string; terminalId?: string; skipped?: true } }
@@ -446,8 +446,8 @@ declare module 'orca' {
     'explain.live': { requestId: string; answer?: string; step?: Step; progress?: string }
     /** How an investigation ended: a verdict with evidence, or why there is none. */
     'explain.done': { requestId: string; result: InvestigateResult }
-    /** A finding's question waits, and its session asks the person something in `terminalId`; without one it no longer does.
-     *  To every editor, and again at each look: a tab opened meanwhile learns it too. */
+    /** A finding's question waits, and its session asks the person something in `terminalId`; without one it does not.
+     *  To every editor and at each look, both ways: a tab that opened meanwhile or missed one learns it too. Not when Orca could not tell. */
     'ask.asking': { id: string; terminalId?: string }
     /** While review.handoff waits (for the save, or for a busy agent): what it is waiting for. */
     'handoff.progress': { text: string; terminalId?: string }

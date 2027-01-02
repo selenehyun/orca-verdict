@@ -190,7 +190,7 @@ A tooltip (`title`, with the same words in `aria-label`) names a control that ha
 
 - Disable at once, so that nothing is sent twice. Show the spinner after about 200 ms, so that a fast answer shows nothing.
 - Reserve the space a control will grow into (`width`, not `min-width`): it must not change size while it works.
-- News that joins a waiting line goes at its end, so its buttons stay under the pointer: **Waiting for a reply · 2:01 · Cancel · needs you · View in session**. An agent that asks for the person has the dot and the words of the header's agent button (`NeedsYou` in `editor/needs-you.tsx`).
+- News that joins a waiting line goes at its end and has its place from the line's first draw, unseen and `inert` until needed, so nothing in the card moves when it comes or goes: **Waiting for a reply · 2:01 · Cancel · needs you · View in session**. An agent that asks for the person has the dot and the words of the header's agent button (`NeedsYou` in `editor/needs-you.tsx`).
 
 ### Siblings
 
