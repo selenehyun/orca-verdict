@@ -3268,7 +3268,7 @@ async function loads() {
   if (bound || r.github) hub.sync(r, restarted ? 'all' : bound ? 'failed' : undefined) // a refused tab's banner says it once
   checksSeenAt = r.checks?.at
   void refreshChecks('restore')
-  await naming
+  await Promise.all([naming, r.previous && namingMoves.get(r.previous)])
   if (no !== opens) return
   await loadSeen(r)
   render()
@@ -3276,6 +3276,8 @@ async function loads() {
 }
 /** What is kept of a review moving to the id it just got (adoptKept): nothing is read under that id before. */
 let naming: Promise<void> = Promise.resolve()
+// A successor draws at once, but loads its change list after its predecessor's seen state moves.
+const namingMoves = new Map<string, Promise<void>>()
 /** The review on screen got its id (`r`): its view, cost and seen state go on under it. `was`: its view then, if that is kept. */
 async function keepNamed(r: Review, was: string) {
   const no = opens
@@ -3529,7 +3531,11 @@ function show(result: ParseResult, same = false) {
     if (prefsTimer) writePrefs()
     const was = prefsKey && JSON.stringify(prefs)
     prefsKey = '' // the old name's key goes; the new one's is read first
-    naming = adoptKept(review, before)
+    const id = review.id!
+    const move = naming = adoptKept(review, before).finally(() => {
+      if (namingMoves.get(id) === move) namingMoves.delete(id)
+    })
+    namingMoves.set(id, move)
     if (drawn && !firstLoad) void keepNamed(review, was)
   }
   if (firstLoad || another || (named && !drawn)) return void open(review, another)
