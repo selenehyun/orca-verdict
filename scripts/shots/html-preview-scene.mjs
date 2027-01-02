@@ -245,6 +245,8 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name, liste
   await watchFramePaint(cdp)
   await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `(${worker})(${JSON.stringify(files)}, ${JSON.stringify(LIBRARIES)}, ${JSON.stringify(SKETCH)}, ${JSON.stringify(BASE)})` })
   await cdp.begins?.()
+  let heldPr = process.env.GH === 'remote' && name.endsWith('-320')
+  if (heldPr) await ev("sessionStorage.setItem('gh-cold', '1')")
   await cdp('Page.reload')
 
   const shot = async (what) => writeFileSync(join(OUT, `html-${what}-${name}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
@@ -259,7 +261,18 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name, liste
   }
   const query = (selector) => `document.querySelector(${JSON.stringify(selector)})`
   const at = (path) => `.file[aria-label="design/${path}"]`
-  const press = presser({ ev, click, sleep, shot, wait, query })
+  const clickAfterRead = async (x, y) => {
+    if (heldPr) {
+      heldPr = false
+      // The narrow header moves the button after its position was read but before the pointer goes down.
+      await ev("sessionStorage.removeItem('gh-cold'); window.__readPr(); 0")
+      await wait(query(`${at('loads.html')} .gh-viewed`))
+      const button = query('[data-anchor="file-view:preview:design/loads.html"]')
+      assert.ok(await ev(`!${button}.contains(document.elementFromPoint(${x}, ${y}))`), 'the first coordinates no longer hit Preview')
+    }
+    await click(x, y)
+  }
+  const press = presser({ ev, click: clickAfterRead, shot, wait, query })
   const show = (path, view) => press(`[data-anchor="file-view:${view}:design/${path}"]`)
   const frame = `${at('checkout.html')} iframe`
   const place = (what) => wait(`window.__at?.${what}`)
