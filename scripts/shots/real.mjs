@@ -25127,6 +25127,10 @@ if (process.argv[5] === 'tabswitch-first') {
       if (sessionStorage.getItem('scroll')) (window.__to = d.scrollTop -= 100)
       requestAnimationFrame(frame)
     }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['style'] })` })
+  // Each file is compared and as tall as its code: on a slow machine the first draw can still be on screen here, and a file that grows
+  // after the scroll leaves it too near the top.
+  await wait(`import('/vendor/monaco/monaco.js').then(({ editor }) => { const eds = editor.getDiffEditors()
+    return eds.length > 1 && eds.every((ed) => ed.getLineChanges() && ed.getContainerDomNode().closest('.track').offsetHeight >= ed.getModifiedEditor().getContentHeight()) })`)
   // The next file well below the window, whatever the fonts: the first draw comes before the bar at the bottom, so it has more room.
   await ev(`(() => { const d = document.querySelector('main.diff'); d.scrollTop += d.querySelectorAll('.file .track')[1].getBoundingClientRect().top - innerHeight - 200 })()`)
   await sleep(1200) // saved 300 ms after the scroll
