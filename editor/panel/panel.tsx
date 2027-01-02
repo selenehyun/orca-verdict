@@ -14,7 +14,6 @@ import { FoldArrow } from '../icons'
 import { openWait, store, stored } from '../pending'
 import { bulkIds, cleanFiles, groupTargets, latestAgentAnswer, listTitle, panelModel, panelTurns, rowAt, stepRow, undecidedAfter, TURN_GLYPH, type Group, type PanelModel, type SevSection, type Turn } from '../../src/panel-model'
 import { drawSlot } from '../review-root'
-import { newCodeSection } from '../new-code'
 
 // The left panel's CSS (v5). Colours from --orca-* and the editor's --sev-* / --focus; the 3px severity
 // stripe on each row is the same colour as the open card's left rail.
@@ -134,6 +133,8 @@ html .frow.cur .plus { color: color-mix(in srgb, var(--add) 70%, var(--orca-fore
 export type PanelHost = {
   behavior?(): { path: string; line: number; side: 'old' | 'new'; text: string; open: boolean; id: string }[]
   behaviorReason?(): string | undefined
+  /** The lines worth checking. */
+  newCode?(): ReactNode
   focusBehavior?(place: { path: string; line: number; side: 'old' | 'new'; text: string }): void
   review(): Review | undefined
   waiting?(request: ExplainRequest): boolean
@@ -383,7 +384,7 @@ function paint(r: Review, handoff = r.handoff) {
         ))}
       </div>
     )}
-    {newCodeSection()}
+    {host!.newCode?.()}
     <CleanFiles r={r} />
   </Fragment>
   drawSlot(at, <Panel draw={draw} tab={tab} changed={places.length > 0} kept={kept} top={<Tabs r={r} cur={tab} talk={talk} />} foot={<Coverage files={files} pr={!!r.github} />}>{content}</Panel>)

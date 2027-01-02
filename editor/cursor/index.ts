@@ -25,6 +25,8 @@ import { answerPlaces, answerAgentName, answerMarkdown } from '../github'
 import { onFrame, paced, question as askQuestion, sent, tab, store, stored } from '../pending'
 import { isUsageLimit } from '../../src/usage-limit'
 import { seekNewCode, stopNewCode } from '../new-code'
+// By way of this file: main.ts imports as many files as Orca's validate reads in one go.
+export { newCodeSection } from '../new-code'
 import { limitNoticeText } from '../agent-limit'
 import { Btn } from '../ui'
 import { drawAnew, drawSlot, dropSlot } from '../review-root'
