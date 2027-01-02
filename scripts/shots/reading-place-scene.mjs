@@ -9,6 +9,7 @@
 //           it is, and where a scroll or a key goes meanwhile is drawn in the new layout and stays there
 //   first   24 files that were never drawn, as a review opens, as the Files tab opens them and with all of them opened at once: those on screen get
 //           their editor first and the others one by one, the line that is read stays, also as new code comes, and every way to a file without one arrives
+//   return  a retained tab is shown at a different height: the same line stays in every visible frame
 //   walk    the file of a walkthrough's step is read again while the code glides to it: it still arrives
 import assert from 'node:assert/strict'
 import { writeFileSync } from 'node:fs'
@@ -42,7 +43,7 @@ function changed() {
 
 /** The review the page opens with. */
 export function seed(what) {
-  if (what === 'layout' || what === 'first') return JSON.stringify({ version: 3, title: 'Reading place', summary: '', status: 'open', repo: { base: 'main', head: 'reading' }, notes: [], ...changed() })
+  if (what === 'layout' || what === 'first' || what === 'return') return JSON.stringify({ version: 3, title: 'Reading place', summary: '', status: 'open', repo: { base: 'main', head: 'reading' }, notes: [], ...changed() })
   if (what === 'wrapped') return JSON.stringify({ version: 3, title: 'Reading place', summary: '', status: 'open', repo: { base: 'main', head: 'reading' }, files: wrapped(), notes: [], findings: [] })
   const many = what === 'many'
   const lines = code(160)
@@ -137,6 +138,45 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, what }) {
     await again()
     await sleep(300)
     assert.equal(await top(), 0, 'the top of the page stays the top')
+  }
+
+  if (what === 'return') {
+    const diff = "document.querySelector('.diff')"
+    const frame = 'new Promise(requestAnimationFrame)'
+    const file = `${diff}.querySelector('.file[aria-label="src/part02.ts"]')`
+    const text = 'export const part2step17 = 17'
+    const code = `Array.from(${file}.querySelectorAll('.modified .view-line')).find((line) => line.textContent.replaceAll('\\u00a0', ' ') === ${JSON.stringify(text)})`
+    const mark = `Math.round(${code}?.getBoundingClientRect().top ?? -1)`
+    // A reader's scroll ends the opening jump to the finding.
+    await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 850, y: 300, deltaX: 0, deltaY: 30 })
+    await ev(frame)
+    await ev(`${diff}.scrollTop += ${file}.getBoundingClientRect().top - ${diff}.getBoundingClientRect().top + 359; true`)
+    await wait(`${mark} > 120`)
+    const y = await lineAt(text)
+    assert.ok(y > 120 && y < 500, 'the line starts in view')
+    await shot('before-hide')
+    await ev(`
+      window.__returnWidth = Object.getOwnPropertyDescriptor(window, 'innerWidth');
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: 0 });
+      document.documentElement.style.display = 'none';
+      new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
+    `)
+    assert.deepEqual(await ev(`[innerWidth, ${diff}.clientWidth]`), [0, 0], 'the retained frame has no layout while away')
+    await cdp('Emulation.setDeviceMetricsOverride', { width: 1200, height: 760, deviceScaleFactor: 1, mobile: false })
+    const positions = await ev(`new Promise((done) => {
+      Object.defineProperty(window, 'innerWidth', window.__returnWidth);
+      document.documentElement.style.display = '';
+      const channel = new MessageChannel(), seen = [];
+      const next = () => requestAnimationFrame(() => channel.port2.postMessage(0));
+      channel.port1.onmessage = () => {
+        seen.push(${mark});
+        if (seen.length < 16) next();
+        else { channel.port1.close(); channel.port2.close(); done(seen) }
+      };
+      next()
+    })`)
+    await shot('after-return')
+    assert.deepEqual([...new Set(positions)], [y], 'the same line stays in every frame after the shorter tab is shown')
   }
 
   if (what === 'first') {

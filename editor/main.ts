@@ -3642,6 +3642,13 @@ const diffResize = new ResizeObserver(() => {
     if (!walkEl.hidden) layoutWalk()
     if (wasHidden) {
       if (!restore) putBack(shownAt)
+      // Chrome can paint Monaco's old scroll position for a frame after fitting the pane.
+      for (const [path, s] of sections) {
+        if (!s.editor || s.host.hidden || !inView(path)) continue
+        syncScroll(s)
+        s.editor.getModifiedEditor().render(true)
+        if (s.split) s.editor.getOriginalEditor().render(true)
+      }
       hub.resume()
     }
     wasHidden = false
