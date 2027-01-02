@@ -206,7 +206,7 @@ addEventListener('pagehide', saveOnHide)
 export let visibilityChanged = 0
 document.addEventListener('visibilitychange', () => {
   visibilityChanged = performance.now()
-  if (document.hidden) saveOnHide()
+  if (document.hidden) saveOnHide(), released() // the release may go to another tab
   else sayUnread()
 })
 let viewUnread = false

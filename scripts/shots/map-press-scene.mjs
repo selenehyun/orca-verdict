@@ -105,6 +105,19 @@ export async function scene({ ev, cdp, mouse, sleep, logs }) {
   same('the file after a press let go elsewhere', await ev(reached), name(first))
   same('the map after it', await ev(inView), `file:${third}`)
 
+  // The tab is hidden during the press, and the release goes to another one: back here, the map catches up before the pointer moves.
+  await start()
+  await mouse('mousePressed', ...await over(box(last)))
+  await scroll(third)
+  const { targetId } = await cdp('Target.createTarget', { url: 'about:blank' })
+  await cdp('Target.activateTarget', { targetId })
+  await until('the tab is hidden', 'document.hidden')
+  await cdp('Target.closeTarget', { targetId })
+  await cdp('Page.bringToFront')
+  await until('the tab is back', '!document.hidden')
+  for (let i = 0; i < 40 && await ev(inView) !== `file:${third}`; i++) await sleep(50)
+  same('the map after the tab was hidden', await ev(inView), `file:${third}`)
+
   // A press elsewhere holds nothing back: the scrollbar moves the map along.
   await start()
   await press(`document.querySelector('h1')`, async () => {
