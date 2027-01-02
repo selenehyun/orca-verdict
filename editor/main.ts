@@ -169,7 +169,7 @@ const handPlace = () => {
     tab.setViewState(view)
   } catch (e) {
     console.warn('place not kept for this tab', e)
-    tab.setViewState(null) // the stored place counts, not the last one Orca took
+    tab.setViewState(view.tab ? { tab: view.tab } : null) // the stored place counts, not the last one Orca took
   }
 }
 /** The history box a commit's tab was opened from: it is open again when the review comes back. None: it closed. */

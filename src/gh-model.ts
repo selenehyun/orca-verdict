@@ -7,6 +7,8 @@ import { PACKAGE_JSON } from './changed-packages.mjs'
 import { needsDecision } from './decisions'
 import { coded, codeOf, locale, paramsOf } from './i18n'
 
+/** The longest view of a tab (its unsent texts, boxes and cards, as JSON) the worker keeps. */
+export const VIEW_MAX = 400_000
 /** The question cards of a review without a PR, in Orca's storage. */
 export const ASKS_DESK = 'asks:'
 

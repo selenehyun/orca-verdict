@@ -226,7 +226,6 @@ test('each page Orca makes for a tab names the same tab, another pane another on
   const pane = (view: unknown) => ({ getViewState: () => view, setViewState: (next: unknown) => void (view = next) })
   const left = pane({ review: 'view:round', scroll: { diff: 40 } }), right = pane(null)
   const first = await page(left)
-  assert.equal(first.newTab, true)
   assert.deepEqual(left.getViewState(), { review: 'view:round', scroll: { diff: 40 }, tab: first.tab })
   assert.deepEqual(await page(left), { tab: first.tab })
   assert.notEqual((await page(right)).tab, first.tab)

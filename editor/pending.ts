@@ -31,7 +31,7 @@ export function tabIdentity(): TabIdentity {
   if (typeof view?.tab === 'string') return (identity = { tab: view.tab })
   try {
     at.setViewState({ ...view, tab: frame })
-    return (identity = { tab: frame, newTab: true })
+    return (identity = { tab: frame })
   } catch {
     return {} // Orca took none: as an older one
   }

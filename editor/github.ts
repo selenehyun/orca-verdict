@@ -8,7 +8,7 @@ import { openedFile } from './gaps'
 import { hasBehaviorRow, syntaxLanguage } from './diff'
 import type { AgentChoice, AgentModel, AgentPicker, ChangeDelivery, ChangeStep, ChangeTarget, GhQuestion as Asked, GhSending, GhTurn as Turn, GhView } from '../src/protocol'
 import { MCP_NAME } from '../src/build.mjs'
-import { anchorLine, ASKS_DESK, carryReview, changedFiles, codeLink, diffKey, diffSource, editSpan, replyRequest, samePr, showsAnchor, commentTime, conversationOf, fitted, hunkTail, lineNow, usedPaths, whichPrs, carryAnchor, carryReturnLine, diffAt, diffDiffers, findingDraft, isOwn, joinThreads, jsonSize, sideText, hunkView, oldAnchor, parsePrInput, placeThread, rangeEnds, shownEnds, threadLines, unsentComments, type GhComment, type GhLoad, type GhThread, type LineAnchor, type Placement, type DiffSide, type PostsFailed, type LostMerge, type MergeInfo, type MergeMethod, type PrChoice, type ThreadState, type ViewedState, withSaved, isAsk } from '../src/gh-model'
+import { anchorLine, ASKS_DESK, VIEW_MAX, carryReview, changedFiles, codeLink, diffKey, diffSource, editSpan, replyRequest, samePr, showsAnchor, commentTime, conversationOf, fitted, hunkTail, lineNow, usedPaths, whichPrs, carryAnchor, carryReturnLine, diffAt, diffDiffers, findingDraft, isOwn, joinThreads, jsonSize, sideText, hunkView, oldAnchor, parsePrInput, placeThread, rangeEnds, shownEnds, threadLines, unsentComments, type GhComment, type GhLoad, type GhThread, type LineAnchor, type Placement, type DiffSide, type PostsFailed, type LostMerge, type MergeInfo, type MergeMethod, type PrChoice, type ThreadState, type ViewedState, withSaved, isAsk } from '../src/gh-model'
 import { stackScope, type PrStack, type StackMergeResult, type StackOffer } from '../src/gh-model'
 import type { Applied, Mutation } from '../src/github'
 import { routeMode, answerPlaces as blockPlaces, answerRefs, citationPlace, type CitationOrigin, type CitationPlace, citationRevision, diagramRefs, mermaidSourceRefs } from '../src/explain'
@@ -813,6 +813,8 @@ let openedOnce = false
 const viewName = (review: Review) => review.id ?? review.title
 let restoredView = ''
 let keptView = ''
+/** The view is over what the worker keeps, and the person was told. */
+let tooLong = false
 let viewTimer = 0
 let provisional = false
 /** The review whose question state (gh.asks) this page has read, so that a save without a load drops nothing of it. */
@@ -898,7 +900,7 @@ async function keepView(immediate = false): Promise<string> {
     ...(focusKey ? { draftFocus: focusKey } : {})
   }
   view.drafts.push(...desk.late)
-  // Too long a view is lost whole (the worker keeps 400,000 characters): the pictures' sizes only where there is room, never at the cost of a draft.
+  // Too long a view is lost whole (VIEW_MAX): the pictures' sizes only where there is room, never at the cost of a draft.
   const roomy = pictureSizes.size && jsonSize(view).bytes < 40_000
   // Question turns can change while this save is waiting, and the bridge rejects undefined fields.
   const encoded = JSON.stringify({ ...view, ...(roomy ? { sizes: [...pictureSizes].slice(-100).map(([asset, size]) => [asset, ...size]) } : {}) })
@@ -907,6 +909,7 @@ async function keepView(immediate = false): Promise<string> {
   const at = performance.timeOrigin + performance.now()
   const save = async () => {
     keptView = signature
+    if (encoded.length > VIEW_MAX !== tooLong && (tooLong = !tooLong)) host.flash(t('draft.failed', { detail: '' }).trim())
     const not = await sent('gh.view', { ...tabIdentity(), ...(key ? { key } : {}), review: name, view: JSON.parse(encoded), at })
       .then(({ ok }) => (ok ? '' : coded('agent.notKept')), (e: unknown) => (codeOf(why(e)) ? why(e) : coded('agent.notKept')))
     if (not && keptView === signature) keptView = ''
@@ -1433,7 +1436,7 @@ async function warm(review: Review, current: () => boolean) {
   const at = diffSource(review)
   const began = performance.now()
   const tag = diskTags()[0]
-  const next = await frameRequest('gh.peek', { ...tabIdentity(), review: viewName(review), ...(tag ? { tag } : {}), ...(github ? { github } : {}), ...(repo ? { repo } : {}) }).catch((e: unknown) => {
+  const next = await frameRequest('gh.peek', { review: viewName(review), ...(tag ? { tag } : {}), ...(github ? { github } : {}), ...(repo ? { repo } : {}) }).catch((e: unknown) => {
     logRestore('gh.peek', e, began)
     return null
   })
@@ -1851,7 +1854,7 @@ async function send(from: Desk, m: Mutation, draftKey?: string, done?: () => voi
   const review = r()!
   const at = diffSource(review)
   const choice = choiceVersion
-  const saw = { key: load!.key, id: crypto.randomUUID(), expectedHead: snapshotHead, pending: load!.pr.pending ?? null, viewer: load!.pr.viewer, mutation: m }
+  const saw = { key: load!.key, id: crypto.randomUUID(), expectedHead: snapshotHead, pending: load!.pr.pending ?? null, viewer: load!.pr.viewer, mutation: m, ...(draftKey ? { review: viewName(review), draft: [draftKey, from.drafts.get(draftKey) ?? ''] as [string, string] } : {}) }
   const theirs = load!.pr.author !== load!.pr.viewer ? load!.pr.url : undefined
   const typed = draftKey && from.drafts.get(draftKey)
   // Used up at the press: they come back neither with the saved reply, nor when its outcome is unknown and the text stays.
@@ -1882,6 +1885,7 @@ async function send(from: Desk, m: Mutation, draftKey?: string, done?: () => voi
   host.render()
   try {
     if (!writable) throw new Error(checkoutFailure?.message ?? coded('gh.resolvedReadOnly'))
+    void keepView(true) // what is sent is what the worker has as unsent, should this page go before the answer
     const out = await answered((again) => sent('gh.mutate', { ...seen, ...(again ? { again } : {}) }, LONG))
     if (m.op === 'mergeStack') {
       if (out.stackResult) {

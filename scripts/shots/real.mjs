@@ -13439,6 +13439,11 @@ if (process.argv[5] === 'gh') {
     const long = 1000 + 47_990 - bare
     const [length, draft] = await write(long)
     assert.deepEqual([length <= 48_000, draft], [true, long], `the draft is kept: ${length}`)
+    const told = () => ev("document.querySelector('.bar .msg-line')?.textContent ?? ''")
+    const unsaved = '이 기기에 임시 글을 저장하지 못했어요.'
+    assert.notEqual(await told(), unsaved)
+    await write(400_001)
+    assert.equal(await told(), unsaved, 'a text too long to come back is told of while it is there')
     assert.ok(!logs.some((l) => l.startsWith('EXC')), logs.join('\n'))
     console.log('PASS pictures', mode)
     process.exit(0)
@@ -19201,12 +19206,14 @@ if (process.argv[5] === 'gh') {
     await ev(`(() => { const H = window.__handlers, load = H['gh.load'], put = H['gh.mutate'], views = window.__views = {}
       H['gh.view'] = async ({ review, view }) => ((views[review] = structuredClone(view)), { ok: true })
       H['gh.load'] = async (input) => { const { view: _, ...got } = await load(input), view = views[input.review]; return { ...got, ...(view ? { view: structuredClone(view) } : {}) } }
-      H['gh.mutate'] = (input) => new Promise((yes, no) => { window.__post = () => put(input).then(yes, no) }) })()`)
+      H['gh.mutate'] = (input) => (window.__going = [views[input.review]?.drafts, [input.draft]], new Promise((yes, no) => { window.__post = () => put(input).then(yes, no) })) })()`)
     const saved = (text) => until(`Object.values(window.__views).some((view) => view.drafts.some((x) => x[1] === '${text}'))`)
     await write(reply, 'Posted meanwhile')
-    await saved('Posted meanwhile')
     await key('Enter', 'Enter', MOD)
     await until('!!window.__post')
+    // The worker takes the text out of what the tab left unsent, as this page may be gone by then: it has it as it is sent.
+    const [left, sent] = await ev('window.__going')
+    assert.deepEqual([left, sent[0]?.[1]], [sent, 'Posted meanwhile'])
     await open(other)
     await ev('window.__post(); true')
     await sleep(500)

@@ -52,7 +52,7 @@ export type ChangeDelivery = { state: 'cancelled'; since: number } | { state: 's
 export type ChangeStep = 'fetch' | 'create' | 'checkout' | 'send'
 type GhLoaded = GhLoad & { view?: GhView }
 /** The tab and split pane a page is in, for what it had unsent (editor/pending.ts tabIdentity). None: an Orca before 1.4.324, where all tabs of a review share one. */
-export type TabIdentity = { tab?: string; /** No page was in this tab before. */ newTab?: true }
+export type TabIdentity = { tab?: string }
 
 export type AgentChoice = { id: string; model?: string; effort?: string }
 export type InstalledAgent = { id: string; name: string; default: boolean; tools?: 'settings' | 'terminal' }
@@ -296,7 +296,7 @@ declare module 'orca' {
     'gh.changePrepare': { input: { key: string; id: string; head: string; proposal: ChangeProposal; suggest?: boolean }; output: ChangeTarget | { delivery: ChangeDelivery } | { step: ChangeStep } | { replacement: { proposal?: ChangeProposal; text: string; githubReply?: string } } }
     'gh.changeCancel': { input: { token: string }; output: ChangeDelivery }
     'gh.changeApply': { input: { token: string; projectId?: string; choice: AgentChoice; context: string } | Uploaded; output: ChangeDelivery }
-    'gh.peek': { input: TabIdentity & { github?: GithubSource; repo?: Repo; review: string; tag?: string }; output: GhLoaded | null }
+    'gh.peek': { input: { github?: GithubSource; repo?: Repo; review: string; tag?: string }; output: GhLoaded | null }
     /** `ok` is false when it was not kept. Without `key` (no load of the PR) only its questions are. */
     'gh.view': { input: TabIdentity & { key?: string; review: string; view: GhView; at: number } | Uploaded; output: { ok: boolean } }
     'gh.asks': { input: TabIdentity & { review: string }; output: { view?: GhView } | Parts }
@@ -315,7 +315,7 @@ declare module 'orca' {
     'gh.mergeInfo': { input: { key: string; /** A merge this tab knows to have no outcome. */ lost?: LostMerge }; output: { info?: MergeInfo; unapproved?: true } }
     /** One write; refused when GitHub no longer matches what the person saw (src/github.ts changedSince), or while
      *  another write to the PR runs. `id` names the write: `again` asks for its outcome after a lost answer, never sends it. */
-    'gh.mutate': { input: Seen & { key: string; id: string; again?: true; mutation: Mutation }; output: Applied }
+    'gh.mutate': { input: Seen & { key: string; id: string; again?: true; mutation: Mutation; review?: string; /** The box it is from and its text: once GitHub took it, no tab of `review` has it unsent. */ draft?: [string, string] }; output: Applied }
     /** 새로고침: the PR's review built from GitHub at its current head; nothing written. `checkout` (a checkout review): its
      *  clone gets the head too, since the review then reads code there at that commit; refused when it cannot. */
     'gh.fresh': { input: { github: { owner: string; repo: string; number: number }; /** Read the commits in the tab's checkout. */ checkout?: true; /** The files something of the person's or the agent's is on: their lines are the last to be left out. */ keep?: string[]; key?: string }; output: { review: Review; key?: string } | Parts }
