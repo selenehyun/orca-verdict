@@ -5,7 +5,7 @@ import { join } from 'node:path'
 export async function scene({ ev, cdp, sleep, OUT }) {
   const at = (name) => `document.querySelector('[data-anchor="${name}"]')`
   const notice = "'브라우저에서 PR을 열지 못했어요.'"
-  const flashed = `${at('bar.message')}?.textContent.trim() === ${notice}`
+  const shown = `document.querySelector('.workspace-toast')?.textContent.includes(${notice})`
   const until = async (expr) => {
     for (let i = 0; i < 120; i++) {
       if (await ev(expr)) return
@@ -23,13 +23,14 @@ export async function scene({ ev, cdp, sleep, OUT }) {
   for (const outcome of ['success', 'cancelled', 'refused', 'error']) {
     await ev(`window.__browser = '${outcome}'; ${at('btn.ghPr')}.click()`)
     if (outcome === 'success' || outcome === 'cancelled') {
-      assert.equal(await ev(flashed), false, outcome)
+      assert.ok(!await ev(shown), outcome)
     } else {
-      await until(flashed)
+      await until(shown)
       assert.equal(await ev(`[...document.querySelectorAll('.gh-banner')].some(el => el.textContent.includes(${notice}))`), false)
       if (outcome === 'refused') {
+        await ev("Promise.all(document.querySelector('.workspace-toast').getAnimations().map(animation => animation.finished)).then(() => true)")
         writeFileSync(join(OUT, 'pr-browser-refused.png'), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
-        await until(`!(${flashed})`)
+        await until(`!(${shown})`)
       }
     }
   }
