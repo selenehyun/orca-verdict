@@ -313,10 +313,19 @@ async function comments({ ev, cdp, sleep, logs, OUT }, width) {
   await sleep(800)
   assert.equal((await ev(placesIn('.diff .gh-thread')))['잘린 라벨'][0], 'box')
   await shot('card')
-  const zone = () => ev(`(() => { const zone = document.querySelector('.diff .gh-thread').closest('.zone-inner'); return Math.round(zone.parentElement.getBoundingClientRect().height - zone.getBoundingClientRect().height) })()`)
-  const slack = await zone()
+  /** Waits until the room in the code is as high as the card. Not their difference: -0 comes back from Chrome as no value. */
+  const fits = async (when) => {
+    let room, card
+    for (let i = 0; i < 200; i++) {
+      [room, card] = await ev(`(() => { const card = document.querySelector('.diff .gh-thread').closest('.zone-inner'); return [card.parentElement, card].map((e) => e.getBoundingClientRect().height) })()`)
+      if (card && Math.abs(room - card) < 1) return
+      await sleep(50)
+    }
+    assert.fail(`the card keeps its room in the code, ${when}: ${room} for ${card}`)
+  }
+  await fits('with the frame')
   await retries('.diff .gh-thread', '잘린 라벨', 3, [1200, 480])
-  assert.ok(Math.abs(await zone() - slack) <= 1, 'the card keeps its room in the code')
+  await fits('with the picture')
 
   // Wide.
   await ev(`document.querySelector('.conv-item[data-id="moved"] .conv-wide').click()`)
