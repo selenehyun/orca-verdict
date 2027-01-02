@@ -166,7 +166,7 @@ export function atRemoved(row: HTMLElement, text: HTMLElement, box: HTMLElement)
 
 /** What has the end of a line before this: the agent's words, and the other labels of a line. */
 const FIRST = '.ac:is(.lbl, .go, .ac-answer):not([hidden]), .ac-cap.in, .ac-det.in, .ac-selection:not([hidden]), .changed-behavior-inline, .moved-title'
-/** Then why the line is worth checking (new-code.tsx), where its export is used (reach.ts), and this last. */
+/** Then the reason of a potential issue (new-code.tsx), where its export is used (reach.ts), and this last. */
 const RISK = '.risk-note', REACH = '.reach-note'
 export function yieldNote() {
   const own = note?.box?.isConnected && (note.box.firstElementChild as HTMLElement)
@@ -182,7 +182,7 @@ export function yieldNote() {
       const b = el.getBoundingClientRect()
       return b.height && el.style.visibility !== 'hidden' && b.top < at.bottom - 2 && b.bottom > at.top + 2 && (!el.matches(`${RISK}, ${REACH}`) || el.closest('.editor') === text.closest('.editor'))
     })
-    // Why a line is worth checking goes on after the name of a changed behavior, in the room there is.
+    // The reason of a potential issue goes on after the name of a changed behavior, in the room there is.
     const after = text.matches(RISK) && taking.length === 1 && taking[0]!.matches('.changed-behavior-inline') ? taking[0]!.getBoundingClientRect().right - at.left + 16 : 0
     const taken = after ? parseFloat(text.style.maxWidth) - after < LEAST : taking.length > 0
     if (after && !taken) text.style.paddingLeft = `${after}px`

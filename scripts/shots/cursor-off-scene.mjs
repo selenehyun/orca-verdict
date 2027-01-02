@@ -208,7 +208,7 @@ async function settingsWindow({ ev, cdp, mouse, click, key, sleep, wait, shot, s
   assert.equal(await at(), 'cursor.drag', 'the keyboard is on the first switch')
   assert.equal(await showing(), 'drag', 'and one picture shows it')
   await checkMark(ev, row('drag'))
-  assert.deepEqual(await checked(), switches(), 'the six cursor features are on; npm type downloads and the lines worth checking are off')
+  assert.deepEqual(await checked(), switches(), 'the six cursor features are on; npm type downloads and potential issues are off')
   const first = await picture()
   await sleep(500)
   assert.notEqual(await picture(), first, 'the picture moves')

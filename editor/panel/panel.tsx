@@ -133,7 +133,7 @@ html .frow.cur .plus { color: color-mix(in srgb, var(--add) 70%, var(--orca-fore
 export type PanelHost = {
   behavior?(): { path: string; line: number; side: 'old' | 'new'; text: string; open: boolean; id: string }[]
   behaviorReason?(): string | undefined
-  /** The lines worth checking. */
+  /** The potential issues. */
   newCode?(): ReactNode
   focusBehavior?(place: { path: string; line: number; side: 'old' | 'new'; text: string }): void
   review(): Review | undefined

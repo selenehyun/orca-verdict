@@ -203,7 +203,7 @@ input[type="checkbox"]:disabled { opacity: .5; cursor: not-allowed; }
 /* The evidence lines: a stronger tint and the card's rail colour on their left edge. */
 .host .monaco-editor .hot-line { background: color-mix(in srgb, var(--sev, var(--focus)) var(--tint-hot), transparent); }
 .host .monaco-editor .hot-edge { background: var(--sev, var(--focus)); width: 3px !important; margin-left: 2px; }
-/* A line worth checking (new-code.tsx). See-through, so that a finding's tint, a selection and a comment's range show with it; its bar stands beside theirs. */
+/* A line with a potential issue (new-code.tsx). See-through, so that a finding's tint, a selection and a comment's range show with it; its bar stands beside theirs. */
 .host .monaco-editor .risk-line { background: color-mix(in srgb, var(--risk) var(--tint-risk), transparent); }
 /* All yellow: over the green of an added line it would be olive. The green of its changed words stays. */
 .host .monaco-editor :has(> .risk-line) > :is(.line-insert, .gutter-insert) { background: none; }
@@ -539,13 +539,13 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 .file-head .plus { color: var(--add); } .file-head .minus { color: var(--del); margin-right: 4px; }
 .file-head .plus, .file-head .minus { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .file-head-name { display: contents; }
-/* The count takes its room from the name beside it, so the row never wraps for it. */
-.file-head-name:has(> .risk-count) { display: flex; flex: 1 1 120px; align-items: center; gap: 8px; min-width: 0; }
+/* The count takes its room from the name beside it, so the row never wraps for it. Where the two have little, it is only a number. */
+.file-head-name:has(> .risk-count) { container-type: inline-size; display: flex; flex: 1 1 120px; align-items: center; gap: 8px; min-width: 0; }
 .file-head-name:has(> .risk-count) .name { flex: 0 1 auto; }
 .risk-count { display: inline-flex; flex: none; align-items: center; gap: 4px; height: var(--ctl-h-sm); padding: 0 8px; border: 1px solid var(--risk); border-radius: var(--chip-radius); background: color-mix(in srgb, var(--risk) 18%, transparent); color: var(--risk-ink); font: 600 var(--chip-font)/1 var(--orca-font-sans); font-variant-numeric: tabular-nums; white-space: nowrap; cursor: pointer; }
 .risk-count:hover { background: color-mix(in srgb, var(--risk) 30%, transparent); }
 .risk-count > b { display: none; font-weight: 600; }
-@container (width < 480px) { .risk-count { padding: 0 6px; } .risk-count > span { display: none; } .risk-count > b { display: inline; } }
+@container (width < 240px) { .risk-count { padding: 0 6px; } .risk-count > span { display: none; } .risk-count > b { display: inline; } }
 .file-head .behavior-count { padding: 0 4px; margin-inline: -4px; font-family: var(--orca-font-sans); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .file-head .behavior-count:hover { background: transparent; color: var(--orca-foreground); text-decoration: underline; }
 /* The size of a picture comes once it is read: until then its room is kept, so that the row does not wrap for it. A narrow row leaves it to the

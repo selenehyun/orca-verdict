@@ -25,7 +25,7 @@ Severity names are not here: each review declares its own scale (`scale[].label`
 | sides of an image comparison, also of an HTML preview (the owner's choice; the words of VS Code's language packs) | Original / Modified | 원본 / 수정본 | オリジナル / 変更済み | 原始 / 已修改 | Original / Modificado | D’origine / Modifié | Original / Modificado |
 | text written in a box and not sent yet (the owner's choice; a draft PR stays Draft / 초안) | Unsent draft | 임시 글 | 未送信の下書き | 未发送的草稿 | Borrador sin enviar | Brouillon non envoyé | Rascunho não enviado |
 | changed behavior count in a file header | Changed behavior {n} | 달라진 동작 {n} | 変わった動作 {n}件 | 行为变化 {n} 项 | Cambios de comportamiento {n} | Comportement modifié {n} | Comportamento alterado {n} |
-| a new line AI suggests looking at again, which is no finding, and its count in a file header. Another thing than a seen or viewed file | Worth checking / Worth checking {n} | 확인 필요 / 확인 필요 {n} | 要確認 / 要確認 {n}件 | 需要确认 / 需要确认 {n} 处 | Por comprobar / Por comprobar {n} | À vérifier / À vérifier {n} | A verificar / A verificar {n} |
+| what AI marks on a new line as a possible cause of trouble, which is no finding, and its count in a file header. One of them, where a language has a singular: `newCode.one` | Potential issues / Potential issues {n} | 잠재적 문제 / 잠재적 문제 {n} | 潜在的な問題 / 潜在的な問題 {n}件 | 潜在问题 / 潜在问题 {n} 个 | Posibles problemas / Posibles problemas {n} | Problèmes potentiels / Problèmes potentiels {n} | Possíveis problemas / Possíveis problemas {n} |
 | decide (the act) | decide / decision | 판정 | 判断 | 判断 | decidir / decisión | décider / décision | decidir / decisão |
 | undecided | Undecided | 판정 전 | 判断前 | 待判断 | Sin decidir | Non décidée | Não decidido |
 | decided | Decided | 판정 완료 | 判断済み | 已判断 | Decididas | Décidées | Decididos |

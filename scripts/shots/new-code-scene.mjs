@@ -1,4 +1,4 @@
-// Lines worth checking in new code, with an invented answer: off shows and asks nothing, a failure is said, and the marks move no code.
+// Potential issues in new code, with an invented answer: off shows and asks nothing, a failure is said, and the marks move no code.
 import assert from 'node:assert/strict'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -70,6 +70,11 @@ export async function scene({ ev, cdp, key, sleep, OUT, logs, name }) {
   assert.deepEqual(await places(), before, 'the marks move no code and no head')
   assert.deepEqual(await ev(`${visible('.risk-count')}.map((x) => [x.closest('.file').ariaLabel, x.querySelector('b').textContent])`), [['src/cart.ts', '2'], ['src/checkout.ts', '1']], 'not the line that is not in the code')
   await capture('marks')
+  assert.deepEqual(await ev(`${visible('.risk-count')}.flatMap((x) => {
+    const a = x.getBoundingClientRect(), head = x.closest('.file-head'), all = head.getBoundingClientRect(), file = head.querySelector('.name')
+    const hit = [...head.querySelectorAll('button, .gh-viewed')].filter((o) => o !== x && o.checkVisibility()).map((o) => [o, o.getBoundingClientRect()]).filter(([, b]) => b.left < a.right - 1 && b.right > a.left + 1 && b.top < a.bottom && b.bottom > a.top)
+    return a.left < all.left || a.right > all.right || file.clientWidth < Math.min(file.scrollWidth, all.width < 240 ? 30 : 70) || hit.length ? [[x.textContent, hit.map(([o]) => o.className)]] : []
+  })`), [], 'the count fits in the head of its file, and leaves the name its room')
   // The marks of others stay as they were: the finding's dot, the explanation's, and the name of the changed behavior.
   const cart = '[aria-label="src/cart.ts"]'
   assert.deepEqual(await ev(`[...document.querySelectorAll('${cart} :is(.gm, .selection-mark-dot), ${cart} .risk-sign')].map((x) => ['gm', 'selection-mark-dot', 'risk-sign'].find((name) => x.classList.contains(name))).sort()`), ['gm', 'selection-mark-dot'], 'no sign in the place of a dot')
@@ -91,7 +96,7 @@ export async function scene({ ev, cdp, key, sleep, OUT, logs, name }) {
     await wait('the hover is there', `${visible('.monaco-hover')}.some((x) => x.innerText.includes(${JSON.stringify(marks[1].claim)}))`)
     await sleep(400)
     const said = await ev(`${visible('.monaco-hover')}.map((x) => x.innerText).join('\\n')`)
-    for (const text of ['확인 필요', 'AGENTS.md', marks[1].evidence, 'AI']) assert.ok(name.startsWith('light') || said.includes(text), `the hover says ${text}: ${said}`)
+    for (const text of ['잠재적 문제', 'AGENTS.md', marks[1].evidence, 'AI']) assert.ok(name.startsWith('light') || said.includes(text), `the hover says ${text}: ${said}`)
     assert.match(await ev(`getComputedStyle(${visible('.monaco-hover')}[0]).backgroundColor`), /^rgb\(/, 'no code shows through it')
     await capture('hover')
     await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 1 })

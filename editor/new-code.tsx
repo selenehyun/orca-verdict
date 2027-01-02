@@ -1,5 +1,5 @@
 /** @jsxImportSource ../vendor/react */
-// Lines worth checking in new code (setting newCodeMarks, off by default): asked for once the review is on screen, and drawn over the
+// Potential issues in new code (setting newCodeMarks, off by default): asked for once the review is on screen, and drawn over the
 // code without moving it. They are no findings: nothing of them goes into the review or to GitHub.
 import type { Review, ReviewFile } from '../src/format'
 import { coded, locale, t } from '../src/i18n'
@@ -163,7 +163,7 @@ export function drawNewCode() {
 /** What the card says, as Markdown: on a line without the sign, where the end may have no room for the reason either. */
 const hoverOf = ({ claim, evidence, from }: NewCodeMark) => {
   const plain = (text: string) => text.replace(/\s+/g, ' ').replace(/[!-/:-@[-`{-~]/g, '\\$&')
-  return [`**${plain(t('newCode.title'))}**`, plain(claim), plain(`${t('newCode.evidence')} · ${from.path}${from.line ? `:${from.line}` : ''}`),
+  return [`**${plain(t('newCode.one'))}**`, plain(claim), plain(`${t('newCode.evidence')} · ${from.path}${from.line ? `:${from.line}` : ''}`),
     evidence.split('\n').map((line) => `    ${line}`).join('\n'), plain(t('newCode.caveat'))].join('\n\n')
 }
 function undraw(s: Section) {
@@ -207,7 +207,7 @@ function openCard(mark: NewCodeMark, by?: HTMLElement) {
   if (!s || !at || !mod) return
   closeCard()
   last = mark
-  const el = card = h('div', { class: 'line-card risk-card', popover: 'auto', role: 'dialog', tabindex: '-1', 'aria-label': t('newCode.title') })
+  const el = card = h('div', { class: 'line-card risk-card', popover: 'auto', role: 'dialog', tabindex: '-1', 'aria-label': t('newCode.one') })
   document.body.append(el)
   const scrolled = (e: Event) => el.contains(e.target as Node) || el.hidePopover()
   addEventListener('scroll', scrolled, true)

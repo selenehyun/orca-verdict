@@ -1,11 +1,11 @@
 /** @jsxImportSource ../vendor/react */
-// What the screen says about the lines worth checking in new code. new-code.tsx gives it the state and says what a press does.
+// What the screen says about the potential issues in new code. new-code.tsx gives it the state and says what a press does.
 import type { ReactNode } from '../vendor/react/react.js'
 import { t, text as textOf } from '../src/i18n'
 import type { NewCodeMark } from '../src/new-code'
 import { Icon } from './icons'
 
-/** In the title of a file. In a narrow one only the sign and the number show. */
+/** In the title of a file. Beside a name with little room only the sign and the number show. */
 export function NewCodeCount({ path, count, activate }: { path: string; count: number; activate(): void }) {
   const label = t('newCode.count', { n: count }), about = t('newCode.caveat')
   return <button /* own-control: a count in the colour of the lines it counts */ type="button" className="risk-count" title={`${label} · ${about}`} aria-label={`${label}. ${about}`} data-anchor={`risk-count:${path}`} onClick={activate}>
@@ -33,7 +33,7 @@ export function NewCodeSection({ state, marks, open }: { state: NewCodeState; ma
 
 /** `children`: the code the claim rests on. */
 export const NewCodeCard = ({ mark: { claim, from }, children }: { mark: NewCodeMark; children: ReactNode }) => <>
-  <span className="risk-name"><Icon name="warning" size={14} /> {t('newCode.title')}</span>
+  <span className="risk-name"><Icon name="warning" size={14} /> {t('newCode.one')}</span>
   <b>{claim}</b>
   <div className="risk-from"><span className="lh-meta">{t('newCode.evidence')} · <code>{from.path}{from.line ? `:${from.line}` : ''}</code></span>{children}</div>
   <p className="gh-hint">{t('newCode.caveat')}</p>

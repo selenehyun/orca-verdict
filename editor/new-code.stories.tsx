@@ -9,7 +9,7 @@ const marks = [
 const nothing = () => {}
 const list = (state: NewCodeState, shown = state.status === 'done' ? marks : []) => () => <div className="plist" style={{ width: 300 }}><style>{css}</style><NewCodeSection state={state} marks={shown} open={nothing} /></div>
 
-export default { title: 'Review/Lines worth checking' }
+export default { title: 'Review/Potential issues' }
 export const Count = () => <><style>{css}</style><div className="file-head"><NewCodeCount path="src/orders/refund.ts" count={2} activate={nothing} /></div></>
 export const Found = list({ status: 'done' })
 export const Running = list({ status: 'reading' })
