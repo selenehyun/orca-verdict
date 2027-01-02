@@ -286,13 +286,10 @@ export async function stage({ ev, cdp, click, sleep, OUT, logs, name }, scene, f
   /** The review, under Orca's policy for its frames, and then the page. */
   const preview = async () => {
     await wait(query('.file .view-lines'))
+    await wait(query('.file .gh-viewed')) // GitHub's answer draws it in the head, and moves the button beside it
     await ev(`document.head.append(Object.assign(document.createElement('meta'), { httpEquiv: 'Content-Security-Policy', content: ${JSON.stringify(ORCA)} }))`)
     assert.deepEqual(await ev('window.__asked'), [])
-    // A redraw right after the review came can take the button away in the middle of a press.
-    for (let i = 0; i < 5 && !(await ev(`!!${query('.file-preview')}`)); i++) {
-      await press('[data-anchor="file-view:preview:design/board.html"]')
-      await sleep(500)
-    }
+    await press('[data-anchor="file-view:preview:design/board.html"]')
   }
   return { shot, wait, query, press, rows, commit, page, preview }
 }
