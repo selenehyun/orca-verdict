@@ -107,7 +107,7 @@ export type CursorHost = AnchorHost & {
 }
 export type CursorApi = {
   orderMode(): 'loading' | 'off' | 'enabled'
-  /** The level could not be read: the cursor stays off until the person picks one. */
+  /** The level could not be read: the cursor stays off until the person picks one or a later read works. */
   levelUnread(): boolean
   automaticGuides(): boolean
   resumeHints(): void
@@ -1872,16 +1872,14 @@ export function mountCursor(host: CursorHost): CursorApi {
     return !!settings
   }
 
-  /** One that is only the default is not shown as chosen: it could not be picked then. */
-  const shownLevel = (): Level => (levelFailed ? 'off' : level)
   const settings = viewSettings({
-    host, level: shownLevel, setLevel, color: () => color, setColor,
+    host, level: () => level, setLevel, color: () => color, setColor,
     reopenGuide(choice, focus) {
       engine.cancelActive()
       draw()
       host.reopenGuide(choice, focus)
     },
-    details: () => { unsaved = false; host.openSettings({ level: shownLevel, off: () => off, set: setFeature, unsaved: () => unsaved, sendUse }) },
+    details: () => { unsaved = false; host.openSettings({ level: () => level, off: () => off, set: setFeature, unsaved: () => unsaved, sendUse }) },
     off: () => (director && !director.available && codeOf(director.reason) !== 'cursor.preparing' ? (director.reason ? textOf(director.reason) : t('cursor.noCli')) : undefined)
   })
   /** With the menu closed nothing else shows what a key changed. */
@@ -1946,7 +1944,7 @@ export function mountCursor(host: CursorHost): CursorApi {
       host.setMarks(MARKS[(MARKS.indexOf(host.view().marks) + 1) % MARKS.length])
       say(t('selectionMarks.label', { mode: t(`selectionMarks.${host.view().marks}`) }))
     } else {
-      setLevel(LEVELS[(LEVELS.indexOf(shownLevel()) + 1) % LEVELS.length])
+      setLevel(LEVELS[(LEVELS.indexOf(level) + 1) % LEVELS.length])
       say(t('level.button', { level: levelLabel(level) }))
     }
     return true
@@ -1983,7 +1981,6 @@ export function mountCursor(host: CursorHost): CursorApi {
   async function readLevel() {
     levelRead.abort()
     const { signal } = (levelRead = new AbortController())
-    levelFailed = false
     try {
       const value = await paced(() => orca.settings.get(LEVEL_KEY).catch((e: unknown) => {
         if (!signal.aborted) levelReady = false
@@ -1995,13 +1992,13 @@ export function mountCursor(host: CursorHost): CursorApi {
       savedLevel = asLevel(value) ?? DEFAULT_LEVEL
       if (levelReady && savedLevel === level) return
       levelReady = true
+      levelFailed = false
       setLevel(savedLevel, false)
     } catch (e) {
       if (signal.aborted) return
       console.warn('cursor level not read', e)
       levelFailed = true
-      settings.draw()
-      host.settingsChanged()
+      setLevel('off', false)
       host.levelNotRead()
     }
   }
@@ -2064,7 +2061,7 @@ export function mountCursor(host: CursorHost): CursorApi {
 
   return {
     levelUnread: () => levelFailed,
-    orderMode: () => !levelReady ? 'loading' : level === 'off' ? 'off' : 'enabled',
+    orderMode: () => levelFailed ? 'off' : !levelReady ? 'loading' : level === 'off' ? 'off' : 'enabled',
     automaticGuides: () => guideSettingsRead && levelReady && level !== 'off',
     resumeHints: () => { draw(); start?.ready(startLevel()) },
     dragEnabled: () => level !== 'off' && !off.has('drag'),
@@ -2149,7 +2146,7 @@ export function mountCursor(host: CursorHost): CursorApi {
       opened = false
       told = undefined // the next draw opens one, also for a review without a head
       if (director) endDirector()
-      if (level !== savedLevel) setLevel(savedLevel, false)
+      if (!levelFailed && level !== savedLevel) setLevel(savedLevel, false)
     },
     moved(now) {
       if (!now) return anchors.schedule()

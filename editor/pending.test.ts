@@ -240,8 +240,8 @@ test('what could not be read is said once, when the page is on screen, and both 
   const look = () => { for (const f of frames.splice(0)) f() }
   const opened = (view: boolean, cursor: boolean) => {
     frames = []
-    const unread = { view, cursor }, said: string[] = []
-    return { unread, said, check: unreadNotice(() => unread, (text) => void said.push(text)) }
+    const unread = { view, cursor }, said: string[] = [], page = { visible: true }
+    return { unread, said, page, check: unreadNotice(() => page.visible, () => unread, (text) => void said.push(text)) }
   }
   try {
     const fine = opened(false, false)
@@ -249,8 +249,10 @@ test('what could not be read is said once, when the page is on screen, and both 
     assert.deepEqual(fine.said, [])
 
     const both = opened(true, true)
-    both.check()
-    assert.deepEqual(both.said, [], 'a hidden page gets no frame')
+    both.page.visible = false
+    both.check(), look()
+    assert.deepEqual(both.said, [], 'a frame on a hidden page does not tell')
+    both.page.visible = true
     both.check(), look()
     both.check(), look()
     assert.deepEqual(both.said, ['toast.bothUnread'])

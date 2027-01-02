@@ -205,9 +205,12 @@ export let visibilityChanged = 0
 document.addEventListener('visibilitychange', () => {
   visibilityChanged = performance.now()
   if (document.hidden) saveOnHide()
+  else sayUnread()
 })
 let viewUnread = false
-const sayUnread = unreadNotice(() => ({ view: drawn && viewUnread, cursor: drawn && !!cursor?.levelUnread() }), (text) => toast(() => t(text), undefined, { waits: true }))
+const sayUnread = unreadNotice(() => !document.hidden && innerWidth > 0,
+  () => ({ view: drawn && viewUnread, cursor: drawn && !!cursor?.levelUnread() }),
+  (text) => toast(() => t(text), undefined, { sticky: true }))
 async function loadPrefs(r: Review, still: () => boolean, wait: AbortSignal) {
   const get = (key: string) => stored(key, wait).catch(() => null)
   const [view, focus, layout, marks, forms, notes, hide, kindsOff, moves, fileView, lastFileView] = (await Promise.all([keptView(r, wait), get(FOCUS_KEY), get(DIFF_MODE_KEY), get(MARKS_KEY), get(FORMS_KEY), get(NOTES_KEY), get(HIDE_FORMS_KEY), get(FORM_KINDS_KEY), get(MOVES_KEY), get(DEFAULT_FILE_VIEW_KEY), get(LAST_FILE_VIEW_KEY)])) as [Awaited<ReturnType<typeof keptView>>, ...unknown[]]
@@ -3691,6 +3694,7 @@ const diffResize = new ResizeObserver(() => {
     endCardMotion()
     // Orca hid the tab (display:none, 0 wide): keep the last layout, and the place, for when it shows again.
     if (!innerWidth) return void ((wasHidden = true), resumeMoved(), hideTypeHover(), composed(), released())
+    sayUnread()
     const roomy = splitRoom()
     if (review && (listState().collapsed !== document.body.classList.contains('list-collapsed') ||
       [...sections].some(([path, s]) => s.editor && !s.host.hidden && !undrawn.has(path) && (s.split || !!s.narrow) !== (roomy && prefersSplit(path))))) render()

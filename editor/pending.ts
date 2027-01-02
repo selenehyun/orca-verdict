@@ -129,10 +129,11 @@ export const openWait = () => AbortSignal.timeout(5_000)
 /** As `paced`, but it fails when `wait` ends, also while a call is still on its way. */
 export const within = <T>(wait: AbortSignal, call: () => Promise<T>) =>
   Promise.race([paced(call, wait), new Promise<never>((_, fail) => wait.addEventListener('abort', () => fail(wait.reason), { once: true }))])
-/** Says once in a tab what could not be read, in one text when both are new. An animation frame comes only to a page on screen: a tab that opened hidden says it when it is first looked at. */
-export function unreadNotice(now: () => { view: boolean; cursor: boolean }, say: (text: Key) => void) {
+/** Says once in a tab what could not be read, in one text when both are new. The caller checks again when the page comes into view. */
+export function unreadNotice(visible: () => boolean, now: () => { view: boolean; cursor: boolean }, say: (text: Key) => void) {
   const told = { view: false, cursor: false }
   return () => void requestAnimationFrame(() => {
+    if (!visible()) return
     const unread = now()
     const view = unread.view && !told.view, cursor = unread.cursor && !told.cursor
     told.view ||= view

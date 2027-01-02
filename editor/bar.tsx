@@ -131,7 +131,7 @@ function Cost() {
 export const workspaceToastSlot = h('div', { class: 'workspace-toast-slot' })
 let last: { file: string; expires: number } | undefined
 type ToastUndo = { available: () => boolean; run: () => void }
-type Notice = { id: number; text: string | (() => string); left: number; undo?: ToastUndo; finding?: string; /** Behind the others, and its time runs only in front. */ waits?: boolean }
+type Notice = { id: number; text: string | (() => string); left: number; undo?: ToastUndo; finding?: string; sticky?: boolean; said?: boolean }
 let notices: Notice[] = []
 let serial = 0
 let started: number | undefined
@@ -145,8 +145,8 @@ export function clearWorkspaceToasts() {
 }
 
 export function closeWorkspaceToast() {
-  if (!notices.length) return false
-  notices = []
+  if (notices.every((notice) => notice.sticky)) return false
+  notices = notices.filter((notice) => notice.sticky)
   drawToasts()
   return true
 }
@@ -168,10 +168,9 @@ function toastPaused() {
   return document.hidden || workspaceToastSlot.matches(':hover, :focus-within')
 }
 
-const running = () => notices.filter((notice, i) => !i || !notice.waits)
 function tick() {
   const elapsed = elapsedToastTime()
-  for (const notice of running()) notice.left -= elapsed
+  for (const notice of notices) notice.left -= elapsed
   notices = notices.filter((notice) => notice.left > 0)
 }
 
@@ -187,9 +186,16 @@ document.addEventListener('visibilitychange', updateToastTimer)
 
 function scheduleToasts() {
   clearTimeout(timer)
-  if (!notices.length || toastPaused()) return
+  const front = notices[0]
+  if (!front || document.hidden) return
+  if (front.sticky && !front.said) {
+    front.said = true
+    announce(toastText(front.text), `toast-${front.id}`)
+  }
+  const next = Math.min(...notices.map(({ left }) => left))
+  if (!Number.isFinite(next) || toastPaused()) return
   started = performance.now()
-  timer = setTimeout(updateToastTimer, Math.ceil(Math.min(...running().map(({ left }) => left))))
+  timer = setTimeout(updateToastTimer, Math.ceil(next))
 }
 
 const toastText = (text: Notice['text']) => typeof text === 'string' ? text : text()
@@ -249,17 +255,19 @@ function drawToasts() {
   scheduleToasts()
 }
 
-export function toast(text: Notice['text'], undo?: ToastUndo, { workspace = false, finding, waits = false }: { workspace?: boolean; finding?: string; waits?: boolean } = {}) {
-  if (message && !workspace && !waits) {
+export function toast(text: Notice['text'], undo?: ToastUndo, { workspace = false, finding, sticky = false }: { workspace?: boolean; finding?: string; sticky?: boolean } = {}) {
+  if (message && !workspace && !sticky) {
     flash('', 0, false)
     drawBar()
   }
   tick()
   const id = ++serial
-  notices[waits ? 'push' : 'unshift']({ id, text, left: undo ? 10_000 : 4000, undo, finding, waits })
+  notices[sticky ? 'push' : 'unshift']({ id, text, left: sticky ? Infinity : undo ? 10_000 : 4000, undo, finding, sticky })
   drawToasts()
-  const result = toastText(text) + (undo?.available() && keyOf('undo') ? t('toast.undoHint') : '')
-  announce(finding ? `${finding} — ${result}` : result, workspace ? 'workspace' : `toast-${id}`)
+  if (!sticky) {
+    const result = toastText(text) + (undo?.available() && keyOf('undo') ? t('toast.undoHint') : '')
+    announce(finding ? `${finding} — ${result}` : result, workspace ? 'workspace' : `toast-${id}`)
+  }
   return id
 }
 
