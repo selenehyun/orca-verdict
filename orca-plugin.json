@@ -15,7 +15,7 @@
     { "path": "assets/plugin-page/moved-dark.png", "alt": "Code that only moved is marked in blue, so the one line edited on the way stands out.", "theme": "dark", "caption": "See at once what only moved and what changed." },
     { "path": "assets/plugin-page/type-dark.png", "alt": "Resting the pointer on a name in the diff shows its type and its description.", "theme": "dark", "caption": "Read a type without opening its file." },
     { "path": "assets/plugin-page/line-history-dark.png", "alt": "Line history opens under a line of code, with an earlier commit and a reviewer's comment about rounding.", "theme": "dark", "caption": "Find out why a line is the way it is." },
-    { "path": "assets/plugin-page/images-dark.png", "alt": "The same order summary before and after the change, side by side, with the changed parts highlighted.", "theme": "dark", "caption": "See what a change does to the screen." },
+    { "path": "assets/plugin-page/images-dark.png", "alt": "The original and modified order summaries side by side, with the VIP badge, shipping and total highlighted.", "theme": "dark", "caption": "See what a change does to the screen." },
     { "path": "assets/plugin-page/submit-dark.png", "alt": "Submit review sends your pending comments together, with an approval, a request for changes or only a comment.", "theme": "dark", "caption": "Approve, request changes or comment, in the same tab." }
   ],
   "engines": {
