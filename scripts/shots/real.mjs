@@ -926,6 +926,7 @@ if (process.argv[5] === 'guide-menu') {
 if (process.argv[5] === 'closed-list') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `sessionStorage.setItem('review-document', ${JSON.stringify((await import('./closed-list-scene.mjs')).seed())})` })
 if (process.argv[5] === 'gaps') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: (await import('./gaps-scene.mjs')).seed(!!process.env.GH, process.argv[6] === 'late') })
 if (process.argv[5] === 'reading-place' && process.argv[6] !== 'comments') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `sessionStorage.setItem('review-document', ${JSON.stringify((await import('./reading-place-scene.mjs')).seed(process.argv[6]))})` })
+if (process.argv[5] === 'refused-read') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: (await import('./refused-read-scene.mjs')).seed })
 if (process.argv[5] === 'refresh-redraw') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `sessionStorage.setItem('review-document', ${JSON.stringify((await import('./refresh-redraw-scene.mjs')).seed())})` })
 if (process.argv[5] === 'comment-return') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `sessionStorage.setItem('review-document', ${JSON.stringify((await import('./comment-return-scene.mjs')).seed(mode, process.argv[6]))})` })
 // The start-together scene: what the page asks for while Orca holds the answer to its first read of the settings.
@@ -11822,6 +11823,10 @@ if (process.argv[5] === 'finding-ask') {
 }
 // GitHub sync scenes (GH=remote node real.mjs quiet sandbox-pr1 unified gh <scene>): the recorded
 // verdict-sandbox PR replayed by gh-stub.js, driven with trusted input; each scene saves .shots/gh-<scene>-*.png.
+if (process.argv[5] === 'refused-read') {
+  await (await import('./refused-read-scene.mjs')).scene({ ev, cdp, sleep })
+  process.exit(0)
+}
 if (process.argv[5] === 'piling-listeners') {
   await (await import('./piling-listeners-scene.mjs')).scene({ ev, cdp, key, sleep })
   ws.close(); chrome.kill(); process.exit(0)

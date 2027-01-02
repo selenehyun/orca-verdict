@@ -12,7 +12,7 @@ import { flushSync } from '../vendor/react/react-dom.js'
 import { Preview } from './cursor-preview'
 import { SettingsPreviewMark } from './settings-preview-mark'
 import type { SharedServerAction, SharedServerStatus } from '../src/shared-server-release'
-import { tab } from './pending'
+import { paced, stored, tab } from './pending'
 import { isEsc, openWindow, Window } from './window'
 
 export type CursorSettings = { level(): Level; off(): ReadonlySet<Feature>; set(f: Feature, on: boolean): void; /** The last change was not saved, and is undone. */ unsaved(): boolean; /** What this tab counted and has not sent yet. */ sendUse(): Promise<unknown> }
@@ -95,7 +95,7 @@ function Features({ settings }: { settings: CursorSettings }) {
   const npmOn = npmTypesEnabled(npm)
   useEffect(() => {
     let live = true
-    const read = () => void orca.storage.get(NPM_TYPES_KEY).then((value) => { if (live) setNpm(value ?? null) }, () => {})
+    const read = () => void stored(NPM_TYPES_KEY).then((value) => { if (live) setNpm(value ?? null) }, () => {})
     const change = orca.storage.onDidChange(({ key }) => { if (key === NPM_TYPES_KEY) read() })
     read()
     return () => { live = false; change.dispose() }
@@ -118,7 +118,7 @@ function Features({ settings }: { settings: CursorSettings }) {
   }
   const [packageBeta, setPackageBeta] = useState<boolean>()
   useEffect(() => {
-    const read = () => void orca.settings.get('symbolPackageBeta').then((value) => setPackageBeta(value === true), () => {})
+    const read = () => void paced(() => orca.settings.get('symbolPackageBeta')).then((value) => setPackageBeta(value === true), () => {})
     const change = orca.settings.onDidChange(({ key }) => { if (key === 'symbolPackageBeta') read() })
     read()
     return () => change.dispose()

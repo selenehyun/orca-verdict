@@ -18,7 +18,7 @@ import { h, newId, overflow, sections, syncScroll } from './diff'
 import { shownFile } from './forms'
 import { canOfferDefinitionGuide, cancelAnswerJump, cancelFarTravel, codeViews, diffEl, flash, glideTo, hub, type LineAt, type MovedTravel, mode, offerFeatureGuide, refusal, render, review, showInDiff, shows, travelToLine, usedFeatureGuide } from './main'
 import { focusedLabel, lightMove } from './moved'
-import { frameRequest, onFrame, tab, whole, why } from './pending'
+import { frameRequest, onFrame, paced, stored, tab, whole, why } from './pending'
 import { drawPeekNote } from './peek-note'
 import { seekReach } from './reach'
 import { drawAnew, dropSlot } from './review-root'
@@ -355,7 +355,7 @@ export function clearNpmTypeAnswers() {
   hideTypeHover()
 }
 orca.storage.onDidChange(({ key }) => {
-  if (key === NPM_TYPES_KEY) void orca.storage.get(key).then((value) => {
+  if (key === NPM_TYPES_KEY) void stored(key).then((value) => {
     if (npmTypesEnabled(value)) types = new WeakMap()
     else clearNpmTypeAnswers()
   }, clearNpmTypeAnswers)
@@ -572,7 +572,7 @@ function packageNote(answer?: { packagesDiffer?: SymbolAnswer['packagesDiffer'] 
 }
 let sharedEnabled: boolean | undefined
 export function seedSharedEnabled(value: unknown) { sharedEnabled ??= value === true }
-const readSharedEnabled = () => void orca.settings.get('symbolServerBeta').then((value) => { sharedEnabled = value === true }, () => {})
+const readSharedEnabled = () => void paced(() => orca.settings.get('symbolServerBeta')).then((value) => { sharedEnabled = value === true }, () => {})
 orca.settings.onDidChange(({ key }) => {
   if (key === 'symbolServerBeta') readSharedEnabled()
   if (key === 'symbolServerBeta' || key === 'symbolPackageBeta') {

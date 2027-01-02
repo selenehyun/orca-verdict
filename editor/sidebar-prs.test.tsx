@@ -886,6 +886,30 @@ test('a press or a search before the saved choices arrive wins, and the untouche
   }
 })
 
+for (const code of ['rate_limited', 'unavailable']) test(`a fold made while the saved folds cannot be read (${code}) never replaces them`, async () => {
+  const saved = { 'example/web-app': true }
+  const host = mockHost({ capabilities: ['workspace:read', 'storage:own', 'settings:own'], requests: listRequests, storage: { 'prs.folded': saved } })
+  let refusing = true
+  host.respond('storage.get', ({ key }: { key: string }) => {
+    if (refusing && key === 'prs.folded') throw Object.assign(new Error('not read'), { code })
+    return { value: host.data().storage[key] ?? null }
+  })
+  const { mounting } = mountPending(host)
+  const view = await mounting
+  try {
+    await view.toggle({ type: 'Collapsible', label: /billing/ })
+    await view.settled()
+    assert.deepEqual(host.data().storage['prs.folded'], saved)
+    refusing = false
+    await view.toggle({ type: 'Collapsible', label: /billing/ })
+    await view.settled()
+    assert.deepEqual(host.data().storage['prs.folded'], { 'example/web-app': true, 'example/billing': false })
+    assert.equal(view.valueOf({ type: 'Collapsible', label: /web-app/ }), false)
+  } finally {
+    await view.unmount()
+  }
+})
+
 test('folds changed in another window are kept, and a fold made during the re-read is not undone', async () => {
   const host = mockHost({ capabilities: ['workspace:read', 'storage:own', 'settings:own'], requests: listRequests })
   let write!: (folds: Record<string, boolean>) => Promise<void>
