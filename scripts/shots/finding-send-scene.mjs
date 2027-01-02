@@ -15,13 +15,15 @@ export async function scene({ ev, cdp, click, key, sleep, MOD, OUT, logs, name }
   const open = async (words) => {
     await ev(`document.activeElement.blur()`)
     await key('?', 'Slash', 8)
-    await until('the question box opens', `document.activeElement.matches('${box}')`)
+    // The box's first frame grows the textarea. Centering its button before that frame scrolls to the one-row layout.
+    await until('the question box opens at its measured height', `document.activeElement.matches('${box}') && !!document.activeElement.style.height`)
     if (words) await cdp('Input.insertText', { text: words })
   }
   /** Where `sel` stands still with nothing over it. A key in a text box that is out of view would only show the box. */
   const place = async (sel = send) => {
     await until(sel, `!!document.querySelector('${sel}')`)
-    await ev(`document.querySelector('${sel}').scrollIntoView({ block: 'center' })`)
+    // Scroll the card body only. Scrolling Monaco's ancestors also moves the whole card when Monaco follows the diff.
+    await ev(`document.querySelector('${sel}').scrollIntoView({ block: 'center', container: 'nearest' })`)
     await ev('window.__at = 0')
     await until(`${sel} stands still`, `(() => { const b = document.querySelector('${sel}'), r = b.getBoundingClientRect(), was = String(window.__at); window.__at = [r.x + r.width / 2, r.y + r.height / 2]; return was === String(window.__at) && b.contains(document.elementFromPoint(...window.__at)) })()`)
     return ev('window.__at')
