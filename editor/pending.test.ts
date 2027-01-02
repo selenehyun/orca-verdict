@@ -1,7 +1,7 @@
 import { mock } from 'node:test'
 import { assert, test } from 'orca/testing'
 import { answered, pendingActions, workerWaits } from './pending'
-import type { Grows } from '../src/protocol'
+import type { Grows, TabIdentity } from '../src/protocol'
 
 test('a press shows pending at once, a second press joins the first, the end repaints', async () => {
   let renders = 0
@@ -216,4 +216,19 @@ test('cancelling a chunked request also cancels the upload that is already waiti
   await new Promise((resolve) => setImmediate(resolve))
   cancel.abort()
   await rejected
+})
+
+test('each page Orca makes for a tab names the same tab, another pane another one, and an older Orca none', async () => {
+  const page = async (document: object): Promise<TabIdentity> => {
+    Object.assign(globalThis, { orca: { document } })
+    return ((await import(`./pending?page=${crypto.randomUUID()}`)) as typeof import('./pending')).tabIdentity()
+  }
+  const pane = (view: unknown) => ({ getViewState: () => view, setViewState: (next: unknown) => void (view = next) })
+  const left = pane({ review: 'view:round', scroll: { diff: 40 } }), right = pane(null)
+  const first = await page(left)
+  assert.deepEqual(left.getViewState(), { review: 'view:round', scroll: { diff: 40 }, tab: first.tab })
+  assert.deepEqual(await page(left), { tab: first.tab })
+  assert.notEqual((await page(right)).tab, first.tab)
+  assert.deepEqual(await page({}), {})
+  assert.deepEqual(await page({ ...pane(null), setViewState: () => { throw new RangeError('view state is over 16384 characters of JSON') } }), {})
 })
