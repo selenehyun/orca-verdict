@@ -13,7 +13,7 @@ In **Cursor features**, **npm type downloads (beta)** is off by default and asks
 | Setting | Values |
 | --- | --- |
 | Default diff layout | `unified`, `split` (default: `unified`) |
-| Before/after images | `press`, `automatic` (default: `press`) |
+| Original and modified images | `press`, `automatic` (default: `press`) |
 | Agent cursor: guidance level | `off`, `quiet`, `normal`, `active` (default: `active`) |
 | Agent cursor: selection explanations | on, off (default: on) |
 | Agent cursor: usages and definition | on, off (default: on) |

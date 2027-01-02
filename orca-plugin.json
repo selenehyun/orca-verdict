@@ -3,7 +3,7 @@
   "manifestVersion": 2,
   "id": "verdict",
   "name": "Verdict",
-  "version": "0.21.0",
+  "version": "0.22.0",
   "description": "Review GitHub pull requests in one Orca tab, from reading the diff to submitting your review.",
   "author": { "name": "selenehyun", "url": "https://github.com/selenehyun" },
   "repository": "https://github.com/selenehyun/orca-verdict",
@@ -15,7 +15,7 @@
     { "path": "assets/plugin-page/moved-dark.png", "alt": "Code that only moved is marked in blue, so the one line edited on the way stands out.", "theme": "dark", "caption": "See at once what only moved and what changed." },
     { "path": "assets/plugin-page/type-dark.png", "alt": "Resting the pointer on a name in the diff shows its type and its description.", "theme": "dark", "caption": "Read a type without opening its file." },
     { "path": "assets/plugin-page/line-history-dark.png", "alt": "Line history opens under a line of code, with an earlier commit and a reviewer's comment about rounding.", "theme": "dark", "caption": "Find out why a line is the way it is." },
-    { "path": "assets/plugin-page/images-dark.png", "alt": "The same order summary before and after the change, side by side, with the changed parts highlighted.", "theme": "dark", "caption": "See what a change does to the screen." },
+    { "path": "assets/plugin-page/images-dark.png", "alt": "The original and modified order summaries side by side, with the VIP badge, shipping and total highlighted.", "theme": "dark", "caption": "See what a change does to the screen." },
     { "path": "assets/plugin-page/submit-dark.png", "alt": "Submit review sends your pending comments together, with an approval, a request for changes or only a comment.", "theme": "dark", "caption": "Approve, request changes or comment, in the same tab." }
   ],
   "engines": {
@@ -90,7 +90,7 @@
       },
       {
         "key": "screenPictures",
-        "title": "Before/after images",
+        "title": "Original and modified images",
         "description": "Verdict can make images of a changed screen with the project's Storybook. Automatically runs the pull request's code on this computer without asking, in a sandbox; on macOS, a process that leaves the run on purpose can stay after it, in the sandbox and without a network. Only a pull request opened from GitHub runs automatically; one from a fork, and any other review, always asks first. Images already in the pull request show either way.",
         "type": "string",
         "default": "press",
