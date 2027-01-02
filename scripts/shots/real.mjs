@@ -3655,12 +3655,23 @@ if (process.argv[5] === 'first-guide') {
   await cdp('Page.reload')
   if (refused) {
     await until("window.__guideReadRefused && !!document.querySelector('.diff .view-line')")
+    await until("document.querySelectorAll('.workspace-toast').length === 1")
     await sleep(300)
-    const automatic = await ev(step)
-    await tap('.ac-gear')
-    await until("!!document.querySelector('.ac-menu:not([hidden]) button[aria-controls=ac-levels]')")
-    assert.match(await ev("document.querySelector('.ac-menu button[aria-controls=ac-levels]').textContent"), /자세히/, 'a refused level read keeps the default guidance')
-    assert.equal(automatic, 0, 'a refused read suppresses the automatic guide')
+    const level = async () => {
+      await tap('.ac-gear')
+      await until("!!document.querySelector('.ac-menu:not([hidden]) button[aria-controls=ac-levels]')")
+      return ev("document.querySelector('.ac-menu button[aria-controls=ac-levels]').textContent")
+    }
+    assert.match(await level(), /끔/, 'a refused level read turns the guide off in this tab')
+    await key('Escape', 'Escape')
+    await until("!document.querySelector('.ac-menu:not([hidden])')")
+    await sleep(1000)
+    assert.deepEqual([await ev(step), await ev("sessionStorage.getItem('first-guide')")], [0, null], 'the first guide does not show, and is not counted as seen')
+    assert.equal(await ev("document.querySelectorAll('.workspace-toast').length"), 1)
+    // The setting is saved in another tab, and read this time.
+    await ev("orca.settings.get('cursorLevel').then((saved) => orca.settings.set('cursorLevel', saved))")
+    await until(`${step} === 1`)
+    assert.match(await level(), /자세히/, 'the saved level is back')
     console.log('PASS first-guide refused')
     process.exit(0)
   }
