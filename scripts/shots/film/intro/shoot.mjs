@@ -44,7 +44,7 @@ const el = (selector) => `document.querySelector(${JSON.stringify(selector)})`
 const btn = (text, selector = 'button') => `[...document.querySelectorAll(${JSON.stringify(selector)})].find(b => b.checkVisibility() && b.innerText.trim() === ${JSON.stringify(text)})`
 const part = (path) => `section.file[aria-label="${path}"]`
 const anchor = (name) => el(`[data-anchor="${name}"]`)
-const titleAt = [[0, 'Open a pull request'], [4.5, 'Read the diff'], [10, 'See the type'], [14, 'Line history'], [19, 'Start a review'], [25, 'Original and modified'], [30, 'Ask about the code'], [35.5, 'Submit the review']]
+const titleAt = [[0, 'Open a pull request'], [4.5, 'Read the diff'], [10, 'See the type'], [14, 'Line history'], [19, 'Start a review'], [25, 'Original and modified images'], [30, 'Ask about the code'], [35.5, 'Submit the review']]
 const marks = [], pointer = [{ time: 0, duration: 0, at: [365, 290] }]
 for (const name of ['open-dark', 'passed-dark', 'running-dark']) {
   const asset = `editor/pr-row/${name}.png`
@@ -214,6 +214,7 @@ try {
     await t.until(`document.querySelectorAll('.screens .screens-shot img').length >= 2 && document.querySelector('.screens').innerText.includes('changed area')`)
     await visible(part('src/ui/OrderSummary.tsx') + ' .screens', 150)
     const comparison = part('src/ui/OrderSummary.tsx') + ' .screens'
+    await t.until(`${el(comparison)}?.innerText.includes('Original · main') && ${el(comparison)}?.innerText.includes('Modified')`)
     const highlights = ['base', 'head'].map(side => el(`${comparison} [data-anchor^="screens.highlight.${side}:"]`))
     for (const button of highlights) await t.press(button)
     const emphasis = (base, head) => `[${highlights.join(', ')}].map(b => b?.getAttribute('aria-checked')).join() === '${base},${head}'`
