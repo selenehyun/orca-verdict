@@ -561,7 +561,7 @@ html:not(.dark) .ac-det .ac-basis { color: rgb(var(--agent-deep)); }
 @keyframes ac-sweep { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
 @keyframes ac-fade { to { opacity: 0; } }
 /* A selected identifier's other uses in the diff (painted at every level but off), and the ask offer beside a selection. */
-.monaco-editor .ac-use { background: rgba(var(--agent), .22); box-shadow: inset 0 -1.5px 0 rgba(var(--agent), .85); border-radius: 2px; }
+.monaco-editor .ac-use { background: rgba(var(--agent), .22); box-shadow: inset 0 -1.5px 0 rgba(var(--agent), .85); }
 .ac-ask { position: fixed; left: 0; top: 0; z-index: 32; display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px; border-radius: 6px; border: 1px solid rgba(var(--agent), .7); background: var(--orca-popover); color: var(--orca-popover-foreground); font: 500 12px/1.4 var(--orca-font-sans); box-shadow: 0 2px 8px rgba(0,0,0,.25); cursor: pointer; white-space: nowrap; }
 .ac-ask[hidden] { display: none; }
 .ac-ask:hover, .ac-ask:focus-visible { background: rgba(var(--agent), .18); }

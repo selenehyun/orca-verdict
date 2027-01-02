@@ -74,6 +74,8 @@ export async function scene({ ev, cdp, mouse, click, drag, key, sleep, MOD, OUT,
     const name = (await ends('return await task()', 'task'))[0]
     await click(name[0] + 4, name[1], 2)
     await wait("document.querySelectorAll('.ac-use').length > 1", 'the uses are painted')
+    // A rounded box would bend the line under a use up at both ends.
+    assert.deepEqual(await ev("[...new Set([...document.querySelectorAll('.ac-use')].map((x) => getComputedStyle(x).borderRadius))]"), ['0px'], 'the line under a use is straight')
     await shot('names')
     await set('cursorNames', false)
     await wait("!document.querySelector('.ac-use')", 'turned off: the paint goes at once')
