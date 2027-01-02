@@ -73,6 +73,7 @@ export type CursorHost = AnchorHost & {
   openSettings(settings: CursorSettings): void
   /** What it shows changed. */
   settingsChanged(): void
+  levelNotRead(): void
   /** Its ledger key: what the director costs is booked there. */
   cost(): string
   current(): Finding | undefined
@@ -106,6 +107,8 @@ export type CursorHost = AnchorHost & {
 }
 export type CursorApi = {
   orderMode(): 'loading' | 'off' | 'enabled'
+  /** The level could not be read: the cursor stays off until the person picks one or a later read works. */
+  levelUnread(): boolean
   automaticGuides(): boolean
   resumeHints(): void
   dragEnabled(): boolean
@@ -163,6 +166,7 @@ export function mountCursor(host: CursorHost): CursorApi {
   const renderer = new CursorRenderer(host.guideChanged, host.overlaysChanged)
   let level = DEFAULT_LEVEL
   let levelReady = false
+  let levelFailed = false
   let levelRead = new AbortController()
   let guideSettingsRead = false
   /** What the person turned off. All of it until that is read: nothing they do not want shows or is paid for. */
@@ -1809,7 +1813,7 @@ export function mountCursor(host: CursorHost): CursorApi {
   // ---- quietness and the header's view settings menu ----
   function setLevel(next: Level, save = true) {
     level = next
-    if (save) levelRead.abort(), (levelReady = true)
+    if (save) levelRead.abort(), (levelReady = true), (levelFailed = false)
     if (next === 'off') {
       clearSelection(false)
       start?.suppress()
@@ -1988,9 +1992,14 @@ export function mountCursor(host: CursorHost): CursorApi {
       savedLevel = asLevel(value) ?? DEFAULT_LEVEL
       if (levelReady && savedLevel === level) return
       levelReady = true
+      levelFailed = false
       setLevel(savedLevel, false)
     } catch (e) {
-      if (!signal.aborted) console.warn('cursor level not read', e)
+      if (signal.aborted) return
+      console.warn('cursor level not read', e)
+      levelFailed = true
+      setLevel('off', false)
+      host.levelNotRead()
     }
   }
   void updateBehaviorSetting()
@@ -2051,7 +2060,8 @@ export function mountCursor(host: CursorHost): CursorApi {
   })
 
   return {
-    orderMode: () => !levelReady ? 'loading' : level === 'off' ? 'off' : 'enabled',
+    levelUnread: () => levelFailed,
+    orderMode: () => levelFailed ? 'off' : !levelReady ? 'loading' : level === 'off' ? 'off' : 'enabled',
     automaticGuides: () => guideSettingsRead && levelReady && level !== 'off',
     resumeHints: () => { draw(); start?.ready(startLevel()) },
     dragEnabled: () => level !== 'off' && !off.has('drag'),
@@ -2136,7 +2146,7 @@ export function mountCursor(host: CursorHost): CursorApi {
       opened = false
       told = undefined // the next draw opens one, also for a review without a head
       if (director) endDirector()
-      if (level !== savedLevel) setLevel(savedLevel, false)
+      if (!levelFailed && level !== savedLevel) setLevel(savedLevel, false)
     },
     moved(now) {
       if (!now) return anchors.schedule()

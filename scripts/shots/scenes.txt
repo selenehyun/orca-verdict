@@ -314,6 +314,7 @@
 4 node scripts/shots/real.mjs active sample unified walk-first-retry
 3 GH=remote HOME_WS=1 node scripts/shots/real.mjs off sandbox-pr1-finding unified failed-read
 60 PERSIST=1 node scripts/shots/real.mjs off sample unified refused-read
+22 HOME_WS=1 PERSIST=1 THEME=dark LOC=ko W=1200 node scripts/shots/real.mjs normal sample split refused-read told
 87 GH=remote node scripts/shots/real.mjs off sandbox-pr1-finding unified gh finding-ghost
 11 GH=remote node scripts/shots/real.mjs off sandbox-pr1-finding split gh finding-answer-refresh
 7 GH=remote W=650 node scripts/shots/real.mjs off sandbox-pr1-finding split gh narrow-deleted-citation

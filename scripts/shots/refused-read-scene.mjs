@@ -1,6 +1,8 @@
 // Orca refuses a call when the plugin makes too many at once. A refused read is not an empty one: what was saved stays, and a cursor
 // that is off asks no model.
 import assert from 'node:assert/strict'
+import { writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 
 const PATHS = ['a.ts', 'b.ts', 'c.ts']
 const lines = (path) => Array.from({ length: 60 }, (_, i) => i % 9 === 3
@@ -14,7 +16,7 @@ const review = JSON.stringify({
 const unnamed = JSON.stringify({ ...JSON.parse(review), id: undefined, previous: undefined, title: 'Unnamed' })
 /** `refuse` in sessionStorage: which reads fail, and with which code. 'rate_limited' refuses each once, 'limit' (the same code) until
  *  the keys are cleared (a cost never answers then), 'hold' answers once `__release` is called, with what was stored when it was asked. Anything else, always.
- *  A request to the worker named in `keys` is never answered. */
+ *  A request to the worker named in `keys` is answered once `__answer` is called. */
 export const seed = `{
   const id = sessionStorage.getItem('unnamed')
   sessionStorage.setItem('review-document', id ? JSON.stringify({ ...${unnamed}, ...(id === 'no' ? {} : { id }) }) : ${JSON.stringify(review)})
@@ -51,7 +53,7 @@ addEventListener('unhandledrejection', (e) => window.__unhandled.push(String(e.r
     v.storage.get = guard(v.storage.get)
     v.settings.get = guard(v.settings.get)
     const { request } = v.plugin
-    v.plugin.request = (name, ...a) => (window.__asked.push(name), window.__refuse.keys.includes(name) ? new Promise(() => {}) : request(name, ...a))
+    v.plugin.request = (name, ...a) => (window.__asked.push(name), window.__refuse.keys.includes(name) ? new Promise((go) => (window.__answer = go)).then(() => request(name, ...a)) : request(name, ...a))
     orca = v
   } })
 }`
@@ -277,4 +279,113 @@ export async function scene({ ev, cdp, sleep }) {
   await sleep(200)
   assert.deepEqual(await ev('window.__unhandled'), [])
   console.log('refused-read: ok')
+}
+
+/** What could not be read is said once, by a toast no other one covers for good. */
+export async function told({ ev, cdp, drag, sleep, OUT }) {
+  const until = async (what, expr) => {
+    for (let i = 0; i < 200; i++) { if (await ev(expr)) return; await sleep(50) }
+    assert.fail(what)
+  }
+  const name = `${process.env.LOC ?? 'ko'}-${process.env.THEME ?? 'dark'}-${process.env.W ?? 1400}`
+  const toasts = `[...document.querySelectorAll('.workspace-toast-copy')].map((x) => x.textContent)`
+  const opened = async (keys) => {
+    await ev(`sessionStorage.setItem('refuse', ${JSON.stringify(JSON.stringify({ keys, code: 'unavailable' }))})`)
+    await cdp('Page.reload')
+    await until('the review is drawn', `!!document.querySelector('.file .host')?.offsetHeight`)
+  }
+  const shown = async (picture) => {
+    await until(`${picture} is told`, `${toasts}.length > 0`)
+    await sleep(700)
+    writeFileSync(join(OUT, `unread-${picture}-${name}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
+    const at = await ev(`(({ left, right, top }) => [left >= 0 && right <= innerWidth && top >= 0])(document.querySelector('.workspace-toast').getBoundingClientRect())`)
+    assert.deepEqual(at, [true], 'the toast is on the page')
+    return ev(toasts)
+  }
+  await cdp('Emulation.setDeviceMetricsOverride', { width: Number(process.env.W ?? 1400), height: 800, deviceScaleFactor: 2, mobile: false })
+  await ev(`sessionStorage.setItem('level', 'normal')`)
+  await opened([])
+  await until('the director opens at the saved level', "window.__asked.includes('director.open')")
+  await ev('new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))')
+  assert.deepEqual(await ev(toasts), [], 'nothing is told when all was read')
+
+  await opened(['view:', 'review.bind'])
+  const view = await shown('view')
+  assert.equal(view.length, 1)
+  await until('the bind is held', "typeof window.__answer === 'function'")
+  await ev('window.__answer()')
+  await until('the tab reports its status after binding', "window.__asked.includes('review.status')")
+  assert.deepEqual(await ev(toasts), view, 'the tab that gets its file keeps it')
+
+  await opened(['cursorLevel'])
+  const cursor = await shown('cursor')
+  assert.equal(cursor.length, 1)
+  assert.notEqual(cursor[0], view[0])
+  // The guide is really off: the order takes the rules without a model, and a drag explains nothing. Nothing of it is saved.
+  const card = `!!document.querySelector('.ac-selection:not([hidden])')`
+  const select = async () => drag(...await ev(`(() => {
+    const line = [...document.querySelectorAll('.editor.modified .view-line')].find((x) => x.checkVisibility() && x.textContent.replaceAll('\\u00a0', ' ').includes('const a1 '))
+    const range = new Range()
+    range.selectNodeContents(line.querySelector('span'))
+    const { left, top, height } = range.getBoundingClientRect()
+    return [[left + 2, top + height / 2], [left + 70, top + height / 2]]
+  })()`))
+  await until('the rules are read', `window.__asked.includes('review.rules')`)
+  await select()
+  await sleep(2200) // the stub answers a selection in 1.3 s
+  assert.equal(await ev(card), false, 'no explanation card')
+  assert.deepEqual(await ev(`window.__asked.filter((x) => /^(director\\.|explain\\.|review\\.order$)/.test(x))`), [], 'no model is asked')
+  await ev('window.__refuse = { keys: [] }')
+  assert.equal(await ev(`orca.settings.get('cursorLevel')`), 'normal', 'what was saved stays')
+  // Another tab saves it, and this time it is read: the guide is back by itself.
+  await ev(`orca.settings.set('cursorLevel', 'normal')`)
+  await until('the guide is back', `window.__asked.includes('director.open')`)
+  await select()
+  await until('a drag is explained again', card)
+  // And off again when a later read fails.
+  await ev(`(window.__asked = [], window.__refuse = { keys: ['cursorLevel'], code: 'unavailable' }, orca.settings.set('cursorLevel', 'normal'))`)
+  await until('the guide is off again', `window.__asked.includes('director.close') && !(${card})`)
+  // It can be turned on where the text says, also at the default level.
+  const checked = `document.querySelector('.ac-levels [aria-checked="true"]')`
+  const levels = `[...document.querySelectorAll('.ac-levels [role="radio"]')]`
+  await ev(`document.querySelector('[data-anchor="header.settings"]').click()`)
+  assert.equal(await ev(`${levels}.indexOf(${checked})`), 0, 'the guide shows as off')
+  await ev('window.__asked = []; window.__refuse = { keys: [] }')
+  await ev(`${levels}[2].click()`)
+  await until('the guide is on', `window.__asked.includes('director.open')`)
+  assert.equal(await ev(`${levels}.indexOf(${checked})`), 2)
+
+  await opened(['view:', 'cursorLevel'])
+  const both = await shown('both')
+  assert.equal(both.length, 1, 'both in one toast')
+  assert.ok(both[0] !== view[0] && both[0] !== cursor[0])
+  // New results still go in front and end on their own time.
+  const key = async (key, code, windowsVirtualKeyCode) => {
+    for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key, code, text: type === 'keyDown' && key.length === 1 ? key : undefined, windowsVirtualKeyCode })
+  }
+  const front = `document.querySelector('.workspace-toast[data-front="true"]')`
+  const undo = `${front}?.querySelector('.workspace-toast-action button')`
+  const spoken = `[...document.querySelectorAll('.question-status [data-kind^="toast-"]')].map((line) => line.textContent)`
+  assert.equal(await ev(`${spoken}.filter((text) => text === ${JSON.stringify(both[0])}).length`), 1)
+  await ev(`document.querySelector('.diff').focus()`)
+  await key('s', 'KeyS', 83)
+  await until('another toast is in front', `${toasts}.length === 2`)
+  assert.equal(await ev(`${toasts}[1]`), both[0])
+  await until('the view toast expires on its own', `${toasts}.length === 1`)
+  assert.deepEqual(await ev(toasts), both, 'the unread toast stays past the old deadline')
+  assert.equal(await ev(`${spoken}.filter((text) => text === ${JSON.stringify(both[0])}).length`), 1, 'showing it again does not speak it again')
+
+  await key('a', 'KeyA', 65)
+  await until('Undo is in front', `!!(${undo})`)
+  assert.equal(await ev(`${toasts}[1]`), both[0])
+  await ev(`${undo}.focus()`)
+  await key(' ', 'Space', 32)
+  await until('the decision was undone', `!JSON.parse(window.__ackBuffer()).findings[0].decision && !(${undo})`)
+  await until('the Undo result expires on its own', `${toasts}.length === 1`)
+  assert.deepEqual(await ev(toasts), both)
+
+  await ev(`${front}.querySelector('.icon-btn').focus()`)
+  await key(' ', 'Space', 32)
+  assert.deepEqual(await ev(toasts), [], 'the unread toast closes by keyboard')
+  console.log('refused-read told: ok')
 }

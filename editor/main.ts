@@ -25,7 +25,7 @@ import type { DefaultFileView, FileView } from './file-views'
 import { createElement as jsx } from '../vendor/react/react.js'
 import { ReviewLoadError } from './launcher'
 import { drawWindow, dropWindow, windowDialog } from './window'
-import { onFrame, onFull, PIECE, bindSettles, frameRequest, ofTab, openWait, paced, pendingActions, sent, tab, tabIdentity, tabView, waits, whole, why, within, store, stored } from './pending'
+import { onFrame, onFull, PIECE, bindSettles, frameRequest, ofTab, openWait, paced, pendingActions, sent, tab, tabIdentity, tabView, unreadNotice, waits, whole, why, within, store, stored } from './pending'
 import { lookAgain } from './make-screens'
 import { endsIn, labelId as moveLabelId, showMoves } from './moved'
 import { css, featureGuideCss, reviewOrderCss } from './style'
@@ -205,13 +205,19 @@ export let visibilityChanged = 0
 document.addEventListener('visibilitychange', () => {
   visibilityChanged = performance.now()
   if (document.hidden) saveOnHide()
+  else sayUnread()
 })
+let viewUnread = false
+const sayUnread = unreadNotice(() => !document.hidden && innerWidth > 0,
+  () => ({ view: drawn && viewUnread, cursor: drawn && !!cursor?.levelUnread() }),
+  (text) => toast(() => t(text), undefined, { sticky: true }))
 async function loadPrefs(r: Review, still: () => boolean, wait: AbortSignal) {
   const get = (key: string) => stored(key, wait).catch(() => null)
   const [view, focus, layout, marks, forms, notes, hide, kindsOff, moves, fileView, lastFileView] = (await Promise.all([keptView(r, wait), get(FOCUS_KEY), get(DIFF_MODE_KEY), get(MARKS_KEY), get(FORMS_KEY), get(NOTES_KEY), get(HIDE_FORMS_KEY), get(FORM_KINDS_KEY), get(MOVES_KEY), get(DEFAULT_FILE_VIEW_KEY), get(LAST_FILE_VIEW_KEY)])) as [Awaited<ReturnType<typeof keptView>>, ...unknown[]]
   const split = asMode(layout) ?? asMode(await within(wait, () => orca.settings.get('defaultDiffMode')).catch(() => null)) ?? 'unified'
   if (!still()) return
   prefsKey = view ? viewKey(r) : '' // what was not read is never saved over
+  viewUnread = !view
   setPrefs(viewOf(r, view?.saved))
   focusMode = focus === true
   foldForms = FORMS.find((x) => x === forms) ?? 'lines'
@@ -3225,7 +3231,7 @@ function bindEnded(x: Bound, pick: string | undefined) {
     if (x.gen) waits.seen(x.gen)
     home = x.workspacePath
     boundGen = x.gen
-    if (x.file && x.file !== boundFile) clearWorkspaceToasts()
+    if (boundFile && x.file && x.file !== boundFile) clearWorkspaceToasts()
     boundFile = x.file ?? boundFile
     if (x.openedElsewhere && x.file) showOpenedElsewhere({ file: x.file, ...x.openedElsewhere })
     if (x.diskTag) bindingDisk = syncDisk(x.diskTag)
@@ -3344,6 +3350,7 @@ async function open(r: Review, another = false) {
     if (no !== opens || !review) return
     documentPending = false
     drawOpen(another)
+    sayUnread()
     if (missed) flash(t('toast.opening'), 4000)
     const kept = looks.splice(0)
     forgetPresses()
@@ -3711,6 +3718,7 @@ const diffResize = new ResizeObserver(() => {
     endCardMotion()
     // Orca hid the tab (display:none, 0 wide): keep the last layout, and the place, for when it shows again.
     if (!innerWidth) return void ((wasHidden = true), resumeMoved(), hideTypeHover(), composed(), released())
+    sayUnread()
     const roomy = splitRoom()
     if (review && (listState().collapsed !== document.body.classList.contains('list-collapsed') ||
       [...sections].some(([path, s]) => s.editor && !s.host.hidden && !undrawn.has(path) && (s.split || !!s.narrow) !== (roomy && prefersSplit(path))))) render()
@@ -4195,6 +4203,7 @@ cursor = mountCursor({
     refreshBehaviorWidgets()
   }),
   orderModeChanged: render,
+  levelNotRead: sayUnread,
   guideVisible: guide.visible,
   guideChanged: guide.schedule,
   openGuide: () => guide.replay(),
