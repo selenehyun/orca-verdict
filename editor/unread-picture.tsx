@@ -57,11 +57,12 @@ export function PictureAt({ place, id, name, anchor, failed, alone, size, own, r
       if (held && !next) focusPicture(at.current!.firstElementChild as HTMLElement) // the button is gone
     }
     // One that starts with its frame can be drawn before it is on the page: found with its first size, before it is painted.
+    if (!failed) return
     const first = new ResizeObserver(() => {
       measure()
       first.disconnect()
     })
-    if (failed) first.observe(at.current!)
+    first.observe(at.current!)
     return () => first.disconnect()
   }, [place])
   const [width, height] = room ? [room.width, room.width * room.ratio[1] / room.ratio[0]] : [size?.width ?? Infinity, size?.height ?? Infinity]

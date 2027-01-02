@@ -13437,6 +13437,21 @@ if (process.argv[5] === 'gh') {
     await ev(`document.querySelector('.plist').scrollTop = 0`)
     await shot(`pictures-${tag}`)
 
+    // The same from the keyboard: the focus is in the comment below the new frame, and the pointer elsewhere.
+    await hold()
+    await ev(`window.__gh.posts.find((c) => c.id === 'video').body += ${JSON.stringify('\n\n![Lost later](https://github.com/user-attachments/assets/' + asset('c') + ')')}; document.querySelector('.gh-pr button:last-child').click()`)
+    await wait(`!!${link('c')}`)
+    await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1000, y: 20 })
+    await ev(`(() => { const list = document.querySelector('.plist'); list.scrollTop += document.querySelector('.conv [data-id="video"]').getBoundingClientRect().top - list.getBoundingClientRect().top - 5; ${link(5)}.focus({ preventScroll: true }) })()`)
+    await wait(`window.__pictureAsks.some(([, x]) => x === '${asset('c')}')`)
+    await sleep(300)
+    const focused = () => ev(`${link(5)}.getBoundingClientRect().top`)
+    const kept = await focused()
+    await letGo()
+    await wait(`!!${link('c')}.closest('[data-unread]')`)
+    await sleep(300)
+    assert.ok(Math.abs(await focused() - kept) <= 1, `nor the comment with the focus: ${JSON.stringify([kept, await focused()])}`)
+
     // In a thread on the diff, read past its pictures while they are on their way.
     // The size of the thread's picture is forgotten at each reload, so its room is not kept before it arrives.
     await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `${holding}; { const v = JSON.parse(sessionStorage.getItem('gh-view')); if (v?.sizes) sessionStorage.setItem('gh-view', JSON.stringify({ ...v, sizes: v.sizes.filter(([a]) => a !== '${asset(7)}') })) }` })

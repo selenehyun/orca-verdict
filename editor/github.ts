@@ -255,13 +255,14 @@ export function pictureNear(el: HTMLElement, signal: AbortSignal, read: () => vo
   pictureSeen.observe(el)
   signal.addEventListener('abort', () => pictureSeen.unobserve(el), { once: true })
 }
-/** The text being read in `root`, between `top` and `bottom` on the screen: what the pointer is on, or else the first. */
+/** The text being read in `root`, between `top` and `bottom` on the screen: what the pointer is on, else where the focus is, else the first. */
 export function readText(root: Element, top: number, bottom: number) {
   const visible = [...root.querySelectorAll('.md :is(h1,h2,h3,h4,h5,h6,p,li,pre,table,blockquote)')].filter(node => {
     const box = node.getBoundingClientRect(), cut = node.closest('.conv-cut')?.getBoundingClientRect().bottom ?? Infinity
     return box.height && Math.min(box.bottom, cut) > top && box.top < Math.min(bottom, cut)
   })
-  return visible.filter(node => node.matches(':hover')).at(-1) ?? visible[0]
+  const last = (state: string) => visible.filter(node => node.matches(state)).at(-1)
+  return last(':hover') ?? last(':focus-within') ?? visible[0]
 }
 /** Draws what changes the height of `el` in a comment; the text being read stays where it is. */
 function drawLate(el: HTMLElement, draw: () => void) {

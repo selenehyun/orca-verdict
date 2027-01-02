@@ -134,19 +134,26 @@ test('while GitHub says to wait no picture asks it, and after that one is read',
   githubRequests({ log: () => {}, panels: { handle: (n: string, f: never) => void (handlers[n] = f) } } as unknown as OrcaWorkerApi, { tabWs: async () => undefined } as never)
   const at = { panel: { id: 'tab' } }, asset = '11111111-1111-4111-8111-111111111111'
   const folder = await mkdtemp(join(tmpdir(), 'asked-')), log = join(folder, 'log')
-  const attached = () => handlers['gh.picture']!({ id: 'c1', asset }, at)
+  const attached = (id = 'c1') => handlers['gh.picture']!({ id, asset }, at)
   const file = () => handlers['file.picture']!({ github: { owner: 'o', repo: 'app', number: 1 }, ref: 'a'.repeat(40), path: 'a.png' }, at)
   const asked = async () => (await readFile(log, 'utf8')).length
   const [fetched, now] = [globalThis.fetch, Date.now]
   globalThis.fetch = async () => new Response(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1]))
   try {
     await withGh(`fs.appendFileSync(${JSON.stringify(log)}, '.')
-if (n === 1) return [1, 'HTTP/2.0 403 Forbidden\\nRetry-After: 600\\n\\n{"message":"slow down"}']
+const slow = (s) => [1, 'HTTP/2.0 403 Forbidden\\nRetry-After: ' + s + '\\n\\n{"message":"slow down"}']
+const id = JSON.parse(fs.readFileSync(0, 'utf8')).variables.id
+if (id === 'late') return Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500), slow(1)
+if (n <= 2) return slow(600)
 return api({ data: { node: { bodyHTML: '<img src="https://private-user-images.githubusercontent.com/${asset}">' } } })`, async () => {
+      const late = assert.rejects(attached('late'), /gh\.err\.rateLimited/)
       await assert.rejects(attached(), /gh\.err\.rateLimited.*until/)
-      assert.equal(await asked(), 1)
+      await late
+      assert.equal(await asked(), 2)
       for (const read of [attached, file, attached]) await assert.rejects(read(), /gh\.err\.rateLimited/)
-      assert.equal(await asked(), 1, 'nothing more went out')
+      Date.now = () => now() + 30_000
+      await assert.rejects(attached(), /gh\.err\.rateLimited/) // the shorter wait that came last does not end the longer one
+      assert.equal(await asked(), 2, 'nothing more went out')
       Date.now = () => now() + 601_000
       assert.deepEqual(await attached(), { data: 'data:image/png;base64,iVBORw0KGgoB' })
     })

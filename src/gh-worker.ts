@@ -1169,7 +1169,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
         got = await read()
       } catch (e) {
         if (!(e instanceof GhError && e.extra.retryAt)) throw e
-        throw limited = e
+        throw limited = limited && limited.extra.retryAt! > e.extra.retryAt ? limited : e // several were on their way: the longest wait holds
       } finally {
         const next = queue.shift()
         next ? next() : reading--
