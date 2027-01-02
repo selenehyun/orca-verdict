@@ -2574,7 +2574,11 @@ export const skills = mountSkills({
   render: () => render(),
   // What X picked may not be in the list any more: A never decides a finding the person cannot see.
   filtered: () => ((selected = new Set()), moveRows('.skill-chip'), render()),
-  flash: (text) => flash(text, 4000),
+  flash: (text) => {
+    const shown = () => text
+    flash(shown, 4000)
+    return () => { if (message === shown) flash('', 0, false) }
+  },
   toast
 })
 

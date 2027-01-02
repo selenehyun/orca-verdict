@@ -20382,12 +20382,19 @@ if (process.argv[5] === 'gh') {
     await height(900); await sleep(500)
     await shot('review-md-failed')
     const file = await ev('window.__text')
+    const kept = { project: 'p', terminalId: 't-draft' }
+    const writing = { draft: { ...kept, kind: 'writing' } }
+    const message = () => ev("document.querySelector('[data-anchor=\"bar.message\"]').textContent")
     await press(row); await sleep(200)
     assert.equal(await ev('window.__drafts.length'), 2)
-    await ev("window.__drafts[1].ok({ workspace: 'review-md' })"); await sleep(500)
+    const launched = async (n) => {
+      await ev(`(sessionStorage.setItem('draft-answer', ${JSON.stringify(JSON.stringify(writing))}), window.__drafts[${n}].ok({ workspace: 'review-md' }))`)
+      await sleep(500)
+      assert.match(await message(), /새 워크트리 review-md에서/)
+    }
+    await launched(1)
     assert.equal(await ev("!!document.querySelector('.skills-pop')"), false)
     assert.equal(await ev("document.activeElement.classList.contains('skills-btn')"), true)
-    assert.match(await ev('document.body.textContent'), /새 워크트리 review-md에서/)
     assert.equal(await ev('window.__text'), file, 'the review is as it was')
     await shot('review-md-started')
     // How the draft stands takes the button's place, told by the worker at any time; the notice comes with the menu closed.
@@ -20397,7 +20404,6 @@ if (process.argv[5] === 'gh') {
     }
     const menu = () => ev("(() => { const m = document.querySelector('.skills-pop .skills-md'); return m && [m.querySelector('b').textContent, [...m.querySelectorAll('.skills-foot button')].map((b) => b.textContent)] })()")
     const told = () => ev("[...document.querySelectorAll('.draft-ready')].map((x) => x.textContent)")
-    const kept = { project: 'p', terminalId: 't-draft' }
     await ev(`(() => {
       window.__draftSeen = []; window.__focused = []
       window.__handlers['skills.draftSeen'] = async (input) => { const { verdictFrame, ...asked } = input; window.__draftSeen.push(asked); const a = JSON.parse(sessionStorage.getItem('draft-answer')); delete a.notice; sessionStorage.setItem('draft-answer', JSON.stringify(a)); return { ok: true } }
@@ -20414,12 +20420,22 @@ if (process.argv[5] === 'gh') {
     await said({ draft: { ...kept, kind: 'stopped' } })
     assert.deepEqual(await menu(), ['에이전트가 REVIEW.md를 쓰지 않고 멈췄어요', ['터미널 보기', '다시 시도']])
     await shot('review-md-stopped')
-    await said({ draft: { ...kept, kind: 'ready' }, notice: { project: 'p' } })
+    await press(row + ':last-child')
+    await launched(2)
+    await said({ draft: { ...kept, kind: 'stopped' } })
+    assert.doesNotMatch(await message(), /새 워크트리 review-md에서/, 'stopping without a proposal clears its progress message')
+    await press('header .skills-btn'); await sleep(300)
+    await press(row + ':last-child')
+    await launched(3)
+    const ready = { draft: { ...kept, kind: 'ready' }, notice: { project: 'p' } }
+    await said(ready)
+    await shot('review-md-notice')
+    assert.doesNotMatch(await message(), /새 워크트리 review-md에서/, 'the finished proposal clears its progress message')
+    await press('header .skills-btn'); await sleep(300)
     assert.deepEqual(await menu(), ['REVIEW.md 제안이 준비됐어요', ['제안 보기']])
     await shot('review-md-ready')
     await press('header .skills-btn'); await sleep(300)
     assert.deepEqual([await ev("!!document.querySelector('.skills-pop')"), await told()], [false, ['REVIEW.md 제안이 준비됐어요 제안 보기']])
-    await shot('review-md-notice')
     const bar = await ev("(() => { const b = document.querySelector('.draft-ready').getBoundingClientRect(); return [...document.querySelectorAll('.draft-ready button')].every((x) => { const r = x.getBoundingClientRect(); return r.left >= b.left && r.right <= innerWidth && r.bottom <= b.bottom }) })()")
     assert.equal(bar, true, 'the notice holds its buttons')
     await press('.draft-ready .btn'); await sleep(400)
@@ -20430,6 +20446,18 @@ if (process.argv[5] === 'gh') {
     assert.deepEqual([await ev('window.__draftSeen.length'), await ev("!!document.querySelector('.skills-pop')")], [2, false], 'the menu closes')
     await press('header .skills-btn'); await sleep(300)
     assert.deepEqual(await menu(), ['REVIEW.md 제안이 준비됐어요', ['제안 보기']])
+    await said({})
+    await press(row)
+    // How it stands cannot be read: the start is still said.
+    await ev("(sessionStorage.setItem('draft-answer', 'unreadable'), window.__drafts[4].ok({ workspace: 'review-md' }))"); await sleep(500)
+    assert.match(await message(), /새 워크트리 review-md에서/, 'a start is said though its state was not read')
+    await said(writing)
+    await press('header .skills-btn')
+    await ev("window.__handlers['review.focusTerminal'] = async () => { throw new Error('Terminal unavailable') }")
+    await press('.skills-pop .skills-md .skills-foot button')
+    assert.match(await message(), /Terminal unavailable/)
+    await said(ready)
+    assert.match(await message(), /Terminal unavailable/, 'draft completion leaves the newer failure message visible')
     await press('header .skills-btn'); await sleep(300)
     await said({ notice: { project: 'q', name: 'billing' } })
     assert.deepEqual(await told(), ['billing: REVIEW.md 제안이 준비됐어요 제안 보기'], 'of another project')

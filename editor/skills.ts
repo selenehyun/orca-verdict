@@ -34,7 +34,7 @@ export type SkillsHost = {
   render(): void
   /** The chip filter changed: the list shows other findings. */
   filtered(): void
-  flash(text: string): void
+  flash(text: string): () => void
   toast(text: string): void
 }
 
@@ -256,6 +256,8 @@ const draftRepo = () => {
 }
 /** How the REVIEW.md draft of the review `of` stands. Undefined: not known, so the row says nothing. */
 let drafts: { of: string; draft?: ReviewMdDraft; notice?: { project: string; name?: string; found?: number }; away?: true; local?: true; look?: ReviewMdLook } | undefined
+let draftMessage: { of: string; clear: () => void } | undefined
+const draftWorking = (known: typeof drafts) => known?.draft ? known.draft.kind === 'writing' : known?.look?.result === 'running'
 let draftLooks = 0
 type LookInput = NonNullable<PluginRequestInput<'skills.draft'>['look']>
 function readSuggestion(known = draftKnown()) {
@@ -271,6 +273,10 @@ async function lookDraft(look?: LookInput) {
   const out = await tab('skills.draft', { ...draftRepo(), ...(look ? { look } : {}) }).catch(() => undefined)
   if (turn !== draftLooks || !out) return // a read that failed changes nothing that is known
   const now = of === host.cost() ? { of, ...out } : undefined
+  if (draftMessage && (draftMessage.of !== now?.of || !draftWorking(now))) {
+    draftMessage.clear()
+    draftMessage = undefined
+  }
   if (open && now) readSuggestion(now)
   if (JSON.stringify(now) === JSON.stringify(drafts)) return
   drafts = now
@@ -294,15 +300,20 @@ export function draft(id: RowId) {
   const at = shownNow()
   const key = draftKey()
   if (presses.busy(key)) return
+  draftMessage?.clear()
+  draftMessage = undefined
   draftIn.set(key, id)
   const inList = !!document.querySelector('.invite :focus-visible') // after a click the next key is the review's (backOn)
   const adds = host.draftable() === 'add'
   void presses.run(key, async () => {
     const { workspace, ready, none } = await tab('skills.draftReviewMd', { ...draftRepo(), ...(adds ? { adds: true } : {}) }, { timeoutMs: 120_000 })
+    // Before the look, which takes it away again when the work has ended by then.
+    if (!ready && !none && !(adds && open && still(at))) {
+      const clear = host.flash(t('skills.draftStarted', { workspace: workspace! }))
+      if (still(at)) draftMessage = { of: at.cost, clear }
+    }
     await lookDraft()
     if (ready || none) return none && !open ? host.flash(t('skills.lookResult.none')) : undefined // the row says so, and for one that is ready the notice
-    if (adds && open && still(at)) return
-    host.flash(t('skills.draftStarted', { workspace: workspace! }))
     if (adds || !open || !still(at)) return
     open = false
     focusSoon(() => document.querySelector<HTMLElement>('.skills-btn')?.focus())
