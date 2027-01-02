@@ -36,6 +36,7 @@ function resetAt(value: string, now: number): number | undefined {
     target = Date.UTC(year ? +year : local.getUTCFullYear(), i, +day, h, Number(minute ?? 0))
     if (new Date(target).getUTCMonth() !== i) return
     if (!year && target < local.getTime()) target = Date.UTC(local.getUTCFullYear() + 1, i, +day, h, Number(minute ?? 0))
+    if (!year && target - local.getTime() > 7 * DAY) return
   } else {
     if (weekday) target += ((WEEKDAYS.indexOf(weekday) - local.getUTCDay() + 7) % 7) * DAY
     if (target < local.getTime()) target += weekday ? 7 * DAY : DAY
